@@ -26,10 +26,12 @@ local GROUPS = { "/InGame/HUD", "/InGame/TopLevelHUD", "/InGame/Screens", "/InGa
 local function load(config)
 	local world = { pid = 0, turn = 1, active = { [0] = true }, paused = {}, observer = 0,
 		camX = 300, camY = 200, zoom = 0.5, mouseX = 0.5, mouseY = 0.5, edgePan = true,
-		hidden = {}, menuQueued = false, noObserver = false }
+		hidden = {}, menuQueued = false, noObserver = false,
+		-- The person's own option, as saved and as the running game has it.
+		savedCycle = 1, cycle = true }
 	local did = { queued = 0, dequeued = 0, logs = {}, menus = 0, hides = {}, sets = {}, gets = 0,
 		looks = {}, plots = {}, pans = {}, zooms = {}, drags = {}, glassEvents = {}, text = nil,
-		shown = {} }
+		shown = {}, focus = 0, cycles = {} }
 	local handlers = {}
 	local function event(name)
 		return setmetatable({ Add = function(f) handlers[name] = f end },
@@ -76,8 +78,18 @@ local function load(config)
 			IsInPopupQueue = function(self, ctx) return ctx == gameMenu and world.menuQueued end,
 			GetNormalizedMousePos = function() return world.mouseX, world.mouseY end,
 		},
-		Options = { GetAudioOption = function() return 50 end, SetAudioOption = function() end },
-		UserConfiguration = { IsEdgePanEnabled = function() return world.edgePan end },
+		Options = { GetAudioOption = function() return 50 end, SetAudioOption = function() end,
+		            GetUserOption = function(group, name)
+		            	assert(group == "Gameplay" and name == "AutoUnitCycle")
+		            	return world.savedCycle
+		            end },
+		UserConfiguration = { IsEdgePanEnabled = function() return world.edgePan end,
+		                      IsAutoUnitCycle = function() return world.cycle end,
+		                      SetValue = function(name, value)
+		                      	assert(name == "AutoUnitCycle")
+		                      	world.cycle = value == 1 or value == true
+		                      	did.cycles[#did.cycles + 1] = tostring(value)
+		                      end },
 		Controls = controls,
 		Mouse = { eLClick = 1 }, MouseEvents = MOUSE, KeyEvents = KEY, Keys = KEYS,
 		InterfaceModeTypes = { SELECTION = 1 },
@@ -104,6 +116,10 @@ local function load(config)
 			LookAtPlot = function(x, y) did.plots[#did.plots + 1] = x .. "," .. y end,
 			LookAtPosition = function(wx, wy)
 				did.looks[#did.looks + 1] = wx .. "," .. wy
+				world.camX, world.camY = wx, wy
+			end,
+			FocusMap = function(wx, wy)
+				did.focus = did.focus + 1
 				world.camX, world.camY = wx, wy
 			end,
 			PanMap = function(x, y) did.pans[#did.pans + 1] = x .. "," .. y end,
@@ -273,13 +289,18 @@ do
 	assert(did.text:find("CIVVIS is taking its turn: CIVVIS jack 1, turn 1", 1, true)
 		and did.text:find("Esc opens the game menu", 1, true), did.text)
 
-	-- The engine moves the camera to the seat's unit: put back on the frame.
+	-- Nothing is auto-selected while they wait (the camera follows a selection):
+	-- the game's own switch is off, and was theirs to begin with.
+	assert(world.cycle == false and table.concat(did.cycles, " ") == "0")
+	-- The game moves the camera (a selection, the observer): the focus is set
+	-- every frame, so it is back on the next one.
 	world.camX, world.camY = 1800, 900
+	local focus = did.focus
 	handlers.update(0.016)
-	assert(world.camX == 300 and world.camY == 200 and did.looks[#did.looks] == "300,200", "held")
-	local looks = #did.looks
+	assert(world.camX == 300 and world.camY == 200 and did.focus == focus + 1, "held")
+	assert(g.restored == 1, "and counted")
 	for _ = 1, 30 do handlers.update(0.016) end
-	assert(#did.looks == looks, "nothing asked while it is where they left it")
+	assert(did.focus == focus + 31 and #did.looks == 0 and g.restored == 1, "every frame, by FocusMap")
 	-- A screen CIVVIS raises shows the HUD again (InGame.lua:161): hidden again.
 	world.hidden["/InGame/HUD"] = false
 	handlers.update(0.016)
@@ -289,51 +310,36 @@ do
 	for _ = 1, 100 do handlers.update(0.01) end
 	assert(did.gets - gets >= 3 and did.gets - gets <= 6, "about four a second: " .. (did.gets - gets))
 	world.observer = 1
+	world.camX = 1800
 	for _ = 1, 30 do handlers.update(0.01) end
-	assert(world.observer == 0, "and an observer that slipped is put back")
+	assert(world.observer == 0 and world.camX == 300, "and an observer that slipped is put back")
 
-	-- Their hands. An arrow key pans (WorldInput.lua:309), and the point it
-	-- reaches is theirs.
-	for _ = 1, 20 do handlers.update(0.016) end
+	-- Their hands. An arrow key moves the focus, a screen's width in 1.2 s
+	-- (the test's screen is 1000 wide), whatever the game does to the camera.
 	assert(handlers.input(message(KEY.KeyDown, { GetKey = KEYS.VK_RIGHT })) == true)
-	assert(did.pans[#did.pans] == "1,0")
-	for _ = 1, 10 do
-		world.camX = world.camX + 20
-		handlers.update(0.016)
+	for _ = 1, 12 do
+		world.camX = 1800
+		handlers.update(0.1)
 	end
-	assert(world.camX == 500 and g.wx == 500, "the camera follows their pan")
+	assert(math.abs(world.camX - 1300) < 0.01 and world.camY == 200, "one screen to the right: " .. world.camX)
 	handlers.input(message(KEY.KeyDown, { GetKey = KEYS.VK_UP }))
-	assert(did.pans[#did.pans] == "1,1", "held keys add up")
+	handlers.update(0.12)
+	assert(math.abs(world.camX - 1400) < 0.01 and math.abs(world.camY - 300) < 0.01, "held keys add up")
 	handlers.input(message(KEY.KeyUp, { GetKey = KEYS.VK_UP }))
 	handlers.input(message(KEY.KeyUp, { GetKey = KEYS.VK_RIGHT }))
-	assert(did.pans[#did.pans] == "0,0", "released: the pan stops")
-	world.camX = 2000
-	handlers.update(0.016)
-	assert(world.camX == 500, "and the point is held again")
+	handlers.update(0.1)
+	assert(math.abs(world.camX - 1400) < 0.01 and math.abs(g.wx - 1400) < 0.01, "released: it stays where they put it")
+	assert(#did.pans == 0, "the cover's own focus, not UI.PanMap")
 	-- Any other key is consumed and moves nothing.
-	local pans = #did.pans
-	assert(handlers.input(message(KEY.KeyDown, { GetKey = KEYS.D })) == true and #did.pans == pans)
-	-- While they pan, a selection by the seat pulls the camera away: their pan
-	-- goes on from where it was, at the speed it had.
-	handlers.input(message(KEY.KeyDown, { GetKey = KEYS.VK_RIGHT }))
-	for _ = 1, 5 do
-		world.camX = world.camX + 16
-		handlers.update(0.016)
-	end
-	assert(world.camX == 580 and math.abs(g.vx - 1000) < 1, "speed measured: " .. g.vx)
-	handlers.UnitSelectionChanged(1, 65536, 0, 0, 0, true, true)
-	world.camX, world.camY = 1800, 900
-	handlers.update(0.016)
-	assert(math.abs(world.camX - 596) < 0.01 and world.camY == 200, "not the seat's unit: " .. world.camX)
-	handlers.UnitSelectionChanged(0, 1, 0, 0, 0, true, true)
-	handlers.input(message(KEY.KeyUp, { GetKey = KEYS.VK_RIGHT }))
-	for _ = 1, 20 do handlers.update(0.016) end
+	assert(handlers.input(message(KEY.KeyDown, { GetKey = KEYS.D })) == true)
+	handlers.update(0.1)
+	assert(math.abs(world.camX - 1400) < 0.01)
 	-- The wheel zooms (WorldInput.lua:1454-1465).
 	handlers.input(message(MOUSE.MouseWheel, { GetWheel = 120 }))
 	local z = did.zooms[#did.zooms]
 	assert(math.abs(z[1] - (0.5 - 120 / 12000 * 6)) < 1e-9 and z[2] == 0 and z[3] == 0)
 	-- A drag moves the map (WorldInput.lua:520-526, :578); no move before the button.
-	local held = world.camX
+	local held, heldY = world.camX, world.camY
 	handlers.input(message(MOUSE.MouseMove))
 	assert(#did.drags == 0)
 	world.mouseX, world.mouseY = 0.4, 0.6
@@ -342,27 +348,34 @@ do
 	handlers.input(message(MOUSE.MouseMove))
 	local d = did.drags[1]
 	assert(#did.drags == 1 and d[1] == 0.3 and d[2] == 0.6 and d[3] == 400 and d[4] == 600
-		and d[5] == held and d[6] == 200, "x, y, the world point grabbed, the focus it began at")
+		and d[5] == held and d[6] == heldY, "x, y, the world point grabbed, the focus it began at")
 	world.camX = held + 100
+	focus = did.focus
 	handlers.update(0.016)
-	assert(world.camX == held + 100 and g.wx == held + 100, "where the drag put it")
+	assert(world.camX == held + 100 and g.wx == held + 100 and did.focus == focus,
+		"where the drag put it: the game's own call, not fought")
+	-- The seat changes mid-drag (setting the observer moves the camera): the drag is made again.
+	world.observer = 2
+	handlers.LocalPlayerChanged()
+	assert(#did.drags == 2 and world.observer == 0)
 	handlers.input(message(MOUSE.LButtonUp))
 	handlers.input(message(MOUSE.MouseMove))
-	assert(#did.drags == 1, "the button is up")
+	assert(#did.drags == 2, "the button is up")
 	world.mouseX, world.mouseY = 0.5, 0.5
-	-- The pointer on the top edge pans up, by the game's own option.
-	for _ = 1, 20 do handlers.update(0.016) end
+	-- The pointer on a screen edge moves it, by the game's own option.
+	handlers.update(0.016)
+	local y = world.camY
 	world.mouseY = 0
-	handlers.update(0.016)
-	assert(did.pans[#did.pans] == "0,1")
-	world.mouseY = 0.5
-	handlers.update(0.016)
-	assert(did.pans[#did.pans] == "0,0")
-	world.edgePan, world.mouseY = false, 0
-	pans = #did.pans
-	handlers.update(0.016)
-	assert(#did.pans == pans, "edge panning off: the top edge does nothing")
-	world.edgePan, world.mouseY = true, 0.5
+	handlers.update(0.12)
+	assert(math.abs(world.camY - (y + 100)) < 0.01 and world.camX == held + 100, "the top edge: up")
+	world.mouseX, world.mouseY = 1, 0.5
+	handlers.update(0.12)
+	assert(math.abs(world.camX - (held + 200)) < 0.01, "the right edge: right")
+	world.edgePan, world.mouseX, world.mouseY = false, 0, 1
+	handlers.update(0.12)
+	assert(math.abs(world.camX - (held + 200)) < 0.01 and math.abs(world.camY - (y + 100)) < 0.01,
+		"edge panning off in the game's options: the edges do nothing")
+	world.edgePan, world.mouseX, world.mouseY = true, 0.5, 0.5
 	-- Esc opens the game menu, on its release, as ever; over it their hands are off.
 	handlers.input(message(KEY.KeyDown, { GetKey = KEYS.VK_ESCAPE }))
 	assert(did.menus == 0)
@@ -370,10 +383,13 @@ do
 	handlers.input(message(KEY.KeyUp, { GetKey = KEYS.VK_ESCAPE }))
 	assert(did.menus == 1)
 	world.menuQueued = true
-	handlers.update(0.016)
-	assert(did.pans[#did.pans] == "0,0" and next(g.keys) == nil, "a key held as the menu opened is let go")
+	local x0 = world.camX
+	handlers.update(0.1)
+	assert(next(g.keys) == nil and world.camX == x0, "a key held as the menu opened is let go")
+	assert(world.cycle == true and did.cycles[#did.cycles] == "1", "over the menu the option is their own")
 	world.menuQueued = false
 	handlers.update(0.6)
+	assert(world.cycle == false, "and off again as it closes")
 
 	-- A leader screen is no popup and cannot be drawn elsewhere: opaque while it is up.
 	world.leaderUp = true
@@ -404,6 +420,7 @@ do
 	handlers.LocalPlayerChanged()
 	handlers.LocalPlayerTurnBegin()
 	assert(cover.up and cover.glass == g, "see-through until the cover lifts")
+	assert(world.cycle == true, "their own option is back before their turn begins: their unit is selected for them")
 	world.camX, world.camY = 64, 64
 	handlers.update(0.016)
 	assert(world.camX == view[1], "the engine's look at their unit is put back too")
@@ -420,11 +437,12 @@ do
 		and did.shown.Hint == true and did.shown.Glass == false, "the opaque cover's own again")
 	assert(#did.glassEvents == glassEvents + 1 and did.glassEvents[#did.glassEvents] == "false",
 		"the screens drawn out of sight are told")
-	assert(did.pans[#did.pans] == "0,0")
 	local record = last(did, "hotseat_see_through")
 	assert(record:find('"on":false', 1, true) and record:find('"reason":"person_start"', 1, true)
 		and record:find('"moved":true', 1, true) and record:find('"wheel":1', 1, true)
-		and record:find('"drags":1', 1, true) and record:find('"pans":4', 1, true), record)
+		and record:find('"drags":1', 1, true) and record:find('"pans":3', 1, true)
+		and record:find('"cycle_off":true', 1, true), record)
+	assert(world.cycle == true and #did.pans == 0)
 	assert(#did.sets == sets + 2, "their own turn: the engine's observer is theirs already")
 end
 

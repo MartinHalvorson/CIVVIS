@@ -1098,24 +1098,39 @@ end
 --    `Events.LocalPlayerChanged`, at each turn begin and on any frame the
 --    gameplay side reads another seat. The UI's own `Game.GetLocalObserver()`
 --    answers the local player throughout and is not read here.
---  * THEIR CAMERA. Setting the observer moves the camera, and the engine moves
---    it again to each unit a CIVVIS seat's turn selects (same records: the
---    look-at point jumped to the seat's units within 0.1 s of every turn
---    begin). So the look-at point is the person's: where they left it, put
---    back on every frame it differs (`UI.LookAtPosition`, the minimap's own
---    call, MinimapPanel.lua:847), and moved only by them.
+--  * THEIR CAMERA. Setting the observer moves the camera, and the game moves
+--    it again to every unit a CIVVIS seat's turn selects: ActionPanel.lua
+--    selects the next ready unit by itself (:643-648 `if ShouldUnitAutoSelect()
+--    then ... UI.SelectClosestReadyUnit();`, and :661 "the app side UI manager
+--    will cycle to the next unit"), and the camera follows the selection.
+--    Putting the look-at point back with `UI.LookAtPosition` lost to that:
+--    live 2026-11-28 (see-through-20261128T2226Z/evidence/on-6p, 60 fps video)
+--    the screen sat on the CIVVIS seats' units, a selection beam on bare
+--    parchment, for the whole of every wait, and glided home only in the
+--    rollover. So (1) nothing is auto-selected while the cover is see-through:
+--    the game's own switch for it is turned off for that time (:657 `if (not
+--    UserConfiguration.IsAutoUnitCycle()) then return false; end`) the way the
+--    Options screen sets it (Options.lua:245 `UserConfiguration.SetValue(
+--    "AutoUnitCycle", Options.GetUserOption("Gameplay", "AutoUnitCycle"));`,
+--    which is also how it is put back: to the person's saved choice, before
+--    their turn begins, and while the game menu is open); CIVVIS's controller
+--    orders units by id and never reads the selection. And (2) the focus is
+--    the cover's own, set every frame the way a drag on the minimap sets it
+--    (MinimapPanel.lua:863 `UI.FocusMap( wx, wy );`): where the person left
+--    it, moved only by them.
 --  * THEIR HANDS. Nothing under the cover may be clicked (it is a CIVVIS
---    seat's game), so the cover moves the map itself, with WorldInput.lua's
---    own calls: the wheel (:1454-1465 `UI.SetMapZoom( newZoom, 0.0, 0.0 )`), a
---    left drag (:520-526, :578 `UI.DragMap`), the arrow keys (:309
---    `UI.PanMap( panX, panY )`), and the pointer on the top edge
---    (EdgeScroll.lua:58-63 `OnMouseBeginPanUp`; the
---    other three edges are EdgeScroll's own strips, which the cover does not
---    hide). Its input handler takes the struct form for that (the wheel is
---    only there, WorldInput.lua:4245) and still consumes everything; Esc
---    opens the game menu as before. A Box that consumed the mouse would keep
---    the clicks from the handler (seen live: the probe's popup with one got
---    no mouse message at all), so over the map the cover has no control.
+--    seat's game), so the cover moves the map itself: the wheel as
+--    WorldInput.lua does (:1454-1465 `UI.SetMapZoom( newZoom, 0.0, 0.0 )`), a
+--    left drag with its call (:520-526, :578 `UI.DragMap`), and the arrow keys
+--    and the pointer on a screen edge (where the game's own edge panning is
+--    on, EdgeScroll.lua:26) by moving its own focus at a screen's width a
+--    second (`UI.PanMap`, :309, did nothing from here in the same live game:
+--    a held arrow key counted and the map stood still). Its input handler
+--    takes the struct form for that (the wheel is only there,
+--    WorldInput.lua:4245) and still consumes everything; Esc opens the game
+--    menu as before. A Box that consumed the mouse would keep the clicks from
+--    the handler (seen live: the probe's popup with one got no mouse message
+--    at all), so over the map the cover has no control.
 --  * WHAT IS NOT THE PERSON'S IS NOT DRAWN. The HUD groups (the shipped
 --    InGame.lua:161 bulk-hide names them) would show the CIVVIS seat's
 --    research, units, notifications and buttons, and the banners and flags
@@ -1145,15 +1160,12 @@ CivvisHotseatCover.GLASS_HIDE = { "/InGame/HUD", "/InGame/TopLevelHUD", "/InGame
 CivvisHotseatCover.GLASS_OPAQUE = { "/InGame/DiplomacyActionView", "/InGame/DiplomacyDealView" };
 -- WorldInput.lua:1455: one wheel click is 1% of the zoom range, times 6.
 CivvisHotseatCover.GLASS_WHEEL = -((1.0 / 12000.0) * 6.0);
--- The pointer this close to the top of the window pans up (EdgeScroll.xml:7
--- gives its strips 2 px; the bar here covers the top one).
+-- The pointer this close to an edge of the window pans (EdgeScroll.xml:5-8
+-- gives its strips 2 px).
 CivvisHotseatCover.GLASS_EDGE = 0.003;
--- After a seat change or a selection the engine may move the camera: for this
--- long the look-at point is the cover's own reckoning even while they pan.
-CivvisHotseatCover.GLASS_PULL = 0.2;
--- ...at the speed their pan had, which is never taken to be more than this
--- (world units a second; a plot is 64 across).
-CivvisHotseatCover.GLASS_SPEED = 6000;
+-- A held arrow key or an edge moves the focus one screen's width in this many
+-- seconds.
+CivvisHotseatCover.GLASS_SCREEN_SECONDS = 1.2;
 
 function CivvisHotseatCover.seeThrough()
 	return CivvisHotseatCover.enabled() and cfg.HotseatSeeThrough == true;
@@ -1180,6 +1192,35 @@ function CivvisHotseatCover.pointer()
 	pcall(function() x, y = UIManager:GetNormalizedMousePos(); end);
 	if type(x) ~= "number" or type(y) ~= "number" then return nil, nil; end
 	return x, y;
+end
+-- The focus, at once (MinimapPanel.lua:863).
+function CivvisHotseatCover.focus(wx, wy)
+	return pcall(function() UI.FocusMap(wx, wy); end);
+end
+-- The game's own auto-selection of the next ready unit: off (true when it was
+-- on and is off now), and back to the person's saved choice (Options.lua:245).
+function CivvisHotseatCover.cycleOff()
+	local was = false;
+	pcall(function() was = UserConfiguration.IsAutoUnitCycle() == true; end);
+	if not was then return false; end
+	return pcall(function() UserConfiguration.SetValue("AutoUnitCycle", 0); end);
+end
+function CivvisHotseatCover.cycleBack()
+	return pcall(function()
+		UserConfiguration.SetValue("AutoUnitCycle", Options.GetUserOption("Gameplay", "AutoUnitCycle"));
+	end);
+end
+-- How far the focus goes in a second while they hold an arrow key or an edge:
+-- the width of what is on screen (world units), over `GLASS_SCREEN_SECONDS`.
+function CivvisHotseatCover.panSpeed()
+	local width = nil;
+	pcall(function()
+		local left = UI.GetWorldFromNormalizedScreenPos_NoWrap(0.0, 0.5);
+		local right = UI.GetWorldFromNormalizedScreenPos_NoWrap(1.0, 0.5);
+		width = math.abs(right - left);
+	end);
+	if type(width) ~= "number" or width ~= width or width < 64 or width > 20000 then width = 1600; end
+	return width / CivvisHotseatCover.GLASS_SCREEN_SECONDS;
 end
 -- Whether the pointer on a screen edge pans, by the game's own option
 -- (EdgeScroll.lua:26 `UserConfiguration.IsEdgePanEnabled()`).
@@ -1209,9 +1250,9 @@ function CivvisHotseatCover.glassUp(seat)
 	local c = CivvisHotseatCover;
 	if not c.seeThrough() or not c.up or c.glass ~= nil then return false; end
 	local wx, wy = c.lookAt();
-	local g = { seat = seat, wx = wx, wy = wy, keys = {}, drag = nil, top = false, pull = 0,
-		vx = 0, vy = 0, opaque = false, controls = {}, hidden = {}, text = nil, restored = 0,
-		set = 0, checked = 0,
+	local g = { seat = seat, wx = wx, wy = wy, keys = {}, drag = nil, edge = { 0, 0 },
+		opaque = false, controls = {}, hidden = {}, text = nil, restored = 0,
+		set = 0, checked = 0, cycle = c.cycleOff(),
 		-- What their hands did, for the record the cover leaves as it comes down.
 		wheel = 0, drags = 0, pans = 0, clicks = 0, from = { wx = wx, wy = wy } };
 	pcall(function() g.from.zoom = tonumber(UI.GetMapZoom()); end);
@@ -1240,7 +1281,7 @@ function CivvisHotseatCover.glassDown(reason)
 	local g = c.glass;
 	if g == nil then return nil; end
 	c.glass = nil;
-	pcall(function() UI.PanMap(0, 0); end);
+	c.glassCycle(g, true);
 	pcall(function() ExposedMembers.CivvisCoverGlass = false; end);
 	-- Every screen drawn out of sight comes back where it belongs.
 	pcall(function() LuaEvents.CivvisCoverGlass(false); end);
@@ -1259,6 +1300,7 @@ function CivvisHotseatCover.glassDown(reason)
 	c.report("hotseat_see_through", { { "on", false }, { "reason", reason }, { "player", pid },
 		{ "turn", c.turn() }, { "wx", g.wx }, { "wy", g.wy }, { "zoom", zoom },
 		{ "moved", g.wx ~= g.from.wx or g.wy ~= g.from.wy }, { "zoomed", zoom ~= g.from.zoom },
+		{ "cycle_off", g.cycle == true },
 		{ "wheel", g.wheel }, { "drags", g.drags }, { "pans", g.pans }, { "clicks", g.clicks },
 		{ "held", g.restored }, { "observer_set", g.set }, { "shown", shown }, { "at", c.clock() } });
 	return g;
@@ -1325,47 +1367,63 @@ function CivvisHotseatCover.glassText()
 	end
 	return text;
 end
--- What they hold now, as one pan (WorldInput.lua:299-309 adds its keys up the
--- same way; EdgeScroll.lua:58-63 for the top edge).
-function CivvisHotseatCover.glassPan()
+-- The game's auto-selection, off while the wait is see-through and the game
+-- menu is closed (`back`: on again, for good or while the menu is open, whose
+-- Options screen reads and can save it).
+function CivvisHotseatCover.glassCycle(g, back)
+	if g == nil or g.cycle ~= true then return; end
+	if back and not g.cycleBack then
+		g.cycleBack = CivvisHotseatCover.cycleBack();
+	elseif not back and g.cycleBack then
+		g.cycleBack = false;
+		CivvisHotseatCover.cycleOff();
+	end
+end
+-- Which way they hold the map now: the arrow keys held, added up
+-- (WorldInput.lua:299-309 adds its keys up the same way), and the edge the
+-- pointer is on.
+function CivvisHotseatCover.glassHeld()
 	local g = CivvisHotseatCover.glass;
 	if g == nil then return 0, 0; end
-	local x, y = 0, g.top and 1 or 0;
+	local x, y = g.edge[1], g.edge[2];
 	for _, step in pairs(g.keys) do x, y = x + step[1], y + step[2]; end
-	x, y = math.max(-1, math.min(1, x)), math.max(-1, math.min(1, y));
-	pcall(function() UI.PanMap(x, y); end);
-	return x, y;
+	return math.max(-1, math.min(1, x)), math.max(-1, math.min(1, y));
 end
 -- Their hands are off: nothing held, nothing dragged (a screen over the cover,
 -- the game menu or a leader screen, takes the release of a key or a button).
 function CivvisHotseatCover.glassRelease()
 	local g = CivvisHotseatCover.glass;
 	if g == nil then return; end
-	g.keys, g.drag = {}, nil;
-	CivvisHotseatCover.glassPan();
+	g.keys, g.drag, g.edge = {}, nil, { 0, 0 };
 end
 -- A turn ended, the seat changed, or its turn began: the fog is the person's
--- again, and the camera the engine is about to move is put back. The gameplay
--- side is asked at these moments (and four times a second, `glassTick`), not
--- every frame: it is another script's function, called across.
-function CivvisHotseatCover.glassSeat(routine)
+-- again. The gameplay side is asked at these moments (and four times a
+-- second, `glassTick`), not every frame: it is another script's function,
+-- called across. Before the person's own turn the game's auto-selection is
+-- theirs again, so their first unit is selected for them as ever.
+function CivvisHotseatCover.glassSeat()
 	local c = CivvisHotseatCover;
 	local g = c.glass;
 	if g == nil then return false; end
 	g.checked = 0;
-	-- (The routine look moves no camera unless it finds the fog another seat's.)
-	if routine ~= true then g.pull = c.GLASS_PULL; end
+	-- (`away`: a CIVVIS seat has been the local player since their turn ended,
+	-- so the local player being theirs again means their turn is next.)
+	if c.localPlayer() ~= g.seat then
+		g.away = true;
+	elseif g.away then
+		c.glassCycle(g, true);
+	end
 	if c.observed() == g.seat then return false; end
 	if c.observe(g.seat) then g.set = g.set + 1; end
-	g.pull = c.GLASS_PULL;
+	-- (Setting it moves the camera: back at once, not a frame later.)
+	if g.drag ~= nil then
+		local d = g.drag;
+		local x, y = c.pointer();
+		pcall(function() UI.DragMap(x, y, d.wx, d.wy, d.fx, d.fy); end);
+	elseif g.wx ~= nil then
+		c.focus(g.wx, g.wy);
+	end
 	return true;
-end
--- `Events.UnitSelectionChanged` (WorldInput.lua:1157 has its arguments): a
--- unit that is not the person's was selected, and the camera goes to it.
-function CivvisHotseatCover.onSelection(playerID, unitID, i, j, k, isSelected)
-	local g = CivvisHotseatCover.glass;
-	if g == nil or isSelected ~= true or tonumber(playerID) == g.seat then return; end
-	g.pull = CivvisHotseatCover.GLASS_PULL;
 end
 -- Every frame the cover is see-through.
 function CivvisHotseatCover.glassTick(dt)
@@ -1374,7 +1432,7 @@ function CivvisHotseatCover.glassTick(dt)
 	if g == nil then return; end
 	c.glassEnforce();
 	g.checked = (g.checked or 0) + dt;
-	if g.checked >= 0.25 then c.glassSeat(true); end
+	if g.checked >= 0.25 then c.glassSeat(); end
 	local blocked = c.glassBlocked();
 	if blocked ~= g.opaque then
 		g.opaque = blocked;
@@ -1382,44 +1440,45 @@ function CivvisHotseatCover.glassTick(dt)
 		if blocked then c.glassRelease(); end
 	end
 	local menu = c.menuUp();
-	if menu and not g.menu then c.glassRelease(); end
-	g.menu = menu;
+	if menu ~= g.menu then
+		g.menu = menu;
+		if menu then c.glassRelease(); end
+		-- Over the game menu the option is the person's own (its Options screen).
+		c.glassCycle(g, menu or (g.away == true and c.localPlayer() == g.seat));
+	end
 	c.glassText();
-	-- The pointer on the top edge pans up (the bar covers EdgeScroll's strip).
-	local px, py = c.pointer();
-	local top = py ~= nil and py <= c.GLASS_EDGE and not g.opaque and not menu and c.edgePan();
-	if top ~= g.top then
-		g.top = top;
-		c.glassPan();
-	end
-	-- The look-at point: theirs while their hands move it, held otherwise.
 	local wx, wy = c.lookAt();
-	if wx == nil or g.wx == nil then
-		g.wx, g.wy = g.wx or wx, g.wy or wy;
-		return;
-	end
-	local edge = px ~= nil and (px <= c.GLASS_EDGE or px >= 1 - c.GLASS_EDGE or py >= 1 - c.GLASS_EDGE);
-	local hands = g.drag ~= nil or g.top or edge or next(g.keys) ~= nil;
-	g.pull = math.max((g.pull or 0) - dt, 0);
-	if hands and g.pull <= 0 then
-		-- How fast their pan goes (for the moments below), then the point itself.
-		if dt > 0 and g.drag == nil then
-			local limit = c.GLASS_SPEED;
-			g.vx = math.max(-limit, math.min(limit, (wx - g.wx) / dt));
-			g.vy = math.max(-limit, math.min(limit, (wy - g.wy) / dt));
-		end
+	if g.wx == nil then
 		g.wx, g.wy = wx, wy;
 		return;
 	end
-	if hands and g.drag == nil then
-		-- The engine may be moving the camera: their pan goes on at its own speed.
-		g.wx, g.wy = g.wx + g.vx * dt, g.wy + g.vy * dt;
-	else
-		g.vx, g.vy = 0, 0;
+	-- A drag is the game's own call, made as the pointer moves: its point is theirs.
+	if g.drag ~= nil then
+		if wx ~= nil then g.wx, g.wy = wx, wy; end
+		return;
 	end
-	if math.abs(wx - g.wx) > 0.5 or math.abs(wy - g.wy) > 0.5 then
-		pcall(function() UI.LookAtPosition(g.wx, g.wy); end);
+	-- The pointer on a screen edge, where the game's own edge panning is on.
+	local px, py = c.pointer();
+	g.edge = { 0, 0 };
+	if px ~= nil and not g.opaque and not menu and c.edgePan() then
+		if px <= c.GLASS_EDGE then g.edge[1] = -1; elseif px >= 1 - c.GLASS_EDGE then g.edge[1] = 1; end
+		if py <= c.GLASS_EDGE then g.edge[2] = 1; elseif py >= 1 - c.GLASS_EDGE then g.edge[2] = -1; end
+	end
+	local hx, hy = c.glassHeld();
+	if hx ~= 0 or hy ~= 0 then
+		local speed = c.panSpeed();
+		g.wx, g.wy = g.wx + hx * speed * dt, g.wy + hy * speed * dt;
+		g.moved = true;
+	end
+	-- The focus is where they have it, whatever the game did to it this frame.
+	if wx ~= nil and (math.abs(wx - g.wx) > 0.5 or math.abs(wy - g.wy) > 0.5) and hx == 0 and hy == 0 then
 		g.restored = g.restored + 1;
+	end
+	c.focus(g.wx, g.wy);
+	if hx ~= 0 or hy ~= 0 then
+		-- Where the game let it go (the edge of the map it knows): theirs.
+		local ax, ay = c.lookAt();
+		if ax ~= nil and math.abs(ax - g.wx) < 2000 and math.abs(ay - g.wy) < 2000 then g.wx, g.wy = ax, ay; end
 	end
 end
 -- Their input while the cover is see-through (the struct form, as
@@ -1438,6 +1497,9 @@ function CivvisHotseatCover.glassInput(msg, key, input)
 		local x, y = c.pointer();
 		g.clicks = g.clicks + 1;
 		pcall(function()
+			-- (From where the cover holds the focus, not from where the game may
+			-- have put it this frame.)
+			if g.wx ~= nil then UI.FocusMap(g.wx, g.wy); end
 			local fx, fy = UI.GetMapLookAtWorldTarget();
 			local wx, wy = UI.GetWorldFromNormalizedScreenPos_NoWrap(x, y);
 			g.drag = { fx = fx, fy = fy, wx = wx, wy = wy, moved = false };
@@ -1462,7 +1524,6 @@ function CivvisHotseatCover.glassInput(msg, key, input)
 		if step ~= nil then
 			if msg == KeyEvents.KeyDown and g.keys[key] == nil then g.pans = g.pans + 1; end
 			g.keys[key] = msg == KeyEvents.KeyDown and step or nil;
-			c.glassPan();
 		end
 	end
 end
@@ -1842,7 +1903,6 @@ function CivvisHotseatCover.arm()
 			end, true);
 		end);
 		pcall(function() Events.LocalPlayerChanged.Add(guarded(c.glassSeat)); end);
-		pcall(function() Events.UnitSelectionChanged.Add(guarded(c.onSelection)); end);
 	else
 		pcall(function()
 			ContextPtr:SetInputHandler(function(uiMsg, wParam, lParam)
