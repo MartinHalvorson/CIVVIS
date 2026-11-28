@@ -49,3 +49,8 @@ own-price-answers-the-deal
 # every 10 turns per seat and one seat per window across the table (#6077), and asks a human
 # seat no friendship, delegation or alliance session it cannot answer (#6054).
 own-price-proposes-the-deal
+# A cityless seat's only Warrior explored 3 to 9 plots from its first Settler on turns 2-10
+# while the Escort row said it would hold, and the seat was eliminated (crash-p4-fa p1); 42 of
+# the night's 201 CIVVIS seat-games had it more than two plots off. The soldier nearest the
+# first Settler stays on or beside it, and a lone soldier then holds the one city (#6091).
+opening-escort-stays-with-the-settler
