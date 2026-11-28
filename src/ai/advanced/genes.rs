@@ -6818,6 +6818,12 @@ pub const GENES: &[Gene] = &[
     // Writing is the forced goal from the second known tech. Opt-in; see
     // `advanced/science_seat_writes_first.rs`.
     Gene { tag: "science-seat-writes-first", field: "science_seat_writes_first", kind: Kind::OptIn, enable: AdvancedAi::enable_science_seat_writes_first, disable: AdvancedAi::disable_science_seat_writes_first },
+    // Tourney `science-lane-parked-for-expansion-until-t85`, 6 of 40 games
+    // after `lane-once-taken-holds` was armed: it never fired, the lane was
+    // never taken. 142328Z held 4 cities t52-t100 and 133512Z 3 cities
+    // t53-t82 in Expansion ("best lane science at 100% progress"). Opt-in;
+    // see `advanced/stalled_expansion_hands_over_the_lane.rs`.
+    Gene { tag: "stalled-expansion-hands-over-the-lane", field: "stalled_expansion_hands_over_the_lane", kind: Kind::OptIn, enable: AdvancedAi::enable_stalled_expansion_hands_over_the_lane, disable: AdvancedAi::disable_stalled_expansion_hands_over_the_lane },
     // ---- append: t-z ------------------------------------------------
     // Host previews of our religious strikes, 11-09: rival defenders carry +4
     // for difficulty (68 of 75) and +3/+6 Intel (55 of 75), which the fight

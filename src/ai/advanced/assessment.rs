@@ -189,6 +189,9 @@ impl AdvancedAi {
         // derivations across its rival and settlement comparisons.
         let _memo = g.query_memo();
         let cities = g.player_city_ids(pid);
+        // `stalled-expansion-hands-over-the-lane`: tick the settling clock
+        // every turn, whichever branch answers. Nothing with the gene off.
+        self.note_city_count(g, cities.len());
         let my_power = g.military_power(pid);
         let major_rivals: Vec<usize> = g
             .players
@@ -713,6 +716,12 @@ impl AdvancedAi {
                 // rises or a site opens. False with the gene off. See
                 // `advanced/lane_once_taken_holds.rs`.
                 && !self.lane_once_taken_holds_for(target)
+                // `stalled-expansion-hands-over-the-lane`: a lane whose city
+                // count has not risen for the stall window, with a core in
+                // hand, follows the lane; the Settlers read the same city
+                // target. False with the gene off. See
+                // `advanced/stalled_expansion_hands_over_the_lane.rs`.
+                && !self.stalled_expansion_hands_over_for(g, target, cities.len())
                 // `religion-core-ends-expansion`: a Religion lane that has
                 // founded and holds its core of cities follows the lane; the
                 // Settlers read the same city target. False with the gene

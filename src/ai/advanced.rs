@@ -10906,6 +10906,16 @@ pub struct AdvancedAi {
     /// a stacked unit every hold. See `advanced/stacked_soldiers_step_apart.rs`.
     /// Off by default.
     stacked_soldiers_step_apart: bool,
+    /// `stalled-expansion-hands-over-the-lane`: an assigned lane (not
+    /// Domination) whose city count has not risen for
+    /// [`EXPANSION_STALL_TURNS`] standard turns, with a core of cities in
+    /// hand, leaves the Expansion half of its plan for its lane. See
+    /// `advanced/stalled_expansion_hands_over_the_lane.rs`. Off by default.
+    stalled_expansion_hands_over_the_lane: bool,
+    /// `stalled-expansion-hands-over-the-lane`: the most cities `assess`
+    /// has seen this seat hold, and the turn it first held that many.
+    /// See `advanced/stalled_expansion_hands_over_the_lane.rs`.
+    stalled_expansion_clock: std::cell::Cell<Option<(usize, u32)>>,
     // ---- append: t-z ------------------------------------------------
     /// `world-religion-condemns-the-faith`: our soldiers condemn a faith
     /// World Religion's option B names, at peace, and the agent's ballot asks
@@ -11883,6 +11893,9 @@ mod russia_tundra;
 /// `stalled-conquest-takes-science`: see
 /// `advanced/stalled_conquest_takes_science.rs`.
 mod stalled_conquest_takes_science;
+/// `stalled-expansion-hands-over-the-lane`: see
+/// `advanced/stalled_expansion_hands_over_the_lane.rs`.
+mod stalled_expansion_hands_over_the_lane;
 /// `stalled-spreader-braves-the-march`: see `advanced/stalled_spreader.rs`.
 mod stalled_spreader;
 
@@ -13691,6 +13704,7 @@ impl AdvancedAi {
             sea_scout_claims_the_queue_2: false,
             spies_price_the_science_head: false,
             science_core_ends_expansion: false,
+            stalled_expansion_hands_over_the_lane: false,
             // ---- append: t-z ----------------------------------------
             world_religion_condemns_the_faith: false,
             wounded_ship_sails_on: false,
