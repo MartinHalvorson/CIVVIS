@@ -29,8 +29,6 @@ mod adopted_faith_sanctuary;
 /// `advanced/assessment.rs`.
 /// `asks-go-once-a-turn`: see `advanced/asks_go_once_a_turn.rs`.
 mod asks_go_once_a_turn;
-/// `fortify-waits-a-turn`: see `advanced/fortify_waits_a_turn.rs`.
-mod fortify_waits_a_turn;
 mod assessment;
 mod builder_operation_refusals;
 /// Builders: job ranking, improvement values, the Builder and special-improver
@@ -39,6 +37,8 @@ mod builders;
 mod counterfaith_condemnation;
 mod counterfaith_source;
 mod defensive_apostle;
+/// `fortify-waits-a-turn`: see `advanced/fortify_waits_a_turn.rs`.
+mod fortify_waits_a_turn;
 
 /// The diplomatic turn: deals, alliances, war openings, the World Congress,
 /// envoys and spies. See `advanced/diplomacy.rs`.
