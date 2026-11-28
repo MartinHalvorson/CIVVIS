@@ -37,6 +37,8 @@ mod builders;
 mod counterfaith_condemnation;
 mod counterfaith_source;
 mod defensive_apostle;
+/// `fortify-waits-a-turn`: see `advanced/fortify_waits_a_turn.rs`.
+mod fortify_waits_a_turn;
 
 /// The diplomatic turn: deals, alliances, war openings, the World Congress,
 /// envoys and spies. See `advanced/diplomacy.rs`.
@@ -8054,6 +8056,10 @@ pub struct AdvancedAi {
     /// beside the Settler sails with it. See
     /// `advanced/maori_founds_from_the_sea.rs`. Off by default.
     founding_voyage_2: bool,
+    /// `fortify-waits-a-turn`: the order channel sends no FORTIFY for a unit
+    /// that moved this turn. See `advanced/fortify_waits_a_turn.rs`. Off by
+    /// default.
+    fortify_waits_a_turn: bool,
     /// `founding-voyage-3`: version two's voyage, holding one heading until
     /// land or coast is in sight and sailing for land once it was ever seen.
     /// See `advanced/maori_founds_from_the_sea.rs`. Off by default.
