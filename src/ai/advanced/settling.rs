@@ -3120,6 +3120,10 @@ impl AdvancedAi {
     /// same one the ordinary found path applies, plus live-only guards against
     /// the loyalty-doomed or unsupported hostile frontier the failed route may
     /// have reached.
+    ///
+    /// `true` means the Settler is dealt with this turn: it founded, or its
+    /// step spent its movement and it now holds this ground as its target, to
+    /// be founded on arrival at the next turn's start.
     pub(super) fn founds_where_it_stands(
         &mut self,
         g: &mut Game,
@@ -3185,6 +3189,30 @@ impl AdvancedAi {
                 g.turn + g.standard_duration(SETTLER_DEAD_SITE_AVOID_TURNS),
             );
             return false;
+        }
+        // ★ THE STEP THAT ENDED THE STALL CAN SPEND THE LAST MOVEMENT POINT.
+        // The later-Settler branch asks this question AFTER the turn's march
+        // step, and Civilization VI founds only with movement left (the
+        // engine's `do_found_city` now says so too). Two live hotseat games of
+        // 2026-11-28 each lost a second city's found this way: `open3-fortify`
+        // p3 t16 stepped (53,18) -> (54,18) across a river and `queue1-floor`
+        // p1 t23 stepped (58,37) -> (59,38) onto hills, both arriving with 0 of
+        // 2 moves; the planned FOUND_CITY was refused (`found_refused`,
+        // `moves: 0`, `can_start=false`), and the decider, which believed the
+        // city founded, had already dropped the Settler's target and stall.
+        // So the ground is kept as the target: the arrival branch founds it at
+        // the next turn's start, when the Settler has its movement back, after
+        // the same safety and Loyalty checks it would face on any arrival.
+        if g.units[&uid].moves_left <= 0.0 {
+            self.settler_targets.insert(uid, here);
+            self.settler_stalls.remove(&uid);
+            self.settler_closest.remove(&uid);
+            think!(self.journal(), Expansion, Detail,
+                   "Settler founds at {here:?} next turn";
+                   "it stalled {SETTLER_STALL_LIMIT} turns short of a better site and this \
+                    turn's step spent its movement; a city is founded only with movement left, \
+                    so it holds the ground as its target"; here);
+            return true;
         }
         self.settler_targets.remove(&uid);
         self.settler_stalls.remove(&uid);
