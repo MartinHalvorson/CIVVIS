@@ -392,6 +392,39 @@ function CivvisCoverQueue.params(params)
 	out.AlwaysVisibleInQueue = true;
 	return out;
 end
+-- ★ UNDER A SEE-THROUGH COVER IT IS DRAWN WHERE NOBODY SEES IT.
+-- `HotseatSeeThrough` (`tools/civ6_hotseat.py --see-through`, off unless
+-- asked; CivvisHotseatCover.lua has the account): the cover draws nothing over
+-- the map, so a screen kept drawn under it, as above, would be on the person's
+-- screen: a CIVVIS seat's technology, boost or Historic Moment, about three a
+-- round at five seats. A context is a control, and a control drawn off the
+-- window still ticks: so while the cover is see-through
+-- (`ExposedMembers.CivvisCoverGlass`, the cover's own word) a screen a CIVVIS
+-- seat queues is moved far below the window as it is queued, and is closed
+-- there exactly as it would be on it. Seen live 2026-11-28
+-- (see-through-20261128T2226Z-turns, the probe): TechCivicCompletedPopup,
+-- BoostUnlockedPopup and HistoricMoments queued that way on turns 7, 9 and 10
+-- and each seat's turn ended as fast as the turns before. Every other
+-- queueing of the same screen (a person's own) puts it back first, and so
+-- does the cover as it comes down (`LuaEvents.CivvisCoverGlass(false)`): a
+-- screen is never left out of sight on a person's turn. Without the key the
+-- screen's place is never touched.
+CivvisCoverQueue.OFFSTAGE = 30000;
+CivvisCoverQueue.off = false;
+function CivvisCoverQueue.glass()
+	local on = false;
+	pcall(function() on = ExposedMembers.CivvisCoverGlass == true; end);
+	return on;
+end
+function CivvisCoverQueue.stage(mine)
+	if cfg.HotseatSeeThrough ~= true then return false; end
+	local off = mine == true and CivvisCoverQueue.glass();
+	if off == CivvisCoverQueue.off then return off; end
+	local moved = pcall(function() ContextPtr:SetOffsetVal(0, off and CivvisCoverQueue.OFFSTAGE or 0); end);
+	if moved then CivvisCoverQueue.off = off; end
+	report("cover_queue_offstage", string.format(',"off":%s,"moved":%s', tostring(off), tostring(moved)));
+	return off;
+end
 function CivvisCoverQueue.install()
 	if not CivvisCoverQueue.on() then return false, "off"; end
 	local real = UIManager;
@@ -412,19 +445,9 @@ function CivvisCoverQueue.install()
 			CivvisCoverQueue.visible = CivvisCoverQueue.visible + 1;
 			report("cover_queue_visible", string.format(',"count":%d', CivvisCoverQueue.visible));
 		end
-		-- DIAGNOSTIC (`tools/civ6_hotseat.py --probe turns`, CivvisHotseatProbe.lua):
-		-- can a screen kept drawn under the cover be drawn where nobody sees it,
-		-- and still tick and be closed? On the turns the probe asks for it
-		-- (`ExposedMembers.CivvisProbeOffscreen`) a CIVVIS seat's screen is moved
-		-- far below the window as it is queued; every other queueing puts it back.
-		if cfg.HotseatProbe == "turns" and context == ContextPtr then
-			pcall(function()
-				local off = ok and want and ExposedMembers.CivvisProbeOffscreen == true;
-				local moved = pcall(function() ContextPtr:SetOffsetVal(0, off and 30000 or 0); end);
-				report("probe_offscreen", string.format(',"off":%s,"moved":%s,"turn":%s,"player":%s',
-					tostring(off == true), tostring(moved), tostring(Game.GetCurrentGameTurn()),
-					tostring(Game.GetLocalPlayer())));
-			end);
+		-- See-through wait (`HotseatSeeThrough`): where this screen is drawn.
+		if cfg.HotseatSeeThrough == true and context == ContextPtr then
+			pcall(CivvisCoverQueue.stage, ok and want == true);
 		end
 		-- Whose turn queued it, for `CivvisCoverQueue.leftBehind`.
 		if context == ContextPtr then
@@ -533,6 +556,15 @@ if CivvisCoverQueue.on() then
 		ran, installed, how = pcall(CivvisCoverQueue.installAsk);
 		report("cover_queue_ask", string.format(',"installed":%s,"how":"%s"',
 			tostring(ran and installed == true), (tostring(ran and how or installed):gsub('["\\]', "'"))));
+	end
+	-- See-through wait: the cover came down, so this screen is back on the
+	-- window wherever it was drawn (`CivvisCoverQueue.stage`).
+	if cfg.HotseatSeeThrough == true then
+		pcall(function()
+			LuaEvents.CivvisCoverGlass.Add(function(on)
+				if on ~= true then pcall(CivvisCoverQueue.stage, false); end
+			end);
+		end);
 	end
 end
 
@@ -1769,6 +1801,29 @@ function CivvisHotseatScreen.wrapBuild()
 	end;
 	return true;
 end
+-- ★ UNDER A SEE-THROUGH COVER THE HAND-OVER TAKES NO INPUT (`HotseatSeeThrough`).
+-- The hand-over is queued above the cover from every end of turn to the next
+-- Start Turn press (PlayerChange.lua:103 "please wait", :135 the dialog), and
+-- while it is up it takes everything (:25-34 `OnInputHandler`, :33
+-- `return true; -- Consume all input`). The see-through cover moves the
+-- person's map with their wheel, drag and arrow keys (CivvisHotseatCover.lua
+-- `glassInput`), and would get none of them for most of a wait. So while the
+-- cover is see-through this screen's handler passes everything on; the cover
+-- under it consumes it all, and opens the game menu on Esc as this screen
+-- would have (:30 -> :79, the same event). Its dialog is hidden and pressed
+-- for the seat either way. Without the key the shipped handler stays.
+function CivvisHotseatScreen.passInput()
+	if cfg.Hotseat ~= true or cfg.HotseatCover ~= true or cfg.HotseatSeeThrough ~= true then return false; end
+	local stock = OnInputHandler;
+	if type(stock) ~= "function" then return false; end
+	ContextPtr:SetInputHandler(function(uiMsg, wParam, lParam)
+		local glass = false;
+		pcall(function() glass = ExposedMembers.CivvisCoverGlass == true; end);
+		if glass then return false; end
+		return stock(uiMsg, wParam, lParam);
+	end);
+	return true;
+end
 function CivvisHotseatScreen.arm()
 	pcall(function()
 		Events.LocalPlayerTurnBegin.Add(function()
@@ -1783,6 +1838,7 @@ function CivvisHotseatScreen.arm()
 		end);
 	end);
 	pcall(CivvisHotseatScreen.wrapBuild);
+	pcall(CivvisHotseatScreen.passInput);
 	if cfg.HotseatCover == true then
 		pcall(function()
 			LuaEvents.CivvisHotseatStartTurn.Add(function(pid, turn)

@@ -90,9 +90,7 @@ local function load(config)
 		Controls = {
 			Detail = { SetText = function(self, text) did.detail = text end },
 			Lines = { CalculateSize = function() end },
-			Backdrop = { SetTexture = function(self, name) did.texture = name end,
-			             SetHide = function(self, hide) did.backdropHidden = hide end },
-			Shade = { SetAlpha = function(self, alpha) did.shadeAlpha = alpha end },
+			Backdrop = { SetTexture = function(self, name) did.texture = name end },
 			MenuButton = { RegisterCallback = function(self, kind, f) handlers.menuButton = f end },
 			Wait = { SetHide = function(self, hide)
 				did.bar.hidden = hide
@@ -150,7 +148,7 @@ local function load(config)
 		env.Events[name] = event(name)
 	end
 	for _, name in ipairs({ "PlayerChange_Close", "EndGameMenu_Shown", "EndGameMenu_OneMoreTurn",
-			"EndGameMenu_Closed", "CivvisProbeCoverClear",
+			"EndGameMenu_Closed",
 			"PlayerChange_OpenInGameOptionsMenu", "CivvisHotseatStartTurn" }) do
 		env.LuaEvents[name] = event(name)
 	end
@@ -223,19 +221,6 @@ for _, config in ipairs({
 		"no handler is registered")
 	assert(cover.raise("test") == false and #did.queued == 0, "nothing is ever covered")
 	assert(last(did, "hotseat_cover_armed"):find('"cover":false', 1, true))
-end
-
--- 1b. DIAGNOSTIC, the see-through probe: the cover is made see-through on
--- request only in a probe game; in every other game nothing listens.
-do
-	local cover, world, did, handlers = load(HOTSEAT())
-	assert(handlers.CivvisProbeCoverClear == nil, "not a probe game: nothing registered")
-	cover, world, did, handlers = load(HOTSEAT({ HotseatProbe = "turns" }))
-	handlers.CivvisProbeCoverClear(true)
-	assert(did.shadeAlpha == 0 and did.backdropHidden == true and cover.clear == true)
-	assert(last(did, "hotseat_cover_probe_clear"):find('"clear":true', 1, true))
-	handlers.CivvisProbeCoverClear(false)
-	assert(did.shadeAlpha == 1 and did.backdropHidden == false and cover.clear == false)
 end
 
 -- 2. The person's game, from turn 1. ---------------------------------------

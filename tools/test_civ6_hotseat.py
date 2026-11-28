@@ -2142,52 +2142,64 @@ class CoverTest(unittest.TestCase):
         self.assertIn('HotseatCoverSound = "silent",', head)
         self.assertIn("HotseatCoverTimer = false,", head)
 
-    def test_the_probe_is_in_no_install_but_a_probe_games(self) -> None:
-        probe_files = {"CivvisHotseatProbe.lua", "CivvisHotseatProbe.xml", "CivvisHotseatGlass.lua",
-                       "CivvisHotseatGlass.xml", "CivvisHotseatObserver.lua"}
+    def test_the_see_through_wait_is_only_where_it_is_asked_for(self) -> None:
+        """`--see-through`: the cover's own key and one gameplay script, in no
+        install but that game's."""
+        observer = "CivvisHotseatObserver.lua"
         for name, config in {
             "a person's game": self.config(),
             "single player": {"RunTag": "civvis-solo", "Play": True, "CivvisDecides": True},
-            "unattended, asked": self.config(players=6, civvis_seats=2, leader=None, probe="turns"),
-            "a stub that is nobody, asked": self.config(auto_human="stub", probe="still"),
-            "not a probe's name": dict(self.config(), HotseatProbe="yes"),
+            # No cover to see through: no key, no script.
+            "with --no-cover": self.config(see_through=True, no_cover=True),
+            "a stub that is nobody": self.config(see_through=True, auto_human="stub"),
+            "unattended": self.config(see_through=True, players=6, civvis_seats=2, leader=None),
+            # Only the launcher's own `true` is the key.
+            "a key that is not true": dict(self.config(), HotseatSeeThrough="yes"),
         }.items():
             with self.subTest(name):
+                self.assertIsNot(config.get("HotseatSeeThrough"), True)
                 out = self.install(config)
-                self.assertEqual({f.name for f in out.iterdir()} & probe_files, set())
+                self.assertFalse((out / observer).exists())
                 modinfo = (out / "CivvisControl.modinfo").read_text()
-                self.assertNotIn("CivvisHotseatProbe", modinfo)
+                self.assertNotIn("CivvisHotseatObserver", modinfo)
                 self.assertNotIn("AddGameplayScripts", modinfo)
-        for mode in install.HOTSEAT_PROBES:
-            with self.subTest(mode):
-                config = self.config(probe=mode, auto_human="gated" if mode == "turns" else None)
-                self.assertEqual(config["HotseatProbe"], mode)
+                cover = out / "CivvisHotseatCover.lua"
+                if cover.exists():
+                    self.assertNotIn("HotseatSeeThrough = true,", cover.read_text().split("}\n", 1)[0])
+        for name, overrides in {"a person's game": {}, "the gated stand-in": {"auto_human": "gated"},
+                                "pressing their own Start Turn": {"keep_handover": True}}.items():
+            with self.subTest(name):
+                config = self.config(see_through=True, **overrides)
+                self.assertIs(config["HotseatSeeThrough"], True)
                 out = self.install(config)
-                self.assertEqual({f.name for f in out.iterdir()} & probe_files, probe_files)
                 tree = ET.parse(out / "CivvisControl.modinfo").getroot()
                 files = {f.text for f in tree.find("./Files")}
-                self.assertLessEqual(probe_files, files)
-                contexts = [f.text for f in tree.findall(
-                    "./InGameActions/AddUserInterfaces[@id='CivvisHotseatProbeUI']/File")]
-                self.assertEqual(contexts, ["CivvisHotseatProbe.xml", "CivvisHotseatGlass.xml"])
+                self.assertIn(observer, files)
                 scripts = [f.text for f in tree.findall("./InGameActions/AddGameplayScripts/File")]
-                self.assertEqual(scripts, ["CivvisHotseatObserver.lua"])
+                self.assertEqual(scripts, [observer])
                 for action in tree.find("./InGameActions"):
                     for named in action.findall("File"):
                         self.assertIn(named.text, files)
-                # The two UI scripts read the run's settings; the gameplay script reads none.
-                for script in ("CivvisHotseatProbe.lua", "CivvisHotseatGlass.lua"):
+                # The cover and the screens under it read the key; the gameplay
+                # script reads no settings and is installed as it is written.
+                for script in ("CivvisHotseatCover.lua", "CivvisControlAutoClose.lua"):
                     head = (out / script).read_text().split("}\n", 1)[0]
-                    self.assertIn(f'HotseatProbe = "{mode}",', head)
-                self.assertEqual((out / "CivvisHotseatObserver.lua").read_text(),
-                                 (Path(install.__file__).parent / "mod"
-                                  / "CivvisHotseatObserver.lua").read_text())
+                    self.assertIn("HotseatSeeThrough = true,", head)
+                self.assertEqual((out / observer).read_text(),
+                                 (Path(install.__file__).parent / "mod" / observer).read_text())
         with patch.object(hotseat, "run", side_effect=lambda args: args) as ran, \
                 patch.object(hotseat, "read_current", return_value=None):
-            hotseat.main(["--probe", "still"])
-            self.assertEqual(ran.call_args.args[0].probe, "still")
+            hotseat.main(["--see-through"])
+            self.assertTrue(ran.call_args.args[0].see_through)
             hotseat.main([])
-            self.assertIsNone(ran.call_args.args[0].probe)
+            self.assertFalse(ran.call_args.args[0].see_through)
+        # The log says what it does, and why it is off when it cannot be on.
+        on = game_args(see_through=True)
+        self.assertIn("your own map", hotseat.see_through_note(on, self.config(see_through=True)))
+        off = game_args(see_through=True, no_cover=True)
+        self.assertIn("needs the cover", hotseat.see_through_note(
+            off, self.config(see_through=True, no_cover=True)))
+        self.assertIsNone(hotseat.see_through_note(game_args(), self.config()))
 
     def test_the_cover_context_is_installed_for_a_persons_game(self) -> None:
         out = self.install(self.config())
