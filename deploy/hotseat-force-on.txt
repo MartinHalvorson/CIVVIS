@@ -53,3 +53,8 @@ own-price-proposes-the-deal
 # sails for Coast and for land once seen, and keeps version two's escort; it replaces
 # founding-voyage-2 here (one version of the family only; #6034, #6090).
 founding-voyage-3
+# A cityless seat's only Warrior explored 3 to 9 plots from its first Settler on turns 2-10
+# while the Escort row said it would hold, and the seat was eliminated (crash-p4-fa p1); 42 of
+# the night's 201 CIVVIS seat-games had it more than two plots off. The soldier nearest the
+# first Settler stays on or beside it, and a lone soldier then holds the one city (#6091).
+opening-escort-stays-with-the-settler

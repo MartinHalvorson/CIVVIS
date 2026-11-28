@@ -534,6 +534,11 @@ impl AdvancedAi {
         /// the deal it gains most from and asks a human seat no session it
         /// cannot answer; see `advanced/own_price_proposes_the_deal.rs`.
         own_price_proposes_the_deal => enable_own_price_proposes_the_deal, disable_own_price_proposes_the_deal;
+        /// Opt-in gene `opening-escort-stays-with-the-settler`: a cityless
+        /// seat's soldier nearest its first Settler stays on or beside it,
+        /// then a lone soldier holds the one city; see
+        /// `advanced/opening_escort_stays_with_the_settler.rs`.
+        opening_escort_stays_with_the_settler => enable_opening_escort_stays_with_the_settler, disable_opening_escort_stays_with_the_settler;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `racer-seat-statue-civic-first`; see
         /// `AdvancedAi::diplo_statue_civic_goal`.
