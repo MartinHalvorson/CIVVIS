@@ -412,6 +412,10 @@ function CivvisCoverQueue.install()
 			CivvisCoverQueue.visible = CivvisCoverQueue.visible + 1;
 			report("cover_queue_visible", string.format(',"count":%d', CivvisCoverQueue.visible));
 		end
+		-- Whose turn queued it, for `CivvisCoverQueue.leftBehind`.
+		if context == ContextPtr then
+			pcall(function() CivvisCoverQueue.owner = Game.GetLocalPlayer(); end);
+		end
 		if self == proxy then self = real; end
 		return queue(self, context, priority, pass, ...);
 	end
@@ -443,10 +447,79 @@ function CivvisCoverQueue.install()
 	CivvisCoverQueue.installed = true;
 	return true, kind;
 end
+-- ★ AND IT IS LET UP. Two of these screens ask before they queue themselves
+-- whether a popup of their priority can be shown now, and when it cannot they
+-- keep the announcement in a list of their own and show it later, on
+-- `Events.UIIdle`:
+--   HistoricMoments.lua:163-166   if not UI.CanShowPopup(GetPopupPriority()) then
+--                                     table.insert(m_kQueuedPopups, popupData); return;
+--   HistoricMoments.lua:520-524   OnUIIdle: if UI.CanShowPopup(...) then ShowNextQueuedPopup()
+--   BoostUnlockedPopup.lua:256-258 CanShow: UI.CanShowPopup(PopupPriority.Low) and m_isOnQueue==false
+--   BoostUnlockedPopup.lua:352-357 OnUIIdle, the same way
+--   EventPopup.lua:303-306         OnUIIdle: if UI.CanShowPopup(PopupPriority.Medium) then
+--                                     ShowNextQueuedPopup(); its second popup and later
+--                                     wait in its own list (:39-46), served only in
+--                                     hotseat (install.py HOTSEAT_EVENT_POPUP)
+-- Under the cover the answer is no for the whole of a CIVVIS seat's turn (the
+-- cover is a higher popup), so the announcement was never queued, never drawn
+-- under the cover and never closed: it waited in the screen's own list until
+-- the cover lifted and then opened on the PERSON's turn. Live 2026-11-27
+-- (hotseat-20261128T031456Z, five CIVVIS seats): each seat's first Historic
+-- Moment came up one after another at the start of the person's turn 2, drawn
+-- for the local player, so each read "Your civilization hasn't experienced any
+-- Historic Moments." The same game's stand-in run parked on its turn 2 behind
+-- them. So on a CIVVIS seat's turn in a cover game these screens are told yes:
+-- they queue themselves (the proxy above keeps them drawn under the cover) and
+-- are closed as they were before the cover existed. On every other turn the
+-- game's own answer stands. `UI` is read with a dot everywhere in both scripts
+-- (no `UI:` call), so a table that answers this one question and reads every
+-- other name from the real one is the whole proxy.
+CivvisCoverQueue.ASKS = { HistoricMoments = true, BoostUnlockedPopup = true, EventPopup = true };
+CivvisCoverQueue.let = 0;
+function CivvisCoverQueue.installAsk()
+	if not CivvisCoverQueue.on() or not CivvisCoverQueue.ASKS[NAME] then return false, "off"; end
+	local real = UI;
+	local kind = type(real);
+	if kind ~= "table" and kind ~= "userdata" then return false, "no_ui"; end
+	local can = nil;
+	pcall(function() can = real.CanShowPopup; end);
+	if type(can) ~= "function" then return false, "no_can_show"; end
+	local function canShowPopup(...)
+		local ok, want = pcall(function()
+			return CivvisCoverQueue.wanted(NAME, Game.GetLocalPlayer());
+		end);
+		if ok and want then
+			CivvisCoverQueue.let = CivvisCoverQueue.let + 1;
+			return true;
+		end
+		return can(...);
+	end
+	local proxy = setmetatable({ CanShowPopup = canShowPopup }, {
+		__index = function(_, key) return real[key]; end,
+		__newindex = function(_, key, value) real[key] = value; end,
+	});
+	-- Used only if every other name reads through to the real one.
+	local through = false;
+	pcall(function() through = proxy.PlaySound == real.PlaySound; end);
+	if not through then return false, "proxy_refused"; end
+	local swapped = pcall(function() UI = proxy; end);
+	local current = nil;
+	pcall(function() current = UI; end);
+	if not swapped or current ~= proxy then
+		pcall(function() UI = real; end);
+		return false, "global_not_replaced";
+	end
+	return true, kind;
+end
 if CivvisCoverQueue.on() then
 	local ran, installed, how = pcall(CivvisCoverQueue.install);
 	report("cover_queue", string.format(',"installed":%s,"how":"%s"',
 		tostring(ran and installed == true), (tostring(ran and how or installed):gsub('["\\]', "'"))));
+	if CivvisCoverQueue.ASKS[NAME] then
+		ran, installed, how = pcall(CivvisCoverQueue.installAsk);
+		report("cover_queue_ask", string.format(',"installed":%s,"how":"%s"',
+			tostring(ran and installed == true), (tostring(ran and how or installed):gsub('["\\]', "'"))));
+	end
 end
 
 -- One screen is already replaced by a DLC, on a criterion true of every run
@@ -517,7 +590,20 @@ end
 -- The shipped screen, unchanged and unread. A context's id is the name of the
 -- script the game loads into it, so asking for that name asks for exactly the
 -- file this replacement stands in front of.
-if CHAINED[NAME] then pcall(function() include(CHAINED[NAME]); end); end
+-- ★ QUICK DEALS. The Workshop mod Quick Deals (2460661464, the owner's, on this
+-- Mac) replaces this same context at `<LoadOrder>99999</LoadOrder>`
+-- (QuickDeals.modinfo `qd_diplomacyactionview`), so it, not this file, was the
+-- leader screen in every hotseat game here (28 runs: `autoclose_armed` for
+-- DiplomacyDealView, never for DiplomacyActionView; Modding.log applies
+-- `qd_diplomacyactionview` after `CivvisControlAutoCloseDiplomacyActionView`).
+-- A hotseat install now sits above it (install.py `HOTSEAT_LOAD_ORDER`), and so
+-- loads it first where it is installed: its file includes the stock chain
+-- itself (diplomacyactionview_qd.lua:4-16, Expansion2 first) and keeps its own
+-- deal screen working (:28-57), which the shipped chain alone would drop.
+if NAME == "DiplomacyActionView" then pcall(function() include("diplomacyactionview_qd"); end); end
+if CHAINED[NAME] then
+	if type(QD_BASE_LateInitialize) ~= "function" then pcall(function() include(CHAINED[NAME]); end); end
+end
 if not haveScreen() then pcall(function() include(NAME); end); end
 
 -- ReplaceUIScript bypasses the expansion add-ons unless we chain them too.
@@ -543,6 +629,7 @@ if END_SCREENS[NAME] and Controls ~= nil and Controls.Movie ~= nil then
     if type(nativeMovieFinished) == "function" then
         Controls.Movie:SetMovieFinishedCallback(function()
             report("victory_movie_finished");
+            pcall(function() CivvisSeatDefeat.movie = false; end);
             nativeMovieFinished();
         end);
     end
@@ -552,6 +639,7 @@ if END_SCREENS[NAME] and Controls ~= nil and Controls.Movie ~= nil then
             nativeReplay(...);
             if Controls.MovieFill ~= nil and Controls.MovieFill:IsVisible() then
                 report("victory_movie_started");
+                pcall(function() CivvisSeatDefeat.movie = true; end);
             end
         end;
         if Controls.ReplayMovieButton ~= nil then
@@ -1345,6 +1433,17 @@ function CivvisHotseatScreen.namePerson()
 	end
 	CivvisHotseatScreen.personNamed = all;
 end
+-- The UI clock on the hand-over's records, `"ui"` in seconds: the clock the
+-- agent's `end_turn_wait.ui_now` and the cover's `waited` read, so
+-- `tools/hotseat_wait.py` can tell the hand-over and the press apart from the
+-- rest of a seat's opening (the mod's other clock, `Automation.GetTime`, ticks
+-- whole seconds). Empty where there is no such clock.
+function CivvisHotseatScreen.clock()
+	local ui = nil;
+	pcall(function() ui = UI.GetElapsedTime(); end);
+	if type(ui) ~= "number" or ui ~= ui or ui < 0 or ui > 1e12 then return ""; end
+	return string.format(',"ui":%.3f', ui);
+end
 function CivvisHotseatScreen.announce(phase)
 	pcall(CivvisHotseatScreen.namePerson);
 	local pid = CivvisHotseatScreen.localPlayer();
@@ -1352,7 +1451,8 @@ function CivvisHotseatScreen.announce(phase)
 		',"phase":"%s","player":%d,"turn":%d,"human":%s,"civvis":%s',
 		phase, pid, CivvisHotseatScreen.turn(),
 		tostring(CivvisHotseatScreen.listed(cfg.HotseatHumanSeats, pid)),
-		tostring(CivvisHotseatScreen.listed(cfg.HotseatSeats, pid))));
+		tostring(CivvisHotseatScreen.listed(cfg.HotseatSeats, pid)))
+		.. CivvisHotseatScreen.clock());
 end
 function CivvisHotseatScreen.save(pid, turn)
 	local every = tonumber(cfg.HotseatSaveEvery) or 0;
@@ -1409,7 +1509,8 @@ function CivvisHotseatScreen.press(pid, turn, via)
 	report("hotseat_start_turn", string.format(
 		',"player":%d,"turn":%d,"pressed":%s,"again":%s,"person":%s,"via":"%s"',
 		pid, turn, tostring(pressed), tostring(CivvisHotseatScreen.pressedFor == key),
-		tostring(CivvisHotseatScreen.listed(cfg.HotseatHumanSeats, pid)), tostring(via)));
+		tostring(CivvisHotseatScreen.listed(cfg.HotseatHumanSeats, pid)), tostring(via))
+		.. CivvisHotseatScreen.clock());
 	CivvisHotseatScreen.pressedFor = key;
 	return pressed;
 end
@@ -1424,6 +1525,72 @@ function CivvisHotseatScreen.paused(pid)
 	local paused = false;
 	pcall(function() paused = PlayerConfigurations[pid]:GetWantsPause() == true; end);
 	return paused;
+end
+-- How long the hand-over is up before its first press. 0.3 s lets it slide in
+-- for whoever watches; under the cover nobody does (it is hidden on its first
+-- frame, below), and the seat's whole turn waits on the press: the agent does
+-- nothing while the hand-over's pause stands (`CivvisSeat.mine`; in the live
+-- game hotseat-20261128T031456Z every seat's first record followed its
+-- `hotseat_start_turn` in Automation.log, 75 of 75). Six presses a round at
+-- five CIVVIS seats (theirs and the person's own) is 1.8 s of every wait.
+-- `HotseatFastTurns` (`tools/civ6_hotseat.py --fast-turns`, off unless asked)
+-- presses a covered hand-over on its first frame up. PlayerChange.lua pauses
+-- before it shows (`BuildTurnControls` :125 `SetPause(true)`, then
+-- `QueuePopup` :135) and its Start Turn is `OnOk` (:54), which unpauses
+-- (:57) and dequeues (:60), so the press finds the pause it lifts. An
+-- explicit `HotseatPressSeconds` still wins; a retry still waits 2 s.
+function CivvisHotseatScreen.firstPause(covered)
+	local set = tonumber(cfg.HotseatPressSeconds);
+	if set ~= nil then return set; end
+	if covered and cfg.HotseatFastTurns == true then return 0; end
+	return 0.3;
+end
+-- ★ REAL SECONDS, AND A PERSON'S TURN STARTED AT 1. The console's `timescale`
+-- (hotseat `--fast-animations`, `HotseatFastAnimations`; the agent's
+-- `CivvisClock.fastWant`) speeds this context's frame deltas up with the UI
+-- clock, so the press's 0.3 s and its 2 s retry count each delta divided by
+-- the scale the table shares (`ExposedMembers.CivvisTimeScale`; 1 when it is
+-- missing or nonsense, and outside hotseat). With the key, a person's Start
+-- Turn (theirs, or the test stub's that stands in for them) is pressed only
+-- once that scale reads 1: if it does not, every agent context is asked to
+-- put it back (`LuaEvents.CivvisFastAnimations("reset")`), and the press
+-- waits for it up to `SCALE_HOLD` real seconds, then goes ahead and says so
+-- (`hotseat_scale_unconfirmed`; `hotseat_scale_hold` when the wait began).
+CivvisHotseatScreen.SCALE_HOLD = 1.0;
+function CivvisHotseatScreen.scale()
+	if cfg.Hotseat ~= true then return 1; end
+	local s = nil;
+	pcall(function() s = tonumber(ExposedMembers.CivvisTimeScale); end);
+	if s == nil or s ~= s or s < 1 or s > 8 then return 1; end
+	return s;
+end
+function CivvisHotseatScreen.atOne()
+	local s = nil;
+	pcall(function() s = ExposedMembers.CivvisTimeScale; end);
+	return s == nil or tonumber(s) == 1;
+end
+-- Whether `pid`'s press may go now, as far as the scale is concerned.
+function CivvisHotseatScreen.scaleReady(pid, key, step)
+	local s = CivvisHotseatScreen;
+	if cfg.Hotseat ~= true or tonumber(cfg.HotseatFastAnimations) == nil
+			or not (s.listed(cfg.HotseatHumanSeats, pid) or s.listed(cfg.HotseatStubSeats, pid)) then
+		return true;
+	end
+	if s.atOne() then return true; end
+	pcall(function() LuaEvents.CivvisFastAnimations("reset", "person_handover"); end);
+	if s.atOne() then return true; end
+	if s.scaleHeldFor ~= key then
+		s.scaleHeldFor, s.scaleHeld = key, 0;
+		report("hotseat_scale_hold", string.format(',"player":%d,"turn":%d,"scale":"%s"',
+			pid, s.turn(), tostring(ExposedMembers and ExposedMembers.CivvisTimeScale)));
+		return false;
+	end
+	s.scaleHeld = s.scaleHeld + step;
+	if s.scaleHeld < s.SCALE_HOLD then return false; end
+	s.scaleHeldFor = nil;
+	report("hotseat_scale_unconfirmed", string.format(',"player":%d,"turn":%d,"held":%.2f',
+		pid, s.turn(), s.scaleHeld));
+	return true;
 end
 -- One press per seat and turn, after the screen has been up a moment (its
 -- own slide-in) and retried every two seconds while it stays up. Over the
@@ -1457,11 +1624,16 @@ function CivvisHotseatScreen.frame(fDTime)
 		CivvisHotseatScreen.waited = 0;
 		return;
 	end
-	CivvisHotseatScreen.waited = CivvisHotseatScreen.waited + (tonumber(fDTime) or 0);
-	local pause = CivvisHotseatScreen.pressedFor == key and 2.0
-		or (tonumber(cfg.HotseatPressSeconds) or 0.3);
+	local step = (tonumber(fDTime) or 0) / CivvisHotseatScreen.scale();
+	CivvisHotseatScreen.waited = CivvisHotseatScreen.waited + step;
+	-- (A handed-back turn's hand-over in the diagnostic `press` reaction is
+	-- pressed as a first one, see `onBuild`.)
+	local pause = (CivvisHotseatScreen.pressedFor == key and CivvisHotseatScreen.pressAgain ~= key) and 2.0
+		or CivvisHotseatScreen.firstPause(covered);
 	if CivvisHotseatScreen.waited < pause then return; end
+	if not CivvisHotseatScreen.scaleReady(pid, key, step) then return; end
 	CivvisHotseatScreen.waited = 0;
+	CivvisHotseatScreen.pressAgain = nil;
 	CivvisHotseatScreen.press(pid, turn, "dialog");
 end
 -- The cover's backstop (CivvisHotseatCover.lua, `nudge`): the seat now
@@ -1481,15 +1653,122 @@ function CivvisHotseatScreen.fromCover(pid, turn)
 	pcall(function() active = Players[pid]:IsTurnActive() == true; end);
 	pcall(function() held = ExposedMembers.CivvisOperatorHold == true; end);
 	if not paused or not active or held then return false; end
-	return CivvisHotseatScreen.press(pid, CivvisHotseatScreen.turn(), "cover");
+	-- Never a second press of a turn handed back (see `onBuild`).
+	local turn = CivvisHotseatScreen.turn();
+	if CivvisHotseatScreen.returned == pid .. ":" .. turn and CivvisHotseatScreen.reaction() == "safe" then
+		return false;
+	end
+	return CivvisHotseatScreen.press(pid, turn, "cover");
+end
+-- ★★★ A TURN THE ENGINE HANDS BACK IS NOT HANDED OVER A SECOND TIME.
+-- The engine gives a seat its turn back by itself when, at the turn complete,
+-- a unit's walk ends short with movement left (net_message_debug.log,
+-- live-6p-20261128T0819Zg turn 6: `Player 0 Unit 262146 has movement
+-- remaining after completing automation.  Attempting to turn active
+-- player.`, `AppRequestTurnUnready: Player 0`), as single player gives the
+-- turn back to a unit needing orders. In hotseat that seat's turn
+-- then BEGINS AGAIN: `LocalPlayerTurnEnd` and `LocalPlayerTurnBegin` for the
+-- same seat and turn with no other seat's begin between (the same frame in
+-- the stand-in's game; 94 ms and 164 ms apart in the owner's games
+-- hotseat-20261128T062253Z turn 18 and hotseat-20261128T045523Z turn 33).
+-- PlayerChange.lua shows the hand-over for it as for a new seat
+-- (OnLocalPlayerTurnBegin :83-91 -> BuildTurnControls :121-140,
+-- `SetPause(true)` :125, the game really pausing: `GameCore SEND:
+-- GamePaused: gamePaused=1`), this screen took it for a retry of a press
+-- already made (2 s), the cover's backstop pressed it at 1.5 s (`again:true`,
+-- `via:"cover"`), and Civ VI died: in all three games of the night that had
+-- one, and the stand-in's report puts the crash 0.1 s after that press.
+-- So in a hotseat game a turn handed back is not handed over again
+-- (`HotseatReturnedTurn`, a diagnostic for crash check games only, else
+-- "safe"): the shipped `BuildTurnControls` is not called for it, the game is
+-- not paused, and the "please wait" screen its end of turn raised
+-- (OnLocalPlayerTurnEnd :93-106) is closed at once the way its Start Turn
+-- closes it (`OnOk` :54-64: resume the effects, `SetPause(false)` (a no-op,
+-- nothing is paused), `PlayerChange_Close`, dequeue). The seat's turn simply
+-- goes on; the cover lifts for a person's (CivvisHotseatCover.lua) and the
+-- seat's agent settles its units before ending it again
+-- (CivvisControlAgent.lua `CivvisQueue.settleReturned`, told through
+-- `ExposedMembers.CivvisTurnReturned`). `legacy` keeps the old hand-over;
+-- `press` keeps the pause and presses it as a first press, on its first frame.
+CivvisHotseatScreen.ended, CivvisHotseatScreen.returned = nil, nil;
+function CivvisHotseatScreen.reaction()
+	local mode = cfg.HotseatReturnedTurn;
+	if mode == "legacy" or mode == "press" then return mode; end
+	return "safe";
+end
+-- The turn events, as they come: the seat and turn of the last end, until a
+-- different seat's or turn's begin.
+function CivvisHotseatScreen.noteTurn(phase)
+	local s = CivvisHotseatScreen;
+	local key = s.localPlayer() .. ":" .. s.turn();
+	if phase == "end" then
+		s.ended = key;
+	elseif s.ended ~= key then
+		s.ended = nil;
+	end
+end
+-- In place of the shipped `BuildTurnControls` (see `wrapBuild`): true when it
+-- handled a turn handed back, so the shipped hand-over is not built.
+function CivvisHotseatScreen.onBuild()
+	local s = CivvisHotseatScreen;
+	if cfg.Hotseat ~= true then return false; end
+	-- `RequireHarness` with no live harness: the shipped hand-over, as ever.
+	if cfg.RequireHarness == true and not CivvisHarness.live() then return false; end
+	local pid, turn = s.localPlayer(), s.turn();
+	local key = pid .. ":" .. turn;
+	if s.ended ~= key then return false; end
+	s.ended = nil;
+	s.returned = key;
+	local count = 1;
+	pcall(function()
+		local back = ExposedMembers.CivvisTurnReturned;
+		if type(back) == "table" and back.player == pid and back.turn == turn then
+			count = (tonumber(back.n) or 0) + 1;
+		end
+		ExposedMembers.CivvisTurnReturned = { player = pid, turn = turn, n = count };
+	end);
+	local mode = s.reaction();
+	local closed = false;
+	if mode == "safe" then
+		closed = type(OnOk) == "function" and pcall(OnOk) == true;
+	elseif mode == "press" then
+		s.pressAgain, s.waited = key, 0;
+	end
+	report("hotseat_turn_returned", string.format(
+		',"player":%d,"turn":%d,"returned":%d,"reaction":"%s","closed":%s,"pressed_before":%s,"person":%s',
+		pid, turn, count, mode, tostring(closed), tostring(s.pressedFor == key),
+		tostring(s.listed(cfg.HotseatHumanSeats, pid))) .. s.clock());
+	return mode == "safe" and closed;
+end
+-- PlayerChange.lua's `OnLocalPlayerTurnBegin` (:89) and `OnLoadScreenClose`
+-- (:150, through it) call the global `BuildTurnControls` by name, so it is
+-- replaced here, in this context only, and calls the shipped one for every
+-- turn that is not handed back. Hotseat only (the PlayerChange context is
+-- installed for nothing else).
+function CivvisHotseatScreen.wrapBuild()
+	local stock = BuildTurnControls;
+	if cfg.Hotseat ~= true or type(stock) ~= "function" then return false; end
+	BuildTurnControls = function(...)
+		local ok, handled = pcall(CivvisHotseatScreen.onBuild);
+		if ok and handled then return; end
+		return stock(...);
+	end;
+	return true;
 end
 function CivvisHotseatScreen.arm()
 	pcall(function()
-		Events.LocalPlayerTurnBegin.Add(function() CivvisHotseatScreen.announce("begin"); end);
+		Events.LocalPlayerTurnBegin.Add(function()
+			CivvisHotseatScreen.announce("begin");
+			pcall(CivvisHotseatScreen.noteTurn, "begin");
+		end);
 	end);
 	pcall(function()
-		Events.LocalPlayerTurnEnd.Add(function() CivvisHotseatScreen.announce("end"); end);
+		Events.LocalPlayerTurnEnd.Add(function()
+			CivvisHotseatScreen.announce("end");
+			pcall(CivvisHotseatScreen.noteTurn, "end");
+		end);
 	end);
+	pcall(CivvisHotseatScreen.wrapBuild);
 	if cfg.HotseatCover == true then
 		pcall(function()
 			LuaEvents.CivvisHotseatStartTurn.Add(function(pid, turn)
@@ -1502,6 +1781,57 @@ function CivvisHotseatScreen.arm()
 	report("hotseat_armed", string.format(',"start_turn":%s', tostring(type(OnOk) == "function")));
 end
 
+-- ★★ A CIVVIS SEAT'S DEFEAT DOES NOT HOLD THE GAME (EndGameMenu, hotseat).
+-- In hotseat the end screen shows ANY human seat's defeat to whoever's turn it
+-- is (EndGameMenu.lua:1012-1013 `or (GameConfiguration.IsHotseat() and
+-- defeatPlayer ~= nil and defeatPlayer:IsHuman())`) and holds the game's
+-- events until it is closed (:1024 `UI.SetPauseEventID( eventID )`). Every
+-- CIVVIS seat is a human seat to the engine, so a CIVVIS seat's defeat on
+-- another CIVVIS seat's turn stood with nobody to press it: gated check game
+-- crash-p4-fa (2026-11-28), seat 1 (Pericles, no city by turn 10) eliminated
+-- on seat 5's turn, the screen up five minutes, the cover kept under it
+-- (CivvisHotseatCover.lua `keptUnder`), the game stopped. In a person's game
+-- the person saw it over the cover and the game waited on their click, with
+-- Main Menu beside the button that plays on. So on a turn that is not a
+-- person's (`personTurn`), a CIVVIS seat's defeat screen is closed the way its
+-- own Next Player closes it (:304-318 `OnNextPlayer`: "the screen will simply
+-- pop and the current turn active player can keep playing"; an end of turn
+-- only for a viewer who is the local, turn-active player), once the defeat
+-- movie has finished and `HotseatDefeatSeconds` (8) of real time have passed,
+-- long enough for a person watching to read it. Never for a person's defeat,
+-- on a person's turn, or after a victory (the harness's to close).
+CivvisSeatDefeat = { defeated = nil, up = 0, over = false, movie = nil, MOVIE_CAP = 40 };
+function CivvisSeatDefeat.onDefeat(player)
+	local s = CivvisSeatDefeat;
+	s.defeated, s.up = tonumber(player), 0;
+end
+function CivvisSeatDefeat.tick(realDT)
+	local s = CivvisSeatDefeat;
+	if cfg.Hotseat ~= true or s.over or s.defeated == nil then return false; end
+	if cfg.RequireHarness == true and not CivvisHarness.live() then return false; end
+	local h = CivvisHotseatScreen;
+	-- `HotseatSeats` lists the CIVVIS seats only: a person's defeat is never one.
+	if not h.listed(cfg.HotseatSeats, s.defeated) or h.personTurn() then
+		return false;
+	end
+	s.up = s.up + (tonumber(realDT) or 0);
+	if s.movie == true and s.up < s.MOVIE_CAP then return false; end
+	if s.up < (tonumber(cfg.HotseatDefeatSeconds) or 8) then return false; end
+	local defeated = s.defeated;
+	s.defeated, s.up, s.movie = nil, 0, nil;
+	local closed = type(OnNextPlayer) == "function" and pcall(OnNextPlayer) == true;
+	report("hotseat_defeat_closed", string.format(',"defeated":%d,"player":%d,"turn":%d,"closed":%s',
+		defeated, h.localPlayer(), h.turn(), tostring(closed)) .. h.clock());
+	return closed;
+end
+function CivvisSeatDefeat.arm()
+	pcall(function() Events.PlayerDefeat.Add(CivvisSeatDefeat.onDefeat); end);
+	pcall(function() Events.TeamVictory.Add(function() CivvisSeatDefeat.over = true; end); end);
+	pcall(function()
+		LuaEvents.EndGameMenu_OneMoreTurn.Add(function() CivvisSeatDefeat.over = false; end);
+	end);
+end
+
 if NAME == "PlayerChange" then
 	CivvisHotseatScreen.arm();
 elseif not haveScreen() then
@@ -1511,6 +1841,7 @@ elseif not haveScreen() then
 	-- reads as a quiet game rather than a game missing a screen.
 	report("autoclose_unarmed");
 else
+	if END_SCREENS[NAME] and cfg.Hotseat == true then CivvisSeatDefeat.arm(); end
 	-- A popup context is hidden except while its popup is up, which is how the
 	-- shipped code itself tests for showing (ExclusivePopupManager checks
 	-- IsHidden before it unlocks). Watching that rather than a show handler
@@ -1901,7 +2232,12 @@ else
 			dealForceClose = false;
 			return;
 		end
-		if END_SCREENS[NAME] then return; end -- the harness owns native victory playback
+		if END_SCREENS[NAME] then
+			-- A CIVVIS seat's defeat shown on a CIVVIS turn is not left standing
+			-- (`CivvisSeatDefeat`); a victory stays the harness's.
+			pcall(CivvisSeatDefeat.tick, realDT);
+			return;
+		end -- the harness owns native victory playback
 		-- A leader screen can hide TopPanel while its own UI clock continues.
 		-- Use the same guarded agent wakeup here; keep deal holds and native
 		-- close handling below intact. One long frame produces only one pulse.
@@ -2168,4 +2504,102 @@ else
 
 	ContextPtr:SetUpdate(tick);
 	report("autoclose_armed", string.format(',"seconds":%.2f', SECONDS));
+end
+
+-- ★★ A CIVVIS SEAT'S ERA SCORE IS NOT LEFT FOR THE PERSON'S TURN. Owner,
+-- 2026-11-28, while playing: "make sure we do not get the era score updates
+-- from the last player when we start our turn". The screens below come up on
+-- a CIVVIS seat's turn (drawn under the cover, `CivvisCoverQueue.install`) and
+-- each closes itself at that seat's end of turn in hotseat:
+--   HistoricMoments.lua:533-538   OnLocalPlayerTurnEnd: if GameConfiguration.IsHotseat() and
+--                                     ContextPtr:IsVisible() then Close();
+--   TechCivicCompletedPopup.lua:398-402, BoostUnlockedPopup.lua:340-344, the same.
+-- One raised after it, in the rollover while the last CIVVIS seat is still
+-- the local player, or one its own close did not take (`Close` asks
+-- `ContextPtr:IsVisible()`, HistoricMoments.lua:446-447), is still in the popup
+-- queue when the person's turn begins, and opens for them as the cover lifts:
+-- a CIVVIS seat's timeline and era score (`ShowNewTimelineMoment` titles it
+-- for whoever is local, :128-135). In the owner's games the Historic Moments
+-- context was up 0.5-1.6 s into the person's turn after a CIVVIS seat's moment
+-- late in the round (hotseat-20261128T045523Z turns 16, 26, 29;
+-- hotseat-20261128T062253Z turn 3: `ui_heartbeat` "up":true), and this closer
+-- reported no close under the cover in either game. So in a cover game, as
+-- the person's turn begins (`Events.LocalPlayerTurnBegin`, under the cover:
+-- the hand-over is pressed after it), a screen of these still up or queued that
+-- a CIVVIS seat's turn queued (`CivvisCoverQueue.owner`) is closed with the
+-- shipped lines of its own close; one the person's turn queued is theirs.
+-- Late arrivals: each script ignores another player's event (HistoricMoments
+-- .lua:139, BoostUnlockedPopup.lua:267/:288); a moment kept in Historic
+-- Moments' own list for another player (`popupData.playerID`, :147) is dropped
+-- if it would open on the person's turn.
+CivvisCoverQueue.LEFT = { HistoricMoments = true, EraReviewPopup = true,
+	BoostUnlockedPopup = true, TechCivicCompletedPopup = true };
+CivvisCoverQueue.left = 0;
+function CivvisCoverQueue.person(pid)
+	return CivvisCoverQueue.listed(cfg.HotseatHumanSeats, pid);
+end
+function CivvisCoverQueue.civvis(pid)
+	return CivvisCoverQueue.listed(cfg.HotseatSeats, pid) and not CivvisCoverQueue.person(pid);
+end
+-- Each screen's own close, as shipped, less what needs it on screen first.
+function CivvisCoverQueue.closeLeft()
+	if NAME == "HistoricMoments" then
+		-- HistoricMoments.lua:446-452, without `if ContextPtr:IsVisible()` and the sound.
+		UIManager:DequeuePopup(ContextPtr);
+		LuaEvents.HistoricMoments_Closed();
+	elseif NAME == "TechCivicCompletedPopup" then
+		Close();          -- :303-308, which also drops its queued data
+	elseif NAME == "BoostUnlockedPopup" then
+		-- :313-319, and the boosts it kept in its own list, unshown (`ShowBoost` stands down).
+		CivvisCoverQueue.dropping = true;
+		pcall(OnClose);
+		if type(ShowNextQueuedPopup) == "function" then
+			for _ = 1, 16 do pcall(ShowNextQueuedPopup); end
+		end
+		CivvisCoverQueue.dropping = false;
+	elseif NAME == "EraReviewPopup" then
+		OnClose();        -- :241-243 (not Continue, which raises a dedication for whoever is local)
+	end
+end
+function CivvisCoverQueue.leftBehind()
+	local c = CivvisCoverQueue;
+	local pid = Game.GetLocalPlayer();
+	local owner = tonumber(c.owner);
+	if not c.person(pid) or owner == nil or owner == pid or not c.civvis(owner) then return false; end
+	local up = false;
+	pcall(function() up = ContextPtr:IsHidden() == false; end);
+	if not up then pcall(function() up = UIManager:IsInPopupQueue(ContextPtr) == true; end); end
+	if not up then return false; end
+	local closed = pcall(c.closeLeft);
+	c.left = c.left + 1;
+	report("hotseat_cover_left", string.format(',"owner":%d,"player":%d,"closed":%s',
+		owner, tonumber(pid) or -1, tostring(closed)));
+	return closed;
+end
+if CivvisCoverQueue.on() and CivvisCoverQueue.LEFT[NAME] then
+	pcall(function()
+		Events.LocalPlayerTurnBegin.Add(function() pcall(CivvisCoverQueue.leftBehind); end);
+	end);
+	if NAME == "HistoricMoments" and type(ShowNewTimelineMoment) == "function" then
+		local shown = ShowNewTimelineMoment;
+		ShowNewTimelineMoment = function(popupData, ...)
+			local owner = type(popupData) == "table" and tonumber(popupData.playerID) or nil;
+			local pid = nil;
+			pcall(function() pid = Game.GetLocalPlayer(); end);
+			if owner ~= nil and owner ~= pid and CivvisCoverQueue.person(pid) then
+				report("hotseat_cover_left", string.format(',"owner":%d,"player":%d,"dropped":true',
+					owner, tonumber(pid) or -1));
+				return;
+			end
+			if owner ~= nil then CivvisCoverQueue.owner = owner; end
+			return shown(popupData, ...);
+		end;
+	end
+	if NAME == "BoostUnlockedPopup" and type(ShowBoost) == "function" then
+		local boost = ShowBoost;
+		ShowBoost = function(...)
+			if CivvisCoverQueue.dropping then return; end
+			return boost(...);
+		end;
+	end
 end

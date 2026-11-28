@@ -2789,6 +2789,8 @@ const CITY_KEYS: &[&str] = &[
     "food_favored",
     "food_disfavored",
     "food_focus_managed",
+    "production_favored",
+    "production_focus_managed",
     "yield_sources",
     "center_yields",
     "incoming_routes",
@@ -2901,6 +2903,8 @@ const RIVAL_KEYS: &[&str] = &[
     "at_war",
     // Its wars with other majors (#4452), read as `Game::observed_rival_wars`.
     "at_war_with",
+    // Hotseat: a person plays it, read as `Game::observed_person_rivals`.
+    "person",
     "techs",
     "civics",
     "cities",
@@ -3042,6 +3046,9 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         // if a new StateSnapshot field is missing here — this list is a second
         // copy of the struct's names and nothing keeps them in step automatically.
         "envoys_free",
+        // The hotseat deal board (`StateSnapshot::deals`), read by the trade
+        // decider, not mirrored onto the game.
+        "deals",
     ];
     const CITY: &[&str] = CITY_KEYS;
     const DISTRICT: &[&str] = &[
@@ -7494,8 +7501,11 @@ fn step_host_envoys(ctx: &mut HostStepCtx<'_>) {
 }
 
 /// Who each met rival is fighting besides us. See [`apply_rival_wars`].
+/// And, on a hotseat board, which of them a person plays: see
+/// [`apply_person_rivals`].
 fn step_rival_wars(ctx: &mut HostStepCtx<'_>) {
     apply_rival_wars(ctx.game, ctx.state, ctx.seat_of_host);
+    apply_person_rivals(ctx.game, ctx.state, ctx.seat_of_host);
 }
 
 fn step_host_war_types(ctx: &mut HostStepCtx<'_>) {

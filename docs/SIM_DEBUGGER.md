@@ -2165,6 +2165,19 @@ and the page was next drawn (once a frame at most): measured on /test with
 two worlds, a world's map was a turn ahead of the count in one look in seven,
 and a turn the page was not drawn on was never written at all.
 
+Every turn is painted at least once (operator 2026-11-27: "doc strange
+should show 1 frame from every turn at least. skipping 2-3 now"). A world
+draws the turn it is shown at once (`render`), but a world already holding
+its next turn can be shown that one in the same frame, and a turn drawn over
+before the browser paints is never seen. So once every world stands on a
+turn, the next is asked for at once but shown only after a frame has been
+painted (`strangeAwaitPaint`, `strangePainted`): the frame asked for is
+painted with every world on the turn, and the next is shown in a task after
+it, so not even its count is painted early. A hidden window paints nothing
+and waits for nothing. Measured on /test, ten worlds under Send it: before
+#5984 a world's painted map went up two, three or four turns at a time;
+after it and this, one, on every world (1,597 steps in 40 s), and as fast.
+
 ### Send it
 
 Operator 2026-11-26: "add a button to the left side top half but the bottom
@@ -2489,6 +2502,7 @@ Over the map stands a board:
 | --- | --- |
 | Columns | The top rated player strategies the page offers (`RULES.strategies` by Elo; with nothing rated, `STRANGE_RIVALS`' order), as many as **Columns** says (3, 4, 6 or 8; 6 at first), named by a letter in an order drawn afresh at every deal. **Names** shows which strategy each is. |
 | What a column is | Its strategy seated on the open turn of a copy of the world (`POST /forks`, the copies Autosearch plays on), and played the turns of a pick (**Turns a pick**: 5, 10, 20, 25 or 50; 10 at first). |
+| Same worlds | Columns whose strategies played those turns to the same world (the same `world_print` on the same turn, as Doctor Strange tells its panes apart) are one column, named by all their letters (`B=D`) in the place of the first, its head saying so on hover (operator 2026-11-28: "civvis moneyball we can merge identical states"). Their strategies part after the pick, so **Game ends** gives each one's end unless they agree, and **Pick** plays the first of them. |
 | Rows | How the seat stands at the end of those turns (`obs::standing`): Score, Cities, Population, Military strength, Food, Happiness, Housing, Production, Science, Culture and Gold at first; Faith, Food surplus, Loyalty, Techs, Civics and Tourism besides. **Stats** chooses them. Each cell has its change since now beside it, and the left column is the seat now. |
 | The best of a row | Lit green, where the columns differ. |
 | Sorting | A row's name sorts the columns by it, the most first; again, back to the order drawn. |

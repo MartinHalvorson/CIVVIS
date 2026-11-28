@@ -1,0 +1,66 @@
+# Genes armed for a hotseat game a person plays, on top of the live ladder's
+# list (deploy/live-force-on.txt). Read only by tools/civ6_hotseat.py
+# (`hotseat_treatments`) with `--genome live`, the default; never by the ladder.
+# One tag a line; `#` starts a note. A tag the seats' decider does not know is
+# dropped at the start of the game and said in hotseat.log, so add one only
+# once its PR is merged. `--genome stock` plays none of this.
+# Why each is here: ~/civvis-civ6-runs/hotseat/findings/for-launcher.md
+# (2026-11-28, the gameplay lanes' recommendations). None seen in a live game.
+
+# No seat built a Builder by turn 16 while holding 80-117 Gold (gameplay-report item 3).
+gold-buys-the-opening-builder
+# Our civilians are kept from the person's soldiers at any war state: holy's Settler was
+# taken by a Scout and a surprise war at turn 12 (hotseat-gated; #6031).
+person-units-threaten-civilians
+# ...and that Settler was never struck for or taken back (holy, turns 12-16; #6022).
+taken-settler-is-retaken
+# The Science seat had no Writing by turn 16 (moonshot researched Sailing at turn 12; #6023).
+science-seat-writes-first
+# Two of p2's three soldiers stood stacked in Krakow, every hold refused, the turn ended
+# by force, turns 15-16 (for-gameplay.md G1; #6020).
+stacked-soldiers-step-apart
+# A delegation, deal or Trader route refused in frame 0 was sent again in the next frame,
+# one more round trip inside the person's wait each time (for-gameplay.md G2; #6024).
+asks-go-once-a-turn
+# A surprise war at even strength left the seat in its peacetime posture: a new Settler
+# sent toward the declarer with 77-85 Gold idle (holy, turn 16; #6035).
+fresh-war-holds-the-home
+# A friendship ask a seat refused was sent again every turn (105 offers in one self-play
+# duel); at a hotseat table nobody answers during another seat's turn (#6029).
+refused-friendship-waits
+# A party that sat beside a barbarian camp declining every blow for turns (siege, turns
+# 9-16) goes home and the sites beside the camp lose value. A trial: watch its journal
+# lines in the first armed game (#6026).
+camp-stall-goes-home
+# A seat with no city founds where its first Settler stands once a raider is in reach (seen
+# or remembered), after three turns, or rather than walk more than two: jack's Settler fled
+# a barbarian Scout from its own site turns 3-8, was taken beside a camp on turn 10 and the
+# seat was eliminated with no city (crash-p4-fa p1; #6078). Also what stops a person's Scout
+# parked beside the first Settler (person-units-threaten-civilians) from chasing it off.
+capital-founds-before-it-flees
+# A deal another seat or the person proposes to a CIVVIS seat is answered on that seat's next
+# turn by its own price: accept, counter or refuse. Seen working in gated check games
+# trade-live-3..7 (accepted deals moved Gold, luxuries, Horses and per-turn payments on both
+# boards next turn); needs the mod of #6079 (#6049).
+own-price-answers-the-deal
+# A CIVVIS seat proposes the one deal a turn it gains most from, to the person at most once
+# every 10 turns per seat and one seat per window across the table (#6077), and asks a human
+# seat no friendship, delegation or alliance session it cannot answer (#6054).
+own-price-proposes-the-deal
+# A seat that draws Kupe sailed fifteen turns with version two and never landed: its goal
+# was re-picked every step round a point east of the map's middle, and it turned west two
+# plots from Coast it had seen beside land (fast1-A-0802Z p1). Version three holds one line,
+# sails for Coast and for land once seen, and keeps version two's escort; it replaces
+# founding-voyage-2 here (one version of the family only; #6034, #6090).
+founding-voyage-3
+# A cityless seat's only Warrior explored 3 to 9 plots from its first Settler on turns 2-10
+# while the Escort row said it would hold, and the seat was eliminated (crash-p4-fa p1); 42 of
+# the night's 201 CIVVIS seat-games had it more than two plots off. The soldier nearest the
+# first Settler stays on or beside it, and a lone soldier then holds the one city (#6091).
+opening-escort-stays-with-the-settler
+# A FORTIFY sent behind the same unit's move took once in 1,282 tonight (371 of 397 for a unit
+# standing still did); after three such failures a unit's every FORTIFY was withheld for ten
+# turns, and one left operation held confirm-deals-1210Z p1's queue on turn 14. The order
+# channel drops a FORTIFY for a unit that moved this turn; it fortifies standing still on a
+# later turn (#6092).
+fortify-waits-a-turn

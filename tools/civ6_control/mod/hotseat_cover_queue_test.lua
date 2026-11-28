@@ -273,6 +273,93 @@ do
 	assert(select(2, none.CivvisCoverQueue.install()) == "no_uimanager")
 end
 
+-- 2b. The screens that ask first are let up on a CIVVIS seat's turn. ---------
+-- HistoricMoments.lua:163 and BoostUnlockedPopup.lua:257 ask `UI.CanShowPopup`
+-- and, told no, keep the announcement for later: under the cover that was the
+-- person's next turn (five seats' first moments at once, 2026-11-27).
+assert(closer:find("pcall(CivvisCoverQueue.installAsk)", 1, true)
+	< closer:find("if not haveScreen() then pcall(function() include(NAME); end); end", 1, true),
+	"the answer is in place before the shipped screen is loaded")
+local function fakeUI(answer)
+	local real = { asked = {}, sounds = {}, Version = 7 }
+	function real.CanShowPopup(priority)
+		real.asked[#real.asked + 1] = priority
+		return answer
+	end
+	function real.PlaySound(name) real.sounds[#real.sounds + 1] = name end
+	return real
+end
+local function askEnv(config, name, ui, extra)
+	local env = queueEnv(config, name, fakeManager())
+	env.UI = ui
+	for k, v in pairs(extra or {}) do env[k] = v end
+	return env
+end
+for _, name in ipairs({ "HistoricMoments", "BoostUnlockedPopup" }) do
+	for _, answer in ipairs({ false, true }) do
+		local ui = fakeUI(answer)
+		local env = askEnv(coverGame, name, ui)
+		local ok, how = env.CivvisCoverQueue.installAsk()
+		assert(ok == true and how == "table" and env.UI ~= ui, name .. ": " .. tostring(how))
+		-- A CIVVIS seat's turn: yes, whatever the game says (the cover is why it says no).
+		localPlayer = 1
+		assert(env.UI.CanShowPopup(30) == true and #ui.asked == 0, name)
+		localPlayer = 2
+		assert(env.UI.CanShowPopup(30) == true and env.CivvisCoverQueue.let == 2)
+		-- The person's turn: the game's own answer, asked with what was passed.
+		localPlayer = 0
+		assert(env.UI.CanShowPopup(30) == answer and #ui.asked == 1 and ui.asked[1] == 30,
+			name .. ": the person's turn is the game's to answer")
+		assert(env.CivvisCoverQueue.let == 2)
+		-- Every other name is the real one's.
+		env.UI.PlaySound("Pride_Moment")
+		assert(ui.sounds[1] == "Pride_Moment" and env.UI.Version == 7)
+		env.UI.Flag = true
+		assert(ui.Flag == true, "writes go through")
+	end
+end
+localPlayer = 1
+-- No other screen's `UI` is touched, and none without the cover and its queue.
+for _, case in ipairs({
+	{ coverGame, "TechCivicCompletedPopup" }, { coverGame, "WonderBuiltPopup" },
+	{ coverGame, "PlayerChange" }, { coverGame, "EndGameMenu" },
+	{ with({ HotseatCover = false }), "HistoricMoments" },
+	{ with({ HotseatCover = true, HotseatCoverQueue = false }), "BoostUnlockedPopup" },
+	{ {}, "HistoricMoments" },
+}) do
+	local ui = fakeUI(false)
+	local env = askEnv(case[1], case[2], ui)
+	local ok, why = env.CivvisCoverQueue.installAsk()
+	assert(ok == false and why == "off" and env.UI == ui, case[2])
+	assert(env.UI.CanShowPopup(30) == false)
+end
+-- The person-facing install: yes only while its harness is live and the seat is CIVVIS's.
+do
+	local live = false
+	local gated = with({ HotseatCover = true, HotseatSeats = { 1, 2 }, RequireHarness = true })
+	local ui = fakeUI(false)
+	local env = askEnv(gated, "HistoricMoments", ui, { CivvisHarness = {
+		dormant = function() return false end,
+		mine = function(pid) return live and pid ~= 0 end } })
+	assert(env.CivvisCoverQueue.installAsk() == true)
+	localPlayer = 1
+	assert(env.UI.CanShowPopup(30) == false, "no live harness: the seat is a person's, as shipped")
+	live = true
+	assert(env.UI.CanShowPopup(30) == true)
+	localPlayer = 0
+	assert(env.UI.CanShowPopup(30) == false)
+end
+-- Fail open: a game whose `UI` has no such question, or no `UI`, is left alone.
+do
+	local bare = { PlaySound = function() end }
+	local env = askEnv(coverGame, "HistoricMoments", bare)
+	local ok, why = env.CivvisCoverQueue.installAsk()
+	assert(ok == false and why == "no_can_show" and env.UI == bare)
+	local none = askEnv(coverGame, "HistoricMoments", nil)
+	assert(select(2, none.CivvisCoverQueue.installAsk()) == "no_ui")
+end
+localPlayer = 0
+
 -- 3. The card that parked run cover-live-6: the whole closer, loaded as the
 -- HistoricMoments context (as popup_retry_test.lua loads it), on seat 0's turn.
 local function card(config)
@@ -306,5 +393,115 @@ person.HotseatStubSeats = {}
 local personCard = card(person)
 for _ = 1, 400 do personCard.tick(0.25) end
 assert(personCard.closes == 0 and not personCard.hidden, "a real person's card is theirs to close")
+
+-- 4. The scenarios' event popup (install.py HOTSEAT_EVENT_POPUP): the whole
+-- closer loaded as the EventPopup context over a model of the shipped script,
+-- Base/Assets/UI/Popups/EventPopup.lua:
+--   :35    if (kPopupData.ForPlayer ~= nil and kPopupData.ForPlayer ~= playerID) then return; end
+--   :41-46 shown at once if none is up, else kept in its own list (m_kQueuedPopups)
+--   :175   UIManager:QueuePopup(ContextPtr, PopupPriority.Medium);
+--   :253-256 OnClose: UIManager:DequeuePopup(ContextPtr); ShowNextQueuedPopup();
+--   :303-306 OnUIIdle: if UI.CanShowPopup(PopupPriority.Medium) then ShowNextQueuedPopup(); end
+-- Under the cover a queued popup is held hidden unless it is AlwaysVisibleInQueue,
+-- and the cover is a higher popup, so `UI.CanShowPopup` says no.
+local function eventPopup(config, pid)
+	local h = { hidden = true, inQueue = false, covered = pid ~= 0, visible = {}, shown = {}, logs = {} }
+	local env = setmetatable({ CivvisControlConfig = config, ExposedMembers = {} }, { __index = _G })
+	local manager = {}
+	function manager:QueuePopup(context, priority, params)
+		local always = type(params) == "table" and params.AlwaysVisibleInQueue == true
+		h.visible[#h.visible + 1] = always
+		h.inQueue = true
+		h.hidden = h.covered and not always
+	end
+	function manager:DequeuePopup() h.inQueue, h.hidden = false, true end
+	function manager:IsInPopupQueue() return h.inQueue end
+	env.UIManager = manager
+	env.UI = { CanShowPopup = function() return not h.covered end, PlaySound = function() end }
+	-- The model runs in the context's own environment, as the shipped script
+	-- would: `UIManager`, `UI`, `Game` and `ContextPtr` are read when called.
+	env.include = function(name)
+		if name ~= "EventPopup" then return end
+		local model = assert(loadstring([[
+			local waiting, queued = false, {}
+			function ShowCompletedPopup(data)
+				h.shown[#h.shown + 1] = data.EventKey
+				UIManager:QueuePopup(ContextPtr, 30)
+				waiting = true
+			end
+			function ShowNextQueuedPopup()
+				for i, entry in ipairs(queued) do
+					ShowCompletedPopup(entry)
+					table.remove(queued, i)
+					break
+				end
+				if #queued == 0 then waiting = false end
+			end
+			function OnAddEventPopupRequest(data)
+				if data.ForPlayer ~= nil and data.ForPlayer ~= Game.GetLocalPlayer() then return end
+				if not waiting then ShowCompletedPopup(data) else table.insert(queued, data) end
+			end
+			function OnClose()
+				h.closes = (h.closes or 0) + 1
+				UIManager:DequeuePopup(ContextPtr)
+				ShowNextQueuedPopup()
+			end
+			function OnUIIdle()
+				if UI.CanShowPopup(30) then ShowNextQueuedPopup() end
+			end
+			h.queued = function() return #queued end
+		]], "EventPopup"))
+		setfenv(model, env)
+		model()
+	end
+	env.h = h
+	env.Controls = {}
+	env.Game = { GetLocalPlayer = function() return pid end, GetCurrentGameTurn = function() return 40 end }
+	env.ContextPtr = {
+		GetID = function() return "EventPopup" end, IsHidden = function() return h.hidden end,
+		SetUpdate = function(_, f) h.tick = f end, SetShowHandler = function() end,
+	}
+	env.Automation = { Log = function(line) h.logs[#h.logs + 1] = line end }
+	env.LuaEvents = {}
+	local chunk = assert(loadfile(here .. "/CivvisControlAutoClose.lua"))
+	setfenv(chunk, env)
+	chunk()
+	h.env = env
+	h.run = function(seconds)
+		for _ = 1, seconds * 4 do if not h.hidden then h.tick(0.25) end end
+	end
+	return h
+end
+local scenario = { Hotseat = true, HotseatSeats = { 1, 2 }, HotseatHumanSeats = { 0 }, HotseatStubSeats = {},
+                   HotseatCover = true, HotseatAutoStart = true, AnnouncementSeconds = 0.25 }
+do
+	-- A CIVVIS seat's two events on its own turn: drawn under the cover, closed in turn.
+	local h = eventPopup(scenario, 1)
+	h.env.OnAddEventPopupRequest({ ForPlayer = 1, EventKey = "SCENARIO_EVENT_A" })
+	h.env.OnAddEventPopupRequest({ ForPlayer = 1, EventKey = "SCENARIO_EVENT_B" })
+	assert(h.visible[1] == true and not h.hidden, "drawn under the cover, not held for the person")
+	assert(h.queued() == 1, "the second waits in the screen's own list")
+	h.run(10)
+	assert(h.closes == 2 and h.hidden and h.queued() == 0 and not h.inQueue,
+		"both closed on the seat's own turn: " .. tostring(h.closes))
+	assert(h.visible[2] == true and h.shown[2] == "SCENARIO_EVENT_B")
+	-- Its own list drains on UIIdle too: the cover is not a reason to keep it.
+	assert(h.env.UI.CanShowPopup(30) == true, "a CIVVIS seat's turn: told yes")
+	assert(eventPopup(scenario, 2).env.UI.CanShowPopup(30) == true)
+	-- Another player's event is the shipped script's to ignore (:35).
+	local other = eventPopup(scenario, 1)
+	other.env.OnAddEventPopupRequest({ ForPlayer = 0, EventKey = "SCENARIO_EVENT_A" })
+	assert(#other.shown == 0 and other.hidden)
+end
+do
+	-- The person's own event on their turn is theirs to read and close.
+	local h = eventPopup(scenario, 0)
+	h.env.OnAddEventPopupRequest({ ForPlayer = 0, EventKey = "SCENARIO_EVENT_A" })
+	assert(not h.hidden and h.visible[1] == false, "the shipped queueing on the person's turn")
+	h.run(100)
+	assert((h.closes or 0) == 0 and not h.hidden, "never closed for the person")
+	h.covered = true
+	assert(h.env.UI.CanShowPopup(30) == false, "and the game answers for itself on the person's turn")
+end
 
 print("hotseat_cover_queue_test: ok")

@@ -150,6 +150,15 @@ impl AdvancedAi {
         /// `BasicAi::opening_defense_spares_the_holy_site`; opt-in gene
         /// `opening-defense-spares-the-holy-site`.
         base.opening_defense_spares_the_holy_site => enable_opening_defense_spares_the_holy_site, disable_opening_defense_spares_the_holy_site;
+        /// Opt-in gene `asks-go-once-a-turn`: a diplomatic ask, a deal or a
+        /// Trader route goes to the host once a turn, not once a frame; see
+        /// `advanced/asks_go_once_a_turn.rs`.
+        asks_go_once_a_turn => enable_asks_go_once_a_turn, disable_asks_go_once_a_turn;
+        /// Opt-in gene `pingala-runway-reads-the-rate`: the seated Pingala a
+        /// Culture seat keeps home leaves for a Loyalty emergency by turns to
+        /// flip, not by the Loyalty level; see
+        /// `BasicAi::spared_governor_runway_turns`.
+        base.pingala_runway_reads_the_rate => enable_pingala_runway_reads_the_rate, disable_pingala_runway_reads_the_rate;
         // ---- append: c-d --------------------------------------------
         /// Opt-in gene `culture-and-religion-build-the-statue`; see
         /// `advanced/diplo_wonder_claim.rs`.
@@ -345,6 +354,19 @@ impl AdvancedAi {
         /// Opt-in gene `culture-trade-district-follows-the-theater`; see
         /// `advanced/trade_district_follows_the_campus.rs`.
         culture_trade_district_follows_the_theater => enable_culture_trade_district_follows_the_theater, disable_culture_trade_district_follows_the_theater;
+        /// Opt-in gene `camp-stall-goes-home`: a ClearCamp party that strikes
+        /// no blow for three turns goes home for ten; see
+        /// `advanced/camp_stall_goes_home.rs`.
+        camp_stall_goes_home => enable_camp_stall_goes_home, disable_camp_stall_goes_home;
+        /// Opt-in gene `capital-founds-before-it-flees`: a seat with no city
+        /// founds where its Settler stands rather than retreat, detour or
+        /// walk more than two turns; see
+        /// `advanced/capital_founds_before_it_flees.rs`.
+        capital_founds_before_it_flees => enable_capital_founds_before_it_flees, disable_capital_founds_before_it_flees;
+        /// Opt-in gene `culture-core-ends-expansion`: an assigned Culture
+        /// lane follows its lane at its core of cities; see
+        /// `advanced/culture_core_ends_expansion.rs`.
+        culture_core_ends_expansion => enable_culture_core_ends_expansion, disable_culture_core_ends_expansion;
         // ---- append: e-f --------------------------------------------
         /// Opt-in `faith-strike-wipes-the-spreaders`; see
         /// `AdvancedAi::faith_strike_wipes_the_spreaders`.
@@ -421,6 +443,22 @@ impl AdvancedAi {
         /// Darwin with no reachable site buys one Open Borders grant; see
         /// `advanced/foreign_site_open_border.rs`.
         foreign_site_buys_the_open_border => enable_foreign_site_buys_the_open_border, disable_foreign_site_buys_the_open_border;
+        /// Opt-in gene `fresh-war-holds-the-home`: a war declared on us at
+        /// parity keeps the Settlers off the declarer's ground and buys one
+        /// shooter; see `advanced/fresh_war_holds_the_home.rs`.
+        fresh_war_holds_the_home => enable_fresh_war_holds_the_home, disable_fresh_war_holds_the_home;
+        /// Opt-in gene `founding-voyage-2`: a cityless seat's embarked
+        /// Settler sails for land with its escort alongside; see
+        /// `advanced/maori_founds_from_the_sea.rs`.
+        founding_voyage_2 => enable_founding_voyage_2, disable_founding_voyage_2;
+        /// Opt-in gene `fortify-waits-a-turn`: no FORTIFY goes to the host
+        /// for a unit that moved this turn; see
+        /// `advanced/fortify_waits_a_turn.rs`.
+        fortify_waits_a_turn => enable_fortify_waits_a_turn, disable_fortify_waits_a_turn;
+        /// Opt-in gene `founding-voyage-3`: version two's voyage holds one
+        /// heading, follows the coast and sails for land once it was seen;
+        /// see `advanced/maori_founds_from_the_sea.rs`.
+        founding_voyage_3 => enable_founding_voyage_3, disable_founding_voyage_3;
         // ---- append: g-k --------------------------------------------
         /// `gutted-rival-passes-the-edge`: a staged declaration by a Domination
         /// lane passes the peak edge against a target at 60% or less of its
@@ -446,6 +484,9 @@ impl AdvancedAi {
         /// `advanced/guns_keep_the_oil.rs`.
         guns_keep_the_oil => enable_guns_keep_the_oil, disable_guns_keep_the_oil;
         // ---- append: l-o --------------------------------------------
+        /// Opt-in gene `lane-once-taken-holds`; see
+        /// `advanced/lane_once_taken_holds.rs`.
+        lane_once_taken_holds => enable_lane_once_taken_holds, disable_lane_once_taken_holds;
         /// Native land upgrade materials use a bounded host cash quote.
         land_army_asks_the_host_price => enable_land_army_asks_the_host_price, disable_land_army_asks_the_host_price;
         /// Opt-in gene `last-charge-joins-the-army`; see
@@ -489,6 +530,19 @@ impl AdvancedAi {
         /// Opt-in gene `one-replan-per-turn`: a turn re-opens for a fresh
         /// plan at most once; see `ai::player::take_turn`.
         one_replan_per_turn => enable_one_replan_per_turn, disable_one_replan_per_turn;
+        /// Opt-in gene `own-price-answers-the-deal`: a hotseat seat answers a
+        /// deal proposed to it by its own price (accept, counter, reject); see
+        /// `advanced/own_price_answers_the_deal.rs`.
+        own_price_answers_the_deal => enable_own_price_answers_the_deal, disable_own_price_answers_the_deal;
+        /// Opt-in gene `own-price-proposes-the-deal`: a hotseat seat proposes
+        /// the deal it gains most from and asks a human seat no session it
+        /// cannot answer; see `advanced/own_price_proposes_the_deal.rs`.
+        own_price_proposes_the_deal => enable_own_price_proposes_the_deal, disable_own_price_proposes_the_deal;
+        /// Opt-in gene `opening-escort-stays-with-the-settler`: a cityless
+        /// seat's soldier nearest its first Settler stays on or beside it,
+        /// then a lone soldier holds the one city; see
+        /// `advanced/opening_escort_stays_with_the_settler.rs`.
+        opening_escort_stays_with_the_settler => enable_opening_escort_stays_with_the_settler, disable_opening_escort_stays_with_the_settler;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `racer-seat-statue-civic-first`; see
         /// `AdvancedAi::diplo_statue_civic_goal`.
@@ -608,6 +662,14 @@ impl AdvancedAi {
         /// science run brings the Spy-slot civics forward off a Science aim;
         /// see `advanced/rival_science_run_opens_the_spy_civics.rs`.
         rival_science_run_opens_the_spy_civics => enable_rival_science_run_opens_the_spy_civics, disable_rival_science_run_opens_the_spy_civics;
+        /// Opt-in gene `refused-friendship-waits`: a major that refused our
+        /// friendship is not asked again for ten turns; see
+        /// `advanced/refused_friendship_waits.rs`.
+        refused_friendship_waits => enable_refused_friendship_waits, disable_refused_friendship_waits;
+        /// Opt-in gene `person-units-threaten-civilians` (hotseat): a person's
+        /// soldiers threaten our civilians at any war state; see
+        /// `advanced/person_units_threaten_civilians.rs`.
+        person_units_threaten_civilians => enable_person_units_threaten_civilians, disable_person_units_threaten_civilians;
         // ---- append: s-s --------------------------------------------
         /// Opt-in gene `siege-goes-on-the-forecast`: the siege train goes,
         /// holds and stands down on the capture forecast, and Siege rows rank
@@ -730,10 +792,26 @@ impl AdvancedAi {
         /// claim their Monument from the third city; see
         /// `advanced/culture_monuments.rs`.
         science_seat_monuments => enable_science_seat_monuments, disable_science_seat_monuments;
+        /// Opt-in gene `settler-pump-leans-on-production`: a slow settler pump
+        /// asks the host for a Production focus until the Settler is done;
+        /// see `advanced/settler_pump_leans_on_production.rs`.
+        settler_pump_leans_on_production => enable_settler_pump_leans_on_production, disable_settler_pump_leans_on_production;
+        /// Opt-in gene `spreaders-spread-before-they-chart-2`: version one,
+        /// and the corps' searchers share one budget; see
+        /// `advanced/spreaders_spread_before_they_chart.rs`.
+        spreaders_spread_before_they_chart_2 => enable_spreaders_spread_before_they_chart_2, disable_spreaders_spread_before_they_chart_2;
         /// Opt-in gene `settler-walk-clock-runs-all-game`: every stepped turn
         /// out counts on the Settler walk clock, and the walk deadline holds
         /// past the band turn; see `advanced/settler_walk_deadline.rs`.
         settler_walk_clock_runs_all_game => enable_settler_walk_clock_runs_all_game, disable_settler_walk_clock_runs_all_game;
+        /// Opt-in gene `stacked-soldiers-step-apart`: soldiers of ours the
+        /// unit pass leaves on one tile step apart, so each can take a hold;
+        /// see `advanced/stacked_soldiers_step_apart.rs`.
+        stacked_soldiers_step_apart => enable_stacked_soldiers_step_apart, disable_stacked_soldiers_step_apart;
+        /// Opt-in gene `science-seat-writes-first`: a Science seat's research
+        /// takes Writing once it knows two techs; see
+        /// `advanced/science_seat_writes_first.rs`.
+        science_seat_writes_first => enable_science_seat_writes_first, disable_science_seat_writes_first;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `theology-fights-count-the-host-edge`; see
         /// `advanced/theology_fights.rs`.
@@ -768,12 +846,22 @@ impl AdvancedAi {
         /// Opt-in gene `tagma-timing-needs-the-edge`; see
         /// `advanced/tagma_timing_needs_the_edge.rs`.
         tagma_timing_needs_the_edge => enable_tagma_timing_needs_the_edge, disable_tagma_timing_needs_the_edge;
+        /// Opt-in gene `wounded-spreader-spends-far-from-home`; see
+        /// `advanced/apostle_army.rs`.
+        wounded_spreader_spends_far_from_home => enable_wounded_spreader_spends_far_from_home, disable_wounded_spreader_spends_far_from_home;
         /// Opt-in gene `watched-capital-trains-its-defender`; see
         /// `advanced/watched_capital_trains_its_defender.rs`.
         watched_capital_trains_its_defender => enable_watched_capital_trains_its_defender, disable_watched_capital_trains_its_defender;
         /// Opt-in gene `walls-for-the-war-front`; see
         /// `advanced/walls_for_the_war_front.rs`.
         walls_for_the_war_front => enable_walls_for_the_war_front, disable_walls_for_the_war_front;
+        /// Opt-in gene `war-threat-holds-recovery`; see
+        /// `advanced/war_threat_holds_recovery.rs`.
+        war_threat_holds_recovery => enable_war_threat_holds_recovery, disable_war_threat_holds_recovery;
+        /// Opt-in gene `taken-settler-is-retaken`: a hostile standing on a
+        /// civilian it took from us is struck for the civilian; see
+        /// `advanced/taken_settler_is_retaken.rs`.
+        taken_settler_is_retaken => enable_taken_settler_is_retaken, disable_taken_settler_is_retaken;
     }
 
     toggles! {

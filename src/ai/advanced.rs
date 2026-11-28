@@ -27,6 +27,8 @@ mod acropolis_before_the_deterrent;
 mod adopted_faith_sanctuary;
 /// The turn's assessment: `assess` and how it reads war and land. See
 /// `advanced/assessment.rs`.
+/// `asks-go-once-a-turn`: see `advanced/asks_go_once_a_turn.rs`.
+mod asks_go_once_a_turn;
 mod assessment;
 mod builder_operation_refusals;
 /// Builders: job ranking, improvement values, the Builder and special-improver
@@ -35,6 +37,8 @@ mod builders;
 mod counterfaith_condemnation;
 mod counterfaith_source;
 mod defensive_apostle;
+/// `fortify-waits-a-turn`: see `advanced/fortify_waits_a_turn.rs`.
+mod fortify_waits_a_turn;
 
 /// The diplomatic turn: deals, alliances, war openings, the World Congress,
 /// envoys and spies. See `advanced/diplomacy.rs`.
@@ -5692,6 +5696,11 @@ pub struct AdvancedAi {
     /// `breaker-walks-under-a-shield`: where the breaker and its shield last
     /// stood, for the journal of its loss. `None` while the gene is off.
     breaker_shield_memory: Option<breaker_walks_under_a_shield::BreakerShieldMemory>,
+    /// `asks-go-once-a-turn`: the live bridge sends a delegation, friendship,
+    /// denouncement, alliance, deal or Trader route at most once in a host
+    /// turn, however many frames the turn has. See
+    /// `advanced/asks_go_once_a_turn.rs`. Off by default.
+    asks_go_once_a_turn: bool,
     // ---- append: c-d ------------------------------------------------
     /// `culture-and-religion-build-the-statue`: a Culture or Religious seat
     /// claims the Statue of Liberty from turn 120 (its Harbor too) and, with
@@ -7134,6 +7143,26 @@ pub struct AdvancedAi {
     /// the verdict holds. Written by `maintain_city_campaign`, read by the
     /// Objective Board's Siege rows. Empty while the gene is off.
     campaign_war_no_go: BTreeMap<usize, u32>,
+    /// `camp-stall-goes-home`: a ClearCamp party that stands beside a guarded
+    /// camp three turns without a blow closes the row for ten, and sites
+    /// beside that camp lose value. See `advanced/camp_stall_goes_home.rs`.
+    /// Off by default.
+    camp_stall_goes_home: bool,
+    /// `camp-stall-goes-home`: each camp's contact and struck turns and the
+    /// turn its closed row reopens. Empty with the gene off.
+    camp_stalls: BTreeMap<Pos, camp_stall_goes_home::CampStall>,
+    /// `capital-founds-before-it-flees`: a seat with no city founds where its
+    /// Settler stands rather than retreat, detour or walk far. See
+    /// `advanced/capital_founds_before_it_flees.rs`. Off by default.
+    capital_founds_before_it_flees: bool,
+    /// `capital-founds-before-it-flees`: the turn this seat first stepped a
+    /// Settler while it held no city; cleared once it holds one. Empire
+    /// memory, so a rebuilt board's new unit ids do not restart it.
+    capital_founds_clock: Option<u32>,
+    /// `culture-core-ends-expansion`: an assigned Culture lane leaves the
+    /// Expansion half once it holds its core of cities. See
+    /// `advanced/culture_core_ends_expansion.rs`. Off by default.
+    culture_core_ends_expansion: bool,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
@@ -8004,6 +8033,41 @@ pub struct AdvancedAi {
     /// nearest major holding one. See `advanced/foreign_site_open_border.rs`.
     /// Off by default.
     foreign_site_buys_the_open_border: bool,
+    /// `fresh-war-holds-the-home`: for ten standard turns after a major
+    /// declares on us, while its military is at least ours, Settlers keep off
+    /// the ground its soldiers were seen on and one shooter is bought. See
+    /// `advanced/fresh_war_holds_the_home.rs`. Off by default.
+    fresh_war_holds_the_home: bool,
+    /// `fresh-war-holds-the-home`: the met majors at peace with us at the end
+    /// of our last turn.
+    fresh_war_peace_seen: BTreeSet<usize>,
+    /// `fresh-war-holds-the-home`: each major that declared on us, and the
+    /// first turn of that war, while its window is open.
+    fresh_war_onsets: BTreeMap<usize, u32>,
+    /// `fresh-war-holds-the-home`: where we saw each declarer's soldiers
+    /// since its declaration, by (declarer, tile), and the last turn.
+    fresh_war_seen: BTreeMap<(usize, Pos), u32>,
+    /// `fresh-war-holds-the-home`: the tiles no Settler takes this turn.
+    fresh_war_held_ground: BTreeSet<Pos>,
+    /// `fresh-war-holds-the-home`: the windows, by (declarer, first turn),
+    /// that have bought their shooter.
+    fresh_war_bought: BTreeSet<(usize, u32)>,
+    /// `founding-voyage-2`: version one's voyage, and the soldier at sea
+    /// beside the Settler sails with it. See
+    /// `advanced/maori_founds_from_the_sea.rs`. Off by default.
+    founding_voyage_2: bool,
+    /// `fortify-waits-a-turn`: the order channel sends no FORTIFY for a unit
+    /// that moved this turn. See `advanced/fortify_waits_a_turn.rs`. Off by
+    /// default.
+    fortify_waits_a_turn: bool,
+    /// `founding-voyage-3`: version two's voyage, holding one heading until
+    /// land or coast is in sight and sailing for land once it was ever seen.
+    /// See `advanced/maori_founds_from_the_sea.rs`. Off by default.
+    founding_voyage_3: bool,
+    /// `founding-voyage-3`: the line this cityless seat's voyage sails, kept
+    /// across frames and turns and cleared once the seat holds a city. Empire
+    /// memory, so a rebuilt board's new unit ids do not turn it.
+    founding_voyage_heading: Cell<Option<maori_founds_from_the_sea::VoyageLine>>,
     // ---- append: g-k ------------------------------------------------
     /// `guru-walks-to-the-wounded`: a Guru with nothing to heal this turn
     /// walks to the wounded of its faith instead of at the nearest rival. See
@@ -8379,6 +8443,14 @@ pub struct AdvancedAi {
     /// `advanced/guns_keep_the_oil.rs`. Opt-in.
     guns_keep_the_oil: bool,
     // ---- append: l-o ------------------------------------------------
+    /// `lane-once-taken-holds`: an assigned lane that has once followed its
+    /// lane does not hand the plan back to Expansion when the city target
+    /// rises or a new site opens. See `advanced/lane_once_taken_holds.rs`.
+    /// Off by default.
+    lane_once_taken_holds: bool,
+    /// `lane-once-taken-holds`: the assigned lane `assess` last followed.
+    /// See `advanced/lane_once_taken_holds.rs`.
+    lane_taken: std::cell::Cell<Option<VictoryTarget>>,
     /// Ask the host for a cash price for a native land upgrade material bill.
     /// Opt-in; see `advanced/army_upgrade_materials.rs`.
     land_army_asks_the_host_price: bool,
@@ -9103,6 +9175,20 @@ pub struct AdvancedAi {
     /// second, a third plan of the same turn, is not asked. See
     /// `ai::player::take_turn`. Off by default.
     one_replan_per_turn: bool,
+    /// `own-price-answers-the-deal`: a CIVVIS seat at a hotseat table answers
+    /// a deal another seat proposed to it by its own price: accept, counter
+    /// or reject. See `advanced/own_price_answers_the_deal.rs`. Off by default.
+    own_price_answers_the_deal: bool,
+    /// `own-price-proposes-the-deal`: a CIVVIS seat at a hotseat table proposes
+    /// the one deal a turn it gains most from by its own price, and asks a
+    /// human seat no session it cannot answer. See
+    /// `advanced/own_price_proposes_the_deal.rs`. Off by default.
+    own_price_proposes_the_deal: bool,
+    /// `opening-escort-stays-with-the-settler`: while the seat holds no city
+    /// its soldier nearest the first Settler stays on or beside it, and a
+    /// lone soldier then holds the one city. See
+    /// `advanced/opening_escort_stays_with_the_settler.rs`. Off by default.
+    opening_escort_stays_with_the_settler: bool,
     // ---- append: p-r ------------------------------------------------
     /// `racer-seat-statue-civic-first`: Civil Engineering as the civic goal of
     /// a Science, Culture or Religious seat that reaches for the Statue of
@@ -9796,6 +9882,18 @@ pub struct AdvancedAi {
     /// government ladder. See
     /// `advanced/rival_science_run_opens_the_spy_civics.rs`. Off by default.
     rival_science_run_opens_the_spy_civics: bool,
+    /// `refused-friendship-waits`: a major whose last friendship ask the host
+    /// refused is not asked again for ten turns. See
+    /// `advanced/refused_friendship_waits.rs`. Off by default.
+    refused_friendship_waits: bool,
+    /// `refused-friendship-waits`: the turn of each major's latest refused
+    /// friendship ask, by seat, as the live bridge last handed it. Empty on a
+    /// native board.
+    refused_friendships: BTreeMap<usize, u32>,
+    /// `person-units-threaten-civilians` (hotseat): the soldiers of a rival
+    /// a person plays threaten our civilians whatever the war state. See
+    /// `advanced/person_units_threaten_civilians.rs`. Off by default.
+    person_units_threaten_civilians: bool,
     // ---- append: s-s ------------------------------------------------
     /// `score-seat-raises-wonders`: a Score seat keeps a wonder going in its
     /// capital from turn 40 (Online) and in a second city from turn 90, as a
@@ -9875,6 +9973,10 @@ pub struct AdvancedAi {
     science_specializes_earlier: bool,
     /// Finish the missing Science-lane Campus unlock before optional detours.
     science_writing_before_the_luxury: bool,
+    /// `science-seat-writes-first`: a Science-target seat that knows two
+    /// technologies and not Writing makes Writing its forced research goal.
+    /// See `advanced/science_seat_writes_first.rs`. Off by default.
+    science_seat_writes_first: bool,
     /// Prefer a legal non-lowland site for a new native Spaceport. Opt-in.
     spaceport_above_the_sea: bool,
     /// Native fuel bridge for ready research power. Off by default.
@@ -10797,6 +10899,19 @@ pub struct AdvancedAi {
     /// shooters can fire. See `advanced/stacked_shooter_steps_out.rs`. Off by
     /// default.
     stacked_shooter_steps_out: bool,
+    /// `settler-pump-leans-on-production`: `civvis_orders` asks the host for
+    /// a Production focus in a city training a Settler on a Food surplus of 4
+    /// or more and a Production of 5 or less, and releases its own focus
+    /// once the Settler is done. See
+    /// `advanced/settler_pump_leans_on_production.rs`. Off by default.
+    settler_pump_leans_on_production: bool,
+    /// `spreaders-spread-before-they-chart-2`: version one, and the corps'
+    /// searchers share one budget: the last-charge scouts already walking
+    /// the fog count against the seekers' and the scouts' quotas, the surplus
+    /// clause counts every searcher already out, and the seekers are the
+    /// spreaders with the fewest charges. See
+    /// `advanced/spreaders_spread_before_they_chart.rs`. Off by default.
+    spreaders_spread_before_they_chart_2: bool,
     /// `settler-walk-clock-runs-all-game`: the Settler walk clock that
     /// `settler-walk-deadline` and `stalled-settler-takes-a-safe-site` read
     /// ticks on every turn the Settler is stepped (retreats, flights and
@@ -10804,6 +10919,12 @@ pub struct AdvancedAi {
     /// begun after the band turn. See `advanced/settler_walk_deadline.rs`.
     /// Off by default.
     settler_walk_clock_runs_all_game: bool,
+    /// `stacked-soldiers-step-apart`: when the unit pass is over, two or
+    /// more of our soldiers of one stacking layer still on one tile keep one
+    /// there and step the others onto free tiles beside it; the host refuses
+    /// a stacked unit every hold. See `advanced/stacked_soldiers_step_apart.rs`.
+    /// Off by default.
+    stacked_soldiers_step_apart: bool,
     // ---- append: t-z ------------------------------------------------
     /// `world-religion-condemns-the-faith`: our soldiers condemn a faith
     /// World Religion's option B names, at peace, and the agent's ballot asks
@@ -11264,6 +11385,11 @@ pub struct AdvancedAi {
     /// weakest rival. See `advanced/tagma_timing_needs_the_edge.rs`. Off by
     /// default.
     tagma_timing_needs_the_edge: bool,
+    /// `wounded-spreader-spends-far-from-home`: a wounded Missionary or
+    /// Apostle more than a two-turn walk from any healing Holy Site spends its
+    /// charge at a target in this turn's reach instead of walking home. See
+    /// `advanced/apostle_army.rs`. Off by default.
+    wounded_spreader_spends_far_from_home: bool,
     /// `walls-for-the-war-front`: while at war with a major, an unwalled city
     /// that major's soldier was seen near starts its Walls. See
     /// `advanced/walls_for_the_war_front.rs`. Off by default.
@@ -11271,6 +11397,29 @@ pub struct AdvancedAi {
     /// `walls-for-the-war-front`: last turn an enemy soldier was seen near our
     /// unwalled city, by (city tile, enemy).
     war_front_sightings: BTreeMap<(Pos, usize), u32>,
+    /// `war-threat-holds-recovery`: a city threatened in the last few turns
+    /// of a major war still holds the plan in Recovery. See
+    /// `advanced/war_threat_holds_recovery.rs`. Off by default.
+    war_threat_holds_recovery: bool,
+    /// `war-threat-holds-recovery`: the last turn of the current major war on
+    /// which one of our cities was threatened. `None` at peace.
+    war_threat_seen: Option<u32>,
+    /// `taken-settler-is-retaken`: a hostile standing on a civilian it took
+    /// from us is worth striking for the civilian. See
+    /// `advanced/taken_settler_is_retaken.rs`. Off by default.
+    taken_settler_is_retaken: bool,
+    /// `taken-settler-is-retaken`: each civilian taken from us, by its
+    /// captor and identity (`civilian_identity`), and the turn it was taken.
+    taken_civilians: BTreeMap<(usize, i64), u32>,
+    /// `taken-settler-is-retaken`: our Settlers and Builders at the last
+    /// reading, by board id: where each stood and what it was.
+    taken_civilian_watch: BTreeMap<u32, (Pos, Name)>,
+    /// `taken-settler-is-retaken`: watched civilians a rebuilt board no
+    /// longer carries, by last tile, awaiting the next reading.
+    taken_civilian_vanished: Vec<(Pos, Name)>,
+    /// `taken-settler-is-retaken`: the foreign civilians in sight at the last
+    /// reading, by owner and identity.
+    taken_civilian_foreign: BTreeSet<(usize, i64)>,
 }
 
 /// Science weight floor at the start of a game, and at its very end.
@@ -11721,6 +11870,8 @@ mod war_defense_spends_the_runway;
 mod war_plans;
 /// `war-target-prices-the-walls`: see `advanced/war_target_walls.rs`.
 mod war_target_walls;
+/// `war-threat-holds-recovery`: see `advanced/war_threat_holds_recovery.rs`.
+mod war_threat_holds_recovery;
 /// `watched-capital-keeps-its-defender-gold`: see
 /// `advanced/watched_capital_keeps_its_defender_gold.rs`.
 mod watched_capital_keeps_its_defender_gold;
@@ -11791,6 +11942,10 @@ mod faith_war_is_no_front;
 mod faithless_seat_holds_its_faith_strikes;
 /// `own-flip-faith-war-asks-no-power`: see `advanced/own_flip_faith_war.rs`.
 mod own_flip_faith_war;
+/// `own-price-answers-the-deal`: see `advanced/own_price_answers_the_deal.rs`.
+mod own_price_answers_the_deal;
+/// `own-price-proposes-the-deal`: see `advanced/own_price_proposes_the_deal.rs`.
+mod own_price_proposes_the_deal;
 
 /// `open-capital-declares-at-twice`: see
 /// `advanced/open_capital_declares_at_twice.rs`.
@@ -11876,6 +12031,8 @@ mod culture_aesthetics;
 /// `culture-banks-for-the-bands`: see `advanced/culture_band_bank.rs`.
 mod culture_band_bank;
 mod culture_commerce_floor;
+/// `culture-core-ends-expansion`: see `advanced/culture_core_ends_expansion.rs`.
+mod culture_core_ends_expansion;
 /// `culture-seat-drama-first`: see `advanced/culture_drama_first.rs`.
 mod culture_drama_first;
 /// `culture-faith-patronizes-the-creators`: see
@@ -12078,6 +12235,8 @@ mod first_capital_defense;
 /// An assigned lane's first-half production dispatch. Opt-in gene
 /// `lane-delegates-production`; see `advanced/lane_delegates_production.rs`.
 mod lane_delegates_production;
+/// `lane-once-taken-holds`: see `advanced/lane_once_taken_holds.rs`.
+mod lane_once_taken_holds;
 /// A Military Alliance with the empire fighting our enemy or the neighbour
 /// at our border. Opt-in gene `military-alliance-shield`; see
 /// `advanced/military_alliance_shield.rs`.
@@ -12108,6 +12267,8 @@ mod recon_disruption;
 /// `recovery-holds-the-muster`: no siege muster while losing ground at
 /// home. Opt-in; see `advanced/recovery_holds_the_muster.rs`.
 mod recovery_holds_the_muster;
+/// `refused-friendship-waits`: see `advanced/refused_friendship_waits.rs`.
+mod refused_friendship_waits;
 /// The religious corps: the four opt-in genes for what a founder buys with
 /// Faith once its cities start slipping, and what it does with the units
 /// afterwards. See `advanced/religion.rs`.
@@ -12370,6 +12531,10 @@ mod production_compounding;
 /// `advanced/opening_settlement.rs`.
 mod opening_settlement;
 
+/// `opening-escort-stays-with-the-settler`: see
+/// `advanced/opening_escort_stays_with_the_settler.rs`.
+mod opening_escort_stays_with_the_settler;
+
 /// Four opt-in genes that play the city-state quests the engine has been
 /// paying an Envoy for since #430 and no controller has ever read:
 /// `quest-production`, `quest-trade-route`, `quest-camp-errand` and
@@ -12378,6 +12543,8 @@ pub(crate) mod city_state_quests;
 
 /// `science-core-ends-expansion`: see `advanced/science_core_ends_expansion.rs`.
 mod science_core_ends_expansion;
+/// `science-seat-writes-first`: see `advanced/science_seat_writes_first.rs`.
+mod science_seat_writes_first;
 /// `science-specializes-earlier`: see `advanced/science_specializes_earlier.rs`.
 mod science_specializes_earlier;
 /// A known Galápagos or Bermuda science job just beyond the ordinary
@@ -12570,6 +12737,9 @@ mod settler_admission_journal;
 mod settler_brake_counts_the_wanderer;
 mod settler_departure;
 mod settler_path_clear;
+/// `settler-pump-leans-on-production`: see
+/// `advanced/settler_pump_leans_on_production.rs`.
+mod settler_pump_leans_on_production;
 /// `shooters-man-the-capital`: see `advanced/shooters_man_the_capital.rs`.
 mod shooters_man_the_capital;
 /// `siege-shortfall-claims-the-projects`: see
@@ -12614,6 +12784,8 @@ mod spy_patience_reads_the_host;
 mod spy_targets;
 /// `stacked-shooter-steps-out`: see `advanced/stacked_shooter_steps_out.rs`.
 mod stacked_shooter_steps_out;
+/// `stacked-soldiers-step-apart`: see `advanced/stacked_soldiers_step_apart.rs`.
+mod stacked_soldiers_step_apart;
 /// `sweden-builds-open-air-museums`: see
 /// `advanced/sweden_builds_open_air_museums.rs`.
 mod sweden_builds_open_air_museums;
@@ -12702,6 +12874,11 @@ pub use gene_ledger::{
 /// more than the plot's quote. One opt-in gene; see
 /// `advanced/camp_buyout.rs`.
 mod camp_buyout;
+/// `camp-stall-goes-home`: see `advanced/camp_stall_goes_home.rs`.
+mod camp_stall_goes_home;
+/// `capital-founds-before-it-flees`: see
+/// `advanced/capital_founds_before_it_flees.rs`.
+mod capital_founds_before_it_flees;
 
 /// `camps-close-the-age`: ClearCamp rows close a first-era Age gap. One
 /// opt-in gene; see `advanced/camps_close_the_age.rs`.
@@ -12734,6 +12911,11 @@ mod emptied_camp_is_taken;
 /// `first-ship-closes-the-dark-age`: see
 /// `advanced/first_ship_closes_the_age.rs`.
 mod first_ship_closes_the_age;
+/// `fresh-war-holds-the-home`: see `advanced/fresh_war_holds_the_home.rs`.
+mod fresh_war_holds_the_home;
+/// `person-units-threaten-civilians`: see
+/// `advanced/person_units_threaten_civilians.rs`.
+mod person_units_threaten_civilians;
 /// `raiders-holding-a-settler-are-hunted`: see
 /// `advanced/raiders_holding_a_settler.rs`.
 mod raiders_holding_a_settler;
@@ -12790,6 +12972,8 @@ mod strategic_unit_closes_the_age;
 /// `tagma-timing-needs-the-edge`: see
 /// `advanced/tagma_timing_needs_the_edge.rs`.
 mod tagma_timing_needs_the_edge;
+/// `taken-settler-is-retaken`: see `advanced/taken_settler_is_retaken.rs`.
+mod taken_settler_is_retaken;
 /// `the-worked-backlog-gets-its-builder-first`: a worked backlog two or more
 /// tiles ahead of the Builder charges calls a Builder ahead of the other
 /// idle-queue claims. See
@@ -13239,6 +13423,7 @@ impl AdvancedAi {
         self.early_settler_homes.clear();
         self.hostile_last_seen.clear();
         self.settler_vanished.clear();
+        self.forget_taken_civilians();
         self.capture_scar_city_sites = None;
         self.summoned_guard_turn.clear();
         self.stock_pressure_history.clear();
@@ -13313,6 +13498,9 @@ impl AdvancedAi {
                 .map(|(_, pos)| *pos),
         );
         self.settler_last_seen = remap(&self.settler_last_seen);
+        // `taken-settler-is-retaken`: a watched civilian the rebuilt board no
+        // longer carries waits for the next reading. Empty with the gene off.
+        self.remap_taken_civilian_watch(map);
         self.early_settler_homes = remap(&self.early_settler_homes);
         self.summoned_guard_turn = self
             .summoned_guard_turn
@@ -13505,6 +13693,8 @@ impl AdvancedAi {
             nusantara_settles_the_shore: false,
             outmatched_war_prices_the_army: false,
             opening_ranged_support: false,
+            own_price_answers_the_deal: false,
+            own_price_proposes_the_deal: false,
             // ---- append: p-r ----------------------------------------
             racer_seat_statue_civic_first: false,
             parity_upgrades_before_it_buys_2: false,
@@ -14128,6 +14318,9 @@ impl AdvancedAi {
         } else {
             self.major_war_since = None;
         }
+        // `war-threat-holds-recovery`: the war's last threatened turn; exact
+        // no-op with the gene off. See `advanced/war_threat_holds_recovery.rs`.
+        self.observe_war_threat(g, pid, major_war);
         // `prey-reads-a-steady-power`: before the front is chosen. See
         // `one_war::steady_rival_power`.
         self.record_rival_power(g, pid);
@@ -25098,8 +25291,10 @@ impl AdvancedAi {
                 .is_some_and(|tile| g.rules.is_water(tile))
         });
         g.units.values().any(|unit| {
+            // `person-units-threaten-civilians`: a person's soldier takes a
+            // civilian at any war state. Off, exactly `is_at_war`.
             if unit.owner == pid
-                || !g.is_at_war(pid, unit.owner)
+                || !self.civilian_threat_owner(g, pid, unit.owner)
                 || !g.unit_visible_to(unit.id, pid)
             {
                 return false;
@@ -27405,9 +27600,16 @@ impl AdvancedAi {
         self.base.plaza_hall_first = self.score_expands_hard();
         self.refresh_campus_multiplier_constants(g);
         self.resolve_vanished_settlers(g, pid);
+        // `taken-settler-is-retaken`: which of our civilians a hostile took
+        // since the last turn. Exact no-op with the gene off.
+        self.observe_taken_civilians(g, pid);
         self.base.minor = g.players[pid].is_minor;
         self.base.barb = g.players[pid].is_barbarian;
         self.maintain_victory_portfolio(g, pid);
+        // `fresh-war-holds-the-home`: a war declared on us since our last
+        // turn, and the ground its soldiers hold. Exact no-op with the gene
+        // off.
+        self.observe_fresh_wars(g, pid);
         // `religion-lane-hands-over`: a Religion seat that lost the Prophet
         // race takes Science before the turn reads its target. See
         // `advanced/religion_lane_hands_over.rs`.
@@ -27663,10 +27865,13 @@ impl AdvancedAi {
         // `advanced/capital_walls_before_the_surprise.rs`.
         // `capital-archers-before-the-surprise`: likewise the capital's
         // missing shooter, bought at once. `false` with the gene off.
+        // `fresh-war-holds-the-home`: one shooter while a fresh war at parity
+        // holds the home. `false` with the gene off.
         let surprise_defense_purchase = !emergency_city_defense
             && (self.surprise_defense_purchase(g, pid)
                 || self.capital_garrison_purchase(g, pid)
-                || self.capital_archers_purchase(g, pid));
+                || self.capital_archers_purchase(g, pid)
+                || self.fresh_war_defender_purchase(g, pid));
         // `breaker-bought-for-the-siege`: after the city-saving purchases,
         // the wall-breaker a held siege is waiting for. See
         // `advanced/siege_train/breaker_purchase.rs`.
@@ -28453,6 +28658,9 @@ impl AdvancedAi {
         // `districts-price-the-improvement`: a fresh District on a Farm,
         // Mine or bonus resource moves to a clean site before the turn ends.
         self.resite_bulldozing_districts(g, pid);
+        // `fresh-war-holds-the-home`: the majors at peace with us once our
+        // own declarations are made. Exact no-op with the gene off.
+        self.note_fresh_war_peace(g, pid);
         if g.winner.is_none() && g.current == pid {
             let _ = g.apply(pid, &Action::EndTurn);
         }

@@ -1525,9 +1525,11 @@ impl AdvancedAi {
         }
         let threatened = {
             let position = g.units[&uid].pos;
+            // `person-units-threaten-civilians`: a person's soldier binds the
+            // guard at any war state. Off, exactly `is_at_war`.
             g.units.values().any(|unit| {
                 unit.owner != pid
-                    && g.is_at_war(pid, unit.owner)
+                    && self.civilian_threat_owner(g, pid, unit.owner)
                     && g.unit_visible_to(unit.id, pid)
                     && g.rules.units[unit.kind].class == "military"
                     && g.rules.units[unit.kind].domain.as_deref() != Some("air")
@@ -1951,6 +1953,9 @@ impl AdvancedAi {
             .get(&uid)
             .is_some_and(|sites| sites.contains_key(&pos))
             || self.settler_capture_scars.contains_key(&pos)
+            // `fresh-war-holds-the-home`: ground near a fresh declarer's
+            // soldiers. False with the gene off.
+            || self.fresh_war_holds_the_ground(pos)
     }
 
     /// Whether another live Settler already owns this site for the current
@@ -2105,6 +2110,12 @@ impl AdvancedAi {
                 self.settler_stalls.remove(&uid);
                 self.settler_blocked_turns.remove(&uid);
             }
+        }
+        // `capital-founds-before-it-flees`: a cityless seat's Settler founds
+        // where it stands before any retreat once a threat is in reach or its
+        // walk runs late. `false` with the gene off.
+        if self.capital_founds_before_it_flees_step(g, pid, uid) {
+            return true;
         }
         // An expansion settler can replace its exposed civilian with a city
         // before the retreat rules run, even short of its preferred target.
@@ -2330,10 +2341,17 @@ impl AdvancedAi {
                 }
                 target
             });
+            let planned = target;
             let target = target.map(|target| {
                 self.detour_settler_around_visible_threat(g, pid, uid, target)
                     .unwrap_or(target)
             });
+            // `capital-founds-before-it-flees`: a long walk, a detour or no
+            // site at all gives way to the capital here. `false` with the gene
+            // off.
+            if self.capital_founds_instead_of_walking(g, pid, uid, planned, target) {
+                return true;
+            }
             if target == Some(current) && g.can_found_city(uid) {
                 // `capital-leaves-the-frost`: on snow or tundra, step toward
                 // warmer ground and look before founding, while the speed's
@@ -2468,6 +2486,9 @@ impl AdvancedAi {
             }
             if self.settler_capture_scars.contains_key(&target) {
                 return Some("a settler was lost within three tiles");
+            }
+            if self.fresh_war_holds_the_ground(target) {
+                return Some("fresh-war-holds-the-home: the declarer's soldiers were seen near it");
             }
             if self.settler_site_is_dead(uid, target) {
                 return Some("marked dead for this settler");

@@ -681,6 +681,13 @@ pub struct StateCity {
     /// Preferences set elsewhere are observed but never claimed as ours.
     #[serde(default)]
     pub food_focus_managed: Option<bool>,
+    /// The same pair for a Production preference
+    /// (`settler-pump-leans-on-production`). `None` from a mod that takes no
+    /// Production focus, which is every mod before that half lands.
+    #[serde(default)]
+    pub production_favored: Option<bool>,
+    #[serde(default)]
+    pub production_focus_managed: Option<bool>,
     /// Where each yield comes from, in the host's own words: the text behind the
     /// city panel's per-yield tooltip (`City:GetYieldToolTip`), icon markup
     /// stripped, one entry per yield name. Diagnostic — nothing in the
@@ -1412,6 +1419,12 @@ pub struct StateRival {
     /// [`apply_rival_wars`].
     #[serde(default)]
     pub at_war_with: Option<Vec<usize>>,
+    /// Hotseat only: whether a person plays this rival (`person`, written by
+    /// the mod from `HotseatHumanSeats` on a hotseat install). `None` on
+    /// every other export and for every rival a CIVVIS seat plays. Mirrored
+    /// into [`Game::observed_person_rivals`] by [`apply_person_rivals`].
+    #[serde(default)]
+    pub person: Option<bool>,
     /// Whether this rival currently grants OUR seat Open Borders — the shipped
     /// overview's "received" direction (`HasOpenBordersFrom`). The import
     /// records the grant on the mirrored seat and stops sealing that rival's
@@ -2307,6 +2320,14 @@ pub struct StateSnapshot {
     /// copies by this.
     #[serde(default, deserialize_with = "map_or_empty_sequence")]
     pub luxury_counts: Option<BTreeMap<String, f64>>,
+    /// The hotseat deal board (contract "deals v1",
+    /// `crate::trade_decider::board`): deals waiting for this seat, its own
+    /// waiting proposals, how its recent ones ended, who each counterpart is.
+    /// Kept as raw JSON and read field by field by
+    /// `trade_decider::board::DealBoard::from_json`, so a shape this build does
+    /// not expect can never lose the whole board. `None` off hotseat.
+    #[serde(default)]
+    pub deals: Option<serde_json::Value>,
     /// Gross host strategic income: accumulation + imports + bonuses, before
     /// unit or power demand. Missing entries retain the modeled estimate.
     #[serde(default, deserialize_with = "map_or_empty_sequence")]

@@ -1252,6 +1252,13 @@ impl AdvancedAi {
             self.ordering(OrderStep::Breaker);
             return acted;
         }
+        // `camp-stall-goes-home`: a soldier released from a closed camp's
+        // party walks home while only that camp's guard is near. `None` with
+        // the gene off. See `advanced/camp_stall_goes_home.rs`.
+        if let Some(acted) = self.camp_stall_home_step(g, pid, uid) {
+            self.ordering(OrderStep::Hold);
+            return acted;
+        }
         let unit = g.units[&uid].clone();
         let rules = std::sync::Arc::clone(&g.rules);
         let spec = &rules.units[unit.kind];
@@ -1556,6 +1563,19 @@ impl AdvancedAi {
             .barb_pid
             .filter(|barb| enemies.len() == 1 && enemies[0] == *barb);
         if enemies.is_empty() {
+            // `opening-escort-stays-with-the-settler`: a cityless seat's
+            // soldier nearest its first Settler keeps to it, and a lone
+            // soldier holds the one city, before any errand below. `None`
+            // with the gene off. See
+            // `advanced/opening_escort_stays_with_the_settler.rs`.
+            if let Some(acted) = self.opening_escort_step(g, pid, uid) {
+                self.ordering(if g.player_city_ids(pid).is_empty() {
+                    OrderStep::Escort
+                } else {
+                    OrderStep::Garrison
+                });
+                return acted;
+            }
             // Camps are captured by entering their tile rather than attacking,
             // so an adjacent empty one must be claimed before this field unit
             // is sent to a longer village, escort, or pre-war staging order.
@@ -2622,6 +2642,9 @@ impl AdvancedAi {
     }
 
     pub(super) fn advanced_units(&mut self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        // `camp-stall-goes-home`: where this pass begins in the log, for the
+        // watch at its end.
+        let pass_begins = g.log.len();
         // Observes only: see `advanced/last_orders.rs`.
         self.open_unit_orders(g, pid);
         self.builder_support.clear();
@@ -3023,6 +3046,11 @@ impl AdvancedAi {
             );
             cursor = end;
         }
+        // `stacked-soldiers-step-apart`: soldiers of ours the passes above
+        // left on one tile step apart, so the host can take a hold for each.
+        // Nothing with the gene off. See
+        // `advanced/stacked_soldiers_step_apart.rs`.
+        self.step_stacked_soldiers_apart(g, pid);
         // `breaker-walks-under-a-shield`: where the breaker ends our turn,
         // and this turn's strikes beside it. Nothing with the gene off.
         self.breaker_shield_note(g, pid);
@@ -3064,6 +3092,10 @@ impl AdvancedAi {
         // A host-refused step first asks for a detour. Only sites with no
         // remaining route are deferred, and only for the refusal's lifetime.
         self.retire_frozen_settler_targets(g);
+        // `camp-stall-goes-home`: did each camp's party stand beside its
+        // guarded camp this pass, and strike it? Nothing with the gene off.
+        // See `advanced/camp_stall_goes_home.rs`.
+        self.observe_camp_stalls(g, pid, pass_begins);
     }
 
     /// Retain reachable city sites across replans; a remembered refusal must

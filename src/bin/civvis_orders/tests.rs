@@ -3200,6 +3200,11 @@ fn finishing_survival_policy_does_not_restore_the_unsafe_wounded_followup() {
     );
     let mut ai = victory_lane("science").unwrap();
     ai.enable_doomed_blow_veto_2();
+    // This board strikes only with `anvil` on: of the 68 genes the operator
+    // held off the deployment genome on 2026-11-28, `anvil` alone restores
+    // the strike and all the others together do not. With no strike in the
+    // reply there is no survival policy to carry.
+    ai.enable_anvil();
     // `enable_battle_planner_2` clears version one only; clear whichever
     // later version the published batch rule ships so v2 plays alone.
     ai.disable_battle_planner_3();
@@ -7373,6 +7378,190 @@ fn idle_favor_sells_on_every_plan_that_reports_one() {
         Some("favor_hold:no_buyer")
     );
     assert!(held.is_empty());
+}
+
+/// ★ Live Deity Hungary civvis-t7-20261128T132056Z, Diplomatic and Religious
+/// victories unchecked in the lobby, turn 99: 165 Favor at +4 a turn on 210
+/// Gold, Korea (host player 3) at four points since turn 92. The vote hold
+/// kept every point from then on: 547 Favor at the end, turn 196, none sold.
+/// With the checkbox off the bank is never votes: all but twenty sells on the
+/// cadence, to the richest rival at peace whatever its points, the planner's
+/// own quote passes, an assigned diplomatic lane holds nothing, and no Gold
+/// buys Favor back. The same board with the checkbox on, or unreported (an
+/// older mod, a refused read), holds exactly as before.
+#[test]
+fn favor_sells_when_the_diplomatic_victory_is_switched_off() {
+    let rival = |player: usize, gold: f64, dvp: i64| StateRival {
+        player,
+        gold,
+        dvp: Some(dvp),
+        ..StateRival::default()
+    };
+    let seat = |victories: Option<civvis::mirror::SeatVictories>| civvis::mirror::Seat {
+        victories,
+        ..civvis::mirror::Seat::default()
+    };
+    let checkbox = |diplomatic: Option<bool>| {
+        Some(civvis::mirror::SeatVictories {
+            diplomatic,
+            ..civvis::mirror::SeatVictories::default()
+        })
+    };
+    let board = StateSnapshot {
+        turn: 99,
+        favor: Some(165.0),
+        gold: 210,
+        gold_per_turn: Some(29.2),
+        dvp: Some(2),
+        rivals: vec![rival(2, 308.0, 2), rival(3, 226.0, 4)],
+        seat: seat(checkbox(Some(false))),
+        ..StateSnapshot::default()
+    };
+    assert_eq!(board.turn % FAVOR_SALE_CADENCE, FAVOR_SALE_PHASE);
+    let science = Some(("science", Some("science")));
+
+    // The checkbox on, absent from the seat event, or the whole block
+    // absent: Korea's four points make the bank votes, as before.
+    for victories in [checkbox(Some(true)), checkbox(None), None] {
+        let mut on = board.clone();
+        on.seat = seat(victories);
+        assert!(!diplomatic_victory_off(&on));
+        assert!(favor_banked_for_votes(&on));
+        let mut orders = Vec::new();
+        assert_eq!(
+            append_favor_sale_order(science, &on, &mut orders, 2.0),
+            Some("favor_hold:contender")
+        );
+        assert!(orders.is_empty());
+    }
+
+    // Off: 165 less the reserve of twenty, to the richer rival, at the
+    // engine's book a point (2.0 here) as the floor.
+    assert!(diplomatic_victory_off(&board));
+    assert!(!favor_banked_for_votes(&board));
+    let mut orders = Vec::new();
+    assert_eq!(
+        append_favor_sale_order(science, &board, &mut orders, 2.0),
+        None
+    );
+    assert_eq!(orders.len(), 1);
+    assert_eq!(orders[0].kind, "sell");
+    assert_eq!(orders[0].subject, Some(2));
+    assert_eq!(orders[0].verb.as_deref(), Some("FAVOR=145"));
+    assert_eq!(orders[0].pos, Some((290, 0)));
+
+    // A rival past twelve points is a buyer like any other here; where the
+    // points can win it is never sold to.
+    let mut leader_rich = board.clone();
+    leader_rich.rivals = vec![rival(2, 308.0, 2), rival(3, 2_087.0, 13)];
+    let mut orders = Vec::new();
+    assert_eq!(
+        append_favor_sale_order(science, &leader_rich, &mut orders, 2.0),
+        None
+    );
+    assert_eq!(orders[0].subject, Some(3));
+    let mut leader_rich_on = leader_rich.clone();
+    leader_rich_on.seat = seat(checkbox(Some(true)));
+    leader_rich_on.gold = 0;
+    leader_rich_on.gold_per_turn = Some(-9.0);
+    leader_rich_on.rivals[1].dvp = Some(FAVOR_BUYER_DVP_MAX - 1);
+    assert!(drain_sells_the_bank(&leader_rich_on));
+    let mut orders = Vec::new();
+    assert_eq!(
+        append_favor_sale_order(science, &leader_rich_on, &mut orders, 2.0),
+        None
+    );
+    assert_eq!(orders[0].subject, Some(3), "eleven points still buys");
+    leader_rich_on.rivals[1].dvp = Some(FAVOR_BUYER_DVP_MAX);
+    assert_eq!(
+        append_favor_sale_order(science, &leader_rich_on, &mut Vec::new(), 2.0),
+        Some("favor_hold:contender"),
+        "twelve holds even a drained bank where the points can win"
+    );
+
+    // The planner's own ten-point quote passes too.
+    let quote = || {
+        vec![Order {
+            kind: "sell",
+            subject: Some(3),
+            verb: Some("FAVOR=10".to_string()),
+            pos: Some((10, 0)),
+        }]
+    };
+    let mut quoted = quote();
+    assert_eq!(hold_planner_favor_sales(science, &board, &mut quoted), 0);
+    assert_eq!(quoted.len(), 1);
+
+    // A seat assigned the Diplomatic lane has no race to bank for.
+    let racer = Some(("expansion", Some("diplomatic")));
+    let mut orders = Vec::new();
+    assert_eq!(
+        append_favor_sale_order(racer, &board, &mut orders, 2.0),
+        None
+    );
+    assert_eq!(orders[0].verb.as_deref(), Some("FAVOR=145"));
+    let mut quoted = quote();
+    assert_eq!(hold_planner_favor_sales(racer, &board, &mut quoted), 0);
+    let mut racing = board.clone();
+    racing.seat = seat(checkbox(Some(true)));
+    racing.rivals[1].dvp = Some(1);
+    assert_eq!(
+        append_favor_sale_order(racer, &racing, &mut Vec::new(), 2.0),
+        Some("favor_hold:diplomatic_lane")
+    );
+    let mut quoted = quote();
+    assert_eq!(hold_planner_favor_sales(racer, &racing, &mut quoted), 1);
+
+    // What still holds: no plan report, the cadence, the reserve, a war.
+    assert_eq!(
+        append_favor_sale_order(None, &board, &mut Vec::new(), 2.0),
+        Some("favor_hold:no_plan")
+    );
+    let mut quoted = quote();
+    assert_eq!(hold_planner_favor_sales(None, &board, &mut quoted), 1);
+    let mut off_cadence = board.clone();
+    off_cadence.turn = 100;
+    assert_eq!(
+        append_favor_sale_order(science, &off_cadence, &mut Vec::new(), 2.0),
+        Some("favor_hold:cadence")
+    );
+    let mut thin = board.clone();
+    thin.favor = Some(39.0);
+    assert_eq!(
+        append_favor_sale_order(science, &thin, &mut Vec::new(), 2.0),
+        Some("favor_hold:reserve")
+    );
+    thin.favor = Some(40.0);
+    let mut orders = Vec::new();
+    assert_eq!(
+        append_favor_sale_order(science, &thin, &mut orders, 2.0),
+        None
+    );
+    assert_eq!(orders[0].verb.as_deref(), Some("FAVOR=20"));
+    let mut at_war = board.clone();
+    for rival in &mut at_war.rivals {
+        rival.at_war = true;
+    }
+    assert_eq!(
+        append_favor_sale_order(science, &at_war, &mut Vec::new(), 2.0),
+        Some("favor_hold:no_buyer")
+    );
+
+    // `favor-bought-before-congress`: a leader at twelve points five turns
+    // from a session buys votes where they can stop a win, and none here.
+    let mut session = board.clone();
+    session.favor = Some(10.0);
+    session.gold = 900;
+    session.congress_turns_left = Some(3);
+    session.rivals[1].dvp = Some(12);
+    assert_eq!(
+        append_favor_buy_order(true, &session, &mut Vec::new()),
+        Some("favor_buy_hold:victory_off")
+    );
+    session.seat = seat(checkbox(Some(true)));
+    let mut bought = Vec::new();
+    assert_eq!(append_favor_buy_order(true, &session, &mut bought), None);
+    assert_eq!(bought[0].kind, "buy");
 }
 
 /// The out-of-space fallback: a Writer the host counts ZERO compatible

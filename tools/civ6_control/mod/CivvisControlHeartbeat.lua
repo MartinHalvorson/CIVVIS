@@ -194,6 +194,121 @@ function CivvisFrameClock.frame(raw)
 	return raw / scale;
 end
 
+-- ★★ HOTSEAT `--fast-animations`: NO FRAME OF A PERSON'S TURN AT ANY SCALE BUT 1.
+-- `HotseatFastAnimations` runs CIVVIS seats' covered turns at the console's
+-- `timescale N` (CivvisControlAgent.lua, `CivvisClock.fastWant` and its
+-- resets). This HUD draws every frame of a person's turn (a person's seat:
+-- `HotseatHumanSeats`, and the test stub's, `HotseatStubSeats`, which stands
+-- in for them), so it is the last guard, and two readings are its own:
+--   * the scale the table shares reads anything but 1 on such a frame: every
+--     agent context is asked to put it back (`CivvisFastAnimations("reset")`,
+--     the first one commands it), and, if it still does not read 1, this
+--     context's own console where it has one. Once per turn it says so
+--     (`fast_animations_guard`, `why` `scale`);
+--   * the UI clock against the wall clock (`Automation.GetTime`, whole
+--     seconds, which no timescale moves) over every `WINDOW` seconds of the
+--     person's turn: more than `RATIO` times faster means the engine still
+--     runs scaled whatever the table says, so `timescale 1` is commanded again
+--     (`force`) and the feature stands down for the rest of the game
+--     (`why` `clock`).
+-- A reset that does not take stands the feature down the same way. Without
+-- the key, outside hotseat, and on every CIVVIS seat's frame, nothing here runs.
+CivvisFastGuard = { WINDOW = 10, RATIO = 1.5, frames = 0 };
+function CivvisFastGuard.want()
+	if cfg.Hotseat ~= true or cfg.HotseatCover ~= true then return false; end
+	local want = tonumber(cfg.HotseatFastAnimations);
+	return want ~= nil and want == want and want > 1;
+end
+function CivvisFastGuard.person(pid)
+	for _, list in ipairs({ cfg.HotseatHumanSeats or {}, cfg.HotseatStubSeats or {} }) do
+		for _, seat in ipairs(list) do
+			if tonumber(seat) == pid then return true; end
+		end
+	end
+	return false;
+end
+-- The shared scale; never set reads 1, anything not a number reads -1.
+function CivvisFastGuard.shared()
+	local s = nil;
+	pcall(function() s = ExposedMembers.CivvisTimeScale; end);
+	if s == nil then return 1; end
+	return tonumber(s) or -1;
+end
+-- Back to 1. Returns whether the table reads 1 now, and who put it there.
+function CivvisFastGuard.reset(why, op)
+	local g = CivvisFastGuard;
+	pcall(function() LuaEvents.CivvisFastAnimations(op or "reset", why); end);
+	if op ~= "force" and g.shared() == 1 then return true, "agents"; end
+	local ran = pcall(function() AutoProfiler.RunCommand("timescale 1"); end);
+	if ran then
+		pcall(function() ExposedMembers.CivvisTimeScale = 1; end);
+		pcall(function() LuaEvents.CivvisFastAnimations("follow", why); end);
+		return true, "heartbeat";
+	end
+	return g.shared() == 1, g.shared() == 1 and "agents" or "none";
+end
+function CivvisFastGuard.standDown(why)
+	pcall(function()
+		local st = ExposedMembers.CivvisFastAnim;
+		if type(st) ~= "table" then
+			st = { on = false };
+			ExposedMembers.CivvisFastAnim = st;
+		end
+		st.off = st.off or why;
+	end);
+end
+function CivvisFastGuard.say(why, pid, turn, fields)
+	local f = CivvisSeatWatch.field;
+	local parts = { string.format('"why":"%s","player":%s,"turn":%s', why, f(pid), f(turn)) };
+	for _, pair in ipairs(fields) do
+		parts[#parts + 1] = string.format('"%s":%s', pair[1], f(pair[2]));
+	end
+	CivvisVSyncAB.log("fast_animations_guard", table.concat(parts, ","));
+end
+function CivvisFastGuard.frame()
+	local g = CivvisFastGuard;
+	if not g.want() then return; end
+	local pid, turn = -1, -1;
+	pcall(function() pid = Game.GetLocalPlayer(); end);
+	if not g.person(pid) then
+		g.window = nil;
+		return;
+	end
+	pcall(function() turn = Game.GetCurrentGameTurn(); end);
+	local key = tostring(pid) .. ":" .. tostring(turn);
+	local ui, wall = nil, nil;
+	pcall(function() ui = UI.GetElapsedTime(); end);
+	pcall(function() wall = Automation.GetTime(); end);
+	local scale = g.shared();
+	if scale ~= 1 then
+		g.frames = g.frames + 1;
+		local ok, by = g.reset("guard");
+		if not ok then g.standDown("guard_reset_failed"); end
+		if g.said ~= key then
+			g.said = key;
+			g.say("scale", pid, turn, { { "scale", scale }, { "reset", ok }, { "by", by },
+				{ "frames", g.frames }, { "ui", ui } });
+		end
+		g.window = nil;
+		return;
+	end
+	if type(ui) ~= "number" or type(wall) ~= "number" then return; end
+	local w = g.window;
+	if w == nil or w.key ~= key or ui < w.ui or wall < w.wall then
+		g.window = { key = key, ui = ui, wall = wall };
+		return;
+	end
+	local elapsed = wall - w.wall;
+	if elapsed < g.WINDOW then return; end
+	local ratio = (ui - w.ui) / elapsed;
+	g.window = { key = key, ui = ui, wall = wall };
+	if ratio <= g.RATIO then return; end
+	local ok, by = g.reset("guard_clock", "force");
+	g.standDown("clock_fast");
+	g.say("clock", pid, turn, { { "ratio", math.floor(ratio * 100 + 0.5) / 100 },
+		{ "wall_seconds", elapsed }, { "reset", ok }, { "by", by }, { "ui", ui } });
+end
+
 -- RECORD-ONLY: how long this frame loop stops. G115 (civvis-20261005T091120Z)
 -- went silent 18 times for 2.5-5.4 s, 13 of them inside our own turn. At t20
 -- a strike's 30 grace ticks then landed in the same instant as the next board,
@@ -267,6 +382,29 @@ end
 --     seat turns took 5-8 s each; a seat idle 45 s on its own active turn is
 --     not thinking.
 --
+-- ★★ A TURN CAN STAND WITH ITS CONTROLLER STILL BEATING. A controller that has
+-- spent its forfeit ladder keeps ticking on the HUD's pulse (CIVVIS seats:
+-- `controller_wake`; the test stub: `CivvisSeat.standInPulse`), so its stamp
+-- moves every second and the quiet rule above never fires, and neither does
+-- the cover's own stand-aside (`yield_quiet` reads the same stamp). And the
+-- check games' stand-in wedged on its turn three times in a row
+-- (smoke-6p-20261128T0244Zb t2 for ten minutes, manual-live-1 and
+-- manual-cover-1 t5) without one seat-watch record. So the watch also counts
+-- how long the seat's turn has stood, beat or no beat:
+--
+--   * a test stub's turn (`HotseatStubSeats`; its turns take half a second and
+--     its stand-in steps in after 4) standing `StubTurnSeconds` (30), and
+--   * any watched seat's turn standing `SeatLongTurnSeconds` (180: 600 CIVVIS
+--     seat turns on this Mac took 0.5-36 s, and the cover stands aside after
+--     180 s with no seat active)
+-- are reported as `seat_stuck` (`why`: `stub_turn` or `long_turn`, with the
+-- same fields as `seat_quiet` and the first unit still waiting for orders)
+-- and ended the same way, on the same budget (`seat_stuck_end_turn`).
+--   * A watched seat that is the local player while its turn is NOT active for
+--     `SeatBetweenSeconds` (60) is reported once a minute (`seat_between`:
+--     turn complete sent, core busy, processing, the event locks a screen
+--     holds) and left to the engine, which nothing in the shipped game can end.
+--
 -- Only seconds this watch itself saw pass are counted (at most 3 a reading),
 -- so a leader screen that hides the HUD for a minute is not a quiet minute.
 -- A person's seat (`HotseatHumanSeats`, unless a test stub plays it), a game held by the operator
@@ -301,7 +439,7 @@ end
 function CivvisSeatWatch.reset()
 	local w = CivvisSeatWatch;
 	w.key, w.prev, w.lastBeat, w.pausedFor = nil, nil, nil, nil;
-	w.quiet, w.forces, w.reported, w.forced = 0, 0, nil, nil;
+	w.quiet, w.age, w.forces, w.reported, w.forced = 0, 0, 0, nil, nil;
 end
 -- What the engine says about the seat's turn; every read guarded, a failed
 -- one left nil (and written as null).
@@ -313,6 +451,17 @@ function CivvisSeatWatch.read(pid)
 	pcall(function() s.sent = UI.HasSentTurnComplete() == true; end);
 	pcall(function() s.can_end = UI.CanEndTurn() == true; end);
 	pcall(function() s.busy = UI.IsGameCoreBusy() == true; end);
+	pcall(function() s.processing = UI.IsProcessingMessages() == true; end);
+	-- The game's own pause, which a seat's Start Turn lifts a message after it
+	-- releases the seat's (`paused`); a turn complete sent between is dropped.
+	pcall(function() s.game_paused = GameConfiguration.IsPaused() == true; end);
+	-- The event locks the AutoClose contexts' screens hold (their ledger), and
+	-- the first unit the engine still waits on for orders.
+	pcall(function() s.locks = tonumber(ExposedMembers.CivvisEventLocks.count); end);
+	pcall(function()
+		local unit = Players[pid]:GetUnits():GetFirstReadyUnit();
+		if unit ~= nil then s.ready = tostring(GameInfo.Units[unit:GetUnitType()].UnitType); end
+	end);
 	pcall(function()
 		local blocker = NotificationManager.GetFirstEndTurnBlocking(pid);
 		if blocker ~= nil and blocker ~= EndTurnBlockingTypes.NO_ENDTURN_BLOCKING then
@@ -346,8 +495,8 @@ function CivvisSeatWatch.report(kind, s, extra)
 	-- `t` first: it dates the record, and keeps the event bridge from taking
 	-- a later turn's identical report for one it has already copied.
 	local parts = { string.format('"t":%s', CivvisSeatWatch.field(CivvisSeatWatch.now())) };
-	for _, key in ipairs({ "turn", "player", "active", "paused", "sent", "can_end", "busy",
-			"blocker", "handover_hidden", "dialog_hidden" }) do
+	for _, key in ipairs({ "turn", "player", "active", "paused", "game_paused", "sent", "can_end",
+			"busy", "processing", "blocker", "ready", "locks", "handover_hidden", "dialog_hidden" }) do
 		parts[#parts + 1] = string.format('"%s":%s', key, CivvisSeatWatch.field(s[key]));
 	end
 	for _, pair in ipairs(extra or {}) do
@@ -369,13 +518,20 @@ function CivvisSeatWatch.beat(source)
 	if type(pid) ~= "number" or pid < 0 or not w.watched(pid)
 			or (cfg.RequireHarness == true and not CivvisHarness.mine(pid)) then
 		w.reset();
+		w.waiting = nil;
 		return;
 	end
 	local s = w.read(pid);
 	if s.active ~= true or s.end_game == true or s.held == true then
 		w.reset();
+		if s.active == false and s.end_game ~= true and s.held ~= true then
+			w.between(pid, s, now, source);
+		else
+			w.waiting = nil;
+		end
 		return;
 	end
+	w.waiting = nil;
 	local key = pid .. ":" .. tostring(s.turn);
 	if w.key ~= key then
 		w.reset();
@@ -411,21 +567,44 @@ function CivvisSeatWatch.beat(source)
 		return;
 	end
 	w.pausedFor = nil;
+	-- How long this turn has stood (its hand-over's pause not counted).
+	w.age = w.age + dt;
 	local beat = nil;
 	pcall(function() beat = ExposedMembers.CivvisSeatBeat[pid]; end);
 	if beat ~= w.lastBeat then
 		w.lastBeat, w.quiet = beat, 0;
-		return;
+	else
+		w.quiet = w.quiet + dt;
 	end
-	w.quiet = w.quiet + dt;
-	if w.quiet < (tonumber(cfg.SeatQuietSeconds) or 45) then return; end
-	local forceNow = type(beat) == "number" and s.sent ~= true
+	local aged = nil;
+	if w.listed(cfg.HotseatStubSeats, pid) and w.age >= (tonumber(cfg.StubTurnSeconds) or 30) then
+		aged = "stub_turn";
+	elseif w.age >= (tonumber(cfg.SeatLongTurnSeconds) or 180) then
+		aged = "long_turn";
+	end
+	local why = w.quiet >= (tonumber(cfg.SeatQuietSeconds) or 45) and "quiet" or aged;
+	if why == nil then return; end
+	local kind = why == "quiet" and "seat_quiet" or "seat_stuck";
+	-- ★ A SENT TURN THAT STANDS WAS DROPPED. A turn complete sent while the
+	-- game is still paused is ignored by the engine (live-6p-20261128T0405Z t3,
+	-- net_message_debug.log: `PlayerTurnComplete ignored due to game paused.`)
+	-- and `UI.HasSentTurnComplete()` keeps answering true. So once a turn has
+	-- stood its age limit, sent or not, it is asked again with SHIFT+ENTER's
+	-- request, which goes past that flag. Within the quiet rule alone a sent
+	-- turn is still the engine's to finish.
+	-- ★★ NEVER AN UNREADY. #6007 unreadied a sent turn first where the game
+	-- allowed (ActionPanel.lua:535-537 `UI.RequestAction(ActionTypes.ACTION_UNREADYTURN)`).
+	-- An unready of a turn complete the engine did take hands the turn back,
+	-- and in hotseat a turn handed back begins again: three games crashed right
+	-- after one on 2026-11-28 (CivvisControlAgent.lua `CivvisQueue.unitsSettling`).
+	local forceNow = type(beat) == "number" and (s.sent ~= true or aged ~= nil)
 		and w.forces < (tonumber(cfg.SeatQuietMaxForces) or 6)
 		and (w.forced == nil or now - w.forced >= (tonumber(cfg.SeatQuietForceEvery) or 20));
 	if w.reported == nil or now - w.reported >= 60 then
 		w.reported = now;
-		w.report("seat_quiet", s, {
-			{ "quiet", w.quiet }, { "controller_ran", type(beat) == "number" },
+		w.report(kind, s, {
+			{ "why", why }, { "quiet", w.quiet }, { "age", w.age },
+			{ "controller_ran", type(beat) == "number" },
 			{ "forces", w.forces }, { "source", source } });
 	end
 	-- A seat no controller ever ran on has nothing of ours to end, and a turn
@@ -435,8 +614,29 @@ function CivvisSeatWatch.beat(source)
 	local asked = pcall(function()
 		UI.RequestAction(ActionTypes.ACTION_ENDTURN, { REASON = "UserForced" });
 	end);
-	w.report("seat_quiet_end_turn", s, {
-		{ "quiet", w.quiet }, { "asked", asked }, { "forces", w.forces }, { "source", source } });
+	w.report(kind .. "_end_turn", s, {
+		{ "why", why }, { "quiet", w.quiet }, { "age", w.age }, { "asked", asked },
+		{ "how", s.sent == true and "resent" or "end_turn" },
+		{ "forces", w.forces }, { "source", source } });
+end
+-- A watched seat that is the local player with its turn not active: between
+-- its end of turn and the next seat's start, normally a moment. Reported, not
+-- acted on: no shipped request ends a turn that is not active.
+function CivvisSeatWatch.between(pid, s, now, source)
+	local w = CivvisSeatWatch;
+	local key = pid .. ":" .. tostring(s.turn);
+	local idle = w.waiting;
+	if idle == nil or idle.key ~= key then
+		idle = { key = key, seconds = 0 };
+		w.waiting = idle;
+	end
+	local dt = (type(idle.prev) == "number" and now > idle.prev) and math.min(now - idle.prev, 3) or 0;
+	idle.prev = now;
+	idle.seconds = idle.seconds + dt;
+	if idle.seconds < (tonumber(cfg.SeatBetweenSeconds) or 60) then return; end
+	if idle.said ~= nil and now - idle.said < 60 then return; end
+	idle.said = now;
+	w.report("seat_between", s, { { "between", idle.seconds }, { "source", source } });
 end
 function CivvisSeatWatch.arm()
 	-- The shipped clock label's timer, kept: LateInitialize registers whatever
@@ -450,6 +650,12 @@ function CivvisSeatWatch.arm()
 	end
 	pcall(function()
 		Events.TeamVictory.Add(function() CivvisSeatWatch.over = true; end);
+	end);
+	-- "Just One More Turn" (EndGameMenu.lua:349-351 `OnBack` raises
+	-- `LuaEvents.EndGameMenu_OneMoreTurn()`) plays the game on, so the watch
+	-- watches again: before 2026-11-28 it stood down for the rest of the game.
+	pcall(function()
+		LuaEvents.EndGameMenu_OneMoreTurn.Add(function() CivvisSeatWatch.over = false; end);
 	end);
 	CivvisVSyncAB.log("seat_watch_armed", string.format('"clock":%s,"quiet_seconds":%s',
 		tostring(type(stockTick) == "function"),
@@ -543,8 +749,149 @@ function CivvisLobby.pulse()
 	CivvisVSyncAB.log("hotseat_lobby_flush", string.format('"turn":%d', turn));
 end
 
+-- ★★★ THE GAME'S ENDING, WRITTEN BY THE TABLE (hotseat only).
+--
+-- Each seat's agent context writes `victory` and `defeat` only while its own
+-- seat is the local player: CivvisControlAgent.lua registers `TeamVictory`
+-- and `PlayerDefeat` through `CivvisSeat.gate`, like every other entry point.
+-- In a person's game nobody's context is open on the person's own turn, so a
+-- victory raised there (a capital taken, a last spaceport project landing, a
+-- culture or religion win) was written by no one, the harness never heard of
+-- it, and the game never reached the people's record. Most eliminations were
+-- lost the same way, and the turn limit's Score victory too whenever the
+-- engine raised it between seats (its requirement, Victories.xml:553
+-- `VICTORY_SCORE_REQUIRES_MAX_TURN_REACHED`, is met at the end of a turn).
+--
+-- This context is not gated per seat and is the only one of its kind, so it
+-- writes each ending once to the table's own log (the run's tag, the
+-- harness's `events.jsonl`), whoever is local, as the shipped end screen
+-- reads the same events (EndGame/EndGameMenu.lua):
+--   * `victory`: :1039 `function OnTeamVictory(team, victory, eventID)`, the
+--     type by :1052-1053 `GameInfo.Victories[victory]` ... `.VictoryType`,
+--     and the winning team's players by :908-909 `local team =
+--     Teams[winningTeamID]; for i, v in ipairs(team) do` (`members`), so the
+--     harness need not guess a team from a seat;
+--   * `defeat`: :1009 `function OnPlayerDefeat( player, defeat, eventID)`,
+--     the type by :1025-1026 `GameInfo.Defeats[defeat]` ... `.DefeatType`.
+--     `DEFEAT_TIME` is the turn limit with the Score victory off
+--     (Victories.xml:31, `Global="true"`): nobody won. In hotseat the screen
+--     shows any human seat's defeat (:1013 "Hotseat Only - Another human
+--     player was defeated"), and so this writes every watched seat's.
+-- `by` is who took the seat's last city to fall, where the game said so:
+-- `Events.CityTransfered(playerID, city)` (Expansion2
+-- UI/Loaders/TutorialLoader_Expansion1.lua:282, the new owner) or
+-- `Events.CityOccupationChanged` (LaunchBar.lua:814's capture hook), with the
+-- seat's city count fallen since the last reading (`GetCities():GetCount()`,
+-- RazeCity.lua:87's own wiped-out test). Unknown, it is null.
+-- ★ An empire can be gone with no `PlayerDefeat` at all (run
+-- civvis-20260730T170738Z: the DEFEAT screen and no event, see "AN EMPIRE
+-- WITH NO CITIES" in CivvisControlAgent.lua), so a watched seat seen alive
+-- and then not alive on two readings in a row is written too (`how`:
+-- `not_alive`). Once per seat, once per victory: the harness keeps the first
+-- ending, through "one more turn" and after it.
+-- Hotseat only (`cfg.Hotseat`, with the seat watch): a single-player game's
+-- agent writes its own ending as it always has, and nothing here runs there.
+CivvisEnding = { won = false, defeated = {}, alive = {}, gone = {}, cities = {}, lostTo = {} };
+function CivvisEnding.seats()
+	local out, seen = {}, {};
+	for _, list in ipairs({ cfg.HotseatHumanSeats or {}, cfg.HotseatSeats or {}, cfg.HotseatStubSeats or {} }) do
+		for _, seat in ipairs(list) do
+			local id = tonumber(seat);
+			if id ~= nil and not seen[id] then
+				seen[id] = true;
+				out[#out + 1] = id;
+			end
+		end
+	end
+	return out;
+end
+function CivvisEnding.write(kind, fields)
+	local f = CivvisSeatWatch.field;
+	local pid, turn = nil, nil;
+	pcall(function() pid = Game.GetLocalPlayer(); end);
+	pcall(function() turn = Game.GetCurrentGameTurn(); end);
+	local parts = { string.format('"t":%s,"turn":%s', f(CivvisSeatWatch.now()), f(tonumber(turn))) };
+	for _, pair in ipairs(fields) do
+		parts[#parts + 1] = string.format('"%s":%s', pair[1],
+			type(pair[2]) == "table" and pair[2].raw or f(pair[2]));
+	end
+	parts[#parts + 1] = string.format('"local_player":%s', f(tonumber(pid)));
+	CivvisVSyncAB.log(kind, table.concat(parts, ","));
+	-- The game writes its latest record only when the next one is logged.
+	CivvisVSyncAB.log("ending_flush", string.format('"after":"%s"', kind));
+end
+function CivvisEnding.onVictory(team, victory)
+	local e = CivvisEnding;
+	if e.won or tonumber(team) == nil then return; end
+	e.won = true;
+	local members = {};
+	pcall(function()
+		for _, id in ipairs(Teams[team]) do
+			if tonumber(id) ~= nil then members[#members + 1] = string.format("%d", tonumber(id)); end
+		end
+	end);
+	local name = nil;
+	pcall(function() name = GameInfo.Victories[victory].VictoryType; end);
+	e.write("victory", { { "team", tonumber(team) }, { "victory", tonumber(victory) },
+		{ "victory_type", type(name) == "string" and name or nil },
+		{ "members", { raw = "[" .. table.concat(members, ",") .. "]" } }, { "source", "table" } });
+end
+function CivvisEnding.defeat(player, how, defeat)
+	local e = CivvisEnding;
+	if player == nil or e.defeated[player] then return; end
+	e.defeated[player] = true;
+	local name = nil;
+	pcall(function() name = GameInfo.Defeats[defeat].DefeatType; end);
+	e.write("defeat", { { "player", player }, { "defeat", tonumber(defeat) },
+		{ "defeat_type", type(name) == "string" and name or nil }, { "by", e.lostTo[player] },
+		{ "how", how }, { "source", "table" } });
+end
+function CivvisEnding.onDefeat(player, defeat)
+	CivvisEnding.defeat(tonumber(player), "event", defeat);
+end
+-- Each watched seat's city count; one that fell since the last reading lost
+-- its city to `taker` (the new owner a city event names).
+function CivvisEnding.count(taker)
+	local e = CivvisEnding;
+	for _, seat in ipairs(e.seats()) do
+		local n = nil;
+		pcall(function() n = tonumber(Players[seat]:GetCities():GetCount()); end);
+		if n ~= nil then
+			local was = e.cities[seat];
+			if taker ~= nil and taker ~= seat and was ~= nil and n < was then e.lostTo[seat] = taker; end
+			e.cities[seat] = n;
+		end
+	end
+end
+function CivvisEnding.onCity(owner)
+	CivvisEnding.count(tonumber(owner));
+end
+-- Once a second, from the HUD's clock: the city counts' baseline, and a seat
+-- that is gone without a `PlayerDefeat`.
+function CivvisEnding.pulse()
+	local e = CivvisEnding;
+	e.count(nil);
+	for _, seat in ipairs(e.seats()) do
+		local alive = nil;
+		pcall(function() alive = Players[seat]:IsAlive() == true; end);
+		if alive == true then
+			e.alive[seat], e.gone[seat] = true, nil;
+		elseif alive == false and e.alive[seat] then
+			e.gone[seat] = (e.gone[seat] or 0) + 1;
+			if e.gone[seat] >= 2 then e.defeat(seat, "not_alive", nil); end
+		end
+	end
+end
+function CivvisEnding.arm()
+	local e = CivvisEnding;
+	pcall(function() Events.TeamVictory.Add(function(team, victory) pcall(e.onVictory, team, victory); end); end);
+	pcall(function() Events.PlayerDefeat.Add(function(player, defeat) pcall(e.onDefeat, player, defeat); end); end);
+	pcall(function() Events.CityTransfered.Add(function(owner) pcall(e.onCity, owner); end); end);
+	pcall(function() Events.CityOccupationChanged.Add(function(owner) pcall(e.onCity, owner); end); end);
+end
+
 local seatWatch = cfg.Play ~= false and cfg.CivvisDecides and cfg.Hotseat == true;
-if seatWatch then CivvisSeatWatch.arm(); end
+if seatWatch then CivvisSeatWatch.arm(); CivvisEnding.arm(); end
 
 if cfg.Play ~= false and cfg.CivvisDecides then
 	local elapsed = 0;
@@ -552,16 +899,28 @@ if cfg.Play ~= false and cfg.CivvisDecides then
 	-- The agent's landed-orders peek on this clock, which keeps running while
 	-- the game core publishes nothing (`CivvisQueue.onPeekPulse`). The agent
 	-- bounds the query itself; this only offers it a chance each interval.
+	-- `HotseatFastTurns` (`tools/civ6_hotseat.py --fast-turns`) offers it every
+	-- 20 ms, the ladder's live `poll-20ms` arm (`OrdersPeekSeconds` 0.02), unless
+	-- `OrdersPeekSeconds` says otherwise; the agent's own bound follows the same
+	-- rule (`CivvisQueue.peekSeconds`).
 	local peekElapsed = 0;
-	local peekEvery = math.max(0.02, tonumber(cfg.OrdersPeekSeconds) or 0.05);
+	local peekEvery = math.max(0.02, tonumber(cfg.OrdersPeekSeconds)
+		or (cfg.HotseatFastTurns == true and 0.02) or 0.05);
 	ContextPtr:SetUpdate(function(dt)
+		-- First: a person's frame is put back to 1 before anything counts it.
+		pcall(CivvisFastGuard.frame);
 		local uiBefore = CivvisFrameClock.last;
 		local delta = CivvisFrameClock.frame(math.max(0, tonumber(dt) or 0));
 		pcall(CivvisUiGap.frame, dt, uiBefore);
 		if abTurns > 0 then CivvisVSyncAB.frame(delta); end
 		peekElapsed = peekElapsed + delta;
 		if peekElapsed >= peekEvery then
-			peekElapsed = 0;
+			-- `HotseatFastTurns`: the remainder is kept (at most one interval), so
+			-- a 60 Hz HUD offers the peek on five frames in six, every 20 ms on
+			-- average, where starting each interval at 0 made it every second
+			-- frame (33 ms) and every board waited ~8 ms more for its answer.
+			peekElapsed = cfg.HotseatFastTurns == true
+				and math.min(peekElapsed - peekEvery, peekEvery) or 0;
 			pcall(function() LuaEvents.CivvisControlPeek(); end);
 		end
 		elapsed = elapsed + delta;
@@ -570,7 +929,10 @@ if cfg.Play ~= false and cfg.CivvisDecides then
 		elapsed = 0;
 		pcall(function() CivvisMapView.Pulse(); end);
 		pcall(function() LuaEvents.CivvisControlPulse("TopPanel"); end);
-		if seatWatch then pcall(CivvisSeatWatch.beat, "frame"); end
+		if seatWatch then
+			pcall(CivvisSeatWatch.beat, "frame");
+			pcall(CivvisEnding.pulse);
+		end
 		if cfg.RequireHarness == true then pcall(CivvisLobby.pulse); end
 		if abTurns > 0 then pcall(CivvisVSyncAB.pulse, abTurns); end
 	end);
