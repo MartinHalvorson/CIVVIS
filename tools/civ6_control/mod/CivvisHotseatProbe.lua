@@ -73,6 +73,8 @@ function CivvisProbe.state()
 	pcall(function() s.lx, s.ly = UI.GetMapLookAtWorldTarget(); end);
 	pcall(function() s.zoom = UI.GetMapZoom(); end);
 	pcall(function() s.observer = Game.GetLocalObserver(); end);
+	-- ...and as the gameplay side reads it.
+	pcall(function() s.gobs = ExposedMembers.CivvisObserver.get(); end);
 	pcall(function() s.player = Game.GetLocalPlayer(); end);
 	pcall(function() s.turn = Game.GetCurrentGameTurn(); end);
 	pcall(function() s.mode = UI.GetInterfaceMode(); end);
@@ -87,7 +89,7 @@ function CivvisProbe.step(name, extra)
 	local s = CivvisProbe.state();
 	pcall(function() Controls.Step:SetText("PROBE: " .. name); end);
 	local fields = { { "step", name }, { "turn", s.turn }, { "player", s.player },
-		{ "observer", s.observer }, { "lx", s.lx }, { "ly", s.ly }, { "zoom", s.zoom },
+		{ "observer", s.observer }, { "gobs", s.gobs }, { "lx", s.lx }, { "ly", s.ly }, { "zoom", s.zoom },
 		{ "unit", s.unit }, { "mode", s.mode } };
 	for _, pair in ipairs(extra or {}) do fields[#fields + 1] = pair; end
 	CivvisProbe.report("probe_step", fields);
@@ -326,7 +328,8 @@ function CivvisProbe.onLocalPlayerChanged()
 	local p = CivvisProbe;
 	if p.mode ~= "turns" then return; end
 	local s = p.state();
-	local fields = { { "turn", s.turn }, { "player", s.player }, { "observer", s.observer } };
+	local fields = { { "turn", s.turn }, { "player", s.player }, { "observer", s.observer },
+		{ "gobs", s.gobs }, { "lx", s.lx }, { "ly", s.ly } };
 	local plan = p.plannedFor(s.turn);
 	if s.player ~= p.person() and plan ~= nil and plan.early then
 		for _, pair in ipairs(p.observe(p.person(), "gameplay")) do fields[#fields + 1] = pair; end
@@ -366,8 +369,8 @@ function CivvisProbe.tick(dt)
 			p.samples = p.samples - 1;
 			local s = p.state();
 			p.report("probe_sample", { { "turn", s.turn }, { "player", s.player },
-				{ "observer", s.observer }, { "lx", s.lx }, { "ly", s.ly }, { "zoom", s.zoom },
-				{ "unit", s.unit }, { "left", p.samples } });
+				{ "observer", s.observer }, { "gobs", s.gobs }, { "lx", s.lx }, { "ly", s.ly },
+				{ "zoom", s.zoom }, { "unit", s.unit }, { "left", p.samples } });
 			-- `hold`: the camera back where the person's turn left it, every sample.
 			if p.holding and p.view ~= nil and s.player ~= p.person() and type(p.view.lx) == "number"
 					and (s.lx ~= p.view.lx or s.ly ~= p.view.ly) then

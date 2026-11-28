@@ -28,5 +28,14 @@ local function surface()
 	pcall(function() player = Game.GetLocalPlayer(); end);
 	return table.concat(names, " "), observer, player;
 end
-ExposedMembers.CivvisObserver = { set = set, surface = surface };
+-- The observer as this side reads it (the UI's own `Game.GetLocalObserver()`
+-- kept answering the local player while the drawn fog was another seat's:
+-- see-through-20261128T2226Z/evidence/still2, steps 003-004).
+local function get()
+	local observer, player = nil, nil;
+	pcall(function() observer = Game.GetLocalObserver(); end);
+	pcall(function() player = Game.GetLocalPlayer(); end);
+	return observer, player;
+end
+ExposedMembers.CivvisObserver = { set = set, get = get, surface = surface };
 print("CivvisHotseatObserver: ready");

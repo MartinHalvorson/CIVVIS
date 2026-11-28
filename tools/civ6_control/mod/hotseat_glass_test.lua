@@ -62,6 +62,8 @@ do
 	assert(ok == true and why == "" and #set == 1 and set[1] == 0)
 	local names, observer, player = env.ExposedMembers.CivvisObserver.surface()
 	assert(names == "SetLocalObserverTo:function" and observer == 7 and player == 1, names)
+	local seen, as = env.ExposedMembers.CivvisObserver.get()
+	assert(seen == 7 and as == 1, "the observer and the local player as this side reads them")
 	-- A game without the call says so and breaks nothing.
 	env.PlayerManager = {}
 	ok, why = env.ExposedMembers.CivvisObserver.set(0)
@@ -174,6 +176,7 @@ local function probe(config)
 	env.ExposedMembers.CivvisObserver = {
 		set = function(pid) did.observed[#did.observed + 1] = pid; world.observer = pid; return true, "" end,
 		surface = function() return "SetLocalObserverTo:function", world.observer, world.pid end,
+		get = function() return world.observer, world.pid end,
 	}
 	env.Controls = { Step = { SetText = function(self, text) did.step = text end } }
 	env.ContextPtr = {
