@@ -620,8 +620,12 @@ fn fast1_turn_1() -> (Game, u32, u32) {
 /// has at most three frames (the seat's `replan_frame_limit` 2). Returns the
 /// Settler's host offset plot at each turn's end and whether it landed.
 fn sail_fast1(ai: &AdvancedAi, turns: u32) -> (Vec<(i32, i32)>, bool) {
+    sail(ai, &Fast1Sea::new(), turns)
+}
+
+/// [`sail_fast1`] on any sea.
+fn sail(ai: &AdvancedAi, sea: &Fast1Sea, turns: u32) -> (Vec<(i32, i32)>, bool) {
     let (mut g, settler, warrior) = fast1_turn_1();
-    let sea = Fast1Sea::new();
     let mut trail = Vec::new();
     for _ in 0..turns {
         for uid in [settler, warrior] {
@@ -699,6 +703,33 @@ fn on_the_fast1_sea_version_two_turns_back_and_version_three_lands() {
     assert!(lines
         .iter()
         .any(|line| line.contains("founding-voyage-3: ")));
+}
+
+/// On a sea with no land at all the line holds past the point it aimed at
+/// (the quarter column on the middle row): every turn ends further east than
+/// the last, and the Settler is twenty-five columns on by turn 10. Aiming
+/// afresh at that point every step would turn it round there, version one's
+/// boxing again.
+#[test]
+fn version_three_sails_on_past_its_aim_on_open_sea() {
+    let open = Fast1Sea {
+        land: HashSet::new(),
+        coast: HashSet::new(),
+    };
+    let mut three = live_settler_ai(false);
+    three.enable_founding_voyage_3();
+    let (trail, landed) = sail(&three, &open, 10);
+    assert!(!landed);
+    let mut east = 0;
+    let mut last = 40;
+    for &(x, _) in &trail {
+        // The short way round the 74-column cylinder.
+        let step = (x - last + 37).rem_euclid(74) - 37;
+        assert!(step >= 0, "never a column back west: {trail:?}");
+        east += step;
+        last = x;
+    }
+    assert!(east >= 25, "{east} columns east in ten turns: {trail:?}");
 }
 
 /// The heading each of tonight's five Kupe starts sets out on (civ6 offset,
