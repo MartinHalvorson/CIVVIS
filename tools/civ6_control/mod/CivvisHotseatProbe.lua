@@ -233,7 +233,8 @@ end
 
 -- ------------------------------------------------------------------ `turns`
 -- What each CIVVIS turn tries, by game turn (one thing more a turn; a turn not
--- listed is left as the game shows it, under the cover as it ships).
+-- listed is left as the game shows it, under the cover as it ships; the turns
+-- after the last play the last).
 --   clear     the cover see-through from the person's end of turn
 --   observer  the observer set to the person as the CIVVIS turn begins
 --   flags     city banners, unit flags, plot messages, the selection hidden
@@ -243,19 +244,23 @@ end
 --   early     the observer also set at the seat change, before the turn begins
 --   hold      the camera put back where the person left it, every sample
 CivvisProbe.SCHEDULE = {
-	[3] = { clear = true },
-	[4] = { clear = true, observer = true },
-	[5] = { clear = true, observer = true, flags = true },
-	[6] = { clear = true, observer = true, flags = true, hud = true },
-	[7] = { clear = true, observer = true, flags = true, hud = true, top = true },
-	[8] = { clear = true, observer = true, flags = true, hud = true, backdrop = true, early = true },
-	[9] = { clear = true, observer = true, flags = true, hud = true, backdrop = true, early = true, hold = true },
+	-- The first rounds raise the most announcements (a seat's first Historic
+	-- Moment, its first boosts): through the cover from turn 1.
+	[1] = { clear = true },
+	[2] = { clear = true },
+	[3] = { clear = true, observer = true },
+	[4] = { clear = true, observer = true, flags = true },
+	[5] = { clear = true, observer = true, flags = true, hud = true },
+	[6] = { clear = true, observer = true, flags = true, hud = true, top = true },
+	[7] = { clear = true, observer = true, flags = true, hud = true, backdrop = true, early = true },
+	[8] = { clear = true, observer = true, flags = true, hud = true, backdrop = true, early = true, hold = true },
 };
+CivvisProbe.LAST = 8;
 CivvisProbe.ORDER = { "clear", "observer", "flags", "hud", "top", "backdrop", "early", "hold" };
 CivvisProbe.UNSTUCK = 8;
 function CivvisProbe.plannedFor(turn)
 	turn = tonumber(turn) or 0;
-	return CivvisProbe.SCHEDULE[turn] or (turn > 9 and CivvisProbe.SCHEDULE[9]) or nil;
+	return CivvisProbe.SCHEDULE[turn] or (turn > CivvisProbe.LAST and CivvisProbe.SCHEDULE[CivvisProbe.LAST]) or nil;
 end
 function CivvisProbe.clear(on)
 	pcall(function() LuaEvents.CivvisProbeCoverClear(on == true); end);

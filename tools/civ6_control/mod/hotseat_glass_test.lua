@@ -274,33 +274,33 @@ do
 	end
 	handlers.PlayerChange_Close(0)
 	assert(#steps(did) == 0, "`turns` has no timed list")
-	-- Turn 2: recorded, nothing touched; the cover is the game's own.
-	round(2)
+	-- A turn with no plan (none before turn 1): recorded, nothing touched.
+	round(0)
 	assert(#did.observed == 0 and #did.hides == 0 and #did.clear == 0)
 	assert(lastStep():find('"did":"nothing"', 1, true) and lastStep():find('"observer_before":1', 1, true))
 	assert(count("probe_seat_change") == 1)
-	-- Turn 3: the cover see-through from the person's end of turn, nothing else.
-	round(3)
+	-- Turn 1: the cover see-through from the person's end of turn, nothing else.
+	round(1)
 	assert(table.concat(did.clear, " ") == "true" and #did.observed == 0 and #did.hides == 0)
 	assert(lastStep():find('"did":"clear"', 1, true))
-	-- Turn 4: and the observer is the person's as the CIVVIS turn begins.
-	round(4)
+	-- Turn 3: and the observer is the person's as the CIVVIS turn begins.
+	round(3)
 	assert(#did.observed == 1 and did.observed[1] == 0 and world.observer == 0 and #did.hides == 0)
 	assert(lastStep():find('"did":"clear+observer"', 1, true) and lastStep():find('"observer_after":0', 1, true))
-	-- Turn 6: the world labels and the HUD groups hidden too; samples follow,
+	-- Turn 5: the world labels and the HUD groups hidden too; samples follow,
 	-- each with the camera.
-	round(6)
+	round(5)
 	assert(#did.hides == 4, "the flags container and three HUD groups: " .. #did.hides)
 	for _ = 1, 50 do handlers.update(0.1) end
 	assert(count("probe_sample") == 30, "thirty samples, 0.1 s apart: " .. count("probe_sample"))
 	assert(did.logs[#did.logs - 1]:find('"lx":1', 1, true) and #did.looks == 0, "the camera is read, not moved")
 	-- The person's turn: everything shown again, the cover opaque, the observer theirs.
-	world.pid, world.turn, world.observer = 0, 7, 1
+	world.pid, world.turn, world.observer = 0, 6, 1
 	handlers.LocalPlayerTurnBegin()
 	assert(#did.hides == 8 and world.observer == 0, "restored on the person's turn")
 	assert(did.clear[#did.clear] == "false")
-	-- Turn 7: the top bar's group as well.
-	round(7)
+	-- Turn 6: the top bar's group as well.
+	round(6)
 	assert(#did.hides == 13 and lastStep():find('"did":"clear+observer+flags+hud+top"', 1, true))
 	-- Never a trap: a CIVVIS turn that is still running 8 s after something was
 	-- hidden for it gets everything back, once, and says so.
@@ -310,12 +310,12 @@ do
 	assert(#did.hides == 18 and count("probe_unstuck") == 1, "shown again: " .. #did.hides)
 	for _ = 1, 100 do handlers.update(0.1) end
 	assert(#did.hides == 18 and count("probe_unstuck") == 1)
-	world.pid, world.turn = 0, 8
+	world.pid, world.turn = 0, 7
 	handlers.LocalPlayerTurnBegin()
 	assert(#did.hides == 18, "nothing left to show")
-	-- Turn 8: the observer already at the seat change, and the backdrop's image hidden.
+	-- Turn 7: the observer already at the seat change, and the backdrop's image hidden.
 	local before = #did.observed
-	world.pid, world.turn, world.observer = 0, 8, 0
+	world.pid, world.turn, world.observer = 0, 7, 0
 	handlers.LocalPlayerTurnEnd()
 	world.pid, world.observer = 1, 1
 	handlers.LocalPlayerChanged()
@@ -323,12 +323,12 @@ do
 	assert(did.hides[#did.hides] == "/InGame/HotSeatBackground/HotseatBackground=true")
 	handlers.LocalPlayerTurnBegin()
 	assert(lastStep():find('"did":"clear+observer+flags+hud+backdrop+early"', 1, true))
-	world.pid, world.turn = 0, 9
+	world.pid, world.turn = 0, 8
 	handlers.LocalPlayerTurnBegin()
-	-- Turn 9 and after: the camera is put back where the person's turn ended
+	-- Turn 8 and after: the camera is put back where the person's turn ended
 	-- whenever a sample finds it moved.
 	world.camX, world.camY = 5, 6
-	round(9)
+	round(8)
 	for _ = 1, 3 do handlers.update(0.1) end
 	assert(#did.looks == 0, "where they left it: nothing to put back")
 	world.camX = 9
