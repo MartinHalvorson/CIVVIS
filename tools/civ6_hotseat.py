@@ -276,6 +276,22 @@ FAST_ANIMATIONS_MAX = 4.0
 #: p99 queue (15) for a follow-up issued after a leg that used all of it:
 #: about 10-12 s at most, per frame.
 HOTSEAT_ORDER_QUEUE_MAX_TICKS = 45
+#: How long a CIVVIS seat waits for its decider's answer, in the mod's polls
+#: (one every `OrdersPollTicks` 2 controller ticks: about 0.5 s; a self-play
+#: turn's 10 polls took 5-6 s). civ6_play's are the ladder's: a replan frame's
+#: answer 300 polls (`CombatFramePolls`, ~150 s, then the frame is given up and
+#: the turn ends), the opening board's 600 before the newest earlier answer is
+#: used (`OrdersWaitPolls`, ~300 s) and 1800 before the mod's own fallback plays
+#: (`OrdersFallbackPolls`, ~15 min). In the hot seat games of 2026-11-27/28
+#: every one of 3,546 boards was answered within 10 polls (median 1, p99 2), so
+#: these spend their length only on a decider that is not answering: restarting
+#: (the launcher's first retries come 1-8 s after it exits) or given up after
+#: its 20 restarts, when the log tells the person "that seat plays the mod's
+#: stand-in ladder" and, at 1800, it never did: the seat watch's 180 s
+#: (`SeatLongTurnSeconds`) ended each of its turns with nothing played. Four
+#: times the longest answer for a frame and for the earlier answer (~20 s), twice
+#: that for the fallback (~40 s).
+HOTSEAT_ANSWER_POLLS = {"CombatFramePolls": 40, "OrdersWaitPolls": 40, "OrdersFallbackPolls": 80}
 #: `--agents strongest`: the roster agent the ELO Rankings page rates highest.
 STRONGEST = "strongest"
 PUBLISHED_ELO = HERE.parent / "data" / "strategy_elo.json"
@@ -482,6 +498,9 @@ def hotseat_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> 
         # A stalled order queue holds a CIVVIS seat's turn for 45 ticks, not
         # the ladder's 240 (`HOTSEAT_ORDER_QUEUE_MAX_TICKS`).
         "OrderQueueMaxTicks": HOTSEAT_ORDER_QUEUE_MAX_TICKS,
+        # A decider that does not answer holds a seat ~20 s, then its earlier
+        # answer or the mod's fallback plays (`HOTSEAT_ANSWER_POLLS`).
+        **HOTSEAT_ANSWER_POLLS,
         # The operator's seat's difficulty, and every jack seat's: hotseat
         # difficulty is per player (the staging room's Difficulty column).
         "PlayerDifficulty": args.difficulty,
