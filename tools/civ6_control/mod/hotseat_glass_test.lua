@@ -31,8 +31,12 @@ local function base(config, did)
 		         VK_ESCAPE = 27 },
 		ExposedMembers = {}, Events = {}, LuaEvents = {},
 	}
-	for _, name in ipairs({ "LocalPlayerTurnBegin", "LocalPlayerTurnEnd" }) do env.Events[name] = event(name) end
-	for _, name in ipairs({ "PlayerChange_Close", "CivvisProbeGlass" }) do env.LuaEvents[name] = event(name) end
+	for _, name in ipairs({ "LocalPlayerTurnBegin", "LocalPlayerTurnEnd", "LocalPlayerChanged" }) do
+		env.Events[name] = event(name)
+	end
+	for _, name in ipairs({ "PlayerChange_Close", "CivvisProbeGlass", "CivvisProbeCoverClear" }) do
+		env.LuaEvents[name] = event(name)
+	end
 	return env, handlers
 end
 local function run(name, env)
@@ -147,18 +151,23 @@ end
 
 -- 3. The probe. ---------------------------------------------------------------
 local function probe(config)
-	local did = { logs = {}, hides = {}, observed = {}, glass = {}, pans = {}, step = nil, hidden = nil }
+	local did = { logs = {}, hides = {}, observed = {}, glass = {}, pans = {}, step = nil, hidden = nil,
+	              clear = {}, looks = {} }
 	local env, handlers = base(config, did)
-	local world = { pid = 0, turn = 1, observer = 0, zoom = 0.5 }
+	local world = { pid = 0, turn = 1, observer = 0, zoom = 0.5, camX = 1, camY = 2 }
 	local controls = {}
 	for _, path in ipairs({ "/InGame/HUD", "/InGame/Screens", "/InGame/TopLevelHUD",
-			"/InGame/PartialScreens", "/InGame/WorldViewControls/BannerAndFlags" }) do
+			"/InGame/PartialScreens", "/InGame/WorldViewControls/BannerAndFlags",
+			"/InGame/HotSeatBackground/HotseatBackground" }) do
 		controls[path] = { SetHide = function(self, hide) did.hides[#did.hides + 1] = path .. "=" .. tostring(hide) end }
 	end
 	env.Game = { GetLocalObserver = function() return world.observer end,
 	             GetLocalPlayer = function() return world.pid end,
 	             GetCurrentGameTurn = function() return world.turn end }
-	env.UI = { GetMapLookAtWorldTarget = function() return 1, 2 end, GetMapZoom = function() return world.zoom end,
+	env.UI = { GetMapLookAtWorldTarget = function() return world.camX, world.camY end,
+	           GetPlotCoordFromWorld = function(wx, wy) return wx * 10, wy * 10 end,
+	           LookAtPlot = function(x, y) did.looks[#did.looks + 1] = x .. "," .. y end,
+	           GetMapZoom = function() return world.zoom end,
 	           SetMapZoom = function(z) world.zoom = z end, GetInterfaceMode = function() return 1 end,
 	           GetHeadSelectedUnit = function() return nil end,
 	           PanMap = function(x, y) did.pans[#did.pans + 1] = x .. "," .. y end }
@@ -174,6 +183,7 @@ local function probe(config)
 		SetShutdown = function(self, f) handlers.shutdown = f end,
 	}
 	handlers.CivvisProbeGlass = function(up, own) did.glass[#did.glass + 1] = tostring(up) .. "/" .. tostring(own) end
+	handlers.CivvisProbeCoverClear = function(on) did.clear[#did.clear + 1] = tostring(on) end
 	run("CivvisHotseatProbe.lua", env)
 	return env.CivvisProbe, world, did, handlers, env
 end
@@ -243,31 +253,91 @@ end
 do
 	local config = { Hotseat = true, HotseatProbe = "turns", HotseatHumanSeats = { 0 }, HotseatSeats = { 1 } }
 	local p, world, did, handlers = probe(config)
+	local function count(kind)
+		local n = 0
+		for _, line in ipairs(did.logs) do if line:find('"kind":"' .. kind .. '"', 1, true) then n = n + 1 end end
+		return n
+	end
+	local function lastStep()
+		for i = #did.logs, 1, -1 do
+			if did.logs[i]:find('"kind":"probe_step"', 1, true) then return did.logs[i] end
+		end
+		return ""
+	end
+	-- One round: the person's turn ends, the seat changes, the CIVVIS turn begins.
+	local function round(turn)
+		world.pid, world.turn, world.observer = 0, turn, 0
+		handlers.LocalPlayerTurnEnd()
+		world.pid, world.observer = 1, 1
+		handlers.LocalPlayerChanged()
+		handlers.LocalPlayerTurnBegin()
+	end
 	handlers.PlayerChange_Close(0)
 	assert(#steps(did) == 0, "`turns` has no timed list")
-	-- Turn 2: recorded, nothing touched.
-	world.pid, world.turn, world.observer = 1, 2, 1
-	handlers.LocalPlayerTurnBegin()
-	assert(#did.observed == 0 and #did.hides == 0)
-	-- Turn 5: the observer to the person, every HUD group hidden; samples follow.
-	world.turn = 5
-	handlers.LocalPlayerTurnBegin()
-	assert(did.observed[#did.observed] == 0 and #did.hides == 4)
-	for _ = 1, 20 do handlers.update(0.1) end
-	local samples = 0
-	for _, line in ipairs(did.logs) do if line:find('"kind":"probe_sample"', 1, true) then samples = samples + 1 end end
-	assert(samples == 8, "eight samples, 0.2 s apart: " .. samples)
-	handlers.LocalPlayerTurnEnd()
-	-- The person's turn: everything shown again, the observer theirs.
-	world.pid, world.turn, world.observer = 0, 6, 1
+	-- Turn 2: recorded, nothing touched; the cover is the game's own.
+	round(2)
+	assert(#did.observed == 0 and #did.hides == 0 and #did.clear == 0)
+	assert(lastStep():find('"did":"nothing"', 1, true) and lastStep():find('"observer_before":1', 1, true))
+	assert(count("probe_seat_change") == 1)
+	-- Turn 3: the cover see-through from the person's end of turn, nothing else.
+	round(3)
+	assert(table.concat(did.clear, " ") == "true" and #did.observed == 0 and #did.hides == 0)
+	assert(lastStep():find('"did":"clear"', 1, true))
+	-- Turn 4: and the observer is the person's as the CIVVIS turn begins.
+	round(4)
+	assert(#did.observed == 1 and did.observed[1] == 0 and world.observer == 0 and #did.hides == 0)
+	assert(lastStep():find('"did":"clear+observer"', 1, true) and lastStep():find('"observer_after":0', 1, true))
+	-- Turn 6: the world labels and the HUD groups hidden too; samples follow,
+	-- each with the camera.
+	round(6)
+	assert(#did.hides == 4, "the flags container and three HUD groups: " .. #did.hides)
+	for _ = 1, 50 do handlers.update(0.1) end
+	assert(count("probe_sample") == 30, "thirty samples, 0.1 s apart: " .. count("probe_sample"))
+	assert(did.logs[#did.logs - 1]:find('"lx":1', 1, true) and #did.looks == 0, "the camera is read, not moved")
+	-- The person's turn: everything shown again, the cover opaque, the observer theirs.
+	world.pid, world.turn, world.observer = 0, 7, 1
 	handlers.LocalPlayerTurnBegin()
 	assert(#did.hides == 8 and world.observer == 0, "restored on the person's turn")
-	-- And on shutdown.
-	world.pid = 1
+	assert(did.clear[#did.clear] == "false")
+	-- Turn 7: the top bar's group as well.
+	round(7)
+	assert(#did.hides == 13 and lastStep():find('"did":"clear+observer+flags+hud+top"', 1, true))
+	world.pid, world.turn = 0, 8
 	handlers.LocalPlayerTurnBegin()
-	assert(#did.hides == 9)
+	assert(#did.hides == 18)
+	-- Turn 8: the observer already at the seat change, and the backdrop's image hidden.
+	local before = #did.observed
+	world.pid, world.turn, world.observer = 0, 8, 0
+	handlers.LocalPlayerTurnEnd()
+	world.pid, world.observer = 1, 1
+	handlers.LocalPlayerChanged()
+	assert(#did.observed == before + 1 and world.observer == 0, "set at the seat change")
+	assert(did.hides[#did.hides] == "/InGame/HotSeatBackground/HotseatBackground=true")
+	handlers.LocalPlayerTurnBegin()
+	assert(lastStep():find('"did":"clear+observer+flags+hud+backdrop+early"', 1, true))
+	world.pid, world.turn = 0, 9
+	handlers.LocalPlayerTurnBegin()
+	-- Turn 9 and after: the camera is put back where the person's turn ended
+	-- whenever a sample finds it moved.
+	world.camX, world.camY = 5, 6
+	round(9)
+	for _ = 1, 3 do handlers.update(0.1) end
+	assert(#did.looks == 0, "where they left it: nothing to put back")
+	world.camX = 9
+	handlers.update(0.1)
+	assert(did.looks[1] == "50,60", did.looks[1])
+	round(12)
+	assert(lastStep():find('+hold"', 1, true), "the last plan stays for the turns after it")
+	-- And on shutdown everything hidden is shown.
+	local hides = #did.hides
 	handlers.shutdown()
-	assert(#did.hides == 10 and did.hides[10]:find("=false", 1, true))
+	assert(#did.hides > hides and did.hides[#did.hides]:find("=false", 1, true))
+	local left = {}
+	for _, change in ipairs(did.hides) do
+		local path, state = change:match("^(.-)=(%a+)$")
+		left[path] = state == "true" or nil
+	end
+	assert(next(left) == nil, "nothing is left hidden")
 end
 
 print("hotseat_glass_test: ok")

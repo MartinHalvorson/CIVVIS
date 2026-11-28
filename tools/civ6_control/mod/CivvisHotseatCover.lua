@@ -1366,6 +1366,23 @@ function CivvisHotseatCover.tick(dt)
 	end
 end
 
+-- DIAGNOSTIC (the see-through probe): the shade and the backdrop drawn at no
+-- opacity, so the box still takes every click; hidden only where the control
+-- has no opacity to set.
+function CivvisHotseatCover.probeClear(on)
+	local c = CivvisHotseatCover;
+	c.clear = on == true;
+	local alpha = c.clear and 0 or 1;
+	local how = "alpha";
+	if not pcall(function() Controls.Shade:SetAlpha(alpha); end) then
+		how = "hide";
+		pcall(function() Controls.Shade:SetHide(c.clear); end);
+	end
+	pcall(function() Controls.Backdrop:SetHide(c.clear); end);
+	c.report("hotseat_cover_probe_clear", { { "clear", c.clear }, { "how", how }, { "up", c.up },
+		{ "player", c.localPlayer() }, { "turn", c.turn() } });
+end
+
 function CivvisHotseatCover.arm()
 	local c = CivvisHotseatCover;
 	-- The person-facing install outside a hotseat game: nothing at all, and
@@ -1405,6 +1422,12 @@ function CivvisHotseatCover.arm()
 		pcall(function()
 			LuaEvents.PlayerChange_OpenInGameOptionsMenu.Add(guarded(function() c.resetScale("menu"); end));
 		end);
+	end
+	-- DIAGNOSTIC (`tools/civ6_hotseat.py --probe turns`, CivvisHotseatProbe.lua):
+	-- the cover see-through on request, to look at a CIVVIS turn through it.
+	-- Registered only in a probe game.
+	if cfg.HotseatProbe ~= nil and cfg.HotseatProbe ~= false then
+		pcall(function() LuaEvents.CivvisProbeCoverClear.Add(guarded(c.probeClear)); end);
 	end
 	pcall(function() Controls.MenuButton:RegisterCallback(Mouse.eLClick, guarded(c.openMenu)); end);
 	pcall(function()

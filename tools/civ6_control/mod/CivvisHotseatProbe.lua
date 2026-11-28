@@ -18,10 +18,16 @@
 -- observer as the step begins. Steps named `act:...` are where the driver
 -- outside (the harness side) sends real input. Nobody plays: the game sits on
 -- the person's turn.
--- `turns`: with a stub in the person's seat (`--auto-human gated`), one record
--- per turn begin and end, and on the CIVVIS seat's turns the observer is set
--- to the person and sampled, then the HUD groups are hidden turn by turn, to
--- see whether a seat change resets the observer and whether CIVVIS still plays.
+-- `turns`: with a stub in the person's seat (`--auto-human gated`) and the
+-- cover on as in a person's game, one record per turn begin and end, and on
+-- the CIVVIS seat's turns one thing more a turn (`SCHEDULE`): the cover made
+-- see-through (`LuaEvents.CivvisProbeCoverClear`, which CivvisHotseatCover.lua
+-- answers only in a probe game), the observer set to the person and sampled
+-- with the camera and the selection, the world labels hidden, the HUD groups
+-- hidden, the shipped hotseat backdrop hidden, the observer set as early as
+-- the seat change, the camera held. It answers whether a seat change resets
+-- the observer, whether CIVVIS still plays under each, and what a CIVVIS turn
+-- then looks like through the cover.
 --
 -- Installed only with `HotseatProbe` set. Nothing here is the product.
 
@@ -30,7 +36,7 @@ local PREFIX = "CIVVISJSON ";
 local RUN = tostring(cfg.RunTag or "unset");
 
 CivvisProbe = { mode = cfg.HotseatProbe, at = nil, next = 1, clock = 0, hidden = {},
-	samples = 0, sampleAt = 0, zoom = nil };
+	samples = 0, sampleAt = 0, zoom = nil, view = nil, holding = false };
 
 CivvisProbe.HUD = { "/InGame/HUD", "/InGame/Screens", "/InGame/TopLevelHUD" };
 CivvisProbe.TOP = { "/InGame/PartialScreens" };
@@ -40,6 +46,11 @@ CivvisProbe.FLAGS = { "/InGame/WorldViewControls/BannerAndFlags", "/InGame/Banne
 	"/InGame/CityBannerManager", "/InGame/UnitFlagManager" };
 CivvisProbe.LABELS = { "/InGame/WorldViewPlotMessages", "/InGame/SelectedUnit",
 	"/InGame/WorldViewControls/WorldViewPlotMessages", "/InGame/WorldViewControls/SelectedUnit" };
+-- The shipped hotseat backdrop (Menus/HotSeatBackground.lua:27 queues it under
+-- every hand-over): opaque, so a see-through wait would blink black at each seat.
+-- Its one image (HotSeatBackground.xml:5), not the context: the script queues
+-- the context again when it reads hidden (HotSeatBackground.lua:26).
+CivvisProbe.BACKDROP = { "/InGame/HotSeatBackground/HotseatBackground" };
 
 function CivvisProbe.field(value)
 	if type(value) == "boolean" then return tostring(value); end
@@ -221,44 +232,94 @@ function CivvisProbe.start(pid)
 end
 
 -- ------------------------------------------------------------------ `turns`
+-- What each CIVVIS turn tries, by game turn (one thing more a turn; a turn not
+-- listed is left as the game shows it, under the cover as it ships).
+--   clear     the cover see-through from the person's end of turn
+--   observer  the observer set to the person as the CIVVIS turn begins
+--   flags     city banners, unit flags, plot messages, the selection hidden
+--   hud       HUD, Screens, TopLevelHUD hidden
+--   top       PartialScreens hidden (the top bar, where CIVVIS's clock ticks)
+--   backdrop  the shipped hotseat backdrop's image hidden
+--   early     the observer also set at the seat change, before the turn begins
+--   hold      the camera put back where the person left it, every sample
+CivvisProbe.SCHEDULE = {
+	[3] = { clear = true },
+	[4] = { clear = true, observer = true },
+	[5] = { clear = true, observer = true, flags = true },
+	[6] = { clear = true, observer = true, flags = true, hud = true },
+	[7] = { clear = true, observer = true, flags = true, hud = true, top = true },
+	[8] = { clear = true, observer = true, flags = true, hud = true, backdrop = true, early = true },
+	[9] = { clear = true, observer = true, flags = true, hud = true, backdrop = true, early = true, hold = true },
+};
+CivvisProbe.ORDER = { "clear", "observer", "flags", "hud", "top", "backdrop", "early", "hold" };
+function CivvisProbe.plannedFor(turn)
+	turn = tonumber(turn) or 0;
+	return CivvisProbe.SCHEDULE[turn] or (turn > 9 and CivvisProbe.SCHEDULE[9]) or nil;
+end
+function CivvisProbe.clear(on)
+	pcall(function() LuaEvents.CivvisProbeCoverClear(on == true); end);
+end
 function CivvisProbe.onTurnBegin()
 	local p = CivvisProbe;
 	if p.mode ~= "turns" then return; end
 	local s = p.state();
 	if s.player == p.person() then
 		p.showAll();
+		p.clear(false);
+		p.holding = false;
 		local fields = p.observe(p.person(), "gameplay");
 		fields[#fields + 1] = { "observer_before", s.observer };
 		p.step("turn_begin person", fields);
 		p.samples = 0;
 		return;
 	end
-	local turn = tonumber(s.turn) or 0;
 	local fields = { { "observer_before", s.observer } };
-	local did = "nothing";
-	if turn >= 3 and turn <= 7 then
+	local plan = p.plannedFor(s.turn) or {};
+	if plan.observer then
 		for _, pair in ipairs(p.observe(p.person(), "gameplay")) do fields[#fields + 1] = pair; end
-		did = "observer";
 	end
-	if turn == 4 then
-		p.hide(p.HUD, true);
-		did = did .. "+hud";
-	elseif turn == 5 then
-		p.hide(p.HUD, true);
-		p.hide(p.TOP, true);
-		did = did .. "+hud+top";
-	elseif turn == 6 then
+	if plan.flags then
 		p.hide(p.FLAGS, true);
 		p.hide(p.LABELS, true);
-		did = did .. "+flags";
 	end
-	fields[#fields + 1] = { "did", did };
+	if plan.hud then p.hide(p.HUD, true); end
+	if plan.top then p.hide(p.TOP, true); end
+	if plan.backdrop then p.hide(p.BACKDROP, true); end
+	p.holding = plan.hold == true;
+	local did = {};
+	for _, name in ipairs(p.ORDER) do
+		if plan[name] then did[#did + 1] = name; end
+	end
+	fields[#fields + 1] = { "did", #did > 0 and table.concat(did, "+") or "nothing" };
 	p.step("turn_begin civvis", fields);
-	p.samples, p.sampleAt = 8, 0;
+	p.samples, p.sampleAt = 30, 0;
 end
 function CivvisProbe.onTurnEnd()
-	if CivvisProbe.mode ~= "turns" then return; end
-	CivvisProbe.step("turn_end");
+	local p = CivvisProbe;
+	if p.mode ~= "turns" then return; end
+	local s = p.state();
+	if s.player == p.person() then
+		-- Where the person's camera is as their turn ends (`hold` puts it back),
+		-- and the cover see-through from here on the turns that try it.
+		p.view = { lx = s.lx, ly = s.ly, zoom = s.zoom };
+		local plan = p.plannedFor(s.turn);
+		if plan ~= nil and plan.clear then p.clear(true); end
+	end
+	p.step("turn_end");
+end
+-- The seat changes (the local player is the next seat's from here): whose fog
+-- the engine draws now, and on the `early` turns the observer put back at once.
+function CivvisProbe.onLocalPlayerChanged()
+	local p = CivvisProbe;
+	if p.mode ~= "turns" then return; end
+	local s = p.state();
+	local fields = { { "turn", s.turn }, { "player", s.player }, { "observer", s.observer } };
+	local plan = p.plannedFor(s.turn);
+	if s.player ~= p.person() and plan ~= nil and plan.early then
+		for _, pair in ipairs(p.observe(p.person(), "gameplay")) do fields[#fields + 1] = pair; end
+		if plan.backdrop then p.hide(p.BACKDROP, true); end
+	end
+	p.report("probe_seat_change", fields);
 end
 
 function CivvisProbe.tick(dt)
@@ -274,12 +335,21 @@ function CivvisProbe.tick(dt)
 		end
 	elseif p.mode == "turns" and p.samples > 0 then
 		p.sampleAt = p.sampleAt + dt;
-		if p.sampleAt >= 0.2 then
+		if p.sampleAt >= 0.1 then
 			p.sampleAt = 0;
 			p.samples = p.samples - 1;
 			local s = p.state();
 			p.report("probe_sample", { { "turn", s.turn }, { "player", s.player },
-				{ "observer", s.observer }, { "left", p.samples } });
+				{ "observer", s.observer }, { "lx", s.lx }, { "ly", s.ly }, { "zoom", s.zoom },
+				{ "unit", s.unit }, { "left", p.samples } });
+			-- `hold`: the camera back where the person's turn left it, every sample.
+			if p.holding and p.view ~= nil and s.player ~= p.person() and type(p.view.lx) == "number"
+					and (s.lx ~= p.view.lx or s.ly ~= p.view.ly) then
+				pcall(function()
+					local x, y = UI.GetPlotCoordFromWorld(p.view.lx, p.view.ly);
+					UI.LookAtPlot(x, y);
+				end);
+			end
 		end
 	end
 end
@@ -296,6 +366,7 @@ function CivvisProbe.arm()
 	pcall(function() LuaEvents.PlayerChange_Close.Add(guarded(p.start)); end);
 	pcall(function() Events.LocalPlayerTurnBegin.Add(guarded(p.onTurnBegin)); end);
 	pcall(function() Events.LocalPlayerTurnEnd.Add(guarded(p.onTurnEnd)); end);
+	pcall(function() Events.LocalPlayerChanged.Add(guarded(p.onLocalPlayerChanged)); end);
 	pcall(function() ContextPtr:SetUpdate(guarded(p.tick)); end);
 	pcall(function() ContextPtr:SetShutdown(guarded(p.showAll)); end);
 	p.report("probe_armed", { { "mode", p.mode } });
