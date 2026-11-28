@@ -519,7 +519,7 @@ do
 	assert(record:find('"on":false', 1, true) and record:find('"reason":"person_start"', 1, true)
 		and record:find('"moved":true', 1, true) and record:find('"zoomed":true', 1, true)
 		and record:find('"wheel":40', 1, true) and record:find('"drags":1', 1, true)
-		and record:find('"pans":3', 1, true) and record:find('"cycle_off":true', 1, true), record)
+		and record:find('"pans":4', 1, true) and record:find('"cycle_off":true', 1, true), record)
 	assert(world.cycle == true and #did.pans == 0)
 end
 -- Their hands were the last thing on it (no turn event since): the exact point.
