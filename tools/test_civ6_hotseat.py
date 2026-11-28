@@ -1965,6 +1965,28 @@ class CoverTest(unittest.TestCase):
         attach = source.split("args.no_cover_timer = not attach_config.get", 1)[1][:200]
         self.assertIn('args.fast_turns = attach_config.get("HotseatFastTurns") is True', attach)
 
+    def test_a_stalled_order_queue_holds_a_civvis_seat_45_ticks_not_the_ladders_240(self) -> None:
+        # confirm-deals-1210Z seat 1 turn 14: a queue held to the ladder's
+        # 240-tick floor kept the person behind the cover 64.4 s. Every hot
+        # seat table gets the short floor, whoever sits at seat 0.
+        for overrides in ({}, {"auto_human": "gated"}, {"auto_human": "stub"},
+                          {"fast_turns": True}, {"players": 6, "civvis_seats": 2, "leader": None}):
+            with self.subTest(**overrides):
+                self.assertEqual(self.config(**overrides)["OrderQueueMaxTicks"], 45)
+        self.assertEqual(hotseat.HOTSEAT_ORDER_QUEUE_MAX_TICKS, 45)
+        # Past the mod's 30-tick grace for one order, which bounds every single
+        # wait (CivvisControlAgent.lua `CivvisQueue.drain`), so only a stall hits it.
+        self.assertGreater(hotseat.HOTSEAT_ORDER_QUEUE_MAX_TICKS, 30)
+        # The unattended ladder's floor is unchanged: civ6_play's own default.
+        self.assertEqual(hotseat.play.build_parser().get_default("order_queue_max_ticks"), 240)
+        # Every CIVVIS seat's agent context is given it, the manual lobby's too.
+        out = self.install(self.config())
+        for name in ("CivvisControlAgentSeat1.lua", "CivvisControlAgentSeat3.lua"):
+            head = (out / name).read_text().split("}\n", 1)[0]
+            self.assertIn("OrderQueueMaxTicks = 45,", head, name)
+        lobby = hotseat.manual_lobby_config(game_args(), Path("/tmp/r"), Path("/tmp/r/o.sqlite"))
+        self.assertEqual(lobby["OrderQueueMaxTicks"], 45)
+
     def test_fast_animations_is_off_unless_asked_and_only_over_a_covered_person(self) -> None:
         # Absent from every install that did not ask: not even a nil key.
         for overrides in ({}, {"auto_human": "gated"}, {"fast_turns": True}):
