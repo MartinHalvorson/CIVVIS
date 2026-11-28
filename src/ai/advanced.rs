@@ -55,6 +55,9 @@ mod exalted_goddess_buys_the_coastal_guard;
 /// and the queue redirects. See `advanced/production_values.rs`.
 mod production_values;
 mod regional_production_commitments;
+/// Unified defense, siege-breaker, and peacetime treasury purchase arbitrator.
+/// See `advanced/treasury_purchases.rs`.
+mod treasury_purchases;
 
 /// Local strength ratio a force group needs before it will advance or press an
 /// attack unsupported. Below it the group holds on its own account, whatever
@@ -27780,93 +27783,12 @@ impl AdvancedAi {
         }
         self.census.count(plan.strategy);
         self.advanced_research(g, pid, &plan);
-        // `capital-archers-before-the-surprise`: the Slingers at the watched
-        // capital take their Archer upgrade before any purchase below can
-        // spend its price. Exact no-op while the gene is off. See
-        // `advanced/capital_archers_before_the_surprise.rs`.
-        self.capital_archers_upgrade(g, pid);
-        // A city that can fall next turn cannot wait for an upgrade, Great
-        // Person patronage, or a generic reserve-aware purchase scorer. The
-        // emergency spends at most one action and suppresses that later
-        // generic pass for this turn.
-        let emergency_city_defense = self.emergency_city_defense_purchase(g, pid, &plan)
-            || self.imminent_major_war_defense_purchase(g, pid, plan.threatened_city)
-            // `exalted-goddess-buys-the-coastal-guard`: Faith before Gold.
-            // See `advanced/exalted_goddess_buys_the_coastal_guard.rs`.
-            || self.exalted_goddess_coastal_guard(g, pid)
-            // `threatened-city-buys-its-defender`: see
-            // `advanced/threatened_city_purchase.rs`.
-            || self.threatened_city_defender_purchase(g, pid, plan.threatened_city);
-        // A surprise declaration is itself a timing attack. Before the
-        // peaceful purchase portfolio can spend the treasury, put one body in
-        // the city nearest the declarer. An already executed city-saving
-        // purchase owns this lane for the turn.
-        // `capital-walls-before-the-surprise`: a defender bought into the
-        // original capital while a stronger neighbour at peace stands at its
-        // door owns the turn the same way. See
-        // `advanced/capital_walls_before_the_surprise.rs`.
-        // `capital-archers-before-the-surprise`: likewise the capital's
-        // missing shooter, bought at once. `false` with the gene off.
-        // `fresh-war-holds-the-home`: one shooter while a fresh war at parity
-        // holds the home. `false` with the gene off.
-        let surprise_defense_purchase = !emergency_city_defense
-            && (self.surprise_defense_purchase(g, pid)
-                || self.capital_garrison_purchase(g, pid)
-                || self.capital_archers_purchase(g, pid)
-                || self.fresh_war_defender_purchase(g, pid));
-        // `breaker-bought-for-the-siege`: after the city-saving purchases,
-        // the wall-breaker a held siege is waiting for. See
-        // `advanced/siege_train/breaker_purchase.rs`.
-        if !emergency_city_defense && !surprise_defense_purchase {
-            // `domination-target-gets-its-breaker`: the Domination target's
-            // breaker, when the war or the declaration waits on it. Exact
-            // no-op while the gene is off.
-            // `city-state-before-the-first-capital`: the stepping stone's Ram
-            // under `breaker-bought-for-the-siege`. `false` with it off.
-            // The stepping stone's missing melee bodies after its Ram. `false`
-            // with `city-state-before-the-first-capital` off.
-            if !self.buy_domination_breaker(g, pid, &plan)
-                && !self.city_state_stone_breaker_purchase(g, pid)
-                && !self.city_state_stone_body_purchase(g, pid)
-            {
-                self.siege_breaker_purchase(g, pid);
-            }
-        }
-        let mut held_acropolis_site = None;
-        // A watched prewar capital can arm one healthy Slinger before the
-        // peaceful portfolio spends. Then `gold-buys-the-idle-trader` fills
-        // an empty route slot. Both preserve the city-saving purchase lane.
-        // `capital-archers-before-the-surprise`: the Trader, Builder and tile
-        // purchases wait while a 2.5x major is watched at the unwalled
-        // capital. `false` with the gene off.
-        if !emergency_city_defense
-            && !surprise_defense_purchase
-            && !self.capital_archers_hold_the_chest(g, pid)
-        {
-            self.capital_watch_slinger_upgrade(g, pid);
-            // `gold-buys-the-opening-builder`: a builderless opening's Builder
-            // before the route slot's Trader. See
-            // `advanced/gold_buys_the_opening_builder.rs`.
-            self.opening_builder_purchase(g, pid, &plan);
-            held_acropolis_site = self.culture_acropolis_site_purchase(g, pid, &plan);
-            // `gold-buys-the-production-tile`: then a border tile of two or
-            // more Production beside a city working a poorer one. See
-            // `advanced/gold_buys_the_production_tile.rs`.
-            // `watched-capital-keeps-its-defender-gold`: the buys around
-            // here leave the capital's missing defenders' price. See
-            // `advanced/watched_capital_keeps_its_defender_gold.rs`.
-            self.note_watched_capital_defender_reserve(g, pid);
-            self.production_tile_purchase(g, pid, &plan);
-            self.idle_trader_purchase(g, pid, &plan);
-            // `culture-digs-every-site`: an Archaeologist whose queue is slow.
-            // See `advanced/culture_digs_every_site.rs`.
-            self.dig_archaeologist_purchase(g, pid, &plan);
-            // `gold-buys-the-backlog-builder`: past the opening buy and the
-            // route slot's Trader, a Builder for the unimproved worked tiles
-            // the queues have not answered. See
-            // `advanced/gold_buys_the_backlog_builder.rs`.
-            self.backlog_builder_purchase(g, pid, &plan);
-        }
+        // Unified defense, siege-breaker, and peacetime treasury purchase
+        // arbitrator. See `advanced/treasury_purchases.rs`.
+        let treasury_purchases = self.run_defense_and_treasury_purchases(g, pid, &plan);
+        let emergency_city_defense = treasury_purchases.emergency_city_defense;
+        let surprise_defense_purchase = treasury_purchases.surprise_defense_purchase;
+        let held_acropolis_site = treasury_purchases.held_acropolis_site;
         // Once a city-saving purchase has had its one action, the turn a
         // breakthrough arrives still upgrades appointed predecessors before
         // Great Person patronage, ordinary purchases, diplomacy, or movement.
