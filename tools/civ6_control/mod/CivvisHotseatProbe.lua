@@ -243,6 +243,9 @@ end
 --   backdrop  the shipped hotseat backdrop's image hidden
 --   early     the observer also set at the seat change, before the turn begins
 --   hold      the camera put back where the person left it, every sample
+--   offscreen a screen the CIVVIS seat raises is drawn far below the window
+--             (CivvisControlAutoClose.lua reads `ExposedMembers.CivvisProbeOffscreen`
+--             as it queues one): does it still tick and close?
 CivvisProbe.SCHEDULE = {
 	-- The first rounds raise the most announcements (a seat's first Historic
 	-- Moment, its first boosts): through the cover from turn 1.
@@ -250,13 +253,14 @@ CivvisProbe.SCHEDULE = {
 	[2] = { clear = true },
 	[3] = { clear = true, observer = true },
 	[4] = { clear = true, observer = true, flags = true },
-	[5] = { clear = true, observer = true, flags = true, hud = true },
-	[6] = { clear = true, observer = true, flags = true, hud = true, top = true },
-	[7] = { clear = true, observer = true, flags = true, hud = true, backdrop = true, early = true },
-	[8] = { clear = true, observer = true, flags = true, hud = true, backdrop = true, early = true, hold = true },
+	[5] = { clear = true, observer = true, flags = true, hud = true, offscreen = true },
+	[6] = { clear = true, observer = true, flags = true, hud = true, top = true, offscreen = true },
+	[7] = { clear = true, observer = true, flags = true, hud = true, backdrop = true, early = true, offscreen = true },
+	[8] = { clear = true, observer = true, flags = true, hud = true, backdrop = true, early = true, hold = true,
+	        offscreen = true },
 };
 CivvisProbe.LAST = 8;
-CivvisProbe.ORDER = { "clear", "observer", "flags", "hud", "top", "backdrop", "early", "hold" };
+CivvisProbe.ORDER = { "clear", "observer", "flags", "hud", "top", "backdrop", "early", "hold", "offscreen" };
 CivvisProbe.UNSTUCK = 8;
 function CivvisProbe.plannedFor(turn)
 	turn = tonumber(turn) or 0;
@@ -273,6 +277,7 @@ function CivvisProbe.onTurnBegin()
 		p.showAll();
 		p.clear(false);
 		p.holding, p.hiddenFor = false, nil;
+		pcall(function() ExposedMembers.CivvisProbeOffscreen = false; end);
 		local fields = p.observe(p.person(), "gameplay");
 		fields[#fields + 1] = { "observer_before", s.observer };
 		p.step("turn_begin person", fields);
@@ -311,6 +316,7 @@ function CivvisProbe.onTurnEnd()
 		p.view = { lx = s.lx, ly = s.ly, zoom = s.zoom };
 		local plan = p.plannedFor(s.turn);
 		if plan ~= nil and plan.clear then p.clear(true); end
+		pcall(function() ExposedMembers.CivvisProbeOffscreen = plan ~= nil and plan.offscreen == true; end);
 	end
 	p.step("turn_end");
 end

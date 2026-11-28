@@ -412,6 +412,20 @@ function CivvisCoverQueue.install()
 			CivvisCoverQueue.visible = CivvisCoverQueue.visible + 1;
 			report("cover_queue_visible", string.format(',"count":%d', CivvisCoverQueue.visible));
 		end
+		-- DIAGNOSTIC (`tools/civ6_hotseat.py --probe turns`, CivvisHotseatProbe.lua):
+		-- can a screen kept drawn under the cover be drawn where nobody sees it,
+		-- and still tick and be closed? On the turns the probe asks for it
+		-- (`ExposedMembers.CivvisProbeOffscreen`) a CIVVIS seat's screen is moved
+		-- far below the window as it is queued; every other queueing puts it back.
+		if cfg.HotseatProbe == "turns" and context == ContextPtr then
+			pcall(function()
+				local off = ok and want and ExposedMembers.CivvisProbeOffscreen == true;
+				local moved = pcall(function() ContextPtr:SetOffsetVal(0, off and 30000 or 0); end);
+				report("probe_offscreen", string.format(',"off":%s,"moved":%s,"turn":%s,"player":%s',
+					tostring(off == true), tostring(moved), tostring(Game.GetCurrentGameTurn()),
+					tostring(Game.GetLocalPlayer())));
+			end);
+		end
 		-- Whose turn queued it, for `CivvisCoverQueue.leftBehind`.
 		if context == ContextPtr then
 			pcall(function() CivvisCoverQueue.owner = Game.GetLocalPlayer(); end);

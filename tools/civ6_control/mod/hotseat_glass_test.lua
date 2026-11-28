@@ -252,7 +252,7 @@ do
 end
 do
 	local config = { Hotseat = true, HotseatProbe = "turns", HotseatHumanSeats = { 0 }, HotseatSeats = { 1 } }
-	local p, world, did, handlers = probe(config)
+	local p, world, did, handlers, env = probe(config)
 	local function count(kind)
 		local n = 0
 		for _, line in ipairs(did.logs) do if line:find('"kind":"' .. kind .. '"', 1, true) then n = n + 1 end end
@@ -301,7 +301,7 @@ do
 	assert(did.clear[#did.clear] == "false")
 	-- Turn 6: the top bar's group as well.
 	round(6)
-	assert(#did.hides == 13 and lastStep():find('"did":"clear+observer+flags+hud+top"', 1, true))
+	assert(#did.hides == 13 and lastStep():find('"did":"clear+observer+flags+hud+top+offscreen"', 1, true))
 	-- Never a trap: a CIVVIS turn that is still running 8 s after something was
 	-- hidden for it gets everything back, once, and says so.
 	for _ = 1, 79 do handlers.update(0.1) end
@@ -322,9 +322,11 @@ do
 	assert(#did.observed == before + 1 and world.observer == 0, "set at the seat change")
 	assert(did.hides[#did.hides] == "/InGame/HotSeatBackground/HotseatBackground=true")
 	handlers.LocalPlayerTurnBegin()
-	assert(lastStep():find('"did":"clear+observer+flags+hud+backdrop+early"', 1, true))
+	assert(lastStep():find('"did":"clear+observer+flags+hud+backdrop+early+offscreen"', 1, true))
+	assert(env.ExposedMembers.CivvisProbeOffscreen == true, "asked of the screens for this CIVVIS turn")
 	world.pid, world.turn = 0, 8
 	handlers.LocalPlayerTurnBegin()
+	assert(env.ExposedMembers.CivvisProbeOffscreen == false, "and not on the person's turn")
 	-- Turn 8 and after: the camera is put back where the person's turn ended
 	-- whenever a sample finds it moved.
 	world.camX, world.camY = 5, 6
@@ -335,7 +337,7 @@ do
 	handlers.update(0.1)
 	assert(did.looks[1] == "50,60", did.looks[1])
 	round(12)
-	assert(lastStep():find('+hold"', 1, true), "the last plan stays for the turns after it")
+	assert(lastStep():find('+hold+offscreen"', 1, true), "the last plan stays for the turns after it")
 	-- And on shutdown everything hidden is shown.
 	local hides = #did.hides
 	handlers.shutdown()
