@@ -8060,6 +8060,14 @@ pub struct AdvancedAi {
     /// that moved this turn. See `advanced/fortify_waits_a_turn.rs`. Off by
     /// default.
     fortify_waits_a_turn: bool,
+    /// `founding-voyage-3`: version two's voyage, holding one heading until
+    /// land or coast is in sight and sailing for land once it was ever seen.
+    /// See `advanced/maori_founds_from_the_sea.rs`. Off by default.
+    founding_voyage_3: bool,
+    /// `founding-voyage-3`: the line this cityless seat's voyage sails, kept
+    /// across frames and turns and cleared once the seat holds a city. Empire
+    /// memory, so a rebuilt board's new unit ids do not turn it.
+    founding_voyage_heading: Cell<Option<maori_founds_from_the_sea::VoyageLine>>,
     // ---- append: g-k ------------------------------------------------
     /// `guru-walks-to-the-wounded`: a Guru with nothing to heal this turn
     /// walks to the wounded of its faith instead of at the nearest rival. See
@@ -9176,6 +9184,11 @@ pub struct AdvancedAi {
     /// human seat no session it cannot answer. See
     /// `advanced/own_price_proposes_the_deal.rs`. Off by default.
     own_price_proposes_the_deal: bool,
+    /// `opening-escort-stays-with-the-settler`: while the seat holds no city
+    /// its soldier nearest the first Settler stays on or beside it, and a
+    /// lone soldier then holds the one city. See
+    /// `advanced/opening_escort_stays_with_the_settler.rs`. Off by default.
+    opening_escort_stays_with_the_settler: bool,
     // ---- append: p-r ------------------------------------------------
     /// `racer-seat-statue-civic-first`: Civil Engineering as the civic goal of
     /// a Science, Culture or Religious seat that reaches for the Statue of
@@ -12517,6 +12530,10 @@ mod production_compounding;
 /// move before the capital is founded. One opt-in gene; see
 /// `advanced/opening_settlement.rs`.
 mod opening_settlement;
+
+/// `opening-escort-stays-with-the-settler`: see
+/// `advanced/opening_escort_stays_with_the_settler.rs`.
+mod opening_escort_stays_with_the_settler;
 
 /// Four opt-in genes that play the city-state quests the engine has been
 /// paying an Envoy for since #430 and no controller has ever read:
