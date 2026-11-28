@@ -1987,6 +1987,31 @@ class CoverTest(unittest.TestCase):
         lobby = hotseat.manual_lobby_config(game_args(), Path("/tmp/r"), Path("/tmp/r/o.sqlite"))
         self.assertEqual(lobby["OrderQueueMaxTicks"], 45)
 
+    def test_a_silent_decider_holds_a_civvis_seat_seconds_not_the_ladders_minutes(self) -> None:
+        # Every board of tonight's hot seat games was answered within 10 polls
+        # (~5 s); the ladder's budgets are 300, 600 and 1800 polls (~2.5, 5, 15 min).
+        want = {"CombatFramePolls": 40, "OrdersWaitPolls": 40, "OrdersFallbackPolls": 80}
+        self.assertEqual(hotseat.HOTSEAT_ANSWER_POLLS, want)
+        for overrides in ({}, {"auto_human": "gated"}, {"auto_human": "stub"},
+                          {"players": 6, "civvis_seats": 2, "leader": None}):
+            with self.subTest(**overrides):
+                config = self.config(**overrides)
+                self.assertEqual({key: config[key] for key in want}, want)
+        # The earlier answer before the fallback, and both before the seat
+        # watch's 180 s (at the mod's 2-tick poll, ~0.5 s a poll).
+        self.assertLess(want["OrdersWaitPolls"], want["OrdersFallbackPolls"])
+        self.assertLess(want["OrdersFallbackPolls"] * 0.5, 180)
+        # The unattended ladder's budgets are civ6_play's own, unchanged.
+        parser = hotseat.play.build_parser()
+        self.assertEqual((parser.get_default("combat_frame_polls"), parser.get_default("orders_wait_polls"),
+                          parser.get_default("orders_fallback_polls"), parser.get_default("orders_poll_ticks")),
+                         (300, 600, 1800, 2))
+        # Every CIVVIS seat's agent context is given them.
+        out = self.install(self.config())
+        head = (out / "CivvisControlAgentSeat2.lua").read_text().split("}\n", 1)[0]
+        for key, value in want.items():
+            self.assertIn(f"{key} = {value},", head)
+
     def test_fast_animations_is_off_unless_asked_and_only_over_a_covered_person(self) -> None:
         # Absent from every install that did not ask: not even a nil key.
         for overrides in ({}, {"auto_human": "gated"}, {"fast_turns": True}):
