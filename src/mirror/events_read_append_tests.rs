@@ -37,7 +37,7 @@ fn line(i: usize) -> String {
         0 => format!(r#"{{"kind": "state", "turn": {turn}, "frame": {}}}"#, i % 3),
         1 => format!(
             r#"{{"kind": "tiles", "turn": {turn}, "frame": 0, "delta": {}, "width": 8, "height": 8, "plots": [{{"x": {}, "y": 1, "t": "TERRAIN_GRASS"}}]}}"#,
-            i % 2 == 0,
+            i % 2 == 1,
             i % 8
         ),
         2 => format!("{{\"kind\":\"combat\",\"turn\":{turn},\"label\":\"α{i}\"}}\r"),
