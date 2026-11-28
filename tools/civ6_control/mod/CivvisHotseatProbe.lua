@@ -252,6 +252,7 @@ CivvisProbe.SCHEDULE = {
 	[9] = { clear = true, observer = true, flags = true, hud = true, backdrop = true, early = true, hold = true },
 };
 CivvisProbe.ORDER = { "clear", "observer", "flags", "hud", "top", "backdrop", "early", "hold" };
+CivvisProbe.UNSTUCK = 8;
 function CivvisProbe.plannedFor(turn)
 	turn = tonumber(turn) or 0;
 	return CivvisProbe.SCHEDULE[turn] or (turn > 9 and CivvisProbe.SCHEDULE[9]) or nil;
@@ -266,7 +267,7 @@ function CivvisProbe.onTurnBegin()
 	if s.player == p.person() then
 		p.showAll();
 		p.clear(false);
-		p.holding = false;
+		p.holding, p.hiddenFor = false, nil;
 		local fields = p.observe(p.person(), "gameplay");
 		fields[#fields + 1] = { "observer_before", s.observer };
 		p.step("turn_begin person", fields);
@@ -286,6 +287,7 @@ function CivvisProbe.onTurnBegin()
 	if plan.top then p.hide(p.TOP, true); end
 	if plan.backdrop then p.hide(p.BACKDROP, true); end
 	p.holding = plan.hold == true;
+	p.hiddenFor = next(p.hidden) ~= nil and 0 or nil;
 	local did = {};
 	for _, name in ipairs(p.ORDER) do
 		if plan[name] then did[#did + 1] = name; end
@@ -333,7 +335,20 @@ function CivvisProbe.tick(dt)
 			local ok, extra = pcall(step[3]);
 			p.step(step[2], ok and extra or { { "error", tostring(extra) } });
 		end
-	elseif p.mode == "turns" and p.samples > 0 then
+	elseif p.mode == "turns" then
+		-- Never a trap: a CIVVIS turn still running `UNSTUCK` seconds after
+		-- something was hidden for it gets everything back, and says so (hiding
+		-- a group can stop what CIVVIS's controller is clocked from).
+		if p.hiddenFor ~= nil then
+			p.hiddenFor = p.hiddenFor + dt;
+			if p.hiddenFor >= p.UNSTUCK then
+				p.hiddenFor = nil;
+				local s = p.state();
+				p.showAll();
+				p.report("probe_unstuck", { { "turn", s.turn }, { "player", s.player }, { "after", p.UNSTUCK } });
+			end
+		end
+		if p.samples <= 0 then return; end
 		p.sampleAt = p.sampleAt + dt;
 		if p.sampleAt >= 0.1 then
 			p.sampleAt = 0;

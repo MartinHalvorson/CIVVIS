@@ -21,7 +21,7 @@ local function base(config, did)
 	local env = {
 		CivvisControlConfig = config, include = function() end,
 		tonumber = tonumber, tostring = tostring, type = type, pcall = pcall, ipairs = ipairs,
-		pairs = pairs, string = string, table = table, math = math, setmetatable = setmetatable,
+		pairs = pairs, next = next, string = string, table = table, math = math, setmetatable = setmetatable,
 		print = function() end,
 		Automation = { Log = function(line) did.logs[#did.logs + 1] = line end },
 		PopupPriority = { Utmost = 100, PausePanel = 102 },
@@ -302,9 +302,17 @@ do
 	-- Turn 7: the top bar's group as well.
 	round(7)
 	assert(#did.hides == 13 and lastStep():find('"did":"clear+observer+flags+hud+top"', 1, true))
+	-- Never a trap: a CIVVIS turn that is still running 8 s after something was
+	-- hidden for it gets everything back, once, and says so.
+	for _ = 1, 79 do handlers.update(0.1) end
+	assert(#did.hides == 13 and count("probe_unstuck") == 0)
+	for _ = 1, 5 do handlers.update(0.1) end
+	assert(#did.hides == 18 and count("probe_unstuck") == 1, "shown again: " .. #did.hides)
+	for _ = 1, 100 do handlers.update(0.1) end
+	assert(#did.hides == 18 and count("probe_unstuck") == 1)
 	world.pid, world.turn = 0, 8
 	handlers.LocalPlayerTurnBegin()
-	assert(#did.hides == 18)
+	assert(#did.hides == 18, "nothing left to show")
 	-- Turn 8: the observer already at the seat change, and the backdrop's image hidden.
 	local before = #did.observed
 	world.pid, world.turn, world.observer = 0, 8, 0
