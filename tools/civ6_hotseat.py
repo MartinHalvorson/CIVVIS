@@ -263,6 +263,19 @@ COVER_SOUND = COVER_SOUNDS[0]
 #: scales the ladder has played (`civ6_play.TREE_MOD_ARMS`).
 FAST_ANIMATIONS = 3.0
 FAST_ANIMATIONS_MAX = 4.0
+#: A CIVVIS seat's order queue is given up after this many controller ticks
+#: of one frame (`OrderQueueMaxTicks`: its remaining follow-ups refused as
+#: `queue_stalled`, and the turn ends as it always does). The ladder's floor is
+#: civ6_play's `--order-queue-max-ticks` 240, sized for nobody waiting; at the
+#: 0.23-0.27 s a tick ran in tonight's games that is about a minute, and a
+#: person sat that minute behind the cover: `confirm-deals-1210Z` seat 1 turn
+#: 14, 64.4 s (`orders_queue` `waited: 241`, `why: stalled`). Every other one
+#: of the 2,247 queues in the 51 hot seat games of 2026-11-27/28 settled within
+#: the 30-tick per-order grace (`OrderQueueGraceTicks`, which bounds each single
+#: wait): median 4 ticks, p99 15, nine at exactly 30. 45 is that grace plus one
+#: p99 queue (15) for a follow-up issued after a leg that used all of it:
+#: about 10-12 s at most, per frame.
+HOTSEAT_ORDER_QUEUE_MAX_TICKS = 45
 #: `--agents strongest`: the roster agent the ELO Rankings page rates highest.
 STRONGEST = "strongest"
 PUBLISHED_ELO = HERE.parent / "data" / "strategy_elo.json"
@@ -466,6 +479,9 @@ def hotseat_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> 
         # every 20 ms (CivvisControlAutoClose.lua `firstPause`, the Heartbeat's
         # peek, the agent's `CivvisQueue.peekSeconds`).
         "HotseatFastTurns": bool(getattr(args, "fast_turns", False)),
+        # A stalled order queue holds a CIVVIS seat's turn for 45 ticks, not
+        # the ladder's 240 (`HOTSEAT_ORDER_QUEUE_MAX_TICKS`).
+        "OrderQueueMaxTicks": HOTSEAT_ORDER_QUEUE_MAX_TICKS,
         # The operator's seat's difficulty, and every jack seat's: hotseat
         # difficulty is per player (the staging room's Difficulty column).
         "PlayerDifficulty": args.difficulty,
