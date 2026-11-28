@@ -626,8 +626,9 @@ fn parse(args: &[String]) -> Result<(Config, Arm, bool), String> {
     Ok((config, arm, flags.contains_key("--arm")))
 }
 
-/// One major's economy at a mark.
-fn sample(g: &Game, pid: usize) -> Value {
+/// One major's economy at a mark, and whether seat `us` has met it (the
+/// live marks read the best MET rival).
+fn sample(g: &Game, pid: usize, us: usize) -> Value {
     let _memo = g.query_memo();
     let cities = g.player_city_ids(pid);
     let mut yields = g.player_yield_extras(pid);
@@ -636,7 +637,11 @@ fn sample(g: &Game, pid: usize) -> Value {
         yields.add(g.city_yields(*cid));
         if let Some(city) = g.cities.get(cid) {
             population += i64::from(city.pop);
-            districts += city.districts.len();
+            districts += city
+                .districts
+                .keys()
+                .filter(|name| name.as_str() != "city_center")
+                .count();
             if g.city_has_district_family(city, civvis::name!("campus")) {
                 campuses += 1;
             }
@@ -657,6 +662,7 @@ fn sample(g: &Game, pid: usize) -> Value {
         "campuses": campuses,
         "districts": districts,
         "score": g.score(pid),
+        "met": pid == us || g.has_met(us, pid),
     })
 }
 
@@ -898,7 +904,10 @@ fn run_one(cfg: &Config, arm: &Arm, seed: u64) -> Value {
                 series.push((g.turn, round1(science(&g, us)), round1(best)));
             }
             if MARKS.contains(&g.turn) {
-                marks.insert(g.turn, majors.iter().map(|&pid| sample(&g, pid)).collect());
+                marks.insert(
+                    g.turn,
+                    majors.iter().map(|&pid| sample(&g, pid, us)).collect(),
+                );
             }
         }
         let pid = g.current;
