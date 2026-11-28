@@ -846,6 +846,42 @@ into seconds and audits each person's turn from the cover's records.
 (2026-11-28); whether the timescale changes the soundtrack's pitch or tempo
 under the cover is not known.
 
+**A stalled order queue holds a CIVVIS seat's turn 45 ticks, not a minute.**
+A seat's follow-up orders wait in its per-unit queue, and a queue nothing
+settles is given up after `OrderQueueMaxTicks` controller ticks of one frame:
+the rest refused as `queue_stalled` (`orders_queue`, `why: stalled`) and the
+turn ended as it always is. The ladder's floor is civ6_play's 240, about a
+minute at the 0.23-0.27 s a tick ran in the hot seat games of 2026-11-27/28,
+and a person sat that minute behind the cover: `confirm-deals-1210Z` seat 1
+turn 14, 64.4 s, `waited: 241`. The other 2,246 queues of those 51 games
+settled within the 30-tick grace that bounds each single wait
+(`OrderQueueGraceTicks`): median 4 ticks, p99 15. So every hot seat table
+writes 45 (`HOTSEAT_ORDER_QUEUE_MAX_TICKS` in `tools/civ6_hotseat.py`: the grace
+plus one p99 queue, about 10-12 s at most per frame); the ladder keeps 240.
+`hotseat_queue_floor_test.lua` (given up at tick 46, the end of the turn asked
+on the same tick, the same record as at 241). ⚠ Tests only, not seen in a live
+game (2026-11-28).
+
+What held that turn: frame 0 moved a Warrior onto (7,33) and queued its
+FORTIFY; frame 1 sent it onto (8,33), where the Scout stood with its own move
+out, so the Warrior's move waited for the plot (`queue_move_departure_wait`).
+The Scout left within the second (its `host_move` carries `t` 12:12:42; the
+line reached the relay 64 s later only because the seat wrote nothing until
+the give-up: a quiet seat's last line waits for its next). But the Warrior's
+FORTIFY now read as an active host operation, and the drain's active-operation
+guard, written for a follow-up of the queue's own previous row, held that row,
+which has no expectation, unready on every tick; the departure wait's bounds and
+the grace are only read for a ready row. In a hot seat game (`cfg.Hotseat`) a
+row queued as its unit's first order of the frame (a move waiting for a plot, a
+strike waiting for its war, a concert waiting for a deal:
+`CivvisQueue.firstOrder`) is not held by such a leftover operation and goes out
+behind a cancel of it, as `applyOrders` sends a first order; and any follow-up
+still held only by its unit's operation at the grace is refused by name
+(`queue_operation_unsettled`, with its own record). The ladder is as it was.
+The seat record reads the floor back (`order_queue_max_ticks`).
+`hotseat_queue_stall_test.lua` replays the turn (it fails on the code before
+this). ⚠ Tests only, not seen in a live game (2026-11-28).
+
 The test arrangement `--auto-human gated` puts a stub in the person's seat
 (`HotseatHumanSeats` and `HotseatStubSeats` both list seat 0): the cover and
 the pressed hand-over treat it as the person, but the closers act on its turn
