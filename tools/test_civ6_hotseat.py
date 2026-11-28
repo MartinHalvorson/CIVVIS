@@ -1355,6 +1355,54 @@ class ResumeTest(unittest.TestCase):
             os.utime(staged, (10 ** 10, 10 ** 10))
             self.assertEqual(hotseat.newest_save(saves), new)
 
+    def test_an_older_save_is_staged_as_the_newest_save(self) -> None:
+        # trade-live-2b (2026-11-28 04:35): `--resume .../hotseat-20261128T045523Z-T030`
+        # staged a copy that kept the save's own time (23:38 the night before);
+        # the Load Game list, sorted by Last Modified, showed 23 newer saves above
+        # it and `load_saved_game` never found the row.
+        import os
+        with tempfile.TemporaryDirectory() as tmp:
+            saves = Path(tmp)
+            old = saves / "hotseat-20261128T045523Z-T030.Civ6Save"
+            old.write_text("the game to go on with")
+            os.utime(old, (1000, 1000))
+            others = [saves / f"check-{i:02d}-T010.Civ6Save" for i in range(23)]
+            others += [saves / "auto" / "AutoSave_0030.Civ6Save", saves / "quick" / "quicksave.Civ6Save"]
+            for i, path in enumerate(others):
+                path.parent.mkdir(exist_ok=True)
+                path.write_text(path.name)
+                os.utime(path, (2000 + i, 2000 + i))
+            staged = hotseat.stage_save(old, saves)
+            self.assertEqual(staged.read_text(), "the game to go on with")
+            listed = sorted(saves.glob("*.Civ6Save"), key=lambda p: p.stat().st_mtime, reverse=True)
+            self.assertEqual(listed[0], staged)
+            self.assertGreater(staged.stat().st_mtime,
+                               max(p.stat().st_mtime for p in [old] + others))
+            # The save itself is not touched, and a bare `--resume` still means it
+            # or a newer save, never the staged copy.
+            self.assertEqual(old.stat().st_mtime, 1000)
+            self.assertEqual(hotseat.newest_save(saves), others[-1])
+
+    def test_the_staged_copy_is_newest_even_beside_a_save_dated_ahead_of_the_clock(self) -> None:
+        # A save copied in from a Mac whose clock runs ahead, or staged again
+        # from the staged copy itself: still the top row.
+        import os
+        with tempfile.TemporaryDirectory() as tmp:
+            saves = Path(tmp)
+            ahead = saves / "copied-in-T050.Civ6Save"
+            ahead.write_text("ahead")
+            # 2096 (10 ** 10 s is past the 64-bit nanosecond times APFS keeps).
+            os.utime(ahead, (4 * 10 ** 9, 4 * 10 ** 9))
+            old = saves / "hotseat-x-T010.Civ6Save"
+            old.write_text("old")
+            os.utime(old, (1000, 1000))
+            staged = hotseat.stage_save(old, saves)
+            self.assertGreater(staged.stat().st_mtime, ahead.stat().st_mtime)
+            os.utime(staged, (500, 500))
+            self.assertEqual(hotseat.stage_save(staged, saves), staged)
+            self.assertEqual(staged.read_text(), "old")
+            self.assertGreater(staged.stat().st_mtime, ahead.stat().st_mtime)
+
     def test_a_quicksave_is_a_save_to_go_on_from(self) -> None:
         # The live six-player game of 2026-11-28 made Saves/Hotseat/quick/quicksave
         # at 21:44, newer than every autosave: the save its person means.

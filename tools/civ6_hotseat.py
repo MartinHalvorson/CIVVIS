@@ -1613,8 +1613,9 @@ def press_start_again(run_dir: Path, log: Log, waited_s: float) -> bool:
 
 
 #: Where Civ VI keeps hotseat saves (`auto/` holds its autosaves). A save to
-#: resume is copied here under one constant name, so the Load Game list shows it
-#: as a row the screen reader can find without scrolling or filters.
+#: resume is copied here under one constant name and dated as the newest save
+#: (`stage_save`), so the Load Game list, sorted by Last Modified, shows it at
+#: the top, where the screen reader finds it without scrolling or filters.
 HOTSEAT_SAVES = play.AUTOSAVE_DIR.parent.parent / "Hotseat"
 RESUME_STEM = "civvis-hotseat-resume"
 
@@ -1939,10 +1940,26 @@ def gone_record(args: argparse.Namespace, typed: set[str], save: Path,
 
 
 def stage_save(save: Path, directory: Path = HOTSEAT_SAVES) -> Path:
+    """The save to resume, copied under `RESUME_STEM` as the newest save here.
+
+    Civ VI's Load Game list is sorted by Last Modified, and `load_saved_game`
+    reads only the rows on screen. Until 2026-11-28 the copy kept the save's
+    own time (`shutil.copy2`): `--resume .../hotseat-20261128T045523Z-T030`
+    (trade-live-2b) staged a copy dated 23:38 the night before, 23 newer saves
+    filled the visible list above it, and the save never loaded. So the copy
+    is dated now, or just after the newest save if one is dated later still."""
     directory.mkdir(parents=True, exist_ok=True)
     staged = directory / f"{RESUME_STEM}.Civ6Save"
     if save.resolve() != staged.resolve():
-        shutil.copy2(save, staged)
+        shutil.copyfile(save, staged)
+    newest = 0.0
+    for other in hotseat_saves(directory):
+        try:
+            newest = max(newest, other.stat().st_mtime)
+        except OSError:
+            continue
+    stamp = max(time.time(), newest + 1.0)
+    os.utime(staged, (stamp, stamp))
     return staged
 
 
