@@ -29,6 +29,8 @@ mod adopted_faith_sanctuary;
 /// `advanced/assessment.rs`.
 /// `asks-go-once-a-turn`: see `advanced/asks_go_once_a_turn.rs`.
 mod asks_go_once_a_turn;
+/// `fortify-waits-a-turn`: see `advanced/fortify_waits_a_turn.rs`.
+mod fortify_waits_a_turn;
 mod assessment;
 mod builder_operation_refusals;
 /// Builders: job ranking, improvement values, the Builder and special-improver
@@ -8054,6 +8056,10 @@ pub struct AdvancedAi {
     /// beside the Settler sails with it. See
     /// `advanced/maori_founds_from_the_sea.rs`. Off by default.
     founding_voyage_2: bool,
+    /// `fortify-waits-a-turn`: the order channel sends no FORTIFY for a unit
+    /// that moved this turn. See `advanced/fortify_waits_a_turn.rs`. Off by
+    /// default.
+    fortify_waits_a_turn: bool,
     // ---- append: g-k ------------------------------------------------
     /// `guru-walks-to-the-wounded`: a Guru with nothing to heal this turn
     /// walks to the wounded of its faith instead of at the nearest rival. See

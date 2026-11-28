@@ -6136,6 +6136,15 @@ pub const GENES: &[Gene] = &[
     // behind. Version two sails the soldier at sea beside it too. Opt-in;
     // see `advanced/maori_founds_from_the_sea.rs`.
     Gene { tag: "founding-voyage-2", field: "founding_voyage_2", kind: Kind::OptIn, enable: AdvancedAi::enable_founding_voyage_2, disable: AdvancedAi::disable_founding_voyage_2 },
+    // Hotseat records 2026-11-28 (every CIVVIS seat-game): of 1,282 FORTIFY
+    // orders sent for a unit a MOVE_TO had moved that turn, one took; 371 of
+    // 397 for a unit standing still did. After three such failures the
+    // refusal memory withheld every FORTIFY of that unit for ten turns. The
+    // order channel drops a FORTIFY behind the unit's own move in the same
+    // reply, or for a unit the board shows short of its movement; the unit
+    // fortifies standing still on a later turn. Opt-in, live bridge only;
+    // see `advanced/fortify_waits_a_turn.rs`.
+    Gene { tag: "fortify-waits-a-turn", field: "fortify_waits_a_turn", kind: Kind::OptIn, enable: AdvancedAi::enable_fortify_waits_a_turn, disable: AdvancedAi::disable_fortify_waits_a_turn },
     // ---- append: g-k ------------------------------------------------
     // `gutted-rival-passes-the-edge`: a Domination lane's staged declaration
     // passes the peak edge against a target at 60% or less of its 30-turn

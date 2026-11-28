@@ -6760,6 +6760,52 @@ fn decide(
             ));
         }
     }
+    // `fortify-waits-a-turn`: no FORTIFY for a unit that moved this turn (one
+    // of 1,282 took in tonight's hotseat records). Last of all, after every
+    // writer, so it sees the reply's order. The board's `moves` is read only
+    // when the seat trusts it. Nothing is read with the gene off. See
+    // `advanced/fortify_waits_a_turn.rs`.
+    if ai.fortify_waits_a_turn_enabled() {
+        let short_of_moves: std::collections::BTreeSet<i64> = if state.seat.moves_at_turn_start {
+            state
+                .units
+                .iter()
+                .filter(|unit| unit.max_moves.is_some_and(|full| unit.moves + 1e-9 < full))
+                .map(|unit| unit.id)
+                .collect()
+        } else {
+            std::collections::BTreeSet::new()
+        };
+        let unit_orders: Vec<(usize, (i64, &str))> = orders
+            .iter()
+            .enumerate()
+            .filter(|(_, order)| order.kind == "unit")
+            .filter_map(|(index, order)| Some((index, (order.subject?, order.verb.as_deref()?))))
+            .collect();
+        let rows: Vec<(i64, &str)> = unit_orders.iter().map(|(_, row)| *row).collect();
+        let dropped: std::collections::BTreeSet<usize> =
+            civvis::ai::AdvancedAi::fortify_after_a_move(&rows, &short_of_moves)
+                .into_iter()
+                .map(|row| unit_orders[row].0)
+                .collect();
+        if !dropped.is_empty() {
+            let units: Vec<String> = dropped
+                .iter()
+                .filter_map(|index| orders[*index].subject.map(|unit| unit.to_string()))
+                .collect();
+            let mut index = 0;
+            orders.retain(|_| {
+                let keep = !dropped.contains(&index);
+                index += 1;
+                keep
+            });
+            note_bits.push(format!(
+                "fortify_after_move_dropped={} [{}]",
+                units.len(),
+                units.join(", ")
+            ));
+        }
+    }
     let body = orders
         .iter()
         .map(|o| o.to_json())

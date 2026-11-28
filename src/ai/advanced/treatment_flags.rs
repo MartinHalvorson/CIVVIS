@@ -446,6 +446,10 @@ impl AdvancedAi {
         /// Settler sails for land with its escort alongside; see
         /// `advanced/maori_founds_from_the_sea.rs`.
         founding_voyage_2 => enable_founding_voyage_2, disable_founding_voyage_2;
+        /// Opt-in gene `fortify-waits-a-turn`: no FORTIFY goes to the host
+        /// for a unit that moved this turn; see
+        /// `advanced/fortify_waits_a_turn.rs`.
+        fortify_waits_a_turn => enable_fortify_waits_a_turn, disable_fortify_waits_a_turn;
         // ---- append: g-k --------------------------------------------
         /// `gutted-rival-passes-the-edge`: a staged declaration by a Domination
         /// lane passes the peak edge against a target at 60% or less of its
