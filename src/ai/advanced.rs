@@ -9170,6 +9170,11 @@ pub struct AdvancedAi {
     /// human seat no session it cannot answer. See
     /// `advanced/own_price_proposes_the_deal.rs`. Off by default.
     own_price_proposes_the_deal: bool,
+    /// `opening-escort-stays-with-the-settler`: while the seat holds no city
+    /// its soldier nearest the first Settler stays on or beside it, and a
+    /// lone soldier then holds the one city. See
+    /// `advanced/opening_escort_stays_with_the_settler.rs`. Off by default.
+    opening_escort_stays_with_the_settler: bool,
     // ---- append: p-r ------------------------------------------------
     /// `racer-seat-statue-civic-first`: Civil Engineering as the civic goal of
     /// a Science, Culture or Religious seat that reaches for the Statue of
@@ -12511,6 +12516,10 @@ mod production_compounding;
 /// move before the capital is founded. One opt-in gene; see
 /// `advanced/opening_settlement.rs`.
 mod opening_settlement;
+
+/// `opening-escort-stays-with-the-settler`: see
+/// `advanced/opening_escort_stays_with_the_settler.rs`.
+mod opening_escort_stays_with_the_settler;
 
 /// Four opt-in genes that play the city-state quests the engine has been
 /// paying an Envoy for since #430 and no controller has ever read:

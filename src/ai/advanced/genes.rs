@@ -6316,6 +6316,15 @@ pub const GENES: &[Gene] = &[
     // opens; the Settlers read the same target. Opt-in; see
     // `advanced/lane_once_taken_holds.rs`.
     Gene { tag: "lane-once-taken-holds", field: "lane_once_taken_holds", kind: Kind::OptIn, enable: AdvancedAi::enable_lane_once_taken_holds, disable: AdvancedAi::disable_lane_once_taken_holds },
+    // Hotseat check game crash-p4-fa (2026-11-28, seat p1, Greece): the
+    // seat's only Warrior explored west 3 to 9 plots from the unfounded
+    // Settler on turns 2-10 while the Escort row said it would hold, and the
+    // seat was eliminated with no city; 42 of the night's 201 CIVVIS
+    // seat-games had the first Warrior more than two plots from it. A
+    // cityless seat's soldier nearest its first Settler stays on or beside
+    // it, and a lone soldier then holds the one city. Opt-in; see
+    // `advanced/opening_escort_stays_with_the_settler.rs`.
+    Gene { tag: "opening-escort-stays-with-the-settler", field: "opening_escort_stays_with_the_settler", kind: Kind::OptIn, enable: AdvancedAi::enable_opening_escort_stays_with_the_settler, disable: AdvancedAi::disable_opening_escort_stays_with_the_settler },
     // ---- append: p-r ------------------------------------------------
     // `racer-seat-statue-civic-first`: Civil Engineering first for a Science,
     // Culture or Religious seat that reaches for the Statue of Liberty, as
