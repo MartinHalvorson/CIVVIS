@@ -1345,6 +1345,9 @@ local function survey()
 		order_queue_idle_probe_ticks = tonumber(cfg.OrderQueueIdleProbeTicks) or 2,
 		order_queue_noop_probe_ticks = tonumber(cfg.OrderQueueNoopProbeTicks) or 8,
 		order_queue_grace_ticks = tonumber(cfg.OrderQueueGraceTicks) or 30,
+		-- The floor `settleTurn` gives a pending queue up at (a hot seat table
+		-- writes 45, the ladder keeps 240), read back like the three above.
+		order_queue_max_ticks = tonumber(cfg.OrderQueueMaxTicks) or 240,
 		-- Every MOVE_TO capped to this turn's leg and combat units' queued
 		-- paths cancelled at turn start, so `moves` at export means movement
 		-- available this turn and the mirror may trust it. See CivvisBoard.
@@ -23669,6 +23672,37 @@ CivvisQueue.moveDepartureState = function(pid, dependency)
 	end, "leaving");
 end;
 
+-- ★★★ HOT SEAT: A QUEUED FIRST ORDER DOES NOT WAIT ON AN OPERATION THE QUEUE
+-- NEVER STARTED. A row the frame queues before its unit has had any order of
+-- this frame (a move waiting for the plot ahead, a strike waiting for its war,
+-- a concert waiting for a deal) stands in for that unit's first order, which
+-- `applyOrders` issues at once after cancelling any stale host operation of a
+-- named combat unit (`cancelQueuedPaths` with `named`). The drain's
+-- active-operation guard exists for a FOLLOW-UP, whose unit is still in the
+-- operation the queue's own previous row started; for such a row it held the
+-- unit's leftover operation instead, and with no expectation (`expect` is nil
+-- for these rows) nothing ever called it stuck: the row was never ready, so
+-- neither its own wait's bounds nor the 30-tick grace were ever read, and only
+-- `OrderQueueMaxTicks` ended it. confirm-deals-1210Z seat 1 turn 14: frame 0
+-- moved a Warrior onto (7,33) and queued its FORTIFY; frame 1 sent it onto
+-- (8,33), where the Scout stood with its own move out, so it waited for the
+-- plot (`queue_move_departure_wait`). The Scout left within the second (its
+-- `host_move`'s own clock `t` is 12:12:42; the line sat in the log unwritten
+-- until the next record, 64 s later), but the Warrior's FORTIFY had become an
+-- active operation after the frame's stale-operation scan, and the wait held
+-- the person behind the cover 64.4 s, to the 240-tick floor
+-- (`orders_queue waited 241`, `queue_stalled`). Turn 15's start found that
+-- operation and cancelled it (`queued_paths` active_operations 1, cancelled 1),
+-- and the same MOVE_TO then moved the Warrior onto (8,33) at once.
+-- So in a hot seat game such a row is treated as the first order it is: the
+-- guard does not hold it, its own wait's bounds apply, and when it goes out the
+-- leftover operation is cancelled first, exactly as `applyOrders` would have.
+-- `first_order` is the index of the row that is the unit's first order.
+CivvisQueue.firstOrder = function(subject)
+	local entry = CivvisQueue.pending[subject];
+	if entry ~= nil and #entry.rows == entry.next then entry.first_order = entry.next; end
+end;
+
 -- The position an order should leave its unit at, when the next order must
 -- be issued from there. A melee ATTACK ends on the target only if the
 -- defender dies, so it carries no expectation and relies on the host's
@@ -24122,6 +24156,12 @@ CivvisQueue.drain = function(player, pid, turn)
 						and ActivityTypes.ACTIVITY_OPERATION ~= nil
 						and UnitManager.GetActivityType(unit) == ActivityTypes.ACTIVITY_OPERATION;
 				end, false) == true;
+				-- See `CivvisQueue.firstOrder`: in a hot seat game a row that is its
+				-- unit's first order of the frame is not held by the unit's leftover
+				-- operation; it goes out behind a cancel of it, as `applyOrders` does.
+				if active_operation and cfg.Hotseat == true and entry.first_order == entry.next then
+					active_operation = false;
+				end
 				-- A MOVE_TO can leave the unit on its exact destination while Civ VI
 				-- keeps the path operation active until the next turn.  Waiting for the
 				-- deactivation event is normally correct, but turn-start ownership
@@ -24233,6 +24273,27 @@ CivvisQueue.drain = function(player, pid, turn)
 				local ready = (entry.ready or arrived or spent or moved_from_origin
 					or unpathed or cannot_land or stalled or entry.wait >= grace)
 					and (not active_operation or stuck_operation);
+				-- ★★ HOT SEAT: AN OPERATION THAT NEVER SETTLES HOLDS ITS FOLLOW-UP FOR
+				-- THE GRACE, NOT THE FLOOR. The guard above waits for the unit's
+				-- operation to end; `stuck_operation` ends that wait at the grace only
+				-- for a walk that has not arrived. A follow-up whose unit HAS arrived
+				-- (the landed-operation cancel above refused or not yet taken), or one
+				-- with no expectation at all (a strike's next row), had no bound but
+				-- `OrderQueueMaxTicks`: 240 ticks, about a minute of a person's wait
+				-- (confirm-deals-1210Z seat 1 turn 14, see `CivvisQueue.firstOrder`).
+				-- Every other wait here is bounded by the grace; in a hot seat game this
+				-- one is too, and refused by its own name. The ladder is as it was.
+				if not ready and active_operation and not stuck_operation
+						and entry.wait >= grace and cfg.Hotseat == true then
+					emit("queue_operation_unsettled", {
+						turn = turn, unit = subject, unit_kind = unitTypeName(unit),
+						tick = entry.wait, at = { ux, uy }, arrived = arrived, moves = moves,
+						want = entry.expect ~= nil and { entry.expect.x, entry.expect.y } or nil,
+						next_verb = tostring((entry.rows[entry.next] or {}).verb or ""),
+						departure = entry.departure_wait ~= nil,
+					});
+					CivvisQueue.refuseRest(subject, entry, "queue_operation_unsettled");
+				end
 				-- See `waitsToLand`: the host has ended the walk; its plot read has not caught up.
 				if ready and not unpathed and entry.wait < grace
 						and CivvisQueue.waitsToLand(entry, unit, subject, turn, arrived, spent, ux, uy) then
@@ -24380,6 +24441,15 @@ CivvisQueue.drain = function(player, pid, turn)
 							end
 							entry.concert_waits = (entry.concert_waits or 0) + 1;
 						else
+							-- See `CivvisQueue.firstOrder`: a first order goes out as
+							-- `applyOrders` sends one, behind a cancel of its unit's
+							-- stale operation (combat units only; none, nothing asked).
+							if cfg.Hotseat == true and entry.first_order == entry.next
+									and cfg.CancelQueuedPaths ~= false then
+								CivvisK.guard(function()
+									CivvisBoard.cancelQueuedPaths(player, pid, turn, { [subject] = true });
+								end);
+							end
 							local ok, why = false, "throw";
 							local safe, res1, res2 = pcall(function()
 								return applyOrder(player, pid, row, turn);
@@ -26888,6 +26958,7 @@ local function applyOrders(player, pid, turn, rows)
 				ordered[index] = true;
 				CivvisQueue.push(subject, row, nil);
 				CivvisQueue.pending[subject].departure_wait = departureWait;
+				CivvisQueue.firstOrder(subject);
 				firstRun[subject] = { expect = nil };
 				emit(departureWait.move and "queue_move_departure_wait" or "queue_ranged_departure_wait", {
 					turn = turn, unit = subject, at = { departureWait.x, departureWait.y },
@@ -26900,6 +26971,7 @@ local function applyOrders(player, pid, turn, rows)
 				-- a failed command or poisoning this unit's later orders.
 				ordered[index] = true;
 				CivvisQueue.push(subject, row, nil);
+				CivvisQueue.firstOrder(subject);
 				firstRun[subject] = { expect = nil };
 			elseif queueOn and isUnit and tostring(row.verb or "") == "TOURISM_BOMB"
 					and CivvisTrade.concertWaits(turn) then
@@ -26907,6 +26979,7 @@ local function applyOrders(player, pid, turn, rows)
 				ordered[index] = true;
 				CivvisQueue.push(subject, row, nil);
 				CivvisQueue.pending[subject].concert_waits = 0;
+				CivvisQueue.firstOrder(subject);
 				firstRun[subject] = { expect = nil };
 				emit("concert_deferred", { turn = turn, unit = subject,
 					frame = awaiting.frame or 0, from = "frame" });
