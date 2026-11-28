@@ -1337,7 +1337,7 @@ end
 -- 10 s and twice its usual turn, "N of M, taking longer than usual", not a
 -- held count; the bar keeps its rule; the count is back with the next seat;
 -- the lift record names the seat. confirm-deals-1210Z seat 1 turn 14 played
--- 64.4 s under "1 of 5, about 6 s".
+-- 64.4 s under "1 of 5, about 4 s" (its lift record: `said` 4.2 as seat 1 began).
 do
 	local cover, world, did, handlers = load(HOTSEAT({ HotseatCoverTimer = true }))
 	local usual = { { 1, 0.1, 2 }, { 2, 0.1, 2 } }

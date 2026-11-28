@@ -781,7 +781,8 @@ end
 -- ★ A SEAT THAT RUNS FAR OVER SAYS SO. A seat that runs over holds the count
 -- at what comes after it, which is right for a second or two and a lie for a
 -- minute: confirm-deals-1210Z seat 1 turn 14 played 64.4 s (its order queue
--- held to the floor) under "1 of 5, about 6 s" and a bar creeping to the end.
+-- held to the floor) under "1 of 5, about 4 s" (the lift record: `said` 4.2 as
+-- that seat began, `took` 1:64.14) and a bar creeping to the end.
 -- So a seat playing `HotseatCoverSlowSeconds` (10) and at least twice its
 -- usual turn (any time at all with none on record) is "taking longer than
 -- usual" until it ends; the bar keeps its rule (only forward, never full) and

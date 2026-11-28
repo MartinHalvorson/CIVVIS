@@ -816,7 +816,7 @@ a count that is not true: from `HotseatCoverSlowSeconds` (10) and twice its
 usual turn (any time, with none on record) the line reads "N of M, taking longer
 than usual" until that seat ends, and the lift record's `slow` lists the seats
 it said so of (`CivvisHotseatCover.slow`; `confirm-deals-1210Z` seat 1 played
-64.4 s under "1 of 5, about 6 s"; every other one of 2,963 CIVVIS seat-turns that
+64.4 s under "1 of 5, about 4 s", its lift record `said` 4.2 as it began; every other one of 2,963 CIVVIS seat-turns that
 night was under 10 s). The bar keeps its rule. `hotseat_cover_test.lua` 9b. ⚠ Tests
 only, not seen in a live game (2026-11-28).
 
