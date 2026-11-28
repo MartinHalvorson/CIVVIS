@@ -30,9 +30,9 @@ What it reads: `events.jsonl` or `events.jsonl.gz` of a run (the `state` frame
 the control mod exports every turn: `cities[]`, `techs`, `boosted_techs`,
 `research_tree`, `science_projects`, `science_victory_points*`, `policies`,
 `governors`, `rivals[]` with `tech_names`, `science`, `science_projects`,
-`public_stats`; the `turn` event's `major_production`; verified `purchase`
-orders; `victory`). `summary.json` beside it is optional and only names the run.
-It never starts or changes a game.
+`public_stats`; verified `research`, `purchase` and `gp_recruit` orders; `gp`,
+`improved`, `victory`). With `--root --lane`, `summary.json` beside the log
+names the run's lane. It never starts or changes a game.
 
 Readings are OBSERVATIONS at the opening board of a turn: "Rocketry t134" means
 the first board that listed it. A rival's technologies are visible only from
@@ -91,6 +91,10 @@ KEY_TECHS = (
     "TECH_NANOTECHNOLOGY", "TECH_NUCLEAR_FUSION", "TECH_SMART_MATERIALS",
     "TECH_OFFWORLD_MISSION",
 )
+
+#: The three starting technologies have no boost to miss (no `Boosts` row in
+#: the game's database), so a list of missed boosts leaves them out.
+NO_BOOST = frozenset({"TECH_POTTERY", "TECH_ANIMAL_HUSBANDRY", "TECH_MINING"})
 
 CAMPUSES = frozenset({"DISTRICT_CAMPUS", "DISTRICT_SEOWON", "DISTRICT_OBSERVATORY"})
 SPACEPORT = "DISTRICT_SPACEPORT"
@@ -179,6 +183,9 @@ def _num(value) -> float | None:
 
 
 _SOURCE_LINE = re.compile(r"^(\s*)([+-][\d.]+)(?:\(([+-]?[\d.]+)\))?\s+from\s+(.+?)\s*$")
+#: A label's bracketed detail ("Hwarang ( Governor with 3 Promotions)") names
+#: one city's state; without it the same source adds up across cities.
+_LABEL_DETAIL = re.compile(r"\s*\(.*\)\s*$")
 
 
 def science_sources(text: str | None) -> dict[str, float]:
@@ -195,6 +202,7 @@ def science_sources(text: str | None) -> dict[str, float]:
         if not match:
             continue
         indent, figure, effect, label = match.groups()
+        label = _LABEL_DETAIL.sub("", label) or label
         value = float(effect) if effect is not None else float(figure)
         if indent:
             if parent:
@@ -211,7 +219,7 @@ def open_events(path: Path) -> Iterator[dict]:
     Lines are parsed with `json.loads`: a string search for `"turn"` in a state
     frame hits `congress_dvp.turn` first."""
     opener = gzip.open if path.suffix == ".gz" else open
-    wanted = ("state", "seat", "victory", "defeat", "turn", "order_verified", "gp", "improved")
+    wanted = ("state", "seat", "victory", "defeat", "order_verified", "gp", "improved")
     needles = tuple(f'"kind": "{k}"' for k in wanted) + tuple(f'"kind":"{k}"' for k in wanted)
     with opener(path, "rt", errors="replace") as handle:
         for line in handle:
@@ -305,9 +313,9 @@ def read_events(events: Iterable[dict]) -> dict:
     raw = {
         "seat": {}, "outcome": None, "eliminated": False, "boards": [],
         "producing": {}, "tree": {}, "costs": {}, "tech_turn": {}, "boosted": {},
-        "rival_tech_turn": defaultdict(dict), "rival_met": {}, "research_orders": [],
+        "rival_tech_turn": defaultdict(dict), "rival_met": {},
         "purchases": [], "great_people": [], "recruits": [], "improved": [],
-        "major_production": {}, "svp_needed": None,
+        "svp_needed": None,
         # Turns on which something was in research on any frame or a research
         # order was verified: the opening board after a technology lands shows
         # none until the turn's orders pick the next, which is not an idle turn.
@@ -324,16 +332,9 @@ def read_events(events: Iterable[dict]) -> dict:
             raw["outcome"] = event
         elif kind == "defeat" and event.get("ours") is True:
             raw["eliminated"] = True
-        elif kind == "turn" and isinstance(turn, int):
-            production = event.get("major_production")
-            if isinstance(production, dict):
-                raw["major_production"][turn] = {
-                    int(k): v for k, v in production.items()
-                    if str(k).lstrip("-").isdigit() and isinstance(v, (int, float))}
         elif kind == "order_verified":
             order = event.get("order_kind")
             if order == "research":
-                raw["research_orders"].append((turn, event.get("verb")))
                 raw["researching"].add(turn)
             elif order in ("purchase", "purchase_faith"):
                 raw["purchases"].append(
@@ -606,12 +607,40 @@ def reading(raw: dict, run: str | None = None) -> dict | None:
             turns += 1
         return turns
 
+    def date_with(end: int | None, extra) -> int | None:
+        """Turns the date `end` moves earlier if every turn before it had
+        `extra(turn, science)` more science: the research done by `end` is held
+        fixed and the boards are walked forward until it is covered."""
+        if end is None:
+            return None
+        before = [b for b in boards if b["turn"] < end]
+        need = sum(b["science"] for b in before)
+        have = 0.0
+        for index, board in enumerate(before):
+            if have >= need:
+                return len(before) - index
+            have += board["science"] + extra(board["turn"], board["science"])
+        return 0
+
+    def rulers(end: int | None) -> dict | None:
+        """What more science is worth in turns of the date `end`."""
+        if end is None:
+            return None
+        return {
+            "science_before": round(sum(b["science"] for b in boards if b["turn"] < end), 1),
+            "plus_10_percent_all_game": date_with(end, lambda t, s: 0.1 * s),
+            "plus_10_a_turn_from_t50": date_with(end, lambda t, s: 10.0 if t >= 50 else 0.0),
+            "plus_10_a_turn_from_t100": date_with(end, lambda t, s: 10.0 if t >= 100 else 0.0),
+        }
+
     road_unboosted = sorted(t for t in road if t in tech_turn and t not in boosted
+                            and t not in NO_BOOST
                             and (rocketry is None or tech_turn[t] <= rocketry))
     research = {
         "techs": len(tech_turn), "boosted": len(boosted),
         "boosted_share": round(len(boosted) / len(tech_turn), 3) if tech_turn else None,
-        "not_boosted": sorted(tech for tech in tech_turn if tech not in boosted),
+        "not_boosted": sorted(tech for tech in tech_turn
+                              if tech not in boosted and tech not in NO_BOOST),
         "road_to_rocketry": len(road) or None,
         "road_not_boosted": road_unboosted,
         "off_road_before_rocketry": off_road,
@@ -626,6 +655,10 @@ def reading(raw: dict, run: str | None = None) -> dict | None:
         "off_launch_road_cost": round(paid(off_launch), 1),
         "off_launch_road_turns": turns_of(paid(off_launch), smart or last["turn"]),
         "smart_materials_reached": smart is not None,
+        # Rulers: what extra science would have been worth, in turns of the
+        # Rocketry date and of the Smart Materials date (see `date_with`).
+        "worth_at_rocketry": rulers(rocketry),
+        "worth_at_smart_materials": rulers(smart),
         "idle_turns": idle,
         "key": {t: tech_turn.get(t) for t in KEY_TECHS},
     }
@@ -709,7 +742,12 @@ def reading(raw: dict, run: str | None = None) -> dict | None:
             "wait_to_start": started - ready if started and ready else None,
         })
         previous = finished
-    laser_turns = sorted({t for (t, _cid), item in raw["producing"].items() if item in LASERS})
+    laser_turns = sorted(t for (t, _cid), item in raw["producing"].items() if item in LASERS)
+    launched = ours_flight["launched"]
+    pads_at_launch = None
+    if launched is not None:
+        pads_at_launch = sum(1 for m in city_marks.values()
+                             if m.get("spaceport") is not None and m["spaceport"] <= launched)
     space = {
         "spaceport_started": nth("spaceport_started", 1), "spaceport": spaceport,
         "spaceports": sum(1 for m in city_marks.values() if "spaceport" in m),
@@ -719,8 +757,17 @@ def reading(raw: dict, run: str | None = None) -> dict | None:
         "svp_needed": needed,
         "laser_tech": tech_turn.get(LASER_TECH),
         "laser_offered": laser_offer.get("turn"), "laser_cost": laser_offer.get("cost"),
-        "laser_first_built_turn": laser_turns[0] if laser_turns else None,
-        "laser_production_turns": len(laser_turns),
+        "laser_first_worked": laser_turns[0] if laser_turns else None,
+        # City-turns spent on a laser station (two pads on one turn count 2).
+        "laser_city_turns": len(laser_turns),
+        "pads_at_launch": pads_at_launch,
+        # Turns the expedition flew before a laser station could be started
+        # (None: never offered before the game ended, or never launched).
+        "launch_to_laser_offer": (laser_offer["turn"] - launched
+                                  if launched is not None and "turn" in laser_offer else None),
+        "laser_tech_by_launch": (None if launched is None else
+                                 tech_turn.get(LASER_TECH) is not None
+                                 and tech_turn[LASER_TECH] <= launched),
         "rivals_launched": {
             str(player): _launch_turns(boards, lambda b, p=player: b["rivals"].get(p))
             for player in last["rivals"]},
@@ -870,8 +917,10 @@ def batch(readings: list[dict]) -> dict:
             len(r["research"]["off_road_before_rocketry"]) for r in readings
             if r["research"]["key"].get("TECH_ROCKETRY")),
         "idle_turns": _median(r["research"]["idle_turns"] for r in readings),
+        # Over the games that reached Rocketry: the whole road was researched.
         "not_boosted_on_road": dict(Counter(
-            tech for r in readings for tech in r["research"]["road_not_boosted"]).most_common()),
+            tech for r in readings if r["research"]["key"].get("TECH_ROCKETRY")
+            for tech in r["research"]["road_not_boosted"]).most_common()),
         "games_with_rocketry": sum(
             1 for r in readings if r["research"]["key"].get("TECH_ROCKETRY")),
     }
@@ -879,7 +928,11 @@ def batch(readings: list[dict]) -> dict:
         "spaceport": _median(r["space"]["spaceport"] for r in readings),
         "rocketry_to_spaceport": _median(r["space"]["rocketry_to_spaceport"] for r in readings),
         "spaceports": _median(r["space"]["spaceports"] for r in readings),
-        "games_with_a_laser": sum(1 for r in readings if r["space"]["laser_production_turns"]),
+        "games_with_laser_work": sum(1 for r in readings if r["space"]["laser_city_turns"]),
+        "games_laser_tech_by_launch": sum(
+            1 for r in readings if r["space"]["laser_tech_by_launch"]),
+        "launch_to_laser_offer": _median(r["space"]["launch_to_laser_offer"] for r in readings),
+        "pads_at_launch": _median(r["space"]["pads_at_launch"] for r in readings),
         "games_launched": sum(1 for r in readings if r["ours"]["expedition_launched"]),
         "flight_speed_max": _median(r["space"]["flight"]["speed_max"] for r in readings),
         "rival_flight_speed_max": _median(
@@ -961,8 +1014,9 @@ def timeline(r: dict) -> str:
             if v / whole >= 0.02))
     space = r["space"]
     lines.append(f"  spaceport started {_t(space['spaceport_started'])} done {_t(space['spaceport'])} "
-                 f"({space['spaceports']} built); lasers: tech {_t(space['laser_tech'])}, "
-                 f"{space['laser_production_turns']} city-turns of laser work")
+                 f"({space['spaceports']} built, {space['pads_at_launch']} at the launch); "
+                 f"lasers: tech {_t(space['laser_tech'])}, offered {_t(space['laser_offered'])}, "
+                 f"{space['laser_city_turns']} city-turns of laser work")
     for launch in space["launches"]:
         lines.append(f"    {_short(launch['project']):<22} tech {_t(launch['tech_turn'])} "
                      f"ready {_t(launch['ready'])} started {_t(launch['started'])} "
@@ -1019,13 +1073,17 @@ def batch_text(b: dict) -> str:
     s = b["space"]
     lines.append(f"spaceport {cell(s['spaceport'])}; Rocketry to Spaceport "
                  f"{cell(s['rocketry_to_spaceport'])}; Spaceports built {cell(s['spaceports'])}; "
-                 f"games with laser work {s['games_with_a_laser']}/{s['games_launched']} launched; "
+                 f"of {s['games_launched']} games that launched: Offworld Mission known by the "
+                 f"launch in {s['games_laser_tech_by_launch']}, laser work in "
+                 f"{s['games_with_laser_work']}, pads at launch {cell(s['pads_at_launch'])}, turns "
+                 f"flown before a laser could start {cell(s['launch_to_laser_offer'])}; "
                  f"top flight speed ours {cell(s['flight_speed_max'])} rival "
                  f"{cell(s['rival_flight_speed_max'])}")
     res = b["research"]
     lines.append(f"research: boosted share {cell(res['boosted_share'])}; techs off the road before "
                  f"Rocketry {cell(res['off_road_before_rocketry'])}; idle turns {cell(res['idle_turns'])}")
-    lines.append("  on-road techs finished without their boost (games): " + ", ".join(
+    lines.append(f"  road-to-Rocketry techs finished without their boost, of "
+                 f"{res['games_with_rocketry']} games that reached it: " + ", ".join(
         f"{_short(t)} {n}" for t, n in list(res["not_boosted_on_road"].items())[:16]))
     lines.append("cards: games held / games available, share of available turns held")
     for policy, row in b["policies"].items():
