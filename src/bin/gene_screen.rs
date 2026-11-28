@@ -5226,6 +5226,7 @@ fn print_table(header: &Header, rows: &[Row]) {
     }
     let mut genes = estimates.genes;
     if genes.is_empty() {
+        print_rival_mix(header, rows);
         println!("no screened genes with seats");
         return;
     }
