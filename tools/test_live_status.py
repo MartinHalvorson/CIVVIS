@@ -29,10 +29,11 @@ PRINCE = "DIFFICULTY_PRINCE"
 
 
 def run(tag, outcome, *, utc, difficulty=DEITY, victory="", turns=180, score=500, rival=1000,
-        civ="CIVILIZATION_ROME", players=6, map_="Continents.lua", seconds=None, game=None):
+        civ="CIVILIZATION_ROME", players=6, map_="Continents.lua", seconds=None, game=None,
+        target="religious"):
     row = {"tag": tag, "game": game or tag, "outcome": outcome, "utc": utc, "difficulty": difficulty,
            "victory": victory, "turns": turns, "score": score, "rival_best": rival, "civ": civ,
-           "players": players, "map": map_, "target": "religious", "reason": "stopped"}
+           "players": players, "map": map_, "target": target, "reason": "stopped"}
     if seconds is not None:
         row["seconds"] = seconds
     return row
@@ -154,6 +155,98 @@ class TheDeityDetail(unittest.TestCase):
         self.assertEqual((focus["diplomatic"]["off"]["wins"], focus["diplomatic"]["off"]["games"]), (1, 2))
         self.assertEqual(focus["diplomatic"]["on"]["games"], 1)
         self.assertEqual(focus["diplomatic"]["unknown"], 2)
+
+
+#: Nine Deity games in three lanes and one with no lane on its row, and a
+#: Prince game the Deity detail must leave out:
+#: - science: Greece won at the World Congress and lost one to a rival's
+#:   Science victory; Rome was eliminated.
+#: - religious: Russia won on Religion; Mali was eliminated once and lost
+#:   twice to a rival's Science victory.
+#: - culture: Rome lost one. One civilization, so the lane is not split.
+LANE_ROWS = [
+    run("civvis-t7-20261126T000000Z", "win", utc="2026-11-26T01:00:00Z", victory="VICTORY_DIPLOMATIC",
+        target="science", civ="CIVILIZATION_GREECE"),
+    run("civvis-t7-20261126T010000Z", "rival_victory", utc="2026-11-26T02:00:00Z", victory="VICTORY_TECHNOLOGY",
+        target="science", civ="CIVILIZATION_GREECE"),
+    run("civvis-t7-20261126T020000Z", "defeat", utc="2026-11-26T03:00:00Z", target="science",
+        civ="CIVILIZATION_ROME"),
+    run("civvis-t8-20261126T030000Z", "win", utc="2026-11-26T04:00:00Z", victory="VICTORY_RELIGIOUS",
+        civ="CIVILIZATION_RUSSIA"),
+    run("civvis-t8-20261126T040000Z", "defeat", utc="2026-11-26T05:00:00Z", civ="CIVILIZATION_MALI"),
+    run("civvis-t8-20261126T050000Z", "rival_victory", utc="2026-11-26T06:00:00Z", victory="VICTORY_TECHNOLOGY",
+        civ="CIVILIZATION_MALI"),
+    run("civvis-t8-20261126T060000Z", "rival_victory", utc="2026-11-26T07:00:00Z", victory="VICTORY_TECHNOLOGY",
+        civ="CIVILIZATION_MALI"),
+    run("civvis-t7-20261126T070000Z", "rival_victory", utc="2026-11-26T08:00:00Z", victory="VICTORY_TECHNOLOGY",
+        target="culture"),
+    run("civvis-t7-20261126T080000Z", "rival_victory", utc="2026-11-26T09:00:00Z", victory="VICTORY_CULTURE",
+        target=None, civ="CIVILIZATION_GRAN_COLOMBIA"),
+    run("civvis-t7-20261126T090000Z", "win", utc="2026-11-26T10:00:00Z", difficulty=PRINCE,
+        victory="VICTORY_TECHNOLOGY", target="science", civ="CIVILIZATION_KOREA"),
+]
+
+
+class Lanes(unittest.TestCase):
+    """The level's record by the lane the seat was assigned and, inside a
+    lane, by the civilization that played it."""
+
+    def setUp(self):
+        self.focus = live_status.status(LANE_ROWS, since=None, genes_section=None)["focus"]
+        self.lanes = {lane["lane"]: lane for lane in self.focus["by_lane"]}
+
+    def test_lanes_are_listed_by_games_and_add_up_to_the_level(self):
+        self.assertEqual([lane["lane"] for lane in self.focus["by_lane"]],
+                         ["religious", "science", "culture", "unassigned"])
+        self.assertEqual(sum(lane["games"] for lane in self.focus["by_lane"]), self.focus["record"]["games"])
+        self.assertEqual(sum(lane["wins"] for lane in self.focus["by_lane"]), self.focus["record"]["wins"])
+        self.assertEqual(self.focus["record"]["games"], 9, "the Prince game is another level's")
+
+    def test_a_lane_is_the_assignment_not_the_victory_that_ended_the_game(self):
+        science = self.lanes["science"]
+        self.assertEqual((science["wins"], science["games"], science["eliminated"]), (1, 3, 1))
+        self.assertEqual(science["wins_by_victory"], [["Diplomatic", 1]])
+        religious = self.lanes["religious"]
+        self.assertEqual((religious["wins"], religious["games"], religious["eliminated"]), (1, 4, 1))
+        self.assertEqual(religious["wins_by_victory"], [["Religious", 1]])
+        self.assertEqual(self.lanes["culture"]["wins_by_victory"], [])
+
+    def test_civilizations_inside_a_lane(self):
+        religious = [(civ["civ"], civ["wins"], civ["games"], civ["eliminated"])
+                     for civ in self.lanes["religious"]["by_civ"]]
+        self.assertEqual(religious, [("Mali", 0, 3, 1), ("Russia", 1, 1, 0)])
+        science = [(civ["civ"], civ["wins"], civ["games"], civ["eliminated"])
+                   for civ in self.lanes["science"]["by_civ"]]
+        self.assertEqual(science, [("Greece", 1, 2, 0), ("Rome", 0, 1, 1)])
+        self.assertEqual(self.lanes["religious"]["by_civ"][0]["interval"][0], 0.0)
+        self.assertEqual(self.lanes["unassigned"]["by_civ"][0]["civ"], "Gran Colombia")
+        self.assertEqual(live_status.civ_name({}), "unknown")
+
+    def test_each_lane_is_split_by_the_diplomatic_setting_when_it_is_read(self):
+        self.assertNotIn("diplomatic", self.lanes["science"])
+        settings = {"civvis-t7-20261126T000000Z": True, "civvis-t7-20261126T010000Z": False,
+                    "civvis-t7-20261126T020000Z": False, "civvis-t8-20261126T030000Z": False,
+                    "civvis-t8-20261126T040000Z": None}
+        focus = live_status.status(LANE_ROWS, since=None, victory_settings=settings,
+                                   genes_section=None)["focus"]
+        lanes = {lane["lane"]: lane["diplomatic"] for lane in focus["by_lane"]}
+        self.assertEqual((lanes["science"]["on"]["wins"], lanes["science"]["on"]["games"]), (1, 1))
+        self.assertEqual((lanes["science"]["off"]["wins"], lanes["science"]["off"]["games"]), (0, 2))
+        self.assertEqual((lanes["religious"]["off"]["wins"], lanes["religious"]["off"]["games"]), (1, 1))
+        self.assertEqual(lanes["religious"]["on"]["games"], 0)
+
+    def test_both_renderers_print_the_lanes_and_split_only_a_lane_of_several_civilizations(self):
+        state = live_status.status(LANE_ROWS, since=None, genes_section=None)
+        state["source"] = "test"
+        text = live_status.text(state)
+        self.assertIn("by lane the seat was assigned", text)
+        self.assertRegex(text, r"science\s+1/3\s+33%.*eliminated 1\s+\(Diplomatic 1\)")
+        self.assertRegex(text, r"religious / Mali\s+0/3\s+0%.*eliminated 1")
+        self.assertNotIn("culture / Rome", text)
+        markdown = live_status.markdown(state)
+        self.assertIn("| religious | 1 / 4 | 25% |", markdown)
+        self.assertIn("| religious | Mali | 0 / 3 | 0% |", markdown)
+        self.assertNotIn("| culture | Rome |", markdown)
 
 
 class Helpers(unittest.TestCase):
