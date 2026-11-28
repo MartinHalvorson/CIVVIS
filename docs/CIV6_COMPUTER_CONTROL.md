@@ -882,6 +882,20 @@ The seat record reads the floor back (`order_queue_max_ticks`).
 `hotseat_queue_stall_test.lua` replays the turn (it fails on the code before
 this). ⚠ Tests only, not seen in a live game (2026-11-28).
 
+**A decider that does not answer holds a CIVVIS seat about 20 s.** The mod polls
+for a board's answer every two controller ticks (about 0.5 s) and, unanswered,
+gives a replan frame up after `CombatFramePolls`, plays the newest earlier answer
+after `OrdersWaitPolls` and its own fallback after `OrdersFallbackPolls`. The
+ladder's 300, 600 and 1800 polls are about 2.5, 5 and 15 minutes; in the hot seat
+games of 2026-11-27/28 every one of 3,546 boards was answered within 10 polls
+(median 1, p99 2), so those budgets only ever wait for a worker that is
+restarting or has been given up, and a given-up seat never reached its fallback:
+the seat watch's 180 s (`SeatLongTurnSeconds`) ended each of its turns with
+nothing played. Every hot seat table writes 40, 40 and 80
+(`HOTSEAT_ANSWER_POLLS` in `tools/civ6_hotseat.py`); the ladder keeps its own.
+`hotseat_answer_budget_test.lua`. ⚠ Tests only, not seen in a live game
+(2026-11-28).
+
 The test arrangement `--auto-human gated` puts a stub in the person's seat
 (`HotseatHumanSeats` and `HotseatStubSeats` both list seat 0): the cover and
 the pressed hand-over treat it as the person, but the closers act on its turn
