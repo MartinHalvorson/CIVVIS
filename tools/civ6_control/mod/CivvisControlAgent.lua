@@ -23688,9 +23688,13 @@ end;
 -- (8,33), where the Scout stood with its own move out, so it waited for the
 -- plot (`queue_move_departure_wait`). The Scout left within the second (its
 -- `host_move`'s own clock `t` is 12:12:42; the line sat in the log unwritten
--- until the next record, 64 s later), but the Warrior's FORTIFY had become an
--- active operation after the frame's stale-operation scan, and the wait held
--- the person behind the cover 64.4 s, to the 240-tick floor
+-- until the next record, 64 s later), but the Warrior read as in an active
+-- host operation after the frame's stale-operation scan (it read `awake` in
+-- the frame-1 board): most likely its frame-0 walk's own, which Civ VI keeps
+-- active after the unit lands (the FORTIFY sent behind such a walk rarely
+-- takes: 58 of 63 failed in hotseat-20261128T045523Z, the next turn reading
+-- `operation`; findings/for-wait-time.md, GAMEPLAY 2). The wait held the
+-- person behind the cover 64.4 s, to the 240-tick floor
 -- (`orders_queue waited 241`, `queue_stalled`). Turn 15's start found that
 -- operation and cancelled it (`queued_paths` active_operations 1, cancelled 1),
 -- and the same MOVE_TO then moved the Warrior onto (8,33) at once.
