@@ -362,7 +362,7 @@ impl AdvancedAi {
                 Self::voyage_rotated(held.toward, false),
             ];
             // Of the two turns, first the one toward the middle row.
-            turns.sort_by(|a, b| {
+            turns.sort_by_shared(|a, b| {
                 let toward = |h: &(f64, f64)| (middle_row - row_now) * h.1;
                 toward(b).total_cmp(&toward(a))
             });
