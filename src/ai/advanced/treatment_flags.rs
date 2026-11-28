@@ -154,6 +154,11 @@ impl AdvancedAi {
         /// Trader route goes to the host once a turn, not once a frame; see
         /// `advanced/asks_go_once_a_turn.rs`.
         asks_go_once_a_turn => enable_asks_go_once_a_turn, disable_asks_go_once_a_turn;
+        /// Opt-in gene `pingala-runway-reads-the-rate`: the seated Pingala a
+        /// Culture seat keeps home leaves for a Loyalty emergency by turns to
+        /// flip, not by the Loyalty level; see
+        /// `BasicAi::spared_governor_runway_turns`.
+        base.pingala_runway_reads_the_rate => enable_pingala_runway_reads_the_rate, disable_pingala_runway_reads_the_rate;
         // ---- append: c-d --------------------------------------------
         /// Opt-in gene `culture-and-religion-build-the-statue`; see
         /// `advanced/diplo_wonder_claim.rs`.
@@ -446,6 +451,10 @@ impl AdvancedAi {
         /// Settler sails for land with its escort alongside; see
         /// `advanced/maori_founds_from_the_sea.rs`.
         founding_voyage_2 => enable_founding_voyage_2, disable_founding_voyage_2;
+        /// Opt-in gene `founding-voyage-3`: version two's voyage holds one
+        /// heading, follows the coast and sails for land once it was seen;
+        /// see `advanced/maori_founds_from_the_sea.rs`.
+        founding_voyage_3 => enable_founding_voyage_3, disable_founding_voyage_3;
         // ---- append: g-k --------------------------------------------
         /// `gutted-rival-passes-the-edge`: a staged declaration by a Domination
         /// lane passes the peak edge against a target at 60% or less of its

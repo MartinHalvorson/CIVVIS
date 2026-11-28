@@ -6136,6 +6136,17 @@ pub const GENES: &[Gene] = &[
     // behind. Version two sails the soldier at sea beside it too. Opt-in;
     // see `advanced/maori_founds_from_the_sea.rs`.
     Gene { tag: "founding-voyage-2", field: "founding_voyage_2", kind: Kind::OptIn, enable: AdvancedAi::enable_founding_voyage_2, disable: AdvancedAi::disable_founding_voyage_2 },
+    // Hotseat check game fast1-A-0802Z seat p1 (Kupe, 2026-11-28): with
+    // version two armed the Settler sailed fifteen turns, saw 243 water plots
+    // and no land, and held no city: its goal, the known sea's edge nearest
+    // the map's middle (read in axial coordinates, eleven columns east of the
+    // real middle), was re-picked every step and the route boxed around that
+    // point, turning back west on turn 6 two plots from a coast seen beside
+    // land. Version three keeps one heading, away from the map's north-south
+    // ocean lines toward its middle row, sails for coast and for land once
+    // either is in sight, and keeps version two's escort. Opt-in; see
+    // `advanced/maori_founds_from_the_sea.rs`.
+    Gene { tag: "founding-voyage-3", field: "founding_voyage_3", kind: Kind::OptIn, enable: AdvancedAi::enable_founding_voyage_3, disable: AdvancedAi::disable_founding_voyage_3 },
     // ---- append: g-k ------------------------------------------------
     // `gutted-rival-passes-the-edge`: a Domination lane's staged declaration
     // passes the peak edge against a target at 60% or less of its 30-turn
@@ -6534,6 +6545,12 @@ pub const GENES: &[Gene] = &[
     // state. No-op unless a rival carries the host's `person` mark (hotseat
     // only). Opt-in; see `advanced/person_units_threaten_civilians.rs`.
     Gene { tag: "person-units-threaten-civilians", field: "person_units_threaten_civilians", kind: Kind::OptIn, enable: AdvancedAi::enable_person_units_threaten_civilians, disable: AdvancedAi::disable_person_units_threaten_civilians },
+    // `pingala-runway-reads-the-rate`: with `loyalty-rate-alarm` withheld, the
+    // `culture-keeps-pingala-home` runway (about 8 Online turns) was compared
+    // with the Loyalty LEVEL, so Pingala left only below 8 Loyalty, a turn
+    // before the flip (Mediolanum t43, Damascus t62, both lost 2026-11-28).
+    // The gene compares it with turns to flip at the measured rate. Opt-in.
+    Gene { tag: "pingala-runway-reads-the-rate", field: "pingala_runway_reads_the_rate", kind: Kind::OptIn, enable: AdvancedAi::enable_pingala_runway_reads_the_rate, disable: AdvancedAi::disable_pingala_runway_reads_the_rate },
     // ---- append: s-s ------------------------------------------------
     // Kristina Deity 11-10 reached Nationalism at t122 with 8 cities on three
     // terrain classes and built no Open-Air Museum by t150 (+48 Culture and

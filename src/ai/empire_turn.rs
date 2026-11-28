@@ -614,6 +614,31 @@ impl BasicAi {
         (city.loyalty < LOYALTY_LEVEL_ALARM).then_some(f64::MAX / 2.0)
     }
 
+    /// The turns a spared Governor's runway is measured against: the turns
+    /// until `cid` flips.
+    ///
+    /// [`Self::loyalty_emergency`] returns turns only while
+    /// `loyalty_rate_alarm` is on. The live tourney withholds that gene, and
+    /// then it returns the Loyalty LEVEL, so `culture-keeps-pingala-home`'s
+    /// runway of about eight Online turns read as "leave below 8 Loyalty":
+    /// Pingala reached Mediolanum at 6.6 Loyalty (t43, flipped t49) and
+    /// Damascus at 4.5 (t62, flipped t64), each bleeding 6-11 a turn for
+    /// fifteen turns before. `pingala-runway-reads-the-rate` measures the
+    /// runway at the city's own rate whichever way the alarm is set; a city
+    /// holding or recovering keeps its spared Governor home. Off, unchanged.
+    pub(crate) fn spared_governor_runway_turns(&self, g: &Game, cid: u32) -> Option<f64> {
+        if !self.pingala_runway_reads_the_rate {
+            return self.loyalty_emergency(g, cid);
+        }
+        let city = g.cities.get(&cid)?;
+        let rate = g.city_loyalty_per_turn(city);
+        Some(if rate < -f64::EPSILON {
+            (city.loyalty / -rate).max(0.0)
+        } else {
+            f64::MAX / 2.0
+        })
+    }
+
     /// ★★★★★ LOYALTY LEVEL IS A LAGGING INDICATOR AND IT IS ALL THIS AI EVER READ.
     ///
     /// Every city loss across every recorded run on this machine, classified by
@@ -696,7 +721,7 @@ impl BasicAi {
                     if governor == name
                         && state.city.is_some()
                         && self
-                            .loyalty_emergency(g, target)
+                            .spared_governor_runway_turns(g, target)
                             .is_some_and(|turns| turns > within)
                     {
                         return None;
