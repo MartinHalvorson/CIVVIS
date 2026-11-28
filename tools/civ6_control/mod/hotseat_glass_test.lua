@@ -203,6 +203,7 @@ end
 do
 	local config = { Hotseat = true, HotseatProbe = "still", HotseatHumanSeats = { 0 }, HotseatSeats = { 1 } }
 	local p, world, did, handlers = probe(config)
+	assert(did.hidden == false, "shown: a mod's context is loaded hidden, and a hidden one does not tick")
 	handlers.update(30)
 	assert(#steps(did) == 0, "nothing until the person's hand-over closes")
 	handlers.PlayerChange_Close(1)

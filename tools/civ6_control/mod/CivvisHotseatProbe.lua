@@ -389,6 +389,13 @@ function CivvisProbe.arm()
 	local function guarded(handler)
 		return function(...) pcall(handler, ...); end;
 	end
+	-- A context a mod adds is loaded hidden (DLC/Expansion2/UI/Replacements/InGame.lua:351-352
+	-- `local isHidden :boolean = true;` / `ContextPtr:LoadNewContext(addin.ContextPath,
+	-- Controls.AdditionalUserInterfaces, id, isHidden)`), and a hidden context
+	-- neither draws nor ticks: the first live run of this probe logged `started`
+	-- and then nothing (see-through-20261128T2226Z). Shown, it draws its one
+	-- line and takes no input.
+	pcall(function() ContextPtr:SetHide(false); end);
 	pcall(function() LuaEvents.PlayerChange_Close.Add(guarded(p.start)); end);
 	pcall(function() Events.LocalPlayerTurnBegin.Add(guarded(p.onTurnBegin)); end);
 	pcall(function() Events.LocalPlayerTurnEnd.Add(guarded(p.onTurnEnd)); end);
