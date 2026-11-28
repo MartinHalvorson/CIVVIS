@@ -8,6 +8,8 @@ test on a planted file.
 
 from __future__ import annotations
 
+import contextlib
+import io
 import tempfile
 import unittest
 from pathlib import Path
@@ -108,6 +110,29 @@ class TheRealTree(unittest.TestCase):
         rows = codemap.gene_rows()
         self.assertGreater(len(rows), 500)
         self.assertIn("anvil", rows)
+
+    def test_a_gene_says_which_lane_arms_it(self):
+        with tempfile.TemporaryDirectory() as root:
+            repo = Path(root)
+            lanes = repo / codemap.LANE_GENES
+            lanes.mkdir(parents=True)
+            (lanes / "science.txt").write_text("# note\nresearch-tier-premium  # why\nanvil\n")
+            (lanes / "culture.txt").write_text("anvil\n")
+            self.assertEqual(codemap.lanes_arming("anvil", repo), ["culture", "science"])
+            self.assertEqual(codemap.lanes_arming("research-tier-premium", repo), ["science"])
+            self.assertEqual(codemap.lanes_arming("note", repo), [], "a note is not a tag")
+            self.assertEqual(codemap.lanes_arming("anvil", repo / "elsewhere"), [])
+        # The tree's own files: the first tag the science list arms, and a gene no lane file lists.
+        import lane_force  # noqa: PLC0415 - the lane files' reader, beside this test
+
+        armed = lane_force.read("science")[0]
+        listed = {tag for lane in lane_force.lane_files() for tag in lane_force.read(lane)}
+        unarmed = next(tag for tag in codemap.gene_rows() if tag not in listed)
+        for tag, said in ((armed, "science (deploy/lane-force-on/science.txt)"), (unarmed, "no")):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                codemap.print_gene(tag)
+            self.assertIn(f"armed for a lane (deploy/lane-force-on/): {said}\n", out.getvalue())
 
     def test_a_turn_has_its_known_steps_in_order(self):
         names = [name for _, name, _ in codemap.turn_order()]
