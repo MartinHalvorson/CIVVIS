@@ -129,6 +129,7 @@ fn profile(recipe: &Recipe, seed: u64, journal_base: String) -> Profile {
         difficulty_rotate: None,
         rivals: true,
         faithful: true,
+        oldguard: false,
         trace: false,
         rival_rung: None,
         rival_pace: true,

@@ -150,6 +150,21 @@ class Engine(unittest.TestCase):
                 cal.main(["--results", results, "--elo", str(elo), "--engine", engine])
             self.assertIn("| Lv 8 Deity | 5/20 |", table.getvalue())
 
+    def test_oldguard_field_reports_graded_metrics(self):
+        with tempfile.TemporaryDirectory() as folder:
+            engine = self.write(folder, "oldguard.jsonl", [
+                header(rivals="oldguard", handicap="rivals", rival_chairs=5),
+                seat(1, True, difficulty="deity", alive=True, score=600, cities_taken=2),
+                seat(1, False, kind="rival", rival_mix="oldguard", difficulty="deity", score=1000),
+                seat(2, False, difficulty="deity", alive=False, score=300, cities_taken=0),
+                seat(2, True, kind="rival", rival_mix="oldguard", difficulty="deity", score=1000),
+            ])
+            levels, _ = cal.engine_levels([engine], "oldguard")
+            deity = levels["deity"]
+            self.assertEqual((deity["wins"], deity["games"], deity["eliminations"]), (1, 2, 1))
+            self.assertEqual(deity["score_ratios"], [0.6, 0.3])
+            self.assertEqual(deity["cities_taken"], [2, 0])
+
 
 class TheScreensField(unittest.TestCase):
     """What `docs/GENE_SCREEN.md` says the ledger's batches play, held to the

@@ -70,7 +70,7 @@
 //!               [--city-states N] [--speed ID] [--map ID] [--victories a,b]
 //!               [--victory-mask rotate:N] [--difficulty RUNG]
 //!               [--difficulty-rotate king:1,emperor:2,immortal:1]
-//!               [--rivals firaxis-mix|firaxis-faithful]
+//!               [--rivals firaxis-mix|firaxis-faithful|oldguard]
 //!               [--handicap all|rivals] [--rival-chairs N] [--stock-civs] [--trace]
 //!               [--rival-rung RUNG|-N] [--rival-pace] [--rival-victory-pace PCT] [--seat-pace]
 //!               [--rival-late-science PCT] [--rival-space-floor TECHS]
@@ -763,7 +763,7 @@ fn rival_settings(
     if handicap_rivals && !rivals {
         return Err(
             "--handicap rivals exempts the measured seats and hands the rung to the rival \
-             chairs, so it needs --rivals firaxis-mix|firaxis-faithful"
+             chairs, so it needs --rivals firaxis-mix|firaxis-faithful|oldguard"
                 .to_string(),
         );
     }
@@ -771,7 +771,7 @@ fn rival_settings(
         None => 1,
         Some(_) if !rivals => {
             return Err("--rival-chairs seats rival chairs, so it needs --rivals \
-                 firaxis-mix|firaxis-faithful"
+                 firaxis-mix|firaxis-faithful|oldguard"
                 .to_string())
         }
         Some(0) => return Err("--rival-chairs seats at least one chair".to_string()),
@@ -808,6 +808,14 @@ const FIRAXIS_MIX_LANES: [(VictoryTarget, u64); 5] = [
 /// which under `--deployment-genome` is this genome; the live Lv 7 seat won 0
 /// of ~20 culture seats. See `docs/GENE_SCREEN.md`, "firaxis-faithful".
 const FAITHFUL_KIND: &str = "firaxis-faithful";
+
+/// ⭐ `--rivals oldguard`: every rival chair plays the frozen legacy stand-in
+/// (`AdvancedAi::legacy()`), the one stand-in both the Elo model and native
+/// probes agree tracks live Firaxis win rates from Prince to Deity
+/// (`docs/GENE_SCREEN.md`, "Calibration"). Gives every game to the calibrated
+/// field instead of spending two games in three on uncalibrated `firaxis-mix`
+/// chairs.
+const OLDGUARD_KIND: &str = "oldguard";
 
 /// ⭐ THE LANES A `firaxis-faithful` CHAIR PURSUES, weighted by what beat the
 /// live Lv 7 seat: the 53 Immortal Pericles seats of 2026-10-30 (12:26Z on)
@@ -1026,6 +1034,7 @@ fn firaxis_mix_target(seed: u64) -> VictoryTarget {
 }
 
 /// Games per rival kind over `games` consecutive seeds from `start_seed`.
+#[cfg(test)]
 fn rival_games(faithful: bool, start_seed: u64, games: usize) -> BTreeMap<String, usize> {
     let mut counts = BTreeMap::new();
     for game in 0..games {
@@ -1036,11 +1045,48 @@ fn rival_games(faithful: bool, start_seed: u64, games: usize) -> BTreeMap<String
     counts
 }
 
+/// The header's `rivals` value for a batch with rival chairs, covering
+/// `oldguard` alongside `firaxis-faithful` and `firaxis-mix`.
+fn batch_rival_mode_mix(faithful: bool, oldguard: bool) -> &'static str {
+    if oldguard {
+        OLDGUARD_KIND
+    } else {
+        batch_rival_mix(faithful)
+    }
+}
+
+/// The kind of rival the game on `seed` seats under the batch's `--rivals`:
+/// [`OLDGUARD_KIND`] for `oldguard`, [`FAITHFUL_KIND`] for `firaxis-faithful`,
+/// else [`rival_kind`].
+fn batch_rival_mode_kind(faithful: bool, oldguard: bool, seed: u64) -> &'static str {
+    if oldguard {
+        OLDGUARD_KIND
+    } else {
+        batch_rival_kind(faithful, seed)
+    }
+}
+
+/// Games per rival kind over `games` consecutive seeds from `start_seed`.
+fn rival_mode_games(
+    faithful: bool,
+    oldguard: bool,
+    start_seed: u64,
+    games: usize,
+) -> BTreeMap<String, usize> {
+    let mut counts = BTreeMap::new();
+    for game in 0..games {
+        *counts
+            .entry(batch_rival_mode_kind(faithful, oldguard, start_seed + game as u64).to_string())
+            .or_default() += 1;
+    }
+    counts
+}
+
 /// The rival seat itself. `random_genome` is the drawn genome a `random`
 /// rival plays; the other kinds ignore it.
 fn rival_seat(kind: &str, seed: u64, genes: &[Gene], random_genome: &[bool]) -> AdvancedAi {
     match kind {
-        "legacy" => AdvancedAi::legacy(),
+        "legacy" | OLDGUARD_KIND => AdvancedAi::legacy(),
         "firaxis-mix" => {
             let mut ai = AdvancedAi::new();
             ai.retarget(firaxis_mix_target(seed));
@@ -2687,6 +2733,9 @@ struct Profile {
     /// ⭐ `--rivals firaxis-faithful`: every rival chair is [`FAITHFUL_KIND`]
     /// instead of the rotating mix. Only meaningful with `rivals`.
     faithful: bool,
+    /// ⭐ `--rivals oldguard`: every rival chair is [`OLDGUARD_KIND`]
+    /// (`AdvancedAi::legacy()`). Only meaningful with `rivals`.
+    oldguard: bool,
     /// ⭐ `--trace`: write every major's [`TraceSample`]s at [`TRACE_TURNS`]
     /// onto its row. Off by default, so a row is byte for byte what it was.
     trace: bool,
@@ -2980,7 +3029,7 @@ fn play_game(
     // Test scaffolding: see `test_setup`. Nothing outside tests.
     test_setup(&mut world);
     let pinned = pinned_seats(profile.players, game, &profile.field);
-    let kind = batch_rival_kind(profile.faithful, seed);
+    let kind = batch_rival_mode_kind(profile.faithful, profile.oldguard, seed);
     let mut majors = Vec::new();
     let mut ais: Vec<AdvancedAi> = (0..world.players.len())
         .map(|pid| {
@@ -6756,6 +6805,19 @@ fn rivals_line(header: &Header) -> String {
     if header.rivals.is_empty() {
         return "rivals: none — every major draws a genome and is measured".to_string();
     }
+    if header.rivals == OLDGUARD_KIND {
+        return format!(
+            "rivals: ⭐ {} — {} per game play the legacy oldguard stand-in \
+             (AdvancedAi::legacy); those seats are not measured · handicap: {} · calibration: {}",
+            header.rivals,
+            match header.rival_chairs {
+                0 | 1 => "one chair".to_string(),
+                chairs => format!("{chairs} chairs"),
+            },
+            handicap_read(header),
+            calibration_read(header)
+        );
+    }
     if header.rivals == FAITHFUL_KIND {
         return format!(
             "rivals: ⭐ {} — {} per game play the deployment genome, each on a lane drawn \
@@ -6861,6 +6923,155 @@ fn handicap_read(header: &Header) -> &'static str {
     }
 }
 
+/// Graded live-benchmark summary for a rival batch: score ratio against the
+/// best rival, eliminations, city captures, and victory/end-turn distributions
+/// so progress shows up in tens of games rather than hundreds of binary wins.
+struct GradedSummary {
+    measured_seats: usize,
+    wins: usize,
+    eliminations: usize,
+    score_ratio_median: Option<f64>,
+    score_ratio_wins_median: Option<f64>,
+    score_ratio_losses_median: Option<f64>,
+    cities_taken_mean: Option<f64>,
+    games_with_capture: usize,
+    our_win_turn_median: Option<u32>,
+    rival_win_turn_median: Option<u32>,
+    rival_science_turn_median: Option<u32>,
+    our_wins_by_victory: BTreeMap<String, usize>,
+    rival_wins_by_victory: BTreeMap<String, usize>,
+}
+
+impl GradedSummary {
+    fn from_rows(rows: &[Row]) -> Option<Self> {
+        let mut best_rival_score: BTreeMap<GameKey, i64> = BTreeMap::new();
+        let mut rival_winner_victory: BTreeMap<GameKey, (String, u32)> = BTreeMap::new();
+        for row in rows.iter().filter(|row| row.kind == "rival") {
+            let entry = best_rival_score.entry(row.game_key()).or_insert(i64::MIN);
+            if row.score > *entry {
+                *entry = row.score;
+            }
+            if row.win {
+                rival_winner_victory
+                    .entry(row.game_key())
+                    .or_insert_with(|| (row.victory.clone(), row.turn));
+            }
+        }
+        let measured: Vec<&Row> = rows.iter().filter(|row| row.kind == "game").collect();
+        if measured.is_empty() {
+            return None;
+        }
+        let mut wins = 0usize;
+        let mut eliminations = 0usize;
+        let mut ratios_all = Vec::new();
+        let mut ratios_wins = Vec::new();
+        let mut ratios_losses = Vec::new();
+        let mut taken_sum = 0usize;
+        let mut taken_count = 0usize;
+        let mut games_with_capture = 0usize;
+        let mut our_win_turns = Vec::new();
+        let mut rival_win_turns = Vec::new();
+        let mut rival_science_turns = Vec::new();
+        let mut our_wins_by_victory: BTreeMap<String, usize> = BTreeMap::new();
+        let mut rival_wins_by_victory: BTreeMap<String, usize> = BTreeMap::new();
+        for row in &measured {
+            if row.win {
+                wins += 1;
+                our_win_turns.push(row.turn);
+                let label = if row.victory.is_empty() {
+                    "unknown".to_string()
+                } else {
+                    row.victory.clone()
+                };
+                *our_wins_by_victory.entry(label).or_default() += 1;
+            } else if !row.alive {
+                eliminations += 1;
+            } else if let Some((vic, turn)) = rival_winner_victory.get(&row.game_key()) {
+                rival_win_turns.push(*turn);
+                let label = if vic.is_empty() {
+                    "unknown".to_string()
+                } else {
+                    vic.clone()
+                };
+                if label == "science" {
+                    rival_science_turns.push(*turn);
+                }
+                *rival_wins_by_victory.entry(label).or_default() += 1;
+            }
+            if let Some(&best) = best_rival_score.get(&row.game_key()) {
+                if best > 0 {
+                    let ratio = row.score as f64 / best as f64;
+                    ratios_all.push(ratio);
+                    if row.win {
+                        ratios_wins.push(ratio);
+                    } else {
+                        ratios_losses.push(ratio);
+                    }
+                }
+            }
+            if let Some(taken) = row.cities_taken {
+                taken_sum += taken;
+                taken_count += 1;
+                if taken > 0 {
+                    games_with_capture += 1;
+                }
+            }
+        }
+        let median_f64 = |mut values: Vec<f64>| -> Option<f64> {
+            if values.is_empty() {
+                return None;
+            }
+            values.sort_by(|a, b| a.total_cmp(b));
+            let mid = values.len() / 2;
+            Some(if values.len() % 2 == 1 {
+                values[mid]
+            } else {
+                0.5 * (values[mid - 1] + values[mid])
+            })
+        };
+        let median_u32 = |mut values: Vec<u32>| -> Option<u32> {
+            if values.is_empty() {
+                return None;
+            }
+            values.sort_unstable();
+            Some(values[values.len() / 2])
+        };
+        Some(Self {
+            measured_seats: measured.len(),
+            wins,
+            eliminations,
+            score_ratio_median: median_f64(ratios_all),
+            score_ratio_wins_median: median_f64(ratios_wins),
+            score_ratio_losses_median: median_f64(ratios_losses),
+            cities_taken_mean: (taken_count > 0).then(|| taken_sum as f64 / taken_count as f64),
+            games_with_capture,
+            our_win_turn_median: median_u32(our_win_turns),
+            rival_win_turn_median: median_u32(rival_win_turns),
+            rival_science_turn_median: median_u32(rival_science_turns),
+            our_wins_by_victory,
+            rival_wins_by_victory,
+        })
+    }
+
+    fn json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "measured_seats": self.measured_seats,
+            "wins": self.wins,
+            "eliminations": self.eliminations,
+            "score_ratio_median": self.score_ratio_median,
+            "score_ratio_wins_median": self.score_ratio_wins_median,
+            "score_ratio_losses_median": self.score_ratio_losses_median,
+            "cities_taken_mean": self.cities_taken_mean,
+            "games_with_capture": self.games_with_capture,
+            "our_win_turn_median": self.our_win_turn_median,
+            "rival_win_turn_median": self.rival_win_turn_median,
+            "rival_science_turn_median": self.rival_science_turn_median,
+            "our_wins_by_victory": self.our_wins_by_victory,
+            "rival_wins_by_victory": self.rival_wins_by_victory,
+        })
+    }
+}
+
 /// ⭐ THE RIVAL MIX READ BACK: games and rival wins per kind, and every gene
 /// past the family-wise bar read against each kind of rival apart.
 struct RivalReport {
@@ -6870,13 +7081,14 @@ struct RivalReport {
     /// Rival chairs per game; a pre-2026-09-08 file seated one.
     rival_chairs: usize,
     /// Kind, games, games the rival itself won — in [`RIVAL_KINDS`] order, or
-    /// the one [`FAITHFUL_KIND`] of a `firaxis-faithful` batch.
+    /// the one [`FAITHFUL_KIND`] / [`OLDGUARD_KIND`] of a single-kind batch.
     kinds: Vec<(String, usize, usize)>,
     /// Per gene past the bar: tag, whole-batch win Δ, (Δ, se, seats) per
     /// kind in `kinds` order, and whether every kind's sign agrees with the
     /// whole batch's.
     genes: Vec<(String, f64, SubsetCells, bool)>,
     family_z: f64,
+    graded: Option<GradedSummary>,
 }
 
 impl RivalReport {
@@ -6889,6 +7101,7 @@ impl RivalReport {
             "kinds": self.kinds.iter().map(|(kind, games, won)| {
                 serde_json::json!({"kind": kind, "games": games, "rival_won": won})
             }).collect::<Vec<_>>(),
+            "graded": self.graded.as_ref().map(GradedSummary::json),
             "genes_past_the_bar": self.genes.iter().map(|(tag, delta, per_kind, agree)| {
                 serde_json::json!({
                     "tag": tag,
@@ -6923,6 +7136,8 @@ fn rival_report(header: &Header, rows: &[Row]) -> Option<RivalReport> {
     }
     let mix: &[&str] = if header.rivals == FAITHFUL_KIND {
         &[FAITHFUL_KIND]
+    } else if header.rivals == OLDGUARD_KIND {
+        &[OLDGUARD_KIND]
     } else {
         &RIVAL_KINDS
     };
@@ -6970,6 +7185,7 @@ fn rival_report(header: &Header, rows: &[Row]) -> Option<RivalReport> {
         kinds,
         genes,
         family_z,
+        graded: GradedSummary::from_rows(rows),
     })
 }
 
@@ -6995,6 +7211,58 @@ fn print_rival_mix(header: &Header, rows: &[Row]) {
         report.rival_chairs,
         handicap_read(header)
     );
+    if let Some(graded) = &report.graded {
+        let rate = 100.0 * graded.wins as f64 / graded.measured_seats.max(1) as f64;
+        let elim = 100.0 * graded.eliminations as f64 / graded.measured_seats.max(1) as f64;
+        let ratio = graded
+            .score_ratio_median
+            .map_or_else(|| "—".to_string(), |v| format!("{v:.2}x"));
+        let taken = graded
+            .cities_taken_mean
+            .map_or_else(|| "—".to_string(), |v| format!("{v:.2}"));
+        let our_t = graded
+            .our_win_turn_median
+            .map_or_else(|| "—".to_string(), |t| format!("t{t}"));
+        let riv_t = graded
+            .rival_win_turn_median
+            .map_or_else(|| "—".to_string(), |t| format!("t{t}"));
+        let sci_t = graded
+            .rival_science_turn_median
+            .map_or_else(|| "—".to_string(), |t| format!("t{t}"));
+        println!(
+            "  graded: wins {}/{} ({:.1}%) · elim {}/{} ({:.1}%) · score/rival {} · \
+             captures/game {} ({} w/ capture) · median end our={} rival={} rival-sci={}",
+            graded.wins,
+            graded.measured_seats,
+            rate,
+            graded.eliminations,
+            graded.measured_seats,
+            elim,
+            ratio,
+            taken,
+            graded.games_with_capture,
+            our_t,
+            riv_t,
+            sci_t,
+        );
+        if !graded.our_wins_by_victory.is_empty() || !graded.rival_wins_by_victory.is_empty() {
+            let fmt_map = |m: &BTreeMap<String, usize>| {
+                if m.is_empty() {
+                    "none".to_string()
+                } else {
+                    m.iter()
+                        .map(|(k, v)| format!("{k} {v}"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                }
+            };
+            println!(
+                "  victories: ours [{}] · rivals [{}]",
+                fmt_map(&graded.our_wins_by_victory),
+                fmt_map(&graded.rival_wins_by_victory),
+            );
+        }
+    }
     if report.genes.is_empty() {
         println!(
             "  no gene past the family-wise bar |z|≥{:.2}, so no sign agreement to read",
@@ -7621,14 +7889,16 @@ fn main() {
     // never measured; see `RIVAL_KINDS`.
     // ⭐ `firaxis-faithful` seats the deployment genome in every rival chair
     // instead of the rotation; see `FAITHFUL_KIND`.
-    let (rivals, faithful) = match text(&args, "--rivals").as_deref() {
-        None | Some("none") => (false, false),
-        Some("firaxis-mix") => (true, false),
-        Some(FAITHFUL_KIND) => (true, true),
+    // ⭐ `oldguard` seats `AdvancedAi::legacy()` in every rival chair; see
+    // `OLDGUARD_KIND`.
+    let (rivals, faithful, oldguard) = match text(&args, "--rivals").as_deref() {
+        None | Some("none") => (false, false, false),
+        Some("firaxis-mix") => (true, false, false),
+        Some(FAITHFUL_KIND) => (true, true, false),
+        Some(OLDGUARD_KIND) => (true, false, true),
         Some(other) => {
             eprintln!(
-                "unknown --rivals {other:?}; the mix is firaxis-mix, the deployment-genome \
-                 field is {FAITHFUL_KIND} (or none)"
+                "unknown --rivals {other:?}; use firaxis-mix, {FAITHFUL_KIND}, {OLDGUARD_KIND}, or none"
             );
             std::process::exit(2);
         }
@@ -7680,11 +7950,11 @@ fn main() {
         .then(|| number(&args, "--rival-space-floor", 0).clamp(0, 200) as u32)
         .filter(|floor| *floor > 0);
     if (rival_victory_pace.is_some() || rival_late_science.is_some() || rival_space_floor.is_some())
-        && (!faithful || handicap_arg.as_deref() != Some(HANDICAP_RIVALS))
+        && (!(faithful || oldguard) || handicap_arg.as_deref() != Some(HANDICAP_RIVALS))
     {
         eprintln!(
             "--rival-victory-pace and --rival-late-science act on the handicapped rival chairs, \
-             so they need --rivals {FAITHFUL_KIND} and --handicap rivals"
+             so they need --rivals {FAITHFUL_KIND}|{OLDGUARD_KIND} and --handicap rivals"
         );
         std::process::exit(2);
     }
@@ -7733,8 +8003,14 @@ fn main() {
         );
         std::process::exit(2);
     }
-    if (rival_rung.is_some() || rival_pace) && !faithful {
-        eprintln!("--rival-rung and --rival-pace calibrate the faithful field, so they need --rivals {FAITHFUL_KIND}");
+    if rival_rung.is_some() && !(faithful || oldguard) {
+        eprintln!("--rival-rung calibrates a fixed rival field, so it needs --rivals {FAITHFUL_KIND}|{OLDGUARD_KIND}");
+        std::process::exit(2);
+    }
+    if rival_pace && !faithful {
+        eprintln!(
+            "--rival-pace calibrates the faithful field, so it needs --rivals {FAITHFUL_KIND}"
+        );
         std::process::exit(2);
     }
     if rival_rung.is_some() && handicap_arg.as_deref() != Some(HANDICAP_RIVALS) {
@@ -8101,12 +8377,12 @@ fn main() {
             .map(|rotation| rotation.games_by_rung(start_seed, games_to_play))
             .unwrap_or_default(),
         rivals: if rivals {
-            batch_rival_mix(faithful).to_string()
+            batch_rival_mode_mix(faithful, oldguard).to_string()
         } else {
             String::new()
         },
         rival_games: if rivals {
-            rival_games(faithful, start_seed, games_to_play)
+            rival_mode_games(faithful, oldguard, start_seed, games_to_play)
         } else {
             BTreeMap::new()
         },
@@ -8190,6 +8466,7 @@ fn main() {
         difficulty_rotate,
         rivals,
         faithful,
+        oldguard,
         trace,
         rival_rung: rival_rung.clone(),
         rival_pace,
@@ -8238,6 +8515,7 @@ fn main() {
                     // half — the draw's own machinery, a flat prior.
                     if rivals
                         && !faithful
+                        && !oldguard
                         && rival_kind(seed) == "random"
                         && rival_offset(players, game, rival_chairs, seat).is_some()
                     {
@@ -10453,6 +10731,67 @@ mod tests {
         }
         let report = rival_report(&back, &rows).expect("reports");
         assert_eq!(report.kinds[0], ("legacy".to_string(), 1, 1));
+    }
+
+    #[test]
+    fn oldguard_rival_mode_and_graded_summary_report_live_benchmark_metrics() {
+        assert_eq!(batch_rival_mode_mix(false, true), OLDGUARD_KIND);
+        assert_eq!(batch_rival_mode_kind(false, true, 42), OLDGUARD_KIND);
+        assert_eq!(
+            rival_mode_games(false, true, 100, 12),
+            BTreeMap::from([(OLDGUARD_KIND.to_string(), 12)])
+        );
+        let mut header = screen_header(&["a"]);
+        header.rivals = OLDGUARD_KIND.into();
+        header.handicap = HANDICAP_RIVALS.into();
+        header.rival_chairs = 5;
+        assert!(rivals_line(&header).contains("oldguard"));
+        let mut win_row = test_row(1, 0, "1", true);
+        win_row.score = 600;
+        win_row.turn = 165;
+        win_row.victory = "religious".into();
+        win_row.cities_taken = Some(2);
+        let mut rival_lose = test_row(1, 1, "0", false);
+        rival_lose.kind = "rival".into();
+        rival_lose.rival_mix = OLDGUARD_KIND.into();
+        rival_lose.score = 1000;
+        let mut loss_row = test_row(2, 0, "1", false);
+        loss_row.score = 300;
+        loss_row.turn = 185;
+        loss_row.alive = true;
+        loss_row.cities_taken = Some(0);
+        let mut rival_win = test_row(2, 1, "0", true);
+        rival_win.kind = "rival".into();
+        rival_win.rival_mix = OLDGUARD_KIND.into();
+        rival_win.score = 1000;
+        rival_win.turn = 185;
+        rival_win.victory = "science".into();
+        let mut elim_row = test_row(3, 0, "1", false);
+        elim_row.score = 150;
+        elim_row.turn = 95;
+        elim_row.alive = false;
+        elim_row.cities_taken = Some(0);
+        let mut rival_elim = test_row(3, 1, "0", true);
+        rival_elim.kind = "rival".into();
+        rival_elim.rival_mix = OLDGUARD_KIND.into();
+        rival_elim.score = 1000;
+        rival_elim.turn = 190;
+        rival_elim.victory = "science".into();
+        let rows = vec![
+            win_row, rival_lose, loss_row, rival_win, elim_row, rival_elim,
+        ];
+        let report = rival_report(&header, &rows).expect("oldguard reports");
+        assert_eq!(report.kinds, vec![(OLDGUARD_KIND.to_string(), 3, 2)]);
+        let graded = report.graded.as_ref().expect("graded summary");
+        assert_eq!(
+            (graded.measured_seats, graded.wins, graded.eliminations),
+            (3, 1, 1)
+        );
+        assert_eq!(graded.games_with_capture, 1);
+        assert_eq!(graded.our_win_turn_median, Some(165));
+        assert_eq!(graded.rival_science_turn_median, Some(185));
+        assert!((graded.score_ratio_median.unwrap() - 0.30).abs() < 1e-9);
+        assert_eq!(report.json()["graded"]["eliminations"], 1);
     }
 
     /// A rival's row is `kind: "rival"` and prices nothing; the measured rows
