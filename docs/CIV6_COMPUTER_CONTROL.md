@@ -867,8 +867,10 @@ FORTIFY; frame 1 sent it onto (8,33), where the Scout stood with its own move
 out, so the Warrior's move waited for the plot (`queue_move_departure_wait`).
 The Scout left within the second (its `host_move` carries `t` 12:12:42; the
 line reached the relay 64 s later only because the seat wrote nothing until
-the give-up: a quiet seat's last line waits for its next). But the Warrior's
-FORTIFY now read as an active host operation, and the drain's active-operation
+the give-up: a quiet seat's last line waits for its next). But the Warrior now
+read as in an active host operation, most likely its frame-0 walk's own, which
+Civ VI keeps active after the unit lands (the FORTIFY sent behind such a walk
+rarely takes), and the drain's active-operation
 guard, written for a follow-up of the queue's own previous row, held that row,
 which has no expectation, unready on every tick; the departure wait's bounds and
 the grace are only read for a ready row. In a hot seat game (`cfg.Hotseat`) a
