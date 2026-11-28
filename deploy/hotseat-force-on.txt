@@ -49,3 +49,9 @@ own-price-answers-the-deal
 # every 10 turns per seat and one seat per window across the table (#6077), and asks a human
 # seat no friendship, delegation or alliance session it cannot answer (#6054).
 own-price-proposes-the-deal
+# A FORTIFY sent behind the same unit's move took once in 1,282 tonight (371 of 397 for a unit
+# standing still did); after three such failures a unit's every FORTIFY was withheld for ten
+# turns, and one left operation held confirm-deals-1210Z p1's queue on turn 14. The order
+# channel drops a FORTIFY for a unit that moved this turn; it fortifies standing still on a
+# later turn (#6092).
+fortify-waits-a-turn
