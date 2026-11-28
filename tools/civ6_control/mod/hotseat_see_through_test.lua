@@ -31,7 +31,7 @@ local function load(config)
 		savedCycle = 1, cycle = true }
 	local did = { queued = 0, dequeued = 0, logs = {}, menus = 0, hides = {}, sets = {}, gets = 0,
 		looks = {}, plots = {}, pans = {}, zooms = {}, drags = {}, glassEvents = {}, text = nil,
-		shown = {}, focus = 0, cycles = {} }
+		shown = {}, focus = 0, cycles = {}, snaps = {} }
 	local handlers = {}
 	local function event(name)
 		return setmetatable({ Add = function(f) handlers[name] = f end },
@@ -107,13 +107,23 @@ local function load(config)
 		end }),
 		UI = {
 			GetMapLookAtWorldTarget = function() return world.camX, world.camY end,
-			GetPlotCoordFromWorld = function(wx, wy) return math.floor(wx / 64), math.floor(wy / 64) end,
+			GetPlotCoordFromWorld = function(wx, wy) return math.floor(wx / 64 + 0.5), math.floor(wy / 64 + 0.5) end,
+			GridToWorld = function(px, py) return px * 64, py * 64, 0 end,
 			GetMapZoom = function() return world.zoom end,
 			SetMapZoom = function(zoom, x, y)
 				did.zooms[#did.zooms + 1] = { zoom, x, y }
 				world.zoom = zoom
 			end,
-			LookAtPlot = function(x, y) did.plots[#did.plots + 1] = x .. "," .. y end,
+			LookAtPlot = function(px, py, zoom, time, atOnce)
+				if atOnce == true then
+					-- The form that puts the camera there at once (NaturalWonderPopup.lua:178).
+					assert(time == 0.0 and type(zoom) == "number")
+					did.snaps[#did.snaps + 1] = px .. "," .. py .. "@" .. string.format("%.2f", zoom)
+					world.camX, world.camY, world.zoom = px * 64, py * 64, zoom
+				else
+					did.plots[#did.plots + 1] = px .. "," .. py
+				end
+			end,
 			LookAtPosition = function(wx, wy)
 				did.looks[#did.looks + 1] = wx .. "," .. wy
 				world.camX, world.camY = wx, wy
@@ -146,12 +156,12 @@ local function load(config)
 		}
 	end
 	for _, name in ipairs({ "LocalPlayerTurnEnd", "LocalPlayerTurnBegin", "LoadScreenClose", "TeamVictory",
-			"UserRequestClose", "PlayerDefeat", "LocalPlayerChanged", "UnitSelectionChanged" }) do
+			"UserRequestClose", "PlayerDefeat", "LocalPlayerChanged", "Camera_Updated" }) do
 		env.Events[name] = event(name)
 	end
 	for _, name in ipairs({ "PlayerChange_Close", "EndGameMenu_Shown", "EndGameMenu_OneMoreTurn",
 			"EndGameMenu_Closed", "PlayerChange_OpenInGameOptionsMenu", "CivvisHotseatStartTurn",
-			"CivvisCoverGlass", "CivvisFastAnimations" }) do
+			"CivvisCoverGlass", "CivvisFastAnimations", "CivvisCoverGlassHold" }) do
 		env.LuaEvents[name] = event(name)
 	end
 	env.ContextPtr = {
@@ -234,7 +244,8 @@ end
 do
 	local cover, world, did, handlers = load(config())
 	assert(did.struct ~= true, "the shipped handler form")
-	assert(handlers.LocalPlayerChanged == nil and handlers.UnitSelectionChanged == nil, "no new listener")
+	assert(handlers.LocalPlayerChanged == nil and handlers.Camera_Updated == nil
+		and handlers.CivvisCoverGlassHold == nil, "no new listener")
 	assert(not last(did, "hotseat_cover_armed"):find("see_through", 1, true), "the armed record as it was")
 	start(handlers, world)
 	personEnds(handlers, world)
@@ -242,7 +253,8 @@ do
 	for _ = 1, 20 do handlers.update(0.05) end
 	assert(cover.up and cover.glass == nil)
 	assert(did.gets == 0 and #did.sets == 0, "the observer is never asked for or set")
-	assert(#did.hides == 0 and #did.looks == 0 and #did.pans == 0, "nothing hidden, no camera call")
+	assert(#did.hides == 0 and #did.looks == 0 and #did.pans == 0 and #did.snaps == 0 and did.focus == 0
+		and #did.cycles == 0, "nothing hidden, no camera call, the game's options untouched")
 	assert(did.shown.Shade == nil and did.shown.Glass == nil, "the shade and the bar are never touched")
 	assert(count(did, "hotseat_see_through") == 0)
 	assert(handlers.input(KEY.KeyDown, KEYS.VK_RIGHT) == true and #did.pans == 0, "a key is consumed, no more")
@@ -280,27 +292,49 @@ do
 	assert(#did.hides == #GROUPS, "every group that was showing is hidden: " .. #did.hides)
 	assert(#did.sets == 1 and did.sets[1] == 0 and world.observer == 0, "the fog is theirs again at once")
 	assert(last(did, "hotseat_see_through"):find('"on":true', 1, true))
-	assert(g.wx == 300 and g.wy == 200, "their camera, where they left it")
-
-	-- The seat changes: the engine makes it the observer, the cover the person.
-	seatBegins(handlers, world, 1)
-	assert(world.observer == 0 and #did.sets == 2, "set again at the seat change, once")
-	handlers.update(0.016)
-	assert(did.text:find("CIVVIS is taking its turn: CIVVIS jack 1, turn 1", 1, true)
-		and did.text:find("Esc opens the game menu", 1, true), did.text)
-
+	-- Their camera: held on the plot under their view (64 world units a plot
+	-- here: 300,200 is plot 5,3), put there at once as their turn ends.
+	assert(g.px == 5 and g.py == 3 and g.exact == false and did.snaps[#did.snaps] == "5,3@0.50")
+	assert(world.camX == 320 and world.camY == 192 and g.wx == 320 and g.wy == 192)
 	-- Nothing is auto-selected while they wait (the camera follows a selection):
 	-- the game's own switch is off, and was theirs to begin with.
 	assert(world.cycle == false and table.concat(did.cycles, " ") == "0")
-	-- The game moves the camera (a selection, the observer): the focus is set
-	-- every frame, so it is back on the next one.
+
+	-- The seat changes: the engine makes it the observer and moves the camera
+	-- to its own place; the cover makes the person the observer and puts the
+	-- camera back in the same event.
+	world.pid, world.active, world.observer = 1, { [1] = true }, 1
 	world.camX, world.camY = 1800, 900
-	local focus = did.focus
+	handlers.LocalPlayerChanged(1, 0)
+	assert(world.observer == 0 and #did.sets == 2, "set again at the seat change, once")
+	assert(world.camX == 320 and world.camY == 192, "and the camera is on their plot again at once")
+	world.camX, world.camY = 1800, 900
+	handlers.LocalPlayerTurnBegin()
+	assert(world.camX == 320 and world.camY == 192 and #did.sets == 2, "at its turn begin too")
 	handlers.update(0.016)
-	assert(world.camX == 300 and world.camY == 200 and did.focus == focus + 1, "held")
-	assert(g.restored == 1, "and counted")
-	for _ = 1, 30 do handlers.update(0.016) end
-	assert(did.focus == focus + 31 and #did.looks == 0 and g.restored == 1, "every frame, by FocusMap")
+	assert(did.text:find("CIVVIS is taking its turn: CIVVIS jack 1, turn 1", 1, true)
+		and did.text:find("Esc opens the game menu", 1, true), did.text)
+	-- Every frame, whatever the game did to it; and from the hand-over's own
+	-- frame and on a camera update, without waiting for the frame.
+	local snaps = #did.snaps
+	for _ = 1, 30 do
+		world.camX = 1800
+		handlers.update(0.016)
+		assert(world.camX == 320)
+	end
+	assert(#did.snaps == snaps + 30 and did.focus == 0 and #did.looks == 0, "by the snap, not by easing there")
+	world.camX = 1800
+	handlers.CivvisCoverGlassHold()
+	assert(world.camX == 320)
+	world.camX = 1800
+	handlers.Camera_Updated()
+	assert(world.camX == 320)
+	-- (The hold moves the camera itself: an update raised by it is not answered.)
+	g.holding = true
+	snaps = #did.snaps
+	handlers.Camera_Updated()
+	assert(#did.snaps == snaps)
+	g.holding = false
 	-- A screen CIVVIS raises shows the HUD again (InGame.lua:161): hidden again.
 	world.hidden["/InGame/HUD"] = false
 	handlers.update(0.016)
@@ -310,35 +344,56 @@ do
 	for _ = 1, 100 do handlers.update(0.01) end
 	assert(did.gets - gets >= 3 and did.gets - gets <= 6, "about four a second: " .. (did.gets - gets))
 	world.observer = 1
-	world.camX = 1800
 	for _ = 1, 30 do handlers.update(0.01) end
-	assert(world.observer == 0 and world.camX == 300, "and an observer that slipped is put back")
+	assert(world.observer == 0, "and an observer that slipped is put back")
 
-	-- Their hands. An arrow key moves the focus, a screen's width in 1.2 s
-	-- (the test's screen is 1000 wide), whatever the game does to the camera.
+	-- Their hands. An arrow key moves the focus from the point it is held at,
+	-- a screen's width in 1.2 s (the test's screen is 1000 wide), and the
+	-- camera follows it (FocusMap), whatever the game does to the camera.
 	assert(handlers.input(message(KEY.KeyDown, { GetKey = KEYS.VK_RIGHT })) == true)
+	snaps = #did.snaps
 	for _ = 1, 12 do
 		world.camX = 1800
 		handlers.update(0.1)
 	end
-	assert(math.abs(world.camX - 1300) < 0.01 and world.camY == 200, "one screen to the right: " .. world.camX)
+	assert(math.abs(world.camX - 1320) < 0.01 and world.camY == 192, "one screen to the right: " .. world.camX)
+	assert(#did.snaps == snaps and g.exact == true, "their own pan is not snapped to plots")
+	-- A camera update while they pan is theirs: not answered.
+	handlers.Camera_Updated()
+	assert(#did.snaps == snaps)
 	handlers.input(message(KEY.KeyDown, { GetKey = KEYS.VK_UP }))
 	handlers.update(0.12)
-	assert(math.abs(world.camX - 1400) < 0.01 and math.abs(world.camY - 300) < 0.01, "held keys add up")
+	assert(math.abs(world.camX - 1420) < 0.01 and math.abs(world.camY - 292) < 0.01, "held keys add up")
 	handlers.input(message(KEY.KeyUp, { GetKey = KEYS.VK_UP }))
 	handlers.input(message(KEY.KeyUp, { GetKey = KEYS.VK_RIGHT }))
 	handlers.update(0.1)
-	assert(math.abs(world.camX - 1400) < 0.01 and math.abs(g.wx - 1400) < 0.01, "released: it stays where they put it")
+	assert(math.abs(world.camX - 1420) < 0.01 and math.abs(g.wx - 1420) < 0.01 and #did.snaps == snaps,
+		"released: it stays exactly where they put it")
 	assert(#did.pans == 0, "the cover's own focus, not UI.PanMap")
 	-- Any other key is consumed and moves nothing.
 	assert(handlers.input(message(KEY.KeyDown, { GetKey = KEYS.D })) == true)
 	handlers.update(0.1)
-	assert(math.abs(world.camX - 1400) < 0.01)
-	-- The wheel zooms (WorldInput.lua:1454-1465).
+	assert(math.abs(world.camX - 1420) < 0.01)
+	-- The next turn event settles it on the plot under it (1420,292 is plot 22,5).
+	world.observer = 2
+	world.camX, world.camY = 64, 64
+	handlers.LocalPlayerTurnEnd()
+	assert(world.observer == 0 and g.exact == false and g.px == 22 and g.py == 5
+		and world.camX == 1408 and world.camY == 320, "settled: " .. world.camX .. "," .. world.camY)
+	world.pid, world.active = 2, { [2] = true }
+	handlers.LocalPlayerChanged(2, 1)
+	handlers.LocalPlayerTurnBegin()
+	-- The wheel zooms (WorldInput.lua:1454-1465), and the held camera keeps the zoom they chose.
 	handlers.input(message(MOUSE.MouseWheel, { GetWheel = 120 }))
 	local z = did.zooms[#did.zooms]
 	assert(math.abs(z[1] - (0.5 - 120 / 12000 * 6)) < 1e-9 and z[2] == 0 and z[3] == 0)
+	handlers.update(0.016)
+	assert(did.snaps[#did.snaps] == "22,5@0.44" and math.abs(g.zoom - 0.44) < 1e-9)
+	for _ = 1, 30 do handlers.input(message(MOUSE.MouseWheel, { GetWheel = -120 })) end
+	assert(g.zoom == 1, "never past the game's own range")
+	for _ = 1, 9 do handlers.input(message(MOUSE.MouseWheel, { GetWheel = 120 })) end
 	-- A drag moves the map (WorldInput.lua:520-526, :578); no move before the button.
+	handlers.update(0.016)
 	local held, heldY = world.camX, world.camY
 	handlers.input(message(MOUSE.MouseMove))
 	assert(#did.drags == 0)
@@ -350,14 +405,16 @@ do
 	assert(#did.drags == 1 and d[1] == 0.3 and d[2] == 0.6 and d[3] == 400 and d[4] == 600
 		and d[5] == held and d[6] == heldY, "x, y, the world point grabbed, the focus it began at")
 	world.camX = held + 100
-	focus = did.focus
+	snaps = #did.snaps
+	local focus = did.focus
 	handlers.update(0.016)
-	assert(world.camX == held + 100 and g.wx == held + 100 and did.focus == focus,
-		"where the drag put it: the game's own call, not fought")
-	-- The seat changes mid-drag (setting the observer moves the camera): the drag is made again.
-	world.observer = 2
-	handlers.LocalPlayerChanged()
-	assert(#did.drags == 2 and world.observer == 0)
+	assert(world.camX == held + 100 and g.wx == held + 100 and g.exact == true
+		and #did.snaps == snaps and did.focus == focus, "where the drag put it: the game's own call, not fought")
+	-- A turn event mid-drag (the game moves the camera): the drag is made again
+	-- from where it began, not settled on a plot under their hand.
+	world.observer = 1
+	handlers.LocalPlayerTurnEnd()
+	assert(#did.drags == 2 and world.observer == 0 and #did.snaps == snaps and g.exact == true)
 	handlers.input(message(MOUSE.LButtonUp))
 	handlers.input(message(MOUSE.MouseMove))
 	assert(#did.drags == 2, "the button is up")
@@ -402,35 +459,32 @@ do
 	handlers.update(0.016)
 	assert(did.shown.Shade == false and did.shown.Backdrop == false)
 
-	-- The seat ends its turn, the next begins: the fog stays theirs.
+	-- The seat ends its turn: the fog stays theirs.
 	local sets = #did.sets
-	world.observer = 2
-	handlers.LocalPlayerTurnEnd()
-	assert(world.observer == 0 and #did.sets == sets + 1, "set back as the turn ends")
-	seatBegins(handlers, world, 2)
-	assert(world.observer == 0 and #did.sets == sets + 2 and cover.glass == g, "and at the seat change")
+	world.observer = 0
 	world.active[2] = false
 	handlers.LocalPlayerTurnEnd()
+	assert(#did.sets == sets and cover.glass == g, "the last seat: the engine's next observer is the person")
 
 	-- Their turn begins: still their map while the hand-over is pressed, then
-	-- everything back as the cover lifts, the camera where their hands left it.
-	local view = { g.wx, g.wy }
+	-- everything back as the cover lifts, the camera on the plot it was held on.
+	local px, py = g.px, g.py
 	world.pid, world.turn, world.active, world.paused = 0, 2, { [0] = true }, { [0] = true }
-	world.observer = 0
-	handlers.LocalPlayerChanged()
+	handlers.LocalPlayerChanged(0, 2)
 	handlers.LocalPlayerTurnBegin()
 	assert(cover.up and cover.glass == g, "see-through until the cover lifts")
 	assert(world.cycle == true, "their own option is back before their turn begins: their unit is selected for them")
 	world.camX, world.camY = 64, 64
 	handlers.update(0.016)
-	assert(world.camX == view[1], "the engine's look at their unit is put back too")
+	assert(world.camX == px * 64 and world.camY == py * 64, "the game's look at their unit is put back too")
 	world.paused[0] = false
 	local hides, glassEvents = #did.hides, #did.glassEvents
-	did.looks = {}
+	did.plots, did.looks = {}, {}
 	handlers.PlayerChange_Close(0)
 	assert(not cover.up and cover.glass == nil and did.dequeued == 2)
-	assert(did.looks[1] == view[1] .. "," .. view[2] and #did.plots == 0, "the exact point, not its plot")
-	assert(last(did, "hotseat_view"):find('"camera":"held"', 1, true))
+	assert(did.plots[1] == px .. "," .. py and #did.looks == 0, "their view: the plot it was held on")
+	assert(last(did, "hotseat_view"):find('"camera":"saved"', 1, true))
+	assert(math.abs(world.zoom - g.zoom) < 1e-9, "at the zoom they chose")
 	assert(#did.hides - hides == #GROUPS, "every group it hid is shown again")
 	for _, path in ipairs(GROUPS) do assert(world.hidden[path] == false, path) end
 	assert(did.shown.Shade == true and did.shown.Backdrop == true and did.shown.Lines == true
@@ -439,11 +493,28 @@ do
 		"the screens drawn out of sight are told")
 	local record = last(did, "hotseat_see_through")
 	assert(record:find('"on":false', 1, true) and record:find('"reason":"person_start"', 1, true)
-		and record:find('"moved":true', 1, true) and record:find('"wheel":1', 1, true)
-		and record:find('"drags":1', 1, true) and record:find('"pans":3', 1, true)
-		and record:find('"cycle_off":true', 1, true), record)
+		and record:find('"moved":true', 1, true) and record:find('"zoomed":true', 1, true)
+		and record:find('"wheel":40', 1, true) and record:find('"drags":1', 1, true)
+		and record:find('"pans":3', 1, true) and record:find('"cycle_off":true', 1, true), record)
 	assert(world.cycle == true and #did.pans == 0)
-	assert(#did.sets == sets + 2, "their own turn: the engine's observer is theirs already")
+end
+-- Their hands were the last thing on it (no turn event since): the exact point.
+do
+	local cover, world, did, handlers = load(config({ HotseatSeeThrough = true }))
+	start(handlers, world)
+	personEnds(handlers, world)
+	world.pid, world.turn, world.active, world.paused = 0, 2, { [0] = true }, { [0] = true }
+	handlers.LocalPlayerChanged(0, 0)
+	handlers.LocalPlayerTurnBegin()
+	handlers.input(message(KEY.KeyDown, { GetKey = KEYS.VK_LEFT }))
+	handlers.update(0.12)
+	handlers.input(message(KEY.KeyUp, { GetKey = KEYS.VK_LEFT }))
+	assert(cover.glass.exact == true and math.abs(cover.glass.wx - 220) < 0.01)
+	world.paused[0] = false
+	handlers.PlayerChange_Close(0)
+	assert(did.looks[1] == cover.views[0].wx .. "," .. cover.views[0].wy and #did.plots == 0,
+		"the exact point, not its plot")
+	assert(last(did, "hotseat_view"):find('"camera":"held"', 1, true))
 end
 
 -- 3. Never a trap: a stand-aside shows the seat's game as it is. -------------

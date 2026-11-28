@@ -599,6 +599,23 @@ do
 	screen, env = handover(with({ HotseatCover = true, HotseatSeeThrough = true }), true)
 	env.OnInputHandler = nil
 	assert(screen.passInput() == false and registered == nil)
+	-- Every frame it is up under a see-through cover it asks the cover to hold
+	-- the camera (the game moves it at a seat change, while this screen is up).
+	local holds = 0
+	local function framed(config, glass)
+		local screen, env = handover(config, glass)
+		env.LuaEvents.CivvisCoverGlassHold = function() holds = holds + 1 end
+		localPlayer, turn, paused[1], active[1], dialogHidden = 1, 20, true, true, false
+		screen.frame(0.016)
+		screen.frame(0.016)
+	end
+	framed(with({ HotseatCover = true, HotseatSeeThrough = true }), true)
+	assert(holds == 2, "once a frame: " .. holds)
+	framed(with({ HotseatCover = true, HotseatSeeThrough = true }), false)
+	framed(with({ HotseatCover = true }), true)
+	framed(with({ HotseatSeeThrough = true }), true)
+	assert(holds == 2, "not while the cover is opaque or down, and never without the key")
+	paused[1], active[1] = nil, nil
 end
 
 print("hotseat_cover_queue_test: ok")

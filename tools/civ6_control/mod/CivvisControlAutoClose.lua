@@ -1645,6 +1645,13 @@ end
 -- wait"), and pressed on the same clock while its pause stands; its "please
 -- wait" line (:191) is hidden too (:172). Nothing else of it is touched.
 function CivvisHotseatScreen.frame(fDTime)
+	-- (See-through wait: the game moves the camera at a seat change, while
+	-- this screen is up; the cover holds it from this frame too.)
+	if cfg.HotseatSeeThrough == true and cfg.HotseatCover == true then
+		pcall(function()
+			if ExposedMembers.CivvisCoverGlass == true then LuaEvents.CivvisCoverGlassHold(); end
+		end);
+	end
 	local dialog = false;
 	pcall(function() dialog = not Controls.PopupAlphaIn:IsHidden(); end);
 	local pid = CivvisHotseatScreen.localPlayer();
