@@ -51,6 +51,16 @@ Equal odds ("par") is one in the number of players, the share of wins a seat
 would take if every seat were as strong. The interval is Wilson's at 95%, as
 the Tournaments page draws it.
 
+The level's record is also split by the lane the seat was assigned (the row's
+`target`, `civ6_play.py --victory`) and, inside a lane, by the civilization
+that played it. A lane is not the victory that ended the game: a science seat
+that wins at the World Congress is a science-lane win, so each lane says which
+victories its wins were. The level's one number is an average over lanes and
+civilizations that stand far apart, and which of them the host deals is the
+operator's choice (`tools/leader_ledger.py` holds the leader table's evidence
+from a seat's own run directories). With `--victory-settings` each lane is
+split by the Diplomatic setting too.
+
 Which genes the live seat plays (the last section). `src/ai/advanced/genes.rs`
 is the registry; `docs/gene_ledger.json`'s `deployment_genome` is what the
 ledger turns on (compiled into `civvis_orders`, `gene_ledger.rs`); host-only
@@ -368,6 +378,7 @@ def focus(counted: list[dict], lv: int, victory_settings: dict | None = None) ->
         "turns": turns,
         "score_ratio": {"wins": ratios(won), "losses": ratios(lost)},
         "by_family": {name: record(group) for name, group in sorted(families.items())},
+        "by_lane": by_lane(at),
         "by_day": by_day(at),
     }
     if victory_settings is not None:
@@ -377,6 +388,56 @@ def focus(counted: list[dict], lv: int, victory_settings: dict | None = None) ->
             "on": record([game for game in at if known.get(game["key"]) is True]),
             "unknown": sum(1 for game in at if game["key"] not in known),
         }
+        for lane in out["by_lane"]:
+            mine = [game for game in at if lane_name(game["row"]) == lane["lane"]]
+            lane["diplomatic"] = {
+                "off": record([game for game in mine if known.get(game["key"]) is False]),
+                "on": record([game for game in mine if known.get(game["key"]) is True]),
+            }
+    return out
+
+
+def lane_name(row: dict) -> str:
+    """The victory lane the seat was assigned: the ledger row's `target`."""
+    return str(row.get("target") or "unassigned")
+
+
+def civ_name(row: dict) -> str:
+    """`CIVILIZATION_MALI` as `Mali`: the seat's civilization on the ledger row."""
+    civ = str(row.get("civ") or "")
+    return civ.removeprefix("CIVILIZATION_").replace("_", " ").title() or "unknown"
+
+
+def by_lane(counted: list[dict]) -> list[dict]:
+    """The level's record by the lane the seat was assigned, and inside each
+    lane by the civilization that played it.
+
+    A lane is the row's `target` (`civ6_play.py --victory`), not the victory
+    that ended the game: a science seat that wins at the World Congress is a
+    science-lane win, and `wins_by_victory` says how each lane's wins came.
+    `eliminated` counts the games that ended with our defeat. Lanes and
+    civilizations are listed by games played, most first."""
+    lanes: dict[str, list[dict]] = {}
+    for game in counted:
+        lanes.setdefault(lane_name(game["row"]), []).append(game)
+    out = []
+    for lane, games_ in sorted(lanes.items(), key=lambda item: (-len(item[1]), item[0])):
+        civs: dict[str, list[dict]] = {}
+        for game in games_:
+            civs.setdefault(civ_name(game["row"]), []).append(game)
+
+        def eliminated(group: list[dict]) -> int:
+            return sum(1 for game in group if game["row"].get("outcome") == "defeat")
+
+        out.append({
+            "lane": lane,
+            **record(games_),
+            "eliminated": eliminated(games_),
+            "wins_by_victory": tally([victory_name(game["row"]) for game in games_
+                                      if game["row"].get("outcome") == "win"]),
+            "by_civ": [{"civ": civ, **record(group), "eliminated": eliminated(group)}
+                       for civ, group in sorted(civs.items(), key=lambda item: (-len(item[1]), item[0]))],
+        })
     return out
 
 
@@ -739,6 +800,23 @@ def text(state: dict) -> str:
     out.append("  by tag family:")
     for name, fam in f["by_family"].items():
         out.append(f"    {name:<22} {fam['wins']:>3}/{fam['games']:<4} {pct(fam['rate']):>5}")
+    out.append("  by lane the seat was assigned (wins by the victory that ended the game):")
+    for lane in f["by_lane"]:
+        how = ", ".join(f"{name} {count}" for name, count in lane["wins_by_victory"]) or "no wins"
+        split = ""
+        if "diplomatic" in lane:
+            d = lane["diplomatic"]
+            split = (f"; Diplomatic off {d['off']['wins']}/{d['off']['games']}, "
+                     f"on {d['on']['wins']}/{d['on']['games']}")
+        out.append(f"    {lane['lane']:<22} {lane['wins']:>3}/{lane['games']:<4} {pct(lane['rate']):>5}  "
+                   f"95% {interval_text(lane)}  eliminated {lane['eliminated']}  ({how}{split})")
+    out.append("  by civilization in each lane (lanes of one civilization are not split):")
+    for lane in f["by_lane"]:
+        if len(lane["by_civ"]) < 2:
+            continue
+        for civ in lane["by_civ"]:
+            out.append(f"    {lane['lane'] + ' / ' + civ['civ']:<28} {civ['wins']:>3}/{civ['games']:<4} "
+                       f"{pct(civ['rate']):>5}  95% {interval_text(civ)}  eliminated {civ['eliminated']}")
     out.append("  wins by victory: " + (", ".join(f"{name} {count}" for name, count in f["wins_by_victory"]) or "none"))
     losses = sum(count for _, count in f["losses"])
     out.append(f"  losses ({losses}): " + (", ".join(
@@ -829,6 +907,18 @@ def markdown(state: dict) -> str:
         d = f["diplomatic"]
         out += ["", f"Diplomatic victory off: {d['off']['wins']} / {d['off']['games']} ({pct(d['off']['rate'])}); "
                     f"on: {d['on']['wins']} / {d['on']['games']} ({pct(d['on']['rate'])}); unknown: {d['unknown']}."]
+    out += ["", f"**{f['name']}** by the lane the seat was assigned:", "",
+            "| lane | wins / games | rate | 95% | eliminated | wins by victory |", "|---|---:|---:|---:|---:|---|"]
+    for lane in f["by_lane"]:
+        how = ", ".join(f"{name} {count}" for name, count in lane["wins_by_victory"]) or "none"
+        out.append(f"| {lane['lane']} | {lane['wins']} / {lane['games']} | {pct(lane['rate'])} | "
+                   f"{interval_text(lane)} | {lane['eliminated']} | {how} |")
+    civ_rows = [(lane["lane"], civ) for lane in f["by_lane"] if len(lane["by_civ"]) > 1 for civ in lane["by_civ"]]
+    if civ_rows:
+        out += ["", "| lane | civilization | wins / games | rate | 95% | eliminated |", "|---|---|---:|---:|---:|---:|"]
+        for lane, civ in civ_rows:
+            out.append(f"| {lane} | {civ['civ']} | {civ['wins']} / {civ['games']} | {pct(civ['rate'])} | "
+                       f"{interval_text(civ)} | {civ['eliminated']} |")
     losses = sum(count for _, count in f["losses"])
     out += ["", f"{f['name']} losses ({losses}): "
             + ", ".join(f"{name} {count} ({pct(count / losses)})" for name, count in f["losses"]) + ". Wins: "
