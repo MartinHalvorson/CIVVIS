@@ -3201,6 +3201,75 @@ class TheProgressMarksGradeAGameWithoutAWin(unittest.TestCase):
         self.assertEqual(marks["religion"], "RELIGION_BUDDHISM")
         self.assertIsNone(marks["founded_turn"])
 
+    def test_reach_counts_what_the_seat_has_seen_against_what_rivals_hold(self):
+        ours = "RELIGION_BUDDHISM"
+        rivals = [
+            {"player": 1, "public_stats": {"city_count": 6},
+             # What we have SEEN of it; a torn entry is not a city.
+             "cities": [{"name": "Thebes"}, {"name": "Memphis"}, "torn"]},
+            {"player": 2, "public_stats": {"city_count": 9}, "cities": []},
+            {"player": 3, "public_stats": {"city_count": 4}},
+        ]
+        units = [{"kind": "UNIT_APOSTLE", "spread_charges": 3},
+                 {"kind": "UNIT_MISSIONARY", "spread_charges": 1},
+                 {"kind": "UNIT_GURU", "spread_charges": 0},
+                 {"kind": "UNIT_WARRIOR"}]
+        cities = [{"name": "Rome", "religion": ours},
+                  {"name": "Ostia", "religion": "RELIGION_ISLAM"},
+                  {"name": "Cumae"}]
+        converted = [dict(city, religion="RELIGION_ISLAM") for city in cities]
+        marks = self._read(civ6_ladder.reach_marks, [
+            self._board(50, rivals=rivals[:1], cities=cities[:1]),
+            self._board(100, founded_religion=ours, rivals=rivals, cities=cities,
+                        units=units, faith=283.6),
+            # The mark is its first board: a later frame of the window is not it.
+            self._board(101, founded_religion=ours, rivals=rivals, cities=cities,
+                        units=[], faith=1),
+            self._board(160, founded_religion=ours, rivals=rivals, cities=converted,
+                        units=[], faith=8881),
+        ])
+        self.assertEqual(set(marks["at"]), {"50", "100"})
+        self.assertEqual(marks["at"]["50"], {
+            "turn": 50, "rivals_met": 1, "rival_cities_seen": 2,
+            "rival_cities_public": 6, "own_cities": 1,
+            # No religion founded yet: not "none of our cities follow it".
+            "own_cities_following": None, "faith": None,
+            "spreaders": 0, "spread_charges": 0})
+        self.assertEqual(marks["at"]["100"], {
+            "turn": 100, "rivals_met": 3, "rival_cities_seen": 2,
+            "rival_cities_public": 19, "own_cities": 3,
+            "own_cities_following": 1, "faith": 283,
+            "spreaders": 2, "spread_charges": 4})
+        # Every city of ours has left the faith, and the bank is all that grew.
+        self.assertEqual(marks["last"], {
+            "turn": 160, "rivals_met": 3, "rival_cities_seen": 2,
+            "rival_cities_public": 19, "own_cities": 3,
+            "own_cities_following": 0, "faith": 8881,
+            "spreaders": 0, "spread_charges": 0})
+
+    def test_reach_takes_no_total_from_a_partial_count(self):
+        rivals = [{"player": 1, "public_stats": {"city_count": 6},
+                   "cities": [{"name": "Thebes"}]},
+                  {"player": 2, "public_stats": {"city_count": -1}}]
+        mark = self._read(civ6_ladder.reach_marks, [
+            self._board(100, rivals=rivals)])["at"]["100"]
+        self.assertEqual(mark["rivals_met"], 2)
+        self.assertEqual(mark["rival_cities_seen"], 1)
+        self.assertIsNone(mark["rival_cities_public"])
+        alone = self._read(civ6_ladder.reach_marks, [self._board(100)])["at"]["100"]
+        self.assertEqual((alone["rivals_met"], alone["rival_cities_seen"],
+                          alone["rival_cities_public"]), (0, 0, 0))
+
+    def test_reach_is_silent_without_the_export_and_rides_the_summary(self):
+        self.assertIsNone(self._read(civ6_ladder.reach_marks, [
+            {"kind": "state", "turn": 50}]))
+        self.assertIn(("reach_marks", civ6_ladder.reach_marks),
+                      civ6_ladder.SUMMARY_MARKS)
+        with TemporaryDirectory() as tmp:
+            events = self._events(Path(tmp) / "events.jsonl", [self._board(100)])
+            self.assertEqual(
+                civ6_ladder.progress_marks(events)["reach_marks"]["last"]["turn"], 100)
+
     def test_conquest_counts_only_a_major_s_capital_as_a_capital(self):
         cities = [
             {"name": "Rome", "original_owner": 0, "original_capital": True},
