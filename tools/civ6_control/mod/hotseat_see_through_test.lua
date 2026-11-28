@@ -370,6 +370,21 @@ do
 	assert(math.abs(world.camX - 1420) < 0.01 and math.abs(g.wx - 1420) < 0.01 and #did.snaps == snaps,
 		"released: it stays exactly where they put it")
 	assert(#did.pans == 0, "the cover's own focus, not UI.PanMap")
+	-- The game does not let the camera past the edge of the map it shows: a
+	-- camera left well behind the focus asked for is where the focus is.
+	handlers.input(message(KEY.KeyDown, { GetKey = KEYS.VK_RIGHT }))
+	handlers.update(0.12)
+	world.camX = 1100
+	handlers.update(0.12)
+	assert(math.abs(world.camX - 1200) < 0.01, "not 1620: on from where the game stopped it")
+	-- (A camera the game moved somewhere else, ahead or off to the side, is not that.)
+	world.camX, world.camY = 5000, 2000
+	handlers.update(0.12)
+	assert(math.abs(world.camX - 1300) < 0.01 and math.abs(world.camY - 292) < 0.01)
+	handlers.update(0.144)
+	handlers.input(message(KEY.KeyUp, { GetKey = KEYS.VK_RIGHT }))
+	handlers.update(0.1)
+	assert(math.abs(world.camX - 1420) < 0.01)
 	-- Any other key is consumed and moves nothing.
 	assert(handlers.input(message(KEY.KeyDown, { GetKey = KEYS.D })) == true)
 	handlers.update(0.1)
@@ -392,6 +407,14 @@ do
 	for _ = 1, 30 do handlers.input(message(MOUSE.MouseWheel, { GetWheel = -120 })) end
 	assert(g.zoom == 1, "never past the game's own range")
 	for _ = 1, 9 do handlers.input(message(MOUSE.MouseWheel, { GetWheel = 120 })) end
+	-- A click that drags nothing moves nothing: the camera stays held on its plot.
+	handlers.update(0.016)
+	snaps = #did.snaps
+	handlers.input(message(MOUSE.LButtonDown))
+	world.camX = 64
+	handlers.update(0.016)
+	handlers.input(message(MOUSE.LButtonUp))
+	assert(g.exact == false and #did.snaps == snaps + 1 and world.camX == g.px * 64 and #did.drags == 0)
 	-- A drag moves the map (WorldInput.lua:520-526, :578); no move before the button.
 	handlers.update(0.016)
 	local held, heldY = world.camX, world.camY
@@ -404,6 +427,7 @@ do
 	local d = did.drags[1]
 	assert(#did.drags == 1 and d[1] == 0.3 and d[2] == 0.6 and d[3] == 400 and d[4] == 600
 		and d[5] == held and d[6] == heldY, "x, y, the world point grabbed, the focus it began at")
+	assert(g.exact == true)
 	world.camX = held + 100
 	snaps = #did.snaps
 	local focus = did.focus

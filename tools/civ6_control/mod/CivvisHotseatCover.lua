@@ -1515,8 +1515,9 @@ function CivvisHotseatCover.glassTick(dt)
 		c.glassCycle(g, menu or (g.away == true and c.localPlayer() == g.seat));
 	end
 	c.glassText();
-	-- A drag is the game's own call, made as the pointer moves: its point is theirs.
-	if g.drag ~= nil then
+	-- A drag is the game's own call, made as the pointer moves: its point is
+	-- theirs. (A button merely held down moves nothing and is no drag yet.)
+	if g.drag ~= nil and g.drag.moved then
 		local wx, wy = c.lookAt();
 		if wx ~= nil then g.wx, g.wy, g.exact = wx, wy, true; end
 		return;
@@ -1531,11 +1532,23 @@ function CivvisHotseatCover.glassTick(dt)
 	local hx, hy = c.glassHeld();
 	if hx ~= 0 or hy ~= 0 then
 		-- Their pan: on from the point it is held at, at a screen's width a second.
-		if g.wx == nil then g.wx, g.wy = c.lookAt(); end
+		local ax, ay = c.lookAt();
+		if g.wx == nil then g.wx, g.wy = ax, ay; end
 		if g.wx == nil then return; end
-		g.exact = true;
 		local speed = c.panSpeed();
-		g.wx, g.wy = g.wx + hx * speed * dt, g.wy + hy * speed * dt;
+		local step = speed * dt;
+		-- The game does not let the camera past the edge of the map it shows:
+		-- when the camera is left well BEHIND the focus asked for, the way they
+		-- are going (what it reads trails a frame, which is not that; a camera
+		-- the game moved somewhere else is not that either), the focus is where
+		-- the camera is.
+		if g.exact and ax ~= nil then
+			local slack = 2 * step + 96;
+			if hx ~= 0 and (g.wx - ax) * hx > slack and math.abs(ay - g.wy) <= slack then g.wx = ax; end
+			if hy ~= 0 and (g.wy - ay) * hy > slack and math.abs(ax - g.wx) <= slack then g.wy = ay; end
+		end
+		g.exact = true;
+		g.wx, g.wy = g.wx + hx * step, g.wy + hy * step;
 		g.moved = true;
 		c.focus(g.wx, g.wy);
 		return;
@@ -1567,7 +1580,9 @@ function CivvisHotseatCover.glassInput(msg, key, input)
 		local x, y = c.pointer();
 		g.clicks = g.clicks + 1;
 		pcall(function()
-			local fx, fy = UI.GetMapLookAtWorldTarget();
+			-- (The focus the cover holds, not what the game reads a frame late.)
+			local fx, fy = g.wx, g.wy;
+			if fx == nil then fx, fy = UI.GetMapLookAtWorldTarget(); end
 			local wx, wy = UI.GetWorldFromNormalizedScreenPos_NoWrap(x, y);
 			g.drag = { fx = fx, fy = fy, wx = wx, wy = wy, moved = false };
 		end);
