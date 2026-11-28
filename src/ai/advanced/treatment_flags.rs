@@ -451,6 +451,10 @@ impl AdvancedAi {
         /// Settler sails for land with its escort alongside; see
         /// `advanced/maori_founds_from_the_sea.rs`.
         founding_voyage_2 => enable_founding_voyage_2, disable_founding_voyage_2;
+        /// Opt-in gene `founding-voyage-3`: version two's voyage holds one
+        /// heading, follows the coast and sails for land once it was seen;
+        /// see `advanced/maori_founds_from_the_sea.rs`.
+        founding_voyage_3 => enable_founding_voyage_3, disable_founding_voyage_3;
         // ---- append: g-k --------------------------------------------
         /// `gutted-rival-passes-the-edge`: a staged declaration by a Domination
         /// lane passes the peak edge against a target at 60% or less of its
@@ -530,6 +534,11 @@ impl AdvancedAi {
         /// the deal it gains most from and asks a human seat no session it
         /// cannot answer; see `advanced/own_price_proposes_the_deal.rs`.
         own_price_proposes_the_deal => enable_own_price_proposes_the_deal, disable_own_price_proposes_the_deal;
+        /// Opt-in gene `opening-escort-stays-with-the-settler`: a cityless
+        /// seat's soldier nearest its first Settler stays on or beside it,
+        /// then a lone soldier holds the one city; see
+        /// `advanced/opening_escort_stays_with_the_settler.rs`.
+        opening_escort_stays_with_the_settler => enable_opening_escort_stays_with_the_settler, disable_opening_escort_stays_with_the_settler;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `racer-seat-statue-civic-first`; see
         /// `AdvancedAi::diplo_statue_civic_goal`.
