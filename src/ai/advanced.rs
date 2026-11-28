@@ -8054,6 +8054,14 @@ pub struct AdvancedAi {
     /// beside the Settler sails with it. See
     /// `advanced/maori_founds_from_the_sea.rs`. Off by default.
     founding_voyage_2: bool,
+    /// `founding-voyage-3`: version two's voyage, holding one heading until
+    /// land or coast is in sight and sailing for land once it was ever seen.
+    /// See `advanced/maori_founds_from_the_sea.rs`. Off by default.
+    founding_voyage_3: bool,
+    /// `founding-voyage-3`: the line this cityless seat's voyage sails, kept
+    /// across frames and turns and cleared once the seat holds a city. Empire
+    /// memory, so a rebuilt board's new unit ids do not turn it.
+    founding_voyage_heading: Cell<Option<maori_founds_from_the_sea::VoyageLine>>,
     // ---- append: g-k ------------------------------------------------
     /// `guru-walks-to-the-wounded`: a Guru with nothing to heal this turn
     /// walks to the wounded of its faith instead of at the nearest rival. See
