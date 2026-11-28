@@ -594,7 +594,7 @@ pub fn snapshot_from_events_at(
     // In stream order, so a later chunk's plot wins whichever kind it is;
     // a delta (`CivvisTiles.sweep`) merges without standing for a sweep —
     // see `Snapshot::merge_delta`.
-    let ranges = line_ranges_containing(&raw, "\"tiles\"");
+    let ranges = line_ranges_containing_rc(&raw, "\"tiles\"");
     // Up to the selected state record every chunk counts (subject to the turn
     // limit); after it, only the same board's. The first part is the same
     // prefix for every later request of a growing log, so it is merged once
@@ -607,6 +607,7 @@ pub fn snapshot_from_events_at(
     let mut snapshot = Snapshot::default();
     let mut done = 0;
     let mut max_turn = 0;
+    let mut reused_exact = false;
     if let Some(generation) = generation {
         SNAPSHOT_PREFIX.with(|cell| {
             if let Some(kept) = cell.borrow().as_ref() {
@@ -620,6 +621,7 @@ pub fn snapshot_from_events_at(
                     done = head.partition_point(|(start, _)| *start < kept.covered);
                     snapshot = kept.snapshot.clone();
                     max_turn = kept.max_turn;
+                    reused_exact = done == head.len();
                 }
             }
         });
@@ -639,7 +641,7 @@ pub fn snapshot_from_events_at(
             }
         }
     }
-    if keep {
+    if keep && !reused_exact {
         if let (Some(generation), Some(&(last, _))) = (generation, head.last()) {
             SNAPSHOT_PREFIX.with(|cell| {
                 *cell.borrow_mut() = Some(SnapshotPrefix {
@@ -889,7 +891,7 @@ struct EventsRead {
 
 struct NeedleHits {
     scanned: usize,
-    lines: Vec<(usize, usize)>,
+    lines: std::rc::Rc<Vec<(usize, usize)>>,
 }
 
 /// The run log at `path`, read whole — from a per-thread copy when the file has
@@ -907,14 +909,16 @@ fn read_events_uncaptured(path: &std::path::Path) -> std::io::Result<std::rc::Rc
     use std::io::{Read, Seek, SeekFrom};
     const TAIL: u64 = 4096;
     let len = std::fs::metadata(path)?.len();
-    let cached = EVENTS_READ.with(|cell| {
+    // Inspect the cached metadata without bumping `Rc::strong_count`: keeping
+    // the count at 1 lets `Rc::make_mut` below append in place instead of
+    // allocating and copying the entire ~100 MB log on every frame.
+    let cached_meta = EVENTS_READ.with(|cell| {
         cell.borrow()
             .as_ref()
             .filter(|read| read.path == path)
-            .map(|read| read.text.clone())
+            .map(|read| (read.text.len() as u64, read.text.ends_with('\n')))
     });
-    if let Some(text) = cached {
-        let have = text.len() as u64;
+    if let Some((have, ends_newline)) = cached_meta {
         if len == have {
             // Same size: unchanged only if the tail still matches.
             let mut file = std::fs::File::open(path)?;
@@ -922,50 +926,44 @@ fn read_events_uncaptured(path: &std::path::Path) -> std::io::Result<std::rc::Rc
             file.seek(SeekFrom::Start(from))?;
             let mut tail = Vec::with_capacity((have - from) as usize);
             file.by_ref().take(have - from).read_to_end(&mut tail)?;
-            if tail == text.as_bytes()[from as usize..] {
+            let matched = EVENTS_READ.with(|cell| {
+                cell.borrow()
+                    .as_ref()
+                    .filter(|read| read.path == path && read.text.len() as u64 == have)
+                    .filter(|read| tail == read.text.as_bytes()[from as usize..])
+                    .map(|read| read.text.clone())
+            });
+            if let Some(text) = matched {
                 return Ok(text);
             }
-        } else if len > have && text.ends_with('\n') {
+        } else if len > have && ends_newline {
             let mut file = std::fs::File::open(path)?;
             let from = have.saturating_sub(TAIL);
             file.seek(SeekFrom::Start(from))?;
             let mut bytes = Vec::with_capacity((len - from) as usize);
             file.by_ref().take(len - from).read_to_end(&mut bytes)?;
             let split = (have - from) as usize;
-            if bytes.len() >= split && bytes[..split] == text.as_bytes()[from as usize..] {
+            let appended = EVENTS_READ.with(|cell| {
+                let mut slot = cell.borrow_mut();
+                let read = slot
+                    .as_mut()
+                    .filter(|read| read.path == path && read.text.len() as u64 == have)?;
+                if bytes.len() < split || bytes[..split] != read.text.as_bytes()[from as usize..] {
+                    return None;
+                }
                 let added = &bytes[split..];
                 let keep = added.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
-                if let Ok(more) = std::str::from_utf8(&added[..keep]) {
-                    let mut grown = String::with_capacity(text.len() + more.len());
-                    grown.push_str(&text);
-                    grown.push_str(more);
-                    let grown = std::rc::Rc::new(grown);
-                    EVENTS_READ.with(|cell| {
-                        let mut slot = cell.borrow_mut();
-                        // The old text is a prefix of the new one, so every
-                        // line found in it is still where it was.
-                        let (hits, turn_hints, combat_hints, generation) = slot
-                            .take()
-                            .map(|read| {
-                                (
-                                    read.hits,
-                                    read.turn_hints,
-                                    read.combat_hints,
-                                    read.generation,
-                                )
-                            })
-                            .unwrap_or_default();
-                        *slot = Some(EventsRead {
-                            path: path.to_path_buf(),
-                            text: grown.clone(),
-                            generation,
-                            hits,
-                            turn_hints,
-                            combat_hints,
-                        })
-                    });
-                    return Ok(grown);
+                let more = std::str::from_utf8(&added[..keep]).ok()?;
+                if !more.is_empty() {
+                    // Mutates in place when `EVENTS_READ` is the sole owner
+                    // (normal `--serve` loop between frames); clones only if a
+                    // caller still holds an older `Rc<String>`.
+                    std::rc::Rc::make_mut(&mut read.text).push_str(more);
                 }
+                Some(read.text.clone())
+            });
+            if let Some(text) = appended {
+                return Ok(text);
             }
         }
     }
@@ -1008,16 +1006,16 @@ fn events_generation(path: &std::path::Path, raw: &str) -> Option<u64> {
 /// than once per reader per frame. `str::lines` strips a `\r` only before a
 /// `\n`; so does this.
 pub(crate) fn lines_containing<'a>(raw: &'a str, needle: &str) -> std::vec::IntoIter<&'a str> {
-    line_ranges_containing(raw, needle)
-        .into_iter()
-        .map(|(start, end)| &raw[start..end])
+    let ranges = line_ranges_containing_rc(raw, needle);
+    ranges
+        .iter()
+        .map(|&(start, end)| &raw[start..end])
         .collect::<Vec<_>>()
         .into_iter()
 }
 
-/// [`lines_containing`] as byte ranges into `raw`, for readers that also need
-/// where a line sits (its order against a selected state record).
-pub fn line_ranges_containing(raw: &str, needle: &str) -> Vec<(usize, usize)> {
+/// Shared hit ranges for internal callers that only iterate without mutating.
+fn line_ranges_containing_rc(raw: &str, needle: &str) -> std::rc::Rc<Vec<(usize, usize)>> {
     EVENTS_READ
         .with(|cell| {
             let mut slot = cell.borrow_mut();
@@ -1030,18 +1028,29 @@ pub fn line_ranges_containing(raw: &str, needle: &str) -> Vec<(usize, usize)> {
                 .entry(needle.to_string())
                 .or_insert_with(|| NeedleHits {
                     scanned: 0,
-                    lines: Vec::new(),
+                    lines: std::rc::Rc::new(Vec::new()),
                 });
             if found.scanned < raw.len() {
-                found.scanned = line_hits(raw, found.scanned, needle, &mut found.lines);
+                found.scanned = line_hits(
+                    raw,
+                    found.scanned,
+                    needle,
+                    std::rc::Rc::make_mut(&mut found.lines),
+                );
             }
             Some(found.lines.clone())
         })
         .unwrap_or_else(|| {
             let mut lines = Vec::new();
             line_hits(raw, 0, needle, &mut lines);
-            lines
+            std::rc::Rc::new(lines)
         })
+}
+
+/// [`lines_containing`] as byte ranges into `raw`, for readers that also need
+/// where a line sits (its order against a selected state record).
+pub fn line_ranges_containing(raw: &str, needle: &str) -> Vec<(usize, usize)> {
+    (*line_ranges_containing_rc(raw, needle)).clone()
 }
 
 /// Append to `out` the byte range of every line of `raw[from..]` containing
@@ -1329,6 +1338,19 @@ mod log_scan_prefilter_tests {
         // Replaced at the same length, shrunk, or replaced longer: read afresh.
         std::fs::write(&path, "A\nB\nC\nD\n").unwrap();
         assert_eq!(*read_events(&path).unwrap(), fresh(&path));
+        // Holding an older Rc<String> across an append must keep it intact
+        // while the cache advances cleanly via copy-on-write; dropping it first
+        // allows in-place append without losing cached line hits.
+        let held = read_events(&path).unwrap();
+        std::fs::write(&path, "A\nB\nC\nD\nE\n").unwrap();
+        let next = read_events(&path).unwrap();
+        assert_eq!(*held, "A\nB\nC\nD\n");
+        assert_eq!(*next, "A\nB\nC\nD\nE\n");
+        drop(held);
+        drop(next);
+        std::fs::write(&path, "A\nB\nC\nD\nE\nF\n").unwrap();
+        let grown = read_events(&path).unwrap();
+        assert_eq!(*grown, "A\nB\nC\nD\nE\nF\n");
         std::fs::write(&path, "z\n").unwrap();
         assert_eq!(*read_events(&path).unwrap(), fresh(&path));
         std::fs::write(&path, "y\nlonger than before\n").unwrap();
