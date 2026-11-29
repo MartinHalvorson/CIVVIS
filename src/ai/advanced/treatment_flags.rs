@@ -869,6 +869,10 @@ impl AdvancedAi {
         /// buys a standing Campus's next building above a defence floor; see
         /// `advanced/science_gold_buys_the_library.rs`.
         science_gold_buys_the_library => enable_science_gold_buys_the_library, disable_science_gold_buys_the_library;
+        /// Opt-in gene `stalled-settler-keeps-its-safe-site`: a stalled Settler
+        /// keeps the near site it named while that site stays legal, instead of
+        /// re-picking every turn; see `advanced/stalled_settler_lock.rs`.
+        stalled_settler_keeps_its_safe_site => enable_stalled_settler_keeps_its_safe_site, disable_stalled_settler_keeps_its_safe_site;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `theology-fights-count-the-host-edge`; see
         /// `advanced/theology_fights.rs`.
