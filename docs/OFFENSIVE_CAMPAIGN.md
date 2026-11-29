@@ -314,13 +314,16 @@ those wars should rise from 0.61 towards the overall 1.73.
 **Arming.**
 - `deploy/live-force-on.txt` now names `city-campaign-3` where it named
   `city-campaign-2`. Version 3 contains version 2.
-- That file was not what the live host played: the supervisor resolves a
-  local override (`~/.civvis-live-force-on` or `CIVVIS_WITH_FILE`) ahead of
-  it. Since #6108 the file is the host's recorded `forced` list with
-  `city-campaign-3` in place of `city-campaign-2`.
+- That file is not what the live host plays. The recorded arm (473 tags in
+  `genome_treatments.forced`) has 295 tags the repository list does not
+  name. The supervisor therefore resolves a local override
+  (`~/.civvis-live-force-on` or `CIVVIS_WITH_FILE`) ahead of this file, and
+  the repository change reaches the seat only once that override does the
+  same.
 - **The operator's action**, one of:
-  - remove the host's override (`rm ~/.civvis-live-force-on`), so the host
-    plays this file;
+  - replace `city-campaign-2` with `city-campaign-3` in the host's override
+    (since 2026-11-28 the host's list is cut and differs by lane, so read a
+    recent summary's `forced` before changing it);
   - better, for a verdict, write `city-campaign-3` to
     `~/.civvis-live-screen-gene` when the current screen
     (`religion-seat-takes-the-faith-beliefs`) ends, so that each game is

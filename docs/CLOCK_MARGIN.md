@@ -143,9 +143,11 @@ the first 20 games; if it does not, the claim is not reaching the live boards.
 
 **How the live seat is armed.** The supervisor plays the first of
 `CIVVIS_WITH_FILE`, `~/.civvis-live-force-on` (when non-empty) and this file.
-On 11-27 the live Deity seat did not play this file: its local override held
-a larger list that lacked `denial-spies-fill-every-slot-3`. Since #6108 this
-file is that override's list (game `civvis-t7-20261128T003657Z`) with this tag
-and the few other changes #6108 names, so the seat plays the tag once the operator
-removes `~/.civvis-live-force-on` on the live host. A game is armed when its
-summary's `genome_treatments.forced` names the tag.
+The live Deity seat does not play this file: its recorded `--with` list holds
+622 tags, 281 of this file's 283 and some 340 more, and gains genes the day they
+merge (`seen-pad-starts-the-denial` from 11-26 15:38Z,
+`religion-lane-outlasts-the-denial` from 11-27 03:18Z). Until whoever keeps
+that list adds `denial-spies-fill-every-slot-3`, this arm reaches seats that
+track the repository list only. Since 2026-11-28 the host's list is cut and
+differs by lane, so read a recent summary's `forced` before changing it. A
+game is armed when its summary's `genome_treatments.forced` names the tag.
