@@ -41,6 +41,9 @@ mod counterfaith_source;
 mod defensive_apostle;
 /// `fortify-waits-a-turn`: see `advanced/fortify_waits_a_turn.rs`.
 mod fortify_waits_a_turn;
+/// `purchases-and-founds-go-once-a-turn`: see
+/// `advanced/purchases_and_founds_go_once_a_turn.rs`.
+mod purchases_and_founds_go_once_a_turn;
 
 /// The diplomatic turn: deals, alliances, war openings, the World Congress,
 /// envoys and spies. See `advanced/diplomacy.rs`.
@@ -9213,6 +9216,12 @@ pub struct AdvancedAi {
     /// `advanced/opening_escort_stays_with_the_settler.rs`. Off by default.
     opening_escort_stays_with_the_settler: bool,
     // ---- append: p-r ------------------------------------------------
+    /// `purchases-and-founds-go-once-a-turn`: the live bridge sends no Gold
+    /// purchase from a later frame whose board predates an earlier frame's,
+    /// and no FOUND_CITY an earlier frame of the host turn sent for the same
+    /// Settler on the same site. See
+    /// `advanced/purchases_and_founds_go_once_a_turn.rs`. Off by default.
+    purchases_and_founds_go_once_a_turn: bool,
     /// `racer-seat-statue-civic-first`: Civil Engineering as the civic goal of
     /// a Science, Culture or Religious seat that reaches for the Statue of
     /// Liberty. See `advanced/diplo_statue_harbor.rs`.
