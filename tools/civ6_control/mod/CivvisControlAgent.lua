@@ -27363,6 +27363,8 @@ local function reportLostCities(player, pid, turn)
 end
 
 local function beginTurn(player, pid, turn)
+	-- A check game's seat that loses on purpose (`CivvisSeat.diagLose`).
+	if cfg.HotseatDiagLoseSeat ~= nil then pcall(CivvisSeat.diagLose, player, pid, turn); end
 	-- First, before anything else this turn can change the roster.
 	CivvisK.guard(function() reportLostCities(player, pid, turn); end);
 	if cfg.ProbeChannels then probeChannels(turn); end
@@ -31984,6 +31986,44 @@ function CivvisSeat.standInDiag(turn)
 			queued = queued ~= nil,
 			activity = try(function() return CivvisBoard.activityName(UnitManager.GetActivityType(unit)); end, nil) });
 	end);
+end
+-- ★ DIAGNOSTIC ONLY, for check games (no launcher of a person's game and no
+-- ladder run sets it): a CIVVIS seat that loses at once, so a gated check game
+-- sees a CIVVIS seat's defeat screen and its closer (`CivvisSeatDefeat`,
+-- CivvisControlAutoClose.lua) at work. No check game had a defeat before.
+-- `HotseatDiagLoseSeat` names the seat; on `HotseatDiagLoseTurn` (1), first
+-- thing in its turn (`beginTurn`, before the board is exported) and only while
+-- it holds no city, it deletes every unit it has the shipped way
+-- (UnitPanel.lua:2735 `UnitManager.CanStartCommand( pUnit, UnitCommandTypes.DELETE, true)`,
+-- :2757 `UnitManager.RequestCommand( pUnit, UnitCommandTypes.DELETE )`), and
+-- the engine eliminates a player left with no city and no unit. Once a game,
+-- record `diag_lose_seat`. Only that CIVVIS seat's own context, in hotseat.
+function CivvisSeat.diagLose(player, pid, turn)
+	local seat = tonumber(cfg.HotseatDiagLoseSeat);
+	if seat == nil or cfg.Hotseat ~= true or cfg.CivvisDecides ~= true
+			or CivvisSeat.seat ~= seat or pid ~= seat or player == nil then
+		return false;
+	end
+	local d = CivvisSeat.diag;
+	if d.lost or turn ~= (tonumber(cfg.HotseatDiagLoseTurn) or 1) then return false; end
+	d.lost = true;
+	local cities = try(function() return player:GetCities():GetCount(); end, nil);
+	local deleted, refused = {}, {};
+	if cities == 0 then
+		eachUnit(player, function(unit)
+			local id = try(function() return unit:GetID(); end, nil);
+			local can = try(function()
+				return UnitManager.CanStartCommand(unit, UnitCommandTypes.DELETE, true);
+			end, false) == true;
+			if can and pcall(function() UnitManager.RequestCommand(unit, UnitCommandTypes.DELETE); end) then
+				deleted[#deleted + 1] = id;
+			else
+				refused[#refused + 1] = id;
+			end
+		end);
+	end
+	emit("diag_lose_seat", { turn = turn, seat = seat, cities = cities, deleted = deleted, refused = refused });
+	return #deleted > 0;
 end
 -- Hold one unit where it stands; the hold's name, or nil when none starts.
 function CivvisSeat.standInHold(unit)

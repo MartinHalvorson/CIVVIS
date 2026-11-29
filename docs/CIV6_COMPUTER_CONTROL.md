@@ -648,7 +648,12 @@ screen is closed by its own Next Player (`OnNextPlayer` :304-318) once its
 movie is over and 8 s have passed (`HotseatDefeatSeconds`;
 `hotseat_defeat_closed`); a person's defeat, a person's turn and a victory are
 left as they were. ⚠ Tests only (`hotseat_returned_turn_test.lua` 4b,
-`hotseat_cover_test.lua` 8b).
+`hotseat_cover_test.lua` 8b). A check game makes a defeat on purpose with the
+diagnostic key `HotseatDiagLoseSeat` (`HotseatDiagLoseTurn`, default 1; set by
+no launcher of a person's game): first thing in that CIVVIS seat's listed turn,
+while it holds no city, it deletes every unit it has (UnitPanel.lua:2735/:2757,
+`UnitCommandTypes.DELETE`) and the engine eliminates it (record
+`diag_lose_seat`; `stand_in_test.lua` 6e).
 
 ⚠⚠ **Measured 2026-11-27/28: a cover that lifted on the frame after Next Turn
 ended two of the owner's games.** For a frame or more after
