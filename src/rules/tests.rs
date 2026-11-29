@@ -354,9 +354,12 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // copied from the game's own strings (agenda descriptions, city-state
     // effects, a few belief, dedication, policy and promotion notes). No
     // number, name or rule changed.
+    // Moved again by `random_tree_root` on Nanotechnology, Nuclear Fusion and
+    // Robotics (#6138): the Future technology column hangs only from those
+    // three, as 14 fully revealed live Future trees show.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:177c5c9a2dbed120"
+        "fnv1a64:4404ba0c5daa42a7"
     );
 }
 
