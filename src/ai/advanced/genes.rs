@@ -6847,6 +6847,19 @@ pub const GENES: &[Gene] = &[
     // Writing is the forced goal from the second known tech. Opt-in; see
     // `advanced/science_seat_writes_first.rs`.
     Gene { tag: "science-seat-writes-first", field: "science_seat_writes_first", kind: Kind::OptIn, enable: AdvancedAi::enable_science_seat_writes_first, disable: AdvancedAi::disable_science_seat_writes_first },
+    // 38 live Deity Science-lane games, 11-23..28: of the 32 boostable road
+    // technologies to Rocketry a median 22 finished unboosted, most of them a
+    // few turns before their trigger (Scientific Theory 16 of 21 misses before
+    // The Enlightenment landed). The Rocketry beeline takes a technology after
+    // its visibly coming Eureka; the civic beeline takes a road technology's
+    // Eureka civic first. Opt-in; see `advanced/science_road_eurekas.rs`.
+    Gene { tag: "science-road-earns-its-eurekas", field: "science_road_earns_its_eurekas", kind: Kind::OptIn, enable: AdvancedAi::enable_science_road_earns_its_eurekas, disable: AdvancedAi::disable_science_road_earns_its_eurekas },
+    // The same games: a second Bank (Economics), Crossbowman (Metal Casting)
+    // or Galley, a Water Mill, the last Mines were one cheap step short before
+    // the road technology finished. Builders lay the last improvements and a
+    // city claims the last building or unit when it costs less production
+    // than the boost's science. Opt-in; see `advanced/science_road_builds.rs`.
+    Gene { tag: "science-road-builds-its-eurekas", field: "science_road_builds_its_eurekas", kind: Kind::OptIn, enable: AdvancedAi::enable_science_road_builds_its_eurekas, disable: AdvancedAi::disable_science_road_builds_its_eurekas },
     // ---- append: t-z ------------------------------------------------
     // Host previews of our religious strikes, 11-09: rival defenders carry +4
     // for difficulty (68 of 75) and +3/+6 Intel (55 of 75), which the fight

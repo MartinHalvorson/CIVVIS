@@ -812,6 +812,15 @@ impl AdvancedAi {
         /// takes Writing once it knows two techs; see
         /// `advanced/science_seat_writes_first.rs`.
         science_seat_writes_first => enable_science_seat_writes_first, disable_science_seat_writes_first;
+        /// Opt-in gene `science-road-earns-its-eurekas`: a Science seat's road
+        /// to Rocketry waits for visibly coming Eurekas, and its civics take a
+        /// road technology's Eureka civic first; see
+        /// `advanced/science_road_eurekas.rs`.
+        science_road_earns_its_eurekas => enable_science_road_earns_its_eurekas, disable_science_road_earns_its_eurekas;
+        /// Opt-in gene `science-road-builds-its-eurekas`: a Science seat lays
+        /// and builds the last step of a near road technology's Eureka; see
+        /// `advanced/science_road_builds.rs`.
+        science_road_builds_its_eurekas => enable_science_road_builds_its_eurekas, disable_science_road_builds_its_eurekas;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `theology-fights-count-the-host-edge`; see
         /// `advanced/theology_fights.rs`.

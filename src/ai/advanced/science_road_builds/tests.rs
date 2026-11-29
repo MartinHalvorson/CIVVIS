@@ -1,0 +1,219 @@
+use super::super::test_support::opt_in_off_in_both_controllers;
+use super::*;
+use crate::name;
+
+#[test]
+fn science_road_builds_its_eurekas_is_a_native_opt_in_off_in_both_controllers() {
+    opt_in_off_in_both_controllers("science-road-builds-its-eurekas", |ai| {
+        ai.science_road_builds_its_eurekas
+    });
+}
+
+fn science_ai(enabled: bool) -> AdvancedAi {
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    if enabled {
+        ai.enable_science_road_builds_its_eurekas();
+    }
+    ai
+}
+
+/// `techs` known with every prerequisite.
+fn know(g: &mut Game, techs: &[&str]) {
+    let mut stack: Vec<Name> = techs.iter().map(|tech| Name::new(tech)).collect();
+    while let Some(tech) = stack.pop() {
+        if g.players[0].techs.insert(tech) {
+            stack.extend(g.rules.techs[tech.as_str()].requires.iter().copied());
+        }
+    }
+}
+
+/// The emperor test empire with Apprenticeship researchable, `mines` Mines
+/// standing and one Builder of `charges` charges; an owned tile without an
+/// improvement where a Mine is legal.
+fn mine_board(mines: usize, charges: i32) -> (Game, Pos) {
+    let (mut g, cities) =
+        crate::ai::commercial_hub::tests::emperor_empire("science-road-mines", 61_128);
+    know(&mut g, &["currency", "horseback_riding"]);
+    for tile in g.map.tiles.values_mut() {
+        if tile.improvement.as_deref() == Some("mine") {
+            tile.improvement = None;
+        }
+    }
+    let owned: Vec<Pos> = g
+        .player_city_ids(0)
+        .into_iter()
+        .flat_map(|cid| {
+            g.cities[&cid]
+                .owned_tiles
+                .iter()
+                .copied()
+                .collect::<Vec<_>>()
+        })
+        .filter(|pos| g.city_at(*pos).is_none())
+        .collect();
+    let mut hills = owned.into_iter().filter(|pos| {
+        g.map
+            .get(*pos)
+            .is_some_and(|tile| tile.district.is_none() && !g.rules.is_water(tile))
+    });
+    let mut picked = Vec::new();
+    for _ in 0..=mines {
+        let pos = hills.next().expect("an owned land tile");
+        picked.push(pos);
+    }
+    for pos in &picked {
+        let tile = g.map.tiles.get_mut(pos).unwrap();
+        tile.terrain = name!("grassland");
+        tile.feature = None;
+        tile.resource = None;
+        tile.hills = true;
+        tile.improvement = None;
+    }
+    for pos in &picked[..mines] {
+        g.map.tiles.get_mut(pos).unwrap().improvement = Some(name!("mine"));
+    }
+    let pos = g.cities[&cities[0]].pos;
+    let builder = g.spawn_unit("builder", 0, pos);
+    g.units.get_mut(&builder).unwrap().charges = charges;
+    (g, picked[mines])
+}
+
+#[test]
+fn the_last_mines_of_apprenticeship_earn_the_premium() {
+    let (g, site) = mine_board(1, 3);
+    let ai = science_ai(true);
+    assert!(g.available_techs(0).contains(&name!("apprenticeship")));
+    assert!(ai.science_road_tech_near(&g, 0, "apprenticeship"));
+    assert!(g
+        .valid_improvements(0, site)
+        .iter()
+        .any(|imp| *imp == "mine"));
+    assert_eq!(
+        ai.science_road_builder_premium(&g, site, "mine"),
+        SCIENCE_ROAD_IMPROVEMENT_PREMIUM
+    );
+    assert_eq!(ai.science_road_builder_premium(&g, site, "farm"), 0.0);
+    assert_eq!(
+        science_ai(false).science_road_builder_premium(&g, site, "mine"),
+        0.0,
+        "off"
+    );
+    let mut culture = AdvancedAi::targeting(VictoryTarget::Culture);
+    culture.enable_science_road_builds_its_eurekas();
+    assert_eq!(culture.science_road_builder_premium(&g, site, "mine"), 0.0);
+}
+
+#[test]
+fn too_few_charges_or_the_boost_in_hand_pays_nothing() {
+    let (g, site) = mine_board(1, 1);
+    assert_eq!(
+        science_ai(true).science_road_builder_premium(&g, site, "mine"),
+        0.0,
+        "two Mines short, one charge"
+    );
+    let (mut g, site) = mine_board(1, 3);
+    g.players[0].boosted_techs.insert(name!("apprenticeship"));
+    assert_eq!(
+        science_ai(true).science_road_builder_premium(&g, site, "mine"),
+        0.0
+    );
+    let (mut g, site) = mine_board(1, 3);
+    g.players[0].techs.insert(name!("apprenticeship"));
+    assert_eq!(
+        science_ai(true).science_road_builder_premium(&g, site, "mine"),
+        0.0,
+        "researched"
+    );
+}
+
+/// Economics researchable (Scientific Theory and Metal Casting known), a
+/// Bank in one city, a Commercial Hub without one in the capital.
+fn bank_board() -> (Game, Vec<u32>) {
+    let (mut g, cities) =
+        crate::ai::commercial_hub::tests::emperor_empire("science-road-bank", 61_129);
+    know(&mut g, &["scientific_theory", "metal_casting"]);
+    g.cities
+        .get_mut(&cities[1])
+        .unwrap()
+        .buildings
+        .push(name!("bank"));
+    crate::game::install_test_district(&mut g, cities[0], "commercial_hub");
+    g.cities.get_mut(&cities[0]).unwrap().queue.clear();
+    std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+        cities[0],
+        crate::rules::Yields {
+            production: 40.0,
+            ..Default::default()
+        },
+    );
+    (g, cities)
+}
+
+#[test]
+fn economics_one_bank_short_claims_the_bank() {
+    let (mut g, cities) = bank_board();
+    let ai = science_ai(true);
+    let bank = Item::Building {
+        building: name!("bank"),
+    };
+    assert!(g.available_techs(0).contains(&name!("economics")));
+    assert!(g.can_produce(0, cities[0], &bank));
+    let plan = ai.assess(&g, 0);
+    ai.claim_science_road_builds(&mut g, 0, &plan);
+    assert_eq!(g.cities[&cities[0]].queue.first(), Some(&bank));
+    let queued = |g: &Game| {
+        g.player_city_ids(0)
+            .into_iter()
+            .filter(|cid| g.cities[cid].queue.contains(&bank))
+            .count()
+    };
+    assert_eq!(queued(&g), 1);
+    // A second pass queues nothing more: the Bank is already coming.
+    ai.claim_science_road_builds(&mut g, 0, &plan);
+    assert_eq!(queued(&g), 1);
+}
+
+#[test]
+fn two_banks_short_another_target_or_off_claims_nothing() {
+    let (mut g, cities) = bank_board();
+    g.cities
+        .get_mut(&cities[1])
+        .unwrap()
+        .buildings
+        .retain(|building| *building != "bank");
+    let ai = science_ai(true);
+    let plan = ai.assess(&g, 0);
+    let before = g.cities[&cities[0]].queue.clone();
+    ai.claim_science_road_builds(&mut g, 0, &plan);
+    assert_eq!(g.cities[&cities[0]].queue, before, "two short");
+    let (mut g, cities) = bank_board();
+    let off = science_ai(false);
+    let plan = off.assess(&g, 0);
+    let before = g.cities[&cities[0]].queue.clone();
+    off.claim_science_road_builds(&mut g, 0, &plan);
+    assert_eq!(g.cities[&cities[0]].queue, before, "off");
+    let (mut g, cities) = bank_board();
+    let mut culture = AdvancedAi::targeting(VictoryTarget::Culture);
+    culture.enable_science_road_builds_its_eurekas();
+    let plan = culture.assess(&g, 0);
+    let before = g.cities[&cities[0]].queue.clone();
+    culture.claim_science_road_builds(&mut g, 0, &plan);
+    assert_eq!(g.cities[&cities[0]].queue, before, "Culture target");
+}
+
+#[test]
+fn a_campus_head_is_never_displaced() {
+    let (mut g, cities) = bank_board();
+    crate::game::install_test_district(&mut g, cities[0], "campus");
+    let library = Item::Building {
+        building: name!("library"),
+    };
+    g.cities.get_mut(&cities[0]).unwrap().queue = vec![library.clone()];
+    let ai = science_ai(true);
+    assert!(!AdvancedAi::science_road_head_may_defer(
+        &g, 0, cities[0], &library, false
+    ));
+    let plan = ai.assess(&g, 0);
+    ai.claim_science_road_builds(&mut g, 0, &plan);
+    assert_eq!(g.cities[&cities[0]].queue.first(), Some(&library));
+}

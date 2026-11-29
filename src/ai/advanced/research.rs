@@ -976,6 +976,18 @@ impl AdvancedAi {
                         .cloned()
                 })
             });
+            // `science-road-earns-its-eurekas`: on a Science seat's Rocketry
+            // beeline a step whose Eureka is visibly coming waits for it. See
+            // `advanced/science_road_eurekas.rs`.
+            let goal_pick = self.science_road_tech_step(
+                g,
+                pid,
+                &available,
+                goal_pick,
+                forced_goal,
+                science_milestone_pick.or(production_step_pick).is_some(),
+                plan.strategy,
+            );
             if let (Some(goal), Some(pick)) = (
                 chemistry_goal.filter(|goal| forced_goal == Some(*goal)),
                 goal_pick.as_ref(),
@@ -1402,6 +1414,11 @@ impl AdvancedAi {
                     })
                     .cloned()
             });
+            // `science-road-earns-its-eurekas`: a civic step that is a near
+            // road technology's Eureka goes first on a Science seat. See
+            // `advanced/science_road_eurekas.rs`.
+            let goal_pick =
+                self.science_road_civic_first(g, pid, &available, goal_pick, forced_goal);
             // The civic half of the `boost-first-research-2` tie-break, at
             // the same seam: after the forced goal, over the ordinary argmax.
             // See `advanced/boost_research.rs`.

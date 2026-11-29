@@ -10925,6 +10925,16 @@ pub struct AdvancedAi {
     /// a stacked unit every hold. See `advanced/stacked_soldiers_step_apart.rs`.
     /// Off by default.
     stacked_soldiers_step_apart: bool,
+    /// `science-road-earns-its-eurekas`: a Science seat's Rocketry beeline
+    /// takes a technology after its visibly coming Eureka, and its civic
+    /// beeline takes first a civic that is a near road technology's Eureka.
+    /// See `advanced/science_road_eurekas.rs`. Off by default.
+    science_road_earns_its_eurekas: bool,
+    /// `science-road-builds-its-eurekas`: a Science seat lays the last
+    /// improvements and claims the last building or unit a near road
+    /// technology's Eureka counts. See `advanced/science_road_builds.rs`.
+    /// Off by default.
+    science_road_builds_its_eurekas: bool,
     // ---- append: t-z ------------------------------------------------
     /// `world-religion-condemns-the-faith`: our soldiers condemn a faith
     /// World Religion's option B names, at peace, and the agent's ballot asks
@@ -12543,6 +12553,10 @@ pub(crate) mod city_state_quests;
 
 /// `science-core-ends-expansion`: see `advanced/science_core_ends_expansion.rs`.
 mod science_core_ends_expansion;
+/// `science-road-builds-its-eurekas`: see `advanced/science_road_builds.rs`.
+mod science_road_builds;
+/// `science-road-earns-its-eurekas`: see `advanced/science_road_eurekas.rs`.
+mod science_road_eurekas;
 /// `science-seat-writes-first`: see `advanced/science_seat_writes_first.rs`.
 mod science_seat_writes_first;
 /// `science-specializes-earlier`: see `advanced/science_specializes_earlier.rs`.
