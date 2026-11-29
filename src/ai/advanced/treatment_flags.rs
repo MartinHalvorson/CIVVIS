@@ -690,6 +690,9 @@ impl AdvancedAi {
         /// soldiers threaten our civilians at any war state; see
         /// `advanced/person_units_threaten_civilians.rs`.
         person_units_threaten_civilians => enable_person_units_threaten_civilians, disable_person_units_threaten_civilians;
+        /// Opt-in gene `palace-makes-room-for-the-music`; see
+        /// `advanced/palace_makes_room_for_the_music.rs`.
+        palace_makes_room_for_the_music => enable_palace_makes_room_for_the_music, disable_palace_makes_room_for_the_music;
         // ---- append: s-s --------------------------------------------
         /// Opt-in gene `siege-goes-on-the-forecast`: the siege train goes,
         /// holds and stands down on the capture forecast, and Siege rows rank

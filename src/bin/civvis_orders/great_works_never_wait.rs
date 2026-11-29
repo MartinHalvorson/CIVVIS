@@ -18,7 +18,7 @@ use super::Order;
 pub(super) const DETOUR: i32 = 6;
 
 /// Whether `(x, y)` is the centre of our city that holds the Palace.
-fn palace_plot(state: &StateSnapshot, x: i32, y: i32) -> bool {
+pub(super) fn palace_plot(state: &StateSnapshot, x: i32, y: i32) -> bool {
     state.cities.iter().any(|city| {
         city.buildings
             .iter()
@@ -34,12 +34,27 @@ fn palace_plot(state: &StateSnapshot, x: i32, y: i32) -> bool {
 /// Rewrites the Writers' Palace-bound orders in `orders`; returns how many
 /// changed.
 pub(super) fn retarget_writers(state: &StateSnapshot, orders: &mut [Order]) -> usize {
+    retarget_classes(state, orders, &["GREAT_PERSON_CLASS_WRITER"])
+}
+
+/// Rewrites the Palace-bound orders of the Great People of `classes`;
+/// returns how many changed. `palace-makes-room-for-the-music` passes
+/// Writers and Artists.
+pub(super) fn retarget_classes(
+    state: &StateSnapshot,
+    orders: &mut [Order],
+    classes: &[&str],
+) -> usize {
     let mut changed = 0;
     for unit in &state.units {
         let Some(person) = &unit.great_person else {
             continue;
         };
-        if person.class.as_deref() != Some("GREAT_PERSON_CLASS_WRITER") {
+        if !person
+            .class
+            .as_deref()
+            .is_some_and(|class| classes.contains(&class))
+        {
             continue;
         }
         let Some(order) = orders

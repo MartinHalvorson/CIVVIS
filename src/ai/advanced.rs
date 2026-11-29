@@ -9917,6 +9917,11 @@ pub struct AdvancedAi {
     /// a person plays threaten our civilians whatever the war state. See
     /// `advanced/person_units_threaten_civilians.rs`. Off by default.
     person_units_threaten_civilians: bool,
+    /// `palace-makes-room-for-the-music`: while a Great Musician has no slot,
+    /// the Palace's Writing or art moves to an empty Amphitheater or Art
+    /// Museum slot. See `advanced/palace_makes_room_for_the_music.rs`. Off by
+    /// default.
+    palace_makes_room_for_the_music: bool,
     // ---- append: s-s ------------------------------------------------
     /// `score-seat-raises-wonders`: a Score seat keeps a wonder going in its
     /// capital from turn 40 (Online) and in a second city from turn 90, as a
@@ -12905,6 +12910,9 @@ mod hidden_goal_opens_the_tree;
 /// `launch-pad-holds-its-queue`: the first pad holds its city's queue. See
 /// `advanced/launch_pad_holds_its_queue.rs`.
 mod launch_pad_holds_its_queue;
+/// `palace-makes-room-for-the-music`: see
+/// `advanced/palace_makes_room_for_the_music.rs`.
+mod palace_makes_room_for_the_music;
 /// `parity-upgrades-before-it-buys`: see `advanced/parity_upgrades_before_it_buys.rs`.
 mod parity_upgrades_before_it_buys;
 /// `paused-district-finishes`: a foundation the host quotes at two turns or
