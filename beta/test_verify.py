@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """Focused contracts for the published browser verifier."""
 
+import os
+import pathlib
+import subprocess
+import sys
+import time
 import unittest
 
 import verify
@@ -90,6 +95,74 @@ class MapDeliveryTests(unittest.TestCase):
 
     def test_compact_patches_pass(self):
         self.assertEqual(verify.map_delivery_problems(map_report()), [])
+
+
+def alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def gone_within(pid: int, seconds: float) -> bool:
+    deadline = time.time() + seconds
+    while alive(pid) and time.time() < deadline:
+        time.sleep(0.2)
+    return not alive(pid)
+
+
+@unittest.skipIf(sys.platform == "win32", "Windows ties a child to us with a job object instead")
+class TetherTests(unittest.TestCase):
+    """A child is tethered to the process that started it, however that
+    process ends (operator 2026-11-29, of the headless browsers four killed
+    checks had left running for days: "please invsetigate all the magnifying
+    glassres appearing in the menu bar up top")."""
+
+    HOLDER = (
+        "import subprocess, sys, time; sys.path.insert(0, sys.argv[1]); import verify; "
+        "child = subprocess.Popen(['sleep', '300']); dog = verify.tether(child); "
+        "print(child.pid, dog, flush=True); child.wait(); time.sleep(300)"
+    )
+
+    def holder(self):
+        here = pathlib.Path(__file__).resolve().parent
+        process = subprocess.Popen([sys.executable, "-c", self.HOLDER, str(here)], stdout=subprocess.PIPE, text=True)
+        child, dog = (int(part) for part in process.stdout.readline().split())
+        process.stdout.close()
+        self.addCleanup(lambda: [os.kill(pid, 9) for pid in (child, dog, process.pid) if alive(pid)])
+        return process, child, dog
+
+    def test_a_child_outlives_no_process_killed_outright(self):
+        process, child, dog = self.holder()
+        self.assertTrue(alive(child) and alive(dog))
+        # SIGKILL: no finally, no atexit, nothing of ours runs.
+        process.kill()
+        process.wait()
+        self.assertTrue(gone_within(child, 10), "the child outlived the process that tethered it")
+        self.assertTrue(gone_within(dog, 5), "the watchdog stayed after its work was done")
+
+    def test_a_child_that_ends_first_ends_its_watchdog_and_nothing_else(self):
+        # The process that started it waits for it, as a check does once it
+        # has ended its browser.
+        process, child, dog = self.holder()
+        os.kill(child, 15)
+        self.assertTrue(gone_within(dog, 5), "the watchdog stayed after its child ended")
+        self.assertTrue(alive(process.pid))
+        process.kill()
+        process.wait()
+
+    def test_a_pid_handed_to_another_program_is_left_alone(self):
+        # The watchdog ends only a process that is still the program it was
+        # given: here the name it holds is not the child's.
+        child = subprocess.Popen(["sleep", "300"])
+        self.addCleanup(lambda: (child.kill(), child.wait()))
+        dog = subprocess.Popen(["/bin/sh", "-c", verify._WATCH, "tether", "999999", str(child.pid), "nothing-of-that-name"],
+                               start_new_session=True)
+        dog.wait(timeout=10)
+        self.assertTrue(alive(child.pid))
 
 
 if __name__ == "__main__":
