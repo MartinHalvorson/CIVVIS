@@ -1355,6 +1355,54 @@ class ResumeTest(unittest.TestCase):
             os.utime(staged, (10 ** 10, 10 ** 10))
             self.assertEqual(hotseat.newest_save(saves), new)
 
+    def test_an_older_save_is_staged_as_the_newest_save(self) -> None:
+        # trade-live-2b (2026-11-28 04:35): `--resume .../hotseat-20261128T045523Z-T030`
+        # staged a copy that kept the save's own time (23:38 the night before);
+        # the Load Game list, sorted by Last Modified, showed 23 newer saves above
+        # it and `load_saved_game` never found the row.
+        import os
+        with tempfile.TemporaryDirectory() as tmp:
+            saves = Path(tmp)
+            old = saves / "hotseat-20261128T045523Z-T030.Civ6Save"
+            old.write_text("the game to go on with")
+            os.utime(old, (1000, 1000))
+            others = [saves / f"check-{i:02d}-T010.Civ6Save" for i in range(23)]
+            others += [saves / "auto" / "AutoSave_0030.Civ6Save", saves / "quick" / "quicksave.Civ6Save"]
+            for i, path in enumerate(others):
+                path.parent.mkdir(exist_ok=True)
+                path.write_text(path.name)
+                os.utime(path, (2000 + i, 2000 + i))
+            staged = hotseat.stage_save(old, saves)
+            self.assertEqual(staged.read_text(), "the game to go on with")
+            listed = sorted(saves.glob("*.Civ6Save"), key=lambda p: p.stat().st_mtime, reverse=True)
+            self.assertEqual(listed[0], staged)
+            self.assertGreater(staged.stat().st_mtime,
+                               max(p.stat().st_mtime for p in [old] + others))
+            # The save itself is not touched, and a bare `--resume` still means it
+            # or a newer save, never the staged copy.
+            self.assertEqual(old.stat().st_mtime, 1000)
+            self.assertEqual(hotseat.newest_save(saves), others[-1])
+
+    def test_the_staged_copy_is_newest_even_beside_a_save_dated_ahead_of_the_clock(self) -> None:
+        # A save copied in from a Mac whose clock runs ahead, or staged again
+        # from the staged copy itself: still the top row.
+        import os
+        with tempfile.TemporaryDirectory() as tmp:
+            saves = Path(tmp)
+            ahead = saves / "copied-in-T050.Civ6Save"
+            ahead.write_text("ahead")
+            # 2096 (10 ** 10 s is past the 64-bit nanosecond times APFS keeps).
+            os.utime(ahead, (4 * 10 ** 9, 4 * 10 ** 9))
+            old = saves / "hotseat-x-T010.Civ6Save"
+            old.write_text("old")
+            os.utime(old, (1000, 1000))
+            staged = hotseat.stage_save(old, saves)
+            self.assertGreater(staged.stat().st_mtime, ahead.stat().st_mtime)
+            os.utime(staged, (500, 500))
+            self.assertEqual(hotseat.stage_save(staged, saves), staged)
+            self.assertEqual(staged.read_text(), "old")
+            self.assertGreater(staged.stat().st_mtime, ahead.stat().st_mtime)
+
     def test_a_quicksave_is_a_save_to_go_on_from(self) -> None:
         # The live six-player game of 2026-11-28 made Saves/Hotseat/quick/quicksave
         # at 21:44, newer than every autosave: the save its person means.
@@ -1964,6 +2012,53 @@ class CoverTest(unittest.TestCase):
         source = Path(hotseat.__file__).read_text()
         attach = source.split("args.no_cover_timer = not attach_config.get", 1)[1][:200]
         self.assertIn('args.fast_turns = attach_config.get("HotseatFastTurns") is True', attach)
+
+    def test_a_stalled_order_queue_holds_a_civvis_seat_45_ticks_not_the_ladders_240(self) -> None:
+        # confirm-deals-1210Z seat 1 turn 14: a queue held to the ladder's
+        # 240-tick floor kept the person behind the cover 64.4 s. Every hot
+        # seat table gets the short floor, whoever sits at seat 0.
+        for overrides in ({}, {"auto_human": "gated"}, {"auto_human": "stub"},
+                          {"fast_turns": True}, {"players": 6, "civvis_seats": 2, "leader": None}):
+            with self.subTest(**overrides):
+                self.assertEqual(self.config(**overrides)["OrderQueueMaxTicks"], 45)
+        self.assertEqual(hotseat.HOTSEAT_ORDER_QUEUE_MAX_TICKS, 45)
+        # Past the mod's 30-tick grace for one order, which bounds every single
+        # wait (CivvisControlAgent.lua `CivvisQueue.drain`), so only a stall hits it.
+        self.assertGreater(hotseat.HOTSEAT_ORDER_QUEUE_MAX_TICKS, 30)
+        # The unattended ladder's floor is unchanged: civ6_play's own default.
+        self.assertEqual(hotseat.play.build_parser().get_default("order_queue_max_ticks"), 240)
+        # Every CIVVIS seat's agent context is given it, the manual lobby's too.
+        out = self.install(self.config())
+        for name in ("CivvisControlAgentSeat1.lua", "CivvisControlAgentSeat3.lua"):
+            head = (out / name).read_text().split("}\n", 1)[0]
+            self.assertIn("OrderQueueMaxTicks = 45,", head, name)
+        lobby = hotseat.manual_lobby_config(game_args(), Path("/tmp/r"), Path("/tmp/r/o.sqlite"))
+        self.assertEqual(lobby["OrderQueueMaxTicks"], 45)
+
+    def test_a_silent_decider_holds_a_civvis_seat_seconds_not_the_ladders_minutes(self) -> None:
+        # Every board of tonight's hot seat games was answered within 10 polls
+        # (~5 s); the ladder's budgets are 300, 600 and 1800 polls (~2.5, 5, 15 min).
+        want = {"CombatFramePolls": 40, "OrdersWaitPolls": 40, "OrdersFallbackPolls": 80}
+        self.assertEqual(hotseat.HOTSEAT_ANSWER_POLLS, want)
+        for overrides in ({}, {"auto_human": "gated"}, {"auto_human": "stub"},
+                          {"players": 6, "civvis_seats": 2, "leader": None}):
+            with self.subTest(**overrides):
+                config = self.config(**overrides)
+                self.assertEqual({key: config[key] for key in want}, want)
+        # The earlier answer before the fallback, and both before the seat
+        # watch's 180 s (at the mod's 2-tick poll, ~0.5 s a poll).
+        self.assertLess(want["OrdersWaitPolls"], want["OrdersFallbackPolls"])
+        self.assertLess(want["OrdersFallbackPolls"] * 0.5, 180)
+        # The unattended ladder's budgets are civ6_play's own, unchanged.
+        parser = hotseat.play.build_parser()
+        self.assertEqual((parser.get_default("combat_frame_polls"), parser.get_default("orders_wait_polls"),
+                          parser.get_default("orders_fallback_polls"), parser.get_default("orders_poll_ticks")),
+                         (300, 600, 1800, 2))
+        # Every CIVVIS seat's agent context is given them.
+        out = self.install(self.config())
+        head = (out / "CivvisControlAgentSeat2.lua").read_text().split("}\n", 1)[0]
+        for key, value in want.items():
+            self.assertIn(f"{key} = {value},", head)
 
     def test_fast_animations_is_off_unless_asked_and_only_over_a_covered_person(self) -> None:
         # Absent from every install that did not ask: not even a nil key.

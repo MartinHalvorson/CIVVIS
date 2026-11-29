@@ -37,6 +37,8 @@ mod builders;
 mod counterfaith_condemnation;
 mod counterfaith_source;
 mod defensive_apostle;
+/// `fortify-waits-a-turn`: see `advanced/fortify_waits_a_turn.rs`.
+mod fortify_waits_a_turn;
 
 /// The diplomatic turn: deals, alliances, war openings, the World Congress,
 /// envoys and spies. See `advanced/diplomacy.rs`.
@@ -7157,6 +7159,10 @@ pub struct AdvancedAi {
     /// Settler while it held no city; cleared once it holds one. Empire
     /// memory, so a rebuilt board's new unit ids do not restart it.
     capital_founds_clock: Option<u32>,
+    /// `culture-core-ends-expansion`: an assigned Culture lane leaves the
+    /// Expansion half once it holds its core of cities. See
+    /// `advanced/culture_core_ends_expansion.rs`. Off by default.
+    culture_core_ends_expansion: bool,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
@@ -8050,6 +8056,18 @@ pub struct AdvancedAi {
     /// beside the Settler sails with it. See
     /// `advanced/maori_founds_from_the_sea.rs`. Off by default.
     founding_voyage_2: bool,
+    /// `fortify-waits-a-turn`: the order channel sends no FORTIFY for a unit
+    /// that moved this turn. See `advanced/fortify_waits_a_turn.rs`. Off by
+    /// default.
+    fortify_waits_a_turn: bool,
+    /// `founding-voyage-3`: version two's voyage, holding one heading until
+    /// land or coast is in sight and sailing for land once it was ever seen.
+    /// See `advanced/maori_founds_from_the_sea.rs`. Off by default.
+    founding_voyage_3: bool,
+    /// `founding-voyage-3`: the line this cityless seat's voyage sails, kept
+    /// across frames and turns and cleared once the seat holds a city. Empire
+    /// memory, so a rebuilt board's new unit ids do not turn it.
+    founding_voyage_heading: Cell<Option<maori_founds_from_the_sea::VoyageLine>>,
     // ---- append: g-k ------------------------------------------------
     /// `guru-walks-to-the-wounded`: a Guru with nothing to heal this turn
     /// walks to the wounded of its faith instead of at the nearest rival. See
@@ -9166,6 +9184,11 @@ pub struct AdvancedAi {
     /// human seat no session it cannot answer. See
     /// `advanced/own_price_proposes_the_deal.rs`. Off by default.
     own_price_proposes_the_deal: bool,
+    /// `opening-escort-stays-with-the-settler`: while the seat holds no city
+    /// its soldier nearest the first Settler stays on or beside it, and a
+    /// lone soldier then holds the one city. See
+    /// `advanced/opening_escort_stays_with_the_settler.rs`. Off by default.
+    opening_escort_stays_with_the_settler: bool,
     // ---- append: p-r ------------------------------------------------
     /// `racer-seat-statue-civic-first`: Civil Engineering as the civic goal of
     /// a Science, Culture or Religious seat that reaches for the Statue of
@@ -12008,6 +12031,8 @@ mod culture_aesthetics;
 /// `culture-banks-for-the-bands`: see `advanced/culture_band_bank.rs`.
 mod culture_band_bank;
 mod culture_commerce_floor;
+/// `culture-core-ends-expansion`: see `advanced/culture_core_ends_expansion.rs`.
+mod culture_core_ends_expansion;
 /// `culture-seat-drama-first`: see `advanced/culture_drama_first.rs`.
 mod culture_drama_first;
 /// `culture-faith-patronizes-the-creators`: see
@@ -12505,6 +12530,10 @@ mod production_compounding;
 /// move before the capital is founded. One opt-in gene; see
 /// `advanced/opening_settlement.rs`.
 mod opening_settlement;
+
+/// `opening-escort-stays-with-the-settler`: see
+/// `advanced/opening_escort_stays_with_the_settler.rs`.
+mod opening_escort_stays_with_the_settler;
 
 /// Four opt-in genes that play the city-state quests the engine has been
 /// paying an Envoy for since #430 and no controller has ever read:

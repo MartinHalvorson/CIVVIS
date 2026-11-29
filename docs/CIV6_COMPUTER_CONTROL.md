@@ -811,7 +811,14 @@ self-play through it and through the whole-wait estimate it replaced: in the
 live game, mean error of the time left 0.87 s against 1.45 s at the seat
 changes, 1.07 s against 1.70 s over all frames, and no "Any moment now" with
 time to go (6.4 s of it before). ⚠ The countdown is tests and replay only, not
-yet seen in a live game (2026-11-28).
+yet seen in a live game (2026-11-28). A seat that runs far over no longer holds
+a count that is not true: from `HotseatCoverSlowSeconds` (10) and twice its
+usual turn (any time, with none on record) the line reads "N of M, taking longer
+than usual" until that seat ends, and the lift record's `slow` lists the seats
+it said so of (`CivvisHotseatCover.slow`; `confirm-deals-1210Z` seat 1 played
+64.4 s under "1 of 5, about 4 s", its lift record `said` 4.2 as it began; every other one of 2,963 CIVVIS seat-turns that
+night was under 10 s). The bar keeps its rule. `hotseat_cover_test.lua` 9b. ⚠ Tests
+only, not seen in a live game (2026-11-28).
 
 **The CIVVIS seats' turns can run at the ladder's timescale, the person's never**
 (`--fast-animations [N]`, off by default; `HotseatFastAnimations`, and
@@ -845,6 +852,58 @@ into seconds and audits each person's turn from the cover's records.
 `hotseat_fast_animations_test.lua`. ⚠ Tests only, not seen in a live game
 (2026-11-28); whether the timescale changes the soundtrack's pitch or tempo
 under the cover is not known.
+
+**A stalled order queue holds a CIVVIS seat's turn 45 ticks, not a minute.**
+A seat's follow-up orders wait in its per-unit queue, and a queue nothing
+settles is given up after `OrderQueueMaxTicks` controller ticks of one frame:
+the rest refused as `queue_stalled` (`orders_queue`, `why: stalled`) and the
+turn ended as it always is. The ladder's floor is civ6_play's 240, about a
+minute at the 0.23-0.27 s a tick ran in the hot seat games of 2026-11-27/28,
+and a person sat that minute behind the cover: `confirm-deals-1210Z` seat 1
+turn 14, 64.4 s, `waited: 241`. The other 2,246 queues of those 51 games
+settled within the 30-tick grace that bounds each single wait
+(`OrderQueueGraceTicks`): median 4 ticks, p99 15. So every hot seat table
+writes 45 (`HOTSEAT_ORDER_QUEUE_MAX_TICKS` in `tools/civ6_hotseat.py`: the grace
+plus one p99 queue, about 10-12 s at most per frame); the ladder keeps 240.
+`hotseat_queue_floor_test.lua` (given up at tick 46, the end of the turn asked
+on the same tick, the same record as at 241). ⚠ Tests only, not seen in a live
+game (2026-11-28).
+
+What held that turn: frame 0 moved a Warrior onto (7,33) and queued its
+FORTIFY; frame 1 sent it onto (8,33), where the Scout stood with its own move
+out, so the Warrior's move waited for the plot (`queue_move_departure_wait`).
+The Scout left within the second (its `host_move` carries `t` 12:12:42; the
+line reached the relay 64 s later only because the seat wrote nothing until
+the give-up: a quiet seat's last line waits for its next). But the Warrior now
+read as in an active host operation, most likely its frame-0 walk's own, which
+Civ VI keeps active after the unit lands (the FORTIFY sent behind such a walk
+rarely takes), and the drain's active-operation
+guard, written for a follow-up of the queue's own previous row, held that row,
+which has no expectation, unready on every tick; the departure wait's bounds and
+the grace are only read for a ready row. In a hot seat game (`cfg.Hotseat`) a
+row queued as its unit's first order of the frame (a move waiting for a plot, a
+strike waiting for its war, a concert waiting for a deal:
+`CivvisQueue.firstOrder`) is not held by such a leftover operation and goes out
+behind a cancel of it, as `applyOrders` sends a first order; and any follow-up
+still held only by its unit's operation at the grace is refused by name
+(`queue_operation_unsettled`, with its own record). The ladder is as it was.
+The seat record reads the floor back (`order_queue_max_ticks`).
+`hotseat_queue_stall_test.lua` replays the turn (it fails on the code before
+this). ⚠ Tests only, not seen in a live game (2026-11-28).
+
+**A decider that does not answer holds a CIVVIS seat about 20 s.** The mod polls
+for a board's answer every two controller ticks (about 0.5 s) and, unanswered,
+gives a replan frame up after `CombatFramePolls`, plays the newest earlier answer
+after `OrdersWaitPolls` and its own fallback after `OrdersFallbackPolls`. The
+ladder's 300, 600 and 1800 polls are about 2.5, 5 and 15 minutes; in the hot seat
+games of 2026-11-27/28 every one of 3,546 boards was answered within 10 polls
+(median 1, p99 2), so those budgets only ever wait for a worker that is
+restarting or has been given up, and a given-up seat never reached its fallback:
+the seat watch's 180 s (`SeatLongTurnSeconds`) ended each of its turns with
+nothing played. Every hot seat table writes 40, 40 and 80
+(`HOTSEAT_ANSWER_POLLS` in `tools/civ6_hotseat.py`); the ladder keeps its own.
+`hotseat_answer_budget_test.lua`. ⚠ Tests only, not seen in a live game
+(2026-11-28).
 
 The test arrangement `--auto-human gated` puts a stub in the person's seat
 (`HotseatHumanSeats` and `HotseatStubSeats` both list seat 0): the cover and

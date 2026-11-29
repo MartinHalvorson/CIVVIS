@@ -5920,6 +5920,14 @@ pub const GENES: &[Gene] = &[
     // or rather than walk more than two. Opt-in; see
     // `advanced/capital_founds_before_it_flees.rs`.
     Gene { tag: "capital-founds-before-it-flees", field: "capital_founds_before_it_flees", kind: Kind::OptIn, enable: AdvancedAi::enable_capital_founds_before_it_flees, disable: AdvancedAi::disable_capital_founds_before_it_flees },
+    // An assigned Culture lane read Expansion ("the first half is reserved
+    // for expansion and defense") until its t84 buildup clock in 7 of 40
+    // reviewed tourney games (2026-11-28), with "best lane culture at 100%
+    // progress" from t1: 0 tourists at t100 against a rival's 4-26%. It held
+    // 4 cities at t34-t62 and kept founding after the switch. At 4 cities a
+    // Culture lane follows its lane; settling is unchanged. Opt-in; see
+    // `advanced/culture_core_ends_expansion.rs`.
+    Gene { tag: "culture-core-ends-expansion", field: "culture_core_ends_expansion", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_core_ends_expansion, disable: AdvancedAi::disable_culture_core_ends_expansion },
     // ---- append: e-f ------------------------------------------------
     // Live Deity Online Indonesia 11-05: Gitarja may buy naval units with
     // Faith and the host quotes them (Quadrireme 120 Faith from ~t56), but the
@@ -6128,6 +6136,26 @@ pub const GENES: &[Gene] = &[
     // behind. Version two sails the soldier at sea beside it too. Opt-in;
     // see `advanced/maori_founds_from_the_sea.rs`.
     Gene { tag: "founding-voyage-2", field: "founding_voyage_2", kind: Kind::OptIn, enable: AdvancedAi::enable_founding_voyage_2, disable: AdvancedAi::disable_founding_voyage_2 },
+    // Hotseat records 2026-11-28 (every CIVVIS seat-game): of 1,282 FORTIFY
+    // orders sent for a unit a MOVE_TO had moved that turn, one took; 371 of
+    // 397 for a unit standing still did. After three such failures the
+    // refusal memory withheld every FORTIFY of that unit for ten turns. The
+    // order channel drops a FORTIFY behind the unit's own move in the same
+    // reply, or for a unit the board shows short of its movement; the unit
+    // fortifies standing still on a later turn. Opt-in, live bridge only;
+    // see `advanced/fortify_waits_a_turn.rs`.
+    Gene { tag: "fortify-waits-a-turn", field: "fortify_waits_a_turn", kind: Kind::OptIn, enable: AdvancedAi::enable_fortify_waits_a_turn, disable: AdvancedAi::disable_fortify_waits_a_turn },
+    // Hotseat check game fast1-A-0802Z seat p1 (Kupe, 2026-11-28): with
+    // version two armed the Settler sailed fifteen turns, saw 243 water plots
+    // and no land, and held no city: its goal, the known sea's edge nearest
+    // the map's middle (read in axial coordinates, eleven columns east of the
+    // real middle), was re-picked every step and the route boxed around that
+    // point, turning back west on turn 6 two plots from a coast seen beside
+    // land. Version three keeps one heading, away from the map's north-south
+    // ocean lines toward its middle row, sails for coast and for land once
+    // either is in sight, and keeps version two's escort. Opt-in; see
+    // `advanced/maori_founds_from_the_sea.rs`.
+    Gene { tag: "founding-voyage-3", field: "founding_voyage_3", kind: Kind::OptIn, enable: AdvancedAi::enable_founding_voyage_3, disable: AdvancedAi::disable_founding_voyage_3 },
     // ---- append: g-k ------------------------------------------------
     // `gutted-rival-passes-the-edge`: a Domination lane's staged declaration
     // passes the peak edge against a target at 60% or less of its 30-turn
@@ -6308,6 +6336,15 @@ pub const GENES: &[Gene] = &[
     // opens; the Settlers read the same target. Opt-in; see
     // `advanced/lane_once_taken_holds.rs`.
     Gene { tag: "lane-once-taken-holds", field: "lane_once_taken_holds", kind: Kind::OptIn, enable: AdvancedAi::enable_lane_once_taken_holds, disable: AdvancedAi::disable_lane_once_taken_holds },
+    // Hotseat check game crash-p4-fa (2026-11-28, seat p1, Greece): the
+    // seat's only Warrior explored west 3 to 9 plots from the unfounded
+    // Settler on turns 2-10 while the Escort row said it would hold, and the
+    // seat was eliminated with no city; 42 of the night's 201 CIVVIS
+    // seat-games had the first Warrior more than two plots from it. A
+    // cityless seat's soldier nearest its first Settler stays on or beside
+    // it, and a lone soldier then holds the one city. Opt-in; see
+    // `advanced/opening_escort_stays_with_the_settler.rs`.
+    Gene { tag: "opening-escort-stays-with-the-settler", field: "opening_escort_stays_with_the_settler", kind: Kind::OptIn, enable: AdvancedAi::enable_opening_escort_stays_with_the_settler, disable: AdvancedAi::disable_opening_escort_stays_with_the_settler },
     // ---- append: p-r ------------------------------------------------
     // `racer-seat-statue-civic-first`: Civil Engineering first for a Science,
     // Culture or Religious seat that reaches for the Statue of Liberty, as
@@ -6517,6 +6554,12 @@ pub const GENES: &[Gene] = &[
     // state. No-op unless a rival carries the host's `person` mark (hotseat
     // only). Opt-in; see `advanced/person_units_threaten_civilians.rs`.
     Gene { tag: "person-units-threaten-civilians", field: "person_units_threaten_civilians", kind: Kind::OptIn, enable: AdvancedAi::enable_person_units_threaten_civilians, disable: AdvancedAi::disable_person_units_threaten_civilians },
+    // `pingala-runway-reads-the-rate`: with `loyalty-rate-alarm` withheld, the
+    // `culture-keeps-pingala-home` runway (about 8 Online turns) was compared
+    // with the Loyalty LEVEL, so Pingala left only below 8 Loyalty, a turn
+    // before the flip (Mediolanum t43, Damascus t62, both lost 2026-11-28).
+    // The gene compares it with turns to flip at the measured rate. Opt-in.
+    Gene { tag: "pingala-runway-reads-the-rate", field: "pingala_runway_reads_the_rate", kind: Kind::OptIn, enable: AdvancedAi::enable_pingala_runway_reads_the_rate, disable: AdvancedAi::disable_pingala_runway_reads_the_rate },
     // ---- append: s-s ------------------------------------------------
     // Kristina Deity 11-10 reached Nationalism at t122 with 8 cities on three
     // terrain classes and built no Open-Air Museum by t150 (+48 Culture and

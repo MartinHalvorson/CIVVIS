@@ -446,7 +446,8 @@ function CivvisHotseatCover.lift(reason, yield)
 		{ "timed", w and w.timed }, { "seats", w and #w.seen },
 		-- Each seat's turn ("seat:seconds") and the time left the bar gave as
 		-- each one began: enough to replay the estimate from the record.
-		{ "took", w and table.concat(w.took, ",") }, { "said", w and table.concat(w.said, ",") } });
+		{ "took", w and table.concat(w.took, ",") }, { "said", w and table.concat(w.said, ",") },
+		{ "slow", w and table.concat(w.slow or {}, ",") } });
 	c.unmute(reason);
 	return true;
 end
@@ -777,6 +778,25 @@ function CivvisHotseatCover.remaining(w)
 	end
 	return left + tail, false;
 end
+-- ★ A SEAT THAT RUNS FAR OVER SAYS SO. A seat that runs over holds the count
+-- at what comes after it, which is right for a second or two and a lie for a
+-- minute: confirm-deals-1210Z seat 1 turn 14 played 64.4 s (its order queue
+-- held to the floor) under "1 of 5, about 4 s" (the lift record: `said` 4.2 as
+-- that seat began, `took` 1:64.14) and a bar creeping to the end.
+-- So a seat playing `HotseatCoverSlowSeconds` (10) and at least twice its
+-- usual turn (any time at all with none on record) is "taking longer than
+-- usual" until it ends; the bar keeps its rule (only forward, never full) and
+-- the count comes back with the next seat. Tonight's 2,963 CIVVIS seat-turns
+-- in 65 hot seat games: median 0.6 s, p99 2.8 s, every one but that one under
+-- 10 s (the longest 9.2 s, a 30-tick queue hold since released earlier).
+function CivvisHotseatCover.slow(w)
+	local c = CivvisHotseatCover;
+	if w == nil or w.playing == nil or w.mark == nil then return false; end
+	local since = w.elapsed - w.mark;
+	if since < c.seconds("HotseatCoverSlowSeconds", 10) then return false; end
+	local usual = c.seatTime(w.playing);
+	return usual == nil or since >= 2 * usual;
+end
 function CivvisHotseatCover.timeLeft(left, last)
 	if type(left) ~= "number" then return ""; end
 	-- "Any moment now" only once no seat is playing or still to come.
@@ -788,6 +808,10 @@ end
 -- The line under the bar: "3 of 5, about 6 s" while a seat plays or is to come.
 function CivvisHotseatCover.waitLine(w, left, last)
 	local c = CivvisHotseatCover;
+	if c.slow(w) then
+		if w.seat == nil or #w.seen == 0 then return "Taking longer than usual"; end
+		return string.format("%d of %d, taking longer than usual", #w.seen, #w.seen + #c.toCome(w));
+	end
 	local text = c.timeLeft(left, last);
 	if w.seat == nil or last or #w.seen == 0 then return text; end
 	local count = string.format("%d of %d", #w.seen, #w.seen + #c.toCome(w));
@@ -804,7 +828,9 @@ function CivvisHotseatCover.startWait(seat)
 		-- `playing`: the CIVVIS seat whose turn it is; `seen`: every seat begun;
 		-- `clean`: the game menu was not opened over the stretch now running.
 		mark = seat ~= nil and 0 or nil, playing = nil, seen = {}, clean = true,
-		shown = 0, shownAt = 0, said = {}, took = {} };
+		shown = 0, shownAt = 0, said = {}, took = {},
+		-- `slow`: each seat whose turn was shown as taking longer than usual.
+		slow = {} };
 	c.wait.estimate = c.remaining(c.wait);
 	return c.wait;
 end
@@ -900,6 +926,10 @@ function CivvisHotseatCover.showWait()
 		Controls.WaitFill:SetSizeX(math.floor(width + 0.5));
 		Controls.WaitFill:SetOffsetX(math.floor(offset + 0.5));
 	end);
+	if w.playing ~= nil and w.slowFor ~= w.playing and c.slow(w) then
+		w.slowFor = w.playing;
+		w.slow[#w.slow + 1] = tostring(w.playing);
+	end
 	local text = c.waitLine(w, left, last);
 	if text ~= c.waitText then
 		c.waitText = text;
