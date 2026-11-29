@@ -188,6 +188,13 @@ impl AdvancedAi {
         if growth_claims {
             self.claim_capped_neighborhood(g, pid, plan);
         }
+        // `sewer-houses-the-capped-city`: after the Neighborhood, every
+        // capped city with the Food to grow puts its Sewer first, Campus
+        // cities first. Exact no-op while the gene is off. See
+        // `advanced/sewer_houses_the_capped_city.rs`.
+        if growth_claims {
+            self.claim_capped_sewers(g, pid, plan);
+        }
         // `industrial-zone-claims-the-producer-queue`: the producer step's
         // Industrial Zone or Workshop, after the Aqueduct and ahead of the
         // Prophet race and the routine claims. Exact no-op while the gene

@@ -10925,6 +10925,11 @@ pub struct AdvancedAi {
     /// a stacked unit every hold. See `advanced/stacked_soldiers_step_apart.rs`.
     /// Off by default.
     stacked_soldiers_step_apart: bool,
+    /// `sewer-houses-the-capped-city`: after Sanitation, every housing-capped
+    /// city with the Food to grow puts its Sewer at the head of its queue,
+    /// Campus cities first. See `advanced/sewer_houses_the_capped_city.rs`.
+    /// Off by default.
+    sewer_houses_the_capped_city: bool,
     // ---- append: t-z ------------------------------------------------
     /// `world-religion-condemns-the-faith`: our soldiers condemn a faith
     /// World Religion's option B names, at peace, and the agent's ballot asks
@@ -12694,6 +12699,8 @@ mod launcher_war;
 /// `launcher-war-serves-every-lane`: see `advanced/launcher_war_every_lane.rs`.
 mod launcher_war_every_lane;
 mod neighborhood_houses_the_capped_city;
+/// `sewer-houses-the-capped-city`: see `advanced/sewer_houses_the_capped_city.rs`.
+mod sewer_houses_the_capped_city;
 /// `no-city-limit`: the empire settles every seat that pays, several
 /// Settlers at a time. See `advanced/no_city_limit.rs`.
 mod no_city_limit;
@@ -21970,6 +21977,9 @@ impl AdvancedAi {
             let capped_aqueduct_commitment = committed.as_ref().is_some_and(|(_, item)| {
                 self.capped_aqueduct_holds(g, pid, cid, plan, item)
                     || self.capped_neighborhood_holds(g, pid, cid, plan, item)
+                    // `sewer-houses-the-capped-city`: the claimed Sewer
+                    // finishes while the city still has the Food to grow.
+                    || self.capped_sewer_holds(g, pid, cid, plan, item)
             });
             // `campus-building-claims-the-queue`: the claimed Campus building
             // finishes while the Campus still names it.

@@ -6847,6 +6847,16 @@ pub const GENES: &[Gene] = &[
     // Writing is the forced goal from the second known tech. Opt-in; see
     // `advanced/science_seat_writes_first.rs`.
     Gene { tag: "science-seat-writes-first", field: "science_seat_writes_first", kind: Kind::OptIn, enable: AdvancedAi::enable_science_seat_writes_first, disable: AdvancedAi::disable_science_seat_writes_first },
+    // 38 live Deity science-lane games, 2026-11-22..28: at turns 100-150 the
+    // seat's cities grew at half rate or worse for want of housing on 8,231
+    // city-turns, with a median Food surplus of 8; the Sewer (+2 Housing,
+    // City Center, Sanitation) was in the host's menu on 4,169 of them and in
+    // production on 28, and 189 of 327 cities that could build one while
+    // capped never did. No claim names it and the generic scorer prices
+    // housing under any Campus or commerce building. Every capped city with
+    // two Food to spare puts its Sewer first, Campus cities first. Opt-in;
+    // see `advanced/sewer_houses_the_capped_city.rs`.
+    Gene { tag: "sewer-houses-the-capped-city", field: "sewer_houses_the_capped_city", kind: Kind::OptIn, enable: AdvancedAi::enable_sewer_houses_the_capped_city, disable: AdvancedAi::disable_sewer_houses_the_capped_city },
     // ---- append: t-z ------------------------------------------------
     // Host previews of our religious strikes, 11-09: rival defenders carry +4
     // for difficulty (68 of 75) and +3/+6 Intel (55 of 75), which the fight

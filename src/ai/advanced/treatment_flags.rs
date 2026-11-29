@@ -812,6 +812,10 @@ impl AdvancedAi {
         /// takes Writing once it knows two techs; see
         /// `advanced/science_seat_writes_first.rs`.
         science_seat_writes_first => enable_science_seat_writes_first, disable_science_seat_writes_first;
+        /// Opt-in gene `sewer-houses-the-capped-city`: after Sanitation a
+        /// housing-capped city with the Food to grow builds its Sewer first;
+        /// see `advanced/sewer_houses_the_capped_city.rs`.
+        sewer_houses_the_capped_city => enable_sewer_houses_the_capped_city, disable_sewer_houses_the_capped_city;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `theology-fights-count-the-host-edge`; see
         /// `advanced/theology_fights.rs`.
