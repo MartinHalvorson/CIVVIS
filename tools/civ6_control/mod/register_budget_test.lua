@@ -17,10 +17,18 @@
 -- Run: lua5.1 tools/civ6_control/mod/register_budget_test.lua
 local here = arg[0]:match("(.*)/[^/]*$") or "."
 local REGISTER_CAP = 200
-local SCRIPTS = {
-	"CivvisControlAgent.lua", "CivvisControlAutoClose.lua", "CivvisControlHeartbeat.lua",
-	"CivvisControlMapView.lua", "CivvisControlSetup.lua",
-}
+-- Discover every shipped mod script rather than keeping a hand-written list
+-- (`CivvisHotseatCover.lua` was previously unguarded). Fails if empty.
+local SCRIPTS = {}
+local ls = assert(io.popen('ls "' .. here .. '"'))
+for name in ls:lines() do
+	if name:sub(-4) == ".lua" and name:sub(-9) ~= "_test.lua" then
+		SCRIPTS[#SCRIPTS + 1] = name
+	end
+end
+ls:close()
+table.sort(SCRIPTS)
+assert(#SCRIPTS >= 5, "expected at least 5 shipped mod scripts in " .. here .. ", found " .. #SCRIPTS)
 
 local function installed(text)
 	if text:find("%[=*%[") then return text end
