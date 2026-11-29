@@ -1,8 +1,10 @@
 //! `science-gold-buys-the-library`: on a Science seat the treasury buys a
 //! standing Campus's next building (the Library, else the University, else
 //! the Research Lab, or the civilization's replacement) the turn the host
-//! sells it, keeping one emergency defender's price, a deficit's cover and
-//! the war and upkeep floors in the bank. One purchase a turn.
+//! sells it, keeping the defence floors in the bank (the upkeep and war
+//! floors, a deficit's cover, the threatened-city and watched-capital
+//! reserves, and one emergency defender while a major is at war with us).
+//! One purchase a turn.
 //!
 //! **Why (live Deity, 6-player Continents, Online, the 38 Science-lane games
 //! of 2026-11-23..28 with full event logs).** Gold bought 202 Traders, 82
@@ -18,7 +20,12 @@
 //! or 75 (Expansion) a city, more than the seat holds before t150 with eight
 //! cities, so it never reached the Campus buildings; what bought was the
 //! targeted lanes (the idle route's Trader, the backlog Builder, the young
-//! empire's Monument).
+//! empire's Monument, the production tile), which keep only the upkeep floor
+//! and the watched capital's reserve. Replayed on 16 boards where a Library
+//! or University was for sale and the treasury held 450 Gold or more, a first
+//! build of this gene that also kept one emergency defender's price at peace
+//! (360 Gold by the Medieval era) bought nothing: the production tile spent
+//! the Gold below it.
 //!
 //! **The rule.** While the active victory target is Science, no city of ours
 //! is the plan's threatened city and no city-saving or surprise-defence
@@ -28,10 +35,12 @@
 //! of lowest rank (Library, University, Research Lab), then the one its city
 //! would take longest to build, then the lowest id, at the host's quote, when
 //! it leaves at least [`AdvancedAi::science_library_gold_floor`] in the bank:
-//! one emergency defender at today's price plus
-//! `DEFICIT_COVER_TURNS` turns of a deficit (the `treasury-at-work-2`
-//! reserve), never below the war floor or one and a half turns of the army's
-//! bill, plus the watched capital's missing defenders. A building its city
+//! `DEFICIT_COVER_TURNS` turns of a deficit, plus one emergency defender at
+//! today's price while a major is at war with us (the `treasury-at-work-2`
+//! reserve), never below the war floor, one and a half turns of the army's
+//! bill (`purchases-keep-the-upkeep-reserve`) or the threatened-city reserve,
+//! plus the watched capital's missing defenders. The city-saving lanes run
+//! before it and can spend all of it. A building its city
 //! finishes within [`SCIENCE_LIBRARY_MIN_TURNS`] turns is left to the city.
 //! The bought building's production progress is cleared as the host does.
 //! Gold only: Faith buys no Campus building in these logs (the frames'
@@ -57,20 +66,35 @@ pub(crate) const SCIENCE_LIBRARY_ATTACK_MEMORY: u32 = 4;
 /// bought: the Gold would buy a turn or two.
 pub(crate) const SCIENCE_LIBRARY_MIN_TURNS: f64 = 2.0;
 
+/// A candidate: (rank, turns left as a negative key, city), the building,
+/// its price and the turns its city would take.
+type LibraryPick = ((u8, i64, u32), Name, f64, f64);
+
 impl AdvancedAi {
-    /// The Gold the purchase leaves in the bank: one emergency defender at
-    /// today's price plus a deficit's cover, never below the war floor, the
-    /// upkeep floor or the threatened-city reserve, plus the watched
-    /// capital's missing defenders.
+    /// The Gold the purchase leaves in the bank: a deficit's cover plus, while
+    /// a major is at war with us, one emergency defender at today's price;
+    /// never below the war floor, the upkeep floor or the threatened-city
+    /// reserve; plus the watched capital's missing defenders.
     pub(super) fn science_library_gold_floor(
         &self,
         g: &Game,
         pid: usize,
         plan: &StrategicPlan,
     ) -> f64 {
-        let defender = self
-            .emergency_defender_price(g, pid)
-            .unwrap_or_else(|| g.game_speed.scale(FALLBACK_DEFENDER_PRICE));
+        let at_major_war = g.players.iter().any(|other| {
+            other.id != pid
+                && other.alive
+                && !other.is_minor
+                && !other.is_barbarian
+                && !other.is_free_city
+                && g.is_at_war(pid, other.id)
+        });
+        let defender = if at_major_war {
+            self.emergency_defender_price(g, pid)
+                .unwrap_or_else(|| g.game_speed.scale(FALLBACK_DEFENDER_PRICE))
+        } else {
+            0.0
+        };
         let working = working_treasury_reserve_from(
             defender,
             g.players[pid].gold_per_turn,
@@ -108,7 +132,7 @@ impl AdvancedAi {
             return None;
         }
         // (rank, turns left as a negative key, city) -> the lowest wins.
-        let mut best: Option<((u8, i64, u32), Name, f64, f64)> = None;
+        let mut best: Option<LibraryPick> = None;
         for cid in g.player_city_ids(pid) {
             let city = &g.cities[&cid];
             if city.owner != pid

@@ -26,7 +26,7 @@ fn has(g: &Game, cid: u32, building: &str) -> bool {
 /// 10, ranked), each with a standing Campus and no Library, on a Science
 /// seat with the gene on. Gold is set by each test.
 fn board() -> (Game, Vec<u32>, AdvancedAi, StrategicPlan) {
-    let (mut g, ranked) = producer_empire("SCIENCEGOLDLIBRARY", 61_128, 1);
+    let (mut g, ranked) = producer_empire("SCIENCEGOLDLIBRARY", 61_128, 2);
     for cid in &ranked {
         g.cities
             .get_mut(cid)
@@ -60,10 +60,7 @@ fn the_slowest_citys_library_is_bought_above_the_floor_only_with_the_gene() {
     let slowest = *ranked.last().unwrap();
     let price = library_price(&g, slowest);
     let floor = ai.science_library_gold_floor(&g, 0, &plan);
-    assert!(
-        floor > 0.0,
-        "the floor keeps an emergency defender: {floor}"
-    );
+    assert!(floor >= 0.0);
     g.players[0].gold = floor + price + 10.0;
 
     let mut off = ai.clone();
@@ -107,11 +104,20 @@ fn the_floor_a_threat_and_another_target_keep_the_gold() {
     let slowest = *ranked.last().unwrap();
     let price = library_price(&base, slowest);
     let floor = armed.science_library_gold_floor(&base, 0, &base_plan);
+    // At war with a major the floor keeps one emergency defender too.
+    let mut war = base.clone();
+    war.at_war.insert((0, 1));
+    let defender = armed.science_library_gold_floor(&war, 0, &base_plan) - floor;
+    assert!(
+        defender >= 100.0,
+        "an emergency defender at war: {defender}"
+    );
     for case in [
         "under the floor",
         "threatened city",
         "culture target",
         "attacked",
+        "at war",
     ] {
         let mut g = base.clone();
         let mut ai = armed.clone();
@@ -125,6 +131,9 @@ fn the_floor_a_threat_and_another_target_keep_the_gold() {
                 for cid in &ranked {
                     g.cities.get_mut(cid).unwrap().last_attacked = g.turn - 1;
                 }
+            }
+            "at war" => {
+                g.at_war.insert((0, 1));
             }
             _ => unreachable!(),
         }
