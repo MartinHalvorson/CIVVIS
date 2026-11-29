@@ -621,7 +621,7 @@ class SummaryReadings(unittest.TestCase):
         bare = live_status.status(SUMMARY_ROWS, since=None, genes_section=None)
         bare["source"] = "test"
         self.assertEqual(set(self.state) - {"focus"}, set(bare) - {"focus"})
-        self.assertEqual(set(self.focus) - set(bare["focus"]), {"summaries", "clock_margin", "reach"})
+        self.assertEqual(set(self.focus) - set(bare["focus"]), {"summaries", "clock_margin", "clock_losses", "reach"})
         for key, value in bare["focus"].items():
             self.assertEqual(self.focus[key], value, key)
         for key in set(bare) - {"focus"}:
@@ -635,6 +635,97 @@ class SummaryReadings(unittest.TestCase):
             with contextlib.redirect_stdout(buffer):
                 live_status.main(["--ledger", str(path), "--since", "all", "--no-genes", "--json", *extra])
             self.assertEqual("clock_margin" in json.loads(buffer.getvalue())["focus"], present, extra)
+
+
+def margin_summary(target, *, won, eliminated=False, lanes):
+    """A summary carrying `clock_margin`; `lanes` maps lane to (turns short, progress)."""
+    rival = 0.0 if not won else 20.0
+    return {"victory_target": target, "clock_margin": {
+        "won": won, "eliminated": eliminated, "turn": 180, "rival_clock": {"turns": rival},
+        "lanes": {lane: {"turns_short": short, "progress": progress,
+                         "margin": None if short is None else rival - short}
+                  for lane, (short, progress) in lanes.items()}}}
+
+
+class ClockLosses(unittest.TestCase):
+    """The losses' clock margin, our best lane per game, fetched off the raw address."""
+
+    ROWS = [run(f"civvis-t8-20261126T0{i}0000Z", outcome, utc=f"2026-11-26T0{i}:30:00Z")
+            for i, outcome in enumerate(["rival_victory", "rival_victory", "defeat", "win", "rival_victory",
+                                         "rival_victory"])]
+    FILES = {
+        # Best lane: religious, 8 short (the science lane is 40).
+        "civvis-t8-20261126T000000Z": margin_summary("science", won=False,
+                                                     lanes={"religious": (8, 0.9), "science": (40, 0.2)}),
+        "civvis-t8-20261126T010000Z": margin_summary("religious", won=False, lanes={"religious": (15, 0.7)}),
+        # Eliminated: no lane estimable, the most progress names the best lane.
+        "civvis-t8-20261126T020000Z": margin_summary("religious", won=False, eliminated=True,
+                                                     lanes={"religious": (None, 0.1), "diplomatic": (None, 0.3)}),
+        "civvis-t8-20261126T030000Z": margin_summary("religious", won=True, lanes={"religious": (0, 1.0)}),
+        "civvis-t8-20261126T040000Z": margin_summary("religious", won=False, lanes={"religious": (50, 0.2)}),
+        # Written before the reading: no margin recorded, never guessed.
+        "civvis-t8-20261126T050000Z": {"victory_target": "religious"},
+    }
+
+    def status(self, fetch, raw_limit=24):
+        asked = []
+
+        def counted(tag):
+            asked.append(tag)
+            return fetch(tag)
+
+        state = live_status.status(self.ROWS, since=None, genes_section=None, read_summaries=lambda at: (
+            live_status.game_summaries(Path("."), None, None, at, raw_limit=raw_limit, fetch=counted)))
+        state["source"] = "test"
+        return state, asked
+
+    def fetch(self, tag):
+        body = self.FILES.get(tag)
+        return None if body is None else json.dumps(body).encode()
+
+    def test_best_lane(self):
+        best = live_status.best_lane(self.FILES["civvis-t8-20261126T000000Z"])
+        self.assertEqual((best["lane"], best["turns_short"], best["margin"], best["won"]), ("religious", 8, -8, False))
+        self.assertEqual(live_status.best_lane(self.FILES["civvis-t8-20261126T020000Z"])["lane"], "diplomatic")
+        self.assertIsNone(live_status.best_lane(self.FILES["civvis-t8-20261126T050000Z"]))
+
+    def test_the_losses(self):
+        state, asked = self.status(self.fetch)
+        self.assertEqual(len(asked), 6)
+        c = state["focus"]["clock_losses"]
+        self.assertEqual((c["summaries"], c["carrying"], c["no_margin_recorded"], c["wins"], c["losses"]),
+                         (6, 5, 1, 1, 4))
+        self.assertEqual(c["loss_margin"], {"n": 3, "median": -15, "mean": -24.33})
+        self.assertEqual((c["losses_within_10"], c["losses_within_20"], c["losses_eliminated"]), (1, 2, 1))
+        self.assertEqual(state["focus"]["summaries"]["from_raw"], 6)
+        out = live_status.text(state)
+        self.assertIn("5 of 6 games' summaries read carry clock_margin (1 no margin recorded)", out)
+        self.assertIn("losses within 10 turns 1 of 4 (25%), within 20 turns 2 of 4 (50%); eliminated 1 of 4 (25%)", out)
+        self.assertIn("at most 24: --raw-summaries N", out)
+        self.assertIn("clock margin of the losses", live_status.markdown(state))
+        self.assertEqual(json.loads(json.dumps(state))["focus"]["clock_losses"]["losses"], 4)
+
+    def test_newest_n_only(self):
+        state, asked = self.status(self.fetch, raw_limit=2)
+        self.assertEqual(sorted(asked), ["civvis-t8-20261126T040000Z", "civvis-t8-20261126T050000Z"])
+        self.assertEqual(state["focus"]["summaries"]["raw_limit"], 2)
+
+    def test_network_down_degrades_to_not_read(self):
+        def down(tag):
+            raise OSError("network is unreachable")
+
+        state, _ = self.status(down)
+        self.assertNotIn("clock_losses", state["focus"])
+        self.assertIn("clock margin and reach not read", live_status.text(state))
+        self.assertIn("Clock margin and reach not read", live_status.markdown(state))
+
+    def test_a_ledger_tree_is_not_fetched_from_the_raw_address(self):
+        state = live_status.status(self.ROWS, since=None, genes_section=None, read_summaries=lambda at: (
+            live_status.game_summaries(Path("."), None, None, at, raw_limit=0, fetch=self.fail)))
+        self.assertIsNone(state["focus"]["summaries"]["raw_limit"])
+
+    def fail(self, tag):
+        raise AssertionError("fetched")
 
 
 class Outputs(unittest.TestCase):

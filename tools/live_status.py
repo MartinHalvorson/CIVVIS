@@ -149,6 +149,15 @@ MOD_ARMS_FILE = REPO / "deploy" / "live-mod-arms.txt"
 #: ledger tree by default (`--summaries`); a `--runs` directory is read whole.
 SUMMARY_LIMIT = 100
 
+#: How many of the level's newest games have their run summaries fetched from
+#: GitHub's raw address of the ledger branch when no ledger tree is at hand
+#: (`--ledger FILE`, or the ledger read off the raw address): about 43 KB each,
+#: RAW_WORKERS at a time, RAW_DEADLINE seconds in all (`--raw-summaries`).
+RAW_SUMMARY_LIMIT = 24
+RAW_WORKERS = 8
+RAW_TIMEOUT = 30.0
+RAW_DEADLINE = 45.0
+
 #: The clock margin's sign, in `tools/clock_margin.py`'s own words.
 MARGIN_SIGN = ("margin = the rival's clock - our turns short: positive, we were ahead; "
                "at a rival's win it is minus our turns short")
@@ -431,6 +440,7 @@ def focus(counted: list[dict], lv: int, victory_settings: dict | None = None,
         if summaries["by_key"]:
             lanes = [lane["lane"] for lane in out["by_lane"]]
             out["clock_margin"] = clock_by_lane(at, lanes, summaries["by_key"])
+            out["clock_losses"] = clock_losses(at, summaries["by_key"])
             out["reach"] = reach_by_lane(at, lanes, summaries["by_key"])
     return out
 
@@ -656,19 +666,43 @@ def _slim(blob: bytes) -> dict | None:
     return {field: summary.get(field) for field in ("victory_target", "clock_margin", "reach_marks")}
 
 
+def raw_summaries(tags: list[str], fetch=None, deadline: float = RAW_DEADLINE) -> dict[str, bytes]:
+    """`{tag: summary.json bytes}` off GitHub's raw address, RAW_WORKERS at a
+    time; a tag that fails or is not back by `deadline` seconds is left out."""
+    import concurrent.futures  # noqa: PLC0415 - only when summaries are fetched
+
+    fetch = fetch or (lambda tag: raw_summary(tag, timeout=RAW_TIMEOUT))
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=RAW_WORKERS)
+    futures = {pool.submit(fetch, tag): tag for tag in tags}
+    done, _ = concurrent.futures.wait(futures, timeout=deadline)
+    pool.shutdown(wait=False, cancel_futures=True)
+    out = {}
+    for future in done:
+        try:
+            blob = future.result()
+        except Exception:  # noqa: BLE001 - one unreadable summary is one game not read
+            continue
+        if blob is not None:
+            out[futures[future]] = blob
+    return out
+
+
 def game_summaries(repo: Path, ref: str | None, runs_dir: Path | None, at: list[dict],
-                   limit: int = SUMMARY_LIMIT) -> dict:
+                   limit: int = SUMMARY_LIMIT, raw_limit: int = 0, fetch=None) -> dict:
     """Each game's run summary, from its last segment (`last_segment`):
     `{"by_key": {game key: summary fields}, "source": {...}}`.
 
     A local runs directory (`runs/<tag>/summary.json`) is read first, for
     every game; the ledger tree at `ref` is asked for the newest `limit` games
-    the directory lacks, by the day their last segment ended, newest first."""
+    the directory lacks, by the day their last segment ended, newest first.
+    Without a tree, GitHub's raw address is asked for the newest `raw_limit`
+    (`raw_summaries`; `fetch(tag)` stands in for it in tests)."""
     newest = sorted(((game, last_segment(game)) for game in at),
                     key=lambda pair: str(pair[1].get("utc") or ""), reverse=True)
     by_key: dict[str, dict] = {}
     from_runs = 0
     wanted: dict[str, str] = {}
+    raw_wanted: dict[str, str] = {}
     for game, last in newest:
         tag = last.get("tag")
         if not isinstance(tag, str) or not tag:
@@ -681,17 +715,27 @@ def game_summaries(repo: Path, ref: str | None, runs_dir: Path | None, at: list[
                 from_runs += 1
         elif ref and len(wanted) < limit:
             wanted[f"runs/{tag}/summary.json"] = game["key"]
+        elif not ref and len(raw_wanted) < raw_limit:
+            raw_wanted[tag] = game["key"]
     from_tree = 0
     for path, blob in tree_blobs(repo, ref, list(wanted)) if ref else ():
         summary = _slim(blob)
         if summary is not None:
             by_key[wanted[path]] = summary
             from_tree += 1
+    from_raw = 0
+    for tag, blob in (raw_summaries(list(raw_wanted), fetch) if raw_wanted else {}).items():
+        summary = _slim(blob)
+        if summary is not None:
+            by_key[raw_wanted[tag]] = summary
+            from_raw += 1
     return {"by_key": by_key, "source": {
         "games": len(at), "read": len(by_key), "segment": "last",
         "from_runs": from_runs, "runs_dir": str(runs_dir) if runs_dir else None,
         "from_ledger_tree": from_tree, "ledger_tree_asked": len(wanted),
         "ledger_tree_limit": limit if ref else None,
+        "from_raw": from_raw, "raw_asked": len(raw_wanted),
+        "raw_limit": raw_limit if not ref and raw_limit > 0 else None,
     }}
 
 
@@ -727,6 +771,53 @@ def clock_by_lane(at: list[dict], lanes: list[str], by_key: dict[str, dict]) -> 
             "progress": quartiles([m.get("progress") for m in margins]),
         })
     return {"sign": MARGIN_SIGN, "by_lane": out}
+
+
+def best_lane(summary: dict) -> dict | None:
+    """The game's reading for our best lane: of the lanes its `clock_margin`
+    times, the fewest turns short (so the largest margin; one rival clock), or
+    the most progress where no lane's turns short is defined. The rival's
+    clock, `won` and `eliminated` beside it; None without a reading."""
+    reading = summary.get("clock_margin")
+    lanes = reading.get("lanes") if isinstance(reading, dict) else None
+    if not isinstance(lanes, dict) or not lanes:
+        return None
+    timed = [(name, lane) for name, lane in lanes.items() if isinstance(lane, dict)]
+    if not timed:
+        return None
+    short = [pair for pair in timed if isinstance(pair[1].get("turns_short"), (int, float))]
+    name, lane = (min(short, key=lambda pair: pair[1]["turns_short"]) if short else
+                  max(timed, key=lambda pair: pair[1].get("progress") or 0))
+    return {"lane": name, "won": reading.get("won"), "eliminated": bool(reading.get("eliminated")),
+            "rival_clock": reading.get("rival_clock"), **lane}
+
+
+def clock_losses(at: list[dict], by_key: dict[str, dict]) -> dict:
+    """The level's recent games by `clock_margin`, our best lane per game
+    (`best_lane`), through `clock_margin.batch_summary`: the games carrying a
+    reading, the summaries read without one (`no_margin_recorded`), and for
+    the losses the median margin, the losses within 10 and 20 turns (turns
+    short) and the losses where we were eliminated."""
+    sys.path.insert(0, str(HERE))
+    import clock_margin  # noqa: PLC0415 - stdlib-only sibling, read only when a summary is
+
+    read = [by_key[game["key"]] for game in at if game["key"] in by_key]
+    readings = [m for m in map(best_lane, read) if m is not None]
+    losses = [m for m in readings if m.get("won") is False]
+    batch = clock_margin.batch_summary(readings)
+    lost = clock_margin.batch_summary(losses)
+    return {
+        "sign": MARGIN_SIGN, "lane": "best", "summaries": len(read),
+        "carrying": len(readings), "no_margin_recorded": len(read) - len(readings),
+        "wins": sum(1 for m in readings if m.get("won") is True),
+        "losses": batch["losses"],
+        "loss_margin": lost["margin"],
+        "loss_turns_short": batch["loss_turns_short"],
+        "losses_within_10": batch["losses_within_10"],
+        "losses_within_20": batch["losses_within_20"],
+        "losses_eliminated": sum(1 for m in losses if m["eliminated"]),
+        "best_lane_in_losses": tally([m["lane"] for m in losses]),
+    }
 
 
 def reach_by_lane(at: list[dict], lanes: list[str], by_key: dict[str, dict]) -> dict:
@@ -977,7 +1068,7 @@ def summaries_unread(f: dict) -> str | None:
         return None
     if "summaries" not in f:
         return ("clock margin and reach not read (they come from run summaries: --runs DIR, "
-                "or the ledger tree by --ref REF)")
+                "the ledger tree by --ref REF, or GitHub's raw address by --raw-summaries N)")
     s = f["summaries"]
     if s.get("error"):
         return f"clock margin and reach not read: {s['error']}"
@@ -993,6 +1084,10 @@ def summaries_source(s: dict) -> str:
         parts.append(f"{s['from_ledger_tree']} from the ledger tree, which was asked for the newest "
                      f"{s['ledger_tree_asked']} games not found locally (at most {s['ledger_tree_limit']}: "
                      f"--summaries N)")
+    if s.get("raw_limit") is not None:
+        parts.append(f"{s['from_raw']} from GitHub's raw address of the ledger branch, which was asked for the "
+                     f"newest {s['raw_asked']} games not found locally (at most {s['raw_limit']}: "
+                     f"--raw-summaries N)")
     return "; ".join(parts) or "no source"
 
 
@@ -1006,6 +1101,27 @@ def reach_line(lane: dict) -> str:
             f" ({lane['t125_without_public_total']} without a total); every own city had left the founded "
             f"religion at t{REACH_FAITH_AT} in {lane['own_cities_left_religion_t100']} of "
             f"{lane['founded_t100']} founded-religion games")
+
+
+def share_text(count: int, total: int) -> str:
+    return f"{count} of {total} ({count / total:.0%})" if total else f"{count} of 0"
+
+
+def loss_clock_lines(c: dict) -> list[str]:
+    """The losses' clock margin, as sentences (text and markdown share them)."""
+    head = (f"{c['carrying']} of {c['summaries']} games' summaries read carry clock_margin "
+            f"({c['no_margin_recorded']} no margin recorded): {c['wins']} wins, {c['losses']} losses")
+    if not c["losses"]:
+        return [head]
+    margin, short = c["loss_margin"], c["loss_turns_short"]
+    lanes = ", ".join(f"{lane} {n}" for lane, n in c["best_lane_in_losses"])
+    return [head,
+            f"losses, our best lane per game ({lanes}): margin median "
+            f"{margin['median'] if margin else '-'} (n={margin['n'] if margin else 0}, the losses whose turns "
+            f"short is estimable), turns short median {short['median'] if short else '-'}",
+            f"losses within 10 turns {share_text(c['losses_within_10'], c['losses'])}, within 20 turns "
+            f"{share_text(c['losses_within_20'], c['losses'])}; eliminated "
+            f"{share_text(c['losses_eliminated'], c['losses'])}"]
 
 
 def summary_lines(f: dict) -> list[str]:
@@ -1029,6 +1145,8 @@ def summary_lines(f: dict) -> list[str]:
         margin, short = lane["margin"], lane["turns_short"]
         out.append(f"    {lane['lane']:<14}{carry:>12}  {quart_text(margin):<18}{margin['n'] if margin else 0:>4}  "
                    f"{quart_text(short):<18}{short['n'] if short else 0:>4}  {quart_text(lane['progress'], 2)}")
+    out.append("  clock margin of the losses (tools/clock_margin.py batch_summary, docs/CLOCK_MARGIN.md):")
+    out += [f"    {line}" for line in loss_clock_lines(f["clock_losses"])]
     out.append("  reach (reach_marks, on summaries from a host built at or after ba9c3dd0):")
     if not reach["carrying"]:
         out.append("    no summary carries reach_marks yet")
@@ -1173,6 +1291,9 @@ def summary_markdown(f: dict) -> list[str]:
         out.append(f"| {lane['lane']} | {lane['carrying']} / {lane['games']} | {quart_text(margin)} | "
                    f"{margin['n'] if margin else 0} | {quart_text(short)} | {short['n'] if short else 0} | "
                    f"{quart_text(lane['progress'], 2)} |")
+    lines = loss_clock_lines(f["clock_losses"])
+    out += ["", f"**{f['name']} clock margin of the losses** (`tools/clock_margin.py` `batch_summary`, "
+                f"`docs/CLOCK_MARGIN.md`): " + "; ".join(lines) + "."]
     if not reach["carrying"]:
         out += ["", "Reach (`reach_marks`): no summary carries reach_marks yet."]
         return out
@@ -1275,6 +1396,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--summaries", type=int, default=SUMMARY_LIMIT, metavar="N",
                         help=f"read the run summaries (clock margin, reach) of at most the level's newest N games "
                              f"off the ledger tree (default {SUMMARY_LIMIT}; 0: none). --runs DIR is read whole")
+    parser.add_argument("--raw-summaries", type=int, default=RAW_SUMMARY_LIMIT, metavar="N",
+                        help=f"without a ledger tree (--ledger FILE, or the ledger read off GitHub's raw "
+                             f"address), fetch the run summaries of at most the level's newest N games from "
+                             f"the raw address (default {RAW_SUMMARY_LIMIT}, {RAW_DEADLINE:.0f} s at most; 0: none)")
     parser.add_argument("--no-genes", action="store_true", help="leave out the gene backlog")
     output = parser.add_mutually_exclusive_group()
     output.add_argument("--json", action="store_true")
@@ -1307,10 +1432,11 @@ def main(argv: list[str] | None = None) -> int:
             genes_section = {"error": f"gene backlog unreadable: {error!r}"}
     tree = origin["ref"] if args.summaries > 0 else None
     read_summaries = None
-    if runs_dir is not None or tree:
+    raw = max(args.raw_summaries, 0) if origin["ref"] is None else 0
+    if runs_dir is not None or tree or raw:
         def read_summaries(at: list[dict]) -> dict:
             try:
-                return game_summaries(repo, tree, runs_dir, at, max(args.summaries, 0))
+                return game_summaries(repo, tree, runs_dir, at, max(args.summaries, 0), raw)
             except Exception as error:  # noqa: BLE001 - the summaries must not cost the win rates
                 return {"by_key": {}, "source": {"games": len(at), "read": 0,
                                                  "error": f"run summaries unreadable: {error!r}"}}
