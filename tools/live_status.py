@@ -86,7 +86,9 @@ and repair rows are on unless the ledger holds them off; and
 passes to every game as `--with` (`CIVVIS_WITH` → `civ6_civvis_climb.py
 --with` → `civ6_play.py --civvis-with` → `civvis_orders --with`), unless the
 host has a local override (`~/.civvis-live-force-on`) or a `CIVVIS_WITH`
-environment. So what a game REALLY played is read back from the game: each
+environment. A seat whose assigned lane has a file in `deploy/lane-force-on/`
+plays that file's tags on top (`tools/lane_force.py`), recorded apart as the
+summary's `lane_forced`. So what a game REALLY played is read back from the game: each
 finished run's `summary.json` on the ledger branch records the `forced` list
 it was launched with and the decider's own `genome_treatments`. This prints
 the newest one beside the file, and says when they differ.
@@ -144,6 +146,9 @@ GENES_RS = REPO / "src" / "ai" / "advanced" / "genes.rs"
 GENE_LEDGER = REPO / "docs" / "gene_ledger.json"
 FORCE_FILE = REPO / "deploy" / "live-force-on.txt"
 MOD_ARMS_FILE = REPO / "deploy" / "live-mod-arms.txt"
+#: The lane gene lists (`tools/lane_force.py`): a seat whose assigned lane has
+#: a file here plays its genes on top of the force-on list.
+LANE_FORCE_DIR = REPO / "deploy" / "lane-force-on"
 
 #: How many of the level's newest games have their run summaries read off the
 #: ledger tree by default (`--summaries`); a `--runs` directory is read whole.
@@ -869,9 +874,11 @@ def split_tags(text: str) -> list[str]:
 
 
 def gene_backlog(registry_text: str | None, ledger: dict | None, force_text: str | None,
-                 played: dict | None = None) -> dict:
+                 played: dict | None = None, lane_texts: dict[str, str] | None = None) -> dict:
     """Registry rows by kind, what is on by default, what the force-on file
-    adds, the opt-ins nothing arms, and the armed set a game really played."""
+    adds, what each lane file adds for its lane's seats (`lane_texts`: lane ->
+    the file's text), the opt-ins nothing arms, and the armed set a game
+    really played."""
     sys.path.insert(0, str(HERE))
     import genes as registry  # noqa: PLC0415 - stdlib-only sibling, read lazily
 
@@ -906,6 +913,19 @@ def gene_backlog(registry_text: str | None, ledger: dict | None, force_text: str
                                               and tag not in default_on),
             "unknown": sorted(tag for tag in set(forced) if tag not in known),
         }
+    if lane_texts:
+        import lane_force  # noqa: PLC0415 - stdlib-only sibling, read lazily
+
+        out["lane_force"] = {}
+        listed = set(forced or ())
+        for lane, text in sorted(lane_texts.items()):
+            tags = lane_force.parse(text)
+            out["lane_force"][lane] = {
+                "tags": len(tags),
+                "in_force_file": sum(1 for tag in tags if tag in listed),
+                "already_default_on": sum(1 for tag in tags if tag in default_on),
+                "unknown": sorted(tag for tag in tags if tag not in known),
+            }
     out["armed_from"] = "deploy/live-force-on.txt" if forced is not None else None
     if played and isinstance(played.get("forced"), list):
         armed = set(played["forced"])
@@ -969,6 +989,8 @@ def played_genome(repo: Path, ref: str | None, runs_dir: Path | None, rows: list
             "tag": tag,
             "utc": row.get("utc"),
             "forced": summary.get("forced"),
+            "lane_forced": summary.get("lane_forced"),
+            "victory_target": summary.get("victory_target"),
             "withheld": summary.get("withheld"),
             "mod_arms": summary.get("mod_arms"),
             "decider_forced": treatments.get("forced"),
@@ -1247,6 +1269,11 @@ def text(state: dict) -> str:
                 out.append(f"  deploy/live-force-on.txt: {ff['tags']} tags; {ff['opt_ins_it_adds']} opt-ins it adds, "
                            f"{ff['already_default_on']} already on by default, {ff['held_live_rows_it_restores']} "
                            f"held live rows it restores, {len(ff['unknown'])} not in the registry")
+            for lane, lf in (g.get("lane_force") or {}).items():
+                out.append(f"  deploy/lane-force-on/{lane}.txt: {lf['tags']} tags for a seat assigned the "
+                           f"{lane} lane, on top of the force-on list; {lf['in_force_file']} already in "
+                           f"deploy/live-force-on.txt, {lf['already_default_on']} already on by default, "
+                           f"{len(lf['unknown'])} not in the registry")
             out.append(f"  opt-in and not armed: {g['opt_in_not_armed']} (neither on by default nor in "
                        f"{g.get('armed_from') or 'any force-on list'})")
             played = g.get("played")
@@ -1254,8 +1281,11 @@ def text(state: dict) -> str:
                 vs = played.get("vs_force_file")
                 forced = played.get("forced")
                 effective = played.get("decider_forced")
+                lane_forced = played.get("lane_forced")
+                lane_words = (f" + {len(lane_forced)} from deploy/lane-force-on/"
+                              f"{played.get('victory_target')}.txt" if lane_forced else "")
                 out.append(f"  armed set the newest recorded game played ({played['tag']}, {played['utc']}): "
-                           f"{len(forced) if isinstance(forced, list) else 'no'} tags forced at launch "
+                           f"{len(forced) if isinstance(forced, list) else 'no'} tags forced at launch{lane_words} "
                            f"({len(effective) if isinstance(effective, list) else '?'} of them not already on), "
                            f"{played.get('decider_treatments') or '?'} treatments in the decider's genome")
                 if vs is not None:
@@ -1427,7 +1457,9 @@ def main(argv: list[str] | None = None) -> int:
                 GENES_RS.read_text(encoding="utf-8") if GENES_RS.is_file() else None,
                 ledger,
                 FORCE_FILE.read_text(encoding="utf-8") if FORCE_FILE.is_file() else None,
-                played_genome(repo, origin["ref"], runs_dir, rows, online=origin["source"] == RAW_URL))
+                played_genome(repo, origin["ref"], runs_dir, rows, online=origin["source"] == RAW_URL),
+                {path.stem: path.read_text(encoding="utf-8")
+                 for path in sorted(LANE_FORCE_DIR.glob("*.txt"))})
         except Exception as error:  # noqa: BLE001 - the backlog must not cost the win rates
             genes_section = {"error": f"gene backlog unreadable: {error!r}"}
     tree = origin["ref"] if args.summaries > 0 else None
