@@ -354,9 +354,12 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // copied from the game's own strings (agenda descriptions, city-state
     // effects, a few belief, dedication, policy and promotion notes). No
     // number, name or rule changed.
+    // Moved again by the district-building policy notes (#6141): Rationalism,
+    // Free Market, Grand Opera and Simultaneum now say they pay in two halves.
+    // No number, name or rule changed.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:177c5c9a2dbed120"
+        "fnv1a64:e1db81492c8bc98f"
     );
 }
 
