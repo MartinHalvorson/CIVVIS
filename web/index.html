@@ -22,6 +22,11 @@
     const page = location.pathname.replace(/\/(?:index\.html)?$/, "").split("/").pop();
     window.CIVVIS_PAGE_MODE = (Object.hasOwn(SIMULATOR_PAGES, page) ? SIMULATOR_PAGES[page] : null) ||
       new URLSearchParams(location.search).get("mode");
+    // The exhibition holds its stage back until its first world is in place
+    // (`exhibition-boot` below, and "The exhibition's stage appears once" in
+    // app_setup.js), so the page does not jump when that world arrives.
+    if (!window.CIVVIS_PAGE_MODE || window.CIVVIS_PAGE_MODE === "watch")
+      document.documentElement.classList.add("exhibition-boot");
     if (window.CIVVIS_PUBLISHED_SITE) {
       document.addEventListener("DOMContentLoaded", () => {
         const links = document.getElementById("headlinks");
@@ -94,6 +99,24 @@
   }
   html.world-loading #world-transition { display: grid; }
   html.world-transition-ready #world-transition { opacity: 0; }
+  /* The exhibition's first load (PR #6139). Its stage used to open as empty
+     panels at their stylesheet sizes, and when the first world arrived the
+     standings grew by a hundred pixels and pushed the map, the tracker and
+     the minimap down, and the Pause / Restart row pushed the whole deck down
+     another hundred: a jump on every first visit (CLS 0.095, nearly all of
+     it at ~0.74 s). Until that world is drawn and settled (`stage-settled`,
+     app_setup.js) the stage keeps its layout but is not shown, and the row
+     holds its place in the deck unseen, laid out as the spectator's. */
+  html.exhibition-boot:not(.stage-settled) #maparea > *,
+  html.exhibition-boot:not(.stage-settled) #maparea::before,
+  html.exhibition-boot:not(.stage-settled) #maparea::after { visibility: hidden; }
+  html.exhibition-boot:not(.seat-known) .side-actions { display: block !important; visibility: hidden; }
+  html.exhibition-boot:not(.seat-known) #humanfooter { display: none !important; }
+  html.exhibition-boot:not(.seat-known) #specbar { display: block !important; visibility: hidden; }
+  html.exhibition-boot:not(.seat-known) .spec-controls:has(#restart-sim) {
+    grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0;
+  }
+  html.exhibition-boot:not(.seat-known) .spec-controls #specpause { display: block; }
   #world-transition::before {
     content: ""; position: absolute; inset: -35%; z-index: -1;
     opacity: .18; transform: rotate(-8deg);
