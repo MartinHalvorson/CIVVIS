@@ -9095,10 +9095,10 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   drawSoloHud();
   draw(); drawSide(newWorld); drawMini(); drawPlayerHud(); drawUbar(); drawQuickDeals(); drawCaptureChoice();
   refreshTileTip();
-  // That was a complete paint, so the animation loop's clock starts from it:
-  // otherwise animTick paints the same world again in the very same frame, and
-  // every turn costs the map twice.
-  lastIdleDraw = performance.now();
+  // That was a complete paint, so the animation loop's clocks start from it:
+  // otherwise animTick paints the same world (and the chart) again at once, and
+  // every turn costs the map twice. The chart's clock was missed (PR #6124).
+  lastMiniDraw = lastIdleDraw = performance.now();
   drawLaunchBar(); drawEmpire(); refreshOpenTree();
   drawCityScreen();
   if (newWorld) {
