@@ -29,6 +29,15 @@
 # at turn 100 in the run summaries) after 40 science-lane games played with it,
 # and drop what the reading does not support. Not yet seen in a live game.
 #
+# Where the rows come from. Every row below is armed on LIVE evidence: the first 13
+# on the ledger reading above, `hidden-goal-opens-the-future-tree` on the LASERS
+# lane's replays of captured live boards (#6104; the simulator cannot price it, as
+# its seat always sees the Future tree). The SIMULATOR (`science_race`, #6102) has
+# only taken rows out (History) and kept genes out. Its seat makes about 1.3x live's
+# science, so its readings are directions, not live turn counts. On 40 paired seeds
+# no group of the cut's other 183 tags moved the finish turn, and neither did
+# `science-gold-buys-the-library` on 80 (#6125).
+#
 # History.
 # every-pad-holds-its-queue removed 2026-11-28: harness finish -0.2 [-0.9, +0.4], 14 of 40 identical; re-price after the Future-tree fix
 
