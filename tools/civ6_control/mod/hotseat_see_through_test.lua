@@ -78,18 +78,22 @@ local function load(config)
 			IsInPopupQueue = function(self, ctx) return ctx == gameMenu and world.menuQueued end,
 			GetNormalizedMousePos = function() return world.mouseX, world.mouseY end,
 		},
-		Options = { GetAudioOption = function() return 50 end, SetAudioOption = function() end,
-		            GetUserOption = function(group, name)
-		            	assert(group == "Gameplay" and name == "AutoUnitCycle")
-		            	return world.savedCycle
-		            end },
-		UserConfiguration = { IsEdgePanEnabled = function() return world.edgePan end,
-		                      IsAutoUnitCycle = function() return world.cycle end,
-		                      SetValue = function(name, value)
-		                      	assert(name == "AutoUnitCycle")
-		                      	world.cycle = value == 1 or value == true
-		                      	did.cycles[#did.cycles + 1] = tostring(value)
-		                      end },
+		Options = {
+			GetAudioOption = function() return 50 end, SetAudioOption = function() end,
+			GetUserOption = function(group, name)
+				assert(group == "Gameplay" and name == "AutoUnitCycle")
+				return world.savedCycle
+			end,
+		},
+		UserConfiguration = {
+			IsEdgePanEnabled = function() return world.edgePan end,
+			IsAutoUnitCycle = function() return world.cycle end,
+			SetValue = function(name, value)
+				assert(name == "AutoUnitCycle")
+				world.cycle = value == 1 or value == true
+				did.cycles[#did.cycles + 1] = tostring(value)
+			end,
+		},
 		Controls = controls,
 		Mouse = { eLClick = 1 }, MouseEvents = MOUSE, KeyEvents = KEY, Keys = KEYS,
 		InterfaceModeTypes = { SELECTION = 1 },

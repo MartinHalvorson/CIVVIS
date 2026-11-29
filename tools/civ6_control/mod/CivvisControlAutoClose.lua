@@ -1821,8 +1821,8 @@ end
 -- for the seat either way. Without the key the shipped handler stays.
 function CivvisHotseatScreen.passInput()
 	if cfg.Hotseat ~= true or cfg.HotseatCover ~= true or cfg.HotseatSeeThrough ~= true then return false; end
+	if type(OnInputHandler) ~= "function" then return false; end
 	local stock = OnInputHandler;
-	if type(stock) ~= "function" then return false; end
 	ContextPtr:SetInputHandler(function(uiMsg, wParam, lParam)
 		local glass = false;
 		pcall(function() glass = ExposedMembers.CivvisCoverGlass == true; end);

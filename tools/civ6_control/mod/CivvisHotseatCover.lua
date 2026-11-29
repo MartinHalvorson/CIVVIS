@@ -1567,7 +1567,7 @@ end
 function CivvisHotseatCover.glassInput(msg, key, input)
 	local c = CivvisHotseatCover;
 	local g = c.glass;
-	if g == nil or g.opaque then return; end
+	if g == nil or g.opaque or type(MouseEvents) ~= "table" then return; end
 	if msg == MouseEvents.MouseWheel then
 		local wheel = 0;
 		pcall(function() wheel = tonumber(input:GetWheel()) or 0; end);
