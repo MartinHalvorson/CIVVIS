@@ -175,10 +175,11 @@ day that is two to four weeks of a live screen; the before/after on
 that ships.
 
 **How it gets armed.** The tag is added to `deploy/live-force-on.txt` in this
-PR, which is how the repository arms a gene. The live host did not play that
-file on 11-27 (section 4). Since #6108 the file is the host's own list plus
-this tag, so the seat plays it once the operator removes the host's override
-(`~/.civvis-live-force-on`). A live screen
+PR, which is how the repository arms a gene. The live host does not play that
+file today (section 4), so the operator also has to put the tag in the host's
+override (`~/.civvis-live-force-on`, one comma-separated line). Since
+2026-11-28 the host's list is cut and differs by lane, so read a recent
+summary's `forced` before changing it. A live screen
 (`~/.civvis-live-screen-gene`, `docs/LIVE_SCREEN.md`) is the clean A/B; the
 slot was held by `religion-seat-takes-the-faith-beliefs` on 11-27.
 
@@ -212,13 +213,9 @@ the file does not; the two the file holds and the host did not pass are
 supervisor reads `CIVVIS_WITH_FILE`, else a non-empty
 `~/.civvis-live-force-on`, else the repository file
 (`tools/ops/civvis-game-supervisor.sh`), so the host is on a local override.
-`codemap --gene`'s "armed live" therefore said "no" for genes the seat plays
+`codemap --gene`'s "armed live" therefore says "no" for genes the seat plays
 (`threatened-city-buys-its-defender-2`, `watched-capital-keeps-its-defender-gold`,
 `shooters-man-the-capital`, `capital-walls-at-any-ratio`, `befriend-the-strongest`).
-#6108 made the repository file the host's `forced` list (game
-`civvis-t7-20261128T003657Z`) plus eight genes and minus two superseded
-versions, all named in that PR, so removing the host's override changes only
-those.
 
 ## 5. Next, ranked by the evidence (not in this PR)
 
