@@ -354,7 +354,7 @@ check("…no end submitted", queue.endTurnSubmittedTurn == 5, false)
 check("…the units blocker not answered", count("dismissed", is("turn", 5)), 0)
 check("…no production frame yet", count("replan_frame", '"reason":"production"'), 0)
 check("…no founding_hold yet", count("founding_hold"), 0)
-check("…the hold asks the peek pulse for a tick", frames.founding.waiting, true)
+check("…the hold asks the peek pulse for a tick", frames.wakeHeld, true)
 local before = ticks()
 clock = clock + 0.02; uiPeek()
 check("1. the peek pulse ticks the held seat", ticks() - before, 1)
@@ -371,7 +371,7 @@ check("…held under the bound", tonumber(field(hold, "held_ms") or "-1") < fram
 check("…counted the city", field(hold, "cities"), "1")
 check("2. the production frame opens on that tick", count("replan_frame", '"reason":"production"'), 1)
 check("…and no end is asked with it", endsAsked(5), 0)
-check("…the peek wake is off", frames.founding.waiting, false)
+check("…the peek wake is off", frames.wakeHeld, false)
 -- The decider answers frame 1 (the produce row is modelled as the host
 -- queue taking the item once the answer is applied).
 answer(5, 1, { row(0, 50 + 5, "FORTIFY", nil, nil, 1) })
