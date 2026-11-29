@@ -2377,6 +2377,18 @@ counted. `beta/shim.js` seats the visitor for `mode=tomorrow` as it does for
 `mode=play`, and the last section of `web/assets/app_debugger.js` is the
 rest. Nothing in the engine is new.
 
+The person plays the seat: units are moved and given orders, cities and
+research are chosen and the turn is ended by hand, with Auto-play beside them
+in the page's bar (operator 2026-11-29: "edge of tomorrow - player is not
+able to manually move units or any manual moves. everything just from
+autoplay some strat"). From 2026-11-26 the seat had been Auto-play's alone
+("a player's only controls are the auto play stuff and the jump back / wake
+here"), its unit commands, action panel, research and civic prompts put away
+and its actions held back (`civvisSeatHandsOff`, which CIVVIS: Moneyball
+still sets). Only Civilization VI's yield strip stays away (2026-11-27). The
+research box steps around the action panel and the unit bar like the other
+things on the map (`placeLiveControls` in `app.js`).
+
 Operator, 2026-11-25: "2p Duel maps for edge of tomorrow being built out.
 Goal of Edge of Tomorrow is to try to 1v1 beat an AI given a back button
 (which effectively reveals the map)". On the published build the page opens
