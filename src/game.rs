@@ -7774,7 +7774,9 @@ pub struct HostMirror {
     /// `replaces` list. That is the right mechanism and it is under-populated — 22 of
     /// 41 shipped rows carry no successor — but **filling it in is what PR #703 is
     /// blocked on**: the rows are ruleset data, so changing them moves
-    /// `Rules::source_fingerprint` and the Elo ledger rejects new games at bind time.
+    /// `Rules::source_fingerprint`. That value is a pinned test, nothing more: checked
+    /// 2026-11-29 (#6141), nothing in `src/`, `tools/`, `beta/`, `deploy/` or
+    /// `tools/ops/` reads it or refuses a game on it, and #6138 and #6141 moved it.
     ///
     /// ⚠ This set deliberately does NOT go near that. It is per-game reconstruction
     /// state carried beside the board, exactly like the two above, so the fingerprint
