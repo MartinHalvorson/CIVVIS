@@ -608,6 +608,79 @@ assert(agent:find("local function operate(unit, hash, params)\n\tif hash == nil 
 assert(agent:find("local function commandUnit(unit, hash, loose)\n\tif hash == nil then return false; end\n"
 	.. "\tif CivvisSeat.diagHolds ~= nil and CivvisSeat.diagHolds(unit) then return false; end", 1, true))
 
+-- 6e. The diagnostic defeat (`HotseatDiagLoseSeat`, `HotseatDiagLoseTurn`: a
+--     check game's own config, set by no launcher of a person's game). The
+--     named CIVVIS seat, first thing in its listed turn and only while it holds
+--     no city, deletes every unit it has (UnitPanel.lua:2735/:2757), once. ------
+do
+	local CIVVIS = { Hotseat = true, HotseatSeat = 2, CivvisDecides = true,
+		HotseatSeats = { 1, 2, 3, 4, 5 }, HotseatHumanSeats = { 0 }, HotseatStubSeats = { 0 } }
+	local function loseWorld(cfgExtra, turn, cities)
+		local c = {}
+		for k, v in pairs(CIVVIS) do c[k] = v end
+		for k, v in pairs(cfgExtra or {}) do c[k] = v end
+		local w = world(c, { turn = turn or 1 })
+		w.deletes = {}
+		w.env.UnitCommandTypes = { DELETE = "cmd:delete" }
+		w.env.UnitManager.CanStartCommand = function(unit, hash, test)
+			return hash == "cmd:delete" and test == true and not unit.keep
+		end
+		-- Asynchronous, as the engine's is: the unit is gone on a later frame.
+		w.env.UnitManager.RequestCommand = function(unit, hash)
+			assert(hash == "cmd:delete")
+			w.deletes[#w.deletes + 1] = unit.id
+		end
+		w.player = { GetCities = function() return { GetCount = function() return cities or 0 end } end }
+		w.unit({ id = 1, kind = "UNIT_SETTLER", x = 4, y = 4 })
+		w.unit({ id = 2, kind = "UNIT_WARRIOR", x = 4, y = 5 })
+		return w
+	end
+	local w = loseWorld({ HotseatDiagLoseSeat = 2 }, 1)
+	assert(w.seat.diagLose(w.player, 2, 1) == true, "the named seat gives up on its turn 1")
+	assert(#w.deletes == 2 and w.deletes[1] == 1 and w.deletes[2] == 2, "every unit it has is deleted")
+	local r = w.kinds("diag_lose_seat")[1]
+	assert(r and r.seat == 2 and r.turn == 1 and r.cities == 0 and #r.deleted == 2 and #r.refused == 0,
+		"one record says what went")
+	assert(w.seat.diagLose(w.player, 2, 1) == false and #w.deletes == 2 and #w.kinds("diag_lose_seat") == 1,
+		"once a game")
+	assert(w.seat.diagLose(w.player, 2, 2) == false and #w.deletes == 2, "and never again on a later turn")
+	-- A unit the engine will not delete is named, not forced.
+	local k = loseWorld({ HotseatDiagLoseSeat = 2 }, 1)
+	k.units[2].keep = true
+	assert(k.seat.diagLose(k.player, 2, 1) == true and #k.deletes == 1)
+	local kr = k.kinds("diag_lose_seat")[1]
+	assert(#kr.deleted == 1 and #kr.refused == 1 and kr.refused[1] == 2, "the refused unit is named")
+	-- `HotseatDiagLoseTurn` moves it; any other turn does nothing.
+	local t = loseWorld({ HotseatDiagLoseSeat = 2, HotseatDiagLoseTurn = 3 }, 1)
+	assert(t.seat.diagLose(t.player, 2, 1) == false and #t.deletes == 0 and #t.events == 0, "not its turn")
+	assert(t.seat.diagLose(t.player, 2, 3) == true and #t.deletes == 2, "its listed turn")
+	-- A seat that holds a city is not made to lose units it would survive.
+	local city = loseWorld({ HotseatDiagLoseSeat = 2 }, 1, 1)
+	assert(city.seat.diagLose(city.player, 2, 1) == false and #city.deletes == 0)
+	local cr = city.kinds("diag_lose_seat")[1]
+	assert(cr and cr.cities == 1 and #cr.deleted == 0, "a seat with a city says so and keeps its units")
+	-- Without the key, another seat's context, another local player, the
+	-- stand-in or a single-player run: nothing at all.
+	for label, case in pairs({
+		no_key = { {}, 2 },
+		other_context = { { HotseatDiagLoseSeat = 3 }, 2 },
+		other_player = { { HotseatDiagLoseSeat = 2 }, 3 },
+		stand_in = { { HotseatDiagLoseSeat = 2, CivvisDecides = false }, 2 },
+		single_player = { { HotseatDiagLoseSeat = 2, Hotseat = false }, 2 },
+	}) do
+		local n = loseWorld(case[1], 1)
+		assert(n.seat.diagLose(n.player, case[2], 1) == false, label)
+		assert(#n.deletes == 0 and #n.events == 0, label .. ": nothing deleted, nothing said")
+		n.clean()
+	end
+	w.clean(); k.clean(); t.clean(); city.clean()
+end
+-- It runs first in a CIVVIS seat's turn, before anything is read or exported.
+assert(agent:find("local function beginTurn(player, pid, turn)\n"
+	.. "\t-- A check game's seat that loses on purpose (`CivvisSeat.diagLose`).\n"
+	.. "\tif cfg.HotseatDiagLoseSeat ~= nil then pcall(CivvisSeat.diagLose, player, pid, turn); end\n", 1, true),
+	"beginTurn asks the diagnostic first")
+
 -- 6c. The seat gate: the stand-in waits for the GAME's pause to lift, not only
 --     its own seat's (UnitPanel.lua:2843-2858 waits the same way); a CIVVIS
 --     seat's gate is as it was. ----------------------------------------------------

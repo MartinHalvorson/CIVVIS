@@ -49,7 +49,11 @@ impl AdvancedAi {
     /// the Spy trainer leaves that city's queue alone. `false` with the gene
     /// off.
     pub(super) fn launch_pad_holds_city(&self, g: &Game, pid: usize, cid: u32) -> bool {
-        self.launch_pad_holds_its_queue && Self::unfinished_launch_pad_site(g, pid) == Some(cid)
+        (self.launch_pad_holds_its_queue && Self::unfinished_launch_pad_site(g, pid) == Some(cid))
+            // `every-pad-holds-its-queue`: the cities of the later pads it
+            // holds as well. `false` with that gene off. See
+            // `advanced/every_pad_holds_its_queue.rs`.
+            || self.every_pad_holds_city(g, pid, cid)
     }
 
     /// The first pad's city and its item: the Spaceport in the city's queue,

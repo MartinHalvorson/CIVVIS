@@ -264,24 +264,53 @@ impl AdvancedAi {
         } else {
             // Both forms boost the same flight. Consult legality separately:
             // a live host may offer only one of them in a particular city.
+            //
+            // The Lagrange station spends Aluminum the moment it starts
+            // (`DLC/Expansion2/Data/Expansion2_Projects.xml:78`,
+            // `Project_ResourceCosts`: `PROJECT_ORBITAL_LASER`,
+            // `RESOURCE_ALUMINUM`, `StartProductionCost="30"`; 15 at Online),
+            // and the stockpile holds less than two of them. The host offers
+            // it to every pad city while the stock covers one and refuses the
+            // second start, so a second city sent the same order keeps its
+            // old queue for a turn: live Deity civvis-t7-20261125T052420Z
+            // t196 ordered it in all three pad cities, Akhetaten took it,
+            // Nekhen answered `producing=UNIT_MISSILE_CRUISER` and Ra-Kedet
+            // stood empty; both took the Terrestrial station a turn later.
+            // The model carries no price for it, so only a host menu's offer
+            // is rationed: one new Lagrange station a turn, the Terrestrial
+            // one for every other pad that may build it.
+            let mut lagrange_started = false;
             for city in cities {
-                let best = LASERS
+                let head = g.cities[&city].queue.first().cloned();
+                let mut offered: Vec<Item> = LASERS
                     .into_iter()
                     .map(|project| Item::Project {
                         project: Name::new(project),
                     })
                     .filter(|item| g.can_produce(pid, city, item))
-                    .min_by(|a, b| {
-                        Self::science_endgame_turns(g, pid, city, a)
-                            .total_cmp(&Self::science_endgame_turns(g, pid, city, b))
-                            .then_with(|| {
-                                (g.cities[&city].queue.first() == Some(b))
-                                    .cmp(&(g.cities[&city].queue.first() == Some(a)))
-                            })
-                    });
+                    .collect();
+                let lagrange = Item::Project {
+                    project: Name::new(LASERS[0]),
+                };
+                if lagrange_started
+                    && offered.len() > 1
+                    && head.as_ref() != Some(&lagrange)
+                    && g.host_production_turns(city, &lagrange).is_some()
+                {
+                    offered.retain(|item| *item != lagrange);
+                }
+                let best = offered.into_iter().min_by(|a, b| {
+                    Self::science_endgame_turns(g, pid, city, a)
+                        .total_cmp(&Self::science_endgame_turns(g, pid, city, b))
+                        .then_with(|| (head.as_ref() == Some(b)).cmp(&(head.as_ref() == Some(a))))
+                });
                 if let Some(item) = best {
-                    if g.cities[&city].queue.first() != Some(&item) {
-                        let _ = g.apply(pid, &Action::Produce { city, item });
+                    if head.as_ref() != Some(&item) {
+                        let starts_lagrange = item == lagrange;
+                        if g.apply(pid, &Action::Produce { city, item }).is_ok() && starts_lagrange
+                        {
+                            lagrange_started = true;
+                        }
                     }
                 }
             }

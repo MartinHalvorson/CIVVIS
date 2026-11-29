@@ -77,6 +77,28 @@ game whose summary does not say is in neither reading. The record is the
 stock reading at the top level and the diplo-off one under `off`, the same
 fields in both.
 
+**The agents in Civilization VI** (operator 2026-11-28: "we should also have
+data on the player strategies playing firaxis civ 6. please fill that out
+too"). The benchmark is those agents playing Civilization VI, so each one that
+played has a rating measured there as well, beside the simulator's. An agent's
+games are the ones its lane played (`TWINS` again: the Religion lane's games
+are HolyRoller's), in the same window as the levels' rating now. Each is a
+table of the agent and five Firaxis AIs at the game's level, the level at the
+rating the benchmark gives it now, on the model above: the agent wins with
+probability `s / (s + 5 * 10^(r / 400))`. Its rating is where its expected
+wins equal its wins, with the imaginary pair against the average AI it met
+(`fit_person`, the fit a person's games get: a benchmark game is that table
+with five rivals of one rating). Its margin is the fit's own and the levels'
+margins, in quadrature.
+
+What it says and what it does not: the levels were placed by reading every
+lane's agent at its simulator rating, so the agents' ratings in Civilization
+VI average out near their simulator ratings by construction. What is measured
+is how far each agent stands from the others there: one that wins more of its
+games against the same levels than its simulator rating foretold stands above
+it, and one that wins fewer stands below. An agent whose lane played no
+benchmark game in the window has no figure.
+
 **People** (operator 2026-11-27: "start posting elo on the website. use the
 name dev for me"). A person who plays the agents in Civilization VI itself,
 hot seat (`tools/civ6_hotseat.py --duel --name dev`), is rated on the same
@@ -318,7 +340,10 @@ def people_games(source: pathlib.Path, text: str | None = None) -> list[dict] | 
 def fit_person(tables: list[tuple[list[float], float, bool]]) -> dict | None:
     """One person's rating from their games, each `(the agents' elos, the
     agents' margin, won)`: the rating at which their expected wins equal
-    their wins, with the imaginary pair against the average agent met."""
+    their wins, with the imaginary pair against the average agent met. It is
+    the fit of any one seat against rivals of known rating, and an agent's
+    benchmark games in Civilization VI are fitted by it too (`seats`), the
+    rivals five AIs at the level's rating."""
     if not tables:
         return None
     met = [a for rivals, _, _ in tables for a in rivals]
@@ -392,8 +417,37 @@ def rated(games: list[dict], points: list[dict]) -> dict[int, list[tuple[float, 
     return out
 
 
-def firaxis(games: list[dict], points: list[dict]) -> dict | None:
-    """The Firaxis levels: rated now, and a point a day."""
+def seats(games: list[dict], levels: list[dict], names: dict[str, dict[str, str]] | None = None) -> list[dict]:
+    """Our agents rated in Civilization VI itself, strongest first: each
+    agent from the benchmark games its lane played (`games`, the window the
+    levels are rated over), every game a table of the agent and `RIVALS` AIs
+    at the level's rating now (`levels`, as `firaxis` rated them). `levels`
+    under each agent is its record level by level, `[level, games, wins]`,
+    the highest first. A game at a level with no rating is left out, and so
+    is an agent with no game left."""
+    now = {level["level"]: level["now"] for level in levels if level.get("now")}
+    tables: dict[str, list] = {}
+    record: dict[str, dict[int, list[int]]] = {}
+    for game in games:
+        met = now.get(game["level"])
+        if not met:
+            continue
+        tables.setdefault(game["twin"], []).append(([float(met["elo"])] * RIVALS, float(met["margin"] or 0), game["won"]))
+        tally = record.setdefault(game["twin"], {}).setdefault(game["level"], [0, 0])
+        tally[0] += 1
+        tally[1] += 1 if game["won"] else 0
+    out = []
+    for key, mine in tables.items():
+        shown = (names or {}).get(key, {"name": key, "tilt": ""})
+        out.append({"id": key, "name": shown["name"], "tilt": shown["tilt"], "now": fit_person(mine),
+                    "levels": [[level, *record[key][level]] for level in sorted(record[key], reverse=True)]})
+    return sorted(out, key=lambda agent: (-agent["now"]["elo"], agent["id"]))
+
+
+def firaxis(games: list[dict], points: list[dict], names: dict[str, dict[str, str]] | None = None) -> dict | None:
+    """The Firaxis levels: rated now, and a point a day. And our agents rated
+    against them (`seats`), each from its own games of the window, named from
+    the roster (`names`)."""
     if not games or not points:
         return None
     to = games[-1]["at"]
@@ -441,6 +495,7 @@ def firaxis(games: list[dict], points: list[dict]) -> dict | None:
         "all_games": len(games),
         "rivals": RIVALS,
         "levels": levels,
+        "agents": seats([g for g in games if to - window < g["at"] <= to], levels, names),
         "twins": TWINS | {"": ADAPTIVE},
     }
 
@@ -489,14 +544,15 @@ def reading(source: pathlib.Path, points: list[dict], published: pathlib.Path, g
     """One reading of every figure: the agents of one fit's history, its
     simulator ladder, the Firaxis levels from the benchmark games played
     the same way (`games`, already split; `None` when the ledger could not be
-    read), and the people from their games played that way (`played`)."""
+    read) with the agents rated in those games, and the people from their
+    games played that way (`played`)."""
     return {
         "people": people(played or [], points),
         "strategies": ranks.strategies(source, published),
         "agents": agents(source, points),
         "simulator": simulator(points),
         "fits": len(points),
-        "firaxis": firaxis(games, points) if games is not None else None,
+        "firaxis": firaxis(games, points, ranks.roster(source)) if games is not None else None,
     }
 
 

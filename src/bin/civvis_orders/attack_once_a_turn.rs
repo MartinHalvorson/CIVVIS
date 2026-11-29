@@ -1,0 +1,113 @@
+//! `attack-goes-once-a-turn`: a melee ATTACK the seat sent in one frame of a
+//! host turn is not sent again, for the same unit at the same plot, in a later
+//! frame of that turn.
+//!
+//! A melee ATTACK goes to the host as a move with the attack modifier (the
+//! stock UI's own request: `Base/Assets/UI/Civ6Common.lua`:152
+//! `tParameters[UnitOperationTypes.PARAM_MODIFIERS] =
+//! UnitOperationMoveModifiers.ATTACK +
+//! UnitOperationMoveModifiers.MOVE_IGNORE_UNEXPLORED_DESTINATION;`, then :163
+//! `UnitManager.RequestOperation(kUnit, UnitOperationTypes.MOVE_TO,
+//! tParameters);`). Every strike the mod issues opens the turn's next frame
+//! (`CivvisFrames.why`, `strikes > 0`), and that frame's board is read before
+//! the fight has resolved: the attacker still stands `operation` or `awake`
+//! with its movement and `attacks_remaining` 1, the target unharmed. The
+//! decider re-derives the same ATTACK from that board, which is again a
+//! strike, which opens another frame, up to the frame cap.
+//!
+//! **Why (every CIVVIS hotseat seat-game in `~/civvis-civ6-runs/hotseat/`,
+//! 2026-11-28; `findings/orders-audit.md`, family 1).** Of 390 (turn, attacker,
+//! target) ATTACKs, 224 were sent in two to five frames of their turn. Not one
+//! of those re-sends produced a second fight or the only fight: a group has
+//! one recorded `combat` at most (176 one, 48 none), the first send was never
+//! refused at issue, and where a fight was recorded it came after the last
+//! send in 146 of 175 groups, the first request's fight arriving after the
+//! decider's frames. The re-sends were refused (`move_refused
+//! can_start=false`, `order_refused ATTACK`) or did nothing, and were graded
+//! `attacker_unproven`: 132 of the 164 failed ATTACK verdicts, which the
+//! refusal memory counts toward withholding that ATTACK for ten turns. 187 of
+//! the 787 strike frames were opened only by re-sent ATTACKs, 161 of them with
+//! no revealed ground to open them otherwise: frames the person waits through.
+//! Current main, `open3-fortify` seat p2 turn 27: Warrior 393218 sent `ATTACK
+//! (59,13)` in frames 0, 1 and 2 (`decisions.jsonl`:52-54), stood `operation`
+//! with its whole movement on both later boards, both re-sends refused.
+//!
+//! One attack a turn is the rule (`Base/Assets/Gameplay/Data/
+//! GlobalParameters.xml`:184 `<Replace Name="COMBAT_MAX_NUM_ATTACKS"
+//! Value="1" />`); a second comes only from a promotion's
+//! `MODIFIER_UNIT_ADJUST_NUM_ATTACKS` (`UnitPromotions.xml`:1084-1085
+//! `ELITE_GUARD_ADDITIONAL_ATTACK`).
+//!
+//! **The rule.** Each frame after the first, after every other filter, an
+//! ATTACK whose unit and target plot an earlier frame of the same host turn
+//! already sent is dropped, unless the frame's board shows that unit with more
+//! than one attack left (`attacks_remaining`); the reply names it
+//! (`attack_sent_this_turn=`). A different target, another unit at the same
+//! target, a RANGE_ATTACK and every other order are left alone. The memory
+//! keeps the frame of each first send, so a frame the mod asks twice is not
+//! taken for a later one. A new host turn starts the memory again. Off,
+//! nothing is read or kept.
+
+use super::*;
+
+/// What a sent ATTACK is remembered by: the host unit and the plot it struck.
+type StrikeKey = (i64, (i32, i32));
+
+/// The key `order` is remembered by, or `None` for an order this rule
+/// leaves alone.
+fn strike_key(order: &Order) -> Option<StrikeKey> {
+    if order.kind != "unit" || order.verb.as_deref() != Some("ATTACK") {
+        return None;
+    }
+    Some((order.subject?, order.pos?))
+}
+
+/// The ATTACKs sent so far in one host turn, each with the frame that first
+/// sent it.
+#[derive(Default)]
+pub(super) struct Attacks {
+    turn: Option<u32>,
+    sent: std::collections::BTreeMap<StrikeKey, u32>,
+}
+
+impl Attacks {
+    /// Drop from `orders` every ATTACK that an earlier frame of host turn
+    /// `turn` already sent for the same unit at the same plot, unless
+    /// `attacks_left` says that unit has more than one attack left; then
+    /// remember the ATTACKs this frame sends. Returns one `unit@x,y` per
+    /// dropped order.
+    pub(super) fn keep_once(
+        &mut self,
+        orders: &mut Vec<Order>,
+        turn: u32,
+        frame: u32,
+        attacks_left: impl Fn(i64) -> Option<i32>,
+    ) -> Vec<String> {
+        if self.turn != Some(turn) {
+            self.turn = Some(turn);
+            self.sent.clear();
+        }
+        let sent = &self.sent;
+        let mut dropped = Vec::new();
+        orders.retain(|order| match strike_key(order) {
+            Some((unit, (x, y)))
+                if sent
+                    .get(&(unit, (x, y)))
+                    .is_some_and(|first| *first < frame)
+                    && !attacks_left(unit).is_some_and(|left| left > 1) =>
+            {
+                dropped.push(format!("{unit}@{x},{y}"));
+                false
+            }
+            _ => true,
+        });
+        for key in orders.iter().filter_map(strike_key) {
+            self.sent.entry(key).or_insert(frame);
+        }
+        dropped
+    }
+}
+
+#[cfg(test)]
+#[path = "attack_once_a_turn/tests.rs"]
+mod tests;
