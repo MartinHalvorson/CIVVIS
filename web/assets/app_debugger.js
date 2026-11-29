@@ -8945,6 +8945,7 @@ function strangePaint(time) {
 }
 
 if (STRANGE_PANE) {
+  document.documentElement.classList.add("strange-pane");
   // Doctor Strange's time running: the turn this world is shown is drawn on
   // a canvas nobody sees (`strangeDrawBack`, said by the host with the
   // turn), and put on its map when the host says every world has drawn it
@@ -8974,7 +8975,6 @@ if (STRANGE_PANE) {
       cx.restore();
     };
   }
-  document.documentElement.classList.add("strange-pane");
   const style = document.createElement("style");
   style.id = "strange-pane-style";
   style.textContent = STRANGE_PANE_STYLE;
