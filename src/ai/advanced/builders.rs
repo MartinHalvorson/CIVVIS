@@ -138,6 +138,10 @@ impl AdvancedAi {
             // civic's Inspiration counts. Zero with the gene off. See
             // `advanced/culture_road_triggers.rs`.
             + self.culture_road_builder_premium(g, pos, improvement)
+            // `science-road-builds-its-eurekas`: the improvement a near road
+            // technology's Eureka counts. Zero with the gene off. See
+            // `advanced/science_road_builds.rs`.
+            + self.science_road_builder_premium(g, pos, improvement)
     }
 
     /// How far this own city remains from the output that lets it construct
