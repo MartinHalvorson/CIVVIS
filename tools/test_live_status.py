@@ -316,6 +316,37 @@ class GeneBacklog(unittest.TestCase):
         self.assertEqual(out["played"]["vs_force_file"], {"only_in_game": ["gamma"], "only_in_file": ["alpha", "beta"]})
         self.assertEqual(out["opt_in_not_armed"], 1)  # beta is not armed once the game says so
 
+    def test_a_lane_file_is_counted_beside_the_force_file(self):
+        ledger = {"rules": {"deployment_genome": ["alpha"]}}
+        out = live_status.gene_backlog(REGISTRY, ledger, "beta\n", None,
+                                       {"science": "# a note\nbeta\ngamma  # why\nalpha\nnope\n"})
+        self.assertEqual(out["lane_force"], {"science": {"tags": 4, "in_force_file": 1,
+                                                         "already_default_on": 1, "unknown": ["nope"]}})
+        self.assertNotIn("lane_force", self.backlog(), "no lane files, no key")
+        self.assertEqual(out["force_file"], self.backlog("beta\n")["force_file"], "the force file's counts stand")
+
+    def test_the_gene_section_prints_the_lane_file_and_what_a_game_took_from_it(self):
+        with tempfile.TemporaryDirectory() as root:
+            path, runs = Path(root) / "results.jsonl", Path(root) / "runs"
+            rows = [run("civvis-t8-20261128T000000Z", "rival_victory", utc="2026-11-28T03:00:00Z",
+                        victory="VICTORY_TECHNOLOGY", target="science")]
+            path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+            (runs / rows[0]["tag"]).mkdir(parents=True)
+            (runs / rows[0]["tag"] / "summary.json").write_text(json.dumps({
+                "forced": ["beta"], "lane_forced": ["gamma", "research-tier-premium"],
+                "victory_target": "science", "genome_treatments": {"forced": ["beta", "gamma"]}}))
+            buffer = io.StringIO()
+            with contextlib.redirect_stdout(buffer):
+                live_status.main(["--ledger", str(path), "--since", "all", "--runs", str(runs)])
+        said = buffer.getvalue()
+        import lane_force  # noqa: PLC0415 - the lane files' reader, beside this test
+
+        listed = len(lane_force.read("science"))
+        self.assertIn(f"  deploy/lane-force-on/science.txt: {listed} tags for a seat assigned the science lane, "
+                      "on top of the force-on list; ", said)
+        self.assertIn("1 tags forced at launch + 2 from deploy/lane-force-on/science.txt (2 of them not already on)",
+                      said)
+
     def test_played_genome_skips_summaries_without_the_lists(self):
         with tempfile.TemporaryDirectory() as root:
             runs = Path(root)
@@ -660,6 +691,13 @@ class Outputs(unittest.TestCase):
         self.assertGreater(out["registry_rows"], 100)
         self.assertGreater(out["default_on"], 0)
         self.assertEqual(out["force_file"]["unknown"], [])
+        out = live_status.gene_backlog(live_status.GENES_RS.read_text(encoding="utf-8"),
+                                       json.loads(live_status.GENE_LEDGER.read_text(encoding="utf-8")),
+                                       live_status.FORCE_FILE.read_text(encoding="utf-8"), None,
+                                       {"science": live_status.LANE_FORCE_DIR.joinpath("science.txt")
+                                        .read_text(encoding="utf-8")})
+        self.assertGreater(out["lane_force"]["science"]["tags"], 0)
+        self.assertEqual(out["lane_force"]["science"]["unknown"], [])
 
 
 if __name__ == "__main__":
