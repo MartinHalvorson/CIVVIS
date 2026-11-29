@@ -193,7 +193,7 @@ class Copies(unittest.TestCase):
         # gold, and firaxis red in the elo table. faint"), with a key.
         for kind, ink in (("agent", "var(--gold) 8%"), ("level", "#e5534b 10%"), ("person", "var(--accent) 11%")):
             self.assertIn(f".elo-table tbody tr.is-{kind} {{ --elo-ink: color-mix(in srgb, {ink}, transparent); }}", RULES)
-        self.assertIn(".elo-table tbody tr { height: 28px; background: var(--elo-ink, transparent); }", RULES)
+        self.assertIn(".elo-table tbody tr { height: 34px; background: var(--elo-ink, transparent); }", RULES)
         self.assertIn('<p class="elo-kinds"><span class="elo-kind is-agent">CIVVIS AI</span>'
                       '<span class="elo-kind is-level">Classic Firaxis AI</span><span class="elo-kind is-person">Dev</span></p>', MARKUP)
         # The player's name stays at the card's edge while the columns
@@ -282,7 +282,8 @@ class Drawn(unittest.TestCase):
 
     READ = """(() => { const table = document.querySelector('.elo-table');
       const rows = [...table.querySelectorAll('tbody tr')];
-      const text = row => [...row.children].map(cell => cell.firstChild ? cell.firstChild.textContent : '');
+      const text = row => [...row.children].map(cell => { const at = cell.querySelector('.elo-box') || cell;
+        return at.firstChild ? at.firstChild.textContent : ''; });
       const span = node => { const r = node.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; };
       const heads = [...table.querySelectorAll('thead tr')];
       const over = text => [...heads[0].children].find(cell => cell.textContent === text);
@@ -490,6 +491,36 @@ class Drawn(unittest.TestCase):
                           "Lv 6 Emperor", "Mods"])
         self.assertEqual([row[4] for row in again["rows"]][:5], ["1500", "1402", "1250", "1210", "978"])
         self.assertEqual(again["rows"][0][6], "1920")
+        self.assertEqual(self.dev.console, [])
+
+    def test_each_figure_stands_in_a_box_of_its_own(self):
+        # Operator 2026-11-29: "box in the number. like the other boxes, more
+        # readable". Every figure column's cell holds one box, a tile apart
+        # from its neighbours and from the rows over and under it, as the
+        # benchmark's win rates are; a figure's tile is filled, a cell with no
+        # figure an empty outline; its margin of error inside it.
+        self.drawn("home")
+        boxes = self.dev.evaluate("""[...document.querySelectorAll('.elo-table tbody tr')].map(row =>
+          [...row.querySelectorAll('td[data-elo-side]')].map(cell => {
+            const box = cell.querySelectorAll('.elo-box'), r = cell.getBoundingClientRect();
+            const b = box.length ? box[0].getBoundingClientRect() : r, style = box.length ? getComputedStyle(box[0]) : null;
+            return {count: box.length, value: cell.classList.contains('is-value'), inset: [b.left - r.left, r.right - b.right, b.top - r.top, r.bottom - b.bottom],
+              fill: style && style.backgroundColor, edge: style && style.boxShadow, round: style && style.borderTopLeftRadius,
+              margin: !!cell.querySelector('.elo-box small'), small: cell.querySelectorAll('small').length};
+          }))""")
+        cells = [cell for row in boxes for cell in row]
+        self.assertEqual(len(cells), 10 * 14)
+        for cell in cells:
+            self.assertEqual(cell["count"], 1, cell)
+            self.assertTrue(all(side >= 2 for side in cell["inset"]), cell)
+            self.assertEqual(cell["round"], "4px", cell)
+            self.assertEqual(cell["small"], int(cell["margin"]), cell)
+            if cell["value"]:
+                self.assertNotIn(cell["fill"], ("rgba(0, 0, 0, 0)", "transparent"), cell)
+            else:
+                self.assertEqual(cell["fill"], "rgba(0, 0, 0, 0)", cell)
+                self.assertIn("inset", cell["edge"], cell)
+        self.assertTrue(any(cell["margin"] for cell in cells))
         self.assertEqual(self.dev.console, [])
 
     def test_pointing_at_a_row_lights_it_from_end_to_end(self):
