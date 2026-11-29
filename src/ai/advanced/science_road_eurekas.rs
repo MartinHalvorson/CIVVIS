@@ -319,8 +319,8 @@ impl AdvancedAi {
 
     /// Part 1: the technology to research instead of `pick` on the beeline
     /// toward `goal`, or `pick` itself. Only the Rocketry beeline of an active
-    /// seat is touched; `fixed` is a pick the beeline did not choose (the
-    /// milestone or a named production step), which stands.
+    /// seat is touched. The caller leaves out a pick the beeline did not
+    /// choose (the milestone or a named production step), which stands.
     pub(super) fn science_road_tech_step(
         &self,
         g: &Game,
@@ -328,13 +328,12 @@ impl AdvancedAi {
         available: &[Name],
         goal_pick: Option<Name>,
         forced_goal: Option<&str>,
-        fixed: bool,
         strategy: GrandStrategy,
     ) -> Option<Name> {
         let (Some(pick), Some(goal)) = (goal_pick, forced_goal) else {
             return goal_pick;
         };
-        if fixed || goal != SCIENCE_ROAD_GOAL || !self.science_road_active(g, pid) {
+        if goal != SCIENCE_ROAD_GOAL || !self.science_road_active(g, pid) {
             return goal_pick;
         }
         Some(

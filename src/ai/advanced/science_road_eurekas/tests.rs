@@ -107,7 +107,6 @@ fn step(ai: &AdvancedAi, g: &Game, pick: &str) -> Option<Name> {
         &available,
         Some(Name::new(pick)),
         Some(SCIENCE_ROAD_GOAL),
-        false,
         GrandStrategy::Science,
     )
 }
@@ -280,7 +279,7 @@ fn the_scope_is_an_active_science_seat_before_rocketry() {
         );
     }
     ai.victory_target = Some(VictoryTarget::Science);
-    // Another forced goal, or a fixed pick, is left alone.
+    // Another forced goal is left alone.
     let available = g.available_techs(0);
     assert_eq!(
         ai.science_road_tech_step(
@@ -289,19 +288,6 @@ fn the_scope_is_an_active_science_seat_before_rocketry() {
             &available,
             Some(name!("scientific_theory")),
             Some("chemistry"),
-            false,
-            GrandStrategy::Science,
-        ),
-        Some(name!("scientific_theory"))
-    );
-    assert_eq!(
-        ai.science_road_tech_step(
-            &g,
-            0,
-            &available,
-            Some(name!("scientific_theory")),
-            Some(SCIENCE_ROAD_GOAL),
-            true,
             GrandStrategy::Science,
         ),
         Some(name!("scientific_theory"))
@@ -333,7 +319,7 @@ fn the_research_turn_takes_another_road_step_while_the_enlightenment_lands() {
     };
     let run = |on: bool| {
         let mut g = enlightenment_board(2_000.0);
-        let mut ai = science_ai(on);
+        let ai = science_ai(on);
         ai.advanced_research(&mut g, 0, &plan);
         (g.players[0].research.clone(), lines(&ai))
     };

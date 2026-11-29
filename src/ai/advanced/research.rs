@@ -979,15 +979,18 @@ impl AdvancedAi {
             // `science-road-earns-its-eurekas`: on a Science seat's Rocketry
             // beeline a step whose Eureka is visibly coming waits for it. See
             // `advanced/science_road_eurekas.rs`.
-            let goal_pick = self.science_road_tech_step(
-                g,
-                pid,
-                &available,
-                goal_pick,
-                forced_goal,
-                science_milestone_pick.or(production_step_pick).is_some(),
-                plan.strategy,
-            );
+            let goal_pick = if science_milestone_pick.or(production_step_pick).is_some() {
+                goal_pick
+            } else {
+                self.science_road_tech_step(
+                    g,
+                    pid,
+                    &available,
+                    goal_pick,
+                    forced_goal,
+                    plan.strategy,
+                )
+            };
             if let (Some(goal), Some(pick)) = (
                 chemistry_goal.filter(|goal| forced_goal == Some(*goal)),
                 goal_pick.as_ref(),

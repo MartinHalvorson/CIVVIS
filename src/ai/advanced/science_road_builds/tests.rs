@@ -42,13 +42,7 @@ fn mine_board(mines: usize, charges: i32) -> (Game, Pos) {
     let owned: Vec<Pos> = g
         .player_city_ids(0)
         .into_iter()
-        .flat_map(|cid| {
-            g.cities[&cid]
-                .owned_tiles
-                .iter()
-                .copied()
-                .collect::<Vec<_>>()
-        })
+        .flat_map(|cid| g.cities[&cid].owned_tiles.to_vec())
         .filter(|pos| g.city_at(*pos).is_none())
         .collect();
     let mut hills = owned.into_iter().filter(|pos| {
