@@ -1780,6 +1780,40 @@ hudPaceHeldOpen = function () {
   return !!document.activeElement?.matches?.("[data-hud-pace], [data-hud-fog]");
 };
 
+// ---- A road's last priced estimate holds for a few turns
+//
+// The tracker stands the road somebody is estimated to finish first on top,
+// and a road must be clearly sooner to pass the one above it
+// (`rankVictoryTracksBySoonest`, operator 2026-11-09). But a road the
+// planner prices on one turn and not the next counted as unknown on the
+// second, and an unknown road gives way to every priced one: on the
+// exhibition Score went from third to last and back on turns 81, 82, 84 and
+// 85, the whole column jumping 68px each time (watched 2026-11-29, PR
+// #6151). A road that was priced keeps its last estimate, less the turns
+// since, for `VICTORY_ESTIMATE_HOLD_TURNS`; one unpriced for longer goes back
+// to unknown as before, and a road newly priced moves up at once as before.
+// Only the ranking reads this (`victoryRoadTurns`).
+const VICTORY_ESTIMATE_HOLD_TURNS = 3;
+{
+  const estimate = victoryRoadTurns;
+  const held = new Map();
+  let world = null;
+  victoryRoadTurns = function (player, road) {
+    const turns = estimate(player, road);
+    if (state?.seed !== world) { world = state?.seed; held.clear(); }
+    const at = `${player?.id}|${road}`, turn = state?.turn ?? 0;
+    if (Number.isFinite(turns)) {
+      held.set(at, {turns, turn});
+      return turns;
+    }
+    const last = held.get(at);
+    const since = last ? turn - last.turn : Infinity;
+    if (since >= 0 && since <= VICTORY_ESTIMATE_HOLD_TURNS) return Math.max(0, last.turns - since);
+    held.delete(at);
+    return turns;
+  };
+}
+
 // ---- The exhibition's stage appears once its first world is in place
 //
 // index.html holds the exhibition's stage unseen (`exhibition-boot`, PR

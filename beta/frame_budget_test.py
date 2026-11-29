@@ -47,6 +47,7 @@ BIAS = "// ---- The standings' identity bias is read once per band, not once per
 TAILS = "// ---- A movement tail reuses its colours' gradient instead of making two a frame"
 GAUGE = "// ---- The turn gauge steps when turns come faster than it can glide"
 LOOKUPS = "// ---- Two per-turn questions answered from what the turn already has"
+ROADS = "// ---- A road's last priced estimate holds for a few turns"
 REVEAL = "// ---- The exhibition's stage appears once its first world is in place"
 AFTER = "// ---- A finished move is let go of, drawn or not"
 
@@ -529,7 +530,7 @@ class TurnLookups(unittest.TestCase):
     """
 
     def run_lookups(self, steps: str):
-        return node(self.STAND_IN + cut("app_setup.js", LOOKUPS, REVEAL) + "\n" + steps)
+        return node(self.STAND_IN + cut("app_setup.js", LOOKUPS, ROADS) + "\n" + steps)
 
     def test_the_civilizations_are_the_same_answer(self):
         out = self.run_lookups(
@@ -570,6 +571,38 @@ class TurnLookups(unittest.TestCase):
         # The same thresholds the fitter uses, so it finds the band already set.
         self.assertIn('if (root.id === "side") return width < 330 ? "compact" : width >= 370 ? "roomy" : "standard";',
                       (ASSETS / "app.js").read_text(encoding="utf-8"))
+
+
+@unittest.skipUnless(shutil.which("node"), "needs node to run the page's code")
+class RoadEstimates(unittest.TestCase):
+    def estimates(self, steps: str):
+        stand_in = (
+            "let state = {seed: 1, turn: 80};\n"
+            "let priced = {};\n"
+            "let victoryRoadTurns = function (player, road) {"
+            " const v = priced[`${player.id}|${road}`]; return v === undefined ? Infinity : v; };\n"
+            "const seen = [];\n"
+            "const at = (turn, score) => { state = {...state, turn};"
+            " if (score === null) delete priced['0|score']; else priced['0|score'] = score;"
+            " const v = victoryRoadTurns({id: 0}, 'score'); seen.push(Number.isFinite(v) ? v : 'unknown'); };\n"
+        )
+        return node(stand_in + cut("app_setup.js", ROADS, REVEAL) + "\n" + steps +
+                    "\nconsole.log(JSON.stringify(seen));\n")
+
+    def test_a_road_unpriced_for_a_turn_keeps_its_place(self):
+        # Score as the exhibition priced it: on, off, on, off, then gone for good.
+        seen = self.estimates("at(81, 40); at(82, null); at(84, 37); at(85, null); at(86, null); at(87, null);"
+                              " at(88, null); at(89, null);")
+        self.assertEqual(seen, [40, 39, 37, 36, 35, 34, "unknown", "unknown"])
+
+    def test_a_newly_priced_road_counts_at_once_and_a_new_world_forgets(self):
+        seen = self.estimates("at(10, null); at(11, 12); state = {seed: 2, turn: 12}; at(12, null);")
+        self.assertEqual(seen, ["unknown", 12, "unknown"])
+
+    def test_only_the_ranking_reads_the_estimate(self):
+        source = (ASSETS / "app.js").read_text(encoding="utf-8")
+        self.assertEqual(source.count("victoryRoadTurns("), 2)  # its definition and the ranking's call
+        self.assertIn("...contenders.map(player => victoryRoadTurns(player, track.id)))]));", source)
 
 
 class ChartClock(unittest.TestCase):
