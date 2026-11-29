@@ -141,9 +141,9 @@ What to expect:
   turns the cover dark while it is up. The game's "auto unit cycle" option is
   switched off for the wait and back to your own setting before your turn.
   ⚠ Its parts were seen in gated live games on macOS (2026-11-28: the fog, the
-  bar, the hidden panels, a script's wheel, drag and keys). The camera hold in
-  its final form is tests only until one more gated game is run, and nobody
-  has had their own hands on it yet. Not seen on Windows.
+  bar, the hidden panels, a script's wheel, drag and keys, and the camera
+  holding still between them, also with `--fast-animations`). Nobody has had
+  their own hands on it yet. Not seen on Windows.
 - **A CIVVIS turn that stalls is not hidden for good.** The cover stands aside
   for the rest of that turn after 90 s of a quiet CIVVIS seat (180 s with no
   seat active), and the harness window says what you can do: close a screen

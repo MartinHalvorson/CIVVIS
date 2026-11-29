@@ -877,12 +877,17 @@ One `hotseat_see_through` record opens and closes every such wait (what the
 person's hands did, how often the observer was set). `hotseat_see_through_test.lua`,
 `hotseat_cover_queue_test.lua` 3. ⚠ Seen live in six gated games as it was
 built (2026-11-28: every CIVVIS seat played every turn, no seat's turn begun
-twice, no `again:true`). The camera hold as it stands now (settling on the
+twice, no `again:true`), and the camera hold as it stands now (settling on the
 plot, the exact point after the person's own pan, the hold from
-`Events.Camera_Updated` and the hand-over's frame, the cover's own panning) is
-tests only: the trial that chose `UI.LookAtPlot(..., true)` ran it every frame
-and at turn events, nothing more. A person's hands, a CIVVIS leader screen
-under it, Esc over it and a turn handed back are not seen either.
+`Events.Camera_Updated` and the hand-over's frame, the cover's own panning) in
+three more (2026-11-28 evening): with scripted wheel, keys, drag and clicks the
+view moved and zoomed and the next wait began where the last left it; with no
+input and a 60 fps recording (also with `--fast-animations` and
+`--cover-sound silent`) the map was displaced 2-7 frames a wait (the
+seat-change flash), apart from the person's own TechCivicCompleted popup drawn
+for about half a second as their turn ended; with the flag off nothing changed.
+A real person's hands, a CIVVIS leader screen under it, Esc over it and a turn
+handed back are not seen.
 
 **The CIVVIS seats' turns can run at the ladder's timescale, the person's never**
 (`--fast-animations [N]`, off by default; `HotseatFastAnimations`, and
