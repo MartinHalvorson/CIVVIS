@@ -208,6 +208,31 @@ fn speculative_clone_can_clear_observations_without_changing_the_observed_board(
     );
 }
 
+/// Install an explicit generated Future technology tree: each column node's
+/// column (0 or 1) and prerequisites; Offworld Mission requires the second
+/// column, as the generator draws it.
+fn install_generated_future_tree(g: &mut Game, columns: &[(&str, usize, &[&str])]) {
+    let mut layout = g.rules.future_tree_layout();
+    for (tech, column, requires) in columns {
+        let cost = g.rules.techs[*tech].random_costs[*column];
+        let entry = layout.techs.get_mut(&Name::new(tech)).unwrap();
+        entry.cost = cost;
+        entry.requires = requires.iter().map(|parent| Name::new(parent)).collect();
+    }
+    layout
+        .techs
+        .get_mut(&Name::new("offworld_mission"))
+        .unwrap()
+        .requires = columns
+        .iter()
+        .filter(|(_, column, _)| *column == 1)
+        .map(|(tech, _, _)| Name::new(tech))
+        .collect();
+    let rules = Arc::make_mut(&mut g.rules);
+    crate::rules::apply_tree_layout("technology", &mut rules.techs, &layout.techs).unwrap();
+    rules.tech_ancestors = crate::rules::ancestry(&rules.techs);
+}
+
 #[test]
 fn actual_planner_uses_the_observed_ancestor_instead_of_the_generated_branch() {
     let mut legacy = game();
@@ -217,6 +242,21 @@ fn actual_planner_uses_the_observed_ancestor_instead_of_the_generated_branch() {
         tile.hills = false;
     }
     legacy.found_city_for(0, (2, 2), None);
+    // The model's tree this test reads, set here rather than drawn from the
+    // seed: Smart Materials in the second column under Advanced AI, which hangs
+    // from Nanotechnology, so the generated branch never passes Nuclear Fusion
+    // while the host's observed one (`observed`) does.
+    install_generated_future_tree(
+        &mut legacy,
+        &[
+            ("advanced_ai", 0, &["nanotechnology"]),
+            ("seasteads", 0, &["nuclear_fusion"]),
+            ("cybernetics", 0, &["robotics"]),
+            ("smart_materials", 1, &["advanced_ai"]),
+            ("advanced_power_cells", 1, &["seasteads"]),
+            ("predictive_systems", 1, &["cybernetics"]),
+        ],
+    );
     legacy.turn = 163;
     legacy.world_era = 7;
     legacy.players[0].techs = legacy
