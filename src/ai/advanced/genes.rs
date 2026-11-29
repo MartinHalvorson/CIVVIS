@@ -7010,6 +7010,15 @@ pub const GENES: &[Gene] = &[
     // fell; Mekele, Sodo). Walls started only when the siege began, two
     // turns before the fall. See `advanced/walls_for_the_war_front.rs`.
     Gene { tag: "walls-for-the-war-front", field: "walls_for_the_war_front", kind: Kind::OptIn, enable: AdvancedAi::enable_walls_for_the_war_front, disable: AdvancedAi::disable_walls_for_the_war_front },
+    // Hot seat duel-dev-20261129T0248Z p1 (Japan), turns 3-7: the Tone River
+    // flooded beside Kyoto on turns 3 and 5 (Civ's own Game_RandomEvents.csv),
+    // the city read 46 then 45 damage with no hostile in sight, no rival met
+    // and no war, and the damage-only siege proof paused its Scout for a
+    // Warrior and started a second. Lost health is no proof while the seat is
+    // at war with no major or city-state, no soldier stands within 3 tiles,
+    // no barbarian within 6 and no camp is known within 9. Opt-in, live
+    // bridge only; see `ai/weather_damage_is_not_a_siege.rs`.
+    Gene { tag: "weather-damage-is-not-a-siege", field: "weather_damage_is_not_a_siege", kind: Kind::OptIn, enable: AdvancedAi::enable_weather_damage_is_not_a_siege, disable: AdvancedAi::disable_weather_damage_is_not_a_siege },
     // T8 benchmark 2026-11-27: 4 of 40 reviewed Lv 8 games flipped the grand
     // strategy between Religion and Recovery every 1-3 turns of a losing war
     // (210 against 956, 581 against 3393): past the stale bound only a city
