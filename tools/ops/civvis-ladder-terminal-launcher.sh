@@ -70,7 +70,7 @@ tell application "Terminal"
         end try
       end repeat
       -- The title checks are only for legacy windows that predate the marker.
-      if (busy of w) is false and (marked or ((name of w) contains "civvis-ladder-terminal-launcher") or ((name of w) contains "civvis-verified-head-launcher")) then
+      if (count of tabs of w) is 1 and (busy of w) is false and (marked or ((name of w) contains "civvis-ladder-terminal-launcher") or ((name of w) contains "civvis-verified-head-launcher")) then
         close w
         set reaped to reaped + 1
       end if
@@ -90,27 +90,9 @@ trap 'schedule_idle_window_reap || true' EXIT
 # worth keeping — measured 2026-08-17T21:20Z, where the "starting" line landed
 # and the status line did not. Append directly, and redirect the supervisor's
 # own output with `>>` so nothing depends on a second process staying alive.
-# ★★★ THE WINDOW GETS OUT OF THE WAY, BECAUSE THE WINDOW IS NOT THE LOG.
-#
-# The header above is emphatic that everything worth keeping is teed to
-# ${LOG}, which is precisely why nothing is lost by hiding this window — and
-# something IS lost by showing it. `open -a Terminal` opens a NEW window every
-# time the keeper recovers the loop, each one lands in front of whatever the
-# operator is looking at, and the operator is looking at a Civilization VI game
-# being recorded. Four dead launcher windows had stacked up over one afternoon
-# of restarts on 2026-08-18 and had to be minimised by hand.
-#
-# Two lines fix both halves: this window minimises itself, and the dead ones
-# from previous recoveries are closed. A dead launcher window holds no
-# information — its shell has exited and its output is in ${LOG} — so closing it
-# discards nothing. A BUSY one is a live lane and is never touched.
-#
-# Set CIVVIS_LADDER_KEEP_WINDOW=1 to watch it live instead; `tail -f ${LOG}`
-# does the same job without a window in front of the game.
+# Keep the launcher visible and identify its own document for idle cleanup.
+# CIVVIS_LADDER_KEEP_WINDOW=1 also preserves it after the host exits.
 if [[ -z ${CIVVIS_LADDER_KEEP_WINDOW:-} ]]; then
-  # ⚠ The result is LOGGED, not discarded. A silent `|| true` here would make
-  # "the window still covers the game" and "the script never ran" look the same
-  # from the log, which is the whole failure mode this file exists to prevent.
   window_report=$(/usr/bin/osascript - "$TTY" "$MANAGED_WINDOW_MARKER" 2>&1 <<'APPLESCRIPT'
 on run argv
   set myTty to item 1 of argv
@@ -122,7 +104,7 @@ on run argv
     repeat with i from (count of windows) to 1 by -1
       try
         set w to item i of windows
-        if (count of tabs of w) > 0 then
+        if (count of tabs of w) is 1 then
           set mine to false
           set marked to false
           -- ⚠ `tty` ALONE IS NOT AN IDENTITY. macOS reassigns a tty device
@@ -141,7 +123,6 @@ on run argv
             end try
           end repeat
           if mine then
-            set miniaturized of w to true
             set mineSeen to mineSeen + 1
           -- The marker survives Terminal's post-command login-shell hand-off.
           -- Title matching remains only for dead windows created before this
@@ -158,7 +139,7 @@ on run argv
       end try
     end repeat
   end tell
-  return "minimised " & mineSeen & ", reaped " & reaped & ", live siblings " & liveSeen & ", tty " & myTty
+  return "marked " & mineSeen & ", reaped " & reaped & ", live siblings " & liveSeen & ", tty " & myTty
 end run
 APPLESCRIPT
 ) || window_report="osascript failed"

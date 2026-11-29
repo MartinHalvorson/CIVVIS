@@ -19,7 +19,7 @@
 #     tree's stock defaults;
 #   * `civvis-games on`, which records the explicit verification intent;
 #   * an operator, by hand, only after `civvis-games on` has authorized the lane:
-#       open -g -j -a Terminal ~/civvis-verification-launch.command
+#       open -g -a Terminal ~/civvis-verification-launch.command
 #
 # ⚠ THE POLICY LIVES IN ONE FILE, ~/.civvis-verification-policy, NOT IN A SHELL
 # PROFILE. Before this file existed, the rung, the attempts per cycle and the
@@ -146,7 +146,7 @@ tell application "Terminal"
         end try
       end repeat
       -- The title checks are only for legacy windows that predate the marker.
-      if (busy of w) is false and (marked or ((name of w) contains "civvis-ladder-terminal-launcher") or ((name of w) contains "civvis-verified-head-launcher")) then
+      if (count of tabs of w) is 1 and (busy of w) is false and (marked or ((name of w) contains "civvis-ladder-terminal-launcher") or ((name of w) contains "civvis-verified-head-launcher")) then
         close w
         set reaped to reaped + 1
       end if
@@ -161,9 +161,8 @@ APPLESCRIPT
 }
 trap 'schedule_idle_window_reap || true' EXIT
 
-# A policy refusal can happen before the launcher takes over. Mark and
-# minimise this outer document too, so even that short-lived recovery never
-# jumps in front of the application being recorded.
+# Mark a standalone launcher document before a policy refusal can return it to
+# a shell prompt. Leave the window visible while the launcher is running.
 if [[ -z ${CIVVIS_LADDER_KEEP_WINDOW:-} ]]; then
   window_report=$(/usr/bin/osascript - "$TTY" "$MANAGED_WINDOW_MARKER" 2>&1 <<'APPLESCRIPT'
 on run argv
@@ -175,10 +174,9 @@ on run argv
       try
         repeat with t in tabs of w
           try
-            if (tty of t) is myTty and (busy of w) is true then
+            if (count of tabs of w) is 1 and (tty of t) is myTty and (busy of w) is true then
               set custom title of t to windowMarker
               set title displays custom title of t to true
-              set miniaturized of w to true
               set mineSeen to mineSeen + 1
             end if
           end try
@@ -186,18 +184,14 @@ on run argv
       end try
     end repeat
   end tell
-  return "minimised " & mineSeen & " marked managed window(s), tty " & myTty
+  return mineSeen & " marked managed window(s), tty " & myTty
 end run
 APPLESCRIPT
 ) || window_report="osascript failed"
   say "window: ${window_report}; follow the run with: tail -f ${LOG}"
 fi
 
-# ⚠ A refusal is LOGGED, not merely printed. The window this runs in is
-# minimised by the launcher and gone once the shell exits — that is the whole
-# point of civvis-ladder-terminal-launcher.sh — so stderr alone would vanish
-# and "the keeper keeps opening Terminal and nothing plays" would have no
-# explanation on disk.
+# A refusal stays in the log even when the idle launcher document is closed.
 refuse() {
   say "REFUSING launch: $*"
   print -u2 -r -- "civvis-verified-head-launcher: REFUSING launch: $*"
@@ -415,8 +409,7 @@ say "native release build: codegen_units=${CARGO_PROFILE_RELEASE_CODEGEN_UNITS:-
 
 # The terminal-window guard catches only named one-shot helper documents that
 # older/manual recovery callers started through Terminal `do script`. It shares
-# the Terminal-descended tree so it can immediately miniaturize such a document
-# without touching ordinary Terminal sessions.
+# the Terminal-descended tree to mark those documents for cleanup on exit.
 TERMINAL_GUARD=${CIVVIS_TERMINAL_WINDOW_GUARD_SCRIPT:-$OPS/civvis-terminal-window-guard.sh}
 if [[ "${CIVVIS_TERMINAL_WINDOW_GUARD:-1}" != 0 && -x "$TERMINAL_GUARD" ]]; then
   ( /bin/zsh "$TERMINAL_GUARD" >/dev/null 2>&1 & )

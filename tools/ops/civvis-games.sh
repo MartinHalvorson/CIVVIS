@@ -339,9 +339,9 @@ relaunch_ladder() {
     say "  ladder: an interactive host is already up"
   else
     # The ladder must start THROUGH Terminal: installing the control mod writes
-    # inside Civ6.app and macOS grants that to Terminal, not to launchd. `-g -j`
-    # keeps the window out of the way of the game being recorded.
-    open -g -j -a Terminal "$(launcher)" && say "  ladder: asked Terminal to start the loop via ${$(launcher):t}"
+    # inside Civ6.app and macOS grants that to Terminal, not to launchd. `-g`
+    # opens the document without activating Terminal.
+    open -g -a Terminal "$(launcher)" && say "  ladder: asked Terminal to start the loop via ${$(launcher):t}"
   fi
 }
 
@@ -398,7 +398,7 @@ on)
     # No service is loaded here, and none that is already loaded can act: each
     # asks for the exact intent `running`.
     say "  control:   terminal — the loop plays in its Terminal window (titled"
-    say "             'CIVVIS managed ladder', minimised) and nowhere else. No keeper,"
+    say "             'CIVVIS managed ladder') and nowhere else. No keeper,"
     say "             watchdog or background league starts or recovers a game, and a"
     say "             window you close stays closed until the next civvis-games on"
     relaunch_ladder

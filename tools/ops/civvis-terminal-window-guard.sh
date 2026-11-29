@@ -1,16 +1,9 @@
 #!/bin/zsh
-# Keep specifically identified CIVVIS helper documents from covering a live
-# Civilization VI game.
-#
-# The persistent ladder goes through `open -g -j -a Terminal` and labels its
-# own document.  Some short-lived recovery helpers still need Terminal's App
-# Management/Accessibility responsibility, though, and older/manual callers
-# used `tell application "Terminal" to do script ...`.  Terminal brings that
-# document to the front.  This guard is a safety net for those exact helper
-# names: it labels and miniaturizes the document, then returns focus to Civ VI
-# only if that document had been frontmost.  It does not inspect or move normal
-# Terminal shells, generic Python commands, or arbitrary CIVVIS development
-# work.
+# Clean up completed standalone Terminal documents from named CIVVIS recovery
+# helpers. Older/manual recovery callers may still use Terminal do script.
+# Mark those documents while the command is running so the shell prompt it
+# leaves behind can be identified later. A running helper stays visible and
+# this guard leaves the active application alone.
 #
 # It runs from the verified Terminal-descended chain.  That ancestry is needed
 # to automate Terminal and System Events on this host; a LaunchAgent cannot
@@ -79,69 +72,36 @@ applescript() {
   exec "$OSASCRIPT" - "$MARKER" <<'APPLESCRIPT' 2>&1
 on run argv
   set windowMarker to item 1 of argv
-  set hiddenCount to 0
+  set markedCount to 0
   set reaped to 0
-  set focused to 0
-  set restoreCiv6 to false
-  if application "Terminal" is not running then
-    return "hidden=0 reaped=0 focused=0"
-  end if
+  if application "Terminal" is not running then return "marked=0 reaped=0"
   tell application "Terminal"
-    repeat with w in windows
+    repeat with i from (count of windows) to 1 by -1
       try
-        set wasFrontmost to frontmost of w
-        set tabCount to count of tabs of w
-        repeat with t in tabs of w
-          try
-            set marked to ((custom title of t) is windowMarker)
-            if not marked then
-              -- Terminal exposes a document title on its window, not its tab.
-              -- Limit that window-level title to the selected tab so another
-              -- tab in an ordinary multi-tab window can never be swept in.
-              set n to name of w
-              -- These are the narrow, one-shot helpers that outside recovery
-              -- callers have historically started with Terminal `do script`.
-              if (selected of t) is true and (n contains "civvis-rehost-bootstrap.py" or n contains "civvis-capture-free-setup.py" or n contains "civvis-attach-cont2-" or n contains "civvis-resume-cont2-") then
-                set custom title of t to windowMarker
-                set title displays custom title of t to true
-                set marked to true
+        set w to item i of windows
+        if (count of tabs of w) is 1 then
+          set t to tab 1 of w
+          if (custom title of t) is windowMarker then
+            if (busy of t) is false then
+              set procs to processes of t
+              if (count of procs) is 0 or procs is {"login", "-zsh"} or procs is {"-zsh", "login"} then
+                close w
+                set reaped to reaped + 1
               end if
             end if
-            -- A window-level miniaturize would otherwise hide unrelated tabs.
-            -- These automation callers create standalone documents, so refuse
-            -- a multi-tab window rather than disturbing an operator's shell.
-            if marked then
-              if tabCount is 1 then
-                if busy of t then
-                  if (miniaturized of w) is false then
-                    set miniaturized of w to true
-                    set hiddenCount to hiddenCount + 1
-                    if wasFrontmost then set restoreCiv6 to true
-                  end if
-                else
-                  -- Terminal exposes a reliable close operation for a window,
-                  -- not an individual tab. This is our one marked document.
-                  close w
-                  set reaped to reaped + 1
-                end if
-              end if
+          else if (busy of t) is true then
+            set n to name of w
+            if n contains "civvis-rehost-bootstrap.py" or n contains "civvis-capture-free-setup.py" or n contains "civvis-attach-cont2-" or n contains "civvis-resume-cont2-" then
+              set custom title of t to windowMarker
+              set title displays custom title of t to true
+              set markedCount to markedCount + 1
             end if
-          end try
-        end repeat
+          end if
+        end if
       end try
     end repeat
   end tell
-  if restoreCiv6 then
-    try
-      tell application "System Events"
-        if exists process "Civ6_Exe_Child" then
-          set frontmost of process "Civ6_Exe_Child" to true
-          set focused to 1
-        end if
-      end tell
-    end try
-  end if
-  return "hidden=" & hiddenCount & " reaped=" & reaped & " focused=" & focused
+  return "marked=" & markedCount & " reaped=" & reaped
 end run
 APPLESCRIPT
 }
@@ -190,7 +150,7 @@ while true; do
   fi
   if [[ "$result" == timeout ]]; then
     say "pass timed out after ${PASS_TIMEOUT}s; next pass in ${INTERVAL}s"
-  elif [[ "$result" != 'hidden=0 reaped=0 focused=0' ]]; then
+  elif [[ "$result" != 'marked=0 reaped=0' ]]; then
     say "$result"
   fi
   sleep "$INTERVAL"
