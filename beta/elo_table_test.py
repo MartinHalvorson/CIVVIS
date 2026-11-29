@@ -3,16 +3,22 @@
 
 Operator, 2026-11-28: "merge the home elo ranking and the elo chart together
 into the same elo ranking table and replace both copies with this new merged
-results. fill out as completely as possible".
+results. fill out as completely as possible". And later that day, of the two
+tables side by side it was first drawn as: "fix the elo rankings table. (it
+appears at least twice). it should be all one table. have civ 6 computer
+control be just over the 2 columns it represents, not the first col with the
+player strategies. we should also have data on the player strategies playing
+firaxis civ 6. please fill that out too".
 
 The table is a block of three parts, its rules, its markup and its script,
 that stands in each of the three pages byte for byte. This holds the copies to
 one another and to where each page keeps it, the scale of cheating to the
 engine's own ladder, and, in a browser, the table as it is drawn from a
-record: every player in one ranking across two tables, a column a setup, the
-levels with their benchmark figure on the left and their simulator stand-in
-on the right, the mods' row last, any column sorting both tables, the rows
-lined up and lit together, and the two tables scrolled together.
+record: one table, every player in one ranking, a column a setup, Civilization
+VI's name over its own two columns and no other, the levels and the strategies
+with their benchmark figures under it and the levels' simulator stand-ins
+under CIVVIS self-play, the mods' row last, any column sorting the table, and
+the players' names staying while the columns scroll under them.
 
 Set `CIVVIS_TEST_CHROME` to run the browser part with a particular binary.
 
@@ -77,8 +83,10 @@ def elo_record(ledger: bool = True) -> dict:
     victory on) and `off`, each with the simulator's stand-ins at Deity and
     Prince; the two six-player fits, each with its Prince anchor; and two
     more setups, the agents alone. With the run ledger, each six-player fit
-    has the Firaxis levels from the benchmark (Prince with no figure) and a
-    person from their hot seat games; without it, neither."""
+    has the Firaxis levels from the benchmark (Prince with no figure), the
+    strategies whose lanes played those games (HolyRoller both ways, and with
+    the Diplomatic victory on MoonshotMaven, which no fit here rates) and a
+    person from their hot seat games; without it, none of them."""
     def agents(holy, jack):
         rows = [{"kind": "agent", "id": "holy", "name": "HolyRoller", "tilt": "Religion", **rated(holy, 30, 400, 250)}]
         if jack is not None:
@@ -93,20 +101,23 @@ def elo_record(ledger: bool = True) -> dict:
         return fit(agents(holy, jack) + [{"kind": "rung", "name": "Deity", "levels": [8], "elo": deity, "margin": 46}], 9000, 4,
                    [{"level": 8, "name": "Deity", "elo": deity, "margin": 46}, {"level": 4, "name": "Prince", "elo": 1000.0, "margin": 0}])
 
-    def six(holy, jack, deity, king, dev):
+    def six(holy, jack, deity, king, dev, seats):
         firaxis = {"days": 7, "games": 40, "to": "2026-11-27T10:00:00Z", "levels": [
             {"level": 8, "name": "Deity", "now": rated(deity, 90, 30, 9)},
             {"level": 5, "name": "King", "now": rated(king, 150, 10, 7)},
             {"level": 4, "name": "Prince", "now": None},
-        ]}
+        ], "agents": seats}
         return fit(agents(holy, jack), 480, 6, [{"level": 4, "name": "Prince", "elo": 1000.0, "margin": 0}],
                    firaxis, [{"name": "dev", **rated(dev, 180, 3, 2)}])
 
     record = four(holy=1547, jack=1155, deity=1955)
     record["off"] = four(holy=1543, jack=1191, deity=1940)
     record["setups"] = {
-        "continents6_no_diplo": six(holy=1837, jack=1351, deity=1830, king=1064, dev=1100),
-        "continents6": six(holy=1920, jack=1412, deity=1402, king=978, dev=1210),
+        "continents6_no_diplo": six(holy=1837, jack=1351, deity=1830, king=1064, dev=1100, seats=[
+            {"id": "holy", "name": "HolyRoller", "tilt": "Religion", "now": rated(1700, 110, 25, 6), "levels": [[8, 20, 3], [5, 5, 3]]}]),
+        "continents6": six(holy=1920, jack=1412, deity=1402, king=978, dev=1210, seats=[
+            {"id": "holy", "name": "HolyRoller", "tilt": "Religion", "now": rated(1500, 120, 15, 5), "levels": [[8, 15, 5]]},
+            {"id": "moonshot", "name": "MoonshotMaven", "tilt": "Science", "now": rated(1250, 140, 12, 2), "levels": [[8, 12, 2]]}]),
         "continents6_science": fit(agents(1300, 1400), 120, 6, []),
         "pangaea2": fit(agents(1200, None), 120, 2, []),
     }
@@ -128,6 +139,12 @@ class Copies(unittest.TestCase):
             for gone in ('class="elo-rank"', 'class="rank-list"', "data-rank-note></span>\n            <a", "#tour-elo .elo-pair",
                          "// ---- Player strategies", "show(VIEWS.off", 'const item = el("li", "rank-row'):
                 self.assertNotIn(gone, page, (name, gone))
+            # And so are the two tables side by side it was first drawn as
+            # ("it should be all one table"): one table in one pane.
+            for gone in ("elo-pair", 'data-elo-side="', "is-hover", "eloRow", "leading"):
+                self.assertNotIn(gone, page, (name, gone))
+            self.assertEqual(part(page, "markup").count("<table "), 1, name)
+            self.assertEqual(part(page, "markup").count('<div class="elo-scroll">'), 1, name)
 
     def test_each_page_keeps_it_where_it_stood(self):
         # Home: the page's first part, under the line it opens on, over the
@@ -175,12 +192,22 @@ class Copies(unittest.TestCase):
         # Each kind faintly its colour ("we can highlight dev blue, civvis
         # gold, and firaxis red in the elo table. faint"), with a key.
         for kind, ink in (("agent", "var(--gold) 8%"), ("level", "#e5534b 10%"), ("person", "var(--accent) 11%")):
-            self.assertIn(f".elo-table tbody tr.is-{kind} {{ background: color-mix(in srgb, {ink}, transparent); }}", RULES)
+            self.assertIn(f".elo-table tbody tr.is-{kind} {{ --elo-ink: color-mix(in srgb, {ink}, transparent); }}", RULES)
+        self.assertIn(".elo-table tbody tr { height: 28px; background: var(--elo-ink, transparent); }", RULES)
         self.assertIn('<p class="elo-kinds"><span class="elo-kind is-agent">CIVVIS AI</span>'
                       '<span class="elo-kind is-level">Classic Firaxis AI</span><span class="elo-kind is-person">Dev</span></p>', MARKUP)
-        # Every row and head row one height, so the two tables line up.
-        self.assertIn(".elo-table thead tr { height: 24px; }", RULES)
-        self.assertIn(".elo-table tbody tr { height: 28px; }", RULES)
+        # The player's name stays at the card's edge while the columns
+        # scroll under it: the cell is the card's own colour with its row's
+        # ink over that, so nothing shows through it.
+        self.assertIn(".elo-table th.is-ident, .elo-table td.is-ident { position: sticky; left: 0; z-index: 1; text-align: left; "
+                      "background: var(--panel); }", RULES)
+        self.assertIn(".elo-table tbody td.is-ident { background: linear-gradient(var(--elo-ink, transparent), var(--elo-ink, transparent)), "
+                      "var(--panel); }", RULES)
+        for name, page in PAGES.items():
+            self.assertRegex(page, r"\.(res|tour)-section \{[^}]*background: var\(--panel\);", name)
+        # A part's name wraps inside the columns it is over: Civilization
+        # VI's is wider than its two.
+        self.assertIn("white-space: normal; text-wrap: balance;", cut(RULES, ".elo-table thead th.elo-side-head {", "}"))
         # Hidden until its script has a record to draw; nothing of the record
         # is trusted as markup.
         self.assertIn('<div class="elo-table" hidden>', MARKUP)
@@ -207,6 +234,14 @@ class Copies(unittest.TestCase):
         self.assertEqual({key for key, _, game in columns if game == "SIX"} | {key for key, _, game in columns if game == "TWO"},
                          set(elo_page.SETUPS))
         self.assertIn("const FOUR_PLAYER = { pangaea4: data, pangaea4_no_diplo: data.off || null };", SCRIPT)
+        # The two parts, Civilization VI's first, each named over its own
+        # columns and no other ("have civ 6 computer control be just over the
+        # 2 columns it represents, not the first col with the player
+        # strategies").
+        self.assertIn('const SIDES = ["control", "self"];', SCRIPT)
+        self.assertIn('const sideHead = { control: "Civilization VI · computer control", self: "CIVVIS self-play" };', SCRIPT)
+        self.assertIn("name.colSpan = columns.length;", SCRIPT)
+        self.assertNotIn("columns.length +", SCRIPT)
 
 
 class Cheating(unittest.TestCase):
@@ -246,17 +281,23 @@ class Drawn(unittest.TestCase):
     """The table, drawn in a browser from a filled page."""
 
     READ = """(() => { const table = document.querySelector('.elo-table');
-      const side = name => table.querySelector('[data-elo-side="' + name + '"]');
-      const rows = name => [...side(name).querySelectorAll('tbody tr')];
+      const rows = [...table.querySelectorAll('tbody tr')];
       const text = row => [...row.children].map(cell => cell.firstChild ? cell.firstChild.textContent : '');
-      const tops = name => rows(name).map(row => { const r = row.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.height)]; });
-      return {hidden: table.hidden || table.closest('section').hidden, left: rows('control').map(text), right: rows('self').map(text),
-        kinds: rows('control').map(row => row.className.replace(' is-hover', '')),
-        inks: Object.fromEntries(rows('control').map(row => [row.className.replace(' is-hover', ''), getComputedStyle(row).backgroundColor])),
-        titles: rows('control').map(row => row.title), cells: rows('self').map(row => [...row.children].map(cell => cell.title)),
-        heads: ['control', 'self'].map(name => [...side(name).querySelectorAll('thead tr')].map(row => [...row.children].map(cell => cell.textContent.trim()))),
-        headHeights: ['control', 'self'].map(name => Math.round(side(name).querySelector('thead').getBoundingClientRect().height)),
-        lefts: tops('control'), rights: tops('self'),
+      const span = node => { const r = node.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; };
+      const heads = [...table.querySelectorAll('thead tr')];
+      const over = text => [...heads[0].children].find(cell => cell.textContent === text);
+      const under = side => { const cells = [...rows[0].children].filter(cell => cell.dataset.eloSide === side);
+        return [span(cells[0])[0], span(cells[cells.length - 1])[1]]; };
+      return {hidden: table.hidden || table.closest('section').hidden,
+        tables: table.querySelectorAll('table').length, panes: table.querySelectorAll('.elo-scroll').length,
+        rows: rows.map(text), sides: [...rows[0].children].map(cell => cell.dataset.eloSide || ''),
+        kinds: rows.map(row => row.className),
+        inks: Object.fromEntries(rows.map(row => [row.className, getComputedStyle(row).backgroundColor])),
+        titles: rows.map(row => row.title), cells: rows.map(row => [...row.children].map(cell => cell.title)),
+        heads: heads.map(row => [...row.children].map(cell => [cell.textContent.trim(), cell.colSpan, cell.rowSpan])),
+        over: {control: span(over('Civilization VI · computer control')), self: span(over('CIVVIS self-play')), player: span(over('Player')),
+          cheating: span(over('Scale of Cheating'))},
+        under: {control: under('control'), self: under('self'), player: span(rows[0].children[1]), cheating: span(rows[0].children[2])},
         pressed: [...table.querySelectorAll('.rank-sort')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.sort),
         note: table.querySelector('[data-elo-note]').textContent,
         wide: document.documentElement.scrollWidth > innerWidth}; })()"""
@@ -329,41 +370,61 @@ class Drawn(unittest.TestCase):
             print(f"attempt {attempt}: {page} had not drawn its ELO Rankings after 15s; opening it again.")
         self.fail(f"{page} never drew its ELO Rankings ({self.dev.console[-5:]})")
 
-    def test_every_player_ranked_together_across_both_tables_every_column_filled_that_can_be(self):
+    def test_one_table_every_player_ranked_together_every_column_filled_that_can_be(self):
         drawn = self.drawn("home")
         self.assertFalse(drawn["hidden"])
         dash = self.DASH
-        # Its heads: on the left the player, the scale of cheating and what
-        # Civilization VI measured; on the right CIVVIS self-play, a column a
-        # setup under its game.
-        self.assertEqual(drawn["heads"][0], [
-            ["Civilization VI · computer control"], ["", "Player", "Scale of Cheating", "6P Continents Online"], ["Diplo off", "Diplo on"]])
-        self.assertEqual(drawn["heads"][1], [
-            ["CIVVIS self-play"], ["6P Continents Online", "4P Pangaea", "2P Pangaea"],
-            ["Diplo off", "Diplo on", "Science", "Culture", "Religion", "Diplomacy", "Domination", "Score", "Diplo off", "Diplo on",
-             "Religion off", "Religion on"]])
-        # It opens on Diplo off, both tables' heads pressed: every player by
+        # One table ("it should be all one table"), three rows of head: over
+        # the player and the scale of cheating nothing, then the name of each
+        # part over its own columns; the game each column was played at; and
+        # the columns.
+        self.assertEqual((drawn["tables"], drawn["panes"]), (1, 1))
+        self.assertEqual(drawn["heads"][0], [["", 1, 3], ["Player", 1, 3], ["Scale of Cheating", 1, 3],
+                                             ["Civilization VI · computer control", 2, 1], ["CIVVIS self-play", 12, 1]])
+        self.assertEqual(drawn["heads"][1], [["6P Continents Online", 2, 1], ["6P Continents Online", 8, 1], ["4P Pangaea", 2, 1],
+                                             ["2P Pangaea", 2, 1]])
+        self.assertEqual(drawn["heads"][2], [[name, 1, 1] for name in (
+            "Diplo off", "Diplo on",
+            "Diplo off", "Diplo on", "Science", "Culture", "Religion", "Diplomacy", "Domination", "Score", "Diplo off", "Diplo on",
+            "Religion off", "Religion on")])
+        self.assertEqual(drawn["sides"], ["", "", ""] + ["control"] * 2 + ["self"] * 12)
+        # "have civ 6 computer control be just over the 2 columns it
+        # represents, not the first col with the player strategies":
+        # Civilization VI's name stands over its two columns exactly, clear of
+        # the player's and the scale's, and CIVVIS self-play's over its twelve.
+        self.assertEqual(drawn["over"]["control"], drawn["under"]["control"])
+        self.assertEqual(drawn["over"]["self"], drawn["under"]["self"])
+        self.assertEqual(drawn["over"]["player"], drawn["under"]["player"])
+        self.assertLessEqual(drawn["over"]["player"][1], drawn["over"]["cheating"][0])
+        self.assertLessEqual(drawn["over"]["cheating"][1], drawn["over"]["control"][0])
+        self.assertLessEqual(drawn["over"]["control"][1], drawn["over"]["self"][0])
+        # It opens on Diplo off, both parts' heads pressed: every player by
         # the figure that measures it, an agent's in self-play, a level's and
         # a person's in Civilization VI (Prince, with no benchmark figure, by
         # its stand-in); a player with no figure there follows, and the levels
         # with none anywhere, the highest first; the mods' row last.
         self.assertEqual(drawn["pressed"], ["control:continents6_no_diplo", "self:continents6_no_diplo"])
-        self.assertEqual(drawn["left"], [
-            ["1", "HolyRoller", "0", dash, dash],
+        # In Civilization VI: the levels from the benchmark, the strategies
+        # from the benchmark games their lanes played ("we should also have
+        # data on the player strategies playing firaxis civ 6"), a strategy
+        # with no such game a dash, and the person from their hot seat games.
+        self.assertEqual([row[:5] for row in drawn["rows"]], [
+            ["1", "HolyRoller", "0", "1700", "1500"],
             ["2", "Lv 8 Deity", "4", "1830", "1402"],
             ["3", "JackOfAllTrades", "0", dash, dash],
             ["4", "dev", "0", "1100", "1210"],
             ["5", "Lv 5 King", "1", "1064", "978"],
             ["6", "Lv 4 Prince", "0", dash, dash],
+            ["7", "MoonshotMaven", "0", dash, "1250"],
             ["", "Lv 7 Immortal", "3", dash, dash],
             ["", "Lv 6 Emperor", "2", dash, dash],
             ["", "Mods", dash, dash, dash],
         ])
         # Self-play: the agents in every fit that rated them; a level's
         # stand-in where the fit rated one (the six-player fits seat only the
-        # Prince anchor); nothing for a person or the mods; a dash for a setup
-        # not yet rated.
-        self.assertEqual(drawn["right"], [
+        # Prince anchor); nothing for a person, for a strategy no fit rates or
+        # for the mods; a dash for a setup not yet rated.
+        self.assertEqual([row[5:] for row in drawn["rows"]], [
             ["1837", "1920", "1300", dash, dash, dash, dash, dash, "1543", "1547", dash, "1200"],
             [dash] * 8 + ["1940", "1955", dash, dash],
             ["1351", "1412", "1400", dash, dash, dash, dash, dash, "1191", "1155", dash, dash],
@@ -373,11 +434,8 @@ class Drawn(unittest.TestCase):
             [dash] * 12,
             [dash] * 12,
             [dash] * 12,
+            [dash] * 12,
         ])
-        # A row runs across: each left row level with its right row, and the
-        # two heads one height.
-        self.assertEqual(drawn["lefts"], drawn["rights"])
-        self.assertEqual(drawn["headHeights"][0], drawn["headHeights"][1])
         # Each kind faintly its own colour, the three apart; the mods' none.
         inks = drawn["inks"]
         self.assertEqual(len({inks["is-agent"], inks["is-level"], inks["is-person"]}), 3, inks)
@@ -387,85 +445,133 @@ class Drawn(unittest.TestCase):
         # A row and a figure say what they are when pointed at.
         said = drawn["titles"]
         self.assertIn("Scale of cheating 0: plays with no bonus", said[0])
+        self.assertIn("Civilization VI, 6P Continents Online, Diplo off: won 6 of 25 benchmark games, each against five of the classic "
+                      "Firaxis AI (Lv 8: 3 of 20, Lv 5: 3 of 5), rated against the levels’ figures in this column; 95% interval 1590–1810",
+                      said[0])
+        self.assertIn("CIVVIS self-play, 6P Continents Online, Diplo off: won 250 of 400 rated tables; 95% interval 1807–1867", said[0])
         self.assertIn("Scale of cheating 4: 4 steps of the bonuses Civilization VI hands its own AI", said[1])
         self.assertIn("Civilization VI, 6P Continents Online, Diplo off: our seat won 9 of 30 benchmark games against five of it; "
                       "95% interval 1740–1920", said[1])
         self.assertIn("Civilization VI, 6P Continents Online, Diplo on: won 2 of 3 games against the Civ AI Agents in Civilization VI", said[3])
         self.assertIn("Scale of cheating 0: Civilization VI hands its own AI no bonus at this level", said[5])
-        self.assertEqual(said[8], "Mods of Civilization VI’s AI: none is rated yet")
-        self.assertEqual(drawn["cells"][1][8], "CIVVIS self-play, 4P Pangaea, Diplo off: the simulator’s stand-in for it, our agent with "
-                                               "the level’s handicap (Deity), rated at these tables; 95% interval 1894–1986")
-        self.assertEqual(drawn["cells"][0][2], "CIVVIS self-play, 6P Continents Online, Science: won 250 of 400 rated tables; 95% interval 1270–1330")
-        # How it is counted: each fit's tables, and what is not yet rated.
+        self.assertEqual(said[9], "Mods of Civilization VI’s AI: none is rated yet")
+        self.assertEqual(drawn["cells"][6][4], "Civilization VI, 6P Continents Online, Diplo on: won 2 of 12 benchmark games, each against five "
+                                               "of the classic Firaxis AI (Lv 8: 2 of 12), rated against the levels’ figures in this column; "
+                                               "95% interval 1110–1390")
+        self.assertEqual(drawn["cells"][1][13], "CIVVIS self-play, 4P Pangaea, Diplo off: the simulator’s stand-in for it, our agent with "
+                                                "the level’s handicap (Deity), rated at these tables; 95% interval 1894–1986")
+        self.assertEqual(drawn["cells"][0][7], "CIVVIS self-play, 6P Continents Online, Science: won 250 of 400 rated tables; 95% interval 1270–1330")
+        # How it is counted: each fit's tables, what is not yet rated, and
+        # whose games a strategy's figure in Civilization VI is.
         self.assertIn("6P Continents Online Diplo off 480, 6P Continents Online Diplo on 480, 6P Continents Online Science 120, "
                       "4P Pangaea Diplo off 9,000, 4P Pangaea Diplo on 9,000, 2P Pangaea Religion on 120.", drawn["note"])
         self.assertIn("Not yet rated: 6P Continents Online Culture, 6P Continents Online Religion, 6P Continents Online Diplomacy, "
                       "6P Continents Online Domination, 6P Continents Online Score, 2P Pangaea Religion off.", drawn["note"])
         self.assertIn("40 Diplo off and 40 Diplo on.", drawn["note"])
+        self.assertIn("A CIVVIS AI in Civilization VI (HolyRoller, MoonshotMaven): the same games, those its victory lane played, each "
+                      "against five of the classic Firaxis AI at the level’s figure here.", drawn["note"])
         self.assertFalse(drawn["wide"])
-        # Any head of either table sorts both: Science (right) puts those
-        # rated there first, and the rest in the Diplo off ranking.
+        # Any head sorts the table: Science puts those rated there first, and
+        # the rest in the Diplo off ranking.
         self.dev.evaluate("document.querySelector('.elo-table [data-sort=\"self:continents6_science\"]').click(), true")
         again = self.dev.evaluate(self.READ)
         self.assertEqual(again["pressed"], ["self:continents6_science"])
-        self.assertEqual([row[1] for row in again["left"]],
-                         ["JackOfAllTrades", "HolyRoller", "Lv 8 Deity", "dev", "Lv 5 King", "Lv 4 Prince", "Lv 7 Immortal", "Lv 6 Emperor", "Mods"])
-        self.assertEqual(again["right"][0][2], "1400")
-        # Civilization VI's Diplo on (left) sorts both by it.
+        self.assertEqual([row[1] for row in again["rows"]],
+                         ["JackOfAllTrades", "HolyRoller", "Lv 8 Deity", "dev", "Lv 5 King", "Lv 4 Prince", "MoonshotMaven", "Lv 7 Immortal",
+                          "Lv 6 Emperor", "Mods"])
+        self.assertEqual(again["rows"][0][7], "1400")
+        # Civilization VI's Diplo on ranks the strategies among the levels
+        # and the person by what each did there.
         self.dev.evaluate("document.querySelector('.elo-table [data-sort=\"control:continents6\"]').click(), true")
         again = self.dev.evaluate(self.READ)
-        self.assertEqual([row[1] for row in again["left"]],
-                         ["Lv 8 Deity", "dev", "Lv 5 King", "HolyRoller", "JackOfAllTrades", "Lv 4 Prince", "Lv 7 Immortal", "Lv 6 Emperor", "Mods"])
-        self.assertEqual(again["right"][3][1], "1920")
-        self.assertEqual(again["lefts"], again["rights"])
-        # Pointing at a row in one table lights it in the other.
-        lit = self.dev.evaluate("""(() => { const table = document.querySelector('.elo-table');
-          table.querySelectorAll('[data-elo-side="control"] tbody tr')[1].children[1].dispatchEvent(new MouseEvent('mouseover', {bubbles: true}));
-          return [...table.querySelectorAll('[data-elo-side="self"] tbody tr')].map(row => row.classList.contains('is-hover')); })()""")
-        self.assertEqual(lit, [False, True] + [False] * 7)
+        self.assertEqual(again["pressed"], ["control:continents6"])
+        self.assertEqual([row[1] for row in again["rows"]],
+                         ["HolyRoller", "Lv 8 Deity", "MoonshotMaven", "dev", "Lv 5 King", "JackOfAllTrades", "Lv 4 Prince", "Lv 7 Immortal",
+                          "Lv 6 Emperor", "Mods"])
+        self.assertEqual([row[4] for row in again["rows"]][:5], ["1500", "1402", "1250", "1210", "978"])
+        self.assertEqual(again["rows"][0][6], "1920")
+        self.assertEqual(self.dev.console, [])
+
+    def test_pointing_at_a_row_lights_it_from_end_to_end(self):
+        self.drawn("home")
+        at = self.dev.evaluate("""(() => { const cell = document.querySelectorAll('.elo-table tbody tr')[1].children[1];
+          cell.scrollIntoView({block: 'center'});
+          const r = cell.getBoundingClientRect(); return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)]; })()""")
+        self.dev.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": at[0], "y": at[1]})
+        lit = None
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            lit = self.dev.evaluate("""[...document.querySelectorAll('.elo-table tbody tr')].map(row =>
+              [...row.children].filter(cell => !cell.classList.contains('is-sorted')).every(cell => getComputedStyle(cell).boxShadow !== 'none'))""")
+            if lit[1]:
+                break
+            time.sleep(0.1)
+        self.assertEqual(lit, [False, True] + [False] * 8)
         self.assertEqual(self.dev.console, [])
 
     def test_the_other_two_pages_draw_the_same_table(self):
         home = self.drawn("home")
         for page in ("tournaments", "elo"):
             drawn = self.drawn(page)
-            self.assertEqual((drawn["left"], drawn["right"], drawn["heads"], drawn["pressed"]),
-                             (home["left"], home["right"], home["heads"], home["pressed"]), page)
+            self.assertEqual((drawn["rows"], drawn["heads"], drawn["pressed"], drawn["tables"]),
+                             (home["rows"], home["heads"], home["pressed"], 1), page)
+            self.assertEqual(drawn["over"]["control"], drawn["under"]["control"], page)
             self.assertEqual(self.dev.console, [], page)
 
     def test_with_no_run_ledger_the_levels_keep_their_rows_and_their_stand_ins(self):
-        # A clone that never fetched the ledger rates no level from the
-        # benchmark and no person: the agents are ranked, a level with a
-        # stand-in is ranked by it where it has one, and every level keeps its
-        # row and its place on the scale.
+        # A clone that never fetched the ledger rates no level and no
+        # strategy from the benchmark and no person: the agents are ranked, a
+        # level with a stand-in is ranked by it where it has one, and every
+        # level keeps its row and its place on the scale.
         drawn = self.drawn("home", "bare")
         self.assertFalse(drawn["hidden"])
         dash = self.DASH
-        self.assertEqual([row[:3] for row in drawn["left"]], [
+        self.assertEqual([row[:3] for row in drawn["rows"]], [
             ["1", "HolyRoller", "0"], ["2", "JackOfAllTrades", "0"], ["3", "Lv 4 Prince", "0"], ["4", "Lv 8 Deity", "4"],
             ["", "Lv 7 Immortal", "3"], ["", "Lv 6 Emperor", "2"], ["", "Lv 5 King", "1"], ["", "Mods", dash]])
-        self.assertTrue(all(row[3:] == [dash, dash] for row in drawn["left"]))
-        self.assertEqual(drawn["right"][3], [dash] * 8 + ["1940", "1955", dash, dash])
+        self.assertTrue(all(row[3:5] == [dash, dash] for row in drawn["rows"]))
+        self.assertEqual(drawn["rows"][3][5:], [dash] * 8 + ["1940", "1955", dash, dash])
+        self.assertNotIn("A CIVVIS AI in Civilization VI", drawn["note"])
         self.assertEqual(self.dev.console, [])
 
-    def test_on_a_phone_the_two_tables_scroll_sideways_together(self):
+    def test_on_a_phone_the_columns_scroll_under_the_players_names(self):
+        # The table is wider than a phone: it scrolls sideways inside its
+        # card, the page itself does not, and the player's name stays at the
+        # card's edge, opaque, with a line down its side while anything is
+        # under it.
         self.drawn("home", width=390)
         moved = self.dev.evaluate("""new Promise(done => {
-          const [left, right] = ['control', 'self'].map(name => document.querySelector('.elo-table [data-elo-side="' + name + '"]'));
-          const span = pane => pane.scrollWidth - pane.clientWidth;
-          right.scrollLeft = span(right);
+          const table = document.querySelector('.elo-table'), pane = table.querySelector('.elo-scroll');
+          const name = () => table.querySelector('tbody tr').children[1], last = () => table.querySelector('tbody tr').lastElementChild;
+          const left = node => Math.round(node.getBoundingClientRect().left), right = node => Math.round(node.getBoundingClientRect().right);
+          const edge = () => getComputedStyle(name(), '::after').opacity;
+          const span = pane.scrollWidth - pane.clientWidth;
+          const before = {span, name: left(name()), pane: left(pane), scrolled: pane.classList.contains('is-scrolled'), edge: edge()};
+          pane.scrollLeft = span;
           setTimeout(() => {
-            const after = [span(left), span(right), left.scrollLeft, right.scrollLeft];
-            left.scrollLeft = 0;
-            setTimeout(() => done([...after, left.scrollLeft, right.scrollLeft, document.documentElement.scrollWidth > innerWidth]), 300);
+            const head = table.querySelector('thead th.is-ident');
+            const after = {at: pane.scrollLeft, name: left(name()), head: left(head), lastRight: right(last()), paneRight: right(pane),
+              scrolled: pane.classList.contains('is-scrolled'), edge: edge(),
+              ink: getComputedStyle(name()).backgroundColor, under: getComputedStyle(name()).backgroundImage,
+              covered: document.elementFromPoint(left(name()) + 12, name().getBoundingClientRect().top + 6) === name()};
+            pane.scrollLeft = 0;
+            setTimeout(() => done({before, after, back: {at: pane.scrollLeft, scrolled: pane.classList.contains('is-scrolled')},
+              wide: document.documentElement.scrollWidth > innerWidth}), 300);
           }, 300);
         })""")
-        span_left, span_right, left_at, right_at, left_back, right_back, wide = moved
-        self.assertGreater(span_right, 0, moved)
-        self.assertEqual(right_at, span_right, moved)
-        self.assertLessEqual(abs(left_at - span_left), 1, moved)
-        self.assertEqual((left_back, right_back), (0, 0), moved)
-        self.assertFalse(wide, moved)
+        before, after = moved["before"], moved["after"]
+        self.assertGreater(before["span"], 0, moved)
+        self.assertEqual((before["scrolled"], before["edge"]), (False, "0"), moved)
+        # Scrolled to its end: the last column is at the card's edge and the
+        # name has not moved from the other.
+        self.assertEqual(after["at"], before["span"], moved)
+        self.assertLessEqual(abs(after["lastRight"] - after["paneRight"]), 1, moved)
+        self.assertEqual((after["name"], after["head"]), (before["pane"], before["pane"]), moved)
+        self.assertEqual((after["scrolled"], after["edge"], after["covered"]), (True, "1", True), moved)
+        self.assertNotIn(after["ink"], ("rgba(0, 0, 0, 0)", "transparent"), moved)
+        self.assertIn("linear-gradient", after["under"], moved)
+        self.assertEqual(moved["back"], {"at": 0, "scrolled": False}, moved)
+        self.assertFalse(moved["wide"], moved)
         self.assertEqual(self.dev.console, [])
 
 
