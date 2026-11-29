@@ -14538,12 +14538,13 @@ function drawStrategicUnitHealth(x, y, r, hp, now, style = null) {
   cx.fillStyle = color;
   cx.beginPath(); cx.roundRect(x - bw / 2, by, bw * frac, bh, bh * .45);
   cx.fill();
-  cx.textAlign = "center"; cx.textBaseline = "middle";
-  cx.font = `900 ${bh * .76}px "Arial Narrow",Inter,sans-serif`;
-  cx.lineWidth = Math.max(.65, bh * .14);
-  cx.strokeStyle = "#10151d"; cx.fillStyle = "#fff";
-  cx.strokeText(String(health), x, by + bh / 2);
-  cx.fillText(String(health), x, by + bh / 2);
+  if (healthFigureLegible(cx, bh * .76)) { // app_setup.js: a smaller figure is a smudge
+    cx.textAlign = "center"; cx.textBaseline = "middle";
+    cx.font = `900 ${bh * .76}px "Arial Narrow",Inter,sans-serif`;
+    cx.lineWidth = Math.max(.65, bh * .14);
+    cx.strokeStyle = "#10151d"; cx.fillStyle = "#fff";
+    cx.strokeText(String(health), x, by + bh / 2);
+    cx.fillText(String(health), x, by + bh / 2); }
   if (frac <= 0.25) { // low health pulses for attention without growing outward
     cx.globalAlpha = 0.35 + 0.3 * Math.sin(now / 160);
     cx.strokeStyle = "#ff7060"; cx.lineWidth = Math.min(1, frame);

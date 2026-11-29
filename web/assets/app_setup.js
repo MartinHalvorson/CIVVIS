@@ -1538,6 +1538,47 @@ function drawCityIconGlow(context, x, y, radius, color, outline, capital) {
   context.drawImage(sprite, x - half, y - half, half * 2, half * 2);
 }
 
+// ---- A health figure too small to read is not drawn
+//
+// A damaged unit's bar carries its hit points as a stroked number sized to
+// the bar, and the bar is sized to the counter. At the exhibition's own zoom
+// that number came out at 0.3 to 2.7 CSS pixels (median 1.1, measured over
+// 6,000 draws on the exhibition's globe, 2026-11-28): a smudge on the bar, not
+// a figure. It was still the costliest thing a counter drew: `strokeText` is
+// not glyph-cached, and the health renderer was 6% of the page's thread
+// while the globe turned. The bar alone says how hurt a unit is; the figure
+// comes back as soon as the map is close enough for it to be read.
+const HEALTH_FIGURE_MIN_DEVICE_PX = 6;
+function healthFigureLegible(context, size) {
+  const m = context.getTransform();
+  return size * Math.hypot(m.a, m.b) >= HEALTH_FIGURE_MIN_DEVICE_PX;
+}
+
+// ---- The stage is measured once a task, not eighteen times a frame
+//
+// `observedFrameRect` (the stage an automatic frame fits the world into) asks
+// the page where the map canvas and the live controls are, two
+// `getBoundingClientRect`s, and every sky helper that turns a stop into a zoom
+// asks it again: about eighteen times in each frame of a turning globe, 900
+// layout reads a second for one answer that does not change inside a frame
+// (measured 2026-11-28, PR #6124). Within one task the answer is kept while
+// the map's size and insets are the ones it was measured against; the task
+// ends, the next one measures again. A page that puts its own stage in
+// (Edge of Tomorrow, app_debugger.js) replaces this along with the original.
+{
+  const measure = observedFrameRect;
+  let kept = null;
+  observedFrameRect = function () {
+    const at = `${MAPW}|${MAPH}|${mapAreaInsets.left}|${mapAreaInsets.top}|` +
+      `${mapAreaInsets.right}|${mapAreaInsets.bottom}`;
+    if (kept?.at !== at) {
+      if (!kept) queueMicrotask(() => { kept = null; });
+      kept = {at, rect:measure()};
+    }
+    return {...kept.rect};
+  };
+}
+
 // ── deferred cross-file init ─────────────────────────────────────────────────
 // app.js loads before this file, so its load-time init cannot call anything
 // defined here (readSetting, initAdvancedSettings, …) — the first such call
