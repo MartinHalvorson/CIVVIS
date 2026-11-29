@@ -55,6 +55,7 @@ from civ6_control.orders import (orders_db_path, request_restart,  # noqa: E402
 # looks like, and a second copy of that fact is a second place for it to rot.
 from civ6_ladder import UNREADABLE, with_diagnostic  # noqa: E402
 from civ6_control import game_speed  # noqa: E402
+import lane_force  # noqa: E402
 
 RUN_ROOT = Path.home() / "civvis-civ6-runs" / "control"
 
@@ -7610,8 +7611,11 @@ def attached_summary(args: argparse.Namespace, config: dict, state: dict,
                             else None),
         "withheld": (sorted(getattr(args, "civvis_without", []) or [])
                       if getattr(args, "civvis_decides", False) else None),
-        "forced": (sorted(getattr(args, "civvis_with", []) or [])
+        "forced": (sorted(run_forced(args))
                     if getattr(args, "civvis_decides", False) else None),
+        # The assigned lane's genes `apply_lane_force` added beside `forced`.
+        "lane_forced": (sorted(getattr(args, "civvis_lane_with", []) or [])
+                         if getattr(args, "civvis_decides", False) else None),
         "screen_gene": (getattr(args, "screen_gene", None)
                          if getattr(args, "civvis_decides", False) else None),
         "screen_arm": (getattr(args, "screen_arm", None)
@@ -9227,7 +9231,14 @@ def _play(args: argparse.Namespace) -> int:
         # can restore only a live treatment the ledger otherwise withholds.
         # Keep the exact named arm with the summary even if no binary event was
         # retained, so a force-on run never resembles deployment afterwards.
-        "forced": sorted(args.civvis_with) if args.civvis_decides else None,
+        "forced": sorted(run_forced(args)) if args.civvis_decides else None,
+        # ★★ AND THE WORDS ITS LANE ADDED. A seat whose assigned lane has a
+        # file in `deploy/lane-force-on/` plays those genes on top of
+        # `forced` (`apply_lane_force`); they are kept apart here so `forced`
+        # still says what the host asked for, as it did before lanes had
+        # files. The words that reached the decider are the two lists together.
+        "lane_forced": (sorted(getattr(args, "civvis_lane_with", []) or [])
+                        if args.civvis_decides else None),
         # ★★★ THE DEALT ARM OF A LIVE SCREEN. `withheld`/`forced` above say
         # what words reached the decider; they cannot say that an unarmed run
         # was the default arm of a screened gene rather than an ordinary
@@ -9549,6 +9560,66 @@ def apply_tree_mod_arms(args, path: Path = TREE_MOD_ARMS_FILE) -> list[str]:
     return applied
 
 
+# Decider genes the PLAYED TREE arms for one assigned lane, beside the
+# supervisor's force-on list: `deploy/lane-force-on/<lane>.txt`, read by
+# `tools/lane_force.py` (format, precedence, the host switch). Every ladder
+# game reaches the decider through this script, so this is the one place a
+# ladder seat's lane genes are added.
+LANE_FORCE_DIR = REPO_ROOT / "deploy" / "lane-force-on"
+
+
+def apply_lane_force(args, directory: Path | None = None, environ=None,
+                     policy_path: Path | None = None, run=None) -> list[str]:
+    """Add the assigned lane's genes to `args.civvis_with`, after the run's
+    own, and return the tags added (also `args.civvis_lane_with`).
+
+    Everything downstream reads `civvis_with` -- the decision worker's
+    `--with` words (`supervised_brain_command`), the mod keys a gene switches
+    on (`build_config`), the launch banner -- so a lane gene plays exactly as
+    a host-listed one does. The summary keeps the two apart (`run_forced`).
+    Nothing is added unless CIVVIS decides; a tag is never added past the
+    run's `--without` or screen gene, nor when the decider refuses it."""
+    args.civvis_lane_with = []
+    if not getattr(args, "civvis_decides", False):
+        return []
+    lane = args.civvis_victory
+    directory = LANE_FORCE_DIR if directory is None else directory
+    path = lane_force.lane_file(lane, directory)
+    listed = lane_force.read(lane, directory)
+    if not listed:
+        return []
+    off = lane_force.switched_off(environ, read_policy_value(lane_force.SWITCH, policy_path))
+    if off:
+        print(f"[lane-force] {lane} lane: the {len(listed)} genes of {path} are NOT armed ({off})",
+              flush=True)
+        return []
+    own = list(getattr(args, "civvis_with", None) or [])
+    withheld = list(getattr(args, "civvis_without", None) or [])
+    added, notes = lane_force.additions(listed, own, withheld, getattr(args, "screen_gene", None))
+    if added:
+        binary = (Path(args.civvis_bin).expanduser() if getattr(args, "civvis_bin", None)
+                  else REPO_ROOT / "target" / "release" / "civvis_orders")
+        if binary.is_file():
+            added, refused = lane_force.armed(binary, own, withheld, added, run)
+            notes += refused
+        else:
+            notes.append(f"no decider at {binary} to ask; no lane gene added")
+            added = []
+    already = sum(1 for tag in listed if tag in own)
+    for line in lane_force.describe(lane, path, len(listed), added, notes, already):
+        print(line, flush=True)
+    args.civvis_with = own + added
+    args.civvis_lane_with = added
+    return added
+
+
+def run_forced(args) -> list[str]:
+    """The run's own `--civvis-with` list: `civvis_with` without the lane
+    genes `apply_lane_force` added to it."""
+    lane = set(getattr(args, "civvis_lane_with", None) or [])
+    return [tag for tag in getattr(args, "civvis_with", None) or [] if tag not in lane]
+
+
 def main(argv: list[str] | None = None) -> int:
     raw_argv = sys.argv[1:] if argv is None else argv
     # `--war-from-plan` is still available on the lower-level replay tools, where
@@ -9584,6 +9655,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.status:
         return status()
+    apply_lane_force(args)
     args.leader = resolve_live_leader(args.leader)
     if args.leader.lower() == RANDOM_LEADER:
         args.leader = None  # Civ VI's Random Leader row stays selected; see RANDOM_LEADER
