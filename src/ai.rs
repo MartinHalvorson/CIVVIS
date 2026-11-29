@@ -467,6 +467,9 @@ mod siege_support;
 /// healing, barbarians, exploration and villages. See `ai/unit_turn.rs`.
 mod unit_turn;
 mod walls_under_fire;
+/// `weather-damage-is-not-a-siege`: lost city health with nobody on the board
+/// able to deal it is not a siege. See `ai/weather_damage_is_not_a_siege.rs`.
+mod weather_damage_is_not_a_siege;
 /// `Weights`: the strategy weights steering `BasicAi`. See `ai/weights.rs`.
 mod weights;
 
@@ -1467,6 +1470,12 @@ pub struct BasicAi {
     /// proof of siege that fog cannot suppress, and it self-clears because
     /// Civ 6 city health regenerates once the siege lifts.
     pub(crate) garrison_under_fire: bool,
+    /// `weather-damage-is-not-a-siege`: lost city health proves no siege
+    /// while the seat is at war with no major or city-state and no soldier
+    /// or barbarian camp near the city could have dealt it (a river flood
+    /// took Kyoto's Scout for two Warriors in hot seat
+    /// duel-dev-20261129T0248Z). See `ai/weather_damage_is_not_a_siege.rs`.
+    pub(crate) weather_damage_is_not_a_siege: bool,
     /// `threatened-city-reserve`: Gold `spend_gold` must leave in the
     /// treasury on top of its own reserve. The deployed controller sets it
     /// to one emergency defender's price while a city of ours is threatened
@@ -4349,6 +4358,7 @@ impl BasicAi {
             barbarian_tactics: true,
             amenity_districts: false,
             garrison_under_fire: false,
+            weather_damage_is_not_a_siege: false,
             reserve_floor: 0.0,
             legacy_defender_purchases: false,
             gold_unit_buys_read_the_host_quote: false,
@@ -6766,11 +6776,16 @@ impl BasicAi {
     /// attackers, and asks for walls first, then a melee-capable land
     /// defender. A siege piece belongs at a distant enemy wall and cannot
     /// hold the city it is being built in.
+    ///
+    /// `weather-damage-is-not-a-siege` (opt-in) withdraws that proof when
+    /// nobody on the board could have dealt the damage: a flood is not a
+    /// siege. See `ai/weather_damage_is_not_a_siege.rs`.
     fn besieged_city_item(&self, g: &Game, pid: usize, cid: u32) -> Option<Item> {
         let bleeding = self.garrison_under_fire
-            && g.cities
-                .get(&cid)
-                .is_some_and(|city| city.hp < 200 || Self::walls_need_local_defense(g, pid, cid));
+            && g.cities.get(&cid).is_some_and(|city| {
+                (city.hp < 200 && self.city_damage_has_a_possible_attacker(g, pid, cid))
+                    || Self::walls_need_local_defense(g, pid, cid)
+            });
         if !bleeding {
             return None;
         }

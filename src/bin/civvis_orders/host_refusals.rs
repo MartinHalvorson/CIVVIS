@@ -87,6 +87,9 @@ pub(super) struct HostMoveRefusals {
     /// already sent this host turn. Empty with the gene off. See
     /// `asks_once_a_turn`.
     pub(super) asks: asks_once_a_turn::Asks,
+    /// `attack-goes-once-a-turn`: the melee ATTACKs already sent this host
+    /// turn. Empty with the gene off. See `attack_once_a_turn`.
+    pub(super) attacks: attack_once_a_turn::Attacks,
 }
 
 #[derive(Clone, Copy)]

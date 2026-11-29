@@ -1207,12 +1207,28 @@ against every way of making a world, and `beta/homes_test.py` the shim's
 side. Measured before and after (PR #5939 has the table): All 14,000,605 (now Send it)
 from turn 60 made eleven worlds and passed 5 GB by turn 132; on the 16 GB
 budget it makes four (six worlds) and the tab peaked at 3.15 GB, its
-engines 1.1 GB; on the 8 GB budget it makes none. What none of this reaches
-is the pages' own growth: by the end of a game the two worlds the page opens
-on are about 1.65-1.7 GB on the 8 GB budget (2.2 GB before), their engines a
-fifth of it; the rest is the host page and the two boxes' viewer pages
-(renderer and GPU), which grow with their games whatever their engines
-keep.
+engines 1.1 GB; on the 8 GB budget it makes none. What none of this reached
+was the pages' own drawing. Re-measured on 2026-11-28 (a dated snapshot,
+PR #6117; the same lane, game and tab sum, the 8 GB budget, the two worlds
+the page opens on, Play pressed once on turn 1): by the end of a game the tab
+stood at 1.7-2.2 GB, and most of what had grown was garbage. A map at rest
+went on drawing itself about twenty times a second for nothing, for two
+reasons: the flat board kept the move of every unit that died or walked out
+of sight (`anim.moves`, let go of only when its unit was drawn), and a
+satellite in orbit asks for frames as fast as the map can be drawn. Each
+drawing of a late-game board (about 2,000 saves, 1,400 paths and 13,000
+fills and strokes) leaves Blink's own heap garbage it collects late: it held
+70 MB that was live and up to 716 MB in all. Now a move is let go of once its
+time has run, drawn or not (`app_setup.js`), and in a box nobody has touched
+for 1.5 s a craft in orbit asks for no frames (the `STRANGE_PANE` block);
+`beta/idle_frames_test.py` runs both as they ship. The maps stop drawing when
+the game does, and the end of a game measured 1.37-1.38 GB (1.15 GB once every
+heap was collected), under the 1.5 GB ceiling. While time runs a tab still
+passes it, as before: 1.56-1.76 GB in the samples before and 1.67 GB after,
+1.81 GB at the peak, about turn 120, while a world's future is played on its
+scout beside the two worlds (the engines then hold 0.42 GB). On the 16 GB
+budget Send it from turn 1 (six worlds) ended at 3.34 GB before, over its
+3 GB ceiling, and 2.87 GB after (peak 2.94 GB).
 
 ## What a search costs
 
@@ -1498,7 +1514,7 @@ for this demo. the ai debugger we will make to scale to any number of
 screens."
 
 `/doctor-strange` (once `?mode=strange`) is the split screen above, shown another way. It is listed
-just above AI Debugger in the site list, and it is the same played game: one
+under Minigames/ in the site list, and it is the same played game: one
 engine, a world for each timeline, a Civ AI in each seat. `beta/shim.js`
 seats the visitor for `mode=strange` as it does for `mode=play`, and the last
 section of `web/assets/app_debugger.js` draws the rest over the split the
@@ -1606,7 +1622,7 @@ path). these should alert on the top section out in the distance."
   path the lines run down between the boxes (half a lane out, which is the
   right box's left edge with two worlds), or just past the outermost lane on
   that side when the lanes reach further, and never under the column on the
-  right (`strangeTurnLeft`). With so many lanes right of the followed world
+  right (`strangeTurnPlace`). With so many lanes right of the followed world
   that there is no room past them, it is written left of the tree the same
   way where that side is clear (a dozen worlds following A, the leftmost).
   It stood left of the board before, and went off the window with a dozen
@@ -2178,6 +2194,42 @@ and waits for nothing. Measured on /test, ten worlds under Send it: before
 #5984 a world's painted map went up two, three or four turns at a time;
 after it and this, one, on every world (1,597 steps in 40 s), and as fast.
 
+### Smooth while time runs
+
+Operator 2026-11-29: "make sure you got everything and that it is blazingly
+fast and smooth now". Measured on civvis.ai (headless Chrome for Testing,
+1600x1000, `?game=7`), every turn was painted on every world, but with ten
+worlds under Send it one frame in eight took 80 ms or more (43 fps, p95 83
+ms, p99 117 ms): each turn the ten worlds drew their maps on the page's one
+thread back to back, 50-60 ms, and the browser painted nothing until they
+were done. Now:
+
+- **Drawn unseen, shown together.** While time runs, each world draws the
+  turn it is shown on a canvas nobody sees (`back`, `strangeDrawBack`,
+  `strangePaneFlip`), two worlds a frame (`STRANGE_DRAWN_PER_FRAME`); once
+  every world has drawn it, the host puts every world's on its map and
+  writes the count in one task (`strangeFlip`). No frame carries more than two
+  worlds' drawing, and every world and the count still change in the same
+  frame.
+- **The host drawn once a frame.** A world's answer about its future
+  (`strangeAheadDone`) drew the whole host again: 10 of its 16.5 draws a turn
+  with ten worlds. It is drawn with the rest, once a frame.
+- **No hidden bars.** A world's own debugger bar is never seen; it is no longer
+  drawn (six times a turn in every world), only what it tells the host is
+  sent.
+- **The turn placed without measuring.** Left of the tree the turn on the line
+  is placed by its right edge (`strangeTurnPlace`, `--strange-turn-right`):
+  its digits are not all as wide, so measured, it laid the page out again
+  twice a turn.
+
+| ten worlds, Send it, 40 s | fps | p95 / p99 frame | frames over 25 ms | turns/s |
+|---|---|---|---|---|
+| before (two runs) | 43 | 83 / 117 ms | 12.7-12.9% | 3.7 |
+| after (two runs) | 55-59 | 33 / 33, 17 / 17 ms | 9.0%, 0.8% | 3.6-4.1 |
+
+Play Time with two worlds was already smooth and stays so (57-58 fps, 5.1
+turns a second, every turn painted).
+
 ### Send it
 
 Operator 2026-11-26: "add a button to the left side top half but the bottom
@@ -2352,14 +2404,26 @@ Operator, 2026-11-25: "above civ 6 and below ai debugger add: Edge of
 Tomorrow. This should be civ 6 with a jump back (like the concept from the
 movie)".
 
-`/edge-of-tomorrow` (once `?mode=tomorrow`) is the played game once more, listed between AI Debugger and
-Civ 6 in the site list. The seat is in the person's own hands, on the
+`/edge-of-tomorrow` (once `?mode=tomorrow`) is the played game once more, listed first under
+Minigames/ in the site list. The seat is in the person's own hands, on the
 Civilization VI screen, and the page adds one thing: a jump back. The world
 goes back to the turn the person woke on, exactly as it stood, and they play
 it again knowing what they saw. Each time round is a loop, and the loops are
 counted. `beta/shim.js` seats the visitor for `mode=tomorrow` as it does for
 `mode=play`, and the last section of `web/assets/app_debugger.js` is the
 rest. Nothing in the engine is new.
+
+The person plays the seat: units are moved and given orders, cities and
+research are chosen and the turn is ended by hand, with Auto-play beside them
+in the page's bar (operator 2026-11-29: "edge of tomorrow - player is not
+able to manually move units or any manual moves. everything just from
+autoplay some strat"). From 2026-11-26 the seat had been Auto-play's alone
+("a player's only controls are the auto play stuff and the jump back / wake
+here"), its unit commands, action panel, research and civic prompts put away
+and its actions held back (`civvisSeatHandsOff`, which CIVVIS: Moneyball
+still sets). Only Civilization VI's yield strip stays away (2026-11-27). The
+research box steps around the action panel and the unit bar like the other
+things on the map (`placeLiveControls` in `app.js`).
 
 Operator, 2026-11-25: "2p Duel maps for edge of tomorrow being built out.
 Goal of Edge of Tomorrow is to try to 1v1 beat an AI given a back button

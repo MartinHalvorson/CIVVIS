@@ -68,6 +68,9 @@ mod air_assault_continuation;
 /// `asks-go-once-a-turn`: a diplomatic ask, deal or Trader route once a turn.
 #[path = "civvis_orders/asks_once_a_turn.rs"]
 mod asks_once_a_turn;
+/// `attack-goes-once-a-turn`: a unit's ATTACK at one plot once a turn.
+#[path = "civvis_orders/attack_once_a_turn.rs"]
+mod attack_once_a_turn;
 #[path = "civvis_orders/campus_above_sea.rs"]
 mod campus_above_sea;
 #[path = "civvis_orders/citizen_growth.rs"]
@@ -102,6 +105,8 @@ mod host_refusals;
 mod hotseat_deals;
 #[path = "civvis_orders/kristina_fills_to_theme.rs"]
 mod kristina_fills_to_theme;
+#[path = "civvis_orders/palace_makes_room_for_the_music.rs"]
+mod palace_makes_room_for_the_music;
 #[path = "civvis_orders/spaceport_above_sea.rs"]
 mod spaceport_above_sea;
 #[path = "civvis_orders/unit_identity.rs"]
@@ -5990,6 +5995,15 @@ fn decide(
             note_bits.push(format!("writer_palace_retargets={retargeted}"));
         }
     }
+    // `palace-makes-room-for-the-music`: the open Palace slot is the
+    // waiting Musician's.
+    if ai.palace_makes_room_for_the_music_on() {
+        let retargeted =
+            palace_makes_room_for_the_music::keep_the_palace(state, &mut person_orders);
+        if retargeted > 0 {
+            note_bits.push(format!("music_palace_retargets={retargeted}"));
+        }
+    }
     // `kristina-fills-to-theme`: Sweden's cultural people fill the buildings
     // Kristina themes. See `civvis_orders/kristina_fills_to_theme.rs`.
     if ai.kristina_fills_to_theme_on(&mirror_state.game, 0) {
@@ -6191,6 +6205,15 @@ fn decide(
                 verb: Some(work),
                 pos: Some((destination, slot)),
             });
+        }
+    }
+
+    // `palace-makes-room-for-the-music`: a slot-starved Musician gets the
+    // Palace slot. See `civvis_orders/palace_makes_room_for_the_music.rs`.
+    if ai.palace_makes_room_for_the_music_on() {
+        if let Some(rehang) = palace_makes_room_for_the_music::rehang(state) {
+            note_bits.push("palace_rehang=1".to_string());
+            orders.push(rehang);
         }
     }
 
@@ -6849,6 +6872,31 @@ fn decide(
                 "fortify_after_move_dropped={} [{}]",
                 units.len(),
                 units.join(", ")
+            ));
+        }
+    }
+    // `attack-goes-once-a-turn`: an ATTACK an earlier frame of this host turn
+    // sent for the same unit at the same plot is not sent again (no re-sent
+    // ATTACK fought in tonight's hotseat records, and each re-send opened
+    // another strike frame). Last of all, after every writer and filter, so
+    // the memory holds what the reply carries. Nothing is read or kept with
+    // the gene off. See `attack_once_a_turn`.
+    if ai.attack_goes_once_a_turn_enabled() {
+        let repeated =
+            host_move_refusals
+                .attacks
+                .keep_once(&mut orders, state.turn, state.frame, |unit| {
+                    state
+                        .units
+                        .iter()
+                        .find(|own| own.id == unit)
+                        .and_then(|own| own.attacks_remaining)
+                });
+        if !repeated.is_empty() {
+            note_bits.push(format!(
+                "attack_sent_this_turn={} [{}]",
+                repeated.len(),
+                repeated.join("; ")
             ));
         }
     }

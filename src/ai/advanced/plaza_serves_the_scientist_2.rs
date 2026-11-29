@@ -46,6 +46,16 @@
 //! same displacement rule, else the most productive city with a Plaza site
 //! and routine work at its head. Counter `plaza_district_claims`.
 //!
+//! A city whose head is its first Campus is not that other city
+//! ([`AdvancedAi::plaza_city_owes_its_first_campus`], the tier building's rule
+//! below): live, the district claim put the Plaza over a claimed first Campus
+//! in a city with one district slot (replayed `civvis-t7-20261123T081624Z`
+//! t30 with `science-campus-and-library-pass-the-claims` on: Puteoli's
+//! Campus, claimed by `campus-claims-the-free-slot` the same frame, went
+//! behind the Plaza; across the 38 Science-lane games of
+//! 2026-11-23..28 a Government Plaza took the slot of a Campus already on the
+//! host's menu 17 times).
+//!
 //! ## The tier building waits for its city's first Campus
 //!
 //! The displacement rule calls every district routine work, a first Campus
@@ -128,6 +138,9 @@ impl AdvancedAi {
                 .iter()
                 .copied()
                 .filter(|cid| Some(*cid) != capital && self.plaza_may_claim(g, plan, *cid))
+                // The city's first Campus at its head keeps it, as it does
+                // against the tier building: the Plaza would take the slot.
+                .filter(|cid| !Self::plaza_city_owes_its_first_campus(g, *cid))
                 .filter_map(|cid| {
                     BasicAi::plaza_site_item(g, pid, cid)
                         .map(|item| (g.city_yields(cid).production, cid, item))

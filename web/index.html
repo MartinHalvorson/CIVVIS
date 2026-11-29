@@ -363,8 +363,9 @@
      a child: 70% of whatever size the fitter gives the lines above it. */
   .tagline span.tagline-note { margin-top: 3px; }
   .tagline .tagline-note small { font-size: 70%; }
-  /* The site's pages from the top down: Home, Charts, Tournaments, CIVVIS
-     and AI Debugger, and under them the game all five are built on. The block below is how they stand
+  /* The site's pages from the top down: Home, Tournaments, Charts, CIVVIS
+     and AI Debugger, under them the game all five are built on, and last
+     the folder of the minigames played on the simulator. The block below is how they stand
      when there is no room beside the lockup, or no way to ask whether they
      are showing (`:has`): two by two under the tagline. `display: grid`
      outranks the user agent's `[hidden]`, which is why the block has to say
@@ -385,9 +386,10 @@
      page's own pages are listed under it only on that page. Performance is
      Charts' (operator, 2026-11-22: "Move performance from under civvis to
      charts ... This keeps AI Debugger as a clean tool. CIVVIS as a clean
-     tool"), so this page, which is CIVVIS, AI Debugger, Doctor Strange's
-     Civ 6 and Edge of Tomorrow, lists the eight top-level names and no
-     branch. */
+     tool"), so this page, which is CIVVIS, AI Debugger and the three
+     minigames, lists the seven top-level names, and its one branch, the
+     games under Minigames/, stays folded until it is pointed at (the
+     folder's rules, below). */
   /* Tournaments stands before Charts/ and CIVVIS just above AI Debugger
      since 2026-11-28 (operator: "move tournaments above charts in the
      ordering", "move civvis above the civvis ai debugger in the ordering"),
@@ -398,15 +400,15 @@
   .head-links > #homelink { grid-column: span 4; }
   .head-links > #tourlink { grid-column: span 6; }
   .head-links > #chartslink, .head-links > #watchlink { grid-column: 1 / -1; }
-  /* Doctor Strange's Civ 6 (operator, 2026-11-23: "lest move dr strange civ
-     6 above ai debugger", after CIVVIS) is the one name longer than half a
-     row and has a row of its own. AI Debugger and Civ 6 keep the rows of
-     their own they had beside it, and Edge of Tomorrow (operator,
-     2026-11-25: "above civ 6 and below ai debugger add: Edge of Tomorrow"),
-     the second longest name, has one too, between Doctor Strange's and AI
-     Debugger since 2026-11-26 ("lets move civvis: edge of tomorrow above
-     civvis ai debugger in the ordering"). */
-  .head-links > #playlink, .head-links > #strangelink, .head-links > #tomorrowlink, .head-links > #moneyballlink, .head-links > #civ6link { grid-column: 1 / -1; }
+  /* AI Debugger and Civ 6 keep the rows of their own they had beside
+     Doctor Strange's CIVVIS, the one name longer than half a row. The three
+     games (Moneyball, Doctor Strange's and Edge of Tomorrow) had a row
+     each between Charts/ and CIVVIS until 2026-11-28. They are in a folder
+     now, Minigames/, the last name in the list, with a row of its own
+     (operator: "move our minigames into a new folder: minigames/ that can
+     sit below civ 6 in the list. the order in the minigames should be edge
+     ..., doc...., moneyball..."). */
+  .head-links > #playlink, .head-links > #civ6link, .head-links > .home-folder { grid-column: 1 / -1; }
   /* A name stands on one line wherever it fits, and every one of them
      does in the typefaces measured. In a wider one a name of two words
      takes two lines, a word to each, and the link beside it in a row is as
@@ -443,7 +445,7 @@
   /* AI Debugger ends in a little green bug (operator, 2026-11-26: "maybe
      add a green little bug to the end of ai debugger if theres space"), the
      same bug as on the pages. It is drawn here rather than written in the
-     link, so the link's name is still "CIVVIS AI Debugger" to a screen reader and
+     link, so the link's name is still "AI Debugger" to a screen reader and
      to whatever reads the list. The link is a grid, so the bug is a second
      column beside the name. */
   /* 30% taller than a one-line link (its 1.3em line, 5px of padding and
@@ -513,6 +515,38 @@
   html.seat-known.strange body:not(.watching-sim) #strangelink { box-shadow: inset 0 0 0 1px #fff, 0 0 6px rgba(255, 138, 30, 0.6); }
   html.seat-known.tomorrow body:not(.watching-sim) #tomorrowlink { box-shadow: inset 0 0 0 1px #fff, 0 0 6px rgba(255, 120, 40, 0.5); }
   html.seat-known.moneyball body:not(.watching-sim) #moneyballlink { box-shadow: inset 0 0 0 1px #fff, 0 0 6px rgba(150, 230, 140, 0.45); }
+  /* Minigames/ is a folder, the last name in the list (operator,
+     2026-11-28: "move our minigames into a new folder: minigames/ that can
+     sit below civ 6 in the list"). It drops the three games down, each in
+     the colours it has above, and opens the first of them itself, as
+     Charts/ opens its first page on the pages. It keeps the list's own
+     ground, the simulator's, which is what its games open. Pointing at the
+     folder or tabbing to it drops the list; on a touch screen the first tap
+     does (the script after the list). A strip as tall as the gap over the
+     list keeps it open on the pointer's way down to it. The list drops
+     inside this panel, which cuts off anything wider than itself, and over
+     the sections under the masthead: they lie over the masthead otherwise
+     (`#side > .side-scroll`, and the search band at the panel's foot one
+     higher), so the masthead is lifted over both for as long as the list
+     is down. */
+  .home-folder { position: relative; display: grid; min-width: 0; }
+  #gameslink { grid-auto-flow: column; justify-content: start; align-items: center; column-gap: .4em; }
+  #gameslink::after { content: "\25BE"; }
+  .home-menu {
+    position: absolute; top: calc(100% + 3px); left: 0; z-index: 30;
+    display: none; gap: 3px; width: max-content; min-width: 100%; max-width: 100cqw; padding: 4px;
+    border: 1px solid var(--line); border-radius: 6px; background: var(--panel);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6);
+  }
+  .home-menu::before { content: ""; position: absolute; left: 0; right: 0; top: -4px; height: 4px; }
+  .home-folder:hover > .home-menu,
+  .home-folder:focus-within > .home-menu,
+  .home-folder.is-open > .home-menu { display: grid; }
+  .side-head:has(.home-folder:hover, .home-folder:focus-within, .home-folder.is-open) { z-index: 6; }
+  /* A game on screen rings its folder as well as itself, as a page of
+     Charts/ rings Charts/ on the pages, so the list says where this page is
+     with the folder shut. */
+  html.seat-known:is(.strange, .tomorrow, .moneyball) body:not(.watching-sim) #gameslink { border-color: #fff; box-shadow: inset 0 0 0 1px #fff; }
   /* With 233px or more across the band the links leave the lockup's foot and
      stand in a column on its left, at the box's left edge (operator,
      2026-11-21: the list goes "to the left side" of the civvis.ai title, as
@@ -554,13 +588,15 @@
       grid-column: 1; grid-row: 1 / span 4; grid-template-columns: minmax(0, 1fr);
       align-content: center; justify-self: stretch; margin-top: 0;
     }
-    /* Eight to the column, every name on one line or two (operator,
-       2026-11-26: "make the vertical rows of buttons (home... civ 6) a bit
-       wider. wide enough that all button text fits on 2 lines"). At 92px,
-       the size it took for STRAT DEBUGGER, DOCTOR STRANGE'S CIVVIS took
-       three; from 94px it takes two (DOCTOR STRANGE'S over CIVVIS), and the
-       column is 100px so a slightly wider face keeps it there. CIVVIS AI
-       DEBUGGER and CIVVIS: EDGE OF TOMORROW take two, the rest one. The
+    /* Seven to the column since 2026-11-28, when the three games went into
+       Minigames/ (nine before), and every name on one line: AI DEBUGGER
+       fits on one without its CIVVIS, and the games' longer names are in
+       the list Minigames/ drops down, which is as wide as the longest of
+       them. The column keeps the 100px it was given for those names
+       (operator, 2026-11-26: "make the vertical rows of buttons (home...
+       civ 6) a bit wider. wide enough that all button text fits on 2
+       lines"): at 92px DOCTOR STRANGE'S CIVVIS took three lines and from
+       94px two. The
        widths at which the lockup changes shape have not moved: the wordmark
        and tagline beside the column are 8px narrower and fitted to it. Each
        link is one track here, wherever it stands two by two. */
@@ -6863,7 +6899,14 @@
            the viewer at addresses of their own (operator 2026-11-26: "adopt
            this notatin please going forwad"; `SIMULATOR_PAGES` in
            beta/_worker.js), and were `?mode=strange`, `?mode=play` and
-           `?mode=tomorrow` until then, which still work.
+           `?mode=tomorrow` until then, which still work. Since 2026-11-28
+           the three games (those two and CIVVIS: Moneyball) are in a
+           folder, Minigames/, the last name in the list (operator: "move
+           our minigames into a new folder: minigames/ that can sit below
+           civ 6 in the list. the order in the minigames should be edge
+           ..., doc...., moneyball..."): it drops them down in that order
+           and opens the first of them itself. Their addresses are the ones
+           they had.
            Only the published site has a /home, a /research (the Charts
            page, which kept its address through two renames) and a
            /tournaments (the Tournaments page, named Experiments and at
@@ -6875,13 +6918,41 @@
         <a class="home-link" id="homelink" href="/home" target="_top">Home</a>
         <a class="home-link" id="tourlink" href="/tournaments" target="_top">Tournaments</a>
         <a class="home-link" id="chartslink" href="/charts/ai-insights" target="_top">Charts/</a>
-        <a class="home-link" id="moneyballlink" href="moneyball" target="_top">CIVVIS: Moneyball</a>
-        <a class="home-link" id="strangelink" href="doctor-strange" target="_top">Doctor Strange's CIVVIS</a>
-        <a class="home-link" id="tomorrowlink" href="edge-of-tomorrow" target="_top">CIVVIS: Edge of Tomorrow</a>
         <a class="home-link" id="watchlink" href="./" target="_top">CIVVIS</a>
-        <a class="home-link" id="playlink" href="debugger" target="_top">CIVVIS AI Debugger</a>
+        <a class="home-link" id="playlink" href="debugger" target="_top">AI Debugger</a>
         <a class="home-link" id="civ6link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
+        <div class="home-folder" id="gamesfolder">
+          <a class="home-link" id="gameslink" href="edge-of-tomorrow" target="_top" title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Minigames/</a>
+          <div class="home-menu">
+            <a class="home-link" id="tomorrowlink" href="edge-of-tomorrow" target="_top">CIVVIS: Edge of Tomorrow</a>
+            <a class="home-link" id="strangelink" href="doctor-strange" target="_top">Doctor Strange's CIVVIS</a>
+            <a class="home-link" id="moneyballlink" href="moneyball" target="_top">CIVVIS: Moneyball</a>
+          </div>
+        </div>
       </nav>
+      <script data-home-folder>
+      // Minigames/ on a touch screen, where nothing points at it: the first
+      // tap drops its list down and a second opens the folder's first game,
+      // as the folders of the pages' lists do. A tap anywhere else folds the
+      // list away, and so does Escape.
+      (() => {
+        const folder = document.getElementById("gamesfolder");
+        if (!folder) return;
+        folder.firstElementChild.addEventListener("click", (event) => {
+          if (matchMedia("(hover: hover)").matches || folder.classList.contains("is-open")) return;
+          event.preventDefault();
+          folder.classList.add("is-open");
+        });
+        document.addEventListener("click", (event) => {
+          if (!folder.contains(event.target)) folder.classList.remove("is-open");
+        });
+        folder.addEventListener("keydown", (event) => {
+          if (event.key !== "Escape") return;
+          folder.classList.remove("is-open");
+          document.activeElement.blur();
+        });
+      })();
+      </script>
     </div>
   </div>
   <div class="side-scroll">

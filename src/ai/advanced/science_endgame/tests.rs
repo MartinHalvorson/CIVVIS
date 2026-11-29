@@ -238,6 +238,92 @@ fn host_menu_can_offer_only_terrestrial_lasers() {
     assert_eq!(g.cities[&a].queue.first(), Some(&project(LASERS[1])));
 }
 
+/// Both lasers on the host's menu of a pad city, each quoted at `turns`.
+fn laser_menu(g: &mut Game, city: u32, turns: f64) {
+    Arc::make_mut(&mut g.host_buildable).insert(
+        city,
+        LASERS
+            .into_iter()
+            .map(|laser| {
+                (
+                    format!("project:{laser}"),
+                    crate::game::HostMenuEntry {
+                        cost: Some(300.0),
+                        turns: Some(turns),
+                    },
+                )
+            })
+            .collect(),
+    );
+}
+
+/// Live Deity civvis-t7-20261125T052420Z t196: the host offered the Lagrange
+/// station to all three pad cities on a stock of Aluminum that paid for one,
+/// took the first order and refused the others, which lost the turn.
+#[test]
+fn a_host_menu_starts_one_lagrange_station_a_turn() {
+    let (mut g, a, b) = board();
+    laser_menu(&mut g, a, 2.0);
+    laser_menu(&mut g, b, 2.0);
+    AdvancedAi::targeting(VictoryTarget::Science).science_production(&mut g, 0);
+    let mut heads = [a, b].map(|city| g.cities[&city].queue.first().cloned());
+    heads.sort_by_key(|head| head != &Some(project(LASERS[0])));
+    assert_eq!(
+        heads,
+        [Some(project(LASERS[0])), Some(project(LASERS[1]))],
+        "one Lagrange station, and the Terrestrial one for the other pad"
+    );
+
+    // A simulated game has no price for it: every pad takes the first form.
+    let (mut g, a, b) = board();
+    AdvancedAi::targeting(VictoryTarget::Science).science_production(&mut g, 0);
+    assert_eq!(g.cities[&a].queue.first(), Some(&project(LASERS[0])));
+    assert_eq!(g.cities[&b].queue.first(), Some(&project(LASERS[0])));
+}
+
+#[test]
+fn a_lagrange_station_already_paid_for_keeps_its_queue() {
+    let (mut g, a, b) = board();
+    for city in [a, b] {
+        g.apply(
+            0,
+            &Action::Produce {
+                city,
+                item: project(LASERS[0]),
+            },
+        )
+        .unwrap();
+        laser_menu(&mut g, city, 2.0);
+    }
+    AdvancedAi::targeting(VictoryTarget::Science).science_production(&mut g, 0);
+    assert_eq!(g.cities[&a].queue.first(), Some(&project(LASERS[0])));
+    assert_eq!(g.cities[&b].queue.first(), Some(&project(LASERS[0])));
+}
+
+/// A pad the host offers only the Lagrange station is not left idle by the
+/// ration: the order goes out as it did.
+#[test]
+fn a_pad_offered_only_the_lagrange_station_still_asks_for_it() {
+    let (mut g, a, b) = board();
+    for city in [a, b] {
+        Arc::make_mut(&mut g.host_buildable).insert(
+            city,
+            [(
+                format!("project:{}", LASERS[0]),
+                crate::game::HostMenuEntry {
+                    cost: Some(300.0),
+                    turns: Some(2.0),
+                },
+            )]
+            .into_iter()
+            .collect(),
+        );
+    }
+    AdvancedAi::targeting(VictoryTarget::Science).science_production(&mut g, 0);
+    assert_eq!(g.cities[&a].queue.first(), Some(&project(LASERS[0])));
+    assert_eq!(g.cities[&b].queue.first(), Some(&project(LASERS[0])));
+}
+
 #[test]
 fn host_completion_time_overrides_native_yield_estimates() {
     let (mut g, a, b) = board();

@@ -1448,6 +1448,177 @@ for (const button of document.querySelectorAll("#preset-games [data-preset-playe
 document.getElementById("mapseed-replay").onclick = replayShownWorldSeed;
 document.getElementById("newgame-options").addEventListener("change", stageSelectedSimulationSettings);
 
+// ---- A city's glow is drawn once, not on every frame
+//
+// On the globe a major city's badge glows in its owner's colour. That glow
+// was a canvas shadow (`shadowBlur` 7) left on across `drawCityIcon`, so each
+// of the icon's four to six fills and strokes cast its own Gaussian blur,
+// for every major city, on every frame the map was drawn: some two hundred
+// blurs a frame on a forty-city world, at sixty frames a second while the
+// globe turns. The page's own thread barely notices (a blur is one call),
+// but the GPU process rasterises every one, and they were nearly all of what
+// the map's 2D ink cost it: on the exhibition at turn ~70 (M4 Air, headless
+// Chrome, 1 turn/s), leaving the city icons out took the GPU process from
+// 770 to 440 ms of CPU a second, the globe alone being ~410 (measured
+// 2026-11-28, PR #6124). The GPU process presents the frames, so that was
+// the time the globe dropped to 30-40 frames a second in a late game.
+//
+// The glow is the same picture for every city of one owner at one size, so
+// it is drawn once into a small sprite (shadows only: the icon is drawn far
+// off the sprite and its shadow offset back onto it) and stamped under the
+// icon, which is still drawn crisp, as vectors, without a shadow. What is
+// lost is only the faint tint the gate and the pennant cast over the icon's
+// own skyline, a fraction of a pixel in a ten-pixel badge.
+//
+// `shadowBlur` and `shadowOffsetX` are in device pixels whatever the
+// transform, so the sprite is made at the context's own device scale and the
+// blur stays the 7 device pixels it always was. Sizes are bucketed to half a
+// device pixel (the glow is a blur; half a pixel of it is invisible) and the
+// cache keeps the most recent `CITY_GLOW_SPRITE_LIMIT`, a few KB each.
+const CITY_GLOW_BLUR = 7;
+const CITY_GLOW_SPRITE_LIMIT = 48;
+const cityGlowSprites = new Map();
+function cityGlowSprite(scale, radius, color, outline, capital) {
+  const step = Math.max(.5, Math.round(radius * scale * 2) / 2);
+  const key = `${scale}|${step}|${color}|${outline}|${capital ? 1 : 0}`;
+  let sprite = cityGlowSprites.get(key);
+  if (sprite) {
+    cityGlowSprites.delete(key);              // most recently used goes last
+  } else {
+    // A blur of 7 is a Gaussian of sigma 3.5, gone by about three sigmas; the
+    // capital's pennant stands r * 1.04 above the badge's centre.
+    const half = Math.ceil(step * 1.1 + CITY_GLOW_BLUR * 2);
+    sprite = document.createElement("canvas");
+    sprite.width = sprite.height = half * 2;
+    const g = sprite.getContext("2d");
+    const away = sprite.width * 2;
+    g.setTransform(scale, 0, 0, scale, 0, 0);
+    g.shadowColor = color;
+    g.shadowBlur = CITY_GLOW_BLUR;
+    g.shadowOffsetX = away;
+    drawCityIcon(g, (half - away) / scale, half / scale, step / scale, color, outline,
+                 false, capital);
+    if (cityGlowSprites.size >= CITY_GLOW_SPRITE_LIMIT)
+      cityGlowSprites.delete(cityGlowSprites.keys().next().value);
+  }
+  cityGlowSprites.set(key, sprite);
+  return {sprite, step};
+}
+function drawCityIconGlow(context, x, y, radius, color, outline, capital) {
+  const m = context.getTransform();
+  const scale = Math.hypot(m.a, m.b) || 1;
+  const r = Math.max(.75, radius);            // drawCityIcon's own floor
+  const {sprite, step} = cityGlowSprite(scale, r, color, outline, capital);
+  // Drawn in the context's units: the sprite's half-width, in device pixels,
+  // stretched by however far this radius is from its bucket.
+  const half = sprite.width / 2 * (r * scale / step) / scale;
+  context.drawImage(sprite, x - half, y - half, half * 2, half * 2);
+}
+
+// ---- A health figure too small to read is not drawn
+//
+// A damaged unit's bar carries its hit points as a stroked number sized to
+// the bar, and the bar is sized to the counter. At the exhibition's own zoom
+// that number came out at 0.3 to 2.7 CSS pixels (median 1.1, measured over
+// 6,000 draws on the exhibition's globe, 2026-11-28): a smudge on the bar, not
+// a figure. It was still the costliest thing a counter drew: `strokeText` is
+// not glyph-cached, and the health renderer was 6% of the page's thread
+// while the globe turned. The bar alone says how hurt a unit is; the figure
+// comes back as soon as the map is close enough for it to be read.
+const HEALTH_FIGURE_MIN_DEVICE_PX = 6;
+function healthFigureLegible(context, size) {
+  const m = context.getTransform();
+  return size * Math.hypot(m.a, m.b) >= HEALTH_FIGURE_MIN_DEVICE_PX;
+}
+
+// ---- The stage is measured a few times a second, not eighteen times a frame
+//
+// `observedFrameRect` (the stage an automatic frame fits the world into) asks
+// the page where the map canvas and the live controls are, two
+// `getBoundingClientRect`s, and every sky helper that turns a stop into a zoom
+// asks it again: about eighteen times in each frame of a turning globe, 900
+// layout reads a second. Worse, the first of them each frame lands after the
+// page's CSS animations (the turn gauge, the panels' glows) have dirtied its
+// style, so it forces a whole style recalculation and layout in the middle
+// of the frame, which the browser then does again at its end: one forced
+// layout on every frame, ~0.6 ms each on an M4 and four times that on a
+// slow laptop (measured with a Chrome trace, 2026-11-28, PR #6124).
+//
+// The answer only moves when the map area does or the live controls come and
+// go, so it is kept while the map's size and insets and the controls' `hidden`
+// are the ones it was measured against, and for at most
+// `OBSERVED_FRAME_KEEP_MS` in any case. A page that puts its own stage in
+// (Edge of Tomorrow, app_debugger.js) replaces this along with the original.
+const OBSERVED_FRAME_KEEP_MS = 250;
+{
+  const measure = observedFrameRect;
+  let kept = null;
+  observedFrameRect = function () {
+    const at = `${MAPW}|${MAPH}|${mapAreaInsets.left}|${mapAreaInsets.top}|` +
+      `${mapAreaInsets.right}|${mapAreaInsets.bottom}|` +
+      `${document.getElementById("livepause")?.hidden}`;
+    const now = performance.now();
+    if (kept?.at !== at || now - kept.when > OBSERVED_FRAME_KEEP_MS)
+      kept = {at, when:now, rect:measure()};
+    return {...kept.rect};
+  };
+}
+
+// ---- A fitted map does not follow every pixel the standings move
+//
+// The fitted map area stands against the standings at the top, and the
+// standings' height moves with their contents: 223, 219, 213, 211, 213 px
+// over one exhibition world as rows and the turn plate refit. Every move
+// resized both map canvases (the 2D ink and the GPU globe), which clears and
+// reallocates them and repaints the whole map: a 70-100 ms task at a Retina
+// window's 1916x1058 backing store, and the globe jumping a few pixels,
+// about once every six seconds of a Max-speed game (measured 2026-11-28,
+// PR #6124). So within one world and one window size, the top edge follows
+// the standings down at once but not back up by a few pixels: a strip of up
+// to `MAP_AREA_TOP_SLACK` px of the dark page shows between them instead.
+// A new world, a resize, a hand-set area, or a bigger change fits afresh.
+// The camera composes against the standings' own box (`uncoveredMapBox`),
+// so where the world is framed does not move with this.
+const MAP_AREA_TOP_SLACK = 24;
+{
+  const wanted = wantedMapAreaInsets;
+  let held = null;
+  wantedMapAreaInsets = function () {
+    const insets = wanted();
+    if (!MAP_AREA.auto) { held = null; return insets; }
+    const {width, height} = mapAreaSize();
+    const world = state?.seed ?? null;
+    if (held && held.world === world && held.width === width && held.height === height &&
+        insets.top <= held.top && insets.top >= held.top - MAP_AREA_TOP_SLACK)
+      return {...insets, top:held.top};
+    held = {world, width, height, top:insets.top};
+    return insets;
+  };
+}
+
+// ---- A finished move is let go of, drawn or not
+//
+// A unit's move (`anim.moves`) was let go of on the flat board only when the
+// board drew the unit that made it (`drawScene`). The move of a unit that
+// then died, or walked out of sight, stayed for the rest of the world, and
+// while one stayed the map counted itself as moving (`animTick`) and drew
+// itself again as often as it could, for ever. By the end of a game hundreds
+// had piled up, so every map at rest drew itself about twenty times a second
+// for nothing, and every drawing (about 2,000 saves, 1,400 paths and 13,000
+// fills and strokes on a late-game board) left Blink's heap garbage it
+// collects late:
+// Doctor Strange's two boxes took a tab on the 8 GB budget from 1.6 GB to
+// 2.1-2.2 GB within a minute of the end of a game (measured 2026-11-28, PR
+// #6117). The globe already lets every effect go by its time, drawn or not
+// (`retirePlanetEffects`); this is the same for the flat board's moves.
+{
+  const tick = animTick;
+  animTick = function (now) {
+    for (const [id, move] of anim.moves) if (now - move.t0 >= move.dur) anim.moves.delete(id);
+    return tick(now);
+  };
+}
+
 // ── deferred cross-file init ─────────────────────────────────────────────────
 // app.js loads before this file, so its load-time init cannot call anything
 // defined here (readSetting, initAdvancedSettings, …) — the first such call
