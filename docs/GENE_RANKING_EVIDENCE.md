@@ -28,7 +28,7 @@ Of 72 priced genes the interval clears zero for **20 upward** and **0 downward**
 | `maintenance-aware-deck` | +61 [+24, +99] | 99.9% | 1 | on | **on** |
 | `opportunistic-war` | +48 [+20, +76] | 100.0% | 3 | off | **on** |
 | `peacetime-deterrence` | +18 [+1, +35] | 98.2% | 5 | off | **on** |
-| `price-the-suzerainty` | +56 [+18, +93] | 99.8% | 1 | off | **on** |
+| `price-the-suzerainty` | +56 [+18, +93] | 99.8% | 1 | on | **on** |
 | `raid-pillage-prizes` | +54 [+25, +83] | 100.0% | 3 | off | **on** |
 | `recon-replacement` | +51 [+30, +72] | 100.0% | 5 | off | **on** |
 | `recorded-tactical-step` | +17 [+0, +33] | 97.5% | 5 | on | **on** |
@@ -123,7 +123,6 @@ Genes priced at both shapes. **A row whose two intervals do not overlap is not a
 | `slot-kind-tiebreak` | +9 [-7, +26] | 87.4% | off | +9.4 | 156,019 |
 | `religious-units-heal-first` | +9 [-14, +33] | 78.0% | off | +9.3 | 208,321 |
 | `promote-when-wounded` | +7 [-31, +45] | 64.5% | off | +8.9 | 396,852 |
-| `strategic-wonders` | +9 [-7, +25] | 85.6% | off | +8.8 | 192,886 |
 | `lane-culture-spending` | +9 [-15, +32] | 75.9% | off | +8.6 | 250,826 |
 | `early-contact-window` | +8 [-16, +31] | 73.8% | off | +7.8 | 318,670 |
 | `come-ashore` | +7 [-10, +24] | 79.3% | off | +7.0 | 353,593 |
@@ -139,8 +138,8 @@ Genes priced at both shapes. **A row whose two intervals do not overlap is not a
 | `amenity-project-preemption` | -1 [-26, +25] | 48.2% | on | +2.5 | 62,802,848 |
 | `power-the-laboratory` | +1 [-23, +24] | 52.0% | off | +2.2 | 57,902,647 |
 | `pantheon-board` | +5 [-32, +43] | 61.0% | on | +2.2 | 728,917 |
+| `religious-defence-scales` | -0 [-24, +24] | 49.1% | on | +2.1 | 290,353,107 |
 | `housing-research` | +0 [-22, +23] | 51.6% | off | +1.9 | 97,478,820 |
-| `religious-defence-scales` | -0 [-24, +24] | 49.1% | off | +1.8 | 290,353,107 |
 | `district-coverage` | +0 [-20, +20] | 50.8% | off | +1.5 | 558,338,216 |
 | `one-shot-recovery` | -2 [-25, +22] | 43.7% | off | +1.1 | 5,846,162 |
 | `blind-objective-units` | +0 [-16, +16] | 51.4% | off | +1.1 | 245,127,417 |
@@ -151,6 +150,7 @@ Genes priced at both shapes. **A row whose two intervals do not overlap is not a
 | `naval-recon` | -3 [-19, +13] | 35.6% | off | +0.1 | 2,174,265 |
 | `apostle-promotion-by-role` | +6 [-15, +27] | 71.4% | on | +0.1 | 520,461 |
 | `settler-guard-holds` | +3 [-13, +19] | 65.5% | on | +0.1 | 1,871,682 |
+| `strategic-wonders` | +9 [-7, +25] | 85.6% | on | +0.0 | 192,886 |
 | `camp-party` | +22 [-3, +47] | 96.1% | on | +0.0 | 8,154 |
 | `stranded-settler-discount` | +11 [-5, +27] | 90.8% | on | +0.0 | 93,635 |
 | `strike-opening` | +12 [-4, +29] | 92.5% | on | +0.0 | 65,525 |
@@ -184,56 +184,35 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
-| `asks-go-once-a-turn` | off (unmeasured) | Opt-in gene `asks-go-once-a-turn`: a diplomatic ask, a deal or a Trader route goes to the host once a turn, not once a frame; see `advanced/asks_go_once_a_turn.rs`. | 1 \| 1 |
 | `attack-goes-once-a-turn` | off (unmeasured) | Opt-in gene `attack-goes-once-a-turn`: a melee ATTACK goes to the host once a turn for one unit at one plot, not once a frame; see `advanced/attack_goes_once_a_turn.rs`. | 1 \| 1 |
 | `camp-stall-goes-home` | off (unmeasured) | Opt-in gene `camp-stall-goes-home`: a ClearCamp party that strikes no blow for three turns goes home for ten; see `advanced/camp_stall_goes_home.rs`. | 1 \| 1 |
 | `capital-founds-before-it-flees` | off (unmeasured) | Opt-in gene `capital-founds-before-it-flees`: a seat with no city founds where its Settler stands rather than retreat, detour or walk more than two turns; see `advanced/capital_founds_before_it_flees.rs`. | 1 \| 1 |
-| `city-campaign-3` | off (unmeasured) | Version two's staged opportunity at peace, and the war in hand: a major war already open draws a one-city plan against that rival when the field army carries the city's bill, keeps it for a twenty-turn clock, offers peace once the city is ours, and holds the generic Siege row against a rival none of whose cities the army can take. | 1 \| 3 |
 | `culture-core-ends-expansion` | off (unmeasured) | Opt-in gene `culture-core-ends-expansion`: an assigned Culture lane follows its lane at its core of cities; see `advanced/culture_core_ends_expansion.rs`. | 1 \| 1 |
 | `every-pad-holds-its-queue` | off (unmeasured) | Opt-in gene `every-pad-holds-its-queue`: every unfinished Spaceport the Science plan keeps holds the head of its city's queue; see `advanced/every_pad_holds_its_queue.rs`. | 1 \| 1 |
-| `foreign-site-buys-the-open-border` | off (unmeasured) | Opt-in gene `foreign-site-buys-the-open-border`: a held Mead or Darwin with no reachable site buys one Open Borders grant; see `advanced/foreign_site_open_border.rs`. | 1 \| 1 |
 | `fortify-waits-a-turn` | off (unmeasured) | Opt-in gene `fortify-waits-a-turn`: no FORTIFY goes to the host for a unit that moved this turn; see `advanced/fortify_waits_a_turn.rs`. | 1 \| 1 |
-| `founding-voyage-2` | off (unmeasured) | Opt-in gene `founding-voyage-2`: a cityless seat's embarked Settler sails for land with its escort alongside; see `advanced/maori_founds_from_the_sea.rs`. | 1 \| 3 |
 | `founding-voyage-3` | off (unmeasured) | Opt-in gene `founding-voyage-3`: version two's voyage holds one heading, follows the coast and sails for land once it was seen; see `advanced/maori_founds_from_the_sea.rs`. | 1 \| 3 |
 | `fresh-war-holds-the-home` | off (unmeasured) | Opt-in gene `fresh-war-holds-the-home`: a war declared on us at parity keeps the Settlers off the declarer's ground and buys one shooter; see `advanced/fresh_war_holds_the_home.rs`. | 1 \| 1 |
 | `futile-siege-stands-down` | off (unmeasured) | Opt-in gene `futile-siege-stands-down`: a futile staging siege leaves the board; see `advanced/futile_siege.rs`. | 1 \| 1 |
 | `hidden-goal-opens-the-future-tree` | off (unmeasured) | Opt-in gene `hidden-goal-opens-the-future-tree`: research toward Smart Materials or Offworld Mission, while the live game hides it, opens the future tree; see `advanced/hidden_goal_opens_the_tree.rs`. | 1 \| 1 |
 | `lane-once-taken-holds` | off (unmeasured) | Opt-in gene `lane-once-taken-holds`; see `advanced/lane_once_taken_holds.rs`. | 1 \| 1 |
-| `opening-defense-spares-the-holy-site` | off (unmeasured) | `BasicAi::opening_defense_spares_the_holy_site`; opt-in gene `opening-defense-spares-the-holy-site`. | 1 \| 1 |
 | `opening-escort-stays-with-the-settler` | off (unmeasured) | Opt-in gene `opening-escort-stays-with-the-settler`: a cityless seat's soldier nearest its first Settler stays on or beside it, then a lone soldier holds the one city; see `advanced/opening_escort_stays_with_the_settler.rs`. | 1 \| 1 |
 | `own-price-answers-the-deal` | off (unmeasured) | Opt-in gene `own-price-answers-the-deal`: a hotseat seat answers a deal proposed to it by its own price (accept, counter, reject); see `advanced/own_price_answers_the_deal.rs`. | 1 \| 1 |
 | `own-price-proposes-the-deal` | off (unmeasured) | Opt-in gene `own-price-proposes-the-deal`: a hotseat seat proposes the deal it gains most from and asks a human seat no session it cannot answer; see `advanced/own_price_proposes_the_deal.rs`. | 1 \| 1 |
 | `palace-makes-room-for-the-music` | off (unmeasured) | Opt-in gene `palace-makes-room-for-the-music`; see `advanced/palace_makes_room_for_the_music.rs`. | 1 \| 1 |
-| `person-units-threaten-civilians` | off (unmeasured) | Opt-in gene `person-units-threaten-civilians` (hotseat): a person's soldiers threaten our civilians at any war state; see `advanced/person_units_threaten_civilians.rs`. | 1 \| 1 |
 | `pingala-runway-reads-the-rate` | off (unmeasured) | Opt-in gene `pingala-runway-reads-the-rate`: the seated Pingala a Culture seat keeps home leaves for a Loyalty emergency by turns to flip, not by the Loyalty level; see `BasicAi::spared_governor_runway_turns`. | 1 \| 1 |
 | `purchases-and-founds-go-once-a-turn` | off (unmeasured) | Opt-in gene `purchases-and-founds-go-once-a-turn`: a Gold purchase waits for a board that shows the last one paid, and a FOUND_CITY goes once a turn; see `advanced/purchases_and_founds_go_once_a_turn.rs`. | 1 \| 1 |
 | `raided-city-builds-its-walls` | off (unmeasured) | Opt-in gene `raided-city-builds-its-walls`: an unwalled city that barbarians have struck starts its Walls; see `advanced/raided_city_builds_its_walls.rs`. | 1 \| 1 |
 | `refused-friendship-waits` | off (unmeasured) | Opt-in gene `refused-friendship-waits`: a major that refused our friendship is not asked again for ten turns; see `advanced/refused_friendship_waits.rs`. | 1 \| 1 |
-| `religion-lane-outlasts-the-denial` | off (unmeasured) | Opt-in gene `religion-lane-outlasts-the-denial`: a founded Religion lane keeps its plan against a Science counter; see `advanced/religion_lane_outlasts_the_denial.rs`. | 1 \| 1 |
-| `religion-seat-third-city-first` | off (unmeasured) | Opt-in gene `religion-seat-third-city-first`: a two-city Religion seat's next Settler before the first Shrine and Prayers; see `advanced/religion_seat_third_city_first.rs`. | 1 \| 1 |
 | `rival-launch-outranks-the-army-upgrade` | off (unmeasured) | Opt-in gene `rival-launch-outranks-the-army-upgrade`: a rival's landed launch puts Rocketry ahead of the wartime modernization chain; see `advanced/rival_launch_outranks_the_army_upgrade.rs`. | 1 \| 1 |
-| `rival-science-run-opens-the-spy-civics` | off (unmeasured) | Opt-in gene `rival-science-run-opens-the-spy-civics`: a rival's science run brings the Spy-slot civics forward off a Science aim; see `advanced/rival_science_run_opens_the_spy_civics.rs`. | 1 \| 1 |
 | `science-campus-and-library-pass-the-claims` | off (unmeasured) | Opt-in gene `science-campus-and-library-pass-the-claims`: a Science seat's first Campus and Library pass the economy claims by `campus-and-library-before-the-claims`'s rules, never a soldier; see `advanced/science_campus_and_library_pass_the_claims.rs`. | 1 \| 1 |
 | `science-gold-buys-the-library` | off (unmeasured) | Opt-in gene `science-gold-buys-the-library`: a Science seat's Gold buys a standing Campus's next building above a defence floor; see `advanced/science_gold_buys_the_library.rs`. | 1 \| 1 |
 | `science-road-builds-its-eurekas` | off (unmeasured) | Opt-in gene `science-road-builds-its-eurekas`: a Science seat lays and builds the last step of a near road technology's Eureka; see `advanced/science_road_builds.rs`. | 1 \| 1 |
 | `science-road-earns-its-eurekas` | off (unmeasured) | Opt-in gene `science-road-earns-its-eurekas`: a Science seat's road to Rocketry waits for visibly coming Eurekas, and its civics take a road technology's Eureka civic first; see `advanced/science_road_eurekas.rs`. | 1 \| 1 |
-| `science-seat-monuments` | off (unmeasured) | Opt-in gene `science-seat-monuments`: a Science seat's cities claim their Monument from the third city; see `advanced/culture_monuments.rs`. | 1 \| 1 |
-| `science-seat-writes-first` | off (unmeasured) | Opt-in gene `science-seat-writes-first`: a Science seat's research takes Writing once it knows two techs; see `advanced/science_seat_writes_first.rs`. | 1 \| 1 |
 | `second-city-closes-the-book` | off (unmeasured) | Opt-in gene `second-city-closes-the-book`: the opening book ends the turn the empire holds two cities; see `advanced/second_city_closes_the_book.rs`. | 1 \| 1 |
 | `settler-pump-leans-on-production` | off (unmeasured) | Opt-in gene `settler-pump-leans-on-production`: a slow settler pump asks the host for a Production focus until the Settler is done; see `advanced/settler_pump_leans_on_production.rs`. | 1 \| 1 |
-| `settler-walk-clock-runs-all-game` | off (unmeasured) | Opt-in gene `settler-walk-clock-runs-all-game`: every stepped turn out counts on the Settler walk clock, and the walk deadline holds past the band turn; see `advanced/settler_walk_deadline.rs`. | 1 \| 1 |
-| `spreaders-spread-before-they-chart-2` | off (unmeasured) | Opt-in gene `spreaders-spread-before-they-chart-2`: version one, and the corps' searchers share one budget; see `advanced/spreaders_spread_before_they_chart.rs`. | 1 \| 2 |
-| `stacked-shooter-steps-out` | off (unmeasured) | Opt-in gene `stacked-shooter-steps-out`: a crowded City Center keeps one shooter and steps our other soldiers beside it, so the shooters can fire; see `advanced/stacked_shooter_steps_out.rs`. | 1 \| 1 |
-| `stacked-soldiers-step-apart` | off (unmeasured) | Opt-in gene `stacked-soldiers-step-apart`: soldiers of ours the unit pass leaves on one tile step apart, so each can take a hold; see `advanced/stacked_soldiers_step_apart.rs`. | 1 \| 1 |
 | `stalled-expansion-hands-over-the-lane` | off (unmeasured) | Opt-in gene `stalled-expansion-hands-over-the-lane`: an assigned lane whose settling has stalled leaves Expansion for its lane; see `advanced/stalled_expansion_hands_over_the_lane.rs`. | 1 \| 1 |
 | `stalled-settler-keeps-its-safe-site` | off (unmeasured) | Opt-in gene `stalled-settler-keeps-its-safe-site`: a stalled Settler keeps the near site it named while that site stays legal, instead of re-picking every turn; see `advanced/stalled_settler_lock.rs`. | 1 \| 1 |
-| `tagma-timing-needs-the-edge` | off (unmeasured) | Opt-in gene `tagma-timing-needs-the-edge`; see `advanced/tagma_timing_needs_the_edge.rs`. | 1 \| 1 |
-| `taken-settler-is-retaken` | off (unmeasured) | Opt-in gene `taken-settler-is-retaken`: a hostile standing on a civilian it took from us is struck for the civilian; see `advanced/taken_settler_is_retaken.rs`. | 1 \| 1 |
-| `walls-for-the-war-front` | off (unmeasured) | Opt-in gene `walls-for-the-war-front`; see `advanced/walls_for_the_war_front.rs`. | 1 \| 1 |
-| `war-threat-holds-recovery` | off (unmeasured) | Opt-in gene `war-threat-holds-recovery`; see `advanced/war_threat_holds_recovery.rs`. | 1 \| 1 |
-| `watched-capital-trains-its-defender` | off (unmeasured) | Opt-in gene `watched-capital-trains-its-defender`; see `advanced/watched_capital_trains_its_defender.rs`. | 1 \| 1 |
 | `weather-damage-is-not-a-siege` | off (unmeasured) | Opt-in gene `weather-damage-is-not-a-siege`: lost city health is not read as a siege while nobody on the board could have dealt it; see `ai/weather_damage_is_not_a_siege.rs`. | 1 \| 1 |
-| `wounded-spreader-spends-far-from-home` | off (unmeasured) | Opt-in gene `wounded-spreader-spends-far-from-home`; see `advanced/apostle_army.rs`. | 1 \| 1 |
 
 ## Removed from the code
 
@@ -408,4 +387,4 @@ So the rule, for whoever culls next. A cull is not the symmetric opposite of a d
 
 PR #3258 removes only `requisitions`: current rank 286, default off, P(>0) 1.8%, pooled win difference -1.95 percentage points, and recent batch columns -50/-53/-5. Its production and purchase consumer is deleted; the Objective Board shortfall API and `war-policy-via-board` remain. The original proposal also removed three genes whose evidence changed while the PR waited. `peace-when-the-war-does-not-pay` now ships on; it, `coalition-before-war-2`, and `naval-recon-2` remain intact. Historical reporting batches keep their measured rows with an explicit removed-code provenance note.
 
-_Generated by `tools/genes.py` from the ledger's sources: `2026-08-20-p4-native-6p-allseats-13446-pairs.json` (legacy, 26,892 seats), `2026-08-20-s2-step-and-reassess-native-4p-1000-pairs.json` (legacy, 2,000 seats), `2026-08-21-s6-religion-genes-native-6p-allseats-6000-pairs.json` (legacy, 12,000 seats), `2026-08-21-s7-idle-faith-patronage-native-6p-allseats-6000-pairs.json` (legacy, 12,000 seats), `2026-08-21-p7-native-6p-allseats-15000-pairs.json` (legacy, 30,000 seats), `2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json` (legacy, 35,148 seats), `2026-08-22-h1-holy-lane-parity-direct-6p-allseats-1200-pairs.json` (legacy, 14,400 seats), `2026-08-22-standard-10k-6p-allseats-23622-pairs.json` (standard, 47,244 seats), `2026-08-23-g1-governor-victory-lanes-direct-6p-allseats-3600-pairs.json` (standard, 7,200 seats), `2026-08-24-standard-continuous-38160-total-seats.json` (standard, 38,160 seats). The fixed display batches are: `2026-11-28-standard-continuous-12030-total-seats-20261127T022628Z-f198.json` (12,030 seats), `2026-11-27-standard-continuous-12198-total-seats-20261126T133554Z-ba35.json` (12,198 seats), `2026-11-26-standard-continuous-12210-total-seats-20261124T214847Z-3dc0.json` (12,210 seats). The deployment defaults live in `docs/gene_ledger.json`; the table's batch cells are published evidence; this reporting-only rotation retains the selected deployment defaults._
+_Generated by `tools/genes.py` from the ledger's sources: `2026-08-20-p4-native-6p-allseats-13446-pairs.json` (legacy, 26,892 seats), `2026-08-20-s2-step-and-reassess-native-4p-1000-pairs.json` (legacy, 2,000 seats), `2026-08-21-s6-religion-genes-native-6p-allseats-6000-pairs.json` (legacy, 12,000 seats), `2026-08-21-s7-idle-faith-patronage-native-6p-allseats-6000-pairs.json` (legacy, 12,000 seats), `2026-08-21-p7-native-6p-allseats-15000-pairs.json` (legacy, 30,000 seats), `2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json` (legacy, 35,148 seats), `2026-08-22-h1-holy-lane-parity-direct-6p-allseats-1200-pairs.json` (legacy, 14,400 seats), `2026-08-22-standard-10k-6p-allseats-23622-pairs.json` (standard, 47,244 seats), `2026-08-23-g1-governor-victory-lanes-direct-6p-allseats-3600-pairs.json` (standard, 7,200 seats), `2026-08-24-standard-continuous-38160-total-seats.json` (standard, 38,160 seats). The fixed display batches are: `2026-11-29-standard-continuous-12246-total-seats-20261128T070743Z-802e.json` (12,246 seats), `2026-11-28-standard-continuous-12030-total-seats-20261127T022628Z-f198.json` (12,030 seats), `2026-11-27-standard-continuous-12198-total-seats-20261126T133554Z-ba35.json` (12,198 seats). The deployment defaults live in `docs/gene_ledger.json`; the table's batch cells are published evidence; this reporting-only rotation retains the selected deployment defaults._
