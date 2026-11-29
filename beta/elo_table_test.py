@@ -191,7 +191,7 @@ class Copies(unittest.TestCase):
                 self.assertTrue(one.strip().startswith(".elo-table"), one)
         # Each kind faintly its colour ("we can highlight dev blue, civvis
         # gold, and firaxis red in the elo table. faint"), with a key.
-        for kind, ink in (("agent", "var(--gold) 8%"), ("level", "#e5534b 10%"), ("person", "var(--accent) 11%")):
+        for kind, ink in (("agent", "var(--gold) 14%"), ("level", "#e5534b 15%"), ("person", "var(--accent) 16%")):
             self.assertIn(f".elo-table tbody tr.is-{kind} {{ --elo-ink: color-mix(in srgb, {ink}, transparent); }}", RULES)
         self.assertIn(".elo-table tbody tr { height: 34px; background: var(--elo-ink, transparent); }", RULES)
         self.assertIn('<p class="elo-kinds"><span class="elo-kind is-agent">CIVVIS AI</span>'
