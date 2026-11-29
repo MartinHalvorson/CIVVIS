@@ -2424,17 +2424,24 @@ counted. `beta/shim.js` seats the visitor for `mode=tomorrow` as it does for
 `mode=play`, and the last section of `web/assets/app_debugger.js` is the
 rest. Nothing in the engine is new.
 
-The person plays the seat: units are moved and given orders, cities and
-research are chosen and the turn is ended by hand, with Auto-play beside them
-in the page's bar (operator 2026-11-29: "edge of tomorrow - player is not
-able to manually move units or any manual moves. everything just from
-autoplay some strat"). From 2026-11-26 the seat had been Auto-play's alone
-("a player's only controls are the auto play stuff and the jump back / wake
-here"), its unit commands, action panel, research and civic prompts put away
-and its actions held back (`civvisSeatHandsOff`, which CIVVIS: Moneyball
-still sets). Only Civilization VI's yield strip stays away (2026-11-27). The
-research box steps around the action panel and the unit bar like the other
-things on the map (`placeLiveControls` in `app.js`).
+The person does not move the seat by hand. Its controls are picking a
+strategy (CIVVIS AI and Turns), running it (Auto-play), and jumping back
+(Jump back, Checkpoint here), with Start new game in the left panel
+(operator 2026-11-26: "a player's only controls are the auto play stuff and
+the jump back / wake here"; again 2026-11-29: "Edge of tomorrow civvis
+shouldn't have any controls other than the ones described previously. just
+picking a streatgy and running and jumping back. player shouldn't be able to
+move units around or select other things"). The page sends no action of its
+own for the seat (`civvisSeatHandsOff`). The unit bar, the action panel and
+End turn, the research and civic prompts and the whole notice rail are put
+away, and the research box is read, not pressed. Nothing on the map is
+picked out (`civvisSeatLookOnly`): a press on a unit, a city or its plate
+selects nothing and opens no city, a secondary press neither orders nor reads
+a unit, and only the map's view keys work (lenses, yields, grid, Rankings).
+The camera still pans, zooms and turns. #6126 had handed the seat back to the
+person's hands for a few hours, reading an earlier note of the same day
+("edge of tomorrow - player is not able to manually move units or any manual
+moves. everything just from autoplay some strat") as a fault, not the rule.
 
 Operator, 2026-11-25: "2p Duel maps for edge of tomorrow being built out.
 Goal of Edge of Tomorrow is to try to 1v1 beat an AI given a back button

@@ -855,8 +855,9 @@ def check_the_bar(bar: Bar) -> None:
     bar.ev("render(engineState()), true")
     assert bar.ev("!document.getElementById('debugbar').hidden"), "the bar is hidden on a played game"
     assert bar.ev("document.getElementById('dbg-turn').value") == "1"
-    # The AI Debugger's seat takes orders by hand; only Edge of Tomorrow's does not.
-    assert bar.ev("window.civvisSeatHandsOff") is False
+    # The AI Debugger's seat takes orders by hand, and its map picks out what
+    # is pressed; only Edge of Tomorrow's does neither.
+    assert bar.ev("[window.civvisSeatHandsOff, window.civvisSeatLookOnly]") == [False, False]
 
     # The header box stands at the top of the window beside the left panel:
     # it begins at the panel's right side and runs to the window's right
@@ -5061,26 +5062,36 @@ def check_edge_of_tomorrow(bar: Bar, address: str) -> None:
     # The seat is the person's: nothing is asked of the engine to open the
     # game, where the AI Debugger seats its best Civ AI.
     assert bar.sent() == [], bar.sent()
-    # And the person plays it (operator 2026-11-29: "edge of tomorrow -
-    # player is not able to manually move units or any manual moves.
-    # everything just from autoplay some strat"): the page does not hold the
-    # seat's actions back (`civvisSeatHandsOff`, which app.js's `send` and the
-    # other routes of a seat's actions read), and the unit's commands, the
-    # turn's action panel, the research and civic prompts and the notices
-    # that ask for a decision are shown, as in a played game. Only Civ 6's
-    # yield strip stays away (2026-11-27). Auto-play is still there. From
-    # 2026-11-26 the seat's only decisions were Auto-play and the jump.
-    hands = bar.ev("""(() => {
+    # And its only decisions are Auto-play and the jump (operator,
+    # 2026-11-26: "a player's only controls are the auto play stuff and the
+    # jump back / wake here ... the bottom stuff that player make decisions
+    # we gotta remove"): the unit's commands, the turn's action panel, the
+    # research and civic prompts are not shown, and End turn sent by hand
+    # (a key, a tree) asks the engine nothing and leaves the turn open.
+    # Operator, 2026-11-29, after #6126 had handed the seat back: "just
+    # picking a streatgy and running and jumping back. player shouldn't be
+    # able to move units around or select other things". The map picks
+    # nothing out (`civvisSeatLookOnly`, read by app.js's map presses, keys
+    # and city screen), the whole notice rail is gone, and the research box
+    # is read rather than pressed.
+    hands = bar.ev("""(async () => {
       const gone = id => { const held = document.getElementById(id); return held ? getComputedStyle(held).display === 'none' : 'absent'; };
+      const turn = state.turn;
+      await send({type: 'end_turn'});
       // The stand-in page has no Civilization VI screen, so the rule that
-      // takes a part of it away is read from the page's styles.
+      // takes it away is read from the page's styles.
       const hidden = [...document.styleSheets].flatMap(sheet => { try { return [...sheet.cssRules]; } catch (_) { return []; } })
         .filter(rule => rule.style && rule.style.display === 'none' && rule.style.getPropertyPriority('display') === 'important')
         .flatMap(rule => rule.selectorText.split(',').map(part => part.trim()));
-      return {off: window.civvisSeatHandsOff, autoplay: gone('autoplaybtn') === false,
-              gone: ['#ubar', '#actionpanel', '#worldtracker', '#notify .notice.tone-action', '#civtop'].filter(part => hidden.includes('html.tomorrow ' + part))};
+      const inert = [...document.styleSheets].flatMap(sheet => { try { return [...sheet.cssRules]; } catch (_) { return []; } })
+        .filter(rule => rule.style && rule.style.pointerEvents === 'none').map(rule => rule.selectorText);
+      return {off: window.civvisSeatHandsOff, look: window.civvisSeatLookOnly, same: state.turn === turn, pending: turnAdvancePending,
+              autoplay: gone('autoplaybtn') === false,
+              gone: ['#ubar', '#actionpanel', '#worldtracker', '#notify', '#civtop'].filter(part => hidden.includes('html.tomorrow ' + part)),
+              read: inert.includes('html.tomorrow #livetracker .lt-study')};
     })()""")
-    assert hands == {"off": False, "autoplay": True, "gone": ["#civtop"]}, hands
+    assert hands == {"off": True, "look": True, "same": True, "pending": False, "autoplay": True,
+                     "gone": ["#ubar", "#actionpanel", "#worldtracker", "#notify", "#civtop"], "read": True}, hands
     assert bar.sent() == [], bar.sent()
     # Loop 1, on the first turn: there is nothing to jump back from and the
     # wake point is where it is.
@@ -5329,8 +5340,8 @@ def check_moneyball(bar: Bar, address: str) -> None:
            " localStorage.removeItem('civvis-moneyball-v1'), true")
     bar.dev.call("Page.navigate", {"url": f"{address}?mode=moneyball"})
     bar.until(f"{ready} && location.search === '?mode=moneyball' && state === null", "the page, asked for as CIVVIS: Moneyball")
-    assert bar.ev("[MONEYBALL, TOMORROW, STRANGE, document.documentElement.classList.contains('moneyball'), window.civvisSeatHandsOff]") == \
-        [True, False, False, True, True]
+    assert bar.ev("[MONEYBALL, TOMORROW, STRANGE, document.documentElement.classList.contains('moneyball'), window.civvisSeatHandsOff,"
+                  " window.civvisSeatLookOnly]") == [True, False, False, True, True, False]
     # A game of sixty turns.
     bar.ev("engine.limit = 60, render(engineState()), true")
     board = """(() => {
@@ -5625,8 +5636,8 @@ def main() -> int:
               "36px tall, over Jump back, Auto-play and Checkpoint here, in fixed columns that the words Auto-play "
               "takes as it plays do not move) and Start new game left in the left panel, no minimap or map "
               "controls, the standings (opened as tall as the turn count), the victory tracker with the hooks in a "
-              "column beside it, and the research box asked for; the seat is played by hand (the unit's commands, the "
-              "turn's action panel and the research and civic prompts are there) as well as by Auto-play; Jump back asks the engine for the turn woken on "
+              "column beside it, and the research box asked for, and the seat's only decisions "
+              "Auto-play's, nothing on the map picked out; Jump back asks the engine for the turn woken on "
               "and begins the next loop, with where each loop ended and what it saw done to the seat kept on the "
               "line; Checkpoint here keeps the open turn as the engine's save point and a jump goes there, and "
               "Clear checkpoint on it goes back to the first turn; a lost game, the seat fallen or somebody else the winner, "

@@ -7473,7 +7473,7 @@ function paintLivePause() {
 }
 // The controls stand in the map's bottom-right corner unless something else
 // does: the world minimap is anchored there on most layouts with the victory
-// tracker in the column above it, the map tools, the sky bar and a played seat's action panel and unit bar can reach that
+// tracker in the column above it, the map tools and the sky bar can reach that
 // far, and the minimap can be dragged anywhere. So: the corner if it is free,
 // else as far right on the bottom row as is free (left of the minimap), else
 // as little above the corner as clears what holds it. Rerun on every paint
@@ -7510,7 +7510,7 @@ function placeLiveControls(box) {
   // The masthead is one of them: with nothing else free, the most height used
   // to be the strip above the victory band, which is the standings.
   const obstacles = [...document.querySelectorAll(
-    "#maparea .minimap-frame, #victoryhud, #playerhud, #zoomctl-main, #skynav, #actionpanel, #ubar")]
+    "#maparea .minimap-frame, #victoryhud, #playerhud, #zoomctl-main, #skynav")]
     .filter((el) => el.getClientRects().length > 0)
     .map((el) => el.getBoundingClientRect())
     .filter((r) => r.width > 0 && r.height > 0);
@@ -31097,7 +31097,7 @@ function cityScreenOpen() {
 // neither is a screen). A unit's panel and a city's share one corner, so the
 // city is what is selected for as long as this is up.
 function openCityScreen(id) {
-  if (SPEC) return;
+  if (SPEC || window.civvisSeatLookOnly) return;
   const arriving = !cityScreenOpen() || (id !== undefined && id !== cityScreenId);
   if (id !== undefined) cityScreenId = id;
   if (cityScreenId === null) return;
@@ -37210,7 +37210,7 @@ cv.addEventListener("pointerdown", ev => {
   // events and keeps moving when the pointer leaves the canvas.
   if (ev.pointerType === "touch") return;
   const r = cv.getBoundingClientRect();
-  const secondary = isSecondaryMapButton(ev);
+  const secondary = isSecondaryMapButton(ev) && !window.civvisSeatLookOnly; // Edge of Tomorrow neither orders nor reads a unit (app_debugger.js)
   if (secondary) {
     ev.preventDefault();
     const pos = state && !SPEC
@@ -37543,7 +37543,7 @@ cv.addEventListener("click", ev => {
   }
   // A plate is a button: your own opens that city, wherever the plate has
   // drifted relative to the tiles under it.
-  if (!tackMode && !interfaceMode && !sitePick && !SPEC && state && !debuggerView()) {
+  if (!tackMode && !interfaceMode && !sitePick && !SPEC && state && !debuggerView() && !window.civvisSeatLookOnly) {
     const plate = cityPlateAt(sx, sy);
     const city = plate && state.cities.find(candidate => candidate.id === plate.city);
     if (city && city.owner === 0) {
@@ -37564,7 +37564,7 @@ cv.addEventListener("click", ev => {
     saveTacks(); draw(); return;
   }
   // An armed map verb consumes this click before ordinary selection.
-  if (applyInterfaceMode(pos)) return;
+  if (window.civvisSeatLookOnly || applyInterfaceMode(pos)) return; // Edge of Tomorrow selects nothing (app_debugger.js)
   if (SPEC || debuggerView()) {
     const unit = state.units.find(candidate => key(candidate.pos) === k);
     // A spectator's press on a unit already meant "that one" — the camera has
@@ -39388,7 +39388,7 @@ document.addEventListener("keydown", ev => {
 
   const binding = bindingFor(ev);
   if (binding) {
-    if ((SPEC || debuggerView()) && !binding.spectator) return;
+    if ((SPEC || debuggerView() || window.civvisSeatLookOnly) && !binding.spectator) return;
     // The arrows scroll a page by default; the board owns its selected keys.
     ev.preventDefault();
     binding.run(ev);
