@@ -424,6 +424,9 @@ mod seating_tests;
 mod space_project_cost_tests;
 
 #[cfg(test)]
+mod era_cost_tests;
+
+#[cfg(test)]
 mod modifier_attachment_tests;
 
 #[cfg(test)]
@@ -1116,6 +1119,13 @@ const ERA_MINIMUM_TURNS: u32 = 40;
 const ERA_MAXIMUM_TURNS: u32 = 60;
 /// Shipped `NEXT_ERA_TURN_COUNTDOWN` warning after the field median advances.
 const NEXT_ERA_COUNTDOWN_TURNS: u32 = 10;
+/// Shipped `TECH_COST_PERCENT_CHANGE_BEFORE_GAME_ERA` and
+/// `CIVIC_COST_PERCENT_CHANGE_BEFORE_GAME_ERA` (both -20 in
+/// `Expansion2_GlobalParameters.xml`): a node from an era before the world era.
+const ERA_COST_PERCENT_BEFORE_WORLD_ERA: f64 = -20.0;
+/// Shipped `TECH_COST_PERCENT_CHANGE_AFTER_GAME_ERA` and
+/// `CIVIC_COST_PERCENT_CHANGE_AFTER_GAME_ERA` (both +20): a node from a later era.
+const ERA_COST_PERCENT_AFTER_WORLD_ERA: f64 = 20.0;
 /// Shipped `DIPLOMACY_WAR_MIN_TURNS`: a war runs ten turns before either side
 /// may sue for peace. Declaring is a commitment, not a gesture.
 const WAR_MIN_TURNS: u32 = 10;
@@ -1321,11 +1331,36 @@ impl Game {
             .collect()
     }
     pub fn tech_cost(&self, technology: &str) -> f64 {
-        self.game_speed.scale(self.rules.techs[technology].cost)
+        let spec = &self.rules.techs[technology];
+        self.game_speed.scale(spec.cost) * self.era_cost_factor(spec.era)
     }
 
     pub fn civic_cost(&self, civic: &str) -> f64 {
-        self.game_speed.scale(self.rules.civics[civic].cost)
+        let spec = &self.rules.civics[civic];
+        self.game_speed.scale(spec.cost) * self.era_cost_factor(spec.era)
+    }
+
+    /// Gathering Storm prices a technology or civic from an era before the
+    /// world era at 80% and one from a later era at 120%, whatever the
+    /// distance: `Expansion2_GlobalParameters.xml` sets
+    /// `TECH_COST_PERCENT_CHANGE_BEFORE_GAME_ERA` -20 and `..._AFTER_GAME_ERA`
+    /// +20 (lines 244/246), and the same `CIVIC_` pair (48/50).
+    ///
+    /// Live quotes agree to the unit. In 1,035,949 `research_quotes` rows of 53
+    /// ladder games (2026-11-22..28), every technology outside the Future era
+    /// cost exactly 0.800, 1.000 or 1.200 of its speed-scaled base as its era was
+    /// before, at or after the frame's `world_era`, from one era away to seven.
+    /// Future technologies were quoted at 1320 and 1380 before the Future world
+    /// era and at 1100 and 1150 in it. Civics, which the frames quote only
+    /// through progress: of 1,461 unboosted completions from an era behind the
+    /// world, 86% fall inside the live bound at 80% against 10% at the base cost.
+    fn era_cost_factor(&self, era: usize) -> f64 {
+        let percent = match era.cmp(&self.world_era) {
+            std::cmp::Ordering::Less => ERA_COST_PERCENT_BEFORE_WORLD_ERA,
+            std::cmp::Ordering::Equal => 0.0,
+            std::cmp::Ordering::Greater => ERA_COST_PERCENT_AFTER_WORLD_ERA,
+        };
+        1.0 + percent / 100.0
     }
 
     pub fn growth_cost(&self, population: i32) -> f64 {
