@@ -150,6 +150,10 @@ impl AdvancedAi {
         /// `BasicAi::opening_defense_spares_the_holy_site`; opt-in gene
         /// `opening-defense-spares-the-holy-site`.
         base.opening_defense_spares_the_holy_site => enable_opening_defense_spares_the_holy_site, disable_opening_defense_spares_the_holy_site;
+        /// Opt-in gene `weather-damage-is-not-a-siege`: lost city health is
+        /// not read as a siege while nobody on the board could have dealt it;
+        /// see `ai/weather_damage_is_not_a_siege.rs`.
+        base.weather_damage_is_not_a_siege => enable_weather_damage_is_not_a_siege, disable_weather_damage_is_not_a_siege;
         /// Opt-in gene `asks-go-once-a-turn`: a diplomatic ask, a deal or a
         /// Trader route goes to the host once a turn, not once a frame; see
         /// `advanced/asks_go_once_a_turn.rs`.
