@@ -25089,11 +25089,12 @@ function drawPlanetMap() {
       ? Math.max(3, Math.min(5.8, 3.8 * Math.sqrt(scale)))
       : Math.max(5.5, Math.min(10.5, 6.6 * Math.sqrt(scale)));
     const bannerColor = cityBannerColor(city.owner);
-    if (!cityState) { cx.shadowColor = bannerColor; cx.shadowBlur = 7; }
+    // The owner's glow is a cached sprite (app_setup.js, drawCityIconGlow).
+    if (!cityState) drawCityIconGlow(cx, cell.center.x, cell.center.y, r, bannerColor,
+                                     pcol2(city.owner), Boolean(city.is_capital));
     drawCityIcon(cx, cell.center.x, cell.center.y, r, bannerColor,
                  cityState ? "#10151d" : pcol2(city.owner), cityState,
                  Boolean(city.is_capital));
-    cx.shadowBlur = 0;
     if (!cityState) {
       cx.strokeStyle = bannerColor; cx.lineWidth = 1.2;
       cx.beginPath(); cx.arc(cell.center.x, cell.center.y, r + 3, 0, 7); cx.stroke();

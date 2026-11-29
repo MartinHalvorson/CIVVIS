@@ -1471,6 +1471,73 @@ document.getElementById("newgame-options").addEventListener("change", stageSelec
   };
 }
 
+// ---- A city's glow is drawn once, not on every frame
+//
+// On the globe a major city's badge glows in its owner's colour. That glow
+// was a canvas shadow (`shadowBlur` 7) left on across `drawCityIcon`, so each
+// of the icon's four to six fills and strokes cast its own Gaussian blur,
+// for every major city, on every frame the map was drawn: some two hundred
+// blurs a frame on a forty-city world, at sixty frames a second while the
+// globe turns. The page's own thread barely notices (a blur is one call),
+// but the GPU process rasterises every one, and they were nearly all of what
+// the map's 2D ink cost it: on the exhibition at turn ~70 (M4 Air, headless
+// Chrome, 1 turn/s), leaving the city icons out took the GPU process from
+// 770 to 440 ms of CPU a second, the globe alone being ~410 (measured
+// 2026-11-28, PR #6124). The GPU process presents the frames, so that was
+// the time the globe dropped to 30-40 frames a second in a late game.
+//
+// The glow is the same picture for every city of one owner at one size, so
+// it is drawn once into a small sprite (shadows only: the icon is drawn far
+// off the sprite and its shadow offset back onto it) and stamped under the
+// icon, which is still drawn crisp, as vectors, without a shadow. What is
+// lost is only the faint tint the gate and the pennant cast over the icon's
+// own skyline, a fraction of a pixel in a ten-pixel badge.
+//
+// `shadowBlur` and `shadowOffsetX` are in device pixels whatever the
+// transform, so the sprite is made at the context's own device scale and the
+// blur stays the 7 device pixels it always was. Sizes are bucketed to half a
+// device pixel (the glow is a blur; half a pixel of it is invisible) and the
+// cache keeps the most recent `CITY_GLOW_SPRITE_LIMIT`, a few KB each.
+const CITY_GLOW_BLUR = 7;
+const CITY_GLOW_SPRITE_LIMIT = 48;
+const cityGlowSprites = new Map();
+function cityGlowSprite(scale, radius, color, outline, capital) {
+  const step = Math.max(.5, Math.round(radius * scale * 2) / 2);
+  const key = `${scale}|${step}|${color}|${outline}|${capital ? 1 : 0}`;
+  let sprite = cityGlowSprites.get(key);
+  if (sprite) {
+    cityGlowSprites.delete(key);              // most recently used goes last
+  } else {
+    // A blur of 7 is a Gaussian of sigma 3.5, gone by about three sigmas; the
+    // capital's pennant stands r * 1.04 above the badge's centre.
+    const half = Math.ceil(step * 1.1 + CITY_GLOW_BLUR * 2);
+    sprite = document.createElement("canvas");
+    sprite.width = sprite.height = half * 2;
+    const g = sprite.getContext("2d");
+    const away = sprite.width * 2;
+    g.setTransform(scale, 0, 0, scale, 0, 0);
+    g.shadowColor = color;
+    g.shadowBlur = CITY_GLOW_BLUR;
+    g.shadowOffsetX = away;
+    drawCityIcon(g, (half - away) / scale, half / scale, step / scale, color, outline,
+                 false, capital);
+    if (cityGlowSprites.size >= CITY_GLOW_SPRITE_LIMIT)
+      cityGlowSprites.delete(cityGlowSprites.keys().next().value);
+  }
+  cityGlowSprites.set(key, sprite);
+  return {sprite, step};
+}
+function drawCityIconGlow(context, x, y, radius, color, outline, capital) {
+  const m = context.getTransform();
+  const scale = Math.hypot(m.a, m.b) || 1;
+  const r = Math.max(.75, radius);            // drawCityIcon's own floor
+  const {sprite, step} = cityGlowSprite(scale, r, color, outline, capital);
+  // Drawn in the context's units: the sprite's half-width, in device pixels,
+  // stretched by however far this radius is from its bucket.
+  const half = sprite.width / 2 * (r * scale / step) / scale;
+  context.drawImage(sprite, x - half, y - half, half * 2, half * 2);
+}
+
 // ── deferred cross-file init ─────────────────────────────────────────────────
 // app.js loads before this file, so its load-time init cannot call anything
 // defined here (readSetting, initAdvancedSettings, …) — the first such call
