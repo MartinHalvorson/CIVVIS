@@ -32,6 +32,9 @@ GENES = "src/ai/advanced/genes.rs"
 TURN_FILE = "src/ai/advanced.rs"
 TURN_FN = "fn take_turn_inner"
 LIVE_GENES = "deploy/live-force-on.txt"
+#: One file a victory lane, its genes armed for a seat assigned that lane on
+#: top of `LIVE_GENES` (`tools/lane_force.py`).
+LANE_GENES = "deploy/lane-force-on"
 LEDGER = "docs/gene_ledger.json"
 
 _TEST_MODULE = re.compile(
@@ -275,6 +278,15 @@ def _flag_reads(flag: str, repo: Path) -> list[tuple[str, int]]:
     return sites
 
 
+def lanes_arming(tag: str, repo: Path = REPO) -> list[str]:
+    """The victory lanes whose file in `LANE_GENES` lists `tag`, in name order."""
+    import lane_force  # noqa: PLC0415 - the lane files' one reader, a stdlib-only sibling
+
+    directory = repo / LANE_GENES
+    return [lane for lane in lane_force.lane_files(directory)
+            if tag in lane_force.read(lane, directory)]
+
+
 def print_gene(tag: str, repo: Path = REPO) -> int:
     rows = gene_rows(repo)
     if tag not in rows:
@@ -295,6 +307,9 @@ def print_gene(tag: str, repo: Path = REPO) -> int:
     print(f"flag     {flag}")
     print(f"kind     {kind}")
     print(f"armed in {LIVE_GENES}: {'yes' if armed else 'no' if armed is not None else 'unknown'}")
+    lanes = lanes_arming(tag, repo)
+    print(f"armed for a lane ({LANE_GENES}/): "
+          + (", ".join(f"{lane} ({LANE_GENES}/{lane}.txt)" for lane in lanes) if lanes else "no"))
     print(f"ledger default: {'on' if default_on else 'off' if default_on is not None else 'not ranked'}")
     module = repo / "src/ai/advanced" / f"{flag}.rs"
     if module.exists():
