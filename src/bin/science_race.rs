@@ -66,6 +66,7 @@
 //!                [--rival-rung RUNG|-N|off] [--rival-pace on|off]
 //!                [--rival-late-science PCT|off] [--rival-space-floor TECHS|off]
 //!                [--rival-victory-pace PCT|off]
+//!                [--rival-lanes science:9,culture:6,religious:4,own:2]
 //!                [--difficulty deity] [--barbarians RUNG] [--players 6]
 //!                [--width 74] [--height 46] [--city-states 9] [--turns 250]
 //!                [--speed online] [--map continents]
@@ -149,6 +150,8 @@ struct Field {
     late_science: Option<u32>,
     space_floor: Option<u32>,
     victory_pace: Option<u32>,
+    /// The lane mix a faithful chair draws from (`--rival-lanes`).
+    lanes: Vec<(Option<VictoryTarget>, u64)>,
 }
 
 impl Field {
@@ -161,6 +164,7 @@ impl Field {
             late_science: None,
             space_floor: None,
             victory_pace: None,
+            lanes: FAITHFUL_LANES.to_vec(),
         };
         match name {
             // docs/GENE_SCREEN.md, "Recalibrated to the live finish": rung
@@ -191,6 +195,7 @@ impl Field {
             "late_science": self.late_science,
             "space_floor": self.space_floor,
             "victory_pace": self.victory_pace,
+            "lanes": lanes_text(&self.lanes),
         })
     }
 }
@@ -212,23 +217,63 @@ fn resolve_rung(spec: &str, game_rung: &str) -> String {
     }
 }
 
-/// One `faithful` chair's lane: `gene_screen::faithful_lane`'s hash, with a
-/// religious draw played as own choice on a table that closes that victory.
-fn faithful_lane(seed: u64, offset: usize, religious_open: bool) -> Option<VictoryTarget> {
-    let total: u64 = FAITHFUL_LANES.iter().map(|(_, weight)| weight).sum();
+/// `--rival-lanes science:9,culture:6,religious:4,own:2`: lane names as
+/// `VictoryTarget` reads them, `own` for an untargeted chair.
+fn parse_lanes(text: &str) -> Result<Vec<(Option<VictoryTarget>, u64)>, String> {
+    let mut lanes = Vec::new();
+    for part in text.split(',').filter(|part| !part.is_empty()) {
+        let (name, weight) = part
+            .split_once(':')
+            .ok_or_else(|| format!("--rival-lanes {part:?}: lane:weight"))?;
+        let weight: u64 = weight
+            .parse()
+            .map_err(|_| format!("--rival-lanes {part:?}: the weight is a whole number"))?;
+        let lane = match name {
+            "own" => None,
+            name => Some(
+                name.parse::<VictoryTarget>()
+                    .map_err(|_| format!("--rival-lanes: unknown lane {name:?}"))?,
+            ),
+        };
+        lanes.push((lane, weight));
+    }
+    if lanes.iter().map(|(_, weight)| weight).sum::<u64>() == 0 {
+        return Err("--rival-lanes needs a positive weight".to_string());
+    }
+    Ok(lanes)
+}
+
+fn lanes_text(lanes: &[(Option<VictoryTarget>, u64)]) -> String {
+    lanes
+        .iter()
+        .map(|(lane, weight)| format!("{}:{weight}", lane.map_or("own", VictoryTarget::as_str)))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// One `faithful` chair's lane: `gene_screen::faithful_lane`'s hash over
+/// `lanes`, with a religious draw played as own choice on a table that
+/// closes that victory.
+fn faithful_lane(
+    seed: u64,
+    offset: usize,
+    religious_open: bool,
+    lanes: &[(Option<VictoryTarget>, u64)],
+) -> Option<VictoryTarget> {
+    let total: u64 = lanes.iter().map(|(_, weight)| weight).sum();
     let mut rng = civvis::rng::Rng::new(
         seed.wrapping_mul(0x9E37_79B9_7F4A_7C15)
             .wrapping_add(offset as u64)
             .wrapping_add(FAITHFUL_LANE_SALT),
     );
     let mut slot = rng.next_u64() % total;
-    for &(target, weight) in &FAITHFUL_LANES {
+    for &(target, weight) in lanes {
         if slot < weight {
             return target.filter(|lane| religious_open || *lane != VictoryTarget::Religion);
         }
         slot -= weight;
     }
-    FAITHFUL_LANES[0].0
+    None
 }
 
 /// The arm our seat plays: the `--with` tags `civvis_orders` would seat and
@@ -415,7 +460,7 @@ const VALUE_FLAGS: [&str; 26] = [
     "--speed",
     "--map",
 ];
-const VALUE_FLAGS_MORE: [&str; 1] = ["--victories"];
+const VALUE_FLAGS_MORE: [&str; 2] = ["--victories", "--rival-lanes"];
 const BARE_FLAGS: [&str; 5] = [
     "--append",
     "--strict-arm",
@@ -549,6 +594,12 @@ fn parse(args: &[String]) -> Result<(Config, Arm, bool), String> {
     field.late_science = knob(&flags, "--rival-late-science", field.late_science)?;
     field.space_floor = knob(&flags, "--rival-space-floor", field.space_floor)?;
     field.victory_pace = knob(&flags, "--rival-victory-pace", field.victory_pace)?;
+    if let Some(lanes) = text(&flags, "--rival-lanes") {
+        if field.chairs != Chairs::Faithful {
+            return Err("--rival-lanes deals a faithful chair's lane; use --field faithful".into());
+        }
+        field.lanes = parse_lanes(&lanes)?;
+    }
     if field.pace && field.chairs != Chairs::Faithful {
         return Err("--rival-pace caps a faithful chair's city plan; use --field faithful".into());
     }
@@ -754,7 +805,9 @@ fn rival_seat(cfg: &Config, seed: u64, offset: usize) -> AdvancedAi {
             // what `faithful_rival_seat` seats in `gene_screen`.
             let mut ai = AdvancedAi::new();
             ai.enable_engine_repairs();
-            if let Some(lane) = faithful_lane(seed, offset, cfg.victories.religious) {
+            if let Some(lane) =
+                faithful_lane(seed, offset, cfg.victories.religious, &cfg.field.lanes)
+            {
                 ai.retarget(lane);
             }
             if cfg.field.pace {
@@ -1101,6 +1154,20 @@ mod tests {
     }
 
     #[test]
+    fn a_lane_mix_reads_back_as_written() {
+        let lanes = parse_lanes("science:9,culture:6,religious:4,own:2").unwrap();
+        assert_eq!(lanes, FAITHFUL_LANES.to_vec());
+        assert_eq!(lanes_text(&lanes), "science:9,culture:6,religious:4,own:2");
+        assert!(parse_lanes("science").is_err());
+        assert!(parse_lanes("chess:3").is_err());
+        assert!(parse_lanes("science:0").is_err());
+        // A science-only mix deals every chair the science lane.
+        let only = parse_lanes("science:1").unwrap();
+        assert!((0..50u64)
+            .all(|seed| { faithful_lane(seed, 0, false, &only) == Some(VictoryTarget::Science) }));
+    }
+
+    #[test]
     fn a_relative_rung_counts_down_the_ladder() {
         assert_eq!(resolve_rung("-2", "deity"), "emperor");
         assert_eq!(resolve_rung("-9", "king"), "settler");
@@ -1112,8 +1179,8 @@ mod tests {
         let mut religious_draws = 0;
         for seed in 0..400u64 {
             for offset in 0..5 {
-                let open = faithful_lane(seed, offset, true);
-                let closed = faithful_lane(seed, offset, false);
+                let open = faithful_lane(seed, offset, true, &FAITHFUL_LANES);
+                let closed = faithful_lane(seed, offset, false, &FAITHFUL_LANES);
                 if open == Some(VictoryTarget::Religion) {
                     religious_draws += 1;
                     assert_eq!(closed, None);
