@@ -8068,6 +8068,14 @@ pub struct AdvancedAi {
     /// across frames and turns and cleared once the seat holds a city. Empire
     /// memory, so a rebuilt board's new unit ids do not turn it.
     founding_voyage_heading: Cell<Option<maori_founds_from_the_sea::VoyageLine>>,
+    /// `futile-siege-stands-down`: a Siege row staging ten turns without
+    /// taking anything off a city whose owner has twice our power or more
+    /// leaves the board for twenty turns. See `advanced/futile_siege.rs`.
+    /// Off by default.
+    futile_siege_stands_down: bool,
+    /// `futile-siege-stands-down`: by city tile, the run of futile Stage
+    /// readings. Empty with the gene off.
+    futile_sieges: BTreeMap<Pos, futile_siege::FutileRun>,
     /// `every-pad-holds-its-queue`: every unfinished Spaceport the Science
     /// plan keeps goes back to the head of its city's queue. See
     /// `advanced/every_pad_holds_its_queue.rs`. Off by default.
@@ -11811,6 +11819,10 @@ mod flower_power_in_the_dark;
 mod friendship_outlasts_the_gated_race;
 /// `capital-leaves-the-frost`: see `advanced/frost_capital.rs`.
 mod frost_capital;
+/// A siege staging for ten turns with nothing taken off an outmatching
+/// owner's city stands down. Opt-in gene `futile-siege-stands-down`; see
+/// `advanced/futile_siege.rs`.
+mod futile_siege;
 mod granary_payback;
 /// Great People never pile up: the `great-person-housing` gene's ladder of
 /// remedies for a class earned and blocked. See

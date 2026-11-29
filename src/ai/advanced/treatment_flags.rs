@@ -459,6 +459,9 @@ impl AdvancedAi {
         /// heading, follows the coast and sails for land once it was seen;
         /// see `advanced/maori_founds_from_the_sea.rs`.
         founding_voyage_3 => enable_founding_voyage_3, disable_founding_voyage_3;
+        /// Opt-in gene `futile-siege-stands-down`: a futile staging siege
+        /// leaves the board; see `advanced/futile_siege.rs`.
+        futile_siege_stands_down => enable_futile_siege_stands_down, disable_futile_siege_stands_down;
         /// Opt-in gene `every-pad-holds-its-queue`: every unfinished
         /// Spaceport the Science plan keeps holds the head of its city's
         /// queue; see `advanced/every_pad_holds_its_queue.rs`.
