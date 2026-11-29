@@ -214,10 +214,24 @@ impl AdvancedAi {
         radius: i32,
     ) -> Vec<Pos> {
         let here = g.units[&uid].pos;
+        self.settler_legal_among(g, pid, uid, g.wdisk(here, radius))
+    }
+
+    /// The tiles of `candidates` this Settler may found on now or after a
+    /// walk, under the guards [`Self::settler_legal_sites_within`] lists.
+    /// `stalled-settler-keeps-its-safe-site` asks it of one held site.
+    pub(super) fn settler_legal_among(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        candidates: Vec<Pos>,
+    ) -> Vec<Pos> {
+        let here = g.units[&uid].pos;
         let avoid = self.settler_avoid.get(&uid).map(|(pos, _)| *pos);
         let science_targeted = self.active_victory_target(g) == Some(VictoryTarget::Science);
         let loyalty_rate = self.base.loyalty_rate_alarm || science_targeted;
-        g.wdisk(here, radius)
+        candidates
             .into_iter()
             .filter(|pos| {
                 // One Loyalty forecast for this site, shared by the verdict
