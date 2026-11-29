@@ -92,6 +92,11 @@ name = "victory_eval"
 path = "src/bin/victory_eval.rs"
 required-features = ["developer-tools"]
 
+[[bin]]
+name = "science_race"
+path = "src/bin/science_race.rs"
+required-features = ["developer-tools"]
+
 [features]
 # Opt-in analysis and diagnostic executables under `src/bin/`.
 developer-tools = []

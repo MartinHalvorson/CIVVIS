@@ -1,0 +1,156 @@
+# The science seat against five Deity rivals: harness, calibration, first baselines (2026-11-28)
+
+## What was asked
+
+The live Deity science seat finishes about 30 turns behind the rival that wins
+(`tools/clock_margin.py`), and no offline instrument could tell whether a gene
+list makes that seat faster: `gene_screen` prices genes in Prince self-play.
+This round builds one (`src/bin/science_race.rs`), calibrates its rival field
+against the live Deity tables, and reads the four gene lists the live host has
+played or could play.
+
+## How it was measured
+
+- **Our seat**: `AdvancedAi::targeting(Science)` + `enable_live_bridge_universe`
+  + `apply_gene_ledger_with_forced_live(<list>)`, exactly `civvis_orders
+  --victory science --with <list>` (`configure_live_bridge`); no handicap;
+  first mover (seat 0).
+- **Board**: 6 majors, Continents 74x46, 9 city-states, Online, 250 turns, Deity,
+  barbarians at Deity, victories science, culture, domination and score (the
+  Tournament 7 tables close Diplomatic and Religious).
+- **Reading**: the first decided result (the live outcome), then the world is
+  played on (`PlayOnMode::Indefinite`) and `finish` is the turn our Exoplanet
+  Expedition lands; a seat still flying at t250 is censored (counted 251).
+- **Live targets**: `results.jsonl` + run summaries through 2026-11-28T16:40Z,
+  Deity, 6 players, science lane, Diplomatic-off tables, a game counted once
+  (101 games; 83 before the 2026-11-28 cut of the host's forced list).
+- One game is deterministic: a replay of seed 61128001 on the same binary
+  wrote a byte-identical row.
+
+## Calibration (12 seeds, 61128001-12, the pre-cut list, against the 83 pre-cut live games)
+
+Rival fields tried. Cells are sim median / live median; "margin" is the first
+rival expedition's landing turn minus our finish (censored 251).
+
+| field | rival wins (sci / cult) | rival Science win | our finish | margin | rival best science t100 / t150 | rival cities t100 | s/game |
+|---|---|---:|---:|---:|---:|---:|---:|
+| live (83 games) | 73% / 14% | t188 | t228 (n 6) | −36 (n 6) | 173 / 417 | 9 | — |
+| `faithful` (Immortal knobs) | 6 / 6 | t163.5 | t229 | −72 | 137 / 325 | 7 | 62 |
+| `oldguard` bare | 9 / 1 (+2 ours) | t173 | t205.5 | −48.5 | 178 / 383 | 4.5 | 25 |
+| oldguard + late science 85 | 7 / 3 (+2) | t180 | t208 | −54.5 | 154 / 303 | 4.5 | 36 |
+| **oldguard + space floor 62 + projects 175% (`calibrated`)** | **8 / 2 (+2)** | **t183.5** | **t205** | **−35.5** | **178 / 386** | **4.5** | **37** |
+| oldguard + late 85 + floor 62 | 5 / 3 (+4) | t185 | t201.5 | −56 | 154 / 282 | 4.5 | 33 |
+
+(The best rival is the best MET rival, as the live marks read it. Live's
+finish and margin are defined only where our seat had landed two launches.)
+
+`calibrated` is the harness default. Against live, at t50 / t75 / t100 / t150:
+
+| | t50 | t75 | t100 | t150 |
+|---|---|---|---|---|
+| our science (sim / live) | 15.4 / 11.5 | 48.4 / 33.2 | 92.8 / 71.5 | 239 / 165 |
+| best rival science | 27.8 / 62.8 | 75.5 / 116 | 178 / 173 | 386 / 417 |
+| our cities | 4 / 4 | 7.5 / 5 | 8.5 / 7 | 11.5 / 9 |
+| best rival cities | 3 / 6 | 4 / 7 | 4.5 / 9 | 8 / 12 |
+| our Campuses | 2 / 1 | 3 / 2 | 6.5 / 5 | 9.5 / 7 |
+| our production | 42.5 / 30.5 | 80.7 / 49.1 | 125 / 87.5 | 284 / 185 |
+| best rival production | 66.6 / 110 | 110 / 181 | 276 / 320 | 675 / 747 |
+| our techs / best rival's | | | 25.5 / 44.5 (live 27.5 / 42) | 46 / 69.5 (live 44.5 / 64) |
+
+Founding turns (cities 2..8): sim 18 / 27.5 / 41.5 / 55 / 60.5 / 69.5 / 76.5,
+live 18 / 30 / 39.5 / 55 / 64 / 72.5 / 88. Spaceport: sim t160.5 (every game),
+live t161.5 (63% of games reach one).
+
+What this field gets right: the rival Science clock (t183.5 against t188, 67%
+against 73% of games), the leader's science and techs at t100-t150 (within
+10%), our founding cadence and techs, and the gap our seat runs behind (−35.5
+against −36). What it gets wrong:
+
+- **Our seat is stronger than live**: 1.3x the science and 1.4x the production
+  at t100, a Campus or two more, finishing ~23 turns earlier (t205 against
+  t228), and it WINS 2 of 12 (live 0 of 83 on these tables). The simulator has
+  none of the live host's frictions (refused orders, host-only adapters inert,
+  rules the engine models differently). Nothing in the field was tuned to hide
+  this; a rival tuned to beat our seat by live's margin would be stronger than
+  live's rivals everywhere else.
+- **The rivals are narrow and slow early**: the `AdvancedAi::legacy` agent
+  holds half the live rivals' cities and 0.44-0.65x their science before t75;
+  it catches up by t100 on Deity's bonuses. Our seat therefore meets less land
+  pressure than live, which flatters expansion.
+- `faithful` (the deployment genome on lanes, Immortal knobs) is closer on
+  rival width and early economy, but at Deity its Culture chairs win from t120
+  and its Science lands 25 turns early: our seat ends 72 turns behind.
+  `--rival-lanes` (a science-heavy mix) and `--rival-rung -3` are the knobs
+  to try before preferring it.
+
+## Baselines (20 seeds, 61129001-20, `calibrated` field)
+
+Four lists on the same 20 seeds and one binary (`bin/science_race-97a6dbd1ac`).
+No arm had a refused treatment.
+
+- `before-cut` (618 tags, 738 treatments): the host's forced list before the 2026-11-28 cut.
+- `after-cut` (422 tags, 544): the list the live host plays today. The cut removed 203 tags and added 7.
+- `after-cut-plus-science` (440, 562): `after-cut` plus the 18 cut tags matching
+  `campus*`, `research*`, `science*`, `lane-space-race`, `*pad*`, `launch*` and
+  `chemistry-before-the-rocket` (`lists/cut-science-only.txt`).
+- `ledger` (nothing forced, 241 treatments): the ledger's defaults only.
+
+Per list. Turns are medians (finish censored at 251); the economy columns are means.
+
+| list | our wins | first result: rival Science / Culture | finish | landed | spaceport | margin | science t100 | Campuses t100 | techs t150 | production t100 | pop t100 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `before-cut` | 4 | 12 / 4 | t208 | 19/20 | t151 | −36.5 | 116.7 | 6.90 | 49.1 | 153 | 53.6 |
+| `after-cut` | 2 | 15 / 3 | t216 | 17/20 (1 eliminated) | t154 | −44 | 93.2 | 4.65 | 42.6 | 150 | 46.6 |
+| `after-cut-plus-science` | 1 | 14 / 5 | t214 | 18/20 | t150 | −34.5 | 110.8 | 6.40 | 46.0 | 140 | 46.4 |
+| `ledger` | 1 | 18 / 1 | t217 | 17/20 (1 eliminated) | t155 | −41 | 88.4 | 5.65 | 41.8 | 151 | 47.5 |
+
+Paired on seed: mean Δ with 95% bootstrap CI. A pair with an eliminated seat is
+left out of finish.
+
+| pair | finish | spaceport | science t75 | science t100 | Campuses t75 | techs t150 | production t100 | pop t100 |
+|---|---|---|---|---|---|---|---|---|
+| the cut: `after-cut` − `before-cut` | **+6.9 [+0.4, +13.4]** | +5.8 [+1.6, +10.2] | −21.5 [−29.3, −14.2] | −23.5 [−38.0, −9.9] | −2.30 [−2.90, −1.70] | −6.5 [−11.1, −2.8] | −2.4 [−25.2, +17.9] | −7.0 [−13.2, −1.6] |
+| the 18 back: `plus-science` − `after-cut` | −2.1 [−7.0, +3.3] | −3.1 [−6.7, +0.6] | +12.4 [+6.8, +18.7] | +17.6 [+6.6, +30.2] | +1.90 [+1.50, +2.35] | +3.4 [+0.4, +7.2] | −10.4 [−26.2, +6.6] | −0.3 [−4.8, +5.2] |
+| the rest of the cut: `plus-science` − `before-cut` | +4.0 [−1.8, +9.7] | +2.6 [−1.2, +6.2] | −9.1 [−15.9, −2.3] | −5.9 [−15.1, +4.1] | −0.40 [−0.95, +0.15] | −3.2 [−6.0, −0.3] | −12.8 [−26.2, +1.2] | −7.3 [−11.2, −3.5] |
+| nothing forced: `ledger` − `before-cut` | +10.2 [+0.6, +20.4] | +9.7 [+2.5, +16.6] | −24.6 [−32.9, −15.8] | −28.3 [−41.5, −13.6] | −1.35 [−2.00, −0.70] | −7.4 [−11.4, −3.3] | −2.0 [−22.2, +20.3] | −6.1 [−11.9, −0.5] |
+
+The margin (first rival landing minus our finish) is too noisy to read at n 20,
+because the rival clock moves with our list: paired CIs are 27-34 turns wide,
+for example the cut gives −13.2 [−31.2, +3.4]. Finish is the reading to use.
+
+**Live check (not paired):** the 18 Diplomatic-off live games after the cut
+against the 83 before it. After the cut, Campuses at t100 fell from 5 to 2,
+science at t100 from 71.5 to 63.7 and techs at t150 from 44.5 to 41.5. The
+spaceport came later (t161.5 to t172) and in fewer games (63% to 39%). That is
+the direction the sim shows. Live production at t100 rose from 87.5 to 121,
+while the sim shows it flat, so part of the cut acts through something the sim
+does not model. The live finish is defined in only 5-6 games per side.
+
+## What the baselines say
+
+1. **The cut slowed the sim seat.** It lands 6.9 turns later [+0.4, +13.4] and
+   reaches the spaceport 5.8 turns later. It has 20% less science at t100 and
+   2.3 fewer Campuses at t75 (fewer in 18 seeds, more in none). Wins fell from
+   4 to 2 of 20, too few to read alone.
+2. **The 18 science tags carry the Campus and science part of that loss.**
+   Restoring them brings back 1.9 Campuses at t75 (19 seeds up, 0 down) and
+   three quarters of the lost science at t100. They buy only about 2 turns of
+   finish (the CI includes 0) and cost about 10 production at t100 (15 seeds
+   down, 5 up). The extra science does not yet become an earlier landing in
+   this field.
+3. **The other tags the cut changed carry a population and production part.**
+   These are 185 tags removed and 7 added. `after-cut-plus-science` still
+   trails `before-cut` by 7.3 population, 12.8 production and about 4 turns of
+   finish (the CI includes 0). This round does not separate them further.
+4. **Forcing nothing is slowest**: 10.2 turns behind `before-cut`.
+5. **Transfer:** the sim seat makes about 1.3x live's science (Calibration).
+   Read these deltas as directions and relative sizes, not live turn counts.
+
+Next, with the same binary and seeds:
+
+- Bisect the 192 non-science tags the cut changed, in halves, against
+  `after-cut-plus-science`.
+- Price the 18 science tags in groups (Campus, research, launch/pad) to find
+  the production cost.
+- Try `faithful` with `--rival-lanes` and `--rival-rung -3` before trusting
+  gene effects that depend on rival width.

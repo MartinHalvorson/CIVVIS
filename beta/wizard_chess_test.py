@@ -84,8 +84,11 @@ class Page(unittest.TestCase):
         nav = PAGE[PAGE.index('<nav class="site-nav" aria-label="CIVVIS sites">'):]
         nav = nav[:nav.index("</nav>")]
         names = re.findall(r">([^<]+)</a>", nav)
-        self.assertEqual(names, ["Home", "Tournaments", "Charts/", "CIVVIS: Moneyball", "Doctor Strange's CIVVIS", "CIVVIS: Edge of Tomorrow",
-                                 "CIVVIS", "CIVVIS AI Debugger", "Civ 6", "Wizard Chess"])
+        # The site list's names in its order, in this page's one column:
+        # the three games after Civ 6, where the pages fold them into
+        # Minigames/ (2026-11-28), and this page last.
+        self.assertEqual(names, ["Home", "Tournaments", "Charts/", "CIVVIS", "AI Debugger", "Civ 6",
+                                 "CIVVIS: Edge of Tomorrow", "Doctor Strange's CIVVIS", "CIVVIS: Moneyball", "Wizard Chess"])
         self.assertIn('<a class="site-link" href="./" aria-current="page">Wizard Chess</a>', nav)
 
     def test_it_is_a_board_a_command_and_an_opponent(self):
