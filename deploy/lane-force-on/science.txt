@@ -50,6 +50,7 @@ science-gold-buys-the-library  # Gold buys a standing Campus's Library, Universi
 
 # Research: the techs and Eurekas the space race waits on.
 chemistry-before-the-rocket  # with a University and Rocketry next, Chemistry (the Research Lab) first
+science-seat-writes-first  # Writing from the second tech: replayed on 38 live openings it took Writing a median 5 turns sooner (#6105)
 spies-steal-the-lead  # the seat's Spies steal Eurekas from the rivals ahead instead of idling
 
 # Spaceport and launches.

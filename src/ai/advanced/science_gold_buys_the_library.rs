@@ -25,7 +25,10 @@
 //! or University was for sale and the treasury held 450 Gold or more, a first
 //! build of this gene that also kept one emergency defender's price at peace
 //! (360 Gold by the Medieval era) bought nothing: the production tile spent
-//! the Gold below it.
+//! the Gold below it. With the floor below, replayed on 20 boards (each
+//! game's first board from t40 with a Library or University for sale and 250
+//! Gold or more) it bought a Library on 10, keeping 75 to 133 Gold
+//! (`docs/gene_screens/fires/science-gold-buys-the-library.action-pairs.json`).
 //!
 //! **The rule.** While the active victory target is Science, no city of ours
 //! is the plan's threatened city and no city-saving or surprise-defence

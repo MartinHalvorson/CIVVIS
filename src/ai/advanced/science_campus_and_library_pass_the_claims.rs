@@ -55,6 +55,12 @@
 //! t34, with Science 72.7 at t100 against 56.8 once a retune made the Campus
 //! wait behind Builders again (that gene's module note).
 //!
+//! Replayed with this gene on 20 such boards of 14 of those games (14 where
+//! the free-slot claim held a first Campus behind a Granary or Builder, 6 where
+//! a standing Campus had no Library) it put a first Campus, a Library or a
+//! University first on 13; 4 control boards at t20 did not change
+//! (`docs/gene_screens/fires/science-campus-and-library-pass-the-claims.action-pairs.json`).
+//!
 //! **The gene.** While the active victory target is Science, every rule of
 //! `campus-and-library-before-the-claims` plays for the seat as it does for a
 //! Domination seat ([`AdvancedAi::campus_and_library_seat_reach`]), with its
