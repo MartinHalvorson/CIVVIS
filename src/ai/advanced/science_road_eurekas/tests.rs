@@ -139,6 +139,21 @@ fn scientific_theory_waits_for_the_enlightenment_in_progress() {
         step(&science_ai(false), &g, "scientific_theory").as_deref(),
         Some("scientific_theory")
     );
+    // `chemistry-before-the-rocket`'s goal is a road technology: the same wait
+    // (the pre-cut live list played it; 081624Z t93 walked toward Chemistry).
+    let available = g.available_techs(0);
+    let toward_chemistry = ai
+        .science_road_tech_step(
+            &g,
+            0,
+            &available,
+            Some(name!("scientific_theory")),
+            Some("chemistry"),
+            GrandStrategy::Science,
+        )
+        .expect("a pick");
+    assert_ne!(toward_chemistry, "scientific_theory");
+    assert!(ai.tech_leads_to(&g, toward_chemistry.as_str(), "chemistry"));
 }
 
 #[test]
@@ -179,7 +194,7 @@ fn an_open_enlightenment_counts_once_part_two_will_take_it() {
     );
     assert!(lines(&ai)
         .iter()
-        .any(|line| line.contains("Eureka of Scientific Theory")));
+        .any(|line| line.contains("the enlightenment is the Eureka of scientific theory")));
     assert_eq!(
         science_ai(false).science_road_civic_first(
             &g,
@@ -279,7 +294,7 @@ fn the_scope_is_an_active_science_seat_before_rocketry() {
         );
     }
     ai.victory_target = Some(VictoryTarget::Science);
-    // Another forced goal is left alone.
+    // A goal off the road is left alone.
     let available = g.available_techs(0);
     assert_eq!(
         ai.science_road_tech_step(
@@ -287,7 +302,7 @@ fn the_scope_is_an_active_science_seat_before_rocketry() {
             0,
             &available,
             Some(name!("scientific_theory")),
-            Some("chemistry"),
+            Some("celestial_navigation"),
             GrandStrategy::Science,
         ),
         Some(name!("scientific_theory"))

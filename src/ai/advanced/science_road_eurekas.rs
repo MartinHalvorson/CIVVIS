@@ -25,7 +25,8 @@
 //!
 //! **What the gene does**, for an active Science target before Rocketry:
 //!
-//! 1. **Order.** On the Rocketry beeline, a step whose Eureka is visibly
+//! 1. **Order.** On the Rocketry beeline (and the lane's Chemistry and
+//!    foundation goals on the road to it), a step whose Eureka is visibly
 //!    coming inside [`SCIENCE_ROAD_HORIZON`] standard turns
 //!    ([`AdvancedAi::science_road_eureka_eta`]) and would land on or after the
 //!    turn the step finishes waits; another step with nothing to wait for goes
@@ -318,9 +319,14 @@ impl AdvancedAi {
     }
 
     /// Part 1: the technology to research instead of `pick` on the beeline
-    /// toward `goal`, or `pick` itself. Only the Rocketry beeline of an active
-    /// seat is touched. The caller leaves out a pick the beeline did not
-    /// choose (the milestone or a named production step), which stands.
+    /// toward `goal`, or `pick` itself. Only a beeline toward a technology of
+    /// the road (Rocketry itself, or the lane's Chemistry and foundation goals
+    /// on the way to it) of an active seat is touched: every step toward such
+    /// a goal is a step of the road, so waiting costs the road nothing. The
+    /// caller passes no goal for the defence, war and luxury arms (Masonry for
+    /// the capital's walls is a road technology too, and must not wait for a
+    /// Quarry), and leaves out a pick the beeline did not choose (the
+    /// milestone or a named production step), which stands.
     pub(super) fn science_road_tech_step(
         &self,
         g: &Game,
@@ -333,7 +339,7 @@ impl AdvancedAi {
         let (Some(pick), Some(goal)) = (goal_pick, forced_goal) else {
             return goal_pick;
         };
-        if goal != SCIENCE_ROAD_GOAL || !self.science_road_active(g, pid) {
+        if !self.science_road_tech(g, goal) || !self.science_road_active(g, pid) {
             return goal_pick;
         }
         Some(

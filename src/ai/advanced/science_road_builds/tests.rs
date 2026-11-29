@@ -33,7 +33,7 @@ fn know(g: &mut Game, techs: &[&str]) {
 fn mine_board(mines: usize, charges: i32) -> (Game, Pos) {
     let (mut g, cities) =
         crate::ai::commercial_hub::tests::emperor_empire("science-road-mines", 61_128);
-    know(&mut g, &["currency", "horseback_riding"]);
+    know(&mut g, &["currency", "horseback_riding", "mining"]);
     for tile in g.map.tiles.values_mut() {
         if tile.improvement.as_deref() == Some("mine") {
             tile.improvement = None;

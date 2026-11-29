@@ -982,14 +982,14 @@ impl AdvancedAi {
             let goal_pick = if science_milestone_pick.or(production_step_pick).is_some() {
                 goal_pick
             } else {
-                self.science_road_tech_step(
-                    g,
-                    pid,
-                    &available,
-                    goal_pick,
-                    forced_goal,
-                    plan.strategy,
-                )
+                // Only the lane's own road goals: a defence, war or luxury
+                // arm's step never waits.
+                let road_goal = forced_goal.filter(|goal| {
+                    science_victory_goal == Some(*goal)
+                        || chemistry_goal == Some(*goal)
+                        || foundation_goal == Some(*goal)
+                });
+                self.science_road_tech_step(g, pid, &available, goal_pick, road_goal, plan.strategy)
             };
             if let (Some(goal), Some(pick)) = (
                 chemistry_goal.filter(|goal| forced_goal == Some(*goal)),
