@@ -14,6 +14,7 @@ use super::*;
 
 mod culture_education;
 mod domination_education;
+mod host_offer;
 mod walls_interrupt;
 
 /// `spies-steal-the-lead`: the civic value Diplomatic Service (Spy capacity)
@@ -947,9 +948,17 @@ impl AdvancedAi {
                 forced_goal,
                 &mut available,
             );
+            // A research order names only what the live host's tree offers:
+            // a future-era node it has not shown can look available in the
+            // drawn layout, and the host refuses it. No-op on a board without
+            // the host's answer. See `research/host_offer.rs`.
+            available.retain(|tech| Self::host_offers_research(g, pid, *tech));
+            let science_milestone_pick =
+                science_milestone_pick.filter(|tech| Self::host_offers_research(g, pid, *tech));
             let production_step_pick = production_technology_goal
                 .filter(|goal| forced_goal == Some(goal.as_str()))
-                .and_then(|goal| self.named_production_technology_step(g, pid, goal));
+                .and_then(|goal| self.named_production_technology_step(g, pid, goal))
+                .filter(|tech| Self::host_offers_research(g, pid, *tech));
             let goal_pick = science_milestone_pick.or(production_step_pick).or_else(|| {
                 forced_goal.and_then(|goal| {
                     if self.beeline_orders_by_value {

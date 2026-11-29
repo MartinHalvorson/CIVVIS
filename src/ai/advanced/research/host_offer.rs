@@ -1,0 +1,37 @@
+//! A research order names only a technology the live host's tree offers.
+//!
+//! The future era's prerequisites are drawn when the game is created and
+//! shown a node at a time (`DLC/Expansion2/Data/Expansion2_Technologies.xml:249-256`,
+//! `HiddenUntilPrereqComplete="true" RandomPrereqs="true"`). The mod exports
+//! the nodes the host calls revealed with whether each can be researched now
+//! (`research_tree`: `t`, `requires`, `can_research`); for every node it was
+//! not shown the mirror keeps the simulator's own drawn layout. In that
+//! layout a hidden node can look available, and the research goal then walked
+//! onto it. The host refused each such order (`order_failed`) and research
+//! for the turn was the host's own fallback:
+//! - civvis-t7-20261123T123605Z t172: `TECH_PREDICTIVE_SYSTEMS`, which needed
+//!   five technologies the seat did not know. No research order of ours took
+//!   again until t186; the seven technologies between were the fallback's.
+//! - 095636Z t171 `TECH_SEASTEADS`; 110117Z t169 `TECH_PREDICTIVE_SYSTEMS` and
+//!   t174 `TECH_CYBERNETICS`; 074300Z t193 `TECH_ADVANCED_AI`; 162734Z t185
+//!   `TECH_CYBERNETICS`, after which the fallback took Electricity.
+//!
+//! Where the board carries the host's answer, a technology is a candidate
+//! only when the host says it can be researched. A board without that answer
+//! (a simulated game, an older export) offers what the rules do, as before.
+
+use super::*;
+
+impl AdvancedAi {
+    /// Whether the host would take a research order for `tech`: its own
+    /// `can_research` where the board carries the tree, `true` elsewhere.
+    pub(super) fn host_offers_research(g: &Game, pid: usize, tech: Name) -> bool {
+        match g.host_research_eligibility.get(&pid) {
+            Some(rows) if !rows.is_empty() => rows.get(&tech).copied() == Some(true),
+            _ => true,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
