@@ -1,12 +1,9 @@
 #!/usr/bin/env python3
 """Contracts for the narrow CIVVIS Terminal helper-window guard.
 
-The recovery host must occasionally run a GUI-capable one-shot helper through
-Terminal.  A legacy `do script` caller can put that document in the foreground,
-covering the game.  The guard may hide only the named helper documents, marks
-them so their completed tabs can be reaped, and restores Civ VI only when the
-matching document had actually been frontmost.  CI stubs Apple Events; these
-tests enforce the selection and lifecycle around them.
+A recovery helper may require Terminal's macOS permissions. The guard marks
+only named standalone helper documents, leaves them visible while they work,
+and cleans up their idle windows when the helper exits.
 """
 
 from __future__ import annotations
@@ -65,26 +62,24 @@ class TheGuardTargetsOnlyManagedHelpers(unittest.TestCase):
             self.assertIn(helper, script)
         self.assertIn('set custom title of t to windowMarker', script)
         self.assertIn('set title displays custom title of t to true', script)
-        self.assertIn('set miniaturized of w to true', script)
         self.assertIn('if application "Terminal" is not running then', script)
-        self.assertIn('set n to name of w', script)
-        self.assertIn('(selected of t) is true', script)
-        self.assertIn('if wasFrontmost then set restoreCiv6 to true', script)
-        self.assertIn('set frontmost of process "Civ6_Exe_Child" to true', script)
-        self.assertNotIn('tell application "Terminal" to activate', script)
         self.assertNotIn('tell application "Terminal" to do script', script)
 
-    def test_it_touches_only_a_previously_marked_one_tab_document(self):
+    def test_terminal_automation_does_not_hide_windows_or_change_focus(self):
+        for source in (GUARD, WRAPPER, OPS / "civvis-ladder-terminal-launcher.sh"):
+            with self.subTest(source=source.name):
+                script = source.read_text()
+                self.assertNotIn('set miniaturized', script)
+                self.assertNotIn('set frontmost', script)
+                self.assertNotIn(' to activate', script)
+
+    def test_it_closes_only_a_previously_marked_idle_one_tab_document(self):
         script = applescript_of(GUARD)
-        self.assertIn('set marked to ((custom title of t) is windowMarker)', script)
-        self.assertIn('if marked then', script)
-        self.assertIn('if busy of t then', script)
-        self.assertIn('set tabCount to count of tabs of w', script)
-        self.assertIn('if tabCount is 1 then', script)
-        self.assertIn('close w', script)
-        self.assertLess(script.index('if tabCount is 1 then'),
-                        script.index('set miniaturized of w to true'),
-                        "a user multi-tab window must never be miniaturized")
+        for check in ('if (count of tabs of w) is 1 then',
+                      'if (custom title of t) is windowMarker then',
+                      'if (busy of t) is false then',
+                      'set procs to processes of t'):
+            self.assertLess(script.index(check), script.index('close w'))
 
     def test_it_never_matches_every_civvis_or_python_terminal(self):
         script = applescript_of(GUARD)
@@ -109,7 +104,7 @@ class TheAppleScriptCompiles(unittest.TestCase):
 
 @unittest.skipUnless(HAS_ZSH, "the guard is zsh; this runner has no zsh")
 class TheGuardRunsWhereItShould(unittest.TestCase):
-    def _env(self, raw: str, result: str = "hidden=0 reaped=0 focused=0", **extra: str) -> dict:
+    def _env(self, raw: str, result: str = "marked=0 reaped=0", **extra: str) -> dict:
         home = Path(raw)
         stub = stub_osascript(home, result)
         env = clean_env(HOME=raw, STUB_CALLS=str(home / "calls"),
@@ -124,11 +119,11 @@ class TheGuardRunsWhereItShould(unittest.TestCase):
 
     def test_once_runs_one_bounded_pass(self):
         with TemporaryDirectory() as raw:
-            done = zsh(GUARD, "--once", env=self._env(raw, "hidden=1 reaped=0 focused=1"))
+            done = zsh(GUARD, "--once", env=self._env(raw, "marked=1 reaped=0"))
             self.assertEqual(done.returncode, 0, done.stderr)
-            self.assertEqual(done.stdout.strip(), "hidden=1 reaped=0 focused=1")
+            self.assertEqual(done.stdout.strip(), "marked=1 reaped=0")
             self.assertEqual((Path(raw) / "calls").read_text().strip(), "- CIVVIS managed helper")
-            self.assertIn("once: hidden=1 reaped=0 focused=1",
+            self.assertIn("once: marked=1 reaped=0",
                           (Path(raw) / "guard.log").read_text())
 
     def test_it_stands_down_after_the_lane_is_gone(self):

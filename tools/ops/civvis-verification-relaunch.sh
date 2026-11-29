@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Start the CIVVIS verification loop WITHOUT opening a Terminal window.
 #
-# ⚠ Why this exists: `open -g -j -a Terminal <script>` is the documented way to
+# ⚠ Why this exists: `open -g -a Terminal <script>` is the documented way to
 # get a Terminal-descended tree (tools/ops/ladder_watchdog.py explains why that
 # ancestry is mandatory -- installing the control mod writes inside Civ6.app and
 # macOS attributes that grant to the RESPONSIBLE process, which is Terminal).

@@ -61,17 +61,15 @@ newest_events() {
 
 start_host() {
   verification_intent_running || return 1
-  # Only the host needs Terminal's App Management grant. `-g -j` avoids
-  # stealing Civ VI's foreground or leaving a recovery window in the way.
-  /usr/bin/open -g -j -a Terminal "$HOST_LAUNCHER" >/dev/null 2>&1
+  # Start through Terminal for the App Management grant without activating it.
+  /usr/bin/open -g -a Terminal "$HOST_LAUNCHER" >/dev/null 2>&1
 }
 
 start_mirror_keeper() {
   verification_intent_running || return 1
   # The keeper may need to restore Chrome through AppleScript, so it needs
-  # Terminal's GUI grant. Keep that recovery hidden and out of Civ VI's
-  # foreground rather than opening an ordinary Terminal window.
-  /usr/bin/open -g -j -a Terminal "$MIRROR_KEEPER" >/dev/null 2>&1
+  # Terminal's GUI grant. Open the document without activating Terminal.
+  /usr/bin/open -g -a Terminal "$MIRROR_KEEPER" >/dev/null 2>&1
 }
 
 display_node() {
@@ -278,7 +276,7 @@ if (( live_events && tiles_exported && ! mirror_healthy )) \
     && [[ -n "$host_pid" && -z "$mirror_keeper_pid" ]]; then
   # A healthy mirror proves the live follower is already serving frames; a
   # separate keeper is redundant. Only an actual mirror outage warrants the
-  # hidden GUI-capable recovery window below.
+  # GUI-capable recovery window below.
   sleep 8
   mirror_keeper_pid=$(first_pid '[c]ivvis-mirror-keeper\.sh')
   collect_mirror

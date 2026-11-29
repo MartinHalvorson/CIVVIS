@@ -247,16 +247,15 @@ def start_supervisor(script: Path | None = None, runner=None) -> tuple[bool, str
     `open` returns as soon as Terminal has the document, so this reports that
     the loop was ASKED to start. Whether it took the lock is the next tick's
     question, which is the right place for it: that tick re-reads the lock.
-    `-g -j` keeps the recovery window out of the foreground and hidden when it
-    is newly launched. The process is still a real Terminal child and retains
-    the App Management grant that the game requires.
+    `-g` opens the recovery document without activating Terminal. The process
+    retains Terminal's App Management grant.
     """
     if (intent := gamelock.verification_intent_description()) is not None:
         return False, intent
     runner = runner or subprocess.run
     script = script or SUPERVISOR_SCRIPT
     command = ["open", "-a", "Terminal"]
-    command[1:1] = ["-g", "-j"]
+    command[1:1] = ["-g"]
     command.append(str(script))
     done = runner(command,
                   capture_output=True, text=True, timeout=60)
@@ -459,7 +458,7 @@ def start_the_loop(args: argparse.Namespace, now: datetime,
 
     log(args.log, f"{reason} — starting the loop through its managed host in Terminal")
     if args.dry_run:
-        log(args.log, f"  DRY RUN — would run: open -g -j -a Terminal "
+        log(args.log, f"  DRY RUN — would run: open -g -a Terminal "
                       f"{args.supervisor or SUPERVISOR_SCRIPT}")
         return 1
 
