@@ -537,7 +537,7 @@ def _check_live_genome(state: dict, root: Path, orders_bin: str | None) -> str:
     hotseat = state["hotseat"]
     genes, arms_file = hotseat.LIVE_FORCE_FILE, hotseat.MOD_ARMS_FILE
     if FROZEN:
-        for path in (genes, arms_file):
+        for path in (genes, arms_file, hotseat.LANE_FORCE_DIR):
             _need(path.is_relative_to(BUNDLE_ROOT), f"{path} is not this bundle's own")
     # The shipped list itself: not this computer's override, nor the environment's,
     # and the hotseat-only genes on top as a game arms them (`live_genome`).
@@ -545,6 +545,13 @@ def _check_live_genome(state: dict, root: Path, orders_bin: str | None) -> str:
     _need(bool(wanted), f"no live gene list ({source}; looked for {genes})")
     extra = [tag for tag in hotseat.hotseat_treatments() if tag not in wanted]
     wanted = wanted + extra
+    # And every lane list's genes, which a seat of that lane adds (`lane_genome`).
+    lanes = hotseat.lane_force.lane_files(hotseat.LANE_FORCE_DIR)
+    lane_extra = list(dict.fromkeys(tag for lane, path in lanes.items()
+                                    for tag in hotseat.lane_force.read(lane, path.parent)
+                                    if tag not in wanted))
+    listed = len(wanted)
+    wanted = wanted + lane_extra
     binary = hotseat.resolve_orders_bin(orders_bin)
     _need(binary is not None, "no civvis_orders (pass --orders-bin)")
     armed = hotseat.armed_treatments(binary, wanted, root)
@@ -556,10 +563,11 @@ def _check_live_genome(state: dict, root: Path, orders_bin: str | None) -> str:
     unknown = [name for name in arms if name not in hotseat.play.TREE_MOD_ARMS]
     _need(bool(arms) and not unknown,
           f"mod arms {arms_file}: " + (f"unknown {unknown}" if unknown else "none listed"))
-    state["live_listed"] = len(wanted)
-    return (f"{binary.name} takes all {len(wanted)} genes of {genes.name} and "
+    state["live_listed"] = listed
+    return (f"{binary.name} takes all {listed} genes of {genes.name} and "
             f"{hotseat.HOTSEAT_FORCE_FILE.name} ({len(extra)} hotseat-only; "
-            f"{len(armed['forced'])} beyond its deployment genome); mod arms {', '.join(arms)}")
+            + (f"{len(lane_extra)} more from lane-force-on/ {', '.join(lanes)}; " if lanes else "")
+            + f"{len(armed['forced'])} beyond its deployment genome); mod arms {', '.join(arms)}")
 
 
 def _tail(seat_dir: Path, lines: int = 12) -> str:
