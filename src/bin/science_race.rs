@@ -21,14 +21,21 @@
 //!   (`configure_live_bridge` in `src/bin/civvis_orders.rs`). It plays the rung
 //!   without its handicap (`GameOptions::handicap_exempt`), as a person's seat.
 //! - **The five rival chairs** carry the rung's full handicap. `--field`
-//!   chooses who sits in them: `faithful` (default; the deployment genome on
-//!   a lane hashed from the seed and chair, as `gene_screen --rivals
-//!   firaxis-faithful` seats it, with that field's documented calibration:
-//!   yield rung two below the game's, the live city pace, late science 75%,
-//!   a 62-tech space floor and space projects at 175%), `faithful-raw` (the
-//!   same chairs, no calibration knob), `oldguard` (`AdvancedAi::legacy`, the
-//!   Elo table's closest stand-in for a Firaxis level) or `stock`
-//!   (`AdvancedAi::new`). Each knob can be overridden one at a time.
+//!   chooses who sits in them: `calibrated` (default) is `oldguard`
+//!   (`AdvancedAi::legacy`, the Elo table's closest stand-in for a Firaxis
+//!   level) with a 62-tech space floor and space projects at 175%, the
+//!   setting that matched the live Deity Diplomatic-off tables of
+//!   2026-11-22..28 on 12 seeds: rival Science win t183.5 against live t188,
+//!   rival science at t100/t150 1.03x/0.93x live, our seat 35.5 turns behind
+//!   against live 36 (`docs/eval/2026-11-28-science-race.md`); its rivals
+//!   hold half live's cities. `faithful` is the deployment genome on a lane
+//!   hashed from the seed and chair, as `gene_screen --rivals
+//!   firaxis-faithful` seats it, with that field's Immortal calibration
+//!   (yield rung two below the game's, the live city pace, late science 75%,
+//!   the same floor and project cost); at Deity its rivals win Culture from
+//!   t120 and land Science 25 turns early. `faithful-raw` is the same chairs
+//!   with no knob, `oldguard` and `stock` (`AdvancedAi::new`) bare. Each knob
+//!   can be overridden one at a time.
 //! - **The board** defaults to the benchmark: 6 majors on 74x46 Continents,
 //!   9 city-states, Online speed to its 250-turn clock, barbarians at the
 //!   game's rung, victories science, culture, domination and score (the
@@ -62,7 +69,7 @@
 //!                [--jobs N] [--out rows.jsonl] [--append] [--label NAME]
 //!                [--with FILE|tag,tag] [--without FILE|tag,tag] [--strict-arm]
 //!                [--victory science] [--seat 0] [--civ CIV]
-//!                [--field faithful|faithful-raw|oldguard|stock]
+//!                [--field calibrated|faithful|faithful-raw|oldguard|stock]
 //!                [--rival-rung RUNG|-N|off] [--rival-pace on|off]
 //!                [--rival-late-science PCT|off] [--rival-space-floor TECHS|off]
 //!                [--rival-victory-pace PCT|off]
@@ -177,11 +184,18 @@ impl Field {
                 victory_pace: Some(175),
                 ..bare(Chairs::Faithful)
             }),
+            // Fitted 2026-11-28 to the live Deity Diplomatic-off tables
+            // (module header).
+            "calibrated" => Ok(Field {
+                space_floor: Some(62),
+                victory_pace: Some(175),
+                ..bare(Chairs::Oldguard)
+            }),
             "faithful-raw" => Ok(bare(Chairs::Faithful)),
             "oldguard" => Ok(bare(Chairs::Oldguard)),
             "stock" => Ok(bare(Chairs::Stock)),
             other => Err(format!(
-                "unknown --field {other:?}; faithful, faithful-raw, oldguard or stock"
+                "unknown --field {other:?}; calibrated, faithful, faithful-raw, oldguard or stock"
             )),
         }
     }
@@ -576,7 +590,7 @@ fn parse(args: &[String]) -> Result<(Config, Arm, bool), String> {
             "unknown --difficulty {difficulty:?}; one of {RUNGS:?}"
         ));
     }
-    let mut field = Field::named(&text(&flags, "--field").unwrap_or_else(|| "faithful".into()))?;
+    let mut field = Field::named(&text(&flags, "--field").unwrap_or_else(|| "calibrated".into()))?;
     if let Some(rung) = text(&flags, "--rival-rung") {
         field.rung = match rung.as_str() {
             "off" => None,
