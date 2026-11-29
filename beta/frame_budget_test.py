@@ -46,6 +46,7 @@ TEXT_RULES = "// ---- The text fitter asks each panel only for the rules that ca
 BIAS = "// ---- The standings' identity bias is read once per band, not once per frame"
 TAILS = "// ---- A movement tail reuses its colours' gradient instead of making two a frame"
 GAUGE = "// ---- The turn gauge steps when turns come faster than it can glide"
+LOOKUPS = "// ---- Two per-turn questions answered from what the turn already has"
 REVEAL = "// ---- The exhibition's stage appears once its first world is in place"
 AFTER = "// ---- A finished move is let go of, drawn or not"
 
@@ -475,7 +476,7 @@ class GaugeGlide(unittest.TestCase):
             "const seen = [];\n"
             "const turn = (t, at) => { clock = at; render({turn: t}); seen.push(classes.has('turns-quick')); };\n"
         )
-        return node(stand_in + cut("app_setup.js", GAUGE, REVEAL) + "\n" + steps +
+        return node(stand_in + cut("app_setup.js", GAUGE, LOOKUPS) + "\n" + steps +
                     "\nconsole.log(JSON.stringify({seen, drawn}));\n")
 
     def test_max_speed_steps_and_a_slow_pace_glides(self):
@@ -492,7 +493,83 @@ class GaugeGlide(unittest.TestCase):
         index = (ASSETS.parent / "index.html").read_text(encoding="utf-8")
         self.assertIn("transition: --rise .45s ease-out;", index)
         self.assertIn("html.turns-quick .turn-gauge { transition: none; }", index)
-        self.assertIn("const TURN_GAUGE_GLIDE_MS = 450;", cut("app_setup.js", GAUGE, REVEAL))
+        self.assertIn("const TURN_GAUGE_GLIDE_MS = 450;", cut("app_setup.js", GAUGE, LOOKUPS))
+
+
+@unittest.skipUnless(shutil.which("node"), "needs node to run the page's code")
+class TurnLookups(unittest.TestCase):
+    STAND_IN = r"""
+    const key = pos => `${pos[0]},${pos[1]}`;
+    let built = 0;
+    function original(st) {
+      if (!st?.map?.tiles) return [];
+      const visible = new Set((st.visible || []).map(key));
+      const owners = new Set();
+      const noteOwner = owner => { if (owner !== null && owner !== undefined) owners.add(String(owner)); };
+      for (const tile of st.map.tiles) noteOwner(tile.owner);
+      for (const city of st.cities || []) noteOwner(city.owner);
+      for (const unit of st.units || []) if (visible.has(key(unit.pos))) noteOwner(unit.owner);
+      return (st.players || []).filter(p => p && !p.is_barbarian && p.civ && owners.has(String(p.id)));
+    }
+    let mapSearchKnownCivilizations = function (st) { built++; return original(st); };
+    const world = {
+      visible: [[0, 0], [1, 0], [2, 0]],
+      map: {tiles: [{pos: [0, 0], owner: 0}, {pos: [1, 0], owner: null}, {pos: [2, 0]}, {pos: [3, 0], owner: 4}]},
+      cities: [{pos: [1, 0], owner: 1}],
+      units: [{pos: [2, 0], owner: 2}, {pos: [3, 0], owner: 3}, {pos: [0, 0], owner: 5}],
+      players: [{id: 0, civ: 'Rome'}, {id: 1, civ: 'Mali'}, {id: 2, civ: 'Zulu'}, {id: 3, civ: 'Japan'},
+                {id: 4, civ: 'Brazil'}, {id: 5, civ: 'Barbarians', is_barbarian: true}, {id: 6, civ: 'Unmet'}],
+    };
+    let state = world;
+    let tileSightCalls = 0;
+    function tileSight() { tileSightCalls++; return {visible: new Set(state.visible.map(key))}; }
+    const focused = {matches: s => s === "[data-hud-pace], [data-hud-fog]" && focused.isPace};
+    const document = {activeElement: null};
+    let hudPaceHeldOpen = function () { return null; };
+    """
+
+    def run_lookups(self, steps: str):
+        return node(self.STAND_IN + cut("app_setup.js", LOOKUPS, REVEAL) + "\n" + steps)
+
+    def test_the_civilizations_are_the_same_answer(self):
+        out = self.run_lookups(
+            "const mine = mapSearchKnownCivilizations(world).map(p => p.civ);"
+            " const theirs = original(world).map(p => p.civ);"
+            " const other = {...world, visible: [[3, 0]]};"
+            " const elsewhere = mapSearchKnownCivilizations(other).map(p => p.civ);"
+            " console.log(JSON.stringify({mine, theirs, elsewhere, otherTruth: original(other).map(p => p.civ), built, tileSightCalls}));")
+        self.assertEqual(out["mine"], out["theirs"])
+        self.assertEqual(out["mine"], ["Rome", "Mali", "Zulu", "Brazil"])
+        # A state other than the page's own is asked the original way.
+        self.assertEqual(out["elsewhere"], out["otherTruth"])
+        self.assertEqual((out["built"], out["tileSightCalls"]), (1, 1))
+
+    def test_a_pace_menu_is_open_only_when_it_has_the_focus(self):
+        out = self.run_lookups(
+            "const seen = [hudPaceHeldOpen()];"
+            " document.activeElement = focused; focused.isPace = false; seen.push(hudPaceHeldOpen());"
+            " focused.isPace = true; seen.push(hudPaceHeldOpen());"
+            " console.log(JSON.stringify(seen));")
+        self.assertEqual(out, [False, False, True])
+
+    def test_the_site_list_is_shown_where_it_is_parsed(self):
+        index = (ASSETS.parent / "index.html").read_text(encoding="utf-8")
+        nav_end = index.index("      </nav>\n", index.index('id="headlinks"'))
+        early = index.index('if (window.CIVVIS_PUBLISHED_SITE) document.getElementById("headlinks").hidden = false;')
+        self.assertLess(nav_end, early)
+        self.assertLess(early, index.index("<script data-home-folder>"))
+        # The head script's DOMContentLoaded reveal stays as the fallback.
+        self.assertIn("if (links) links.hidden = false;", index)
+
+    def test_the_deck_has_its_type_band_before_its_masthead_is_drawn(self):
+        index = (ASSETS.parent / "index.html").read_text(encoding="utf-8")
+        side = index.index('<div id="side">')
+        early = index.index('side.dataset.typeSize = width < 330 ? "compact" : width >= 370 ? "roomy" : "standard";')
+        self.assertLess(side, early)
+        self.assertLess(early, index.index('<div class="side-head">', side))
+        # The same thresholds the fitter uses, so it finds the band already set.
+        self.assertIn('if (root.id === "side") return width < 330 ? "compact" : width >= 370 ? "roomy" : "standard";',
+                      (ASSETS / "app.js").read_text(encoding="utf-8"))
 
 
 class ChartClock(unittest.TestCase):
