@@ -5786,9 +5786,10 @@ pub fn economy_drift(game: &crate::game::Game, state: &StateSnapshot) -> Option<
     // reader can now tell the KNOWN offset from a NEW defect at a glance, which is
     // the difference between a number and a shrug.
     //
-    // ⚠ Fixing the underlying data moves `Rules::source_fingerprint`, so the Elo
-    // ledger rejects new games at bind time — the #703 trap. That is an operator
-    // decision, and until it is taken this line is how the cost stays visible.
+    // Fixing the underlying data moves `Rules::source_fingerprint`, which only the
+    // pin in `src/rules/tests.rs` reads (checked 2026-11-29, #6141: no ledger or tool
+    // refuses a game on it). Until the data is fixed, this line is how the cost
+    // stays visible.
     let cities = game.cities.values().filter(|city| city.owner == 0).count() as f64;
     let civ_science = game.civ_effect(0, "city_science") * cities;
     let civ_culture = game.civ_effect(0, "city_culture") * cities;
@@ -8913,8 +8914,8 @@ fn mirror_unit_moves(game: &crate::game::Game, uid: u32) -> f64 {
     // `moves: 0` in every sighting.
     //
     // ⚠ This does NOT touch the ruleset. Changing `trader.moves` in data/units.json
-    // would move `Rules::source_fingerprint` and the Elo ledger would reject new
-    // games at bind time — the same wall PR #703 is held behind. This is per-game
+    // would move `Rules::source_fingerprint` (a pinned test value and nothing more,
+    // checked 2026-11-29 in #6141) and every simulated trader with it. This is per-game
     // reconstruction state, so an ordinary CIVVIS game is unaffected and its traders
     // keep the 2 moves the ruleset gives them.
     //

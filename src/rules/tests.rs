@@ -357,9 +357,12 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Moved again by `random_tree_root` on Nanotechnology, Nuclear Fusion and
     // Robotics (#6138): the Future technology column hangs only from those
     // three, as 14 fully revealed live Future trees show.
+    // Moved again by the district-building policy notes (#6141): Rationalism,
+    // Free Market, Grand Opera and Simultaneum now say they pay in two halves.
+    // No number, name or rule changed.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:4404ba0c5daa42a7"
+        "fnv1a64:6caedeeffdd05d84"
     );
 }
 

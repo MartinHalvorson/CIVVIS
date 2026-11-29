@@ -2446,3 +2446,24 @@ The engine before this change measures **19,866 decisions /
 `0xc8df_373e_53a3_f7b8`**. The legacy planning configuration and the five
 anchor profiles are unchanged. This re-pin records a rules boundary and does
 not establish stronger play.
+
+## v56 (2026-11-29) — technologies and civics cost Gathering Storm's era rule
+
+A rules correction in `Game::tech_cost` and `Game::civic_cost` (`src/game.rs`),
+read from `DLC/Expansion2/Data/Expansion2_GlobalParameters.xml`:
+`TECH_COST_PERCENT_CHANGE_BEFORE_GAME_ERA` -20 and `..._AFTER_GAME_ERA` +20
+(lines 244/246), and the same `CIVIC_` pair (48/50). A technology or civic from
+an era before the world era costs 80% of its speed-scaled base, and one from a
+later era 120%, at any distance. The live host's `research_quotes` show exactly
+that on 1,035,949 quotes from 53 ladder games (#6141). Every controller,
+`AdvancedAi::legacy()` included, now researches at the host's prices from the
+first era on, so the anchor's games move. #6138's Future-tree correction, merged
+just before, left them unchanged: it passed this test on its own, and the
+anchor's games never reach the Information era.
+
+The engine before this change measures **19,889 decisions /
+`0xc8df_373e_53a3_f7b8`**. The corrected engine measures **19,905 decisions /
+`0x4b96_aeb3_6673_f595`**, the value CI measured for this branch (run
+46233254935). The legacy planning configuration and the five anchor profiles
+are unchanged. This re-pin records a rules boundary and does not establish
+stronger play.
