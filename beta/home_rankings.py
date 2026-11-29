@@ -373,18 +373,45 @@ def when(tag: str) -> str:
     return f"{m[1]}-{m[2]}-{m[3]} {m[4]}:{m[5]}Z" if m else tag
 
 
-def tournament_series(rows: list[dict], tournaments: list[dict], detail: bool = False) -> list[dict] | None:
+def played_with(said: dict, victories: dict) -> bool:
+    """Whether a game was played with the victory switches a definition names
+    (`victories`, `{"religious": false}`), as its run summary says them
+    (`said`, `research_page.victories`). A switch the summary does not
+    report is on: every victory is, unless the game was set up without it,
+    and every game was before the first with one off."""
+    return all((said.get(victory) is not False) == bool(on) for victory, on in victories.items())
+
+
+def tournament_series(rows: list[dict], tournaments: list[dict], detail: bool = False,
+                      switches=lambda tags: {}) -> list[dict] | None:
     """Each tournament's series: consecutive blocks of `series_size` finished games.
 
     A tournament counts every game whose tag sorts at or after its `start` (and
     before its `end`, if it has one) and whose result line matches every `match`
-    field (difficulty, players, map). A series has an end once it holds
+    field (difficulty, players, map). A definition that names `victories`
+    counts only the games played with those switches (`played_with`), which a
+    result line does not say and the game's run summary does: `switches`
+    answers each run's (`research_page.victories_of`), asked of the run a game
+    ended in and, where that one has no summary, of its first. Without it every
+    switch reads as on. A series has an end once it holds
     `series_size` games, or once its definition's `end` closes it short.
     A game counts once, by its best run (`OUTCOMES`); a game whose every run is
     `unfinished` (a launch that never reached a board) is not a game. Each series is a
     tournament with its own number (`id`), counted from 1 in the order the
     series began across every definition; the live mirror's Mode reads
     "Tournament <id>: <wins>-<losses>" from the same count. Newest first.
+
+    A definition's `categories` are definitions of their own, of games played
+    under its tags and told apart by their switches (operator 2026-11-27: "add
+    a third category to the tournament for lv 8 deity no diplo no religion":
+    the benchmark's conductor plays them and tags them as the benchmark's, so
+    the benchmark names the Religious victory on and its category names it
+    off). A category is no tournament: its series carries its place in its
+    definition's `categories` (`category`, `None` on a tournament's), has no
+    number (`id` is `None`) and is listed after every tournament's series, so
+    the numbers and the newest tournament are the same with or without it. It
+    sits inside its definition so that a reader walking the list of
+    definitions finds no new one.
 
     An `indefinite` definition is one series that never fills (operator
     2026-11-22: "please add an indefinite tourney - whenever we have no other
@@ -398,10 +425,11 @@ def tournament_series(rows: list[dict], tournaments: list[dict], detail: bool = 
     played (`played`, each a game's tag and the result line of its best run).
     The home page's table never asks for it.
     """
-    out = []
-    for place, spec in enumerate(tournaments):
-        indefinite = bool(spec.get("indefinite"))
-        size = None if indefinite else int(spec.get("series_size") or 10)
+    defined = [(place, None, spec) for place, spec in enumerate(tournaments)]
+    defined += [(place, number, category) for place, spec in enumerate(tournaments)
+                for number, category in enumerate(spec.get("categories") or []) if isinstance(category, dict)]
+    held = []
+    for _, _, spec in defined:
         start = str(spec.get("start") or "")
         end = str(spec.get("end") or "")
         match = spec.get("match") or {}
@@ -416,6 +444,20 @@ def tournament_series(rows: list[dict], tournaments: list[dict], detail: bool = 
             ending = min(games[key], key=lambda row: OUTCOMES.index(row["outcome"]))
             if ending["outcome"] != "unfinished":
                 finished.append((key, ending))
+        held.append(finished)
+    # The switches of every game a definition naming them holds, read in one
+    # pass.
+    asked = sorted({tag for (_, _, spec), finished in zip(defined, held) if spec.get("victories")
+                    for key, ending in finished for tag in (ending.get("tag") or key, key)})
+    said = switches(asked) if asked else {}
+    out = []
+    for (place, category, spec), finished in zip(defined, held):
+        indefinite = bool(spec.get("indefinite"))
+        size = None if indefinite else int(spec.get("series_size") or 10)
+        end = str(spec.get("end") or "")
+        if spec.get("victories"):
+            finished = [(key, ending) for key, ending in finished if played_with(
+                said.get(ending.get("tag") or key, said.get(key)) or {}, spec["victories"])]
         blocks = [0] if indefinite and finished else list(range(0, len(finished), size or 1))
         for number, first in enumerate(blocks, 1):
             block = finished[first:] if indefinite else finished[first:first + size]
@@ -444,14 +486,19 @@ def tournament_series(rows: list[dict], tournaments: list[dict], detail: bool = 
                 # The operator's word on the definition (Tournament 2 scrapped,
                 # operator 2026-11-20), the same on each of its series.
                 "note": spec.get("note") or "",
+                "category": category,
                 **({"definition": place, "played": block} if detail else {}),
             })
     if not out:
         return None
     out.sort(key=lambda row: (row["start"], row["tournament"]))
-    for number, row in enumerate(out, 1):
+    begun = [row for row in out if row["category"] is None]
+    for number, row in enumerate(begun, 1):
         row["id"] = number
+    for row in out:
+        row.setdefault("id", None)
     out.reverse()
+    out.sort(key=lambda row: row["category"] is not None)
     return out
 
 
@@ -467,9 +514,12 @@ def tournaments(source: pathlib.Path) -> list[dict] | None:
     rows = results(source)
     if rows is None:
         return None
+    # Read here and not at the top of the file: that module reads this one.
+    import research_page
+
     try:
         specs = json.loads(path.read_text(encoding="utf-8")).get("tournaments") or []
-        return tournament_series(rows, specs)
+        return tournament_series(rows, specs, switches=lambda tags: research_page.victories_of(source, tags))
     except Exception as error:  # noqa: BLE001 - see above
         print(f"home_rankings: the tournaments could not be read ({error!r}); no tournament table", file=sys.stderr)
         return None

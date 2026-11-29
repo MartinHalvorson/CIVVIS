@@ -146,11 +146,71 @@ does not model. The live finish is defined in only 5-6 games per side.
 5. **Transfer:** the sim seat makes about 1.3x live's science (Calibration).
    Read these deltas as directions and relative sizes, not live turn counts.
 
-Next, with the same binary and seeds:
+## The pricing round (2026-11-28, evening)
 
-- Bisect the 192 non-science tags the cut changed, in halves, against
-  `after-cut-plus-science`.
-- Price the 18 science tags in groups (Campus, research, launch/pad) to find
-  the production cost.
-- Try `faithful` with `--rival-lanes` and `--rival-rung -3` before trusting
-  gene effects that depend on rival width.
+What was priced after the baselines:
+- the cut, bisected by what its genes act on (#6125);
+- the genes the implementation lanes asked about.
+
+Every A/B is paired against `science-base`: the post-cut list plus
+`deploy/lane-force-on/science.txt`'s 13 tags, 435 tags in all. Each ran on 40
+paired seeds (61130001-40) unless noted, with both arms on one binary. The
+binary is the one on main that carries the gene. Finish is B − A in turns, so a
+positive number is later. "Identical" counts games the gene never changed.
+
+| priced | binary | finish | other readings whose interval excludes zero |
+|---|---|---|---|
+| `science-seat-writes-first` (CAMPUS) | 97a6dbd1 | +1.9 [−1.1, +5.0] | science t100 −5.0 [−10.2, −0.1] |
+| the cut's housing genes: `food-focus-grows-the-small-city`, `growth-prices-the-farm-2`, `neighborhood-houses-the-capped-city` (GROWTH) | 97a6dbd1 | +2.4 [−1.3, +6.6] | none; science t150 −16.2, down in 26 of 38 seeds |
+| `every-pad-holds-its-queue` (LASERS; taken out of the lane file, #6125) | d65a5dc5 | −0.2 [−0.9, +0.4] | none; flight length +0.0; 14 of 40 identical |
+| CAMPUS's pair | 778f5918 | +2.4 [−2.7, +7.1] | production t100 −9.4 [−17.7, −1.8], population t100 −3.6 [−6.6, −0.8] |
+| `science-campus-and-library-pass-the-claims` | 778f5918 | +3.9 [−1.1, +8.7] | science t100 −7.5, production t100 −9.7, population t100 −3.4 |
+| `science-gold-buys-the-library`, 80 seeds | 778f5918 | −0.8 [−2.5, +0.9] | science t100 +2.7 [+0.5, +5.0] |
+| EUREKA's pair | 140e6982 | +0.7 [−1.9, +3.3] | Eurekas by t75 +0.56 [+0.21, +0.95] |
+| `science-road-earns-its-eurekas` | 140e6982 | −0.4 [−1.7, +0.6] | none; 21 of 40 identical |
+| `science-road-builds-its-eurekas` | 140e6982 | −0.2 [−2.8, +2.3] | Eurekas by t75 +0.56 [+0.21, +0.95] |
+| the cut's other 183 tags, in 12 groups of what they act on | 97a6dbd1 | no group excludes zero (−0.6 to +2.2) | population t100 +1.7 (trade), +1.5 (other); production t100 −1.2 (espionage) |
+| `s7`, the 7 cut science tags the lane file left out | 97a6dbd1 | −0.1 [−0.4, +0.2] | none; 19 of 40 identical |
+| control: 34 genes whose purpose names another lane's seat, 12 seeds | 97a6dbd1 | 0 | 12 of 12 identical, as designed |
+| the 7 tags the cut added, withheld | 97a6dbd1 | +0.8 [−1.4, +3.2] | none |
+| the whole pre-cut list | 97a6dbd1 | −2.3 [−7.1, +2.2] | population t100 +4.9 [+2.2, +7.9] |
+
+**No gene priced tonight lands the science seat sooner.** Every finish interval
+includes zero or leans later. That is a result, not a failure: as the simulator
+reads them, these genes are not where the seat's 30 turns go. The AUDIT lane's
+reading of the live games puts about 24 of those turns in research pace.
+
+**The cut's cost is not reproduced by any one group.**
+- On the 20-seed baselines the cut lands the seat 6.9 turns later [+0.4, +13.4].
+- On 40 fresh seeds, against a base that already carries the lane file's 13
+  science tags, undoing the whole cut gains only 2.3 turns [−2.2, +7.1].
+- No single group, nor the 7 tags the cut added, moves the finish.
+- The whole list's population gain, +4.9 at t100, is about the sum of the groups'
+  small separate gains (about +5). So it is many small effects together, not
+  one group.
+- That extra population does not become an earlier landing at this precision.
+
+## Known simulator gaps (2026-11-28)
+
+- **The seat is stronger than live.** It makes about 1.3x live's science
+  (Calibration), so every reading above is a direction, not a live turn count.
+- **The Future research tree.** The simulator hung the first Future column from
+  every Information-era leaf, Stealth Technology and Telecommunications included.
+  Live hangs it from Nanotechnology, Nuclear Fusion and Robotics only. #6138 fixes
+  the gateways.
+- **The Future tree's links inside the era.** The generator gives every parent a
+  child and makes Offworld Mission require the whole second column. Live does
+  that in 10 and 8 of 14 trees. So even after #6138, reaching Offworld Mission
+  costs about 11% (against live's median) to 25% (against live's mean) more
+  research than live. Not yet fixed.
+- **Gathering Storm's era cost rule is not modelled.** A tech or civic from an era
+  before the world's current era costs 20% less, and one from a later era 20% more
+  (`CIVIC_COST_PERCENT_CHANGE_BEFORE_GAME_ERA` −20 and `..._AFTER_GAME_ERA` +20
+  in `Expansion2_GlobalParameters.xml`, and the matching `TECH_` pair in the
+  Gathering Storm folder's `Expansion1_GlobalParameters.xml`). The
+  simulator prices every node at its speed-scaled base cost. A PR of its own
+  will fix it, then the baselines are re-run once with both fixes.
+- **Two suspected gaps were checked and are not gaps.** The engine already pays
+  Rationalism in two halves, at population 15 and at Campus adjacency 4
+  (`src/game/city/yield_sources.rs`). The Enlightenment's 360 at Online is
+  Gathering Storm's 720 halved.

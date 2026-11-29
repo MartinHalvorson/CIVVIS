@@ -981,10 +981,81 @@ class HomeRankings(unittest.TestCase):
         # Before its first game it is one tournament still to come, not ten.
         self.assertIsNone(home_rankings.tournament_series([], [bench]))
 
+    def test_the_benchmark_s_third_category_is_counted_apart_by_its_victory_switches(self):
+        # Operator 2026-11-27: "add a third category to the tournament for lv
+        # 8 deity no diplo no religion". Its games are tagged as the
+        # benchmark's are; only the run summary's switches tell them apart,
+        # and the benchmark's count took them as its own (547 games where
+        # its own were about 443, 2026-11-29).
+        on = {"players": 6, "map": "Continents.lua"}
+        third = {"name": "third", "conditions": "c", "start": "civvis-t7-20261127T060000Z", "end": "civvis-t8-",
+                 "indefinite": True, "match": {**on, "difficulty": "DIFFICULTY_DEITY"},
+                 "victories": {"diplomatic": False, "religious": False}}
+        bench = {"name": "bench", "conditions": "c", "start": "civvis-t7-", "end": "civvis-t8-",
+                 "indefinite": True, "match": on, "victories": {"religious": True}, "categories": [third]}
+        later = {"name": "later", "conditions": "c", "start": "civvis-t8-", "end": "civvis-t9-",
+                 "series_size": 2, "match": on}
+        game = lambda tag, outcome, hour: run(tag, outcome, "ROME", utc=f"2026-11-27T{hour:02d}:40:00Z", **on)
+        rows = [
+            game("civvis-t7-20261126T050000Z", "win", 5),             # before the category: no switches said
+            game("civvis-t7-20261127T060000Z", "defeat", 6),          # Religious off: the category's
+            game("civvis-t7-20261127T070000Z", "win", 7),             # Religious off, and a win
+            game("civvis-t7-20261127T080000Z", "rival_victory", 8),   # Religious on: the benchmark's
+            game("civvis-t7-20261127T090000Z", "rival_victory", 9),   # off, said by the first run only
+            game("civvis-t7-20261127T090000Z-cont1", "defeat", 9),    # the run it ended in
+            game("civvis-t7-20261127T100000Z", "win", 10),            # off, but the Diplomatic on: neither's
+            game("civvis-t8-20261126T060000Z", "win", 6),
+        ]
+        said = {
+            "civvis-t7-20261127T060000Z": {"diplomatic": False, "religious": False},
+            "civvis-t7-20261127T070000Z": {"diplomatic": False, "religious": False},
+            "civvis-t7-20261127T080000Z": {"diplomatic": False, "religious": True},
+            "civvis-t7-20261127T090000Z": {"diplomatic": False, "religious": False},
+            "civvis-t7-20261127T100000Z": {"diplomatic": True, "religious": False},
+        }
+        asked = []
+        switches = lambda tags: asked.append(tags) or {tag: said[tag] for tag in tags if tag in said}
+        series = home_rankings.tournament_series(rows, [bench, later], switches=switches)
+        # A category is no tournament: no number, and after every
+        # tournament's series though it began last.
+        self.assertEqual([(s["id"], s["tournament"], s["category"], s["games"], s["wins"], s["losses"]) for s in series],
+                         [(2, "later", None, 1, 1, 0), (1, "bench", None, 2, 1, 1), (None, "third", 0, 3, 1, 2)])
+        # One read for every game a definition naming switches holds, and
+        # the run a game ended in asked before its first.
+        self.assertEqual(len(asked), 1)
+        self.assertIn("civvis-t7-20261127T090000Z-cont1", asked[0])
+        self.assertNotIn("civvis-t8-20261126T060000Z", asked[0])
+        # Every game is in one of the two or in neither, never both.
+        played = home_rankings.tournament_series(rows, [bench], detail=True, switches=switches)
+        self.assertEqual([(s["definition"], s["category"]) for s in played], [(0, None), (0, 0)])
+        keys = [key for s in played for key, _ in s["played"]]
+        self.assertEqual(len(keys), len(set(keys)))
+        self.assertNotIn("civvis-t7-20261127T100000Z", keys)
+        # A switch no summary reports is on: without a reader the benchmark
+        # counts every game, as it did, and the category none, and the
+        # finite tournaments keep their numbers either way.
+        plain = home_rankings.tournament_series(rows, [bench, later])
+        self.assertEqual([(s["id"], s["tournament"], s["games"]) for s in plain], [(2, "later", 1), (1, "bench", 6)])
+        self.assertTrue(home_rankings.played_with({}, {"religious": True}))
+        self.assertFalse(home_rankings.played_with({"religious": None}, {"religious": False}))
+        self.assertFalse(home_rankings.played_with({"diplomatic": None, "religious": False},
+                                                   {"diplomatic": False, "religious": False}))
+        # The committed benchmark and its category name the switches so, the
+        # category inside the benchmark's definition: a reader walking the
+        # list of definitions (the host's tournament videos) finds no new one.
+        specs = json.loads((ROOT / "data" / "tournaments.json").read_text(encoding="utf-8"))["tournaments"]
+        (committed,) = [spec for spec in specs if spec.get("benchmark")]
+        self.assertEqual([(spec["start"], spec.get("victories")) for spec in [committed, *committed["categories"]]], [
+            ("civvis-t7-", {"religious": True}),
+            ("civvis-t7-20261127T063345Z", {"diplomatic": False, "religious": False}),
+        ])
+        self.assertEqual([spec for spec in specs if spec.get("categories")], [committed])
+
     def test_the_tournament_definitions_are_committed_and_read(self):
         specs = json.loads((ROOT / "data" / "tournaments.json").read_text(encoding="utf-8"))["tournaments"]
         self.assertTrue(specs)
-        for spec in specs:
+        # A category is a definition of its own, inside its definition.
+        for spec in [*specs, *(category for spec in specs for category in spec.get("categories") or [])]:
             # A run tag (a hotseat table's carries its tournament's prefix,
             # `civvis-t6-<utc>`), or a tag prefix a whole table owns (`civvis-t6-`).
             tag = r"^civvis-((t\d+-)?\d{8}T\d{6}Z|t\d*-?)$"

@@ -305,6 +305,10 @@ impl AdvancedAi {
                 || self.science_drive_active();
             let foundation_goal = self.science_foundation_research_goal(g, pid, plan);
             let first_launch_goal = self.first_launch_research_goal(g, pid);
+            // `rival-launch-outranks-the-army-upgrade`: Rocketry once a rival
+            // has landed a launch. `None` with the gene off. See
+            // `advanced/rival_launch_outranks_the_army_upgrade.rs`.
+            let rival_launch_goal = self.rival_launch_rocketry_goal(g, pid);
             // `chemistry-before-the-rocket`: the Research Lab's technology
             // ahead of the Rocketry goal once a University stands. `None` with
             // the gene off. See `advanced/chemistry_before_the_rocket.rs`.
@@ -698,6 +702,9 @@ impl AdvancedAi {
                 // An owned Rocketry commits the first launch through Recovery
                 // and optional modernization; urgent defenses remain above.
                 _ if first_launch_goal.is_some() => first_launch_goal,
+                // `rival-launch-outranks-the-army-upgrade`: a rival's landed
+                // launch puts Rocketry ahead of the modernization chain.
+                _ if rival_launch_goal.is_some() => rival_launch_goal,
                 // `education-follows-the-library`: Education (or a step at
                 // most two short of it) takes the modernization's slot, behind
                 // every arm above. See `research/domination_education.rs`.
@@ -926,6 +933,15 @@ impl AdvancedAi {
                 }
             }
             if let Some(goal) = foundation_goal.filter(|goal| forced_goal == Some(*goal)) {
+                for tech in g.available_techs(pid) {
+                    if self.tech_leads_to(g, &tech, goal) && !available.contains(&tech) {
+                        available.push(tech);
+                    }
+                }
+            }
+            // `rival-launch-outranks-the-army-upgrade`: the same admission while
+            // its goal owns the slot.
+            if let Some(goal) = rival_launch_goal.filter(|goal| forced_goal == Some(*goal)) {
                 for tech in g.available_techs(pid) {
                     if self.tech_leads_to(g, &tech, goal) && !available.contains(&tech) {
                         available.push(tech);
@@ -1169,6 +1185,8 @@ impl AdvancedAi {
                                     "the {step} step toward {}, needed to unlock production on currently worked tiles",
                                     plain(goal)
                                 )
+                            } else if rival_launch_goal == Some(goal) {
+                                self.rival_launch_research_reason(g, pid, step)
                             } else if wartime_modernization_goal.as_deref() == Some(goal) {
                                 format!(
                                     "the {step} step toward {}, needed to modernize the standing army at war",

@@ -154,6 +154,36 @@ fn verify_order_with_context(
                 failed("museum_swap_not_observed".to_string())
             }
         }
+        // `palace-makes-room-for-the-music`: the work left the Palace and
+        // stands in the destination city's slot.
+        "palace_rehang" => {
+            let (Some(source_id), Some((destination_id, slot))) = (order.subject, order.pos) else {
+                return failed("palace_rehang_order_invalid".to_string());
+            };
+            let works = |state, id| {
+                own_city(state, id)
+                    .and_then(|city: &civvis::mirror::StateCity| city.great_works.as_deref())
+            };
+            let (Some(source_after), Some(destination_after)) = (
+                works(after, source_id),
+                works(after, i64::from(destination_id)),
+            ) else {
+                return failed("palace_rehang_inventory_unknown".to_string());
+            };
+            let left = !source_after
+                .iter()
+                .any(|work| work.kind == verb && work.building == "BUILDING_PALACE");
+            let arrived = destination_after.iter().any(|work| {
+                work.kind == verb && work.slot == slot && work.building != "BUILDING_PALACE"
+            });
+            if left && arrived {
+                Verdict::Verified
+            } else {
+                failed(format!(
+                    "palace_rehang_not_moved:left={left},arrived={arrived}"
+                ))
+            }
+        }
         "produce" => {
             let Some(city) = order.subject.and_then(|id| own_city(after, id)) else {
                 return failed("city_gone".to_string());

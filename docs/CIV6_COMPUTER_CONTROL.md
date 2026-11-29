@@ -825,6 +825,70 @@ it said so of (`CivvisHotseatCover.slow`; `confirm-deals-1210Z` seat 1 played
 night was under 10 s). The bar keeps its rule. `hotseat_cover_test.lua` 9b. ⚠ Tests
 only, not seen in a live game (2026-11-28).
 
+**The person can keep their own map instead** (`--see-through`, off by default;
+`HotseatSeeThrough`; asked for by the owner 2026-11-27: "continue looking at my
+civ and move the map around and just have the ai take its turn in the fog").
+The cover stays up exactly as above, same place in the queue, same clocks and
+stand-asides, and draws one bar over the game's top bar; the rest of the screen
+is the game's own map, made the person's. What the engine does, each seen in a
+live game on 2026-11-28 (`~/civvis-civ6-runs/hotseat/see-through-20261128T2226Z/evidence/`):
+
+- *Whose fog.* The map is drawn for the engine's "local observer", which is not
+  the local player. A UI context can only read it; the setter is the gameplay
+  side's (`PlayerManager.SetLocalObserverTo`, Debug/Map.ltp:54), offered through
+  `ExposedMembers` by a gameplay script installed only with the flag
+  (`CivvisHotseatObserver.lua`). Fog, minimap and unit flags follow it at once.
+  The engine makes the next seat the observer at every seat change (by the time
+  `LocalPlayerTurnEnd` is raised) and it then holds for that seat's turn, so the
+  cover sets it back at every turn end, seat change and turn begin.
+  `AutoplayManager.SetObserveAsPlayer` does nothing outside autoplay, and the
+  UI's `Game.GetLocalObserver()` answers the local player throughout.
+- *Whose camera.* The game moves it to every unit a turn auto-selects
+  (ActionPanel.lua:643-648, :661), to each seat's own place at every seat
+  change, and wherever setting the observer puts it. The auto-selection is
+  switched off for the wait with the game's own option (ActionPanel.lua:657,
+  set the way Options.lua:245 sets it, and put back to the person's saved
+  choice before their turn). Against the other two only one call held:
+  `UI.LookAtPlot(x, y, zoom, 0.0, true)`, the form NaturalWonderPopup.lua:178
+  uses, which puts the camera there at once. `UI.LookAtPosition` and
+  `UI.FocusMap` (MinimapPanel.lua:847, :863) only ease back, and at five seat
+  changes a second the map was away for 45% of the frames of a wait.
+  `UI.SetLookAtTimeScale` changed nothing. So with nobody's hands on it the
+  camera is held on the plot under the person's view (the view settles on that
+  plot's centre as their turn ends).
+- *Whose hands.* Nothing under the cover may be clicked, so the cover has no
+  control over the map (a Box that consumes the mouse keeps every mouse message
+  from the script's handler) and its struct input handler moves the map itself:
+  the wheel and a left drag with WorldInput.lua's calls (:1454-1465, :520-578),
+  the arrow keys and the screen edges by moving its own focus (`UI.PanMap`,
+  :309, did nothing from this context). The hand-over, queued above the cover
+  for most of a wait, passes its input on while the cover is see-through
+  (PlayerChange.lua:33 consumes everything).
+- *What is not drawn.* The HUD groups InGame.lua:161 bulk-hides, the diplomacy
+  ribbon, the banners and flags (built for the local player) and the shipped
+  hotseat backdrop's image are kept hidden, checked every frame, and shown as
+  the cover comes down; the top bar stays under the cover's own bar, because
+  CIVVIS's clock ticks in its context. A screen a CIVVIS seat queues is moved
+  far below the window as it is queued (`CivvisCoverQueue.stage`: a context
+  drawn off the window still ticks, so it is closed as ever); a leader screen,
+  which nothing queues, makes the cover opaque while it is up.
+
+One `hotseat_see_through` record opens and closes every such wait (what the
+person's hands did, how often the observer was set). `hotseat_see_through_test.lua`,
+`hotseat_cover_queue_test.lua` 3. ⚠ Seen live in six gated games as it was
+built (2026-11-28: every CIVVIS seat played every turn, no seat's turn begun
+twice, no `again:true`), and the camera hold as it stands now (settling on the
+plot, the exact point after the person's own pan, the hold from
+`Events.Camera_Updated` and the hand-over's frame, the cover's own panning) in
+three more (2026-11-28 evening): with scripted wheel, keys, drag and clicks the
+view moved and zoomed and the next wait began where the last left it; with no
+input and a 60 fps recording (also with `--fast-animations` and
+`--cover-sound silent`) the map was displaced 2-7 frames a wait (the
+seat-change flash), apart from the person's own TechCivicCompleted popup drawn
+for about half a second as their turn ended; with the flag off nothing changed.
+A real person's hands, a CIVVIS leader screen under it, Esc over it and a turn
+handed back are not seen.
+
 **The CIVVIS seats' turns can run at the ladder's timescale, the person's never**
 (`--fast-animations [N]`, off by default; `HotseatFastAnimations`, and
 `--fast-animations-rollover`, `HotseatFastRollover`). The person's wait is

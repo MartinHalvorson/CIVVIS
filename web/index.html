@@ -22,6 +22,11 @@
     const page = location.pathname.replace(/\/(?:index\.html)?$/, "").split("/").pop();
     window.CIVVIS_PAGE_MODE = (Object.hasOwn(SIMULATOR_PAGES, page) ? SIMULATOR_PAGES[page] : null) ||
       new URLSearchParams(location.search).get("mode");
+    // The exhibition holds its stage back until its first world is in place
+    // (`exhibition-boot` below, and "The exhibition's stage appears once" in
+    // app_setup.js), so the page does not jump when that world arrives.
+    if (!window.CIVVIS_PAGE_MODE || window.CIVVIS_PAGE_MODE === "watch")
+      document.documentElement.classList.add("exhibition-boot");
     if (window.CIVVIS_PUBLISHED_SITE) {
       document.addEventListener("DOMContentLoaded", () => {
         const links = document.getElementById("headlinks");
@@ -94,6 +99,24 @@
   }
   html.world-loading #world-transition { display: grid; }
   html.world-transition-ready #world-transition { opacity: 0; }
+  /* The exhibition's first load (PR #6139). Its stage used to open as empty
+     panels at their stylesheet sizes, and when the first world arrived the
+     standings grew by a hundred pixels and pushed the map, the tracker and
+     the minimap down, and the Pause / Restart row pushed the whole deck down
+     another hundred: a jump on every first visit (CLS 0.095, nearly all of
+     it at ~0.74 s). Until that world is drawn and settled (`stage-settled`,
+     app_setup.js) the stage keeps its layout but is not shown, and the row
+     holds its place in the deck unseen, laid out as the spectator's. */
+  html.exhibition-boot:not(.stage-settled) #maparea > *,
+  html.exhibition-boot:not(.stage-settled) #maparea::before,
+  html.exhibition-boot:not(.stage-settled) #maparea::after { visibility: hidden; }
+  html.exhibition-boot:not(.seat-known) .side-actions { display: block !important; visibility: hidden; }
+  html.exhibition-boot:not(.seat-known) #humanfooter { display: none !important; }
+  html.exhibition-boot:not(.seat-known) #specbar { display: block !important; visibility: hidden; }
+  html.exhibition-boot:not(.seat-known) .spec-controls:has(#restart-sim) {
+    grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0;
+  }
+  html.exhibition-boot:not(.seat-known) .spec-controls #specpause { display: block; }
   #world-transition::before {
     content: ""; position: absolute; inset: -35%; z-index: -1;
     opacity: .18; transform: rotate(-8deg);
@@ -5059,6 +5082,9 @@
      that is"). `settleTurnGauge` in app_clock.js puts the bar at the new
      game's turn while this holds its motion off, and takes it away again. */
   .turn-gauge.turn-gauge-settling { transition: none; }
+  /* Turns faster than the glide: the bar steps, and the page is not restyled
+     every frame for a glide that never finishes (`turns-quick`, app_setup.js). */
+  html.turns-quick .turn-gauge { transition: none; }
 
 
   .overlay-options { margin-top: 11px; padding-top: 10px; border-top: 1px solid var(--line-soft); }
@@ -6849,6 +6875,18 @@
   <div id="tip"></div>
 </div>
 <div id="side">
+  <script>
+    // The deck's type band (`responsiveTypeBand` in app.js: under 330px
+    // compact, from 370px roomy) decides its masthead's whole layout, and the
+    // fitter could first set it only after the page had painted once, so the
+    // masthead moved ~0.1 s into every first load (PR #6147). Set now, from
+    // the deck's own width, before anything in it is drawn.
+    (() => {
+      const side = document.getElementById("side");
+      const width = side.getBoundingClientRect().width;
+      if (width > 0) side.dataset.typeSize = width < 330 ? "compact" : width >= 370 ? "roomy" : "standard";
+    })();
+  </script>
   <div class="side-head">
     <div class="brand">
       <div class="brand-mark" aria-hidden="true">
@@ -6930,6 +6968,15 @@
           </div>
         </div>
       </nav>
+      <script>
+        // The list is shown the moment it is parsed, before the page's first
+        // paint, rather than at DOMContentLoaded (the head script, which stays
+        // as the fallback): shown then, it reflowed the masthead a third of a
+        // second in, the mark moving aside and the tagline and every section
+        // below dropping 80px, the largest layout shift left on civvis.ai's
+        // first load (PR #6147).
+        if (window.CIVVIS_PUBLISHED_SITE) document.getElementById("headlinks").hidden = false;
+      </script>
       <script data-home-folder>
       // Minigames/ on a touch screen, where nothing points at it: the first
       // tap drops its list down and a second opens the folder's first game,

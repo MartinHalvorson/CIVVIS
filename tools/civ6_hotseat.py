@@ -508,6 +508,12 @@ def hotseat_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> 
         # A decider that does not answer holds a seat ~20 s, then its earlier
         # answer or the mod's fallback plays (`HOTSEAT_ANSWER_POLLS`).
         **HOTSEAT_ANSWER_POLLS,
+        # `--see-through` (off unless asked): the cover is drawn see-through,
+        # the person keeps their own map and fog and can move it while the
+        # CIVVIS seats play (CivvisHotseatCover.lua, "see-through"). The cover's
+        # own: without it there is nothing to see through.
+        "HotseatSeeThrough": bool(person and not getattr(args, "no_cover", False)
+                                  and getattr(args, "see_through", False)),
         # The operator's seat's difficulty, and every jack seat's: hotseat
         # difficulty is per player (the staging room's Difficulty column).
         "PlayerDifficulty": args.difficulty,
@@ -584,6 +590,18 @@ def fast_animations_note(args: argparse.Namespace, config: dict) -> str | None:
                 if config.get("HotseatFastRollover") else "")
     return (f"fast animations: the CIVVIS seats' turns under the cover run at timescale "
             f"{config['HotseatFastAnimations']:g}{rollover}; your own turn at 1 (tests only so far)")
+
+
+def see_through_note(args: argparse.Namespace, config: dict) -> str | None:
+    """What the log says about `--see-through`, when it was asked for."""
+    if not getattr(args, "see_through", False):
+        return None
+    if not config.get("HotseatSeeThrough"):
+        return ("--see-through needs the cover over your own seat (not with --no-cover, "
+                "--auto-human stub or an unattended table): off for this game")
+    return ("see-through wait: while the CIVVIS seats play you keep your own map and fog "
+            "(wheel, drag and arrow keys move it); their screens and the game's panels are "
+            "hidden until your turn")
 
 
 # --------------------------------------------------------------- the decider
@@ -1830,6 +1848,9 @@ def save_is_of(head: bytes, settings: dict) -> bool:
 
 #: A save the mod made: `<tag>-T<turn>` (`HotseatSaveName`, `HotseatSaveEvery`).
 MOD_SAVE = re.compile(r"^(?P<tag>.+)-T\d{3,}$")
+#: How long after its start a run that left no summary.json (killed, or still
+#: playing) is still taken to be the game a nameless autosave was written in.
+NAMELESS_SAVE_RUN_SECONDS = 12 * 3600
 
 
 def save_run(save: Path, root: Path | None = None) -> Path | None:
@@ -1857,16 +1878,93 @@ def save_run(save: Path, root: Path | None = None) -> Path | None:
         if began <= written + 5:
             runs.append((began, config.parent))
     head = save_head(save)
-    for _, run_dir in sorted(runs, key=lambda pair: pair[0], reverse=True)[:RUNS_LOOKED_AT]:
+    newest_first = sorted(runs, key=lambda pair: pair[0], reverse=True)[:RUNS_LOOKED_AT]
+    for _, run_dir in newest_first:
         settings = run_settings(run_dir)
         if settings is not None and save_is_of(head, settings):
             return run_dir
+    if save_seat_names(head):
+        return None
+    # A game's first autosave is written before the seats' names are in it
+    # (2026-11-28: the `diag-lose` check game's turn-1 AutoSave_0001 held none,
+    # its AutoSave_0002 on did), so no run's names can claim it, and a person's
+    # bare `--resume` took a test's turn 1 for their own game. One game runs on
+    # this Mac at a time: a save with no names is the game of the run that was
+    # playing when it was written, the newest to have started, unless that run
+    # had already ended (its summary.json is older than the save).
+    for began, run_dir in newest_first:
+        if run_settings(run_dir) is None:
+            continue
+        try:
+            ended = (run_dir / "summary.json").stat().st_mtime
+        except OSError:
+            ended = None
+        if ended is not None and ended + 5 < written:
+            return None
+        if ended is None and written - began > NAMELESS_SAVE_RUN_SECONDS:
+            return None
+        return run_dir
     return None
 
 
 def persons_game(settings: dict | None) -> bool:
     """A run a person played (not a test stub's, not an unattended table)."""
     return bool(settings) and not settings.get("civvis_seats") and not settings.get("auto_human")
+
+
+#: Civ VI's own autosave name; its number is the game turn.
+AUTOSAVE = re.compile(r"^AutoSave_(?P<turn>\d+)$")
+
+
+def keep_last_autosave(run_dir: Path, tag: str, directory: Path | None = None) -> Path | None:
+    """Copy a person's game's newest autosave to `<tag>-T<turn>` beside the
+    mod's own saves, and return the copy (None when there is nothing to keep).
+
+    Civ VI moves a game's autosaves into `auto/prev/` when the next game starts
+    and drops them when the one after starts. Check games run on this Mac
+    between a person's games, so the owner's duel of 2026-11-28 (quit on turn
+    31) had lost its turn-31 autosave two check games later, and a bare
+    `--resume` could only go back to the mod's turn-30 save. The copy carries
+    the run's tag, so `save_run` and `--resume` know it as this game."""
+    directory = HOTSEAT_SAVES if directory is None else directory
+    # Only a run of this Mac's run root, so a test's run in a temporary
+    # directory never copies the player's real autosaves.
+    if run_dir.parent != RUN_ROOT or not persons_game(run_settings(run_dir)):
+        return None
+    try:
+        began = (run_dir / "config.json").stat().st_mtime
+    except OSError:
+        return None
+    newest = None
+    for path in (directory / "auto").glob("AutoSave_*.Civ6Save"):
+        named = AUTOSAVE.match(path.stem)
+        try:
+            written = path.stat().st_mtime
+        except OSError:
+            continue
+        if named and written >= began and (newest is None or written > newest[0]):
+            newest = (written, int(named["turn"]), path)
+    if newest is None:
+        return None
+    _, turn, path = newest
+    if save_run(path, run_dir.parent) != run_dir:
+        return None
+    kept = directory / f"{tag}-T{turn:03d}.Civ6Save"
+    if kept.exists():
+        return None
+    shutil.copy2(path, kept)
+    return kept
+
+
+def keep_persons_autosave(run_dir: Path, tag: str, log) -> None:
+    try:
+        kept = keep_last_autosave(run_dir, tag)
+    except Exception as error:  # noqa: BLE001 - the run's ending must finish
+        log(f"could not keep the game's last autosave: {error}")
+        return
+    if kept is not None:
+        log(f"kept the game's last autosave as {kept.name}: Civ VI drops a game's autosaves "
+            f"two games later, and a bare --resume goes on from it")
 
 
 def resume_save(requested: str, person: bool, directory: Path | None = None,
@@ -3703,9 +3801,9 @@ def run_manual(args: argparse.Namespace) -> int:
         live_genome(args, binary, run_dir, log)
         civ_at_install = set(env.game_pids())
         config = manual_lobby_config(args, run_dir, orders_db)
-        note = fast_animations_note(args, config)
-        if note:
-            log(note)
+        for note in (fast_animations_note(args, config), see_through_note(args, config)):
+            if note:
+                log(note)
         reset_orders_db(orders_db)
         import civ6_brain  # noqa: PLC0415 - screen-free here: the guard is engaged
         civ6_brain.connect(orders_db).close()
@@ -3875,6 +3973,7 @@ def run_manual(args: argparse.Namespace) -> int:
             log("the game was played under no --name, so the resignation is not put on the "
                 "people's record" if lobby is not None and civvis else
                 "no Hot Seat game with a CIVVIS seat had started, so there is nothing to resign")
+        keep_persons_autosave(run_dir, args.tag, log)
         if installed and env.game_pids():
             log("Civ VI is still running, so the CIVVIS mod stays installed; it does nothing "
                 "without this harness. To remove it after you quit Civ VI: "
@@ -3976,6 +4075,15 @@ def main(argv: list[str] | None = None) -> int:
                     help="with --fast-animations: also through the game's own turn "
                          "processing after the last CIVVIS seat (barbarians, city-states, "
                          "the autosave), until your turn begins")
+    ap.add_argument("--see-through", action="store_true",
+                    help="off by default: instead of the cover's dark screen you keep looking "
+                         "at your own map, with your own fog, while the CIVVIS seats play; "
+                         "the wheel zooms it, a drag or the arrow keys move it, and nothing "
+                         "of theirs can be clicked. Their screens, banners and the game's "
+                         "panels are hidden until your turn, and a bar along the top says "
+                         "whose turn it is. Needs the cover; give it again with --resume. "
+                         "Its parts were seen in gated live games 2026-11-28; the camera hold "
+                         "in its final form and a person's hands on it, not yet")
     ap.add_argument("--no-cover-queue", action="store_true",
                     help="DIAGNOSTIC: under the cover, the jack seats' announcements keep "
                          "their shipped queueing (they wait until the cover stands aside)")
@@ -4235,6 +4343,7 @@ def run(args: argparse.Namespace) -> int:
         args.fast_turns = attach_config.get("HotseatFastTurns") is True
         args.fast_animations = attach_config.get("HotseatFastAnimations") or None
         args.fast_animations_rollover = attach_config.get("HotseatFastRollover") is True
+        args.see_through = attach_config.get("HotseatSeeThrough") is True
     elif env.game_pids():
         print("Civ VI is already running. Quit it first (this starts a fresh game), "
               "or pass --attach to drive a hotseat game you loaded.", file=sys.stderr)
@@ -4310,9 +4419,9 @@ def run(args: argparse.Namespace) -> int:
             (run_dir / TABLE).write_text(json.dumps(table_settings(args, began, resumed or None),
                                                     indent=2, sort_keys=True))
             log(f"installed the control mod for hotseat at {target}")
-            note = fast_animations_note(args, config)
-            if note:
-                log(note)
+            for note in (fast_animations_note(args, config), see_through_note(args, config)):
+                if note:
+                    log(note)
             if args.resume_save is not None:
                 staged = stage_save(args.resume_save)
                 log(f"resuming {args.resume_save} (staged as {staged.name})")
@@ -4478,6 +4587,7 @@ def run(args: argparse.Namespace) -> int:
         elif request.get("resign") and not summary.get("person"):
             log("the game was played under no --name, so the resignation is not put on the "
                 "people's record")
+        keep_persons_autosave(run_dir, args.tag, log)
         # An unattended table always closes Civ VI: the next table starts clean.
         quit_game = launched and (bool(request.get("quit_game"))
                                   or (args.auto_human and args.turns is not None)

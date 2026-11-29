@@ -41,6 +41,9 @@ mod counterfaith_source;
 mod defensive_apostle;
 /// `fortify-waits-a-turn`: see `advanced/fortify_waits_a_turn.rs`.
 mod fortify_waits_a_turn;
+/// `purchases-and-founds-go-once-a-turn`: see
+/// `advanced/purchases_and_founds_go_once_a_turn.rs`.
+mod purchases_and_founds_go_once_a_turn;
 
 /// The diplomatic turn: deals, alliances, war openings, the World Congress,
 /// envoys and spies. See `advanced/diplomacy.rs`.
@@ -9213,6 +9216,12 @@ pub struct AdvancedAi {
     /// `advanced/opening_escort_stays_with_the_settler.rs`. Off by default.
     opening_escort_stays_with_the_settler: bool,
     // ---- append: p-r ------------------------------------------------
+    /// `purchases-and-founds-go-once-a-turn`: the live bridge sends no Gold
+    /// purchase from a later frame whose board predates an earlier frame's,
+    /// and no FOUND_CITY an earlier frame of the host turn sent for the same
+    /// Settler on the same site. See
+    /// `advanced/purchases_and_founds_go_once_a_turn.rs`. Off by default.
+    purchases_and_founds_go_once_a_turn: bool,
     /// `racer-seat-statue-civic-first`: Civil Engineering as the civic goal of
     /// a Science, Culture or Religious seat that reaches for the Statue of
     /// Liberty. See `advanced/diplo_statue_harbor.rs`.
@@ -9917,6 +9926,23 @@ pub struct AdvancedAi {
     /// a person plays threaten our civilians whatever the war state. See
     /// `advanced/person_units_threaten_civilians.rs`. Off by default.
     person_units_threaten_civilians: bool,
+    /// `palace-makes-room-for-the-music`: while a Great Musician has no slot,
+    /// the Palace's Writing or art moves to an empty Amphitheater or Art
+    /// Museum slot. See `advanced/palace_makes_room_for_the_music.rs`. Off by
+    /// default.
+    palace_makes_room_for_the_music: bool,
+    /// `rival-launch-outranks-the-army-upgrade`: once a rival has landed a
+    /// space project, a Science seat without Rocketry researches toward it
+    /// ahead of the wartime modernization chain. See
+    /// `advanced/rival_launch_outranks_the_army_upgrade.rs`. Off by default.
+    rival_launch_outranks_the_army_upgrade: bool,
+    /// `raided-city-builds-its-walls`: an unwalled city that barbarians have
+    /// struck starts its Walls. See `advanced/raided_city_builds_its_walls.rs`.
+    /// Off by default.
+    raided_city_builds_its_walls: bool,
+    /// `raided-city-builds-its-walls`: last turn barbarians struck our
+    /// unwalled city, by city tile.
+    raided_city_strikes: BTreeMap<Pos, u32>,
     // ---- append: s-s ------------------------------------------------
     /// `score-seat-raises-wonders`: a Score seat keeps a wonder going in its
     /// capital from turn 40 (Online) and in a second city from turn 90, as a
@@ -10088,6 +10114,11 @@ pub struct AdvancedAi {
     /// this turn still walks to a ranked site beyond the turn worth more by
     /// `FAR_SITE_MARGIN`. See `advanced/far_settle_site.rs`.
     settler_walks_to_the_better_site: bool,
+    /// `second-city-closes-the-book`: the capital's opening book ends the turn
+    /// the empire holds two cities, so the strategic claims (the Prophet
+    /// race's Holy Site among them) take the queues it held. See
+    /// `advanced/second_city_closes_the_book.rs`. Off by default.
+    second_city_closes_the_book: bool,
     /// `staging-reaches-the-border`: a peacetime staging band that reaches
     /// just past the target's closed border when the 3-5 band lies inside it.
     /// See `AdvancedAi::campaign_staging_reach`.
@@ -10106,6 +10137,15 @@ pub struct AdvancedAi {
     /// reads it. Frozen at the takeover so the gene's own pick never becomes
     /// its floor. See `advanced/stalled_settler_site.rs`.
     stalled_settler_floor: BTreeMap<u32, Option<f64>>,
+    /// `stalled-settler-keeps-its-safe-site`: a stalled Settler keeps the
+    /// near site `stalled-settler-takes-a-safe-site` named while it stays
+    /// legal, instead of re-picking every turn, and founds on a legal tile
+    /// underfoot before the threatened-tile retreat steps it away. See
+    /// `advanced/stalled_settler_lock.rs`.
+    stalled_settler_keeps_its_safe_site: bool,
+    /// The site each stalled Settler holds under
+    /// `stalled-settler-keeps-its-safe-site`, and the turn it was named.
+    stalled_settler_locks: BTreeMap<u32, (Pos, u32)>,
     /// `siege-tier-yields-to-the-bombers`: while the air surge has a
     /// research goal, the decisive window yields the slot when its own goal
     /// lies off the Advanced Flight path, and the surge's pre-plan
@@ -11869,6 +11909,8 @@ mod live_gp_commitment;
 /// unescorted Settlers and Builders, unpillaged tiles — taken by movement
 /// and closed by peace. See `advanced/opportunistic_war.rs`.
 mod opportunistic_war;
+/// `raided-city-builds-its-walls`: see `advanced/raided_city_builds_its_walls.rs`.
+mod raided_city_builds_its_walls;
 /// `religion-core-ends-expansion`: see `advanced/religion_core_ends_expansion.rs`.
 mod religion_core_ends_expansion;
 /// The religion lane: the Prophet race, what a founder builds, and Faith
@@ -11958,6 +12000,9 @@ mod religion_race_expands;
 /// `religious-seat-dedicates-to-the-evangelists`: see
 /// `advanced/religious_seat_dedicates_to_the_evangelists.rs`.
 mod religious_seat_dedicates_to_the_evangelists;
+/// `rival-launch-outranks-the-army-upgrade`: see
+/// `advanced/rival_launch_outranks_the_army_upgrade.rs`.
+mod rival_launch_outranks_the_army_upgrade;
 /// `russia-settles-the-tundra`: see `advanced/russia_tundra.rs`.
 mod russia_tundra;
 /// `stalled-conquest-takes-science`: see
@@ -11966,6 +12011,9 @@ mod stalled_conquest_takes_science;
 /// `stalled-expansion-hands-over-the-lane`: see
 /// `advanced/stalled_expansion_hands_over_the_lane.rs`.
 mod stalled_expansion_hands_over_the_lane;
+/// `stalled-settler-keeps-its-safe-site`: see
+/// `advanced/stalled_settler_lock.rs`.
+mod stalled_settler_lock;
 /// `stalled-spreader-braves-the-march`: see `advanced/stalled_spreader.rs`.
 mod stalled_spreader;
 
@@ -12619,6 +12667,8 @@ mod science_specializes_earlier;
 /// settlement forecast's second ring remains a purchasable city asset.
 mod science_wonder_sites;
 mod science_writing_before_the_luxury;
+/// `second-city-closes-the-book`: see `advanced/second_city_closes_the_book.rs`.
+mod second_city_closes_the_book;
 mod wonder_clearance;
 /// `wonder-adjacent-sites-2` prices a settle site beside a natural wonder
 /// the way the engine pays it; `wonder-ring-recon` sends an explorer to the
@@ -12912,6 +12962,9 @@ mod hidden_goal_opens_the_tree;
 /// `launch-pad-holds-its-queue`: the first pad holds its city's queue. See
 /// `advanced/launch_pad_holds_its_queue.rs`.
 mod launch_pad_holds_its_queue;
+/// `palace-makes-room-for-the-music`: see
+/// `advanced/palace_makes_room_for_the_music.rs`.
+mod palace_makes_room_for_the_music;
 /// `parity-upgrades-before-it-buys`: see `advanced/parity_upgrades_before_it_buys.rs`.
 mod parity_upgrades_before_it_buys;
 /// `paused-district-finishes`: a foundation the host quotes at two turns or
@@ -13515,6 +13568,7 @@ impl AdvancedAi {
         self.settler_stranded_at.clear();
         self.settler_relaxed_targets.clear();
         self.stalled_settler_floor.clear();
+        self.stalled_settler_locks.clear();
         self.settler_closest.clear();
         self.builder_targets.clear();
         self.builder_avoid.clear();
@@ -13696,6 +13750,11 @@ impl AdvancedAi {
             .iter()
             .filter_map(|(uid, floor)| map.get(uid).map(|new| (*new, *floor)))
             .collect();
+        self.stalled_settler_locks = self
+            .stalled_settler_locks
+            .iter()
+            .filter_map(|(uid, lock)| map.get(uid).map(|new| (*new, *lock)))
+            .collect();
         // Rebuilt from the board every turn regardless, so there is nothing to carry.
         self.force_groups.clear();
         self.force_groups_dirty = true;
@@ -13861,6 +13920,9 @@ impl AdvancedAi {
         // `walls-for-the-war-front`: the enemy's soldiers near our unwalled
         // cities, from the same frame. No-op with the gene off.
         self.remember_war_front_sightings(g, pid);
+        // `raided-city-builds-its-walls`: barbarian strikes on our unwalled
+        // cities, from the same frame. No-op with the gene off.
+        self.remember_raided_cities(g, pid);
         // `surprise-watch-holds-its-ratio`: see `advanced/surprise_watch_latch.rs`.
         self.remember_surprise_watch_latches(g, pid);
         if !self.live_formationless_settler_shadow || self.turn_start_hostiles_turn == Some(g.turn)
@@ -28240,6 +28302,11 @@ impl AdvancedAi {
         // or threatened-city queue.
         self.redirect_repeatable_projects_for_amenity_crisis(g, pid, &plan, true);
 
+        // `second-city-closes-the-book`: with two cities standing the opening
+        // book is over, before its held Settler or its branch below can take a
+        // queue. Exact no-op while the gene is off. See
+        // `advanced/second_city_closes_the_book.rs`.
+        self.close_the_book_at_the_second_city(g, pid);
         // The opening book's held Settler takes the capital's queue the turn
         // the city reaches the host's floor, whether or not the book is still
         // in play. See `opening_settler_waits`.
@@ -28634,6 +28701,9 @@ impl AdvancedAi {
         self.claim_frontier_walls_before_the_surprise(g, pid);
         // `walls-for-the-war-front`: see `advanced/walls_for_the_war_front.rs`.
         self.claim_walls_for_the_war_front(g, pid);
+        // `raided-city-builds-its-walls`: see
+        // `advanced/raided_city_builds_its_walls.rs`.
+        self.claim_raided_city_walls(g, pid);
         // Make the declaration response the final authority over queues this
         // turn. Earlier governors can continue to express their peaceful
         // plan; switching banks that progress and this bounded pass reclaims

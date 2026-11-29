@@ -319,12 +319,18 @@ class TournamentsPage(unittest.TestCase):
         self.assertIsNone(tournaments_page.record([], specs[1:2], ["Rome"])["benchmark"])
         self.assertEqual(tournaments_page.record([], specs[1:2], ["Rome"])["scheduled"], [])
         # The committed definitions: one is the benchmark, with its own
-        # title line and its own hyperparameters; the five before it are
-        # Tournaments 1 to 6 (the fourth is Tournaments 4 and 5).
+        # title line and its own hyperparameters, and inside it its third
+        # category (operator 2026-11-27: "add a third category to the
+        # tournament for lv 8 deity no diplo no religion"); the five before
+        # it are Tournaments 1 to 6 (the fourth is Tournaments 4 and 5).
         defined = json.loads((ROOT / "data" / "tournaments.json").read_text(encoding="utf-8"))
         marked = [spec for spec in defined["tournaments"] if spec.get("benchmark")]
         self.assertEqual([(spec["name"], spec["description"], spec["start"]) for spec in marked],
                          [("Lv 4 to Lv 8 against the Firaxis AI, 1 CIVVIS agent + 5 AI", "Official Benchmark", "civvis-t7-")])
+        self.assertEqual([(spec["name"], spec["description"], spec["start"]) for spec in marked[0]["categories"]], [
+            ("Lv 8 Deity against the Firaxis AI, 1 CIVVIS agent + 5 AI, Diplomatic and Religious victories off",
+             "Lv 8 Deity, Diplomatic and Religious off", "civvis-t7-20261127T063345Z"),
+        ])
         # Operator 2026-11-26: "please add a tournament with 100 lv 8 deity
         # games, no diplo." The definition after the benchmark's is
         # Tournament 7: its line in `descriptions` and `hyperparameters` is
@@ -348,6 +354,7 @@ class TournamentsPage(unittest.TestCase):
         before = listed(rows)
         self.assertEqual(sorted(t["id"] for t in before["running"] + before["finished"]), [1, 2, 3, 4, 5, 6])
         self.assertEqual(before["benchmark"]["games"], 1)
+        self.assertEqual(before["categories"], [])   # no summary says a game of it was played
         self.assertEqual([(t["id"], t["description"], t["size"]) for t in before["scheduled"]],
                          [(7, "100 Lv 8 Deity games, no Diplo allowed", 100)])
         self.assertEqual([name for name, _ in before["scheduled"][0]["hyperparameters"]],
@@ -378,6 +385,107 @@ class TournamentsPage(unittest.TestCase):
             '"Nothing is scheduled. Until something is, the agents play the benchmark."',
         ):
             self.assertIn(piece, PAGE)
+
+    #: A benchmark, its third category, the tournament after them and one
+    #: waiting: the committed list's shape since 2026-11-27.
+    CATEGORY_SPECS = [
+        {"name": "First idea", "conditions": "c", "start": "civvis-20261121T100000Z",
+         "end": "civvis-20261121T102000Z", "series_size": 2, "match": MATCH},
+        {"name": "Bench", "benchmark": True, "description": "Official Benchmark", "conditions": "c",
+         "start": "civvis-t7-", "end": "civvis-t8-", "indefinite": True, "match": MATCH,
+         "victories": {"religious": True}, "categories": [
+             {"name": "Third", "description": "Lv 8 Deity, Diplomatic and Religious off",
+              "conditions": "Lv 8, no Diplomatic or Religious victory", "start": "civvis-t7-20261121T120000Z",
+              "end": "civvis-t8-", "indefinite": True, "match": {**MATCH, "difficulty": "DIFFICULTY_DEITY"},
+              "victories": {"diplomatic": False, "religious": False}, "hyperparameters": {"Games": "Indefinite"}},
+         ]},
+        {"name": "After the bench", "conditions": "c", "start": "civvis-t8-", "end": "civvis-t9-",
+         "series_size": 2, "match": MATCH},
+        {"name": "Waiting", "conditions": "c", "start": "civvis-t9-", "series_size": 3, "match": MATCH},
+    ]
+    CATEGORY_ROWS = [
+        run("civvis-20261121T100000Z", "win", "CIVILIZATION_ROME", 5),
+        run("civvis-20261121T101000Z", "defeat", "CIVILIZATION_ROME", 15),
+        run("civvis-t7-20261121T110000Z", "win", "CIVILIZATION_ROME", 0, utc="2026-11-21T11:30:00Z"),
+        run("civvis-t7-20261121T120000Z", "defeat", "CIVILIZATION_ROME", 0, utc="2026-11-21T12:30:00Z"),
+        run("civvis-t7-20261121T130000Z", "win", "CIVILIZATION_ROME", 0, utc="2026-11-21T13:30:00Z"),
+        run("civvis-t7-20261121T140000Z", "rival_victory", "CIVILIZATION_ROME", 0, utc="2026-11-21T14:30:00Z"),
+        run("civvis-t8-20261121T150000Z", "win", "CIVILIZATION_ROME", 0, utc="2026-11-21T15:30:00Z"),
+    ]
+    #: What the run summaries say: two of the benchmark's games since the
+    #: category began were its, one was the benchmark's own.
+    CATEGORY_SAID = {
+        "civvis-t7-20261121T120000Z": {"diplomatic": False, "religious": False},
+        "civvis-t7-20261121T130000Z": {"diplomatic": False, "religious": False},
+        "civvis-t7-20261121T140000Z": {"diplomatic": True, "religious": True},
+    }
+
+    def test_the_benchmark_s_third_category_stands_beside_it_unnumbered(self):
+        # Operator 2026-11-27: "add a third category to the tournament for lv
+        # 8 deity no diplo no religion". Its games are the benchmark's
+        # conductor's, tagged as the benchmark's are; it is drawn beside the
+        # benchmark under its own title line, counted apart from it, and the
+        # tournaments keep their numbers.
+        said = self.CATEGORY_SAID
+        record = tournaments_page.record(self.CATEGORY_ROWS, self.CATEGORY_SPECS, ["Rome"],
+                                         switches=lambda tags: {tag: said[tag] for tag in tags if tag in said})
+        bench, (third,) = record["benchmark"], record["categories"]
+        self.assertEqual((bench["id"], bench["name"], bench["games"], bench["wins"], bench["losses"]),
+                         (None, "Bench", 2, 1, 1))
+        self.assertEqual((third["id"], third["name"], third["description"], third["games"], third["wins"],
+                          third["losses"], third["size"]),
+                         (None, "Third", "Lv 8 Deity, Diplomatic and Religious off", 2, 1, 1, None))
+        self.assertEqual((third["start"], third["last"], third["hyperparameters"]),
+                         ("2026-11-21 12:00", "2026-11-21 13:30", [["Games", "Indefinite"]]))
+        self.assertEqual([(lv["level"], lv["wins"], lv["games"]) for lv in third["benchmark"]["levels"]], [(8, 1, 2)])
+        tournaments = record["finished"] + record["running"]
+        self.assertEqual(sorted((t["id"], t["name"]) for t in tournaments), [(1, "First idea"), (2, "After the bench")])
+        self.assertEqual([(t["id"], t["name"]) for t in record["scheduled"]], [(3, "Waiting")])
+        self.assertEqual(record["totals"]["games"], 3)
+        # Never scheduled, like the benchmark.
+        self.assertEqual(tournaments_page.record([], self.CATEGORY_SPECS[1:2], ["Rome"])["scheduled"], [])
+        # Without the summaries no game reads as played with a victory off:
+        # the benchmark keeps every game and the category has none.
+        plain = tournaments_page.record(self.CATEGORY_ROWS, self.CATEGORY_SPECS, ["Rome"])
+        self.assertEqual((plain["benchmark"]["games"], plain["categories"]), (4, []))
+        # The category is the benchmark's even with no game of the
+        # benchmark's own to draw.
+        only = tournaments_page.record(self.CATEGORY_ROWS[3:5], self.CATEGORY_SPECS, ["Rome"],
+                                       switches=lambda tags: {tag: said[tag] for tag in tags if tag in said})
+        self.assertEqual((only["benchmark"], [t["name"] for t in only["categories"]]), (None, ["Third"]))
+        # The page draws each under the benchmark, in its section.
+        for piece in (
+            "const categories = list(data.categories);",
+            'for (const t of categories) benchBox.querySelector("[data-cards]").append(playing(t));',
+            '" of games set up with victories off, counted apart from it."',
+        ):
+            self.assertIn(piece, PAGE)
+
+    def test_the_switches_are_read_off_the_run_summaries_on_the_ledger(self):
+        # The page and the home table read the summaries the ledger keeps
+        # for each run, as Win Analytics does (`research_page.victories_of`).
+        with tempfile.TemporaryDirectory() as scratch:
+            repo = pathlib.Path(scratch)
+            git = lambda *args: subprocess.run(["git", "-C", scratch, *args], check=True, capture_output=True, text=True)
+            git("init", "-q")
+            (repo / "results.jsonl").write_text("".join(json.dumps(row) + "\n" for row in self.CATEGORY_ROWS),
+                                                encoding="utf-8")
+            for tag, said in self.CATEGORY_SAID.items():
+                summary = {"seat": {"victories": {**said, "science": True}}}
+                (repo / "runs" / tag).mkdir(parents=True)
+                (repo / "runs" / tag / "summary.json").write_text(json.dumps(summary), encoding="utf-8")
+            git("add", "-A")
+            git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "ledger")
+            git("update-ref", "refs/remotes/origin/ledger", "HEAD")
+            (repo / "data").mkdir()
+            (repo / "data" / "tournaments.json").write_text(json.dumps({"tournaments": self.CATEGORY_SPECS}),
+                                                            encoding="utf-8")
+            record = tournaments_page.tournaments(repo)
+            self.assertEqual((record["benchmark"]["games"], [(t["name"], t["games"]) for t in record["categories"]]),
+                             (2, [("Third", 2)]))
+            table = home_rankings.tournaments(repo)
+            self.assertEqual([(row["id"], row["tournament"], row["games"]) for row in table], [
+                (3, "After the bench", 1), (2, "Bench", 2), (1, "First idea", 2), (None, "Third", 2)])
 
     def test_the_counting_is_the_home_tables_own(self):
         # The page, the live mirror's Mode line and an older home page's
@@ -800,17 +908,22 @@ class TournamentsPage(unittest.TestCase):
             self.assertEqual(tuple(given), tournaments_page.HYPERPARAMETERS, number)
             self.assertEqual(tournaments_page.hyperparameters(defined["hyperparameters"], int(number), {}),
                              [[name, value] for name, value in given.items()], number)
-        # The benchmark's are on its definition, all thirteen.
+        # The benchmark's are on its definition, all thirteen, and so are
+        # its third category's.
         (bench,) = [spec for spec in defined["tournaments"] if spec.get("benchmark")]
+        (third,) = bench["categories"]
         self.assertEqual(tuple(bench["hyperparameters"]), tournaments_page.HYPERPARAMETERS)
+        self.assertEqual(tuple(third["hyperparameters"]), tournaments_page.HYPERPARAMETERS)
         # What the ledger shows, spelled out where it differs from the rest.
-        hp = {**defined["hyperparameters"], "benchmark": bench["hyperparameters"]}
+        hp = {**defined["hyperparameters"], "benchmark": bench["hyperparameters"], "third": third["hyperparameters"]}
         self.assertEqual({n: hp[n]["Map"] for n in hp}, {n: "Continents, Small, 9 city-states, a new map each game" for n in hp})
         self.assertEqual({hp[n]["Game speed"] for n in hp} | {hp[n]["Turn limit"] for n in hp}, {"Online", "250"})
         self.assertIn("all but Diplomatic", hp["5"]["Victory types"])
         self.assertTrue(hp["6"]["Victory types"].startswith("All but Diplomatic"))
         self.assertIn("hotseat for games 1-7", hp["6"]["Played in"])
         self.assertIn("Lv 8 Deity 1 game in 2", hp["benchmark"]["AI level"])
+        self.assertEqual((hp["third"]["AI level"], hp["third"]["Victory types"]),
+                         ("Lv 8 Deity", "Science, Culture, Domination and Score; Diplomatic and Religious off"))
         # The page draws them in all three lists, a name and its value to a
         # line, as text.
         for piece in (
@@ -974,19 +1087,31 @@ class Drawn(unittest.TestCase):
         cls.profile = fresh_profile("civvis-tournaments-profile-")
         cls.chrome = None
         # A series of each kind the page draws a row for. The benchmark, in
-        # the right-hand column: indefinite, with more games than its row
-        # draws. Running: a tournament of a fixed size with games still to
-        # play. Finished: one played out, and one that ended after a single
-        # game.
+        # the left-hand column: indefinite, with more games than its row
+        # draws, and its third category under it, twelve games its run
+        # summaries say were played with the Diplomatic and Religious
+        # victories off. Running: a tournament of a fixed size with games
+        # still to play. Finished: one played out, and one that ended after a
+        # single game.
         rows = [run(f"civvis-t7-2026112{1 + i // 100}T{i % 100 // 4:02d}{i % 4 * 15:02d}00Z",
                     "win" if i % 3 == 0 else "rival_victory", "CIVILIZATION_ROME", 0,
                     utc=f"2026-11-2{1 + i // 100}T{i % 100 // 4:02d}:{i % 4 * 15 + 10:02d}:00Z") for i in range(240)]
-        bench = tournaments_page.record(rows, [{"name": "Bench", "benchmark": True, "conditions": "c", "start": "civvis-t7-",
-                                                "end": "civvis-t8-", "indefinite": True, "match": MATCH}], ["Rome"])
+        third = [run(f"civvis-t7-20261124T{i:02d}0000Z", "win" if i == 5 else "defeat", "CIVILIZATION_ROME", 0,
+                     utc=f"2026-11-24T{i:02d}:40:00Z") for i in range(12)]
+        off = {row["tag"]: {"diplomatic": False, "religious": False} for row in third}
+        bench = tournaments_page.record(rows + third, [
+            {"name": "Bench", "benchmark": True, "conditions": "c", "start": "civvis-t7-",
+             "end": "civvis-t8-", "indefinite": True, "match": MATCH, "victories": {"religious": True}, "categories": [
+                 {"name": "Third", "description": "Lv 8 Deity, Diplomatic and Religious off",
+                  "conditions": "c", "start": "civvis-t7-20261124T000000Z", "end": "civvis-t8-", "indefinite": True,
+                  "match": MATCH, "victories": {"diplomatic": False, "religious": False}},
+             ]},
+        ], ["Rome"], switches=lambda tags: {tag: off[tag] for tag in tags if tag in off})
         record = TournamentsPage().record()
         single = copy.deepcopy(record["finished"][0])
         single.update(name="One game", results=single["results"][:1], games=1, wins=1, losses=0)
         record["benchmark"] = bench["benchmark"]
+        record["categories"] = bench["categories"]
         record["finished"] = record["finished"] + [single]
         cls.record = record
         page = cls.stage / "index.html"
@@ -1102,7 +1227,7 @@ class Drawn(unittest.TestCase):
         # and last game in the chart. just like a first and last label to
         # make the flow clear".
         rows = self.rows(1500)
-        self.assertEqual(sorted(rows), ["Bench", "First idea", "One game", "Second idea"])
+        self.assertEqual(sorted(rows), ["Bench", "First idea", "One game", "Second idea", "Third"])
         for name, row in rows.items():
             self.assertEqual(row["labels"], 2, name)
             self.assertEqual((row["first"]["square"], row["last"]["square"]), (0, len(row["squares"]) - 1), name)
@@ -1120,6 +1245,26 @@ class Drawn(unittest.TestCase):
         # does not start at the first: it says which game it starts at.
         self.assertEqual(self.record["benchmark"]["games"], 240)
         self.assertEqual((rows["Bench"]["first"]["text"], len(rows["Bench"]["squares"])), ("Game 141", 100))
+        # The benchmark's category, its twelve games from the first.
+        self.assertEqual((rows["Third"]["first"]["text"], len(rows["Third"]["squares"])), ("First", 12))
+
+    def test_the_benchmark_s_category_is_drawn_under_it_by_its_own_title(self):
+        # Operator 2026-11-27: "add a third category to the tournament for lv
+        # 8 deity no diplo no religion": a card of its own in the benchmark's
+        # section, under the benchmark's, with no number.
+        self.rows(1500)
+        drawn = self.dev.evaluate("""(() => { const box = document.getElementById('tour-benchmark');
+          return {hidden: box.hidden, sub: box.querySelector('[data-sub]').textContent,
+            cards: [...box.querySelectorAll('.tour-card')].map((card) => [card.querySelector('.tour-title').textContent,
+              card.querySelector('.tour-name').textContent, card.querySelector('.tour-rate').textContent])}; })()""")
+        self.assertFalse(drawn["hidden"])
+        self.assertEqual(drawn["cards"], [
+            ["Benchmark", "Bench", "240 games · indefinite · 33.3% won"],
+            ["Lv 8 Deity, Diplomatic and Religious off", "Third", "12 games · indefinite · 8.3% won"],
+        ])
+        self.assertTrue(drawn["sub"].endswith(". Under it, its category of games set up with victories off, counted apart from it."),
+                        drawn["sub"])
+        self.assertEqual(self.dev.console, [])
 
     def test_a_label_has_its_room_in_the_row_and_the_squares_keep_their_columns(self):
         for width in (1500, 700, 420):

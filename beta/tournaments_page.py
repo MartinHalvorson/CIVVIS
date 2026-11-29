@@ -42,6 +42,16 @@ tournament scheduled is Tournament 7. The definitions file's `videos`,
 the benchmark carries its own `description` and `hyperparameters` on its
 definition. It is never scheduled: it plays whenever no tournament does.
 
+The benchmark's definition lists its **categories** (operator 2026-11-27:
+"add a third category to the tournament for lv 8 deity no diplo no
+religion"): games its conductor plays and tags as its own, told apart by the
+victory switches their run summaries report (`victories`,
+`home_rankings.played_with`). The benchmark's definition names the Religious
+victory on and the category's names it off, so a game is in one of the two
+and never both. A category is drawn under the benchmark, the `description`
+of its own definition its title line, and like the benchmark it has no
+number and is never scheduled.
+
 Each series carries its games in the order they were played (the civ, how
 the game ended, the turn), the wins by victory type, the losses by how they
 were lost, and a record per level when its games were not all at one level.
@@ -107,6 +117,7 @@ import re
 import sys
 
 import home_rankings as ranks
+import research_page
 
 SLOT = re.compile(
     r'(<script type="application/json" id="tournaments-data">)(.*?)(</script>)', re.S
@@ -364,17 +375,23 @@ def passed_over(spec: dict, rows: list[dict]) -> bool:
 
 
 def record(rows: list[dict], specs: list[dict], names: list[str], videos: dict | None = None,
-           descriptions: dict | None = None, listed: dict | None = None) -> dict:
-    """The page's three lists of tournaments, the benchmark, and the totals
-    over every tournament's games. `videos`, `descriptions` and `listed` are
-    the definitions file's own: a result video's address, a short
-    description and the hyperparameters, by the number of their tournament."""
-    series = ranks.tournament_series(rows, specs, detail=True) or []
+           descriptions: dict | None = None, listed: dict | None = None, switches=lambda tags: {}) -> dict:
+    """The page's three lists of tournaments, the benchmark and its
+    categories, and the totals over every tournament's games. `videos`,
+    `descriptions` and `listed` are the definitions file's own: a result
+    video's address, a short description and the hyperparameters, by the
+    number of their tournament. `switches` answers each run's victory
+    switches (`research_page.victories_of`), which tell a category's games
+    from the benchmark's (`home_rankings.tournament_series`)."""
+    series = ranks.tournament_series(rows, specs, detail=True, switches=switches) or []
     started = {row["definition"] for row in series}
     videos = videos if isinstance(videos, dict) else {}
     descriptions = descriptions if isinstance(descriptions, dict) else {}
     listed = listed if isinstance(listed, dict) else {}
-    benched = lambda row: bool(specs[row["definition"]].get("benchmark"))
+    benched = lambda row: bool(specs[row["definition"]].get("benchmark")) or row["category"] is not None
+    # A category's own definition, inside the one it is a category of.
+    defined = lambda row: (specs[row["definition"]] if row["category"] is None
+                           else specs[row["definition"]]["categories"][row["category"]])
     # The tournaments, numbered from 1 in the order they began, the
     # benchmark's series left out of the count (`series` is newest first).
     numbers = {row["id"]: place for place, row in enumerate(
@@ -383,7 +400,15 @@ def record(rows: list[dict], specs: list[dict], names: list[str], videos: dict |
              for row in series if not benched(row)]
     # The benchmark: its newest series (an indefinite definition has one).
     bench = next((series_view(row, specs[row["definition"]], None, names, videos, descriptions, listed)
-                  for row in series if benched(row)), None)
+                  for row in series if benched(row) and row["category"] is None), None)
+    # Its categories, in the order its definition lists them, each its
+    # newest series (`series` is newest first).
+    newest: dict[tuple, dict] = {}
+    for row in series:
+        if row["category"] is not None:
+            newest.setdefault((row["definition"], row["category"]), row)
+    categories = [series_view(row, defined(row), None, names, videos, descriptions, listed)
+                  for _, row in sorted(newest.items())]
     number = len(numbers)
     scheduled = []
     for place, spec in enumerate(specs):
@@ -410,6 +435,7 @@ def record(rows: list[dict], specs: list[dict], names: list[str], videos: dict |
         "scheduled": scheduled,
         "finished": [view for view in views if view["end"] is not None],
         "benchmark": bench,
+        "categories": categories,
         "totals": {
             "tournaments": len(views),
             "games": sum(view["games"] for view in views),
@@ -436,7 +462,7 @@ def tournaments(source: pathlib.Path) -> dict | None:
         civs = source / "data" / "civs.json"
         names = list(json.loads(civs.read_text(encoding="utf-8"))) if civs.is_file() else []
         return record(rows, specs, names, defined.get("videos"), defined.get("descriptions"),
-                      defined.get("hyperparameters"))
+                      defined.get("hyperparameters"), lambda tags: research_page.victories_of(source, tags))
     except Exception as error:  # noqa: BLE001 - see the module's last paragraph
         print(f"tournaments_page: the tournaments could not be read ({error!r}); no record", file=sys.stderr)
         return None
@@ -471,7 +497,8 @@ def main(argv: list[str]) -> int:
         print(
             f"tournaments_page: wrote {len(data['running'])} running, {len(data['scheduled'])} scheduled "
             f"and {len(data['finished'])} finished tournaments"
-            f"{' and the benchmark' if data.get('benchmark') else ''} into {page}",
+            f"{' and the benchmark' if data.get('benchmark') else ''}"
+            f"{''.join(' and ' + view['description'] for view in data.get('categories') or [])} into {page}",
             file=sys.stderr,
         )
     return 0

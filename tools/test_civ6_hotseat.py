@@ -1689,6 +1689,70 @@ class ResumeRestoresTheGameTest(unittest.TestCase):
         given = str(self.saves / "smoke-6p-20261128T0244Zb-T010.Civ6Save")
         self.assertEqual(str(self.resumed("--resume", given).resume_save), given)
 
+    def ended(self, run_dir: Path, stamp: float) -> None:
+        import os
+        (run_dir / "summary.json").write_text(json.dumps({"tag": run_dir.name}))
+        os.utime(run_dir / "summary.json", (stamp, stamp))
+
+    def test_a_check_games_first_autosave_is_not_the_persons(self) -> None:
+        # Live 2026-11-28 23:17: the `diag-lose` check game's turn-1 autosave
+        # held no seat names yet, so no run claimed it and the owner's bare
+        # `--resume` would have loaded a test's turn 1.
+        person = self.a_run(LIVE_6P, 1000)
+        self.ended(person, 2100)
+        fake_save(self.saves / "auto" / "prev" / "AutoSave_0031.Civ6Save", *self.PERSON_SAVE_NAMES, stamp=2000)
+        fake_save(self.saves / "hotseat-20261128T031456Z-T030.Civ6Save", *self.PERSON_SAVE_NAMES, stamp=1900)
+        check = self.a_run(SMOKE_6P, 3000)
+        nameless = fake_save(self.saves / "auto" / "AutoSave_0001.Civ6Save", stamp=3100)
+        self.assertEqual(hotseat.save_run(nameless), check)
+        args = self.resumed("--resume")
+        self.assertEqual(args.resume_save.name, "hotseat-20261128T031456Z-T030.Civ6Save")
+        self.assertIn("passed over AutoSave_0001.Civ6Save", "\n".join(args.resume_notes))
+        # Once that check game has ended, a nameless save is no run's (a game
+        # started by hand): a person's resume may take it, as before.
+        self.ended(check, 3200)
+        later = fake_save(self.saves / "auto" / "AutoSave_0002.Civ6Save", stamp=3600)
+        self.assertIsNone(hotseat.save_run(later))
+        self.assertEqual(self.resumed("--resume").resume_save.name, "AutoSave_0002.Civ6Save")
+
+    def test_a_persons_first_autosave_is_their_own_game(self) -> None:
+        person = self.a_run(LIVE_6P, 1000)
+        nameless = fake_save(self.saves / "auto" / "AutoSave_0001.Civ6Save", stamp=1100)
+        self.assertEqual(hotseat.save_run(nameless), person)
+        self.assertEqual(self.resumed("--resume").resume_save.name, "AutoSave_0001.Civ6Save")
+        # A run killed without a summary long ago does not claim a much later save.
+        lost = fake_save(self.saves / "auto" / "AutoSave_0002.Civ6Save",
+                         stamp=1000 + hotseat.NAMELESS_SAVE_RUN_SECONDS + 60)
+        self.assertIsNone(hotseat.save_run(lost))
+
+    def test_a_persons_game_keeps_its_last_autosave_under_its_tag(self) -> None:
+        import os
+        person = self.a_run(LIVE_6P, 1000)
+        fake_save(self.saves / "auto" / "AutoSave_0030.Civ6Save", *self.PERSON_SAVE_NAMES, stamp=1900)
+        last = fake_save(self.saves / "auto" / "AutoSave_0031.Civ6Save", *self.PERSON_SAVE_NAMES, stamp=2000)
+        fake_save(self.saves / "auto" / "AutoSave_0007.Civ6Save", *self.PERSON_SAVE_NAMES, stamp=900)
+        self.ended(person, 2100)
+        kept = hotseat.keep_last_autosave(person, "hotseat-20261128T031456Z")
+        self.assertEqual(kept, self.saves / "hotseat-20261128T031456Z-T031.Civ6Save")
+        self.assertEqual(kept.read_bytes(), last.read_bytes())
+        self.assertEqual(os.stat(kept).st_mtime, 2000)
+        self.assertEqual(hotseat.save_run(kept), person)
+        # Twice is once; and after Civ VI drops the autosaves, --resume goes on from the copy.
+        self.assertIsNone(hotseat.keep_last_autosave(person, "hotseat-20261128T031456Z"))
+        for path in (self.saves / "auto").glob("*.Civ6Save"):
+            path.unlink()
+        self.assertEqual(self.resumed("--resume").resume_save.name, "hotseat-20261128T031456Z-T031.Civ6Save")
+
+    def test_a_check_game_keeps_no_autosave(self) -> None:
+        check = self.a_run(SMOKE_6P, 1000)
+        fake_save(self.saves / "auto" / "AutoSave_0012.Civ6Save", "Test stub",
+                  *self.PERSON_SAVE_NAMES[:3], *self.PERSON_SAVE_NAMES[4:], stamp=2000)
+        self.assertIsNone(hotseat.keep_last_autosave(check, "smoke-6p-20261128T0244Zb"))
+        self.assertEqual(list(self.saves.glob("*.Civ6Save")), [])
+        # Nor does a person's run whose game wrote no autosave of its own.
+        person = self.a_run(LIVE_6P, 3000)
+        self.assertIsNone(hotseat.keep_last_autosave(person, "hotseat-20261128T031456Z"))
+
     def test_a_save_no_run_recorded_is_played_as_typed_only_when_it_fits(self) -> None:
         fake_save(self.saves / "auto" / "AutoSave_0016.Civ6Save", *self.PERSON_SAVE_NAMES, stamp=2000)
         with patch.object(hotseat, "run") as run, patch.object(hotseat, "read_current", return_value=None), \
@@ -2302,6 +2366,65 @@ class CoverTest(unittest.TestCase):
         head = (self.install(config) / "CivvisHotseatCover.lua").read_text().split("}\n", 1)[0]
         self.assertIn('HotseatCoverSound = "silent",', head)
         self.assertIn("HotseatCoverTimer = false,", head)
+
+    def test_the_see_through_wait_is_only_where_it_is_asked_for(self) -> None:
+        """`--see-through`: the cover's own key and one gameplay script, in no
+        install but that game's."""
+        observer = "CivvisHotseatObserver.lua"
+        for name, config in {
+            "a person's game": self.config(),
+            "single player": {"RunTag": "civvis-solo", "Play": True, "CivvisDecides": True},
+            # No cover to see through: no key, no script.
+            "with --no-cover": self.config(see_through=True, no_cover=True),
+            "a stub that is nobody": self.config(see_through=True, auto_human="stub"),
+            "unattended": self.config(see_through=True, players=6, civvis_seats=2, leader=None),
+            # Only the launcher's own `true` is the key.
+            "a key that is not true": dict(self.config(), HotseatSeeThrough="yes"),
+        }.items():
+            with self.subTest(name):
+                self.assertIsNot(config.get("HotseatSeeThrough"), True)
+                out = self.install(config)
+                self.assertFalse((out / observer).exists())
+                modinfo = (out / "CivvisControl.modinfo").read_text()
+                self.assertNotIn("CivvisHotseatObserver", modinfo)
+                self.assertNotIn("AddGameplayScripts", modinfo)
+                cover = out / "CivvisHotseatCover.lua"
+                if cover.exists():
+                    self.assertNotIn("HotseatSeeThrough = true,", cover.read_text().split("}\n", 1)[0])
+        for name, overrides in {"a person's game": {}, "the gated stand-in": {"auto_human": "gated"},
+                                "pressing their own Start Turn": {"keep_handover": True}}.items():
+            with self.subTest(name):
+                config = self.config(see_through=True, **overrides)
+                self.assertIs(config["HotseatSeeThrough"], True)
+                out = self.install(config)
+                tree = ET.parse(out / "CivvisControl.modinfo").getroot()
+                files = {f.text for f in tree.find("./Files")}
+                self.assertIn(observer, files)
+                scripts = [f.text for f in tree.findall("./InGameActions/AddGameplayScripts/File")]
+                self.assertEqual(scripts, [observer])
+                for action in tree.find("./InGameActions"):
+                    for named in action.findall("File"):
+                        self.assertIn(named.text, files)
+                # The cover and the screens under it read the key; the gameplay
+                # script reads no settings and is installed as it is written.
+                for script in ("CivvisHotseatCover.lua", "CivvisControlAutoClose.lua"):
+                    head = (out / script).read_text().split("}\n", 1)[0]
+                    self.assertIn("HotseatSeeThrough = true,", head)
+                self.assertEqual((out / observer).read_text(),
+                                 (Path(install.__file__).parent / "mod" / observer).read_text())
+        with patch.object(hotseat, "run", side_effect=lambda args: args) as ran, \
+                patch.object(hotseat, "read_current", return_value=None):
+            hotseat.main(["--see-through"])
+            self.assertTrue(ran.call_args.args[0].see_through)
+            hotseat.main([])
+            self.assertFalse(ran.call_args.args[0].see_through)
+        # The log says what it does, and why it is off when it cannot be on.
+        on = game_args(see_through=True)
+        self.assertIn("your own map", hotseat.see_through_note(on, self.config(see_through=True)))
+        off = game_args(see_through=True, no_cover=True)
+        self.assertIn("needs the cover", hotseat.see_through_note(
+            off, self.config(see_through=True, no_cover=True)))
+        self.assertIsNone(hotseat.see_through_note(game_args(), self.config()))
 
     def test_the_cover_context_is_installed_for_a_persons_game(self) -> None:
         out = self.install(self.config())

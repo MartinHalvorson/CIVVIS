@@ -171,3 +171,65 @@ fn a_reserved_unit_keeps_the_existing_allowance_for_a_later_defender() {
     ai.reapply_confirmed_defense_queue(&mut g, 0, claim.as_ref());
     assert_eq!(g.cities[&city].queue.first(), Some(&spear));
 }
+
+/// `weather-damage-is-not-a-siege`, hot seat duel-dev-20261129T0248Z p1 t3:
+/// Kyoto, 46 health short after the Tone River flooded, at war with nobody and
+/// nobody in sight, held a Scout, and this handoff paused it for a Warrior.
+/// Off (the control) the handoff still claims the queue; on, the Scout stays.
+#[test]
+fn a_flooded_city_with_nobody_near_keeps_its_scout_only_with_the_gene() {
+    let scout = Item::Unit {
+        unit: crate::name!("scout"),
+    };
+    for gene in [false, true] {
+        let (mut g, city, mut ai) = fixture();
+        g.at_war.clear();
+        g.cities.get_mut(&city).unwrap().hp = 154;
+        if gene {
+            ai.enable_weather_damage_is_not_a_siege();
+        }
+        g.apply(
+            0,
+            &Action::Produce {
+                city,
+                item: scout.clone(),
+            },
+        )
+        .unwrap();
+        let claim = ai.redirect_unsafe_city_queue_for_defense(&mut g, 0, None);
+        if gene {
+            assert_eq!(claim, None, "a flood is not a siege");
+            assert_eq!(g.cities[&city].queue.first(), Some(&scout));
+        } else {
+            let (claimed, item) = claim.expect("the damage-only proof claims the queue");
+            assert_eq!(claimed, city);
+            assert_ne!(item, scout);
+            assert_eq!(g.cities[&city].queue.first(), Some(&item));
+        }
+    }
+}
+
+/// The same flooded city during a major war keeps today's answer with the
+/// gene on: a war is attacker evidence even with nothing in sight.
+#[test]
+fn a_flooded_city_at_war_still_reclaims_its_queue_with_the_gene() {
+    let (mut g, city, mut ai) = fixture();
+    ai.enable_weather_damage_is_not_a_siege();
+    g.cities.get_mut(&city).unwrap().hp = 154;
+    let scout = Item::Unit {
+        unit: crate::name!("scout"),
+    };
+    g.apply(
+        0,
+        &Action::Produce {
+            city,
+            item: scout.clone(),
+        },
+    )
+    .unwrap();
+    let (claimed, item) = ai
+        .redirect_unsafe_city_queue_for_defense(&mut g, 0, None)
+        .expect("the war keeps the siege reading");
+    assert_eq!(claimed, city);
+    assert_ne!(item, scout);
+}

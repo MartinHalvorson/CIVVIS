@@ -1596,6 +1596,258 @@ const MAP_AREA_TOP_SLACK = 24;
   };
 }
 
+// ---- The text fitter asks each panel only for the rules that can be in it
+//
+// Every patch of a fitted panel (the standings, the tracker, the deck) runs
+// `fitResponsiveType`, and that asked the panel for every one of the fifty-odd
+// rules' selectors: `root.querySelectorAll` fifty times over its subtree,
+// once per changed panel, ten times a second while a world plays seat by
+// seat. Most rules are written for one panel by its id (`#playerhud …`,
+// `#side …`), and an element they select must stand inside that element, so
+// in any other panel the query can only come back empty. It was nearly half
+// of the fitter's time (measured on civvis.ai at a slow laptop's speed,
+// 2026-11-29, PR #6139). A rule all of whose selectors start at an id
+// whose element is neither the panel, inside it, nor around it is skipped
+// for that panel; anything else (a rule by class, an id not on the page, a
+// selector list with a comma inside parentheses) is asked exactly as before.
+{
+  const anchors = new Map();
+  const ruleAnchors = rule => {
+    if (!anchors.has(rule)) {
+      const selector = rule.selector;
+      const parts = /\([^)]*,/.test(selector) ? [null]
+        : selector.split(",").map(part => /^\s*#([\w-]+)(?=$|[\s>+~.:[])/.exec(part)?.[1] ?? null);
+      anchors.set(rule, parts.every(Boolean) ? parts : null);
+    }
+    return anchors.get(rule);
+  };
+  const elsewhere = (root, id) => {
+    const anchor = document.getElementById(id);
+    return !!anchor && anchor !== root && !root.contains(anchor) && !anchor.contains(root);
+  };
+  responsiveTextTargets = function (root) {
+    const targets = new Map();
+    for (const rule of RESPONSIVE_TEXT_RULES) {
+      const ids = ruleAnchors(rule);
+      if (ids && ids.every(id => elsewhere(root, id))) continue;
+      if (root.matches?.(rule.selector)) targets.set(root, rule);
+      for (const element of root.querySelectorAll(rule.selector)) targets.set(element, rule);
+    }
+    return targets;
+  };
+}
+
+// ---- The standings' identity bias is read once per band, not once per frame
+//
+// `syncPlayerHudColumns` runs on every patch of the standings and began by
+// reading `--hud-identity-bias` off the panel's computed style. A computed
+// read right after the patch makes the browser lay the page out there and
+// then, a few writes later, again for the tracker (`fitVictoryTracker`): one
+// whole layout per seat frame for a number that only three rules in
+// index.html set: 1 on `#playerhud`, 1.3 from 2200px wide, 1.25 in the roomy
+// band. It is read again whenever the panel's band, its classes or that
+// media query changes, and kept otherwise.
+{
+  const read = playerHudColumnBias;
+  const wide = typeof matchMedia === "function" ? matchMedia("(min-width: 2200px)") : null;
+  let kept = null;
+  playerHudColumnBias = function (hud) {
+    const at = `${hud.dataset.typeSize}|${hud.className}|${wide?.matches}`;
+    if (kept?.hud !== hud || kept.at !== at) kept = {hud, at, bias:read(hud)};
+    return kept.bias;
+  };
+}
+
+// ---- A movement tail reuses its colours' gradient instead of making two a frame
+//
+// Each walked route on the globe is stroked twice (the owner's trim, then its
+// colour) on a head-to-tail alpha ramp, and the ramp was a new
+// `createLinearGradient` per stroke because its two ends are the route's ends
+// on screen, which move every frame the globe turns: some two hundred
+// gradients a frame on a busy world. Making them, not drawing with them, was
+// what cost: on a slow laptop's speed (the M4's efficiency cores) with the
+// game paused and the globe turning, leaving the tails out freed 53 ms of the
+// page's thread a second, drawing them solid 42, and reusing gradients 30
+// (measured 2026-11-29, PR #6144).
+//
+// So each route is stroked in its own frame: x runs from its first point to
+// its last, y across, both scaled by the route's length. In that frame the
+// ramp always runs from (0, 0) to (1, 0), one gradient per colour serves
+// every route, and the widths are divided by the length the transform
+// multiplies back. A similarity transform keeps the strokes where they were:
+// the same axis, the same ends, the same widths and round caps and joins.
+// Compared pixel for pixel at DPR 2 over 60 random routes, the mean
+// difference was 0.4/255 and 25 of 24,504 painted pixels moved by more than
+// a quarter: faint (< 20% alpha) antialiasing at a cap's edge, where the
+// browser tessellates the round cap at the other scale. A route whose ends
+// coincide takes the original path.
+{
+  const stroke = strokePlanetTailRoute;
+  const ramps = new Map();
+  const ramp = hex => {
+    let gradient = ramps.get(hex);
+    if (!gradient) {
+      gradient = cx.createLinearGradient(0, 0, 1, 0);
+      gradient.addColorStop(0, `${hex}66`);
+      gradient.addColorStop(1, `${hex}e6`);
+      ramps.set(hex, gradient);
+    }
+    return gradient;
+  };
+  strokePlanetTailRoute = function (points, color, trim, alpha) {
+    if (points.length < 2 || alpha <= 0) return;
+    const start = points[0], end = points[points.length - 1];
+    const dx = end.x - start.x, dy = end.y - start.y, length2 = dx * dx + dy * dy;
+    if (!(length2 > 1e-6) || ramps.size > 256) return stroke(points, color, trim, alpha);
+    const length = Math.sqrt(length2);
+    cx.save();
+    cx.globalAlpha = alpha;
+    cx.lineCap = "round";
+    cx.lineJoin = "round";
+    cx.transform(dx, dy, -dy, dx, start.x, start.y);
+    cx.beginPath();
+    for (let at = 0; at < points.length; at++) {
+      const x = points[at].x - start.x, y = points[at].y - start.y;
+      const u = (x * dx + y * dy) / length2, v = (y * dx - x * dy) / length2;
+      if (at) cx.lineTo(u, v); else cx.moveTo(u, v);
+    }
+    // One path, stroked twice: the trim under the colour, as before.
+    cx.strokeStyle = ramp(trim); cx.lineWidth = 2.2 / length;
+    cx.stroke();
+    cx.strokeStyle = ramp(color); cx.lineWidth = 1.1 / length;
+    cx.stroke();
+    cx.restore();
+  };
+}
+
+// ---- The turn gauge steps when turns come faster than it can glide
+//
+// The tracker's gold bar glides to each new turn (`transition: --rise .45s`
+// in index.html). `--rise` is a registered custom property that every part
+// of the gauge inherits and its clip paths and head line are computed from,
+// so while it glides the gauge is restyled, laid out and repainted on every
+// frame. At Max speed turns come every 200-400 ms, the glide never finishes
+// and that is every frame of the game: turning the transition off freed
+// ~100 ms of the page's thread a second at a slow laptop's speed (measured
+// 2026-11-29, PR #6144). A turn is 1/250 of the bar, a pixel or two, so
+// while turns arrive faster than the glide takes (`turns-quick` on the page)
+// the bar steps; it glides again as soon as they slow down.
+const TURN_GAUGE_GLIDE_MS = 450;
+{
+  const draw = render;
+  let lastTurn = null, lastTurnAt = -Infinity;
+  render = function (st, ...rest) {
+    if (st && st.turn !== undefined && st.turn !== lastTurn) {
+      const now = performance.now();
+      document.documentElement.classList.toggle("turns-quick",
+        now - lastTurnAt < TURN_GAUGE_GLIDE_MS * 1.5);
+      lastTurn = st.turn;
+      lastTurnAt = now;
+    }
+    return draw.call(this, st, ...rest);
+  };
+}
+
+// ---- Two per-turn questions answered from what the turn already has
+//
+// Each painted frame asks which civilizations the map search may offer
+// (`mapSearchKnownCivilizations`), and that built its own Set of every
+// visible tile's key, the same Set `tileSight` already keeps for the frame's
+// state; and the standings ask whether one of their pace menus is open
+// (`hudPaceHeldOpen`) by gathering every such menu on the page to compare
+// with the focused element. On a slow laptop's speed both were among the
+// larger pieces of a turn's paint (measured on the M4's efficiency cores,
+// 2026-11-29, PR #6147). The same answers, from the frame's own Set and the
+// focused element itself.
+{
+  const known = mapSearchKnownCivilizations;
+  mapSearchKnownCivilizations = function (st) {
+    if (!st?.map?.tiles || st !== state || !Array.isArray(st.visible)) return known(st);
+    const visible = tileSight().visible;
+    const owners = new Set();
+    const noteOwner = owner => {
+      if (owner !== null && owner !== undefined) owners.add(String(owner));
+    };
+    for (const tile of st.map.tiles) noteOwner(tile.owner);
+    for (const city of st.cities || []) noteOwner(city.owner);
+    for (const unit of st.units || []) if (visible.has(key(unit.pos))) noteOwner(unit.owner);
+    return (st.players || []).filter(player =>
+      player && !player.is_barbarian && player.civ && owners.has(String(player.id))
+    );
+  };
+}
+hudPaceHeldOpen = function () {
+  return !!document.activeElement?.matches?.("[data-hud-pace], [data-hud-fog]");
+};
+
+// ---- A road's last priced estimate holds for a few turns
+//
+// The tracker stands the road somebody is estimated to finish first on top,
+// and a road must be clearly sooner to pass the one above it
+// (`rankVictoryTracksBySoonest`, operator 2026-11-09). But a road the
+// planner prices on one turn and not the next counted as unknown on the
+// second, and an unknown road gives way to every priced one: on the
+// exhibition Score went from third to last and back on turns 81, 82, 84 and
+// 85, the whole column jumping 68px each time (watched 2026-11-29, PR
+// #6151). A road that was priced keeps its last estimate, less the turns
+// since, for `VICTORY_ESTIMATE_HOLD_TURNS`; one unpriced for longer goes back
+// to unknown as before, and a road newly priced moves up at once as before.
+// Only the ranking reads this (`victoryRoadTurns`).
+const VICTORY_ESTIMATE_HOLD_TURNS = 3;
+{
+  const estimate = victoryRoadTurns;
+  const held = new Map();
+  let world = null;
+  victoryRoadTurns = function (player, road) {
+    const turns = estimate(player, road);
+    if (state?.seed !== world) { world = state?.seed; held.clear(); }
+    const at = `${player?.id}|${road}`, turn = state?.turn ?? 0;
+    if (Number.isFinite(turns)) {
+      held.set(at, {turns, turn});
+      return turns;
+    }
+    const last = held.get(at);
+    const since = last ? turn - last.turn : Infinity;
+    if (since >= 0 && since <= VICTORY_ESTIMATE_HOLD_TURNS) return Math.max(0, last.turns - since);
+    held.delete(at);
+    return turns;
+  };
+}
+
+// ---- The exhibition's stage appears once its first world is in place
+//
+// index.html holds the exhibition's stage unseen (`exhibition-boot`, PR
+// #6139) so that its first world does not arrive as a jump. `render` marks
+// the first world with `seat-known` before it draws it; the stage is shown two
+// frames later, once the standings, the tracker and the map area have taken
+// the sizes that world gives them (the map area's own refit waits a frame).
+// A page whose world never comes shows its stage anyway after
+// `STAGE_REVEAL_FALLBACK_MS`, so nothing in it (an error, a notice) is
+// kept out of sight.
+const STAGE_REVEAL_FALLBACK_MS = 8000;
+{
+  const page = document.documentElement;
+  if (page.classList.contains("exhibition-boot") && !page.classList.contains("stage-settled")) {
+    let watching = null, fallback = 0;
+    const settle = () => {
+      page.classList.add("stage-settled");
+      watching?.disconnect();
+      clearTimeout(fallback);
+    };
+    const settleSoon = () => requestAnimationFrame(() => requestAnimationFrame(settle));
+    fallback = setTimeout(settle, STAGE_REVEAL_FALLBACK_MS);
+    if (page.classList.contains("seat-known")) settleSoon();
+    else if (typeof MutationObserver === "function") {
+      watching = new MutationObserver(() => {
+        if (!page.classList.contains("seat-known")) return;
+        watching.disconnect();
+        settleSoon();
+      });
+      watching.observe(page, {attributes:true, attributeFilter:["class"]});
+    }
+  }
+}
+
 // ---- A finished move is let go of, drawn or not
 //
 // A unit's move (`anim.moves`) was let go of on the flat board only when the

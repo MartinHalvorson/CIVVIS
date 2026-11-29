@@ -150,6 +150,10 @@ impl AdvancedAi {
         /// `BasicAi::opening_defense_spares_the_holy_site`; opt-in gene
         /// `opening-defense-spares-the-holy-site`.
         base.opening_defense_spares_the_holy_site => enable_opening_defense_spares_the_holy_site, disable_opening_defense_spares_the_holy_site;
+        /// Opt-in gene `weather-damage-is-not-a-siege`: lost city health is
+        /// not read as a siege while nobody on the board could have dealt it;
+        /// see `ai/weather_damage_is_not_a_siege.rs`.
+        base.weather_damage_is_not_a_siege => enable_weather_damage_is_not_a_siege, disable_weather_damage_is_not_a_siege;
         /// Opt-in gene `asks-go-once-a-turn`: a diplomatic ask, a deal or a
         /// Trader route goes to the host once a turn, not once a frame; see
         /// `advanced/asks_go_once_a_turn.rs`.
@@ -560,6 +564,10 @@ impl AdvancedAi {
         /// `advanced/opening_escort_stays_with_the_settler.rs`.
         opening_escort_stays_with_the_settler => enable_opening_escort_stays_with_the_settler, disable_opening_escort_stays_with_the_settler;
         // ---- append: p-r --------------------------------------------
+        /// Opt-in gene `purchases-and-founds-go-once-a-turn`: a Gold purchase
+        /// waits for a board that shows the last one paid, and a FOUND_CITY
+        /// goes once a turn; see `advanced/purchases_and_founds_go_once_a_turn.rs`.
+        purchases_and_founds_go_once_a_turn => enable_purchases_and_founds_go_once_a_turn, disable_purchases_and_founds_go_once_a_turn;
         /// Opt-in gene `racer-seat-statue-civic-first`; see
         /// `AdvancedAi::diplo_statue_civic_goal`.
         racer_seat_statue_civic_first => enable_racer_seat_statue_civic_first, disable_racer_seat_statue_civic_first;
@@ -686,6 +694,17 @@ impl AdvancedAi {
         /// soldiers threaten our civilians at any war state; see
         /// `advanced/person_units_threaten_civilians.rs`.
         person_units_threaten_civilians => enable_person_units_threaten_civilians, disable_person_units_threaten_civilians;
+        /// Opt-in gene `palace-makes-room-for-the-music`; see
+        /// `advanced/palace_makes_room_for_the_music.rs`.
+        palace_makes_room_for_the_music => enable_palace_makes_room_for_the_music, disable_palace_makes_room_for_the_music;
+        /// Opt-in gene `rival-launch-outranks-the-army-upgrade`: a rival's
+        /// landed launch puts Rocketry ahead of the wartime modernization
+        /// chain; see `advanced/rival_launch_outranks_the_army_upgrade.rs`.
+        rival_launch_outranks_the_army_upgrade => enable_rival_launch_outranks_the_army_upgrade, disable_rival_launch_outranks_the_army_upgrade;
+        /// Opt-in gene `raided-city-builds-its-walls`: an unwalled city that
+        /// barbarians have struck starts its Walls; see
+        /// `advanced/raided_city_builds_its_walls.rs`.
+        raided_city_builds_its_walls => enable_raided_city_builds_its_walls, disable_raided_city_builds_its_walls;
         // ---- append: s-s --------------------------------------------
         /// Opt-in gene `siege-goes-on-the-forecast`: the siege train goes,
         /// holds and stands down on the capture forecast, and Siege rows rank
@@ -707,6 +726,10 @@ impl AdvancedAi {
         /// Opt-in gene `settler-stall-counts-turns`; see
         /// `advanced/settler_stall_counts_turns.rs`.
         settler_stall_counts_turns => enable_settler_stall_counts_turns, disable_settler_stall_counts_turns;
+        /// Opt-in gene `second-city-closes-the-book`: the opening book ends
+        /// the turn the empire holds two cities; see
+        /// `advanced/second_city_closes_the_book.rs`.
+        second_city_closes_the_book => enable_second_city_closes_the_book, disable_second_city_closes_the_book;
         /// Opt-in gene `solver-plays-the-host`; see
         /// `advanced/battle_solver/host_enemy.rs`.
         solver_plays_the_host => enable_solver_plays_the_host, disable_solver_plays_the_host;
@@ -854,6 +877,10 @@ impl AdvancedAi {
         /// buys a standing Campus's next building above a defence floor; see
         /// `advanced/science_gold_buys_the_library.rs`.
         science_gold_buys_the_library => enable_science_gold_buys_the_library, disable_science_gold_buys_the_library;
+        /// Opt-in gene `stalled-settler-keeps-its-safe-site`: a stalled Settler
+        /// keeps the near site it named while that site stays legal, instead of
+        /// re-picking every turn; see `advanced/stalled_settler_lock.rs`.
+        stalled_settler_keeps_its_safe_site => enable_stalled_settler_keeps_its_safe_site, disable_stalled_settler_keeps_its_safe_site;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `theology-fights-count-the-host-edge`; see
         /// `advanced/theology_fights.rs`.
