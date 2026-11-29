@@ -2464,3 +2464,40 @@ fn writing_evacuation_requires_source_empty_and_exact_destination_inventory() {
         failed("museum_inventory_unknown")
     );
 }
+
+#[test]
+fn palace_rehang_is_verified_when_the_work_left_the_palace_for_its_slot() {
+    let work = |building: &str, slot: i32| civvis::mirror::StateGreatWork {
+        kind: "GREATWORK_BABYLON_RUMI_1".into(),
+        object: "GREATWORKOBJECT_WRITING".into(),
+        building: building.into(),
+        slot,
+        ..Default::default()
+    };
+    let mut before = frame(20);
+    let mut palace = city(10, 1, 1, None);
+    palace.great_works = Some(vec![work("BUILDING_PALACE", 0)]);
+    let mut destination = city(20, 2, 2, None);
+    destination.great_works = Some(vec![]);
+    before.cities = vec![palace, destination];
+    let rehang = order(
+        "palace_rehang",
+        Some(10),
+        Some("GREATWORK_BABYLON_RUMI_1"),
+        Some((20, 1)),
+    );
+    let mut after = before.clone();
+    after.turn = 21;
+    assert_eq!(
+        check(&rehang, &before, &after, &[]),
+        failed("palace_rehang_not_moved:left=false,arrived=false")
+    );
+    after.cities[0].great_works = Some(vec![]);
+    after.cities[1].great_works = Some(vec![work("BUILDING_AMPHITHEATER", 1)]);
+    assert_eq!(check(&rehang, &before, &after, &[]), Verdict::Verified);
+    after.cities[1].great_works = None;
+    assert_eq!(
+        check(&rehang, &before, &after, &[]),
+        failed("palace_rehang_inventory_unknown")
+    );
+}

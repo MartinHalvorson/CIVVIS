@@ -6603,6 +6603,13 @@ pub const GENES: &[Gene] = &[
     // before the flip (Mediolanum t43, Damascus t62, both lost 2026-11-28).
     // The gene compares it with turns to flip at the measured rate. Opt-in.
     Gene { tag: "pingala-runway-reads-the-rate", field: "pingala_runway_reads_the_rate", kind: Kind::OptIn, enable: AdvancedAi::enable_pingala_runway_reads_the_rate, disable: AdvancedAi::disable_pingala_runway_reads_the_rate },
+    // `palace-makes-room-for-the-music`: before Radio the Palace's one
+    // any-kind slot is the only Music slot most empires own, and four Deity
+    // Culture games of 2026-11-28 left Beethoven, Bach and Kengyo idle 40-75
+    // turns with a Writing or art in it and empty Amphitheater or Art Museum
+    // slots elsewhere. While a Musician is slot-starved the work moves there
+    // (`MOVE_GREAT_WORK`). Opt-in; see `advanced/palace_makes_room_for_the_music.rs`.
+    Gene { tag: "palace-makes-room-for-the-music", field: "palace_makes_room_for_the_music", kind: Kind::OptIn, enable: AdvancedAi::enable_palace_makes_room_for_the_music, disable: AdvancedAi::disable_palace_makes_room_for_the_music },
     // ---- append: s-s ------------------------------------------------
     // Kristina Deity 11-10 reached Nationalism at t122 with 8 cities on three
     // terrain classes and built no Open-Air Museum by t150 (+48 Culture and
