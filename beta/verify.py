@@ -87,11 +87,51 @@ def find_chrome() -> str:
 # to ours however we end, teardown code or none.
 _JOBS: list = []  # job handles must outlive us; closing one is the kill
 
+# macOS and Linux have no such object, and until 2026-11-29 a check killed
+# there left its browser running just the same: four headless Chrome for
+# Testing were found on the Mac after one to four days, 4 GB between them,
+# one on a whole core, each with an icon of its own in the menu bar (the
+# operator: "please invsetigate all the magnifying glassres appearing in the
+# menu bar up top"). There a watchdog of its own session is the janitor: it
+# waits for us or the child to end, and if we went first it ends the child,
+# SIGTERM and then SIGKILL, so long as its pid is still that program's (a
+# pid is handed out again once its process is gone). It polls once a
+# second, and a child that ends first ends it.
+_WATCH = r"""
+parent=$1 child=$2 name=$3
+while kill -0 "$parent" 2>/dev/null && kill -0 "$child" 2>/dev/null; do sleep 1; done
+kill -0 "$parent" 2>/dev/null && exit 0
+ours() { case "$(ps -o comm= -p "$child" 2>/dev/null)" in *"$name"*) return 0;; esac; return 1; }
+ours || exit 0
+kill "$child" 2>/dev/null
+for _ in 1 2 3 4 5; do sleep 1; ours || exit 0; done
+kill -9 "$child" 2>/dev/null
+"""
 
-def tether(child: subprocess.Popen) -> None:
-    """Make Windows kill *child* and its whole tree the moment we die."""
+
+def _watch(child: subprocess.Popen) -> int | None:
+    """The watchdog that ends *child* if we die first (`_WATCH`), by its pid.
+    It is started in the background by a shell that ends at once, so it is
+    nobody's child of ours and no zombie of it waits on us once it is done."""
+    program = child.args[0] if isinstance(child.args, (list, tuple)) else str(child.args).split()[0]
+    # A process's name as `ps` gives it is its whole path on macOS and the
+    # first fifteen characters of its file's name on Linux: both hold this.
+    name = os.path.basename(str(program))[:15]
+    start = '/bin/sh -c "$0" tether "$1" "$2" "$3" </dev/null >/dev/null 2>&1 & echo $!'
+    try:
+        said = subprocess.run(["/bin/sh", "-c", start, _WATCH, str(os.getpid()), str(child.pid), name],
+                              stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10,
+                              start_new_session=True, close_fds=True).stdout.strip()
+        return int(said) if said.isdigit() else None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def tether(child: subprocess.Popen) -> int | None:
+    """Kill *child* the moment we die, however we die: by a kill-on-close job
+    object on Windows, and elsewhere by a watchdog, whose pid is returned."""
     if sys.platform != "win32":
-        return
+        return _watch(child)
     import ctypes
 
     class Basic(ctypes.Structure):
@@ -136,6 +176,7 @@ def tether(child: subprocess.Popen) -> None:
         _JOBS.append(job)
     else:
         kernel32.CloseHandle(job)
+    return None
 
 
 def fresh_profile(prefix: str) -> str:
