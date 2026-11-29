@@ -1,8 +1,9 @@
 //! `purchases-and-founds-go-once-a-turn`: the frames copy the owner's duel
 //! `duel-dev-20261129T0248Z` seat p1 (turn 13's three frames, `decisions.jsonl`
-//! :23-25, and turn 2's, :3-5) and three other recorded turns. Each case keeps
-//! an order beside the one it drops, so a rule that dropped everything, or
-//! nothing, fails it.
+//! :23-25, and turn 2's, :3-5) and three other recorded turns. A case that
+//! drops an order keeps another beside it (but for the frame asked twice), and
+//! a case that keeps every order has one a later frame might drop, so a rule
+//! that dropped everything, or nothing, fails one.
 
 use super::*;
 use civvis::mirror::{StateCity, StatePurchaseItem, StateSnapshot};
