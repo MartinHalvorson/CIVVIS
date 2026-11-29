@@ -6944,6 +6944,14 @@ pub const GENES: &[Gene] = &[
     // city) is above the Gold the seat holds before t150. Opt-in; see
     // `advanced/science_gold_buys_the_library.rs`.
     Gene { tag: "science-gold-buys-the-library", field: "science_gold_buys_the_library", kind: Kind::OptIn, enable: AdvancedAi::enable_science_gold_buys_the_library, disable: AdvancedAi::disable_science_gold_buys_the_library },
+    // Indefinite Benchmarking Tourney 11-28/29, 8 of 40 games: with
+    // `stalled-settler-takes-a-safe-site` armed, stalled Settlers still
+    // founded 1-30 turns after its takeover (22-47 turns out), re-picking a
+    // new near site most turns and stepped off a site a tile away by the
+    // threatened-tile retreat. The takeover's site is kept while legal, and
+    // a legal tile underfoot is founded when the city outlasts the raiders.
+    // Opt-in; see `advanced/stalled_settler_lock.rs`.
+    Gene { tag: "stalled-settler-keeps-its-safe-site", field: "stalled_settler_keeps_its_safe_site", kind: Kind::OptIn, enable: AdvancedAi::enable_stalled_settler_keeps_its_safe_site, disable: AdvancedAi::disable_stalled_settler_keeps_its_safe_site },
     // ---- append: t-z ------------------------------------------------
     // Host previews of our religious strikes, 11-09: rival defenders carry +4
     // for difficulty (68 of 75) and +3/+6 Intel (55 of 75), which the fight

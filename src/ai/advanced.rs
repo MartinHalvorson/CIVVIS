@@ -10130,6 +10130,15 @@ pub struct AdvancedAi {
     /// reads it. Frozen at the takeover so the gene's own pick never becomes
     /// its floor. See `advanced/stalled_settler_site.rs`.
     stalled_settler_floor: BTreeMap<u32, Option<f64>>,
+    /// `stalled-settler-keeps-its-safe-site`: a stalled Settler keeps the
+    /// near site `stalled-settler-takes-a-safe-site` named while it stays
+    /// legal, instead of re-picking every turn, and founds on a legal tile
+    /// underfoot before the threatened-tile retreat steps it away. See
+    /// `advanced/stalled_settler_lock.rs`.
+    stalled_settler_keeps_its_safe_site: bool,
+    /// The site each stalled Settler holds under
+    /// `stalled-settler-keeps-its-safe-site`, and the turn it was named.
+    stalled_settler_locks: BTreeMap<u32, (Pos, u32)>,
     /// `siege-tier-yields-to-the-bombers`: while the air surge has a
     /// research goal, the decisive window yields the slot when its own goal
     /// lies off the Advanced Flight path, and the surge's pre-plan
@@ -11988,6 +11997,9 @@ mod stalled_conquest_takes_science;
 /// `stalled-expansion-hands-over-the-lane`: see
 /// `advanced/stalled_expansion_hands_over_the_lane.rs`.
 mod stalled_expansion_hands_over_the_lane;
+/// `stalled-settler-keeps-its-safe-site`: see
+/// `advanced/stalled_settler_lock.rs`.
+mod stalled_settler_lock;
 /// `stalled-spreader-braves-the-march`: see `advanced/stalled_spreader.rs`.
 mod stalled_spreader;
 
@@ -13540,6 +13552,7 @@ impl AdvancedAi {
         self.settler_stranded_at.clear();
         self.settler_relaxed_targets.clear();
         self.stalled_settler_floor.clear();
+        self.stalled_settler_locks.clear();
         self.settler_closest.clear();
         self.builder_targets.clear();
         self.builder_avoid.clear();
@@ -13720,6 +13733,11 @@ impl AdvancedAi {
             .stalled_settler_floor
             .iter()
             .filter_map(|(uid, floor)| map.get(uid).map(|new| (*new, *floor)))
+            .collect();
+        self.stalled_settler_locks = self
+            .stalled_settler_locks
+            .iter()
+            .filter_map(|(uid, lock)| map.get(uid).map(|new| (*new, *lock)))
             .collect();
         // Rebuilt from the board every turn regardless, so there is nothing to carry.
         self.force_groups.clear();

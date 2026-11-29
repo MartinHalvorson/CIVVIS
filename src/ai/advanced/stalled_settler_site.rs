@@ -189,8 +189,16 @@ impl AdvancedAi {
             let floor = self.stalled_settler_plan_floor(g, pid, uid);
             self.stalled_settler_floor.insert(uid, floor);
         }
+        // `stalled-settler-keeps-its-safe-site`: the site named at an earlier
+        // turn is kept while it stays legal. See `advanced/stalled_settler_lock.rs`.
+        if let Some(acted) = self.stalled_settler_locked_step(g, pid, uid, out, allowance) {
+            return Some(acted);
+        }
         let here = g.units[&uid].pos;
         let (site, worth) = self.stalled_settler_site(g, pid, uid)?;
+        if self.stalled_settler_keeps_its_safe_site && site != here {
+            self.stalled_settler_locks.insert(uid, (site, g.turn));
+        }
         if site == here {
             return Some(self.found_stalled_settler(g, pid, uid, out, allowance, worth));
         }
@@ -215,7 +223,7 @@ impl AdvancedAi {
     /// Found underfoot once the walk has stalled. A Decision line asserts an
     /// applied action, never an intention, so it is journaled after the
     /// engine answers; the site is priced before.
-    fn found_stalled_settler(
+    pub(super) fn found_stalled_settler(
         &mut self,
         g: &mut Game,
         pid: usize,
@@ -234,6 +242,7 @@ impl AdvancedAi {
         self.settler_blocked_turns.remove(&uid);
         self.settler_closest.remove(&uid);
         self.stalled_settler_floor.remove(&uid);
+        self.stalled_settler_locks.remove(&uid);
         let founded = g.apply(pid, &Action::FoundCity { unit: uid }).is_ok();
         if founded {
             think!(self.journal(), Expansion, Decision,
