@@ -28,6 +28,9 @@
 # `python3 tools/live_status.py`'s clock margin for the science lane (and Campuses
 # at turn 100 in the run summaries) after 40 science-lane games played with it,
 # and drop what the reading does not support. Not yet seen in a live game.
+#
+# History.
+# every-pad-holds-its-queue removed 2026-11-28: harness finish -0.2 [-0.9, +0.4], 14 of 40 identical; re-price after the Future-tree fix
 
 # The plan turns to Science sooner. Under Expansion a beaker weighs 1.2 against the
 # lane's 4.2 and the Campus has no strategic arm, so these decide how early the
@@ -52,6 +55,5 @@ hidden-goal-opens-the-future-tree  # while Smart Materials or Offworld Mission i
 spies-steal-the-lead  # the seat's Spies steal Eurekas from the rivals ahead instead of idling
 
 # Spaceport and launches.
-every-pad-holds-its-queue  # the second and third Spaceports hold their queues too, so they stand when the laser stations unlock (LASERS lane, #6104)
 first-pad-in-the-forge  # the first Spaceport only in a city near the best producer's Production
 launch-pad-holds-its-queue  # the unfinished first Spaceport goes back to the head of its city's queue
