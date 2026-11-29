@@ -1658,6 +1658,96 @@ const MAP_AREA_TOP_SLACK = 24;
   };
 }
 
+// ---- A movement tail reuses its colours' gradient instead of making two a frame
+//
+// Each walked route on the globe is stroked twice (the owner's trim, then its
+// colour) on a head-to-tail alpha ramp, and the ramp was a new
+// `createLinearGradient` per stroke because its two ends are the route's ends
+// on screen, which move every frame the globe turns: some two hundred
+// gradients a frame on a busy world. Making them, not drawing with them, was
+// what cost: on a slow laptop's speed (the M4's efficiency cores) with the
+// game paused and the globe turning, leaving the tails out freed 53 ms of the
+// page's thread a second, drawing them solid 42, and reusing gradients 30
+// (measured 2026-11-29, PR #6144).
+//
+// So each route is stroked in its own frame: x runs from its first point to
+// its last, y across, both scaled by the route's length. In that frame the
+// ramp always runs from (0, 0) to (1, 0), one gradient per colour serves
+// every route, and the widths are divided by the length the transform
+// multiplies back. A similarity transform keeps the strokes where they were:
+// the same axis, the same ends, the same widths and round caps and joins.
+// Compared pixel for pixel at DPR 2 over 60 random routes, the mean
+// difference was 0.4/255 and 25 of 24,504 painted pixels moved by more than
+// a quarter: faint (< 20% alpha) antialiasing at a cap's edge, where the
+// browser tessellates the round cap at the other scale. A route whose ends
+// coincide takes the original path.
+{
+  const stroke = strokePlanetTailRoute;
+  const ramps = new Map();
+  const ramp = hex => {
+    let gradient = ramps.get(hex);
+    if (!gradient) {
+      gradient = cx.createLinearGradient(0, 0, 1, 0);
+      gradient.addColorStop(0, `${hex}66`);
+      gradient.addColorStop(1, `${hex}e6`);
+      ramps.set(hex, gradient);
+    }
+    return gradient;
+  };
+  strokePlanetTailRoute = function (points, color, trim, alpha) {
+    if (points.length < 2 || alpha <= 0) return;
+    const start = points[0], end = points[points.length - 1];
+    const dx = end.x - start.x, dy = end.y - start.y, length2 = dx * dx + dy * dy;
+    if (!(length2 > 1e-6) || ramps.size > 256) return stroke(points, color, trim, alpha);
+    const length = Math.sqrt(length2);
+    cx.save();
+    cx.globalAlpha = alpha;
+    cx.lineCap = "round";
+    cx.lineJoin = "round";
+    cx.transform(dx, dy, -dy, dx, start.x, start.y);
+    cx.beginPath();
+    for (let at = 0; at < points.length; at++) {
+      const x = points[at].x - start.x, y = points[at].y - start.y;
+      const u = (x * dx + y * dy) / length2, v = (y * dx - x * dy) / length2;
+      if (at) cx.lineTo(u, v); else cx.moveTo(u, v);
+    }
+    // One path, stroked twice: the trim under the colour, as before.
+    cx.strokeStyle = ramp(trim); cx.lineWidth = 2.2 / length;
+    cx.stroke();
+    cx.strokeStyle = ramp(color); cx.lineWidth = 1.1 / length;
+    cx.stroke();
+    cx.restore();
+  };
+}
+
+// ---- The turn gauge steps when turns come faster than it can glide
+//
+// The tracker's gold bar glides to each new turn (`transition: --rise .45s`
+// in index.html). `--rise` is a registered custom property that every part
+// of the gauge inherits and its clip paths and head line are computed from,
+// so while it glides the gauge is restyled, laid out and repainted on every
+// frame. At Max speed turns come every 200-400 ms, the glide never finishes
+// and that is every frame of the game: turning the transition off freed
+// ~100 ms of the page's thread a second at a slow laptop's speed (measured
+// 2026-11-29, PR #6144). A turn is 1/250 of the bar, a pixel or two, so
+// while turns arrive faster than the glide takes (`turns-quick` on the page)
+// the bar steps; it glides again as soon as they slow down.
+const TURN_GAUGE_GLIDE_MS = 450;
+{
+  const draw = render;
+  let lastTurn = null, lastTurnAt = -Infinity;
+  render = function (st, ...rest) {
+    if (st && st.turn !== undefined && st.turn !== lastTurn) {
+      const now = performance.now();
+      document.documentElement.classList.toggle("turns-quick",
+        now - lastTurnAt < TURN_GAUGE_GLIDE_MS * 1.5);
+      lastTurn = st.turn;
+      lastTurnAt = now;
+    }
+    return draw.call(this, st, ...rest);
+  };
+}
+
 // ---- The exhibition's stage appears once its first world is in place
 //
 // index.html holds the exhibition's stage unseen (`exhibition-boot`, PR

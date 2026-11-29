@@ -5082,6 +5082,9 @@
      that is"). `settleTurnGauge` in app_clock.js puts the bar at the new
      game's turn while this holds its motion off, and takes it away again. */
   .turn-gauge.turn-gauge-settling { transition: none; }
+  /* Turns faster than the glide: the bar steps, and the page is not restyled
+     every frame for a glide that never finishes (`turns-quick`, app_setup.js). */
+  html.turns-quick .turn-gauge { transition: none; }
 
 
   .overlay-options { margin-top: 11px; padding-top: 10px; border-top: 1px solid var(--line-soft); }
