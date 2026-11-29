@@ -466,7 +466,7 @@ class TournamentsPage(unittest.TestCase):
         # Since 2026-11-28 the table is the one Home and ELO Rankings show
         # (operator: "merge the home elo ranking and the elo chart together
         # into the same elo ranking table and replace both copies"): its
-        # columns, its rows and its two tables are `beta/elo_table_test.py`'s.
+        # columns and its rows are `beta/elo_table_test.py`'s, in one table.
         section = record[record.index('id="tour-elo"'):]
         section = section[:section.index("</section>")]
         self.assertIn('<div class="elo-table" hidden>', section)
@@ -1029,16 +1029,15 @@ class Drawn(unittest.TestCase):
 
     def test_elo_rankings_ranks_everyone_together_across_the_page_a_column_a_setup(self):
         # The first thing in the left column, level with Scheduled at the
-        # top of the right, over the benchmark; its table drawn, two tables
-        # whose rows line up (`beta/elo_table_test.py` holds what they say).
+        # top of the right, over the benchmark; its table drawn, one table
+        # with a row a player (`beta/elo_table_test.py` holds what it says).
         self.rows(1500)
         drawn = self.dev.evaluate("""(() => { const card = document.getElementById('tour-elo');
-          const side = name => card.querySelector('[data-elo-side="' + name + '"]');
-          const tops = name => [...side(name).querySelectorAll('tbody tr')].map(row => { const r = row.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.height)]; });
           const box = id => document.getElementById(id).getBoundingClientRect();
           const record = box('tour-record'), elo = box('tour-elo');
-          return {hidden: card.hidden, names: [...side('control').querySelectorAll('tbody tr')].map(row => row.children[1].firstChild.textContent),
-            lefts: tops('control'), rights: tops('self'),
+          return {hidden: card.hidden, tables: card.querySelectorAll('table').length,
+            names: [...card.querySelectorAll('tbody tr')].map(row => row.children[1].firstChild.textContent),
+            widths: [...card.querySelectorAll('tbody tr')].map(row => row.children.length),
             top: [Math.abs(elo.top - box('tour-scheduled').top) <= 1, elo.left === record.left && elo.right < box('tour-scheduled').left,
               elo.bottom <= box('tour-benchmark').top || box('tour-benchmark').height === 0, box('tour-scheduled').bottom <= box('tour-running').top || box('tour-running').height === 0]}; })()""")
         self.assertFalse(drawn["hidden"])
@@ -1048,30 +1047,32 @@ class Drawn(unittest.TestCase):
         # with no figure in the column it opens on, follow them.
         self.assertEqual(drawn["names"][:2], ["Lv 8 Deity", "dev"])
         self.assertEqual(drawn["names"][-1], "Mods")
-        self.assertEqual(drawn["lefts"], drawn["rights"])
+        # One table: every row runs from the player through Civilization
+        # VI's two columns and the twelve of CIVVIS self-play.
+        self.assertEqual(drawn["tables"], 1)
+        self.assertEqual(set(drawn["widths"]), {3 + 2 + 12})
         self.assertEqual(self.dev.console, [])
 
-    def test_the_two_elo_tables_scroll_sideways_together(self):
-        # On a phone both tables are wider than their room: scrolling one
-        # sideways scrolls the other the same share of its width.
+    def test_the_elo_table_scrolls_sideways_inside_its_card(self):
+        # On a phone the table is wider than its card: it scrolls there, the
+        # player's name staying at the card's edge, and the page does not
+        # scroll sideways for it.
         self.rows(390)
         moved = self.dev.evaluate("""new Promise(done => {
-          const card = document.getElementById('tour-elo');
-          const [left, right] = ['control', 'self'].map(name => card.querySelector('[data-elo-side="' + name + '"]'));
-          const span = pane => pane.scrollWidth - pane.clientWidth;
-          right.scrollLeft = span(right);
+          const card = document.getElementById('tour-elo'), pane = card.querySelector('.elo-scroll');
+          const name = () => card.querySelector('tbody tr').children[1];
+          const left = node => Math.round(node.getBoundingClientRect().left);
+          const span = pane.scrollWidth - pane.clientWidth;
+          pane.scrollLeft = span;
           setTimeout(() => {
-            const after = [span(left), span(right), left.scrollLeft, right.scrollLeft];
-            left.scrollLeft = 0;
-            setTimeout(() => done([...after, left.scrollLeft, right.scrollLeft]), 300);
+            const after = [span, pane.scrollLeft, left(name()) - left(pane)];
+            pane.scrollLeft = 0;
+            setTimeout(() => done([...after, pane.scrollLeft, card.scrollWidth > card.clientWidth + 1]), 300);
           }, 300);
         })""")
-        span_left, span_right, left_at, right_at, left_back, right_back = moved
-        self.assertGreater(span_left, 0, moved)
-        self.assertGreater(span_right, 0, moved)
-        self.assertEqual(right_at, span_right, moved)
-        self.assertLessEqual(abs(left_at - span_left), 1, moved)
-        self.assertEqual((left_back, right_back), (0, 0), moved)
+        span, at, name_at, back, spills = moved
+        self.assertGreater(span, 0, moved)
+        self.assertEqual((at, name_at, back, spills), (span, 0, 0, False), moved)
         self.assertEqual(self.dev.console, [])
 
     def test_a_row_of_games_is_labelled_first_and_last(self):
