@@ -273,3 +273,76 @@ fn version_three_starts_the_plaza_once_the_capital_campus_stands() {
         "off a Science aim"
     );
 }
+
+#[test]
+fn version_three_leaves_a_citys_first_campus_at_its_head() {
+    let builder = Item::Unit {
+        unit: crate::name!("builder"),
+    };
+    // The capital has no Campus, so the Plaza looks for another city.
+    let (mut g, capital) = capital_without_a_plaza(builder.clone(), false);
+    let pos = g
+        .map
+        .tiles
+        .values()
+        .filter(|tile| {
+            g.rules.is_passable(tile)
+                && !g.rules.is_water(tile)
+                && tile.owner_city.is_none()
+                && tile.district.is_none()
+                && tile.wonder.is_none()
+                && (4..=6).contains(&g.wdist(g.cities[&capital].pos, tile.pos))
+        })
+        .map(|tile| tile.pos)
+        .min()
+        .expect("room for a second city");
+    let second = g.found_city_for(0, pos, None);
+    g.cities.get_mut(&second).unwrap().pop = 4;
+    // Open ground around it: a fresh game knows no technology, so a forest,
+    // jungle or marsh would take every district site.
+    for position in g.cities[&second].owned_tiles.clone() {
+        let tile = g.map.tiles.get_mut(&position).unwrap();
+        tile.terrain = crate::name!("grassland");
+        tile.hills = false;
+        tile.feature = None;
+        tile.resource = None;
+    }
+    let site = g.cities[&second]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|position| {
+            let tile = &g.map.tiles[position];
+            *position != g.cities[&second].pos
+                && tile.district.is_none()
+                && !g.rules.is_water(tile)
+                && g.rules.is_passable(tile)
+        })
+        .unwrap();
+    let campus = Item::District {
+        district: crate::name!("campus"),
+        pos: site,
+    };
+    let mut v3 = AdvancedAi::targeting(VictoryTarget::Science);
+    v3.enable_plaza_serves_the_scientist_3();
+
+    // A Builder at the second city's head: the Plaza goes there.
+    let mut control = g.clone();
+    control.cities.get_mut(&second).unwrap().queue = vec![builder];
+    assert!(
+        BasicAi::plaza_site_item(&control, 0, second).is_some(),
+        "fixture: the second city has a Plaza site"
+    );
+    v3.claim_queue_for_the_plaza_district(&mut control, 0, &plan());
+    assert_eq!(
+        head_district(&control, second).as_deref(),
+        Some("government_plaza")
+    );
+
+    // Its first Campus at the head: the Campus keeps it.
+    g.cities.get_mut(&second).unwrap().queue = vec![campus];
+    v3.claim_queue_for_the_plaza_district(&mut g, 0, &plan());
+    assert_eq!(head_district(&g, second).as_deref(), Some("campus"));
+    assert_eq!(head_district(&g, capital).as_deref(), Some("builder"));
+    assert_eq!(g.players[0].counters.get("plaza_district_claims"), None);
+}

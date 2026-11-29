@@ -1,0 +1,35 @@
+{
+  "kind": "captured_native_action_pairs_v1",
+  "tag": "science-gold-buys-the-library",
+  "scope": "Recorded proposal activation on captured live input only, not host execution or strength. Each board is a live Deity Science-lane run's events.jsonl (6p Continents, Online, 2026-11-23..25) cut after turn N+1 and replayed at N. Both arms run one frozen civvis_orders --resumed built by hotseat-bundle run 46207078010 from this branch at a713f8b9, with the run's own requested genome (summary.json forced, each as --with), victory target and civilization; the on arm adds --with science-gold-buys-the-library. 24 boards: 20 games' first board from t40 on where the host sold a Library or University and the treasury held 250 Gold or more, and 4 controls at t20 (no Campus standing). The on arm buys a Library on 10 of the 20 (journal 'science-gold-buys-the-library:', 180 Gold each, 75-133 Gold kept); the off arm buys none. The 4 controls are unchanged.",
+  "archive": {
+    "path": "docs/eval/2026-11-28-science-gold-buys-the-library.native-queries.tar.xz",
+    "sha256": "250868f85463f85b764f9cf903d83843638020f208414b875160c2ac73cda781"
+  },
+  "members": [
+    "native-queries-01/0000/result.json",
+    "native-queries-01/0001/result.json",
+    "native-queries-01/0002/result.json",
+    "native-queries-01/0003/result.json",
+    "native-queries-01/0004/result.json",
+    "native-queries-01/0005/result.json",
+    "native-queries-01/0006/result.json",
+    "native-queries-01/0007/result.json",
+    "native-queries-01/0008/result.json",
+    "native-queries-01/0009/result.json",
+    "native-queries-01/0010/result.json",
+    "native-queries-01/0011/result.json",
+    "native-queries-01/0012/result.json",
+    "native-queries-01/0013/result.json",
+    "native-queries-01/0014/result.json",
+    "native-queries-01/0015/result.json",
+    "native-queries-01/0016/result.json",
+    "native-queries-01/0017/result.json",
+    "native-queries-01/0018/result.json",
+    "native-queries-01/0019/result.json",
+    "native-queries-01/0020/result.json",
+    "native-queries-01/0021/result.json",
+    "native-queries-01/0022/result.json",
+    "native-queries-01/0023/result.json"
+  ]
+}
