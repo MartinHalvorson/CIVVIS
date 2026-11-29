@@ -130,6 +130,53 @@ fn the_second_pad_goes_back_to_the_head_of_its_city() {
     assert_eq!(game.cities[&placing].queue.first(), Some(&pad));
 }
 
+/// civvis-t7-20261123T123605Z, Trier t150-t173: the plan chose the city's pad
+/// and a claim replaced the queue in the same decision, so nothing was ever
+/// placed.
+#[test]
+fn a_later_pad_a_claim_displaced_before_it_was_placed_is_started() {
+    let (mut game, _, placing, pad, builder) = board();
+    let site = match &pad {
+        Item::District { pos, .. } => *pos,
+        _ => unreachable!(),
+    };
+    game.map.tiles.get_mut(&site).unwrap().district_foundation = None;
+    assert!(!AdvancedAi::city_has_spaceport_commitment(&game, placing));
+    let ai = racer();
+    let held = ai.every_pad_holds(&game, 0);
+    assert_eq!(held.len(), 1);
+    assert_eq!(held[0].0, placing);
+    assert!(matches!(&held[0].1, Item::District { district, .. } if *district == "spaceport"));
+    assert!(ai.launch_pad_holds_city(&game, 0, placing));
+    ai.claim_every_pad_holds_its_queue(&mut game, 0, &plan());
+    assert_eq!(game.cities[&placing].queue.first(), Some(&held[0].1));
+    assert_ne!(game.cities[&placing].queue.first(), Some(&builder));
+}
+
+/// The first pad's start is not this gene's: with no pad begun anywhere the
+/// space-race pass and `first-pad-in-the-forge` decide it.
+#[test]
+fn the_first_pad_is_not_started_here() {
+    let (mut game, standing, placing, pad, builder) = board();
+    let site = match &pad {
+        Item::District { pos, .. } => *pos,
+        _ => unreachable!(),
+    };
+    game.map.tiles.get_mut(&site).unwrap().district_foundation = None;
+    let ground = game.cities[&standing].districts[&crate::name!("spaceport")];
+    game.map.tiles.get_mut(&ground).unwrap().district = None;
+    game.cities
+        .get_mut(&standing)
+        .unwrap()
+        .districts
+        .remove(&crate::name!("spaceport"));
+    let ai = racer();
+    assert!(ai.every_pad_holds(&game, 0).is_empty());
+    assert!(!ai.launch_pad_holds_city(&game, 0, placing));
+    ai.claim_every_pad_holds_its_queue(&mut game, 0, &plan());
+    assert_eq!(game.cities[&placing].queue.first(), Some(&builder));
+}
+
 #[test]
 fn a_pad_beyond_the_plan_is_not_held() {
     let (mut game, _, placing, _, builder) = board();

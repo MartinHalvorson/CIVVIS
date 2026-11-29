@@ -35,8 +35,14 @@
 //! handoffs, which keep the last word. The first pad's guards apply: not the
 //! plan's threatened city, not a city attacked in the last
 //! `PAD_HOLD_ATTACK_MEMORY` turns or one that can be struck next turn, and
-//! not over a head the host finishes this turn. Nothing new is started: the
-//! number of pads and their cities are the plan's. Off, nothing moves.
+//! not over a head the host finishes this turn.
+//!
+//! A later pad the plan chose and a claim displaced in the same decision was
+//! never ordered at all: `Produce` replaces the queue, so nothing is left to
+//! put back (Trier above, 24 turns). So once a first pad is begun, a retained
+//! city with no pad begun starts one in this slot too. The number of pads and
+//! their cities stay the plan's, and the first pad's start stays with the
+//! space-race pass and `first-pad-in-the-forge`. Off, nothing moves.
 
 use super::launch_pad_holds_its_queue::PAD_HOLD_ATTACK_MEMORY;
 use super::*;
@@ -69,20 +75,38 @@ impl AdvancedAi {
         })
     }
 
-    /// Whether `cid` carries a pad this gene holds, before any guard; the Spy
-    /// trainers leave that city's queue alone. `false` with the gene off.
+    /// The Spaceport a city with none begun would start: its first legal
+    /// site, as the space-race pass picks it.
+    fn open_pad_item(g: &Game, pid: usize, cid: u32) -> Option<Item> {
+        g.producible_items(pid, cid)
+            .into_iter()
+            .filter_map(|item| match item {
+                Item::District { district, pos } if g.district_family(district) == "spaceport" => {
+                    Some((pos, district))
+                }
+                _ => None,
+            })
+            .min()
+            .map(|(pos, district)| Item::District { district, pos })
+    }
+
+    /// Whether `cid` is a city whose pad this gene holds or starts, before
+    /// any guard; the Spy trainers leave that city's queue alone. `false`
+    /// with the gene off.
     pub(super) fn every_pad_holds_city(&self, g: &Game, pid: usize, cid: u32) -> bool {
         self.every_pad_holds_its_queue
             && !Self::city_has_spaceport(g, cid)
-            && Self::city_has_spaceport_commitment(g, cid)
             && self.every_pad_hold_races(g, pid)
+            && (Self::city_has_spaceport_commitment(g, cid)
+                || Self::science_spaceport_commitments(g, pid) > 0)
             && self
                 .science_spaceport_retained_cities(g, pid)
                 .contains(&cid)
     }
 
-    /// The pads the gene holds: each retained city's unfinished Spaceport the
-    /// city can build. Empty with the gene off or outside the race.
+    /// The pads the gene holds: each retained city's unfinished Spaceport,
+    /// and, once a first pad is begun, the pad a retained city has not begun.
+    /// Empty with the gene off or outside the race.
     pub(super) fn every_pad_holds(&self, g: &Game, pid: usize) -> Vec<(u32, Item)> {
         if !self.every_pad_holds_its_queue
             || self.base.minor
@@ -91,11 +115,13 @@ impl AdvancedAi {
         {
             return Vec::new();
         }
+        let begun = Self::science_spaceport_commitments(g, pid) > 0;
         self.science_spaceport_retained_cities(g, pid)
             .into_iter()
             .filter(|cid| !Self::city_has_spaceport(g, *cid))
             .filter_map(|cid| {
-                let pad = Self::unfinished_pad_item(g, cid)?;
+                let pad = Self::unfinished_pad_item(g, cid)
+                    .or_else(|| begun.then(|| Self::open_pad_item(g, pid, cid)).flatten())?;
                 g.can_produce(pid, cid, &pad).then_some((cid, pad))
             })
             .collect()
