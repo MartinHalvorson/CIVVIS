@@ -5518,6 +5518,14 @@ pub const GENES: &[Gene] = &[
     // turn's second frame cannot change those answers. The live bridge sends
     // each ask once a turn. Opt-in; see `src/bin/civvis_orders/asks_once_a_turn.rs`.
     Gene { tag: "asks-go-once-a-turn", field: "asks_go_once_a_turn", kind: Kind::OptIn, enable: AdvancedAi::enable_asks_go_once_a_turn, disable: AdvancedAi::disable_asks_go_once_a_turn },
+    // Hotseat records 2026-11-28 (every CIVVIS seat-game): 224 of 390 melee
+    // ATTACKs were sent again in the turn's later frames, read before the
+    // first request's fight had resolved; no re-send produced a fight, 132 of
+    // 164 failed ATTACK verdicts were re-sends, and 187 of 787 strike frames
+    // opened only because of one. The live bridge sends a unit's ATTACK at a
+    // plot once a turn (a unit with a second attack excepted). Opt-in; see
+    // `src/bin/civvis_orders/attack_once_a_turn.rs`.
+    Gene { tag: "attack-goes-once-a-turn", field: "attack_goes_once_a_turn", kind: Kind::OptIn, enable: AdvancedAi::enable_attack_goes_once_a_turn, disable: AdvancedAi::disable_attack_goes_once_a_turn },
     // ---- append: c-d ------------------------------------------------
     // `culture-and-religion-build-the-statue`: a Culture or Religious seat
     // claims the Statue of Liberty (and its Harbor) from turn 120 and holds it
@@ -6156,6 +6164,12 @@ pub const GENES: &[Gene] = &[
     // either is in sight, and keeps version two's escort. Opt-in; see
     // `advanced/maori_founds_from_the_sea.rs`.
     Gene { tag: "founding-voyage-3", field: "founding_voyage_3", kind: Kind::OptIn, enable: AdvancedAi::enable_founding_voyage_3, disable: AdvancedAi::disable_founding_voyage_3 },
+    // Benchmark Lv 8 11-28 (three rival-victory games): Siege Munich, Buda
+    // and Lingapura staged 8-55 turns with the walls untouched against an
+    // owner at 4-8x our power. A siege staging ten turns with nothing taken
+    // off the city against an owner at 2x our power or more stands down for
+    // twenty. Opt-in; see `advanced/futile_siege.rs`.
+    Gene { tag: "futile-siege-stands-down", field: "futile_siege_stands_down", kind: Kind::OptIn, enable: AdvancedAi::enable_futile_siege_stands_down, disable: AdvancedAi::disable_futile_siege_stands_down },
     // Live Deity, Science lane, 2026-11-22..28: the second Spaceport stood at
     // a median t186 in 38 games. 123605Z wanted Trier's from t150 and the
     // Factory and Neighborhood claims took the queue "ahead of spaceport"
@@ -6866,6 +6880,19 @@ pub const GENES: &[Gene] = &[
     // Writing is the forced goal from the second known tech. Opt-in; see
     // `advanced/science_seat_writes_first.rs`.
     Gene { tag: "science-seat-writes-first", field: "science_seat_writes_first", kind: Kind::OptIn, enable: AdvancedAi::enable_science_seat_writes_first, disable: AdvancedAi::disable_science_seat_writes_first },
+    // 38 live Deity Science-lane games, 11-23..28: of the 32 boostable road
+    // technologies to Rocketry a median 22 finished unboosted, most of them a
+    // few turns before their trigger (Scientific Theory 16 of 21 misses before
+    // The Enlightenment landed). The Rocketry beeline takes a technology after
+    // its visibly coming Eureka; the civic beeline takes a road technology's
+    // Eureka civic first. Opt-in; see `advanced/science_road_eurekas.rs`.
+    Gene { tag: "science-road-earns-its-eurekas", field: "science_road_earns_its_eurekas", kind: Kind::OptIn, enable: AdvancedAi::enable_science_road_earns_its_eurekas, disable: AdvancedAi::disable_science_road_earns_its_eurekas },
+    // The same games: a second Bank (Economics), Crossbowman (Metal Casting)
+    // or Galley, a Water Mill, the last Mines were one cheap step short before
+    // the road technology finished. Builders lay the last improvements and a
+    // city claims the last building or unit when it costs less production
+    // than the boost's science. Opt-in; see `advanced/science_road_builds.rs`.
+    Gene { tag: "science-road-builds-its-eurekas", field: "science_road_builds_its_eurekas", kind: Kind::OptIn, enable: AdvancedAi::enable_science_road_builds_its_eurekas, disable: AdvancedAi::disable_science_road_builds_its_eurekas },
     // 38 live Deity Science-lane games (11-23..28): a city's Campus sat on the
     // host's menu unplaced for 66% of its founding-to-Campus wait (median 35
     // turns); replayed, the free-slot claim's holds were the Settler floor,

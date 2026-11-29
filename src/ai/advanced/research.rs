@@ -991,6 +991,24 @@ impl AdvancedAi {
             // gene off. See `advanced/hidden_goal_opens_the_tree.rs`.
             let hidden_goal = forced_goal.and_then(|goal| self.hidden_goal_step(g, pid, goal));
             let goal_pick = hidden_goal.map(|opening| opening.step).or(goal_pick);
+            // `science-road-earns-its-eurekas`: on a Science seat's Rocketry
+            // beeline a step whose Eureka is visibly coming waits for it (never
+            // over the hidden-tree opening above). See
+            // `advanced/science_road_eurekas.rs`.
+            let goal_pick = if science_milestone_pick.or(production_step_pick).is_some()
+                || hidden_goal.is_some()
+            {
+                goal_pick
+            } else {
+                // Only the lane's own road goals: a defence, war or luxury
+                // arm's step never waits.
+                let road_goal = forced_goal.filter(|goal| {
+                    science_victory_goal == Some(*goal)
+                        || chemistry_goal == Some(*goal)
+                        || foundation_goal == Some(*goal)
+                });
+                self.science_road_tech_step(g, pid, &available, goal_pick, road_goal, plan.strategy)
+            };
             if let (Some(goal), Some(pick)) = (
                 chemistry_goal.filter(|goal| forced_goal == Some(*goal)),
                 goal_pick.as_ref(),
@@ -1419,6 +1437,11 @@ impl AdvancedAi {
                     })
                     .cloned()
             });
+            // `science-road-earns-its-eurekas`: a civic step that is a near
+            // road technology's Eureka goes first on a Science seat. See
+            // `advanced/science_road_eurekas.rs`.
+            let goal_pick =
+                self.science_road_civic_first(g, pid, &available, goal_pick, forced_goal);
             // The civic half of the `boost-first-research-2` tie-break, at
             // the same seam: after the forced goal, over the ordinary argmax.
             // See `advanced/boost_research.rs`.

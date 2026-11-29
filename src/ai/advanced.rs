@@ -30,6 +30,8 @@ mod adopted_faith_sanctuary;
 /// `asks-go-once-a-turn`: see `advanced/asks_go_once_a_turn.rs`.
 mod asks_go_once_a_turn;
 mod assessment;
+/// `attack-goes-once-a-turn`: see `advanced/attack_goes_once_a_turn.rs`.
+mod attack_goes_once_a_turn;
 mod builder_operation_refusals;
 /// Builders: job ranking, improvement values, the Builder and special-improver
 /// steps. See `advanced/builders.rs`.
@@ -5701,6 +5703,11 @@ pub struct AdvancedAi {
     /// turn, however many frames the turn has. See
     /// `advanced/asks_go_once_a_turn.rs`. Off by default.
     asks_go_once_a_turn: bool,
+    /// `attack-goes-once-a-turn`: the live bridge does not send a melee
+    /// ATTACK again, for the same unit at the same plot, in a later frame of
+    /// the host turn that sent it. See `advanced/attack_goes_once_a_turn.rs`.
+    /// Off by default.
+    attack_goes_once_a_turn: bool,
     // ---- append: c-d ------------------------------------------------
     /// `culture-and-religion-build-the-statue`: a Culture or Religious seat
     /// claims the Statue of Liberty from turn 120 (its Harbor too) and, with
@@ -8068,6 +8075,14 @@ pub struct AdvancedAi {
     /// across frames and turns and cleared once the seat holds a city. Empire
     /// memory, so a rebuilt board's new unit ids do not turn it.
     founding_voyage_heading: Cell<Option<maori_founds_from_the_sea::VoyageLine>>,
+    /// `futile-siege-stands-down`: a Siege row staging ten turns without
+    /// taking anything off a city whose owner has twice our power or more
+    /// leaves the board for twenty turns. See `advanced/futile_siege.rs`.
+    /// Off by default.
+    futile_siege_stands_down: bool,
+    /// `futile-siege-stands-down`: by city tile, the run of futile Stage
+    /// readings. Empty with the gene off.
+    futile_sieges: BTreeMap<Pos, futile_siege::FutileRun>,
     /// `every-pad-holds-its-queue`: every unfinished Spaceport the Science
     /// plan keeps goes back to the head of its city's queue. See
     /// `advanced/every_pad_holds_its_queue.rs`. Off by default.
@@ -10942,6 +10957,16 @@ pub struct AdvancedAi {
     /// standing Campus's next building above a defence floor. See
     /// `advanced/science_gold_buys_the_library.rs`. Off by default.
     science_gold_buys_the_library: bool,
+    /// `science-road-earns-its-eurekas`: a Science seat's Rocketry beeline
+    /// takes a technology after its visibly coming Eureka, and its civic
+    /// beeline takes first a civic that is a near road technology's Eureka.
+    /// See `advanced/science_road_eurekas.rs`. Off by default.
+    science_road_earns_its_eurekas: bool,
+    /// `science-road-builds-its-eurekas`: a Science seat lays the last
+    /// improvements and claims the last building or unit a near road
+    /// technology's Eureka counts. See `advanced/science_road_builds.rs`.
+    /// Off by default.
+    science_road_builds_its_eurekas: bool,
     // ---- append: t-z ------------------------------------------------
     /// `world-religion-condemns-the-faith`: our soldiers condemn a faith
     /// World Religion's option B names, at peace, and the agent's ballot asks
@@ -11811,6 +11836,10 @@ mod flower_power_in_the_dark;
 mod friendship_outlasts_the_gated_race;
 /// `capital-leaves-the-frost`: see `advanced/frost_capital.rs`.
 mod frost_capital;
+/// A siege staging for ten turns with nothing taken off an outmatching
+/// owner's city stands down. Opt-in gene `futile-siege-stands-down`; see
+/// `advanced/futile_siege.rs`.
+mod futile_siege;
 mod granary_payback;
 /// Great People never pile up: the `great-person-housing` gene's ladder of
 /// remedies for a class earned and blocked. See
@@ -12560,6 +12589,10 @@ pub(crate) mod city_state_quests;
 
 /// `science-core-ends-expansion`: see `advanced/science_core_ends_expansion.rs`.
 mod science_core_ends_expansion;
+/// `science-road-builds-its-eurekas`: see `advanced/science_road_builds.rs`.
+mod science_road_builds;
+/// `science-road-earns-its-eurekas`: see `advanced/science_road_eurekas.rs`.
+mod science_road_eurekas;
 /// `science-seat-writes-first`: see `advanced/science_seat_writes_first.rs`.
 mod science_seat_writes_first;
 /// `science-specializes-earlier`: see `advanced/science_specializes_earlier.rs`.

@@ -159,6 +159,10 @@ impl AdvancedAi {
         /// flip, not by the Loyalty level; see
         /// `BasicAi::spared_governor_runway_turns`.
         base.pingala_runway_reads_the_rate => enable_pingala_runway_reads_the_rate, disable_pingala_runway_reads_the_rate;
+        /// Opt-in gene `attack-goes-once-a-turn`: a melee ATTACK goes to the
+        /// host once a turn for one unit at one plot, not once a frame; see
+        /// `advanced/attack_goes_once_a_turn.rs`.
+        attack_goes_once_a_turn => enable_attack_goes_once_a_turn, disable_attack_goes_once_a_turn;
         // ---- append: c-d --------------------------------------------
         /// Opt-in gene `culture-and-religion-build-the-statue`; see
         /// `advanced/diplo_wonder_claim.rs`.
@@ -459,6 +463,9 @@ impl AdvancedAi {
         /// heading, follows the coast and sails for land once it was seen;
         /// see `advanced/maori_founds_from_the_sea.rs`.
         founding_voyage_3 => enable_founding_voyage_3, disable_founding_voyage_3;
+        /// Opt-in gene `futile-siege-stands-down`: a futile staging siege
+        /// leaves the board; see `advanced/futile_siege.rs`.
+        futile_siege_stands_down => enable_futile_siege_stands_down, disable_futile_siege_stands_down;
         /// Opt-in gene `every-pad-holds-its-queue`: every unfinished
         /// Spaceport the Science plan keeps holds the head of its city's
         /// queue; see `advanced/every_pad_holds_its_queue.rs`.
@@ -821,6 +828,15 @@ impl AdvancedAi {
         /// takes Writing once it knows two techs; see
         /// `advanced/science_seat_writes_first.rs`.
         science_seat_writes_first => enable_science_seat_writes_first, disable_science_seat_writes_first;
+        /// Opt-in gene `science-road-earns-its-eurekas`: a Science seat's road
+        /// to Rocketry waits for visibly coming Eurekas, and its civics take a
+        /// road technology's Eureka civic first; see
+        /// `advanced/science_road_eurekas.rs`.
+        science_road_earns_its_eurekas => enable_science_road_earns_its_eurekas, disable_science_road_earns_its_eurekas;
+        /// Opt-in gene `science-road-builds-its-eurekas`: a Science seat lays
+        /// and builds the last step of a near road technology's Eureka; see
+        /// `advanced/science_road_builds.rs`.
+        science_road_builds_its_eurekas => enable_science_road_builds_its_eurekas, disable_science_road_builds_its_eurekas;
         /// Opt-in gene `science-campus-and-library-pass-the-claims`: a Science
         /// seat's first Campus and Library pass the economy claims by
         /// `campus-and-library-before-the-claims`'s rules, never a soldier; see
