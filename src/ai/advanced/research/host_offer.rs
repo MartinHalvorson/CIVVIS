@@ -17,18 +17,32 @@
 //!   `TECH_CYBERNETICS`, after which the fallback took Electricity.
 //!
 //! Where the board carries the host's answer, a technology is a candidate
-//! only when the host says it can be researched. A board without that answer
-//! (a simulated game, an older export) offers what the rules do, as before.
+//! only when the host says it can be researched, and a drawn (future-era)
+//! node the host did not list is hidden. A fixed technology the export did
+//! not list is unknown, not refused, and a board without the answer at all (a
+//! simulated game, an older export) offers what the rules do, as before.
 
 use super::*;
 
 impl AdvancedAi {
     /// Whether the host would take a research order for `tech`: its own
-    /// `can_research` where the board carries the tree, `true` elsewhere.
+    /// `can_research` where the board carries the tree; a drawn node it did
+    /// not list is hidden; `true` for anything else it did not answer for.
     pub(super) fn host_offers_research(g: &Game, pid: usize, tech: Name) -> bool {
-        match g.host_research_eligibility.get(&pid) {
-            Some(rows) if !rows.is_empty() => rows.get(&tech).copied() == Some(true),
-            _ => true,
+        let Some(rows) = g
+            .host_research_eligibility
+            .get(&pid)
+            .filter(|rows| !rows.is_empty())
+        else {
+            return true;
+        };
+        match rows.get(&tech) {
+            Some(can) => *can,
+            None => !g
+                .rules
+                .techs
+                .get(tech.as_str())
+                .is_some_and(|spec| spec.random_prereqs),
         }
     }
 }

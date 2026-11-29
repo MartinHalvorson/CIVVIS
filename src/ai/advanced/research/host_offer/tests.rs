@@ -93,4 +93,15 @@ fn a_hidden_technology_the_drawn_layout_calls_available_is_not_ordered() {
     ));
     ai.advanced_research(&mut g, 0, &plan);
     assert_eq!(g.players[0].research.as_deref(), Some(shown.as_str()));
+
+    // An export that lists only some nodes: a fixed technology it left out is
+    // unknown, not refused; a drawn node it left out is hidden.
+    g.host_research_eligibility = Arc::new(BTreeMap::from([(0, BTreeMap::from([(shown, false)]))]));
+    assert!(AdvancedAi::host_offers_research(
+        &g,
+        0,
+        crate::name!("nuclear_fusion")
+    ));
+    assert!(!AdvancedAi::host_offers_research(&g, 0, shown));
+    assert!(!AdvancedAi::host_offers_research(&g, 0, drawn_open[0]));
 }
