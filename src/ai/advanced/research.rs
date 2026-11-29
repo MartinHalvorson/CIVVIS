@@ -14,6 +14,7 @@ use super::*;
 
 mod culture_education;
 mod domination_education;
+mod host_offer;
 mod walls_interrupt;
 
 /// `spies-steal-the-lead`: the civic value Diplomatic Service (Spy capacity)
@@ -947,9 +948,17 @@ impl AdvancedAi {
                 forced_goal,
                 &mut available,
             );
+            // A research order names only what the live host's tree offers:
+            // a future-era node it has not shown can look available in the
+            // drawn layout, and the host refuses it. No-op on a board without
+            // the host's answer. See `research/host_offer.rs`.
+            available.retain(|tech| Self::host_offers_research(g, pid, *tech));
+            let science_milestone_pick =
+                science_milestone_pick.filter(|tech| Self::host_offers_research(g, pid, *tech));
             let production_step_pick = production_technology_goal
                 .filter(|goal| forced_goal == Some(goal.as_str()))
-                .and_then(|goal| self.named_production_technology_step(g, pid, goal));
+                .and_then(|goal| self.named_production_technology_step(g, pid, goal))
+                .filter(|tech| Self::host_offers_research(g, pid, *tech));
             let goal_pick = science_milestone_pick.or(production_step_pick).or_else(|| {
                 forced_goal.and_then(|goal| {
                     if self.beeline_orders_by_value {
@@ -976,10 +985,19 @@ impl AdvancedAi {
                         .cloned()
                 })
             });
+            // `hidden-goal-opens-the-future-tree`: a future-era goal the live
+            // game has not revealed is reached by opening the hidden tree,
+            // not by the simulator's own drawn prerequisites. `None` with the
+            // gene off. See `advanced/hidden_goal_opens_the_tree.rs`.
+            let hidden_goal = forced_goal.and_then(|goal| self.hidden_goal_step(g, pid, goal));
+            let goal_pick = hidden_goal.map(|opening| opening.step).or(goal_pick);
             // `science-road-earns-its-eurekas`: on a Science seat's Rocketry
-            // beeline a step whose Eureka is visibly coming waits for it. See
+            // beeline a step whose Eureka is visibly coming waits for it (never
+            // over the hidden-tree opening above). See
             // `advanced/science_road_eurekas.rs`.
-            let goal_pick = if science_milestone_pick.or(production_step_pick).is_some() {
+            let goal_pick = if science_milestone_pick.or(production_step_pick).is_some()
+                || hidden_goal.is_some()
+            {
                 goal_pick
             } else {
                 // Only the lane's own road goals: a defence, war or luxury
@@ -1062,7 +1080,9 @@ impl AdvancedAi {
                     };
                     let why = match (forced_goal, &goal_pick) {
                         (Some(goal), Some(_)) => {
-                            if foundation_goal == Some(goal) {
+                            if let Some(opening) = hidden_goal.as_ref() {
+                                Self::hidden_goal_reason(goal, opening)
+                            } else if foundation_goal == Some(goal) {
                                 format!("science-foundation-before-backlog: the {step} step toward {}, opening usable labs and the first Spaceport before advanced backlog", plain(goal))
                             } else if let Some(reason) = self
                                 .capital_archers_research_reason(g, pid)

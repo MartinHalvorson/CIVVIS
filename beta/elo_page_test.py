@@ -185,7 +185,92 @@ class Benchmark(unittest.TestCase):
         self.assertEqual([p[4] for p in deity["series"]], [6, 12, 18, 24, 30, 36, 42, 42, 42, 42])
         self.assertEqual(prince["series"], [])
         self.assertEqual((prince["now"]["games"], prince["now"]["bound"]), (2, "upper"))
+        # And our agents, each from its own lane's games of that window
+        # against the levels as just rated: the Science lane's one win in six
+        # at Deity puts MoonshotMaven level with it, and JackOfAllTrades,
+        # never beaten at Prince, is rated at least a little over it. With a
+        # roster each has its handle; without one, its id.
+        jack, moonshot = sorted(record["agents"], key=lambda agent: agent["id"])
+        self.assertEqual((moonshot["id"], moonshot["name"], moonshot["levels"]), ("moonshot", "moonshot", [[8, 42, 7]]))
+        self.assertAlmostEqual(moonshot["now"]["elo"], deity["now"]["elo"], delta=0.05)
+        self.assertEqual((moonshot["now"]["games"], moonshot["now"]["wins"], moonshot["now"]["bound"]), (42, 7, ""))
+        self.assertEqual((jack["levels"], jack["now"]["bound"]), ([[4, 2, 2]], "lower"))
+        self.assertGreater(jack["now"]["elo"], prince["now"]["elo"])
+        named = elo_page.firaxis(games, points, {"moonshot": {"name": "MoonshotMaven", "tilt": "Science"}})["agents"]
+        self.assertEqual({(a["id"], a["name"], a["tilt"]) for a in named}, {("moonshot", "MoonshotMaven", "Science"), ("jack", "jack", "")})
         self.assertIsNone(elo_page.firaxis([], points))
+
+
+class Seats(unittest.TestCase):
+    """Our agents rated in Civilization VI itself, from the benchmark games
+    their lanes played (operator 2026-11-28: "we should also have data on the
+    player strategies playing firaxis civ 6. please fill that out too")."""
+
+    LEVELS = [{"level": 8, "now": {"elo": 1500.0, "margin": 60}}, {"level": 5, "now": {"elo": 900.0, "margin": 80}},
+              {"level": 4, "now": None}]
+    NAMES = {"holy": {"name": "HolyRoller", "tilt": "Religion"}, "moonshot": {"name": "MoonshotMaven", "tilt": "Science"}}
+
+    @staticmethod
+    def games(twin: str, level: int, wins: int, played: int) -> list[dict]:
+        return [{"twin": twin, "level": level, "won": k < wins} for k in range(played)]
+
+    def test_an_agent_that_wins_one_game_in_six_at_a_level_is_level_with_it(self):
+        # A benchmark game is a table of the agent and five AIs at the
+        # level's rating: one win in six is the rating of each of them.
+        (holy,) = elo_page.seats(self.games("holy", 8, 100, 600), self.LEVELS, self.NAMES)
+        self.assertEqual((holy["id"], holy["name"], holy["tilt"]), ("holy", "HolyRoller", "Religion"))
+        self.assertAlmostEqual(holy["now"]["elo"], 1500.0, delta=0.05)
+        self.assertEqual((holy["now"]["games"], holy["now"]["wins"], holy["now"]["bound"]), (600, 100, ""))
+        self.assertEqual(holy["levels"], [[8, 600, 100]])
+
+    def test_the_rating_is_the_tables_reading_of_its_wins_at_every_level_it_met(self):
+        # Many games at two levels: the agent stands where its expected wins
+        # against five AIs of each level's rating equal its wins.
+        games = self.games("holy", 8, 900, 9000) + self.games("holy", 5, 2400, 3000)
+        (holy,) = elo_page.seats(games, self.LEVELS, self.NAMES)
+        r = holy["now"]["elo"]
+        expected = sum(n / (1 + 5 * 10 ** ((level - r) / 400)) for level, n in ((1500.0, 9000), (900.0, 3000)))
+        self.assertAlmostEqual(expected, 900 + 2400, delta=3.0)
+        # Its record is kept level by level, the highest first.
+        self.assertEqual(holy["levels"], [[8, 9000, 900], [5, 3000, 2400]])
+        # More wins against the same levels rate it higher.
+        (better,) = elo_page.seats(self.games("holy", 8, 1800, 9000) + self.games("holy", 5, 2400, 3000), self.LEVELS)
+        self.assertGreater(better["now"]["elo"], r)
+
+    def test_each_agent_is_rated_from_its_own_lane_s_games_strongest_first(self):
+        games = self.games("moonshot", 8, 2, 60) + self.games("holy", 8, 20, 60)
+        holy, moonshot = elo_page.seats(games, self.LEVELS, self.NAMES)
+        self.assertEqual((holy["id"], moonshot["id"]), ("holy", "moonshot"))
+        self.assertGreater(holy["now"]["elo"], 1500.0)
+        self.assertLess(moonshot["now"]["elo"], 1500.0)
+        # The fit is a person's, the rivals five AIs of the level's rating.
+        self.assertEqual(holy["now"], elo_page.fit_person([([1500.0] * elo_page.RIVALS, 60.0, k < 20) for k in range(60)]))
+        # An agent the roster does not name is shown by its id.
+        (nobody,) = elo_page.seats(self.games("nobody", 8, 1, 6), self.LEVELS, self.NAMES)
+        self.assertEqual((nobody["name"], nobody["tilt"]), ("nobody", ""))
+
+    def test_the_levels_margin_is_added_to_the_fits_own(self):
+        games = self.games("holy", 8, 30, 180)
+        (alone,) = elo_page.seats(games, [{"level": 8, "now": {"elo": 1500.0, "margin": 0}}])
+        (placed,) = elo_page.seats(games, self.LEVELS)
+        self.assertEqual(placed["now"]["margin"], round(math.hypot(alone["now"]["margin"], 60.0)))
+
+    def test_an_agent_never_beaten_or_never_a_winner_is_a_bound_and_still_finite(self):
+        (swept,) = elo_page.seats(self.games("holy", 8, 9, 9), self.LEVELS)
+        (shut_out,) = elo_page.seats(self.games("holy", 8, 0, 9), self.LEVELS)
+        self.assertEqual((swept["now"]["bound"], shut_out["now"]["bound"]), ("lower", "upper"))
+        self.assertGreater(swept["now"]["elo"], 1500.0)
+        self.assertLess(shut_out["now"]["elo"], 1500.0)
+        for fitted in (swept, shut_out):
+            self.assertTrue(math.isfinite(fitted["now"]["elo"]))
+
+    def test_a_game_at_a_level_with_no_rating_is_left_out(self):
+        # Prince has no rating here: an agent that only played there has no
+        # figure, and one that also played Deity is rated from those games.
+        self.assertEqual(elo_page.seats(self.games("holy", 4, 3, 3), self.LEVELS), [])
+        (holy,) = elo_page.seats(self.games("holy", 4, 3, 3) + self.games("holy", 8, 1, 6), self.LEVELS)
+        self.assertEqual((holy["now"]["games"], holy["levels"]), (6, [[8, 6, 1]]))
+        self.assertEqual(elo_page.seats([], self.LEVELS), [])
 
 
 class Agents(unittest.TestCase):
@@ -287,6 +372,13 @@ class Readings(unittest.TestCase):
         self.assertEqual([r["elo"] for r in on["strategies"]["rows"]], [1100.0])
         self.assertAlmostEqual(on["firaxis"]["levels"][0]["now"]["elo"], 1100.0, delta=0.5)
         self.assertAlmostEqual(off["firaxis"]["levels"][0]["now"]["elo"], 1400.0, delta=0.5)
+        # And the agent whose lane played those games, rated in Civilization
+        # VI against the levels of its own reading: one win in six, level
+        # with them.
+        for reading, level in ((on, 1100.0), (off, 1400.0)):
+            (jack,) = reading["firaxis"]["agents"]
+            self.assertEqual((jack["id"], jack["levels"]), ("jack", [[8, 18, 3]]))
+            self.assertAlmostEqual(jack["now"]["elo"], level, delta=0.5)
         self.assertEqual([r["elo"] for r in science["strategies"]["rows"]], [900.0])
         self.assertIsNone(science["firaxis"])
         self.assertEqual(science["people"], [])
@@ -418,8 +510,8 @@ class People(unittest.TestCase):
         table = PAGE[PAGE.index("  // elo-table: begin"):PAGE.index("  // elo-table: end")]
         self.assertIn('entry("person:" + p.name, { kind: "person", name: p.name, tilt: "Person", cheating: 0 }).at.control[key] = reading(p);',
                       table)
-        self.assertIn('left.append(el("td", "is-n", r.kind !== "mods" && rated(r) ? String(++place) : ""));', table)
-        self.assertIn(".elo-table tbody tr.is-person { background: color-mix(in srgb, var(--accent) 11%, transparent); }", PAGE)
+        self.assertIn('row.append(el("td", "is-n", r.kind !== "mods" && rated(r) ? String(++place) : ""));', table)
+        self.assertIn(".elo-table tbody tr.is-person { --elo-ink: color-mix(in srgb, var(--accent) 11%, transparent); }", PAGE)
         # What their figure counts is said on the row and under the table.
         self.assertIn('" against the Civ AI Agents in Civilization VI"', table)
         self.assertIn('" against the agents in Civilization VI itself, each agent at its Elo when the game began."', table)

@@ -501,7 +501,9 @@ class HomeRankings(unittest.TestCase):
                 ("watch-science", "rVDor7Xb4Mg", "Lv 8 Deity Win - France, Science", ""),
                 ("watch-culture", "6PCd4R08UPM", "Lv 8 Deity Win - Maya, Culture", ""),
                 ("watch-civvis", "U0iwoVTK5q8", "CIVVIS.ai", ""),
-                ("watch-debugger", "6W5t0hcR_N4", "CIVVIS AI Debugger", "Multiverse, Time Travel"),
+                # Named as the site list names it: "AI Debugger" again since
+                # 2026-11-28 (operator: "change civvis ai debugger to AI Debugger").
+                ("watch-debugger", "6W5t0hcR_N4", "AI Debugger", "Multiverse, Time Travel"),
                 ("watch-tomorrow", "kcDyO_tOpmQ", "CIVVIS: Edge of Tomorrow",
                  "Play and replay sequences throughout a Civ game with top CIVVIS AI strategies to discover and experiment with optimal play"),
                 ("watch-strange", "11wYuujdddk", "Doctor Strange's CIVVIS",
@@ -554,13 +556,16 @@ class HomeRankings(unittest.TestCase):
         self.assertIn('go.className = "watch-go";', LANDING)
         self.assertIn('(tool ? "&controls=0" : "")', LANDING)
         self.assertIn(".watch-go { position: absolute; inset: 0; z-index: 1; border-radius: inherit; }", LANDING)
-        for href, name in (
-            ("../", "CIVVIS"),
-            ("../debugger", "CIVVIS AI Debugger"),
-            ("../edge-of-tomorrow", "CIVVIS: Edge of Tomorrow"),
-            ("../doctor-strange", "Doctor Strange's CIVVIS"),
+        # The two games are in the list Minigames/ drops down since
+        # 2026-11-28, at the addresses they had.
+        for href, name, where in (
+            ("../", "CIVVIS", "site-link"),
+            ("../debugger", "AI Debugger", "site-link"),
+            ("../edge-of-tomorrow", "CIVVIS: Edge of Tomorrow", "site-link sub-link"),
+            ("../doctor-strange", "Doctor Strange's CIVVIS", "site-link sub-link"),
         ):
-            self.assertRegex(LANDING, rf'<a class="site-link" href="{re.escape(href)}"[^>]*>{re.escape(name)}</a>')
+            self.assertRegex(LANDING, rf'<a class="{where}" href="{re.escape(href)}"[^>]*>{re.escape(name)}</a>')
+        self.assertNotIn("CIVVIS AI Debugger", LANDING)
         # The single player's game starts 6 seconds in, on the page and on
         # YouTube; the other seven start at their start.
         self.assertEqual(

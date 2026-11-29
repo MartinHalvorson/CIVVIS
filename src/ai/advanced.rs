@@ -8068,6 +8068,10 @@ pub struct AdvancedAi {
     /// across frames and turns and cleared once the seat holds a city. Empire
     /// memory, so a rebuilt board's new unit ids do not turn it.
     founding_voyage_heading: Cell<Option<maori_founds_from_the_sea::VoyageLine>>,
+    /// `every-pad-holds-its-queue`: every unfinished Spaceport the Science
+    /// plan keeps goes back to the head of its city's queue. See
+    /// `advanced/every_pad_holds_its_queue.rs`. Off by default.
+    every_pad_holds_its_queue: bool,
     // ---- append: g-k ------------------------------------------------
     /// `guru-walks-to-the-wounded`: a Guru with nothing to heal this turn
     /// walks to the wounded of its faith instead of at the nearest rival. See
@@ -8442,6 +8446,10 @@ pub struct AdvancedAi {
     /// oil-burning ships spend only the Oil its siege guns do not need. See
     /// `advanced/guns_keep_the_oil.rs`. Opt-in.
     guns_keep_the_oil: bool,
+    /// `hidden-goal-opens-the-future-tree`: research toward a future-era
+    /// goal the live game has not revealed opens the hidden tree. See
+    /// `advanced/hidden_goal_opens_the_tree.rs`. Off by default.
+    hidden_goal_opens_the_future_tree: bool,
     // ---- append: l-o ------------------------------------------------
     /// `lane-once-taken-holds`: an assigned lane that has once followed its
     /// lane does not hand the plan back to Expansion when the city target
@@ -12842,7 +12850,12 @@ mod domination_research;
 /// `domination-target-gets-its-breaker`: the Domination lane's breaker for
 /// its target. See `advanced/domination_target_gets_its_breaker.rs`.
 mod domination_target_gets_its_breaker;
+/// `every-pad-holds-its-queue`: see `advanced/every_pad_holds_its_queue.rs`.
+mod every_pad_holds_its_queue;
 mod government_plaza;
+/// `hidden-goal-opens-the-future-tree`: see
+/// `advanced/hidden_goal_opens_the_tree.rs`.
+mod hidden_goal_opens_the_tree;
 /// `launch-pad-holds-its-queue`: the first pad holds its city's queue. See
 /// `advanced/launch_pad_holds_its_queue.rs`.
 mod launch_pad_holds_its_queue;
@@ -28541,6 +28554,10 @@ impl AdvancedAi {
         // `launch-pad-holds-its-queue`: the first pad back at the head of its
         // city, before the defence and loyalty handoffs below.
         self.claim_launch_pad_holds_its_queue(g, pid, &plan);
+        // `every-pad-holds-its-queue`: the later pads the plan keeps, in the
+        // same slot. Exact no-op while the gene is off. See
+        // `advanced/every_pad_holds_its_queue.rs`.
+        self.claim_every_pad_holds_its_queue(g, pid, &plan);
         // `satellite-holds-the-pad`: the standing pad keeps the Earth
         // Satellite until it lands, bridging the pad hold and
         // `launch-commits-the-endgame`.

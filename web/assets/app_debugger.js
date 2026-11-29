@@ -8954,6 +8954,23 @@ if (STRANGE_PANE) {
       if (now - touched > 1500 && moving()) { requestAnimationFrame(animTick); return; }
       return tick(now);
     };
+    // Nor does a craft in orbit keep a box drawing while nobody is at it. A
+    // satellite over the flat board asks for a frame as often as the map can
+    // be drawn (`flatSkyAnimating`), whatever else stands still: from the
+    // space race on, and for good once a game was over, each box drew its
+    // whole map about twenty times a second, and each drawing left Blink's
+    // heap garbage it collects late, which took a tab on the 8 GB budget
+    // past its ceiling within a minute of the end of a game (measured
+    // 2026-11-28, PR #6117). So in a box the craft stand where the last turn
+    // put them, as they do while time runs, until a person moves that
+    // world's map; a launch still flies.
+    if (typeof flatSkyAnimating === "function") {
+      const sky = flatSkyAnimating;
+      flatSkyAnimating = function (...given) {
+        const launching = typeof activeSkyLaunches === "function" && activeSkyLaunches().length > 0;
+        return (launching || performance.now() - touched <= 1500) && sky.apply(this, given);
+      };
+    }
   }
   // Nor, while the worlds move, is the hidden minimap's frame fitted to the
   // box at each turn drawn (`syncDefaultMinimapGeometry`, which measured the
@@ -9026,7 +9043,7 @@ if (STRANGE) {
     const opened = tracks(...given);
     if (!debugSplit && !strange.sorry && debugOpenedGame !== null && debugTimeline()) {
       strange.sorry = true;
-      debugSay("Doctor Strange's CIVVIS sets two worlds side by side and needs a wider window. This is the CIVVIS AI Debugger, on one timeline");
+      debugSay("Doctor Strange's CIVVIS sets two worlds side by side and needs a wider window. This is the AI Debugger, on one timeline");
     }
     return opened;
   };

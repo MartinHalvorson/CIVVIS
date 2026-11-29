@@ -48,10 +48,10 @@ research-tier-premium  # a missing University or Research Lab owed more than a m
 
 # Research: the techs and Eurekas the space race waits on.
 chemistry-before-the-rocket  # with a University and Rocketry next, Chemistry (the Research Lab) first
-science-road-builds-its-eurekas  # EUREKA lane: Builders and one claim finish the last step of a near road technology's Eureka (#6107)
-science-road-earns-its-eurekas  # EUREKA lane: a road technology waits for its visibly coming Eureka; The Enlightenment before Scientific Theory (#6107)
+hidden-goal-opens-the-future-tree  # while Smart Materials or Offworld Mission is hidden, research opens the future tree toward it (LASERS lane, #6104)
 spies-steal-the-lead  # the seat's Spies steal Eurekas from the rivals ahead instead of idling
 
 # Spaceport and launches.
+every-pad-holds-its-queue  # the second and third Spaceports hold their queues too, so they stand when the laser stations unlock (LASERS lane, #6104)
 first-pad-in-the-forge  # the first Spaceport only in a city near the best producer's Production
 launch-pad-holds-its-queue  # the unfinished first Spaceport goes back to the head of its city's queue
