@@ -1224,10 +1224,11 @@ for 1.5 s a craft in orbit asks for no frames (the `STRANGE_PANE` block);
 `beta/idle_frames_test.py` runs both as they ship. The maps stop drawing when
 the game does, and the end of a game measured 1.37-1.38 GB (1.15 GB once every
 heap was collected), under the 1.5 GB ceiling. While time runs a tab still
-passes it: 1.77-1.81 GB at the peak before and after, about turn 120, while a
-world's future is played on its scout beside the two worlds (the engines
-then hold 0.42 GB). On the 16 GB budget Send it from turn 1 (six worlds) ended
-at 3.34 GB before, over its 3 GB ceiling, and 2.87 GB after (peak 2.94 GB).
+passes it, as before: 1.56-1.76 GB in the samples before and 1.67 GB after,
+1.81 GB at the peak, about turn 120, while a world's future is played on its
+scout beside the two worlds (the engines then hold 0.42 GB). On the 16 GB
+budget Send it from turn 1 (six worlds) ended at 3.34 GB before, over its
+3 GB ceiling, and 2.87 GB after (peak 2.94 GB).
 
 ## What a search costs
 
