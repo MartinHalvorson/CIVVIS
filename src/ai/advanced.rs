@@ -10967,6 +10967,16 @@ pub struct AdvancedAi {
     /// technology's Eureka counts. See `advanced/science_road_builds.rs`.
     /// Off by default.
     science_road_builds_its_eurekas: bool,
+    /// `stalled-expansion-hands-over-the-lane`: an assigned lane (not
+    /// Domination) whose city count has not risen for
+    /// [`EXPANSION_STALL_TURNS`] standard turns, with a core of cities in
+    /// hand, leaves the Expansion half of its plan for its lane. See
+    /// `advanced/stalled_expansion_hands_over_the_lane.rs`. Off by default.
+    stalled_expansion_hands_over_the_lane: bool,
+    /// `stalled-expansion-hands-over-the-lane`: the most cities `assess`
+    /// has seen this seat hold, and the turn it first held that many.
+    /// See `advanced/stalled_expansion_hands_over_the_lane.rs`.
+    stalled_expansion_clock: std::cell::Cell<Option<(usize, u32)>>,
     // ---- append: t-z ------------------------------------------------
     /// `world-religion-condemns-the-faith`: our soldiers condemn a faith
     /// World Religion's option B names, at peace, and the agent's ballot asks
@@ -11948,6 +11958,9 @@ mod russia_tundra;
 /// `stalled-conquest-takes-science`: see
 /// `advanced/stalled_conquest_takes_science.rs`.
 mod stalled_conquest_takes_science;
+/// `stalled-expansion-hands-over-the-lane`: see
+/// `advanced/stalled_expansion_hands_over_the_lane.rs`.
+mod stalled_expansion_hands_over_the_lane;
 /// `stalled-spreader-braves-the-march`: see `advanced/stalled_spreader.rs`.
 mod stalled_spreader;
 
@@ -13776,6 +13789,7 @@ impl AdvancedAi {
             science_core_ends_expansion: false,
             science_campus_and_library_pass_the_claims: false,
             science_gold_buys_the_library: false,
+            stalled_expansion_hands_over_the_lane: false,
             // ---- append: t-z ----------------------------------------
             world_religion_condemns_the_faith: false,
             wounded_ship_sails_on: false,
