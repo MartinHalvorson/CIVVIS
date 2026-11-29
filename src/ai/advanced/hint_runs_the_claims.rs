@@ -400,6 +400,8 @@ impl AdvancedAi {
         self.claim_frontier_walls_before_the_surprise(g, pid);
         // `walls-for-the-war-front`: no-op with the gene off.
         self.claim_walls_for_the_war_front(g, pid);
+        // `raided-city-builds-its-walls`: no-op with the gene off.
+        self.claim_raided_city_walls(g, pid);
         self.mobilize_surprise_defense_production(g, pid);
         self.redirect_unsafe_city_queue_for_defense(g, pid, plan.threatened_city);
         // `threatened-capital-trains-its-shooters`: no-op with the gene off.

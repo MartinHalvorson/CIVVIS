@@ -6617,6 +6617,13 @@ pub const GENES: &[Gene] = &[
     // turns after a rival had landed, and Rocketry came 35 turns after Radio.
     // Opt-in; see `advanced/rival_launch_outranks_the_army_upgrade.rs`.
     Gene { tag: "rival-launch-outranks-the-army-upgrade", field: "rival_launch_outranks_the_army_upgrade", kind: Kind::OptIn, enable: AdvancedAi::enable_rival_launch_outranks_the_army_upgrade, disable: AdvancedAi::disable_rival_launch_outranks_the_army_upgrade },
+    // `raided-city-builds-its-walls`: Tourney 8, 11-29 (4 of 40 reviewed
+    // games, read as "lost to loyalty"): Moscow and Sinope fell at Loyalty
+    // 100 to barbarians with no wall. Barbarians struck Moscow seven times on
+    // t40-t57, and it had Masonry, but it started Walls only at t91. Every
+    // wall claim skips barbarians. An unwalled city they struck starts its
+    // Walls. Opt-in; see `advanced/raided_city_builds_its_walls.rs`.
+    Gene { tag: "raided-city-builds-its-walls", field: "raided_city_builds_its_walls", kind: Kind::OptIn, enable: AdvancedAi::enable_raided_city_builds_its_walls, disable: AdvancedAi::disable_raided_city_builds_its_walls },
     // ---- append: s-s ------------------------------------------------
     // Kristina Deity 11-10 reached Nationalism at t122 with 8 cities on three
     // terrain classes and built no Open-Air Museum by t150 (+48 Culture and
