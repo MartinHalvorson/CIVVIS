@@ -16,7 +16,12 @@ edge of tomorrow button in the appropriate edge of tomorrow colors. maybe
 like the movie poster vibe". On 2026-11-26 it was named Civ: Edge of
 Tomorrow ("change edge of tomorrow to - Civ: edge of tomorrow"), and AI
 Debugger was given a little green bug after its name ("maybe add a green
-little bug to the end of ai debugger if theres space").
+little bug to the end of ai debugger if theres space"). On 2026-11-28 the
+three games played on the simulator went into a folder that ends the list
+("move our minigames into a new folder: minigames/ that can sit below civ 6
+in the list. the order in the minigames should be edge ..., doc....,
+moneyball..."), and AI Debugger, named CIVVIS AI Debugger since 2026-11-26,
+took its shorter name back ("change civvis ai debugger to AI Debugger").
 
 Until then a list was all one colour, the colour of the page it stood on:
 six blue buttons on the pages, six black ones in the simulator. Now a button
@@ -30,7 +35,13 @@ says where it goes, and says the same thing on every page:
                                                  crimson, in an orange glow
     CIVVIS: Edge of Tomorrow                        the film poster's gunmetal
                                                  into ember, ringed in steel
+    CIVVIS: Moneyball                            a ballpark's greens, ringed
+                                                 in the base lines' chalk
     Civ 6                                        the blue of Steam's buttons
+    Minigames/                                   the simulator's black: the
+                                                 folder of the three games,
+                                                 each in its own colours in
+                                                 the list it drops down
 
 and the page on screen keeps its colour and is ringed in white (it was gold
 until gold became CIVVIS's).
@@ -45,7 +56,11 @@ the three are the simulator at addresses of their own since 2026-11-26, and
 were `?mode=play`, `?mode=strange` and `?mode=tomorrow` until then), and a
 link to Steam's shop is Civ 6. So this reads every page `publish.sh`
 publishes and holds each list to it: the six rules are there, and they catch
-those links and no other. The simulator's own
+those links and no other. The one link the markup does mark is Minigames/'s
+own: it opens the folder's first game, as Charts/ opens its first page, so by
+its address alone it would wear that game's colours; the folder is classed
+(`game-folder`) and a later rule of the same weight gives its link the
+simulator's black. The simulator's own
 list names its links, and is held to the same colours by name.
 
     python3 beta/site_list_colours_test.py
@@ -133,6 +148,20 @@ STEAM = (
     '  .site-link[href^="https://store.steampowered.com/"]:hover,\n'
     '  .site-link[href^="https://store.steampowered.com/"]:focus-visible { background: linear-gradient(90deg, #2352d6 35%, #73cfff); color: #fff; }\n'
 )
+#: Minigames/, the folder that ends the list (operator, 2026-11-28: "move our
+#: minigames into a new folder: minigames/ that can sit below civ 6 in the
+#: list"). Its own link opens its first game and would wear that game's
+#: colours by its address, so a rule after the games', of the same weight,
+#: gives it the simulator's black, AI Debugger's (the lane's choice).
+FOLDER = (
+    "  .game-folder > .site-link { background: #050607; color: #c9cecb; box-shadow: inset 0 0 0 1px #30363a; }\n"
+    "  .game-folder > .site-link:hover, .game-folder > .site-link:focus-visible "
+    "{ background: #181c1f; color: #fff; box-shadow: inset 0 0 0 1px #30363a; }\n"
+)
+#: The link of that folder itself, as the markup has it.
+FOLDER_LINK = re.compile(r'<div class="site-folder game-folder">\s*<a class="site-link" href="[^"]*"[^>]*>([^<]+)</a>')
+#: The pages a folder lists, by the folder's opening tag.
+MENU = r'{folder}\s*<a class="site-link" [^>]*>[^<]+</a>\s*<div class="site-menu">(.*?)</div>'
 #: Wizard Chess stood last in the list from 2026-11-23, on a chessboard of a
 #: button, and was set aside on 2026-11-24 (operator: "lets set aside wizard
 #: chess right now. please remove from civvis.ai"). No list names it and no
@@ -140,9 +169,12 @@ STEAM = (
 SET_ASIDE = re.compile(r"(?i)wizard.chess|chesslink")
 
 
-def ground(href: str) -> str:
-    """What the three rules make of a link, read as the browser reads them:
-    `$=` is "ends with" and `^=` "starts with"."""
+def ground(href: str, folder: bool = False) -> str:
+    """What the rules make of a link, read as the browser reads them: `$=`
+    is "ends with" and `^=` "starts with". The games' folder's own link is
+    caught by the later rule (`FOLDER`), whatever it opens."""
+    if folder:
+        return "folder"
     if href.endswith("../"):
         return "gold"
     if href.endswith("/debugger"):
@@ -170,6 +202,16 @@ def lists() -> dict[str, list[tuple[str, str]]]:
     return found
 
 
+def nav_of(source: str) -> str:
+    return NAV.search((BETA / source).read_text(encoding="utf-8")).group(1)
+
+
+def listed_under(source: str, folder: str) -> list[str]:
+    """The names a folder of the page's list drops down, in order."""
+    menu = re.search(MENU.format(folder=re.escape(folder)), nav_of(source), re.S)
+    return [name for _, _, _, name in LINK.findall(menu.group(1))] if menu else []
+
+
 class Pages(unittest.TestCase):
     def test_the_list_is_found_on_the_pages_that_carry_it(self):
         # Discovered, so a glob that comes up empty is a failure and not a
@@ -193,12 +235,18 @@ class Pages(unittest.TestCase):
                 self.assertEqual(page.count(TOMORROW), 1)
                 self.assertEqual(page.count(STRANGE), 1)
                 self.assertEqual(page.count(STEAM), 1)
+                self.assertEqual(page.count(FOLDER), 1)
                 self.assertNotRegex(page, SET_ASIDE)
                 # The strange rule comes after the black, so nothing from
                 # the simulator's black is left on it at equal weight.
                 self.assertLess(page.index(GOLD), page.index(BLACK))
                 self.assertLess(page.index(BLACK), page.index(TOMORROW))
                 self.assertLess(page.index(TOMORROW), page.index(STRANGE))
+                # The folder's rule comes after every game's, so at equal
+                # weight it is the one its link wears, and before the ring.
+                self.assertLess(page.index(STRANGE), page.index(FOLDER))
+                self.assertLess(page.index('  .site-link[href$="/moneyball"]:focus-visible {'), page.index(FOLDER))
+                self.assertLess(page.index(FOLDER), page.index(RING))
                 # Edge of Tomorrow no longer wears AI Debugger's black.
                 self.assertNotIn("#050607", TOMORROW)
                 # The page on screen keeps what it would wear, ringed in
@@ -222,37 +270,51 @@ class Pages(unittest.TestCase):
             return {name for kind, _, _, name in LINK.findall(nav) if kind.endswith("sub-link")}
 
         for source, links in lists().items():
-            worn = {name: ground(href) for name, href in links}
+            folders = set(FOLDER_LINK.findall(nav_of(source)))
+            worn = {name: ground(href, name in folders) for name, href in links}
             with self.subTest(page=source):
                 self.assertEqual({name for name, kind in worn.items() if kind == "gold"}, {"CIVVIS"})
-                self.assertEqual({name for name, kind in worn.items() if kind == "black"}, {"CIVVIS AI Debugger"})
+                self.assertEqual({name for name, kind in worn.items() if kind == "black"}, {"AI Debugger"})
+                # Minigames/ is the one folder so marked, and wears its own rule.
+                self.assertEqual(folders, {"Minigames/"})
+                self.assertEqual({name for name, kind in worn.items() if kind == "folder"}, {"Minigames/"})
                 self.assertEqual({name for name, kind in worn.items() if kind == "tomorrow"}, {"CIVVIS: Edge of Tomorrow"})
                 self.assertEqual({name for name, kind in worn.items() if kind == "moneyball"}, {"CIVVIS: Moneyball"})
                 # The list in the operator's order: Tournaments before
-                # Charts/, and CIVVIS just above AI Debugger after Doctor
-                # Strange's and Edge of Tomorrow (2026-11-28: "move
-                # tournaments above charts in the ordering", "move civvis
-                # above the civvis ai debugger in the ordering"); Civ 6 ends it.
-                # CIVVIS: Moneyball (2026-11-27: "add CIVVIS: Moneyball")
-                # stands right below Charts/ since 2026-11-28 ("please place
-                # moneyball right below charts"), keeping CIVVIS above AI Debugger.
+                # Charts/, and CIVVIS just above AI Debugger (2026-11-28:
+                # "move tournaments above charts in the ordering", "move
+                # civvis above the civvis ai debugger in the ordering"), then
+                # Civ 6, and last the folder of the three games, which
+                # stood between Charts/ and CIVVIS until later that day
+                # ("move our minigames into a new folder: minigames/ that
+                # can sit below civ 6 in the list").
                 self.assertEqual([name for name in worn if name not in under_names(source)],
-                                 ["Home", "Tournaments", "Charts/", "CIVVIS: Moneyball", "Doctor Strange's CIVVIS",
-                                  "CIVVIS: Edge of Tomorrow", "CIVVIS", "CIVVIS AI Debugger", "Civ 6"])
+                                 ["Home", "Tournaments", "Charts/", "CIVVIS", "AI Debugger", "Civ 6", "Minigames/"])
+                # And in the folder, the games in the order asked for ("the
+                # order in the minigames should be edge ..., doc....,
+                # moneyball...").
+                self.assertEqual(listed_under(source, '<div class="site-folder game-folder">'),
+                                 ["CIVVIS: Edge of Tomorrow", "Doctor Strange's CIVVIS", "CIVVIS: Moneyball"])
                 self.assertEqual({name for name, kind in worn.items() if kind == "strange"}, {"Doctor Strange's CIVVIS"})
                 self.assertEqual({name for name, kind in worn.items() if kind == "steam"}, {"Civ 6"})
-                # The list ends at Civ 6: Wizard Chess, which stood below
-                # it, is set aside.
-                self.assertEqual(list(worn)[-1], "Civ 6")
+                # The list ends at the folder and its three games: Wizard
+                # Chess, which stood last, below Civ 6, is set aside.
+                self.assertEqual(list(worn)[-4:], ["Minigames/", "CIVVIS: Edge of Tomorrow",
+                                                   "Doctor Strange's CIVVIS", "CIVVIS: Moneyball"])
                 self.assertNotIn("Wizard Chess", worn)
                 blue = {name for name, kind in worn.items() if kind == "blue"}
                 self.assertLessEqual({"Home", "Charts/", "Tournaments"}, blue)
                 # Chaos Monkey stood between Experiments and CIVVIS on
                 # 2026-11-25 and is off the site since 2026-11-26.
                 self.assertNotIn("Chaos Monkey", worn)
-                # Whatever else is blue is a page of Charts/, set in under it.
-                under = {name for kind, _, _, name in LINK.findall(NAV.search((BETA / source).read_text(encoding="utf-8")).group(1)) if kind.endswith("sub-link")}
+                # Whatever else is blue is a page of Charts/, set in under
+                # it, and whatever is set in under Minigames/ is a game in
+                # its own colours: none of them is blue.
+                under = set(listed_under(source, '<div class="site-folder">'))
+                self.assertGreaterEqual(len(under), 6)
                 self.assertEqual(blue - {"Home", "Charts/", "Tournaments"}, under)
+                self.assertEqual(under_names(source) - under,
+                                 {"CIVVIS: Edge of Tomorrow", "Doctor Strange's CIVVIS", "CIVVIS: Moneyball"})
 
     def test_the_simulator_is_never_the_page_on_screen_here(self):
         # The page on screen here is always one of the blue pages.
@@ -272,11 +334,12 @@ class Simulator(unittest.TestCase):
             ("chartslink", "Charts/"),
             ("tourlink", "Tournaments"),
             ("watchlink", "CIVVIS"),
-            ("playlink", "CIVVIS AI Debugger"),
-            ("strangelink", "Doctor Strange's CIVVIS"),
-            ("tomorrowlink", "CIVVIS: Edge of Tomorrow"),
-            ("moneyballlink", "CIVVIS: Moneyball"),
+            ("playlink", "AI Debugger"),
             ("civ6link", "Civ 6"),
+            ("gameslink", "Minigames/"),
+            ("tomorrowlink", "CIVVIS: Edge of Tomorrow"),
+            ("strangelink", "Doctor Strange's CIVVIS"),
+            ("moneyballlink", "CIVVIS: Moneyball"),
         ):
             self.assertRegex(VIEWER, rf'<a class="home-link" id="{mark}" [^>]*>{re.escape(name)}</a>')
 
@@ -294,14 +357,85 @@ class Simulator(unittest.TestCase):
         )
 
     def test_wizard_chess_is_set_aside(self):
-        # The list is the eight names above and ends at Civ 6; nothing in
-        # the simulator names Wizard Chess or the link it had.
+        # The list is the names above and ends at Minigames/ and its three
+        # games; nothing in the simulator names Wizard Chess or the link it
+        # had.
         nav = VIEWER[VIEWER.index('<nav class="head-links" id="headlinks"'):]
         nav = nav[:nav.index("</nav>")]
         self.assertEqual(
             re.findall(r'<a class="home-link" id="([a-z0-9]+)"', nav),
-            ["homelink", "tourlink", "chartslink", "moneyballlink", "strangelink", "tomorrowlink", "watchlink", "playlink", "civ6link"])
+            ["homelink", "tourlink", "chartslink", "watchlink", "playlink", "civ6link",
+             "gameslink", "tomorrowlink", "strangelink", "moneyballlink"])
         self.assertNotRegex(VIEWER, SET_ASIDE)
+
+    def test_minigames_is_a_folder_that_drops_the_three_games_down(self):
+        # Operator 2026-11-28: "move our minigames into a new folder:
+        # minigames/ that can sit below civ 6 in the list. the order in the
+        # minigames should be edge ..., doc...., moneyball...". The folder
+        # ends the list, its own link opens its first game, and the three
+        # are in the list it drops down, at the addresses they had.
+        self.assertIn(
+            '        <div class="home-folder" id="gamesfolder">\n'
+            '          <a class="home-link" id="gameslink" href="edge-of-tomorrow" target="_top" '
+            'title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Minigames/</a>\n'
+            '          <div class="home-menu">\n'
+            '            <a class="home-link" id="tomorrowlink" href="edge-of-tomorrow" target="_top">CIVVIS: Edge of Tomorrow</a>\n'
+            '            <a class="home-link" id="strangelink" href="doctor-strange" target="_top">Doctor Strange\'s CIVVIS</a>\n'
+            '            <a class="home-link" id="moneyballlink" href="moneyball" target="_top">CIVVIS: Moneyball</a>\n'
+            '          </div>\n'
+            '        </div>\n'
+            '      </nav>\n',
+            VIEWER,
+        )
+        # The list is shut until the folder is pointed at, tabbed to or
+        # tapped, and drops under the folder, inside the panel.
+        menu = VIEWER[VIEWER.index("  .home-menu {\n"):]
+        menu = menu[:menu.index("  }\n")]
+        self.assertIn("position: absolute; top: calc(100% + 3px); left: 0;", menu)
+        self.assertIn("display: none;", menu)
+        self.assertIn("max-width: 100cqw;", menu)
+        self.assertIn(
+            "  .home-folder:hover > .home-menu,\n"
+            "  .home-folder:focus-within > .home-menu,\n"
+            "  .home-folder.is-open > .home-menu { display: grid; }\n",
+            VIEWER,
+        )
+        # The sections under the masthead lie over it, so it is lifted
+        # over them while the list is down.
+        self.assertIn("  #side > .side-scroll { position: relative; z-index: 4; }\n", VIEWER)
+        self.assertIn("  #side > #map-utility-panel { z-index: 5; }\n", VIEWER)
+        self.assertIn("  .side-head:has(.home-folder:hover, .home-folder:focus-within, .home-folder.is-open) { z-index: 6; }\n", VIEWER)
+        # The folder has a row of its own two by two, and a caret.
+        self.assertIn("  .head-links > #playlink, .head-links > #civ6link, .head-links > .home-folder { grid-column: 1 / -1; }\n", VIEWER)
+        self.assertIn('  #gameslink::after { content: "\\25BE"; }\n', VIEWER)
+        # Touch: the first tap opens, a tap elsewhere closes; a pointer that
+        # can hover is left to follow the link.
+        script = VIEWER[VIEWER.index("<script data-home-folder>"):]
+        script = script[:script.index("</script>")]
+        self.assertEqual(VIEWER.count("<script data-home-folder>"), 1)
+        self.assertLess(VIEWER.index('<div class="home-folder" id="gamesfolder">'), VIEWER.index("<script data-home-folder>"))
+        self.assertIn('const folder = document.getElementById("gamesfolder");', script)
+        self.assertIn('matchMedia("(hover: hover)").matches', script)
+        self.assertIn('event.preventDefault();\n          folder.classList.add("is-open");', script)
+        self.assertIn('if (!folder.contains(event.target)) folder.classList.remove("is-open");', script)
+
+    def test_minigames_keeps_the_black_and_is_ringed_with_its_game(self):
+        # Like AI Debugger, the folder wears the list's own rule, the
+        # simulator's panel inside its line: no rule recolours it.
+        rules = [chunk.rpartition("{") for chunk in VIEWER.split("}")]
+        coloured = [
+            selector for selector, _, body in rules
+            if "#gameslink" in selector
+            and ("background" in body or "color:" in body.replace("border-color:", ""))
+        ]
+        self.assertEqual(coloured, [], coloured)
+        # A game on screen rings its folder as well as itself, as a page of
+        # Charts/ rings Charts/ on the pages.
+        self.assertIn(
+            "  html.seat-known:is(.strange, .tomorrow, .moneyball) body:not(.watching-sim) #gameslink "
+            "{ border-color: #fff; box-shadow: inset 0 0 0 1px #fff; }\n",
+            VIEWER,
+        )
 
     def test_doctor_strange_is_in_his_colours(self):
         # The same colours as on the pages, by name; the gold of the page on
@@ -385,7 +519,10 @@ class Simulator(unittest.TestCase):
         bug = bug[:bug.index("  }\n")]
         self.assertIn('content: ""; width: 1.6em; height: 1.6em;', bug)
         self.assertIn(BUG_GREEN, bug)
-        self.assertRegex(VIEWER, r'<a class="home-link" id="playlink" [^>]*>CIVVIS AI Debugger</a>')
+        # "AI Debugger" again since 2026-11-28 (operator: "change civvis ai
+        # debugger to AI Debugger"); CIVVIS AI Debugger from 2026-11-26.
+        self.assertRegex(VIEWER, r'<a class="home-link" id="playlink" [^>]*>AI Debugger</a>')
+        self.assertNotIn("CIVVIS AI Debugger", VIEWER)
 
     def test_the_page_on_screen_is_ringed_in_white(self):
         # Whichever of its four pages this is keeps its own colour and is

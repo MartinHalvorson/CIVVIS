@@ -321,7 +321,9 @@ those wars should rise from 0.61 towards the overall 1.73.
   the repository change reaches the seat only once that override does the
   same.
 - **The operator's action**, one of:
-  - replace `city-campaign-2` with `city-campaign-3` in the host's override;
+  - replace `city-campaign-2` with `city-campaign-3` in the host's override
+    (since 2026-11-28 the host's list is cut and differs by lane, so read a
+    recent summary's `forced` before changing it);
   - better, for a verdict, write `city-campaign-3` to
     `~/.civvis-live-screen-gene` when the current screen
     (`religion-seat-takes-the-faith-beliefs`) ends, so that each game is

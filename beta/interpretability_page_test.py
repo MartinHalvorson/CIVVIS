@@ -403,12 +403,18 @@ class TheSiteList(unittest.TestCase):
                 ("site-link sub-link", "../civvis-performance/", "CIVVIS Performance"),
                 ("site-link sub-link", "../unreviewed-gen-ai-charts/", "Unreviewed Gen AI Charts"),
                 ("site-link sub-link", "../project-chronology/", "Project Chronology"),
-                ("site-link", "../../moneyball", "CIVVIS: Moneyball"),
-                ("site-link", "../../doctor-strange", "Doctor Strange's CIVVIS"),
-                ("site-link", "../../edge-of-tomorrow", "CIVVIS: Edge of Tomorrow"),
                 ("site-link", "../../", "CIVVIS"),
-                ("site-link", "../../debugger", "CIVVIS AI Debugger"),
+                ("site-link", "../../debugger", "AI Debugger"),
                 ("site-link", "https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/", "Civ 6"),
+                # The folder of the three games ends the list (operator
+                # 2026-11-28: "move our minigames into a new folder:
+                # minigames/ that can sit below civ 6 in the list. the order
+                # in the minigames should be edge ..., doc...., moneyball...")
+                # and opens the first of them.
+                ("site-link", "../../edge-of-tomorrow", "Minigames/"),
+                ("site-link sub-link", "../../edge-of-tomorrow", "CIVVIS: Edge of Tomorrow"),
+                ("site-link sub-link", "../../doctor-strange", "Doctor Strange's CIVVIS"),
+                ("site-link sub-link", "../../moneyball", "CIVVIS: Moneyball"),
             ],
         )
         self.assertEqual(nav.count('aria-current="page"'), 1)

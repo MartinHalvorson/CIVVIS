@@ -1,0 +1,395 @@
+use super::*;
+use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
+use crate::game::HostResearchQuote;
+
+/// The fixed technologies a late Science seat has not researched in these
+/// boards: the three roads behind Nuclear Fusion and Robotics, and the two
+/// Information-era technologies that open nothing.
+const LATE: [&str; 10] = [
+    "advanced_ballistics",
+    "combined_arms",
+    "nuclear_fission",
+    "lasers",
+    "nuclear_fusion",
+    "computers",
+    "guidance_systems",
+    "robotics",
+    "stealth_technology",
+    "telecommunications",
+];
+
+/// A Science seat past its Moon Landing that knows every fixed technology
+/// but `LATE`, and `future` of the randomized ones.
+fn seat(future: &[&str]) -> (Game, AdvancedAi, StrategicPlan) {
+    seat_on(21, future)
+}
+
+/// `seat` on the future tree the simulator draws for `seed`.
+fn seat_on(seed: u64, future: &[&str]) -> (Game, AdvancedAi, StrategicPlan) {
+    let mut g = Game::new(2, 24, 16, seed, 250, 0);
+    g.turn = 163;
+    g.world_era = 7;
+    g.players[0].techs = g
+        .rules
+        .techs
+        .iter()
+        .filter(|(name, spec)| {
+            if spec.random_prereqs {
+                future.contains(&name.as_str())
+            } else {
+                !LATE.contains(&name.as_str())
+            }
+        })
+        .map(|(name, _)| *name)
+        .collect();
+    g.players[0].research = None;
+    g.players[0]
+        .science_projects
+        .insert("launch_moon_landing".into());
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_hidden_goal_opens_the_future_tree();
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 1,
+        assessed_turn: 163,
+        rush: false,
+    };
+    (g, ai, plan)
+}
+
+/// What the mod exports: every fixed technology with its own prerequisites,
+/// the `revealed` future ones with theirs, and whether each can be researched.
+fn show(g: &mut Game, revealed: &[(&str, &[&str])]) {
+    if let Err(error) = g.set_host_research_prerequisites(BTreeMap::new()) {
+        panic!("{error}");
+    }
+    let mut tree: BTreeMap<Name, Vec<Name>> = g
+        .rules
+        .techs
+        .iter()
+        .filter(|(_, spec)| !spec.random_prereqs)
+        .map(|(name, spec)| (*name, spec.requires.clone()))
+        .collect();
+    for (node, parents) in revealed {
+        tree.insert(
+            Name::new(node),
+            parents.iter().map(|parent| Name::new(parent)).collect(),
+        );
+    }
+    g.set_host_research_prerequisites(tree.clone()).unwrap();
+    let known = g.players[0].techs.clone();
+    let can = tree
+        .iter()
+        .map(|(node, parents)| {
+            (
+                *node,
+                !known.contains(node) && parents.iter().all(|parent| known.contains(parent)),
+            )
+        })
+        .collect();
+    g.host_research_eligibility = Arc::new(BTreeMap::from([(0, can)]));
+}
+
+fn step(
+    ai: &AdvancedAi,
+    g: &Game,
+    goal: &str,
+) -> Option<(String, String, HiddenGoalOpening, usize)> {
+    ai.hidden_goal_step(g, 0, goal).map(|found| {
+        (
+            found.step.to_string(),
+            found.target.to_string(),
+            found.opening,
+            found.techs,
+        )
+    })
+}
+
+#[test]
+fn hidden_goal_opens_the_future_tree_is_opt_in() {
+    opt_in_off_in_both_controllers("hidden-goal-opens-the-future-tree", |ai| {
+        ai.hidden_goal_opens_the_future_tree
+    });
+}
+
+#[test]
+fn the_gateways_are_the_last_fixed_column() {
+    let g = Game::new(2, 24, 16, 21, 250, 0);
+    let mut gateways: Vec<String> = AdvancedAi::future_tree_gateways(&g)
+        .into_iter()
+        .map(|tech| tech.to_string())
+        .collect();
+    gateways.sort();
+    assert_eq!(gateways, ["nanotechnology", "nuclear_fusion", "robotics"]);
+}
+
+/// civvis-t7-20261124T014442Z, turn 163: Smart Materials in hand, Advanced AI
+/// revealed behind it and researchable, Offworld Mission hidden behind
+/// Advanced AI. The seat researched five older technologies first.
+#[test]
+fn a_revealed_second_column_technology_goes_before_older_ones() {
+    // What the stock seat walks toward a hidden goal depends on the layout
+    // the simulator drew: take the first one that keeps the Fusion road
+    // behind Offworld Mission, as the live board's did.
+    let (mut g, ai, plan) = (21..60)
+        .map(|seed| {
+            let (mut g, ai, plan) = seat_on(seed, &["smart_materials"]);
+            show(
+                &mut g,
+                &[
+                    ("smart_materials", &["nanotechnology"]),
+                    ("advanced_ai", &["smart_materials"]),
+                ],
+            );
+            (g, ai, plan)
+        })
+        .find(|(g, ai, _)| ai.tech_leads_to(g, "advanced_ballistics", "offworld_mission"))
+        .expect("a drawn layout keeps an older technology behind Offworld Mission");
+    assert_eq!(
+        ai.science_endgame_research_goal(&g, 0),
+        Some("offworld_mission")
+    );
+    assert_eq!(
+        step(&ai, &g, "offworld_mission"),
+        Some((
+            "advanced_ai".into(),
+            "advanced_ai".into(),
+            HiddenGoalOpening::SecondColumn,
+            1
+        ))
+    );
+
+    let mut off = g.clone();
+    let mut stock = AdvancedAi::targeting(VictoryTarget::Science);
+    stock.disable_hidden_goal_opens_the_future_tree();
+    stock.advanced_research(&mut off, 0, &plan);
+    let chosen = off.players[0].research.clone().expect("research is chosen");
+    assert_ne!(chosen, "advanced_ai");
+    assert!(
+        !off.rules.techs[chosen.as_str()].random_prereqs,
+        "the stock seat walks an older technology: {chosen}"
+    );
+
+    ai.advanced_research(&mut g, 0, &plan);
+    assert_eq!(g.players[0].research.as_deref(), Some("advanced_ai"));
+}
+
+/// civvis-t7-20261125T095636Z, turn 154: Smart Materials in hand and nothing
+/// else of the future era shown. The road is to the nearest gateway, and
+/// Stealth Technology and Telecommunications are never on it.
+#[test]
+fn with_nothing_revealed_the_road_is_to_a_gateway_and_skips_dead_ends() {
+    let (mut g, ai, _) = seat(&["smart_materials"]);
+    show(&mut g, &[("smart_materials", &["nanotechnology"])]);
+    assert_eq!(
+        step(&ai, &g, "offworld_mission"),
+        Some((
+            "advanced_ballistics".into(),
+            "nuclear_fusion".into(),
+            HiddenGoalOpening::Gateway,
+            5
+        ))
+    );
+
+    let mut walked = Vec::new();
+    while let Some(found) = ai.hidden_goal_step(&g, 0, "offworld_mission") {
+        assert_eq!(found.opening, HiddenGoalOpening::Gateway);
+        walked.push(found.step.to_string());
+        g.players[0].techs.insert(found.step);
+        show(&mut g, &[("smart_materials", &["nanotechnology"])]);
+        assert!(walked.len() <= LATE.len());
+    }
+    assert_eq!(
+        walked,
+        [
+            "advanced_ballistics",
+            "combined_arms",
+            "nuclear_fission",
+            "lasers",
+            "nuclear_fusion",
+            "computers",
+            "guidance_systems",
+            "robotics"
+        ]
+    );
+}
+
+/// 095636Z, turn 162: Nuclear Fusion shows two first-column technologies and
+/// a locked second-column one. The road is to the second column, through the
+/// one prerequisite it still needs.
+#[test]
+fn a_locked_second_column_technology_is_reached_through_its_prerequisite() {
+    let (mut g, ai, _) = seat(&["smart_materials"]);
+    for tech in [
+        "advanced_ballistics",
+        "combined_arms",
+        "nuclear_fission",
+        "lasers",
+        "nuclear_fusion",
+    ] {
+        g.players[0].techs.insert(Name::new(tech));
+    }
+    let revealed: [(&str, &[&str]); 4] = [
+        ("smart_materials", &["nanotechnology"]),
+        ("advanced_power_cells", &["nuclear_fusion"]),
+        ("predictive_systems", &["nuclear_fusion"]),
+        ("cybernetics", &["advanced_power_cells", "smart_materials"]),
+    ];
+    show(&mut g, &revealed);
+    assert_eq!(
+        step(&ai, &g, "offworld_mission"),
+        Some((
+            "advanced_power_cells".into(),
+            "cybernetics".into(),
+            HiddenGoalOpening::SecondColumn,
+            2
+        ))
+    );
+    // With the second column done, the cheaper of a first-column technology
+    // (one step) and the last gateway (three) goes next.
+    g.players[0].techs.extend([
+        crate::name!("advanced_power_cells"),
+        crate::name!("cybernetics"),
+    ]);
+    show(&mut g, &revealed);
+    assert_eq!(
+        step(&ai, &g, "offworld_mission"),
+        Some((
+            "predictive_systems".into(),
+            "predictive_systems".into(),
+            HiddenGoalOpening::FirstColumn,
+            1
+        ))
+    );
+}
+
+/// A hidden Smart Materials is shown by a first-column technology or by a
+/// gateway, never by a second-column one.
+#[test]
+fn a_hidden_launch_technology_is_not_sought_in_the_second_column() {
+    let (mut g, ai, plan) = seat(&["advanced_ai"]);
+    show(
+        &mut g,
+        &[
+            ("advanced_ai", &["nanotechnology"]),
+            ("seasteads", &["advanced_ai"]),
+        ],
+    );
+    assert_eq!(
+        ai.science_endgame_research_goal(&g, 0),
+        Some("smart_materials")
+    );
+    assert_eq!(
+        step(&ai, &g, "smart_materials"),
+        Some((
+            "advanced_ballistics".into(),
+            "nuclear_fusion".into(),
+            HiddenGoalOpening::Gateway,
+            5
+        ))
+    );
+    ai.advanced_research(&mut g, 0, &plan);
+    assert_eq!(
+        g.players[0].research.as_deref(),
+        Some("advanced_ballistics")
+    );
+
+    // A revealed first-column technology is one step; the gateway is five.
+    let (mut g, ai, _) = seat(&[]);
+    show(&mut g, &[("predictive_systems", &["nanotechnology"])]);
+    assert_eq!(
+        step(&ai, &g, "smart_materials"),
+        Some((
+            "predictive_systems".into(),
+            "predictive_systems".into(),
+            HiddenGoalOpening::FirstColumn,
+            1
+        ))
+    );
+}
+
+/// The host's remaining cost orders the roads, so a boost in hand counts.
+#[test]
+fn the_cheaper_road_by_the_hosts_quote_wins() {
+    let (mut g, ai, _) = seat(&[]);
+    show(
+        &mut g,
+        &[
+            ("advanced_ai", &["nanotechnology"]),
+            ("predictive_systems", &["nanotechnology"]),
+        ],
+    );
+    let quote = |progress: f64| HostResearchQuote {
+        cost: Some(1320.0),
+        progress: Some(progress),
+    };
+    g.host_research_quotes = Arc::new(BTreeMap::from([(
+        0,
+        BTreeMap::from([
+            (crate::name!("advanced_ai"), quote(0.0)),
+            (crate::name!("predictive_systems"), quote(528.0)),
+        ]),
+    )]));
+    assert_eq!(
+        step(&ai, &g, "smart_materials").map(|found| found.0),
+        Some("predictive_systems".into())
+    );
+    g.host_research_quotes = Arc::new(BTreeMap::from([(
+        0,
+        BTreeMap::from([
+            (crate::name!("advanced_ai"), quote(528.0)),
+            (crate::name!("predictive_systems"), quote(0.0)),
+        ]),
+    )]));
+    assert_eq!(
+        step(&ai, &g, "smart_materials").map(|found| found.0),
+        Some("advanced_ai".into())
+    );
+}
+
+#[test]
+fn off_revealed_simulated_and_unanswered_boards_keep_the_stock_walk() {
+    let revealed: [(&str, &[&str]); 2] = [
+        ("smart_materials", &["nanotechnology"]),
+        ("advanced_ai", &["smart_materials"]),
+    ];
+    // Off.
+    let (mut g, mut ai, _) = seat(&["smart_materials"]);
+    show(&mut g, &revealed);
+    ai.disable_hidden_goal_opens_the_future_tree();
+    assert_eq!(ai.hidden_goal_step(&g, 0, "offworld_mission"), None);
+
+    // The goal is on the tree: its real prerequisites are walked.
+    let (mut g, ai, plan) = seat(&["smart_materials"]);
+    show(
+        &mut g,
+        &[
+            ("smart_materials", &["nanotechnology"]),
+            ("advanced_ai", &["smart_materials"]),
+            ("offworld_mission", &["advanced_ai"]),
+        ],
+    );
+    assert_eq!(ai.hidden_goal_step(&g, 0, "offworld_mission"), None);
+    ai.advanced_research(&mut g, 0, &plan);
+    assert_eq!(g.players[0].research.as_deref(), Some("advanced_ai"));
+
+    // A simulated game: no host tree, the drawn layout is the real one.
+    let (g, ai, _) = seat(&["smart_materials"]);
+    assert_eq!(ai.hidden_goal_step(&g, 0, "offworld_mission"), None);
+
+    // A host that did not say what can be researched.
+    let (mut g, ai, _) = seat(&["smart_materials"]);
+    show(&mut g, &revealed);
+    g.host_research_eligibility = Arc::new(BTreeMap::new());
+    assert_eq!(ai.hidden_goal_step(&g, 0, "offworld_mission"), None);
+
+    // Any other goal, and a goal already known.
+    let (mut g, ai, _) = seat(&["smart_materials"]);
+    show(&mut g, &revealed);
+    assert_eq!(ai.hidden_goal_step(&g, 0, "nuclear_fusion"), None);
+    assert_eq!(ai.hidden_goal_step(&g, 0, "seasteads"), None);
+    assert_eq!(ai.hidden_goal_step(&g, 0, "smart_materials"), None);
+}

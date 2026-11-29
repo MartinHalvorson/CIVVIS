@@ -1448,6 +1448,29 @@ for (const button of document.querySelectorAll("#preset-games [data-preset-playe
 document.getElementById("mapseed-replay").onclick = replayShownWorldSeed;
 document.getElementById("newgame-options").addEventListener("change", stageSelectedSimulationSettings);
 
+// ---- A finished move is let go of, drawn or not
+//
+// A unit's move (`anim.moves`) was let go of on the flat board only when the
+// board drew the unit that made it (`drawScene`). The move of a unit that
+// then died, or walked out of sight, stayed for the rest of the world, and
+// while one stayed the map counted itself as moving (`animTick`) and drew
+// itself again as often as it could, for ever. By the end of a game hundreds
+// had piled up, so every map at rest drew itself about twenty times a second
+// for nothing, and every drawing (about 2,000 saves, 1,400 paths and 13,000
+// fills and strokes on a late-game board) left Blink's heap garbage it
+// collects late:
+// Doctor Strange's two boxes took a tab on the 8 GB budget from 1.6 GB to
+// 2.1-2.2 GB within a minute of the end of a game (measured 2026-11-28, PR
+// #6117). The globe already lets every effect go by its time, drawn or not
+// (`retirePlanetEffects`); this is the same for the flat board's moves.
+{
+  const tick = animTick;
+  animTick = function (now) {
+    for (const [id, move] of anim.moves) if (now - move.t0 >= move.dur) anim.moves.delete(id);
+    return tick(now);
+  };
+}
+
 // ── deferred cross-file init ─────────────────────────────────────────────────
 // app.js loads before this file, so its load-time init cannot call anything
 // defined here (readSetting, initAdvancedSettings, …) — the first such call

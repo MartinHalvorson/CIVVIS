@@ -2314,8 +2314,16 @@ fn viewer_marks_the_selected_revision_and_its_compact_ages_above_the_minimap() {
 /// `?mode=tomorrow`.
 /// CIVVIS: Moneyball (2026-11-27, operator: "add CIVVIS: Moneyball. This is
 /// a minigame where a user only looks at the stats and tries to play the best
-/// game") stands right below Charts/ since 2026-11-28 ("please place
-/// moneyball right below charts").
+/// game") stood right below Charts/ from 2026-11-28 ("please place
+/// moneyball right below charts"), until later that day the three games
+/// (Edge of Tomorrow, Doctor Strange's and Moneyball) went into a folder
+/// that ends the list (operator: "move our minigames into a new folder:
+/// minigames/ that can sit below civ 6 in the list. the order in the
+/// minigames should be edge ..., doc...., moneyball..."): Minigames/ drops
+/// them down in that order and opens the first of them itself, and each
+/// keeps the address it had. The same day AI Debugger, named CIVVIS AI
+/// Debugger since 2026-11-26, took its shorter name back (operator: "change
+/// civvis ai debugger to AI Debugger").
 #[test]
 fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     assert!(EMBEDDED_INDEX.contains(concat!(
@@ -2323,20 +2331,50 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "        <a class=\"home-link\" id=\"homelink\" href=\"/home\" target=\"_top\">Home</a>\n",
         "        <a class=\"home-link\" id=\"tourlink\" href=\"/tournaments\" target=\"_top\">Tournaments</a>\n",
         "        <a class=\"home-link\" id=\"chartslink\" href=\"/charts/ai-insights\" target=\"_top\">Charts/</a>\n",
-        "        <a class=\"home-link\" id=\"moneyballlink\" href=\"moneyball\" target=\"_top\">CIVVIS: Moneyball</a>\n",
-        "        <a class=\"home-link\" id=\"strangelink\" href=\"doctor-strange\" target=\"_top\">Doctor Strange's CIVVIS</a>\n",
-        "        <a class=\"home-link\" id=\"tomorrowlink\" href=\"edge-of-tomorrow\" target=\"_top\">CIVVIS: Edge of Tomorrow</a>\n",
         "        <a class=\"home-link\" id=\"watchlink\" href=\"./\" target=\"_top\">CIVVIS</a>\n",
-        "        <a class=\"home-link\" id=\"playlink\" href=\"debugger\" target=\"_top\">CIVVIS AI Debugger</a>\n",
+        "        <a class=\"home-link\" id=\"playlink\" href=\"debugger\" target=\"_top\">AI Debugger</a>\n",
         "        <a class=\"home-link\" id=\"civ6link\" ",
         "href=\"https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/\" ",
         "target=\"_blank\" rel=\"noopener\" title=\"Buy Civilization VI on Steam\">Civ 6</a>\n",
+        "        <div class=\"home-folder\" id=\"gamesfolder\">\n",
+        "          <a class=\"home-link\" id=\"gameslink\" href=\"edge-of-tomorrow\" target=\"_top\" ",
+        "title=\"Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.\">Minigames/</a>\n",
+        "          <div class=\"home-menu\">\n",
+        "            <a class=\"home-link\" id=\"tomorrowlink\" href=\"edge-of-tomorrow\" target=\"_top\">CIVVIS: Edge of Tomorrow</a>\n",
+        "            <a class=\"home-link\" id=\"strangelink\" href=\"doctor-strange\" target=\"_top\">Doctor Strange's CIVVIS</a>\n",
+        "            <a class=\"home-link\" id=\"moneyballlink\" href=\"moneyball\" target=\"_top\">CIVVIS: Moneyball</a>\n",
+        "          </div>\n",
+        "        </div>\n",
         "      </nav>",
     )));
+    // The games' list is shut until the folder is pointed at, tabbed to or,
+    // on a touch screen, tapped (the script after the list), and the
+    // masthead is lifted over the sections under it, which otherwise lie
+    // over it, for as long as the list is down.
+    assert!(EMBEDDED_INDEX.contains(concat!(
+        "  .home-folder:hover > .home-menu,\n",
+        "  .home-folder:focus-within > .home-menu,\n",
+        "  .home-folder.is-open > .home-menu { display: grid; }\n",
+        "  .side-head:has(.home-folder:hover, .home-folder:focus-within, .home-folder.is-open) { z-index: 6; }\n",
+    )));
+    assert!(EMBEDDED_INDEX.contains("  #side > .side-scroll { position: relative; z-index: 4; }\n"));
+    assert!(EMBEDDED_INDEX.contains("  #side > #map-utility-panel { z-index: 5; }\n"));
+    assert!(EMBEDDED_INDEX.contains(concat!(
+        "      <script data-home-folder>\n",
+        "      // Minigames/ on a touch screen, where nothing points at it: the first\n",
+    )));
+    assert!(EMBEDDED_INDEX.contains("const folder = document.getElementById(\"gamesfolder\");"));
+    // A game on screen rings its folder as well as itself.
+    assert!(EMBEDDED_INDEX.contains(concat!(
+        "  html.seat-known:is(.strange, .tomorrow, .moneyball) body:not(.watching-sim) #gameslink ",
+        "{ border-color: #fff; box-shadow: inset 0 0 0 1px #fff; }\n",
+    )));
+    assert!(!EMBEDDED_INDEX.contains("CIVVIS AI Debugger"));
     // Wizard Chess stood last in the list, at /wizard-chess, from 2026-11-23
     // and was set aside on 2026-11-24 (operator: "lets set aside wizard
     // chess right now. please remove from civvis.ai"). The list ends at
-    // Civ 6, and nothing of its link or its name is left in the viewer.
+    // Minigames/ and its three games, and nothing of Wizard Chess's link or
+    // its name is left in the viewer.
     for gone in [
         "chesslink",
         "wizard-chess",
@@ -2664,11 +2702,12 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "  .head-links > #tourlink { grid-column: span 6; }\n",
         "  .head-links > #chartslink, .head-links > #watchlink { grid-column: 1 / -1; }\n",
     )));
-    // Doctor Strange's Civ 6 is the one name longer than half a row and has
-    // a row of its own, AI Debugger and Civ 6 keep theirs, and Edge of
-    // Tomorrow has one between those two.
+    // AI Debugger and Civ 6 keep the rows of their own they had beside
+    // Doctor Strange's CIVVIS, the one name longer than half a row, and the
+    // folder the three games went into on 2026-11-28, Minigames/, has a row
+    // of its own after them.
     assert!(EMBEDDED_INDEX.contains(
-        "  .head-links > #playlink, .head-links > #strangelink, .head-links > #tomorrowlink, .head-links > #moneyballlink, .head-links > #civ6link { grid-column: 1 / -1; }\n"
+        "  .head-links > #playlink, .head-links > #civ6link, .head-links > .home-folder { grid-column: 1 / -1; }\n"
     ));
     for gone in [
         ".head-links > :last-child:nth-child(odd)",
@@ -2895,21 +2934,36 @@ fn the_home_page_lists_the_sites_with_itself_ringed() {
             "simulator performance, new features.\">Project Chronology</a>\n",
             "        </div>\n",
             "      </div>\n",
-            "      <a class=\"site-link\" href=\"../moneyball\" ",
-            "title=\"Only the numbers: pick a player strategy by its stats, ten turns at a time, and try to play the best game.\">CIVVIS: Moneyball</a>\n",
-            "      <a class=\"site-link\" href=\"../doctor-strange\" ",
-            "title=\"One world, two timelines: the same game played two ways, side by side, on a timeline that branches.\">Doctor Strange's CIVVIS</a>\n",
-            "      <a class=\"site-link\" href=\"../edge-of-tomorrow\" ",
-            "title=\"You play one civilization, with a jump back: the world returns to the turn you woke on, as it stood.\">CIVVIS: Edge of Tomorrow</a>\n",
             "      <a class=\"site-link\" href=\"../\" ",
             "title=\"Every civilization is played by a CIVVIS AI agent.\">CIVVIS</a>\n",
             "      <a class=\"site-link\" href=\"../debugger\" ",
-            "title=\"You play one civilization. CIVVIS AI agents play the rest.\">CIVVIS AI Debugger</a>\n",
+            "title=\"You play one civilization. CIVVIS AI agents play the rest.\">AI Debugger</a>\n",
             "      <a class=\"site-link\" ",
             "href=\"https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/\" ",
             "target=\"_blank\" rel=\"noopener\" title=\"Buy Civilization VI on Steam\">Civ 6</a>\n",
+            // The three games, in a folder that ends the row and drops them
+            // down (operator, 2026-11-28: "move our minigames into a new
+            // folder: minigames/ that can sit below civ 6 in the list. the
+            // order in the minigames should be edge ..., doc....,
+            // moneyball..."). Minigames/ opens the first of them.
+            "      <div class=\"site-folder game-folder\">\n",
+            "        <a class=\"site-link\" href=\"../edge-of-tomorrow\" ",
+            "title=\"Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.\">Minigames/</a>\n",
+            "        <div class=\"site-menu\">\n",
+            "          <a class=\"site-link sub-link\" href=\"../edge-of-tomorrow\" ",
+            "title=\"You play one civilization, with a jump back: the world returns to the turn you woke on, as it stood.\">CIVVIS: Edge of Tomorrow</a>\n",
+            "          <a class=\"site-link sub-link\" href=\"../doctor-strange\" ",
+            "title=\"One world, two timelines: the same game played two ways, side by side, on a timeline that branches.\">Doctor Strange's CIVVIS</a>\n",
+            "          <a class=\"site-link sub-link\" href=\"../moneyball\" ",
+            "title=\"Only the numbers: pick a player strategy by its stats, ten turns at a time, and try to play the best game.\">CIVVIS: Moneyball</a>\n",
+            "        </div>\n",
+            "      </div>\n",
             "    </nav>\n",
         ),
+        // The folder's own link does not wear the colours of the game it
+        // opens: a rule after the games', of the same weight, gives it the
+        // simulator's black.
+        "  .game-folder > .site-link { background: #050607; color: #c9cecb; box-shadow: inset 0 0 0 1px #30363a; }\n",
         concat!(
             "    </script>\n    <div class=\"site-brand\">\n      <div class=\"site-lockup\">\n",
             "        <h1 class=\"site-title\">CIVVIS<span>.ai</span></h1>",
@@ -13938,11 +13992,15 @@ fn the_camera_centres_in_the_ground_the_live_controls_leave_open() {
 /// the most free height left was the strip above the victory band — the
 /// masthead itself, which was not among the obstacles. It is now, and a
 /// grip scale no spot can hold a few lines of is shown at the largest scale
-/// that fits, keeping the viewer's own choice for a roomier window.
+/// that fits, keeping the viewer's own choice for a roomier window. Nor do
+/// they stand on a played seat's action panel (End turn at its foot) or its
+/// unit bar: Edge of Tomorrow shows the research box beside both since it is
+/// played by hand again (operator 2026-11-29: "edge of tomorrow - player is
+/// not able to manually move units or any manual moves").
 #[test]
 fn the_live_controls_keep_off_the_masthead_at_any_grip_scale() {
     for piece in [
-        "\"#maparea .minimap-frame, #victoryhud, #playerhud, #zoomctl-main, #skynav\")]",
+        "\"#maparea .minimap-frame, #victoryhud, #playerhud, #zoomctl-main, #skynav, #actionpanel, #ubar\")]",
         "const LIVE_TRACKER_MIN_HEIGHT = 60;",
         "while (!placeLiveControls(box) && scale > LIVE_TRACKER_SCALE_MIN) {",
         "fits = Number.isFinite(room) && room - rest >= (tracking ? LIVE_TRACKER_MIN_HEIGHT : 0);",
