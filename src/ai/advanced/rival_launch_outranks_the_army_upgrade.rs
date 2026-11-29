@@ -52,7 +52,7 @@ impl AdvancedAi {
             || self.space_race_excluded()
             || !g.victory_conditions.science
             || self.raced_target() != Some(VictoryTarget::Science)
-            || !g.rules.techs.contains_key(&rocketry)
+            || !g.rules.techs.contains_key(rocketry)
             || g.players[pid].techs.contains(&rocketry)
         {
             return None;
