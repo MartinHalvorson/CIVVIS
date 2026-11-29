@@ -701,6 +701,10 @@ impl AdvancedAi {
         /// landed launch puts Rocketry ahead of the wartime modernization
         /// chain; see `advanced/rival_launch_outranks_the_army_upgrade.rs`.
         rival_launch_outranks_the_army_upgrade => enable_rival_launch_outranks_the_army_upgrade, disable_rival_launch_outranks_the_army_upgrade;
+        /// Opt-in gene `raided-city-builds-its-walls`: an unwalled city that
+        /// barbarians have struck starts its Walls; see
+        /// `advanced/raided_city_builds_its_walls.rs`.
+        raided_city_builds_its_walls => enable_raided_city_builds_its_walls, disable_raided_city_builds_its_walls;
         // ---- append: s-s --------------------------------------------
         /// Opt-in gene `siege-goes-on-the-forecast`: the siege train goes,
         /// holds and stands down on the capture forecast, and Siege rows rank

@@ -9936,6 +9936,13 @@ pub struct AdvancedAi {
     /// ahead of the wartime modernization chain. See
     /// `advanced/rival_launch_outranks_the_army_upgrade.rs`. Off by default.
     rival_launch_outranks_the_army_upgrade: bool,
+    /// `raided-city-builds-its-walls`: an unwalled city that barbarians have
+    /// struck starts its Walls. See `advanced/raided_city_builds_its_walls.rs`.
+    /// Off by default.
+    raided_city_builds_its_walls: bool,
+    /// `raided-city-builds-its-walls`: last turn barbarians struck our
+    /// unwalled city, by city tile.
+    raided_city_strikes: BTreeMap<Pos, u32>,
     // ---- append: s-s ------------------------------------------------
     /// `score-seat-raises-wonders`: a Score seat keeps a wonder going in its
     /// capital from turn 40 (Online) and in a second city from turn 90, as a
@@ -11897,6 +11904,8 @@ mod live_gp_commitment;
 /// unescorted Settlers and Builders, unpillaged tiles — taken by movement
 /// and closed by peace. See `advanced/opportunistic_war.rs`.
 mod opportunistic_war;
+/// `raided-city-builds-its-walls`: see `advanced/raided_city_builds_its_walls.rs`.
+mod raided_city_builds_its_walls;
 /// `religion-core-ends-expansion`: see `advanced/religion_core_ends_expansion.rs`.
 mod religion_core_ends_expansion;
 /// The religion lane: the Prophet race, what a founder builds, and Faith
@@ -13904,6 +13913,9 @@ impl AdvancedAi {
         // `walls-for-the-war-front`: the enemy's soldiers near our unwalled
         // cities, from the same frame. No-op with the gene off.
         self.remember_war_front_sightings(g, pid);
+        // `raided-city-builds-its-walls`: barbarian strikes on our unwalled
+        // cities, from the same frame. No-op with the gene off.
+        self.remember_raided_cities(g, pid);
         // `surprise-watch-holds-its-ratio`: see `advanced/surprise_watch_latch.rs`.
         self.remember_surprise_watch_latches(g, pid);
         if !self.live_formationless_settler_shadow || self.turn_start_hostiles_turn == Some(g.turn)
@@ -28679,6 +28691,9 @@ impl AdvancedAi {
         self.claim_frontier_walls_before_the_surprise(g, pid);
         // `walls-for-the-war-front`: see `advanced/walls_for_the_war_front.rs`.
         self.claim_walls_for_the_war_front(g, pid);
+        // `raided-city-builds-its-walls`: see
+        // `advanced/raided_city_builds_its_walls.rs`.
+        self.claim_raided_city_walls(g, pid);
         // Make the declaration response the final authority over queues this
         // turn. Earlier governors can continue to express their peaceful
         // plan; switching banks that progress and this bounded pass reclaims
