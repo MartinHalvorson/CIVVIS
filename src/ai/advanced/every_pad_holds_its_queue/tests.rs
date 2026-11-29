@@ -101,7 +101,8 @@ fn board_with(pad_stands: bool) -> (Game, u32, u32, Item, Item) {
         },
     )
     .expect("the Builder borrows the queue");
-    production(&mut game, placing, 200.0);
+    // Enough that the pad is a few turns' work whatever the district costs.
+    production(&mut game, placing, 5_000.0);
     assert_eq!(AdvancedAi::city_has_spaceport(&game, standing), pad_stands);
     if pad_stands {
         assert_eq!(
@@ -197,7 +198,7 @@ fn the_first_pad_is_not_started_here() {
 fn a_later_pad_too_slow_to_matter_is_left_alone() {
     let (mut game, _, placing, pad, builder) = board();
     let ai = racer();
-    production(&mut game, placing, -1_000.0);
+    production(&mut game, placing, -10_000.0);
     assert!(AdvancedAi::science_project_build_turns(&game, 0, placing, &pad) > LATER_PAD_MAX_TURNS);
     assert!(ai.every_pad_holds(&game, 0).is_empty());
     assert!(!ai.launch_pad_holds_city(&game, 0, placing));
