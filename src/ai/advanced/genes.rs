@@ -6379,6 +6379,16 @@ pub const GENES: &[Gene] = &[
     // `advanced/opening_escort_stays_with_the_settler.rs`.
     Gene { tag: "opening-escort-stays-with-the-settler", field: "opening_escort_stays_with_the_settler", kind: Kind::OptIn, enable: AdvancedAi::enable_opening_escort_stays_with_the_settler, disable: AdvancedAi::disable_opening_escort_stays_with_the_settler },
     // ---- append: p-r ------------------------------------------------
+    // Hotseat records 2026-11-28 (283 CIVVIS seat-games): 32 Gold purchases
+    // were sent from a later frame whose board still showed the Gold from
+    // before an earlier frame's purchase (19 failed `plot_not_owned`, 19 of
+    // the 20 there were; 8 re-bought the same plot), and 45 FOUND_CITYs were
+    // sent again after the first had been placed (35 refused, each on the
+    // new city's own site, which then enters `blocked_city_sites`). The live
+    // bridge buys from a board that shows the last purchase paid and sends a
+    // Settler's FOUND at a site once a turn. Opt-in; see
+    // `src/bin/civvis_orders/purchases_and_founds_once_a_turn.rs`.
+    Gene { tag: "purchases-and-founds-go-once-a-turn", field: "purchases_and_founds_go_once_a_turn", kind: Kind::OptIn, enable: AdvancedAi::enable_purchases_and_founds_go_once_a_turn, disable: AdvancedAi::disable_purchases_and_founds_go_once_a_turn },
     // `racer-seat-statue-civic-first`: Civil Engineering first for a Science,
     // Culture or Religious seat that reaches for the Statue of Liberty, as
     // `diplo-seat-statue-civic-first` does for a Diplomatic seat. Live Deity

@@ -22,6 +22,13 @@ stacked-soldiers-step-apart
 # A delegation, deal or Trader route refused in frame 0 was sent again in the next frame,
 # one more round trip inside the person's wait each time (for-gameplay.md G2; #6024).
 asks-go-once-a-turn
+# A later frame's board still showed the Gold an earlier frame's purchase spent: 32 plot
+# purchases were sent from such boards (19 failed plot_not_owned, 19 of the night's 20; 8
+# re-bought the same plot), and 45 FOUND_CITYs were sent again after the first was placed (35
+# refused on the new city's own site, which then stays in blocked_city_sites). Gold purchases
+# wait for a board that shows the last one paid; a Settler's FOUND at a site goes once a turn
+# (owner's duel duel-dev-20261129T0248Z p1 turns 2 and 13; #6131).
+purchases-and-founds-go-once-a-turn
 # A surprise war at even strength left the seat in its peacetime posture: a new Settler
 # sent toward the declarer with 77-85 Gold idle (holy, turn 16; #6035).
 fresh-war-holds-the-home
