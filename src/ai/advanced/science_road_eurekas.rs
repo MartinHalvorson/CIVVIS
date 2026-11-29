@@ -28,8 +28,8 @@
 //! 1. **Order.** On the Rocketry beeline (and the lane's Chemistry and
 //!    foundation goals on the road to it), a step whose Eureka is visibly
 //!    coming inside [`SCIENCE_ROAD_HORIZON`] standard turns
-//!    ([`AdvancedAi::science_road_eureka_eta`]) and would land on or after the
-//!    turn the step finishes waits; another step with nothing to wait for goes
+//!    ([`AdvancedAi::science_road_eureka_eta`]) and would land no more than a
+//!    turn before the step finishes ([`SCIENCE_ROAD_LANDING_MARGIN`]) waits; another step with nothing to wait for goes
 //!    first, in the beeline's own order. When every step waits, the one whose
 //!    trigger lands soonest goes first. "Visibly coming" is: the trigger civic
 //!    in progress, or open and about to be taken (part 2); the last of a
@@ -67,6 +67,14 @@ pub(super) const SCIENCE_ROAD_GOAL: &str = "rocketry";
 /// time The Enlightenment (360 Online Culture) takes at the seat's 35-55
 /// Culture a turn when it is taken next.
 pub(super) const SCIENCE_ROAD_HORIZON: u32 = 24;
+
+/// A Eureka landing on the turn its technology finishes is lost (the host
+/// completes the research first: civvis-t7-20261125T052420Z finished
+/// Scientific Theory and The Enlightenment both at t95), and the landing turn
+/// is read off our own estimates (the model's civic cost, the city yields), so
+/// a step waits for a Eureka read as landing up to this many turns before it
+/// would finish. Waiting one turn too many only reorders the road.
+pub(super) const SCIENCE_ROAD_LANDING_MARGIN: f64 = 1.0;
 
 /// An improvement count is waited for only this many short: Apprenticeship's
 /// third Mine stood 3 to 31 turns after the technology in 17 of 20 misses,
@@ -306,8 +314,9 @@ impl AdvancedAi {
             .and_then(|count| turns.get(count - 1).copied())
     }
 
-    /// Does `tech` wait: its Eureka lands inside the horizon, on or after the
-    /// turn it would finish if taken now? The landing turn and the trigger.
+    /// Does `tech` wait: its Eureka lands inside the horizon, no earlier than
+    /// [`SCIENCE_ROAD_LANDING_MARGIN`] turns before the turn it would finish
+    /// if taken now? The landing turn and the trigger.
     pub(super) fn science_road_waits(
         &self,
         g: &Game,
@@ -315,7 +324,8 @@ impl AdvancedAi {
         tech: &str,
     ) -> Option<(f64, String)> {
         let (eta, trigger) = self.science_road_eureka_eta(g, pid, tech)?;
-        (eta >= Self::science_road_finish_turns(g, pid, tech)).then_some((eta, trigger))
+        (eta + SCIENCE_ROAD_LANDING_MARGIN >= Self::science_road_finish_turns(g, pid, tech))
+            .then_some((eta, trigger))
     }
 
     /// Part 1: the technology to research instead of `pick` on the beeline
@@ -400,7 +410,7 @@ impl AdvancedAi {
         think!(self.journal(), Research, Decision,
             "Researching {} before {}", plain(&choice), plain(pick);
             "science-road-earns-its-eurekas: both lead to {}; {}'s Eureka ({}) lands in about \
-             {:.0} turns, on or after the turn it would finish; {} {}",
+             {:.0} turns, no more than a turn before it would finish if taken now; {} {}",
             plain(goal), plain(pick), trigger, pick_eta, plain(&choice), why);
         Some(choice)
     }
