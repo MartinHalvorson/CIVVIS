@@ -1579,6 +1579,38 @@ function healthFigureLegible(context, size) {
   };
 }
 
+// ---- A fitted map does not follow every pixel the standings move
+//
+// The fitted map area stands against the standings at the top, and the
+// standings' height moves with their contents: 223, 219, 213, 211, 213 px
+// over one exhibition world as rows and the turn plate refit. Every move
+// resized both map canvases (the 2D ink and the GPU globe), which clears and
+// reallocates them and repaints the whole map: a 70-100 ms task at a Retina
+// window's 1916x1058 backing store, and the globe jumping a few pixels,
+// about once every six seconds of a Max-speed game (measured 2026-11-28,
+// PR #6124). So within one world and one window size, the top edge follows
+// the standings down at once but not back up by a few pixels: a strip of up
+// to `MAP_AREA_TOP_SLACK` px of the dark page shows between them instead.
+// A new world, a resize, a hand-set area, or a bigger change fits afresh.
+// The camera composes against the standings' own box (`uncoveredMapBox`),
+// so where the world is framed does not move with this.
+const MAP_AREA_TOP_SLACK = 24;
+{
+  const wanted = wantedMapAreaInsets;
+  let held = null;
+  wantedMapAreaInsets = function () {
+    const insets = wanted();
+    if (!MAP_AREA.auto) { held = null; return insets; }
+    const {width, height} = mapAreaSize();
+    const world = state?.seed ?? null;
+    if (held && held.world === world && held.width === width && held.height === height &&
+        insets.top <= held.top && insets.top >= held.top - MAP_AREA_TOP_SLACK)
+      return {...insets, top:held.top};
+    held = {world, width, height, top:insets.top};
+    return insets;
+  };
+}
+
 // ── deferred cross-file init ─────────────────────────────────────────────────
 // app.js loads before this file, so its load-time init cannot call anything
 // defined here (readSetting, initAdvancedSettings, …) — the first such call
