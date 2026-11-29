@@ -497,24 +497,34 @@ do
 	assert(cover2.up)
 	ticks(handlers2, 2)
 	assert(not cover2.up)
-	-- Handed back with a turn-begin event, paused behind its hand-over, then started.
+	-- Handed back with a turn-begin event: no hand-over is built for it any
+	-- more (CivvisControlAutoClose.lua `CivvisHotseatScreen.onBuild`), so the
+	-- cover lifts on the begin itself (hotseat_returned_turn_test.lua).
 	local cover3, world3, did3, handlers3 = load(HOTSEAT())
 	world3.pid, world3.turn, world3.active[0] = 0, 18, true
 	handlers3.LocalPlayerTurnEnd()
 	handlers3.update(0.1)
 	assert(cover3.up)
-	world3.paused[0] = true
 	handlers3.LocalPlayerTurnBegin()
-	assert(cover3.up, "covered over the hand-over that came back")
-	world3.paused[0] = false
-	handlers3.update(0.1)
-	assert(not cover3.up and last(did3, "hotseat_cover"):find('"reason":"person_turn"', 1, true),
-		"a turn begun again is theirs at once")
+	assert(not cover3.up and last(did3, "hotseat_cover"):find('"reason":"person_returned"', 1, true),
+		"a turn handed back is theirs at once")
 	-- A new end of turn starts the count afresh.
 	world3.active[0] = true
 	handlers3.LocalPlayerTurnEnd()
 	for _ = 1, 30 do handlers3.update(0.1) end
 	assert(cover3.up)
+	-- The old reaction (`HotseatReturnedTurn` "legacy", crash check games only):
+	-- covered over the hand-over that came back, lifted once it is started.
+	local cover4, world4, did4, handlers4 = load(HOTSEAT({ HotseatReturnedTurn = "legacy" }))
+	world4.pid, world4.turn, world4.active[0] = 0, 18, true
+	handlers4.LocalPlayerTurnEnd()
+	handlers4.update(0.1)
+	world4.paused[0] = true
+	handlers4.LocalPlayerTurnBegin()
+	assert(cover4.up, "legacy: covered over the hand-over that came back")
+	world4.paused[0] = false
+	handlers4.update(0.1)
+	assert(not cover4.up and last(did4, "hotseat_cover"):find('"reason":"person_turn"', 1, true))
 end
 
 -- 6. The end of the game, and a quit, are never covered. ---------------------
@@ -1321,6 +1331,76 @@ do
 	assert(cover.tailTimes[2][1] == 1 and #cover.tailTimes[0] == 1)
 	assert(#cover.lineups[0] == 1 and cover.lineups[0][1] == 1 and cover.lineups[2][1] == 3)
 	assert(cover.seatTimes[1][1] == 9 and cover.seatTimes[3][1] == 4)
+end
+
+-- 9b. A seat that runs far over says so (`CivvisHotseatCover.slow`): from
+-- 10 s and twice its usual turn, "N of M, taking longer than usual", not a
+-- held count; the bar keeps its rule; the count is back with the next seat;
+-- the lift record names the seat. confirm-deals-1210Z seat 1 turn 14 played
+-- 64.4 s under "1 of 5, about 4 s" (its lift record: `said` 4.2 as seat 1 began).
+do
+	local cover, world, did, handlers = load(HOTSEAT({ HotseatCoverTimer = true }))
+	local usual = { { 1, 0.1, 2 }, { 2, 0.1, 2 } }
+	for turn = 1, 3 do wait(world, handlers, turn, usual, 1.2, nil) end
+	local previous = 0
+	local function watch()
+		assert(did.bar.width >= previous, "never backwards: " .. previous .. " -> " .. did.bar.width)
+		assert(did.bar.width < cover.BAR, "never full")
+		previous = did.bar.width
+	end
+	world.pid, world.turn, world.active[0] = 0, 4, false
+	handlers.LocalPlayerTurnEnd()
+	frames(handlers, 0.1, watch)
+	world.pid, world.active[1] = 1, true
+	handlers.LocalPlayerTurnBegin()
+	frames(handlers, 9.8, watch)
+	assert(did.bar.text == "1 of 2, about 4 s", "the count holds under 10 s: " .. did.bar.text)
+	frames(handlers, 0.3, watch)
+	assert(did.bar.text == "1 of 2, taking longer than usual", "at 10 s: " .. did.bar.text)
+	frames(handlers, 54, watch)
+	assert(did.bar.text == "1 of 2, taking longer than usual", "for as long as it lasts: " .. did.bar.text)
+	world.active[1] = false
+	handlers.LocalPlayerTurnEnd()
+	frames(handlers, 0.1, watch)
+	world.pid, world.active[2] = 2, true
+	handlers.LocalPlayerTurnBegin()
+	frames(handlers, 1.0, watch)
+	assert(did.bar.text:find("^2 of 2, about %d+ s$") ~= nil, "the count is back: " .. did.bar.text)
+	world.active[2] = false
+	handlers.LocalPlayerTurnEnd()
+	frames(handlers, 1.2, watch)
+	world.pid, world.turn, world.active[0], world.paused[0] = 0, 5, true, true
+	handlers.LocalPlayerTurnBegin()
+	world.paused[0] = false
+	handlers.PlayerChange_Close(0)
+	local lifted = last(did, "hotseat_cover")
+	assert(lifted:find('"slow":"1"', 1, true), "the lift names the slow seat: " .. lifted)
+	wait(world, handlers, 5, usual, 1.2, nil)
+	assert(last(did, "hotseat_cover"):find('"slow":""', 1, true), "and an ordinary wait none")
+
+	-- Twice its usual: a seat that takes 8 s every turn is not slow at 12 s.
+	cover, world, did, handlers = load(HOTSEAT({ HotseatCoverTimer = true }))
+	local long = { { 1, 0.1, 8 }, { 2, 0.1, 2 } }
+	for turn = 1, 3 do wait(world, handlers, turn, long, 1.2, nil) end
+	world.pid, world.turn, world.active[0] = 0, 4, false
+	handlers.LocalPlayerTurnEnd()
+	frames(handlers, 0.1)
+	world.pid, world.active[1] = 1, true
+	handlers.LocalPlayerTurnBegin()
+	frames(handlers, 12)
+	assert(did.bar.text:find("^1 of 2, about %d+ s$") ~= nil, "12 s of a usual 8: " .. did.bar.text)
+	frames(handlers, 4.2)
+	assert(did.bar.text == "1 of 2, taking longer than usual", "16 s of a usual 8: " .. did.bar.text)
+	-- And the threshold is the setting's: 30 s asked for, nothing at 20 s.
+	cover, world, did, handlers = load(HOTSEAT({ HotseatCoverTimer = true, HotseatCoverSlowSeconds = 30 }))
+	for turn = 1, 3 do wait(world, handlers, turn, usual, 1.2, nil) end
+	world.pid, world.turn, world.active[0] = 0, 4, false
+	handlers.LocalPlayerTurnEnd()
+	frames(handlers, 0.1)
+	world.pid, world.active[1] = 1, true
+	handlers.LocalPlayerTurnBegin()
+	frames(handlers, 20)
+	assert(did.bar.text == "1 of 2, about 4 s", "under the asked 30 s: " .. did.bar.text)
 end
 
 -- 10. Nothing of a CIVVIS turn's is left on screen for the person's turn. -----

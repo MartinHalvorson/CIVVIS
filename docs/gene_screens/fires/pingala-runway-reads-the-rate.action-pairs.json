@@ -1,0 +1,25 @@
+{
+ "kind": "captured_native_action_pairs_v1",
+ "tag": "pingala-runway-reads-the-rate",
+ "scope": "Recorded proposal activation on captured live input only, not host execution or strength. 14 boards from two live T7 benchmark games of 2026-11-28 (Lv 8 Deity 6p, Online, Culture seats) in which a new city flipped by Loyalty at peace while culture-keeps-pingala-home (armed) kept the only Governor, Pingala, in the capital and loyalty-rate-alarm was withheld: civvis-t7-20261128T125614Z Rome (Mediolanum, flipped t49; Pingala arrived t43 at 6.6 Loyalty) t30 t34 t37-t42, and civvis-t7-20261128T070509Z Arabia (Damascus, flipped t64; Pingala arrived t62 at 4.5) t50 t55 t58-t61. Each board is the run's events.jsonl cut after turn N+1 and replayed at turn N. Both arms run one frozen ci-profile civvis_orders --resumed built from the branch with the run's own requested genome (why.log line 1 forced); the on arm adds --with pingala-runway-reads-the-rate. 14 of 14 boards completed in both arms; orders differ on 10: the on arm assigns Pingala (GOVERNOR_THE_EDUCATOR) to Mediolanum at t37-t42 (49 Loyalty losing 7 a turn at t37) and to Damascus at t58-t61 (40 Loyalty losing 6.3 at t58), the off arm issues no governor order. The four controls (t30, t34: city above 70 Loyalty; t50, t55: runway longer than ~8 turns) are unchanged.",
+ "archive": {
+  "path": "docs/eval/2026-11-28-pingala-runway-reads-the-rate.native-queries.tar.xz",
+  "sha256": "2d74bb8eb7a92d8db4ad9c222673235c29cb34d12a4e5c989b95359458f5848f"
+ },
+ "members": [
+  "native-queries-01/0000/result.json",
+  "native-queries-01/0001/result.json",
+  "native-queries-01/0002/result.json",
+  "native-queries-01/0003/result.json",
+  "native-queries-01/0004/result.json",
+  "native-queries-01/0005/result.json",
+  "native-queries-01/0006/result.json",
+  "native-queries-01/0007/result.json",
+  "native-queries-01/0008/result.json",
+  "native-queries-01/0009/result.json",
+  "native-queries-01/0010/result.json",
+  "native-queries-01/0011/result.json",
+  "native-queries-01/0012/result.json",
+  "native-queries-01/0013/result.json"
+ ]
+}

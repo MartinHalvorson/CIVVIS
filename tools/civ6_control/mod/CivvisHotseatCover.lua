@@ -422,7 +422,7 @@ function CivvisHotseatCover.lift(reason, yield)
 	if yield then c.yielded = c.keyFor(pid); end
 	if not c.up then return false; end
 	if not c.resetScale("lift_" .. tostring(reason)) and not yield
-			and (reason == "person_start" or reason == "person_turn") then
+			and (reason == "person_start" or reason == "person_turn" or reason == "person_returned") then
 		if c.scaleHeld == nil then
 			c.scaleHeld = 0;
 			c.report("hotseat_cover_scale", { { "held", true }, { "reason", reason }, { "player", pid },
@@ -446,7 +446,8 @@ function CivvisHotseatCover.lift(reason, yield)
 		{ "timed", w and w.timed }, { "seats", w and #w.seen },
 		-- Each seat's turn ("seat:seconds") and the time left the bar gave as
 		-- each one began: enough to replay the estimate from the record.
-		{ "took", w and table.concat(w.took, ",") }, { "said", w and table.concat(w.said, ",") } });
+		{ "took", w and table.concat(w.took, ",") }, { "said", w and table.concat(w.said, ",") },
+		{ "slow", w and table.concat(w.slow or {}, ",") } });
 	c.unmute(reason);
 	return true;
 end
@@ -777,6 +778,25 @@ function CivvisHotseatCover.remaining(w)
 	end
 	return left + tail, false;
 end
+-- ★ A SEAT THAT RUNS FAR OVER SAYS SO. A seat that runs over holds the count
+-- at what comes after it, which is right for a second or two and a lie for a
+-- minute: confirm-deals-1210Z seat 1 turn 14 played 64.4 s (its order queue
+-- held to the floor) under "1 of 5, about 4 s" (the lift record: `said` 4.2 as
+-- that seat began, `took` 1:64.14) and a bar creeping to the end.
+-- So a seat playing `HotseatCoverSlowSeconds` (10) and at least twice its
+-- usual turn (any time at all with none on record) is "taking longer than
+-- usual" until it ends; the bar keeps its rule (only forward, never full) and
+-- the count comes back with the next seat. Tonight's 2,963 CIVVIS seat-turns
+-- in 65 hot seat games: median 0.6 s, p99 2.8 s, every one but that one under
+-- 10 s (the longest 9.2 s, a 30-tick queue hold since released earlier).
+function CivvisHotseatCover.slow(w)
+	local c = CivvisHotseatCover;
+	if w == nil or w.playing == nil or w.mark == nil then return false; end
+	local since = w.elapsed - w.mark;
+	if since < c.seconds("HotseatCoverSlowSeconds", 10) then return false; end
+	local usual = c.seatTime(w.playing);
+	return usual == nil or since >= 2 * usual;
+end
 function CivvisHotseatCover.timeLeft(left, last)
 	if type(left) ~= "number" then return ""; end
 	-- "Any moment now" only once no seat is playing or still to come.
@@ -788,6 +808,10 @@ end
 -- The line under the bar: "3 of 5, about 6 s" while a seat plays or is to come.
 function CivvisHotseatCover.waitLine(w, left, last)
 	local c = CivvisHotseatCover;
+	if c.slow(w) then
+		if w.seat == nil or #w.seen == 0 then return "Taking longer than usual"; end
+		return string.format("%d of %d, taking longer than usual", #w.seen, #w.seen + #c.toCome(w));
+	end
 	local text = c.timeLeft(left, last);
 	if w.seat == nil or last or #w.seen == 0 then return text; end
 	local count = string.format("%d of %d", #w.seen, #w.seen + #c.toCome(w));
@@ -804,7 +828,9 @@ function CivvisHotseatCover.startWait(seat)
 		-- `playing`: the CIVVIS seat whose turn it is; `seen`: every seat begun;
 		-- `clean`: the game menu was not opened over the stretch now running.
 		mark = seat ~= nil and 0 or nil, playing = nil, seen = {}, clean = true,
-		shown = 0, shownAt = 0, said = {}, took = {} };
+		shown = 0, shownAt = 0, said = {}, took = {},
+		-- `slow`: each seat whose turn was shown as taking longer than usual.
+		slow = {} };
 	c.wait.estimate = c.remaining(c.wait);
 	return c.wait;
 end
@@ -900,6 +926,10 @@ function CivvisHotseatCover.showWait()
 		Controls.WaitFill:SetSizeX(math.floor(width + 0.5));
 		Controls.WaitFill:SetOffsetX(math.floor(offset + 0.5));
 	end);
+	if w.playing ~= nil and w.slowFor ~= w.playing and c.slow(w) then
+		w.slowFor = w.playing;
+		w.slow[#w.slow + 1] = tostring(w.playing);
+	end
 	local text = c.waitLine(w, left, last);
 	if text ~= c.waitText then
 		c.waitText = text;
@@ -1032,8 +1062,33 @@ end
 
 -- ------------------------------------------------------------------ events
 
+-- ★★★ A TURN HANDED BACK (CivvisControlAutoClose.lua `CivvisHotseatScreen.onBuild`
+-- has the whole account): the engine gives a seat its turn back after its end
+-- when a unit's walk ends short with movement left, and the same seat's
+-- turn begins again with no other seat's begin between. The hand-over is not
+-- built again for it and the game is not paused (`HotseatReturnedTurn`, a
+-- diagnostic for crash check games only, else "safe"), so for a person's
+-- seat the cover simply lifts and their turn goes on: no second hand-over,
+-- no backstop press (`nudge`), the camera left where it is (the cover was up
+-- for a moment and they did not move it), the sound theirs. A CIVVIS seat's
+-- turn stays covered, as any CIVVIS turn.
+CivvisHotseatCover.ended = nil;     -- seat:turn of the last turn end, until another begin
+CivvisHotseatCover.returned = nil;  -- seat:turn handed back
+function CivvisHotseatCover.safeReturn()
+	local mode = cfg.HotseatReturnedTurn;
+	return mode ~= "legacy" and mode ~= "press";
+end
+function CivvisHotseatCover.handedBack(pid)
+	local c = CivvisHotseatCover;
+	local key = c.keyFor(pid);
+	local back = c.ended == key;
+	c.ended = nil;
+	if back then c.returned = key; end
+	return back;
+end
 function CivvisHotseatCover.onTurnEnd()
 	local pid = CivvisHotseatCover.localPlayer();
+	CivvisHotseatCover.ended = CivvisHotseatCover.keyFor(pid);
 	CivvisHotseatCover.theirTurn = false;
 	CivvisHotseatCover.lingered = 0;
 	if CivvisHotseatCover.person(pid) and CivvisHotseatCover.viewKept() then
@@ -1053,9 +1108,16 @@ end
 function CivvisHotseatCover.onTurnBegin()
 	local pid = CivvisHotseatCover.localPlayer();
 	CivvisHotseatCover.theirTurn = CivvisHotseatCover.person(pid);
+	local back = CivvisHotseatCover.handedBack(pid);
 	-- A person's turn begins at scale 1 (a test stub's too: it stands in for them).
 	if CivvisHotseatCover.person(pid) or CivvisHotseatCover.listed(cfg.HotseatStubSeats, pid) then
 		CivvisHotseatCover.resetScale("person_turn_begin");
+	end
+	if back and CivvisHotseatCover.person(pid) and CivvisHotseatCover.safeReturn() then
+		CivvisHotseatCover.report("hotseat_cover_returned", { { "player", pid },
+			{ "turn", CivvisHotseatCover.turn() }, { "up", CivvisHotseatCover.up } });
+		CivvisHotseatCover.lift("person_returned");
+		return;
 	end
 	if CivvisHotseatCover.person(pid) then
 		-- Nothing of a CIVVIS turn's is left on screen for theirs.
@@ -1078,6 +1140,11 @@ end
 function CivvisHotseatCover.onHandoverClosed(pid)
 	pid = tonumber(pid);
 	if pid == nil or not CivvisHotseatCover.person(pid) then return; end
+	-- A turn handed back: its "please wait" screen closing is no hand-over.
+	if CivvisHotseatCover.returned == CivvisHotseatCover.keyFor(pid) and CivvisHotseatCover.safeReturn() then
+		CivvisHotseatCover.lift("person_returned");
+		return;
+	end
 	if CivvisHotseatCover.viewKept() and CivvisHotseatCover.harnessed(pid) then
 		CivvisHotseatCover.restoreView(pid);
 	end
@@ -1156,9 +1223,11 @@ function CivvisHotseatCover.onInput(uiMsg, wParam)
 end
 
 -- The hand-over of the seat now playing still holds its pause: ask it to
--- press (CivvisControlAutoClose.lua, `CivvisHotseatScreen.fromCover`).
+-- press (CivvisControlAutoClose.lua, `CivvisHotseatScreen.fromCover`). Never
+-- for a turn handed back (see `handedBack`): no second press.
 function CivvisHotseatCover.nudge(pid, dt)
 	local c = CivvisHotseatCover;
+	if c.returned == c.keyFor(pid) and c.safeReturn() then return false; end
 	c.pausedFor = c.pausedFor + dt;
 	if c.pausedFor < 1.5 then return false; end
 	c.pausedFor = 0;

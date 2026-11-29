@@ -123,3 +123,89 @@ fn pingala_stays_home_only_on_a_culture_seat_with_the_gene() {
     science.enable_culture_keeps_pingala_home();
     assert_eq!(science.culture_pingala_stays_home(&game), None);
 }
+
+/// `pingala-runway-reads-the-rate`: our capital with Pingala seated at 100
+/// Loyalty and a new city at `loyalty` changing by `rate` a turn (the host's
+/// measured figure), on a Culture seat keeping her home, with
+/// `loyalty-rate-alarm` off as the live tourney runs it.
+fn runway_board(loyalty: f64, rate: f64) -> (Game, AdvancedAi, u32, u32) {
+    use crate::game::GovernorState;
+    use std::sync::Arc;
+    let mut g = Game::new(3, 32, 22, 71, 250, 0);
+    g.game_speed = crate::setup::GameSpeed::Online;
+    let barbarians: Vec<u32> = g
+        .units
+        .iter()
+        .filter(|(_, unit)| g.players[unit.owner].is_barbarian)
+        .map(|(id, _)| *id)
+        .collect();
+    for id in barbarians {
+        g.remove_unit(id);
+    }
+    g.barb_pid = None;
+    let settler = g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|id| g.units[id].kind == "settler")
+        .unwrap();
+    let capital = g.found_city_for(0, g.units[&settler].pos, None);
+    g.remove_unit(settler);
+    let frontier = g.found_city_for(0, (10, 10), None);
+    g.cities.get_mut(&capital).unwrap().loyalty = 100.0;
+    g.cities.get_mut(&frontier).unwrap().loyalty = loyalty;
+    g.observed_city_loyalty_per_turn = Arc::new([(capital, 0.0), (frontier, rate)].into());
+    g.players[0].governor_roster.insert(
+        "pingala".to_string(),
+        GovernorState {
+            city: Some(capital),
+            assigned_turn: 0,
+            disabled_until: 0,
+            promotions: ["connoisseur".to_string()].into_iter().collect(),
+        },
+    );
+    g.players[0].governors = vec![capital];
+    g.turn = g.standard_duration(16) * 4;
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    ai.enable_culture_keeps_pingala_home();
+    ai.base.pingala_loyalty_runway = ai.culture_pingala_stays_home(&g).map(|(_, runway)| runway);
+    assert!(!ai.base.loyalty_rate_alarm);
+    (g, ai, capital, frontier)
+}
+
+#[test]
+fn pingala_runway_reads_the_rate_is_reversible_and_off_in_both_controllers() {
+    crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
+        "pingala-runway-reads-the-rate",
+        |ai| ai.base.pingala_runway_reads_the_rate,
+    );
+}
+
+#[test]
+fn a_bleeding_city_gets_pingala_inside_the_runway_with_the_rate_gene() {
+    // Mediolanum t37 on 2026-11-28: 49 Loyalty losing 7 a turn, seven turns
+    // from the flip and inside the ~8-turn Online runway.
+    let (mut g, mut ai, capital, frontier) = runway_board(49.0, -7.0);
+    let within = ai.base.pingala_loyalty_runway.unwrap();
+    assert!(49.0 / 7.0 < within && within < 49.0, "runway {within}");
+    // Off: the runway is compared with the LEVEL (49), so she stays home
+    // until the city is under ~8 Loyalty, a turn from flipping.
+    assert!(!ai.base.reassign_governor_for_loyalty(&mut g, 0));
+    assert_eq!(g.players[0].governor_roster["pingala"].city, Some(capital));
+    ai.enable_pingala_runway_reads_the_rate();
+    assert!(ai.base.reassign_governor_for_loyalty(&mut g, 0));
+    assert_eq!(g.players[0].governor_roster["pingala"].city, Some(frontier));
+}
+
+#[test]
+fn a_holding_or_slow_city_keeps_pingala_home_with_the_rate_gene() {
+    // Recovering under the alarm level: the spare holds.
+    let (mut g, mut ai, capital, _) = runway_board(49.0, 2.0);
+    ai.enable_pingala_runway_reads_the_rate();
+    assert!(!ai.base.reassign_governor_for_loyalty(&mut g, 0));
+    assert_eq!(g.players[0].governor_roster["pingala"].city, Some(capital));
+    // Losing 1 a turn from 49 is ~49 turns away: outside the runway.
+    let (mut g, mut ai, capital, _) = runway_board(49.0, -1.0);
+    ai.enable_pingala_runway_reads_the_rate();
+    assert!(!ai.base.reassign_governor_for_loyalty(&mut g, 0));
+    assert_eq!(g.players[0].governor_roster["pingala"].city, Some(capital));
+}

@@ -1345,6 +1345,9 @@ local function survey()
 		order_queue_idle_probe_ticks = tonumber(cfg.OrderQueueIdleProbeTicks) or 2,
 		order_queue_noop_probe_ticks = tonumber(cfg.OrderQueueNoopProbeTicks) or 8,
 		order_queue_grace_ticks = tonumber(cfg.OrderQueueGraceTicks) or 30,
+		-- The floor `settleTurn` gives a pending queue up at (a hot seat table
+		-- writes 45, the ladder keeps 240), read back like the three above.
+		order_queue_max_ticks = tonumber(cfg.OrderQueueMaxTicks) or 240,
 		-- Every MOVE_TO capped to this turn's leg and combat units' queued
 		-- paths cancelled at turn start, so `moves` at export means movement
 		-- available this turn and the mirror may trust it. See CivvisBoard.
@@ -2280,7 +2283,16 @@ end
 -- no-op into an observable refusal, so a fallback can actually run.
 local function operate(unit, hash, params)
 	if hash == nil then return false; end
+	-- A crash check game's diagnostic walk is left alone (`CivvisSeat.diagHolds`).
+	if CivvisSeat.diagHolds ~= nil and CivvisSeat.diagHolds(unit) then return false; end
 	if not canOperate(unit, hash, params) then return false; end
+	-- When the last walk went out: a hotseat end of turn waits a moment behind
+	-- it (`CivvisQueue.unitsSettling`). A stamp only; nothing reads it outside
+	-- a hotseat game.
+	if (hash == OP["UNITOPERATION_MOVE_TO"] or hash == OP["UNITOPERATION_SWAP_UNITS"])
+			and CivvisQueue ~= nil and CivvisClock ~= nil then
+		CivvisQueue.unitOrderAt = CivvisClock.now();
+	end
 	if params == nil or next(params) == nil then
 		-- UnitPanel.lua:2535 calls parameterless operations with exactly two
 		-- arguments. Passing `{}` as a third argument is not equivalent on the
@@ -2315,6 +2327,7 @@ end
 -- and shows up as a repeat under the same id.
 local function commandUnit(unit, hash, loose)
 	if hash == nil then return false; end
+	if CivvisSeat.diagHolds ~= nil and CivvisSeat.diagHolds(unit) then return false; end
 	local ok, can = pcall(function()
 		if loose == true then
 			return UnitManager.CanStartCommand(unit, hash, true);
@@ -14125,6 +14138,12 @@ CivvisTrade.SEAT_OUTCOME = { ACCEPTED = "accepted", REJECTED = "rejected",
 	REJECTED_PERMANENT = "rejected", ADJUSTED = "countered", CLOSED = "closed" };
 -- Their pending deal to us, as the board and the `deal` order both read it:
 -- (pending, deal, items on our INCOMING working deal, which deal was read).
+-- ★ THEIR OUTGOING DEAL FIRST (live trade-live-3, 2026-11-28). Our INCOMING
+-- copy is filled only by some sends (an ADJUSTED, a peace session) and is
+-- never cleared by the next one: on turn 46 seat 1's INCOMING still held seat
+-- 4's counter of turn 38 while seat 4's pending deal was its counter of turn
+-- 45, and seat 1 accepted the old terms. The proposer's OUTGOING working deal
+-- is the deal it sent, so it is read first whenever it holds items.
 CivvisTrade.seatTheirs = function(pid, other)
 	local theirs = try(function() return DealManager.HasPendingDeal(other, pid); end, nil);
 	local incoming = try(function()
@@ -14132,9 +14151,12 @@ CivvisTrade.seatTheirs = function(pid, other)
 	end, nil);
 	local inCount = incoming ~= nil and try(function() return incoming:GetItemCount(); end, 0) or 0;
 	local deal, source = incoming, "incoming";
-	if theirs == true and (inCount or 0) == 0 then
-		deal = try(function() return DealManager.GetWorkingDeal(DealDirection.OUTGOING, other, pid); end, nil);
-		source = "their_outgoing";
+	if theirs == true then
+		local out = try(function() return DealManager.GetWorkingDeal(DealDirection.OUTGOING, other, pid); end, nil);
+		local outCount = out ~= nil and try(function() return out:GetItemCount(); end, 0) or 0;
+		if (outCount or 0) > 0 or (inCount or 0) == 0 then
+			deal, source = out, "their_outgoing";
+		end
 	end
 	return theirs, deal, inCount or 0, source;
 end;
@@ -14193,23 +14215,40 @@ CivvisTrade.seatBoard = function(player, pid, turn)
 				end, nil);
 				local give, get, id, count = {}, {}, nil, 0;
 				if out ~= nil then give, get, id, count = CivvisTrade.seatSides(out, pid); end
-				if mine == nil then
+				-- An EMPTY pending deal we never sent is the trace our own
+				-- answer leaves: right after an ACCEPTED or REJECTED the engine
+				-- reads a pending deal from us to them (every `deal_answer` of
+				-- trade-live-3 and -4: `pending_from_us: true`), with no item,
+				-- gone by our next turn. It is no proposal of ours: not on the
+				-- board, no outcome.
+				if mine == nil and count == 0 then
+					ours = nil;
+				elseif mine == nil then
 					mine = { id = id, first = turn, give = give, get = get, round = 1 };
 					seat.mine[other] = mine;
 					seat.heard[other] = nil;
 				end
-				board.outgoing[#board.outgoing + 1] = { to = other, to_kind = kind, id = mine.id,
-					proposed_turn = mine.first, pending_turns = turn - mine.first,
-					give = give, get = get, items = count, round = mine.round };
+				if ours == true then
+					board.outgoing[#board.outgoing + 1] = { to = other, to_kind = kind, id = mine.id,
+						proposed_turn = mine.first, pending_turns = turn - mine.first,
+						give = give, get = get, items = count, round = mine.round };
+				end
 			elseif ours == false and mine ~= nil then
 				seat.mine[other] = nil;
 				local heard = seat.heard[other];
 				seat.heard[other] = nil;
 				local outcome = heard ~= nil and CivvisTrade.SEAT_OUTCOME[heard.action] or nil;
+				local said = try(function()
+					local answer = ExposedMembers.CivvisDealAnswers[tostring(pid) .. ":" .. tostring(other)];
+					if type(answer) == "table" and answer.id == mine.id then return answer; end
+					return nil;
+				end, nil);
+				if outcome == nil and said ~= nil then outcome = CivvisTrade.SEAT_SAID[said.verb]; end
 				if outcome == nil and theirs == true then outcome = "countered"; end
 				local entry = { with = other, kind = kind, id = mine.id, proposed_turn = mine.first,
 					turn = turn, outcome = outcome or "closed", round = mine.round,
-					heard = heard ~= nil and heard.action or nil, give = mine.give, get = mine.get };
+					heard = heard ~= nil and heard.action or nil, said = said ~= nil and said.verb or nil,
+					give = mine.give, get = mine.get };
 				table.insert(seat.outcomes, entry);
 				while #seat.outcomes > 8 do table.remove(seat.outcomes, 1); end
 				if entry.outcome == "countered" then
@@ -14231,6 +14270,18 @@ CivvisTrade.seatBoard = function(player, pid, turn)
 					if seen == nil or seen.id ~= id then
 						local counter = seat.counter[other];
 						seat.counter[other] = nil;
+						-- ★ A deal of theirs that arrives while ours waits for them
+						-- answers ours (live trade-live-5 and -6, 2026-11-28). A
+						-- counter is a new deal of the counterer's, and in hotseat
+						-- the deal it answers stays pending beside it (every
+						-- COUNTER's `pending_from_them: true`, a refusal sent first
+						-- changed nothing), so ours never resolved as `countered`,
+						-- each counter read as round 1, and seats 1 and 3 countered
+						-- each other every turn from 39 to 46. Its round follows
+						-- ours, and the decider's two-counter limit holds.
+						if counter == nil and ours == true and mine ~= nil then
+							counter = { of = mine.id, round = (tonumber(mine.round) or 1) + 1 };
+						end
 						seen = { id = id, first = turn, counter_of = counter ~= nil and counter.of or nil,
 							round = counter ~= nil and counter.round or 1 };
 						seat.seen[other] = seen;
@@ -14447,6 +14498,63 @@ CivvisTrade.seatBuild = function(pid, other, give, get)
 	end
 	return deal, id;
 end;
+-- ★★ AN ACCEPT SENDS THE DEAL IT ACCEPTS (live trade-live-2c, 2026-11-28).
+-- In hotseat a deal one seat proposes never reaches the other seat's
+-- INCOMING working deal: on every recipient's turn the board read it from
+-- the proposer's OUTGOING one (`source: their_outgoing`, `incoming_items`
+-- 0 in each `deal_probe`). The shipped screen's accept (copy INCOMING to
+-- OUTGOING, then ACCEPTED, DiplomacyDealView.lua:2811 and :539-545) so sent
+-- an EMPTY deal: the engine took it (DiplomacyManager.csv `30, 3, 1,
+-- MAKE_DEAL, HUMAN_ACCEPT_DEAL, POSITIVE, Processing Immediately`), the
+-- proposal stopped pending, and nothing changed hands (seat 1 kept its 30
+-- Gold, seat 3 its Furs; the stand-in's 25 Gold gift to seat 1 at turn 31
+-- likewise). So when INCOMING is empty, OUR OUTGOING working deal is built
+-- as the exact copy of theirs, item by item as the deal screen builds an
+-- item (DiplomacyDealView.lua:870-879 one-time Gold, duration first;
+-- :1336-1342 a resource by index; :1554-1555 a Great Work by subtype and
+-- instance), and sent ACCEPTED. It must hash to the very deal the decider
+-- priced (`id`), or nothing is sent (`mirror_differs`).
+CivvisTrade.seatMirror = function(pid, other, id)
+	local theirs = try(function() return DealManager.GetWorkingDeal(DealDirection.OUTGOING, other, pid); end, nil);
+	if theirs == nil or (try(function() return theirs:GetItemCount(); end, 0) or 0) == 0 then
+		return nil, "mirror_nothing";
+	end
+	local plain = {};
+	for _, name in ipairs({ "GOLD", "FAVOR" }) do
+		if DealItemTypes[name] ~= nil then plain[DealItemTypes[name]] = true; end
+	end
+	local ran, deal, why = pcall(function()
+		DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, other);
+		local ours = DealManager.GetWorkingDeal(DealDirection.OUTGOING, pid, other);
+		if ours == nil then return nil, "deal_no_working_deal"; end
+		for item in theirs:Items() do
+			local kind = item:GetType();
+			local copy = ours:AddItemOfType(kind, item:GetFromPlayerID());
+			if copy == nil then return nil, "mirror_item_refused"; end
+			if not plain[kind] then
+				local sub = try(function() return item:GetSubType(); end, nil);
+				if sub ~= nil then copy:SetSubType(sub); end
+				local value = try(function() return item:GetValueType(); end, nil);
+				if value ~= nil then copy:SetValueType(value); end
+			end
+			copy:SetDuration(try(function() return item:GetDuration(); end, 0) or 0);
+			local amount = try(function() return item:GetAmount(); end, nil);
+			if type(amount) == "number" and amount > 0 then copy:SetAmount(amount); end
+		end
+		ours:Validate();
+		if not ours:IsValid() then return nil, "deal_invalid"; end
+		return ours, nil;
+	end);
+	if not ran then deal, why = nil, "mirror_throw"; end
+	if deal ~= nil and id ~= nil then
+		local _, _, ourId = CivvisTrade.seatSides(deal, pid);
+		if ourId ~= id then deal, why = nil, "mirror_differs"; end
+	end
+	if deal == nil then
+		pcall(function() DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, other); end);
+	end
+	return deal, why;
+end;
 -- The `deal` order arm (`applyOrder`). Checks, builds what is to be sent,
 -- and opens the session; `seatSend` sends from inside it.
 CivvisTrade.seatOrder = function(player, pid, other, verb, x, turn)
@@ -14465,12 +14573,34 @@ CivvisTrade.seatOrder = function(player, pid, other, verb, x, turn)
 	local action, give, get = CivvisTrade.seatParse(verb);
 	if action == nil then return false, give; end
 	local trade, seat = CivvisTrade, CivvisTrade.seat;
+	-- ★ ONE SESSION AT A TIME, AND NONE LEFT OVER (live trade-live-2c,
+	-- 2026-11-28). The engine runs one diplomacy session at a time for a
+	-- player: seat 3 sent an ACCEPT to seat 1 and a PROPOSE to the person in
+	-- the same frame of turn 30, and DiplomacyManager.csv has `30, 3, 0,
+	-- MAKE_DEAL, NONE, INITIAL, Adding To Queue`, then `Game Turn Ended:
+	-- Close 1 Open Sessions`: the second session never opened, its entry
+	-- here was never closed, and every later deal with the person was
+	-- refused `deal_session_busy` (turns 31-38). So a second hotseat session
+	-- waits for a later frame (`deal_session_open`), and one of ours from an
+	-- earlier turn is closed before anything else is asked of that seat.
+	for subject, open in pairs(trade.sessions) do
+		if type(open) == "table" and open.kind == "hotseat" and open.turn ~= turn then
+			CivvisTrade.close(pid, subject, "stale_hotseat_session");
+		end
+	end
 	if trade.sessions[other] ~= nil then return false, "deal_session_busy"; end
-	local id, round = nil, 1;
+	for _, open in pairs(trade.sessions) do
+		if type(open) == "table" and open.kind == "hotseat" then return false, "deal_session_open"; end
+	end
+	local id, round, answers = nil, 1, nil;
 	if action == "ACCEPT" or action == "REJECT" or action == "COUNTER" then
 		local theirs, deal = CivvisTrade.seatTheirs(pid, other);
 		local count;
-		if theirs == true and deal ~= nil then _, _, id, count = CivvisTrade.seatSides(deal, pid); end
+		if theirs == true and deal ~= nil then
+			_, _, id, count = CivvisTrade.seatSides(deal, pid);
+			-- The same deal's id as its proposer reckons it (`seatSaid`).
+			_, _, answers = CivvisTrade.seatSides(deal, other);
+		end
 		if theirs ~= true or (count or 0) == 0 then return false, "deal_none_incoming"; end
 		if x ~= nil and math.floor(x) ~= id then return false, "deal_changed"; end
 		local seen = seat.seen[other];
@@ -14499,7 +14629,7 @@ CivvisTrade.seatOrder = function(player, pid, other, verb, x, turn)
 	local send = ({ ACCEPT = "ACCEPTED", REJECT = "REJECTED", COUNTER = "ADJUSTED",
 		PROPOSE = "PROPOSED", WITHDRAW = "CLOSED" })[action];
 	trade.sessions[other] = { kind = "hotseat", action = send, verb = action, id = id,
-		round = round, give = give, get = get, turn = turn, sent = false,
+		answers = answers, round = round, give = give, get = get, turn = turn, sent = false,
 		opened_at = try(function() return CivvisClock.now(); end, nil) };
 	pcall(function() LuaEvents.CivvisDealSession(other, true, cfg.DealSessionHoldSeconds or 4); end);
 	local ok = CivvisK.attempt(function() DiplomacyManager.RequestSession(pid, other, "MAKE_DEAL"); end);
@@ -14513,12 +14643,35 @@ CivvisTrade.seatOrder = function(player, pid, other, verb, x, turn)
 		verb = action, id = id, phase = "opening" });
 	return true, CivvisTrade.SEAT_DONE[action];
 end;
+-- The order arm's entry: `seatOrder`, and a refusal written down as
+-- `deal_refused` (seat, verb, reason) for the next turn's verdict, which the
+-- decider reads (`hotseat_deals::verify`): the `orders` row counts refusals
+-- by reason only, so a refused proposal read as "not pending" whatever the
+-- mod had said.
+CivvisTrade.seatApply = function(player, pid, other, verb, x, turn)
+	local ok, why = CivvisTrade.seatOrder(player, pid, other, verb, x, turn);
+	if not ok then
+		emit("deal_refused", { turn = turn, to = tonumber(other),
+			verb = string.match(tostring(verb or ""), "^(%u*)"), why = why });
+	end
+	return ok, why;
+end;
 -- Inside the session (`CivvisOnDiplomacyStatement`, our own opening
 -- statement): send, record what the engine holds right after, close.
 CivvisTrade.seatSend = function(pid, other, session, sessionID, turn)
 	session.sent = true;
 	local sent, why = false, nil;
-	if session.verb == "ACCEPT" then
+	local incomingItems = try(function()
+		return DealManager.GetWorkingDeal(DealDirection.INCOMING, pid, other):GetItemCount();
+	end, 0) or 0;
+	local theirItems = try(function()
+		return DealManager.GetWorkingDeal(DealDirection.OUTGOING, other, pid):GetItemCount();
+	end, 0) or 0;
+	if session.verb == "ACCEPT" and (theirItems > 0 or incomingItems == 0) then
+		-- See `seatMirror`: their deal never reached our INCOMING copy.
+		local mirrored, mirrorWhy = CivvisTrade.seatMirror(pid, other, session.id);
+		if mirrored == nil then why = mirrorWhy; else session.mirrored = true; end
+	elseif session.verb == "ACCEPT" then
 		pcall(function() DealManager.CopyIncomingToOutgoingWorkingDeal(pid, other); end);
 		if try(function() return DealManager.AreWorkingDealsEqual(pid, other); end, false) ~= true then
 			why = "deals_not_equal";
@@ -14538,14 +14691,39 @@ CivvisTrade.seatSend = function(pid, other, session, sessionID, turn)
 			round = session.round };
 		seat.heard[other] = nil;
 	end
+	-- `held_ms`: from the session's request to this send, real seconds
+	-- (`CivvisClock`), the part of the seat's turn the deal took.
+	local now = try(function() return CivvisClock.now(); end, nil);
+	local heldMs = (type(now) == "number" and type(session.opened_at) == "number"
+		and now >= session.opened_at) and math.floor((now - session.opened_at) * 1000 + 0.5) or nil;
 	emit("deal_answer", { turn = turn, to = other, to_kind = CivvisTrade.seatKind(other),
 		verb = session.verb, action = session.action, id = session.id, round = session.round,
-		session = sessionID or -1, sent = sent, why = why,
+		session = sessionID or -1, sent = sent, why = why, held_ms = heldMs,
+		incoming_items = incomingItems, mirrored = session.mirrored,
 		pending_from_them = theirs, pending_from_us = ours });
 	if sent and CivvisTrade.seatKind(other) == "person" then
 		pcall(CivvisTrade.seatNote, pid, other, session, turn);
 	end
+	if sent and session.answers ~= nil then pcall(CivvisTrade.seatSaid, pid, other, session, turn); end
 	CivvisTrade.close(pid, other, sent and "hotseat_sent" or "hotseat_not_sent");
+end;
+-- ★ WHAT BECAME OF OUR PROPOSAL, SAID BY THE SEAT THAT ANSWERED IT (live
+-- trade-live-3, 2026-11-28). The answer comes on the other seat's turn and
+-- `Events.DiplomacyIncomingDeal` never reached the proposer's context there
+-- (`seatHeard`): every one of the game's 20 outcomes read `closed`, the
+-- eight accepted deals among them, so the decider took accepted terms for
+-- refused ones. Agent contexts share `ExposedMembers` (as the cover reads
+-- `CivvisDealNotes`), so the answering seat writes its answer down under
+-- "proposer:answerer" with the deal's id as the proposer reckons it, and the
+-- proposer's board reads it when its deal stops pending (`seatBoard`).
+CivvisTrade.SEAT_SAID = { ACCEPT = "accepted", REJECT = "rejected", COUNTER = "countered" };
+CivvisTrade.seatSaid = function(pid, other, session, turn)
+	local said = ExposedMembers.CivvisDealAnswers;
+	if type(said) ~= "table" then
+		said = {};
+		ExposedMembers.CivvisDealAnswers = said;
+	end
+	said[tostring(other) .. ":" .. tostring(pid)] = { id = session.answers, verb = session.verb, turn = turn };
 end;
 -- ★ THE PERSON HEARS WHAT A CIVVIS SEAT DID WITH THEIR DEAL (hotseat). The
 -- answer is sent on the seat's own turn, under the cover, and nothing in the
@@ -14564,6 +14742,175 @@ CivvisTrade.seatNote = function(pid, other, session, turn)
 	notes[#notes + 1] = { n = notes.n, seat = pid, to = other, verb = session.verb,
 		turn = turn, id = session.id };
 	while #notes > 8 do table.remove(notes, 1); end
+end;
+
+-- ★ CHECK GAMES ONLY: THE STAND-IN'S DEALS. A gated check game
+-- (`--auto-human gated`) has no person to put a deal to a CIVVIS seat or to
+-- look at one a seat put to them, so the person's two moments with deals were
+-- never seen live: the owner's own turn-12 proposal to seat 4 of
+-- hotseat-20261128T045523Z sat unanswered for fifteen turns, and what a
+-- person's turn shows of a pending deal is said by no shipped script (the
+-- DIPLOMACY_SESSION notification's activation "is handled by the C++ side",
+-- Base/Assets/UI/Panels/NotificationPanel.lua:1403-1405). Two keys that only
+-- `tools/civ6_hotseat.py --stand-in-deal` / `--stand-in-deal-hold` write, and
+-- only with `--auto-human`:
+--   * `StandInDeals` = { { turn = T, to = S, verb = "PROPOSE;give=..;get=.." }, .. }:
+--     on the stand-in's first turn at or after T the deal goes to seat S as a
+--     `deal` order (`seatOrder`, the CIVVIS seats' own path: the shipped deal
+--     screen's calls inside a MAKE_DEAL session); S of -1 is the lowest
+--     CIVVIS seat it may ask. One sent a turn. A refusal that passes with
+--     time (not met yet, at war, a session or a pending deal in the way, the
+--     cooldown) is tried again the next turn; any other ends it.
+--   * `StandInDealAnswer` = "ACCEPT" | "REJECT": a deal another seat put to
+--     the stand-in is answered so on its next turn after the one it was first
+--     seen on (the person's accept or refusal, by the same `deal` order).
+--   * `StandInDealHoldSeconds` = N: while a deal from another seat waits for
+--     the stand-in, its end of turn is held N seconds (`holdsEndTurn`), so a
+--     check game can photograph what that turn shows.
+-- Records `stand_in_deal` (each try) and `stand_in_deal_hold`. Only the
+-- stand-in's own context acts (`CivvisSeat.standsIn`): a CIVVIS seat, a
+-- person's seat (it has no context) and every single-player run read false.
+CivvisTrade.standIn = { done = {}, answered = {}, tried = nil, hold = nil, activated = nil };
+CivvisTrade.STAND_IN_RETRY = { deal_not_met = true, deal_at_war = true, deal_session_busy = true,
+	deal_pending_exists = true, deal_cooldown = true, deal_no_seat = true };
+-- The seat a `to` of -1 (`*`) means: the lowest CIVVIS seat met, at peace,
+-- with nothing pending either way.
+CivvisTrade.standInTarget = function(player, pid)
+	local diplomacy = try(function() return player:GetDiplomacy(); end, nil);
+	local seats = {};
+	for _, seat in ipairs(cfg.HotseatSeats or {}) do seats[#seats + 1] = tonumber(seat); end
+	table.sort(seats);
+	for _, other in ipairs(seats) do
+		if other ~= pid and diplomacy ~= nil
+				and try(function() return diplomacy:HasMet(other); end, false) == true
+				and try(function() return diplomacy:IsAtWarWith(other); end, true) == false
+				and try(function() return DealManager.HasPendingDeal(pid, other); end, true) == false
+				and try(function() return DealManager.HasPendingDeal(other, pid); end, true) == false then
+			return other;
+		end
+	end
+	return nil;
+end;
+CivvisTrade.standInDeals = function(player, pid, turn)
+	if not CivvisSeat.standsIn() then return; end
+	local st = CivvisTrade.standIn;
+	if st.tried == turn then return; end
+	st.tried = turn;
+	-- `StandInDealAnswer` (ACCEPT or REJECT): a deal another seat put to the
+	-- stand-in is answered on its turn AFTER the one it was first seen on, so
+	-- that first turn shows it pending (and `standInHolds` can hold it).
+	local answer = cfg.StandInDealAnswer;
+	if answer == "ACCEPT" or answer == "REJECT" then
+		for other, seen in pairs(CivvisTrade.seat.seen) do
+			if type(seen) == "table" and seen.first ~= nil and seen.first < turn
+					and st.answered[other] ~= seen.id then
+				st.answered[other] = seen.id;
+				local ok, why = CivvisTrade.seatOrder(player, pid, other, answer, seen.id, turn);
+				emit("stand_in_deal", { turn = turn, answer = answer, to = other, id = seen.id,
+					first_seen_turn = seen.first, ok = ok == true, why = why });
+				-- One session a turn.
+				if ok then return; end
+			end
+		end
+	end
+	-- `StandInDealActivate`: the first deal another seat puts to the
+	-- stand-in is opened as a person opens it, by activating the turn's
+	-- DIPLOMACY_SESSION notification (the shipped panel's click,
+	-- Base/Assets/UI/Panels/NotificationPanel.lua:1106 `pNotification:Activate(true)`;
+	-- the activation itself "is handled by the C++ side", :1403-1405). The
+	-- leader screens are kept from closing it for the hold (`CivvisDealSession`),
+	-- and what came up is recorded when the hold ends (`standInHolds`).
+	if cfg.StandInDealActivate == true then
+		for other, seen in pairs(CivvisTrade.seat.seen) do
+			if st.activated == nil and type(seen) == "table" and seen.first == turn then
+				local notes = {};
+				CivvisK.guard(function()
+					for _, id in pairs(NotificationManager.GetList(pid) or {}) do
+						local note = NotificationManager.Find(pid, id);
+						if note ~= nil and note:GetTypeName() == "NOTIFICATION_DIPLOMACY_SESSION" then
+							notes[#notes + 1] = { id = id, note = note };
+						end
+					end
+				end);
+				table.sort(notes, function(a, b) return a.id > b.id; end);
+				st.activated = { turn = turn, from = other };
+				local hold = tonumber(cfg.StandInDealHoldSeconds) or 6;
+				pcall(function() LuaEvents.CivvisDealSession(other, true, hold); end);
+				local activated = notes[1] ~= nil and CivvisK.attempt(function() notes[1].note:Activate(true); end) == true;
+				emit("stand_in_deal_activate", { turn = turn, from = other, id = seen.id,
+					notifications = #notes, activated = activated, note = notes[1] ~= nil and notes[1].id or nil });
+				return;
+			end
+		end
+	end
+	if type(cfg.StandInDeals) ~= "table" then return; end
+	for index, entry in ipairs(cfg.StandInDeals) do
+		if st.done[index] == nil and type(entry) == "table"
+				and turn >= (tonumber(entry.turn) or math.huge) then
+			local to = tonumber(entry.to);
+			if to == nil or to < 0 then to = CivvisTrade.standInTarget(player, pid); end
+			local ok, why = false, "deal_no_seat";
+			if to ~= nil then
+				ok, why = CivvisTrade.seatOrder(player, pid, to, tostring(entry.verb or ""), nil, turn);
+			end
+			if ok or not CivvisTrade.STAND_IN_RETRY[why] then st.done[index] = turn; end
+			emit("stand_in_deal", { turn = turn, index = index, to = to, verb = tostring(entry.verb or ""),
+				ok = ok == true, why = why, done = st.done[index] ~= nil });
+			if ok then return; end
+		end
+	end
+end;
+-- `holdsEndTurn`'s first question: is this the stand-in's turn with another
+-- seat's deal waiting for it, younger than `StandInDealHoldSeconds`? Looked
+-- at once a turn, at its first end-turn request.
+CivvisTrade.standInHolds = function(turn)
+	local seconds = tonumber(cfg.StandInDealHoldSeconds);
+	if seconds == nil or seconds ~= seconds or seconds <= 0 or not CivvisSeat.standsIn() then
+		return false;
+	end
+	local now = CivvisClock.now();
+	if type(now) ~= "number" or now ~= now then return false; end
+	local st = CivvisTrade.standIn;
+	local hold = st.hold;
+	if hold == nil or hold.turn ~= turn then
+		local pid = CivvisSeat.seat;
+		local from = nil;
+		for _, other in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, nil) or {}) do
+			if from == nil and other ~= pid
+					and try(function() return DealManager.HasPendingDeal(other, pid); end, nil) == true then
+				from = other;
+			end
+		end
+		-- A deal opened by its notification (`StandInDealActivate`) is in
+		-- its restored session, no longer pending: held all the same.
+		local activated = CivvisTrade.standIn.activated;
+		if from == nil and activated ~= nil and activated.turn == turn then from = activated.from; end
+		hold = { turn = turn, at = now, from = from, released = from == nil };
+		st.hold = hold;
+		if from ~= nil then
+			emit("stand_in_deal_hold", { turn = turn, from = from, phase = "holding", seconds = seconds });
+		end
+	end
+	if hold.released then return false; end
+	if now >= hold.at and now - hold.at < seconds then return true; end
+	hold.released = true;
+	-- What the turn shows when the hold ends: their deal in our INCOMING copy,
+	-- a session open with them, the screens up (after an activation).
+	local pid = CivvisSeat.seat;
+	local visible = nil;
+	pcall(function() visible = CivvisSeat.standInScreens(); end);
+	emit("stand_in_deal_hold", { turn = turn, from = hold.from, phase = "released",
+		held = math.floor((now - hold.at) * 10 + 0.5) / 10,
+		incoming_items = try(function()
+			return DealManager.GetWorkingDeal(DealDirection.INCOMING, pid, hold.from):GetItemCount();
+		end, nil),
+		pending_from_them = try(function() return DealManager.HasPendingDeal(hold.from, pid); end, nil),
+		open_session = try(function() return DiplomacyManager.FindOpenSessionID(pid, hold.from); end, nil),
+		visible = visible });
+	if CivvisTrade.standIn.activated ~= nil and CivvisTrade.standIn.activated.turn == turn then
+		pcall(function() LuaEvents.CivvisDealSession(hold.from, false, 0); end);
+	end
+	return false;
 end;
 
 CivvisOnIncomingDeal = function(fromPlayer, toPlayer, action)
@@ -17073,7 +17420,7 @@ local function applyOrder(player, pid, row, turn)
 	-- and the enacted trade shows in the next export as gold up and the
 	-- stock or favor down.
 	-- Hotseat deals between seats: see `CivvisTrade.seatOrder`.
-	if kind == "deal" then return CivvisTrade.seatOrder(player, pid, subject, verb, x, turn); end
+	if kind == "deal" then return CivvisTrade.seatApply(player, pid, subject, verb, x, turn); end
 	if kind == "sell" then
 		if subject < 0 then return false, "sell_target_unmapped"; end
 		-- No deal AI prices for a human seat: in hotseat a sale goes as a `deal`.
@@ -23325,6 +23672,41 @@ CivvisQueue.moveDepartureState = function(pid, dependency)
 	end, "leaving");
 end;
 
+-- ★★★ HOT SEAT: A QUEUED FIRST ORDER DOES NOT WAIT ON AN OPERATION THE QUEUE
+-- NEVER STARTED. A row the frame queues before its unit has had any order of
+-- this frame (a move waiting for the plot ahead, a strike waiting for its war,
+-- a concert waiting for a deal) stands in for that unit's first order, which
+-- `applyOrders` issues at once after cancelling any stale host operation of a
+-- named combat unit (`cancelQueuedPaths` with `named`). The drain's
+-- active-operation guard exists for a FOLLOW-UP, whose unit is still in the
+-- operation the queue's own previous row started; for such a row it held the
+-- unit's leftover operation instead, and with no expectation (`expect` is nil
+-- for these rows) nothing ever called it stuck: the row was never ready, so
+-- neither its own wait's bounds nor the 30-tick grace were ever read, and only
+-- `OrderQueueMaxTicks` ended it. confirm-deals-1210Z seat 1 turn 14: frame 0
+-- moved a Warrior onto (7,33) and queued its FORTIFY; frame 1 sent it onto
+-- (8,33), where the Scout stood with its own move out, so it waited for the
+-- plot (`queue_move_departure_wait`). The Scout left within the second (its
+-- `host_move`'s own clock `t` is 12:12:42; the line sat in the log unwritten
+-- until the next record, 64 s later), but the Warrior read as in an active
+-- host operation after the frame's stale-operation scan (it read `awake` in
+-- the frame-1 board): most likely its frame-0 walk's own, which Civ VI keeps
+-- active after the unit lands (the FORTIFY sent behind such a walk rarely
+-- takes: 58 of 63 failed in hotseat-20261128T045523Z, the next turn reading
+-- `operation`; findings/for-wait-time.md, GAMEPLAY 2). The wait held the
+-- person behind the cover 64.4 s, to the 240-tick floor
+-- (`orders_queue waited 241`, `queue_stalled`). Turn 15's start found that
+-- operation and cancelled it (`queued_paths` active_operations 1, cancelled 1),
+-- and the same MOVE_TO then moved the Warrior onto (8,33) at once.
+-- So in a hot seat game such a row is treated as the first order it is: the
+-- guard does not hold it, its own wait's bounds apply, and when it goes out the
+-- leftover operation is cancelled first, exactly as `applyOrders` would have.
+-- `first_order` is the index of the row that is the unit's first order.
+CivvisQueue.firstOrder = function(subject)
+	local entry = CivvisQueue.pending[subject];
+	if entry ~= nil and #entry.rows == entry.next then entry.first_order = entry.next; end
+end;
+
 -- The position an order should leave its unit at, when the next order must
 -- be issued from there. A melee ATTACK ends on the target only if the
 -- defender dies, so it carries no expectation and relies on the host's
@@ -23778,6 +24160,12 @@ CivvisQueue.drain = function(player, pid, turn)
 						and ActivityTypes.ACTIVITY_OPERATION ~= nil
 						and UnitManager.GetActivityType(unit) == ActivityTypes.ACTIVITY_OPERATION;
 				end, false) == true;
+				-- See `CivvisQueue.firstOrder`: in a hot seat game a row that is its
+				-- unit's first order of the frame is not held by the unit's leftover
+				-- operation; it goes out behind a cancel of it, as `applyOrders` does.
+				if active_operation and cfg.Hotseat == true and entry.first_order == entry.next then
+					active_operation = false;
+				end
 				-- A MOVE_TO can leave the unit on its exact destination while Civ VI
 				-- keeps the path operation active until the next turn.  Waiting for the
 				-- deactivation event is normally correct, but turn-start ownership
@@ -23889,6 +24277,27 @@ CivvisQueue.drain = function(player, pid, turn)
 				local ready = (entry.ready or arrived or spent or moved_from_origin
 					or unpathed or cannot_land or stalled or entry.wait >= grace)
 					and (not active_operation or stuck_operation);
+				-- ★★ HOT SEAT: AN OPERATION THAT NEVER SETTLES HOLDS ITS FOLLOW-UP FOR
+				-- THE GRACE, NOT THE FLOOR. The guard above waits for the unit's
+				-- operation to end; `stuck_operation` ends that wait at the grace only
+				-- for a walk that has not arrived. A follow-up whose unit HAS arrived
+				-- (the landed-operation cancel above refused or not yet taken), or one
+				-- with no expectation at all (a strike's next row), had no bound but
+				-- `OrderQueueMaxTicks`: 240 ticks, about a minute of a person's wait
+				-- (confirm-deals-1210Z seat 1 turn 14, see `CivvisQueue.firstOrder`).
+				-- Every other wait here is bounded by the grace; in a hot seat game this
+				-- one is too, and refused by its own name. The ladder is as it was.
+				if not ready and active_operation and not stuck_operation
+						and entry.wait >= grace and cfg.Hotseat == true then
+					emit("queue_operation_unsettled", {
+						turn = turn, unit = subject, unit_kind = unitTypeName(unit),
+						tick = entry.wait, at = { ux, uy }, arrived = arrived, moves = moves,
+						want = entry.expect ~= nil and { entry.expect.x, entry.expect.y } or nil,
+						next_verb = tostring((entry.rows[entry.next] or {}).verb or ""),
+						departure = entry.departure_wait ~= nil,
+					});
+					CivvisQueue.refuseRest(subject, entry, "queue_operation_unsettled");
+				end
 				-- See `waitsToLand`: the host has ended the walk; its plot read has not caught up.
 				if ready and not unpathed and entry.wait < grace
 						and CivvisQueue.waitsToLand(entry, unit, subject, turn, arrived, spent, ux, uy) then
@@ -24036,6 +24445,15 @@ CivvisQueue.drain = function(player, pid, turn)
 							end
 							entry.concert_waits = (entry.concert_waits or 0) + 1;
 						else
+							-- See `CivvisQueue.firstOrder`: a first order goes out as
+							-- `applyOrders` sends one, behind a cancel of its unit's
+							-- stale operation (combat units only; none, nothing asked).
+							if cfg.Hotseat == true and entry.first_order == entry.next
+									and cfg.CancelQueuedPaths ~= false then
+								CivvisK.guard(function()
+									CivvisBoard.cancelQueuedPaths(player, pid, turn, { [subject] = true });
+								end);
+							end
 							local ok, why = false, "throw";
 							local safe, res1, res2 = pcall(function()
 								return applyOrder(player, pid, row, turn);
@@ -26544,6 +26962,7 @@ local function applyOrders(player, pid, turn, rows)
 				ordered[index] = true;
 				CivvisQueue.push(subject, row, nil);
 				CivvisQueue.pending[subject].departure_wait = departureWait;
+				CivvisQueue.firstOrder(subject);
 				firstRun[subject] = { expect = nil };
 				emit(departureWait.move and "queue_move_departure_wait" or "queue_ranged_departure_wait", {
 					turn = turn, unit = subject, at = { departureWait.x, departureWait.y },
@@ -26556,6 +26975,7 @@ local function applyOrders(player, pid, turn, rows)
 				-- a failed command or poisoning this unit's later orders.
 				ordered[index] = true;
 				CivvisQueue.push(subject, row, nil);
+				CivvisQueue.firstOrder(subject);
 				firstRun[subject] = { expect = nil };
 			elseif queueOn and isUnit and tostring(row.verb or "") == "TOURISM_BOMB"
 					and CivvisTrade.concertWaits(turn) then
@@ -26563,6 +26983,7 @@ local function applyOrders(player, pid, turn, rows)
 				ordered[index] = true;
 				CivvisQueue.push(subject, row, nil);
 				CivvisQueue.pending[subject].concert_waits = 0;
+				CivvisQueue.firstOrder(subject);
 				firstRun[subject] = { expect = nil };
 				emit("concert_deferred", { turn = turn, unit = subject,
 					frame = awaiting.frame or 0, from = "frame" });
@@ -27559,6 +27980,8 @@ local function playTurn(player, pid, turn)
 		-- trigger so its captured board cannot contain the previous turn's map.
 		exportTiles(player, pid, turn);
 		exportState(player, pid, turn);
+		-- A check game's stand-in puts its listed deal (`standInDeals`).
+		CivvisK.guard(function() CivvisTrade.standInDeals(player, pid, turn); end);
 	end
 	local war = declareWar(player, pid, countUnits(player), turn);
 	local builds = driveProduction(player, turn);
@@ -28098,6 +28521,9 @@ end;
 -- again next turn (see "CLOSED, NOT ASKED"), a trade ask is put late.
 CivvisTrade.OPENING_HOLD_SECONDS = 3;
 CivvisTrade.holdsEndTurn = function(turn)
+	-- A check game's stand-in, over a deal waiting for it (`standInHolds`).
+	local standInRan, standInHeld = pcall(CivvisTrade.standInHolds, turn);
+	if standInRan and standInHeld == true then return true; end
 	-- Opening, asked and counter-wait sessions still own a live UI reply.
 	-- Native 20261108T084123Z t147 forced EndTurn between a queued opening
 	-- and its answer. The abandoned-ask hold below did not cover that gap.
@@ -28712,6 +29138,93 @@ function CivvisBoard.mirrorHold(turn)
 	return true;
 end
 
+-- ★★★ HOTSEAT: A TURN THE ENGINE HANDS BACK, AND WHY. Live 2026-11-28
+-- (live-6p-20261128T0819Zg turn 6, the stand-in's seat; Civ VI's own
+-- net_message_debug.log): two Scouts' MOVE_TO to one plot and the seat's
+-- plain end of turn went out in one pass; Scout 196608 took the plot, Scout
+-- 262146 stopped one plot out with movement left, and after the turn complete
+-- the engine gave the turn back by itself:
+--   GameCore SEND: UnitOperation: Unit=262146, Owner=0, ... UNITOPERATION_MOVE_TO, dest: 46, 23
+--   GameCore SEND: UnitOperation: Unit=196608, Owner=0, ... UNITOPERATION_MOVE_TO, dest: 46, 23
+--   GameCore SEND: PlayerTurnComplete: ePlayer=0, eReason=0xb6fa1284
+--   GameCore RECV (0): PlayerTurnComplete: ePlayer=0, eReason=0xb6fa1284
+--   Player 0 set TurnActive 0, TurnActiveCount: 0
+--   Player 0 Unit 262146 has movement remaining after completing automation.  Attempting to turn active player.
+--   AppRequestTurnUnready: Player 0, eRequestType: 83914202
+--   Player 0 set TurnActive 1, TurnActiveCount: 1
+-- The same seat's turn then began a second time, its hand-over paused the
+-- game again, and Civ VI died 1.6 s later, 0.1 s after that hand-over was
+-- pressed a second time (the crash report's capture time, 02:21:29.228).
+-- (Five check games that sent walks and an end of turn in one pass on
+-- purpose, forced and plain, one plot and two units to one plot, were never
+-- handed back: the engine's condition is narrower than "a walk in flight",
+-- and is not known exactly.) The
+-- hand-over's side is CivvisControlAutoClose.lua's (`CivvisHotseatScreen.onBuild`);
+-- here, a hotseat seat's own end of turn does not invite it:
+--   * `unitsSettling`: no end of turn goes out in the same breath as a walk
+--     (MOVE_TO, SWAP_UNITS; `operate` stamps it): it waits
+--     `HotseatOrderSettleSeconds` (0.15) of real time behind the last one, at
+--     most `HotseatOrderSettleHolds` (20) requests a turn, and the unit's own
+--     settle event asks again (`onUnitSettled`, through `endTurnRetryTurn`).
+--     A CIVVIS seat already waits for its watched walks to land before it
+--     asks, which takes longer than that, so it rarely waits at all.
+--   * `settleReturned`: a turn that was handed back anyway (the hand-over says
+--     so in `ExposedMembers.CivvisTurnReturned`) first has every unit that
+--     still has movement and a path or operation running cancelled
+--     (`UNITCOMMAND_CANCEL`, UnitCommands.xml:36, the shipped Cancel button) and
+--     held where it stands (`orderIdle`), once per hand-back; the next pass ends it.
+-- Both only with `cfg.Hotseat`: the ladder's end of turn is as it was.
+CivvisQueue.unitsSettling = function(turn, now)
+	local at = CivvisQueue.unitOrderAt;
+	if type(now) ~= "number" or type(at) ~= "number" or now ~= now or now < at then return false; end
+	local since = now - at;
+	if since >= (tonumber(cfg.HotseatOrderSettleSeconds) or 0.15) then return false; end
+	local held = CivvisQueue.settleHeld;
+	if held == nil or held.turn ~= turn then
+		held = { turn = turn, n = 0 };
+		CivvisQueue.settleHeld = held;
+	end
+	if held.n >= (tonumber(cfg.HotseatOrderSettleHolds) or 20) then return false; end
+	held.n = held.n + 1;
+	if held.n == 1 then
+		emit("end_turn_settle_hold", { turn = turn, since_order_ms = math.floor(since * 1000 + 0.5) });
+	end
+	return true;
+end;
+CivvisQueue.settleReturned = function(turn)
+	local back = try(function() return ExposedMembers.CivvisTurnReturned; end, nil);
+	local player, pid = localPlayer();
+	if type(back) ~= "table" or player == nil or back.player ~= pid or back.turn ~= turn then
+		return false;
+	end
+	local n = tonumber(back.n) or 1;
+	local seen = CivvisQueue.returnedSeen;
+	if seen ~= nil and seen.player == pid and seen.turn == turn and seen.n >= n then return false; end
+	CivvisQueue.returnedSeen = { player = pid, turn = turn, n = n };
+	-- A check game's diagnostic walk did its job: the unit is ours again.
+	if type(CivvisSeat.diag) == "table" then CivvisSeat.diag.hold = {}; end
+	local moving, cancelled, held = 0, 0, 0;
+	local cancel = CMD["UNITCOMMAND_CANCEL"];
+	eachUnit(player, function(unit)
+		if (try(function() return unit:GetMovesRemaining(); end, 0) or 0) <= 0 then return; end
+		moving = moving + 1;
+		local running = try(function() return UnitManager.GetQueuedDestination(unit); end, nil) ~= nil
+			or try(function()
+				return UnitManager.GetActivityType(unit) == ActivityTypes.ACTIVITY_OPERATION;
+			end, false) == true;
+		if running and cancel ~= nil and try(function()
+				return UnitManager.CanStartCommand(unit, cancel, false, true) == true;
+			end, false) == true and pcall(function() UnitManager.RequestCommand(unit, cancel); end) then
+			cancelled = cancelled + 1;
+		end
+		if orderIdle(unit) ~= nil then held = held + 1; end
+	end);
+	CivvisQueue.unitOrderAt = CivvisClock.now();
+	emit("turn_returned_units", { turn = turn, returned = n, moving = moving,
+		cancelled = cancelled, held = held });
+	return true;
+end;
+
 -- Submission is not acceptance: the host may still be settling a movement.
 CivvisQueue.requestEndTurn = function(turn, parameters)
 	if CivvisCitizenGrowth ~= nil and CivvisCitizenGrowth.pending() then return false; end
@@ -28739,6 +29252,19 @@ CivvisQueue.requestEndTurn = function(turn, parameters)
 				CivvisQueue.endTurnRateObservedTurn = turn;
 				emit("end_turn_retry_deferred", { turn = turn, elapsed = now - previous });
 			end
+			return false;
+		end
+	end
+	-- Hotseat only: a turn the engine handed back has its units settled first,
+	-- and no end goes out in the same breath as a unit order (see below).
+	if cfg.Hotseat == true then
+		local diagHeld = false;
+		if CivvisSeat.standInDiag ~= nil then
+			local called, held = pcall(CivvisSeat.standInDiag, turn);
+			diagHeld = called and held == true;
+		end
+		if diagHeld or CivvisQueue.settleReturned(turn) or CivvisQueue.unitsSettling(turn, now) then
+			CivvisQueue.endTurnRetryTurn = turn;
 			return false;
 		end
 	end
@@ -31294,6 +31820,171 @@ function CivvisSeat.standsIn()
 	end
 	return false;
 end
+-- ★ DIAGNOSTIC ONLY, for crash check games (no launcher of a person's game
+-- sets these keys): make the engine hand the stand-in's turn back the way a
+-- person's go-to order does. A unit with a QUEUED multi-turn walk finishes it
+-- when its player ends a later turn, and one that arrives with movement left
+-- gives that player the turn back ("unit needs orders"): Civ VI's
+-- `net_message_debug.log` writes `Unit N has movement remaining after
+-- completing automation.  Attempting to turn active player.`
+--   * `HotseatDiagWalkTurns`: on a listed turn, as the stand-in asks for its
+--     end of turn, ONE land combat unit is sent to a plot the pathfinder
+--     reaches on the NEXT turn (UnitManager.GetMoveToPathEx, its `turns` read
+--     as WorldInput.lua:1052-1053 reads them: 1 is this turn) with fewer plots
+--     in that last leg than the unit's moves, all of them open (no feature,
+--     no hills), so it lands with movement left;
+--   * `HotseatDiagExploreTurns`: on a listed turn a Scout is set exploring
+--     (UNITOPERATION_AUTOMATE_EXPLORE, UnitOperations.xml:8), automation that
+--     runs at each end of turn.
+-- Either unit then gets no order of ours (`diagHolds`: `operate` and
+-- `commandUnit` refuse it) until a hand-back releases it
+-- (`CivvisQueue.settleReturned`), a walk at the latest after the turn it ends
+-- on, an exploration after ten; every end of turn while it is held says what
+-- it is doing (`stand_in_diag_before_end`: moves, queued destination,
+-- activity). `HotseatDiagLinger` keeps a turn handed back open that many
+-- seconds before it is ended again. Only for a stand-in seat (`standsIn`); a
+-- hotseat key only.
+CivvisSeat.diag = { hold = {} };
+function CivvisSeat.diagHolds(unit)
+	local hold = CivvisSeat.diag.hold;
+	if next(hold) == nil then return false; end
+	local id = try(function() return unit:GetID(); end, nil);
+	local through = id ~= nil and hold[id] or nil;
+	if through == nil then return false; end
+	-- A walk is held through the turn it finishes on, an exploration for ten.
+	local turn = try(function() return Game.GetCurrentGameTurn(); end, nil);
+	return type(turn) ~= "number" or turn <= through;
+end
+function CivvisSeat.diagListed(list, turn)
+	if type(list) ~= "table" then return false; end
+	for _, t in ipairs(list) do if tonumber(t) == turn then return true; end end
+	return false;
+end
+-- The walk: the unit, its destination and the path's last leg, or nil. The
+-- last leg is walked when the stand-in ends its NEXT turn (a unit with no
+-- moves left now walks all of it then), so it must be shorter than the
+-- unit's moves. At most `PATH_READS` path reads.
+CivvisSeat.diag.PATH_READS = 400;
+function CivvisSeat.diagWalkPlan(player)
+	local best, reads = nil, 0;
+	eachUnit(player, function(unit)
+		if best ~= nil then return; end
+		local row = try(function() return GameInfo.Units[unit:GetUnitType()]; end, nil);
+		local max = try(function() return unit:GetMaxMoves(); end, 0) or 0;
+		if row == nil or row.FormationClass ~= "FORMATION_CLASS_LAND_COMBAT" or max < 2 then return; end
+		local x, y = unit:GetX(), unit:GetY();
+		local reach = 2 * max;
+		for dx = -reach, reach do
+			for dy = -reach, reach do
+				local plot = (best == nil and reads < CivvisSeat.diag.PATH_READS)
+					and try(function() return Map.GetPlot(x + dx, y + dy); end, nil) or nil;
+				local d = plot ~= nil and try(function()
+					return Map.GetPlotDistance(x, y, plot:GetX(), plot:GetY());
+				end, 0) or 0;
+				if d >= 1 and d < 2 * max and try(function()
+						return not plot:IsWater() and not plot:IsImpassable() and plot:GetUnitCount() == 0;
+					end, false) == true then
+					reads = reads + 1;
+					local path = try(function()
+						return UnitManager.GetMoveToPathEx(unit, plot:GetIndex());
+					end, nil);
+					local plots = type(path) == "table" and type(path.plots) == "table" and path.plots or {};
+					local turns = type(path) == "table" and type(path.turns) == "table" and path.turns or {};
+					local n = #plots;
+					if n > 1 and tonumber(turns[n]) == 2 then
+						local last, open = 0, true;
+						for i = 2, n do
+							if tonumber(turns[i]) == 2 then
+								last = last + 1;
+								local step = try(function() return Map.GetPlotByIndex(plots[i]); end, nil);
+								open = open and step ~= nil and try(function()
+									return step:GetFeatureType() < 0 and not step:IsHills();
+								end, false) == true;
+							end
+						end
+						if open and last >= 1 and last < max then
+							best = { unit = unit, x = plot:GetX(), y = plot:GetY(), plots = n,
+								last_leg = last, max = max };
+						end
+					end
+				end
+			end
+		end
+	end);
+	return best;
+end
+-- From `requestEndTurn`, on the stand-in's hotseat turn: order a listed turn's
+-- walk or exploration once, and say what a held unit is doing before each end.
+function CivvisSeat.standInDiag(turn)
+	if (cfg.HotseatDiagWalkTurns == nil and cfg.HotseatDiagExploreTurns == nil)
+			or not CivvisSeat.standsIn() then
+		return;
+	end
+	local d = CivvisSeat.diag;
+	local player, pid = localPlayer();
+	if player == nil or pid ~= CivvisSeat.seat then return; end
+	if d.orderedTurn ~= turn then
+		local how, unit, plan, ok = nil, nil, nil, false;
+		if CivvisSeat.diagListed(cfg.HotseatDiagWalkTurns, turn) then
+			how = "walk";
+			plan = CivvisSeat.diagWalkPlan(player);
+			if plan ~= nil then
+				unit = plan.unit;
+				local params = {};
+				params[UnitOperationTypes.PARAM_X] = plan.x;
+				params[UnitOperationTypes.PARAM_Y] = plan.y;
+				ok = operate(unit, OP["UNITOPERATION_MOVE_TO"], params) == true;
+			end
+		elseif CivvisSeat.diagListed(cfg.HotseatDiagExploreTurns, turn) then
+			how = "explore";
+			local explore = try(function() return GameInfo.UnitOperations["UNITOPERATION_AUTOMATE_EXPLORE"].Hash; end, nil);
+			eachUnit(player, function(u)
+				if unit ~= nil then return; end
+				if unitTypeName(u) == "UNIT_SCOUT" and operate(u, explore) == true then unit, ok = u, true; end
+			end);
+		end
+		if how ~= nil then
+			d.orderedTurn = turn;
+			local id = unit ~= nil and try(function() return unit:GetID(); end, nil) or nil;
+			if ok and id ~= nil then d.hold[id] = turn + (how == "walk" and 1 or 10); end
+			emit("stand_in_diag_order", { turn = turn, how = how, unit = id, ordered = ok,
+				unit_kind = unit ~= nil and unitTypeName(unit) or nil,
+				from = unit ~= nil and { unit:GetX(), unit:GetY() } or nil,
+				to = plan ~= nil and { plan.x, plan.y } or nil,
+				plots = plan and plan.plots, last_leg = plan and plan.last_leg,
+				moves = unit ~= nil and try(function() return unit:GetMovesRemaining(); end, nil) or nil,
+				max = plan and plan.max });
+			return;
+		end
+	end
+	-- `HotseatDiagLinger` (seconds): a turn handed back is not ended again at
+	-- once, so a check game's screenshots see what a person would.
+	local back = try(function() return ExposedMembers.CivvisTurnReturned; end, nil);
+	local linger = tonumber(cfg.HotseatDiagLinger) or 0;
+	if linger > 0 and type(back) == "table" and back.player == pid and back.turn == turn then
+		local now = CivvisClock.now();
+		local key = turn .. ":" .. tostring(back.n);
+		if d.lingerKey ~= key then
+			d.lingerKey, d.lingerAt = key, now;
+			emit("stand_in_diag_linger", { turn = turn, returned = back.n, seconds = linger });
+		end
+		if type(now) == "number" and type(d.lingerAt) == "number" and now >= d.lingerAt
+				and now - d.lingerAt < linger then
+			return true;
+		end
+	end
+	if next(d.hold) == nil or d.saidTurn == turn then return; end
+	d.saidTurn = turn;
+	eachUnit(player, function(unit)
+		if not CivvisSeat.diagHolds(unit) then return; end
+		local queued = try(function() return UnitManager.GetQueuedDestination(unit); end, nil);
+		emit("stand_in_diag_before_end", { turn = turn, unit = unit:GetID(), unit_kind = unitTypeName(unit),
+			x = unit:GetX(), y = unit:GetY(),
+			moves = try(function() return unit:GetMovesRemaining(); end, nil),
+			queued = queued ~= nil,
+			activity = try(function() return CivvisBoard.activityName(UnitManager.GetActivityType(unit)); end, nil) });
+	end);
+end
 -- Hold one unit where it stands; the hold's name, or nil when none starts.
 function CivvisSeat.standInHold(unit)
 	for _, name in ipairs({ "UNITOPERATION_SKIP_TURN", "UNITOPERATION_FORTIFY",
@@ -31436,21 +32127,18 @@ function CivvisSeat.standInStep(player, pid, turn, st, now, source)
 	-- the game was paused is ignored by the engine (see `CivvisSeat.mine`), and
 	-- `UI.HasSentTurnComplete()` keeps answering true, so `requestEndTurn`
 	-- never asks again and the turn stands. A turn still active this long after
-	-- it was sent was dropped: unready it the shipped way where the game allows
-	-- (ActionPanel.lua:535-537, `if pPlayer:CanUnreadyTurn() ...
-	-- UI.RequestAction(ActionTypes.ACTION_UNREADYTURN);`), so the next step
-	-- sends it afresh, and otherwise send SHIFT+ENTER's request past that guard.
+	-- it was sent was dropped: SHIFT+ENTER's request goes out again past that
+	-- guard. ★★ NEVER AN UNREADY. #6014 unreadied such a turn first where the
+	-- game allowed (ActionPanel.lua:535-537 `UI.RequestAction(ActionTypes.ACTION_UNREADYTURN)`);
+	-- an unready of a turn complete the engine did take hands the turn back,
+	-- and a turn handed back in hotseat begins again and was followed by a
+	-- crash three times out of three on 2026-11-28 (see
+	-- `CivvisQueue.unitsSettling`). Nothing of ours requests one any more.
 	local resent = nil;
 	if not requested and try(function() return UI.HasSentTurnComplete(); end, false) == true then
-		if try(function() return player:CanUnreadyTurn(); end, false) == true then
-			resent = CivvisK.attempt(function()
-				UI.RequestAction(ActionTypes.ACTION_UNREADYTURN);
-			end) and "unready" or "unready_threw";
-		else
-			resent = CivvisK.attempt(function()
-				UI.RequestAction(ActionTypes.ACTION_ENDTURN, { REASON = "UserForced" });
-			end) and "forced" or "forced_threw";
-		end
+		resent = CivvisK.attempt(function()
+			UI.RequestAction(ActionTypes.ACTION_ENDTURN, { REASON = "UserForced" });
+		end) and "forced" or "forced_threw";
 	end
 	if st.said ~= nil and now >= st.said and now - st.said < 30 then return; end
 	st.said = now;

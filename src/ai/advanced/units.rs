@@ -1563,6 +1563,19 @@ impl AdvancedAi {
             .barb_pid
             .filter(|barb| enemies.len() == 1 && enemies[0] == *barb);
         if enemies.is_empty() {
+            // `opening-escort-stays-with-the-settler`: a cityless seat's
+            // soldier nearest its first Settler keeps to it, and a lone
+            // soldier holds the one city, before any errand below. `None`
+            // with the gene off. See
+            // `advanced/opening_escort_stays_with_the_settler.rs`.
+            if let Some(acted) = self.opening_escort_step(g, pid, uid) {
+                self.ordering(if g.player_city_ids(pid).is_empty() {
+                    OrderStep::Escort
+                } else {
+                    OrderStep::Garrison
+                });
+                return acted;
+            }
             // Camps are captured by entering their tile rather than attacking,
             // so an adjacent empty one must be claimed before this field unit
             // is sent to a longer village, escort, or pre-war staging order.

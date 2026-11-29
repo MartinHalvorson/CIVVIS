@@ -29,10 +29,11 @@ PRINCE = "DIFFICULTY_PRINCE"
 
 
 def run(tag, outcome, *, utc, difficulty=DEITY, victory="", turns=180, score=500, rival=1000,
-        civ="CIVILIZATION_ROME", players=6, map_="Continents.lua", seconds=None, game=None):
+        civ="CIVILIZATION_ROME", players=6, map_="Continents.lua", seconds=None, game=None,
+        target="religious"):
     row = {"tag": tag, "game": game or tag, "outcome": outcome, "utc": utc, "difficulty": difficulty,
            "victory": victory, "turns": turns, "score": score, "rival_best": rival, "civ": civ,
-           "players": players, "map": map_, "target": "religious", "reason": "stopped"}
+           "players": players, "map": map_, "target": target, "reason": "stopped"}
     if seconds is not None:
         row["seconds"] = seconds
     return row
@@ -156,6 +157,98 @@ class TheDeityDetail(unittest.TestCase):
         self.assertEqual(focus["diplomatic"]["unknown"], 2)
 
 
+#: Nine Deity games in three lanes and one with no lane on its row, and a
+#: Prince game the Deity detail must leave out:
+#: - science: Greece won at the World Congress and lost one to a rival's
+#:   Science victory; Rome was eliminated.
+#: - religious: Russia won on Religion; Mali was eliminated once and lost
+#:   twice to a rival's Science victory.
+#: - culture: Rome lost one. One civilization, so the lane is not split.
+LANE_ROWS = [
+    run("civvis-t7-20261126T000000Z", "win", utc="2026-11-26T01:00:00Z", victory="VICTORY_DIPLOMATIC",
+        target="science", civ="CIVILIZATION_GREECE"),
+    run("civvis-t7-20261126T010000Z", "rival_victory", utc="2026-11-26T02:00:00Z", victory="VICTORY_TECHNOLOGY",
+        target="science", civ="CIVILIZATION_GREECE"),
+    run("civvis-t7-20261126T020000Z", "defeat", utc="2026-11-26T03:00:00Z", target="science",
+        civ="CIVILIZATION_ROME"),
+    run("civvis-t8-20261126T030000Z", "win", utc="2026-11-26T04:00:00Z", victory="VICTORY_RELIGIOUS",
+        civ="CIVILIZATION_RUSSIA"),
+    run("civvis-t8-20261126T040000Z", "defeat", utc="2026-11-26T05:00:00Z", civ="CIVILIZATION_MALI"),
+    run("civvis-t8-20261126T050000Z", "rival_victory", utc="2026-11-26T06:00:00Z", victory="VICTORY_TECHNOLOGY",
+        civ="CIVILIZATION_MALI"),
+    run("civvis-t8-20261126T060000Z", "rival_victory", utc="2026-11-26T07:00:00Z", victory="VICTORY_TECHNOLOGY",
+        civ="CIVILIZATION_MALI"),
+    run("civvis-t7-20261126T070000Z", "rival_victory", utc="2026-11-26T08:00:00Z", victory="VICTORY_TECHNOLOGY",
+        target="culture"),
+    run("civvis-t7-20261126T080000Z", "rival_victory", utc="2026-11-26T09:00:00Z", victory="VICTORY_CULTURE",
+        target=None, civ="CIVILIZATION_GRAN_COLOMBIA"),
+    run("civvis-t7-20261126T090000Z", "win", utc="2026-11-26T10:00:00Z", difficulty=PRINCE,
+        victory="VICTORY_TECHNOLOGY", target="science", civ="CIVILIZATION_KOREA"),
+]
+
+
+class Lanes(unittest.TestCase):
+    """The level's record by the lane the seat was assigned and, inside a
+    lane, by the civilization that played it."""
+
+    def setUp(self):
+        self.focus = live_status.status(LANE_ROWS, since=None, genes_section=None)["focus"]
+        self.lanes = {lane["lane"]: lane for lane in self.focus["by_lane"]}
+
+    def test_lanes_are_listed_by_games_and_add_up_to_the_level(self):
+        self.assertEqual([lane["lane"] for lane in self.focus["by_lane"]],
+                         ["religious", "science", "culture", "unassigned"])
+        self.assertEqual(sum(lane["games"] for lane in self.focus["by_lane"]), self.focus["record"]["games"])
+        self.assertEqual(sum(lane["wins"] for lane in self.focus["by_lane"]), self.focus["record"]["wins"])
+        self.assertEqual(self.focus["record"]["games"], 9, "the Prince game is another level's")
+
+    def test_a_lane_is_the_assignment_not_the_victory_that_ended_the_game(self):
+        science = self.lanes["science"]
+        self.assertEqual((science["wins"], science["games"], science["eliminated"]), (1, 3, 1))
+        self.assertEqual(science["wins_by_victory"], [["Diplomatic", 1]])
+        religious = self.lanes["religious"]
+        self.assertEqual((religious["wins"], religious["games"], religious["eliminated"]), (1, 4, 1))
+        self.assertEqual(religious["wins_by_victory"], [["Religious", 1]])
+        self.assertEqual(self.lanes["culture"]["wins_by_victory"], [])
+
+    def test_civilizations_inside_a_lane(self):
+        religious = [(civ["civ"], civ["wins"], civ["games"], civ["eliminated"])
+                     for civ in self.lanes["religious"]["by_civ"]]
+        self.assertEqual(religious, [("Mali", 0, 3, 1), ("Russia", 1, 1, 0)])
+        science = [(civ["civ"], civ["wins"], civ["games"], civ["eliminated"])
+                   for civ in self.lanes["science"]["by_civ"]]
+        self.assertEqual(science, [("Greece", 1, 2, 0), ("Rome", 0, 1, 1)])
+        self.assertEqual(self.lanes["religious"]["by_civ"][0]["interval"][0], 0.0)
+        self.assertEqual(self.lanes["unassigned"]["by_civ"][0]["civ"], "Gran Colombia")
+        self.assertEqual(live_status.civ_name({}), "unknown")
+
+    def test_each_lane_is_split_by_the_diplomatic_setting_when_it_is_read(self):
+        self.assertNotIn("diplomatic", self.lanes["science"])
+        settings = {"civvis-t7-20261126T000000Z": True, "civvis-t7-20261126T010000Z": False,
+                    "civvis-t7-20261126T020000Z": False, "civvis-t8-20261126T030000Z": False,
+                    "civvis-t8-20261126T040000Z": None}
+        focus = live_status.status(LANE_ROWS, since=None, victory_settings=settings,
+                                   genes_section=None)["focus"]
+        lanes = {lane["lane"]: lane["diplomatic"] for lane in focus["by_lane"]}
+        self.assertEqual((lanes["science"]["on"]["wins"], lanes["science"]["on"]["games"]), (1, 1))
+        self.assertEqual((lanes["science"]["off"]["wins"], lanes["science"]["off"]["games"]), (0, 2))
+        self.assertEqual((lanes["religious"]["off"]["wins"], lanes["religious"]["off"]["games"]), (1, 1))
+        self.assertEqual(lanes["religious"]["on"]["games"], 0)
+
+    def test_both_renderers_print_the_lanes_and_split_only_a_lane_of_several_civilizations(self):
+        state = live_status.status(LANE_ROWS, since=None, genes_section=None)
+        state["source"] = "test"
+        text = live_status.text(state)
+        self.assertIn("by lane the seat was assigned", text)
+        self.assertRegex(text, r"science\s+1/3\s+33%.*eliminated 1\s+\(Diplomatic 1\)")
+        self.assertRegex(text, r"religious / Mali\s+0/3\s+0%.*eliminated 1")
+        self.assertNotIn("culture / Rome", text)
+        markdown = live_status.markdown(state)
+        self.assertIn("| religious | 1 / 4 | 25% |", markdown)
+        self.assertIn("| religious | Mali | 0 / 3 | 0% |", markdown)
+        self.assertNotIn("| culture | Rome |", markdown)
+
+
 class Helpers(unittest.TestCase):
     def test_percentiles_interpolate(self):
         self.assertEqual(live_status.percentiles([1, 2, 3, 4, 5])["p50"], 3)
@@ -266,6 +359,282 @@ class FromALedgerTree(unittest.TestCase):
             played = live_status.played_genome(repo, origin["ref"], None, rows)
             self.assertEqual((played["tag"], played["forced"], played["decider_treatments"]),
                              ("civvis-t8-20261127T000000Z", ["beta", "gamma"], 2))
+
+    def test_summaries_come_off_the_tree_for_the_newest_n_games_only(self):
+        """Every game's summary is on the tree; only the newest `limit` the
+        local runs directory lacks are asked for, by one cat-file batch."""
+        import subprocess
+        with tempfile.TemporaryDirectory() as root:
+            repo = Path(root) / "ledger"
+            repo.mkdir()
+            git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=noreply@anthropic.com"]
+            subprocess.run(git[:3] + ["init", "-q"], check=True)
+            write_runs(repo / "runs", summary_files())
+            subprocess.run(git + ["add", "-A"], check=True)
+            subprocess.run(git + ["commit", "-q", "-m", "ledger"], check=True)
+            at = [game for game in live_status.games(SUMMARY_ROWS) if live_status.level(game["row"]["difficulty"]) == 8]
+            got = live_status.game_summaries(repo, "HEAD", None, at, limit=3)
+            # The three newest by the day their last segment ended: H, G, F.
+            self.assertEqual(sorted(got["by_key"]), ["civvis-t8-20261126T050000Z", "civvis-t8-20261126T060000Z",
+                                                     "civvis-t8-20261126T070000Z"])
+            self.assertEqual((got["source"]["from_ledger_tree"], got["source"]["ledger_tree_asked"],
+                              got["source"]["ledger_tree_limit"]), (3, 3, 3))
+            # The newest game held locally: read there, and the tree asked for the next three.
+            local = write_runs(Path(root) / "runs", {"civvis-t8-20261126T070000Z": summary_files()[
+                "civvis-t8-20261126T070000Z"]})
+            got = live_status.game_summaries(repo, "HEAD", local, at, limit=3)
+            self.assertEqual((got["source"]["from_runs"], got["source"]["from_ledger_tree"]), (1, 3))
+            self.assertIn("civvis-t8-20261126T040000Z", got["by_key"])
+            # A continuation's summary comes off the tree from its -cont1 too.
+            got = live_status.game_summaries(repo, "HEAD", None, at, limit=100)
+            self.assertEqual(got["by_key"]["civvis-t8-20261126T000000Z"]["clock_margin"]["lanes"]["religious"]
+                             ["margin"], -40)
+            state = live_status.status(SUMMARY_ROWS, since=None, genes_section=None,
+                                       read_summaries=lambda games: live_status.game_summaries(
+                                           repo, "HEAD", None, games, limit=3))
+            state["source"] = "test"
+            self.assertIn("3 from the ledger tree, which was asked for the newest 3 games not found locally "
+                          "(at most 3: --summaries N)", live_status.text(state))
+
+
+def clock(lane, *, margin, turns_short, progress, won=False):
+    """A made-up summary carrying `clock_margin` in `clock_margin.py`'s shape."""
+    other = "science" if lane != "science" else "religious"
+    return {"victory_target": lane, "clock_margin": {
+        "turn": 180, "won": won, "rival_clock": {"turns": 0.0 if not won else 30.0},
+        "lanes": {lane: {"margin": margin, "turns_short": turns_short, "progress": progress},
+                  other: {"margin": 999, "turns_short": 999, "progress": 0.99}}}}
+
+
+def reach_board(turn, *, met, seen, public, following, own=4):
+    """One reach reading, made by the producer itself (`civ6_ladder._reach_reading`)
+    from a made-up board: `met` rivals, `seen` cities seen of the first,
+    `public` its public count (None: unreadable), `following` of our `own`
+    cities holding our religion (None: no religion founded)."""
+    import civ6_ladder
+    religion = "RELIGION_HOLY" if following is not None else None
+    rivals = [{"cities": [{"id": i} for i in range(seen)] if n == 0 else [],
+               "public_stats": {"city_count": (-1 if public is None else public) if n == 0 else 0}}
+              for n in range(met)]
+    cities = [{"religion": religion if following is not None and i < following else None} for i in range(own)]
+    return civ6_ladder._reach_reading({"turn": turn, "rivals": rivals, "cities": cities,
+                                       "founded_religion": religion})
+
+
+def reach(**board):
+    return {"at": {"100": reach_board(100, **board), "125": reach_board(125, **board)},
+            "last": reach_board(180, **board)}
+
+
+#: Eight Deity games in three lanes and a Prince game, each with the summary
+#: (keyed by run tag) its run wrote:
+#: - religious A: an unfinished root whose partial summary reads +99, then a
+#:   `-cont1` that reached the end: the game reads the -cont1's -40.
+#: - religious B (won), C (all own cities left the religion at t100), E (no
+#:   religion founded, a rival's public count unreadable), and D, whose old
+#:   summary carries neither field.
+#: - science F (no turn estimate) and G (won).
+#: - culture H: the clock carries no culture lane.
+SUMMARY_ROWS = [
+    run("civvis-t8-20261126T000000Z", "unfinished", utc="2026-11-26T00:30:00Z"),
+    run("civvis-t8-20261126T000000Z-cont1", "rival_victory", utc="2026-11-26T02:00:00Z",
+        victory="VICTORY_TECHNOLOGY", game="civvis-t8-20261126T000000Z"),
+    run("civvis-t8-20261126T010000Z", "win", utc="2026-11-26T03:00:00Z", victory="VICTORY_RELIGIOUS"),
+    run("civvis-t8-20261126T020000Z", "rival_victory", utc="2026-11-26T04:00:00Z", victory="VICTORY_TECHNOLOGY"),
+    run("civvis-t8-20261126T030000Z", "rival_victory", utc="2026-11-26T05:00:00Z", victory="VICTORY_TECHNOLOGY"),
+    run("civvis-t8-20261126T040000Z", "defeat", utc="2026-11-26T06:00:00Z", turns=120),
+    run("civvis-t8-20261126T050000Z", "rival_victory", utc="2026-11-26T07:00:00Z", victory="VICTORY_TECHNOLOGY",
+        target="science"),
+    run("civvis-t8-20261126T060000Z", "win", utc="2026-11-26T08:00:00Z", victory="VICTORY_DIPLOMATIC",
+        target="science"),
+    run("civvis-t8-20261126T070000Z", "rival_victory", utc="2026-11-26T09:00:00Z", victory="VICTORY_CULTURE",
+        target="culture"),
+    run("civvis-t7-20261126T080000Z", "win", utc="2026-11-26T10:00:00Z", difficulty=PRINCE,
+        victory="VICTORY_RELIGIOUS"),
+]
+
+
+def summary_files():
+    return {
+        "civvis-t8-20261126T000000Z": clock("religious", margin=99, turns_short=1, progress=0.99),
+        "civvis-t8-20261126T000000Z-cont1": {
+            **clock("religious", margin=-40, turns_short=40, progress=0.4),
+            "reach_marks": reach(met=3, seen=10, public=40, following=1)},
+        "civvis-t8-20261126T010000Z": {
+            **clock("religious", margin=30, turns_short=0, progress=1.0, won=True),
+            "reach_marks": reach(met=5, seen=41, public=45, following=4)},
+        "civvis-t8-20261126T020000Z": {
+            **clock("religious", margin=-100, turns_short=100, progress=0.3),
+            "reach_marks": reach(met=3, seen=7, public=23, following=0)},
+        "civvis-t8-20261126T030000Z": {"victory_target": "religious", "forced": []},
+        "civvis-t8-20261126T040000Z": {
+            **clock("religious", margin=None, turns_short=None, progress=0.1),
+            "reach_marks": reach(met=2, seen=4, public=None, following=None)},
+        "civvis-t8-20261126T050000Z": clock("science", margin=None, turns_short=None, progress=0.2),
+        "civvis-t8-20261126T060000Z": clock("science", margin=18, turns_short=0, progress=1.0, won=True),
+        "civvis-t8-20261126T070000Z": {"victory_target": "culture", "clock_margin": {
+            "lanes": {"religious": {"margin": 5, "turns_short": 1, "progress": 0.5}}}},
+        "civvis-t7-20261126T080000Z": clock("religious", margin=500, turns_short=0, progress=1.0, won=True),
+    }
+
+
+def write_runs(root: Path, files: dict) -> Path:
+    for tag, body in files.items():
+        (root / tag).mkdir(parents=True, exist_ok=True)
+        (root / tag / "summary.json").write_text(json.dumps(body))
+    return root
+
+
+class SummaryReadings(unittest.TestCase):
+    """The clock margin and reach, read from each game's run summary."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.runs = write_runs(Path(self.tmp.name), summary_files())
+        self.state = self.status()
+        self.focus = self.state["focus"]
+        self.clock = {lane["lane"]: lane for lane in self.focus["clock_margin"]["by_lane"]}
+
+    def status(self, files=None, rows=SUMMARY_ROWS):
+        runs = self.runs if files is None else write_runs(Path(tempfile.mkdtemp(dir=self.tmp.name)), files)
+        state = live_status.status(rows, since=None, genes_section=None,
+                                   read_summaries=lambda at: live_status.game_summaries(runs, None, runs, at))
+        state["source"] = "test"
+        return state
+
+    def test_what_was_read_is_said(self):
+        self.assertEqual(self.focus["summaries"]["games"], 8, "the Prince game is another level's")
+        self.assertEqual((self.focus["summaries"]["read"], self.focus["summaries"]["from_runs"]), (8, 8))
+        self.assertEqual(self.focus["summaries"]["segment"], "last")
+        self.assertIsNone(self.focus["summaries"]["ledger_tree_limit"])
+
+    def test_clock_margin_by_lane(self):
+        religious = self.clock["religious"]
+        self.assertEqual((religious["games"], religious["summaries"], religious["with_clock_margin"],
+                          religious["carrying"]), (5, 5, 4, 4))
+        self.assertEqual(religious["margin"], {"n": 3, "p25": -70.0, "p50": -40.0, "p75": -5.0})
+        self.assertEqual(religious["turns_short"]["p50"], 40)
+        self.assertEqual(religious["progress"], {"n": 4, "p25": 0.25, "p50": 0.35, "p75": 0.55})
+        science = self.clock["science"]
+        self.assertEqual((science["carrying"], science["margin"]["n"], science["margin"]["p50"]), (2, 1, 18))
+        self.assertEqual(self.focus["clock_margin"]["sign"], live_status.MARGIN_SIGN)
+        self.assertIn("positive, we were ahead", live_status.MARGIN_SIGN)
+
+    def test_a_continuation_reads_its_last_segment(self):
+        margins = self.clock["religious"]["margin"]
+        self.assertNotIn(99, [margins["p25"], margins["p50"], margins["p75"]])
+        game = next(game for game in live_status.games(SUMMARY_ROWS) if game["key"] == "civvis-t8-20261126T000000Z")
+        self.assertEqual(live_status.last_segment(game)["tag"], "civvis-t8-20261126T000000Z-cont1")
+        # The partial root alone (its -cont1's summary missing): the root is not the game's end.
+        files = summary_files()
+        del files["civvis-t8-20261126T000000Z-cont1"]
+        lone = {lane["lane"]: lane for lane in self.status(files)["focus"]["clock_margin"]["by_lane"]}
+        self.assertEqual(lone["religious"]["summaries"], 4)
+        self.assertEqual(lone["religious"]["margin"]["n"], 2)
+
+    def test_the_last_segment_is_the_run_that_reached_the_end(self):
+        def game(*runs):
+            return {"runs": [{"tag": tag, "outcome": outcome, "utc": utc} for tag, outcome, utc in runs]}
+
+        # The ledger's shape: unfinished launches, then the one that finished.
+        chain = game(("g", "unfinished", "2026-11-26T01:00:00Z"), ("g-cont1", "unfinished", "2026-11-26T02:00:00Z"),
+                     ("g-cont2", "rival_victory", "2026-11-26T03:00:00Z"))
+        self.assertEqual(live_status.last_segment(chain)["tag"], "g-cont2")
+        # A resume after a run that finished: the later one is the game's end.
+        resumed = game(("g-cont1", "rival_victory", "2026-11-26T03:00:00Z"), ("g", "abandoned", "2026-11-26T01:00:00Z"))
+        self.assertEqual(live_status.last_segment(resumed)["tag"], "g-cont1")
+        # An unfinished launch after the finish did not reach the end.
+        after = game(("g", "unfinished", "2026-11-26T01:00:00Z"), ("g-cont1", "win", "2026-11-26T02:00:00Z"),
+                     ("g-cont2", "unfinished", "2026-11-26T03:00:00Z"))
+        self.assertEqual(live_status.last_segment(after)["tag"], "g-cont1")
+        # Rows without an end time are ordered by their `-contN`.
+        undated = game(("g", "abandoned", ""), ("g-cont2", "rival_victory", ""), ("g-cont1", "defeat", ""))
+        self.assertEqual(live_status.last_segment(undated)["tag"], "g-cont2")
+        self.assertEqual(live_status.segment("civvis-t8-20261126T000000Z-cont12"), 12)
+
+    def test_a_summary_lacking_the_field_is_read_and_not_counted(self):
+        files = summary_files()
+        files["civvis-t8-20261126T060000Z"] = {"victory_target": "science", "partial": True}
+        science = {lane["lane"]: lane for lane in self.status(files)["focus"]["clock_margin"]["by_lane"]}["science"]
+        self.assertEqual((science["summaries"], science["with_clock_margin"], science["carrying"]), (2, 1, 1))
+        self.assertIsNone(science["margin"])
+
+    def test_a_lane_the_clock_does_not_time(self):
+        culture = self.clock["culture"]
+        self.assertEqual((culture["with_clock_margin"], culture["carrying"]), (1, 0))
+        self.assertRegex(live_status.text(self.state), r"culture\s+0/1\s+its summaries carry no reading")
+
+    def test_reach(self):
+        reach = self.focus["reach"]
+        self.assertEqual(reach["carrying"], 4)
+        self.assertEqual([lane["lane"] for lane in reach["by_lane"]], ["religious"])
+        religious = reach["by_lane"][0]
+        self.assertEqual(religious["rivals_met_t100"]["p50"], 3)
+        self.assertEqual(religious["rival_cities_seen_share_t125"]["n"], 3)
+        self.assertAlmostEqual(religious["rival_cities_seen_share_t125"]["p50"], 7 / 23, places=3)
+        self.assertEqual(religious["t125_without_public_total"], 1)
+        self.assertEqual((religious["own_cities_left_religion_t100"], religious["founded_t100"]), (1, 3))
+
+    def test_no_reach_yet_says_so_and_prints_no_zeros(self):
+        files = {tag: {k: v for k, v in body.items() if k != "reach_marks"} for tag, body in summary_files().items()}
+        state = self.status(files)
+        self.assertEqual(state["focus"]["reach"]["carrying"], 0)
+        text = live_status.text(state)
+        self.assertIn("    no summary carries reach_marks yet", text)
+        self.assertNotIn("rivals met at t100", text)
+        self.assertIn("Reach (`reach_marks`): no summary carries reach_marks yet.", live_status.markdown(state))
+
+    def test_both_renderers(self):
+        text = live_status.text(self.state)
+        self.assertIn("from each game's last run summary (the run that reached the end; 8 of 8", text)
+        self.assertIn(live_status.MARGIN_SIGN, text)
+        self.assertRegex(text, r"religious\s+4/5\s+-40 \(-70\.\.-5\)\s+3\s+40 \(20\.\.70\)\s+3\s+0\.35 \(0\.25\.\.0\.55\)")
+        self.assertRegex(text, r"religious\s+4 games carry it; rivals met at t100: median 3 \(3\.\.4\), n=4; "
+                               r"rival cities seen at t125: median 30% \(28%\.\.61%\) of the public total, n=3 "
+                               r"\(1 without a total\); .* in 1 of 3 founded-religion games")
+        markdown = live_status.markdown(self.state)
+        self.assertIn("| religious | 4 / 5 | -40 (-70..-5) | 3 | 40 (20..70) | 3 | 0.35 (0.25..0.55) |", markdown)
+        self.assertIn("| culture | 0 / 1 | - | 0 | - | 0 | - |", markdown)
+        self.assertIn("| religious | 4 | 3 (3..4) | 30% (28%..61%) (3; 1) | 1 of 3 |", markdown)
+
+    def test_without_summaries_one_line_and_the_rest_unchanged(self):
+        bare = live_status.status(SUMMARY_ROWS, since=None, genes_section=None)
+        bare["source"] = "test"
+        for key in ("summaries", "clock_margin", "reach"):
+            self.assertNotIn(key, bare["focus"])
+        for render in (live_status.text, live_status.markdown):
+            lines = [line for line in render(bare).splitlines() if "clock margin" in line.lower()]
+            self.assertEqual(len(lines), 1, render)
+            self.assertIn("not read (they come from run summaries: --runs DIR", lines[0])
+        # A source that holds none of the games says where it looked, in one line.
+        empty = Path(tempfile.mkdtemp(dir=self.tmp.name))
+        state = live_status.status(SUMMARY_ROWS, since=None, genes_section=None,
+                                   read_summaries=lambda at: live_status.game_summaries(empty, None, empty, at))
+        self.assertEqual(state["focus"]["summaries"]["read"], 0)
+        self.assertNotIn("clock_margin", state["focus"])
+        lines = [line for line in live_status.text(state).splitlines() if "clock margin" in line]
+        self.assertEqual(len(lines), 1)
+        self.assertIn(f"no run summary of the 8 games was found (0 from {empty}", lines[0])
+
+    def test_existing_keys_are_untouched(self):
+        bare = live_status.status(SUMMARY_ROWS, since=None, genes_section=None)
+        bare["source"] = "test"
+        self.assertEqual(set(self.state) - {"focus"}, set(bare) - {"focus"})
+        self.assertEqual(set(self.focus) - set(bare["focus"]), {"summaries", "clock_margin", "reach"})
+        for key, value in bare["focus"].items():
+            self.assertEqual(self.focus[key], value, key)
+        for key in set(bare) - {"focus"}:
+            self.assertEqual(self.state[key], bare[key], key)
+
+    def test_main_reads_runs(self):
+        path = Path(self.tmp.name) / "results.jsonl"
+        path.write_text("".join(json.dumps(row) + "\n" for row in SUMMARY_ROWS))
+        for extra, present in (([], False), (["--runs", str(self.runs)], True)):
+            buffer = io.StringIO()
+            with contextlib.redirect_stdout(buffer):
+                live_status.main(["--ledger", str(path), "--since", "all", "--no-genes", "--json", *extra])
+            self.assertEqual("clock_margin" in json.loads(buffer.getvalue())["focus"], present, extra)
 
 
 class Outputs(unittest.TestCase):

@@ -263,6 +263,35 @@ COVER_SOUND = COVER_SOUNDS[0]
 #: scales the ladder has played (`civ6_play.TREE_MOD_ARMS`).
 FAST_ANIMATIONS = 3.0
 FAST_ANIMATIONS_MAX = 4.0
+#: A CIVVIS seat's order queue is given up after this many controller ticks
+#: of one frame (`OrderQueueMaxTicks`: its remaining follow-ups refused as
+#: `queue_stalled`, and the turn ends as it always does). The ladder's floor is
+#: civ6_play's `--order-queue-max-ticks` 240, sized for nobody waiting; at the
+#: 0.23-0.27 s a tick ran in tonight's games that is about a minute, and a
+#: person sat that minute behind the cover: `confirm-deals-1210Z` seat 1 turn
+#: 14, 64.4 s (`orders_queue` `waited: 241`, `why: stalled`). Every other one
+#: of the 2,247 queues in the 51 hot seat games of 2026-11-27/28 settled within
+#: the 30-tick per-order grace (`OrderQueueGraceTicks`, which bounds each single
+#: wait): median 4 ticks, p99 15, nine at exactly 30. 45 is that grace plus one
+#: p99 queue (15) for a follow-up issued after a leg that used all of it:
+#: about 10-12 s at most, per frame.
+HOTSEAT_ORDER_QUEUE_MAX_TICKS = 45
+#: How long a CIVVIS seat waits for its decider's answer, in the mod's polls
+#: (one every `OrdersPollTicks` 2 controller ticks: about 0.5 s; a self-play
+#: turn's 10 polls took 5-6 s). civ6_play's are the ladder's: a replan frame's
+#: answer 300 polls (`CombatFramePolls`, ~150 s, then the frame is given up and
+#: the turn ends), the opening board's 600 before the newest earlier answer is
+#: used (`OrdersWaitPolls`, ~300 s) and 1800 before the mod's own fallback plays
+#: (`OrdersFallbackPolls`, ~15 min). In the hot seat games of 2026-11-27/28
+#: every one of 3,546 boards was answered within 10 polls (median 1, p99 2), so
+#: these spend their length only on a decider that is not answering: restarting
+#: (the launcher's first retries come 1-8 s after it exits) or given up after
+#: its 20 restarts, when the log tells the person "that seat plays the mod's
+#: stand-in ladder" and, at 1800, it never did: the seat watch's 180 s
+#: (`SeatLongTurnSeconds`) ended each of its turns with nothing played. Four
+#: times the longest answer for a frame and for the earlier answer (~20 s), twice
+#: that for the fallback (~40 s).
+HOTSEAT_ANSWER_POLLS = {"CombatFramePolls": 40, "OrdersWaitPolls": 40, "OrdersFallbackPolls": 80}
 #: `--agents strongest`: the roster agent the ELO Rankings page rates highest.
 STRONGEST = "strongest"
 PUBLISHED_ELO = HERE.parent / "data" / "strategy_elo.json"
@@ -466,6 +495,12 @@ def hotseat_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> 
         # every 20 ms (CivvisControlAutoClose.lua `firstPause`, the Heartbeat's
         # peek, the agent's `CivvisQueue.peekSeconds`).
         "HotseatFastTurns": bool(getattr(args, "fast_turns", False)),
+        # A stalled order queue holds a CIVVIS seat's turn for 45 ticks, not
+        # the ladder's 240 (`HOTSEAT_ORDER_QUEUE_MAX_TICKS`).
+        "OrderQueueMaxTicks": HOTSEAT_ORDER_QUEUE_MAX_TICKS,
+        # A decider that does not answer holds a seat ~20 s, then its earlier
+        # answer or the mod's fallback plays (`HOTSEAT_ANSWER_POLLS`).
+        **HOTSEAT_ANSWER_POLLS,
         # The operator's seat's difficulty, and every jack seat's: hotseat
         # difficulty is per player (the staging room's Difficulty column).
         "PlayerDifficulty": args.difficulty,
@@ -492,7 +527,43 @@ def hotseat_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> 
         })
     if args.auto_human:
         config["HotseatNames"][str(HUMAN_SEAT)] = "Test stub"
+        # `--stand-in-deal` / `--stand-in-deal-hold`: the check games' deals
+        # from and to the stand-in (CivvisControlAgent.lua
+        # `CivvisTrade.standInDeals`, `standInHolds`). Test tables only.
+        deals = stand_in_deals(str(getattr(args, "stand_in_deal", None) or "").split())
+        if deals:
+            config["StandInDeals"] = deals
+        hold = getattr(args, "stand_in_deal_hold", None)
+        if hold:
+            config["StandInDealHoldSeconds"] = float(hold)
+        if getattr(args, "stand_in_deal_answer", None):
+            config["StandInDealAnswer"] = args.stand_in_deal_answer
+        if getattr(args, "stand_in_deal_activate", False):
+            config["StandInDealActivate"] = True
     return config
+
+
+#: One `--stand-in-deal` deal, TURN:SEAT:VERB: the `deal` order grammar's verb
+#: (`PROPOSE;give=GOLD=40;get=`); SEAT `*` is any CIVVIS seat. The flag takes
+#: several, space-separated, in one argument (an `append` flag would not survive
+#: `typed_options`, which `--resume` reads the command line with).
+STAND_IN_DEAL = re.compile(r"^(\d+):(\d+|\*):((?:PROPOSE|WITHDRAW)(?:;(?:give|get)=[A-Z0-9_=@#,]*)*)$")
+
+
+def stand_in_deals(specs: list[str]) -> list[dict]:
+    """`--stand-in-deal` specs as the mod's `StandInDeals` rows
+    (`{turn, to, verb}`), in the order given. A spec that does not read raises
+    ValueError naming it."""
+    rows = []
+    for spec in specs:
+        match = STAND_IN_DEAL.match(spec.strip())
+        if not match:
+            raise ValueError(f"--stand-in-deal {spec!r}: expected TURN:SEAT:VERB, e.g. "
+                             "8:3:PROPOSE;give=GOLD=40;get=")
+        # `*`: the lowest CIVVIS seat the stand-in may ask then (-1 to the mod).
+        rows.append({"turn": int(match[1]), "to": -1 if match[2] == "*" else int(match[2]),
+                     "verb": match[3]})
+    return rows
 
 
 def fast_animations_note(args: argparse.Namespace, config: dict) -> str | None:
@@ -1542,8 +1613,9 @@ def press_start_again(run_dir: Path, log: Log, waited_s: float) -> bool:
 
 
 #: Where Civ VI keeps hotseat saves (`auto/` holds its autosaves). A save to
-#: resume is copied here under one constant name, so the Load Game list shows it
-#: as a row the screen reader can find without scrolling or filters.
+#: resume is copied here under one constant name and dated as the newest save
+#: (`stage_save`), so the Load Game list, sorted by Last Modified, shows it at
+#: the top, where the screen reader finds it without scrolling or filters.
 HOTSEAT_SAVES = play.AUTOSAVE_DIR.parent.parent / "Hotseat"
 RESUME_STEM = "civvis-hotseat-resume"
 
@@ -1868,10 +1940,26 @@ def gone_record(args: argparse.Namespace, typed: set[str], save: Path,
 
 
 def stage_save(save: Path, directory: Path = HOTSEAT_SAVES) -> Path:
+    """The save to resume, copied under `RESUME_STEM` as the newest save here.
+
+    Civ VI's Load Game list is sorted by Last Modified, and `load_saved_game`
+    reads only the rows on screen. Until 2026-11-28 the copy kept the save's
+    own time (`shutil.copy2`): `--resume .../hotseat-20261128T045523Z-T030`
+    (trade-live-2b) staged a copy dated 23:38 the night before, 23 newer saves
+    filled the visible list above it, and the save never loaded. So the copy
+    is dated now, or just after the newest save if one is dated later still."""
     directory.mkdir(parents=True, exist_ok=True)
     staged = directory / f"{RESUME_STEM}.Civ6Save"
     if save.resolve() != staged.resolve():
-        shutil.copy2(save, staged)
+        shutil.copyfile(save, staged)
+    newest = 0.0
+    for other in hotseat_saves(directory):
+        try:
+            newest = max(newest, other.stat().st_mtime)
+        except OSError:
+            continue
+    stamp = max(time.time(), newest + 1.0)
+    os.utime(staged, (stamp, stamp))
     return staged
 
 
@@ -3883,6 +3971,21 @@ def main(argv: list[str] | None = None) -> int:
                          "the stub's own announcements are closed and its quiet turns ended")
     ap.add_argument("--turns", type=int, default=None,
                     help="stop after this game turn (with --auto-human: then report)")
+    ap.add_argument("--stand-in-deal", default="", metavar="'TURN:SEAT:VERB ...'",
+                    help="TEST (with --auto-human): on its first turn from TURN the stand-in "
+                         "puts this deal to seat SEAT (`*`: any CIVVIS seat it has met) through the "
+                         "game's own deal screen calls, e.g. '8:3:PROPOSE;give=GOLD=40;get=' (the "
+                         "`deal` order's verb); several deals separated by spaces, in one argument")
+    ap.add_argument("--stand-in-deal-answer", choices=["ACCEPT", "REJECT"], default=None,
+                    help="TEST (with --auto-human): a deal another seat puts to the stand-in is "
+                         "answered so on its next turn after the one it was first seen on")
+    ap.add_argument("--stand-in-deal-activate", action="store_true",
+                    help="TEST (with --auto-human): the first deal another seat puts to the "
+                         "stand-in is opened as a person opens it, through the turn's diplomacy "
+                         "notification (photographed with --stand-in-deal-hold)")
+    ap.add_argument("--stand-in-deal-hold", type=float, default=None, metavar="SECONDS",
+                    help="TEST (with --auto-human): while another seat's deal waits for the "
+                         "stand-in, its end of turn is held this long (to photograph that turn)")
     ap.add_argument(SCREEN_FREE_FLAG, dest="manual_lobby", action="store_true",
                     help="you set up and start the Hot Seat game in Civ VI; this only installs "
                          "the mod, reads the log and writes orders: nothing is launched, "
@@ -3905,6 +4008,16 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.fast_animations_rollover and args.fast_animations is None:
         print("--fast-animations-rollover goes with --fast-animations", file=sys.stderr)
+        return 2
+    if (args.stand_in_deal or args.stand_in_deal_hold or args.stand_in_deal_answer
+            or args.stand_in_deal_activate) and not args.auto_human:
+        print("--stand-in-deal, --stand-in-deal-answer, --stand-in-deal-activate and "
+              "--stand-in-deal-hold are for test tables: they go with --auto-human", file=sys.stderr)
+        return 2
+    try:
+        stand_in_deals(args.stand_in_deal.split())
+    except ValueError as error:
+        print(error, file=sys.stderr)
         return 2
     if args.stop:
         return stop_command(args)

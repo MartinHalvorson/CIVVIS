@@ -3037,6 +3037,12 @@ pub struct BasicAi {
     /// loyalty emergency whenever one can go, instead of pulling Pingala off
     /// the works. Set by `AdvancedAi` each turn; false (off) by default.
     pub(crate) curator_keeps_his_seat: bool,
+    /// `pingala-runway-reads-the-rate`: the spared Governor's runway
+    /// (`pingala_loyalty_runway`) is compared with the turns until the city
+    /// flips at its measured Loyalty rate, even while `loyalty_rate_alarm` is
+    /// off and [`Self::loyalty_emergency`] reads the Loyalty LEVEL instead.
+    /// Set by the Advanced gene; false (off) by default.
+    pub(crate) pingala_runway_reads_the_rate: bool,
     /// `religion-seat-takes-the-faith-beliefs`: the founding tries the
     /// Faith-scaling founder beliefs first. Set each turn by the Advanced
     /// gene for a Religion-target seat; off by default.
@@ -4503,6 +4509,7 @@ impl BasicAi {
             digs_one_museum: false,
             dig_museums_wanted: 0,
             curator_keeps_his_seat: false,
+            pingala_runway_reads_the_rate: false,
             founder_takes_the_faith_beliefs: false,
             preserve_culture_resort_sites: false,
             deck_prices_growth: false,
