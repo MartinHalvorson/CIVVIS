@@ -44,6 +44,8 @@ STAGE = "// ---- The stage is measured a few times a second, not eighteen times 
 MAP_AREA = "// ---- A fitted map does not follow every pixel the standings move"
 TEXT_RULES = "// ---- The text fitter asks each panel only for the rules that can be in it"
 BIAS = "// ---- The standings' identity bias is read once per band, not once per frame"
+TAILS = "// ---- A movement tail reuses its colours' gradient instead of making two a frame"
+GAUGE = "// ---- The turn gauge steps when turns come faster than it can glide"
 REVEAL = "// ---- The exhibition's stage appears once its first world is in place"
 AFTER = "// ---- A finished move is let go of, drawn or not"
 
@@ -332,7 +334,7 @@ class IdentityBias(unittest.TestCase):
             "const seen = [];\n"
             "const ask = () => seen.push([playerHudColumnBias(hud), reads]);\n"
         )
-        return node(stand_in + cut("app_setup.js", BIAS, REVEAL) + "\n" + steps +
+        return node(stand_in + cut("app_setup.js", BIAS, TAILS) + "\n" + steps +
                     "\nconsole.log(JSON.stringify(seen));\n")
 
     def test_one_read_while_nothing_it_depends_on_moves(self):
@@ -404,6 +406,93 @@ class StageReveal(unittest.TestCase):
         self.assertIn("html:not(.seat-known) .side-actions { display: none !important; }", index)
         render = function("app.js", "render")
         self.assertIn('document.documentElement.classList.add("seat-known");', render)
+
+
+@unittest.skipUnless(shutil.which("node"), "needs node to run the page's code")
+class TailRoutes(unittest.TestCase):
+    STAND_IN = r"""
+    const made = [], strokes = [], originals = [];
+    let matrix = [1, 0, 0, 1, 0, 0], saved = [], path = [];
+    const mul = (m, n) => [m[0]*n[0] + m[2]*n[1], m[1]*n[0] + m[3]*n[1], m[0]*n[2] + m[2]*n[3],
+                           m[1]*n[2] + m[3]*n[3], m[0]*n[4] + m[2]*n[5] + m[4], m[1]*n[4] + m[3]*n[5] + m[5]];
+    const apply = (m, [x, y]) => [m[0]*x + m[2]*y + m[4], m[1]*x + m[3]*y + m[5]];
+    const cx = {
+      createLinearGradient(x0, y0, x1, y1) { const g = {axis: [x0, y0, x1, y1], stops: [], addColorStop(at, c) { this.stops.push([at, c]); }}; made.push(g); return g; },
+      save() { saved.push([matrix, this.lineWidth, this.strokeStyle, this.globalAlpha]); },
+      restore() { [matrix, this.lineWidth, this.strokeStyle, this.globalAlpha] = saved.pop(); },
+      transform(a, b, c, d, e, f) { matrix = mul(matrix, [a, b, c, d, e, f]); },
+      beginPath() { path = []; }, moveTo(x, y) { path.push(apply(matrix, [x, y])); }, lineTo(x, y) { path.push(apply(matrix, [x, y])); },
+      stroke() { const scale = Math.hypot(matrix[0], matrix[1]);
+                 const g = this.strokeStyle; const [x0, y0, x1, y1] = g.axis;
+                 strokes.push({path, width: this.lineWidth * scale, alpha: this.globalAlpha, stops: g.stops,
+                               axis: [...apply(matrix, [x0, y0]), ...apply(matrix, [x1, y1])]}); },
+    };
+    let strokePlanetTailRoute = function (points, color, trim, alpha) { originals.push(points.length); };
+    """
+
+    def strokes(self, steps: str):
+        return node(self.STAND_IN + cut("app_setup.js", TAILS, GAUGE) + "\n" + steps +
+                    "\nconsole.log(JSON.stringify({made: made.length, strokes, originals}));\n")
+
+    def test_each_stroke_lands_where_it_did_with_its_ramp_from_head_to_tail(self):
+        out = self.strokes("strokePlanetTailRoute([{x: 100.5, y: 40}, {x: 112, y: 52.25}, {x: 131, y: 49}], '#c03030', '#ffe08a', .6);")
+        trim, tint = out["strokes"]
+        for stroke, width, colour in ((trim, 2.2, "#ffe08a"), (tint, 1.1, "#c03030")):
+            for got, want in zip(stroke["path"], [[100.5, 40], [112, 52.25], [131, 49]]):
+                self.assertAlmostEqual(got[0], want[0], places=9); self.assertAlmostEqual(got[1], want[1], places=9)
+            self.assertAlmostEqual(stroke["width"], width, places=9)
+            for got, want in zip(stroke["axis"], [100.5, 40, 131, 49]):
+                self.assertAlmostEqual(got, want, places=9)
+            self.assertEqual(stroke["stops"], [[0, colour + "66"], [1, colour + "e6"]])
+            self.assertEqual(stroke["alpha"], .6)
+
+    def test_two_gradients_per_owner_however_many_routes_and_frames(self):
+        steps = ("for (let frame = 0; frame < 60; frame++) for (let route = 0; route < 100; route++)"
+                 "  strokePlanetTailRoute([{x: route + frame * .7, y: 10}, {x: route + 30, y: 25 + frame}],"
+                 "                        route % 2 ? '#c03030' : '#3060c0', '#ffffff', .5);")
+        out = self.strokes(steps)
+        self.assertEqual(out["made"], 3)        # two colours and one shared trim
+        self.assertEqual(len(out["strokes"]), 60 * 100 * 2)
+
+    def test_a_route_back_to_where_it_began_takes_the_original_path(self):
+        out = self.strokes("strokePlanetTailRoute([{x: 5, y: 5}, {x: 9, y: 9}, {x: 5, y: 5}], '#c03030', '#fff', .5);"
+                           " strokePlanetTailRoute([{x: 5, y: 5}], '#c03030', '#fff', .5);"
+                           " strokePlanetTailRoute([{x: 5, y: 5}, {x: 9, y: 9}], '#c03030', '#fff', 0);")
+        self.assertEqual(out["originals"], [3])
+        self.assertEqual(out["strokes"], [])
+
+
+@unittest.skipUnless(shutil.which("node"), "needs node to run the page's code")
+class GaugeGlide(unittest.TestCase):
+    def quick(self, steps: str):
+        stand_in = (
+            "let clock = 0;\n"
+            "const performance = {now: () => clock};\n"
+            "const classes = new Set();\n"
+            "const document = {documentElement: {classList: {toggle: (c, on) => on ? classes.add(c) : classes.delete(c)}}};\n"
+            "const drawn = [];\n"
+            "let render = function (st) { drawn.push(st.turn); };\n"
+            "const seen = [];\n"
+            "const turn = (t, at) => { clock = at; render({turn: t}); seen.push(classes.has('turns-quick')); };\n"
+        )
+        return node(stand_in + cut("app_setup.js", GAUGE, REVEAL) + "\n" + steps +
+                    "\nconsole.log(JSON.stringify({seen, drawn}));\n")
+
+    def test_max_speed_steps_and_a_slow_pace_glides(self):
+        # Max speed (a turn every ~300 ms), then 1 turn/s, then Max again.
+        out = self.quick("turn(1, 0); turn(2, 300); turn(3, 600); turn(4, 1600); turn(5, 2600); turn(6, 2900);")
+        self.assertEqual(out["seen"], [False, True, True, False, False, True])
+        self.assertEqual(out["drawn"], [1, 2, 3, 4, 5, 6])
+
+    def test_seat_frames_within_a_turn_do_not_count_as_turns(self):
+        out = self.quick("turn(1, 0); turn(1, 100); turn(1, 200); turn(2, 1500); turn(2, 1600);")
+        self.assertEqual(out["seen"], [False, False, False, False, False])
+
+    def test_the_stylesheet_lets_go_of_the_glide_only_then(self):
+        index = (ASSETS.parent / "index.html").read_text(encoding="utf-8")
+        self.assertIn("transition: --rise .45s ease-out;", index)
+        self.assertIn("html.turns-quick .turn-gauge { transition: none; }", index)
+        self.assertIn("const TURN_GAUGE_GLIDE_MS = 450;", cut("app_setup.js", GAUGE, REVEAL))
 
 
 class ChartClock(unittest.TestCase):
