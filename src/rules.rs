@@ -981,6 +981,23 @@ pub struct TechSpec {
     /// Empty for the fixed-cost gateway and repeatable terminal nodes.
     #[serde(default)]
     pub random_costs: Vec<f64>,
+    /// A preceding-era node the game core hangs a randomized tree's first
+    /// column from. When any node of that era carries it, only those do;
+    /// otherwise every preceding-era leaf does.
+    ///
+    /// The shipped database draws no such link: `Expansion2_Technologies.xml`
+    /// gives the Future technologies `RandomPrereqs="true"` and no
+    /// `TechnologyPrereqs` rows, so the rule is read from live games. In the
+    /// 14 Gathering Storm ledger games of 2026-11-23..28 whose Future tree was
+    /// fully revealed, every first-column technology required Nanotechnology,
+    /// Nuclear Fusion or Robotics (42 links: 14, 15 and 13) and none required
+    /// Stealth Technology or Telecommunications, the other two leaves. The three
+    /// are also the base game's Future Tech prerequisites with no fixed child
+    /// (`Technologies.xml`: Satellites, Robotics, Nanotechnology, Nuclear Fusion;
+    /// Satellites leads to Robotics). Civics carry no mark: the live frames show
+    /// no civic tree, so their first column keeps every leaf.
+    #[serde(default)]
+    pub random_tree_root: bool,
     #[serde(default)]
     pub boost: Option<BoostSpec>,
     /// Indexed from the reverse gates in the rules catalog at load time.
@@ -1984,6 +2001,41 @@ fn connect_random_layers(
     Ok(())
 }
 
+/// The preceding-era nodes a randomized tree's first column hangs from: those
+/// marked `random_tree_root`, or, when the era marks none, every leaf of it (a
+/// node with no fixed child). A mark outside that era is an error.
+fn random_tree_roots(
+    kind: &str,
+    tree: &SpecMap<TechSpec>,
+    previous_era: usize,
+) -> Result<BTreeSet<Name>, String> {
+    let fixed_parents: BTreeSet<Name> = tree
+        .iter()
+        .filter(|(_, spec)| !spec.random_prereqs)
+        .flat_map(|(_, spec)| spec.requires.iter().copied())
+        .collect();
+    let leaves: BTreeSet<Name> = tree
+        .iter()
+        .filter(|(name, spec)| spec.era == previous_era && !fixed_parents.contains(*name))
+        .map(|(name, _)| *name)
+        .collect();
+    if leaves.is_empty() {
+        return Err(format!(
+            "randomized {kind} tree has no leaves in its preceding era"
+        ));
+    }
+    let mut roots = BTreeSet::new();
+    for (name, spec) in tree.iter().filter(|(_, spec)| spec.random_tree_root) {
+        if spec.era != previous_era || spec.random_prereqs {
+            return Err(format!(
+                "{kind} {name:?} is marked a randomized-tree root outside the preceding era"
+            ));
+        }
+        roots.insert(*name);
+    }
+    Ok(if roots.is_empty() { leaves } else { roots })
+}
+
 fn random_tree_layout(
     kind: &str,
     tree: &SpecMap<TechSpec>,
@@ -2050,24 +2102,12 @@ fn random_tree_layout(
         ));
     }
 
-    // A previous-era leaf is a node with no fixed child. Every one feeds the
-    // first randomized column, just as every visible Information-era branch
-    // reaches the Future-era samples shipped by the game.
-    let fixed_parents: BTreeSet<Name> = tree
-        .iter()
-        .filter(|(_, spec)| !spec.random_prereqs)
-        .flat_map(|(_, spec)| spec.requires.iter().copied())
+    // The first randomized column hangs from the preceding era's marked roots
+    // (`TechSpec::random_tree_root`), or from every leaf of that era when it
+    // marks none.
+    let roots: Vec<Name> = random_tree_roots(kind, tree, previous_era)?
+        .into_iter()
         .collect();
-    let previous_leaves: Vec<Name> = tree
-        .iter()
-        .filter(|(name, spec)| spec.era == previous_era && !fixed_parents.contains(name))
-        .map(|(name, _)| *name)
-        .collect();
-    if previous_leaves.is_empty() {
-        return Err(format!(
-            "randomized {kind} tree has no leaves in its preceding era"
-        ));
-    }
 
     shuffle_strings(&mut regular, rng);
     // The shipped samples use two non-empty random-cost columns. With more
@@ -2081,7 +2121,7 @@ fn random_tree_layout(
     let (first, second) = regular.split_at(first_len);
     let mut requirements: BTreeMap<Name, Vec<Name>> =
         randomized.iter().map(|name| (*name, Vec::new())).collect();
-    connect_random_layers(&previous_leaves, first, rng, &mut requirements)?;
+    connect_random_layers(&roots, first, rng, &mut requirements)?;
     connect_random_layers(first, second, rng, &mut requirements)?;
 
     let terminal = terminals.pop().unwrap();
@@ -2111,7 +2151,7 @@ fn random_tree_layout(
     Ok(layout)
 }
 
-fn apply_tree_layout(
+pub(crate) fn apply_tree_layout(
     kind: &str,
     tree: &mut SpecMap<TechSpec>,
     layout: &BTreeMap<Name, TreeLayoutEntry>,
@@ -2235,7 +2275,16 @@ fn apply_tree_layout(
         }
         Ok(())
     };
-    validate_layer(&first, &previous_leaves, "first-column")?;
+    // A layout saved before the roots were marked hangs from every leaf; it
+    // still loads, so a saved game keeps the tree it was played on.
+    let roots = random_tree_roots(kind, tree, previous_era)?;
+    validate_layer(&first, &roots, "first-column").or_else(|error| {
+        if roots == previous_leaves {
+            Err(error)
+        } else {
+            validate_layer(&first, &previous_leaves, "first-column")
+        }
+    })?;
     validate_layer(&second, &first, "second-column")?;
 
     let terminal = terminals.pop().unwrap();
