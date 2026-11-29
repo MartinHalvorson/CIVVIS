@@ -2194,6 +2194,42 @@ and waits for nothing. Measured on /test, ten worlds under Send it: before
 #5984 a world's painted map went up two, three or four turns at a time;
 after it and this, one, on every world (1,597 steps in 40 s), and as fast.
 
+### Smooth while time runs
+
+Operator 2026-11-29: "make sure you got everything and that it is blazingly
+fast and smooth now". Measured on civvis.ai (headless Chrome for Testing,
+1600x1000, `?game=7`), every turn was painted on every world, but with ten
+worlds under Send it one frame in eight took 80 ms or more (43 fps, p95 83
+ms, p99 117 ms): each turn the ten worlds drew their maps on the page's one
+thread back to back, 50-60 ms, and the browser painted nothing until they
+were done. Now:
+
+- **Drawn unseen, shown together.** While time runs, each world draws the
+  turn it is shown on a canvas nobody sees (`back`, `strangeDrawBack`,
+  `strangePaneFlip`), two worlds a frame (`STRANGE_DRAWN_PER_FRAME`); once
+  every world has drawn it, the host puts every world's on its map and
+  writes the count in one task (`strangeFlip`). No frame carries more than two
+  worlds' drawing, and every world and the count still change in the same
+  frame.
+- **The host drawn once a frame.** A world's answer about its future
+  (`strangeAheadDone`) drew the whole host again: 10 of its 16.5 draws a turn
+  with ten worlds. It is drawn with the rest, once a frame.
+- **No hidden bars.** A world's own debugger bar is never seen; it is no longer
+  drawn (six times a turn in every world), only what it tells the host is
+  sent.
+- **The turn placed without measuring.** Left of the tree the turn on the line
+  is placed by its right edge (`strangeTurnPlace`, `--strange-turn-right`):
+  its digits are not all as wide, so measured, it laid the page out again
+  twice a turn.
+
+| ten worlds, Send it, 40 s | fps | p95 / p99 frame | frames over 25 ms | turns/s |
+|---|---|---|---|---|
+| before (two runs) | 43 | 83 / 117 ms | 12.7-12.9% | 3.7 |
+| after (two runs) | 55-59 | 33 / 33, 17 / 17 ms | 9.0%, 0.8% | 3.6-4.1 |
+
+Play Time with two worlds was already smooth and stays so (57-58 fps, 5.1
+turns a second, every turn painted).
+
 ### Send it
 
 Operator 2026-11-26: "add a button to the left side top half but the bottom

@@ -2443,6 +2443,9 @@ function drawDebugBar(measure = true) {
   // Drawn, its lanes and deck were six bars a turn in every world (measured
   // 2026-11-29, ten worlds: 60 a turn, 15 ms of the page's thread).
   if (DEBUG_PANE !== null && !debugSplit && document.documentElement.classList.contains("strange-pane")) {
+    // And what its deck asked of its engine: its share of the room
+    // (`strangePaneRoom`, from `debugDrawDeck`).
+    if (deck.idle) strangePaneRoom(deck.timeline);
     debugPaneDeck(deck);
     debugPaneMarks(timeline);
     if (debugSightWanted(timeline)) setTimeout(debugForesee, 0);
