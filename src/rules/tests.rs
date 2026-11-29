@@ -354,12 +354,15 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // copied from the game's own strings (agenda descriptions, city-state
     // effects, a few belief, dedication, policy and promotion notes). No
     // number, name or rule changed.
+    // Moved again by `random_tree_root` on Nanotechnology, Nuclear Fusion and
+    // Robotics (#6138): the Future technology column hangs only from those
+    // three, as 14 fully revealed live Future trees show.
     // Moved again by the district-building policy notes (#6141): Rationalism,
     // Free Market, Grand Opera and Simultaneum now say they pay in two halves.
     // No number, name or rule changed.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:e1db81492c8bc98f"
+        "fnv1a64:6caedeeffdd05d84"
     );
 }
 
@@ -899,13 +902,7 @@ fn future_research_trees_use_the_shipped_two_column_shape() {
         assert_randomized_tree_shape(
             &rules.techs,
             &rules.tech_ancestors,
-            &[
-                "nanotechnology",
-                "nuclear_fusion",
-                "robotics",
-                "stealth_technology",
-                "telecommunications",
-            ],
+            &["nanotechnology", "nuclear_fusion", "robotics"],
             Some("offworld_mission"),
             "future_tech",
         );
@@ -931,6 +928,73 @@ fn future_research_trees_use_the_shipped_two_column_shape() {
         "64 seeds produced only {} Future-tree layouts",
         layouts.len()
     );
+}
+
+#[test]
+fn future_technologies_hang_only_from_the_three_live_roots() {
+    // Live Gathering Storm games (14 fully revealed Future trees, ledger runs
+    // 2026-11-23..28): the first column requires Nanotechnology, Nuclear Fusion
+    // or Robotics, never the other Information-era leaves. See
+    // `TechSpec::random_tree_root`.
+    let base = Rules::embedded();
+    let roots: BTreeSet<&str> = base
+        .techs
+        .iter()
+        .filter(|(_, spec)| spec.random_tree_root)
+        .map(|(name, _)| name.as_str())
+        .collect();
+    assert_eq!(
+        roots,
+        BTreeSet::from(["nanotechnology", "nuclear_fusion", "robotics"])
+    );
+    assert!(base.civics.values().all(|spec| !spec.random_tree_root));
+    for seed in 0..256 {
+        let rules = Rules::for_game(seed, None, crate::setup::FutureEra::Classic);
+        for (name, spec) in rules.techs.iter().filter(|(_, spec)| spec.random_prereqs) {
+            for parent in &spec.requires {
+                assert!(
+                    !matches!(parent.as_str(), "stealth_technology" | "telecommunications"),
+                    "seed {seed}: {name} requires {parent}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_future_tree_saved_before_the_roots_were_marked_still_loads() {
+    // Saves written before `random_tree_root` hang the first column from all
+    // five Information-era leaves. They load as they were played; a layout
+    // that leaves one of those leaves disconnected is still refused.
+    let rules = Rules::embedded();
+    let first: Vec<Name> = FutureTreeLayout::generate(&rules, 4_242)
+        .unwrap()
+        .techs
+        .iter()
+        .filter(|(name, entry)| {
+            !rules.techs[*name].random_costs.is_empty()
+                && entry.cost == rules.techs[*name].random_costs[0]
+        })
+        .map(|(name, _)| *name)
+        .collect();
+    assert!(first.len() >= 2);
+
+    let mut old = FutureTreeLayout::generate(&rules, 4_242).unwrap();
+    old.techs.get_mut(&first[0]).unwrap().requires = vec![
+        crate::name!("nanotechnology"),
+        crate::name!("stealth_technology"),
+        crate::name!("telecommunications"),
+    ];
+    old.techs.get_mut(&first[1]).unwrap().requires =
+        vec![crate::name!("nuclear_fusion"), crate::name!("robotics")];
+    let mut techs = rules.techs.clone();
+    apply_tree_layout("technology", &mut techs, &old.techs).unwrap();
+
+    let mut broken = FutureTreeLayout::generate(&rules, 4_242).unwrap();
+    broken.techs.get_mut(&first[0]).unwrap().requires = vec![crate::name!("stealth_technology")];
+    let mut techs = rules.techs.clone();
+    let error = apply_tree_layout("technology", &mut techs, &broken.techs).unwrap_err();
+    assert!(error.contains("disconnected"), "{error}");
 }
 
 #[test]

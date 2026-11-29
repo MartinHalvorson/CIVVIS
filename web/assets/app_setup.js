@@ -1596,6 +1596,102 @@ const MAP_AREA_TOP_SLACK = 24;
   };
 }
 
+// ---- The text fitter asks each panel only for the rules that can be in it
+//
+// Every patch of a fitted panel (the standings, the tracker, the deck) runs
+// `fitResponsiveType`, and that asked the panel for every one of the fifty-odd
+// rules' selectors: `root.querySelectorAll` fifty times over its subtree,
+// once per changed panel, ten times a second while a world plays seat by
+// seat. Most rules are written for one panel by its id (`#playerhud …`,
+// `#side …`), and an element they select must stand inside that element, so
+// in any other panel the query can only come back empty. It was nearly half
+// of the fitter's time (measured on civvis.ai at a slow laptop's speed,
+// 2026-11-29, PR #6139). A rule all of whose selectors start at an id
+// whose element is neither the panel, inside it, nor around it is skipped
+// for that panel; anything else (a rule by class, an id not on the page, a
+// selector list with a comma inside parentheses) is asked exactly as before.
+{
+  const anchors = new Map();
+  const ruleAnchors = rule => {
+    if (!anchors.has(rule)) {
+      const selector = rule.selector;
+      const parts = /\([^)]*,/.test(selector) ? [null]
+        : selector.split(",").map(part => /^\s*#([\w-]+)(?=$|[\s>+~.:[])/.exec(part)?.[1] ?? null);
+      anchors.set(rule, parts.every(Boolean) ? parts : null);
+    }
+    return anchors.get(rule);
+  };
+  const elsewhere = (root, id) => {
+    const anchor = document.getElementById(id);
+    return !!anchor && anchor !== root && !root.contains(anchor) && !anchor.contains(root);
+  };
+  responsiveTextTargets = function (root) {
+    const targets = new Map();
+    for (const rule of RESPONSIVE_TEXT_RULES) {
+      const ids = ruleAnchors(rule);
+      if (ids && ids.every(id => elsewhere(root, id))) continue;
+      if (root.matches?.(rule.selector)) targets.set(root, rule);
+      for (const element of root.querySelectorAll(rule.selector)) targets.set(element, rule);
+    }
+    return targets;
+  };
+}
+
+// ---- The standings' identity bias is read once per band, not once per frame
+//
+// `syncPlayerHudColumns` runs on every patch of the standings and began by
+// reading `--hud-identity-bias` off the panel's computed style. A computed
+// read right after the patch makes the browser lay the page out there and
+// then, a few writes later, again for the tracker (`fitVictoryTracker`): one
+// whole layout per seat frame for a number that only three rules in
+// index.html set: 1 on `#playerhud`, 1.3 from 2200px wide, 1.25 in the roomy
+// band. It is read again whenever the panel's band, its classes or that
+// media query changes, and kept otherwise.
+{
+  const read = playerHudColumnBias;
+  const wide = typeof matchMedia === "function" ? matchMedia("(min-width: 2200px)") : null;
+  let kept = null;
+  playerHudColumnBias = function (hud) {
+    const at = `${hud.dataset.typeSize}|${hud.className}|${wide?.matches}`;
+    if (kept?.hud !== hud || kept.at !== at) kept = {hud, at, bias:read(hud)};
+    return kept.bias;
+  };
+}
+
+// ---- The exhibition's stage appears once its first world is in place
+//
+// index.html holds the exhibition's stage unseen (`exhibition-boot`, PR
+// #6139) so that its first world does not arrive as a jump. `render` marks
+// the first world with `seat-known` before it draws it; the stage is shown two
+// frames later, once the standings, the tracker and the map area have taken
+// the sizes that world gives them (the map area's own refit waits a frame).
+// A page whose world never comes shows its stage anyway after
+// `STAGE_REVEAL_FALLBACK_MS`, so nothing in it (an error, a notice) is
+// kept out of sight.
+const STAGE_REVEAL_FALLBACK_MS = 8000;
+{
+  const page = document.documentElement;
+  if (page.classList.contains("exhibition-boot") && !page.classList.contains("stage-settled")) {
+    let watching = null, fallback = 0;
+    const settle = () => {
+      page.classList.add("stage-settled");
+      watching?.disconnect();
+      clearTimeout(fallback);
+    };
+    const settleSoon = () => requestAnimationFrame(() => requestAnimationFrame(settle));
+    fallback = setTimeout(settle, STAGE_REVEAL_FALLBACK_MS);
+    if (page.classList.contains("seat-known")) settleSoon();
+    else if (typeof MutationObserver === "function") {
+      watching = new MutationObserver(() => {
+        if (!page.classList.contains("seat-known")) return;
+        watching.disconnect();
+        settleSoon();
+      });
+      watching.observe(page, {attributes:true, attributeFilter:["class"]});
+    }
+  }
+}
+
 // ---- A finished move is let go of, drawn or not
 //
 // A unit's move (`anim.moves`) was let go of on the flat board only when the
