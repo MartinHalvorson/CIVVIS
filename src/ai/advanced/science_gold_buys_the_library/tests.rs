@@ -35,6 +35,8 @@ fn board() -> (Game, Vec<u32>, AdvancedAi, StrategicPlan) {
             .retain(|building| *building != "library");
     }
     assert!(g.victory_conditions.science, "fixture: Science victory on");
+    // The second major stands as a rival to be at war with.
+    g.players[1].alive = true;
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
     ai.enable_science_gold_buys_the_library();
     assert_eq!(ai.active_victory_target(&g), Some(VictoryTarget::Science));
@@ -108,10 +110,9 @@ fn the_floor_a_threat_and_another_target_keep_the_gold() {
     let mut war = base.clone();
     war.at_war.insert((0, 1));
     let defender = armed.science_library_gold_floor(&war, 0, &base_plan) - floor;
-    assert!(
-        defender >= 100.0,
-        "an emergency defender at war: {defender}"
-    );
+    // More than the 10 Gold of slack the cases below leave: at Online the
+    // dearest land shooter a fresh empire can buy (a Slinger) is about 70.
+    assert!(defender > 10.0, "an emergency defender at war: {defender}");
     for case in [
         "under the floor",
         "threatened city",

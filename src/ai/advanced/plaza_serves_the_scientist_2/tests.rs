@@ -291,13 +291,22 @@ fn version_three_leaves_a_citys_first_campus_at_its_head() {
                 && tile.owner_city.is_none()
                 && tile.district.is_none()
                 && tile.wonder.is_none()
-                && g.wdist(g.cities[&capital].pos, tile.pos) >= 5
+                && (4..=6).contains(&g.wdist(g.cities[&capital].pos, tile.pos))
         })
         .map(|tile| tile.pos)
         .min()
         .expect("room for a second city");
     let second = g.found_city_for(0, pos, None);
-    g.cities.get_mut(&second).unwrap().pop = 3;
+    g.cities.get_mut(&second).unwrap().pop = 4;
+    // Open ground around it: a fresh game knows no technology, so a forest,
+    // jungle or marsh would take every district site.
+    for position in g.cities[&second].owned_tiles.clone() {
+        let tile = g.map.tiles.get_mut(&position).unwrap();
+        tile.terrain = crate::name!("grassland");
+        tile.hills = false;
+        tile.feature = None;
+        tile.resource = None;
+    }
     let site = g.cities[&second]
         .owned_tiles
         .iter()
@@ -320,7 +329,10 @@ fn version_three_leaves_a_citys_first_campus_at_its_head() {
     // A Builder at the second city's head: the Plaza goes there.
     let mut control = g.clone();
     control.cities.get_mut(&second).unwrap().queue = vec![builder];
-    assert!(BasicAi::plaza_site_item(&control, 0, second).is_some());
+    assert!(
+        BasicAi::plaza_site_item(&control, 0, second).is_some(),
+        "fixture: the second city has a Plaza site"
+    );
     v3.claim_queue_for_the_plaza_district(&mut control, 0, &plan());
     assert_eq!(
         head_district(&control, second).as_deref(),
