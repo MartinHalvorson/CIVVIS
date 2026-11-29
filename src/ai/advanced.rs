@@ -12785,10 +12785,10 @@ mod revealed_launch_research;
 mod satellite_holds_the_pad;
 /// `saved-work-is-seen`: see `advanced/saved_work_is_seen.rs`.
 mod saved_work_is_seen;
-mod science_campus_before_repeat_settler;
 /// `science-campus-and-library-pass-the-claims`: see
 /// `advanced/science_campus_and_library_pass_the_claims.rs`.
 mod science_campus_and_library_pass_the_claims;
+mod science_campus_before_repeat_settler;
 mod science_chain_crosses_window;
 mod science_denial_every_pad;
 mod science_denial_trains_spies;
