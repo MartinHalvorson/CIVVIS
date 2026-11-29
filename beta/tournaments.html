@@ -1007,6 +1007,18 @@
         + (benchmark.last ? ". Last game finished " + benchmark.last : "") + ".";
       benchBox.hidden = false;
     }
+    // Its categories, under it (operator 2026-11-27: "add a third category
+    // to the tournament for lv 8 deity no diplo no religion"): games its
+    // conductor plays as its own, set up with other victories off and
+    // counted apart from it. Each, like the benchmark, has no number: its
+    // title line is its description.
+    const categories = list(data.categories);
+    for (const t of categories) benchBox.querySelector("[data-cards]").append(playing(t));
+    if (categories.length) {
+      benchBox.querySelector("[data-sub]").textContent += (benchmark ? " Under it, its " : "The benchmark's ")
+        + (categories.length === 1 ? "category" : "categories") + " of games set up with victories off, counted apart from it.";
+      benchBox.hidden = false;
+    }
 
     // Scheduled: the queue, in the order it will be played.
     const scheduled = list(data.scheduled);

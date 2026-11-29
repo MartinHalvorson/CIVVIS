@@ -420,6 +420,19 @@ def religious(summary: dict) -> bool | None:
     return victory_on(summary, "religious")
 
 
+def victories(summary: dict) -> dict[str, bool | None]:
+    """A run's Diplomatic and Religious victories, each on, off or `None`
+    (`victory_on`): what `home_rankings.played_with` holds a definition's
+    `victories` to."""
+    return {victory: victory_on(summary, victory) for victory in ("diplomatic", "religious")}
+
+
+def victories_of(source: pathlib.Path, tags: list[str]) -> dict[str, dict]:
+    """Each run's victories (`victories`), from its summary on the ledger
+    branch. A run whose summary is missing is not in the answer."""
+    return summaries(source, tags, victories)
+
+
 def switches(source: pathlib.Path, tags: list[str]) -> dict[str, bool]:
     """Each run's Diplomatic victory, on or off, from its summary on the
     ledger branch. A run whose summary does not say is not in the answer."""
@@ -540,9 +553,11 @@ def tournament_games(rows: list[dict], specs: list[dict], switch=lambda tags: {}
     and the table it stands in (`on`, `off` or `religion_off`). The games and
     their endings are `home_rankings.tournament_series`'s own, the count the
     Tournaments page shows; a game counts once, whatever series it stands
-    in. `switch` answers each run's table (`tables_of`), asked of the run a
-    game ended in and, where that run does not say, of the game's first; a
-    game neither says it for stands in no table and is left out."""
+    in (asked with no switches, the benchmark's series holds its third
+    category's games too, and `switch` puts them in their table). `switch`
+    answers each run's table (`tables_of`), asked of the run a game ended in
+    and, where that run does not say, of the game's first; a game neither
+    says it for stands in no table and is left out."""
     games: dict[str, tuple] = {}
     for series in ranks.tournament_series(rows, specs, detail=True) or []:
         for key, ending in series["played"]:
