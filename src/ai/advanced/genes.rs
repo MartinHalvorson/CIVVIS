@@ -6215,7 +6215,7 @@ pub const GENES: &[Gene] = &[
     // walked the cheapest technology that leads to it in the simulator's own
     // drawn layout: live Deity 014442Z t163 took five older technologies
     // while Advanced AI, all Offworld Mission needed, was researchable, and
-    // 13 of 33 games researched Stealth Technology or Telecommunications,
+    // 13 of 32 games researched Stealth Technology or Telecommunications,
     // which open nothing (0 of 94 links). The step becomes the cheapest road
     // to what can reveal the goal. Opt-in; see
     // `advanced/hidden_goal_opens_the_tree.rs`.

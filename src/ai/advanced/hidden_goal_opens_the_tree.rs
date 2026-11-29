@@ -15,8 +15,9 @@
 //! `t`, `requires`, `can_research`), and the mirror keeps the simulator's own
 //! drawn layout for every node it has not been shown.
 //!
-//! Read off 38 live Deity Science games (2026-11-22..28), 94 prerequisite
-//! links of first-column nodes and 14 fully revealed trees:
+//! Read off the 53 live Deity games with event logs (38 of them Science
+//! lane, 2026-11-22..28): 94 prerequisite links of first-column nodes and 14
+//! fully revealed trees:
 //! - the six nodes sit in two columns. A first-column node hangs off
 //!   Nanotechnology, Nuclear Fusion or Robotics only: the last column of the
 //!   Information era, its three 2155-cost technologies. Never off Stealth
@@ -42,8 +43,9 @@
 //!   Materials at t159), 133639Z never took Seasteads (researchable from
 //!   t177), 162734Z never took Advanced Power Cells (from t176).
 //! - Stealth Technology or Telecommunications, which open nothing, were
-//!   researched between Nanotechnology and Smart Materials in 13 of 33 games
-//!   (102059Z, the one Science win: both, and Smart Materials at t178).
+//!   researched after Nanotechnology and before Offworld Mission in 13 of the
+//!   32 Science games that reached Nanotechnology (102059Z, the one Science
+//!   win: both, and Smart Materials at t178).
 //!
 //! ## What the gene does
 //!
