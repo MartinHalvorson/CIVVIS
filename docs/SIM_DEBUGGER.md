@@ -2206,7 +2206,7 @@ were done. Now:
 
 - **Drawn unseen, shown together.** While time runs, each world draws the
   turn it is shown on a canvas nobody sees (`back`, `strangeDrawBack`,
-  `strangePaneFlip`), two worlds a frame (`STRANGE_DRAWN_PER_FRAME`); once
+  `strangePaneFlip`), as many worlds a frame as fit in 6 ms of drawing (`STRANGE_FRAME_DRAW_MS`); once
   every world has drawn it, the host puts every world's on its map and
   writes the count in one task (`strangeFlip`). No frame carries more than two
   worlds' drawing, and every world and the count still change in the same
@@ -2229,6 +2229,15 @@ were done. Now:
 
 Play Time with two worlds was already smooth and stays so (57-58 fps, 5.1
 turns a second, every turn painted).
+
+The worlds drawn a frame are as many as fit in 6 ms of their last drawings
+(`STRANGE_FRAME_DRAW_MS`, `strangeDrawCost`, `strangeDrawMs`), and the wait
+for a paint is on the swap, not on the drawing (`strangeBuffered`): drawn
+unseen, the next turn is drawn at once and only put on the screen once the
+last has been painted. Measured on /test the same day, ten worlds under Send
+it, this computer busy (load 12-15), slow frames and turns a second: two a
+frame 5.5-11.1%, 3.5-3.8; one a frame 1.3-1.7%, 3.2-3.4; 9 ms 1.3-10.7%,
+3.5-4.2; 6 ms 3.6-3.9%, 3.6.
 
 ### Send it
 

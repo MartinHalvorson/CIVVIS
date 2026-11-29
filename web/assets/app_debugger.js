@@ -5451,8 +5451,15 @@ const STRANGE_NEXT_MANY = 5;
 // worlds stand still, and between the turns of time running, where the next
 // turn is shown only once what was asked for has been played.
 const STRANGE_AHEAD = 12, STRANGE_AHEAD_CHUNK = 4, STRANGE_AHEAD_RUNNING = 2;
-// How many worlds draw a turn shown each frame while time runs (`strangeShow`).
-const STRANGE_DRAWN_PER_FRAME = 2;
+// How much of a frame the worlds' drawing of a turn shown may take while
+// time runs (`strangeShow`): as many worlds draw in a frame as their last
+// drawings say fit, one at least and three at most. Measured 2026-11-29 on
+// /test, ten worlds under Send it, this computer busy (load 12-15): two a
+// frame, a world's map taking 4-6 ms, left one frame in twelve at 33 ms
+// (3.5-3.8 turns a second); one a frame, one in seventy, but a turn took ten
+// frames to draw (3.2-3.4); 9 ms, anywhere from one in seventy to one in ten;
+// 6 ms, one in twenty-six, at 3.6 turns a second.
+const STRANGE_FRAME_DRAW_MS = 6, STRANGE_DRAWN_MOST = 3;
 // How long a world asked for its future is waited on to answer.
 const STRANGE_AHEAD_WAIT_MS = 90000;
 // A world's whole future is played to the end of its game a stretch at a
@@ -6872,14 +6879,14 @@ function strangeAsk(run) {
 //
 // While time runs, each world draws the turn into a canvas of its own that
 // nobody sees (`back`, `strangeDrawBack`), a few worlds a frame
-// (`STRANGE_DRAWN_PER_FRAME`), and once every world has drawn it they are all
+// (`STRANGE_FRAME_DRAW_MS`), and once every world has drawn it they are all
 // shown it in one task with the count (`strangeFlip`). Drawn where they were
 // seen, all at once, ten worlds' maps were 50-60 ms of the page's one thread
 // in a row each turn, and the browser painted nothing until they were done:
 // one frame in eight took 80 ms or more (measured 2026-11-29 on civvis.ai,
 // ten worlds under Send it).
 function strangeShow() {
-  const run = strange.run, running = !!run && run.play && !run.stop && strange.futures;
+  const run = strange.run, running = strangeBuffered(run);
   const told = [];
   for (const letter of strangeOpen()) {
     const pane = debugSplit.panes[letter];
@@ -6892,10 +6899,25 @@ function strangeShow() {
     told.push([letter, said]);
   }
   const tell = () => {
-    for (const [letter, said] of told.splice(0, running ? STRANGE_DRAWN_PER_FRAME : told.length)) debugSplitTell(letter, said);
+    let budget = STRANGE_FRAME_DRAW_MS, many = 0;
+    while (told.length && (!running || many === 0 || (many < STRANGE_DRAWN_MOST && budget > 0))) {
+      const [letter, said] = told.shift();
+      budget -= strangeDrawCost(letter);
+      many++;
+      debugSplitTell(letter, said);
+    }
     if (told.length) strangeNextFrame(tell);
   };
   tell();
+}
+// How long a world's last unseen drawing took (`strangeDrawMs`, said by the
+// world), or a guess before it has drawn one.
+function strangeDrawCost(letter) {
+  try {
+    const took = debugSplit.panes[letter].frame.contentWindow.strangeDrawMs;
+    if (typeof took === "number" && took > 0) return took;
+  } catch (_) {}
+  return 5;
 }
 // A task after the next frame is painted; a window nobody sees has none.
 function strangeNextFrame(then) {
@@ -6933,6 +6955,11 @@ function strangeAwaitPaint(run) {
   requestAnimationFrame(() => setTimeout(painted, 0));
   // rAF stops for a window hidden meanwhile.
   setTimeout(painted, 250);
+}
+// Whether the worlds draw the turns shown unseen (`strangeShow`): while time
+// runs with their futures played ahead.
+function strangeBuffered(run) {
+  return !!run && run.play && !run.stop && strange.futures;
 }
 function strangePainted(run) {
   return run.painted !== false || document.hidden;
@@ -7046,7 +7073,11 @@ function strangeStep() {
   };
   const letters = run.letters.filter(letter => strange.order.includes(letter) && split.panes[letter] && !strangeEnded(letter, run.asked));
   if (letters.length === 0) { strangeRunOver(run, strangeOverNote()); return; }
-  if (!run.shown && letters.every(ready) && strangePainted(run)) {
+  // Drawn unseen (`strangeBuffered`), the next turn is drawn at once and
+  // only put on the screen once the last has been painted; drawn where it is
+  // seen, it is not drawn until then.
+  const buffered = strangeBuffered(run);
+  if (!run.shown && letters.every(ready) && (buffered || strangePainted(run))) {
     run.shown = true;
     strangeShow();
   }
@@ -7055,6 +7086,7 @@ function strangeStep() {
     // Time runs as fast as the worlds are played and drawn: a turn is on
     // the screen for as long as the next takes, and no longer, but for at
     // least one frame (`strangePainted`). The next is asked for at once.
+    if (buffered && !strangePainted(run)) return;
     run.at = run.asked;
     run.asked = null;
     run.showing = run.at;
@@ -8959,9 +8991,9 @@ if (STRANGE_PANE) {
       strangeDrawBack = false;
       if (back.width !== cv.width || back.height !== cv.height) { back.width = cv.width; back.height = cv.height; backCx = null; }
       backCx = backCx || back.getContext("2d");
-      const seen = cx;
+      const seen = cx, began = performance.now();
       cx = backCx;
-      try { return scene.apply(this, given); } finally { cx = seen; held = true; }
+      try { return scene.apply(this, given); } finally { cx = seen; held = true; window.strangeDrawMs = performance.now() - began; }
     };
     window.strangePaneFlip = () => {
       if (!held) return;
