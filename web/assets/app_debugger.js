@@ -5930,17 +5930,20 @@ const STRANGE_STYLE = `
      futures are always played out (strange.futures), and a press on the
      highway, or the steps, go back. */
   #strange-hud .strange-title .strange-say + .strange-deck { margin-top: 4px; }
-  /* The open turn is the line across the window, and is written on it, with
-     its era, on the right of the tree, its left edge on the edge of the
-     green path the worlds' lines run down between the boxes, or past the
-     lanes on that side when they reach further (operator 2026-11-27: "please
-     move turn count to the right side of the box. and move in a bit (if
-     there aren't too many lines) to line up with the edge of the center
-     green path with all the historical lines"; it stood left of the board
-     before, off the window once a dozen worlds widened it). With so many
-     lanes right of the followed world that it would stand over them, it is
-     written left of the tree instead, the same way, where that is clear.
-     Where is the page's to say (\`--strange-turn-left\`, \`--strange-turn-right\`, \`strangeTurnPlace\`). */
+  /* The open turn is the line across the window, and is written on it, its
+     era first and then the turn ("ANCIENT ERA · TURN 25 / 250"), left of
+     the tree, its right edge on the edge of the green path the worlds' lines
+     run down between the boxes, or past the lanes on that side when they
+     reach further (operator 2026-11-27: "move in a bit (if there aren't too
+     many lines) to line up with the edge of the center green path with all
+     the historical lines"; 2026-11-29: "lets still have the turn count box
+     to the left. just have age, then turn count ordering": the "right side
+     of the box" asked for on 11-27 was the turn's place in its box, after
+     the era, not the box's place right of the tree). It stood left of the
+     board before 11-27, off the window once a dozen worlds widened it. With
+     so many lanes left of the followed world that it would stand over them,
+     it is written right of the tree instead, the same way, where that is
+     clear. Where is the page's to say (\`--strange-turn-left\`, \`--strange-turn-right\`, \`strangeTurnPlace\`). */
   #strange-hud .strange-now {
     position: absolute; bottom: calc(100% - var(--strange-line)); box-sizing: border-box; height: 38px; padding: 0 11px;
     display: flex; align-items: center; gap: 6px; white-space: nowrap; pointer-events: none;
@@ -5948,8 +5951,8 @@ const STRANGE_STYLE = `
   }
   #strange-hud .strange-turn { left: var(--strange-turn-left); right: var(--strange-turn-right, auto); align-items: baseline; padding-top: 5px; color: #9fb3ab; font-weight: 700; letter-spacing: .12em; }
   #strange-hud .strange-turn b { color: ${STRANGE_GOLD}; font: 700 28px/1 Georgia, serif; letter-spacing: 0; font-variant-numeric: tabular-nums; }
-  #strange-hud .strange-era { margin-left: 4px; color: #bccac4; letter-spacing: .08em; text-transform: uppercase; }
-  #strange-hud .strange-era::before { content: "· "; }
+  #strange-hud .strange-era { margin-right: 4px; color: #bccac4; letter-spacing: .08em; text-transform: uppercase; }
+  #strange-hud .strange-era::after { content: " ·"; }
   #strange-hud .strange-era:empty { display: none; }
   @media (max-height: 640px) { #strange-hud .strange-title > span, #strange-hud .strange-title .strange-say { display: none; } }
 `;
@@ -6173,27 +6176,30 @@ function strangeGeometry() {
 }
 // How wide the board is on the line of the open turn, to either side.
 function strangeBoard(g) { return g.near * Math.max(2.7, g.reach * 2 + .7) + 40; }
-// Where the turn on the line stands, by its left edge: right of the middle,
+// Where the turn on the line stands (operator 2026-11-29: "lets still have
+// the turn count box to the left"): left of the middle, by its right edge,
 // on the edge of the green path the worlds' lines run down between the
 // boxes, half a lane out, unless the lanes on that side reach further, then
-// just past the outermost of them; never so far that it runs under the
-// column on the right, which comes down near the line, or off the window.
-// Where the lanes on the right leave it no room, it stands left of the tree
-// the same way, if the lanes on that side do; with neither side clear, on
-// the right as far out as there is room. `wide` is how wide the turn's chip
-// is, and `column` where that column stands, as last measured
-// (`strangeCards`).
+// just past the outermost of them. Placed by its right edge (`edge`) it
+// needs no width: its number's digits are not all as wide (Georgia's are
+// proportional), so its width changes nearly every turn, and measured, it
+// laid the page out again twice a turn; and the turn, last in it, stays put
+// by the path while its era's name changes. In a window narrow enough that
+// it runs under Send it, at the foot of the tree on the left, Send it
+// stands over it (`strangeCards`), as it did before 2026-11-27. Where the
+// lanes on the left leave it no room on the window, it stands right of the
+// tree the same way, by its left edge, if the lanes on that side do, never
+// so far that it runs under the column on the right, which comes down near
+// the line; with neither side clear, on the right as far out as there is
+// room. `wide` is how wide the turn's chip is, and `column` where that
+// column stands, as last measured (`strangeCards`).
 function strangeTurnPlace(g, wide = strange.turnWide || 0, column = strange.turnColumn || null) {
   const open = strangeOpen(), mine = Math.max(0, open.indexOf(strange.follow));
   const clear = lanes => Math.max(g.lane / 2, g.near * lanes + 16);
   const right = g.cx + clear(open.length - 1 - mine), left = g.cx - clear(mine) - wide;
   const most = (column && column.bottom > g.cy - 50 ? column.left - 10 : g.W - 12) - Math.ceil(wide);
-  if (right <= most) return {left: Math.round(right)};
-  // Left of the tree it stands by its right edge, and is placed by it
-  // (`right`), so it needs no width: its number's digits are not all as
-  // wide (Georgia's are proportional), so its width changed nearly every
-  // turn, and measured, it laid the page out again twice a turn.
   if (left >= 12) return {edge: +(g.cx - clear(mine)).toFixed(2)};
+  if (right <= most) return {left: Math.round(right)};
   return {left: Math.round(Math.max(12, most))};
 }
 function strangeY(g, turn, cam) {
@@ -8111,7 +8117,7 @@ function strangeMount() {
     <button class="strange-send" data-strange="send">Send it</button>
     <div class="strange-omen" data-strange="omen" role="alert" title="Click to put away" hidden></div>
     <div class="strange-divide" title="Drag to give the tree or the worlds more room. Double-click to let the page place it"></div>
-    <div class="strange-now strange-turn"><span>TURN</span><b data-strange="turn"></b><span data-strange="limit"></span><span class="strange-era" data-strange="era"></span></div>`;
+    <div class="strange-now strange-turn"><span class="strange-era" data-strange="era"></span><span>TURN</span><b data-strange="turn"></b><span data-strange="limit"></span></div>`;
   hud.addEventListener("click", event => {
     const button = event.target.closest("[data-strange]");
     if (button && button.dataset.players) { strangeNewGame(Number(button.dataset.players), button.dataset.map); return; }
