@@ -69,6 +69,11 @@ opening-escort-stays-with-the-settler
 # verdicts were re-sends, and 187 of 787 strike frames opened only because of one, frames the
 # person waits through. The order channel sends a unit's ATTACK at a plot once a turn (#6119).
 attack-goes-once-a-turn
+# The Tone River flooded beside Kyoto on turns 3 and 5 of the owner's duel (Civ's own
+# Game_RandomEvents.csv); with nobody in sight, no rival met and no war, the damage-only siege
+# proof paused its Scout for a Warrior and started a second (duel-dev-20261129T0248Z p1). Lost
+# city health proves no siege while no war, soldier or barbarian camp could have dealt it (#6129).
+weather-damage-is-not-a-siege
 # The Religion seat of the owner's duel (duel-dev-20261129T0248Z) placed no Holy Site in 30
 # turns though Astrology came at t11: rapid-city-expansion-2's Settlers and the opening's
 # defenders took the capital's queue without spending a book slot, so the four-build opening
