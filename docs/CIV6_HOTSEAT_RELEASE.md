@@ -127,6 +127,21 @@ What to expect:
   at once and one that runs long holds the count until the next seat starts.
   Until one seat's turn has been seen (the first seat of a session, or a wait
   you load into) it shows a moving bar and no number. `--no-cover-timer` hides it.
+- **Or keep your own map on screen** (`--see-through`, off by default). Instead
+  of the dark cover you go on looking at your own map, with your own fog,
+  while CIVVIS plays: the wheel zooms it, a left drag or the arrow keys move
+  it (and the screen edges, where you have edge panning on), and nothing can
+  be clicked. A bar along the top says whose turn it is and about how long is
+  left. Until your turn begins the game's panels, the city banners and the
+  unit flags are hidden (they would be the CIVVIS seat's), so what you see is
+  the land, the cities and the units themselves. As your turn ends the view
+  settles on the tile under its centre (at most half a tile), and after you
+  have moved it yourself it settles again when the next seat starts. CIVVIS's
+  announcements are kept off the screen; a leader screen a CIVVIS seat raises
+  turns the cover dark while it is up. The game's "auto unit cycle" option is
+  switched off for the wait and back to your own setting before your turn.
+  Seen in gated live games on macOS (2026-11-28), with a script's wheel, drag
+  and keys; not yet with a person's hands, and not on Windows.
 - **A CIVVIS turn that stalls is not hidden for good.** The cover stands aside
   for the rest of that turn after 90 s of a quiet CIVVIS seat (180 s with no
   seat active), and the harness window says what you can do: close a screen
