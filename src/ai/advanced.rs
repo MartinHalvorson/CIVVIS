@@ -10933,6 +10933,15 @@ pub struct AdvancedAi {
     /// a stacked unit every hold. See `advanced/stacked_soldiers_step_apart.rs`.
     /// Off by default.
     stacked_soldiers_step_apart: bool,
+    /// `science-campus-and-library-pass-the-claims`: a Science seat plays
+    /// `campus-and-library-before-the-claims`'s rules, the economy's heads
+    /// only. See `advanced/science_campus_and_library_pass_the_claims.rs`.
+    /// Off by default.
+    science_campus_and_library_pass_the_claims: bool,
+    /// `science-gold-buys-the-library`: a Science seat's Gold buys a
+    /// standing Campus's next building above a defence floor. See
+    /// `advanced/science_gold_buys_the_library.rs`. Off by default.
+    science_gold_buys_the_library: bool,
     /// `science-road-earns-its-eurekas`: a Science seat's Rocketry beeline
     /// takes a technology after its visibly coming Eureka, and its civic
     /// beeline takes first a civic that is a near road technology's Eureka.
@@ -12740,11 +12749,16 @@ mod satellite_holds_the_pad;
 /// `saved-work-is-seen`: see `advanced/saved_work_is_seen.rs`.
 mod saved_work_is_seen;
 mod science_campus_before_repeat_settler;
+/// `science-campus-and-library-pass-the-claims`: see
+/// `advanced/science_campus_and_library_pass_the_claims.rs`.
+mod science_campus_and_library_pass_the_claims;
 mod science_chain_crosses_window;
 mod science_denial_every_pad;
 mod science_denial_trains_spies;
 mod science_endgame;
 mod science_foundation_research;
+/// `science-gold-buys-the-library`: see `advanced/science_gold_buys_the_library.rs`.
+mod science_gold_buys_the_library;
 mod science_power_fuel;
 mod science_suppression_pads;
 mod science_threat_denial;
@@ -13741,6 +13755,8 @@ impl AdvancedAi {
             sea_scout_claims_the_queue_2: false,
             spies_price_the_science_head: false,
             science_core_ends_expansion: false,
+            science_campus_and_library_pass_the_claims: false,
+            science_gold_buys_the_library: false,
             // ---- append: t-z ----------------------------------------
             world_religion_condemns_the_faith: false,
             wounded_ship_sails_on: false,
@@ -27941,6 +27957,10 @@ impl AdvancedAi {
             // here leave the capital's missing defenders' price. See
             // `advanced/watched_capital_keeps_its_defender_gold.rs`.
             self.note_watched_capital_defender_reserve(g, pid);
+            // `science-gold-buys-the-library`: a standing Campus's next
+            // building, ahead of the tile, the Trader and the backlog Builder.
+            // See `advanced/science_gold_buys_the_library.rs`.
+            self.science_library_purchase(g, pid, &plan);
             self.production_tile_purchase(g, pid, &plan);
             self.idle_trader_purchase(g, pid, &plan);
             // `culture-digs-every-site`: an Archaeologist whose queue is slow.

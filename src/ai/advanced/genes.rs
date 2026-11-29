@@ -6879,6 +6879,18 @@ pub const GENES: &[Gene] = &[
     // city claims the last building or unit when it costs less production
     // than the boost's science. Opt-in; see `advanced/science_road_builds.rs`.
     Gene { tag: "science-road-builds-its-eurekas", field: "science_road_builds_its_eurekas", kind: Kind::OptIn, enable: AdvancedAi::enable_science_road_builds_its_eurekas, disable: AdvancedAi::disable_science_road_builds_its_eurekas },
+    // 38 live Deity Science-lane games (11-23..28): a city's Campus sat on the
+    // host's menu unplaced for 66% of its founding-to-Campus wait (median 35
+    // turns); replayed, the free-slot claim's holds were the Settler floor,
+    // Granary, Builder and other economy heads, which
+    // `campus-and-library-before-the-claims` passes on Domination seats only.
+    // Opt-in; see `advanced/science_campus_and_library_pass_the_claims.rs`.
+    Gene { tag: "science-campus-and-library-pass-the-claims", field: "science_campus_and_library_pass_the_claims", kind: Kind::OptIn, enable: AdvancedAi::enable_science_campus_and_library_pass_the_claims, disable: AdvancedAi::disable_science_campus_and_library_pass_the_claims },
+    // Same games: the host sold a Library the treasury could pay for on 1,189
+    // city-turns and Gold bought 17; the purchase pass's reserve (250 + 50 a
+    // city) is above the Gold the seat holds before t150. Opt-in; see
+    // `advanced/science_gold_buys_the_library.rs`.
+    Gene { tag: "science-gold-buys-the-library", field: "science_gold_buys_the_library", kind: Kind::OptIn, enable: AdvancedAi::enable_science_gold_buys_the_library, disable: AdvancedAi::disable_science_gold_buys_the_library },
     // ---- append: t-z ------------------------------------------------
     // Host previews of our religious strikes, 11-09: rival defenders carry +4
     // for difficulty (68 of 75) and +3/+6 Intel (55 of 75), which the fight
