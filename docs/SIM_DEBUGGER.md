@@ -1207,12 +1207,28 @@ against every way of making a world, and `beta/homes_test.py` the shim's
 side. Measured before and after (PR #5939 has the table): All 14,000,605 (now Send it)
 from turn 60 made eleven worlds and passed 5 GB by turn 132; on the 16 GB
 budget it makes four (six worlds) and the tab peaked at 3.15 GB, its
-engines 1.1 GB; on the 8 GB budget it makes none. What none of this reaches
-is the pages' own growth: by the end of a game the two worlds the page opens
-on are about 1.65-1.7 GB on the 8 GB budget (2.2 GB before), their engines a
-fifth of it; the rest is the host page and the two boxes' viewer pages
-(renderer and GPU), which grow with their games whatever their engines
-keep.
+engines 1.1 GB; on the 8 GB budget it makes none. What none of this reached
+was the pages' own drawing. Re-measured on 2026-11-28 (a dated snapshot,
+PR #6117; the same lane, game and tab sum, the 8 GB budget, the two worlds
+the page opens on, Play pressed once on turn 1): by the end of a game the tab
+stood at 1.7-2.2 GB, and most of what had grown was garbage. A map at rest
+went on drawing itself about twenty times a second for nothing, for two
+reasons: the flat board kept the move of every unit that died or walked out
+of sight (`anim.moves`, let go of only when its unit was drawn), and a
+satellite in orbit asks for frames as fast as the map can be drawn. Each
+drawing of a late-game board (about 2,000 saves, 1,400 paths and 13,000
+fills and strokes) leaves Blink's own heap garbage it collects late: it held
+70 MB that was live and up to 716 MB in all. Now a move is let go of once its
+time has run, drawn or not (`app_setup.js`), and in a box nobody has touched
+for 1.5 s a craft in orbit asks for no frames (the `STRANGE_PANE` block);
+`beta/idle_frames_test.py` runs both as they ship. The maps stop drawing when
+the game does, and the end of a game measured 1.37-1.38 GB (1.15 GB once every
+heap was collected), under the 1.5 GB ceiling. While time runs a tab still
+passes it, as before: 1.56-1.76 GB in the samples before and 1.67 GB after,
+1.81 GB at the peak, about turn 120, while a world's future is played on its
+scout beside the two worlds (the engines then hold 0.42 GB). On the 16 GB
+budget Send it from turn 1 (six worlds) ended at 3.34 GB before, over its
+3 GB ceiling, and 2.87 GB after (peak 2.94 GB).
 
 ## What a search costs
 
@@ -1498,7 +1514,7 @@ for this demo. the ai debugger we will make to scale to any number of
 screens."
 
 `/doctor-strange` (once `?mode=strange`) is the split screen above, shown another way. It is listed
-just above AI Debugger in the site list, and it is the same played game: one
+under Minigames/ in the site list, and it is the same played game: one
 engine, a world for each timeline, a Civ AI in each seat. `beta/shim.js`
 seats the visitor for `mode=strange` as it does for `mode=play`, and the last
 section of `web/assets/app_debugger.js` draws the rest over the split the
@@ -2352,14 +2368,26 @@ Operator, 2026-11-25: "above civ 6 and below ai debugger add: Edge of
 Tomorrow. This should be civ 6 with a jump back (like the concept from the
 movie)".
 
-`/edge-of-tomorrow` (once `?mode=tomorrow`) is the played game once more, listed between AI Debugger and
-Civ 6 in the site list. The seat is in the person's own hands, on the
+`/edge-of-tomorrow` (once `?mode=tomorrow`) is the played game once more, listed first under
+Minigames/ in the site list. The seat is in the person's own hands, on the
 Civilization VI screen, and the page adds one thing: a jump back. The world
 goes back to the turn the person woke on, exactly as it stood, and they play
 it again knowing what they saw. Each time round is a loop, and the loops are
 counted. `beta/shim.js` seats the visitor for `mode=tomorrow` as it does for
 `mode=play`, and the last section of `web/assets/app_debugger.js` is the
 rest. Nothing in the engine is new.
+
+The person plays the seat: units are moved and given orders, cities and
+research are chosen and the turn is ended by hand, with Auto-play beside them
+in the page's bar (operator 2026-11-29: "edge of tomorrow - player is not
+able to manually move units or any manual moves. everything just from
+autoplay some strat"). From 2026-11-26 the seat had been Auto-play's alone
+("a player's only controls are the auto play stuff and the jump back / wake
+here"), its unit commands, action panel, research and civic prompts put away
+and its actions held back (`civvisSeatHandsOff`, which CIVVIS: Moneyball
+still sets). Only Civilization VI's yield strip stays away (2026-11-27). The
+research box steps around the action panel and the unit bar like the other
+things on the map (`placeLiveControls` in `app.js`).
 
 Operator, 2026-11-25: "2p Duel maps for edge of tomorrow being built out.
 Goal of Edge of Tomorrow is to try to 1v1 beat an AI given a back button

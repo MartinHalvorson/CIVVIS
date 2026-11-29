@@ -7,6 +7,7 @@
     python3 tools/live_status.py --json                the same, for a page (`beta/publish.sh` writes status.json)
     python3 tools/live_status.py --markdown            the same, for a PR body or an issue
     python3 tools/live_status.py --ledger results.jsonl   a copy of the ledger instead of fetching one
+    python3 tools/live_status.py --ledger results.jsonl --runs runs   with clock margin and reach from runs/<tag>/summary.json
 
 ⭐ THE DIRECTION DOCS CARRY NO NUMBER THIS PRINTS (`docs/ROADMAP.md`,
 objective 8). `docs/ROADMAP.md` said for three months that the front line was
@@ -51,6 +52,31 @@ Equal odds ("par") is one in the number of players, the share of wins a seat
 would take if every seat were as strong. The interval is Wilson's at 95%, as
 the Tournaments page draws it.
 
+The level's record is also split by the lane the seat was assigned (the row's
+`target`, `civ6_play.py --victory`) and, inside a lane, by the civilization
+that played it. A lane is not the victory that ended the game: a science seat
+that wins at the World Congress is a science-lane win, so each lane says which
+victories its wins were. The level's one number is an average over lanes and
+civilizations that stand far apart, and which of them the host deals is the
+operator's choice (`tools/leader_ledger.py` holds the leader table's evidence
+from a seat's own run directories). With `--victory-settings` each lane is
+split by the Diplomatic setting too.
+
+Two graded readings per lane come from the run summaries, not the rows:
+the clock margin (`tools/clock_margin.py`, the `clock_margin` every summary
+since 2026-11-27 carries, read through `clock_margin.lane_margin`): how many
+turns the seat's own lane was ahead of the rival's clock or behind it when the
+game ended, and its turns short, which grade every game, losses included, so
+a change shows its sign in tens of games where a win rate needs hundreds; and
+the seat's reach (`civ6_ladder.reach_marks`, on summaries from hosts built at
+or after ba9c3dd0): rivals met at turn 100, the share of the rivals' public
+city count it had seen at turn 125, and the founded-religion games whose own
+cities had all left that religion by turn 100. A game's reading is its last
+segment's summary (the run that reached the end; a `-contN` resume is the
+same game). `--runs DIR` is read whole; off the ledger tree only the level's
+newest `--summaries` games are read (one `git cat-file --batch`), and the
+output says how many were.
+
 Which genes the live seat plays (the last section). `src/ai/advanced/genes.rs`
 is the registry; `docs/gene_ledger.json`'s `deployment_genome` is what the
 ledger turns on (compiled into `civvis_orders`, `gene_ledger.rs`); host-only
@@ -60,7 +86,9 @@ and repair rows are on unless the ledger holds them off; and
 passes to every game as `--with` (`CIVVIS_WITH` → `civ6_civvis_climb.py
 --with` → `civ6_play.py --civvis-with` → `civvis_orders --with`), unless the
 host has a local override (`~/.civvis-live-force-on`) or a `CIVVIS_WITH`
-environment. So what a game REALLY played is read back from the game: each
+environment. A seat whose assigned lane has a file in `deploy/lane-force-on/`
+plays that file's tags on top (`tools/lane_force.py`), recorded apart as the
+summary's `lane_forced`. So what a game REALLY played is read back from the game: each
 finished run's `summary.json` on the ledger branch records the `forced` list
 it was launched with and the decider's own `genome_treatments`. This prints
 the newest one beside the file, and says when they differ.
@@ -118,6 +146,29 @@ GENES_RS = REPO / "src" / "ai" / "advanced" / "genes.rs"
 GENE_LEDGER = REPO / "docs" / "gene_ledger.json"
 FORCE_FILE = REPO / "deploy" / "live-force-on.txt"
 MOD_ARMS_FILE = REPO / "deploy" / "live-mod-arms.txt"
+#: The lane gene lists (`tools/lane_force.py`): a seat whose assigned lane has
+#: a file here plays its genes on top of the force-on list.
+LANE_FORCE_DIR = REPO / "deploy" / "lane-force-on"
+
+#: How many of the level's newest games have their run summaries read off the
+#: ledger tree by default (`--summaries`); a `--runs` directory is read whole.
+SUMMARY_LIMIT = 100
+
+#: How many of the level's newest games have their run summaries fetched from
+#: GitHub's raw address of the ledger branch when no ledger tree is at hand
+#: (`--ledger FILE`, or the ledger read off the raw address): about 43 KB each,
+#: RAW_WORKERS at a time, RAW_DEADLINE seconds in all (`--raw-summaries`).
+RAW_SUMMARY_LIMIT = 24
+RAW_WORKERS = 8
+RAW_TIMEOUT = 30.0
+RAW_DEADLINE = 45.0
+
+#: The clock margin's sign, in `tools/clock_margin.py`'s own words.
+MARGIN_SIGN = ("margin = the rival's clock - our turns short: positive, we were ahead; "
+               "at a rival's win it is minus our turns short")
+
+#: The reach marks the status reads (`civ6_ladder.REACH_MARK_TURNS`).
+REACH_MET_AT, REACH_SEEN_AT, REACH_FAITH_AT = "100", "125", "100"
 
 
 # ─── Reading the ledger ──────────────────────────────────────────────────────
@@ -338,8 +389,12 @@ def tally(labels: list[str]) -> list[list]:
     return [[label, count] for label, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))]
 
 
-def focus(counted: list[dict], lv: int, victory_settings: dict | None = None) -> dict:
-    """The one level's detail: how it loses, when games end, how far behind."""
+def focus(counted: list[dict], lv: int, victory_settings: dict | None = None,
+          read_summaries=None) -> dict:
+    """The one level's detail: how it loses, when games end, how far behind.
+
+    `read_summaries(games)`, when given, returns `game_summaries`' answer for
+    the level's games, and the clock margin and reach are read from it."""
     at = [game for game in counted if level(game["row"].get("difficulty")) == lv]
     won = [game["row"] for game in at if game["row"]["outcome"] == "win"]
     lost = [game["row"] for game in at if game["row"]["outcome"] != "win"]
@@ -368,6 +423,7 @@ def focus(counted: list[dict], lv: int, victory_settings: dict | None = None) ->
         "turns": turns,
         "score_ratio": {"wins": ratios(won), "losses": ratios(lost)},
         "by_family": {name: record(group) for name, group in sorted(families.items())},
+        "by_lane": by_lane(at),
         "by_day": by_day(at),
     }
     if victory_settings is not None:
@@ -377,6 +433,64 @@ def focus(counted: list[dict], lv: int, victory_settings: dict | None = None) ->
             "on": record([game for game in at if known.get(game["key"]) is True]),
             "unknown": sum(1 for game in at if game["key"] not in known),
         }
+        for lane in out["by_lane"]:
+            mine = [game for game in at if lane_name(game["row"]) == lane["lane"]]
+            lane["diplomatic"] = {
+                "off": record([game for game in mine if known.get(game["key"]) is False]),
+                "on": record([game for game in mine if known.get(game["key"]) is True]),
+            }
+    if read_summaries is not None:
+        summaries = read_summaries(at)
+        out["summaries"] = summaries["source"]
+        if summaries["by_key"]:
+            lanes = [lane["lane"] for lane in out["by_lane"]]
+            out["clock_margin"] = clock_by_lane(at, lanes, summaries["by_key"])
+            out["clock_losses"] = clock_losses(at, summaries["by_key"])
+            out["reach"] = reach_by_lane(at, lanes, summaries["by_key"])
+    return out
+
+
+def lane_name(row: dict) -> str:
+    """The victory lane the seat was assigned: the ledger row's `target`."""
+    return str(row.get("target") or "unassigned")
+
+
+def civ_name(row: dict) -> str:
+    """`CIVILIZATION_MALI` as `Mali`: the seat's civilization on the ledger row."""
+    civ = str(row.get("civ") or "")
+    return civ.removeprefix("CIVILIZATION_").replace("_", " ").title() or "unknown"
+
+
+def by_lane(counted: list[dict]) -> list[dict]:
+    """The level's record by the lane the seat was assigned, and inside each
+    lane by the civilization that played it.
+
+    A lane is the row's `target` (`civ6_play.py --victory`), not the victory
+    that ended the game: a science seat that wins at the World Congress is a
+    science-lane win, and `wins_by_victory` says how each lane's wins came.
+    `eliminated` counts the games that ended with our defeat. Lanes and
+    civilizations are listed by games played, most first."""
+    lanes: dict[str, list[dict]] = {}
+    for game in counted:
+        lanes.setdefault(lane_name(game["row"]), []).append(game)
+    out = []
+    for lane, games_ in sorted(lanes.items(), key=lambda item: (-len(item[1]), item[0])):
+        civs: dict[str, list[dict]] = {}
+        for game in games_:
+            civs.setdefault(civ_name(game["row"]), []).append(game)
+
+        def eliminated(group: list[dict]) -> int:
+            return sum(1 for game in group if game["row"].get("outcome") == "defeat")
+
+        out.append({
+            "lane": lane,
+            **record(games_),
+            "eliminated": eliminated(games_),
+            "wins_by_victory": tally([victory_name(game["row"]) for game in games_
+                                      if game["row"].get("outcome") == "win"]),
+            "by_civ": [{"civ": civ, **record(group), "eliminated": eliminated(group)}
+                       for civ, group in sorted(civs.items(), key=lambda item: (-len(item[1]), item[0]))],
+        })
     return out
 
 
@@ -494,28 +608,262 @@ def diplomatic_settings(repo: Path, ref: str | None, runs_dir: Path | None,
             missing.append(key)
     if not missing or not ref:
         return found
+    paths = {f"runs/{key}/events.jsonl.gz": key for key in missing}
+    for path, blob in tree_blobs(repo, ref, list(paths)):
+        victories = seat_victories(blob)
+        found[paths[path]] = None if victories is None else bool(victories.get("diplomatic"))
+    return found
+
+
+def tree_blobs(repo: Path, ref: str, paths: list[str]):
+    """`(path, blob)` for each of `paths` the tree at `ref` holds, through one
+    `git cat-file --batch`, one blob at a time; a path it lacks is skipped."""
+    if not paths:
+        return
     try:
         batch = subprocess.Popen(["git", "-C", str(repo), "cat-file", "--batch"],
                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                  env={**os.environ, "GIT_NO_LAZY_FETCH": "1"})
     except OSError:
-        return found
+        return
     try:
-        for key in missing:
-            batch.stdin.write(f"{ref}:runs/{key}/events.jsonl.gz\n".encode())
+        for path in paths:
+            batch.stdin.write(f"{ref}:{path}\n".encode())
             batch.stdin.flush()
             header = batch.stdout.readline().decode().split()
             if len(header) != 3 or header[1] != "blob":
                 continue
             blob = batch.stdout.read(int(header[2]))
             batch.stdout.read(1)
-            victories = seat_victories(blob)
-            found[key] = None if victories is None else bool(victories.get("diplomatic"))
+            yield path, blob
     finally:
         batch.stdin.close()
         batch.wait(timeout=30)
         batch.stdout.close()
-    return found
+
+
+# ─── The clock margin and the seat's reach, read from each game's summary ────
+
+
+def segment(tag: str) -> int:
+    """A run's place in its game: 0 for the root, N for a `-contN` resume."""
+    found = re.search(r"-cont(\d+)$", tag)
+    return int(found[1]) if found else 0
+
+
+def last_segment(game: dict) -> dict:
+    """The run of a game that reached its end: the last of its runs that is
+    not `unfinished` (a `-contN` resume comes after the run it resumed). Its
+    summary is the one whose end-of-game readings are the game's."""
+    finished = [row for row in game["runs"] if row.get("outcome") != "unfinished"] or game["runs"]
+    return max(finished, key=lambda row: (segment(str(row.get("tag") or "")), str(row.get("utc") or "")))
+
+
+def _slim(blob: bytes) -> dict | None:
+    """The fields of a `summary.json` the readings take; a summary is 40-70 KB
+    and the rest is not kept."""
+    try:
+        summary = json.loads(blob)
+    except ValueError:
+        return None
+    if not isinstance(summary, dict):
+        return None
+    return {field: summary.get(field) for field in ("victory_target", "clock_margin", "reach_marks")}
+
+
+def raw_summaries(tags: list[str], fetch=None, deadline: float = RAW_DEADLINE) -> dict[str, bytes]:
+    """`{tag: summary.json bytes}` off GitHub's raw address, RAW_WORKERS at a
+    time; a tag that fails or is not back by `deadline` seconds is left out."""
+    import concurrent.futures  # noqa: PLC0415 - only when summaries are fetched
+
+    fetch = fetch or (lambda tag: raw_summary(tag, timeout=RAW_TIMEOUT))
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=RAW_WORKERS)
+    futures = {pool.submit(fetch, tag): tag for tag in tags}
+    done, _ = concurrent.futures.wait(futures, timeout=deadline)
+    pool.shutdown(wait=False, cancel_futures=True)
+    out = {}
+    for future in done:
+        try:
+            blob = future.result()
+        except Exception:  # noqa: BLE001 - one unreadable summary is one game not read
+            continue
+        if blob is not None:
+            out[futures[future]] = blob
+    return out
+
+
+def game_summaries(repo: Path, ref: str | None, runs_dir: Path | None, at: list[dict],
+                   limit: int = SUMMARY_LIMIT, raw_limit: int = 0, fetch=None) -> dict:
+    """Each game's run summary, from its last segment (`last_segment`):
+    `{"by_key": {game key: summary fields}, "source": {...}}`.
+
+    A local runs directory (`runs/<tag>/summary.json`) is read first, for
+    every game; the ledger tree at `ref` is asked for the newest `limit` games
+    the directory lacks, by the day their last segment ended, newest first.
+    Without a tree, GitHub's raw address is asked for the newest `raw_limit`
+    (`raw_summaries`; `fetch(tag)` stands in for it in tests)."""
+    newest = sorted(((game, last_segment(game)) for game in at),
+                    key=lambda pair: str(pair[1].get("utc") or ""), reverse=True)
+    by_key: dict[str, dict] = {}
+    from_runs = 0
+    wanted: dict[str, str] = {}
+    raw_wanted: dict[str, str] = {}
+    for game, last in newest:
+        tag = last.get("tag")
+        if not isinstance(tag, str) or not tag:
+            continue
+        path = runs_dir / tag / "summary.json" if runs_dir else None
+        if path is not None and path.is_file():
+            summary = _slim(path.read_bytes())
+            if summary is not None:
+                by_key[game["key"]] = summary
+                from_runs += 1
+        elif ref and len(wanted) < limit:
+            wanted[f"runs/{tag}/summary.json"] = game["key"]
+        elif not ref and len(raw_wanted) < raw_limit:
+            raw_wanted[tag] = game["key"]
+    from_tree = 0
+    for path, blob in tree_blobs(repo, ref, list(wanted)) if ref else ():
+        summary = _slim(blob)
+        if summary is not None:
+            by_key[wanted[path]] = summary
+            from_tree += 1
+    from_raw = 0
+    for tag, blob in (raw_summaries(list(raw_wanted), fetch) if raw_wanted else {}).items():
+        summary = _slim(blob)
+        if summary is not None:
+            by_key[raw_wanted[tag]] = summary
+            from_raw += 1
+    return {"by_key": by_key, "source": {
+        "games": len(at), "read": len(by_key), "segment": "last",
+        "from_runs": from_runs, "runs_dir": str(runs_dir) if runs_dir else None,
+        "from_ledger_tree": from_tree, "ledger_tree_asked": len(wanted),
+        "ledger_tree_limit": limit if ref else None,
+        "from_raw": from_raw, "raw_asked": len(raw_wanted),
+        "raw_limit": raw_limit if not ref and raw_limit > 0 else None,
+    }}
+
+
+def quartiles(values: list) -> dict | None:
+    """`n`, `p25`, `p50` and `p75` of the numbers in `values`."""
+    return percentiles(values, points=(25, 50, 75))
+
+
+def clock_by_lane(at: list[dict], lanes: list[str], by_key: dict[str, dict]) -> dict:
+    """The seat's own lane margin and turns short per assigned lane, read by
+    `clock_margin.lane_margin` off each game's summary.
+
+    `carrying` counts the games whose summary has a reading for the lane;
+    `with_clock_margin` the summaries with any reading (the clock times the
+    religious, diplomatic and science lanes, so a culture seat's has none).
+    `margin`, `turns_short` and `progress` are quartiles over the games where
+    each is defined (`n`): turns short and margin are None where the seat made
+    no progress over the pace window, and progress is always defined."""
+    sys.path.insert(0, str(HERE))
+    import clock_margin  # noqa: PLC0415 - stdlib-only sibling, read only when a summary is
+
+    out = []
+    for lane in lanes:
+        mine = [game for game in at if lane_name(game["row"]) == lane]
+        read = [by_key[game["key"]] for game in mine if game["key"] in by_key]
+        margins = [m for m in map(clock_margin.lane_margin, read) if m is not None]
+        out.append({
+            "lane": lane, "games": len(mine), "summaries": len(read),
+            "with_clock_margin": sum(1 for summary in read if isinstance(summary.get("clock_margin"), dict)),
+            "carrying": len(margins),
+            "margin": quartiles([m.get("margin") for m in margins]),
+            "turns_short": quartiles([m.get("turns_short") for m in margins]),
+            "progress": quartiles([m.get("progress") for m in margins]),
+        })
+    return {"sign": MARGIN_SIGN, "by_lane": out}
+
+
+def best_lane(summary: dict) -> dict | None:
+    """The game's reading for our best lane: of the lanes its `clock_margin`
+    times, the fewest turns short (so the largest margin; one rival clock), or
+    the most progress where no lane's turns short is defined. The rival's
+    clock, `won` and `eliminated` beside it; None without a reading."""
+    reading = summary.get("clock_margin")
+    lanes = reading.get("lanes") if isinstance(reading, dict) else None
+    if not isinstance(lanes, dict) or not lanes:
+        return None
+    timed = [(name, lane) for name, lane in lanes.items() if isinstance(lane, dict)]
+    if not timed:
+        return None
+    short = [pair for pair in timed if isinstance(pair[1].get("turns_short"), (int, float))]
+    name, lane = (min(short, key=lambda pair: pair[1]["turns_short"]) if short else
+                  max(timed, key=lambda pair: pair[1].get("progress") or 0))
+    return {"lane": name, "won": reading.get("won"), "eliminated": bool(reading.get("eliminated")),
+            "rival_clock": reading.get("rival_clock"), **lane}
+
+
+def clock_losses(at: list[dict], by_key: dict[str, dict]) -> dict:
+    """The level's recent games by `clock_margin`, our best lane per game
+    (`best_lane`), through `clock_margin.batch_summary`: the games carrying a
+    reading, the summaries read without one (`no_margin_recorded`), and for
+    the losses the median margin, the losses within 10 and 20 turns (turns
+    short) and the losses where we were eliminated."""
+    sys.path.insert(0, str(HERE))
+    import clock_margin  # noqa: PLC0415 - stdlib-only sibling, read only when a summary is
+
+    read = [by_key[game["key"]] for game in at if game["key"] in by_key]
+    readings = [m for m in map(best_lane, read) if m is not None]
+    losses = [m for m in readings if m.get("won") is False]
+    batch = clock_margin.batch_summary(readings)
+    lost = clock_margin.batch_summary(losses)
+    return {
+        "sign": MARGIN_SIGN, "lane": "best", "summaries": len(read),
+        "carrying": len(readings), "no_margin_recorded": len(read) - len(readings),
+        "wins": sum(1 for m in readings if m.get("won") is True),
+        "losses": batch["losses"],
+        "loss_margin": lost["margin"],
+        "loss_turns_short": batch["loss_turns_short"],
+        "losses_within_10": batch["losses_within_10"],
+        "losses_within_20": batch["losses_within_20"],
+        "losses_eliminated": sum(1 for m in losses if m["eliminated"]),
+        "best_lane_in_losses": tally([m["lane"] for m in losses]),
+    }
+
+
+def reach_by_lane(at: list[dict], lanes: list[str], by_key: dict[str, dict]) -> dict:
+    """The seat's reach per assigned lane, off each summary's `reach_marks`
+    (`civ6_ladder._reach_reading`), for the religious lane and any lane where
+    a summary carries it.
+
+    `rivals_met_t100`: quartiles of the rivals met at the turn-100 mark.
+    `rival_cities_seen_share_t125`: rival cities seen over the rivals' public
+    city count at turn 125; a game whose total is None (a rival's count
+    unreadable) or 0 is left out and counted in `t125_without_public_total`.
+    `founded_t100`: games with a founded religion at turn 100
+    (`own_cities_following` not None); `own_cities_left_religion_t100`: those
+    where none of our cities still held it."""
+    def boards(marks: list[dict], turn: str) -> list[dict]:
+        found = [mark["at"].get(turn) for mark in marks if isinstance(mark.get("at"), dict)]
+        return [board for board in found if isinstance(board, dict)]
+
+    carrying = 0
+    out = []
+    for lane in lanes:
+        mine = [by_key[game["key"]] for game in at if lane_name(game["row"]) == lane and game["key"] in by_key]
+        marks = [summary["reach_marks"] for summary in mine if isinstance(summary.get("reach_marks"), dict)]
+        carrying += len(marks)
+        if not marks and lane != "religious":
+            continue
+        met = boards(marks, REACH_MET_AT)
+        seen = boards(marks, REACH_SEEN_AT)
+        shares = [b["rival_cities_seen"] / b["rival_cities_public"] for b in seen
+                  if isinstance(b.get("rival_cities_public"), (int, float)) and b["rival_cities_public"] > 0
+                  and isinstance(b.get("rival_cities_seen"), (int, float))]
+        founded = [b for b in boards(marks, REACH_FAITH_AT) if isinstance(b.get("own_cities_following"), int)]
+        out.append({
+            "lane": lane, "carrying": len(marks),
+            "rivals_met_t100": quartiles([b.get("rivals_met") for b in met]),
+            "rival_cities_seen_share_t125": quartiles(shares),
+            "t125_without_public_total": len(seen) - len(shares),
+            "founded_t100": len(founded),
+            "own_cities_left_religion_t100": sum(1 for b in founded if b["own_cities_following"] == 0),
+        })
+    return {"carrying": carrying, "by_lane": out}
 
 
 # ─── The gene backlog and what the live seat really plays ────────────────────
@@ -526,9 +874,11 @@ def split_tags(text: str) -> list[str]:
 
 
 def gene_backlog(registry_text: str | None, ledger: dict | None, force_text: str | None,
-                 played: dict | None = None) -> dict:
+                 played: dict | None = None, lane_texts: dict[str, str] | None = None) -> dict:
     """Registry rows by kind, what is on by default, what the force-on file
-    adds, the opt-ins nothing arms, and the armed set a game really played."""
+    adds, what each lane file adds for its lane's seats (`lane_texts`: lane ->
+    the file's text), the opt-ins nothing arms, and the armed set a game
+    really played."""
     sys.path.insert(0, str(HERE))
     import genes as registry  # noqa: PLC0415 - stdlib-only sibling, read lazily
 
@@ -563,6 +913,19 @@ def gene_backlog(registry_text: str | None, ledger: dict | None, force_text: str
                                               and tag not in default_on),
             "unknown": sorted(tag for tag in set(forced) if tag not in known),
         }
+    if lane_texts:
+        import lane_force  # noqa: PLC0415 - stdlib-only sibling, read lazily
+
+        out["lane_force"] = {}
+        listed = set(forced or ())
+        for lane, text in sorted(lane_texts.items()):
+            tags = lane_force.parse(text)
+            out["lane_force"][lane] = {
+                "tags": len(tags),
+                "in_force_file": sum(1 for tag in tags if tag in listed),
+                "already_default_on": sum(1 for tag in tags if tag in default_on),
+                "unknown": sorted(tag for tag in tags if tag not in known),
+            }
     out["armed_from"] = "deploy/live-force-on.txt" if forced is not None else None
     if played and isinstance(played.get("forced"), list):
         armed = set(played["forced"])
@@ -626,6 +989,8 @@ def played_genome(repo: Path, ref: str | None, runs_dir: Path | None, rows: list
             "tag": tag,
             "utc": row.get("utc"),
             "forced": summary.get("forced"),
+            "lane_forced": summary.get("lane_forced"),
+            "victory_target": summary.get("victory_target"),
             "withheld": summary.get("withheld"),
             "mod_arms": summary.get("mod_arms"),
             "decider_forced": treatments.get("forced"),
@@ -640,9 +1005,10 @@ def played_genome(repo: Path, ref: str | None, runs_dir: Path | None, rows: list
 
 def status(rows: list[dict], *, since: str | None = "", tags: list[str] | None = None, any_setup: bool = False,
            focus_level: int = 8, victory_settings: dict | None = None, genes_section: dict | None = None,
-           source: dict | None = None) -> dict:
+           source: dict | None = None, read_summaries=None) -> dict:
     """Everything this prints, as one value. `since` is a `YYYY-MM-DD` UTC
-    day, `None` for every game, or `""` for the default window."""
+    day, `None` for every game, or `""` for the default window.
+    `read_summaries` is `focus`'s: the level's games in, their summaries out."""
     counted_all = games(rows)
     through = max((parse_utc(row.get("utc")) for row in rows if parse_utc(row.get("utc"))), default=None)
     if since == "" and through is not None:
@@ -676,7 +1042,7 @@ def status(rows: list[dict], *, since: str | None = "", tags: list[str] | None =
         "levels": [{"level": lv, "name": level_name(lv),
                     **record([game for game in counted if level(game["row"].get("difficulty")) == lv])}
                    for lv in levels],
-        "focus": focus(counted, focus_level, victory_settings),
+        "focus": focus(counted, focus_level, victory_settings, read_summaries),
         "throughput": throughput(rows, since, through),
         "genes": genes_section,
     }
@@ -704,6 +1070,112 @@ def ratio_text(p: dict | None) -> str:
     if not p:
         return "none"
     return f"n={p['n']:<4} median {p['p50']:.2f}  (p25 {p['p25']:.2f}, p75 {p['p75']:.2f})"
+
+
+def quart_text(p: dict | None, digits: int = 0, percent: bool = False) -> str:
+    """`median (p25..p75)`, or `-` with no value."""
+    if not p:
+        return "-"
+
+    def fmt(value):
+        return f"{100 * value:.0f}%" if percent else f"{value:.{digits}f}"
+
+    return f"{fmt(p['p50'])} ({fmt(p['p25'])}..{fmt(p['p75'])})"
+
+
+def summaries_unread(f: dict) -> str | None:
+    """The one line said instead of the clock margin and reach when no run
+    summary was read; None when one was."""
+    if "clock_margin" in f:
+        return None
+    if "summaries" not in f:
+        return ("clock margin and reach not read (they come from run summaries: --runs DIR, "
+                "the ledger tree by --ref REF, or GitHub's raw address by --raw-summaries N)")
+    s = f["summaries"]
+    if s.get("error"):
+        return f"clock margin and reach not read: {s['error']}"
+    return (f"clock margin and reach not read: no run summary of the {s['games']} games was found "
+            f"({summaries_source(s)}; --runs DIR or --ref REF to point at them)")
+
+
+def summaries_source(s: dict) -> str:
+    parts = []
+    if s.get("runs_dir"):
+        parts.append(f"{s['from_runs']} from {s['runs_dir']}")
+    if s.get("ledger_tree_limit") is not None:
+        parts.append(f"{s['from_ledger_tree']} from the ledger tree, which was asked for the newest "
+                     f"{s['ledger_tree_asked']} games not found locally (at most {s['ledger_tree_limit']}: "
+                     f"--summaries N)")
+    if s.get("raw_limit") is not None:
+        parts.append(f"{s['from_raw']} from GitHub's raw address of the ledger branch, which was asked for the "
+                     f"newest {s['raw_asked']} games not found locally (at most {s['raw_limit']}: "
+                     f"--raw-summaries N)")
+    return "; ".join(parts) or "no source"
+
+
+def reach_line(lane: dict) -> str:
+    if not lane["carrying"]:
+        return "no summary carries reach_marks yet"
+    met, share = lane["rivals_met_t100"], lane["rival_cities_seen_share_t125"]
+    return (f"{lane['carrying']} games carry it; rivals met at t{REACH_MET_AT}: median "
+            f"{quart_text(met)}, n={met['n'] if met else 0}; rival cities seen at t{REACH_SEEN_AT}: median "
+            f"{quart_text(share, percent=True)} of the public total, n={share['n'] if share else 0}"
+            f" ({lane['t125_without_public_total']} without a total); every own city had left the founded "
+            f"religion at t{REACH_FAITH_AT} in {lane['own_cities_left_religion_t100']} of "
+            f"{lane['founded_t100']} founded-religion games")
+
+
+def share_text(count: int, total: int) -> str:
+    return f"{count} of {total} ({count / total:.0%})" if total else f"{count} of 0"
+
+
+def loss_clock_lines(c: dict) -> list[str]:
+    """The losses' clock margin, as sentences (text and markdown share them)."""
+    head = (f"{c['carrying']} of {c['summaries']} games' summaries read carry clock_margin "
+            f"({c['no_margin_recorded']} no margin recorded): {c['wins']} wins, {c['losses']} losses")
+    if not c["losses"]:
+        return [head]
+    margin, short = c["loss_margin"], c["loss_turns_short"]
+    lanes = ", ".join(f"{lane} {n}" for lane, n in c["best_lane_in_losses"])
+    return [head,
+            f"losses, our best lane per game ({lanes}): margin median "
+            f"{margin['median'] if margin else '-'} (n={margin['n'] if margin else 0}, the losses whose turns "
+            f"short is estimable), turns short median {short['median'] if short else '-'}",
+            f"losses within 10 turns {share_text(c['losses_within_10'], c['losses'])}, within 20 turns "
+            f"{share_text(c['losses_within_20'], c['losses'])}; eliminated "
+            f"{share_text(c['losses_eliminated'], c['losses'])}"]
+
+
+def summary_lines(f: dict) -> list[str]:
+    """The clock margin and reach sections of the text."""
+    unread = summaries_unread(f)
+    if unread:
+        return [f"  {unread}"]
+    s, clock, reach = f["summaries"], f["clock_margin"], f["reach"]
+    out = [f"  clock margin by lane, from each game's last run summary (the run that reached the end; "
+           f"{s['read']} of {s['games']} games' summaries read: {summaries_source(s)})",
+           f"    {clock['sign']}",
+           "    median (p25..p75) over the games where each is defined (n)",
+           f"    {'lane':<14}{'carry/games':>12}  {'margin':<18}{'n':>4}  {'turns short':<18}{'n':>4}  progress"]
+    for lane in clock["by_lane"]:
+        carry = f"{lane['carrying']}/{lane['games']}"
+        if not lane["carrying"]:
+            why = ("its summaries carry no reading for this lane (the clock times religious, diplomatic "
+                   "and science)" if lane["with_clock_margin"] else "no summary read carries clock_margin")
+            out.append(f"    {lane['lane']:<14}{carry:>12}  {why}")
+            continue
+        margin, short = lane["margin"], lane["turns_short"]
+        out.append(f"    {lane['lane']:<14}{carry:>12}  {quart_text(margin):<18}{margin['n'] if margin else 0:>4}  "
+                   f"{quart_text(short):<18}{short['n'] if short else 0:>4}  {quart_text(lane['progress'], 2)}")
+    out.append("  clock margin of the losses (tools/clock_margin.py batch_summary, docs/CLOCK_MARGIN.md):")
+    out += [f"    {line}" for line in loss_clock_lines(f["clock_losses"])]
+    out.append("  reach (reach_marks, on summaries from a host built at or after ba9c3dd0):")
+    if not reach["carrying"]:
+        out.append("    no summary carries reach_marks yet")
+    else:
+        for lane in reach["by_lane"]:
+            out.append(f"    {lane['lane']:<14}{reach_line(lane)}")
+    return out
 
 
 def text(state: dict) -> str:
@@ -739,6 +1211,23 @@ def text(state: dict) -> str:
     out.append("  by tag family:")
     for name, fam in f["by_family"].items():
         out.append(f"    {name:<22} {fam['wins']:>3}/{fam['games']:<4} {pct(fam['rate']):>5}")
+    out.append("  by lane the seat was assigned (wins by the victory that ended the game):")
+    for lane in f["by_lane"]:
+        how = ", ".join(f"{name} {count}" for name, count in lane["wins_by_victory"]) or "no wins"
+        split = ""
+        if "diplomatic" in lane:
+            d = lane["diplomatic"]
+            split = (f"; Diplomatic off {d['off']['wins']}/{d['off']['games']}, "
+                     f"on {d['on']['wins']}/{d['on']['games']}")
+        out.append(f"    {lane['lane']:<22} {lane['wins']:>3}/{lane['games']:<4} {pct(lane['rate']):>5}  "
+                   f"95% {interval_text(lane)}  eliminated {lane['eliminated']}  ({how}{split})")
+    out.append("  by civilization in each lane (lanes of one civilization are not split):")
+    for lane in f["by_lane"]:
+        if len(lane["by_civ"]) < 2:
+            continue
+        for civ in lane["by_civ"]:
+            out.append(f"    {lane['lane'] + ' / ' + civ['civ']:<28} {civ['wins']:>3}/{civ['games']:<4} "
+                       f"{pct(civ['rate']):>5}  95% {interval_text(civ)}  eliminated {civ['eliminated']}")
     out.append("  wins by victory: " + (", ".join(f"{name} {count}" for name, count in f["wins_by_victory"]) or "none"))
     losses = sum(count for _, count in f["losses"])
     out.append(f"  losses ({losses}): " + (", ".join(
@@ -749,6 +1238,7 @@ def text(state: dict) -> str:
     out.append("  our score / best rival's:")
     out.append(f"    {'in wins':<22} {ratio_text(f['score_ratio']['wins'])}")
     out.append(f"    {'in losses':<22} {ratio_text(f['score_ratio']['losses'])}")
+    out += summary_lines(f)
     t = state["throughput"]
     out += ["", "Live host throughput (every finished game in the window, any setup)"]
     idle = {day: (share, hours) for day, share, hours in t["idle_by_day"]}
@@ -779,6 +1269,11 @@ def text(state: dict) -> str:
                 out.append(f"  deploy/live-force-on.txt: {ff['tags']} tags; {ff['opt_ins_it_adds']} opt-ins it adds, "
                            f"{ff['already_default_on']} already on by default, {ff['held_live_rows_it_restores']} "
                            f"held live rows it restores, {len(ff['unknown'])} not in the registry")
+            for lane, lf in (g.get("lane_force") or {}).items():
+                out.append(f"  deploy/lane-force-on/{lane}.txt: {lf['tags']} tags for a seat assigned the "
+                           f"{lane} lane, on top of the force-on list; {lf['in_force_file']} already in "
+                           f"deploy/live-force-on.txt, {lf['already_default_on']} already on by default, "
+                           f"{len(lf['unknown'])} not in the registry")
             out.append(f"  opt-in and not armed: {g['opt_in_not_armed']} (neither on by default nor in "
                        f"{g.get('armed_from') or 'any force-on list'})")
             played = g.get("played")
@@ -786,8 +1281,11 @@ def text(state: dict) -> str:
                 vs = played.get("vs_force_file")
                 forced = played.get("forced")
                 effective = played.get("decider_forced")
+                lane_forced = played.get("lane_forced")
+                lane_words = (f" + {len(lane_forced)} from deploy/lane-force-on/"
+                              f"{played.get('victory_target')}.txt" if lane_forced else "")
                 out.append(f"  armed set the newest recorded game played ({played['tag']}, {played['utc']}): "
-                           f"{len(forced) if isinstance(forced, list) else 'no'} tags forced at launch "
+                           f"{len(forced) if isinstance(forced, list) else 'no'} tags forced at launch{lane_words} "
                            f"({len(effective) if isinstance(effective, list) else '?'} of them not already on), "
                            f"{played.get('decider_treatments') or '?'} treatments in the decider's genome")
                 if vs is not None:
@@ -805,6 +1303,42 @@ def text(state: dict) -> str:
                 out.append("  armed set the live seat played: not readable here (no run summary with a `forced` "
                            "list on the ledger tree read; --ref or --runs DIR to point at one)")
     return "\n".join(out) + "\n"
+
+
+def summary_markdown(f: dict) -> list[str]:
+    """The clock margin and reach sections of the markdown."""
+    unread = summaries_unread(f)
+    if unread:
+        return ["", unread[0].upper() + unread[1:] + "."]
+    s, clock, reach = f["summaries"], f["clock_margin"], f["reach"]
+    out = ["", f"**{f['name']} clock margin by lane**, from each game's last run summary (the run that reached "
+               f"the end; {s['read']} of {s['games']} games' summaries read: {summaries_source(s)}). "
+               f"{clock['sign'][0].upper() + clock['sign'][1:]}. Median (p25..p75) over the games where each "
+               f"is defined:", "",
+           "| lane | carry / games | margin | n | turns short | n | progress |", "|---|---:|---:|---:|---:|---:|---:|"]
+    for lane in clock["by_lane"]:
+        margin, short = lane["margin"], lane["turns_short"]
+        out.append(f"| {lane['lane']} | {lane['carrying']} / {lane['games']} | {quart_text(margin)} | "
+                   f"{margin['n'] if margin else 0} | {quart_text(short)} | {short['n'] if short else 0} | "
+                   f"{quart_text(lane['progress'], 2)} |")
+    lines = loss_clock_lines(f["clock_losses"])
+    out += ["", f"**{f['name']} clock margin of the losses** (`tools/clock_margin.py` `batch_summary`, "
+                f"`docs/CLOCK_MARGIN.md`): " + "; ".join(lines) + "."]
+    if not reach["carrying"]:
+        out += ["", "Reach (`reach_marks`): no summary carries reach_marks yet."]
+        return out
+    out += ["", "**Reach** (`reach_marks`), median (p25..p75):", "",
+            f"| lane | games carrying | rivals met at t{REACH_MET_AT} | rival cities seen at t{REACH_SEEN_AT}, "
+            f"share of the public total (n; without a total) | founded-religion games with no own city "
+            f"following at t{REACH_FAITH_AT} |",
+            "|---|---:|---:|---:|---:|"]
+    for lane in reach["by_lane"]:
+        met, share = lane["rivals_met_t100"], lane["rival_cities_seen_share_t125"]
+        out.append(f"| {lane['lane']} | {lane['carrying']} | {quart_text(met)} | "
+                   f"{quart_text(share, percent=True)} ({share['n'] if share else 0}; "
+                   f"{lane['t125_without_public_total']}) | {lane['own_cities_left_religion_t100']} of "
+                   f"{lane['founded_t100']} |")
+    return out
 
 
 def markdown(state: dict) -> str:
@@ -829,6 +1363,18 @@ def markdown(state: dict) -> str:
         d = f["diplomatic"]
         out += ["", f"Diplomatic victory off: {d['off']['wins']} / {d['off']['games']} ({pct(d['off']['rate'])}); "
                     f"on: {d['on']['wins']} / {d['on']['games']} ({pct(d['on']['rate'])}); unknown: {d['unknown']}."]
+    out += ["", f"**{f['name']}** by the lane the seat was assigned:", "",
+            "| lane | wins / games | rate | 95% | eliminated | wins by victory |", "|---|---:|---:|---:|---:|---|"]
+    for lane in f["by_lane"]:
+        how = ", ".join(f"{name} {count}" for name, count in lane["wins_by_victory"]) or "none"
+        out.append(f"| {lane['lane']} | {lane['wins']} / {lane['games']} | {pct(lane['rate'])} | "
+                   f"{interval_text(lane)} | {lane['eliminated']} | {how} |")
+    civ_rows = [(lane["lane"], civ) for lane in f["by_lane"] if len(lane["by_civ"]) > 1 for civ in lane["by_civ"]]
+    if civ_rows:
+        out += ["", "| lane | civilization | wins / games | rate | 95% | eliminated |", "|---|---|---:|---:|---:|---:|"]
+        for lane, civ in civ_rows:
+            out.append(f"| {lane} | {civ['civ']} | {civ['wins']} / {civ['games']} | {pct(civ['rate'])} | "
+                       f"{interval_text(civ)} | {civ['eliminated']} |")
     losses = sum(count for _, count in f["losses"])
     out += ["", f"{f['name']} losses ({losses}): "
             + ", ".join(f"{name} {count} ({pct(count / losses)})" for name, count in f["losses"]) + ". Wins: "
@@ -842,6 +1388,7 @@ def markdown(state: dict) -> str:
     medians = [f"{ratio[side]['p50']:.2f} in {side}" for side in ("wins", "losses") if ratio[side]]
     if medians:
         out += ["", "Our score / best rival's, median: " + ", ".join(medians) + "."]
+    out += summary_markdown(f)
     t = state["throughput"]
     per_day = ", ".join(f"{day[5:]} {count}" for day, count in t["finished_per_day"])
     out += ["", f"Finished games per UTC day: {per_day}. Idle share of wall time: {pct(t['idle_share'])}."]
@@ -876,6 +1423,13 @@ def main(argv: list[str] | None = None) -> int:
                              "seat event on the ledger tree (one events blob per game)")
     parser.add_argument("--runs", metavar="DIR", help="a local runs directory (runs/<tag>/summary.json, "
                                                       "`live_ledger.py pull` layout) to read before the ledger tree")
+    parser.add_argument("--summaries", type=int, default=SUMMARY_LIMIT, metavar="N",
+                        help=f"read the run summaries (clock margin, reach) of at most the level's newest N games "
+                             f"off the ledger tree (default {SUMMARY_LIMIT}; 0: none). --runs DIR is read whole")
+    parser.add_argument("--raw-summaries", type=int, default=RAW_SUMMARY_LIMIT, metavar="N",
+                        help=f"without a ledger tree (--ledger FILE, or the ledger read off GitHub's raw "
+                             f"address), fetch the run summaries of at most the level's newest N games from "
+                             f"the raw address (default {RAW_SUMMARY_LIMIT}, {RAW_DEADLINE:.0f} s at most; 0: none)")
     parser.add_argument("--no-genes", action="store_true", help="leave out the gene backlog")
     output = parser.add_mutually_exclusive_group()
     output.add_argument("--json", action="store_true")
@@ -903,11 +1457,24 @@ def main(argv: list[str] | None = None) -> int:
                 GENES_RS.read_text(encoding="utf-8") if GENES_RS.is_file() else None,
                 ledger,
                 FORCE_FILE.read_text(encoding="utf-8") if FORCE_FILE.is_file() else None,
-                played_genome(repo, origin["ref"], runs_dir, rows, online=origin["source"] == RAW_URL))
+                played_genome(repo, origin["ref"], runs_dir, rows, online=origin["source"] == RAW_URL),
+                {path.stem: path.read_text(encoding="utf-8")
+                 for path in sorted(LANE_FORCE_DIR.glob("*.txt"))})
         except Exception as error:  # noqa: BLE001 - the backlog must not cost the win rates
             genes_section = {"error": f"gene backlog unreadable: {error!r}"}
+    tree = origin["ref"] if args.summaries > 0 else None
+    read_summaries = None
+    raw = max(args.raw_summaries, 0) if origin["ref"] is None else 0
+    if runs_dir is not None or tree or raw:
+        def read_summaries(at: list[dict]) -> dict:
+            try:
+                return game_summaries(repo, tree, runs_dir, at, max(args.summaries, 0), raw)
+            except Exception as error:  # noqa: BLE001 - the summaries must not cost the win rates
+                return {"by_key": {}, "source": {"games": len(at), "read": 0,
+                                                 "error": f"run summaries unreadable: {error!r}"}}
     state = status(rows, since=since, tags=args.tag, any_setup=args.any_setup, focus_level=focus_level,
-                   victory_settings=settings, genes_section=genes_section, source=origin)
+                   victory_settings=settings, genes_section=genes_section, source=origin,
+                   read_summaries=read_summaries)
     if args.json:
         print(json.dumps(state, indent=1, sort_keys=False))
     elif args.markdown:

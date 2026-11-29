@@ -466,7 +466,7 @@ class TournamentsPage(unittest.TestCase):
         # Since 2026-11-28 the table is the one Home and ELO Rankings show
         # (operator: "merge the home elo ranking and the elo chart together
         # into the same elo ranking table and replace both copies"): its
-        # columns, its rows and its two tables are `beta/elo_table_test.py`'s.
+        # columns and its rows are `beta/elo_table_test.py`'s, in one table.
         section = record[record.index('id="tour-elo"'):]
         section = section[:section.index("</section>")]
         self.assertIn('<div class="elo-table" hidden>', section)
@@ -558,19 +558,31 @@ class TournamentsPage(unittest.TestCase):
             '        <div class="site-menu">\n',
             PAGE,
         )
+        # After Charts/: CIVVIS, AI Debugger ("change civvis ai debugger to
+        # AI Debugger", 2026-11-28) and Civ 6, and last the folder of the
+        # three games, which stood between Charts/ and CIVVIS until then
+        # (operator 2026-11-28: "move our minigames into a new folder:
+        # minigames/ that can sit below civ 6 in the list. the order in the
+        # minigames should be edge ..., doc...., moneyball...").
         self.assertIn(
             '      </div>\n'
-            '      <a class="site-link" href="../moneyball" '
-            'title="Only the numbers: pick a player strategy by its stats, ten turns at a time, and try to play the best game.">CIVVIS: Moneyball</a>\n'
-            '      <a class="site-link" href="../doctor-strange" '
-            'title="One world, two timelines: the same game played two ways, side by side, on a timeline that branches.">Doctor Strange\'s CIVVIS</a>\n'
-            '      <a class="site-link" href="../edge-of-tomorrow" '
-            'title="You play one civilization, with a jump back: the world returns to the turn you woke on, as it stood.">CIVVIS: Edge of Tomorrow</a>\n'
             '      <a class="site-link" href="../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>\n'
             '      <a class="site-link" href="../debugger" '
-            'title="You play one civilization. CIVVIS AI agents play the rest.">CIVVIS AI Debugger</a>\n'
+            'title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>\n'
             '      <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" '
             'target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>\n'
+            '      <div class="site-folder game-folder">\n'
+            '        <a class="site-link" href="../edge-of-tomorrow" '
+            'title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Minigames/</a>\n'
+            '        <div class="site-menu">\n'
+            '          <a class="site-link sub-link" href="../edge-of-tomorrow" '
+            'title="You play one civilization, with a jump back: the world returns to the turn you woke on, as it stood.">CIVVIS: Edge of Tomorrow</a>\n'
+            '          <a class="site-link sub-link" href="../doctor-strange" '
+            'title="One world, two timelines: the same game played two ways, side by side, on a timeline that branches.">Doctor Strange\'s CIVVIS</a>\n'
+            '          <a class="site-link sub-link" href="../moneyball" '
+            'title="Only the numbers: pick a player strategy by its stats, ten turns at a time, and try to play the best game.">CIVVIS: Moneyball</a>\n'
+            '        </div>\n'
+            '      </div>\n'
             "    </nav>",
             PAGE,
         )
@@ -591,25 +603,35 @@ class TournamentsPage(unittest.TestCase):
         # The home page and the viewer name it second, before Charts/ (since
         # 2026-11-28; Charts joined between Home and this page on 2026-11-21
         # as Research, its own test is `research_page_test.py`), each in its
-        # own markup, CIVVIS: Moneyball right below Charts/ (2026-11-28:
-        # "please place moneyball right below charts"), and CIVVIS just
-        # above AI Debugger.
+        # own markup, then CIVVIS just above AI Debugger, Civ 6, and the
+        # folder of the three games last (2026-11-28: "move our minigames
+        # into a new folder: minigames/ that can sit below civ 6 in the
+        # list"; CIVVIS: Moneyball stood right below Charts/ earlier that
+        # day, and the other two after it).
         for page, pattern in (
             (LANDING, r'aria-current="page">Home</a>\s*<a class="site-link" href="\.\./tournaments/"[^>]*>Tournaments</a>'
                       r'\s*<div class="site-folder">\s*<a class="site-link" href="\.\./charts/ai-insights/"[^>]*>Charts/</a>'
-                      r'[\s\S]*?</div>\s*</div>\s*<a class="site-link" href="\.\./moneyball"[^>]*>CIVVIS: Moneyball</a>'
-                      r'\s*<a class="site-link" href="\.\./doctor-strange"[^>]*>[^<]*</a>'
-                      r'[\s\S]*?>CIVVIS: Edge of Tomorrow</a>'
-                      r'\s*<a class="site-link" href="\.\./"[^>]*>CIVVIS</a>'
-                      r'\s*<a class="site-link" href="\.\./debugger"'),
+                      r'[\s\S]*?</div>\s*</div>\s*<a class="site-link" href="\.\./"[^>]*>CIVVIS</a>'
+                      r'\s*<a class="site-link" href="\.\./debugger"[^>]*>AI Debugger</a>'
+                      r'\s*<a class="site-link" href="https://store\.steampowered\.com/[^>]*>Civ 6</a>'
+                      r'\s*<div class="site-folder game-folder">\s*<a class="site-link" href="\.\./edge-of-tomorrow"[^>]*>Minigames/</a>'
+                      r'\s*<div class="site-menu">\s*<a class="site-link sub-link" href="\.\./edge-of-tomorrow"[^>]*>CIVVIS: Edge of Tomorrow</a>'
+                      r'\s*<a class="site-link sub-link" href="\.\./doctor-strange"[^>]*>[^<]*</a>'
+                      r'\s*<a class="site-link sub-link" href="\.\./moneyball"[^>]*>CIVVIS: Moneyball</a>'
+                      r'\s*</div>\s*</div>\s*</nav>'),
             (VIEWER, r'id="homelink" href="/home" target="_top">Home</a>\s*'
                      r'<a class="home-link" id="tourlink" href="/tournaments" target="_top">Tournaments</a>\s*'
                      r'<a class="home-link" id="chartslink" href="/charts/ai-insights" target="_top">Charts/</a>\s*'
-                     r'<a class="home-link" id="moneyballlink" href="moneyball" target="_top">[^<]*</a>\s*'
-                     r'<a class="home-link" id="strangelink" href="doctor-strange" target="_top">[^<]*</a>\s*'
-                     r'<a class="home-link" id="tomorrowlink" href="edge-of-tomorrow" target="_top">[^<]*</a>\s*'
                      r'<a class="home-link" id="watchlink" href="\./" target="_top">CIVVIS</a>\s*'
-                     r'<a class="home-link" id="playlink" href="debugger"'),
+                     r'<a class="home-link" id="playlink" href="debugger" target="_top">AI Debugger</a>\s*'
+                     r'<a class="home-link" id="civ6link" [^>]*>Civ 6</a>\s*'
+                     r'<div class="home-folder" id="gamesfolder">\s*'
+                     r'<a class="home-link" id="gameslink" href="edge-of-tomorrow" target="_top"[^>]*>Minigames/</a>\s*'
+                     r'<div class="home-menu">\s*'
+                     r'<a class="home-link" id="tomorrowlink" href="edge-of-tomorrow" target="_top">[^<]*</a>\s*'
+                     r'<a class="home-link" id="strangelink" href="doctor-strange" target="_top">[^<]*</a>\s*'
+                     r'<a class="home-link" id="moneyballlink" href="moneyball" target="_top">[^<]*</a>\s*'
+                     r'</div>\s*</div>\s*</nav>'),
         ):
             self.assertRegex(page, pattern)
         for page in (PAGE, LANDING, VIEWER):
@@ -1029,16 +1051,15 @@ class Drawn(unittest.TestCase):
 
     def test_elo_rankings_ranks_everyone_together_across_the_page_a_column_a_setup(self):
         # The first thing in the left column, level with Scheduled at the
-        # top of the right, over the benchmark; its table drawn, two tables
-        # whose rows line up (`beta/elo_table_test.py` holds what they say).
+        # top of the right, over the benchmark; its table drawn, one table
+        # with a row a player (`beta/elo_table_test.py` holds what it says).
         self.rows(1500)
         drawn = self.dev.evaluate("""(() => { const card = document.getElementById('tour-elo');
-          const side = name => card.querySelector('[data-elo-side="' + name + '"]');
-          const tops = name => [...side(name).querySelectorAll('tbody tr')].map(row => { const r = row.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.height)]; });
           const box = id => document.getElementById(id).getBoundingClientRect();
           const record = box('tour-record'), elo = box('tour-elo');
-          return {hidden: card.hidden, names: [...side('control').querySelectorAll('tbody tr')].map(row => row.children[1].firstChild.textContent),
-            lefts: tops('control'), rights: tops('self'),
+          return {hidden: card.hidden, tables: card.querySelectorAll('table').length,
+            names: [...card.querySelectorAll('tbody tr')].map(row => row.children[1].firstChild.textContent),
+            widths: [...card.querySelectorAll('tbody tr')].map(row => row.children.length),
             top: [Math.abs(elo.top - box('tour-scheduled').top) <= 1, elo.left === record.left && elo.right < box('tour-scheduled').left,
               elo.bottom <= box('tour-benchmark').top || box('tour-benchmark').height === 0, box('tour-scheduled').bottom <= box('tour-running').top || box('tour-running').height === 0]}; })()""")
         self.assertFalse(drawn["hidden"])
@@ -1048,30 +1069,32 @@ class Drawn(unittest.TestCase):
         # with no figure in the column it opens on, follow them.
         self.assertEqual(drawn["names"][:2], ["Lv 8 Deity", "dev"])
         self.assertEqual(drawn["names"][-1], "Mods")
-        self.assertEqual(drawn["lefts"], drawn["rights"])
+        # One table: every row runs from the player through Civilization
+        # VI's two columns and the twelve of CIVVIS self-play.
+        self.assertEqual(drawn["tables"], 1)
+        self.assertEqual(set(drawn["widths"]), {3 + 2 + 12})
         self.assertEqual(self.dev.console, [])
 
-    def test_the_two_elo_tables_scroll_sideways_together(self):
-        # On a phone both tables are wider than their room: scrolling one
-        # sideways scrolls the other the same share of its width.
+    def test_the_elo_table_scrolls_sideways_inside_its_card(self):
+        # On a phone the table is wider than its card: it scrolls there, the
+        # player's name staying at the card's edge, and the page does not
+        # scroll sideways for it.
         self.rows(390)
         moved = self.dev.evaluate("""new Promise(done => {
-          const card = document.getElementById('tour-elo');
-          const [left, right] = ['control', 'self'].map(name => card.querySelector('[data-elo-side="' + name + '"]'));
-          const span = pane => pane.scrollWidth - pane.clientWidth;
-          right.scrollLeft = span(right);
+          const card = document.getElementById('tour-elo'), pane = card.querySelector('.elo-scroll');
+          const name = () => card.querySelector('tbody tr').children[1];
+          const left = node => Math.round(node.getBoundingClientRect().left);
+          const span = pane.scrollWidth - pane.clientWidth;
+          pane.scrollLeft = span;
           setTimeout(() => {
-            const after = [span(left), span(right), left.scrollLeft, right.scrollLeft];
-            left.scrollLeft = 0;
-            setTimeout(() => done([...after, left.scrollLeft, right.scrollLeft]), 300);
+            const after = [span, pane.scrollLeft, left(name()) - left(pane)];
+            pane.scrollLeft = 0;
+            setTimeout(() => done([...after, pane.scrollLeft, card.scrollWidth > card.clientWidth + 1]), 300);
           }, 300);
         })""")
-        span_left, span_right, left_at, right_at, left_back, right_back = moved
-        self.assertGreater(span_left, 0, moved)
-        self.assertGreater(span_right, 0, moved)
-        self.assertEqual(right_at, span_right, moved)
-        self.assertLessEqual(abs(left_at - span_left), 1, moved)
-        self.assertEqual((left_back, right_back), (0, 0), moved)
+        span, at, name_at, back, spills = moved
+        self.assertGreater(span, 0, moved)
+        self.assertEqual((at, name_at, back, spills), (span, 0, 0, False), moved)
         self.assertEqual(self.dev.console, [])
 
     def test_a_row_of_games_is_labelled_first_and_last(self):

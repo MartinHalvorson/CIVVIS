@@ -1422,6 +1422,12 @@ impl AdvancedAi {
                 stood_down.push(city_pos);
                 continue;
             }
+            // `futile-siege-stands-down`: a staging siege that takes nothing
+            // off an outmatching owner's city. False with the gene off.
+            if self.futile_siege_stood_down(g, pid, cid) {
+                stood_down.push(city_pos);
+                continue;
+            }
             let Some(city) = g.cities.get(&cid) else {
                 continue;
             };

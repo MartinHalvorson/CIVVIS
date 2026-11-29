@@ -144,6 +144,7 @@ if SCREEN_FREE_FLAG in sys.argv[1:]:
 import civ6_env as env  # noqa: E402
 import civ6_setup  # noqa: E402
 import civ6_play as play  # noqa: E402
+import lane_force  # noqa: E402
 from civ6_control import gamelock, launcher, operator_presence, popup_clear, watch  # noqa: E402
 from civ6_control import install as modinstall  # noqa: E402
 from civ6_control import screen_free  # noqa: E402
@@ -430,7 +431,13 @@ def hotseat_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> 
     # as the ladder hands them to civ6_play, so the mod keys some of them
     # switch on (`CultureAllies`, `ScienceCongressRacer`, ...) follow them
     # exactly as they do there (`civ6_play.build_config`).
-    for tag in getattr(args, "treatments", None) or []:
+    every = list(getattr(args, "treatments", None) or [])
+    for tag in every:
+        flags += ["--civvis-with", tag]
+    # A lane's genes (`lane_genome`) too: the mod's keys are one set for the
+    # game, and a gene's key acts only for the seats whose decider plays it.
+    lanes = getattr(args, "lane_treatments", None) or {}
+    for tag in dict.fromkeys(tag for tags in lanes.values() for tag in tags if tag not in every):
         flags += ["--civvis-with", tag]
     settings = play.build_parser().parse_args(flags)
     if getattr(args, "genome", None) == "live":
@@ -643,6 +650,9 @@ LIVE_FORCE_FILE = DEPLOY_DIR / "live-force-on.txt"
 #: Genes armed for a person's hotseat game on top of the ladder's list
 #: (`hotseat_treatments`): read only here, never by the ladder.
 HOTSEAT_FORCE_FILE = DEPLOY_DIR / "hotseat-force-on.txt"
+#: The lane gene lists (`tools/lane_force.py`): a seat whose agent's lane has a
+#: file here (`science.txt` for `moonshot`) plays its genes on top of the rest.
+LANE_FORCE_DIR = DEPLOY_DIR / "lane-force-on"
 LOCAL_FORCE_FILE = Path.home() / ".civvis-live-force-on"
 #: The ladder's mod arms (`civ6_play.TREE_MOD_ARMS_FILE`, the same file from a checkout).
 MOD_ARMS_FILE = DEPLOY_DIR / "live-mod-arms.txt" if FROZEN else play.TREE_MOD_ARMS_FILE
@@ -793,10 +803,6 @@ def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log) -> d
             source = f"{source} + deploy/hotseat-force-on.txt ({len(extra)})"
         record = {"genome": "live", "source": source, "listed": len(wanted), "hotseat": extra,
                   **armed_treatments(binary, wanted, run_dir)}
-    args.treatments = record["with"]
-    args.genome_record = {key: record[key] for key in ("genome", "source", "listed", "hotseat",
-                                                       "forced", "dropped", "note")}
-    (run_dir / GENOME_RECORD).write_text(json.dumps(record, indent=2))
     if record["genome"] == "stock":
         log("decider genome: stock (--genome stock): the deployment genome with no live genes "
             "and no live mod arms")
@@ -812,7 +818,54 @@ def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log) -> d
             + ", ".join(record["dropped"][:12]) + (" ..." if len(record["dropped"]) > 12 else ""))
     if record["note"]:
         log(f"⚠ {record['note']}")
+    # On top of every seat's list, the genes of the seat's own lane (a
+    # `moonshot` seat's `science.txt`); the stock genome plays none.
+    record["lane_forced"] = ({} if record["genome"] == "stock"
+                             else lane_genome(binary, record["with"], log))
+    args.treatments = record["with"]
+    args.lane_treatments = record["lane_forced"]
+    args.genome_record = {key: record[key] for key in GENOME_RECORD_KEYS}
+    (run_dir / GENOME_RECORD).write_text(json.dumps(record, indent=2))
     return record
+
+
+#: What a game's record keeps of `GENOME_RECORD` (`args.genome_record`).
+GENOME_RECORD_KEYS = ("genome", "source", "listed", "hotseat", "forced", "dropped", "note",
+                      "lane_forced")
+
+
+def lane_genome(binary: Path, armed: list[str], log, directory: Path | None = None,
+                environ=None, policy_path: Path | None = None, run=None) -> dict[str, list[str]]:
+    """Lane -> the genes a seat playing that lane adds on top of `armed`, the
+    list every seat plays: each file of `deploy/lane-force-on/`
+    (`tools/lane_force.py`, `LANE_FORCE_DIR`) read once a run, asked of the
+    decider (a tag it refuses is dropped, never the seat), and said in the
+    log. `CIVVIS_LANE_FORCE=0` on this computer turns every file off."""
+    files = lane_force.lane_files(LANE_FORCE_DIR if directory is None else directory)
+    off = lane_force.switched_off(environ, play.read_policy_value(lane_force.SWITCH, policy_path))
+    lanes: dict[str, list[str]] = {}
+    for lane, path in files.items():
+        listed = lane_force.read(lane, path.parent)
+        if not listed:
+            continue
+        if off:
+            log(f"[lane-force] {lane} lane: the {len(listed)} genes of {path} are NOT armed ({off})")
+            continue
+        added, notes = lane_force.additions(listed, armed)
+        if added:
+            added, refused = lane_force.armed(binary, armed, [], added, run)
+            notes += refused
+        already = sum(1 for tag in listed if tag in armed)
+        for line in lane_force.describe(lane, path, len(listed), added, notes, already):
+            log(line)
+        lanes[lane] = added
+    return lanes
+
+
+def seat_treatments(treatments: list[str], lane_treatments: dict | None, lane: str) -> list[str]:
+    """One seat's `--with` list: every seat's, then its own lane's genes."""
+    return list(treatments) + [tag for tag in (lane_treatments or {}).get(lane, [])
+                               if tag not in treatments]
 
 
 def kept_genome(args: argparse.Namespace, run_dir: Path) -> None:
@@ -825,8 +878,10 @@ def kept_genome(args: argparse.Namespace, run_dir: Path) -> None:
                   "with": [], "forced": [], "dropped": [], "note": ""}
     args.genome = record.get("genome") or "stock"
     args.treatments = list(record.get("with") or [])
-    args.genome_record = {key: record.get(key) for key in ("genome", "source", "listed", "hotseat",
-                                                           "forced", "dropped", "note")}
+    # A run from before lane files played none.
+    args.lane_treatments = {str(lane): list(tags) for lane, tags
+                            in (record.get("lane_forced") or {}).items()}
+    args.genome_record = {key: record.get(key) for key in GENOME_RECORD_KEYS}
 
 
 def brain_command(seat_dir: Path, orders_db: Path, binary: Path, victory: str,
@@ -931,6 +986,8 @@ class Brains:
         self.run_dir, self.tag, self.seats = run_dir, tag, seats
         self.orders_db, self.binary, self.victory, self.log = orders_db, binary, victory, log
         self.treatments = list(treatments or [])
+        # Lane -> the genes a seat playing that lane adds (`lane_genome`).
+        self.lane_treatments: dict[str, list[str]] = {}
         self.poll_s = poll_s
         self.procs: dict[int, subprocess.Popen] = {}
         self.restarts: dict[int, int] = {seat: 0 for seat in seats}
@@ -941,6 +998,10 @@ class Brains:
     def seat_dir(self, seat: int) -> Path:
         return self.run_dir / modinstall.hotseat_seat_tag(self.tag, seat)
 
+    def lane(self, seat: int) -> str:
+        """The victory lane the seat's decider plays."""
+        return self.victory[seat] if isinstance(self.victory, dict) else self.victory
+
     def start(self, seat: int) -> None:
         seat_dir = self.seat_dir(seat)
         seat_dir.mkdir(parents=True, exist_ok=True)
@@ -950,9 +1011,9 @@ class Brains:
             self.log(f"seat {seat}: stopped a decision worker left running (pid {stopped})")
         out = (seat_dir / "brain.log").open("a", buffering=1)
         self.procs[seat] = subprocess.Popen(
-            brain_command(seat_dir, self.orders_db, self.binary,
-                          self.victory[seat] if isinstance(self.victory, dict) else self.victory,
-                          self.treatments, self.poll_s),
+            brain_command(seat_dir, self.orders_db, self.binary, self.lane(seat),
+                          seat_treatments(self.treatments, self.lane_treatments, self.lane(seat)),
+                          self.poll_s),
             cwd=str(HERE.parent), stdout=out, stderr=subprocess.STDOUT, text=True,
             **worker_session())
         out.close()
@@ -971,7 +1032,11 @@ class Brains:
             time.sleep(0.3)
         self.log(f"decision workers up for seats {self.seats} "
                  f"(strategy {STRATEGY}, victory {self.victory}, bin {self.binary}, "
-                 f"{len(self.treatments)} live genes)")
+                 f"{len(self.treatments)} live genes"
+                 + "".join(f"; seat {seat} adds {len(self.lane_treatments[self.lane(seat)])} "
+                           f"{self.lane(seat)}-lane genes" for seat in self.seats
+                           if seat not in self.retired and self.lane_treatments.get(self.lane(seat)))
+                 + ")")
 
     def retire(self, seat: int) -> None:
         """Stop a seat's worker for good: the game has no such CIVVIS seat."""
@@ -1613,8 +1678,9 @@ def press_start_again(run_dir: Path, log: Log, waited_s: float) -> bool:
 
 
 #: Where Civ VI keeps hotseat saves (`auto/` holds its autosaves). A save to
-#: resume is copied here under one constant name, so the Load Game list shows it
-#: as a row the screen reader can find without scrolling or filters.
+#: resume is copied here under one constant name and dated as the newest save
+#: (`stage_save`), so the Load Game list, sorted by Last Modified, shows it at
+#: the top, where the screen reader finds it without scrolling or filters.
 HOTSEAT_SAVES = play.AUTOSAVE_DIR.parent.parent / "Hotseat"
 RESUME_STEM = "civvis-hotseat-resume"
 
@@ -1939,10 +2005,26 @@ def gone_record(args: argparse.Namespace, typed: set[str], save: Path,
 
 
 def stage_save(save: Path, directory: Path = HOTSEAT_SAVES) -> Path:
+    """The save to resume, copied under `RESUME_STEM` as the newest save here.
+
+    Civ VI's Load Game list is sorted by Last Modified, and `load_saved_game`
+    reads only the rows on screen. Until 2026-11-28 the copy kept the save's
+    own time (`shutil.copy2`): `--resume .../hotseat-20261128T045523Z-T030`
+    (trade-live-2b) staged a copy dated 23:38 the night before, 23 newer saves
+    filled the visible list above it, and the save never loaded. So the copy
+    is dated now, or just after the newest save if one is dated later still."""
     directory.mkdir(parents=True, exist_ok=True)
     staged = directory / f"{RESUME_STEM}.Civ6Save"
     if save.resolve() != staged.resolve():
-        shutil.copy2(save, staged)
+        shutil.copyfile(save, staged)
+    newest = 0.0
+    for other in hotseat_saves(directory):
+        try:
+            newest = max(newest, other.stat().st_mtime)
+        except OSError:
+            continue
+    stamp = max(time.time(), newest + 1.0)
+    os.utime(staged, (stamp, stamp))
     return staged
 
 
@@ -3701,6 +3783,7 @@ def run_manual(args: argparse.Namespace) -> int:
                              if agents else args.victory)
                     brains = Brains(run_dir, args.tag, civvis, orders_db, binary, lanes, log,
                                     treatments=args.treatments)
+                    brains.lane_treatments = dict(getattr(args, "lane_treatments", None) or {})
                     brains.poll_s = poll_seconds(args)
                     brains.start_all()
                     log(f"CIVVIS plays {_rows(civvis)}"
@@ -4288,6 +4371,7 @@ def run(args: argparse.Namespace) -> int:
                              daemon=True).start()
         brains = Brains(run_dir, args.tag, seats, orders_db, binary,
                         seat_lanes(args, seats), log, treatments=args.treatments)
+        brains.lane_treatments = dict(getattr(args, "lane_treatments", None) or {})
         brains.poll_s = poll_seconds(args)
         workers_up = handed is None
         if workers_up:

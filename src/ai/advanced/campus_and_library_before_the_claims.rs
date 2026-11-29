@@ -190,9 +190,10 @@ impl AdvancedAi {
         plan: &StrategicPlan,
     ) -> Option<ScienceFirstReach> {
         // A Score seat too: see [`AdvancedAi::conquest_or_score_seat`].
-        if !self.campus_and_library_before_the_claims || !self.conquest_or_score_seat(g) {
-            return None;
-        }
+        // `science-campus-and-library-pass-the-claims`: a Science seat too,
+        // the economy's heads only. See
+        // `advanced/science_campus_and_library_pass_the_claims.rs`.
+        let ceiling = self.campus_and_library_seat_reach(g)?;
         let city = g.cities.get(&cid)?;
         let memory = super::hint_runs_the_claims::HINT_ATTACK_MEMORY;
         if city.owner != pid
@@ -214,7 +215,7 @@ impl AdvancedAi {
         match (at_major_war, pressed) {
             (true, true) => None,
             (true, false) | (false, true) => Some(ScienceFirstReach::Economy),
-            (false, false) => Some(ScienceFirstReach::EconomyAndArmy),
+            (false, false) => Some(ceiling),
         }
     }
 
@@ -404,7 +405,7 @@ impl AdvancedAi {
         if self.science_university_holds(g, pid, cid, plan, item) {
             return true;
         }
-        if !self.campus_and_library_before_the_claims {
+        if !self.campus_and_library_armed() {
             return false;
         }
         match item {
@@ -436,7 +437,7 @@ impl AdvancedAi {
         cid: u32,
         plan: &StrategicPlan,
     ) -> bool {
-        self.campus_and_library_before_the_claims
+        self.campus_and_library_armed()
             && g.cities
                 .get(&cid)
                 .and_then(|city| city.queue.first())
@@ -470,7 +471,7 @@ impl AdvancedAi {
         cid: u32,
         plan: &StrategicPlan,
     ) -> bool {
-        self.campus_and_library_before_the_claims
+        self.campus_and_library_armed()
             && g.cities
                 .get(&cid)
                 .and_then(|city| city.queue.first())

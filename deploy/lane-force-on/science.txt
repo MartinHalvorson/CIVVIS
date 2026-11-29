@@ -1,0 +1,57 @@
+# Genes armed for a seat whose ASSIGNED victory lane is Science (`--victory science`
+# on the ladder, a `moonshot` seat in hotseat), on top of the list the host resolved
+# (`CIVVIS_WITH`, `CIVVIS_WITH_FILE`, `~/.civvis-live-force-on`, else
+# `deploy/live-force-on.txt`) and never instead of it. Read by `tools/lane_force.py`
+# for `civ6_play.py` (every ladder game) and `civ6_hotseat.py --genome live`.
+#
+# One tag a line; `#` to the end of a line is a note. To add a gene: one line, inside
+# the group it belongs to, in alphabetical order, `tag  # why (PR)`. Another lane is
+# another file beside this one (`culture.txt`), no code change.
+#
+# Off on a host without a code change: `CIVVIS_LANE_FORCE=0` in the environment, or
+# the line `CIVVIS_LANE_FORCE=0` in `~/.civvis-verification-policy` (re-read every
+# game). A tag the host's or the run's `--without` names is not added. A tag the
+# decider does not know is dropped at launch with a ⚠ line in the play log; CI
+# (`tools/test_lane_force.py`) fails first on any tag the registry does not hold or
+# the live bridge cannot force.
+#
+# Evidence (dated 2026-11-28, the science brief's reading of the live ledger,
+# 2026-11-22..28): the live host cut about 200 tags from its forced list (618 -> 422)
+# on the Prince self-play ranking. On the science seat after the cut, Campuses at
+# turn 100 fell from 5 to 2 (p = 0.002) and the Spaceport came about 9 turns later
+# (p = 0.04). The first contents are mechanical: `forced` in
+# runs/civvis-t7-20261127T075243Z/summary.json minus `forced` in
+# runs/civvis-t7-20261128T132056Z/summary.json (203 tags), kept only where the
+# gene acts on the science seat's research, Campuses, science buildings, Spaceport
+# and launches. All 13 played in the first run and none in the second; none is a
+# war, religion, culture or exploration gene. Re-read the list against
+# `python3 tools/live_status.py`'s clock margin for the science lane (and Campuses
+# at turn 100 in the run summaries) after 40 science-lane games played with it,
+# and drop what the reading does not support. Not yet seen in a live game.
+
+# The plan turns to Science sooner. Under Expansion a beaker weighs 1.2 against the
+# lane's 4.2 and the Campus has no strategic arm, so these decide how early the
+# Campus and its buildings are priced at the lane's weight.
+campus-through-expansion  # the Campus family priced in the Science lane while the plan still reads Expansion
+science-core-ends-expansion  # leave the Expansion half once the core of cities is held
+science-specializes-earlier  # leave the development half at a third of the clock, not halfway
+
+# Campuses: the first Campus of each city, sooner and on better ground.
+campus-adjacency-threshold-2  # settle sites credited for a Campus plot at Science adjacency 4 or more
+campus-before-the-army-2  # the delegated governor's first Campus and Library ahead of the army floor
+campus-claims-the-free-slot-2  # a city with a free district slot puts a quick Campus at the head of its queue
+
+# Science buildings: Universities and Research Labs, and the Power the Labs need.
+plant-reads-the-grid  # a power plant priced for the powered yields (dark Research Labs) of every city it fuels
+research-building-catchup-3  # while research trails 70% of the strongest met major, one idle queue builds a Campus building
+research-tier-premium  # a missing University or Research Lab owed more than a missing Library
+
+# Research: the techs and Eurekas the space race waits on.
+chemistry-before-the-rocket  # with a University and Rocketry next, Chemistry (the Research Lab) first
+hidden-goal-opens-the-future-tree  # while Smart Materials or Offworld Mission is hidden, research opens the future tree toward it (LASERS lane, #6104)
+spies-steal-the-lead  # the seat's Spies steal Eurekas from the rivals ahead instead of idling
+
+# Spaceport and launches.
+every-pad-holds-its-queue  # the second and third Spaceports hold their queues too, so they stand when the laser stations unlock (LASERS lane, #6104)
+first-pad-in-the-forge  # the first Spaceport only in a city near the best producer's Production
+launch-pad-holds-its-queue  # the unfinished first Spaceport goes back to the head of its city's queue

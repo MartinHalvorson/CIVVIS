@@ -68,6 +68,9 @@ mod air_assault_continuation;
 /// `asks-go-once-a-turn`: a diplomatic ask, deal or Trader route once a turn.
 #[path = "civvis_orders/asks_once_a_turn.rs"]
 mod asks_once_a_turn;
+/// `attack-goes-once-a-turn`: a unit's ATTACK at one plot once a turn.
+#[path = "civvis_orders/attack_once_a_turn.rs"]
+mod attack_once_a_turn;
 #[path = "civvis_orders/campus_above_sea.rs"]
 mod campus_above_sea;
 #[path = "civvis_orders/citizen_growth.rs"]
@@ -3452,12 +3455,48 @@ const FAVOR_BUYER_DVP_MAX: i64 = 12;
 /// of a game: from then on the favor is the vote against the leader.
 const FAVOR_HOLD_DVP: i64 = 4;
 
+/// Whether the lobby switched the Diplomatic victory off: the seat event's
+/// own checkbox reads `false` (`Game.IsVictoryEnabled("VICTORY_DIPLOMATIC")`,
+/// the shipped `WorldRankings.lua` check the agent exports as
+/// `seat.victories.diplomatic`). An older mod, or a refused read, says
+/// nothing; that reads `false` here and every hold below stands as before.
+///
+/// ★ WITH THE VICTORY OFF NO POINT COUNT WINS, AND THE BANK WAS STILL HELD
+/// AGAINST ONE. Every hold in this section prices Favor as votes against a
+/// rival's twenty points ([`FAVOR_HOLD_DVP`], [`FAVOR_DRAIN_HOLD_DVP`],
+/// [`FAVOR_BUYER_DVP_MAX`], the racer's own lane). On a table with the
+/// Diplomatic victory unchecked — Tournament 7's shape, the one the project's
+/// first number is read on — those points decide nothing, and the bank is the
+/// income the seat was leaving unsold. Live Deity, 6P Continents Online,
+/// Diplomatic off, 2026-11-23..28, twenty-eight games read turn by turn (13
+/// science, 10 religious, 5 culture seats): a rival reached four points in
+/// every one, at a median turn 88; in 19 nothing sold after it, and in the
+/// other nine only a drained treasury did. The seat ended holding a median
+/// 312 Favor (300 religious, 242 science, 460 culture; 793 at most) on a
+/// median 24 Gold a turn at turn 100, against a richest rival holding 321.
+/// Favor is the one thing those rivals reliably buy: 29 of the 32 Favor asks
+/// in those games closed (luxury copies 37 of 57, strategic blocks 12 of
+/// 162), at a median 6.6 Gold a point over the contract (lump plus thirty
+/// turns of the per-turn Gold). So with the checkbox off the bank is never
+/// votes: it sells on the cadence down to [`FAVOR_DRAIN_RESERVE`], to any
+/// rival at peace, and `favor-bought-before-congress` buys none back.
+fn diplomatic_victory_off(state: &civvis::mirror::StateSnapshot) -> bool {
+    state
+        .seat
+        .victories
+        .and_then(|victories| victories.diplomatic)
+        == Some(false)
+}
+
 /// Whether the bank is held for the World Congress: a met rival has reached
-/// [`FAVOR_HOLD_DVP`]. `CIVVIS_SELL_IDLE_FAVOR=1` restores the old sale.
+/// [`FAVOR_HOLD_DVP`], on a table where those points can win
+/// ([`diplomatic_victory_off`]). `CIVVIS_SELL_IDLE_FAVOR=1` restores the old
+/// sale.
 fn favor_banked_for_votes(state: &civvis::mirror::StateSnapshot) -> bool {
     let sell_anyway = std::env::var("CIVVIS_SELL_IDLE_FAVOR")
         .is_ok_and(|value| !value.is_empty() && value != "0");
     !sell_anyway
+        && !diplomatic_victory_off(state)
         && state
             .rivals
             .iter()
@@ -3636,7 +3675,7 @@ fn hold_planner_favor_sales(
     orders: &mut Vec<Order>,
 ) -> usize {
     if !plan_keeps_favor(plan)
-        && !plan_races_diplomacy(plan)
+        && (!plan_races_diplomacy(plan) || diplomatic_victory_off(state))
         && (!favor_banked_for_votes(state)
             || drain_sells_the_bank(state)
             || conquest_sells_the_bank(plan, state))
@@ -3736,7 +3775,10 @@ fn append_favor_sale_order(
     if plan.is_none() {
         return Some("favor_hold:no_plan");
     }
-    if plan_races_diplomacy(plan) {
+    // See `diplomatic_victory_off`: with the victory unchecked in the lobby
+    // the bank is never votes, whatever the plan or the rivals' points read.
+    let victory_off = diplomatic_victory_off(state);
+    if plan_races_diplomacy(plan) && !victory_off {
         return Some("favor_hold:diplomatic_lane");
     }
     // See `treasury_drained`: a drained treasury sells past the vote hold,
@@ -3755,7 +3797,7 @@ fn append_favor_sale_order(
         return Some("favor_hold:unknown");
     };
     let surplus = favor
-        - if drained || conquest {
+        - if drained || conquest || victory_off {
             FAVOR_DRAIN_RESERVE
         } else {
             FAVOR_RESERVE
@@ -3777,7 +3819,9 @@ fn append_favor_sale_order(
     let buyer = state
         .rivals
         .iter()
-        .filter(|rival| !rival.at_war && rival.dvp.unwrap_or(0) < FAVOR_BUYER_DVP_MAX)
+        .filter(|rival| {
+            !rival.at_war && (victory_off || rival.dvp.unwrap_or(0) < FAVOR_BUYER_DVP_MAX)
+        })
         .max_by(|left, right| {
             let gold = |rival: &civvis::mirror::StateRival| {
                 if rival.gold.is_finite() {
@@ -3844,6 +3888,11 @@ fn append_favor_buy_order(
 ) -> Option<&'static str> {
     if !enabled {
         return Some("favor_buy_hold:gene");
+    }
+    // See `diplomatic_victory_off`: no session decides a game the points
+    // cannot win, so no Gold buys votes for one.
+    if diplomatic_victory_off(state) {
+        return Some("favor_buy_hold:victory_off");
     }
     let top_dvp = state
         .rivals
@@ -6755,6 +6804,77 @@ fn decide(
         if !repeated.is_empty() {
             note_bits.push(format!(
                 "asks_sent_this_turn={} [{}]",
+                repeated.len(),
+                repeated.join("; ")
+            ));
+        }
+    }
+    // `fortify-waits-a-turn`: no FORTIFY for a unit that moved this turn (one
+    // of 1,282 took in tonight's hotseat records). Last of all, after every
+    // writer, so it sees the reply's order. The board's `moves` is read only
+    // when the seat trusts it. Nothing is read with the gene off. See
+    // `advanced/fortify_waits_a_turn.rs`.
+    if ai.fortify_waits_a_turn_enabled() {
+        let short_of_moves: std::collections::BTreeSet<i64> = if state.seat.moves_at_turn_start {
+            state
+                .units
+                .iter()
+                .filter(|unit| unit.max_moves.is_some_and(|full| unit.moves + 1e-9 < full))
+                .map(|unit| unit.id)
+                .collect()
+        } else {
+            std::collections::BTreeSet::new()
+        };
+        let unit_orders: Vec<(usize, (i64, &str))> = orders
+            .iter()
+            .enumerate()
+            .filter(|(_, order)| order.kind == "unit")
+            .filter_map(|(index, order)| Some((index, (order.subject?, order.verb.as_deref()?))))
+            .collect();
+        let rows: Vec<(i64, &str)> = unit_orders.iter().map(|(_, row)| *row).collect();
+        let dropped: std::collections::BTreeSet<usize> =
+            civvis::ai::AdvancedAi::fortify_after_a_move(&rows, &short_of_moves)
+                .into_iter()
+                .map(|row| unit_orders[row].0)
+                .collect();
+        if !dropped.is_empty() {
+            let units: Vec<String> = dropped
+                .iter()
+                .filter_map(|index| orders[*index].subject.map(|unit| unit.to_string()))
+                .collect();
+            let mut index = 0;
+            orders.retain(|_| {
+                let keep = !dropped.contains(&index);
+                index += 1;
+                keep
+            });
+            note_bits.push(format!(
+                "fortify_after_move_dropped={} [{}]",
+                units.len(),
+                units.join(", ")
+            ));
+        }
+    }
+    // `attack-goes-once-a-turn`: an ATTACK an earlier frame of this host turn
+    // sent for the same unit at the same plot is not sent again (no re-sent
+    // ATTACK fought in tonight's hotseat records, and each re-send opened
+    // another strike frame). Last of all, after every writer and filter, so
+    // the memory holds what the reply carries. Nothing is read or kept with
+    // the gene off. See `attack_once_a_turn`.
+    if ai.attack_goes_once_a_turn_enabled() {
+        let repeated =
+            host_move_refusals
+                .attacks
+                .keep_once(&mut orders, state.turn, state.frame, |unit| {
+                    state
+                        .units
+                        .iter()
+                        .find(|own| own.id == unit)
+                        .and_then(|own| own.attacks_remaining)
+                });
+        if !repeated.is_empty() {
+            note_bits.push(format!(
+                "attack_sent_this_turn={} [{}]",
                 repeated.len(),
                 repeated.join("; ")
             ));

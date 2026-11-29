@@ -177,8 +177,9 @@ that ships.
 **How it gets armed.** The tag is added to `deploy/live-force-on.txt` in this
 PR, which is how the repository arms a gene. The live host does not play that
 file today (section 4), so the operator also has to put the tag in the host's
-override (`~/.civvis-live-force-on`, one comma-separated line) or make the
-override match the repository list. A live screen
+override (`~/.civvis-live-force-on`, one comma-separated line). Since
+2026-11-28 the host's list is cut and differs by lane, so read a recent
+summary's `forced` before changing it. A live screen
 (`~/.civvis-live-screen-gene`, `docs/LIVE_SCREEN.md`) is the clean A/B; the
 slot was held by `religion-seat-takes-the-faith-beliefs` on 11-27.
 

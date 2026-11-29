@@ -993,6 +993,12 @@ UNCOUNTED_DISTRICTS = frozenset({"DISTRICT_CITY_CENTER", "DISTRICT_WONDER"})
 #: The bands `religion_marks` counts landed spreads in: (first turn, last turn).
 SPREAD_BANDS = ((1, 50), (51, 100), (101, 150), (151, None))
 
+#: The turns `reach_marks` reads, besides the last board.
+REACH_MARK_TURNS = (50, 75, 100, 125, 150)
+
+#: The units whose `spread_charges` are a founded religion's reach.
+SPREADER_UNITS = frozenset({"UNIT_MISSIONARY", "UNIT_APOSTLE"})
+
 
 def _readable_rate(value) -> float | None:
     """One per-turn host figure to a tenth, or None under `_readable_metric`'s
@@ -1150,6 +1156,81 @@ def religion_marks(events_path: Path) -> dict | None:
         "spreads": spreads,
         "at": {str(mark): _religion_reading(board) for mark, board in boards.items()},
         "last": _religion_reading(last),
+    }
+
+
+def _reach_reading(board: dict) -> dict:
+    """One board of how far the seat can act on the world.
+
+    `rivals` is the living majors this seat has met. `rivals[].cities` is what
+    the seat has SEEN of a rival, and `rivals[].public_stats.city_count` is the
+    count the shipped rankings show for a met player, so the two together say
+    how much of a rival the seat could spread to, strike or trade with.
+    `rival_cities_public` is None when any met rival's count could not be
+    read: a share is never taken against a partial total.
+    `own_cities_following` is how many of our cities hold the religion we
+    founded, None before a founding. A unit bought with Faith carries its
+    city's majority religion, so at zero the seat can buy no spreader of its
+    own religion.
+    """
+    rivals = [rival for rival in board.get("rivals") or [] if isinstance(rival, dict)]
+    public = [_readable_metric((rival.get("public_stats") or {}).get("city_count"))
+              for rival in rivals]
+    cities = [city for city in board.get("cities") or [] if isinstance(city, dict)]
+    religion = board.get("founded_religion")
+    spreaders = [unit for unit in board.get("units") or []
+                 if isinstance(unit, dict) and unit.get("kind") in SPREADER_UNITS]
+    return {
+        "turn": board.get("turn"),
+        "rivals_met": len(rivals),
+        "rival_cities_seen": sum(
+            len([city for city in rival.get("cities") or [] if isinstance(city, dict)])
+            for rival in rivals),
+        "rival_cities_public": sum(public) if all(count is not None for count in public) else None,
+        "own_cities": len(cities),
+        "own_cities_following": (sum(1 for city in cities if city.get("religion") == religion)
+                                 if religion else None),
+        "faith": _readable_metric(board.get("faith")),
+        "spreaders": len(spreaders),
+        "spread_charges": sum(_readable_metric(unit.get("spread_charges")) or 0
+                              for unit in spreaders),
+    }
+
+
+def reach_marks(events_path: Path) -> dict | None:
+    """How much of the world the seat had found, and whether its own cities
+    still held its religion, at each mark and on the last board.
+
+    ``{"at": {"50": {...}, ..., "150": {...}}, "last": {...}}``, each reading
+    `_reach_reading`'s.
+
+    ★ A CITY THE SEAT HAS NOT SEEN CANNOT BE CONVERTED, AND THE SUMMARY DID NOT
+    SAY HOW MANY IT HAD SEEN. Live Lv 8 Deity, religious lane, 6P Continents
+    Online, ten games of 2026-11-23..27 read board by board: the two wins knew
+    25 of 43 and 41 of 45 rival cities at turn 125 and had met all five rivals
+    by turn 100 and by turn 125; the five losses that still fielded spreaders
+    knew 21 of 40, 13 of 37, 7 of 23, 15 of 34 and 6 of 32, each with three
+    rivals met at turn 100. Followed unit by unit in four of those games, 18
+    to 46 of the 54 to 68 spreaders bought from turn 60 were not seen to spend
+    a charge while the log ran, and turns 128 to 130 of one
+    (civvis-t8-20261126T072509Z), replayed, have its spreaders charting and
+    seeking cities because "nothing we know is left to convert". In two more
+    games every city of ours had left the religion we founded by turn 80 and
+    by turn 100; neither bought a spreader after turn 100, and their banks
+    reached 6,467 and 8,881 Faith. `religion_marks` counted spreads and
+    converted majors in all of them and could not tell these apart. Over the
+    137 religious games of 2026-11-23..28 that reached turn 150, the seat won
+    26 of the 55 with forty or more spreads between turns 101 and 150, and 5
+    of the 82 with fewer.
+
+    `None` when no frame carried `rivals`.
+    """
+    boards, last = _boards_at(events_path, REACH_MARK_TURNS, "rivals")
+    if last is None:
+        return None
+    return {
+        "at": {str(mark): _reach_reading(board) for mark, board in boards.items()},
+        "last": _reach_reading(last),
     }
 
 
@@ -1666,6 +1747,9 @@ SUMMARY_MARKS = (
     # The graded live metric: lane shortfall, turns short and margin
     # (`tools/clock_margin.py`; a reader calls `clock_margin.lane_margin`).
     ("clock_margin", clock_margin_marks),
+    # What the seat had found of its rivals, and whether its own cities still
+    # held its religion: the two readings a stalled religious lane turns on.
+    ("reach_marks", reach_marks),
 )
 
 
