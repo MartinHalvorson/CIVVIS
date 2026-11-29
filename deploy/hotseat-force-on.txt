@@ -81,3 +81,11 @@ attack-goes-once-a-turn
 # proof paused its Scout for a Warrior and started a second (duel-dev-20261129T0248Z p1). Lost
 # city health proves no siege while no war, soldier or barbarian camp could have dealt it (#6129).
 weather-damage-is-not-a-siege
+# The Religion seat of the owner's duel (duel-dev-20261129T0248Z) placed no Holy Site in 30
+# turns though Astrology came at t11: rapid-city-expansion-2's Settlers and the opening's
+# defenders took the capital's queue without spending a book slot, so the four-build opening
+# book stood at its first slot from t2 to t27, and every strategic production claim (the
+# Prophet race's Holy Site, the capital Monument, the second city's Scout) waits for the book.
+# 5 of 5 CIVVIS seats of the owner's second game still had the book open at their second
+# city. The book ends the turn two cities stand (#6132).
+second-city-closes-the-book
