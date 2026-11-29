@@ -8068,6 +8068,10 @@ pub struct AdvancedAi {
     /// across frames and turns and cleared once the seat holds a city. Empire
     /// memory, so a rebuilt board's new unit ids do not turn it.
     founding_voyage_heading: Cell<Option<maori_founds_from_the_sea::VoyageLine>>,
+    /// `every-pad-holds-its-queue`: every unfinished Spaceport the Science
+    /// plan keeps goes back to the head of its city's queue. See
+    /// `advanced/every_pad_holds_its_queue.rs`. Off by default.
+    every_pad_holds_its_queue: bool,
     // ---- append: g-k ------------------------------------------------
     /// `guru-walks-to-the-wounded`: a Guru with nothing to heal this turn
     /// walks to the wounded of its faith instead of at the nearest rival. See
@@ -8442,6 +8446,10 @@ pub struct AdvancedAi {
     /// oil-burning ships spend only the Oil its siege guns do not need. See
     /// `advanced/guns_keep_the_oil.rs`. Opt-in.
     guns_keep_the_oil: bool,
+    /// `hidden-goal-opens-the-future-tree`: research toward a future-era
+    /// goal the live game has not revealed opens the hidden tree. See
+    /// `advanced/hidden_goal_opens_the_tree.rs`. Off by default.
+    hidden_goal_opens_the_future_tree: bool,
     // ---- append: l-o ------------------------------------------------
     /// `lane-once-taken-holds`: an assigned lane that has once followed its
     /// lane does not hand the plan back to Expansion when the city target
@@ -10925,6 +10933,15 @@ pub struct AdvancedAi {
     /// a stacked unit every hold. See `advanced/stacked_soldiers_step_apart.rs`.
     /// Off by default.
     stacked_soldiers_step_apart: bool,
+    /// `science-campus-and-library-pass-the-claims`: a Science seat plays
+    /// `campus-and-library-before-the-claims`'s rules, the economy's heads
+    /// only. See `advanced/science_campus_and_library_pass_the_claims.rs`.
+    /// Off by default.
+    science_campus_and_library_pass_the_claims: bool,
+    /// `science-gold-buys-the-library`: a Science seat's Gold buys a
+    /// standing Campus's next building above a defence floor. See
+    /// `advanced/science_gold_buys_the_library.rs`. Off by default.
+    science_gold_buys_the_library: bool,
     // ---- append: t-z ------------------------------------------------
     /// `world-religion-condemns-the-faith`: our soldiers condemn a faith
     /// World Religion's option B names, at peace, and the agent's ballot asks
@@ -12718,11 +12735,16 @@ mod satellite_holds_the_pad;
 /// `saved-work-is-seen`: see `advanced/saved_work_is_seen.rs`.
 mod saved_work_is_seen;
 mod science_campus_before_repeat_settler;
+/// `science-campus-and-library-pass-the-claims`: see
+/// `advanced/science_campus_and_library_pass_the_claims.rs`.
+mod science_campus_and_library_pass_the_claims;
 mod science_chain_crosses_window;
 mod science_denial_every_pad;
 mod science_denial_trains_spies;
 mod science_endgame;
 mod science_foundation_research;
+/// `science-gold-buys-the-library`: see `advanced/science_gold_buys_the_library.rs`.
+mod science_gold_buys_the_library;
 mod science_power_fuel;
 mod science_suppression_pads;
 mod science_threat_denial;
@@ -12828,7 +12850,12 @@ mod domination_research;
 /// `domination-target-gets-its-breaker`: the Domination lane's breaker for
 /// its target. See `advanced/domination_target_gets_its_breaker.rs`.
 mod domination_target_gets_its_breaker;
+/// `every-pad-holds-its-queue`: see `advanced/every_pad_holds_its_queue.rs`.
+mod every_pad_holds_its_queue;
 mod government_plaza;
+/// `hidden-goal-opens-the-future-tree`: see
+/// `advanced/hidden_goal_opens_the_tree.rs`.
+mod hidden_goal_opens_the_tree;
 /// `launch-pad-holds-its-queue`: the first pad holds its city's queue. See
 /// `advanced/launch_pad_holds_its_queue.rs`.
 mod launch_pad_holds_its_queue;
@@ -13714,6 +13741,8 @@ impl AdvancedAi {
             sea_scout_claims_the_queue_2: false,
             spies_price_the_science_head: false,
             science_core_ends_expansion: false,
+            science_campus_and_library_pass_the_claims: false,
+            science_gold_buys_the_library: false,
             // ---- append: t-z ----------------------------------------
             world_religion_condemns_the_faith: false,
             wounded_ship_sails_on: false,
@@ -27914,6 +27943,10 @@ impl AdvancedAi {
             // here leave the capital's missing defenders' price. See
             // `advanced/watched_capital_keeps_its_defender_gold.rs`.
             self.note_watched_capital_defender_reserve(g, pid);
+            // `science-gold-buys-the-library`: a standing Campus's next
+            // building, ahead of the tile, the Trader and the backlog Builder.
+            // See `advanced/science_gold_buys_the_library.rs`.
+            self.science_library_purchase(g, pid, &plan);
             self.production_tile_purchase(g, pid, &plan);
             self.idle_trader_purchase(g, pid, &plan);
             // `culture-digs-every-site`: an Archaeologist whose queue is slow.
@@ -28527,6 +28560,10 @@ impl AdvancedAi {
         // `launch-pad-holds-its-queue`: the first pad back at the head of its
         // city, before the defence and loyalty handoffs below.
         self.claim_launch_pad_holds_its_queue(g, pid, &plan);
+        // `every-pad-holds-its-queue`: the later pads the plan keeps, in the
+        // same slot. Exact no-op while the gene is off. See
+        // `advanced/every_pad_holds_its_queue.rs`.
+        self.claim_every_pad_holds_its_queue(g, pid, &plan);
         // `satellite-holds-the-pad`: the standing pad keeps the Earth
         // Satellite until it lands, bridging the pad hold and
         // `launch-commits-the-endgame`.

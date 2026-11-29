@@ -1749,13 +1749,21 @@ class Page(unittest.TestCase):
             'title="The project&#8217;s milestones along a timeline: AI capability, simulator performance, new features.">Project Chronology</a>\n'
             '        </div>\n'
             '      </div>\n'
-            '      <a class="site-link" href="../../moneyball" ',
+            '      <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>\n',
             PAGE,
         )
-        # CIVVIS: Moneyball stands right below Charts/ since 2026-11-28
-        # (operator: "please place moneyball right below charts"), Doctor
-        # Strange's after it.
-        self.assertRegex(PAGE, r'href="\.\./\.\./moneyball"[^>]*>CIVVIS: Moneyball</a>\s*<a class="site-link" href="\.\./\.\./doctor-strange"')
+        # CIVVIS stands right below Charts/ since 2026-11-28, when the three
+        # games that stood between them (CIVVIS: Moneyball right below
+        # Charts/ since earlier that day, Doctor Strange's after it) went
+        # into a folder that ends the list (operator: "move our minigames
+        # into a new folder: minigames/ that can sit below civ 6 in the
+        # list. the order in the minigames should be edge ..., doc....,
+        # moneyball...").
+        self.assertRegex(PAGE, r'>Civ 6</a>\s*<div class="site-folder game-folder">\s*'
+                               r'<a class="site-link" href="\.\./\.\./edge-of-tomorrow"[^>]*>Minigames/</a>\s*<div class="site-menu">\s*'
+                               r'<a class="site-link sub-link" href="\.\./\.\./edge-of-tomorrow"[^>]*>CIVVIS: Edge of Tomorrow</a>\s*'
+                               r'<a class="site-link sub-link" href="\.\./\.\./doctor-strange"[^>]*>Doctor Strange\'s CIVVIS</a>\s*'
+                               r'<a class="site-link sub-link" href="\.\./\.\./moneyball"[^>]*>CIVVIS: Moneyball</a>\s*</div>\s*</div>\s*</nav>')
         nav = PAGE[PAGE.index('<nav class="site-nav"'):PAGE.index("</nav>")]
         self.assertEqual(nav.count('aria-current="page"'), 1)
         self.assertIn("  .site-folder:hover > .site-menu,\n  .site-folder:focus-within > .site-menu,\n  .site-folder.is-open > .site-menu { display: grid; }\n", PAGE)
@@ -1774,8 +1782,11 @@ class Page(unittest.TestCase):
         # their names make.
         for page, name, address in ((ELO, "ELO Rankings", "elo-rankings"), (CIVS, "Civ Analytics", "civ-analytics")):
             nav = page[page.index('<nav class="site-nav"'):page.index("</nav>")]
+            # What Charts/ drops down: the list up to the games' folder,
+            # which ends it.
+            charts = nav[:nav.index('<div class="site-folder game-folder">')]
             self.assertEqual(
-                re.findall(r'<a class="site-link sub-link" href="([^"]+)"[^>]*>([^<]+)</a>', nav),
+                re.findall(r'<a class="site-link sub-link" href="([^"]+)"[^>]*>([^<]+)</a>', charts),
                 [(("./" if listed == name else f"../{at}/"), listed) for at, listed in (
                     ("ai-insights", "AI Insights"),
                     ("civ-ai-interpretability", "Civ AI Interpretability"), ("civ-analytics", "Civ Analytics"),
