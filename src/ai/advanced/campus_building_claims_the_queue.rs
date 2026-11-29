@@ -82,7 +82,7 @@ impl AdvancedAi {
             return None;
         }
         if !self.campus_building_claims_the_queue
-            && !self.campus_and_library_before_the_claims
+            && !self.campus_and_library_armed()
             && !self.science_universities_pass_the_claims
         {
             return None;
@@ -170,7 +170,7 @@ impl AdvancedAi {
         science_first_only: bool,
     ) -> Option<(u8, f64, u32, Item, Option<String>)> {
         if !self.campus_building_claims_the_queue
-            && !self.campus_and_library_before_the_claims
+            && !self.campus_and_library_armed()
             && !self.science_universities_pass_the_claims
         {
             return None;
@@ -206,11 +206,13 @@ impl AdvancedAi {
                 .campus_and_library_reach(g, pid, cid, plan)
                 .filter(|_| Self::campus_and_library_building(g, rank, turns));
             // `science-universities-pass-the-claims`: a Science seat's quick
-            // University, where the Domination gene does not reach. `None`
-            // with that gene off.
+            // University, where the Domination gene does not reach, and beside
+            // it where `science-campus-and-library-pass-the-claims` opens the
+            // Science seat to that gene's rules, so both pass lists apply.
+            // `None` with that gene off and on any other target.
             let science = match reach {
-                Some(_) => None,
-                None => self.science_university_reach(g, pid, cid, plan, rank, turns),
+                Some(_) if !self.science_campus_and_library_pass_the_claims => None,
+                _ => self.science_university_reach(g, pid, cid, plan, rank, turns),
             };
             if science_first_only && reach.is_none() && science.is_none() {
                 continue;
@@ -292,8 +294,7 @@ impl AdvancedAi {
     /// `campus-and-library-before-the-claims` every city's Library or quick
     /// University besides. Exact no-op with both genes off.
     pub(super) fn claim_campus_building(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        let rounds = if self.campus_and_library_before_the_claims
-            || self.science_universities_pass_the_claims
+        let rounds = if self.campus_and_library_armed() || self.science_universities_pass_the_claims
         {
             g.player_city_ids(pid).len().max(1)
         } else {
