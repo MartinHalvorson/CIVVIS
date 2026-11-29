@@ -26740,11 +26740,11 @@ CivvisFrames.awaitFounding = function(player, turn)
 		if founding.heldAt == nil or now < founding.heldAt then founding.heldAt = now; end
 		if now - founding.heldAt < CivvisFrames.FOUNDING_HOLD_SECONDS then
 			founding.ticks = founding.ticks + 1;
-			founding.waiting = true;
+			CivvisFrames.wakeHeld = true;
 			return true;
 		end
 	end
-	founding.done, founding.waiting = true, false;
+	founding.done, CivvisFrames.wakeHeld = true, false;
 	local function ms(from)
 		if not clocked or type(from) ~= "number" or now < from then return nil; end
 		return math.floor((now - from) * 1000 + 0.5);
@@ -26754,6 +26754,79 @@ CivvisFrames.awaitFounding = function(player, turn)
 		held_ticks = founding.ticks, held_ms = ms(founding.heldAt) or 0,
 		since_found_ms = ms(founding.since), timed_out = not stands,
 		unclocked = (not clocked) or nil, ui = CivvisClock.stamp() });
+	return false;
+end;
+
+-- ★★ HOTSEAT: A PRODUCTION BLOCKER WAITS FOR ITS PRODUCTION FRAME. The same
+-- race as the founding hold above, on the other branch. A build can finish
+-- AFTER the opening board went out; the engine raises
+-- `ENDTURN_BLOCKING_PRODUCTION` before this context reads the emptied queue.
+-- `repairProduction` therefore saw nothing to repair, `answerBlocker` said
+-- `civvis_complete`, the plain end went out at the bottom of the tick, and the
+-- production frame opened one tick later, too late to be applied. The city
+-- built nothing that turn. Measured on check game playcopy-68e7-0419Z, seat p3
+-- turn 9. The opening board has the capital on UNIT_SLINGER with 1 turn left
+-- and the decider answers `produce_next`. Then the `turn` record shows the
+-- production blocker. `blocked answered:civvis_complete` and the end request
+-- come at ui ~194.51, and `replan_frame frame 1 reason production` at 194.641.
+-- The decider's `produce UNIT_SETTLER` gets no `orders` record (turn 10:
+-- `order_failed produce producing=nothing`). The audit counted 4 such frames
+-- before (family 2). So, once the turn is played and after `repairProduction`,
+-- the turn loop does not answer the blocker or ask for the end while the first
+-- blocker is the production blocker, the decider owns it (its last answer is
+-- applied: `awaiting.source`), and a repair frame can still open. The hold
+-- ends when a production frame opens (settleTurn then waits for its answer as
+-- usual), when the blocker clears, or after `PRODUCTION_HOLD_SECONDS` of the mod
+-- clock in one frame; past that the turn goes on exactly as before, so nothing
+-- can wedge. The repair budget (two frames a turn) bounds the frames. The HUD's
+-- peek pulse ticks a held seat (`wakeHeld`), because a game core waiting on
+-- this blocker publishes almost nothing (see the production arm in `tick`).
+-- `production_hold` says once per hold how long it held, how many frames
+-- opened inside it, and how it ended. Hotseat only.
+CivvisFrames.PRODUCTION_HOLD_SECONDS = 1.0;
+CivvisFrames.awaitProduction = function(player, pid, turn)
+	if cfg.Hotseat ~= true then return false; end
+	local hold = CivvisFrames.productionHold;
+	if hold == nil or hold.turn ~= turn then
+		hold = { turn = turn, ticks = 0, spent = {} };
+		CivvisFrames.productionHold = hold;
+	end
+	local frame = CivvisFrames.current;
+	local name = blockerName(currentBlocker(pid));
+	local now = CivvisClock.now();
+	local clocked = type(now) == "number" and now == now;
+	local outcome = nil;
+	if name ~= "ENDTURN_BLOCKING_PRODUCTION" then outcome = "cleared";
+	elseif (CivvisFrames.productionRepairs or 0) >= 2 then outcome = "budget";
+	elseif awaiting.source ~= "civvis" and awaiting.source ~= "civvis_stale" then outcome = "source";
+	elseif not clocked then outcome = "unclocked";
+	elseif hold.spent[frame] then return false;
+	end
+	if outcome == nil then
+		if hold.ticks == 0 then hold.heldAt, hold.from, hold.frame, hold.frameAt = now, frame, frame, now; end
+		if hold.frame ~= frame or now < hold.frameAt then hold.frame, hold.frameAt = frame, now; end
+		if now - hold.frameAt < CivvisFrames.PRODUCTION_HOLD_SECONDS then
+			hold.ticks = hold.ticks + 1;
+			CivvisFrames.wakeHeld = true;
+			return true;
+		end
+		-- This frame's hold is spent; a later production frame may hold again.
+		hold.spent[frame] = true;
+		outcome = "timed_out";
+	end
+	if hold.ticks == 0 then return false; end
+	local empty = 0;
+	eachCity(player, function(city)
+		local hash = try(function() return city:GetBuildQueue():GetCurrentProductionTypeHash(); end);
+		if hash == nil or hash == 0 then empty = empty + 1; end
+	end);
+	CivvisFrames.wakeHeld = false;
+	emit("production_hold", { turn = turn, frame = frame, frames = frame - hold.from,
+		outcome = outcome, timed_out = outcome == "timed_out", blocker = name,
+		held_ticks = hold.ticks,
+		held_ms = (clocked and now >= hold.heldAt) and math.floor((now - hold.heldAt) * 1000 + 0.5) or nil,
+		repairs = CivvisFrames.productionRepairs or 0, empty = empty, ui = CivvisClock.stamp() });
+	hold.ticks, hold.heldAt, hold.from, hold.frame, hold.frameAt = 0, nil, nil, nil, nil;
 	return false;
 end;
 
@@ -30358,6 +30431,12 @@ local function tick()
 			return;
 		end
 
+		-- Hotseat: a production blocker is not answered, nor the end asked,
+		-- while its production frame can still open (bounded).
+		if cfg.CivvisDecides and CivvisFrames.awaitProduction(player, pid, turn) then
+			return;
+		end
+
 		-- The turn is played; it ends once the CIVVIS page shows it.
 		if CivvisBoard.mirrorHold(turn) then return; end
 
@@ -31270,10 +31349,11 @@ CivvisQueue.onPeekPulse = function()
 		tick();
 		return;
 	end
-	-- A founding turn waiting for its new city (`CivvisFrames.awaitFounding`):
-	-- the same, one peek per held tick, until it stands or the bound runs out.
-	if CivvisFrames.founding ~= nil and CivvisFrames.founding.waiting then
-		CivvisFrames.founding.waiting = false;
+	-- A turn held for its new city or its production frame
+	-- (`CivvisFrames.awaitFounding`, `CivvisFrames.awaitProduction`): the
+	-- same, one peek per held tick, until the hold ends or its bound runs out.
+	if CivvisFrames.wakeHeld then
+		CivvisFrames.wakeHeld = false;
 		tick();
 		return;
 	end
