@@ -6226,3 +6226,128 @@ class RandomLeaderTests(unittest.TestCase):
         self.assertEqual(civ6_play.resolve_live_leader(civ6_play.RANDOM_LEADER), "random")
         with tempfile.TemporaryDirectory() as temporary:
             self.assertTrue(civ6_play.select_requested_leader((0, 0, 10, 10), None, Path(temporary)))
+
+
+class LaneForceTests(unittest.TestCase):
+    """`apply_lane_force`: the assigned lane's genes (`deploy/lane-force-on/`)
+    on top of the run's own `--civvis-with`, kept apart on the record."""
+
+    def setUp(self) -> None:
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        root = Path(self.temporary.name)
+        self.lanes = root / "lane-force-on"
+        self.lanes.mkdir()
+        (self.lanes / "science.txt").write_text(
+            "# the science lane\nresearch-tier-premium  # why\nrecon-replacement\n"
+            "first-pad-in-the-forge\nlaunch-pad-holds-its-queue\n", encoding="utf-8")
+        self.decider = root / "civvis_orders"
+        self.decider.write_text("", encoding="utf-8")
+        self.policy = root / "no-policy"
+        self.asked: list[list[str]] = []
+
+    def args(self, **overrides) -> SimpleNamespace:
+        values = dict(civvis_decides=True, civvis_victory="science",
+                      civvis_with=["recon-replacement", "monument-first"],
+                      civvis_without=["launch-pad-holds-its-queue"], civvis_bin=str(self.decider),
+                      screen_gene=None)
+        values.update(overrides)
+        return SimpleNamespace(**values)
+
+    def apply(self, args, environ=None, answer=None):
+        def run(command, **_):
+            self.asked.append(command[3:])
+            return answer(command) if answer else SimpleNamespace(returncode=0, stderr="", stdout="")
+        out = io.StringIO()
+        with patch("sys.stdout", out):
+            added = civ6_play.apply_lane_force(args, self.lanes, environ or {}, self.policy, run)
+        return added, out.getvalue()
+
+    def test_a_science_seat_plays_its_lane_genes_on_top_of_the_runs_own(self) -> None:
+        args = self.args()
+        added, said = self.apply(args)
+        self.assertEqual(added, ["research-tier-premium", "first-pad-in-the-forge"])
+        self.assertEqual(args.civvis_with, ["recon-replacement", "monument-first",
+                                            "research-tier-premium", "first-pad-in-the-forge"],
+                         "after the run's own list, never instead of it")
+        self.assertEqual(args.civvis_lane_with, added)
+        self.assertEqual(civ6_play.run_forced(args), ["recon-replacement", "monument-first"],
+                         "the run's own list, as `forced` records it")
+        self.assertIn(f"[lane-force] science lane: 2 of 4 genes from {self.lanes / 'science.txt'} armed "
+                      "on top of the run's list (1 already in it): research-tier-premium, first-pad-in-the-forge",
+                      said)
+        # The run's --without wins over the lane file, and says so.
+        self.assertIn("⚠ launch-pad-holds-its-queue: the run's --without names it", said)
+        # The decider was asked once, with the whole list.
+        self.assertEqual(self.asked, [["--with", "recon-replacement", "--with", "monument-first",
+                                       "--with", "research-tier-premium", "--with", "first-pad-in-the-forge",
+                                       "--without", "launch-pad-holds-its-queue"]])
+        # ...so the decision worker's command line carries them.
+        command = civ6_play.supervised_brain_command(
+            SimpleNamespace(**vars(args), civvis_strategy="", timeout=60.0, civvis_war_from_plan=False,
+                            civvis_refresh_seconds=None),
+            Path("/run"), Path("/run/orders.sqlite"), self.decider)
+        words = [command[i + 1] for i, word in enumerate(command) if word == "--with"]
+        self.assertEqual(words, args.civvis_with)
+
+    def test_another_lane_or_no_civvis_decider_adds_nothing(self) -> None:
+        for args in (self.args(civvis_victory="culture"), self.args(civvis_victory="civvis"),
+                     self.args(civvis_decides=False)):
+            own = list(args.civvis_with)
+            added, said = self.apply(args)
+            self.assertEqual((added, args.civvis_with, args.civvis_lane_with, said), ([], own, [], ""))
+        self.assertEqual(self.asked, [])
+
+    def test_the_host_switch_turns_it_off(self) -> None:
+        args = self.args()
+        added, said = self.apply(args, environ={"CIVVIS_LANE_FORCE": "0"})
+        self.assertEqual((added, args.civvis_with), ([], ["recon-replacement", "monument-first"]))
+        self.assertIn("are NOT armed (CIVVIS_LANE_FORCE=0 in the environment)", said)
+        # The host policy file, re-read every game, does the same.
+        self.policy.write_text("CIVVIS_DIFFICULTY=deity\nCIVVIS_LANE_FORCE=off  # for now\n",
+                               encoding="utf-8")
+        args = self.args()
+        added, said = self.apply(args)
+        self.assertEqual(added, [])
+        self.assertIn("(CIVVIS_LANE_FORCE=off in the host policy file)", said)
+        self.assertEqual(self.asked, [])
+
+    def test_a_gene_the_decider_refuses_is_dropped_not_the_game(self) -> None:
+        def answer(command):
+            if "first-pad-in-the-forge" in command:
+                return SimpleNamespace(returncode=2, stdout="", stderr=(
+                    'civvis-orders: unknown --with treatment "first-pad-in-the-forge"; this binary '
+                    'can force: research-tier-premium'))
+            return SimpleNamespace(returncode=0, stderr="", stdout="")
+        args = self.args()
+        added, said = self.apply(args, answer=answer)
+        self.assertEqual(added, ["research-tier-premium"])
+        self.assertIn("⚠ first-pad-in-the-forge: this decider does not know it or cannot force it", said)
+        # No decider to ask: nothing is added, and the game goes on to say so itself.
+        args = self.args(civvis_bin=str(self.decider.with_name("absent")))
+        added, said = self.apply(args)
+        self.assertEqual((added, args.civvis_with), ([], ["recon-replacement", "monument-first"]))
+        self.assertIn("no lane gene added", said)
+
+    def test_the_screen_gene_keeps_its_coin(self) -> None:
+        args = self.args(screen_gene="research-tier-premium")
+        added, said = self.apply(args)
+        self.assertEqual(added, ["first-pad-in-the-forge"])
+        self.assertIn("research-tier-premium: it is this run's screen gene", said)
+
+    def test_main_applies_it_before_the_game_and_both_summaries_keep_it_apart(self) -> None:
+        with patch.object(civ6_play, "play", return_value=0) as play, \
+             patch.object(civ6_play, "resolve_live_leader", return_value="LEADER_TRAJAN"), \
+             patch.object(civ6_play, "apply_lane_force") as lane:
+            self.assertEqual(civ6_play.main(["--tag", "t", "--civvis-decides",
+                                             "--civvis-victory", "science"]), 0)
+        lane.assert_called_once_with(play.call_args.args[0])
+        source = Path(civ6_play.__file__).read_text(encoding="utf-8")
+        self.assertEqual(source.count('"forced": (sorted(run_forced(args))'), 1)
+        self.assertEqual(source.count('"forced": sorted(run_forced(args)) if args.civvis_decides else None,'), 1)
+        self.assertEqual(source.count('"lane_forced": (sorted(getattr(args, "civvis_lane_with", []) or [])'), 2)
+        self.assertNotIn('sorted(args.civvis_with)', source)
+
+    def test_the_shipped_science_list_is_read_from_the_tree(self) -> None:
+        self.assertEqual(civ6_play.LANE_FORCE_DIR, civ6_play.REPO_ROOT / "deploy" / "lane-force-on")
+        self.assertTrue(civ6_play.lane_force.read("science", civ6_play.LANE_FORCE_DIR))

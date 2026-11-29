@@ -128,3 +128,43 @@ fn raiders_that_would_break_the_city_keep_the_refusal() {
     assert!(!ai.founds_where_it_stands(&mut g, 0, uid, here));
     assert!(g.city_at(here).is_none());
 }
+
+/// The stall fallback runs after the turn's march step, and a step onto hills
+/// or across a river spends the whole allowance; Civilization VI then refuses
+/// the found (`found_refused`, `moves: 0`: open3-fortify p3 t16, queue1-floor
+/// p1 t23, 2026-11-28). The Settler holds the ground instead and founds it on
+/// arrival at the next turn's start.
+#[test]
+fn a_stalled_settler_without_movement_founds_its_ground_next_turn() {
+    let (mut g, mut ai, uid, here) = board();
+    let raiders: Vec<u32> = g
+        .units
+        .values()
+        .filter(|unit| Some(unit.owner) == g.barb_pid)
+        .map(|unit| unit.id)
+        .collect();
+    for raider in raiders {
+        g.remove_unit(raider);
+    }
+    let journal = crate::reasoning::Journal::recording();
+    ai.attach_journal(journal.handle());
+    g.units.get_mut(&uid).unwrap().moves_left = 0.0;
+    assert!(g.can_found_city(uid), "fixture: the ground is a legal site");
+    assert!(ai.founds_where_it_stands(&mut g, 0, uid, here));
+    assert!(g.city_at(here).is_none(), "no found without movement");
+    assert!(g.units.contains_key(&uid));
+    assert_eq!(ai.settler_targets.get(&uid), Some(&here));
+    assert!(journal
+        .since(0)
+        .thoughts
+        .iter()
+        .any(|thought| thought.headline == format!("Settler founds at {here:?} next turn")));
+
+    // The next turn: its movement back, the arrival branch founds the ground.
+    g.turn += 1;
+    let unit = g.units.get_mut(&uid).unwrap();
+    unit.moves_left = 2.0;
+    unit.acted = false;
+    assert!(ai.advanced_settler_step(&mut g, 0, uid));
+    assert!(g.city_at(here).is_some(), "the held ground is founded");
+}

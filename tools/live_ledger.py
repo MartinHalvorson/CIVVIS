@@ -307,7 +307,7 @@ def join_game(segments: list[dict]) -> dict:
         "abandoned_at_150": bool((last.get("abandoned") or {}).get("rule") == "below_leader_score"),
         "reached_t200": bool((last.get("last_turn") or 0) >= 200),
         "screen_gene": None, "screen_arm": None,
-        "forced": None, "withheld": None,
+        "forced": None, "withheld": None, "lane_forced": None,
         "genome_treatments": last.get("genome_treatments"),
         "cities_at_60": None,
         "kills": 0, "losses": 0, "combat_seen": False,
@@ -321,6 +321,8 @@ def join_game(segments: list[dict]) -> dict:
             game["forced"] = list(body["forced"])
         if game["withheld"] is None and body.get("withheld") is not None:
             game["withheld"] = list(body["withheld"])
+        if game["lane_forced"] is None and body.get("lane_forced") is not None:
+            game["lane_forced"] = list(body["lane_forced"])
         if game["cities_at_60"] is None and body.get("cities_at_60") is not None:
             game["cities_at_60"] = body["cities_at_60"]
         combat = body.get("combat") or {}
@@ -417,10 +419,14 @@ def games(root: Path, *, last: int | None = None, difficulty: str | None = None,
 def arm_of(game: dict, gene: str) -> str | None:
     """Which arm of `gene` this game played: the dealt arm when the game was
     screened for it (an unarmed run of a screened gene IS the default arm),
-    else the batch-wide `forced`/`withheld` words, else None."""
+    else the batch-wide `forced`/`withheld` words, else the seat's lane file
+    (`lane_forced`: what `deploy/lane-force-on/<lane>.txt` added on top of the
+    host's list, `tools/lane_force.py`), else None. The lane step never adds
+    a tag the run withholds or screens, so the order here cannot disagree
+    with what was played."""
     if game.get("screen_gene") == gene and game.get("screen_arm") in ("on", "off"):
         return game["screen_arm"]
-    if gene in (game.get("forced") or []):
+    if gene in (game.get("forced") or []) or gene in (game.get("lane_forced") or []):
         return "on"
     if gene in (game.get("withheld") or []):
         return "off"

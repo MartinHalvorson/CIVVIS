@@ -34,7 +34,9 @@ What goes in, each found rather than listed:
   arms), and the hotseat-only genes on top, `deploy/hotseat-force-on.txt`, under
   `deploy/`, from this checkout: the revision the decider is built from with
   `--build-orders`. Without them a bundle played the bare genome with no mod arms.
-  `selfcheck` proves the bundled decider takes every tag listed.
+  Every lane list (`deploy/lane-force-on/*.txt`, a seat of that lane plays it on
+  top) under `deploy/lane-force-on/`. `selfcheck` proves the bundled decider takes
+  every tag listed.
 * The self-check's recorded board, `tools/fixtures/hotseat_selfcheck_events.jsonl`.
 * `bundle.json`: revision, platform, tool versions and every input's sha256.
 
@@ -68,6 +70,9 @@ GUIDE = REPO / "docs" / "CIV6_HOTSEAT_RELEASE.md"
 #: The live lists the harness reads (`civ6_hotseat.DEPLOY_DIR`), shipped as `deploy/<name>`.
 DEPLOY = (REPO / "deploy" / "live-force-on.txt", REPO / "deploy" / "live-mod-arms.txt",
           REPO / "deploy" / "hotseat-force-on.txt")
+#: The lane gene lists (`civ6_hotseat.LANE_FORCE_DIR`), every one, shipped as
+#: `deploy/lane-force-on/<name>`.
+LANES = REPO / "deploy" / "lane-force-on"
 NAME = "civvis-hotseat"
 DEFAULT_WORK = REPO / "target" / "hotseat-bundle"
 ORDERS_NAME = "civvis_orders.exe" if os.name == "nt" else "civvis_orders"
@@ -94,6 +99,12 @@ def deploy_files() -> list[Path]:
     if missing:
         raise SystemExit(f"{', '.join(missing)} missing; the bundle would arm nothing")
     return list(DEPLOY)
+
+
+def lane_files() -> list[Path]:
+    """Every lane list (`tools/lane_force.py`): a seat of that lane plays its
+    genes on top of the live lists. Globbed, so a new lane ships unlisted."""
+    return sorted(LANES.glob("*.txt"))
 
 
 def platform_tag() -> str:
@@ -154,6 +165,7 @@ def build(orders: Path, work: Path, archive: bool) -> Path:
         raise SystemExit(f"no civvis_orders at {orders}")
     mod = mod_files()
     deploy = deploy_files()
+    lanes = lane_files()
     work.mkdir(parents=True, exist_ok=True)
     stage, dist, scratch = work / "stage", work / "dist", work / "pyinstaller"
     shutil.rmtree(stage, ignore_errors=True)
@@ -173,6 +185,7 @@ def build(orders: Path, work: Path, archive: bool) -> Path:
                           "sha256": sha256(pinned), "built_from": str(orders)},
         "mod": {path.name: sha256(path) for path in mod},
         "deploy": {path.name: sha256(path) for path in deploy},
+        "lanes": {path.name: sha256(path) for path in lanes},
         "fixture": sha256(FIXTURE),
     }
     (stage / "bundle.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n",
@@ -191,6 +204,8 @@ def build(orders: Path, work: Path, archive: bool) -> Path:
         command += ["--add-data", f"{path}{sep}civ6_control/mod"]
     for path in deploy:
         command += ["--add-data", f"{path}{sep}deploy"]
+    for path in lanes:
+        command += ["--add-data", f"{path}{sep}deploy/lane-force-on"]
     subprocess.run([*command, str(APP)], check=True, cwd=work)
     folder = dist / NAME
     program = folder / (NAME + (".exe" if os.name == "nt" else ""))

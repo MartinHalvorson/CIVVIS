@@ -1354,6 +1354,15 @@ impl Game {
         if self.players[pid].is_minor {
             return Err("city-states do not found cities".into());
         }
+        // Civilization VI refuses FOUND_CITY from a Settler with no movement
+        // left, the same rule `do_improve` applies to a Builder. Every live
+        // `found_refused` with `moves: 0` is this: a step that cost the whole
+        // allowance (hills, a river crossing) and a found planned behind it on
+        // the same turn (open3-fortify p3 t16, queue1-floor p1 t23, 2026-11-28).
+        // `can_found_city` stays a question about the plot.
+        if u.moves_left <= 0.0 {
+            return Err("a Settler with no movement left cannot found".into());
+        }
         if !self.can_found_city(uid) {
             return Err("cannot found city here".into());
         }
@@ -7168,3 +7177,7 @@ mod ranged_visibility_tests;
 #[cfg(test)]
 #[path = "builder_operation_refusal_tests.rs"]
 mod builder_operation_refusal_tests;
+
+#[cfg(test)]
+#[path = "found_city_movement_tests.rs"]
+mod found_city_movement_tests;

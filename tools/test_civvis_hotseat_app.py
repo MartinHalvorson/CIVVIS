@@ -213,17 +213,28 @@ class BundleInputsTest(unittest.TestCase):
             self.assertIn("deploy/no-such-list.txt missing", str(stopped.exception))
             del temporary
 
+    def test_the_bundle_ships_every_lane_list_where_the_harness_reads_it(self):
+        # Globbed, so a new lane's file ships without a line here; a bundle
+        # without them armed a `moonshot` seat with none of its lane's genes.
+        shipped = package_hotseat.lane_files()
+        self.assertIn("science.txt", [path.name for path in shipped])
+        self.assertEqual({path.parent for path in shipped}, {hotseat.LANE_FORCE_DIR})
+        source = Path(package_hotseat.__file__).read_text(encoding="utf-8")
+        self.assertIn('command += ["--add-data", f"{path}{sep}deploy/lane-force-on"]', source)
+        self.assertIn('"lanes": {path.name: sha256(path) for path in lanes},', source)
+
     def test_frozen_the_harness_reads_the_bundles_own_lists(self):
         with tempfile.TemporaryDirectory() as temporary:
             probe = ("import sys; sys.frozen = True; sys._MEIPASS = sys.argv[1]; "
                      f"sys.path.insert(0, {str(HERE)!r}); import civ6_hotseat as h; "
                      "print(h.LIVE_FORCE_FILE); print(h.MOD_ARMS_FILE); print(h.BUNDLED_BIN.parent); "
-                     "print(h.HOTSEAT_FORCE_FILE)")
+                     "print(h.HOTSEAT_FORCE_FILE); print(h.LANE_FORCE_DIR)")
             done = subprocess.run([sys.executable, "-c", probe, temporary], capture_output=True,
                                   text=True, timeout=120)
             self.assertEqual(done.returncode, 0, done.stderr)
-            genes, arms, bundled, extra = done.stdout.split()
+            genes, arms, bundled, extra, lanes = done.stdout.split()
             self.assertEqual(extra, str(Path(temporary, "deploy", "hotseat-force-on.txt")))
+            self.assertEqual(lanes, str(Path(temporary, "deploy", "lane-force-on")))
             root = str(Path(temporary))
             self.assertEqual(genes, str(Path(root, "deploy", "live-force-on.txt")))
             self.assertEqual(arms, str(Path(root, "deploy", "live-mod-arms.txt")))
@@ -278,6 +289,9 @@ class SelfcheckTest(unittest.TestCase):
             extra = [tag for tag in hotseat.hotseat_treatments() if tag not in ladder]
             self.assertIn(f"PASS  live genome: civvis_orders takes all {len(ladder) + len(extra)} genes of "
                           f"live-force-on.txt and hotseat-force-on.txt ({len(extra)} hotseat-only;", output)
+            lane = [tag for tag in hotseat.lane_force.read("science", hotseat.LANE_FORCE_DIR)
+                    if tag not in ladder + extra]
+            self.assertIn(f"hotseat-only; {len(lane)} more from lane-force-on/ science;", output)
             self.assertIn(f"live genes from deploy/live-force-on.txt", output)
             self.assertIn("--status saw it running; --stop ended it", output)
             self.assertIn("RequireHarness in every prelude", output)
@@ -305,7 +319,7 @@ if "not-in-this-build" in sys.argv:
 class LiveGenomeCheckTest(unittest.TestCase):
     """`selfcheck`'s live genome step: the shipped lists, every gene taken."""
 
-    def check(self, genes: str, arms: str, extra: str = "") -> str:
+    def check(self, genes: str, arms: str, extra: str = "", science: str | None = None) -> str:
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)
             decider = base / "civvis_orders"
@@ -314,9 +328,13 @@ class LiveGenomeCheckTest(unittest.TestCase):
             (base / "live-force-on.txt").write_text(genes)
             (base / "live-mod-arms.txt").write_text(arms)
             (base / "hotseat-force-on.txt").write_text(extra)
+            if science is not None:
+                (base / "lane-force-on").mkdir()
+                (base / "lane-force-on" / "science.txt").write_text(science)
             with mock.patch.object(hotseat, "LIVE_FORCE_FILE", base / "live-force-on.txt"), \
                     mock.patch.object(hotseat, "HOTSEAT_FORCE_FILE", base / "hotseat-force-on.txt"), \
                     mock.patch.object(hotseat, "MOD_ARMS_FILE", base / "live-mod-arms.txt"), \
+                    mock.patch.object(hotseat, "LANE_FORCE_DIR", base / "lane-force-on"), \
                     mock.patch.dict(os.environ, {"CIVVIS_WITH": "not-in-this-build"}):
                 return app._check_live_genome({"hotseat": hotseat}, base, str(decider))
 
@@ -326,6 +344,15 @@ class LiveGenomeCheckTest(unittest.TestCase):
         self.assertIn("mod arms stalled-operation-release, poll-20ms", said)
         said = self.check("recon-replacement\n", "poll-20ms\n", "# note\nmonument-first\nrecon-replacement\n")
         self.assertIn("takes all 2 genes of live-force-on.txt and hotseat-force-on.txt (1 hotseat-only;", said)
+
+    def test_the_lane_genes_are_asked_too(self):
+        said = self.check("recon-replacement\n", "poll-20ms\n", "",
+                          "# science\nrecon-replacement\nresearch-tier-premium\n")
+        self.assertIn("takes all 1 genes of live-force-on.txt and hotseat-force-on.txt (0 hotseat-only; "
+                      "1 more from lane-force-on/ science;", said)
+        with self.assertRaises(app.Failed) as failed:
+            self.check("recon-replacement\n", "poll-20ms\n", "", "not-in-this-build\n")
+        self.assertIn("does not take 1 of the 2 listed genes (not-in-this-build)", str(failed.exception))
 
     def test_a_hotseat_only_gene_the_decider_refuses_fails_it(self):
         with self.assertRaises(app.Failed) as failed:

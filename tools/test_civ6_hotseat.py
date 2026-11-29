@@ -1062,6 +1062,119 @@ class LiveGenomeTest(unittest.TestCase):
                         manual.index("config = manual_lobby_config("))
 
 
+class LaneGenomeTest(unittest.TestCase):
+    """A seat's own lane's genes (`deploy/lane-force-on/<lane>.txt`,
+    `tools/lane_force.py`) on top of the list every seat plays: a `moonshot`
+    seat plays `science.txt`, a `holy` seat does not."""
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.lanes = self.root / "lane-force-on"
+        self.lanes.mkdir()
+        (self.lanes / "science.txt").write_text(
+            "# a note\nresearch-tier-premium  # why\nrecon-replacement\nnot-in-this-build\n"
+            "science-seat-allies\n")
+        (self.lanes / "culture.txt").write_text("# none yet\n")
+        self.asked: list[list[str]] = []
+
+    def run_decider(self, command, **_):
+        self.asked.append([word for word in command[3:] if word != "--with"])
+        if "not-in-this-build" in command:
+            return argparse.Namespace(returncode=2, stdout="", stderr=(
+                'civvis-orders: unknown --with treatment "not-in-this-build"; this binary can force: x'))
+        return argparse.Namespace(returncode=0, stderr="", stdout="")
+
+    def test_each_lane_file_is_asked_of_the_decider_once_a_run(self) -> None:
+        lines: list[str] = []
+        lanes = hotseat.lane_genome(Path("/bin/civvis_orders"), ["recon-replacement"], lines.append,
+                                    self.lanes, environ={}, policy_path=self.root / "none",
+                                    run=self.run_decider)
+        self.assertEqual(lanes, {"science": ["research-tier-premium", "science-seat-allies"]},
+                         "a lane with no tags adds nothing; a tag every seat plays is not added again")
+        self.assertEqual(self.asked, [
+            ["recon-replacement", "research-tier-premium", "not-in-this-build", "science-seat-allies"],
+            ["recon-replacement", "research-tier-premium", "science-seat-allies"]])
+        self.assertEqual(lines[0], f"[lane-force] science lane: 2 of 4 genes from {self.lanes / 'science.txt'} "
+                                   "armed on top of the run's list (1 already in it): research-tier-premium, "
+                                   "science-seat-allies")
+        self.assertEqual(lines[1], "[lane-force] ⚠ not-in-this-build: this decider does not know it or "
+                                   "cannot force it")
+        # Off on this computer: nothing is asked and nothing armed, and the log says so.
+        lines, self.asked = [], []
+        self.assertEqual(hotseat.lane_genome(Path("/bin/civvis_orders"), [], lines.append, self.lanes,
+                                             environ={"CIVVIS_LANE_FORCE": "0"}, run=self.run_decider), {})
+        self.assertEqual(self.asked, [])
+        self.assertIn("are NOT armed (CIVVIS_LANE_FORCE=0 in the environment)", lines[0])
+        # A frozen bundle built without the directory arms none.
+        self.assertEqual(hotseat.lane_genome(Path("/bin/x"), [], lines.append, self.root / "absent",
+                                             environ={}), {})
+
+    def test_a_run_records_them_and_each_seat_plays_its_own_lanes(self) -> None:
+        args, lines = game_args(genome="live"), []
+        run_dir = self.root / "run"
+        run_dir.mkdir()
+        with patch.object(hotseat, "LANE_FORCE_DIR", self.lanes), \
+                patch.object(hotseat, "live_treatments",
+                             return_value=(["recon-replacement"], "deploy/live-force-on.txt")), \
+                patch.object(hotseat, "hotseat_treatments", return_value=[]), \
+                patch.dict(os.environ, {"CIVVIS_LANE_FORCE": "",
+                                        "CIVVIS_VERIFICATION_POLICY": str(self.root / "no-policy")}), \
+                patch.object(hotseat.subprocess, "run", side_effect=self.run_decider):
+            record = hotseat.live_genome(args, Path("/bin/civvis_orders"), run_dir, lines.append)
+        science = ["research-tier-premium", "science-seat-allies"]
+        self.assertEqual(args.treatments, ["recon-replacement"], "every seat's list is unchanged")
+        self.assertEqual(args.lane_treatments, {"science": science})
+        self.assertEqual(record["lane_forced"], {"science": science})
+        self.assertEqual(args.genome_record["lane_forced"], {"science": science}, "on the game's record")
+        self.assertEqual(json.loads((run_dir / hotseat.GENOME_RECORD).read_text())["lane_forced"],
+                         {"science": science})
+        self.assertIn("decider genome: the live ladder's", lines[0], "said after the list every seat plays")
+        self.assertIn("[lane-force] science lane: 2 of 4 genes", lines[1])
+        # Each worker: the list every seat plays, then its own lane's.
+        with patch.object(hotseat.subprocess, "Popen") as popen, \
+                patch.object(hotseat, "stop_stale_worker", return_value=None):
+            popen.return_value.pid = 4242
+            brains = hotseat.Brains(run_dir, "hs", [1, 2], run_dir / "o.sqlite", Path("/bin/civvis_orders"),
+                                    {1: "science", 2: "religious"}, lines.append, treatments=args.treatments)
+            brains.lane_treatments = args.lane_treatments
+            brains.start_all()
+            given = {call.args[0][call.args[0].index("--victory") + 1]:
+                     [word for i, word in enumerate(call.args[0]) if call.args[0][i - 1] == "--with"]
+                     for call in popen.call_args_list}
+        self.assertEqual(given, {"science": ["recon-replacement", *science], "religious": ["recon-replacement"]})
+        self.assertIn("1 live genes; seat 1 adds 2 science-lane genes)", lines[-1])
+        # The mod's keys are the game's: a lane gene's key is on (`ScienceAllies`).
+        with patch.object(hotseat, "MOD_ARMS_FILE", self.root / "no-arms"):
+            config = hotseat.hotseat_config(args, Path("/tmp/r"), Path("/tmp/r/o.sqlite"))
+            plain = hotseat.hotseat_config(game_args(genome="live", treatments=["recon-replacement"]),
+                                           Path("/tmp/r"), Path("/tmp/r/o.sqlite"))
+        self.assertTrue(config["ScienceAllies"])
+        self.assertFalse(plain["ScienceAllies"])
+        # An attach plays the same; a run from before lane files plays none.
+        again = game_args()
+        hotseat.kept_genome(again, run_dir)
+        self.assertEqual((again.treatments, again.lane_treatments), (["recon-replacement"], {"science": science}))
+        (run_dir / hotseat.GENOME_RECORD).write_text(json.dumps({"genome": "live", "with": ["x"]}))
+        hotseat.kept_genome(again, run_dir)
+        self.assertEqual((again.treatments, again.lane_treatments), (["x"], {}))
+        # `--genome stock` plays none and asks nothing.
+        stock, self.asked = game_args(genome="stock"), []
+        with patch.object(hotseat, "LANE_FORCE_DIR", self.lanes), \
+                patch.object(hotseat.subprocess, "run", side_effect=self.run_decider):
+            record = hotseat.live_genome(stock, Path("/bin/civvis_orders"), run_dir, lines.append)
+        self.assertEqual((record["lane_forced"], stock.lane_treatments, self.asked), ({}, {}, []))
+
+    def test_both_game_loops_give_their_workers_the_lane_genes(self) -> None:
+        source = Path(hotseat.__file__).read_text()
+        self.assertEqual(source.count(
+            'brains.lane_treatments = dict(getattr(args, "lane_treatments", None) or {})'), 2)
+        self.assertEqual(hotseat.LANE_FORCE_DIR, hotseat.DEPLOY_DIR / "lane-force-on")
+        self.assertIn("science", hotseat.lane_force.lane_files(hotseat.LANE_FORCE_DIR),
+                      "the checkout's own science list")
+
+
 class RelayTest(unittest.TestCase):
     """The live six-player game (hotseat-20261128T031456Z, turns 1-15): a
     seat's next board reached its decider 523 ms (median) after its last
