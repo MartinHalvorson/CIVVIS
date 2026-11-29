@@ -2151,7 +2151,7 @@ fn random_tree_layout(
     Ok(layout)
 }
 
-fn apply_tree_layout(
+pub(crate) fn apply_tree_layout(
     kind: &str,
     tree: &mut SpecMap<TechSpec>,
     layout: &BTreeMap<Name, TreeLayoutEntry>,
