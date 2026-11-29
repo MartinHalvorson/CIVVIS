@@ -1554,27 +1554,35 @@ function healthFigureLegible(context, size) {
   return size * Math.hypot(m.a, m.b) >= HEALTH_FIGURE_MIN_DEVICE_PX;
 }
 
-// ---- The stage is measured once a task, not eighteen times a frame
+// ---- The stage is measured a few times a second, not eighteen times a frame
 //
 // `observedFrameRect` (the stage an automatic frame fits the world into) asks
 // the page where the map canvas and the live controls are, two
 // `getBoundingClientRect`s, and every sky helper that turns a stop into a zoom
 // asks it again: about eighteen times in each frame of a turning globe, 900
-// layout reads a second for one answer that does not change inside a frame
-// (measured 2026-11-28, PR #6124). Within one task the answer is kept while
-// the map's size and insets are the ones it was measured against; the task
-// ends, the next one measures again. A page that puts its own stage in
+// layout reads a second. Worse, the first of them each frame lands after the
+// page's CSS animations (the turn gauge, the panels' glows) have dirtied its
+// style, so it forces a whole style recalculation and layout in the middle
+// of the frame, which the browser then does again at its end: one forced
+// layout on every frame, ~0.6 ms each on an M4 and four times that on a
+// slow laptop (measured with a Chrome trace, 2026-11-28, PR #6124).
+//
+// The answer only moves when the map area does or the live controls come and
+// go, so it is kept while the map's size and insets and the controls' `hidden`
+// are the ones it was measured against, and for at most
+// `OBSERVED_FRAME_KEEP_MS` in any case. A page that puts its own stage in
 // (Edge of Tomorrow, app_debugger.js) replaces this along with the original.
+const OBSERVED_FRAME_KEEP_MS = 250;
 {
   const measure = observedFrameRect;
   let kept = null;
   observedFrameRect = function () {
     const at = `${MAPW}|${MAPH}|${mapAreaInsets.left}|${mapAreaInsets.top}|` +
-      `${mapAreaInsets.right}|${mapAreaInsets.bottom}`;
-    if (kept?.at !== at) {
-      if (!kept) queueMicrotask(() => { kept = null; });
-      kept = {at, rect:measure()};
-    }
+      `${mapAreaInsets.right}|${mapAreaInsets.bottom}|` +
+      `${document.getElementById("livepause")?.hidden}`;
+    const now = performance.now();
+    if (kept?.at !== at || now - kept.when > OBSERVED_FRAME_KEEP_MS)
+      kept = {at, when:now, rect:measure()};
     return {...kept.rect};
   };
 }
