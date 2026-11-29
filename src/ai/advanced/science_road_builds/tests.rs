@@ -121,7 +121,7 @@ fn too_few_charges_or_the_boost_in_hand_pays_nothing() {
 }
 
 /// Economics researchable (Scientific Theory and Metal Casting known), a
-/// Bank in one city, a Commercial Hub without one in the capital.
+/// Bank in one city, a Commercial Hub with a Market and no Bank in the capital.
 fn bank_board() -> (Game, Vec<u32>) {
     let (mut g, cities) =
         crate::ai::commercial_hub::tests::emperor_empire("science-road-bank", 61_129);
@@ -132,6 +132,12 @@ fn bank_board() -> (Game, Vec<u32>) {
         .buildings
         .push(name!("bank"));
     crate::game::install_test_district(&mut g, cities[0], "commercial_hub");
+    // A Bank needs the Market (`data/buildings.json`).
+    g.cities
+        .get_mut(&cities[0])
+        .unwrap()
+        .buildings
+        .push(name!("market"));
     g.cities.get_mut(&cities[0]).unwrap().queue.clear();
     std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
         cities[0],

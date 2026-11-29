@@ -48,6 +48,8 @@ research-tier-premium  # a missing University or Research Lab owed more than a m
 
 # Research: the techs and Eurekas the space race waits on.
 chemistry-before-the-rocket  # with a University and Rocketry next, Chemistry (the Research Lab) first
+science-road-builds-its-eurekas  # EUREKA lane: Builders and one claim finish the last step of a near road technology's Eureka (#6107)
+science-road-earns-its-eurekas  # EUREKA lane: a road technology waits for its visibly coming Eureka; The Enlightenment before Scientific Theory (#6107)
 spies-steal-the-lead  # the seat's Spies steal Eurekas from the rivals ahead instead of idling
 
 # Spaceport and launches.
