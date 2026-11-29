@@ -5060,27 +5060,26 @@ def check_edge_of_tomorrow(bar: Bar, address: str) -> None:
     # The seat is the person's: nothing is asked of the engine to open the
     # game, where the AI Debugger seats its best Civ AI.
     assert bar.sent() == [], bar.sent()
-    # And its only decisions are Auto-play and the jump (operator,
-    # 2026-11-26: "a player's only controls are the auto play stuff and the
-    # jump back / wake here ... the bottom stuff that player make decisions
-    # we gotta remove"): the unit's commands, the turn's action panel, the
-    # research and civic prompts are not shown, and End turn sent by hand
-    # (a key, a tree) asks the engine nothing and leaves the turn open.
-    hands = bar.ev("""(async () => {
+    # And the person plays it (operator 2026-11-29: "edge of tomorrow -
+    # player is not able to manually move units or any manual moves.
+    # everything just from autoplay some strat"): the page does not hold the
+    # seat's actions back (`civvisSeatHandsOff`, which app.js's `send` and the
+    # other routes of a seat's actions read), and the unit's commands, the
+    # turn's action panel, the research and civic prompts and the notices
+    # that ask for a decision are shown, as in a played game. Only Civ 6's
+    # yield strip stays away (2026-11-27). Auto-play is still there. From
+    # 2026-11-26 the seat's only decisions were Auto-play and the jump.
+    hands = bar.ev("""(() => {
       const gone = id => { const held = document.getElementById(id); return held ? getComputedStyle(held).display === 'none' : 'absent'; };
-      const turn = state.turn;
-      await send({type: 'end_turn'});
       // The stand-in page has no Civilization VI screen, so the rule that
-      // takes it away is read from the page's styles.
+      // takes a part of it away is read from the page's styles.
       const hidden = [...document.styleSheets].flatMap(sheet => { try { return [...sheet.cssRules]; } catch (_) { return []; } })
         .filter(rule => rule.style && rule.style.display === 'none' && rule.style.getPropertyPriority('display') === 'important')
         .flatMap(rule => rule.selectorText.split(',').map(part => part.trim()));
-      return {off: window.civvisSeatHandsOff, same: state.turn === turn, pending: turnAdvancePending,
-              autoplay: gone('autoplaybtn') === false,
+      return {off: window.civvisSeatHandsOff, autoplay: gone('autoplaybtn') === false,
               gone: ['#ubar', '#actionpanel', '#worldtracker', '#notify .notice.tone-action', '#civtop'].filter(part => hidden.includes('html.tomorrow ' + part))};
     })()""")
-    assert hands == {"off": True, "same": True, "pending": False, "autoplay": True,
-                     "gone": ["#ubar", "#actionpanel", "#worldtracker", "#notify .notice.tone-action", "#civtop"]}, hands
+    assert hands == {"off": False, "autoplay": True, "gone": ["#civtop"]}, hands
     assert bar.sent() == [], bar.sent()
     # Loop 1, on the first turn: there is nothing to jump back from and the
     # wake point is where it is.
@@ -5625,8 +5624,8 @@ def main() -> int:
               "36px tall, over Jump back, Auto-play and Checkpoint here, in fixed columns that the words Auto-play "
               "takes as it plays do not move) and Start new game left in the left panel, no minimap or map "
               "controls, the standings (opened as tall as the turn count), the victory tracker with the hooks in a "
-              "column beside it, and the research box asked for, and the seat's only decisions "
-              "Auto-play's; Jump back asks the engine for the turn woken on "
+              "column beside it, and the research box asked for; the seat is played by hand (the unit's commands, the "
+              "turn's action panel and the research and civic prompts are there) as well as by Auto-play; Jump back asks the engine for the turn woken on "
               "and begins the next loop, with where each loop ended and what it saw done to the seat kept on the "
               "line; Checkpoint here keeps the open turn as the engine's save point and a jump goes there, and "
               "Clear checkpoint on it goes back to the first turn; a lost game, the seat fallen or somebody else the winner, "
