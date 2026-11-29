@@ -1021,7 +1021,8 @@ fn science_requires_the_space_race_and_exoplanet_arrival() {
         g.players[0].techs.insert(Name::new(&tech.clone()));
     }
     g.players[0].research = Some("offworld_mission".to_string());
-    g.players[0].research_progress = g.rules.techs["offworld_mission"].cost;
+    // The engine's price: a Future technology costs 120% before the Future world era.
+    g.players[0].research_progress = g.tech_cost("offworld_mission");
     g.begin_turn(0);
     assert_eq!(g.players[0].techs.len(), g.rules.techs.len());
     assert_eq!(
