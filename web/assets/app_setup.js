@@ -1748,6 +1748,38 @@ const TURN_GAUGE_GLIDE_MS = 450;
   };
 }
 
+// ---- Two per-turn questions answered from what the turn already has
+//
+// Each painted frame asks which civilizations the map search may offer
+// (`mapSearchKnownCivilizations`), and that built its own Set of every
+// visible tile's key, the same Set `tileSight` already keeps for the frame's
+// state; and the standings ask whether one of their pace menus is open
+// (`hudPaceHeldOpen`) by gathering every such menu on the page to compare
+// with the focused element. On a slow laptop's speed both were among the
+// larger pieces of a turn's paint (measured on the M4's efficiency cores,
+// 2026-11-29, PR #6147). The same answers, from the frame's own Set and the
+// focused element itself.
+{
+  const known = mapSearchKnownCivilizations;
+  mapSearchKnownCivilizations = function (st) {
+    if (!st?.map?.tiles || st !== state || !Array.isArray(st.visible)) return known(st);
+    const visible = tileSight().visible;
+    const owners = new Set();
+    const noteOwner = owner => {
+      if (owner !== null && owner !== undefined) owners.add(String(owner));
+    };
+    for (const tile of st.map.tiles) noteOwner(tile.owner);
+    for (const city of st.cities || []) noteOwner(city.owner);
+    for (const unit of st.units || []) if (visible.has(key(unit.pos))) noteOwner(unit.owner);
+    return (st.players || []).filter(player =>
+      player && !player.is_barbarian && player.civ && owners.has(String(player.id))
+    );
+  };
+}
+hudPaceHeldOpen = function () {
+  return !!document.activeElement?.matches?.("[data-hud-pace], [data-hud-fog]");
+};
+
 // ---- The exhibition's stage appears once its first world is in place
 //
 // index.html holds the exhibition's stage unseen (`exhibition-boot`, PR
