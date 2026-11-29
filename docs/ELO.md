@@ -284,6 +284,35 @@ It is fitted when the site is built, off the run ledger, so the levels move
 with every finished game and never wait for a rating run: over the last 7
 days for the rating shown, and once a day for the line over time.
 
+**The agents in Civilization VI.** The same games rate our agents there too
+(operator 2026-11-28: "we should also have data on the player strategies
+playing firaxis civ 6. please fill that out too"). An agent's games are the
+ones its lane played in those 7 days (`elo_page.TWINS` again: the Religious
+lane's games are HolyRoller's). Each is a table of the agent and five AIs at
+the level's rating as just fitted, and the agent's rating is the one at which
+its expected wins equal its wins, with the pair of imaginary games every
+entrant gets (`elo_page.seats`, which hands the tables to the fit a person's
+games get, `fit_person`). Its margin is the fit's own and the levels' margins
+added in quadrature, and it carries the agent's record level by level. An
+agent whose lane played no benchmark game in the window has no rating there.
+
+What it measures: the levels were placed by reading every lane's agent at its
+simulator rating, so the agents' ratings in Civilization VI come out near
+their simulator ratings on average by construction. The finding is the
+spread, how the agents stand to one another inside the real game: an agent
+that wins more of its games against the same levels than its simulator rating
+foretold stands above it, and one that wins fewer stands below.
+
+The first reading (2026-11-29, read against the 6P Continents Online fits;
+442 games with the Diplomatic victory off and 180 with it on in the 7 days).
+Diplo off: HolyRoller 1788 ±204 (48 of 181; 1837 in self-play), TouristTrap
+1532 ±303 (1 of 52, all at Deity; 1588) and MoonshotMaven 1467 ±221 (47 of
+209, none of 115 at Deity; 1363). Diplo on: MoonshotMaven 1620 ±254 (75 of
+125; 1418 in self-play) and HolyRoller 1528 ±273 (26 of 55; 1920). With the
+Diplomatic victory on the Science lane stands over the Religious one in
+Civilization VI where self-play has them the other way round, though each is
+inside the other's margin.
+
 The first reading (2026-11-24, 326 games): Lv 8 Deity 1198 ±103, Lv 7
 Immortal 1153 ±165, Lv 6 Emperor 824 ±124, Lv 5 King 747 ±179, Lv 4 Prince
 at most 397. The simulator's Difficulty dial puts the same levels at 1954,
@@ -338,13 +367,18 @@ ELO Rankings shows both, and every other rating, in the one ELO Rankings
 table Home and Tournaments show too (operator 2026-11-28: "merge the home elo
 ranking and the elo chart together into the same elo ranking table and replace
 both copies with this new merged results. fill out as completely as
-possible"): on the left what Civilization VI measured, the Firaxis levels and
-people at 6P Continents Online with Diplo off and on; on the right CIVVIS
-self-play, a column for each setup's fit, the four-player fits above (4P
-Pangaea, Diplo off and on) among them, a level's figure there the simulator's
-stand-in for it. Any column sorts both tables, and the table opens on Diplo
-off (2026-11-26: "player strategies should default diplo off"). The graph has
-a switch between the two readings.
+possible"). It is one table, a row a player (later that day: "it should be
+all one table. have civ 6 computer control be just over the 2 columns it
+represents, not the first col with the player strategies"): after the player
+and the scale of cheating, under the name Civilization VI · computer control
+and over those two columns alone, what Civilization VI measured, the Firaxis
+levels, the agents whose lanes played the benchmark and people, at 6P
+Continents Online with Diplo off and on; then CIVVIS self-play, a column for
+each setup's fit, the four-player fits above (4P Pangaea, Diplo off and on)
+among them, a level's figure there the simulator's stand-in for it. Any
+column sorts the table, and the table opens on Diplo off (2026-11-26: "player
+strategies should default diplo off"). The graph has a switch between the two
+readings.
 
 **The scale of cheating.** The home page carries the ranking too, over its
 benchmark, in the operator's format (2026-11-27: "put the elo chart at the
@@ -355,7 +389,7 @@ game helps a player. Civilization VI hands its own AI its bonuses by level,
 in steps over Prince, where it hands it none (`data/difficulties.json`: at
 each step more yield, experience and free units, and from Emperor Combat
 Strength), and the scale is the count of those steps, which
-`beta/home_elo_test.py` holds to that file. An agent is rated unhandicapped
+`beta/elo_table_test.py` holds to that file. An agent is rated unhandicapped
 and a person plays as people do, so both stand at 0; that is what makes the
 column worth reading beside the Elo, a Deity AI at 4 against an agent at 0.
 There a level rated keeps its row whether or not the window holds a game of
@@ -591,8 +625,10 @@ on our stand-in for Civilization VI's AI, not on that AI.
   accepts `rival_strategy` by id or handle and refuses a name nobody registered.
 - **ELO Rankings** on the site (Charts/, `beta/elo.html`) lists the agents by
   Elo with the Firaxis levels the benchmark measures among them, each level's
-  two readings side by side, and the Elo of the top ten agents and of Lv 4 to
-  Lv 8 over time, every figure with the Diplomatic victory on and with it off.
+  two readings side by side and beside them each agent's own rating from the
+  benchmark games its lane played, and the Elo of the top ten agents and of
+  Lv 4 to Lv 8 over time, every figure with the Diplomatic victory on and
+  with it off.
   A person who has played the agents in Civilization VI stands in the same
   list under their name (`## People on the scale`).
 

@@ -40,19 +40,18 @@ science-specializes-earlier  # leave the development half at a third of the cloc
 campus-adjacency-threshold-2  # settle sites credited for a Campus plot at Science adjacency 4 or more
 campus-before-the-army-2  # the delegated governor's first Campus and Library ahead of the army floor
 campus-claims-the-free-slot-2  # a city with a free district slot puts a quick Campus at the head of its queue
-science-campus-and-library-pass-the-claims  # a first Campus and Library pass the Builder, Granary, Aqueduct and Hub claims, never a soldier (#6105)
 
 # Science buildings: Universities and Research Labs, and the Power the Labs need.
 plant-reads-the-grid  # a power plant priced for the powered yields (dark Research Labs) of every city it fuels
 research-building-catchup-3  # while research trails 70% of the strongest met major, one idle queue builds a Campus building
 research-tier-premium  # a missing University or Research Lab owed more than a missing Library
-science-gold-buys-the-library  # Gold buys a standing Campus's Library, University or Research Lab above the defence floors (#6105)
 
 # Research: the techs and Eurekas the space race waits on.
 chemistry-before-the-rocket  # with a University and Rocketry next, Chemistry (the Research Lab) first
-science-seat-writes-first  # Writing from the second tech: replayed on 38 live openings it took Writing a median 5 turns sooner (#6105)
+hidden-goal-opens-the-future-tree  # while Smart Materials or Offworld Mission is hidden, research opens the future tree toward it (LASERS lane, #6104)
 spies-steal-the-lead  # the seat's Spies steal Eurekas from the rivals ahead instead of idling
 
 # Spaceport and launches.
+every-pad-holds-its-queue  # the second and third Spaceports hold their queues too, so they stand when the laser stations unlock (LASERS lane, #6104)
 first-pad-in-the-forge  # the first Spaceport only in a city near the best producer's Production
 launch-pad-holds-its-queue  # the unfinished first Spaceport goes back to the head of its city's queue
