@@ -4001,7 +4001,8 @@ def main(argv: list[str] | None = None) -> int:
                          "of theirs can be clicked. Their screens, banners and the game's "
                          "panels are hidden until your turn, and a bar along the top says "
                          "whose turn it is. Needs the cover; give it again with --resume. "
-                         "Seen in gated live games 2026-11-28, not yet with a person's hands")
+                         "Its parts were seen in gated live games 2026-11-28; the camera hold "
+                         "in its final form and a person's hands on it, not yet")
     ap.add_argument("--no-cover-queue", action="store_true",
                     help="DIAGNOSTIC: under the cover, the jack seats' announcements keep "
                          "their shipped queueing (they wait until the cover stands aside)")

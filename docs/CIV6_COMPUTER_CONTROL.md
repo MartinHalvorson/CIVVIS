@@ -870,7 +870,14 @@ live game on 2026-11-28 (`~/civvis-civ6-runs/hotseat/see-through-20261128T2226Z/
 
 One `hotseat_see_through` record opens and closes every such wait (what the
 person's hands did, how often the observer was set). `hotseat_see_through_test.lua`,
-`hotseat_cover_queue_test.lua` 3.
+`hotseat_cover_queue_test.lua` 3. ⚠ Seen live in six gated games as it was
+built (2026-11-28: every CIVVIS seat played every turn, no seat's turn begun
+twice, no `again:true`). The camera hold as it stands now (settling on the
+plot, the exact point after the person's own pan, the hold from
+`Events.Camera_Updated` and the hand-over's frame, the cover's own panning) is
+tests only: the trial that chose `UI.LookAtPlot(..., true)` ran it every frame
+and at turn events, nothing more. A person's hands, a CIVVIS leader screen
+under it, Esc over it and a turn handed back are not seen either.
 
 **The CIVVIS seats' turns can run at the ladder's timescale, the person's never**
 (`--fast-animations [N]`, off by default; `HotseatFastAnimations`, and

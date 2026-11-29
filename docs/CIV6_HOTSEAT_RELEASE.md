@@ -140,8 +140,10 @@ What to expect:
   announcements are kept off the screen; a leader screen a CIVVIS seat raises
   turns the cover dark while it is up. The game's "auto unit cycle" option is
   switched off for the wait and back to your own setting before your turn.
-  Seen in gated live games on macOS (2026-11-28), with a script's wheel, drag
-  and keys; not yet with a person's hands, and not on Windows.
+  ⚠ Its parts were seen in gated live games on macOS (2026-11-28: the fog, the
+  bar, the hidden panels, a script's wheel, drag and keys). The camera hold in
+  its final form is tests only until one more gated game is run, and nobody
+  has had their own hands on it yet. Not seen on Windows.
 - **A CIVVIS turn that stalls is not hidden for good.** The cover stands aside
   for the rest of that turn after 90 s of a quiet CIVVIS seat (180 s with no
   seat active), and the harness window says what you can do: close a screen
