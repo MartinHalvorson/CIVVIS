@@ -2207,11 +2207,10 @@ const HUD_COLUMN_LAYOUT_STORAGE_KEY = "civvis-hud-column-layout-v1";
 const playerHudColumnWidths = new Map(PLAYER_HUD_COLUMNS.map(c => [c.key, c.width]));
 let playerHudColumnOrder = PLAYER_HUD_COLUMNS.map(column => column.key);
 // The columns a fresh viewer starts without: the live Elo delta is a second
-// reading of the odds beside it, and the AI's plan gives way to the closest
-// victory beside it — which way a seat is actually heading, and how soon,
-// over what it says it is pursuing. Both wait in the Display Settings roster
-// until asked for. A saved layout still decides for itself.
-const PLAYER_HUD_DEFAULT_HIDDEN_COLUMNS = ["elo_delta", "plan"];
+// reading of the odds beside it, the AI's plan gives way to the closest victory
+// beside it, and the cities' loyalty, housing, food and both happiness readings
+// are off since 2026-11-29 (operator: "drop food, p10 hap, hap, loy, house from defaults"). All wait in Display Settings.
+const PLAYER_HUD_DEFAULT_HIDDEN_COLUMNS = ["elo_delta", "plan", "loyalty", "housing", "food", "p10_happiness", "happiness"];
 let playerHudHiddenColumns = new Set(PLAYER_HUD_DEFAULT_HIDDEN_COLUMNS);
 // Columns the viewer wants that the panel has no readable room for right now.
 let playerHudShedColumns = new Set();
@@ -2306,6 +2305,7 @@ try {
     playerHudHiddenColumns = new Set(
       saved.hidden.filter(key => PLAYER_HUD_COLUMN_BY_KEY.has(key)));
     if (predatesClosestVictory) playerHudHiddenColumns.add("plan");
+    if (!saved.wellbeing_off) for (const key of ["loyalty", "housing", "food", "p10_happiness", "happiness"]) playerHudHiddenColumns.add(key); // a layout saved before they left the defaults takes that once
     // Player named a handle generated for the one game when that layout was
     // saved. It names the Civ AI Agent competing in the seat now, which is
     // the fact its rating belongs to, so a save that checked Player out gets
@@ -2332,7 +2332,7 @@ function savePlayerHudColumnLayout() {
       order: playerHudColumnOrder,
       hidden: [...playerHudHiddenColumns],
       min: Object.fromEntries(playerHudColumnMinPx),
-      age_after_closest: true,
+      age_after_closest: true, wellbeing_off: true,
     }));
   } catch (_) {}
 }

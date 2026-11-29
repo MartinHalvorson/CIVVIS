@@ -8100,12 +8100,20 @@ fn browser_orders_controls_interface_setup_and_logs() {
     // reading of the rating beside it, waiting in the Display Settings
     // roster — or the AI's plan, which gives way to the closest victory
     // beside it; and both the all-hidden recovery and a layout reset return
-    // to that same shipped default, not to every column visible.
+    // to that same shipped default, not to every column visible. The cities'
+    // loyalty, housing, food and both happiness readings are off too
+    // (operator 2026-11-29: "drop food, p10 hap, hap, loy, house from
+    // defaults"), and a layout saved before that takes it once.
     assert!(
-        EMBEDDED_INDEX
-            .contains("const PLAYER_HUD_DEFAULT_HIDDEN_COLUMNS = [\"elo_delta\", \"plan\"];"),
-        "the Elo delta and Plan columns are off until a viewer asks for them"
+        EMBEDDED_INDEX.contains(
+            "const PLAYER_HUD_DEFAULT_HIDDEN_COLUMNS = [\"elo_delta\", \"plan\", \"loyalty\", \"housing\", \"food\", \"p10_happiness\", \"happiness\"];"
+        ),
+        "the Elo delta, Plan and city wellbeing columns are off until a viewer asks for them"
     );
+    assert!(EMBEDDED_INDEX.contains(
+        "if (!saved.wellbeing_off) for (const key of [\"loyalty\", \"housing\", \"food\", \"p10_happiness\", \"happiness\"]) playerHudHiddenColumns.add(key);"
+    ));
+    assert!(EMBEDDED_INDEX.contains("age_after_closest: true, wellbeing_off: true,"));
     // Closest victory stands right after Plan, and a layout saved before it
     // existed takes the new default with it instead of keeping Plan.
     let plan = EMBEDDED_INDEX
