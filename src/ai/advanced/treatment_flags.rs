@@ -463,6 +463,10 @@ impl AdvancedAi {
         /// heading, follows the coast and sails for land once it was seen;
         /// see `advanced/maori_founds_from_the_sea.rs`.
         founding_voyage_3 => enable_founding_voyage_3, disable_founding_voyage_3;
+        /// Opt-in gene `every-pad-holds-its-queue`: every unfinished
+        /// Spaceport the Science plan keeps holds the head of its city's
+        /// queue; see `advanced/every_pad_holds_its_queue.rs`.
+        every_pad_holds_its_queue => enable_every_pad_holds_its_queue, disable_every_pad_holds_its_queue;
         // ---- append: g-k --------------------------------------------
         /// `gutted-rival-passes-the-edge`: a staged declaration by a Domination
         /// lane passes the peak edge against a target at 60% or less of its
@@ -487,6 +491,11 @@ impl AdvancedAi {
         /// Opt-in gene `guns-keep-the-oil`; see
         /// `advanced/guns_keep_the_oil.rs`.
         guns_keep_the_oil => enable_guns_keep_the_oil, disable_guns_keep_the_oil;
+        /// Opt-in gene `hidden-goal-opens-the-future-tree`: research toward
+        /// Smart Materials or Offworld Mission, while the live game hides it,
+        /// opens the future tree; see
+        /// `advanced/hidden_goal_opens_the_tree.rs`.
+        hidden_goal_opens_the_future_tree => enable_hidden_goal_opens_the_future_tree, disable_hidden_goal_opens_the_future_tree;
         // ---- append: l-o --------------------------------------------
         /// Opt-in gene `lane-once-taken-holds`; see
         /// `advanced/lane_once_taken_holds.rs`.

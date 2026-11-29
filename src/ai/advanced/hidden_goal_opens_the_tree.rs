@@ -1,0 +1,280 @@
+//! `hidden-goal-opens-the-future-tree`: while the Science chain's research
+//! goal is a future-era technology the live game has not revealed, research
+//! opens the hidden tree toward it instead of walking prerequisites the
+//! simulator drew for itself.
+//!
+//! ## The rule in the shipped game
+//!
+//! `DLC/Expansion2/Data/Expansion2_Technologies.xml:249-256`: the six
+//! future-era technologies, Offworld Mission and Future Tech carry
+//! `HiddenUntilPrereqComplete="true" RandomPrereqs="true"` and no
+//! `TechnologyPrereqs` row. The game draws their prerequisites when it is
+//! created and shows a node only once one of its prerequisites is researched
+//! (or the node is boosted). The mod exports the nodes the host calls
+//! revealed, with the prerequisites it really has (`research_tree`:
+//! `t`, `requires`, `can_research`), and the mirror keeps the simulator's own
+//! drawn layout for every node it has not been shown.
+//!
+//! Read off the 53 live Deity games with event logs (38 of them Science
+//! lane, 2026-11-22..28): 94 prerequisite links of first-column nodes and 14
+//! fully revealed trees:
+//! - the six nodes sit in two columns. A first-column node hangs off
+//!   Nanotechnology, Nuclear Fusion or Robotics only: the last column of the
+//!   Information era, its three 2155-cost technologies. Never off Stealth
+//!   Technology or Telecommunications (0 of 94);
+//! - a second-column node hangs off first-column nodes only;
+//! - Offworld Mission hangs off second-column nodes only: one in 8 of 19
+//!   games that revealed it, two in 1, three in 6, four in 4;
+//! - Smart Materials was a first-column node in 7 of the 14 and a
+//!   second-column node in 7.
+//!
+//! ## What the seat did
+//!
+//! `science_endgame_research_goal` names Smart Materials, then Offworld
+//! Mission, and the forced goal walks "the cheapest step that leads to it".
+//! For a hidden goal "leads to it" is read off the drawn layout, in which
+//! almost every late technology is an ancestor, so the cheapest one wins:
+//! - civvis-t7-20261124T014442Z: Smart Materials t163, and Advanced AI
+//!   (whose one prerequisite it was) revealed and researchable that turn.
+//!   Research took Advanced Ballistics, Combined Arms, Nuclear Fission,
+//!   Lasers and Nuclear Fusion first; Advanced AI landed at t174 and showed
+//!   Offworld Mission behind it on the turn the rival landed.
+//! - 221444Z never took Advanced Power Cells (revealed behind Smart
+//!   Materials at t159), 133639Z never took Seasteads (researchable from
+//!   t177), 162734Z never took Advanced Power Cells (from t176).
+//! - Stealth Technology or Telecommunications, which open nothing, were
+//!   researched after Nanotechnology and before Offworld Mission in 13 of the
+//!   32 Science games that reached Nanotechnology (102059Z, the one Science
+//!   win: both, and Smart Materials at t178).
+//!
+//! ## What the gene does
+//!
+//! While the forced research goal is Smart Materials or Offworld Mission, the
+//! board carries the host's tree and the goal is not on it, the step is the
+//! cheapest research toward something that can reveal the goal
+//! (`hidden_goal_step`):
+//! - toward Offworld Mission: a revealed second-column technology first (only
+//!   those can show it), then the cheaper of a revealed first-column
+//!   technology and an unknown gateway (Nanotechnology, Nuclear Fusion,
+//!   Robotics);
+//! - toward Smart Materials: the cheaper of a revealed first-column
+//!   technology and an unknown gateway.
+//!
+//! "Cheapest" is the host's remaining cost of the whole road, so a boost in
+//! hand counts. Only technologies the host says can be researched now are
+//! stepped on. Once the goal is revealed its real prerequisites are on the
+//! board and the ordinary beeline walks them. In a simulated game the drawn
+//! layout is the game's own and nothing here runs. Off, nothing moves.
+
+use super::*;
+
+/// What a step opens, for the journal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum HiddenGoalOpening {
+    /// A revealed future technology behind another future technology: the
+    /// column Offworld Mission hangs off.
+    SecondColumn,
+    /// A revealed future technology behind the last fixed column.
+    FirstColumn,
+    /// A technology of the last fixed column, which reveals the first.
+    Gateway,
+}
+
+/// The step research takes toward a hidden goal, and what it is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct HiddenGoalStep {
+    /// The technology to research now.
+    pub step: Name,
+    /// The technology the road ends at.
+    pub target: Name,
+    pub opening: HiddenGoalOpening,
+    /// Unknown technologies on the road, the target included.
+    pub techs: usize,
+}
+
+impl AdvancedAi {
+    /// The fixed technologies the randomized columns hang off: the dearest
+    /// technologies of the last era the database fixes. Nanotechnology,
+    /// Nuclear Fusion and Robotics in the shipped rules.
+    pub(super) fn future_tree_gateways(g: &Game) -> Vec<Name> {
+        let fixed = || {
+            g.rules
+                .techs
+                .iter()
+                .filter(|(_, spec)| !spec.random_prereqs)
+        };
+        let Some(era) = fixed().map(|(_, spec)| spec.era).max() else {
+            return Vec::new();
+        };
+        let cost = fixed()
+            .filter(|(_, spec)| spec.era == era)
+            .map(|(_, spec)| spec.cost)
+            .fold(f64::NEG_INFINITY, f64::max);
+        fixed()
+            .filter(|(_, spec)| spec.era == era && spec.cost >= cost)
+            .map(|(name, _)| *name)
+            .collect()
+    }
+
+    /// What is left of one technology: the host's quote, else the model's
+    /// price at this speed.
+    fn hidden_goal_remaining(g: &Game, pid: usize, tech: Name) -> f64 {
+        g.host_remaining_research_cost(pid, tech)
+            .unwrap_or_else(|| g.tech_cost(tech.as_str()))
+    }
+
+    /// The unknown technologies on the road to `target`, itself included.
+    /// `None` when the host has not shown every one of them.
+    fn hidden_goal_road(g: &Game, pid: usize, target: Name) -> Option<Vec<Name>> {
+        let known = &g.players[pid].techs;
+        let mut road = vec![target];
+        if let Some(ancestors) = g.rules.tech_ancestors.get(target.as_str()) {
+            road.extend(
+                ancestors
+                    .iter()
+                    .map(|ancestor| Name::new(ancestor))
+                    .filter(|ancestor| !known.contains(ancestor)),
+            );
+        }
+        road.iter()
+            .all(|tech| g.host_research_prerequisites_revealed(*tech))
+            .then_some(road)
+    }
+
+    /// See the module. `None` with the gene off, for any goal but the two
+    /// future technologies of the Science chain, once the goal is revealed,
+    /// on a board without the host's tree, or when nothing can be opened.
+    pub(super) fn hidden_goal_step(
+        &self,
+        g: &Game,
+        pid: usize,
+        goal: &str,
+    ) -> Option<HiddenGoalStep> {
+        if !self.hidden_goal_opens_the_future_tree
+            || !science_victory_drive::SCIENCE_DRIVE_CHAIN.contains(&goal)
+        {
+            return None;
+        }
+        let goal_name = Name::new(goal);
+        let spec = g.rules.techs.get(goal)?;
+        let known = &g.players[pid].techs;
+        if !spec.random_prereqs
+            || spec.repeatable
+            || known.contains(&goal_name)
+            || g.host_research_prerequisites_revealed(goal_name)
+        {
+            return None;
+        }
+        // The host shows every fixed technology from turn one. A board with
+        // none is a simulated game, whose drawn layout is the real one.
+        let host_tree = g.rules.techs.iter().any(|(name, spec)| {
+            !spec.random_prereqs && g.host_research_prerequisites_revealed(*name)
+        });
+        if !host_tree {
+            return None;
+        }
+        let open: Vec<Name> = g
+            .available_techs(pid)
+            .into_iter()
+            .filter(|tech| g.host_can_research(pid, *tech) == Some(true))
+            .collect();
+        if open.is_empty() {
+            return None;
+        }
+        let randomized = |tech: &Name| {
+            g.rules
+                .techs
+                .get(tech.as_str())
+                .is_some_and(|spec| spec.random_prereqs)
+        };
+        let mut second = Vec::new();
+        let mut first = Vec::new();
+        for (name, node) in g.rules.techs.iter() {
+            if !node.random_prereqs
+                || node.repeatable
+                || known.contains(name)
+                || !g.host_research_prerequisites_revealed(*name)
+            {
+                continue;
+            }
+            if node.requires.iter().any(randomized) {
+                second.push((*name, HiddenGoalOpening::SecondColumn));
+            } else {
+                first.push((*name, HiddenGoalOpening::FirstColumn));
+            }
+        }
+        first.extend(
+            Self::future_tree_gateways(g)
+                .into_iter()
+                .filter(|tech| !known.contains(tech))
+                .map(|tech| (tech, HiddenGoalOpening::Gateway)),
+        );
+        // The node behind both columns (no column cost of its own) is shown
+        // by a second-column node; a column node never is.
+        let tiers = if spec.random_costs.is_empty() {
+            vec![second, first]
+        } else {
+            vec![first]
+        };
+        let remaining = |tech: &Name| Self::hidden_goal_remaining(g, pid, *tech);
+        for tier in tiers {
+            let mut best: Option<(f64, HiddenGoalStep)> = None;
+            for (target, opening) in tier {
+                let Some(road) = Self::hidden_goal_road(g, pid, target) else {
+                    continue;
+                };
+                let Some(step) = road
+                    .iter()
+                    .copied()
+                    .filter(|tech| open.contains(tech))
+                    .min_by(|a, b| remaining(a).total_cmp(&remaining(b)).then(a.cmp(b)))
+                else {
+                    continue;
+                };
+                let cost: f64 = road.iter().map(remaining).sum();
+                if best.as_ref().is_none_or(|(seen, old)| {
+                    cost < *seen || (cost == *seen && target < old.target)
+                }) {
+                    best = Some((
+                        cost,
+                        HiddenGoalStep {
+                            step,
+                            target,
+                            opening,
+                            techs: road.len(),
+                        },
+                    ));
+                }
+            }
+            if let Some((_, step)) = best {
+                return Some(step);
+            }
+        }
+        None
+    }
+
+    /// The journal's reason for a `hidden_goal_step`.
+    pub(super) fn hidden_goal_reason(goal: &str, opening: &HiddenGoalStep) -> String {
+        let what = match opening.opening {
+            HiddenGoalOpening::SecondColumn => {
+                "a revealed future technology of the column it hangs off"
+            }
+            HiddenGoalOpening::FirstColumn => {
+                "a revealed future technology, which shows the column behind it"
+            }
+            HiddenGoalOpening::Gateway => {
+                "one of the last fixed technologies, which show the future tree"
+            }
+        };
+        format!(
+            "hidden-goal-opens-the-future-tree: {} is not on the visible tree yet; the cheapest road is to {}, {what}, {} technolog{} away",
+            plain(goal),
+            plain(opening.target.as_str()),
+            opening.techs,
+            if opening.techs == 1 { "y" } else { "ies" }
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests;
