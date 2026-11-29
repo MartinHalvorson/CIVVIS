@@ -6875,6 +6875,18 @@
   <div id="tip"></div>
 </div>
 <div id="side">
+  <script>
+    // The deck's type band (`responsiveTypeBand` in app.js: under 330px
+    // compact, from 370px roomy) decides its masthead's whole layout, and the
+    // fitter could first set it only after the page had painted once, so the
+    // masthead moved ~0.1 s into every first load (PR #6147). Set now, from
+    // the deck's own width, before anything in it is drawn.
+    (() => {
+      const side = document.getElementById("side");
+      const width = side.getBoundingClientRect().width;
+      if (width > 0) side.dataset.typeSize = width < 330 ? "compact" : width >= 370 ? "roomy" : "standard";
+    })();
+  </script>
   <div class="side-head">
     <div class="brand">
       <div class="brand-mark" aria-hidden="true">
@@ -6956,6 +6968,15 @@
           </div>
         </div>
       </nav>
+      <script>
+        // The list is shown the moment it is parsed, before the page's first
+        // paint, rather than at DOMContentLoaded (the head script, which stays
+        // as the fallback): shown then, it reflowed the masthead a third of a
+        // second in, the mark moving aside and the tagline and every section
+        // below dropping 80px, the largest layout shift left on civvis.ai's
+        // first load (PR #6147).
+        if (window.CIVVIS_PUBLISHED_SITE) document.getElementById("headlinks").hidden = false;
+      </script>
       <script data-home-folder>
       // Minigames/ on a touch screen, where nothing points at it: the first
       // tap drops its list down and a second opens the folder's first game,
