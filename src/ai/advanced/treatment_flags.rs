@@ -459,6 +459,9 @@ impl AdvancedAi {
         /// heading, follows the coast and sails for land once it was seen;
         /// see `advanced/maori_founds_from_the_sea.rs`.
         founding_voyage_3 => enable_founding_voyage_3, disable_founding_voyage_3;
+        /// Opt-in gene `futile-siege-stands-down`: a futile staging siege
+        /// leaves the board; see `advanced/futile_siege.rs`.
+        futile_siege_stands_down => enable_futile_siege_stands_down, disable_futile_siege_stands_down;
         // ---- append: g-k --------------------------------------------
         /// `gutted-rival-passes-the-edge`: a staged declaration by a Domination
         /// lane passes the peak edge against a target at 60% or less of its

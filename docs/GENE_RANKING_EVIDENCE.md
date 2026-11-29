@@ -194,6 +194,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `founding-voyage-2` | off (unmeasured) | Opt-in gene `founding-voyage-2`: a cityless seat's embarked Settler sails for land with its escort alongside; see `advanced/maori_founds_from_the_sea.rs`. | 1 \| 3 |
 | `founding-voyage-3` | off (unmeasured) | Opt-in gene `founding-voyage-3`: version two's voyage holds one heading, follows the coast and sails for land once it was seen; see `advanced/maori_founds_from_the_sea.rs`. | 1 \| 3 |
 | `fresh-war-holds-the-home` | off (unmeasured) | Opt-in gene `fresh-war-holds-the-home`: a war declared on us at parity keeps the Settlers off the declarer's ground and buys one shooter; see `advanced/fresh_war_holds_the_home.rs`. | 1 \| 1 |
+| `futile-siege-stands-down` | off (unmeasured) | Opt-in gene `futile-siege-stands-down`: a futile staging siege leaves the board; see `advanced/futile_siege.rs`. | 1 \| 1 |
 | `lane-once-taken-holds` | off (unmeasured) | Opt-in gene `lane-once-taken-holds`; see `advanced/lane_once_taken_holds.rs`. | 1 \| 1 |
 | `opening-defense-spares-the-holy-site` | off (unmeasured) | `BasicAi::opening_defense_spares_the_holy_site`; opt-in gene `opening-defense-spares-the-holy-site`. | 1 \| 1 |
 | `opening-escort-stays-with-the-settler` | off (unmeasured) | Opt-in gene `opening-escort-stays-with-the-settler`: a cityless seat's soldier nearest its first Settler stays on or beside it, then a lone soldier holds the one city; see `advanced/opening_escort_stays_with_the_settler.rs`. | 1 \| 1 |

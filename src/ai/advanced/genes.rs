@@ -6156,6 +6156,12 @@ pub const GENES: &[Gene] = &[
     // either is in sight, and keeps version two's escort. Opt-in; see
     // `advanced/maori_founds_from_the_sea.rs`.
     Gene { tag: "founding-voyage-3", field: "founding_voyage_3", kind: Kind::OptIn, enable: AdvancedAi::enable_founding_voyage_3, disable: AdvancedAi::disable_founding_voyage_3 },
+    // Benchmark Lv 8 11-28 (three rival-victory games): Siege Munich, Buda
+    // and Lingapura staged 8-55 turns with the walls untouched against an
+    // owner at 4-8x our power. A siege staging ten turns with nothing taken
+    // off the city against an owner at 2x our power or more stands down for
+    // twenty. Opt-in; see `advanced/futile_siege.rs`.
+    Gene { tag: "futile-siege-stands-down", field: "futile_siege_stands_down", kind: Kind::OptIn, enable: AdvancedAi::enable_futile_siege_stands_down, disable: AdvancedAi::disable_futile_siege_stands_down },
     // ---- append: g-k ------------------------------------------------
     // `gutted-rival-passes-the-edge`: a Domination lane's staged declaration
     // passes the peak edge against a target at 60% or less of its 30-turn
