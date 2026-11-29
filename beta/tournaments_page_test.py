@@ -558,19 +558,31 @@ class TournamentsPage(unittest.TestCase):
             '        <div class="site-menu">\n',
             PAGE,
         )
+        # After Charts/: CIVVIS, AI Debugger ("change civvis ai debugger to
+        # AI Debugger", 2026-11-28) and Civ 6, and last the folder of the
+        # three games, which stood between Charts/ and CIVVIS until then
+        # (operator 2026-11-28: "move our minigames into a new folder:
+        # minigames/ that can sit below civ 6 in the list. the order in the
+        # minigames should be edge ..., doc...., moneyball...").
         self.assertIn(
             '      </div>\n'
-            '      <a class="site-link" href="../moneyball" '
-            'title="Only the numbers: pick a player strategy by its stats, ten turns at a time, and try to play the best game.">CIVVIS: Moneyball</a>\n'
-            '      <a class="site-link" href="../doctor-strange" '
-            'title="One world, two timelines: the same game played two ways, side by side, on a timeline that branches.">Doctor Strange\'s CIVVIS</a>\n'
-            '      <a class="site-link" href="../edge-of-tomorrow" '
-            'title="You play one civilization, with a jump back: the world returns to the turn you woke on, as it stood.">CIVVIS: Edge of Tomorrow</a>\n'
             '      <a class="site-link" href="../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>\n'
             '      <a class="site-link" href="../debugger" '
-            'title="You play one civilization. CIVVIS AI agents play the rest.">CIVVIS AI Debugger</a>\n'
+            'title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>\n'
             '      <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" '
             'target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>\n'
+            '      <div class="site-folder game-folder">\n'
+            '        <a class="site-link" href="../edge-of-tomorrow" '
+            'title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Minigames/</a>\n'
+            '        <div class="site-menu">\n'
+            '          <a class="site-link sub-link" href="../edge-of-tomorrow" '
+            'title="You play one civilization, with a jump back: the world returns to the turn you woke on, as it stood.">CIVVIS: Edge of Tomorrow</a>\n'
+            '          <a class="site-link sub-link" href="../doctor-strange" '
+            'title="One world, two timelines: the same game played two ways, side by side, on a timeline that branches.">Doctor Strange\'s CIVVIS</a>\n'
+            '          <a class="site-link sub-link" href="../moneyball" '
+            'title="Only the numbers: pick a player strategy by its stats, ten turns at a time, and try to play the best game.">CIVVIS: Moneyball</a>\n'
+            '        </div>\n'
+            '      </div>\n'
             "    </nav>",
             PAGE,
         )
@@ -591,25 +603,35 @@ class TournamentsPage(unittest.TestCase):
         # The home page and the viewer name it second, before Charts/ (since
         # 2026-11-28; Charts joined between Home and this page on 2026-11-21
         # as Research, its own test is `research_page_test.py`), each in its
-        # own markup, CIVVIS: Moneyball right below Charts/ (2026-11-28:
-        # "please place moneyball right below charts"), and CIVVIS just
-        # above AI Debugger.
+        # own markup, then CIVVIS just above AI Debugger, Civ 6, and the
+        # folder of the three games last (2026-11-28: "move our minigames
+        # into a new folder: minigames/ that can sit below civ 6 in the
+        # list"; CIVVIS: Moneyball stood right below Charts/ earlier that
+        # day, and the other two after it).
         for page, pattern in (
             (LANDING, r'aria-current="page">Home</a>\s*<a class="site-link" href="\.\./tournaments/"[^>]*>Tournaments</a>'
                       r'\s*<div class="site-folder">\s*<a class="site-link" href="\.\./charts/ai-insights/"[^>]*>Charts/</a>'
-                      r'[\s\S]*?</div>\s*</div>\s*<a class="site-link" href="\.\./moneyball"[^>]*>CIVVIS: Moneyball</a>'
-                      r'\s*<a class="site-link" href="\.\./doctor-strange"[^>]*>[^<]*</a>'
-                      r'[\s\S]*?>CIVVIS: Edge of Tomorrow</a>'
-                      r'\s*<a class="site-link" href="\.\./"[^>]*>CIVVIS</a>'
-                      r'\s*<a class="site-link" href="\.\./debugger"'),
+                      r'[\s\S]*?</div>\s*</div>\s*<a class="site-link" href="\.\./"[^>]*>CIVVIS</a>'
+                      r'\s*<a class="site-link" href="\.\./debugger"[^>]*>AI Debugger</a>'
+                      r'\s*<a class="site-link" href="https://store\.steampowered\.com/[^>]*>Civ 6</a>'
+                      r'\s*<div class="site-folder game-folder">\s*<a class="site-link" href="\.\./edge-of-tomorrow"[^>]*>Minigames/</a>'
+                      r'\s*<div class="site-menu">\s*<a class="site-link sub-link" href="\.\./edge-of-tomorrow"[^>]*>CIVVIS: Edge of Tomorrow</a>'
+                      r'\s*<a class="site-link sub-link" href="\.\./doctor-strange"[^>]*>[^<]*</a>'
+                      r'\s*<a class="site-link sub-link" href="\.\./moneyball"[^>]*>CIVVIS: Moneyball</a>'
+                      r'\s*</div>\s*</div>\s*</nav>'),
             (VIEWER, r'id="homelink" href="/home" target="_top">Home</a>\s*'
                      r'<a class="home-link" id="tourlink" href="/tournaments" target="_top">Tournaments</a>\s*'
                      r'<a class="home-link" id="chartslink" href="/charts/ai-insights" target="_top">Charts/</a>\s*'
-                     r'<a class="home-link" id="moneyballlink" href="moneyball" target="_top">[^<]*</a>\s*'
-                     r'<a class="home-link" id="strangelink" href="doctor-strange" target="_top">[^<]*</a>\s*'
-                     r'<a class="home-link" id="tomorrowlink" href="edge-of-tomorrow" target="_top">[^<]*</a>\s*'
                      r'<a class="home-link" id="watchlink" href="\./" target="_top">CIVVIS</a>\s*'
-                     r'<a class="home-link" id="playlink" href="debugger"'),
+                     r'<a class="home-link" id="playlink" href="debugger" target="_top">AI Debugger</a>\s*'
+                     r'<a class="home-link" id="civ6link" [^>]*>Civ 6</a>\s*'
+                     r'<div class="home-folder" id="gamesfolder">\s*'
+                     r'<a class="home-link" id="gameslink" href="edge-of-tomorrow" target="_top"[^>]*>Minigames/</a>\s*'
+                     r'<div class="home-menu">\s*'
+                     r'<a class="home-link" id="tomorrowlink" href="edge-of-tomorrow" target="_top">[^<]*</a>\s*'
+                     r'<a class="home-link" id="strangelink" href="doctor-strange" target="_top">[^<]*</a>\s*'
+                     r'<a class="home-link" id="moneyballlink" href="moneyball" target="_top">[^<]*</a>\s*'
+                     r'</div>\s*</div>\s*</nav>'),
         ):
             self.assertRegex(page, pattern)
         for page in (PAGE, LANDING, VIEWER):

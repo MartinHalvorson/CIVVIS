@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The site list is one row across the top of every page, and Charts/ drops
-its pages down.
+"""The site list is one row across the top of every page, and its folders,
+Charts/ and Minigames/, drop their pages down.
 
 Operator, 2026-11-24: "try putting the vertical menu from home... civ across
 the top instad. charts/ can drop down folder style and the user can pick the
@@ -13,6 +13,15 @@ in it Charts/ is a folder: its own link still opens the folder's first page,
 and a list of all its pages, the same on every page, drops down from it when
 it is pointed at, tabbed to or, on a touch screen, tapped. The page on screen
 is ringed in white, and on a page of Charts/ so is the folder.
+
+Operator, 2026-11-28: "move our minigames into a new folder: minigames/ that
+can sit below civ 6 in the list. the order in the minigames should be edge
+..., doc...., moneyball...". So the row ends in a second folder, Minigames/,
+after Civ 6: the three games played on the simulator, which until then stood
+in the row between Charts/ and CIVVIS, drop down from it in that order, and
+its own link opens the first of them. They keep the addresses they had. A
+list that would drop past the right edge of the page, as the last name's
+would at some widths, is moved left until it is on the page.
 
 The simulator keeps its list behind a button in a column: the map has the
 top of the screen. (So does Wizard Chess's page, which is set aside since
@@ -47,6 +56,14 @@ CHARTS = [
     ("civvis-performance", "CIVVIS Performance"),
     ("unreviewed-gen-ai-charts", "Unreviewed Gen AI Charts"),
     ("project-chronology", "Project Chronology"),
+]
+#: Minigames/'s games, in the order its list gives them, by address
+#: (operator, 2026-11-28: "the order in the minigames should be edge ...,
+#: doc...., moneyball...").
+GAMES = [
+    ("edge-of-tomorrow", "CIVVIS: Edge of Tomorrow"),
+    ("doctor-strange", "Doctor Strange's CIVVIS"),
+    ("moneyball", "CIVVIS: Moneyball"),
 ]
 LINK = re.compile(r'<a class="(site-link(?: sub-link)?)" href="([^"]*)"([^>]*)>([^<]+)</a>')
 
@@ -92,7 +109,9 @@ class Row(unittest.TestCase):
             here = address(page)
             nav = page[page.index('<nav class="site-nav"'):page.index("</nav>")]
             with self.subTest(page=source):
+                # Two folders: Charts/, and Minigames/ at the end of the row.
                 self.assertEqual(nav.count('<div class="site-folder">'), 1)
+                self.assertEqual(nav.count('<div class="site-folder'), 2)
                 folder = nav[nav.index('<div class="site-folder">'):]
                 top = LINK.search(folder)
                 self.assertEqual((top.group(1), top.group(4)), ("site-link", "Charts/"))
@@ -112,8 +131,42 @@ class Row(unittest.TestCase):
                         self.assertEqual(href, f"../charts/{slug}/")
                 # Charts/ itself opens the folder's first page.
                 self.assertEqual(top.group(2), listed[0][1])
-                # Nothing but the folder's pages is set in as a sub-link.
-                self.assertEqual(nav.count("sub-link"), len(CHARTS))
+                # Nothing but the two folders' pages is set in as a sub-link.
+                self.assertEqual(nav.count("sub-link"), len(CHARTS) + len(GAMES))
+
+    def test_minigames_ends_the_row_and_drops_the_three_games_down(self):
+        for source, page in headed().items():
+            here = address(page)
+            # Every game is the viewer at the lane's own level: one up from
+            # Home and Tournaments, two from a page of Charts/.
+            up = "../../" if here.startswith("charts/") else "../"
+            nav = page[page.index('<nav class="site-nav"'):page.index("</nav>")]
+            with self.subTest(page=source):
+                self.assertEqual(nav.count('<div class="site-folder game-folder">'), 1)
+                before, folder = nav.split('<div class="site-folder game-folder">')
+                # It stands after Civ 6, and nothing stands after it.
+                self.assertEqual(LINK.findall(before)[-1][3], "Civ 6")
+                self.assertRegex(folder, r'^\s*<a class="site-link" [^>]*>Minigames/</a>\s*<div class="site-menu">'
+                                         r'(\s*<a class="site-link sub-link" [^>]*>[^<]+</a>){3}\s*</div>\s*</div>\s*$')
+                top, *listed = LINK.findall(folder)
+                self.assertEqual((top[0], top[3]), ("site-link", "Minigames/"))
+                self.assertEqual([(cls, href, name) for cls, href, _, name in listed],
+                                 [("site-link sub-link", up + slug, name) for slug, name in GAMES])
+                # Minigames/ itself opens the folder's first game, as
+                # Charts/ opens its first page.
+                self.assertEqual(top[1], listed[0][1])
+                # No game is ever the page on screen here.
+                self.assertNotIn("aria-current", folder)
+                # The folder does not wear the colours of the game it opens:
+                # its own rule, the simulator's black, follows the games'
+                # rules, which weigh the same, and comes before the ring.
+                own = ("  .game-folder > .site-link { background: #050607; color: #c9cecb; box-shadow: inset 0 0 0 1px #30363a; }\n"
+                       "  .game-folder > .site-link:hover, .game-folder > .site-link:focus-visible "
+                       "{ background: #181c1f; color: #fff; box-shadow: inset 0 0 0 1px #30363a; }\n")
+                self.assertEqual(page.count(own), 1)
+                for slug, _ in GAMES:
+                    self.assertLess(page.index(f'  .site-link[href$="/{slug}"]:focus-visible {{'), page.index(own))
+                self.assertLess(page.index(own), page.index('  .site-link[aria-current="page"],'))
 
     def test_the_list_opens_by_pointer_keyboard_and_touch(self):
         for source, page in headed().items():
@@ -133,8 +186,18 @@ class Row(unittest.TestCase):
                 script = page[page.index("<script data-site-folder>"):]
                 script = script[:script.index("</script>")]
                 self.assertIn('matchMedia("(hover: hover)").matches', script)
-                self.assertIn('event.preventDefault();\n        folder.classList.add("is-open");', script)
+                # Every folder of the row is wired, not the first alone.
+                self.assertIn('for (const folder of document.querySelectorAll(".site-folder")) {', script)
+                self.assertNotIn('document.querySelector(".site-folder")', script)
+                self.assertIn('event.preventDefault();\n          folder.classList.add("is-open");\n          fit();', script)
                 self.assertIn('if (!folder.contains(event.target)) folder.classList.remove("is-open");', script)
+                # A list that would drop past the right edge is moved left
+                # onto the page, when it is pointed at, tabbed to or tapped
+                # open, and never further than the page's own left edge.
+                self.assertIn('const past = menu.getBoundingClientRect().right - (document.documentElement.clientWidth - 8);', script)
+                self.assertIn('if (past > 0) menu.style.left = `${-Math.ceil(Math.min(past, Math.max(room, 0)))}px`;', script)
+                self.assertIn('folder.addEventListener("pointerenter", fit);', script)
+                self.assertIn('folder.addEventListener("focusin", fit);', script)
                 self.assertEqual(page.count("<script data-site-folder>"), 1)
                 self.assertLess(page.index("</nav>"), page.index("<script data-site-folder>"))
 
