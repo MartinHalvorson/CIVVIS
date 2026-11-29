@@ -832,6 +832,10 @@ impl AdvancedAi {
         /// takes Writing once it knows two techs; see
         /// `advanced/science_seat_writes_first.rs`.
         science_seat_writes_first => enable_science_seat_writes_first, disable_science_seat_writes_first;
+        /// Opt-in gene `stalled-expansion-hands-over-the-lane`: an assigned
+        /// lane whose settling has stalled leaves Expansion for its lane; see
+        /// `advanced/stalled_expansion_hands_over_the_lane.rs`.
+        stalled_expansion_hands_over_the_lane => enable_stalled_expansion_hands_over_the_lane, disable_stalled_expansion_hands_over_the_lane;
         /// Opt-in gene `science-road-earns-its-eurekas`: a Science seat's road
         /// to Rocketry waits for visibly coming Eurekas, and its civics take a
         /// road technology's Eureka civic first; see
