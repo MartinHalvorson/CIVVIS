@@ -52,9 +52,11 @@
 //!   turn's board decides again. The price is not read: a quoted price is
 //!   not always what the host takes (`selfplay-duel-20261127T0808Z` p1 turn
 //!   75: a Monument quoted 120 Gold, and the treasury fell 95). Faith
-//!   purchases (`purchase_faith`) are left alone: a Faith purchase of a
-//!   building the city already has leaves the stockpile as it was, so an
-//!   unchanged stockpile does not say the board predates a purchase.
+//!   purchases (`purchase_faith`) are left alone: one can cost nothing (a
+//!   Mosque quoted and bought for 0 Faith, `selfplay-duel-20261127T0654Z` p1
+//!   turns 97 and 102, each followed in a later frame by a Builder bought for
+//!   Faith that took), so an unchanged stockpile does not say the board
+//!   predates a purchase.
 //! - FOUND_CITY: dropped when an earlier frame of the turn sent one for the
 //!   same Settler on the same site (`attack_once_a_turn`'s memory, a second
 //!   one for this verb; `found_sent_this_turn=`). Another site or another
