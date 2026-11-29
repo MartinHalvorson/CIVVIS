@@ -75,7 +75,8 @@ def state(turn, *, science, rival_science, techs, rival_techs, boosted=(), civic
 def write_game_segment(runs: Path, tag: str, *, finished: str, last_turn: int,
                        events: list[dict], won: bool = False, abandoned: bool = False,
                        cities_at_60=None, combat=None, screen=None, forced=None,
-                       withheld=None, difficulty="DIFFICULTY_EMPEROR") -> None:
+                       withheld=None, lane_forced=None,
+                       difficulty="DIFFICULTY_EMPEROR") -> None:
     run = runs / tag
     run.mkdir(parents=True)
     body = {
@@ -92,6 +93,8 @@ def write_game_segment(runs: Path, tag: str, *, finished: str, last_turn: int,
     }
     if screen is not None:
         body["screen_gene"], body["screen_arm"] = screen
+    if lane_forced is not None:
+        body["lane_forced"] = lane_forced
     (run / "summary.json").write_text(json.dumps(body))
     (run / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
 
@@ -157,6 +160,37 @@ class GamesNotRows(unittest.TestCase):
                            events=[state(205, science=1, rival_science=2, techs=1,
                                          rival_techs=2)])
         return runs
+
+    def test_a_gene_the_lane_file_armed_is_an_armed_game(self):
+        """`deploy/lane-force-on/<lane>.txt` adds tags on top of the host's
+        list and the summary records them as `lane_forced`, beside an
+        unchanged `forced`. Such a game played the gene."""
+        with TemporaryDirectory() as tmp:
+            runs = Path(tmp) / "runs"
+            board = [state(150, science=100, rival_science=200, techs=30, rival_techs=50)]
+            # The stem carries the lists; its continuation, as a resumed run
+            # that wrote none, must not blank them.
+            write_game_segment(runs, "civvis-e", finished="2026-09-02T10:00:00Z",
+                               last_turn=150, forced=["raid-pillage-prizes"],
+                               lane_forced=["campus-through-expansion"],
+                               withheld=["come-ashore"], events=board)
+            write_game_segment(runs, "civvis-e-cont1", finished="2026-09-02T11:00:00Z",
+                               last_turn=180, events=board)
+            # A host that predates the lane file writes no such field.
+            write_game_segment(runs, "civvis-f", finished="2026-09-02T12:00:00Z",
+                               last_turn=150, forced=["raid-pillage-prizes"], events=board)
+            rows = {g["tag"]: g for g in live_ledger.games(runs)}
+            arm = live_ledger.arm_of
+            self.assertEqual(rows["civvis-e"]["lane_forced"], ["campus-through-expansion"])
+            self.assertEqual(rows["civvis-e"]["forced"], ["raid-pillage-prizes"])
+            self.assertEqual(arm(rows["civvis-e"], "campus-through-expansion"), "on")
+            self.assertEqual(arm(rows["civvis-e"], "raid-pillage-prizes"), "on")
+            self.assertEqual(arm(rows["civvis-e"], "come-ashore"), "off")
+            self.assertIsNone(arm(rows["civvis-e"], "live-move-refusal-break"))
+            self.assertIsNone(rows["civvis-f"]["lane_forced"])
+            self.assertIsNone(arm(rows["civvis-f"], "campus-through-expansion"))
+            report = live_ledger.screen(list(rows.values()), "campus-through-expansion")
+            self.assertEqual((report["on"], report["off"], report["unassigned"]), (1, 0, 1))
 
     def test_segments_join_into_one_game_and_every_kpi_reads_off_it(self):
         with TemporaryDirectory() as tmp:

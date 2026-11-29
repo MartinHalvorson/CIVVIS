@@ -104,6 +104,18 @@ FORCED_ENV=${CIVVIS_WITH:-}
 # carries a repo list, point `CIVVIS_WITH_FILE` at an empty file (`/dev/null`
 # does): an empty local override no longer means "none", it means "no
 # override".
+#
+# Whichever list wins here, a seat whose ASSIGNED lane has a file in the
+# played tree's `deploy/lane-force-on/` (`science.txt` for `--victory
+# science`) plays that file's genes ON TOP of it: `civ6_play.py` adds them
+# per game (`apply_lane_force`, `tools/lane_force.py`), never replacing this
+# list, and records them apart as the summary's `lane_forced`. A tag this
+# batch's `CIVVIS_WITHOUT` names is not added, and a tag the decider refuses
+# is dropped with a line in the play log, never the batch. To turn lane files
+# off on this host without a code change: `CIVVIS_LANE_FORCE=0` in this
+# process's environment, or the line `CIVVIS_LANE_FORCE=0` in the host policy
+# file (`~/.civvis-verification-policy`, re-read at every game, so no
+# restart is needed).
 FORCE_FILE_ENV=${CIVVIS_WITH_FILE:-}
 LOCAL_FORCE_FILE=$HOME/.civvis-live-force-on
 REPO_FORCE_FILE_REL=deploy/live-force-on.txt
