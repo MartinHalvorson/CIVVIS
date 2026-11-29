@@ -5518,6 +5518,14 @@ pub const GENES: &[Gene] = &[
     // turn's second frame cannot change those answers. The live bridge sends
     // each ask once a turn. Opt-in; see `src/bin/civvis_orders/asks_once_a_turn.rs`.
     Gene { tag: "asks-go-once-a-turn", field: "asks_go_once_a_turn", kind: Kind::OptIn, enable: AdvancedAi::enable_asks_go_once_a_turn, disable: AdvancedAi::disable_asks_go_once_a_turn },
+    // Hotseat records 2026-11-28 (every CIVVIS seat-game): 224 of 390 melee
+    // ATTACKs were sent again in the turn's later frames, read before the
+    // first request's fight had resolved; no re-send produced a fight, 132 of
+    // 164 failed ATTACK verdicts were re-sends, and 187 of 787 strike frames
+    // opened only because of one. The live bridge sends a unit's ATTACK at a
+    // plot once a turn (a unit with a second attack excepted). Opt-in; see
+    // `src/bin/civvis_orders/attack_once_a_turn.rs`.
+    Gene { tag: "attack-goes-once-a-turn", field: "attack_goes_once_a_turn", kind: Kind::OptIn, enable: AdvancedAi::enable_attack_goes_once_a_turn, disable: AdvancedAi::disable_attack_goes_once_a_turn },
     // ---- append: c-d ------------------------------------------------
     // `culture-and-religion-build-the-statue`: a Culture or Religious seat
     // claims the Statue of Liberty (and its Harbor) from turn 120 and holds it

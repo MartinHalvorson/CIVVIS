@@ -68,6 +68,9 @@ mod air_assault_continuation;
 /// `asks-go-once-a-turn`: a diplomatic ask, deal or Trader route once a turn.
 #[path = "civvis_orders/asks_once_a_turn.rs"]
 mod asks_once_a_turn;
+/// `attack-goes-once-a-turn`: a unit's ATTACK at one plot once a turn.
+#[path = "civvis_orders/attack_once_a_turn.rs"]
+mod attack_once_a_turn;
 #[path = "civvis_orders/campus_above_sea.rs"]
 mod campus_above_sea;
 #[path = "civvis_orders/citizen_growth.rs"]
@@ -6849,6 +6852,31 @@ fn decide(
                 "fortify_after_move_dropped={} [{}]",
                 units.len(),
                 units.join(", ")
+            ));
+        }
+    }
+    // `attack-goes-once-a-turn`: an ATTACK an earlier frame of this host turn
+    // sent for the same unit at the same plot is not sent again (no re-sent
+    // ATTACK fought in tonight's hotseat records, and each re-send opened
+    // another strike frame). Last of all, after every writer and filter, so
+    // the memory holds what the reply carries. Nothing is read or kept with
+    // the gene off. See `attack_once_a_turn`.
+    if ai.attack_goes_once_a_turn_enabled() {
+        let repeated =
+            host_move_refusals
+                .attacks
+                .keep_once(&mut orders, state.turn, state.frame, |unit| {
+                    state
+                        .units
+                        .iter()
+                        .find(|own| own.id == unit)
+                        .and_then(|own| own.attacks_remaining)
+                });
+        if !repeated.is_empty() {
+            note_bits.push(format!(
+                "attack_sent_this_turn={} [{}]",
+                repeated.len(),
+                repeated.join("; ")
             ));
         }
     }

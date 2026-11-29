@@ -159,6 +159,10 @@ impl AdvancedAi {
         /// flip, not by the Loyalty level; see
         /// `BasicAi::spared_governor_runway_turns`.
         base.pingala_runway_reads_the_rate => enable_pingala_runway_reads_the_rate, disable_pingala_runway_reads_the_rate;
+        /// Opt-in gene `attack-goes-once-a-turn`: a melee ATTACK goes to the
+        /// host once a turn for one unit at one plot, not once a frame; see
+        /// `advanced/attack_goes_once_a_turn.rs`.
+        attack_goes_once_a_turn => enable_attack_goes_once_a_turn, disable_attack_goes_once_a_turn;
         // ---- append: c-d --------------------------------------------
         /// Opt-in gene `culture-and-religion-build-the-statue`; see
         /// `advanced/diplo_wonder_claim.rs`.

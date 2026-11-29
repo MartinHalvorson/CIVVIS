@@ -30,6 +30,8 @@ mod adopted_faith_sanctuary;
 /// `asks-go-once-a-turn`: see `advanced/asks_go_once_a_turn.rs`.
 mod asks_go_once_a_turn;
 mod assessment;
+/// `attack-goes-once-a-turn`: see `advanced/attack_goes_once_a_turn.rs`.
+mod attack_goes_once_a_turn;
 mod builder_operation_refusals;
 /// Builders: job ranking, improvement values, the Builder and special-improver
 /// steps. See `advanced/builders.rs`.
@@ -5701,6 +5703,11 @@ pub struct AdvancedAi {
     /// turn, however many frames the turn has. See
     /// `advanced/asks_go_once_a_turn.rs`. Off by default.
     asks_go_once_a_turn: bool,
+    /// `attack-goes-once-a-turn`: the live bridge does not send a melee
+    /// ATTACK again, for the same unit at the same plot, in a later frame of
+    /// the host turn that sent it. See `advanced/attack_goes_once_a_turn.rs`.
+    /// Off by default.
+    attack_goes_once_a_turn: bool,
     // ---- append: c-d ------------------------------------------------
     /// `culture-and-religion-build-the-statue`: a Culture or Religious seat
     /// claims the Statue of Liberty from turn 120 (its Harbor too) and, with

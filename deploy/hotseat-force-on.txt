@@ -64,3 +64,8 @@ opening-escort-stays-with-the-settler
 # channel drops a FORTIFY for a unit that moved this turn; it fortifies standing still on a
 # later turn (#6092).
 fortify-waits-a-turn
+# A melee ATTACK was sent again in the turn's later frames 409 times tonight, read before the
+# first request's fight had resolved; no re-send produced a fight, 132 of 164 failed ATTACK
+# verdicts were re-sends, and 187 of 787 strike frames opened only because of one, frames the
+# person waits through. The order channel sends a unit's ATTACK at a plot once a turn (#6119).
+attack-goes-once-a-turn
