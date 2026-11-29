@@ -37,6 +37,8 @@ mod builders;
 mod counterfaith_condemnation;
 mod counterfaith_source;
 mod defensive_apostle;
+/// `fortify-waits-a-turn`: see `advanced/fortify_waits_a_turn.rs`.
+mod fortify_waits_a_turn;
 
 /// The diplomatic turn: deals, alliances, war openings, the World Congress,
 /// envoys and spies. See `advanced/diplomacy.rs`.
@@ -7149,6 +7151,18 @@ pub struct AdvancedAi {
     /// `camp-stall-goes-home`: each camp's contact and struck turns and the
     /// turn its closed row reopens. Empty with the gene off.
     camp_stalls: BTreeMap<Pos, camp_stall_goes_home::CampStall>,
+    /// `capital-founds-before-it-flees`: a seat with no city founds where its
+    /// Settler stands rather than retreat, detour or walk far. See
+    /// `advanced/capital_founds_before_it_flees.rs`. Off by default.
+    capital_founds_before_it_flees: bool,
+    /// `capital-founds-before-it-flees`: the turn this seat first stepped a
+    /// Settler while it held no city; cleared once it holds one. Empire
+    /// memory, so a rebuilt board's new unit ids do not restart it.
+    capital_founds_clock: Option<u32>,
+    /// `culture-core-ends-expansion`: an assigned Culture lane leaves the
+    /// Expansion half once it holds its core of cities. See
+    /// `advanced/culture_core_ends_expansion.rs`. Off by default.
+    culture_core_ends_expansion: bool,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
@@ -8042,6 +8056,18 @@ pub struct AdvancedAi {
     /// beside the Settler sails with it. See
     /// `advanced/maori_founds_from_the_sea.rs`. Off by default.
     founding_voyage_2: bool,
+    /// `fortify-waits-a-turn`: the order channel sends no FORTIFY for a unit
+    /// that moved this turn. See `advanced/fortify_waits_a_turn.rs`. Off by
+    /// default.
+    fortify_waits_a_turn: bool,
+    /// `founding-voyage-3`: version two's voyage, holding one heading until
+    /// land or coast is in sight and sailing for land once it was ever seen.
+    /// See `advanced/maori_founds_from_the_sea.rs`. Off by default.
+    founding_voyage_3: bool,
+    /// `founding-voyage-3`: the line this cityless seat's voyage sails, kept
+    /// across frames and turns and cleared once the seat holds a city. Empire
+    /// memory, so a rebuilt board's new unit ids do not turn it.
+    founding_voyage_heading: Cell<Option<maori_founds_from_the_sea::VoyageLine>>,
     // ---- append: g-k ------------------------------------------------
     /// `guru-walks-to-the-wounded`: a Guru with nothing to heal this turn
     /// walks to the wounded of its faith instead of at the nearest rival. See
@@ -8417,6 +8443,14 @@ pub struct AdvancedAi {
     /// `advanced/guns_keep_the_oil.rs`. Opt-in.
     guns_keep_the_oil: bool,
     // ---- append: l-o ------------------------------------------------
+    /// `lane-once-taken-holds`: an assigned lane that has once followed its
+    /// lane does not hand the plan back to Expansion when the city target
+    /// rises or a new site opens. See `advanced/lane_once_taken_holds.rs`.
+    /// Off by default.
+    lane_once_taken_holds: bool,
+    /// `lane-once-taken-holds`: the assigned lane `assess` last followed.
+    /// See `advanced/lane_once_taken_holds.rs`.
+    lane_taken: std::cell::Cell<Option<VictoryTarget>>,
     /// Ask the host for a cash price for a native land upgrade material bill.
     /// Opt-in; see `advanced/army_upgrade_materials.rs`.
     land_army_asks_the_host_price: bool,
@@ -9145,6 +9179,16 @@ pub struct AdvancedAi {
     /// a deal another seat proposed to it by its own price: accept, counter
     /// or reject. See `advanced/own_price_answers_the_deal.rs`. Off by default.
     own_price_answers_the_deal: bool,
+    /// `own-price-proposes-the-deal`: a CIVVIS seat at a hotseat table proposes
+    /// the one deal a turn it gains most from by its own price, and asks a
+    /// human seat no session it cannot answer. See
+    /// `advanced/own_price_proposes_the_deal.rs`. Off by default.
+    own_price_proposes_the_deal: bool,
+    /// `opening-escort-stays-with-the-settler`: while the seat holds no city
+    /// its soldier nearest the first Settler stays on or beside it, and a
+    /// lone soldier then holds the one city. See
+    /// `advanced/opening_escort_stays_with_the_settler.rs`. Off by default.
+    opening_escort_stays_with_the_settler: bool,
     // ---- append: p-r ------------------------------------------------
     /// `racer-seat-statue-civic-first`: Civil Engineering as the civic goal of
     /// a Science, Culture or Religious seat that reaches for the Statue of
@@ -11900,6 +11944,8 @@ mod faithless_seat_holds_its_faith_strikes;
 mod own_flip_faith_war;
 /// `own-price-answers-the-deal`: see `advanced/own_price_answers_the_deal.rs`.
 mod own_price_answers_the_deal;
+/// `own-price-proposes-the-deal`: see `advanced/own_price_proposes_the_deal.rs`.
+mod own_price_proposes_the_deal;
 
 /// `open-capital-declares-at-twice`: see
 /// `advanced/open_capital_declares_at_twice.rs`.
@@ -11985,6 +12031,8 @@ mod culture_aesthetics;
 /// `culture-banks-for-the-bands`: see `advanced/culture_band_bank.rs`.
 mod culture_band_bank;
 mod culture_commerce_floor;
+/// `culture-core-ends-expansion`: see `advanced/culture_core_ends_expansion.rs`.
+mod culture_core_ends_expansion;
 /// `culture-seat-drama-first`: see `advanced/culture_drama_first.rs`.
 mod culture_drama_first;
 /// `culture-faith-patronizes-the-creators`: see
@@ -12187,6 +12235,8 @@ mod first_capital_defense;
 /// An assigned lane's first-half production dispatch. Opt-in gene
 /// `lane-delegates-production`; see `advanced/lane_delegates_production.rs`.
 mod lane_delegates_production;
+/// `lane-once-taken-holds`: see `advanced/lane_once_taken_holds.rs`.
+mod lane_once_taken_holds;
 /// A Military Alliance with the empire fighting our enemy or the neighbour
 /// at our border. Opt-in gene `military-alliance-shield`; see
 /// `advanced/military_alliance_shield.rs`.
@@ -12480,6 +12530,10 @@ mod production_compounding;
 /// move before the capital is founded. One opt-in gene; see
 /// `advanced/opening_settlement.rs`.
 mod opening_settlement;
+
+/// `opening-escort-stays-with-the-settler`: see
+/// `advanced/opening_escort_stays_with_the_settler.rs`.
+mod opening_escort_stays_with_the_settler;
 
 /// Four opt-in genes that play the city-state quests the engine has been
 /// paying an Envoy for since #430 and no controller has ever read:
@@ -12822,6 +12876,9 @@ pub use gene_ledger::{
 mod camp_buyout;
 /// `camp-stall-goes-home`: see `advanced/camp_stall_goes_home.rs`.
 mod camp_stall_goes_home;
+/// `capital-founds-before-it-flees`: see
+/// `advanced/capital_founds_before_it_flees.rs`.
+mod capital_founds_before_it_flees;
 
 /// `camps-close-the-age`: ClearCamp rows close a first-era Age gap. One
 /// opt-in gene; see `advanced/camps_close_the_age.rs`.
@@ -13637,6 +13694,7 @@ impl AdvancedAi {
             outmatched_war_prices_the_army: false,
             opening_ranged_support: false,
             own_price_answers_the_deal: false,
+            own_price_proposes_the_deal: false,
             // ---- append: p-r ----------------------------------------
             racer_seat_statue_civic_first: false,
             parity_upgrades_before_it_buys_2: false,

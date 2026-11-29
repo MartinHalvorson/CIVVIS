@@ -154,6 +154,11 @@ impl AdvancedAi {
         /// Trader route goes to the host once a turn, not once a frame; see
         /// `advanced/asks_go_once_a_turn.rs`.
         asks_go_once_a_turn => enable_asks_go_once_a_turn, disable_asks_go_once_a_turn;
+        /// Opt-in gene `pingala-runway-reads-the-rate`: the seated Pingala a
+        /// Culture seat keeps home leaves for a Loyalty emergency by turns to
+        /// flip, not by the Loyalty level; see
+        /// `BasicAi::spared_governor_runway_turns`.
+        base.pingala_runway_reads_the_rate => enable_pingala_runway_reads_the_rate, disable_pingala_runway_reads_the_rate;
         // ---- append: c-d --------------------------------------------
         /// Opt-in gene `culture-and-religion-build-the-statue`; see
         /// `advanced/diplo_wonder_claim.rs`.
@@ -353,6 +358,15 @@ impl AdvancedAi {
         /// no blow for three turns goes home for ten; see
         /// `advanced/camp_stall_goes_home.rs`.
         camp_stall_goes_home => enable_camp_stall_goes_home, disable_camp_stall_goes_home;
+        /// Opt-in gene `capital-founds-before-it-flees`: a seat with no city
+        /// founds where its Settler stands rather than retreat, detour or
+        /// walk more than two turns; see
+        /// `advanced/capital_founds_before_it_flees.rs`.
+        capital_founds_before_it_flees => enable_capital_founds_before_it_flees, disable_capital_founds_before_it_flees;
+        /// Opt-in gene `culture-core-ends-expansion`: an assigned Culture
+        /// lane follows its lane at its core of cities; see
+        /// `advanced/culture_core_ends_expansion.rs`.
+        culture_core_ends_expansion => enable_culture_core_ends_expansion, disable_culture_core_ends_expansion;
         // ---- append: e-f --------------------------------------------
         /// Opt-in `faith-strike-wipes-the-spreaders`; see
         /// `AdvancedAi::faith_strike_wipes_the_spreaders`.
@@ -437,6 +451,14 @@ impl AdvancedAi {
         /// Settler sails for land with its escort alongside; see
         /// `advanced/maori_founds_from_the_sea.rs`.
         founding_voyage_2 => enable_founding_voyage_2, disable_founding_voyage_2;
+        /// Opt-in gene `fortify-waits-a-turn`: no FORTIFY goes to the host
+        /// for a unit that moved this turn; see
+        /// `advanced/fortify_waits_a_turn.rs`.
+        fortify_waits_a_turn => enable_fortify_waits_a_turn, disable_fortify_waits_a_turn;
+        /// Opt-in gene `founding-voyage-3`: version two's voyage holds one
+        /// heading, follows the coast and sails for land once it was seen;
+        /// see `advanced/maori_founds_from_the_sea.rs`.
+        founding_voyage_3 => enable_founding_voyage_3, disable_founding_voyage_3;
         // ---- append: g-k --------------------------------------------
         /// `gutted-rival-passes-the-edge`: a staged declaration by a Domination
         /// lane passes the peak edge against a target at 60% or less of its
@@ -462,6 +484,9 @@ impl AdvancedAi {
         /// `advanced/guns_keep_the_oil.rs`.
         guns_keep_the_oil => enable_guns_keep_the_oil, disable_guns_keep_the_oil;
         // ---- append: l-o --------------------------------------------
+        /// Opt-in gene `lane-once-taken-holds`; see
+        /// `advanced/lane_once_taken_holds.rs`.
+        lane_once_taken_holds => enable_lane_once_taken_holds, disable_lane_once_taken_holds;
         /// Native land upgrade materials use a bounded host cash quote.
         land_army_asks_the_host_price => enable_land_army_asks_the_host_price, disable_land_army_asks_the_host_price;
         /// Opt-in gene `last-charge-joins-the-army`; see
@@ -509,6 +534,15 @@ impl AdvancedAi {
         /// deal proposed to it by its own price (accept, counter, reject); see
         /// `advanced/own_price_answers_the_deal.rs`.
         own_price_answers_the_deal => enable_own_price_answers_the_deal, disable_own_price_answers_the_deal;
+        /// Opt-in gene `own-price-proposes-the-deal`: a hotseat seat proposes
+        /// the deal it gains most from and asks a human seat no session it
+        /// cannot answer; see `advanced/own_price_proposes_the_deal.rs`.
+        own_price_proposes_the_deal => enable_own_price_proposes_the_deal, disable_own_price_proposes_the_deal;
+        /// Opt-in gene `opening-escort-stays-with-the-settler`: a cityless
+        /// seat's soldier nearest its first Settler stays on or beside it,
+        /// then a lone soldier holds the one city; see
+        /// `advanced/opening_escort_stays_with_the_settler.rs`.
+        opening_escort_stays_with_the_settler => enable_opening_escort_stays_with_the_settler, disable_opening_escort_stays_with_the_settler;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `racer-seat-statue-civic-first`; see
         /// `AdvancedAi::diplo_statue_civic_goal`.

@@ -594,7 +594,7 @@ pub fn snapshot_from_events_at(
     // In stream order, so a later chunk's plot wins whichever kind it is;
     // a delta (`CivvisTiles.sweep`) merges without standing for a sweep —
     // see `Snapshot::merge_delta`.
-    let ranges = line_ranges_containing(&raw, "\"tiles\"");
+    let ranges = line_ranges_containing_rc(&raw, "\"tiles\"");
     // Up to the selected state record every chunk counts (subject to the turn
     // limit); after it, only the same board's. The first part is the same
     // prefix for every later request of a growing log, so it is merged once
@@ -607,6 +607,7 @@ pub fn snapshot_from_events_at(
     let mut snapshot = Snapshot::default();
     let mut done = 0;
     let mut max_turn = 0;
+    let mut reused_exact = false;
     if let Some(generation) = generation {
         SNAPSHOT_PREFIX.with(|cell| {
             if let Some(kept) = cell.borrow().as_ref() {
@@ -620,6 +621,9 @@ pub fn snapshot_from_events_at(
                     done = head.partition_point(|(start, _)| *start < kept.covered);
                     snapshot = kept.snapshot.clone();
                     max_turn = kept.max_turn;
+                    // Nothing new before the state: storing again would write
+                    // back this very prefix (same `covered`, turn and tiles).
+                    reused_exact = done == head.len();
                 }
             }
         });
@@ -639,7 +643,7 @@ pub fn snapshot_from_events_at(
             }
         }
     }
-    if keep {
+    if keep && !reused_exact {
         if let (Some(generation), Some(&(last, _))) = (generation, head.last()) {
             SNAPSHOT_PREFIX.with(|cell| {
                 *cell.borrow_mut() = Some(SnapshotPrefix {
@@ -889,7 +893,7 @@ struct EventsRead {
 
 struct NeedleHits {
     scanned: usize,
-    lines: Vec<(usize, usize)>,
+    lines: std::rc::Rc<Vec<(usize, usize)>>,
 }
 
 /// The run log at `path`, read whole — from a per-thread copy when the file has
@@ -897,6 +901,9 @@ struct NeedleHits {
 /// a persistent reader pays for the appended bytes alone. A shrunk, replaced or
 /// unreadable file is read afresh. Bytes after the last newline are a line still
 /// being written; they are left for the next read on the incremental path.
+/// The appended bytes go onto the kept text itself when no caller still holds
+/// it (a `--serve` decider between frames); a caller that does keeps the text it
+/// was given, unchanged, and the cache moves to a grown copy.
 pub fn read_events(path: &std::path::Path) -> std::io::Result<std::rc::Rc<String>> {
     let result = read_events_uncaptured(path);
     input_capture::observe(path, &result);
@@ -907,14 +914,15 @@ fn read_events_uncaptured(path: &std::path::Path) -> std::io::Result<std::rc::Rc
     use std::io::{Read, Seek, SeekFrom};
     const TAIL: u64 = 4096;
     let len = std::fs::metadata(path)?.len();
-    let cached = EVENTS_READ.with(|cell| {
+    // Look at the kept text without taking a handle to it: a handle held here
+    // would make the append below copy the whole log, as it once did.
+    let cached_meta = EVENTS_READ.with(|cell| {
         cell.borrow()
             .as_ref()
             .filter(|read| read.path == path)
-            .map(|read| read.text.clone())
+            .map(|read| (read.text.len() as u64, read.text.ends_with('\n')))
     });
-    if let Some(text) = cached {
-        let have = text.len() as u64;
+    if let Some((have, ends_newline)) = cached_meta {
         if len == have {
             // Same size: unchanged only if the tail still matches.
             let mut file = std::fs::File::open(path)?;
@@ -922,50 +930,55 @@ fn read_events_uncaptured(path: &std::path::Path) -> std::io::Result<std::rc::Rc
             file.seek(SeekFrom::Start(from))?;
             let mut tail = Vec::with_capacity((have - from) as usize);
             file.by_ref().take(have - from).read_to_end(&mut tail)?;
-            if tail == text.as_bytes()[from as usize..] {
+            let matched = EVENTS_READ.with(|cell| {
+                cell.borrow()
+                    .as_ref()
+                    .filter(|read| read.path == path && read.text.len() as u64 == have)
+                    .filter(|read| tail == read.text.as_bytes()[from as usize..])
+                    .map(|read| read.text.clone())
+            });
+            if let Some(text) = matched {
                 return Ok(text);
             }
-        } else if len > have && text.ends_with('\n') {
+        } else if len > have && ends_newline {
             let mut file = std::fs::File::open(path)?;
             let from = have.saturating_sub(TAIL);
             file.seek(SeekFrom::Start(from))?;
             let mut bytes = Vec::with_capacity((len - from) as usize);
             file.by_ref().take(len - from).read_to_end(&mut bytes)?;
             let split = (have - from) as usize;
-            if bytes.len() >= split && bytes[..split] == text.as_bytes()[from as usize..] {
+            let appended = EVENTS_READ.with(|cell| {
+                let mut slot = cell.borrow_mut();
+                let read = slot
+                    .as_mut()
+                    .filter(|read| read.path == path && read.text.len() as u64 == have)?;
+                if bytes.len() < split || bytes[..split] != read.text.as_bytes()[from as usize..] {
+                    return None;
+                }
                 let added = &bytes[split..];
                 let keep = added.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
-                if let Ok(more) = std::str::from_utf8(&added[..keep]) {
-                    let mut grown = String::with_capacity(text.len() + more.len());
-                    grown.push_str(&text);
-                    grown.push_str(more);
-                    let grown = std::rc::Rc::new(grown);
-                    EVENTS_READ.with(|cell| {
-                        let mut slot = cell.borrow_mut();
-                        // The old text is a prefix of the new one, so every
-                        // line found in it is still where it was.
-                        let (hits, turn_hints, combat_hints, generation) = slot
-                            .take()
-                            .map(|read| {
-                                (
-                                    read.hits,
-                                    read.turn_hints,
-                                    read.combat_hints,
-                                    read.generation,
-                                )
-                            })
-                            .unwrap_or_default();
-                        *slot = Some(EventsRead {
-                            path: path.to_path_buf(),
-                            text: grown.clone(),
-                            generation,
-                            hits,
-                            turn_hints,
-                            combat_hints,
-                        })
-                    });
-                    return Ok(grown);
+                let more = std::str::from_utf8(&added[..keep]).ok()?;
+                if !more.is_empty() {
+                    // The old text stays a prefix of the new one, so every
+                    // line hit, hint and the generation kept for it still hold.
+                    match std::rc::Rc::get_mut(&mut read.text) {
+                        // Nobody else holds the text (a `--serve` decider
+                        // between frames): grow it where it is.
+                        Some(text) => text.push_str(more),
+                        // A caller still reads the older text: leave that as it
+                        // is and keep a grown copy instead.
+                        None => {
+                            let mut grown = String::with_capacity(read.text.len() + more.len());
+                            grown.push_str(&read.text);
+                            grown.push_str(more);
+                            read.text = std::rc::Rc::new(grown);
+                        }
+                    }
                 }
+                Some(read.text.clone())
+            });
+            if let Some(text) = appended {
+                return Ok(text);
             }
         }
     }
@@ -1008,16 +1021,17 @@ fn events_generation(path: &std::path::Path, raw: &str) -> Option<u64> {
 /// than once per reader per frame. `str::lines` strips a `\r` only before a
 /// `\n`; so does this.
 pub(crate) fn lines_containing<'a>(raw: &'a str, needle: &str) -> std::vec::IntoIter<&'a str> {
-    line_ranges_containing(raw, needle)
-        .into_iter()
-        .map(|(start, end)| &raw[start..end])
+    let ranges = line_ranges_containing_rc(raw, needle);
+    ranges
+        .iter()
+        .map(|&(start, end)| &raw[start..end])
         .collect::<Vec<_>>()
         .into_iter()
 }
 
-/// [`lines_containing`] as byte ranges into `raw`, for readers that also need
-/// where a line sits (its order against a selected state record).
-pub fn line_ranges_containing(raw: &str, needle: &str) -> Vec<(usize, usize)> {
+/// [`line_ranges_containing`] without the copy: the kept ranges themselves,
+/// shared. A later scan for the same needle copies them while this is held.
+fn line_ranges_containing_rc(raw: &str, needle: &str) -> std::rc::Rc<Vec<(usize, usize)>> {
     EVENTS_READ
         .with(|cell| {
             let mut slot = cell.borrow_mut();
@@ -1030,18 +1044,31 @@ pub fn line_ranges_containing(raw: &str, needle: &str) -> Vec<(usize, usize)> {
                 .entry(needle.to_string())
                 .or_insert_with(|| NeedleHits {
                     scanned: 0,
-                    lines: Vec::new(),
+                    lines: std::rc::Rc::new(Vec::new()),
                 });
             if found.scanned < raw.len() {
-                found.scanned = line_hits(raw, found.scanned, needle, &mut found.lines);
+                found.scanned = line_hits(
+                    raw,
+                    found.scanned,
+                    needle,
+                    std::rc::Rc::make_mut(&mut found.lines),
+                );
             }
             Some(found.lines.clone())
         })
         .unwrap_or_else(|| {
             let mut lines = Vec::new();
             line_hits(raw, 0, needle, &mut lines);
-            lines
+            std::rc::Rc::new(lines)
         })
+}
+
+/// [`lines_containing`] as byte ranges into `raw`, for readers that also need
+/// where a line sits (its order against a selected state record).
+pub fn line_ranges_containing(raw: &str, needle: &str) -> Vec<(usize, usize)> {
+    // Uncached (not the kept log), the ranges are this call's alone: no copy.
+    std::rc::Rc::try_unwrap(line_ranges_containing_rc(raw, needle))
+        .unwrap_or_else(|kept| (*kept).clone())
 }
 
 /// Append to `out` the byte range of every line of `raw[from..]` containing
@@ -10258,6 +10285,9 @@ fn combat_line_may_match_in_log(raw: &str, range: (usize, usize)) -> bool {
 
 #[cfg(test)]
 mod native_combat_kind_hint_tests;
+
+#[cfg(test)]
+mod events_read_append_tests;
 
 #[cfg(test)]
 mod latest_state_selection_tests;
