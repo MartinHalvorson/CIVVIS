@@ -5388,12 +5388,19 @@ const MONEYBALL = (() => {
   catch (_) { return false; }
 })();
 if (MONEYBALL) document.documentElement.classList.add("moneyball");
-// In Edge of Tomorrow the seat's only decisions are Auto-play and the jump
-// (operator, 2026-11-26: "a player's only controls are the auto play stuff
-// and the jump back / wake here"): the page sends no action, citizen or
-// focus of its own for the seat. Auto-play, Jump back and Checkpoint here go to the
-// engine by their own routes.
-window.civvisSeatHandsOff = TOMORROW || MONEYBALL;
+// In CIVVIS: Moneyball the seat is played by the picks alone: the page
+// sends no action, citizen or focus of its own for the seat. Each pick goes
+// to the engine by its own route (`debugPlayPlan`).
+//
+// Edge of Tomorrow was the same from 2026-11-26 ("a player's only controls
+// are the auto play stuff and the jump back / wake here") until 2026-11-29,
+// when the operator found the person could not play it: "edge of tomorrow -
+// player is not able to manually move units or any manual moves. everything
+// just from autoplay some strat". It is Civilization VI with a jump back
+// again: the person moves units, gives them orders, picks what cities make
+// and what is researched, and ends the turn, with Auto-play, Jump back and
+// Checkpoint here beside them in its bar.
+window.civvisSeatHandsOff = MONEYBALL;
 // And it shows the seat's research box (governors, research, civic,
 // government and policies; `liveTrackerShown` in app.js), as the Debugger
 // view does, and opens on the standings and the victory tracker.
@@ -9303,17 +9310,16 @@ const TOMORROW_STYLE = `
   html.tomorrow .autoplay-bar #autoplaybtn:hover {
     color: #120f09; background: linear-gradient(135deg, #e2c26f, #c18f3e); border-color: #e2c370;
   }
-  /* Operator 2026-11-26: "for edge of tomorrow, remove all the on screen
-     controls. a player's only controls are the auto play stuff and the jump
-     back / wake here. i guess we should leave the top stuff that is
-     providing info. the bottom stuff that player make decisions we gotta
-     remove." The unit's commands, the turn's action panel (its choices and
-     End turn), the research and civic prompts under the launch bar, and the
-     notices that ask for a decision are gone. The top panel, the launch and
-     report buttons, the map and the left panel stay, and the seat is moved
-     only by Auto-play (\`civvisSeatHandsOff\`). */
-  html.tomorrow #ubar, html.tomorrow #actionpanel, html.tomorrow #worldtracker,
-  html.tomorrow #notify .notice.tone-action, html.tomorrow #civtop { display: none !important; }
+  /* The person plays the seat (operator 2026-11-29: "edge of tomorrow -
+     player is not able to manually move units or any manual moves.
+     everything just from autoplay some strat"): the unit's commands, the
+     turn's action panel (its choices and End turn), the research and civic
+     prompts under the launch bar and the notices that ask for a decision are
+     all there, as in a played game. From 2026-11-26 they were put away
+     ("remove all the on screen controls. a player's only controls are the
+     auto play stuff and the jump back / wake here"), which left the person
+     nothing to play with. */
+  html.tomorrow #civtop { display: none !important; }
   /* Operator 2026-11-27: "from edge of tomorrow we can remove the old yield
      hud with science, culture, etc." Civ 6's yield strip (\`#civtop\`, in
      the rule above) is gone, and so is the room the screen keeps for it: the

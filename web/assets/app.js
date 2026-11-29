@@ -7473,7 +7473,7 @@ function paintLivePause() {
 }
 // The controls stand in the map's bottom-right corner unless something else
 // does: the world minimap is anchored there on most layouts with the victory
-// tracker in the column above it, the map tools and the sky bar can reach that
+// tracker in the column above it, the map tools, the sky bar and a played seat's action panel and unit bar can reach that
 // far, and the minimap can be dragged anywhere. So: the corner if it is free,
 // else as far right on the bottom row as is free (left of the minimap), else
 // as little above the corner as clears what holds it. Rerun on every paint
@@ -7510,7 +7510,7 @@ function placeLiveControls(box) {
   // The masthead is one of them: with nothing else free, the most height used
   // to be the strip above the victory band, which is the standings.
   const obstacles = [...document.querySelectorAll(
-    "#maparea .minimap-frame, #victoryhud, #playerhud, #zoomctl-main, #skynav")]
+    "#maparea .minimap-frame, #victoryhud, #playerhud, #zoomctl-main, #skynav, #actionpanel, #ubar")]
     .filter((el) => el.getClientRects().length > 0)
     .map((el) => el.getBoundingClientRect())
     .filter((r) => r.width > 0 && r.height > 0);
