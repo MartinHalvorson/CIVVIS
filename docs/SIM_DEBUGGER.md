@@ -1622,7 +1622,7 @@ path). these should alert on the top section out in the distance."
   path the lines run down between the boxes (half a lane out, which is the
   right box's left edge with two worlds), or just past the outermost lane on
   that side when the lanes reach further, and never under the column on the
-  right (`strangeTurnLeft`). With so many lanes right of the followed world
+  right (`strangeTurnPlace`). With so many lanes right of the followed world
   that there is no room past them, it is written left of the tree the same
   way where that side is clear (a dozen worlds following A, the leftmost).
   It stood left of the board before, and went off the window with a dozen

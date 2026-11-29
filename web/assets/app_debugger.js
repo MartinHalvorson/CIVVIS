@@ -2438,6 +2438,16 @@ function drawDebugBar(measure = true) {
   bar.classList.toggle("dbg-pane", DEBUG_PANE !== null);
   document.documentElement.classList.toggle("dbg-split-open", debugSplit !== null);
   const deck = debugSplit ? debugSplitDeck() : debugDeckNow();
+  // A world of Doctor Strange's shows no bar (`STRANGE_PANE_STYLE`): what it
+  // says to the host about its deck and its line is all of it that is used.
+  // Drawn, its lanes and deck were six bars a turn in every world (measured
+  // 2026-11-29, ten worlds: 60 a turn, 15 ms of the page's thread).
+  if (DEBUG_PANE !== null && !debugSplit && document.documentElement.classList.contains("strange-pane")) {
+    debugPaneDeck(deck);
+    debugPaneMarks(timeline);
+    if (debugSightWanted(timeline)) setTimeout(debugForesee, 0);
+    return;
+  }
   bar.classList.toggle("dbg-merged", debugSplit !== null && deck !== null);
   bar.classList.toggle("dbg-locked", debugSplit !== null && debugSplit.locked);
   if (debugSplit) {
@@ -3982,7 +3992,7 @@ function strangeResultDraw(fate) {
 // A host taking two halves through the turns together (`strangeAsk`) has
 // each hold the turn it is given, unshown, until the other has its own: then
 // both are shown at once. A half is never held for ever.
-let debugHolding = false, debugShow = null;
+let debugHolding = false, debugShow = null, strangeDrawBack = false;
 function debugHoldTurn(turn) {
   return new Promise(go => {
     const shown = ahead => { if (debugShow === shown) debugShow = null; go(+ahead || 0); };
@@ -4112,7 +4122,7 @@ if (DEBUG_PANE !== null) {
     const data = event.data;
     if (!data || typeof data.civvis !== "string") return;
     if (data.civvis === "pane-follow") debugInTurn(() => debugFollow(data.turn, data.how, data.hold));
-    else if (data.civvis === "pane-show") { if (debugShow) debugShow(data.ahead); }
+    else if (data.civvis === "pane-show") { strangeDrawBack = data.back === true && !!debugShow; if (debugShow) debugShow(data.ahead); }
     else if (data.civvis === "pane-lock") {
       debugPaneLocked = data.on === true;
       debugTwin = typeof data.twin === "string" ? data.twin : null;
@@ -5431,6 +5441,8 @@ const STRANGE_NEXT_MANY = 5;
 // worlds stand still, and between the turns of time running, where the next
 // turn is shown only once what was asked for has been played.
 const STRANGE_AHEAD = 12, STRANGE_AHEAD_CHUNK = 4, STRANGE_AHEAD_RUNNING = 2;
+// How many worlds draw a turn shown each frame while time runs (`strangeShow`).
+const STRANGE_DRAWN_PER_FRAME = 2;
 // How long a world asked for its future is waited on to answer.
 const STRANGE_AHEAD_WAIT_MS = 90000;
 // A world's whole future is played to the end of its game a stretch at a
@@ -5911,13 +5923,13 @@ const STRANGE_STYLE = `
      before, off the window once a dozen worlds widened it). With so many
      lanes right of the followed world that it would stand over them, it is
      written left of the tree instead, the same way, where that is clear.
-     Where is the page's to say (\`--strange-turn-left\`, \`strangeTurnLeft\`). */
+     Where is the page's to say (\`--strange-turn-left\`, \`--strange-turn-right\`, \`strangeTurnPlace\`). */
   #strange-hud .strange-now {
     position: absolute; bottom: calc(100% - var(--strange-line)); box-sizing: border-box; height: 38px; padding: 0 11px;
     display: flex; align-items: center; gap: 6px; white-space: nowrap; pointer-events: none;
     border: 1px solid ${STRANGE_GOLD}88; border-bottom: 0; border-radius: 11px 11px 0 0; background: #07110fe6;
   }
-  #strange-hud .strange-turn { left: var(--strange-turn-left); align-items: baseline; padding-top: 5px; color: #9fb3ab; font-weight: 700; letter-spacing: .12em; }
+  #strange-hud .strange-turn { left: var(--strange-turn-left); right: var(--strange-turn-right, auto); align-items: baseline; padding-top: 5px; color: #9fb3ab; font-weight: 700; letter-spacing: .12em; }
   #strange-hud .strange-turn b { color: ${STRANGE_GOLD}; font: 700 28px/1 Georgia, serif; letter-spacing: 0; font-variant-numeric: tabular-nums; }
   #strange-hud .strange-era { margin-left: 4px; color: #bccac4; letter-spacing: .08em; text-transform: uppercase; }
   #strange-hud .strange-era::before { content: "· "; }
@@ -6154,17 +6166,18 @@ function strangeBoard(g) { return g.near * Math.max(2.7, g.reach * 2 + .7) + 40;
 // the right as far out as there is room. `wide` is how wide the turn's chip
 // is, and `column` where that column stands, as last measured
 // (`strangeCards`).
-function strangeTurnLeft(g, wide = strange.turnWide || 0, column = strange.turnColumn || null) {
+function strangeTurnPlace(g, wide = strange.turnWide || 0, column = strange.turnColumn || null) {
   const open = strangeOpen(), mine = Math.max(0, open.indexOf(strange.follow));
   const clear = lanes => Math.max(g.lane / 2, g.near * lanes + 16);
   const right = g.cx + clear(open.length - 1 - mine), left = g.cx - clear(mine) - wide;
   const most = (column && column.bottom > g.cy - 50 ? column.left - 10 : g.W - 12) - Math.ceil(wide);
-  if (right <= most) return Math.round(right);
-  // Left of the tree it stands by its right edge, so it is placed to the
-  // fraction of a pixel its width is: rounded, and its width rounded up, its
-  // edge fell a pixel or more short of the green path.
-  if (left >= 12) return +left.toFixed(2);
-  return Math.round(Math.max(12, most));
+  if (right <= most) return {left: Math.round(right)};
+  // Left of the tree it stands by its right edge, and is placed by it
+  // (`right`), so it needs no width: its number's digits are not all as
+  // wide (Georgia's are proportional), so its width changed nearly every
+  // turn, and measured, it laid the page out again twice a turn.
+  if (left >= 12) return {edge: +(g.cx - clear(mine)).toFixed(2)};
+  return {left: Math.round(Math.max(12, most))};
 }
 function strangeY(g, turn, cam) {
   const ahead = turn - cam;
@@ -6846,16 +6859,47 @@ function strangeAsk(run) {
 // asked in the same breath for the turn of its future that showing this one
 // takes from what it holds (`strangeAheadOwed`), so its engine plays that
 // while the page draws the turn, and is never left with nothing to do.
+//
+// While time runs, each world draws the turn into a canvas of its own that
+// nobody sees (`back`, `strangeDrawBack`), a few worlds a frame
+// (`STRANGE_DRAWN_PER_FRAME`), and once every world has drawn it they are all
+// shown it in one task with the count (`strangeFlip`). Drawn where they were
+// seen, all at once, ten worlds' maps were 50-60 ms of the page's one thread
+// in a row each turn, and the browser painted nothing until they were done:
+// one frame in eight took 80 ms or more (measured 2026-11-29 on civvis.ai,
+// ten worlds under Send it).
 function strangeShow() {
   const run = strange.run, running = !!run && run.play && !run.stop && strange.futures;
+  const told = [];
   for (const letter of strangeOpen()) {
     const pane = debugSplit.panes[letter];
     if (pane.ready === null || pane.ready === undefined) continue;
     const ahead = running ? strangeAheadOwed(letter, pane.ready, STRANGE_AHEAD_RUNNING) : 0;
     pane.ready = null;
     if (ahead > 0) strange.peeks[letter] = {turns: ahead, since: performance.now()};
-    debugSplitTell(letter, ahead > 0 ? {civvis: "pane-show", ahead} : {civvis: "pane-show"});
+    const said = ahead > 0 ? {civvis: "pane-show", ahead} : {civvis: "pane-show"};
+    if (running) said.back = true;
+    told.push([letter, said]);
   }
+  const tell = () => {
+    for (const [letter, said] of told.splice(0, running ? STRANGE_DRAWN_PER_FRAME : told.length)) debugSplitTell(letter, said);
+    if (told.length) strangeNextFrame(tell);
+  };
+  tell();
+}
+// A task after the next frame is painted; a window nobody sees has none.
+function strangeNextFrame(then) {
+  if (document.hidden) { setTimeout(then, 0); return; }
+  requestAnimationFrame(() => setTimeout(then, 0));
+}
+// Every world shows the turn it has drawn unseen, and the count says it, in
+// the one task: they are painted together.
+function strangeFlip(letters, turn) {
+  for (const letter of letters) {
+    const pane = debugSplit.panes[letter];
+    try { if (pane && pane.frame.contentWindow.strangePaneFlip) pane.frame.contentWindow.strangePaneFlip(); } catch (_) {}
+  }
+  strangeTurnSay(turn);
 }
 // Every turn is on the screen for at least one frame (operator 2026-11-27:
 // "doc strange should show 1 frame from every turn at least"). A world draws
@@ -6994,9 +7038,7 @@ function strangeStep() {
   if (letters.length === 0) { strangeRunOver(run, strangeOverNote()); return; }
   if (!run.shown && letters.every(ready) && strangePainted(run)) {
     run.shown = true;
-    run.showing = run.asked;
     strangeShow();
-    strangeTurnSay(run.showing);
   }
   const there = letter => split.panes[letter].turn === run.asked;
   if (letters.every(there)) {
@@ -7005,6 +7047,8 @@ function strangeStep() {
     // least one frame (`strangePainted`). The next is asked for at once.
     run.at = run.asked;
     run.asked = null;
+    run.showing = run.at;
+    strangeFlip(letters, run.at);
     strangeAwaitPaint(run);
     strangeAsk(run);
     return;
@@ -7140,7 +7184,10 @@ function strangeAheadDone(letter, data) {
   // turns shown catch up with it as often as the page can draw them.
   else if (strange.run && strange.run.fast && !strange.run.stop) strangeAheadNext(true);
   else strangeAheadNext();
-  strangeDraw();
+  // Drawn with the rest, once a frame (the `drawDebugSplit` of `if (STRANGE)`):
+  // drawn here, every world's answer drew the whole page again, ten times a
+  // turn with ten worlds (measured 2026-11-29: 10 of the 16.5 draws a turn).
+  drawDebugSplit();
 }
 
 // ---- the whole of a world's future
@@ -8124,14 +8171,10 @@ function strangeMount() {
 // `strange.shape`), the line moving moves the worlds' card with it, and a
 // card that has grown by itself, a number gaining a figure, is seen by the
 // browser once it has laid the page out anyway (`strangeMount`).
-// The turn on the line is one of them: when its number grows a digit (9 to
-// 10, 99 to 100) it is wider, and standing left of the tree it is placed by
-// its right edge (`strangeTurnLeft`), so it is measured again. Measured only
-// when the other cards changed, it stood a digit off the green path from
-// turn 10 on (published-build red on `check_doctor_strange_send_it` since
-// #5982).
-const STRANGE_CARDS = [".strange-title", ".strange-right", ".strange-standings", ".strange-versus", ".strange-omen", ".strange-send",
-  ".strange-turn"];
+// The turn on the line is not one of them: left of the tree it is placed
+// by its right edge (`strangeTurnPlace`), which needs no width, and its
+// width changes nearly every turn.
+const STRANGE_CARDS = [".strange-title", ".strange-right", ".strange-standings", ".strange-versus", ".strange-omen", ".strange-send"];
 function strangeCards() {
   const hud = strange.hud;
   const box = name => hud.querySelector(name).getBoundingClientRect();
@@ -8188,7 +8231,9 @@ function strangeLayout() {
   // The turn on the line moves with the board and the lanes, and Send it
   // with it (`strangeCards`).
   if (put(host, "--strange-board", `${Math.round(strangeBoard(g) + 6)}px`)) strangeCards();
-  if (put(host, "--strange-turn-left", `${strangeTurnLeft(g)}px`)) strangeCards();
+  const turnAt = strangeTurnPlace(g);
+  const turnMoved = put(host, "--strange-turn-left", turnAt.left === undefined ? "auto" : `${turnAt.left}px`);
+  if (put(host, "--strange-turn-right", turnAt.edge === undefined ? "auto" : `calc(100% - ${turnAt.edge}px)`) || turnMoved) strangeCards();
   for (const letter of open) {
     const at = g.boxes[letter], pane = split.panes[letter], plate = hud.querySelector(`[data-strange-world="${letter}"]`);
     if (!at || !plate) continue;
@@ -8890,6 +8935,35 @@ function strangePaint(time) {
 }
 
 if (STRANGE_PANE) {
+  // Doctor Strange's time running: the turn this world is shown is drawn on
+  // a canvas nobody sees (`strangeDrawBack`, said by the host with the
+  // turn), and put on its map when the host says every world has drawn it
+  // (`strangeFlip`), so every world and the count change in one frame.
+  if (typeof drawScene === "function") {
+    const back = document.createElement("canvas");
+    let backCx = null, held = false;
+    const scene = drawScene;
+    drawScene = function (...given) {
+      if (!strangeDrawBack) { held = false; return scene.apply(this, given); }
+      strangeDrawBack = false;
+      if (back.width !== cv.width || back.height !== cv.height) { back.width = cv.width; back.height = cv.height; backCx = null; }
+      backCx = backCx || back.getContext("2d");
+      const seen = cx;
+      cx = backCx;
+      try { return scene.apply(this, given); } finally { cx = seen; held = true; }
+    };
+    window.strangePaneFlip = () => {
+      if (!held) return;
+      held = false;
+      if (back.width !== cv.width || back.height !== cv.height) { draw(); return; }
+      cx.save();
+      cx.setTransform(1, 0, 0, 1, 0, 0);
+      cx.globalAlpha = 1;
+      cx.globalCompositeOperation = "copy";
+      cx.drawImage(back, 0, 0);
+      cx.restore();
+    };
+  }
   document.documentElement.classList.add("strange-pane");
   const style = document.createElement("style");
   style.id = "strange-pane-style";
