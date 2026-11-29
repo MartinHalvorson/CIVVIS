@@ -42,6 +42,9 @@ GLOW = "// ---- A city's glow is drawn once, not on every frame"
 HEALTH = "// ---- A health figure too small to read is not drawn"
 STAGE = "// ---- The stage is measured a few times a second, not eighteen times a frame"
 MAP_AREA = "// ---- A fitted map does not follow every pixel the standings move"
+TEXT_RULES = "// ---- The text fitter asks each panel only for the rules that can be in it"
+BIAS = "// ---- The standings' identity bias is read once per band, not once per frame"
+REVEAL = "// ---- The exhibition's stage appears once its first world is in place"
 AFTER = "// ---- A finished move is let go of, drawn or not"
 
 
@@ -216,7 +219,7 @@ class FittedMapTop(unittest.TestCase):
             "const seen = [];\n"
             "const at = top => { standings = top; seen.push(wantedMapAreaInsets().top); };\n"
         )
-        return node(stand_in + cut("app_setup.js", MAP_AREA, AFTER) + "\n" + steps +
+        return node(stand_in + cut("app_setup.js", MAP_AREA, TEXT_RULES) + "\n" + steps +
                     "\nconsole.log(JSON.stringify(seen));\n")
 
     def test_the_map_follows_the_standings_down_at_once_and_not_back_up_a_few_pixels(self):
@@ -230,6 +233,177 @@ class FittedMapTop(unittest.TestCase):
         self.assertEqual(self.tops("at(223); size = {width: 900, height: 750}; at(211);"), [223, 211])
         self.assertEqual(self.tops("at(223); MAP_AREA.auto = false; at(211); MAP_AREA.auto = true; at(205);"),
                          [223, 211, 205])
+
+
+@unittest.skipUnless(shutil.which("node"), "needs node to run the page's code")
+class TextFitterRules(unittest.TestCase):
+    """The fitter's targets for a panel, with the anchored-elsewhere rules skipped, against the full ask."""
+
+    STAND_IN = r"""
+    class El {
+      constructor(id, cls) { this.id = id || ""; this.cls = cls || ""; this.kids = []; this.parent = null; }
+      add(child) { child.parent = this; this.kids.push(child); return child; }
+      contains(other) { for (let at = other; at; at = at.parent) if (at === this) return true; return false; }
+      all() { return this.kids.flatMap(kid => [kid, ...kid.all()]); }
+      matches(selector) { return selector.split(",").some(part => match(this, part.trim())); }
+      querySelectorAll(selector) { asked.push([this.id || this.cls, selector]);
+                                   return this.all().filter(el => el.matches(selector)); }
+    }
+    // Enough of a selector engine for "#id .cls", "#id", ".cls" and ".a .b".
+    function match(el, part) {
+      const words = part.split(/\s+/), last = words.pop();
+      const here = w => (w.startsWith("#") ? el.id === w.slice(1).split(/[:\[]/)[0] : el.cls === w.slice(1));
+      if (!(last.startsWith("#") ? el.id === last.slice(1) : el.cls === last.slice(1))) return false;
+      if (!words.length) return true;
+      const want = words[0];
+      for (let at = el.parent; at; at = at.parent)
+        if (want.startsWith("#") ? at.id === want.slice(1).split(/[:\[]/)[0] : at.cls === want.slice(1)) return true;
+      return false;
+    }
+    const asked = [];
+    const page = new El("page");
+    const side = page.add(new El("side")), hud = page.add(new El("playerhud")), tracker = page.add(new El("victoryhud"));
+    side.add(new El("", "tagline")); side.add(new El("specpause"));
+    hud.add(new El("", "row")).add(new El("", "civ")); hud.add(new El("", "civ"));
+    const dossier = side.add(new El("", "dossier-window")); dossier.add(new El("", "civ"));
+    tracker.add(new El("", "heading"));
+    const document = {getElementById: id => [page, ...page.all()].find(el => el.id === id) || null};
+    const RESPONSIVE_TEXT_RULES = [
+      {selector: "#side .tagline"}, {selector: "#specpause"}, {selector: "#playerhud .civ"},
+      {selector: "#victoryhud .heading"}, {selector: ".dossier-window .civ"}, {selector: ".civ"},
+      {selector: "#pediahead .civ, #treetitle"}, {selector: "#playerhud .civ:not(.a, .b)"},
+    ];
+    const names = targets => [...targets].map(([el, rule]) => `${el.id || el.cls}@${rule.selector}`).sort();
+    let responsiveTextTargets = function (root) {
+      const targets = new Map();
+      for (const rule of RESPONSIVE_TEXT_RULES) {
+        if (root.matches?.(rule.selector)) targets.set(root, rule);
+        for (const element of root.querySelectorAll(rule.selector)) targets.set(element, rule);
+      }
+      return targets;
+    };
+    const full = {};
+    for (const root of [side, hud, tracker, dossier]) full[root.id || root.cls] = names(responsiveTextTargets(root));
+    asked.length = 0;
+    """
+
+    def run_rules(self):
+        return node(self.STAND_IN + cut("app_setup.js", TEXT_RULES, BIAS) +
+                    "\nconst kept = {}, queried = {};"
+                    "\nfor (const root of [side, hud, tracker, dossier]) {"
+                    "\n  const name = root.id || root.cls; asked.length = 0;"
+                    "\n  kept[name] = names(responsiveTextTargets(root)); queried[name] = asked.map(a => a[1]);"
+                    "\n}"
+                    "\nconsole.log(JSON.stringify({full, kept, queried}));\n")
+
+    def test_every_panel_gets_exactly_the_targets_it_got_before(self):
+        out = self.run_rules()
+        self.assertEqual(out["kept"], out["full"])
+        # Not vacuous: the anchored rules still find their own panel's cells.
+        self.assertIn("tagline@#side .tagline", out["kept"]["side"])
+        self.assertIn("specpause@#specpause", out["kept"]["side"])
+        self.assertIn("heading@#victoryhud .heading", out["kept"]["victoryhud"])
+
+    def test_a_rule_anchored_on_another_panel_is_not_asked(self):
+        queried = self.run_rules()["queried"]
+        self.assertNotIn("#side .tagline", queried["playerhud"])
+        self.assertNotIn("#playerhud .civ", queried["side"])
+        self.assertNotIn("#victoryhud .heading", queried["side"])
+        # A panel inside the anchor is still asked: the dossier stands in #side.
+        self.assertIn("#side .tagline", queried["dossier-window"])
+        # Rules by class, ids not on the page, and lists with a comma in
+        # parentheses are always asked.
+        for panel in ("side", "playerhud", "victoryhud", "dossier-window"):
+            self.assertIn(".civ", queried[panel])
+            self.assertIn(".dossier-window .civ", queried[panel])
+            self.assertIn("#pediahead .civ, #treetitle", queried[panel])
+            self.assertIn("#playerhud .civ:not(.a, .b)", queried[panel])
+
+
+@unittest.skipUnless(shutil.which("node"), "needs node to run the page's code")
+class IdentityBias(unittest.TestCase):
+    def reads(self, steps: str):
+        stand_in = (
+            "let reads = 0;\n"
+            "const wideQuery = {matches: false};\n"
+            "function matchMedia(query) { return query === '(min-width: 2200px)' ? wideQuery : {matches: false}; }\n"
+            "let playerHudColumnBias = function (hud) { reads++; return hud.bias; };\n"
+            "const hud = {dataset: {typeSize: 'standard'}, className: '', bias: 1};\n"
+            "const seen = [];\n"
+            "const ask = () => seen.push([playerHudColumnBias(hud), reads]);\n"
+        )
+        return node(stand_in + cut("app_setup.js", BIAS, REVEAL) + "\n" + steps +
+                    "\nconsole.log(JSON.stringify(seen));\n")
+
+    def test_one_read_while_nothing_it_depends_on_moves(self):
+        self.assertEqual(self.reads("for (let i = 0; i < 10; i++) ask();"), [[1, 1]] * 10)
+
+    def test_the_band_the_classes_or_the_width_read_it_again(self):
+        steps = ("ask(); hud.dataset.typeSize = 'roomy'; hud.bias = 1.25; ask(); ask();"
+                 " hud.className = 'standings-collapsed'; ask();"
+                 " hud.dataset.typeSize = 'standard'; hud.className = ''; wideQuery.matches = true; hud.bias = 1.3; ask();")
+        self.assertEqual(self.reads(steps), [[1, 1], [1.25, 2], [1.25, 2], [1.25, 3], [1.3, 4]])
+
+    def test_only_three_rules_set_it(self):
+        index = (ASSETS.parent / "index.html").read_text(encoding="utf-8")
+        self.assertEqual(index.count("--hud-identity-bias:"), 3)
+        for script in ASSETS.glob("*.js"):
+            self.assertNotIn('setProperty("--hud-identity-bias"', script.read_text(encoding="utf-8"), script.name)
+
+
+@unittest.skipUnless(shutil.which("node"), "needs node to run the page's code")
+class StageReveal(unittest.TestCase):
+    """The exhibition's stage is shown two frames after its first world is marked, or after the fallback."""
+
+    def shown(self, classes: list[str], steps: str):
+        stand_in = (
+            f"const classes = new Set({json.dumps(classes)});\n"
+            "let observer = null, timer = null, frames = [];\n"
+            "const page = {classList: {contains: c => classes.has(c),"
+            " add: (...cs) => { cs.forEach(c => classes.add(c)); observer && observer.fire(); }}};\n"
+            "const document = {documentElement: page};\n"
+            "class MutationObserver { constructor(fn) { this.fn = fn; observer = this; }"
+            " observe() {} disconnect() { observer = null; } fire() { this.fn([]); } }\n"
+            "function requestAnimationFrame(fn) { frames.push(fn); }\n"
+            "const frame = () => { const due = frames; frames = []; due.forEach(fn => fn()); };\n"
+            "function setTimeout(fn, ms) { timer = {fn, ms}; return 1; }\n"
+            "function clearTimeout() { timer = null; }\n"
+            "const seen = [];\n"
+            "const look = () => seen.push(classes.has('stage-settled'));\n"
+        )
+        return node(stand_in + cut("app_setup.js", REVEAL, AFTER) + "\n" + steps +
+                    "\nconsole.log(JSON.stringify(seen));\n")
+
+    def test_the_stage_waits_for_the_first_world_and_two_frames(self):
+        steps = "look(); frame(); look(); page.classList.add('seat-known'); look(); frame(); look(); frame(); look();"
+        self.assertEqual(self.shown(["exhibition-boot"], steps), [False, False, False, False, True])
+
+    def test_a_world_that_never_comes_shows_the_stage_anyway(self):
+        steps = "look(); seen.push(timer.ms); timer.fn(); look();"
+        self.assertEqual(self.shown(["exhibition-boot"], steps), [False, 8000, True])
+
+    def test_other_pages_are_left_alone(self):
+        steps = "look(); seen.push(timer === null && observer === null);"
+        self.assertEqual(self.shown([], steps), [False, True])
+
+    def test_only_the_exhibition_holds_its_stage_back(self):
+        index = (ASSETS.parent / "index.html").read_text(encoding="utf-8")
+        head = index[:index.index("</script>")]
+        self.assertIn('if (!window.CIVVIS_PAGE_MODE || window.CIVVIS_PAGE_MODE === "watch")', head)
+        self.assertIn('document.documentElement.classList.add("exhibition-boot");', head)
+        # The stage, and the map area's own vignette, which moves with its insets.
+        for hidden in ("#maparea > *,", "#maparea::before,", "#maparea::after { visibility: hidden; }"):
+            self.assertIn(f"html.exhibition-boot:not(.stage-settled) {hidden}", index)
+        # The deck's row is reserved unseen, in the spectator's two-up layout,
+        # inside a control group the page otherwise drops until the seat is
+        # known, and without the human bar the exhibition never shows.
+        for reserved in (".side-actions { display: block !important; visibility: hidden; }",
+                         "#humanfooter { display: none !important; }",
+                         "#specbar { display: block !important; visibility: hidden; }"):
+            self.assertIn(f"html.exhibition-boot:not(.seat-known) {reserved}", index)
+        self.assertIn("html:not(.seat-known) .side-actions { display: none !important; }", index)
+        render = function("app.js", "render")
+        self.assertIn('document.documentElement.classList.add("seat-known");', render)
 
 
 class ChartClock(unittest.TestCase):
