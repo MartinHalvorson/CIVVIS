@@ -10,7 +10,16 @@
 
      The wait bar (`HotseatCoverTimer`): a track and a fill the script sizes each
      frame (`CivvisHotseatCover.BAR` is the track's width here), and one line
-     under it with the time left. Plain Boxes: nothing to load, nothing to miss. -->
+     under it with the time left. Plain Boxes: nothing to load, nothing to miss.
+
+     The see-through wait (`HotseatSeeThrough`, off unless asked): the script
+     hides the Shade, the Backdrop, the Lines and the Hint and shows `Glass`
+     instead: one opaque bar over the game's own top bar (which would name the
+     CIVVIS seat's yields), with the line the cover says on it. The bar takes
+     the clicks on it; everywhere else there is no control at all, so the
+     script's own input handler gets every click, wheel and drag over the map
+     (a Box that consumed the mouse would keep them from it) and moves the
+     person's camera with them. -->
 <Context ColorSet="BodyTextCool" Style="FontNormal16" FontStyle="Shadow">
 	<Box ID="Shade" Size="parent,parent" Color="10,14,22,255" ConsumeMouse="1"/>
 	<Image ID="Backdrop" Size="parent,parent" StretchMode="UniformToFill" Color="255,255,255,60"/>
@@ -25,5 +34,9 @@
 		</Container>
 	</Stack>
 	<Label ID="Hint" Anchor="C,B" Offset="0,48" Style="FontNormal14" FontStyle="Shadow" String="Esc opens the game menu"/>
+	<Container ID="Glass" Size="parent,parent" Hidden="1">
+		<Box ID="GlassBar" Anchor="L,T" Size="parent,34" Color="10,14,22,255" ConsumeMouse="1"/>
+		<Label ID="GlassText" Anchor="C,T" Offset="0,9" Style="FontNormal14" FontStyle="Shadow" String=""/>
+	</Container>
 	<Button ID="MenuButton" Size="29,29" Texture="TopBar_MenuButton" ToolTip="LOC_TOP_PANEL_MENU_TOOLTIP" Anchor="R,T"/>
 </Context>

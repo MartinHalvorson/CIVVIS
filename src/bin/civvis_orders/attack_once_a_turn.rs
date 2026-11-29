@@ -47,23 +47,29 @@
 //! keeps the frame of each first send, so a frame the mod asks twice is not
 //! taken for a later one. A new host turn starts the memory again. Off,
 //! nothing is read or kept.
+//!
+//! The same memory, for another unit verb that names its plot, is
+//! `keep_once_of`: `purchases-and-founds-go-once-a-turn` keeps a second one
+//! for FOUND_CITY (`purchases_and_founds_once_a_turn`).
 
 use super::*;
 
-/// What a sent ATTACK is remembered by: the host unit and the plot it struck.
+/// What a sent unit order is remembered by: the host unit and the plot the
+/// order names (the plot an ATTACK struck, the site a FOUND_CITY founds on).
 type StrikeKey = (i64, (i32, i32));
 
-/// The key `order` is remembered by, or `None` for an order this rule
-/// leaves alone.
-fn strike_key(order: &Order) -> Option<StrikeKey> {
-    if order.kind != "unit" || order.verb.as_deref() != Some("ATTACK") {
+/// The key `order` is remembered by when it is a `verb` unit order, or `None`
+/// for an order this rule leaves alone.
+fn strike_key(order: &Order, verb: &str) -> Option<StrikeKey> {
+    if order.kind != "unit" || order.verb.as_deref() != Some(verb) {
         return None;
     }
     Some((order.subject?, order.pos?))
 }
 
-/// The ATTACKs sent so far in one host turn, each with the frame that first
-/// sent it.
+/// The orders of one unit verb sent so far in one host turn, each with the
+/// frame that first sent it: the ATTACKs, or (a second memory) the
+/// FOUND_CITYs. One memory holds one verb.
 #[derive(Default)]
 pub(super) struct Attacks {
     turn: Option<u32>,
@@ -83,25 +89,43 @@ impl Attacks {
         frame: u32,
         attacks_left: impl Fn(i64) -> Option<i32>,
     ) -> Vec<String> {
+        self.keep_once_of("ATTACK", orders, turn, frame, |unit| {
+            attacks_left(unit).is_some_and(|left| left > 1)
+        })
+    }
+
+    /// Drop from `orders` every `verb` unit order that an earlier frame of
+    /// host turn `turn` already sent for the same unit at the same plot,
+    /// unless `may_repeat` says that unit may send it again; then remember
+    /// the `verb` orders this frame sends. Returns one `unit@x,y` per dropped
+    /// order.
+    pub(super) fn keep_once_of(
+        &mut self,
+        verb: &str,
+        orders: &mut Vec<Order>,
+        turn: u32,
+        frame: u32,
+        may_repeat: impl Fn(i64) -> bool,
+    ) -> Vec<String> {
         if self.turn != Some(turn) {
             self.turn = Some(turn);
             self.sent.clear();
         }
         let sent = &self.sent;
         let mut dropped = Vec::new();
-        orders.retain(|order| match strike_key(order) {
+        orders.retain(|order| match strike_key(order, verb) {
             Some((unit, (x, y)))
                 if sent
                     .get(&(unit, (x, y)))
                     .is_some_and(|first| *first < frame)
-                    && !attacks_left(unit).is_some_and(|left| left > 1) =>
+                    && !may_repeat(unit) =>
             {
                 dropped.push(format!("{unit}@{x},{y}"));
                 false
             }
             _ => true,
         });
-        for key in orders.iter().filter_map(strike_key) {
+        for key in orders.iter().filter_map(|order| strike_key(order, verb)) {
             self.sent.entry(key).or_insert(frame);
         }
         dropped

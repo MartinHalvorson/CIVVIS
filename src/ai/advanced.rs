@@ -41,6 +41,9 @@ mod counterfaith_source;
 mod defensive_apostle;
 /// `fortify-waits-a-turn`: see `advanced/fortify_waits_a_turn.rs`.
 mod fortify_waits_a_turn;
+/// `purchases-and-founds-go-once-a-turn`: see
+/// `advanced/purchases_and_founds_go_once_a_turn.rs`.
+mod purchases_and_founds_go_once_a_turn;
 
 /// The diplomatic turn: deals, alliances, war openings, the World Congress,
 /// envoys and spies. See `advanced/diplomacy.rs`.
@@ -9213,6 +9216,12 @@ pub struct AdvancedAi {
     /// `advanced/opening_escort_stays_with_the_settler.rs`. Off by default.
     opening_escort_stays_with_the_settler: bool,
     // ---- append: p-r ------------------------------------------------
+    /// `purchases-and-founds-go-once-a-turn`: the live bridge sends no Gold
+    /// purchase from a later frame whose board predates an earlier frame's,
+    /// and no FOUND_CITY an earlier frame of the host turn sent for the same
+    /// Settler on the same site. See
+    /// `advanced/purchases_and_founds_go_once_a_turn.rs`. Off by default.
+    purchases_and_founds_go_once_a_turn: bool,
     /// `racer-seat-statue-civic-first`: Civil Engineering as the civic goal of
     /// a Science, Culture or Religious seat that reaches for the Statue of
     /// Liberty. See `advanced/diplo_statue_harbor.rs`.
@@ -10098,6 +10107,11 @@ pub struct AdvancedAi {
     /// this turn still walks to a ranked site beyond the turn worth more by
     /// `FAR_SITE_MARGIN`. See `advanced/far_settle_site.rs`.
     settler_walks_to_the_better_site: bool,
+    /// `second-city-closes-the-book`: the capital's opening book ends the turn
+    /// the empire holds two cities, so the strategic claims (the Prophet
+    /// race's Holy Site among them) take the queues it held. See
+    /// `advanced/second_city_closes_the_book.rs`. Off by default.
+    second_city_closes_the_book: bool,
     /// `staging-reaches-the-border`: a peacetime staging band that reaches
     /// just past the target's closed border when the 3-5 band lies inside it.
     /// See `AdvancedAi::campaign_staging_reach`.
@@ -12627,6 +12641,8 @@ mod science_specializes_earlier;
 /// settlement forecast's second ring remains a purchasable city asset.
 mod science_wonder_sites;
 mod science_writing_before_the_luxury;
+/// `second-city-closes-the-book`: see `advanced/second_city_closes_the_book.rs`.
+mod second_city_closes_the_book;
 mod wonder_clearance;
 /// `wonder-adjacent-sites-2` prices a settle site beside a natural wonder
 /// the way the engine pays it; `wonder-ring-recon` sends an explorer to the
@@ -28246,6 +28262,11 @@ impl AdvancedAi {
         // or threatened-city queue.
         self.redirect_repeatable_projects_for_amenity_crisis(g, pid, &plan, true);
 
+        // `second-city-closes-the-book`: with two cities standing the opening
+        // book is over, before its held Settler or its branch below can take a
+        // queue. Exact no-op while the gene is off. See
+        // `advanced/second_city_closes_the_book.rs`.
+        self.close_the_book_at_the_second_city(g, pid);
         // The opening book's held Settler takes the capital's queue the turn
         // the city reaches the host's floor, whether or not the book is still
         // in play. See `opening_settler_waits`.

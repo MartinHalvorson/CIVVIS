@@ -1,0 +1,444 @@
+-- Hotseat: a production blocker waits for its production frame before the
+-- turn ends (`CivvisFrames.awaitProduction`).
+--
+-- The bug, from check game playcopy-68e7-0419Z (main 68e7d0e3), seat p3
+-- turn 9: the opening board showed the capital on UNIT_SLINGER with 1 turn
+-- left; the Slinger finished after that board went out and the engine raised
+-- `ENDTURN_BLOCKING_PRODUCTION`, but on the tick that settled the turn the
+-- queue still read the Slinger, so `repairProduction` opened nothing, the
+-- blocker was answered `civvis_complete` and the plain end went out. On the
+-- next tick the queue read empty and `replan_frame frame 1 reason
+-- production` opened; the decider's `produce UNIT_SETTLER` was never applied
+-- and the capital built nothing that turn.
+--
+-- Loads the SHIPPED `CivvisControlAgent.lua` on the `founding_hold_test` host
+-- (itself the `hotseat_pulse_tick_test` host): the test says what the first
+-- end-turn blocker is and what each city's queue reads, and drives the real
+-- turn loop through the game-core publish callback and the HUD peek pulse.
+-- Checked:
+--   1. the production blocker stands while the queue still reads the old
+--      build: held, no blocker answered, no end asked; the peek pulse ticks
+--      the held seat;
+--   2. the queue reads empty: the production frame opens on that tick; its
+--      answer is applied; once the blocker clears, one `production_hold`
+--      (`outcome: cleared`, one frame inside it) and only then the end;
+--   3. the queue never reads empty: the hold gives up after
+--      `PRODUCTION_HOLD_SECONDS`, says so (`timed_out`), and the turn goes on
+--      as before (`blocked civvis_complete`, the end asked);
+--   4. two production frames whose answers leave the queue empty spend the
+--      repair budget: no hold past it, the end asked;
+--   5. outside hotseat (the ladder): no hold, the end asked on the settle
+--      tick exactly as before.
+--
+-- Run: lua5.1 tools/civ6_control/mod/production_hold_test.lua
+
+world = { turn = 9, paused = false, active = true, blocker = 0, sent = false }
+local here = arg[0]:match("(.*)/[^/]*$") or "."
+local say = print
+-- The agent prints every record; only this test's lines are wanted.
+print = function() end
+
+local function stub()
+	return setmetatable({}, {
+		__index = function() return stub() end,
+		__call = function() return stub() end,
+		__newindex = function() end,
+	})
+end
+
+local EXPORTS = { CivvisApplyOrders = true, CivvisQueue = true, CivvisResolveActions = true,
+                  CivvisFrames = true, CivvisTiles = true, CivvisLedger = true, CivvisBoard = true,
+                  CivvisExportTiles = true, CivvisOrdersReady = true, CivvisFetchOrders = true,
+                  CivvisApplyOrder = true, CivvisBeginTurn = true, CivvisSettleTurn = true,
+                  CivvisSurvey = true, CivvisClock = true }
+local LOG = {}
+Automation = { Log = function(line) LOG[#LOG + 1] = line end }
+-- `TickEvery = 1`: every publish batch is a controller tick, so the test
+-- counts ticks rather than batches. Not `--fast-turns`: the pulse's own
+-- ticks (`pulseTickDue`) stay out of the count.
+CivvisControlConfig = { Hotseat = true, HotseatFastTurns = false, HotseatSeat = 0, Rehost = false,
+                        ReplanFrames = 2, ExportState = false, TileExportEvery = 25,
+                        TickEvery = 1, OrdersPollTicks = 1, CombatFramePolls = 20,
+                        OrdersWaitPolls = 40, OrderQueueGraceTicks = 30, OrderQueueMaxTicks = 240,
+                        CivvisDecides = true, OrdersDb = "/tmp/fake.sqlite", RunTag = "test-run" }
+UnitOperationTypes = { PARAM_X = "x", PARAM_Y = "y", FOUND_CITY = "UNITOPERATION_FOUND_CITY" }
+UnitCommandTypes = {}
+OperationResultsTypes = { ALL = 1 }
+UnitOperationResults = { FAILURE_REASONS = "reasons" }
+
+local W, H = 8, 4
+local function key(x, y) return y * W + x end
+local function plotObject(x, y)
+	return {
+		GetX = function() return x end, GetY = function() return y end,
+		GetOwner = function() return -1 end,
+		GetTerrainType = function() return -1 end, GetFeatureType = function() return -1 end,
+		GetResourceType = function() return -1 end, GetImprovementType = function() return -1 end,
+		GetDistrictType = function() return -1 end, GetWonderType = function() return -1 end,
+		GetRouteType = function() return -1 end, GetContinentType = function() return -1 end,
+		IsWater = function() return false end, IsImpassable = function() return false end,
+		IsFreshWater = function() return false end, IsRiver = function() return false end,
+		IsWOfRiver = function() return false end, IsNWOfRiver = function() return false end,
+		IsNEOfRiver = function() return false end, IsRoutePillaged = function() return false end,
+		IsImprovementPillaged = function() return false end,
+	}
+end
+local function dist(x1, y1, x2, y2) return math.max(math.abs(x1 - x2), math.abs(y1 - y2)) end
+Map = { GetPlotDistance = function(x1, y1, x2, y2) return dist(x1, y1, x2, y2) end,
+        GetGridSize = function() return W, H end,
+        GetPlot = function(x, y) return plotObject(x, y) end,
+        GetPlotIndex = function(x, y) return key(x, y) end,
+        GetPlotByIndex = function(index) return plotObject(index % W, math.floor(index / W)) end,
+        GetAdjacentPlot = function() return nil end }
+TerrainManager = { GetCoastalLowlandType = function() return -1 end }
+local function emptyTable()
+	return setmetatable({}, {
+		__index = function() return nil end,
+		__call = function() return function() return nil end end,
+	})
+end
+GameInfo = setmetatable({}, { __index = function(_, k)
+	if k == "UnitOperations" or k == "UnitCommands" then
+		return setmetatable({}, { __index = function(_, name) return { Hash = name } end })
+	end
+	if k == "Units" then
+		return setmetatable({}, { __index = function(_, name)
+			if name == "UNIT_SETTLER" then return { UnitType = name, Combat = 0, RangedCombat = 0 } end
+			return { UnitType = name, Combat = 20, RangedCombat = 0 }
+		end })
+	end
+	return emptyTable()
+end })
+local channel = { ready = {}, orders = {} }
+DB = { Query = function(sql)
+	if sql:find("civvis.ready", 1, true) then return channel.ready end
+	if sql:find("kind = 'retire'", 1, true) then return {} end
+	if sql:find("civvis.orders", 1, true) then return channel.orders end
+	return {}
+end }
+setmetatable(_G, { __index = function(_, k)
+	if EXPORTS[k] then return rawget(_G, k) end
+	return stub()
+end })
+
+-- ---------------------------------------------------------------- fake host
+-- FOUND_CITY consumes the settler; the city is NOT added here: the engine
+-- adds it on a later tick, and the test says when (`addCity`).
+local host = { units = {}, ops = {}, founded = {}, cities = {}, endRequests = {} }
+local PID = 0
+local function unitObject(u)
+	return {
+		GetID = function() return u.id end, GetX = function() return u.x end, GetY = function() return u.y end,
+		GetMovesRemaining = function() return u.moves end, GetUnitType = function() return u.kind end,
+		GetType = function() return u.kind end, GetDamage = function() return 0 end,
+		GetGreatPerson = function() return nil end, GetFortifyTurns = function() return 0 end,
+		GetFormationUnitCount = function() return 1 end,
+		GetAttacksRemaining = function() return 1 end,
+		GetComponentID = function() return { player = 0, id = u.id } end,
+	}
+end
+UnitManager = {
+	GetUnit = function(pid, id)
+		local u = host.units[id]
+		if u == nil or u.gone then return nil end
+		return unitObject(u)
+	end,
+	CanStartOperation = function(unit, hash)
+		local u = host.units[unit.GetID()]
+		if hash == "UNITOPERATION_FOUND_CITY" and (u.moves or 0) <= 0 then return false end
+		return true
+	end,
+	RequestOperation = function(unit, hash, params)
+		local u = host.units[unit.GetID()]
+		host.ops[#host.ops + 1] = { id = u.id, op = hash }
+		if hash == "UNITOPERATION_FOUND_CITY" then
+			host.founded[#host.founded + 1] = { id = u.id, x = u.x, y = u.y }
+			u.gone = true
+		elseif hash == "UNITOPERATION_FORTIFY" then
+			u.moves = 0
+		end
+	end,
+	GetMoveToPathEx = function() return { plots = {}, turns = {} } end,
+	CanStartCommand = function() return false end, RequestCommand = function() end,
+}
+local function members(list)
+	return function()
+		local i = 0
+		return function() i = i + 1; if list[i] == nil then return nil end; return i, list[i] end
+	end
+end
+-- A city's queue reads `producing` (0: nothing).
+local function cityObject(c)
+	local queue = setmetatable({
+		GetCurrentProductionTypeHash = function() return c.producing end,
+	}, { __index = function() return stub() end })
+	return setmetatable({
+		GetID = function() return c.id end, GetX = function() return c.x end, GetY = function() return c.y end,
+		GetOwner = function() return PID end,
+		GetBuildQueue = function() return queue end,
+	}, { __index = function() return stub() end })
+end
+local function addCity(id, x, y)
+	local c = { id = id, x = x, y = y, producing = 0 }
+	host.cities[#host.cities + 1] = c
+	return c
+end
+local player = setmetatable({
+	GetUnits = function()
+		local objs = {}
+		for _, u in pairs(host.units) do if not u.gone then objs[#objs + 1] = unitObject(u) end end
+		table.sort(objs, function(a, b) return a.GetID() < b.GetID() end)
+		return { Members = members(objs) }
+	end,
+	GetCities = function()
+		local objs = {}
+		for _, c in ipairs(host.cities) do objs[#objs + 1] = cityObject(c) end
+		return { Members = members(objs) }
+	end,
+	GetDiplomacy = function() return { IsAtWarWith = function() return false end } end,
+	GetResources = function() return { IsResourceVisible = function() return false end } end,
+	GetScore = function() return 0 end,
+	GetTreasury = function() return { GetGoldBalance = function() return 0 end } end,
+	IsTurnActive = function() return world.active end,
+}, { __index = function() return stub() end })
+Players = setmetatable({}, { __index = function(_, pid)
+	if pid == PID then return player end
+	return setmetatable({ IsBarbarian = function() return true end,
+		GetUnits = function() return { Members = members({}) } end,
+		GetCities = function() return { Members = members({}) } end }, { __index = function() return stub() end })
+end })
+PlayerManager = { GetAliveIDs = function() return { PID, 63 } end, GetAliveMajorIDs = function() return { PID } end }
+PlayersVisibility = setmetatable({}, { __index = function()
+	return { IsVisible = function() return true end, IsRevealed = function() return true end }
+end })
+Game = { GetLocalPlayer = function() return PID end, GetCurrentGameTurn = function() return world.turn end }
+GameConfiguration = { IsPaused = function() return world.paused end }
+-- The engine's blocker as the agent reads it: `world.blocker`.
+local UNITS, PRODUCTION, NONE = 101, 102, 0
+EndTurnBlockingTypes = { NO_ENDTURN_BLOCKING = NONE, ENDTURN_BLOCKING_UNITS = UNITS,
+                         ENDTURN_BLOCKING_PRODUCTION = PRODUCTION }
+NotificationManager = {
+	GetFirstEndTurnBlocking = function() return world.blocker end,
+	FindEndTurnBlocking = function() return nil end,
+}
+CombatManager = { SimulateAttackInto = function() return nil end }
+Locale = { Lookup = function(s) return tostring(s) end }
+ActionTypes = { ACTION_ENDTURN = "ACTION_ENDTURN" }
+
+local clock = 100.0
+UI = setmetatable({
+	GetElapsedTime = function() return clock end,
+	HasSentTurnComplete = function() return world.sent end,
+	RequestAction = function(action, params)
+		if action == "ACTION_ENDTURN" then
+			local q = rawget(_G, "CivvisQueue")
+			host.endRequests[#host.endRequests + 1] = { turn = world.turn, at = #LOG, params = params,
+				tick = q and q.controllerTicks or nil }
+		end
+	end,
+}, { __index = function() return stub() end })
+local handlers = {}
+Events = setmetatable({}, { __index = function(_, name)
+	return { Add = function(handler) handlers[name] = handler end }
+end })
+local luaHandlers = {}
+LuaEvents = setmetatable({}, { __index = function(_, name)
+	return { Add = function(handler) luaHandlers[name] = handler end }
+end })
+local chunk, err = loadfile(here .. "/CivvisControlAgent.lua")
+assert(chunk, "could not load agent: " .. tostring(err))
+local ran, runtime_err = pcall(chunk)
+assert(ran, "CivvisControlAgent.lua raised at chunk load: " .. tostring(runtime_err))
+
+local frames = rawget(_G, "CivvisFrames")
+local queue = rawget(_G, "CivvisQueue")
+rawget(_G, "CivvisResolveActions")()
+assert(type(frames) == "table", "CivvisFrames is not exported")
+
+local failures = 0
+local function check(name, got, want)
+	if got ~= want then
+		failures = failures + 1
+		say(string.format("FAIL %s: got %s want %s", name, tostring(got), tostring(want)))
+	else
+		say(string.format("ok   %s = %s", name, tostring(got)))
+	end
+end
+local function events(kind, needle)
+	local out = {}
+	for i, l in ipairs(LOG) do
+		if l:find('"kind":"' .. kind .. '"', 1, true) and (needle == nil or l:find(needle)) then
+			out[#out + 1] = i
+		end
+	end
+	return out
+end
+local function count(kind, needle) return #events(kind, needle) end
+-- A needle for `"name":value` wherever the field sits (keys are sorted, so it
+-- can end the record).
+local function is(name, value) return '"' .. name .. '":' .. value .. '[,}]' end
+local function field(line, name)
+	return line and line:match('"' .. name .. '":([^,}]+)') or nil
+end
+local function lastLine(kind)
+	local found = events(kind)
+	return found[#found] and LOG[found[#found]] or nil
+end
+local function row(seq, subject, verb, x, y, frame)
+	return { seq = seq, kind = "unit", subject = subject, verb = verb, x = x, y = y, frame = frame }
+end
+local function answer(turn, frame, rows)
+	channel.ready = { { run = "test-run", turn = turn, count = #rows, frame = frame } }
+	channel.orders = rows
+end
+local publish = handlers.GameCoreEventPublishComplete
+local uiPeek = luaHandlers.CivvisControlPeek
+check("the game-core tick is registered", type(publish), "function")
+check("the peek pulse is registered", type(uiPeek), "function")
+local function ticks() return queue.controllerTicks or 0 end
+-- One game-core tick, `dt` seconds of UI clock after the last.
+local function step(dt) clock = clock + (dt or 0.05); publish() end
+-- The LOG index of the `orders` record of (turn, frame), or nil.
+local function ordersFor(turn, frame)
+	for _, i in ipairs(events("orders")) do
+		if LOG[i]:find(is("turn", turn)) and LOG[i]:find(is("frame", frame)) then
+			return i
+		end
+	end
+	return nil
+end
+-- Tick until `done()` or `limit` ticks; the number of ticks taken.
+local function until_(done, limit, dt)
+	for n = 1, limit do
+		step(dt)
+		if done() then return n end
+	end
+	return nil
+end
+local function firstEnd(turn)
+	for _, r in ipairs(host.endRequests) do if r.turn == turn then return r end end
+	return nil
+end
+local function endsAsked(turn)
+	local n = 0
+	for _, r in ipairs(host.endRequests) do if r.turn == turn then n = n + 1 end end
+	return n
+end
+-- A fresh turn with a settler and a warrior; the units blocker stands, as on
+-- the recorded turn (the warrior's FORTIFY does not clear it).
+-- A fresh turn: one city and one warrior; no blocker yet.
+local capital = addCity(65536, 2, 1)
+local function newTurn(turn, producing)
+	world.turn, world.sent, world.blocker = turn, false, NONE
+	host.units = { [50 + turn] = { id = 50 + turn, kind = "UNIT_WARRIOR", x = 3, y = 1, moves = 2 } }
+	host.ops = {}
+	capital.producing = producing
+	channel.ready, channel.orders = {}, {}
+	-- The turn opens and its board goes out; nothing is answered yet.
+	for _ = 1, 3 do step(0.05) end
+end
+-- Frame `frame`'s answer: the warrior fortifies. Ticks until its `orders`
+-- record; the LOG index of that record, or nil.
+local function fortify(turn, frame)
+	answer(turn, frame, { row(0, 50 + turn, "FORTIFY", nil, nil, frame) })
+	until_(function() return ordersFor(turn, frame) ~= nil end, 20)
+	return ordersFor(turn, frame)
+end
+
+-- Start the controller (seat claimed, actions resolved).
+host.units = {}
+for _ = 1, 3 do publish() end
+
+-- ------------------------------------------------------------------ 1 + 2
+-- Turn 9: the opening board has the capital on its Slinger (1 turn left).
+newTurn(9, 7)
+check("1. frame 0's answer is applied", fortify(9, 0) ~= nil, true)
+-- The Slinger finishes: the engine raises the production blocker before
+-- this context reads the emptied queue.
+world.blocker = PRODUCTION
+for _ = 1, 6 do step(0.05) end
+check("1. blocker up, queue still reads the old build: no end asked", endsAsked(9), 0)
+check("…the blocker not answered", count("blocked", is("turn", 9)), 0)
+check("…no production frame yet", count("replan_frame", '"reason":"production"'), 0)
+check("…no production_hold yet", count("production_hold"), 0)
+check("…the hold asks the peek pulse for a tick", frames.wakeHeld, true)
+local before = ticks()
+clock = clock + 0.02; uiPeek()
+check("1. the peek pulse ticks the held seat", ticks() - before, 1)
+check("…still held (no end asked)", endsAsked(9), 0)
+
+-- The queue now reads empty: the production frame opens on that tick.
+capital.producing = 0
+step(0.05)
+check("2. the queue reads empty: the production frame opens", count("replan_frame", '"reason":"production"'), 1)
+check("…and no end is asked with it", endsAsked(9), 0)
+local applied = fortify(9, 1)
+check("2. frame 1's answer is applied", applied ~= nil, true)
+check("…no end before it", endsAsked(9), 0)
+-- The decider's produce row is modelled as the host queue taking the item;
+-- the engine then drops the blocker.
+capital.producing = 9
+for _ = 1, 3 do step(0.05) end
+check("2. blocker still up after the answer: still no end", endsAsked(9), 0)
+world.blocker = NONE
+check("2. the blocker clears: the turn ends", until_(function() return endsAsked(9) > 0 end, 20) ~= nil, true)
+check("…after frame 1's orders", firstEnd(9) ~= nil and firstEnd(9).at > applied, true)
+check("…one production_hold", count("production_hold", is("turn", 9)), 1)
+local hold = lastLine("production_hold")
+check("…outcome cleared", field(hold, "outcome"), '"cleared"')
+check("…not timed out", field(hold, "timed_out"), "false")
+check("…one production frame inside it", field(hold, "frames"), "1")
+check("…no empty queue left", field(hold, "empty"), "0")
+check("…held some ticks", tonumber(field(hold, "held_ticks") or "0") >= 7, true)
+check("…the blocker never answered civvis_complete", count("blocked", is("turn", 9)), 0)
+
+-- ---------------------------------------------------------------------- 3
+-- Turn 10: the blocker stands and the queue never reads empty.
+newTurn(10, 7)
+check("3. frame 0's answer is applied", fortify(10, 0) ~= nil, true)
+world.blocker = PRODUCTION
+local heldFrom = clock
+check("3. the turn goes on anyway", until_(function() return endsAsked(10) > 0 end, 80, 0.05) ~= nil, true)
+check("…not before the bound", clock - heldFrom >= frames.PRODUCTION_HOLD_SECONDS, true)
+check("…nor long after it", clock - heldFrom < frames.PRODUCTION_HOLD_SECONDS + 0.5, true)
+check("3. production_hold says it ran out", count("production_hold", is("turn", 10)), 1)
+local ran_out = lastLine("production_hold")
+check("…outcome timed_out", field(ran_out, "outcome"), '"timed_out"')
+check("…timed_out", field(ran_out, "timed_out"), "true")
+check("…held about the bound", tonumber(field(ran_out, "held_ms") or "0") >= frames.PRODUCTION_HOLD_SECONDS * 1000, true)
+check("3. then the blocker is answered as before",
+	count("blocked", '"answered":"civvis_complete"') >= 1 and count("blocked", is("turn", 10)), 1)
+for _ = 1, 10 do step(0.05) end
+check("3. no second hold in that frame", count("production_hold", is("turn", 10)), 1)
+
+-- ---------------------------------------------------------------------- 4
+-- Turn 11: the queue reads empty from the start and no answer fills it.
+newTurn(11, 0)
+world.blocker = PRODUCTION
+check("4. frame 0's answer is applied", fortify(11, 0) ~= nil, true)
+check("4. frame 1 opens and is answered", fortify(11, 1) ~= nil, true)
+check("4. frame 2 opens and is answered", fortify(11, 2) ~= nil, true)
+check("4. the repair budget spent: the turn goes on", until_(function() return endsAsked(11) > 0 end, 20) ~= nil, true)
+check("…no third production frame", count("replan_frame", '"frame":3'), 0)
+check("…and no production_hold (a frame was always opening)", count("production_hold", is("turn", 11)), 0)
+
+-- ---------------------------------------------------------------------- 5
+-- Turn 12, outside hotseat (the ladder): turn 9's race, as before.
+CivvisControlConfig.Hotseat = false
+newTurn(12, 7)
+local appliedAt
+check("5. ladder: frame 0's answer is applied", (function()
+	local i = fortify(12, 0); appliedAt = ticks(); return i ~= nil
+end)(), true)
+world.blocker = PRODUCTION
+until_(function() return endsAsked(12) > 0 end, 5)
+check("5. ladder: the end is asked on the settle tick", firstEnd(12) ~= nil and firstEnd(12).tick - appliedAt, 1)
+check("…the blocker answered civvis_complete", count("blocked", is("turn", 12)), 1)
+check("…no production_hold", count("production_hold", is("turn", 12)), 0)
+CivvisControlConfig.Hotseat = true
+
+if failures > 0 then
+	say(string.format("\n%d check(s) failed", failures))
+	os.exit(1)
+end
+say("\nall production-hold checks passed")

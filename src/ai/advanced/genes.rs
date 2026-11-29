@@ -6379,6 +6379,16 @@ pub const GENES: &[Gene] = &[
     // `advanced/opening_escort_stays_with_the_settler.rs`.
     Gene { tag: "opening-escort-stays-with-the-settler", field: "opening_escort_stays_with_the_settler", kind: Kind::OptIn, enable: AdvancedAi::enable_opening_escort_stays_with_the_settler, disable: AdvancedAi::disable_opening_escort_stays_with_the_settler },
     // ---- append: p-r ------------------------------------------------
+    // Hotseat records 2026-11-28 (283 CIVVIS seat-games): 32 Gold purchases
+    // were sent from a later frame whose board still showed the Gold from
+    // before an earlier frame's purchase (19 failed `plot_not_owned`, 19 of
+    // the 20 there were; 8 re-bought the same plot), and 45 FOUND_CITYs were
+    // sent again after the first had been placed (35 refused, each on the
+    // new city's own site, which then enters `blocked_city_sites`). The live
+    // bridge buys from a board that shows the last purchase paid and sends a
+    // Settler's FOUND at a site once a turn. Opt-in; see
+    // `src/bin/civvis_orders/purchases_and_founds_once_a_turn.rs`.
+    Gene { tag: "purchases-and-founds-go-once-a-turn", field: "purchases_and_founds_go_once_a_turn", kind: Kind::OptIn, enable: AdvancedAi::enable_purchases_and_founds_go_once_a_turn, disable: AdvancedAi::disable_purchases_and_founds_go_once_a_turn },
     // `racer-seat-statue-civic-first`: Civil Engineering first for a Science,
     // Culture or Religious seat that reaches for the Statue of Liberty, as
     // `diplo-seat-statue-civic-first` does for a Diplomatic seat. Live Deity
@@ -6629,6 +6639,15 @@ pub const GENES: &[Gene] = &[
     // a live turn), so one held turn, or a Settler that ended its move short,
     // dropped its site silently. See `advanced/settler_stall_counts_turns.rs`.
     Gene { tag: "settler-stall-counts-turns", field: "settler_stall_counts_turns", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_stall_counts_turns, disable: AdvancedAi::disable_settler_stall_counts_turns },
+    // Hot seat duel 2026-11-28 (`duel-dev-20261129T0248Z`, the Religion
+    // seat): the capital's queue went to `rapid-city-expansion-2`'s Settlers,
+    // the under-fire Warrior and the opening's defenders, none of which spends
+    // a book slot, so the four-build book stood at its first slot from t2 to
+    // t27 and every strategic writer waited behind it: no Holy Site, Monument
+    // or Builder claim to t30. The same boards read as past the book queue the
+    // Holy Site at t22. The book ends the turn two cities stand. Opt-in; see
+    // `advanced/second_city_closes_the_book.rs`.
+    Gene { tag: "second-city-closes-the-book", field: "second_city_closes_the_book", kind: Kind::OptIn, enable: AdvancedAi::enable_second_city_closes_the_book, disable: AdvancedAi::disable_second_city_closes_the_book },
     // Live Deity 11-12, 45 games: at war with an unwalled city in reach on 408
     // war-turns, one taken. The train goes at P(capture in 10) >= 0.55, holds
     // at >= 0.4, stands down after 3 gathered readings under 0.1, and Siege

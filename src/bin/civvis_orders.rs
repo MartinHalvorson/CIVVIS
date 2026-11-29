@@ -107,6 +107,10 @@ mod hotseat_deals;
 mod kristina_fills_to_theme;
 #[path = "civvis_orders/palace_makes_room_for_the_music.rs"]
 mod palace_makes_room_for_the_music;
+/// `purchases-and-founds-go-once-a-turn`: Gold purchases wait for a board that
+/// shows the last one paid; a Settler's FOUND at a site goes once a turn.
+#[path = "civvis_orders/purchases_and_founds_once_a_turn.rs"]
+mod purchases_and_founds_once_a_turn;
 #[path = "civvis_orders/spaceport_above_sea.rs"]
 mod spaceport_above_sea;
 #[path = "civvis_orders/unit_identity.rs"]
@@ -6897,6 +6901,33 @@ fn decide(
                 "attack_sent_this_turn={} [{}]",
                 repeated.len(),
                 repeated.join("; ")
+            ));
+        }
+    }
+    // `purchases-and-founds-go-once-a-turn`: no Gold purchase from a later
+    // frame whose board still shows the Gold an earlier frame's purchase
+    // spends (19 of the 20 failed plot purchases in tonight's hotseat
+    // records), and no FOUND_CITY an earlier frame of this host turn sent for
+    // the same Settler on the same site (35 of the 37 refused FOUNDs). Last
+    // of all, after every writer and filter, so the memory holds what the
+    // reply carries. Nothing is read or kept with the gene off. See
+    // `purchases_and_founds_once_a_turn`.
+    if ai.purchases_and_founds_go_once_a_turn_enabled() {
+        let (purchases, founds) = host_move_refusals
+            .purchases_and_founds
+            .keep(&mut orders, state);
+        if !purchases.is_empty() {
+            note_bits.push(format!(
+                "purchase_on_unpaid_board={} [{}]",
+                purchases.len(),
+                purchases.join("; ")
+            ));
+        }
+        if !founds.is_empty() {
+            note_bits.push(format!(
+                "found_sent_this_turn={} [{}]",
+                founds.len(),
+                founds.join("; ")
             ));
         }
     }

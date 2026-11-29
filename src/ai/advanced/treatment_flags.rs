@@ -564,6 +564,10 @@ impl AdvancedAi {
         /// `advanced/opening_escort_stays_with_the_settler.rs`.
         opening_escort_stays_with_the_settler => enable_opening_escort_stays_with_the_settler, disable_opening_escort_stays_with_the_settler;
         // ---- append: p-r --------------------------------------------
+        /// Opt-in gene `purchases-and-founds-go-once-a-turn`: a Gold purchase
+        /// waits for a board that shows the last one paid, and a FOUND_CITY
+        /// goes once a turn; see `advanced/purchases_and_founds_go_once_a_turn.rs`.
+        purchases_and_founds_go_once_a_turn => enable_purchases_and_founds_go_once_a_turn, disable_purchases_and_founds_go_once_a_turn;
         /// Opt-in gene `racer-seat-statue-civic-first`; see
         /// `AdvancedAi::diplo_statue_civic_goal`.
         racer_seat_statue_civic_first => enable_racer_seat_statue_civic_first, disable_racer_seat_statue_civic_first;
@@ -718,6 +722,10 @@ impl AdvancedAi {
         /// Opt-in gene `settler-stall-counts-turns`; see
         /// `advanced/settler_stall_counts_turns.rs`.
         settler_stall_counts_turns => enable_settler_stall_counts_turns, disable_settler_stall_counts_turns;
+        /// Opt-in gene `second-city-closes-the-book`: the opening book ends
+        /// the turn the empire holds two cities; see
+        /// `advanced/second_city_closes_the_book.rs`.
+        second_city_closes_the_book => enable_second_city_closes_the_book, disable_second_city_closes_the_book;
         /// Opt-in gene `solver-plays-the-host`; see
         /// `advanced/battle_solver/host_enemy.rs`.
         solver_plays_the_host => enable_solver_plays_the_host, disable_solver_plays_the_host;
