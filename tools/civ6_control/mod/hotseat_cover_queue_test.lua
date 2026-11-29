@@ -504,4 +504,118 @@ do
 	assert(h.env.UI.CanShowPopup(30) == false, "and the game answers for itself on the person's turn")
 end
 
+-- 3. The see-through wait (`HotseatSeeThrough`, CivvisHotseatCover.lua). ------
+-- A screen a CIVVIS seat queues while the cover is see-through is drawn far
+-- below the window (it still ticks there, so it is closed as ever), and it is
+-- back on the window for every other queueing and as the cover comes down.
+do
+	local function staged(config, name)
+		local manager = fakeManager()
+		local env, me = queueEnv(config, name or "TechCivicCompletedPopup", manager)
+		me.offsets = {}
+		function me.SetOffsetVal(self, x, y) me.offsets[#me.offsets + 1] = x .. "," .. y end
+		env.ExposedMembers = {}
+		assert(env.CivvisCoverQueue.install() == true)
+		return env, me, manager
+	end
+	local seeThrough = with({ HotseatCover = true, HotseatSeats = { 1, 2 }, HotseatSeeThrough = true })
+	-- Without the key the screen's place is never touched, whatever the table says.
+	local env, me = staged(coverGame)
+	env.ExposedMembers.CivvisCoverGlass = true
+	localPlayer = 1
+	env.UIManager:QueuePopup(me, 40)
+	assert(#me.offsets == 0 and env.CivvisCoverQueue.stage(true) == false and #me.offsets == 0)
+	-- With it, and the cover see-through, on a CIVVIS seat's turn: off the window.
+	reports = {}
+	local manager
+	env, me, manager = staged(seeThrough)
+	env.ExposedMembers.CivvisCoverGlass = true
+	localPlayer = 1
+	env.UIManager:QueuePopup(me, 40)
+	assert(#me.offsets == 1 and me.offsets[1] == "0,30000", "far below the window")
+	assert(manager.calls[#manager.calls].params.AlwaysVisibleInQueue == true, "and still kept drawn, so it ticks")
+	assert(reports[#reports].kind == "cover_queue_offstage" and reports[#reports].fields:find('"off":true', 1, true))
+	env.UIManager:QueuePopup(me, 40)
+	assert(#me.offsets == 1, "moved once, not at every queueing")
+	-- The person's own screen: back on the window before it is queued.
+	localPlayer = 0
+	env.UIManager:QueuePopup(me, 40)
+	assert(#me.offsets == 2 and me.offsets[2] == "0,0")
+	-- A CIVVIS seat's turn with the cover opaque (a wait joined part-way): on the window.
+	env.ExposedMembers.CivvisCoverGlass = false
+	localPlayer = 2
+	env.UIManager:QueuePopup(me, 40)
+	assert(#me.offsets == 2)
+	-- Another context queued from here is not this screen: left where it is.
+	env.ExposedMembers.CivvisCoverGlass = true
+	env.UIManager:QueuePopup({}, 40)
+	assert(#me.offsets == 2)
+	-- The cover comes down with a screen still out of sight: it is told, and
+	-- the screen is back (the listener is the one armed with the key).
+	env.UIManager:QueuePopup(me, 40)
+	assert(me.offsets[#me.offsets] == "0,30000")
+	assert(closer:find("LuaEvents.CivvisCoverGlass.Add(function(on)", 1, true))
+	env.CivvisCoverQueue.stage(false)
+	assert(me.offsets[#me.offsets] == "0,0" and env.CivvisCoverQueue.off == false)
+	-- A context that cannot be moved is left drawn where it is, and says so.
+	env, me = staged(seeThrough)
+	me.SetOffsetVal = nil
+	env.ExposedMembers.CivvisCoverGlass = true
+	localPlayer = 1
+	env.UIManager:QueuePopup(me, 40)
+	assert(reports[#reports].fields:find('"moved":false', 1, true) and env.CivvisCoverQueue.off == false)
+end
+-- Under a see-through cover the hand-over takes no input: the cover under it
+-- moves the person's map with it (PlayerChange.lua:33 consumes everything).
+do
+	local registered, stockCalls = nil, {}
+	local function handover(config, glass)
+		registered = nil
+		local screen, env = screenEnv(config)
+		env.OnInputHandler = function(uiMsg, wParam)
+			stockCalls[#stockCalls + 1] = uiMsg .. ":" .. tostring(wParam)
+			return true
+		end
+		env.ContextPtr.SetInputHandler = function(self, f, struct)
+			assert(struct == nil, "the shipped form (PlayerChange.lua:25)")
+			registered = f
+		end
+		env.ExposedMembers.CivvisCoverGlass = glass
+		return screen, env
+	end
+	-- Without the key, without the cover, outside hotseat: the shipped handler stays.
+	for _, config in ipairs({ with({ HotseatCover = true }), with({ HotseatSeeThrough = true }),
+			{ HotseatCover = true, HotseatSeeThrough = true } }) do
+		local screen = handover(config, true)
+		assert(screen.passInput() == false and registered == nil)
+	end
+	local screen, env = handover(with({ HotseatCover = true, HotseatSeeThrough = true }), true)
+	assert(screen.passInput() == true and type(registered) == "function")
+	assert(registered(3, 0, 0) == false and registered(11, 27, 0) == false and #stockCalls == 0,
+		"see-through: everything goes on to the cover")
+	env.ExposedMembers.CivvisCoverGlass = false
+	assert(registered(11, 13, 0) == true and stockCalls[1] == "11:13", "opaque or down: the shipped handler")
+	-- A screen with no handler of its own is left alone.
+	screen, env = handover(with({ HotseatCover = true, HotseatSeeThrough = true }), true)
+	env.OnInputHandler = nil
+	assert(screen.passInput() == false and registered == nil)
+	-- Every frame it is up under a see-through cover it asks the cover to hold
+	-- the camera (the game moves it at a seat change, while this screen is up).
+	local holds = 0
+	local function framed(config, glass)
+		local screen, env = handover(config, glass)
+		env.LuaEvents.CivvisCoverGlassHold = function() holds = holds + 1 end
+		localPlayer, turn, paused[1], active[1], dialogHidden = 1, 20, true, true, false
+		screen.frame(0.016)
+		screen.frame(0.016)
+	end
+	framed(with({ HotseatCover = true, HotseatSeeThrough = true }), true)
+	assert(holds == 2, "once a frame: " .. holds)
+	framed(with({ HotseatCover = true, HotseatSeeThrough = true }), false)
+	framed(with({ HotseatCover = true }), true)
+	framed(with({ HotseatSeeThrough = true }), true)
+	assert(holds == 2, "not while the cover is opaque or down, and never without the key")
+	paused[1], active[1] = nil, nil
+end
+
 print("hotseat_cover_queue_test: ok")

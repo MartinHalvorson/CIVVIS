@@ -508,6 +508,12 @@ def hotseat_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> 
         # A decider that does not answer holds a seat ~20 s, then its earlier
         # answer or the mod's fallback plays (`HOTSEAT_ANSWER_POLLS`).
         **HOTSEAT_ANSWER_POLLS,
+        # `--see-through` (off unless asked): the cover is drawn see-through,
+        # the person keeps their own map and fog and can move it while the
+        # CIVVIS seats play (CivvisHotseatCover.lua, "see-through"). The cover's
+        # own: without it there is nothing to see through.
+        "HotseatSeeThrough": bool(person and not getattr(args, "no_cover", False)
+                                  and getattr(args, "see_through", False)),
         # The operator's seat's difficulty, and every jack seat's: hotseat
         # difficulty is per player (the staging room's Difficulty column).
         "PlayerDifficulty": args.difficulty,
@@ -584,6 +590,18 @@ def fast_animations_note(args: argparse.Namespace, config: dict) -> str | None:
                 if config.get("HotseatFastRollover") else "")
     return (f"fast animations: the CIVVIS seats' turns under the cover run at timescale "
             f"{config['HotseatFastAnimations']:g}{rollover}; your own turn at 1 (tests only so far)")
+
+
+def see_through_note(args: argparse.Namespace, config: dict) -> str | None:
+    """What the log says about `--see-through`, when it was asked for."""
+    if not getattr(args, "see_through", False):
+        return None
+    if not config.get("HotseatSeeThrough"):
+        return ("--see-through needs the cover over your own seat (not with --no-cover, "
+                "--auto-human stub or an unattended table): off for this game")
+    return ("see-through wait: while the CIVVIS seats play you keep your own map and fog "
+            "(wheel, drag and arrow keys move it); their screens and the game's panels are "
+            "hidden until your turn")
 
 
 # --------------------------------------------------------------- the decider
@@ -3703,9 +3721,9 @@ def run_manual(args: argparse.Namespace) -> int:
         live_genome(args, binary, run_dir, log)
         civ_at_install = set(env.game_pids())
         config = manual_lobby_config(args, run_dir, orders_db)
-        note = fast_animations_note(args, config)
-        if note:
-            log(note)
+        for note in (fast_animations_note(args, config), see_through_note(args, config)):
+            if note:
+                log(note)
         reset_orders_db(orders_db)
         import civ6_brain  # noqa: PLC0415 - screen-free here: the guard is engaged
         civ6_brain.connect(orders_db).close()
@@ -3976,6 +3994,15 @@ def main(argv: list[str] | None = None) -> int:
                     help="with --fast-animations: also through the game's own turn "
                          "processing after the last CIVVIS seat (barbarians, city-states, "
                          "the autosave), until your turn begins")
+    ap.add_argument("--see-through", action="store_true",
+                    help="off by default: instead of the cover's dark screen you keep looking "
+                         "at your own map, with your own fog, while the CIVVIS seats play; "
+                         "the wheel zooms it, a drag or the arrow keys move it, and nothing "
+                         "of theirs can be clicked. Their screens, banners and the game's "
+                         "panels are hidden until your turn, and a bar along the top says "
+                         "whose turn it is. Needs the cover; give it again with --resume. "
+                         "Its parts were seen in gated live games 2026-11-28; the camera hold "
+                         "in its final form and a person's hands on it, not yet")
     ap.add_argument("--no-cover-queue", action="store_true",
                     help="DIAGNOSTIC: under the cover, the jack seats' announcements keep "
                          "their shipped queueing (they wait until the cover stands aside)")
@@ -4235,6 +4262,7 @@ def run(args: argparse.Namespace) -> int:
         args.fast_turns = attach_config.get("HotseatFastTurns") is True
         args.fast_animations = attach_config.get("HotseatFastAnimations") or None
         args.fast_animations_rollover = attach_config.get("HotseatFastRollover") is True
+        args.see_through = attach_config.get("HotseatSeeThrough") is True
     elif env.game_pids():
         print("Civ VI is already running. Quit it first (this starts a fresh game), "
               "or pass --attach to drive a hotseat game you loaded.", file=sys.stderr)
@@ -4310,9 +4338,9 @@ def run(args: argparse.Namespace) -> int:
             (run_dir / TABLE).write_text(json.dumps(table_settings(args, began, resumed or None),
                                                     indent=2, sort_keys=True))
             log(f"installed the control mod for hotseat at {target}")
-            note = fast_animations_note(args, config)
-            if note:
-                log(note)
+            for note in (fast_animations_note(args, config), see_through_note(args, config)):
+                if note:
+                    log(note)
             if args.resume_save is not None:
                 staged = stage_save(args.resume_save)
                 log(f"resuming {args.resume_save} (staged as {staged.name})")

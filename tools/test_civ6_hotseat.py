@@ -2303,6 +2303,65 @@ class CoverTest(unittest.TestCase):
         self.assertIn('HotseatCoverSound = "silent",', head)
         self.assertIn("HotseatCoverTimer = false,", head)
 
+    def test_the_see_through_wait_is_only_where_it_is_asked_for(self) -> None:
+        """`--see-through`: the cover's own key and one gameplay script, in no
+        install but that game's."""
+        observer = "CivvisHotseatObserver.lua"
+        for name, config in {
+            "a person's game": self.config(),
+            "single player": {"RunTag": "civvis-solo", "Play": True, "CivvisDecides": True},
+            # No cover to see through: no key, no script.
+            "with --no-cover": self.config(see_through=True, no_cover=True),
+            "a stub that is nobody": self.config(see_through=True, auto_human="stub"),
+            "unattended": self.config(see_through=True, players=6, civvis_seats=2, leader=None),
+            # Only the launcher's own `true` is the key.
+            "a key that is not true": dict(self.config(), HotseatSeeThrough="yes"),
+        }.items():
+            with self.subTest(name):
+                self.assertIsNot(config.get("HotseatSeeThrough"), True)
+                out = self.install(config)
+                self.assertFalse((out / observer).exists())
+                modinfo = (out / "CivvisControl.modinfo").read_text()
+                self.assertNotIn("CivvisHotseatObserver", modinfo)
+                self.assertNotIn("AddGameplayScripts", modinfo)
+                cover = out / "CivvisHotseatCover.lua"
+                if cover.exists():
+                    self.assertNotIn("HotseatSeeThrough = true,", cover.read_text().split("}\n", 1)[0])
+        for name, overrides in {"a person's game": {}, "the gated stand-in": {"auto_human": "gated"},
+                                "pressing their own Start Turn": {"keep_handover": True}}.items():
+            with self.subTest(name):
+                config = self.config(see_through=True, **overrides)
+                self.assertIs(config["HotseatSeeThrough"], True)
+                out = self.install(config)
+                tree = ET.parse(out / "CivvisControl.modinfo").getroot()
+                files = {f.text for f in tree.find("./Files")}
+                self.assertIn(observer, files)
+                scripts = [f.text for f in tree.findall("./InGameActions/AddGameplayScripts/File")]
+                self.assertEqual(scripts, [observer])
+                for action in tree.find("./InGameActions"):
+                    for named in action.findall("File"):
+                        self.assertIn(named.text, files)
+                # The cover and the screens under it read the key; the gameplay
+                # script reads no settings and is installed as it is written.
+                for script in ("CivvisHotseatCover.lua", "CivvisControlAutoClose.lua"):
+                    head = (out / script).read_text().split("}\n", 1)[0]
+                    self.assertIn("HotseatSeeThrough = true,", head)
+                self.assertEqual((out / observer).read_text(),
+                                 (Path(install.__file__).parent / "mod" / observer).read_text())
+        with patch.object(hotseat, "run", side_effect=lambda args: args) as ran, \
+                patch.object(hotseat, "read_current", return_value=None):
+            hotseat.main(["--see-through"])
+            self.assertTrue(ran.call_args.args[0].see_through)
+            hotseat.main([])
+            self.assertFalse(ran.call_args.args[0].see_through)
+        # The log says what it does, and why it is off when it cannot be on.
+        on = game_args(see_through=True)
+        self.assertIn("your own map", hotseat.see_through_note(on, self.config(see_through=True)))
+        off = game_args(see_through=True, no_cover=True)
+        self.assertIn("needs the cover", hotseat.see_through_note(
+            off, self.config(see_through=True, no_cover=True)))
+        self.assertIsNone(hotseat.see_through_note(game_args(), self.config()))
+
     def test_the_cover_context_is_installed_for_a_persons_game(self) -> None:
         out = self.install(self.config())
         tree = ET.fromstring((out / "CivvisControl.modinfo").read_text())
