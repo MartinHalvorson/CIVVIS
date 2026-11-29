@@ -28,21 +28,23 @@ fn a_hidden_technology_the_drawn_layout_calls_available_is_not_ordered() {
         !drawn_open.is_empty(),
         "the drawn first column hangs off technologies the seat knows"
     );
-    // The host shows one future technology: a node the drawn layout keeps
-    // behind others, really behind Robotics.
+    // The host shows one future technology, really behind Robotics: the
+    // dearest column node (the last by name among equals), so the stock walk,
+    // which takes the cheapest step and the first name among equals, never
+    // lands on it by itself.
     let shown = g
         .rules
         .techs
         .iter()
-        .find(|(name, spec)| {
+        .filter(|(name, spec)| {
             spec.random_prereqs
                 && !spec.repeatable
                 && !spec.random_costs.is_empty()
                 && name.as_str() != "smart_materials"
-                && !drawn_open.contains(name)
         })
+        .max_by(|a, b| a.1.cost.total_cmp(&b.1.cost).then(a.0.cmp(b.0)))
         .map(|(name, _)| *name)
-        .expect("the drawn layout has a second column");
+        .expect("the future era has column technologies");
     let mut tree: BTreeMap<Name, Vec<Name>> = g
         .rules
         .techs
