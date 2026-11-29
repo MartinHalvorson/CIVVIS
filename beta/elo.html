@@ -345,8 +345,8 @@
   .elo-table th.is-ident, .elo-table td.is-ident { position: sticky; left: 0; z-index: 1; text-align: left; background: var(--panel); }
   .elo-table .is-ident::after { content: ""; position: absolute; top: 0; right: 0; bottom: 0; width: 1px; background: var(--border-strong); opacity: 0; }
   .elo-table .elo-scroll.is-scrolled .is-ident::after { opacity: 1; }
-  .elo-table tbody tr { height: 28px; background: var(--elo-ink, transparent); }
-  .elo-table tbody td { height: 28px; line-height: 27px; border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+  .elo-table tbody tr { height: 34px; background: var(--elo-ink, transparent); }
+  .elo-table tbody td { height: 34px; line-height: 33px; border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
   .elo-table tbody tr.is-agent { --elo-ink: color-mix(in srgb, var(--gold) 8%, transparent); }
   .elo-table tbody tr.is-level { --elo-ink: color-mix(in srgb, #e5534b 10%, transparent); }
   .elo-table tbody tr.is-person { --elo-ink: color-mix(in srgb, var(--accent) 11%, transparent); }
@@ -358,11 +358,23 @@
   .elo-table td.is-ident { max-width: 18em; overflow: hidden; color: var(--text); font-weight: 600; text-overflow: ellipsis; }
   .elo-table td.is-ident small { margin-left: 6px; color: var(--muted); font-size: 11.5px; font-weight: 400; }
   .elo-table td.is-cheat { color: var(--text); }
+  /* Each figure in a box of its own, as the benchmark's win rates are
+     (operator 2026-11-29: "box in the number. like the other boxes, more
+     readable"): a tile a figure, a little apart from its neighbours, its
+     row's colour around it; a column with no figure an empty outline, as a
+     window of the benchmark with no game is. */
+  .elo-table tbody td[data-elo-side] { padding: 3px 2px; line-height: 1; }
+  .elo-table .elo-box {
+    display: block; padding: 0 7px; border-radius: 4px; line-height: 27px; font-size: 14px;
+    background: rgba(147, 163, 181, 0.14);
+  }
   .elo-table td.is-value { color: #fff; font-weight: 700; }
-  .elo-table td.is-value small { margin-left: 3px; color: var(--faint); font-size: 10.5px; font-weight: 400; }
+  .elo-table td.is-value small { margin-left: 3px; color: var(--muted); font-size: 11px; font-weight: 400; }
   .elo-table td.is-stand { color: var(--muted); font-weight: 600; }
   .elo-table td.is-none { color: var(--faint); font-weight: 400; }
+  .elo-table td.is-none .elo-box { background: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--border) 70%, transparent); }
   .elo-table td.is-sorted { box-shadow: inset 0 0 0 999px color-mix(in srgb, #fff 3%, transparent); }
+  .elo-table td.is-sorted.is-value .elo-box { background: rgba(147, 163, 181, 0.22); }
   .elo-table td.is-split, .elo-table th.is-split { border-left: 1px solid var(--border); }
   .elo-table td.is-side, .elo-table th.is-side { border-left-color: var(--border-strong); }
   .elo-table .rank-sort {
@@ -1130,9 +1142,11 @@
       columnsOf[side].forEach((column, at) => {
         const x = r.at[side][column[0]];
         const cell = el("td", (x ? (x.stand ? "is-value is-stand" : "is-value") : "is-none") + edge(columnsOf[side], at)
-          + (sorted(side, column[0], sort) ? " is-sorted" : ""), x ? elo(x) : "–");
+          + (sorted(side, column[0], sort) ? " is-sorted" : ""));
+        const box = el("span", "elo-box", x ? elo(x) : "–");
         cell.dataset.eloSide = side;
-        if (x && x.margin) cell.append(el("small", "", pm(x.margin)));
+        if (x && x.margin) box.append(el("small", "", pm(x.margin)));
+        cell.append(box);
         if (x) cell.title = said(r, side, column);
         row.append(cell);
       });
