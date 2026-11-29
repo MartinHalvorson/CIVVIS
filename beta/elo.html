@@ -174,7 +174,7 @@
   /* AI Debugger ends in a little green bug (operator, 2026-11-26: "maybe
      add a green little bug to the end of ai debugger if theres space"). It
      is drawn here rather than written in the link, so the link's name is
-     still "CIVVIS AI Debugger" to a screen reader and to whatever reads the list. */
+     still "AI Debugger" to a screen reader and to whatever reads the list. */
   .site-link[href$="/debugger"]::after {
     content: ""; display: inline-block; width: 1.1em; height: 1.1em; margin-left: 0.3em; vertical-align: -0.22em;
     background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6.6 3 5.2 1.2M9.4 3l1.4-1.8M4.4 7.6 1.9 6.4M11.6 7.6l2.5-1.2M4 10.4H1.4M12 10.4h2.6M4.5 13l-2.2 1.8M11.5 13l2.2 1.8' stroke='%2345d16a' stroke-width='1.4' stroke-linecap='round' fill='none'/%3E%3Ccircle cx='8' cy='4.6' r='2.2' fill='%2345d16a'/%3E%3Cellipse cx='8' cy='10.3' rx='4.1' ry='4.9' fill='%2345d16a'/%3E%3Cpath d='M8 6.6v8.4' stroke='%23050607' stroke-width='1'/%3E%3C/svg%3E") center / contain no-repeat;
@@ -254,6 +254,17 @@
   .site-folder:hover > .site-menu,
   .site-folder:focus-within > .site-menu,
   .site-folder.is-open > .site-menu { display: grid; }
+  /* Minigames/ is a folder too, the last name in the list (operator,
+     2026-11-28: "move our minigames into a new folder: minigames/ that can
+     sit below civ 6 in the list. the order in the minigames should be edge
+     ..., doc...., moneyball..."): the three games played on the simulator
+     drop down from it, each in its own colours. The folder opens its first
+     game, as Charts/ opens its first page, but does not wear that game's
+     colours: it is the simulator's black, as AI Debugger is (the colour is
+     this lane's choice). These rules follow the games' own, which weigh the
+     same, so they win on the folder's link. */
+  .game-folder > .site-link { background: #050607; color: #c9cecb; box-shadow: inset 0 0 0 1px #30363a; }
+  .game-folder > .site-link:hover, .game-folder > .site-link:focus-visible { background: #181c1f; color: #fff; box-shadow: inset 0 0 0 1px #30363a; }
   /* The page on screen keeps the colour of what it is and is ringed in
      white. It was gold until 2026-11-24, when gold became CIVVIS's own;
      CIVVIS is never the page on screen here. On a page of Charts/ the
@@ -455,33 +466,52 @@
           <a class="site-link sub-link" href="../project-chronology/" title="The project&#8217;s milestones along a timeline: AI capability, simulator performance, new features.">Project Chronology</a>
         </div>
       </div>
-      <a class="site-link" href="../../moneyball" title="Only the numbers: pick a player strategy by its stats, ten turns at a time, and try to play the best game.">CIVVIS: Moneyball</a>
-      <a class="site-link" href="../../doctor-strange" title="One world, two timelines: the same game played two ways, side by side, on a timeline that branches.">Doctor Strange's CIVVIS</a>
-      <a class="site-link" href="../../edge-of-tomorrow" title="You play one civilization, with a jump back: the world returns to the turn you woke on, as it stood.">CIVVIS: Edge of Tomorrow</a>
       <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
-      <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">CIVVIS AI Debugger</a>
+      <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
       <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
+      <div class="site-folder game-folder">
+        <a class="site-link" href="../../edge-of-tomorrow" title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Minigames/</a>
+        <div class="site-menu">
+          <a class="site-link sub-link" href="../../edge-of-tomorrow" title="You play one civilization, with a jump back: the world returns to the turn you woke on, as it stood.">CIVVIS: Edge of Tomorrow</a>
+          <a class="site-link sub-link" href="../../doctor-strange" title="One world, two timelines: the same game played two ways, side by side, on a timeline that branches.">Doctor Strange's CIVVIS</a>
+          <a class="site-link sub-link" href="../../moneyball" title="Only the numbers: pick a player strategy by its stats, ten turns at a time, and try to play the best game.">CIVVIS: Moneyball</a>
+        </div>
+      </div>
     </nav>
     <script data-site-folder>
-    // Charts/ on a touch screen, where nothing points at it: the first tap
-    // drops its list down and a second opens the folder's first page, as
-    // /charts/ does. A tap anywhere else folds the list away.
+    // A folder (Charts/, Minigames/) on a touch screen, where nothing points
+    // at it: the first tap drops its list down and a second opens the
+    // folder's first page, as /charts/ does. A tap anywhere else, the other
+    // folder included, folds the list away. A list that would drop past the
+    // right edge of the page (Minigames/ ends the row, and on a phone either
+    // folder can stand near the edge) is moved left until it is on the page,
+    // and no further left than the page's own edge.
     (() => {
-      const folder = document.querySelector(".site-folder");
-      if (!folder) return;
-      folder.firstElementChild.addEventListener("click", (event) => {
-        if (matchMedia("(hover: hover)").matches || folder.classList.contains("is-open")) return;
-        event.preventDefault();
-        folder.classList.add("is-open");
-      });
-      document.addEventListener("click", (event) => {
-        if (!folder.contains(event.target)) folder.classList.remove("is-open");
-      });
-      folder.addEventListener("keydown", (event) => {
-        if (event.key !== "Escape") return;
-        folder.classList.remove("is-open");
-        document.activeElement.blur();
-      });
+      for (const folder of document.querySelectorAll(".site-folder")) {
+        const fit = () => {
+          const menu = folder.lastElementChild;
+          menu.style.left = "";
+          const past = menu.getBoundingClientRect().right - (document.documentElement.clientWidth - 8);
+          const room = folder.getBoundingClientRect().left - 8;
+          if (past > 0) menu.style.left = `${-Math.ceil(Math.min(past, Math.max(room, 0)))}px`;
+        };
+        folder.addEventListener("pointerenter", fit);
+        folder.addEventListener("focusin", fit);
+        folder.firstElementChild.addEventListener("click", (event) => {
+          if (matchMedia("(hover: hover)").matches || folder.classList.contains("is-open")) return;
+          event.preventDefault();
+          folder.classList.add("is-open");
+          fit();
+        });
+        document.addEventListener("click", (event) => {
+          if (!folder.contains(event.target)) folder.classList.remove("is-open");
+        });
+        folder.addEventListener("keydown", (event) => {
+          if (event.key !== "Escape") return;
+          folder.classList.remove("is-open");
+          document.activeElement.blur();
+        });
+      }
     })();
     </script>
     <div class="site-brand">

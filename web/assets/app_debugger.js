@@ -9026,7 +9026,7 @@ if (STRANGE) {
     const opened = tracks(...given);
     if (!debugSplit && !strange.sorry && debugOpenedGame !== null && debugTimeline()) {
       strange.sorry = true;
-      debugSay("Doctor Strange's CIVVIS sets two worlds side by side and needs a wider window. This is the CIVVIS AI Debugger, on one timeline");
+      debugSay("Doctor Strange's CIVVIS sets two worlds side by side and needs a wider window. This is the AI Debugger, on one timeline");
     }
     return opened;
   };

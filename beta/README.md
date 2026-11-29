@@ -315,8 +315,19 @@ address in a lane that has it, and a lane built before (its `build.json` has
 no `simulator_pages`) forwards the new address to the old. A new page of the
 simulator gets an address of this form, not a `?mode=`.
 
-`/doctor-strange` is Doctor Strange's CIVVIS, listed just above AI Debugger since
-2026-11-23 (operator: "lest move dr strange civ 6 above ai debugger"): the
+Three of them are games, and since 2026-11-28 the site list keeps those in a
+folder of its own, Minigames/, the last name in the list, after Civ 6
+(operator: "move our minigames into a new folder: minigames/ that can sit
+below civ 6 in the list. the order in the minigames should be edge ...,
+doc...., moneyball..."). It drops CIVVIS: Edge of Tomorrow, Doctor Strange's
+CIVVIS and CIVVIS: Moneyball down in that order, on the pages and in the
+simulator's own list, and its own link opens the first of them, as Charts/
+opens its first page. The folder is the list's, not the site's: each game
+keeps the address it has above.
+
+`/doctor-strange` is Doctor Strange's CIVVIS, listed just above AI Debugger from
+2026-11-23 (operator: "lest move dr strange civ 6 above ai debugger") and
+under Minigames/ since 2026-11-28: the
 played game of `mode=play` with its two timelines drawn as a
 tree up the middle of the window and the two worlds under it
 (`docs/SIM_DEBUGGER.md`). It opens on four civilizations on a flat Pangaea
@@ -324,12 +335,14 @@ tree up the middle of the window and the two worlds under it
 
 `/moneyball` is CIVVIS: Moneyball, since 2026-11-27 (operator: "add
 CIVVIS: Moneyball. This is a minigame where a user only looks at the stats
-and tries to play the best game"), listed right below Charts/ since
-2026-11-28 ("please place moneyball right below charts"): the seat is played by the player strategy the person picks off a
+and tries to play the best game"), listed right below Charts/ on
+2026-11-28 ("please place moneyball right below charts") and under
+Minigames/ since later that day: the seat is played by the player strategy the person picks off a
 board of their futures, a stretch of turns at a time, on Doctor Strange's
 four-civilization Pangaea (`docs/SIM_DEBUGGER.md`, "CIVVIS: Moneyball").
 
-`/edge-of-tomorrow` is Edge of Tomorrow, listed just above AI Debugger since
+`/edge-of-tomorrow` is Edge of Tomorrow, the first game under Minigames/
+since 2026-11-28, listed just above AI Debugger from
 2026-11-26 (operator: "lets move civvis: edge of tomorrow above civvis ai
 debugger in the ordering") and between AI Debugger and Civ 6
 from 2026-11-25 (operator: "above civ 6 and below ai debugger add: Edge of
