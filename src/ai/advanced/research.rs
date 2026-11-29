@@ -976,6 +976,12 @@ impl AdvancedAi {
                         .cloned()
                 })
             });
+            // `hidden-goal-opens-the-future-tree`: a future-era goal the live
+            // game has not revealed is reached by opening the hidden tree,
+            // not by the simulator's own drawn prerequisites. `None` with the
+            // gene off. See `advanced/hidden_goal_opens_the_tree.rs`.
+            let hidden_goal = forced_goal.and_then(|goal| self.hidden_goal_step(g, pid, goal));
+            let goal_pick = hidden_goal.map(|opening| opening.step).or(goal_pick);
             if let (Some(goal), Some(pick)) = (
                 chemistry_goal.filter(|goal| forced_goal == Some(*goal)),
                 goal_pick.as_ref(),
@@ -1047,7 +1053,9 @@ impl AdvancedAi {
                     };
                     let why = match (forced_goal, &goal_pick) {
                         (Some(goal), Some(_)) => {
-                            if foundation_goal == Some(goal) {
+                            if let Some(opening) = hidden_goal.as_ref() {
+                                Self::hidden_goal_reason(goal, opening)
+                            } else if foundation_goal == Some(goal) {
                                 format!("science-foundation-before-backlog: the {step} step toward {}, opening usable labs and the first Spaceport before advanced backlog", plain(goal))
                             } else if let Some(reason) = self
                                 .capital_archers_research_reason(g, pid)
