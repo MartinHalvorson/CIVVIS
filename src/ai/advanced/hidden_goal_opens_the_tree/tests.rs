@@ -21,7 +21,12 @@ const LATE: [&str; 10] = [
 /// A Science seat past its Moon Landing that knows every fixed technology
 /// but `LATE`, and `future` of the randomized ones.
 fn seat(future: &[&str]) -> (Game, AdvancedAi, StrategicPlan) {
-    let mut g = Game::new(2, 24, 16, 21, 250, 0);
+    seat_on(21, future)
+}
+
+/// `seat` on the future tree the simulator draws for `seed`.
+fn seat_on(seed: u64, future: &[&str]) -> (Game, AdvancedAi, StrategicPlan) {
+    let mut g = Game::new(2, 24, 16, seed, 250, 0);
     g.turn = 163;
     g.world_era = 7;
     g.players[0].techs = g
@@ -126,14 +131,23 @@ fn the_gateways_are_the_last_fixed_column() {
 /// Advanced AI. The seat researched five older technologies first.
 #[test]
 fn a_revealed_second_column_technology_goes_before_older_ones() {
-    let (mut g, ai, plan) = seat(&["smart_materials"]);
-    show(
-        &mut g,
-        &[
-            ("smart_materials", &["nanotechnology"]),
-            ("advanced_ai", &["smart_materials"]),
-        ],
-    );
+    // What the stock seat walks toward a hidden goal depends on the layout
+    // the simulator drew: take the first one that keeps the Fusion road
+    // behind Offworld Mission, as the live board's did.
+    let (mut g, ai, plan) = (21..60)
+        .map(|seed| {
+            let (mut g, ai, plan) = seat_on(seed, &["smart_materials"]);
+            show(
+                &mut g,
+                &[
+                    ("smart_materials", &["nanotechnology"]),
+                    ("advanced_ai", &["smart_materials"]),
+                ],
+            );
+            (g, ai, plan)
+        })
+        .find(|(g, ai, _)| ai.tech_leads_to(g, "advanced_ballistics", "offworld_mission"))
+        .expect("a drawn layout keeps an older technology behind Offworld Mission");
     assert_eq!(
         ai.science_endgame_research_goal(&g, 0),
         Some("offworld_mission")
