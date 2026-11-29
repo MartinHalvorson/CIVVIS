@@ -707,6 +707,10 @@ impl AdvancedAi {
         /// Opt-in gene `settler-stall-counts-turns`; see
         /// `advanced/settler_stall_counts_turns.rs`.
         settler_stall_counts_turns => enable_settler_stall_counts_turns, disable_settler_stall_counts_turns;
+        /// Opt-in gene `second-city-closes-the-book`: the opening book ends
+        /// the turn the empire holds two cities; see
+        /// `advanced/second_city_closes_the_book.rs`.
+        second_city_closes_the_book => enable_second_city_closes_the_book, disable_second_city_closes_the_book;
         /// Opt-in gene `solver-plays-the-host`; see
         /// `advanced/battle_solver/host_enemy.rs`.
         solver_plays_the_host => enable_solver_plays_the_host, disable_solver_plays_the_host;
