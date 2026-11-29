@@ -87,6 +87,13 @@ pub(super) struct HostMoveRefusals {
     /// already sent this host turn. Empty with the gene off. See
     /// `asks_once_a_turn`.
     pub(super) asks: asks_once_a_turn::Asks,
+    /// `attack-goes-once-a-turn`: the melee ATTACKs already sent this host
+    /// turn. Empty with the gene off. See `attack_once_a_turn`.
+    pub(super) attacks: attack_once_a_turn::Attacks,
+    /// `purchases-and-founds-go-once-a-turn`: the last frame that bought
+    /// with Gold this host turn, and the FOUND_CITYs already sent. Empty with
+    /// the gene off. See `purchases_and_founds_once_a_turn`.
+    pub(super) purchases_and_founds: purchases_and_founds_once_a_turn::PurchasesAndFounds,
 }
 
 #[derive(Clone, Copy)]

@@ -7473,7 +7473,7 @@ function paintLivePause() {
 }
 // The controls stand in the map's bottom-right corner unless something else
 // does: the world minimap is anchored there on most layouts with the victory
-// tracker in the column above it, the map tools and the sky bar can reach that
+// tracker in the column above it, the map tools, the sky bar and a played seat's action panel and unit bar can reach that
 // far, and the minimap can be dragged anywhere. So: the corner if it is free,
 // else as far right on the bottom row as is free (left of the minimap), else
 // as little above the corner as clears what holds it. Rerun on every paint
@@ -7510,7 +7510,7 @@ function placeLiveControls(box) {
   // The masthead is one of them: with nothing else free, the most height used
   // to be the strip above the victory band, which is the standings.
   const obstacles = [...document.querySelectorAll(
-    "#maparea .minimap-frame, #victoryhud, #playerhud, #zoomctl-main, #skynav")]
+    "#maparea .minimap-frame, #victoryhud, #playerhud, #zoomctl-main, #skynav, #actionpanel, #ubar")]
     .filter((el) => el.getClientRects().length > 0)
     .map((el) => el.getBoundingClientRect())
     .filter((r) => r.width > 0 && r.height > 0);
@@ -9095,10 +9095,10 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   drawSoloHud();
   draw(); drawSide(newWorld); drawMini(); drawPlayerHud(); drawUbar(); drawQuickDeals(); drawCaptureChoice();
   refreshTileTip();
-  // That was a complete paint, so the animation loop's clock starts from it:
-  // otherwise animTick paints the same world again in the very same frame, and
-  // every turn costs the map twice.
-  lastIdleDraw = performance.now();
+  // That was a complete paint, so the animation loop's clocks start from it:
+  // otherwise animTick paints the same world (and the chart) again at once, and
+  // every turn costs the map twice. The chart's clock was missed (PR #6124).
+  lastMiniDraw = lastIdleDraw = performance.now();
   drawLaunchBar(); drawEmpire(); refreshOpenTree();
   drawCityScreen();
   if (newWorld) {
@@ -14538,12 +14538,13 @@ function drawStrategicUnitHealth(x, y, r, hp, now, style = null) {
   cx.fillStyle = color;
   cx.beginPath(); cx.roundRect(x - bw / 2, by, bw * frac, bh, bh * .45);
   cx.fill();
-  cx.textAlign = "center"; cx.textBaseline = "middle";
-  cx.font = `900 ${bh * .76}px "Arial Narrow",Inter,sans-serif`;
-  cx.lineWidth = Math.max(.65, bh * .14);
-  cx.strokeStyle = "#10151d"; cx.fillStyle = "#fff";
-  cx.strokeText(String(health), x, by + bh / 2);
-  cx.fillText(String(health), x, by + bh / 2);
+  if (healthFigureLegible(cx, bh * .76)) { // app_setup.js: a smaller figure is a smudge
+    cx.textAlign = "center"; cx.textBaseline = "middle";
+    cx.font = `900 ${bh * .76}px "Arial Narrow",Inter,sans-serif`;
+    cx.lineWidth = Math.max(.65, bh * .14);
+    cx.strokeStyle = "#10151d"; cx.fillStyle = "#fff";
+    cx.strokeText(String(health), x, by + bh / 2);
+    cx.fillText(String(health), x, by + bh / 2); }
   if (frac <= 0.25) { // low health pulses for attention without growing outward
     cx.globalAlpha = 0.35 + 0.3 * Math.sin(now / 160);
     cx.strokeStyle = "#ff7060"; cx.lineWidth = Math.min(1, frame);
@@ -25089,11 +25090,12 @@ function drawPlanetMap() {
       ? Math.max(3, Math.min(5.8, 3.8 * Math.sqrt(scale)))
       : Math.max(5.5, Math.min(10.5, 6.6 * Math.sqrt(scale)));
     const bannerColor = cityBannerColor(city.owner);
-    if (!cityState) { cx.shadowColor = bannerColor; cx.shadowBlur = 7; }
+    // The owner's glow is a cached sprite (app_setup.js, drawCityIconGlow).
+    if (!cityState) drawCityIconGlow(cx, cell.center.x, cell.center.y, r, bannerColor,
+                                     pcol2(city.owner), Boolean(city.is_capital));
     drawCityIcon(cx, cell.center.x, cell.center.y, r, bannerColor,
                  cityState ? "#10151d" : pcol2(city.owner), cityState,
                  Boolean(city.is_capital));
-    cx.shadowBlur = 0;
     if (!cityState) {
       cx.strokeStyle = bannerColor; cx.lineWidth = 1.2;
       cx.beginPath(); cx.arc(cell.center.x, cell.center.y, r + 3, 0, 7); cx.stroke();

@@ -150,6 +150,10 @@ impl AdvancedAi {
         /// `BasicAi::opening_defense_spares_the_holy_site`; opt-in gene
         /// `opening-defense-spares-the-holy-site`.
         base.opening_defense_spares_the_holy_site => enable_opening_defense_spares_the_holy_site, disable_opening_defense_spares_the_holy_site;
+        /// Opt-in gene `weather-damage-is-not-a-siege`: lost city health is
+        /// not read as a siege while nobody on the board could have dealt it;
+        /// see `ai/weather_damage_is_not_a_siege.rs`.
+        base.weather_damage_is_not_a_siege => enable_weather_damage_is_not_a_siege, disable_weather_damage_is_not_a_siege;
         /// Opt-in gene `asks-go-once-a-turn`: a diplomatic ask, a deal or a
         /// Trader route goes to the host once a turn, not once a frame; see
         /// `advanced/asks_go_once_a_turn.rs`.
@@ -159,6 +163,10 @@ impl AdvancedAi {
         /// flip, not by the Loyalty level; see
         /// `BasicAi::spared_governor_runway_turns`.
         base.pingala_runway_reads_the_rate => enable_pingala_runway_reads_the_rate, disable_pingala_runway_reads_the_rate;
+        /// Opt-in gene `attack-goes-once-a-turn`: a melee ATTACK goes to the
+        /// host once a turn for one unit at one plot, not once a frame; see
+        /// `advanced/attack_goes_once_a_turn.rs`.
+        attack_goes_once_a_turn => enable_attack_goes_once_a_turn, disable_attack_goes_once_a_turn;
         // ---- append: c-d --------------------------------------------
         /// Opt-in gene `culture-and-religion-build-the-statue`; see
         /// `advanced/diplo_wonder_claim.rs`.
@@ -459,6 +467,9 @@ impl AdvancedAi {
         /// heading, follows the coast and sails for land once it was seen;
         /// see `advanced/maori_founds_from_the_sea.rs`.
         founding_voyage_3 => enable_founding_voyage_3, disable_founding_voyage_3;
+        /// Opt-in gene `futile-siege-stands-down`: a futile staging siege
+        /// leaves the board; see `advanced/futile_siege.rs`.
+        futile_siege_stands_down => enable_futile_siege_stands_down, disable_futile_siege_stands_down;
         /// Opt-in gene `every-pad-holds-its-queue`: every unfinished
         /// Spaceport the Science plan keeps holds the head of its city's
         /// queue; see `advanced/every_pad_holds_its_queue.rs`.
@@ -553,6 +564,10 @@ impl AdvancedAi {
         /// `advanced/opening_escort_stays_with_the_settler.rs`.
         opening_escort_stays_with_the_settler => enable_opening_escort_stays_with_the_settler, disable_opening_escort_stays_with_the_settler;
         // ---- append: p-r --------------------------------------------
+        /// Opt-in gene `purchases-and-founds-go-once-a-turn`: a Gold purchase
+        /// waits for a board that shows the last one paid, and a FOUND_CITY
+        /// goes once a turn; see `advanced/purchases_and_founds_go_once_a_turn.rs`.
+        purchases_and_founds_go_once_a_turn => enable_purchases_and_founds_go_once_a_turn, disable_purchases_and_founds_go_once_a_turn;
         /// Opt-in gene `racer-seat-statue-civic-first`; see
         /// `AdvancedAi::diplo_statue_civic_goal`.
         racer_seat_statue_civic_first => enable_racer_seat_statue_civic_first, disable_racer_seat_statue_civic_first;
@@ -679,6 +694,9 @@ impl AdvancedAi {
         /// soldiers threaten our civilians at any war state; see
         /// `advanced/person_units_threaten_civilians.rs`.
         person_units_threaten_civilians => enable_person_units_threaten_civilians, disable_person_units_threaten_civilians;
+        /// Opt-in gene `palace-makes-room-for-the-music`; see
+        /// `advanced/palace_makes_room_for_the_music.rs`.
+        palace_makes_room_for_the_music => enable_palace_makes_room_for_the_music, disable_palace_makes_room_for_the_music;
         // ---- append: s-s --------------------------------------------
         /// Opt-in gene `siege-goes-on-the-forecast`: the siege train goes,
         /// holds and stands down on the capture forecast, and Siege rows rank
@@ -700,6 +718,10 @@ impl AdvancedAi {
         /// Opt-in gene `settler-stall-counts-turns`; see
         /// `advanced/settler_stall_counts_turns.rs`.
         settler_stall_counts_turns => enable_settler_stall_counts_turns, disable_settler_stall_counts_turns;
+        /// Opt-in gene `second-city-closes-the-book`: the opening book ends
+        /// the turn the empire holds two cities; see
+        /// `advanced/second_city_closes_the_book.rs`.
+        second_city_closes_the_book => enable_second_city_closes_the_book, disable_second_city_closes_the_book;
         /// Opt-in gene `solver-plays-the-host`; see
         /// `advanced/battle_solver/host_enemy.rs`.
         solver_plays_the_host => enable_solver_plays_the_host, disable_solver_plays_the_host;
@@ -821,6 +843,19 @@ impl AdvancedAi {
         /// takes Writing once it knows two techs; see
         /// `advanced/science_seat_writes_first.rs`.
         science_seat_writes_first => enable_science_seat_writes_first, disable_science_seat_writes_first;
+        /// Opt-in gene `stalled-expansion-hands-over-the-lane`: an assigned
+        /// lane whose settling has stalled leaves Expansion for its lane; see
+        /// `advanced/stalled_expansion_hands_over_the_lane.rs`.
+        stalled_expansion_hands_over_the_lane => enable_stalled_expansion_hands_over_the_lane, disable_stalled_expansion_hands_over_the_lane;
+        /// Opt-in gene `science-road-earns-its-eurekas`: a Science seat's road
+        /// to Rocketry waits for visibly coming Eurekas, and its civics take a
+        /// road technology's Eureka civic first; see
+        /// `advanced/science_road_eurekas.rs`.
+        science_road_earns_its_eurekas => enable_science_road_earns_its_eurekas, disable_science_road_earns_its_eurekas;
+        /// Opt-in gene `science-road-builds-its-eurekas`: a Science seat lays
+        /// and builds the last step of a near road technology's Eureka; see
+        /// `advanced/science_road_builds.rs`.
+        science_road_builds_its_eurekas => enable_science_road_builds_its_eurekas, disable_science_road_builds_its_eurekas;
         /// Opt-in gene `science-campus-and-library-pass-the-claims`: a Science
         /// seat's first Campus and Library pass the economy claims by
         /// `campus-and-library-before-the-claims`'s rules, never a soldier; see

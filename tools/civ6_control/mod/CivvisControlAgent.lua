@@ -6797,6 +6797,85 @@ function CivvisWritingEvacuation.attempt(player, pid, row, turn)
     return accepted, reason;
 end
 
+-- `palace-makes-room-for-the-music` (src/bin/civvis_orders/palace_makes_room_for_the_music.rs).
+-- Before Radio the Palace's one any-kind slot is the only Music slot most
+-- empires own; a Writing or a piece of art in it left Beethoven, Bach and
+-- Kengyo idle 40-75 turns in four Deity Culture games of 2026-11-28 while
+-- Amphitheaters and Art Museums had empty slots. Row: subject = Palace city,
+-- verb = the work, x/y = destination city and slot. The destination building
+-- follows from the work's object; the gate is GreatWorksOverview.lua:764-799,836-868
+-- and the request shape :905-914.
+CivvisPalaceRehang = {
+    HOME = {
+        GREATWORKOBJECT_WRITING = "BUILDING_AMPHITHEATER",
+        GREATWORKOBJECT_SCULPTURE = "BUILDING_MUSEUM_ART",
+        GREATWORKOBJECT_PORTRAIT = "BUILDING_MUSEUM_ART",
+        GREATWORKOBJECT_LANDSCAPE = "BUILDING_MUSEUM_ART",
+        GREATWORKOBJECT_RELIGIOUS = "BUILDING_MUSEUM_ART",
+    },
+};
+function CivvisPalaceRehang.attempt(player, pid, row, turn)
+    if CivvisMuseumSwaps.lastTurn == turn then return false, "museum_swap_turn_used"; end
+    local ok, accepted, reason = pcall(function()
+        local source, dest;
+        eachCity(player, function(city)
+            if city:GetID() == row.subject then source = city; end
+            if city:GetID() == row.x then dest = city; end
+        end);
+        if source == nil or dest == nil then return false, "palace_rehang_not_ours"; end
+        local palace = GameInfo.Buildings["BUILDING_PALACE"];
+        if palace == nil then return false, "palace_rehang_building_missing"; end
+        local a = source:GetBuildings();
+        if not a:HasBuilding(palace.Index) then return false, "palace_rehang_no_palace"; end
+        local index, object;
+        for slot = 0, (a:GetNumGreatWorkSlots(palace.Index) or 0) - 1 do
+            local candidate = a:GetGreatWorkInSlot(palace.Index, slot);
+            if type(candidate) == "number" and candidate >= 0 then
+                local work = GameInfo.GreatWorks[a:GetGreatWorkTypeFromIndex(candidate)];
+                if work ~= nil and work.GreatWorkType == row.verb then
+                    index, object = candidate, work.GreatWorkObjectType;
+                end
+            end
+        end
+        local home = object ~= nil and CivvisPalaceRehang.HOME[object] or nil;
+        if index == nil or home == nil then return false, "palace_rehang_work_changed"; end
+        if home == "BUILDING_MUSEUM_ART" then
+            local made = tonumber(a:GetTurnFromIndex(index));
+            local lock = tonumber(GlobalParameters.GREATWORK_ART_LOCK_TIME) or 10;
+            if made == nil or made + lock > turn then return false, "palace_rehang_art_locked"; end
+        end
+        local info = GameInfo.Buildings[home];
+        if info == nil then return false, "palace_rehang_building_missing"; end
+        local b = dest:GetBuildings();
+        local target = tonumber(row.y);
+        if not b:HasBuilding(info.Index) or b:IsPillaged(info.Index) or target == nil
+            or target ~= math.floor(target) or target < 0
+            or target >= (b:GetNumGreatWorkSlots(info.Index) or 0)
+            or b:GetGreatWorkInSlot(info.Index, target) ~= -1 then
+            return false, "palace_rehang_destination_changed";
+        end
+        local params = {};
+        params[PlayerOperations.PARAM_PLAYER_ONE] = pid;
+        params[PlayerOperations.PARAM_CITY_SRC] = source:GetID();
+        params[PlayerOperations.PARAM_CITY_DEST] = dest:GetID();
+        params[PlayerOperations.PARAM_BUILDING_SRC] = palace.Index;
+        params[PlayerOperations.PARAM_BUILDING_DEST] = info.Index;
+        params[PlayerOperations.PARAM_GREAT_WORK_INDEX] = index;
+        params[PlayerOperations.PARAM_SLOT] = target;
+        local requested, result = pcall(function()
+            return UI.RequestPlayerOperation(pid, PlayerOperations.MOVE_GREAT_WORK, params);
+        end);
+        requested = requested and result ~= false;
+        if requested then CivvisMuseumSwaps.lastTurn = turn; end
+        emit("palace_rehang_requested", {turn = turn, requested = requested,
+            source_city = source:GetID(), source_work = row.verb,
+            dest_city = dest:GetID(), dest_building = home, dest_slot = target});
+        return requested, requested and "palace_rehang_requested" or "palace_rehang_refused";
+    end);
+    if not ok then return false, "palace_rehang_api_unavailable"; end
+    return accepted, reason;
+end
+
 function CivvisMuseumSwaps.attempt(player, pid, row, turn)
     if CivvisMuseumSwaps.lastTurn == turn then return false, "museum_swap_turn_used"; end
     local ok, accepted, reason = pcall(function()
@@ -18610,6 +18689,7 @@ local function applyOrder(player, pid, row, turn)
 
 	if kind == "writing_evacuation" then return CivvisWritingEvacuation.attempt(player, pid, row, turn); end
 	if kind == "museum_swap" then return CivvisMuseumSwaps.attempt(player, pid, row, turn); end
+	if kind == "palace_rehang" then return CivvisPalaceRehang.attempt(player, pid, row, turn); end
 
 	if kind == "research" or kind == "civic" then
 		local isTech = kind == "research";
@@ -19403,6 +19483,9 @@ local function applyOrder(player, pid, row, turn)
 			if x ~= nil and y ~= nil and (atX ~= x or atY ~= y) then
 				return false, "found_off_site";
 			end
+			-- Hotseat: the turn's city count BEFORE the found, so the turn loop
+			-- can wait for the city to stand (`CivvisFrames.awaitFounding`).
+			CivvisFrames.noteFounding(player, turn);
 			local placed = operate(unit, OP["UNITOPERATION_FOUND_CITY"], {});
 			-- ★★★★★ ASK THE ENGINE WHY, DO NOT INFER IT.
 			--
@@ -19488,6 +19571,7 @@ local function applyOrder(player, pid, row, turn)
 				-- loop a wrong conclusion, stated twice.
 				--
 				emit("found", { turn = turn, unit = subject, x = atX, y = atY });
+				CivvisFrames.noteFounding(player, turn, true);
 			end
 			return placed, "found";
 		end
@@ -26593,6 +26677,159 @@ CivvisFrames.repairProduction = function(player, pid, turn)
 	return true;
 end;
 
+-- ★★ HOTSEAT: A TURN THAT FOUNDS A CITY WAITS FOR THE CITY BEFORE IT ENDS.
+-- A found is a request: the city appears on a later tick. The units-blocker
+-- answer in the turn loop parks the ready units, runs `driveProduction` and
+-- asks for the end of the turn in the same pass, so on a founding turn it
+-- asked before the city existed (`production_retry:0`); the next tick's
+-- `repairProduction` then opened a production frame the engine no longer
+-- waited for, its answer was never applied, and the new city (usually the
+-- capital) built nothing that turn. Hotseat records of 2026-11-28
+-- (`open3-fortify` p2 t5: decisions.jsonl rows 9 and 10, `dismissed`
+-- `forced:true same_pass:true`, then `producing: null` at turn 6): 14
+-- answered frames never applied, all production frames, every forced-end
+-- case on a founding turn. So the FOUND_CITY order notes the city count
+-- before it (`noteFounding`), and the turn loop, once the turn is played and
+-- before anything answers a blocker, repairs production or asks for the end,
+-- holds while the count has not risen (`awaitFounding`): on the tick the
+-- city stands, `repairProduction` opens its frame and the end follows that
+-- frame's answer. Bounded by `FOUNDING_HOLD_SECONDS` of the mod clock from
+-- the first held tick, so a found the engine refuses late, or a city that
+-- never appears, cannot wedge the turn. While it holds, the HUD's peek pulse
+-- ticks the seat (`onPeekPulse`), so the hold does not wait on a publish
+-- batch. `founding_hold` says once per founding how long it held and whether
+-- it ran out. Hotseat only: every other install never stamps, never holds.
+-- Fields on `CivvisFrames`, not locals (the 200-local main chunk).
+CivvisFrames.FOUNDING_HOLD_SECONDS = 1.0;
+CivvisFrames.cityCount = function(player)
+	local n = 0;
+	eachCity(player, function() n = n + 1; end);
+	return n;
+end;
+-- From `applyOrder`'s FOUND_CITY: before the operation (`placed` nil) the
+-- turn's city count, taken once per turn; after an accepted one (`placed`
+-- true) one more city is owed. A refused found owes nothing.
+CivvisFrames.noteFounding = function(player, turn, placed)
+	if cfg.Hotseat ~= true then return; end
+	local founding = CivvisFrames.founding;
+	if placed ~= true then
+		if founding == nil or founding.turn ~= turn then
+			CivvisFrames.founding = { turn = turn, cities = CivvisFrames.cityCount(player), placed = 0 };
+		end
+		return;
+	end
+	if founding == nil or founding.turn ~= turn then return; end
+	founding.placed = founding.placed + 1;
+	if founding.since == nil then founding.since = CivvisClock.now(); end
+	-- A later found the same turn waits again, for its own city.
+	founding.done, founding.heldAt, founding.ticks = false, nil, 0;
+end;
+-- True while a city this seat founded this turn has not appeared, for at
+-- most `FOUNDING_HOLD_SECONDS` from the first held tick. No clock, no hold.
+CivvisFrames.awaitFounding = function(player, turn)
+	local founding = CivvisFrames.founding;
+	if cfg.Hotseat ~= true or founding == nil or founding.turn ~= turn
+			or founding.placed <= 0 or founding.done then
+		return false;
+	end
+	local now = CivvisClock.now();
+	local cities = CivvisFrames.cityCount(player);
+	local stands = cities >= founding.cities + founding.placed;
+	local clocked = type(now) == "number" and now == now;
+	if not stands and clocked then
+		if founding.heldAt == nil or now < founding.heldAt then founding.heldAt = now; end
+		if now - founding.heldAt < CivvisFrames.FOUNDING_HOLD_SECONDS then
+			founding.ticks = founding.ticks + 1;
+			CivvisFrames.wakeHeld = true;
+			return true;
+		end
+	end
+	founding.done, CivvisFrames.wakeHeld = true, false;
+	local function ms(from)
+		if not clocked or type(from) ~= "number" or now < from then return nil; end
+		return math.floor((now - from) * 1000 + 0.5);
+	end
+	emit("founding_hold", { turn = turn, frame = CivvisFrames.current,
+		cities_before = founding.cities, founded = founding.placed, cities = cities,
+		held_ticks = founding.ticks, held_ms = ms(founding.heldAt) or 0,
+		since_found_ms = ms(founding.since), timed_out = not stands,
+		unclocked = (not clocked) or nil, ui = CivvisClock.stamp() });
+	return false;
+end;
+
+-- ★★ HOTSEAT: A PRODUCTION BLOCKER WAITS FOR ITS PRODUCTION FRAME. The same
+-- race as the founding hold above, on the other branch. A build can finish
+-- AFTER the opening board went out; the engine raises
+-- `ENDTURN_BLOCKING_PRODUCTION` before this context reads the emptied queue.
+-- `repairProduction` therefore saw nothing to repair, `answerBlocker` said
+-- `civvis_complete`, the plain end went out at the bottom of the tick, and the
+-- production frame opened one tick later, too late to be applied. The city
+-- built nothing that turn. Measured on check game playcopy-68e7-0419Z, seat p3
+-- turn 9. The opening board has the capital on UNIT_SLINGER with 1 turn left
+-- and the decider answers `produce_next`. Then the `turn` record shows the
+-- production blocker. `blocked answered:civvis_complete` and the end request
+-- come at ui ~194.51, and `replan_frame frame 1 reason production` at 194.641.
+-- The decider's `produce UNIT_SETTLER` gets no `orders` record (turn 10:
+-- `order_failed produce producing=nothing`). The audit counted 4 such frames
+-- before (family 2). So, once the turn is played and after `repairProduction`,
+-- the turn loop does not answer the blocker or ask for the end while the first
+-- blocker is the production blocker, the decider owns it (its last answer is
+-- applied: `awaiting.source`), and a repair frame can still open. The hold
+-- ends when a production frame opens (settleTurn then waits for its answer as
+-- usual), when the blocker clears, or after `PRODUCTION_HOLD_SECONDS` of the mod
+-- clock in one frame; past that the turn goes on exactly as before, so nothing
+-- can wedge. The repair budget (two frames a turn) bounds the frames. The HUD's
+-- peek pulse ticks a held seat (`wakeHeld`), because a game core waiting on
+-- this blocker publishes almost nothing (see the production arm in `tick`).
+-- `production_hold` says once per hold how long it held, how many frames
+-- opened inside it, and how it ended. Hotseat only.
+CivvisFrames.PRODUCTION_HOLD_SECONDS = 1.0;
+CivvisFrames.awaitProduction = function(player, pid, turn)
+	if cfg.Hotseat ~= true then return false; end
+	local hold = CivvisFrames.productionHold;
+	if hold == nil or hold.turn ~= turn then
+		hold = { turn = turn, ticks = 0, spent = {} };
+		CivvisFrames.productionHold = hold;
+	end
+	local frame = CivvisFrames.current;
+	local name = blockerName(currentBlocker(pid));
+	local now = CivvisClock.now();
+	local clocked = type(now) == "number" and now == now;
+	local outcome = nil;
+	if name ~= "ENDTURN_BLOCKING_PRODUCTION" then outcome = "cleared";
+	elseif (CivvisFrames.productionRepairs or 0) >= 2 then outcome = "budget";
+	elseif awaiting.source ~= "civvis" and awaiting.source ~= "civvis_stale" then outcome = "source";
+	elseif not clocked then outcome = "unclocked";
+	elseif hold.spent[frame] then return false;
+	end
+	if outcome == nil then
+		if hold.ticks == 0 then hold.heldAt, hold.from, hold.frame, hold.frameAt = now, frame, frame, now; end
+		if hold.frame ~= frame or now < hold.frameAt then hold.frame, hold.frameAt = frame, now; end
+		if now - hold.frameAt < CivvisFrames.PRODUCTION_HOLD_SECONDS then
+			hold.ticks = hold.ticks + 1;
+			CivvisFrames.wakeHeld = true;
+			return true;
+		end
+		-- This frame's hold is spent; a later production frame may hold again.
+		hold.spent[frame] = true;
+		outcome = "timed_out";
+	end
+	if hold.ticks == 0 then return false; end
+	local empty = 0;
+	eachCity(player, function(city)
+		local hash = try(function() return city:GetBuildQueue():GetCurrentProductionTypeHash(); end);
+		if hash == nil or hash == 0 then empty = empty + 1; end
+	end);
+	CivvisFrames.wakeHeld = false;
+	emit("production_hold", { turn = turn, frame = frame, frames = frame - hold.from,
+		outcome = outcome, timed_out = outcome == "timed_out", blocker = name,
+		held_ticks = hold.ticks,
+		held_ms = (clocked and now >= hold.heldAt) and math.floor((now - hold.heldAt) * 1000 + 0.5) or nil,
+		repairs = CivvisFrames.productionRepairs or 0, empty = empty, ui = CivvisClock.stamp() });
+	hold.ticks, hold.heldAt, hold.from, hold.frame, hold.frameAt = 0, nil, nil, nil, nil;
+	return false;
+end;
+
 local function applyOrders(player, pid, turn, rows)
 	-- Consume only the recognized batch directive. Attach the policy to the
 	-- rows themselves so delayed strikes retain it without global frame state.
@@ -27363,6 +27600,8 @@ local function reportLostCities(player, pid, turn)
 end
 
 local function beginTurn(player, pid, turn)
+	-- A check game's seat that loses on purpose (`CivvisSeat.diagLose`).
+	if cfg.HotseatDiagLoseSeat ~= nil then pcall(CivvisSeat.diagLose, player, pid, turn); end
 	-- First, before anything else this turn can change the roster.
 	CivvisK.guard(function() reportLostCities(player, pid, turn); end);
 	if cfg.ProbeChannels then probeChannels(turn); end
@@ -30181,7 +30420,20 @@ local function tick()
 			return;
 		end
 
+		-- Hotseat: a city founded this turn is waited for (bounded) before
+		-- production is repaired, a blocker answered or the end asked, so the
+		-- tick it stands on is the tick its production frame opens.
+		if cfg.CivvisDecides and CivvisFrames.awaitFounding(player, turn) then
+			return;
+		end
+
 		if cfg.CivvisDecides and CivvisFrames.repairProduction(player, pid, turn) then
+			return;
+		end
+
+		-- Hotseat: a production blocker is not answered, nor the end asked,
+		-- while its production frame can still open (bounded).
+		if cfg.CivvisDecides and CivvisFrames.awaitProduction(player, pid, turn) then
 			return;
 		end
 
@@ -31097,6 +31349,14 @@ CivvisQueue.onPeekPulse = function()
 		tick();
 		return;
 	end
+	-- A turn held for its new city or its production frame
+	-- (`CivvisFrames.awaitFounding`, `CivvisFrames.awaitProduction`): the
+	-- same, one peek per held tick, until the hold ends or its bound runs out.
+	if CivvisFrames.wakeHeld then
+		CivvisFrames.wakeHeld = false;
+		tick();
+		return;
+	end
 	if CivvisQueue.pulseTickDue() then tick(); return; end
 	if not CivvisQueue.ordersLanded() then return; end
 	-- A turn held to the watch pace: tick quietly until its wait is up.
@@ -31984,6 +32244,44 @@ function CivvisSeat.standInDiag(turn)
 			queued = queued ~= nil,
 			activity = try(function() return CivvisBoard.activityName(UnitManager.GetActivityType(unit)); end, nil) });
 	end);
+end
+-- ★ DIAGNOSTIC ONLY, for check games (no launcher of a person's game and no
+-- ladder run sets it): a CIVVIS seat that loses at once, so a gated check game
+-- sees a CIVVIS seat's defeat screen and its closer (`CivvisSeatDefeat`,
+-- CivvisControlAutoClose.lua) at work. No check game had a defeat before.
+-- `HotseatDiagLoseSeat` names the seat; on `HotseatDiagLoseTurn` (1), first
+-- thing in its turn (`beginTurn`, before the board is exported) and only while
+-- it holds no city, it deletes every unit it has the shipped way
+-- (UnitPanel.lua:2735 `UnitManager.CanStartCommand( pUnit, UnitCommandTypes.DELETE, true)`,
+-- :2757 `UnitManager.RequestCommand( pUnit, UnitCommandTypes.DELETE )`), and
+-- the engine eliminates a player left with no city and no unit. Once a game,
+-- record `diag_lose_seat`. Only that CIVVIS seat's own context, in hotseat.
+function CivvisSeat.diagLose(player, pid, turn)
+	local seat = tonumber(cfg.HotseatDiagLoseSeat);
+	if seat == nil or cfg.Hotseat ~= true or cfg.CivvisDecides ~= true
+			or CivvisSeat.seat ~= seat or pid ~= seat or player == nil then
+		return false;
+	end
+	local d = CivvisSeat.diag;
+	if d.lost or turn ~= (tonumber(cfg.HotseatDiagLoseTurn) or 1) then return false; end
+	d.lost = true;
+	local cities = try(function() return player:GetCities():GetCount(); end, nil);
+	local deleted, refused = {}, {};
+	if cities == 0 then
+		eachUnit(player, function(unit)
+			local id = try(function() return unit:GetID(); end, nil);
+			local can = try(function()
+				return UnitManager.CanStartCommand(unit, UnitCommandTypes.DELETE, true);
+			end, false) == true;
+			if can and pcall(function() UnitManager.RequestCommand(unit, UnitCommandTypes.DELETE); end) then
+				deleted[#deleted + 1] = id;
+			else
+				refused[#refused + 1] = id;
+			end
+		end);
+	end
+	emit("diag_lose_seat", { turn = turn, seat = seat, cities = cities, deleted = deleted, refused = refused });
+	return #deleted > 0;
 end
 -- Hold one unit where it stands; the hold's name, or nil when none starts.
 function CivvisSeat.standInHold(unit)

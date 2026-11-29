@@ -13992,11 +13992,15 @@ fn the_camera_centres_in_the_ground_the_live_controls_leave_open() {
 /// the most free height left was the strip above the victory band — the
 /// masthead itself, which was not among the obstacles. It is now, and a
 /// grip scale no spot can hold a few lines of is shown at the largest scale
-/// that fits, keeping the viewer's own choice for a roomier window.
+/// that fits, keeping the viewer's own choice for a roomier window. Nor do
+/// they stand on a played seat's action panel (End turn at its foot) or its
+/// unit bar: Edge of Tomorrow shows the research box beside both since it is
+/// played by hand again (operator 2026-11-29: "edge of tomorrow - player is
+/// not able to manually move units or any manual moves").
 #[test]
 fn the_live_controls_keep_off_the_masthead_at_any_grip_scale() {
     for piece in [
-        "\"#maparea .minimap-frame, #victoryhud, #playerhud, #zoomctl-main, #skynav\")]",
+        "\"#maparea .minimap-frame, #victoryhud, #playerhud, #zoomctl-main, #skynav, #actionpanel, #ubar\")]",
         "const LIVE_TRACKER_MIN_HEIGHT = 60;",
         "while (!placeLiveControls(box) && scale > LIVE_TRACKER_SCALE_MIN) {",
         "fits = Number.isFinite(room) && room - rest >= (tracking ? LIVE_TRACKER_MIN_HEIGHT : 0);",

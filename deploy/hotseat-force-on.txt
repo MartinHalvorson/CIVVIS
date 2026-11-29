@@ -22,6 +22,13 @@ stacked-soldiers-step-apart
 # A delegation, deal or Trader route refused in frame 0 was sent again in the next frame,
 # one more round trip inside the person's wait each time (for-gameplay.md G2; #6024).
 asks-go-once-a-turn
+# A later frame's board still showed the Gold an earlier frame's purchase spent: 32 plot
+# purchases were sent from such boards (19 failed plot_not_owned, 19 of the night's 20; 8
+# re-bought the same plot), and 45 FOUND_CITYs were sent again after the first was placed (35
+# refused on the new city's own site, which then stays in blocked_city_sites). Gold purchases
+# wait for a board that shows the last one paid; a Settler's FOUND at a site goes once a turn
+# (owner's duel duel-dev-20261129T0248Z p1 turns 2 and 13; #6131).
+purchases-and-founds-go-once-a-turn
 # A surprise war at even strength left the seat in its peacetime posture: a new Settler
 # sent toward the declarer with 77-85 Gold idle (holy, turn 16; #6035).
 fresh-war-holds-the-home
@@ -64,3 +71,21 @@ opening-escort-stays-with-the-settler
 # channel drops a FORTIFY for a unit that moved this turn; it fortifies standing still on a
 # later turn (#6092).
 # (armed by deploy/live-force-on.txt since #6123) fortify-waits-a-turn
+# A melee ATTACK was sent again in the turn's later frames 409 times tonight, read before the
+# first request's fight had resolved; no re-send produced a fight, 132 of 164 failed ATTACK
+# verdicts were re-sends, and 187 of 787 strike frames opened only because of one, frames the
+# person waits through. The order channel sends a unit's ATTACK at a plot once a turn (#6119).
+attack-goes-once-a-turn
+# The Tone River flooded beside Kyoto on turns 3 and 5 of the owner's duel (Civ's own
+# Game_RandomEvents.csv); with nobody in sight, no rival met and no war, the damage-only siege
+# proof paused its Scout for a Warrior and started a second (duel-dev-20261129T0248Z p1). Lost
+# city health proves no siege while no war, soldier or barbarian camp could have dealt it (#6129).
+weather-damage-is-not-a-siege
+# The Religion seat of the owner's duel (duel-dev-20261129T0248Z) placed no Holy Site in 30
+# turns though Astrology came at t11: rapid-city-expansion-2's Settlers and the opening's
+# defenders took the capital's queue without spending a book slot, so the four-build opening
+# book stood at its first slot from t2 to t27, and every strategic production claim (the
+# Prophet race's Holy Site, the capital Monument, the second city's Scout) waits for the book.
+# 5 of 5 CIVVIS seats of the owner's second game still had the book open at their second
+# city. The book ends the turn two cities stand (#6132).
+second-city-closes-the-book

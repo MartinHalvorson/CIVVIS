@@ -30,6 +30,8 @@ mod adopted_faith_sanctuary;
 /// `asks-go-once-a-turn`: see `advanced/asks_go_once_a_turn.rs`.
 mod asks_go_once_a_turn;
 mod assessment;
+/// `attack-goes-once-a-turn`: see `advanced/attack_goes_once_a_turn.rs`.
+mod attack_goes_once_a_turn;
 mod builder_operation_refusals;
 /// Builders: job ranking, improvement values, the Builder and special-improver
 /// steps. See `advanced/builders.rs`.
@@ -39,6 +41,9 @@ mod counterfaith_source;
 mod defensive_apostle;
 /// `fortify-waits-a-turn`: see `advanced/fortify_waits_a_turn.rs`.
 mod fortify_waits_a_turn;
+/// `purchases-and-founds-go-once-a-turn`: see
+/// `advanced/purchases_and_founds_go_once_a_turn.rs`.
+mod purchases_and_founds_go_once_a_turn;
 
 /// The diplomatic turn: deals, alliances, war openings, the World Congress,
 /// envoys and spies. See `advanced/diplomacy.rs`.
@@ -5701,6 +5706,11 @@ pub struct AdvancedAi {
     /// turn, however many frames the turn has. See
     /// `advanced/asks_go_once_a_turn.rs`. Off by default.
     asks_go_once_a_turn: bool,
+    /// `attack-goes-once-a-turn`: the live bridge does not send a melee
+    /// ATTACK again, for the same unit at the same plot, in a later frame of
+    /// the host turn that sent it. See `advanced/attack_goes_once_a_turn.rs`.
+    /// Off by default.
+    attack_goes_once_a_turn: bool,
     // ---- append: c-d ------------------------------------------------
     /// `culture-and-religion-build-the-statue`: a Culture or Religious seat
     /// claims the Statue of Liberty from turn 120 (its Harbor too) and, with
@@ -8068,6 +8078,14 @@ pub struct AdvancedAi {
     /// across frames and turns and cleared once the seat holds a city. Empire
     /// memory, so a rebuilt board's new unit ids do not turn it.
     founding_voyage_heading: Cell<Option<maori_founds_from_the_sea::VoyageLine>>,
+    /// `futile-siege-stands-down`: a Siege row staging ten turns without
+    /// taking anything off a city whose owner has twice our power or more
+    /// leaves the board for twenty turns. See `advanced/futile_siege.rs`.
+    /// Off by default.
+    futile_siege_stands_down: bool,
+    /// `futile-siege-stands-down`: by city tile, the run of futile Stage
+    /// readings. Empty with the gene off.
+    futile_sieges: BTreeMap<Pos, futile_siege::FutileRun>,
     /// `every-pad-holds-its-queue`: every unfinished Spaceport the Science
     /// plan keeps goes back to the head of its city's queue. See
     /// `advanced/every_pad_holds_its_queue.rs`. Off by default.
@@ -9198,6 +9216,12 @@ pub struct AdvancedAi {
     /// `advanced/opening_escort_stays_with_the_settler.rs`. Off by default.
     opening_escort_stays_with_the_settler: bool,
     // ---- append: p-r ------------------------------------------------
+    /// `purchases-and-founds-go-once-a-turn`: the live bridge sends no Gold
+    /// purchase from a later frame whose board predates an earlier frame's,
+    /// and no FOUND_CITY an earlier frame of the host turn sent for the same
+    /// Settler on the same site. See
+    /// `advanced/purchases_and_founds_go_once_a_turn.rs`. Off by default.
+    purchases_and_founds_go_once_a_turn: bool,
     /// `racer-seat-statue-civic-first`: Civil Engineering as the civic goal of
     /// a Science, Culture or Religious seat that reaches for the Statue of
     /// Liberty. See `advanced/diplo_statue_harbor.rs`.
@@ -9902,6 +9926,11 @@ pub struct AdvancedAi {
     /// a person plays threaten our civilians whatever the war state. See
     /// `advanced/person_units_threaten_civilians.rs`. Off by default.
     person_units_threaten_civilians: bool,
+    /// `palace-makes-room-for-the-music`: while a Great Musician has no slot,
+    /// the Palace's Writing or art moves to an empty Amphitheater or Art
+    /// Museum slot. See `advanced/palace_makes_room_for_the_music.rs`. Off by
+    /// default.
+    palace_makes_room_for_the_music: bool,
     // ---- append: s-s ------------------------------------------------
     /// `score-seat-raises-wonders`: a Score seat keeps a wonder going in its
     /// capital from turn 40 (Online) and in a second city from turn 90, as a
@@ -10073,6 +10102,11 @@ pub struct AdvancedAi {
     /// this turn still walks to a ranked site beyond the turn worth more by
     /// `FAR_SITE_MARGIN`. See `advanced/far_settle_site.rs`.
     settler_walks_to_the_better_site: bool,
+    /// `second-city-closes-the-book`: the capital's opening book ends the turn
+    /// the empire holds two cities, so the strategic claims (the Prophet
+    /// race's Holy Site among them) take the queues it held. See
+    /// `advanced/second_city_closes_the_book.rs`. Off by default.
+    second_city_closes_the_book: bool,
     /// `staging-reaches-the-border`: a peacetime staging band that reaches
     /// just past the target's closed border when the 3-5 band lies inside it.
     /// See `AdvancedAi::campaign_staging_reach`.
@@ -10942,6 +10976,26 @@ pub struct AdvancedAi {
     /// standing Campus's next building above a defence floor. See
     /// `advanced/science_gold_buys_the_library.rs`. Off by default.
     science_gold_buys_the_library: bool,
+    /// `science-road-earns-its-eurekas`: a Science seat's Rocketry beeline
+    /// takes a technology after its visibly coming Eureka, and its civic
+    /// beeline takes first a civic that is a near road technology's Eureka.
+    /// See `advanced/science_road_eurekas.rs`. Off by default.
+    science_road_earns_its_eurekas: bool,
+    /// `science-road-builds-its-eurekas`: a Science seat lays the last
+    /// improvements and claims the last building or unit a near road
+    /// technology's Eureka counts. See `advanced/science_road_builds.rs`.
+    /// Off by default.
+    science_road_builds_its_eurekas: bool,
+    /// `stalled-expansion-hands-over-the-lane`: an assigned lane (not
+    /// Domination) whose city count has not risen for
+    /// [`EXPANSION_STALL_TURNS`] standard turns, with a core of cities in
+    /// hand, leaves the Expansion half of its plan for its lane. See
+    /// `advanced/stalled_expansion_hands_over_the_lane.rs`. Off by default.
+    stalled_expansion_hands_over_the_lane: bool,
+    /// `stalled-expansion-hands-over-the-lane`: the most cities `assess`
+    /// has seen this seat hold, and the turn it first held that many.
+    /// See `advanced/stalled_expansion_hands_over_the_lane.rs`.
+    stalled_expansion_clock: std::cell::Cell<Option<(usize, u32)>>,
     // ---- append: t-z ------------------------------------------------
     /// `world-religion-condemns-the-faith`: our soldiers condemn a faith
     /// World Religion's option B names, at peace, and the agent's ballot asks
@@ -11811,6 +11865,10 @@ mod flower_power_in_the_dark;
 mod friendship_outlasts_the_gated_race;
 /// `capital-leaves-the-frost`: see `advanced/frost_capital.rs`.
 mod frost_capital;
+/// A siege staging for ten turns with nothing taken off an outmatching
+/// owner's city stands down. Opt-in gene `futile-siege-stands-down`; see
+/// `advanced/futile_siege.rs`.
+mod futile_siege;
 mod granary_payback;
 /// Great People never pile up: the `great-person-housing` gene's ladder of
 /// remedies for a class earned and blocked. See
@@ -11919,6 +11977,9 @@ mod russia_tundra;
 /// `stalled-conquest-takes-science`: see
 /// `advanced/stalled_conquest_takes_science.rs`.
 mod stalled_conquest_takes_science;
+/// `stalled-expansion-hands-over-the-lane`: see
+/// `advanced/stalled_expansion_hands_over_the_lane.rs`.
+mod stalled_expansion_hands_over_the_lane;
 /// `stalled-spreader-braves-the-march`: see `advanced/stalled_spreader.rs`.
 mod stalled_spreader;
 
@@ -12560,6 +12621,10 @@ pub(crate) mod city_state_quests;
 
 /// `science-core-ends-expansion`: see `advanced/science_core_ends_expansion.rs`.
 mod science_core_ends_expansion;
+/// `science-road-builds-its-eurekas`: see `advanced/science_road_builds.rs`.
+mod science_road_builds;
+/// `science-road-earns-its-eurekas`: see `advanced/science_road_eurekas.rs`.
+mod science_road_eurekas;
 /// `science-seat-writes-first`: see `advanced/science_seat_writes_first.rs`.
 mod science_seat_writes_first;
 /// `science-specializes-earlier`: see `advanced/science_specializes_earlier.rs`.
@@ -12568,6 +12633,8 @@ mod science_specializes_earlier;
 /// settlement forecast's second ring remains a purchasable city asset.
 mod science_wonder_sites;
 mod science_writing_before_the_luxury;
+/// `second-city-closes-the-book`: see `advanced/second_city_closes_the_book.rs`.
+mod second_city_closes_the_book;
 mod wonder_clearance;
 /// `wonder-adjacent-sites-2` prices a settle site beside a natural wonder
 /// the way the engine pays it; `wonder-ring-recon` sends an explorer to the
@@ -12859,6 +12926,9 @@ mod hidden_goal_opens_the_tree;
 /// `launch-pad-holds-its-queue`: the first pad holds its city's queue. See
 /// `advanced/launch_pad_holds_its_queue.rs`.
 mod launch_pad_holds_its_queue;
+/// `palace-makes-room-for-the-music`: see
+/// `advanced/palace_makes_room_for_the_music.rs`.
+mod palace_makes_room_for_the_music;
 /// `parity-upgrades-before-it-buys`: see `advanced/parity_upgrades_before_it_buys.rs`.
 mod parity_upgrades_before_it_buys;
 /// `paused-district-finishes`: a foundation the host quotes at two turns or
@@ -13743,6 +13813,7 @@ impl AdvancedAi {
             science_core_ends_expansion: false,
             science_campus_and_library_pass_the_claims: false,
             science_gold_buys_the_library: false,
+            stalled_expansion_hands_over_the_lane: false,
             // ---- append: t-z ----------------------------------------
             world_religion_condemns_the_faith: false,
             wounded_ship_sails_on: false,
@@ -28183,6 +28254,11 @@ impl AdvancedAi {
         // or threatened-city queue.
         self.redirect_repeatable_projects_for_amenity_crisis(g, pid, &plan, true);
 
+        // `second-city-closes-the-book`: with two cities standing the opening
+        // book is over, before its held Settler or its branch below can take a
+        // queue. Exact no-op while the gene is off. See
+        // `advanced/second_city_closes_the_book.rs`.
+        self.close_the_book_at_the_second_city(g, pid);
         // The opening book's held Settler takes the capital's queue the turn
         // the city reaches the host's floor, whether or not the book is still
         // in play. See `opening_settler_waits`.

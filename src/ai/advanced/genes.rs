@@ -5518,6 +5518,14 @@ pub const GENES: &[Gene] = &[
     // turn's second frame cannot change those answers. The live bridge sends
     // each ask once a turn. Opt-in; see `src/bin/civvis_orders/asks_once_a_turn.rs`.
     Gene { tag: "asks-go-once-a-turn", field: "asks_go_once_a_turn", kind: Kind::OptIn, enable: AdvancedAi::enable_asks_go_once_a_turn, disable: AdvancedAi::disable_asks_go_once_a_turn },
+    // Hotseat records 2026-11-28 (every CIVVIS seat-game): 224 of 390 melee
+    // ATTACKs were sent again in the turn's later frames, read before the
+    // first request's fight had resolved; no re-send produced a fight, 132 of
+    // 164 failed ATTACK verdicts were re-sends, and 187 of 787 strike frames
+    // opened only because of one. The live bridge sends a unit's ATTACK at a
+    // plot once a turn (a unit with a second attack excepted). Opt-in; see
+    // `src/bin/civvis_orders/attack_once_a_turn.rs`.
+    Gene { tag: "attack-goes-once-a-turn", field: "attack_goes_once_a_turn", kind: Kind::OptIn, enable: AdvancedAi::enable_attack_goes_once_a_turn, disable: AdvancedAi::disable_attack_goes_once_a_turn },
     // ---- append: c-d ------------------------------------------------
     // `culture-and-religion-build-the-statue`: a Culture or Religious seat
     // claims the Statue of Liberty (and its Harbor) from turn 120 and holds it
@@ -6156,6 +6164,12 @@ pub const GENES: &[Gene] = &[
     // either is in sight, and keeps version two's escort. Opt-in; see
     // `advanced/maori_founds_from_the_sea.rs`.
     Gene { tag: "founding-voyage-3", field: "founding_voyage_3", kind: Kind::OptIn, enable: AdvancedAi::enable_founding_voyage_3, disable: AdvancedAi::disable_founding_voyage_3 },
+    // Benchmark Lv 8 11-28 (three rival-victory games): Siege Munich, Buda
+    // and Lingapura staged 8-55 turns with the walls untouched against an
+    // owner at 4-8x our power. A siege staging ten turns with nothing taken
+    // off the city against an owner at 2x our power or more stands down for
+    // twenty. Opt-in; see `advanced/futile_siege.rs`.
+    Gene { tag: "futile-siege-stands-down", field: "futile_siege_stands_down", kind: Kind::OptIn, enable: AdvancedAi::enable_futile_siege_stands_down, disable: AdvancedAi::disable_futile_siege_stands_down },
     // Live Deity, Science lane, 2026-11-22..28: the second Spaceport stood at
     // a median t186 in 38 games. 123605Z wanted Trier's from t150 and the
     // Factory and Neighborhood claims took the queue "ahead of spaceport"
@@ -6365,6 +6379,16 @@ pub const GENES: &[Gene] = &[
     // `advanced/opening_escort_stays_with_the_settler.rs`.
     Gene { tag: "opening-escort-stays-with-the-settler", field: "opening_escort_stays_with_the_settler", kind: Kind::OptIn, enable: AdvancedAi::enable_opening_escort_stays_with_the_settler, disable: AdvancedAi::disable_opening_escort_stays_with_the_settler },
     // ---- append: p-r ------------------------------------------------
+    // Hotseat records 2026-11-28 (283 CIVVIS seat-games): 32 Gold purchases
+    // were sent from a later frame whose board still showed the Gold from
+    // before an earlier frame's purchase (19 failed `plot_not_owned`, 19 of
+    // the 20 there were; 8 re-bought the same plot), and 45 FOUND_CITYs were
+    // sent again after the first had been placed (35 refused, each on the
+    // new city's own site, which then enters `blocked_city_sites`). The live
+    // bridge buys from a board that shows the last purchase paid and sends a
+    // Settler's FOUND at a site once a turn. Opt-in; see
+    // `src/bin/civvis_orders/purchases_and_founds_once_a_turn.rs`.
+    Gene { tag: "purchases-and-founds-go-once-a-turn", field: "purchases_and_founds_go_once_a_turn", kind: Kind::OptIn, enable: AdvancedAi::enable_purchases_and_founds_go_once_a_turn, disable: AdvancedAi::disable_purchases_and_founds_go_once_a_turn },
     // `racer-seat-statue-civic-first`: Civil Engineering first for a Science,
     // Culture or Religious seat that reaches for the Statue of Liberty, as
     // `diplo-seat-statue-civic-first` does for a Diplomatic seat. Live Deity
@@ -6579,6 +6603,13 @@ pub const GENES: &[Gene] = &[
     // before the flip (Mediolanum t43, Damascus t62, both lost 2026-11-28).
     // The gene compares it with turns to flip at the measured rate. Opt-in.
     Gene { tag: "pingala-runway-reads-the-rate", field: "pingala_runway_reads_the_rate", kind: Kind::OptIn, enable: AdvancedAi::enable_pingala_runway_reads_the_rate, disable: AdvancedAi::disable_pingala_runway_reads_the_rate },
+    // `palace-makes-room-for-the-music`: before Radio the Palace's one
+    // any-kind slot is the only Music slot most empires own, and four Deity
+    // Culture games of 2026-11-28 left Beethoven, Bach and Kengyo idle 40-75
+    // turns with a Writing or art in it and empty Amphitheater or Art Museum
+    // slots elsewhere. While a Musician is slot-starved the work moves there
+    // (`MOVE_GREAT_WORK`). Opt-in; see `advanced/palace_makes_room_for_the_music.rs`.
+    Gene { tag: "palace-makes-room-for-the-music", field: "palace_makes_room_for_the_music", kind: Kind::OptIn, enable: AdvancedAi::enable_palace_makes_room_for_the_music, disable: AdvancedAi::disable_palace_makes_room_for_the_music },
     // ---- append: s-s ------------------------------------------------
     // Kristina Deity 11-10 reached Nationalism at t122 with 8 cities on three
     // terrain classes and built no Open-Air Museum by t150 (+48 Culture and
@@ -6601,6 +6632,15 @@ pub const GENES: &[Gene] = &[
     // a live turn), so one held turn, or a Settler that ended its move short,
     // dropped its site silently. See `advanced/settler_stall_counts_turns.rs`.
     Gene { tag: "settler-stall-counts-turns", field: "settler_stall_counts_turns", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_stall_counts_turns, disable: AdvancedAi::disable_settler_stall_counts_turns },
+    // Hot seat duel 2026-11-28 (`duel-dev-20261129T0248Z`, the Religion
+    // seat): the capital's queue went to `rapid-city-expansion-2`'s Settlers,
+    // the under-fire Warrior and the opening's defenders, none of which spends
+    // a book slot, so the four-build book stood at its first slot from t2 to
+    // t27 and every strategic writer waited behind it: no Holy Site, Monument
+    // or Builder claim to t30. The same boards read as past the book queue the
+    // Holy Site at t22. The book ends the turn two cities stand. Opt-in; see
+    // `advanced/second_city_closes_the_book.rs`.
+    Gene { tag: "second-city-closes-the-book", field: "second_city_closes_the_book", kind: Kind::OptIn, enable: AdvancedAi::enable_second_city_closes_the_book, disable: AdvancedAi::disable_second_city_closes_the_book },
     // Live Deity 11-12, 45 games: at war with an unwalled city in reach on 408
     // war-turns, one taken. The train goes at P(capture in 10) >= 0.55, holds
     // at >= 0.4, stands down after 3 gathered readings under 0.1, and Siege
@@ -6866,6 +6906,25 @@ pub const GENES: &[Gene] = &[
     // Writing is the forced goal from the second known tech. Opt-in; see
     // `advanced/science_seat_writes_first.rs`.
     Gene { tag: "science-seat-writes-first", field: "science_seat_writes_first", kind: Kind::OptIn, enable: AdvancedAi::enable_science_seat_writes_first, disable: AdvancedAi::disable_science_seat_writes_first },
+    // Tourney `science-lane-parked-for-expansion-until-t85`, 6 of 40 games
+    // after `lane-once-taken-holds` was armed: it never fired, the lane was
+    // never taken. 142328Z held 4 cities t52-t100 and 133512Z 3 cities
+    // t53-t82 in Expansion ("best lane science at 100% progress"). Opt-in;
+    // see `advanced/stalled_expansion_hands_over_the_lane.rs`.
+    Gene { tag: "stalled-expansion-hands-over-the-lane", field: "stalled_expansion_hands_over_the_lane", kind: Kind::OptIn, enable: AdvancedAi::enable_stalled_expansion_hands_over_the_lane, disable: AdvancedAi::disable_stalled_expansion_hands_over_the_lane },
+    // 38 live Deity Science-lane games, 11-23..28: of the 32 boostable road
+    // technologies to Rocketry a median 22 finished unboosted, most of them a
+    // few turns before their trigger (Scientific Theory 16 of 21 misses before
+    // The Enlightenment landed). The Rocketry beeline takes a technology after
+    // its visibly coming Eureka; the civic beeline takes a road technology's
+    // Eureka civic first. Opt-in; see `advanced/science_road_eurekas.rs`.
+    Gene { tag: "science-road-earns-its-eurekas", field: "science_road_earns_its_eurekas", kind: Kind::OptIn, enable: AdvancedAi::enable_science_road_earns_its_eurekas, disable: AdvancedAi::disable_science_road_earns_its_eurekas },
+    // The same games: a second Bank (Economics), Crossbowman (Metal Casting)
+    // or Galley, a Water Mill, the last Mines were one cheap step short before
+    // the road technology finished. Builders lay the last improvements and a
+    // city claims the last building or unit when it costs less production
+    // than the boost's science. Opt-in; see `advanced/science_road_builds.rs`.
+    Gene { tag: "science-road-builds-its-eurekas", field: "science_road_builds_its_eurekas", kind: Kind::OptIn, enable: AdvancedAi::enable_science_road_builds_its_eurekas, disable: AdvancedAi::disable_science_road_builds_its_eurekas },
     // 38 live Deity Science-lane games (11-23..28): a city's Campus sat on the
     // host's menu unplaced for 66% of its founding-to-Campus wait (median 35
     // turns); replayed, the free-slot claim's holds were the Settler floor,
@@ -6967,6 +7026,15 @@ pub const GENES: &[Gene] = &[
     // fell; Mekele, Sodo). Walls started only when the siege began, two
     // turns before the fall. See `advanced/walls_for_the_war_front.rs`.
     Gene { tag: "walls-for-the-war-front", field: "walls_for_the_war_front", kind: Kind::OptIn, enable: AdvancedAi::enable_walls_for_the_war_front, disable: AdvancedAi::disable_walls_for_the_war_front },
+    // Hot seat duel-dev-20261129T0248Z p1 (Japan), turns 3-7: the Tone River
+    // flooded beside Kyoto on turns 3 and 5 (Civ's own Game_RandomEvents.csv),
+    // the city read 46 then 45 damage with no hostile in sight, no rival met
+    // and no war, and the damage-only siege proof paused its Scout for a
+    // Warrior and started a second. Lost health is no proof while the seat is
+    // at war with no major or city-state, no soldier stands within 3 tiles,
+    // no barbarian within 6 and no camp is known within 9. Opt-in, live
+    // bridge only; see `ai/weather_damage_is_not_a_siege.rs`.
+    Gene { tag: "weather-damage-is-not-a-siege", field: "weather_damage_is_not_a_siege", kind: Kind::OptIn, enable: AdvancedAi::enable_weather_damage_is_not_a_siege, disable: AdvancedAi::disable_weather_damage_is_not_a_siege },
     // T8 benchmark 2026-11-27: 4 of 40 reviewed Lv 8 games flipped the grand
     // strategy between Religion and Recovery every 1-3 turns of a losing war
     // (210 against 956, 581 against 3393): past the stale bound only a city
