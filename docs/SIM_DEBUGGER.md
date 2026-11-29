@@ -1207,12 +1207,27 @@ against every way of making a world, and `beta/homes_test.py` the shim's
 side. Measured before and after (PR #5939 has the table): All 14,000,605 (now Send it)
 from turn 60 made eleven worlds and passed 5 GB by turn 132; on the 16 GB
 budget it makes four (six worlds) and the tab peaked at 3.15 GB, its
-engines 1.1 GB; on the 8 GB budget it makes none. What none of this reaches
-is the pages' own growth: by the end of a game the two worlds the page opens
-on are about 1.65-1.7 GB on the 8 GB budget (2.2 GB before), their engines a
-fifth of it; the rest is the host page and the two boxes' viewer pages
-(renderer and GPU), which grow with their games whatever their engines
-keep.
+engines 1.1 GB; on the 8 GB budget it makes none. What none of this reached
+was the pages' own drawing. Re-measured on 2026-11-28 (a dated snapshot,
+PR #6117; the same lane, game and tab sum, the 8 GB budget, the two worlds
+the page opens on, Play pressed once on turn 1): by the end of a game the tab
+stood at 1.7-2.2 GB, and most of what had grown was garbage. A map at rest
+went on drawing itself about twenty times a second for nothing, for two
+reasons: the flat board kept the move of every unit that died or walked out
+of sight (`anim.moves`, let go of only when its unit was drawn), and a
+satellite in orbit asks for frames as fast as the map can be drawn. Each
+drawing of a late-game board (about 2,000 saves, 1,400 paths and 13,000
+fills and strokes) leaves Blink's own heap garbage it collects late: it held
+70 MB that was live and up to 716 MB in all. Now a move is let go of once its
+time has run, drawn or not (`app_setup.js`), and in a box nobody has touched
+for 1.5 s a craft in orbit asks for no frames (the `STRANGE_PANE` block);
+`beta/idle_frames_test.py` runs both as they ship. The maps stop drawing when
+the game does, and the end of a game measured 1.37-1.38 GB (1.15 GB once every
+heap was collected), under the 1.5 GB ceiling. While time runs a tab still
+passes it: 1.77-1.81 GB at the peak before and after, about turn 120, while a
+world's future is played on its scout beside the two worlds (the engines
+then hold 0.42 GB). On the 16 GB budget Send it from turn 1 (six worlds) ended
+at 3.34 GB before, over its 3 GB ceiling, and 2.87 GB after (peak 2.94 GB).
 
 ## What a search costs
 
