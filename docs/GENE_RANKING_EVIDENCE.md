@@ -185,6 +185,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
 | `asks-go-once-a-turn` | off (unmeasured) | Opt-in gene `asks-go-once-a-turn`: a diplomatic ask, a deal or a Trader route goes to the host once a turn, not once a frame; see `advanced/asks_go_once_a_turn.rs`. | 1 \| 1 |
+| `attack-goes-once-a-turn` | off (unmeasured) | Opt-in gene `attack-goes-once-a-turn`: a melee ATTACK goes to the host once a turn for one unit at one plot, not once a frame; see `advanced/attack_goes_once_a_turn.rs`. | 1 \| 1 |
 | `camp-stall-goes-home` | off (unmeasured) | Opt-in gene `camp-stall-goes-home`: a ClearCamp party that strikes no blow for three turns goes home for ten; see `advanced/camp_stall_goes_home.rs`. | 1 \| 1 |
 | `capital-founds-before-it-flees` | off (unmeasured) | Opt-in gene `capital-founds-before-it-flees`: a seat with no city founds where its Settler stands rather than retreat, detour or walk more than two turns; see `advanced/capital_founds_before_it_flees.rs`. | 1 \| 1 |
 | `city-campaign-3` | off (unmeasured) | Version two's staged opportunity at peace, and the war in hand: a major war already open draws a one-city plan against that rival when the field army carries the city's bill, keeps it for a twenty-turn clock, offers peace once the city is ours, and holds the generic Siege row against a rival none of whose cities the army can take. | 1 \| 3 |
