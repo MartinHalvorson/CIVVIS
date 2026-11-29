@@ -812,6 +812,15 @@ impl AdvancedAi {
         /// takes Writing once it knows two techs; see
         /// `advanced/science_seat_writes_first.rs`.
         science_seat_writes_first => enable_science_seat_writes_first, disable_science_seat_writes_first;
+        /// Opt-in gene `science-campus-and-library-pass-the-claims`: a Science
+        /// seat's first Campus and Library pass the economy claims by
+        /// `campus-and-library-before-the-claims`'s rules, never a soldier; see
+        /// `advanced/science_campus_and_library_pass_the_claims.rs`.
+        science_campus_and_library_pass_the_claims => enable_science_campus_and_library_pass_the_claims, disable_science_campus_and_library_pass_the_claims;
+        /// Opt-in gene `science-gold-buys-the-library`: a Science seat's Gold
+        /// buys a standing Campus's next building above a defence floor; see
+        /// `advanced/science_gold_buys_the_library.rs`.
+        science_gold_buys_the_library => enable_science_gold_buys_the_library, disable_science_gold_buys_the_library;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `theology-fights-count-the-host-edge`; see
         /// `advanced/theology_fights.rs`.
