@@ -28,6 +28,11 @@ fn plan() -> StrategicPlan {
 /// to a Builder. Returns the standing city, the placing city, its pad and the
 /// Builder.
 fn board() -> (Game, u32, u32, Item, Item) {
+    board_with(true)
+}
+
+/// `board`, with or without the pad standing in the second city.
+fn board_with(pad_stands: bool) -> (Game, u32, u32, Item, Item) {
     let mut game = Game::new(2, 32, 24, 5_414, 250, 0);
     game.victory_conditions = crate::game::VictoryConditions::parse("science").unwrap();
     let mut cities = Vec::new();
@@ -53,19 +58,21 @@ fn board() -> (Game, u32, u32, Item, Item) {
     game.current = 0;
 
     // The standing pad, written straight onto a tile of the second city.
-    let center = game.cities[&standing].pos;
-    let ground = game.cities[&standing]
-        .owned_tiles
-        .iter()
-        .copied()
-        .find(|pos| *pos != center)
-        .expect("the city owns a tile");
-    game.map.tiles.get_mut(&ground).unwrap().district = Some(crate::name!("spaceport"));
-    game.cities
-        .get_mut(&standing)
-        .unwrap()
-        .districts
-        .insert(crate::name!("spaceport"), ground);
+    if pad_stands {
+        let center = game.cities[&standing].pos;
+        let ground = game.cities[&standing]
+            .owned_tiles
+            .iter()
+            .copied()
+            .find(|pos| *pos != center)
+            .expect("the city owns a tile");
+        game.map.tiles.get_mut(&ground).unwrap().district = Some(crate::name!("spaceport"));
+        game.cities
+            .get_mut(&standing)
+            .unwrap()
+            .districts
+            .insert(crate::name!("spaceport"), ground);
+    }
 
     // The second pad: a foundation in the capital, a Builder at the head.
     install_test_district(&mut game, placing, "industrial_zone");
@@ -95,12 +102,14 @@ fn board() -> (Game, u32, u32, Item, Item) {
     )
     .expect("the Builder borrows the queue");
     production(&mut game, placing, 200.0);
-    assert!(AdvancedAi::city_has_spaceport(&game, standing));
-    assert_eq!(
-        AdvancedAi::unfinished_launch_pad_site(&game, 0),
-        None,
-        "a pad stands, so the first pad's hold has ended"
-    );
+    assert_eq!(AdvancedAi::city_has_spaceport(&game, standing), pad_stands);
+    if pad_stands {
+        assert_eq!(
+            AdvancedAi::unfinished_launch_pad_site(&game, 0),
+            None,
+            "a pad stands, so the first pad's hold has ended"
+        );
+    }
     (game, standing, placing, pad, builder)
 }
 
@@ -170,19 +179,12 @@ fn a_later_pad_a_claim_displaced_before_it_was_placed_is_started() {
 /// space-race pass and `first-pad-in-the-forge` decide it.
 #[test]
 fn the_first_pad_is_not_started_here() {
-    let (mut game, standing, placing, pad, builder) = board();
+    let (mut game, _, placing, pad, builder) = board_with(false);
     let site = match &pad {
         Item::District { pos, .. } => *pos,
         _ => unreachable!(),
     };
     game.map.tiles.get_mut(&site).unwrap().district_foundation = None;
-    let ground = game.cities[&standing].districts[&crate::name!("spaceport")];
-    game.map.tiles.get_mut(&ground).unwrap().district = None;
-    game.cities
-        .get_mut(&standing)
-        .unwrap()
-        .districts
-        .remove(&crate::name!("spaceport"));
     let ai = racer();
     assert!(ai.every_pad_holds(&game, 0).is_empty());
     assert!(!ai.launch_pad_holds_city(&game, 0, placing));
@@ -235,15 +237,8 @@ fn a_pad_beyond_the_plan_is_not_held() {
 
 #[test]
 fn the_first_pad_is_held_as_well() {
-    let (mut game, standing, placing, pad, _) = board();
+    let (mut game, _, placing, pad, _) = board_with(false);
     game.players[0].science_projects.clear();
-    let ground = game.cities[&standing].districts[&crate::name!("spaceport")];
-    game.map.tiles.get_mut(&ground).unwrap().district = None;
-    game.cities
-        .get_mut(&standing)
-        .unwrap()
-        .districts
-        .remove(&crate::name!("spaceport"));
     let ai = racer();
     ai.claim_every_pad_holds_its_queue(&mut game, 0, &plan());
     assert_eq!(game.cities[&placing].queue.first(), Some(&pad));
