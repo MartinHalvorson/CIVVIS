@@ -42,10 +42,21 @@
 //! put back (Trier above, 24 turns). So once a first pad is begun, a retained
 //! city with no pad begun starts one in this slot too. The number of pads and
 //! their cities stay the plan's, and the first pad's start stays with the
-//! space-race pass and `first-pad-in-the-forge`. Off, nothing moves.
+//! space-race pass and `first-pad-in-the-forge`.
+//!
+//! A later pad is only worth its queue where it can finish while the flight
+//! still needs it: one the city would take more than [`LATER_PAD_MAX_TURNS`]
+//! turns over (the host's quote, else the model's) is left to the stock
+//! claims. 014442Z's second city made 36 Production a turn, 25 turns of pad.
+//! Off, nothing moves.
 
 use super::launch_pad_holds_its_queue::PAD_HOLD_ATTACK_MEMORY;
 use super::*;
+
+/// The most turns a later pad may still need for the gene to hold or start
+/// it. The audit's median pad took 14.5 turns in a city making 56 Production;
+/// the pads of the laser phases read above took 8 to 15.
+pub(super) const LATER_PAD_MAX_TURNS: f64 = 20.0;
 
 impl AdvancedAi {
     /// Whether the seat is in the space race this hold serves: assigned or
@@ -90,23 +101,30 @@ impl AdvancedAi {
             .map(|(pos, district)| Item::District { district, pos })
     }
 
+    /// Turns the city still needs for `pad`: the host's quote, else the
+    /// model's remaining cost at the city's rate.
+    fn pad_build_turns(g: &Game, pid: usize, cid: u32, pad: &Item) -> f64 {
+        g.host_production_turns(cid, pad)
+            .filter(|turns| turns.is_finite() && *turns > 0.0)
+            .unwrap_or_else(|| Self::science_project_build_turns(g, pid, cid, pad))
+    }
+
     /// Whether `cid` is a city whose pad this gene holds or starts, before
-    /// any guard; the Spy trainers leave that city's queue alone. `false`
-    /// with the gene off.
+    /// the queue's own guards; the Spy trainers leave that city's queue
+    /// alone. `false` with the gene off.
     pub(super) fn every_pad_holds_city(&self, g: &Game, pid: usize, cid: u32) -> bool {
         self.every_pad_holds_its_queue
             && !Self::city_has_spaceport(g, cid)
-            && self.every_pad_hold_races(g, pid)
-            && (Self::city_has_spaceport_commitment(g, cid)
-                || Self::science_spaceport_commitments(g, pid) > 0)
             && self
-                .science_spaceport_retained_cities(g, pid)
-                .contains(&cid)
+                .every_pad_holds(g, pid)
+                .iter()
+                .any(|(held, _)| *held == cid)
     }
 
     /// The pads the gene holds: each retained city's unfinished Spaceport,
     /// and, once a first pad is begun, the pad a retained city has not begun.
-    /// Empty with the gene off or outside the race.
+    /// A later pad too slow to matter is left out. Empty with the gene off
+    /// or outside the race.
     pub(super) fn every_pad_holds(&self, g: &Game, pid: usize) -> Vec<(u32, Item)> {
         if !self.every_pad_holds_its_queue
             || self.base.minor
@@ -115,14 +133,21 @@ impl AdvancedAi {
         {
             return Vec::new();
         }
-        let begun = Self::science_spaceport_commitments(g, pid) > 0;
+        let commitments = Self::science_spaceport_commitments(g, pid);
         self.science_spaceport_retained_cities(g, pid)
             .into_iter()
             .filter(|cid| !Self::city_has_spaceport(g, *cid))
             .filter_map(|cid| {
+                let begun_here = Self::city_has_spaceport_commitment(g, cid);
+                let later = commitments > usize::from(begun_here);
                 let pad = Self::unfinished_pad_item(g, cid)
-                    .or_else(|| begun.then(|| Self::open_pad_item(g, pid, cid)).flatten())?;
-                g.can_produce(pid, cid, &pad).then_some((cid, pad))
+                    .or_else(|| later.then(|| Self::open_pad_item(g, pid, cid)).flatten())?;
+                if !g.can_produce(pid, cid, &pad)
+                    || (later && Self::pad_build_turns(g, pid, cid, &pad) > LATER_PAD_MAX_TURNS)
+                {
+                    return None;
+                }
+                Some((cid, pad))
             })
             .collect()
     }

@@ -1,5 +1,6 @@
 use super::*;
 use crate::game::install_test_district;
+use crate::rules::Yields;
 use crate::world::DistrictFoundation;
 use std::sync::Arc;
 
@@ -93,6 +94,7 @@ fn board() -> (Game, u32, u32, Item, Item) {
         },
     )
     .expect("the Builder borrows the queue");
+    production(&mut game, placing, 200.0);
     assert!(AdvancedAi::city_has_spaceport(&game, standing));
     assert_eq!(
         AdvancedAi::unfinished_launch_pad_site(&game, 0),
@@ -100,6 +102,17 @@ fn board() -> (Game, u32, u32, Item, Item) {
         "a pad stands, so the first pad's hold has ended"
     );
     (game, standing, placing, pad, builder)
+}
+
+/// The city's Production a turn, as the host's observed yields set it.
+fn production(game: &mut Game, city: u32, value: f64) {
+    Arc::make_mut(&mut game.observed_city_yield_adjustments).insert(
+        city,
+        Yields {
+            production: value,
+            ..Default::default()
+        },
+    );
 }
 
 fn racer() -> AdvancedAi {
@@ -175,6 +188,37 @@ fn the_first_pad_is_not_started_here() {
     assert!(!ai.launch_pad_holds_city(&game, 0, placing));
     ai.claim_every_pad_holds_its_queue(&mut game, 0, &plan());
     assert_eq!(game.cities[&placing].queue.first(), Some(&builder));
+}
+
+/// civvis-t7-20261124T014442Z: the second city made 36 Production a turn.
+#[test]
+fn a_later_pad_too_slow_to_matter_is_left_alone() {
+    let (mut game, _, placing, pad, builder) = board();
+    let ai = racer();
+    production(&mut game, placing, -1_000.0);
+    assert!(AdvancedAi::science_project_build_turns(&game, 0, placing, &pad) > LATER_PAD_MAX_TURNS);
+    assert!(ai.every_pad_holds(&game, 0).is_empty());
+    assert!(!ai.launch_pad_holds_city(&game, 0, placing));
+    ai.claim_every_pad_holds_its_queue(&mut game, 0, &plan());
+    assert_eq!(game.cities[&placing].queue.first(), Some(&builder));
+
+    // The host's quote decides where there is one.
+    let quote = |turns: f64| crate::game::HostMenuEntry {
+        cost: Some(900.0),
+        turns: Some(turns),
+    };
+    let menu = |pad_turns: f64| {
+        [
+            (Game::production_block_key(&builder), quote(4.0)),
+            (Game::production_block_key(&pad), quote(pad_turns)),
+        ]
+        .into_iter()
+        .collect()
+    };
+    Arc::make_mut(&mut game.host_buildable).insert(placing, menu(21.0));
+    assert!(ai.every_pad_holds(&game, 0).is_empty());
+    Arc::make_mut(&mut game.host_buildable).insert(placing, menu(20.0));
+    assert_eq!(ai.every_pad_holds(&game, 0), vec![(placing, pad.clone())]);
 }
 
 #[test]
