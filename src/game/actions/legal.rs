@@ -741,7 +741,9 @@ impl Game {
                     }
                 }
             }
-            if u.kind == "settler" && !p.is_minor && self.can_found_city(uid) {
+            // Founding needs movement left too; see `do_found_city`.
+            if u.kind == "settler" && !p.is_minor && u.moves_left > 0.0 && self.can_found_city(uid)
+            {
                 acts.push(Action::FoundCity { unit: uid });
             }
             // ⚠ MOVEMENT IS REQUIRED TO BUILD, AND BUILDING SPENDS ALL OF IT.

@@ -31,6 +31,18 @@ or a digit, and a page listed under a folder (Charts/) sits in that folder.
       CIVVIS Performance       /charts/civvis-performance/
     Tournaments                /tournaments/
 
+The simulator's own pages are the exception, at the short addresses the
+operator gave them (below, `SIMULATOR`), and they kept those when the three
+games among them went into a folder of the list on 2026-11-28 (operator:
+"move our minigames into a new folder: minigames/ that can sit below civ 6
+in the list"): Minigames/ is a folder of the list, not of the site, and its
+own link opens its first game where that game always was.
+
+    Minigames/
+      CIVVIS: Edge of Tomorrow   /edge-of-tomorrow
+      Doctor Strange's CIVVIS    /doctor-strange
+      CIVVIS: Moneyball          /moneyball
+
 A page states its own address (its `<link rel="canonical">`), `publish.sh`
 puts it there, and every link in it is relative to it. So this reads the
 pages as they are written and holds each to the rule, and holds every link to
@@ -67,7 +79,9 @@ VIEWER = (BETA.parent / "web" / "index.html").read_text(encoding="utf-8")
 #: whole name.
 SIMULATOR = {
     "Doctor Strange's CIVVIS": "doctor-strange",
-    "CIVVIS AI Debugger": "debugger",
+    # "AI Debugger" again since 2026-11-28 (operator: "change civvis ai
+    # debugger to AI Debugger").
+    "AI Debugger": "debugger",
     "CIVVIS: Edge of Tomorrow": "edge-of-tomorrow",
     # Operator 2026-11-27: "add CIVVIS: Moneyball".
     "CIVVIS: Moneyball": "moneyball",
@@ -192,9 +206,11 @@ class Addresses(unittest.TestCase):
                 if name in by_name:
                     self.assertEqual(where, by_name[name], f"{source}: {name} -> {href}")
                 elif name.endswith("/"):
-                    # The folder opens the first page listed under it.
+                    # The folder opens the first page listed under it:
+                    # a page of the site (Charts/), or one of the
+                    # simulator's own (Minigames/).
                     under = [link[3] for link in links[index + 1:] if "sub-link" in link[0]]
-                    opens = by_name[under[0]] if under else sorted(firsts[slug(name)])[0]
+                    opens = (by_name.get(under[0]) or SIMULATOR[under[0]]) if under else sorted(firsts[slug(name)])[0]
                     if under:
                         self.assertEqual(where, opens, f"{source}: {name} -> {href}")
                     else:
@@ -216,15 +232,35 @@ class Addresses(unittest.TestCase):
         self.assertIn('{"debugger", "doctor-strange", "edge-of-tomorrow", "moneyball"}', PUBLISH)
 
     def test_the_folder_opens_the_same_page_from_everywhere(self):
-        opens = set()
+        opens = {}
         for source in SOURCES:
             for classes, href, _, name in site_list(read(source)):
                 if name.endswith("/"):
-                    opens.add(lands(ADDRESS[source], href))
-        # AI Insights, the folder's first page since 2026-11-24 (operator:
-        # "we want a new ai insights").
-        self.assertEqual(opens, {"charts/ai-insights"})
+                    opens.setdefault(name, set()).add(lands(ADDRESS[source], href))
+        # AI Insights, Charts/'s first page since 2026-11-24 (operator: "we
+        # want a new ai insights"), and Edge of Tomorrow, the first of
+        # Minigames/ (operator, 2026-11-28: "the order in the minigames
+        # should be edge ..., doc...., moneyball...").
+        self.assertEqual(opens, {"Charts/": {"charts/ai-insights"}, "Minigames/": {"edge-of-tomorrow"}})
         self.assertIn('href="/charts/ai-insights" target="_top">Charts/</a>', VIEWER)
+        self.assertRegex(VIEWER, r'<a class="home-link" id="gameslink" href="edge-of-tomorrow" target="_top"[^>]*>Minigames/</a>')
+
+    def test_the_games_under_minigames_keep_their_addresses(self):
+        # A page listed under Charts/ sits in charts/. The games under
+        # Minigames/ are the viewer at the addresses the operator gave them,
+        # which the router serves; no page of the site sits in a minigames/.
+        for source in SOURCES:
+            links = site_list(read(source))
+            if not links:
+                continue
+            names = [name for _, _, _, name in links]
+            self.assertEqual(names[names.index("Minigames/") + 1:],
+                             ["CIVVIS: Edge of Tomorrow", "Doctor Strange's CIVVIS", "CIVVIS: Moneyball"], source)
+            for classes, href, current, name in links[names.index("Minigames/") + 1:]:
+                self.assertEqual(classes, "site-link sub-link", source)
+                self.assertFalse(current, source)
+                self.assertEqual(lands(ADDRESS[source], href), SIMULATOR[name], f"{source}: {name} -> {href}")
+        self.assertFalse([address for address in ADDRESS.values() if address.startswith("minigames")])
 
     def test_every_relative_link_of_a_page_lands_on_a_page_or_the_viewer(self):
         # The same reading `publish.sh` gives the published pages, given here
