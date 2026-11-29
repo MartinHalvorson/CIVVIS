@@ -194,22 +194,27 @@ fn room_hunger_size_tech_attack_or_a_short_treasury_keep_the_queue() {
     );
 }
 
-/// A head the Aqueduct claim's deferral test keeps (here a Library) stays;
-/// so does a Sewer already in the queue.
+/// A head the Aqueduct claim's deferral test keeps (a Library), any other
+/// Campus building (a Research Lab) and a power plant stay; a Market, which
+/// the Aqueduct claim also defers, gives way.
 #[test]
 fn a_science_head_keeps_its_queue() {
     let ai = armed();
-    let (mut game, city) = capped();
-    let library = Item::Building {
-        building: crate::name!("library"),
-    };
-    game.cities.get_mut(&city).unwrap().queue = vec![library.clone()];
-    let plan = ai.assess(&game, 0);
-    assert!(ai.capped_sewer_item(&game, 0, city, &plan).is_some());
-    ai.claim_capped_sewers(&mut game, 0, &plan);
-    assert_eq!(
-        head(&game, city),
-        Some(library),
-        "the Library keeps its queue"
-    );
+    for (name, kept) in [
+        ("library", true),
+        ("research_lab", true),
+        ("coal_power_plant", true),
+        ("market", false),
+    ] {
+        let (mut game, city) = capped();
+        let item = Item::Building {
+            building: Name::new(name),
+        };
+        game.cities.get_mut(&city).unwrap().queue = vec![item.clone()];
+        let plan = ai.assess(&game, 0);
+        assert!(ai.capped_sewer_item(&game, 0, city, &plan).is_some());
+        ai.claim_capped_sewers(&mut game, 0, &plan);
+        let expected = if kept { item } else { sewer() };
+        assert_eq!(head(&game, city), Some(expected), "head {name}");
+    }
 }

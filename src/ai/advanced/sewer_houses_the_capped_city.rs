@@ -13,10 +13,12 @@
 //! does any head `capped_aqueduct_may_defer` keeps (the Campus, Library,
 //! University, Holy Site, Theater Square, Industrial Zone, Walls, Granary,
 //! Monument, Amphitheater, a wonder, a project, a Settler, Builder or Trader,
-//! a soldier at war with a major, anything finishing this turn), or another
-//! claim holds (the Granary, the deterrent, the Trader, the backlog Builder,
-//! the Aqueduct, the Neighborhood, a queued wall breaker). The displaced item
-//! keeps its progress.
+//! a soldier at war with a major, anything finishing this turn), any other
+//! Campus building (a Research Lab, a civilization's own), a power plant (it
+//! powers the Research Labs) and a Spaceport (the Campus and launch lanes'
+//! own order), or another claim holds (the Granary, the deterrent, the
+//! Trader, the backlog Builder, the Aqueduct, the Neighborhood, a queued wall
+//! breaker). The displaced item keeps its progress.
 //!
 //! **Why (GROWTH lane, 38 live Deity science-lane games of 2026-11-22..28,
 //! their `events.jsonl` state frames).** From turn 50 to 150 the seat's
@@ -40,12 +42,13 @@
 //!
 //! The claim runs right after `neighborhood-houses-the-capped-city`, so the
 //! Settler, the Granary, the deterrent, the Trader, the backlog Builder, the
-//! Aqueduct and the Neighborhood keep their order; the routine claims after
-//! it see the Sewer as a head they may not defer, and the delegated
-//! governor's rescoring leaves it alone ([`AdvancedAi::capped_sewer_holds`]).
-//! Off, nothing runs.
+//! Aqueduct and the Neighborhood keep their order. The routine claims after
+//! it (the Campus building claim among them) may still put their own item
+//! over a claimed Sewer; the delegated governor's rescoring leaves it alone
+//! ([`AdvancedAi::capped_sewer_holds`]). Off, nothing runs.
 
 use super::*;
+use crate::shared_sort::SharedSort;
 
 /// The longest the claimed Sewer may take, in standard turns (12 at Online):
 /// it costs 200 standard Production, about four turns in a city of 25.
@@ -78,6 +81,33 @@ impl AdvancedAi {
     fn is_sewer(g: &Game, item: &Item) -> bool {
         matches!(item, Item::Building { building }
             if g.building_is_family(building, crate::name!("sewer")))
+    }
+
+    /// Whether the claim may put the Sewer over `item`: what
+    /// `capped_aqueduct_may_defer` allows, less any Campus building, power
+    /// plant or Spaceport.
+    fn capped_sewer_may_defer(
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        item: &Item,
+        at_major_war: bool,
+    ) -> bool {
+        let kept = match item {
+            Item::Building { building } => {
+                building.as_str().contains("power_plant")
+                    || g.rules.buildings.get(building).is_some_and(|spec| {
+                        spec.district.is_some_and(|district| {
+                            g.district_family(district) == crate::name!("campus")
+                        })
+                    })
+            }
+            Item::District { district, .. } => {
+                g.district_family(*district) == crate::name!("spaceport")
+            }
+            _ => false,
+        };
+        !kept && Self::capped_aqueduct_may_defer(g, pid, cid, item, at_major_war)
     }
 
     /// A treasury the governor would spend on recovery first: a deficit with
@@ -193,7 +223,7 @@ impl AdvancedAi {
                         || self.capped_aqueduct_holds(g, pid, cid, plan, item)
                         || self.capped_neighborhood_holds(g, pid, cid, plan, item)
                         || Self::queued_wall_breaker(g, item)
-                        || !Self::capped_aqueduct_may_defer(g, pid, cid, item, at_major_war)
+                        || !Self::capped_sewer_may_defer(g, pid, cid, item, at_major_war)
                     {
                         continue;
                     }
@@ -211,7 +241,7 @@ impl AdvancedAi {
         // Campus cities first (their citizens are Science, and fifteen of
         // them switch Rationalism on); then the most capped; then the
         // quickest; then the lowest id, so the order is deterministic.
-        claims.sort_by(|left, right| {
+        claims.sort_by_shared(|left, right| {
             right
                 .0
                 .cmp(&left.0)

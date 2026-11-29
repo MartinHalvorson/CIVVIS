@@ -12699,8 +12699,6 @@ mod launcher_war;
 /// `launcher-war-serves-every-lane`: see `advanced/launcher_war_every_lane.rs`.
 mod launcher_war_every_lane;
 mod neighborhood_houses_the_capped_city;
-/// `sewer-houses-the-capped-city`: see `advanced/sewer_houses_the_capped_city.rs`.
-mod sewer_houses_the_capped_city;
 /// `no-city-limit`: the empire settles every seat that pays, several
 /// Settlers at a time. See `advanced/no_city_limit.rs`.
 mod no_city_limit;
@@ -12747,6 +12745,8 @@ mod settler_path_clear;
 /// `settler-pump-leans-on-production`: see
 /// `advanced/settler_pump_leans_on_production.rs`.
 mod settler_pump_leans_on_production;
+/// `sewer-houses-the-capped-city`: see `advanced/sewer_houses_the_capped_city.rs`.
+mod sewer_houses_the_capped_city;
 /// `shooters-man-the-capital`: see `advanced/shooters_man_the_capital.rs`.
 mod shooters_man_the_capital;
 /// `siege-shortfall-claims-the-projects`: see

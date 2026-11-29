@@ -53,3 +53,24 @@ spies-steal-the-lead  # the seat's Spies steal Eurekas from the rivals ahead ins
 # Spaceport and launches.
 first-pad-in-the-forge  # the first Spaceport only in a city near the best producer's Production
 launch-pad-holds-its-queue  # the unfinished first Spaceport goes back to the head of its city's queue
+
+# Growth: housing and Food for the science seat's cities (GROWTH lane, PR #6116).
+# 38 live Deity science-lane games, 2026-11-22..28, re-simulated city by city from
+# each board's own surplus and multipliers: the housing cap costs about 13 citizens
+# at turn 100 and 25 at turn 150, Food about 11 and 19 (Shapley split of the empire
+# total of 57 and 92). The three cut genes below fire on the post-cut boards
+# (replayed at turns 82-172 of the 12 post-cut games, base = each run's own genome).
+food-focus-grows-the-small-city  # small city at +2 Food or less asks the host for Food focus (fires 8 of 65 boards; pre-cut +1.8 Food, -1.8 Production)
+growth-prices-the-farm-2  # the Builder prices the Food and Housing a small city cannot grow without (fires 11 of 65 boards)
+neighborhood-houses-the-capped-city  # after Urbanization the most capped city builds a Neighborhood (fires 13 of 65 boards, t136-172)
+sewer-houses-the-capped-city  # after Sanitation a capped city with Food to spare builds its Sewer first, Campus cities first
+
+# Lane-neutral fixes, listed at the lead's request (not priced by the GROWTH lane): fixes
+# proven in live hotseat games or on the ledger that the live host's own list does not
+# carry, here so a Science seat plays them on every host. Drop them from this file once
+# the host's list carries them. Evidence: findings/live-check-requests.md ("RESULTS for
+# OPEN-1, OPEN-2, OPEN-3", a 30-turn live hotseat game, 2026-11-28) and docs/DEFENSE_TACTICS.md.
+capital-founds-before-it-flees  # a cityless seat's Settler founds instead of fleeing (passed the live hotseat check)
+fortify-waits-a-turn  # no FORTIFY for a unit that moved this turn; 65% of FORTIFY orders failed (passed the live hotseat check; #6092)
+founding-voyage-3  # a sea-start Settler holds its heading and lands (passed the live hotseat check); skipped by lane_force where the run already forces founding-voyage (v1), as the live host's list does today, so it plays on hosts such as hotseat that do not
+stacked-shooter-steps-out  # a shooter sharing a City Center cannot fire; stacked shooters fired 17% vs 84% alone in the 11-22..27 Deity eliminations (#5936)
