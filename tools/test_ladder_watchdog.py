@@ -63,7 +63,7 @@ def setUpModule() -> None:
 
 
 class FakeRunner:
-    """Records the argv the keeper would run, e.g. `open -g -j -a Terminal`."""
+    """Records the argv the keeper would run, e.g. `open -g -a Terminal`."""
 
     def __init__(self, returncode: int = 0):
         self.calls: list[list[str]] = []
@@ -178,7 +178,7 @@ class WhenNoLoopIsRunning(KeeperTestCase):
             self.assertEqual(code, 1)
             self.assertEqual(len(self.starts), 1, self.runner.calls)
             self.assertIn("-g", self.starts[0])
-            self.assertIn("-j", self.starts[0])
+            self.assertNotIn("-j", self.starts[0])
             self.assertEqual(self.starts[0][-1], "/x/supervisor.sh")
 
     def test_an_existing_interactive_host_is_not_given_a_second_terminal(self):
@@ -1040,8 +1040,8 @@ class OvernightAuditRecovery(unittest.TestCase):
                   "civvis-overnight-audit.sh").read_text()
         self.assertIn('supervisor_pid=$(live_supervisor_pid || true)', source)
         self.assertIn('host_state=supervisor-only', source)
-        self.assertIn('/usr/bin/open -g -j -a Terminal "$HOST_LAUNCHER"', source)
-        self.assertIn('/usr/bin/open -g -j -a Terminal "$MIRROR_KEEPER"', source)
+        self.assertIn('/usr/bin/open -g -a Terminal "$HOST_LAUNCHER"', source)
+        self.assertIn('/usr/bin/open -g -a Terminal "$MIRROR_KEEPER"', source)
         self.assertNotIn('/usr/bin/nohup /bin/zsh "$MIRROR_KEEPER"', source)
         self.assertIn(
             'if (( live_events && tiles_exported && ! mirror_healthy ))', source)

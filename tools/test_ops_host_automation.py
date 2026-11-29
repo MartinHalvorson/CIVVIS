@@ -525,7 +525,7 @@ class TheSwitchIsTheTrackedOne(unittest.TestCase):
         text = SWITCH.read_text()
         self.assertIn('WRAPPER=${CIVVIS_LADDER_WRAPPER:-$HOME/'
                       + civvis_collab.LADDER_OPERATOR_WRAPPER.name + "}", text)
-        self.assertIn('open -g -j -a Terminal "$(launcher)"', text)
+        self.assertIn('open -g -a Terminal "$(launcher)"', text)
         self.assertNotIn("$HOME/CIVVIS", text, "no named checkout")
 
     def test_retire_is_a_recorded_one_game_exit_not_the_off_teardown(self):
