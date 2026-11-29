@@ -9922,6 +9922,11 @@ pub struct AdvancedAi {
     /// Museum slot. See `advanced/palace_makes_room_for_the_music.rs`. Off by
     /// default.
     palace_makes_room_for_the_music: bool,
+    /// `rival-launch-outranks-the-army-upgrade`: once a rival has landed a
+    /// space project, a Science seat without Rocketry researches toward it
+    /// ahead of the wartime modernization chain. See
+    /// `advanced/rival_launch_outranks_the_army_upgrade.rs`. Off by default.
+    rival_launch_outranks_the_army_upgrade: bool,
     // ---- append: s-s ------------------------------------------------
     /// `score-seat-raises-wonders`: a Score seat keeps a wonder going in its
     /// capital from turn 40 (Online) and in a second city from turn 90, as a
@@ -11958,6 +11963,9 @@ mod religion_race_expands;
 /// `religious-seat-dedicates-to-the-evangelists`: see
 /// `advanced/religious_seat_dedicates_to_the_evangelists.rs`.
 mod religious_seat_dedicates_to_the_evangelists;
+/// `rival-launch-outranks-the-army-upgrade`: see
+/// `advanced/rival_launch_outranks_the_army_upgrade.rs`.
+mod rival_launch_outranks_the_army_upgrade;
 /// `russia-settles-the-tundra`: see `advanced/russia_tundra.rs`.
 mod russia_tundra;
 /// `stalled-conquest-takes-science`: see

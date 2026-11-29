@@ -693,6 +693,10 @@ impl AdvancedAi {
         /// Opt-in gene `palace-makes-room-for-the-music`; see
         /// `advanced/palace_makes_room_for_the_music.rs`.
         palace_makes_room_for_the_music => enable_palace_makes_room_for_the_music, disable_palace_makes_room_for_the_music;
+        /// Opt-in gene `rival-launch-outranks-the-army-upgrade`: a rival's
+        /// landed launch puts Rocketry ahead of the wartime modernization
+        /// chain; see `advanced/rival_launch_outranks_the_army_upgrade.rs`.
+        rival_launch_outranks_the_army_upgrade => enable_rival_launch_outranks_the_army_upgrade, disable_rival_launch_outranks_the_army_upgrade;
         // ---- append: s-s --------------------------------------------
         /// Opt-in gene `siege-goes-on-the-forecast`: the siege train goes,
         /// holds and stands down on the capture forecast, and Siege rows rank

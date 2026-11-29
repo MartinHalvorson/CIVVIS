@@ -6600,6 +6600,13 @@ pub const GENES: &[Gene] = &[
     // slots elsewhere. While a Musician is slot-starved the work moves there
     // (`MOVE_GREAT_WORK`). Opt-in; see `advanced/palace_makes_room_for_the_music.rs`.
     Gene { tag: "palace-makes-room-for-the-music", field: "palace_makes_room_for_the_music", kind: Kind::OptIn, enable: AdvancedAi::enable_palace_makes_room_for_the_music, disable: AdvancedAi::disable_palace_makes_room_for_the_music },
+    // `rival-launch-outranks-the-army-upgrade`: 7 of 40 tourney games
+    // (2026-11-28/29) lost a Technology race with the first Spaceport late.
+    // The pad followed Rocketry within 2-5 turns every time; in 160210Z and
+    // 032013Z the wartime modernization chain held research for about 20
+    // turns after a rival had landed, and Rocketry came 35 turns after Radio.
+    // Opt-in; see `advanced/rival_launch_outranks_the_army_upgrade.rs`.
+    Gene { tag: "rival-launch-outranks-the-army-upgrade", field: "rival_launch_outranks_the_army_upgrade", kind: Kind::OptIn, enable: AdvancedAi::enable_rival_launch_outranks_the_army_upgrade, disable: AdvancedAi::disable_rival_launch_outranks_the_army_upgrade },
     // ---- append: s-s ------------------------------------------------
     // Kristina Deity 11-10 reached Nationalism at t122 with 8 cities on three
     // terrain classes and built no Open-Air Museum by t150 (+48 Culture and
