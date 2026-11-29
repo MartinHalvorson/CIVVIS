@@ -8,7 +8,7 @@
 # (2026-11-28, the gameplay lanes' recommendations). None seen in a live game.
 
 # No seat built a Builder by turn 16 while holding 80-117 Gold (gameplay-report item 3).
-# gold-buys-the-opening-builder: now in deploy/live-force-on.txt, which this list adds to (#6108).
+gold-buys-the-opening-builder
 # Our civilians are kept from the person's soldiers at any war state: holy's Settler was
 # taken by a Scout and a surprise war at turn 12 (hotseat-gated; #6031).
 person-units-threaten-civilians
@@ -37,7 +37,7 @@ camp-stall-goes-home
 # a barbarian Scout from its own site turns 3-8, was taken beside a camp on turn 10 and the
 # seat was eliminated with no city (crash-p4-fa p1; #6078). Also what stops a person's Scout
 # parked beside the first Settler (person-units-threaten-civilians) from chasing it off.
-# capital-founds-before-it-flees: now in deploy/live-force-on.txt, which this list adds to (#6108).
+capital-founds-before-it-flees
 # A deal another seat or the person proposes to a CIVVIS seat is answered on that seat's next
 # turn by its own price: accept, counter or refuse. Seen working in gated check games
 # trade-live-3..7 (accepted deals moved Gold, luxuries, Horses and per-turn payments on both
@@ -52,7 +52,7 @@ own-price-proposes-the-deal
 # plots from Coast it had seen beside land (fast1-A-0802Z p1). Version three holds one line,
 # sails for Coast and for land once seen, and keeps version two's escort; it replaces
 # founding-voyage-2 here (one version of the family only; #6034, #6090).
-# founding-voyage-3: now in deploy/live-force-on.txt, which this list adds to (#6108).
+founding-voyage-3
 # A cityless seat's only Warrior explored 3 to 9 plots from its first Settler on turns 2-10
 # while the Escort row said it would hold, and the seat was eliminated (crash-p4-fa p1); 42 of
 # the night's 201 CIVVIS seat-games had it more than two plots off. The soldier nearest the
@@ -63,4 +63,4 @@ opening-escort-stays-with-the-settler
 # turns, and one left operation held confirm-deals-1210Z p1's queue on turn 14. The order
 # channel drops a FORTIFY for a unit that moved this turn; it fortifies standing still on a
 # later turn (#6092).
-# fortify-waits-a-turn: now in deploy/live-force-on.txt, which this list adds to (#6108).
+fortify-waits-a-turn
