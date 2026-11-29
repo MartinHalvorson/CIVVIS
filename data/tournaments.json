@@ -106,7 +106,15 @@
     "(alternating with a tournament's games while one is played) as the benchmark's third category, Lv 8 Deity with the Diplomatic",
     "and the Religious victories both off. They are benchmark games, tagged `civvis-t7-`, told apart only by their run summary",
     "(`seat.victories.religious` false), and Win Analytics lists them in a third table, \"6P Continents Online, Diplo Off, Religion",
-    "Off\", none of them in the Diplo Off table (beta/research_page.py `rate_table`)."
+    "Off\", none of them in the Diplo Off table (beta/research_page.py `rate_table`).",
+    "2026-11-29: the benchmark's count took the third category's games as its own (547 games, 173-374, where its own were about",
+    "443, 172-271). An optional `victories` names the victory switches a definition's games were played with, as each game's run",
+    "summary reports them (a switch it does not report is on); a game played otherwise is not counted in it",
+    "(beta/home_rankings.py `played_with`). The benchmark names the Religious victory on, and the third category is a definition",
+    "of its own in the benchmark's `categories`, naming the Diplomatic and Religious victories off over the benchmark's tags from",
+    "civvis-t7-20261127T063345Z. A category is no tournament: its series has no number and the tournaments are numbered without it,",
+    "and the Tournaments page draws it under the Official Benchmark, under its own `description`. It sits inside the benchmark's",
+    "definition, not beside it, so a reader that walks the list of definitions (the host's tournament videos) sees no new one."
   ],
   "descriptions": {
     "1": "Proof of concept, 10 game series",
@@ -281,18 +289,19 @@
       "name": "Lv 4 to Lv 8 against the Firaxis AI, 1 CIVVIS agent + 5 AI",
       "benchmark": true,
       "description": "Official Benchmark",
-      "idea": "Benchmark games, played whenever no tournament is: one CIVVIS agent against five Firaxis AI, half the games at Lv 8 and an eighth at each of Lv 4, 5, 6 and 7, half of each level's games with the Diplomatic victory allowed. Since 2026-11-27 one launch in two is its third category instead: Lv 8 Deity with both the Diplomatic and the Religious victory off, a table of its own on Win Analytics. A scheduled tournament pauses it, and it resumes when that tournament is done. Its win rate at each level is our primary benchmark against the Firaxis AI, tracked over time here and on Win Analytics. Claude Opus 5.5 reviews every game for our mistakes, and a mistake that recurs is fixed in code, so the agent improves as the benchmark runs.",
-      "conditions": "Since 2026-11-27 one game in two Lv 8 with the Diplomatic and Religious victories off; the rest Lv 8 one in two, Lv 4-7 one in eight each, Diplomatic victory on in half; 6P Continents Online, 1 CIVVIS + 5 AI",
+      "idea": "Benchmark games, played whenever no tournament is: one CIVVIS agent against five Firaxis AI, half the games at Lv 8 and an eighth at each of Lv 4, 5, 6 and 7, half of each level's games with the Diplomatic victory allowed. Since 2026-11-27 one launch in two is its third category instead: Lv 8 Deity with both the Diplomatic and the Religious victory off, counted beside it and not in it, and a table of its own on Win Analytics. A scheduled tournament pauses it, and it resumes when that tournament is done. Its win rate at each level is our primary benchmark against the Firaxis AI, tracked over time here and on Win Analytics. Claude Opus 5.5 reviews every game for our mistakes, and a mistake that recurs is fixed in code, so the agent improves as the benchmark runs.",
+      "conditions": "Lv 8 one game in two, Lv 4-7 one in eight each, Diplomatic victory on in half, Religious victory always on; 6P Continents Online, 1 CIVVIS + 5 AI",
       "note": "Until 2026-11-23 its games were Lv 6, Lv 7, Lv 8 and Lv 8 in turn, all with the Diplomatic victory off.",
       "start": "civvis-t7-",
       "end": "civvis-t8-",
       "indefinite": true,
       "match": {"players": 6, "map": "Continents.lua"},
+      "victories": {"religious": true},
       "hyperparameters": {
         "Games": "Indefinite: played whenever no tournament runs; a scheduled tournament pauses it and it resumes after",
-        "AI level": "Since 2026-11-27 06:33: 1 launch in 2 is the third category, Lv 8 Deity, and the others are dealt as before. Since 2026-11-23 04:43: Lv 8 Deity 1 game in 2; Lv 4 Prince, Lv 5 King, Lv 6 Emperor and Lv 7 Immortal 1 in 8 each, dealt in shuffled blocks of 16. Before: Lv 6, Lv 7, Lv 8, Lv 8 in turn",
+        "AI level": "Since 2026-11-23 04:43: Lv 8 Deity 1 game in 2; Lv 4 Prince, Lv 5 King, Lv 6 Emperor and Lv 7 Immortal 1 in 8 each, dealt in shuffled blocks of 16 (since 2026-11-27 06:33 every other launch is the third category's, counted beside it). Before: Lv 6, Lv 7, Lv 8, Lv 8 in turn",
         "Players": "6: 1 CIVVIS agent + 5 Firaxis AI",
-        "Victory types": "Since 2026-11-27 06:33, the third category (1 launch in 2): Diplomatic and Religious off; Science, Culture, Domination and Score on. The others, since 2026-11-23 04:43: Diplomatic allowed in half of each level's games and off in the other half; Science, Culture, Domination, Religious and Score always on. Before: all but Diplomatic",
+        "Victory types": "Since 2026-11-23 04:43: Diplomatic allowed in half of each level's games and off in the other half; Science, Culture, Domination, Religious and Score always on (a game with the Religious victory off is the third category's). Before: all but Diplomatic",
         "Civ": "Random each game",
         "Strategy": "Our best strategy for the civ drawn",
         "Map": "Continents, Small, 9 city-states, a new map each game",
@@ -303,6 +312,35 @@
         "Game end": "Played out: a victory, our elimination or turn 250",
         "CIVVIS agent": "The newest build when each game launched; Claude Opus 5.5 reviews every game, and a mistake it finds in several games is fixed in code and armed, so the agent keeps changing as the benchmark runs"
       }
+,
+      "categories": [
+        {
+          "name": "Lv 8 Deity against the Firaxis AI, 1 CIVVIS agent + 5 AI, Diplomatic and Religious victories off",
+          "description": "Lv 8 Deity, Diplomatic and Religious off",
+          "idea": "The benchmark's third category (operator 2026-11-27: \"add a third category to the tournament for lv 8 deity no diplo no religion. lets grind this hard. self improve from our mistakes.\"): one launch in two of the benchmark's since 2026-11-27, against the Lv 8 Deity AI with the Diplomatic and the Religious victories both off. Its games are counted here and not in the benchmark. Claude Opus 5.5 reviews every game, as it does the benchmark's, and a mistake that recurs is fixed in code.",
+          "conditions": "Lv 8 6P Continents Online, 1 CIVVIS + 5 AI, no Diplomatic or Religious victory",
+          "start": "civvis-t7-20261127T063345Z",
+          "end": "civvis-t8-",
+          "indefinite": true,
+          "match": {"difficulty": "DIFFICULTY_DEITY", "players": 6, "map": "Continents.lua"},
+          "victories": {"diplomatic": false, "religious": false},
+          "hyperparameters": {
+            "Games": "Indefinite: one launch in two of the benchmark's, played whenever no tournament runs (alternating with a tournament's games while one is played)",
+            "AI level": "Lv 8 Deity",
+            "Players": "6: 1 CIVVIS agent + 5 Firaxis AI",
+            "Victory types": "Science, Culture, Domination and Score; Diplomatic and Religious off",
+            "Civ": "Random each game, among the civs suited to the victory lane chosen for it",
+            "Strategy": "The victory lane is chosen each game by Thompson sampling over Science and Culture (with no Religious victory there is no Religious lane), on the category's own results and, at less weight, the other Lv 8 Deity games', so the lane that wins is played more",
+            "Map": "Continents, Small, 9 city-states, a new map each game",
+            "Game speed": "Online",
+            "Turn limit": "250",
+            "Ruleset": "Gathering Storm",
+            "Played in": "Civ VI single player",
+            "Game end": "Played out: a victory, our elimination or turn 250",
+            "CIVVIS agent": "The newest build when each game launched; Claude Opus 5.5 reviews every game, and a mistake it finds in several games is fixed in code and armed"
+          }
+        }
+      ]
     },
     {
       "name": "Lv 8 Deity, Diplomatic victory off, 100 games",
