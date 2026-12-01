@@ -21,8 +21,10 @@
 #
 # ★ TERMINAL CONTROL. A host whose policy file (~/.civvis-verification-policy)
 # says CIVVIS_CONTROL=terminal runs the ladder loop in its Terminal window and
-# nowhere else. There `on` records the intent `terminal` instead of `running`,
-# opens that one window, and loads no service. The loop's own chain accepts
+# nowhere else by default. A host can provide an executable
+# ~/.config/civvis/terminal-ladder-start to use an existing authorized context.
+# There `on` records the intent `terminal` instead of `running`, starts one
+# explicit ladder session, and loads no service. The loop's own chain accepts
 # `terminal`; the ladder keeper, `ensure`, the windowless relaunch and the
 # spectator league all ask for the exact value `running`, so none of them can
 # start or recover a game, and a window the operator closed stays closed until
@@ -55,6 +57,7 @@ STOCK_LAUNCHER="$OPS/civvis-ladder-terminal-launcher.sh"
 # LADDER_OPERATOR_WRAPPER): only its EXISTENCE is a decision here, exactly as
 # it is there, so `on`/`ensure` and a keeper recovery start the same loop.
 WRAPPER=${CIVVIS_LADDER_WRAPPER:-$HOME/civvis-verification-launch.command}
+TERMINAL_STARTER=${CIVVIS_TERMINAL_STARTER:-$HOME/.config/civvis/terminal-ladder-start}
 UID_N=$(id -u)
 LADDER_JOB=com.civvis.ladder-watchdog
 SPECTATOR_JOB=com.civvis.spectator
@@ -322,7 +325,7 @@ intent_is_running() {
   [[ -r "$INTENTFILE" ]] && [[ "$(<"$INTENTFILE")" == running ]]
 }
 
-intent_is_terminal() {   # the loop may play in its Terminal window; nothing may recover it
+intent_is_terminal() {   # only an explicit operator start may launch the loop
   [[ -r "$INTENTFILE" ]] && [[ "$(<"$INTENTFILE")" == terminal ]]
 }
 
@@ -337,12 +340,22 @@ intent_report() {
 relaunch_ladder() {
   if [[ -n $(pids_for 'civvis-interactive-hos[t]\.sh') ]]; then
     say "  ladder: an interactive host is already up"
+  elif intent_is_terminal && terminal_starter_configured; then
+    if [[ ! -f "$TERMINAL_STARTER" || ! -x "$TERMINAL_STARTER" ]]; then
+      say "  ladder: configured terminal starter is not executable: $TERMINAL_STARTER"
+      return 1
+    fi
+    CIVVIS_LADDER_KEEP_WINDOW=1 "$TERMINAL_STARTER" "$(launcher)"
   else
     # The ladder must start THROUGH Terminal: installing the control mod writes
     # inside Civ6.app and macOS grants that to Terminal, not to launchd. `-g`
     # opens the document without activating Terminal.
     open -g -a Terminal "$(launcher)" && say "  ladder: asked Terminal to start the loop via ${$(launcher):t}"
   fi
+}
+
+terminal_starter_configured() {
+  [[ -n ${CIVVIS_TERMINAL_STARTER:-} || -e "$TERMINAL_STARTER" || -L "$TERMINAL_STARTER" ]]
 }
 
 case ${1:-status} in
@@ -354,7 +367,7 @@ on)
     reason=${2:-"operator: run both lanes indefinitely"}
   elif [[ $mode == terminal ]]; then
     want=terminal
-    reason=${2:-"operator: run the ladder loop in its Terminal window"}
+    reason=${2:-"operator: start a Terminal-controlled ladder session"}
   else
     say "== refusing to turn the game lanes on =="
     say "  CIVVIS_CONTROL='$mode' in $POLICY must be terminal or unattended"
@@ -397,11 +410,13 @@ on)
   if [[ $want == terminal ]]; then
     # No service is loaded here, and none that is already loaded can act: each
     # asks for the exact intent `running`.
-    say "  control:   terminal — the loop plays in its Terminal window (titled"
-    say "             'CIVVIS managed ladder') and nowhere else. No keeper,"
-    say "             watchdog or background league starts or recovers a game, and a"
-    say "             window you close stays closed until the next civvis-games on"
-    relaunch_ladder
+    if terminal_starter_configured; then
+      say "  control:   terminal — using this host's explicit ladder starter"
+    else
+      say "  control:   terminal — the loop plays in its 'CIVVIS managed ladder' window"
+    fi
+    say "             no keeper, watchdog or background league starts or recovers a game"
+    relaunch_ladder || exit $?
   else
     say "  services:"
     ensure_job "$LADDER_JOB"
@@ -499,7 +514,7 @@ ensure)
 status)
   say "== civvis game lanes =="
   say "intent:    $(intent_report) at ${INTENTFILE/#$HOME/~} (only exact 'running' authorizes recovery)"
-  say "control:   $(control_mode) (CIVVIS_CONTROL in ${POLICY/#$HOME/~}; terminal = only the loop's Terminal window plays, nothing recovers it)"
+  say "control:   $(control_mode) (CIVVIS_CONTROL in ${POLICY/#$HOME/~}; terminal = explicit starts only, nothing recovers it)"
   say "live pause: $(python3 "$LIVE_PAUSE" status 2>&1)"
   if halt=$(python3 "$GAMELOCK" --halt-status 2>&1); then
     say "switch:    OFF — ${halt}"
