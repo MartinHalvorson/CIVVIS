@@ -6,6 +6,12 @@ name: hotseat-bundle
 # artifact. Nothing is published and nothing is signed: this repository holds no
 # Apple or Windows signing credentials.
 #
+# What a player opens is a window (tools/civvis_play_app.py): `CIVVIS.app` on
+# macOS, `CIVVIS.exe` on Windows. Two steps stand in for a person at it:
+# `app --smoke` draws every one of its screens in a real window from the frozen
+# program, and `selfcheck`'s last step drives what its Play and Stop buttons do
+# against a real frozen harness, with no game.
+#
 # ⚠ THE WINDOWS JOB IS THE ONLY WINDOWS EVIDENCE THERE IS. No machine in the
 # fleet has a Windows Civilization VI. What this job proves: the bundle builds,
 # its program starts, it resolves a Steam layout (none here, so it says the game
@@ -21,8 +27,11 @@ on:
   pull_request:
     paths:
       - tools/civvis_hotseat_app.py
+      - tools/civvis_play_app.py
+      - tools/hotseat_app/**
       - tools/package_hotseat.py
       - tools/test_civvis_hotseat_app.py
+      - tools/test_civvis_play_app.py
       - tools/fixtures/hotseat_selfcheck_events.jsonl
       - tools/civ6_env.py
       - tools/civ6_hotseat.py
@@ -47,12 +56,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # `program` takes every command; `window` is what a player opens.
           - os: macos-latest
             name: macos-arm64
-            program: civvis-hotseat
+            program: CIVVIS.app/Contents/MacOS/civvis-hotseat
+            window: CIVVIS.app/Contents/MacOS/civvis-hotseat
           - os: windows-latest
             name: windows-x86_64
-            program: civvis-hotseat.exe
+            program: civvis-hotseat/civvis-hotseat.exe
+            window: civvis-hotseat/CIVVIS.exe
     env:
       CARGO_INCREMENTAL: 0
       # The decider for a bundle check, not for a public release: the release
@@ -99,29 +111,47 @@ jobs:
         shell: bash
         working-directory: ${{ runner.temp }}/player
         run: |
-          ls -la civvis-hotseat civvis-hotseat/_internal
-          du -sh civvis-hotseat
+          ls -la
+          if [ -d CIVVIS.app ]; then
+            ls -la CIVVIS.app/Contents CIVVIS.app/Contents/MacOS CIVVIS.app/Contents/Resources
+            codesign -v CIVVIS.app && echo "CIVVIS.app: signature valid (ad hoc)"
+            plutil -p CIVVIS.app/Contents/Info.plist
+            du -sh CIVVIS.app
+          else
+            ls -la civvis-hotseat civvis-hotseat/_internal
+            du -sh civvis-hotseat
+          fi
           ls -l "$GITHUB_WORKSPACE"/target/hotseat-bundle/civvis-hotseat-*.zip
       - name: civvis-hotseat --help
         shell: bash
         working-directory: ${{ runner.temp }}/player
-        run: ./civvis-hotseat/${{ matrix.program }} --help
+        run: ./${{ matrix.program }} --help
       - name: civvis-hotseat --status and --stop with nothing running
         shell: bash
         working-directory: ${{ runner.temp }}/player
         run: |
-          ./civvis-hotseat/${{ matrix.program }} --status
-          ./civvis-hotseat/${{ matrix.program }} --stop
+          ./${{ matrix.program }} --status
+          ./${{ matrix.program }} --stop
       - name: civvis-hotseat doctor
         shell: bash
         working-directory: ${{ runner.temp }}/player
         run: |
-          ./civvis-hotseat/${{ matrix.program }} doctor
-          ./civvis-hotseat/${{ matrix.program }} doctor --json
+          ./${{ matrix.program }} doctor
+          ./${{ matrix.program }} doctor --json
       - name: civvis-hotseat selfcheck (the frozen worker, end to end)
         shell: bash
         working-directory: ${{ runner.temp }}/player
-        run: ./civvis-hotseat/${{ matrix.program }} selfcheck
+        run: ./${{ matrix.program }} selfcheck
+      # The window itself, from the frozen program: every screen drawn once in
+      # a real Tk window (the runner has a desktop session), then closed. The
+      # report file is how a windowed program, which has no terminal, says so.
+      - name: The window draws every screen (app --smoke)
+        shell: bash
+        working-directory: ${{ runner.temp }}/player
+        run: |
+          ./${{ matrix.window }} app --smoke --smoke-report "$RUNNER_TEMP/app-smoke.txt"
+          cat "$RUNNER_TEMP/app-smoke.txt"
+          grep -q "screens drawn with Tk" "$RUNNER_TEMP/app-smoke.txt"
 
       # Findings, not gates: measurements of the Windows Python the bundle runs
       # on, printed for docs/CIV6_HOTSEAT_RELEASE.md. Run whatever came before.
