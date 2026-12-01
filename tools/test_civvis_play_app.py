@@ -151,6 +151,18 @@ class HarnessWordsTest(unittest.TestCase):
         for flag in ("--auto-human", "--turns"):
             self.assertIn(f'ap.add_argument("{flag}"', HARNESS_SOURCE)
 
+    def test_a_check_game_can_have_the_screens_written_down(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            target = Path(temporary) / "trace.jsonl"
+            view = window.derive(window.Snapshot(install="x"), window.Want())
+            window.trace(view, {})
+            self.assertFalse(target.exists())
+            window.trace(view, {window.TRACE_ENV: str(target)})
+            window.trace(view, {window.TRACE_ENV: str(target)})
+            lines = [json.loads(line) for line in target.read_text().splitlines()]
+            self.assertEqual([(line["phase"], line["title"]) for line in lines],
+                             [("ready", view.title)] * 2)
+
     def test_from_a_checkout_the_harness_is_the_one_program(self):
         self.assertEqual(window.harness_program(), [sys.executable, str(HERE / "civvis_hotseat_app.py")])
 

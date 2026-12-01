@@ -64,6 +64,9 @@ APP_MANAGEMENT_URL = "x-apple.systempreferences:com.apple.preference.security?Pr
 #: Extra harness options, for the project's own check games (a stand-in for the
 #: person: `--auto-human gated --turns 8`). Split as a shell would.
 EXTRA_FLAGS_ENV = "CIVVIS_PLAY_EXTRA_FLAGS"
+#: A file the window appends each screen it shows to (time, phase, title), so
+#: a check game can say what a person would have seen while Civ VI covered it.
+TRACE_ENV = "CIVVIS_PLAY_TRACE"
 #: How often the machine is read while the window is open.
 POLL_S = 1.0
 #: A launch this old with no game process: say how to start the game by hand.
@@ -917,6 +920,8 @@ class App:
     def draw(self, view: View) -> None:
         tk = self.tk
         changed = self.view is None or view != self.view
+        if self.view is None or view.phase != self.view.phase:
+            trace(view)
         self.view = view
         if changed:
             colour = {"good": GOOD, "warn": WARN}.get(view.tone, TEXT)
@@ -1114,6 +1119,19 @@ def sample_screens() -> list[tuple[str, Snapshot, Want]]:
         ("broken", Snapshot(install=here), Want(failure="no civvis_orders binary found")),
         ("failed", Snapshot(install=here), Want(failure="Traceback\nValueError: something else")),
     ]
+
+
+def trace(view: View, environ: dict | None = None) -> None:
+    """One line for a screen the window began to show, where `CIVVIS_PLAY_TRACE` says."""
+    target = (os.environ if environ is None else environ).get(TRACE_ENV)
+    if not target:
+        return
+    try:
+        with open(target, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps({"utc": datetime.now(timezone.utc).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"), "phase": view.phase, "title": view.title}) + "\n")
+    except OSError:
+        pass
 
 
 def extra_flags(environ: dict | None = None) -> list[str]:
