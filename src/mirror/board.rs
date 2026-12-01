@@ -494,7 +494,12 @@ pub(crate) fn apply_landmass(game: &mut crate::game::Game, snapshot: &Snapshot) 
             .ct
             .as_deref()
             .and_then(|name| index_of.get(name).copied());
-        tile.coastal_lowland = plot.cl.clamp(0, 3) as u8;
+        // PlotTooltip_Expansion2.lua displays a native 0 as one metre, not
+        // safe ground. The model stores metres and reserves 0 for no band.
+        tile.coastal_lowland = match plot.cl {
+            0..=2 => plot.cl as u8 + 1,
+            _ => 0,
+        };
         // The host's own appeal, which `Game::tile_appeal` prefers to its
         // derivation from the six neighbours it can see.
         if let Some(appeal) = plot.ap {

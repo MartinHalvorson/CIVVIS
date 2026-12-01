@@ -84,7 +84,7 @@ SIMULATOR = {
     "AI Debugger": "debugger",
     "CIVVIS: Edge of Tomorrow": "edge-of-tomorrow",
     # Operator 2026-11-27: "add CIVVIS: Moneyball".
-    "CIVVIS: Moneyball": "moneyball",
+    "CIVVIS: Moneyball (concept)": "moneyball",
 }
 
 #: The pages `publish.sh` publishes, found in the script rather than listed
@@ -255,7 +255,7 @@ class Addresses(unittest.TestCase):
                 continue
             names = [name for _, _, _, name in links]
             self.assertEqual(names[names.index("Minigames/") + 1:],
-                             ["CIVVIS: Edge of Tomorrow", "Doctor Strange's CIVVIS", "CIVVIS: Moneyball"], source)
+                             ["CIVVIS: Edge of Tomorrow", "Doctor Strange's CIVVIS", "CIVVIS: Moneyball (concept)"], source)
             for classes, href, current, name in links[names.index("Minigames/") + 1:]:
                 self.assertEqual(classes, "site-link sub-link", source)
                 self.assertFalse(current, source)

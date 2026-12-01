@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""The Civ Analytics page's figures: the early build orders that win
-against Deity, when the second and third cities went down, the faith chosen,
-and how CIVVIS does as each civ.
+"""The Civ Analytics page's figures: when the capital went down, the early
+build orders that win against Deity, when the second and third cities went
+down, the faith chosen, and how CIVVIS does as each civ.
 
     civs_page.py <source_tree>              print the record as JSON
     civs_page.py <source_tree> <page.html>  write it into the page
@@ -19,9 +19,10 @@ The Civ Analytics page (`beta/civs.html`, served at
 `<lane>/charts/civ-analytics/`) is the third page under Charts/, after ELO
 Rankings (operator 2026-11-23: "add another page: Civ Analytics. First can
 be the civ records (pulled from win analytics), then early build order").
-From the top (operator 2026-11-24: "top chart is build order", "move
-winngest civs to the bottom"):
+From the top:
 
+- **games.capital_settlement**, wins and games by capital founding turn
+  (1 and 2), pooled across every difficulty with founding records.
 - **build_orders**, the tree of early build orders against Deity: the
   record `research_page.research` builds (`research_page.build_orders`, the
   openings from the run summaries and `data/research/build_orders.json`).
@@ -392,7 +393,9 @@ def game_rows(
     do not hold). After them comes what `progress` read (`PROGRESS`: -1 for
     a figure no summary holds, 0 for no target), the targets being places
     in `targets` counted from 1. `finished` is the finished games of each
-    level, those without a reading among them."""
+    level, those without a reading among them. `capital_settlement` pools
+    only recorded turn-1 and turn-2 capital foundings across these levels,
+    with one observation per finished game."""
     games = finished_games(rows)
     if not games:
         return None
@@ -413,6 +416,7 @@ def game_rows(
 
     counted = []
     finished: dict[str, int] = {}
+    capital_settlement = {turn: {"games": 0, "wins": 0} for turn in (1, 2)}
     for key, tags, won, day, level in games:
         finished[str(level)] = finished.get(str(level), 0) + 1
         found = known.get(key)
@@ -420,6 +424,10 @@ def game_rows(
         if not found or not day:
             continue
         cities = found.get("cities") or []
+        if cities and type(cities[0]) is int and cities[0] in capital_settlement:
+            tally = capital_settlement[cities[0]]
+            tally["games"] += 1
+            tally["wins"] += int(won)
         religion = found.get("religion") or {}
         on = next((switched[tag] for tag in tags if tag in switched), None)
         counted.append((day, [
@@ -449,6 +457,7 @@ def game_rows(
         "names": names,
         "rows": out,
         "finished": finished,
+        "capital_settlement": capital_settlement,
         "level": OPENING_LEVEL,
         "targets": TARGET_NAMES,
     }

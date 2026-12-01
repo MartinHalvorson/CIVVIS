@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Civ Analytics: the tree of early build orders first, then the cities and
-the faith under one row of filters, then the winningest civs.
+"""Civ Analytics: capital settlement, then early build orders and the
+remaining decisions, then the winningest civs.
 
     python3 beta/civs_page_test.py
 """
@@ -66,20 +66,18 @@ def found(turn: int, x: int) -> dict:
 
 
 class TheOrderOfThePage(unittest.TestCase):
-    def test_the_build_orders_come_first_and_the_civs_last(self):
-        # Operator 2026-11-24: "move winngest civs to the bottom ... top chart
-        # is build order"; between them the cities and the faith.
+    def test_capital_settlement_comes_first_and_the_civs_last(self):
         record = PAGE[PAGE.index('<div class="civ-record" id="civ-record" hidden>'):]
         sections = re.findall(r'<section [^>]*id="([a-z0-9-]+)"', record)
         self.assertEqual(sections, [
-            "res-side-builds",
+            "civ-capital-settlement", "res-side-builds",
             "civ-filtered", "civ-city2", "civ-city3", "civ-cities50", "civ-pantheons", "civ-founders", "civ-followers",
             "civ-invaded", "civ-science100",
             "civ-civs", "rank-civs", "rank-civs-self",
         ])
         # The chart of the victory aimed for is on Unreviewed Gen AI Charts (operator
         # 2026-11-25: "please move all the ai generated charts that i havent
-        # approved of or we have discussed to here"); decision 6 stays, its
+        # approved of or we have discussed to here"); decision 7 stays, its
         # card a link to the chart there.
         self.assertNotIn('id="civ-victories"', PAGE)
         self.assertNotIn("Victory aimed for", PAGE)
@@ -122,15 +120,17 @@ class TheOrderOfThePage(unittest.TestCase):
         # well so the whole thing is really one logic timeline of making
         # decisions in civ". The index lists the decisions in the order a
         # game asks them, each a link to its charts, and the charts stand in
-        # the same order, the build orders first and the civs last.
+        # the same order, capital settlement first and the civs last.
         index = PAGE[PAGE.index('<nav class="civ-steps"'):PAGE.index("</nav>", PAGE.index('<nav class="civ-steps"'))]
         rows = re.findall(r'<a href="#([a-z0-9-]+)" style="--from: (\d+); --to: (\d+)"><span class="civ-step-n">(\d)</span>', index)
         self.assertEqual([row[0] for row in rows], [
-            "res-side-builds", "civ-step-expand", "civ-step-faith", "civ-step-invaded", "civ-step-science", "civ-step-victory"])
-        self.assertEqual([row[3] for row in rows], ["1", "2", "3", "4", "5", "6"])
+            "civ-capital-settlement", "res-side-builds", "civ-step-expand", "civ-step-faith",
+            "civ-step-invaded", "civ-step-science", "civ-step-victory"])
+        self.assertEqual([row[3] for row in rows], ["1", "2", "3", "4", "5", "6", "7"])
         # The turns open, at Online speed, start in game order and lie in
         # the game's 250.
         spans = [(int(row[1]), int(row[2])) for row in rows]
+        self.assertEqual(spans[0], (1, 2))
         self.assertEqual(spans, sorted(spans))
         self.assertTrue(all(1 <= lo < hi <= 250 for lo, hi in spans))
         body = PAGE[PAGE.index("</nav>"):]
@@ -138,18 +138,18 @@ class TheOrderOfThePage(unittest.TestCase):
         self.assertEqual(at, sorted(at))
         # Each decision's head carries its place and the turns the index
         # gives it; the build orders' and the civs' heads say theirs.
-        for target, lo, hi, n in rows[1:]:
+        for target, lo, hi, n in rows:
             head = body[body.index(f'id="{target}"'):body.index("</header>", body.index(f'id="{target}"'))]
             self.assertIn(f'<span class="civ-step-n">{n}</span>', head)
             self.assertIn(f"turns {lo}&#8211;{hi}", head)
         # Operator 2026-11-26: "change "what the capital build fist" to
         # "Capital Build Order"".
-        self.assertIn('<span class="civ-step-n">1</span>Capital Build Order &#183; turns 1&#8211;30', PAGE)
+        self.assertIn('<span class="civ-step-n">2</span>Capital Build Order &#183; turns 1&#8211;30', PAGE)
         self.assertIn('<span class="civ-step-name">Capital Build Order</span>', PAGE)
         self.assertNotIn("What the capital builds first", PAGE)
         self.assertIn("Before turn 1 &#183; set by the game&#8217;s setup, not chosen by CIVVIS", PAGE)
         # The two charts of the marks stand in their decisions, each beside
-        # where CIVVIS stands, and decision 6 closes the filtered charts.
+        # where CIVVIS stands, and decision 7 closes the filtered charts.
         self.assertLess(body.index('id="civ-step-expand"'), body.index('id="civ-cities50"'))
         self.assertLess(body.index('id="civ-cities50"'), body.index('id="civ-step-faith"'))
         self.assertLess(body.index('id="civ-step-science"'), body.index('id="civ-science100"'))
@@ -277,6 +277,25 @@ class TheRecord(unittest.TestCase):
                                        [8, 0, 0, 2, 30, 0, 1, 0, 0, 0, -1, -1, -1, 0]])
         self.assertEqual(out["finished"], {"8": 2, "6": 2})
         self.assertEqual(out["level"], 8)
+
+    def test_capital_settlement_pools_difficulties_and_excludes_unknown_or_later_turns(self):
+        rows = [run("a", "win"), run("b", "defeat"), run("b-cont1", "defeat"),
+                run("c", "win", "DIFFICULTY_EMPEROR"), run("d", "defeat", "DIFFICULTY_EMPEROR"),
+                run("e", "win"), run("f", "defeat"), run("g", "defeat"), run("h", "unfinished")]
+        # Some capital turns come from the historical snapshot and others
+        # from the ledger summaries. No record and no founding are distinct
+        # cases, neither is a Turn 1 or Turn 2 observation.
+        held = {key: {"cities": cities} for key, cities in {
+            "a": [1, 14], "b": [1], "c": [1], "e": [3], "f": [], "h": [2],
+        }.items()}
+        with mock.patch.object(civs_page, "summary_marks", return_value={"d": {"cities": [2, 13]}}), \
+                mock.patch.object(civs_page, "summary_invasions", return_value={}), \
+                mock.patch.object(civs_page, "progress", return_value={}), \
+                mock.patch.object(civs_page.research_page, "switches", return_value={}):
+            out = civs_page.game_rows(BETA.parent, rows, held)
+        self.assertEqual(out["capital_settlement"], {
+            1: {"games": 3, "wins": 2}, 2: {"games": 1, "wins": 0},
+        })
 
 
     def test_the_marks_and_the_target_come_off_the_games_summaries(self):

@@ -1181,6 +1181,9 @@ def expected_tile_fields(plot, state=None):
             improvement = f"<unmapped:{improvement_name}>"
     if plot.get("np"):
         improvement = "national_park"
+    # Native indices are zero-based; the mirror stores metres above sea level.
+    native_lowland = plot.get("cl", -1)
+    lowland = native_lowland + 1 if type(native_lowland) is int and 0 <= native_lowland <= 2 else 0
     return {
         "terrain": terrain.get("terrain") if terrain else f"<unmapped:{plot.get('t')}>",
         "hills": bool(terrain.get("hills")) if terrain else None,
@@ -1191,7 +1194,7 @@ def expected_tile_fields(plot, state=None):
         "resource": resource,
         "improvement": improvement,
         "river": bool(plot.get("ri")),
-        "coastal_lowland": max(0, min(3, int(plot.get("cl") or 0))),
+        "coastal_lowland": lowland,
     }
 
 

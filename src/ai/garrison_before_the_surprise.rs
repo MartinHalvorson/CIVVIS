@@ -30,13 +30,19 @@
 //! [`GARRISON_CALL_RANGE`] tiles. Recon units, embarked units, Settler
 //! escorts, and a soldier that is already some city's only garrison are not
 //! drafted. A drafted soldier walks to the city ahead of every other
-//! peacetime task, and once there it holds while the call stands. Off,
-//! nothing here runs and the controller is byte-identical.
+//! peacetime task, and once there it holds while the call stands.
+//!
+//! A hostile-looking native frontage can also call a garrison without an
+//! empire-wide power disadvantage. In the T9 Khmer duel at t102, two advanced
+//! infantry stood three tiles from unwalled Popayán while an adjacent Man at
+//! Arms walked away. Compare the visible column to the city and its nearest
+//! soldiers. This requires the native rival attitude, not inferred intent on
+//! an engine board. Off, nothing here runs and the controller is unchanged.
 use super::BasicAi;
 use crate::game::{Game, Unit};
 use crate::think;
 use crate::Pos;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// How near a stronger major's soldier must stand to call a garrison: the
 /// distance `capital-walls-before-the-surprise` watches the capital at.
@@ -48,6 +54,10 @@ pub(crate) const GARRISON_CALL_RATIO: f64 = 1.5;
 
 /// The farthest a soldier is drafted from.
 pub(crate) const GARRISON_CALL_RANGE: i32 = 12;
+
+const FRONTAGE_RADIUS: i32 = 3;
+const FRONTAGE_CITY_MARGIN: f64 = 7.0;
+const FRONTAGE_FRIENDLY_MARGIN: f64 = 5.0;
 
 /// The civilization whose ability is Four Faces of Peace
 /// (`four-faces-bars-the-surprise`).
@@ -155,7 +165,88 @@ impl BasicAi {
         soldiers
     }
 
-    /// Our cities a stronger major's visible soldier stands near this turn.
+    /// Same ready-to-fight baseline for both sides, avoiding different
+    /// terrain buffs and transient attack previews on opposing tiles.
+    fn frontage_strength(g: &Game, u: &Unit) -> f64 {
+        let spec = &g.rules.units[u.kind];
+        spec.strength.max(spec.ranged_strength)
+    }
+
+    fn native_frontage_soldiers<'a>(&self, g: &'a Game, pid: usize) -> Vec<&'a Unit> {
+        let suspects: BTreeSet<_> = g
+            .players
+            .iter()
+            .filter(|p| {
+                p.id != pid
+                    && p.alive
+                    && !p.is_minor
+                    && !p.is_barbarian
+                    && !p.is_free_city
+                    && g.has_met(pid, p.id)
+                    && !g.is_at_war(pid, p.id)
+                    && !g.are_friends(pid, p.id)
+                    && g.alliance_with(pid, p.id).is_none()
+                    && !self.four_faces_bars_surprise_from(g, pid, p.id)
+                    && matches!(
+                        p.observed_diplomatic_state.get(&pid).map(String::as_str),
+                        Some("UNFRIENDLY" | "DENOUNCED")
+                    )
+            })
+            .map(|p| p.id)
+            .collect();
+        if suspects.is_empty() {
+            return Vec::new();
+        }
+        let visible = g.player_vision_frame(pid);
+        g.units
+            .values()
+            .filter(|unit| {
+                suspects.contains(&unit.owner)
+                    && Self::garrison_call_soldier(g, unit)
+                    && g.sees(&visible, unit.pos)
+                    && g.unit_visible_to(unit.id, pid)
+            })
+            .collect()
+    }
+
+    fn native_frontage_calls(g: &Game, pid: usize, cid: u32, soldiers: &[&Unit]) -> bool {
+        let city = &g.cities[&cid];
+        if soldiers.is_empty() || g.city_max_wall_hp(city) > 0 {
+            return false;
+        }
+        let at = city.pos;
+        let defense = g.city_strength(cid);
+        let mut columns = BTreeMap::new();
+        for u in soldiers {
+            let strength = Self::frontage_strength(g, u);
+            if g.wdist(u.pos, at) > FRONTAGE_RADIUS || strength < defense + FRONTAGE_CITY_MARGIN {
+                continue;
+            }
+            let (count, taker, max) = columns.entry(u.owner).or_insert((0, false, 0.0_f64));
+            *count += 1;
+            *taker |= g.rules.units[u.kind].is_melee_capable();
+            *max = max.max(strength);
+        }
+        if !columns
+            .values()
+            .any(|(count, taker, _)| *count >= 2 && *taker)
+        {
+            return false;
+        }
+        let neighbor_tiles = g.map.neighbors(at);
+        let nearest_strength = std::iter::once(at)
+            .chain(neighbor_tiles.iter().copied())
+            .flat_map(|pos| g.unit_ids_at(pos).iter())
+            .filter_map(|uid| g.units.get(uid))
+            .filter(|u| u.owner == pid && Self::garrison_call_soldier(g, u))
+            .map(|u| Self::frontage_strength(g, u))
+            .fold(0.0, f64::max);
+        columns.values().any(|(count, taker, max)| {
+            *count >= 2 && *taker && *max > nearest_strength + FRONTAGE_FRIENDLY_MARGIN
+        })
+    }
+
+    /// Our cities whose visible threats call a garrison this turn.
     /// Cached per turn: the reading is the turn-start frame.
     pub(crate) fn garrison_called_cities(&mut self, g: &Game, pid: usize) -> Vec<Pos> {
         if let Some((turn, cities)) = &self.garrison_call_cache {
@@ -168,19 +259,22 @@ impl BasicAi {
             .into_iter()
             .map(|uid| g.units[&uid].pos)
             .collect();
-        let mut cities = Vec::new();
-        if !soldiers.is_empty() {
-            cities = g
-                .player_city_ids(pid)
+        let native = self.native_frontage_soldiers(g, pid);
+        let cities = if soldiers.is_empty() && native.is_empty() {
+            Vec::new()
+        } else {
+            g.player_city_ids(pid)
                 .into_iter()
-                .map(|cid| g.cities[&cid].pos)
-                .filter(|pos| {
-                    soldiers
+                .filter_map(|cid| {
+                    let pos = g.cities[&cid].pos;
+                    (soldiers
                         .iter()
-                        .any(|at| g.wdist(*at, *pos) <= GARRISON_CALL_TILES)
+                        .any(|at| g.wdist(*at, pos) <= GARRISON_CALL_TILES)
+                        || Self::native_frontage_calls(g, pid, cid, &native))
+                    .then_some(pos)
                 })
-                .collect();
-        }
+                .collect()
+        };
         self.garrison_call_cache = Some((g.turn, cities.clone()));
         cities
     }
@@ -281,8 +375,8 @@ impl BasicAi {
         if self.step_toward(g, pid, uid, city) {
             think!(self.journal, Military, Detail,
                    "A soldier walks home to garrison the city at ({}, {})", city.0, city.1;
-                   "garrison-before-the-surprise: a major fielding {GARRISON_CALL_RATIO}x our \
-                    power has a soldier within {GARRISON_CALL_TILES} tiles and the city holds none");
+                   "garrison-before-the-surprise: the city holds none and has a visible \
+                    hostile frontage or a stronger rival nearby");
             return Some(true);
         }
         None
