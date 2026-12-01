@@ -3963,6 +3963,14 @@ impl AdvancedAi {
         if !self.positions_plan_on() {
             return;
         }
+        let camp_guard = self.garrison_before_the_surprise
+            && !g.players.iter().any(|other| {
+                other.id != pid
+                    && other.alive
+                    && !other.is_minor
+                    && !other.is_barbarian
+                    && g.is_at_war(pid, other.id)
+            });
         let groups = self.force_groups.clone();
         for group in &groups {
             // The siege doctrine owns this formation's approach and firing
@@ -3974,6 +3982,24 @@ impl AdvancedAi {
                 && self.siege_city_of(g, pid, strategy, group).is_some()
             {
                 continue;
+            }
+            // The T9 Macedon t23 log names the earlier claimant: the
+            // positions plan took the local Warrior for a ClearCamp force
+            // with zero contacts. Let its eligible units answer the
+            // existing call home before laying out that camp's formation.
+            // planned_members leaves armed units, wounded rotations, siege
+            // reserves and civilian guards to their earlier owners.
+            if camp_guard && g.barb_camps.contains_key(&group.objective) {
+                let members = self.planned_members(g, pid, group, group.objective, armed);
+                for uid in members {
+                    if self
+                        .base
+                        .garrison_before_the_surprise_step(g, pid, uid)
+                        .is_some()
+                    {
+                        self.battle_planner_ordered.insert(uid);
+                    }
+                }
             }
             let Some(plan) = self.position_plan(g, pid, group, field, armed) else {
                 continue;
