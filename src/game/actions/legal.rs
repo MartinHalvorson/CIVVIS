@@ -97,11 +97,7 @@ impl Game {
             }
             return actions;
         }
-        if spec.class == "military"
-            && u.moves_left > 0.0
-            && !self.is_embarked(u)
-            && self.pillageable_at(pid, u.pos)
-        {
+        if self.can_unit_pillage(pid, u) {
             actions.push(Action::Pillage { unit: uid });
         }
         if self.can_coastal_raid(pid, u) && u.moves_left > 0.0 {
@@ -817,11 +813,7 @@ impl Game {
             {
                 acts.push(Action::RepairImprovement { unit: uid });
             }
-            if spec.class == "military"
-                && u.moves_left > 0.0
-                && !embarked
-                && self.pillageable_at(pid, u.pos)
-            {
+            if self.can_unit_pillage(pid, &u) {
                 acts.push(Action::Pillage { unit: uid });
             }
             if self.can_coastal_raid(pid, &u) && u.moves_left > 0.0 {
