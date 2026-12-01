@@ -111,7 +111,7 @@ pub(super) const REACH_SCAN_RADIUS: i32 = 10;
 /// native live envelope at the same floor; otherwise the planner can send a
 /// Settler onto a tile the host will refuse, leaving it exposed on its
 /// current tile for the hostile phase.
-const LIVE_SCOUT_CAPTURE_RADIUS: i32 = 2;
+pub(super) const LIVE_SCOUT_CAPTURE_RADIUS: i32 = 2;
 /// How long a hostile the seat has actually seen keeps counting after it walks
 /// back into the fog, under `hostile-memory` or the live capture lessons.
 ///
