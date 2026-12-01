@@ -949,16 +949,22 @@ Civ VI keeps active after the unit lands (the FORTIFY sent behind such a walk
 rarely takes), and the drain's active-operation
 guard, written for a follow-up of the queue's own previous row, held that row,
 which has no expectation, unready on every tick; the departure wait's bounds and
-the grace are only read for a ready row. In a hot seat game (`cfg.Hotseat`) a
-row queued as its unit's first order of the frame (a move waiting for a plot, a
-strike waiting for its war, a concert waiting for a deal:
-`CivvisQueue.firstOrder`) is not held by such a leftover operation and goes out
-behind a cancel of it, as `applyOrders` sends a first order; and any follow-up
+the grace are only read for a ready row. In hot seat a first queued order
+(a move waiting for a plot, a strike waiting for its war, or a concert waiting
+for a deal) goes out behind a cancel of the leftover operation, as
+`applyOrders` sends a first order. The CIVVIS verification ladder uses that
+recovery only for a first walk waiting for its destination to clear. Its
+ranged-departure orders still wait for genuine native operations. In both
+controllers, any follow-up
 still held only by its unit's operation at the grace is refused by name
-(`queue_operation_unsettled`, with its own record). The ladder is as it was.
+(`queue_operation_unsettled`, with its own record). This does not reduce the
+ladder's 240-tick ceiling for unrelated queue work. T9's Emperor duel
+`civvis-t9-20261201T064039Z` saw departure waits and 241-tick queue stalls
+on turns 130 and 172, with respective 36- and 30-second gaps in the journal.
 The seat record reads the floor back (`order_queue_max_ticks`).
-`hotseat_queue_stall_test.lua` replays the turn (it fails on the code before
-this). ⚠ Tests only, not seen in a live game (2026-11-28).
+`hotseat_queue_stall_test.lua` runs the reproduced stall and a predecessor
+that settles at the grace in both controller modes. Native post-rollout
+counts are needed to measure how often this saves time.
 
 **A decider that does not answer holds a CIVVIS seat about 20 s.** The mod polls
 for a board's answer every two controller ticks (about 0.5 s) and, unanswered,

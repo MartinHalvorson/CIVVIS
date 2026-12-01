@@ -24135,7 +24135,7 @@ CivvisQueue.moveDepartureState = function(pid, dependency)
 	end, "leaving");
 end;
 
--- ★★★ HOT SEAT: A QUEUED FIRST ORDER DOES NOT WAIT ON AN OPERATION THE QUEUE
+-- ★★★ A QUEUED FIRST ORDER DOES NOT WAIT ON AN OPERATION THE QUEUE
 -- NEVER STARTED. A row the frame queues before its unit has had any order of
 -- this frame (a move waiting for the plot ahead, a strike waiting for its war,
 -- a concert waiting for a deal) stands in for that unit's first order, which
@@ -24161,9 +24161,12 @@ end;
 -- (`orders_queue waited 241`, `queue_stalled`). Turn 15's start found that
 -- operation and cancelled it (`queued_paths` active_operations 1, cancelled 1),
 -- and the same MOVE_TO then moved the Warrior onto (8,33) at once.
--- So in a hot seat game such a row is treated as the first order it is: the
+-- So such a row is treated as the first order it is: the
 -- guard does not hold it, its own wait's bounds apply, and when it goes out the
 -- leftover operation is cancelled first, exactly as `applyOrders` would have.
+-- The ladder uses this only for first walks waiting on a departure. T9's
+-- native Emperor duel 064039Z turns 130 and 172 had that kind of wait and a
+-- 241-tick stalled queue, with about 36 and 30 seconds of journal silence.
 -- `first_order` is the index of the row that is the unit's first order.
 CivvisQueue.firstOrder = function(subject)
 	local entry = CivvisQueue.pending[subject];
@@ -24455,6 +24458,7 @@ CivvisQueue.drain = function(player, pid, turn)
 	-- fallback for a host that never says so, and it is deliberately long —
 	-- an early strike is refused out of range, a late one merely waits.
 	local grace = tonumber(cfg.OrderQueueGraceTicks) or 30;
+	local bounded_operations = cfg.Hotseat == true or cfg.CivvisDecides == true;
 	local ran = 0;
 	for _, subject in ipairs(q.order) do
 		local entry = q.pending[subject];
@@ -24467,6 +24471,13 @@ CivvisQueue.drain = function(player, pid, turn)
 				local ux = tonumber(try(function() return unit:GetX(); end, -1)) or -1;
 				local uy = tonumber(try(function() return unit:GetY(); end, -1)) or -1;
 				local moves = tonumber(try(function() return unit:GetMovesRemaining(); end, nil));
+				-- The ladder evidence covers a first walk waiting for its
+				-- destination to clear. Keep its ranged-departure guard:
+				-- an intervening host operation can be relevant to the shot.
+				-- Capture this before the departure check clears the marker.
+				local resume_first_order = entry.first_order == entry.next
+					and (cfg.Hotseat == true or (cfg.CivvisDecides == true
+						and entry.departure_wait ~= nil and entry.departure_wait.move == true));
 				local arrived = entry.expect == nil
 					or (ux == entry.expect.x and uy == entry.expect.y);
 				local spent = moves ~= nil and moves <= 0;
@@ -24626,7 +24637,7 @@ CivvisQueue.drain = function(player, pid, turn)
 				-- See `CivvisQueue.firstOrder`: in a hot seat game a row that is its
 				-- unit's first order of the frame is not held by the unit's leftover
 				-- operation; it goes out behind a cancel of it, as `applyOrders` does.
-				if active_operation and cfg.Hotseat == true and entry.first_order == entry.next then
+				if active_operation and resume_first_order then
 					active_operation = false;
 				end
 				-- A MOVE_TO can leave the unit on its exact destination while Civ VI
@@ -24740,7 +24751,7 @@ CivvisQueue.drain = function(player, pid, turn)
 				local ready = (entry.ready or arrived or spent or moved_from_origin
 					or unpathed or cannot_land or stalled or entry.wait >= grace)
 					and (not active_operation or stuck_operation);
-				-- ★★ HOT SEAT: AN OPERATION THAT NEVER SETTLES HOLDS ITS FOLLOW-UP FOR
+				-- ★★ AN OPERATION THAT NEVER SETTLES HOLDS ITS FOLLOW-UP FOR
 				-- THE GRACE, NOT THE FLOOR. The guard above waits for the unit's
 				-- operation to end; `stuck_operation` ends that wait at the grace only
 				-- for a walk that has not arrived. A follow-up whose unit HAS arrived
@@ -24748,10 +24759,11 @@ CivvisQueue.drain = function(player, pid, turn)
 				-- with no expectation at all (a strike's next row), had no bound but
 				-- `OrderQueueMaxTicks`: 240 ticks, about a minute of a person's wait
 				-- (confirm-deals-1210Z seat 1 turn 14, see `CivvisQueue.firstOrder`).
-				-- Every other wait here is bounded by the grace; in a hot seat game this
-				-- one is too, and refused by its own name. The ladder is as it was.
+				-- On the CIVVIS ladder and in hot seat, refuse the unsettled
+				-- follow-up by name at its own grace. Until then it still waits
+				-- for the issued predecessor to settle.
 				if not ready and active_operation and not stuck_operation
-						and entry.wait >= grace and cfg.Hotseat == true then
+						and entry.wait >= grace and bounded_operations then
 					emit("queue_operation_unsettled", {
 						turn = turn, unit = subject, unit_kind = unitTypeName(unit),
 						tick = entry.wait, at = { ux, uy }, arrived = arrived, moves = moves,
@@ -24911,8 +24923,7 @@ CivvisQueue.drain = function(player, pid, turn)
 							-- See `CivvisQueue.firstOrder`: a first order goes out as
 							-- `applyOrders` sends one, behind a cancel of its unit's
 							-- stale operation (combat units only; none, nothing asked).
-							if cfg.Hotseat == true and entry.first_order == entry.next
-									and cfg.CancelQueuedPaths ~= false then
+							if resume_first_order and cfg.CancelQueuedPaths ~= false then
 								CivvisK.guard(function()
 									CivvisBoard.cancelQueuedPaths(player, pid, turn, { [subject] = true });
 								end);
