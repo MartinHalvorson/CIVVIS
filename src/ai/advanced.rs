@@ -19017,7 +19017,12 @@ impl AdvancedAi {
                 continue;
             };
             let needed = BORDER_PARITY_RESERVE + cost;
-            if bank + next_income + f64::EPSILON < needed {
+            // A host quote does not bypass the placement world's own
+            // can-produce check at apply. Do not let an unusable quote
+            // hide a lower-ranked defender we can actually dispatch.
+            if bank + next_income + f64::EPSILON < needed
+                || !g.can_produce(pid, contact, &Item::Unit { unit })
+            {
                 continue;
             }
             let mut power = spec.strength.max(spec.ranged_strength);

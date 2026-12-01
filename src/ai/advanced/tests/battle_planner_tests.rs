@@ -356,6 +356,14 @@ fn border_parity_native_quotes(game: &mut Game, city: u32) {
         ("trebuchet", 400.0),
         ("skirmisher", 300.0),
     ];
+    game.players[0].civ = "Gran Colombia".to_string();
+    for (unit, _) in offers {
+        let spec = &game.rules.units[unit];
+        game.players[0].techs.extend(spec.tech);
+        if let Some(resource) = spec.requires_resource {
+            game.players[0].strategic_resources.insert(resource, 40.0);
+        }
+    }
     let menu_key = |unit: &str| {
         Game::production_block_key(&Item::Unit {
             unit: Name::new(unit),
@@ -386,6 +394,12 @@ fn border_parity_native_quotes(game: &mut Game, city: u32) {
         )]),
         BTreeMap::new(),
     );
+    for (unit, _) in offers {
+        let item = Item::Unit {
+            unit: Name::new(unit),
+        };
+        assert!(game.can_produce(0, city, &item), "{unit} must be unlocked");
+    }
 }
 
 #[test]
@@ -399,6 +413,7 @@ fn border_parity_buys_an_affordable_native_field_defender_over_siege() {
     game.players[0].gold = 503.0;
     game.players[0].gold_per_turn = 82.0;
     let mut refused = game.clone();
+    let mut unbuildable = game.clone();
     assert!(ai.border_parity_purchase(&mut game, 0));
     let units = game.player_unit_ids(0);
     assert_eq!(units.len(), 1);
@@ -415,6 +430,16 @@ fn border_parity_buys_an_affordable_native_field_defender_over_siege() {
     let units = refused.player_unit_ids(0);
     assert_eq!(units.len(), 1);
     assert_eq!(refused.units[&units[0]].kind, "crossbowman");
+
+    unbuildable.players[0]
+        .techs
+        .remove(&crate::name!("military_tactics"));
+    unbuildable.players[0].gold_per_turn = 0.0;
+    assert!(ai.border_parity_purchase(&mut unbuildable, 0));
+    assert_eq!(
+        unbuildable.units[&unbuildable.player_unit_ids(0)[0]].kind,
+        "crossbowman"
+    );
 
     poor.players[0].gold = 250.0;
     assert!(!ai.border_parity_purchase(&mut poor, 0));
