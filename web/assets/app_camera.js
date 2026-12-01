@@ -1,0 +1,596 @@
+"use strict";
+
+// Automatic composition for the flat map and globe: whole-world views, the
+// Pangaea overview, and the watched civilization's territory or war front.
+// The renderer owns the camera and its manual inputs.
+
+const EMPIRE_RECON_UNITS = new Set(["scout", "skirmisher", "ranger", "spec_ops"]);
+const EMPIRE_STRATEGIC_UNITS = new Set(["settler", "aircraft_carrier"]);
+
+// The dedicated display is filmed beside Civilization VI, and there the
+// watched seat's whole empire is the whole map. It stays close on where that
+// civilization is acting instead, like the Civ VI camera beside it
+// (CivvisControlMapView.lua). Heat comes from each observation: our wounded
+// units, our units in contact with an enemy, enemy cities we stand beside (the
+// more so as their walls fall), our cities with an enemy at the gate. Plus
+// what changed since the last one: tiles our units arrived on (live unit ids
+// are not stable from turn to turn, so arrivals are counted per tile) and
+// cities that became ours. Changes halve in weight every turn. The frame is
+// the neighbourhood of the hottest area's hottest tile. It moves on only when
+// another area is clearly hotter and far enough away to be a different place,
+// at most once per hold: one front at a time, not a camera chasing each unit.
+// The frame matches the native Civ VI view held zoomed out (CivvisControlMapView FOCUS_ZOOM 0.80).
+const ACTIVE_AREA = {radius:3, frame:8, reaimTiles:4, reaimMargin:1.25, holdMs:4000, memoryTurns:4};
+let activeAreaTrack = null;
+function activeAreaTally(st, player) {
+  const units = new Map(), cities = new Map();
+  for (const unit of st.units || []) {
+    if (unit.owner !== player || !unit.pos) continue;
+    const k = key(unit.pos), prior = units.get(k);
+    units.set(k, {pos:unit.pos, w:(prior?.w || 0) + (militaryUnit(unit) ? .5 : .25)});
+  }
+  for (const city of st.cities || [])
+    if (city.owner === player && city.pos) cities.set(key(city.pos), city.pos);
+  return {units, cities};
+}
+function activeAreaRemember(track, st, player) {
+  const turn = Number(st.turn) || 0;
+  const tally = activeAreaTally(st, player);
+  const add = (pos, weight) => {
+    const k = key(pos), old = track.memory.get(k);
+    const kept = old ? old.w * .5 ** Math.max(0, turn - old.turn) : 0;
+    track.memory.set(k, {pos, w:kept + weight, turn});
+  };
+  if (track.tally) {
+    for (const [k, here] of tally.units) {
+      const gained = here.w - (track.tally.units.get(k)?.w || 0);
+      if (gained > 0) add(here.pos, gained);
+    }
+    for (const [k, pos] of tally.cities) if (!track.tally.cities.has(k)) add(pos, 8);
+  }
+  track.tally = tally;
+  for (const [k, spot] of track.memory)
+    if (turn - spot.turn > ACTIVE_AREA.memoryTurns || spot.turn > turn) track.memory.delete(k);
+}
+function cameraWarEnemies(st, player, ignoreBarbarians = false) {
+  return new Set((st.players || []).filter(other =>
+    other.id !== player && other.alive !== false && other.at_war_with_me &&
+    (!ignoreBarbarians || !other.is_barbarian)).map(other => other.id));
+}
+function activeAreaSpots(track, st, player, enemies = cameraWarEnemies(st, player)) {
+  const turn = Number(st.turn) || 0;
+  const ours = (st.units || []).filter(unit => unit.owner === player && militaryUnit(unit));
+  const hostile = (st.units || []).filter(unit => enemies.has(unit.owner) && militaryUnit(unit));
+  // An ordinary activity shot includes domestic movement and city founding.
+  // A war shot only counts visible contact with that civilization's enemies.
+  const spots = track ? [...track.memory.values()].map(spot =>
+    ({pos:spot.pos, heat:spot.w * .5 ** Math.max(0, turn - spot.turn)})) : [];
+  for (const unit of ours) {
+    const inContact = hostile.some(enemy => whexDist(enemy.pos, unit.pos) <= 2);
+    if (!track && !inContact) continue;
+    const hp = Number.isFinite(Number(unit.hp)) ? Number(unit.hp) : 100;
+    const heat = Math.max(0, 100 - hp) / 100 * 3 + (inContact ? 1 : 0);
+    if (heat > 0) spots.push({pos:unit.pos, heat});
+  }
+  for (const city of st.cities || []) {
+    const hpLost = Math.max(0, 1 - (Number(city.hp) || 0) / 200);
+    const wallLost = Number(city.wall_max) > 0
+      ? Math.max(0, 1 - (Number(city.wall_hp) || 0) / Number(city.wall_max)) : 0;
+    if (enemies.has(city.owner) && ours.some(unit => whexDist(unit.pos, city.pos) <= 3))
+      spots.push({pos:city.pos, heat:4 + 4 * wallLost + 4 * hpLost});
+    else if (city.owner === player && hostile.some(enemy => whexDist(enemy.pos, city.pos) <= 3))
+      spots.push({pos:city.pos, heat:4 + 4 * hpLost});
+  }
+  return spots;
+}
+function hottestCameraArea(spots) {
+  const areaHeat = pos => spots.reduce((sum, spot) =>
+    whexDist(spot.pos, pos) <= ACTIVE_AREA.radius ? sum + spot.heat : sum, 0);
+  let best = null, bestHeat = 0, bestOwn = 0;
+  for (const spot of spots) {
+    const heat = areaHeat(spot.pos);
+    if (heat > bestHeat || (heat === bestHeat && spot.heat > bestOwn))
+      [best, bestHeat, bestOwn] = [spot, heat, spot.heat];
+  }
+  return {best, bestHeat, areaHeat};
+}
+function activeAreaCenter(st, player, now = performance.now()) {
+  let track = activeAreaTrack;
+  if (!track || track.seed !== st.seed || track.player !== player || st.turn < track.turn)
+    track = activeAreaTrack = {seed:st.seed, player, turn:st.turn, center:null,
+                               aimedAt:-Infinity, memory:new Map(), tally:null, seen:null};
+  if (track.seen !== st) { activeAreaRemember(track, st, player); track.seen = st; }
+  track.turn = st.turn;
+  if (track.center && now - track.aimedAt < ACTIVE_AREA.holdMs) return track.center;
+  const {best, bestHeat, areaHeat} = hottestCameraArea(activeAreaSpots(track, st, player));
+  if (!best) {
+    if (!track.center) track.center = statePlayerAnchor(st, player)?.pos || null;
+    return track.center;
+  }
+  if (track.center && (whexDist(best.pos, track.center) < ACTIVE_AREA.reaimTiles ||
+                       bestHeat < areaHeat(track.center) * ACTIVE_AREA.reaimMargin))
+    return track.center;
+  track.center = best.pos; track.aimedAt = now;
+  return track.center;
+}
+function activeAreaSubjects(st, player, now = performance.now()) {
+  const center = activeAreaCenter(st, player, now);
+  if (!center) return [];
+  return (st.map?.tiles || []).filter(tile => whexDist(tile.pos, center) <= ACTIVE_AREA.frame);
+}
+
+// The watched civilization's war front takes priority on any display. A
+// declaration by itself does not move the camera. Separate the wartime track
+// from the dedicated display's general activity so a settler or an old war
+// cannot hold the view away from a new battle.
+let warCameraTrack = null;
+function warCameraSubjects(st, player, now = performance.now()) {
+  const enemies = cameraWarEnemies(st, player, true);
+  if (!enemies.size) { warCameraTrack = null; return []; }
+  const opponents = [...enemies].sort((a, b) => a - b).join(",");
+  let track = warCameraTrack;
+  if (!track || track.seed !== st.seed || track.player !== player ||
+      track.opponents !== opponents || st.turn < track.turn)
+    track = warCameraTrack = {seed:st.seed, player, opponents, center:null, aimedAt:-Infinity};
+  track.turn = st.turn;
+
+  const {best, bestHeat, areaHeat} = hottestCameraArea(activeAreaSpots(null, st, player, enemies));
+  if (!best) {
+    track.center = null;
+    return [];
+  }
+  // Hold one battle steady while the fronts trade places, but move on at
+  // once when the previous front no longer has any observed contact.
+  const oldHeat = track.center ? areaHeat(track.center) : 0;
+  if (!oldHeat || (now - track.aimedAt >= ACTIVE_AREA.holdMs &&
+      whexDist(best.pos, track.center) >= ACTIVE_AREA.reaimTiles &&
+      bestHeat >= oldHeat * ACTIVE_AREA.reaimMargin)) {
+    track.center = best.pos;
+    track.aimedAt = now;
+  }
+  return (st.map?.tiles || []).filter(tile => whexDist(tile.pos, track.center) <= ACTIVE_AREA.frame);
+}
+
+// Borders and cities are the empire's durable shape. A remote unit expands
+// that shape only when it carries strategic weight or belongs to meaningful
+// action: an escorted/formed/promoted force, a group, or an active war front.
+// This deliberately lets a lone scout (and an isolated routine unit) leave the
+// composition for a while instead of turning every exploration move into a
+// map-wide zoom-out.
+function watchedEmpireSubjects(player) {
+  if (!state || !Number.isInteger(player)) return [];
+  if (watchedEmpireSubjectsCache.state === state &&
+      watchedEmpireSubjectsCache.player === player)
+    return watchedEmpireSubjectsCache.subjects;
+  const front = warCameraSubjects(state, player);
+  if (front.length) {
+    watchedEmpireSubjectsCache = {state, player, subjects:front, focus:warCameraTrack.center};
+    return front;
+  }
+  if (DEDICATED_DISPLAY) {
+    const active = activeAreaSubjects(state, player);
+    if (active.length) {
+      watchedEmpireSubjectsCache = {state, player, subjects:active};
+      return active;
+    }
+  }
+  const cities = state.cities.filter(city => city.owner === player);
+  const territory = state.map.tiles.filter(tile => tile.owner === player);
+  const units = state.units.filter(unit => unit.owner === player);
+  const owned = territory.map(tile => tile.pos);
+  const wars = (state.wars || []).filter(war =>
+    (war.ended === null || war.ended === undefined) &&
+    (war.aggressor === player || war.defender === player));
+  const enemies = new Set(wars.map(war =>
+    war.aggressor === player ? war.defender : war.aggressor));
+  const hostileSubjects = [
+    ...state.cities.filter(city => enemies.has(city.owner)),
+    ...state.units.filter(unit => enemies.has(unit.owner) && militaryUnit(unit)),
+  ];
+  const nearEmpire = unit => owned.some(pos => whexDist(pos, unit.pos) <= 2) ||
+    cities.some(city => whexDist(city.pos, unit.pos) <= 5);
+  const grouped = unit => units.some(other => other.id !== unit.id &&
+    whexDist(other.pos, unit.pos) <= 3);
+  const atWarFront = unit => enemies.size > 0 &&
+    hostileSubjects.some(enemy => whexDist(enemy.pos, unit.pos) <= 6);
+  const turn = Number(state.turn) || 0;
+  const importantUnits = units.filter(unit => {
+    const near = nearEmpire(unit), group = grouped(unit), front = atWarFront(unit);
+    const importantByRole = EMPIRE_STRATEGIC_UNITS.has(unit.type) ||
+      Number(unit.formation) > 0 || Number(unit.level) >= 3 ||
+      unit.linked_to !== null && unit.linked_to !== undefined;
+    const isolatedRecon = EMPIRE_RECON_UNITS.has(unit.type) &&
+      !near && !group && !front && !importantByRole;
+    const important = !isolatedRecon &&
+      (near || group || front || importantByRole);
+    if (important) watchedEmpireUnitUntil.set(unit.id, turn + 3);
+    return important || (watchedEmpireUnitUntil.get(unit.id) || -1) >= turn;
+  });
+  const liveIds = new Set(units.map(unit => unit.id));
+  for (const id of watchedEmpireUnitUntil.keys()) {
+    if (!liveIds.has(id) || (watchedEmpireUnitUntil.get(id) || -1) < turn)
+      watchedEmpireUnitUntil.delete(id);
+  }
+  // A unit remains framed for three turns after it stops qualifying. Armies
+  // can spread out briefly without producing an immediate zoom snap, while a
+  // scout that was never meaningful never enters the frame in the first place.
+  const subjects = [...territory, ...cities, ...importantUnits];
+  const anchor = playerAnchor(player);
+  const result = subjects.length ? subjects : anchor ? [anchor] : [];
+  watchedEmpireSubjectsCache = {state, player, subjects:result};
+  return result;
+}
+
+// Moving to a simpler display mode is also an explicit return to the atlas:
+// cancel close-up tracking, put north back at the top, and fit one complete
+// copy of the world inside the unobstructed map stage. Deriving the bounds from
+// the tiles keeps this correct for both cylindrical and bounded scripts.
+function fitPlanetView() {
+  const frame = observedFrameRect();
+  const padding = Math.min(32, (frame.right - frame.left) * .06,
+                           (frame.bottom - frame.top) * .08);
+  const usableWidth = Math.max(1, frame.right - frame.left - padding * 2);
+  const usableHeight = Math.max(1, frame.bottom - frame.top - padding * 2);
+  const radius = WW() / (2 * Math.PI);
+  const projectedWidth = radius * 2, projectedHeight = radius * 2;
+  cameraFlight = null; cameraZoom = null; clearCameraInertia();
+  // Framing the world means framing *this* world, so the camera comes back in
+  // from wherever in the system it had wandered to.
+  skyReturnHome();
+  // Fitting one whole world in the stage is fitting an object in it, so on a
+  // world nobody has proved round this lands on the chart's own stop instead —
+  // "the whole world" is not a shot that exists yet.
+  cam.scale = planetScaleClamp(Math.min(usableWidth / projectedWidth,
+                                        usableHeight / projectedHeight));
+  cam.x = S * SQ3 * state.map.width / 2;
+  cam.y = S * 1.5 * (state.map.height - 1) / 2;
+}
+
+function setFullWorldView() {
+  takeCameraControl();
+  setRot(restingRot());
+  return fitFullWorldView(false);
+}
+function fitFullWorldView(preservePresentation = false) {
+  if (preservePresentation) {
+    cameraFlight = null; cameraZoom = null; clearCameraInertia(); stopCameraFollow();
+    setRot(restingRot(), false);
+  }
+  if (!state?.map?.tiles?.length) return;
+
+  if (planetMap()) {
+    fitPlanetView();
+    return;
+  }
+
+  const centers = state.map.tiles.map(tile => ({
+    x:wrapX(S * SQ3 * (tile.pos[0] + tile.pos[1] / 2)),
+    y:wrapY(S * 1.5 * tile.pos[1]),
+  }));
+  // Fit in the frame the map is actually seen in. A world at any bearing then
+  // lands inside the stage instead of having its corners cut off, and a hex
+  // turns with the board, so hex extents in that frame are the same at every
+  // bearing — at north-up this is the axis-aligned fit it has always been.
+  const rotated = centers.map(point => ({
+    x:COSR * point.x - SINR * point.y,
+    y:SINR * point.x + COSR * point.y,
+  }));
+  const halfWidth = S * SQ3 / 2, halfHeight = S;
+  const minX = Math.min(...rotated.map(point => point.x)) - halfWidth;
+  const maxX = Math.max(...rotated.map(point => point.x)) + halfWidth;
+  const minY = Math.min(...rotated.map(point => point.y)) - halfHeight;
+  const maxY = Math.max(...rotated.map(point => point.y)) + halfHeight;
+  const frame = observedFrameRect();
+  const padding = Math.min(32, (frame.right - frame.left) * .06,
+                           (frame.bottom - frame.top) * .08);
+  const usableWidth = Math.max(1, frame.right - frame.left - padding * 2);
+  const usableHeight = Math.max(1, frame.bottom - frame.top - padding * 2);
+  const scale = Math.min(3.2, usableWidth / (maxX - minX),
+                         usableHeight / ((maxY - minY) * mapProjectionY()));
+  const {x:desiredX, y:desiredY} = mapFocusPoint();
+
+  cameraFlight = null; cameraZoom = null; clearCameraInertia();
+  cam.scale = Math.max(.01, scale);
+  // The composition offset is a screen measurement, so it is taken off along
+  // the camera's own axes before the centre is carried back into world space.
+  const focusX = (minX + maxX) / 2 - (desiredX - MAPW / 2) / cam.scale;
+  const focusY = (minY + maxY) / 2 -
+    (desiredY - MAPH / 2) / (cam.scale * mapProjectionY());
+  cam.x = COSR * focusX + SINR * focusY;
+  cam.y = clampCameraY(-SINR * focusX + COSR * focusY, cam.scale);
+  return {x:cam.x, y:cam.y, scale:cam.scale};
+}
+
+// Reserve enough room to fit the initial subjects around the visible widgets.
+// This rectangle controls scale only; mapFocusPoint controls the composition,
+// so a corner minimap cannot pull the world's focal point away from center.
+function observedFrameRect() {
+  const width = Math.max(1, MAPW), height = Math.max(1, MAPH);
+  const narrow = width <= 720;
+  const victoryVisible = mapOverlayVisible("victory");
+  const topHudVisible = mapOverlayVisible("players") || victoryVisible;
+  const minimapVisible = mapOverlayVisible("minimap");
+  const controlsVisible = mapOverlayVisible("controls");
+  if (!topHudVisible && !minimapVisible && !controlsVisible)
+    return {left:0, right:width, top:0, bottom:height};
+  // The victory rail stands the full height of the right edge, and the world
+  // map now sits in the lower left with the controls beneath it.
+  let left = narrow || !minimapVisible ? (narrow ? 28 : 40) : 244;
+  let right = width - (narrow || !victoryVisible ? 28 : 300);
+  let top = topHudVisible
+    ? (narrow
+      ? Math.min(height * .4, Math.max(222, height * .29))
+      : Math.min(height * .32, 148))
+    : 28;
+  let bottom = height - (minimapVisible
+    ? (narrow ? 218 : 72)
+    : (controlsVisible ? 72 : 28));
+  // The map area has already stood clear of some of these widgets. Ground it
+  // gave up is reservation the framing must not pay for a second time, or a
+  // fitted viewer opens on a world twice as small as the one it can show.
+  left = Math.max(0, left - mapAreaInsets.left);
+  right = Math.min(width, right + mapAreaInsets.right);
+  top = Math.max(0, top - mapAreaInsets.top);
+  bottom = Math.min(height, bottom + mapAreaInsets.bottom);
+  // The live research box is in none of those reservations; the frame stops
+  // short of it the same way the camera's focus does.
+  ({left, right, top, bottom} = openBesideBox({left, right, top, bottom},
+                                              liveControlsBox(cv.getBoundingClientRect())));
+  // Extremely small embedded viewers cannot honor every overlay reservation.
+  // Retain a useful stage around the center rather than returning an inverted
+  // rectangle and throwing the subjects off-screen.
+  if (right - left < 180) { left = 24; right = width - 24; }
+  if (bottom - top < 160) {
+    top = Math.max(48, height * .24);
+    bottom = Math.min(height - 48, height * .76);
+  }
+  return {left, right, top, bottom};
+}
+
+// A wrapped axis has no privileged edge. Cut it at the largest empty interval,
+// producing the shortest rectangle that contains the observed anchors instead
+// of sometimes fitting almost two copies of the world.
+function unwrapPointAxis(points, coordinate, period, wraps) {
+  if (!wraps || points.length < 2) return points;
+  const values = points.map((point, index) => ({
+    value:((point[coordinate] % period) + period) % period, index,
+  })).sort((a, b) => a.value - b.value);
+  let gapIndex = values.length - 1;
+  let largestGap = values[0].value + period - values[values.length - 1].value;
+  for (let index = 0; index < values.length - 1; index++) {
+    const gap = values[index + 1].value - values[index].value;
+    if (gap > largestGap) { largestGap = gap; gapIndex = index; }
+  }
+  const start = values[(gapIndex + 1) % values.length].value;
+  return points.map(point => {
+    const copy = {...point};
+    copy[coordinate] = ((point[coordinate] % period) + period) % period;
+    if (copy[coordinate] < start) copy[coordinate] += period;
+    return copy;
+  });
+}
+function unwrapObservedPoints(anchors) {
+  let points = anchors.map(anchor => ({
+    x:S * SQ3 * (anchor.pos[0] + anchor.pos[1] / 2),
+    y:S * 1.5 * anchor.pos[1],
+  }));
+  points = unwrapPointAxis(points, "x", WW(), mapWrapsX());
+  return unwrapPointAxis(points, "y", WH(), mapWrapsY());
+}
+// Where subjects sit in the coordinates the camera itself is written in. A
+// round world keeps its own mapping from tile to camera point — the one every
+// go-to-this-tile path already uses — so framing an empire on a globe is the
+// same measurement as framing one on a flat sheet.
+function observedCameraPoints(anchors) {
+  if (!planetMap()) return unwrapObservedPoints(anchors);
+  const points = anchors
+    .map(anchor => planetCameraTargetFor(anchor.pos))
+    .filter(Boolean)
+    .map(([x, y]) => ({x, y}));
+  return unwrapPointAxis(points, "x", WW(), true);
+}
+// The stage an automatic frame has to work with, inset so its subjects do not
+// end up against the HUD's own edges.
+function observedStageFit() {
+  const frame = observedFrameRect();
+  const padding = Math.min(72, (frame.right - frame.left) * .12,
+                           (frame.bottom - frame.top) * .16);
+  return {
+    width:Math.max(90, frame.right - frame.left - padding * 2),
+    height:Math.max(90, frame.bottom - frame.top - padding * 2),
+  };
+}
+
+// Fit symmetrically about the chosen focus. A Pangaea coast can curl
+// around a sea, so snap the centroid to the nearest land tile, accounting
+// for the projection. Outlying land still counts in the zoom calculation.
+function cameraSubjectBounds(points, centerOnLand, projection, focus) {
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  let sumX = 0, sumY = 0;
+  for (const point of points) {
+    minX = Math.min(minX, point.x); maxX = Math.max(maxX, point.x);
+    minY = Math.min(minY, point.y); maxY = Math.max(maxY, point.y);
+    sumX += point.x; sumY += point.y;
+  }
+  let x = (minX + maxX) / 2, y = (minY + maxY) / 2;
+  let paddingX = 0, paddingY = 0;
+  if (focus) {
+    ({x, y} = focus);
+  } else if (centerOnLand) {
+    const cx = sumX / points.length, cy = sumY / points.length;
+    let best = Infinity;
+    for (const point of points) {
+      const distance = (point.x - cx) ** 2 + ((point.y - cy) * projection) ** 2;
+      if (distance < best) { best = distance; x = point.x; y = point.y; }
+    }
+    paddingX = S * SQ3;
+    paddingY = S * 2;
+  }
+  return {x, y, width:2 * Math.max(x - minX, maxX - x) + paddingX,
+          height:2 * Math.max(y - minY, maxY - y) + paddingY};
+}
+
+function observedViewGoal(anchors, oneEmpire = Number.isInteger(state?.view_player),
+                          centerOnLand = false, focus = null) {
+  if (!anchors.length) {
+    const fallback = mainLandmassAnchor();
+    if (!fallback) return null;
+    anchors = [fallback];
+  }
+  const maximum = oneEmpire ? 1.12 : .82;
+  const focusIndex = focus ? anchors.findIndex(tile => key(tile.pos) === key(focus)) : -1;
+  if (planetMap()) return observedPlanetViewGoal(anchors, maximum, centerOnLand, focusIndex);
+  const points = unwrapObservedPoints(anchors);
+  const projected = points.map(point => ({
+    x:COSR * point.x - SINR * point.y,
+    y:SINR * point.x + COSR * point.y,
+  }));
+  const projection = mapProjectionY();
+  const {x, y, width, height} = cameraSubjectBounds(projected, centerOnLand, projection, projected[focusIndex]);
+  const {width:usableWidth, height:usableHeight} = observedStageFit();
+  const spanX = width, spanY = height * projection;
+  const fitX = spanX > 0 ? usableWidth / spanX : Infinity;
+  const fitY = spanY > 0 ? usableHeight / spanY : Infinity;
+  const scale = Math.max(centerOnLand ? .01 : .2, Math.min(maximum, fitX, fitY));
+  const {x:desiredX, y:desiredY} = mapFocusPoint();
+  const desiredViewX = (desiredX - MAPW / 2) / scale;
+  const desiredViewY = (desiredY - MAPH / 2) / (scale * mapProjectionY());
+  const cameraViewX = x - desiredViewX;
+  const cameraViewY = y - desiredViewY;
+  const cameraY = -SINR * cameraViewX + COSR * cameraViewY;
+
+  return {
+    x:COSR * cameraViewX + SINR * cameraViewY,
+    // A continent or battle close to a polar edge still belongs in the
+    // centre. The normal polar clamp would move them to the edge of the shot.
+    y:centerOnLand || focusIndex >= 0 ? cameraY : clampCameraY(cameraY, scale),
+    scale,
+    keepFocus:centerOnLand || focusIndex >= 0,
+  };
+}
+
+// The same frame on a round world. A globe is drawn about the stage's own
+// centre and turns under the bearing rather than sliding beneath it, so there
+// is no composition offset to take off along the camera's axes: the subjects'
+// midpoint is the camera point, and the zoom answers to the globe's own stops.
+function observedPlanetViewGoal(anchors, maximum, centerOnLand, focusIndex) {
+  const points = observedCameraPoints(anchors);
+  if (!points.length) return null;
+  const projection = mapProjectionY();
+  const {x, y, width, height} = cameraSubjectBounds(points, centerOnLand, projection,
+    points.length === anchors.length ? points[focusIndex] : null);
+  const {width:usableWidth, height:usableHeight} = observedStageFit();
+  const spanX = width, spanY = height * projection;
+  const fitX = spanX > 0 ? usableWidth / spanX : Infinity;
+  const fitY = spanY > 0 ? usableHeight / spanY : Infinity;
+  // An empire's span is measured across the unrolled sheet, so one with a
+  // scout on the far side of the world asks for a fit wider than the world is.
+  // The whole globe is the widest shot there is: past it the camera is leaving
+  // for the system, which is never what framing somebody's empire meant.
+  const projected = WW() / Math.PI;
+  const wholeWorld = Math.min(usableWidth / projected, usableHeight / projected);
+  const scale = planetScaleClamp(Math.max(wholeWorld, Math.min(maximum, fitX, fitY)));
+  return {
+    x,
+    y:clampCameraY(y, scale),
+    scale,
+  };
+}
+
+function isPangaeaOverview(st) {
+  return st?.spectate && st.map?.script === "pangaea" && !Number.isInteger(st.view_player);
+}
+function setObservedPlayersView(smooth = false) {
+  const watched = Number.isInteger(state?.view_player);
+  // Framing the whole of a round world is the right shot only when the whole
+  // of it is being watched. A seat has seen the ground it walked and nothing
+  // else, so opening on the globe put a new single-player game on a stage with
+  // none of that seat's own ground anywhere on it — a blank map on turn one.
+  const landmass = isPangaeaOverview(state) ? mainLandmassTiles() : [];
+  if (planetMap() && !watched && !landmass.length) { fitPlanetView(); return; }
+  const anchors = landmass.length ? landmass : watched
+    ? watchedEmpireSubjects(state.view_player) : observedPlayerAnchors();
+  // A tile is on the world, so framing one is also coming back from the system.
+  if (planetMap()) skyReturnHome();
+  const goal = observedViewGoal(anchors, watched, landmass.length > 0,
+    watched ? watchedEmpireSubjectsCache.focus : null);
+  // A globe whose geometry has not arrived yet cannot place a tile at all.
+  // Hold the whole-world shot until it can, and reframe from
+  // `ensurePlanetGeometry` once the cells are in.
+  if (!goal && planetMap()) { fitPlanetView(); return; }
+  if (!goal) return;
+  cameraZoom = null; clearCameraInertia();
+  if (smooth && !REDUCED_MOTION_QUERY.matches) {
+    const target = cameraFlight || cam;
+    goal.x = wrapX(goal.x, target.x);
+    goal.y = wrapY(goal.y, target.y);
+    if (Math.abs(target.x - goal.x) + Math.abs(target.y - goal.y) > S * .2 ||
+        Math.abs(target.scale - goal.scale) > .006)
+      cameraFlight = goal;
+    return;
+  }
+  cameraFlight = null;
+  cam.x = goal.x; cam.y = goal.y; cam.scale = goal.scale;
+}
+function mainLandmassTiles() {
+  if (!state) return [];
+  const globe = planetMap();
+  if (globe && !planetReady()) return [];
+  const land = new Map(state.map.tiles
+    .filter(t => t.terrain && t.terrain !== "unknown" && !isWater(t))
+    .map(t => [key(t.pos), t]));
+  const seen = new Set();
+  let main = [];
+  for (const tile of land.values()) {
+    const start = key(tile.pos);
+    if (seen.has(start)) continue;
+    const stack = [tile], component = [];
+    seen.add(start);
+    while (stack.length) {
+      const cur = stack.pop();
+      component.push(cur);
+      const neighborKeys = globe ? PLANET.cells.get(key(cur.pos))?.nbrs || [] :
+        DIRS.map(d => key(worldCanonPos([cur.pos[0] + d[0], cur.pos[1] + d[1]])));
+      for (const k of neighborKeys) {
+        const next = land.get(k);
+        if (next && !seen.has(k)) { seen.add(k); stack.push(next); }
+      }
+    }
+    if (component.length > main.length) main = component;
+  }
+  return main;
+}
+function mainLandmassAnchor() {
+  const main = mainLandmassTiles();
+  if (!main.length) return observedPlayerAnchors()[0] || null;
+
+  // Circular longitude keeps a continent crossing the map seam together.
+  // Prefer the centroid of major-civilization activity on that continent: it
+  // is the part a human wants to see at the start of a match.  Fall back to the
+  // geometric landmass centroid before anybody has spawned there.
+  const mainKeys = new Set(main.map(tile => key(tile.pos)));
+  const majorOwners = new Set(state.players
+    .filter(player => !player.is_minor && !player.is_barbarian && player.alive)
+    .map(player => player.id));
+  const activity = [
+    ...state.cities.filter(city => majorOwners.has(city.owner)),
+    ...state.units.filter(unit => majorOwners.has(unit.owner)),
+  ].filter(item => mainKeys.has(key(item.pos)));
+  const samples = activity.length ? activity : main;
+  const width = state.map.width;
+  let sin = 0, cos = 0, row = 0;
+  for (const sample of samples) {
+    const col = sample.pos[0] + (sample.pos[1] - (sample.pos[1] & 1)) / 2;
+    const angle = 2 * Math.PI * (((col % width) + width) % width) / width;
+    sin += Math.sin(angle); cos += Math.cos(angle);
+    row += sample.pos[1];
+  }
+  const centerCol = ((Math.atan2(sin, cos) / (2 * Math.PI) * width) + width) % width;
+  const centerRow = row / samples.length;
+  return main.reduce((best, tile) => {
+    const col = ((tile.pos[0] + (tile.pos[1] - (tile.pos[1] & 1)) / 2) % width + width) % width;
+    const dx0 = Math.abs(col - centerCol), dx = Math.min(dx0, width - dx0);
+    const score = dx * dx + (tile.pos[1] - centerRow) ** 2;
+    return !best || score < best.score ? { tile, score } : best;
+  }, null).tile;
+}

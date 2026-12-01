@@ -12843,10 +12843,10 @@ mod revealed_launch_research;
 mod satellite_holds_the_pad;
 /// `saved-work-is-seen`: see `advanced/saved_work_is_seen.rs`.
 mod saved_work_is_seen;
-mod science_campus_before_repeat_settler;
 /// `science-campus-and-library-pass-the-claims`: see
 /// `advanced/science_campus_and_library_pass_the_claims.rs`.
 mod science_campus_and_library_pass_the_claims;
+mod science_campus_before_repeat_settler;
 mod science_chain_crosses_window;
 mod science_denial_every_pad;
 mod science_denial_trains_spies;
@@ -27260,11 +27260,45 @@ impl AdvancedAi {
         })
     }
 
+    /// A native recapture of our own noncapital cannot be razed or
+    /// liberated. Taking the last Free City is not a lasting elimination:
+    /// the next revolt creates Free Cities again. Use the existing
+    /// four-turn occupation horizon even for a one-city Free Cities seat.
+    pub(super) fn native_revolt_retaking_would_not_hold(
+        g: &Game,
+        pid: usize,
+        city_id: u32,
+    ) -> bool {
+        let city = &g.cities[&city_id];
+        let v = &g.victory_conditions;
+        city.original_owner == pid
+            && !city.is_capital
+            && g.players[city.owner].is_free_city
+            && g.is_at_war(pid, city.owner)
+            && pid == crate::game::MIRRORED_SEAT
+            && !g.host_observed.is_empty()
+            && g.game_speed == crate::setup::GameSpeed::Online
+            && v.domination
+            && v.score
+            && !v.science
+            && !v.culture
+            && !v.religious
+            && !v.diplomatic
+            && crate::mirror::modeled_major_player_count(g) == 2
+            // A short occupation that lasts through the Score check could
+            // matter. Leave the last few turns on the old policy.
+            && g.max_turns.saturating_sub(g.turn) > 4
+            && Self::population_loyalty_delta_with_capture(g, pid, city_id, true) <= -50.0 / 4.0
+    }
+
     /// A city that cannot be razed or liberated should not be captured merely
     /// to hand it back through Loyalty and attack it again. Wait only when the
     /// projected revolt is imminent; eliminating the defender or completing
     /// Domination remains decisive enough to take immediately.
     fn should_defer_city_capture(g: &Game, pid: usize, city_id: u32) -> bool {
+        if Self::native_revolt_retaking_would_not_hold(g, pid, city_id) {
+            return true;
+        }
         let city = &g.cities[&city_id];
         let razable = !city.is_capital
             && !g.players[city.original_owner].is_minor
