@@ -73,6 +73,11 @@ local function outgoing(pid, other)
 	return DealManager.GetWorkingDeal(DealDirection.OUTGOING, pid, other);
 end
 
+local function valid(deal)
+	deal:Validate();
+	return deal:IsValid();
+end
+
 -- Market anchors are fallback estimates in Gold across the contract, not
 -- claims about the DLL. When Firaxis returns comparable quotes, blend toward
 -- their median. Keep a spread and cap the influence of extreme quotes.
@@ -225,7 +230,7 @@ if context == "qd_offerautomator" then
 						local items = GetPlayerOfferedItemsInDeal(deal, owner);
 						local price = quotePrice(items, job.native, job.asking, early);
 						if price and addGold(deal, payer, price, not job.asking)
-								and deal:Validate() == DealValidationResult.VALID and favorPrice(deal, pid, other) then
+								and valid(deal) and favorPrice(deal, pid, other) then
 							local offer = nativeOffer(deal, pid, other, job.asking);
 							local fingerprint = key(deal);
 							if offer and fingerprint then
@@ -298,7 +303,7 @@ OnShowDealDetails = function(other, ...)
 		if civvis(other) then
 			local row = reviewable[other];
 			if row == nil or row.turn ~= turn or not eligible(pid, other) or not freePair(pid, other)
-					or deal:Validate() ~= DealValidationResult.VALID or row.key ~= key(deal) then return; end
+					or not valid(deal) or row.key ~= key(deal) then return; end
 			local reviews = ExposedMembers.CivvisQuickDealsReviews or {};
 			reviews[tostring(pid) .. ":" .. tostring(other)] = { key = row.key, turn = turn, run = cfg.HarnessRun or cfg.RunTag };
 			ExposedMembers.CivvisQuickDealsReviews = reviews;

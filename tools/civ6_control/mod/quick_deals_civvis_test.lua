@@ -41,6 +41,7 @@ local function draft()
 		end
 		return "valid"
 	end
+	function d:IsValid() return self:Validate() == "valid" end
 	function d:AddItemOfType(kind, owner)
 		local item = { kind = kind, owner = owner, amount = 0, duration = 0 }
 		function item:GetType() return self.kind end
@@ -80,7 +81,6 @@ local common = {
 		GetEras = function() return { GetCurrentEra = function() return 0 end } end },
 	ExposedMembers = shared, LuaEvents = events, Players = players,
 	DealDirection = { OUTGOING = "out" }, DealItemTypes = { FAVOR = "favor", GOLD = "gold", RESOURCES = "resources" },
-	DealValidationResult = { VALID = "valid" },
 	DealManager = {
 		HasPendingDeal = function(a, b) return pending[a .. ":" .. b] == true end,
 		GetWorkingDeal = working,
