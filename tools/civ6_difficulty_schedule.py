@@ -18,6 +18,9 @@ import tempfile
 from pathlib import Path
 
 
+DEITY = "DIFFICULTY_DEITY"
+
+
 def block_weights(mix: list[tuple[str, float]]) -> tuple[tuple[str, int], ...]:
     """Reduce a whole-number ratio to the smallest exact block, at most 256."""
     if any(not math.isfinite(weight) or weight < 0 or weight != int(weight)
@@ -71,12 +74,15 @@ class DifficultyBlocks:
     """An atomic host-local cursor bound to the tournament and requested seat."""
 
     def __init__(self, runs: Path, prefix: str, weights: tuple[tuple[str, int], ...],
-                 seat: dict, rng=None):
+                 seat: dict, rng=None, *, deity_leaders: tuple[str, ...] = ()):
         self.runs = runs
         self.prefix = prefix
         self.seat = seat
         self.rng = random.SystemRandom() if rng is None else rng
         self.slots = [name for name, weight in weights for _ in range(weight)]
+        self.deity_leaders = deity_leaders
+        # A leader experiment decorates Deity reservations. It never starts
+        # another cursor or invalidates the completed part of a block.
         config = json.dumps([prefix, weights, seat], sort_keys=True).encode()
         key = hashlib.sha256(config).hexdigest()[:24]
         self.directory = runs / ".difficulty-blocks"
@@ -118,6 +124,14 @@ class DifficultyBlocks:
                 or (state.get("pending") is not None and (
                     not self._root_tag(state["pending"]) or state["cursor"] == len(self.slots)))):
             raise ValueError(f"invalid difficulty block cursor at {self.path}")
+        leader = state.get("pending_leader")
+        if leader is not None and (
+            not isinstance(leader, str)
+            or not re.fullmatch(r"LEADER_[A-Z0-9_]+", leader)
+            or state.get("pending") is None
+            or state["order"][state["cursor"]] != DEITY
+        ):
+            raise ValueError(f"invalid Deity leader reservation at {self.path}")
 
     def _save(self) -> None:
         temporary = None
@@ -148,10 +162,14 @@ class DifficultyBlocks:
         if segment != tag and not self._continuation(tag, segment):
             return False
         difficulty = self.state["order"][self.state["cursor"]]
-        if not _native_result(record, segment, {**self.seat, "difficulty": difficulty}):
+        wanted = {**self.seat, "difficulty": difficulty}
+        if leader := self.state.get("pending_leader"):
+            wanted["leader"] = leader
+        if not _native_result(record, segment, wanted):
             return False
         self.state["cursor"] += 1
         self.state["pending"] = None
+        self.state.pop("pending_leader", None)
         self.state["last_verified"] = segment
         self._save()
         return True
@@ -170,8 +188,18 @@ class DifficultyBlocks:
             order = list(self.slots)
             self.rng.shuffle(order)
             self.state.update(block=self.state["block"] + 1, cursor=0, order=order)
+        cursor = self.state["cursor"]
+        difficulty = self.state["order"][cursor]
+        leader = self.state.get("pending_leader")
+        if leader is None and difficulty == DEITY and self.deity_leaders:
+            index = ((self.state["block"] - 1) * self.slots.count(DEITY)
+                     + self.state["order"][:cursor].count(DEITY))
+            leader = self.deity_leaders[index % len(self.deity_leaders)]
+            self.state["pending_leader"] = leader
         self.state["pending"] = tag
         self._save()
-        cursor = self.state["cursor"]
-        return {"id": self.path.stem, "block": self.state["block"], "slot": cursor + 1,
-                "slots": len(self.slots), "difficulty": self.state["order"][cursor]}
+        result = {"id": self.path.stem, "block": self.state["block"], "slot": cursor + 1,
+                  "slots": len(self.slots), "difficulty": difficulty}
+        if leader is not None:
+            result["leader"] = leader
+        return result

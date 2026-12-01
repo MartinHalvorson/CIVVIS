@@ -92,6 +92,7 @@ import computer_control as desktop_control  # noqa: E402
 from civ6_play import DEFAULT_CIVVIS_VICTORY as DEFAULT_VICTORY  # noqa: E402
 from civ6_play import ROMAN_LEADER, VICTORY_LANES, resolve_live_leader  # noqa: E402
 from civ6_play import LADDER as DIFFICULTIES, RANDOM_LEADER  # noqa: E402
+from civ6_play import LEADER_PICKER_LABELS  # noqa: E402
 from civ6_play import OPTIONS as SETUP_OPTIONS  # noqa: E402
 from civ6_play import read_policy_value  # noqa: E402
 from civ6_play import FIRAXIS_SELF_PLAY_PREFIX, FIRAXIS_SELF_PLAY_ROOT  # noqa: E402
@@ -3223,6 +3224,8 @@ def operator_turn_cap(requested: int, path: Path | None = None,
 #:   A single difficulty with no weight pins it. `CIVVIS_SEAT_DIFFICULTY_SCHEDULE=blocks`
 #:   instead shuffles each exact whole-number quota block and retries its slot
 #:   until the native seat and a completed result verify it. The default is unchanged.
+#: * `CIVVIS_SEAT_DEITY_LEADERS`: comma-separated leader IDs for Deity slots
+#:   in that block scheduler. The reserved leader retries with its slot.
 #: * `CIVVIS_SEAT_MAP` / `CIVVIS_SEAT_MAP_SIZE`: the map script and size (the
 #:   size IS the player count: Small is six).
 #: * `CIVVIS_SEAT_VICTORY_MIX`: `lane:weight,...` over `VICTORY_LANES`, rolled
@@ -3234,7 +3237,7 @@ def operator_turn_cap(requested: int, path: Path | None = None,
 #: a warning, never fatal, as with VICTORY_LANE_FILE: a typo must not stop an
 #: unattended ladder.
 SEAT_KEYS = ("CIVVIS_SEAT_LEADER", "CIVVIS_SEAT_DIFFICULTY_MIX",
-             "CIVVIS_SEAT_DIFFICULTY_SCHEDULE",
+             "CIVVIS_SEAT_DIFFICULTY_SCHEDULE", "CIVVIS_SEAT_DEITY_LEADERS",
              "CIVVIS_SEAT_MAP", "CIVVIS_SEAT_MAP_SIZE", "CIVVIS_SEAT_VICTORY_MIX")
 MAP_SIZES = ("MAPSIZE_DUEL", "MAPSIZE_TINY", "MAPSIZE_SMALL", "MAPSIZE_STANDARD",
              "MAPSIZE_LARGE", "MAPSIZE_HUGE")
@@ -3295,6 +3298,15 @@ def operator_seat(args, path: Path | None = None, warn=None, rng=None) -> dict:
             raise ValueError("shuffled difficulty blocks need a valid CIVVIS_SEAT_DIFFICULTY_MIX")
         args.difficulty_block_weights = block_weights(mix)
         applied["difficulty_schedule"] = "blocks"
+        if raw_leaders := values.get("CIVVIS_SEAT_DEITY_LEADERS"):
+            leaders = tuple(part.strip() for part in raw_leaders.split(","))
+            if len(set(leaders)) != len(leaders) or any(
+                leader not in LEADER_PICKER_LABELS for leader in leaders
+            ):
+                warn("CIVVIS_SEAT_DEITY_LEADERS must list distinct playable leader IDs; "
+                     f"keeping {args.leader or 'the default leader'}")
+            else:
+                applied["deity_leaders"] = args.deity_leaders = leaders
     elif raw_mix:
         mix = _difficulty_mix(raw_mix)
         if mix is None:
@@ -3344,7 +3356,8 @@ def difficulty_blocks_for(args, runs: Path, prefix: str, victories_off: list[str
     if victories_off:
         seat["victories"] = {name.removeprefix("VICTORY_").lower(): name not in victories_off
                              for name in VICTORY_TYPES}
-    return DifficultyBlocks(runs, prefix, weights, seat)
+    return DifficultyBlocks(runs, prefix, weights, seat,
+                            deity_leaders=getattr(args, "deity_leaders", ()))
 
 
 def main() -> int:
@@ -3810,6 +3823,7 @@ def _main(resources: ExitStack) -> int:
         return 3
 
     block_prefix, difficulty_blocks = None, None
+    block_default_leader = args.leader
     if getattr(args, "difficulty_block_weights", None):
         block_prefix = run_tag_prefix()
         try:
@@ -3949,9 +3963,10 @@ def _main(resources: ExitStack) -> int:
                 print(f"could not reserve a difficulty slot: {exc}", file=sys.stderr, flush=True)
                 return 4
             args.difficulty = difficulty_slot["difficulty"]
+            args.leader = difficulty_slot.get("leader", block_default_leader)
             print(f"[difficulty schedule] block {difficulty_slot['block']} "
                   f"slot {difficulty_slot['slot']}/{difficulty_slot['slots']}: "
-                  f"{args.difficulty}", flush=True)
+                  f"{args.difficulty}, {args.leader}", flush=True)
         # ★★★★ The program that will actually play: see `refresh_orders_binary`.
         print(refresh_orders_binary(orders_bin, args.build), flush=True)
         try:
