@@ -220,8 +220,71 @@ class BundleInputsTest(unittest.TestCase):
         self.assertIn("science.txt", [path.name for path in shipped])
         self.assertEqual({path.parent for path in shipped}, {hotseat.LANE_FORCE_DIR})
         source = Path(package_hotseat.__file__).read_text(encoding="utf-8")
-        self.assertIn('command += ["--add-data", f"{path}{sep}deploy/lane-force-on"]', source)
         self.assertIn('"lanes": {path.name: sha256(path) for path in lanes},', source)
+        spec = self.spec("darwin")
+        for path in shipped:
+            self.assertIn(repr((str(path), "deploy/lane-force-on")), spec)
+
+    def spec(self, system: str) -> str:
+        return package_hotseat.spec_text(
+            pinned=Path("/stage") / package_hotseat.ORDERS_NAME,
+            manifest_file=Path("/stage/bundle.json"), mod=package_hotseat.mod_files(),
+            deploy=package_hotseat.deploy_files(), lanes=package_hotseat.lane_files(),
+            version="2026.12.01", system=system)
+
+    def test_the_spec_ships_everything_where_the_frozen_tools_look(self):
+        for system in ("darwin", "win32", "linux"):
+            spec = self.spec(system)
+            compile(spec, f"{system}.spec", "exec")
+            self.assertIn(repr((str(Path("/stage") / package_hotseat.ORDERS_NAME), ".")), spec,
+                          "the decider beside the program (`civ6_hotseat.BUNDLED_BIN`)")
+            self.assertIn(repr(("/stage/bundle.json", ".")), spec)
+            self.assertIn(repr((str(package_hotseat.FIXTURE), "fixtures")), spec)
+            for path in package_hotseat.mod_files():
+                self.assertIn(repr((str(path), "civ6_control/mod")), spec)
+            for path in package_hotseat.deploy_files():
+                self.assertIn(repr((str(path), "deploy")), spec)
+            self.assertIn("('X utf8', None, 'OPTION')", spec, "Python's UTF-8 mode")
+            for module in ("civ6_brain", "civvis_play_app", "tkinter"):
+                self.assertIn(repr(module), spec.split("hiddenimports=")[1].split("\n")[0])
+
+    def test_macos_gets_one_application_and_windows_two_programs_over_one_runtime(self):
+        mac, windows = self.spec("darwin"), self.spec("win32")
+        self.assertIn("BUNDLE(coll, name='CIVVIS.app'", mac)
+        self.assertIn("bundle_identifier='ai.civvis.hotseat'", mac)
+        self.assertIn("name='civvis-hotseat', console=False", mac,
+                      "a console program in a bundle is marked background-only")
+        self.assertEqual(mac.count("EXE("), 1)
+        self.assertIn("name='civvis-hotseat', console=True", windows)
+        self.assertIn("name='CIVVIS', console=False", windows)
+        self.assertIn("COLLECT(exe, window, a.binaries", windows)
+        self.assertNotIn("BUNDLE(", windows)
+        dist = Path("dist")
+        self.assertEqual(package_hotseat.program_path(dist, "darwin"),
+                         dist / "CIVVIS.app" / "Contents" / "MacOS" / "civvis-hotseat")
+        self.assertEqual(package_hotseat.window_path(dist, "darwin"), dist / "CIVVIS.app")
+        self.assertEqual(package_hotseat.program_path(dist, "win32"),
+                         dist / "civvis-hotseat" / "civvis-hotseat.exe")
+        self.assertEqual(package_hotseat.window_path(dist, "win32"),
+                         dist / "civvis-hotseat" / "CIVVIS.exe")
+        self.assertEqual(package_hotseat.player_path(dist, "win32"), dist / "civvis-hotseat")
+        self.assertEqual(package_hotseat.program_path(dist, "linux"),
+                         dist / "civvis-hotseat" / "civvis-hotseat")
+        # The harness recognises its own program at each of those paths.
+        for system in ("darwin", "win32", "linux"):
+            program = package_hotseat.program_path(Path("/x/dist"), system)
+            self.assertTrue(hotseat.is_harness_command(f"{program} --manual-lobby"), program)
+            self.assertFalse(hotseat.is_harness_command(f"{program} civ6_brain.py --run-dir r"))
+
+    def test_the_window_has_its_icon_in_both_formats(self):
+        icns = (package_hotseat.ICONS / "civvis.icns").read_bytes()
+        ico = (package_hotseat.ICONS / "civvis.ico").read_bytes()
+        self.assertEqual(icns[:4], b"icns")
+        self.assertEqual(int.from_bytes(icns[4:8], "big"), len(icns))
+        self.assertEqual(ico[:4], b"\x00\x00\x01\x00")
+        self.assertGreaterEqual(int.from_bytes(ico[4:6], "little"), 4, "several sizes")
+        self.assertIn("civvis.icns", self.spec("darwin"))
+        self.assertIn("civvis.ico", self.spec("win32"))
 
     def test_frozen_the_harness_reads_the_bundles_own_lists(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -284,7 +347,10 @@ class SelfcheckTest(unittest.TestCase):
                            "--timeout", "60")
             output = done.stdout + done.stderr
             self.assertEqual(done.returncode, 0, output)
-            self.assertIn("10 of 10 checks passed", output)
+            self.assertIn("11 of 11 checks passed", output)
+            self.assertIn("PASS  the window's Play: ready -> installing -> launching -> "
+                          "stopping -> stopped; the harness ran `--manual-lobby --fast-turns "
+                          "--fast-animations`, the game was asked for once", output)
             ladder = hotseat.force_tags(hotseat.LIVE_FORCE_FILE.read_text(encoding="utf-8"))
             extra = [tag for tag in hotseat.hotseat_treatments() if tag not in ladder]
             self.assertIn(f"PASS  live genome: civvis_orders takes all {len(ladder) + len(extra)} genes of "

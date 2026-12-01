@@ -133,14 +133,19 @@ impl AdvancedAi {
         }
     }
 
-    pub(super) fn domination_air_readiness_production(&mut self, g: &mut Game, pid: usize) -> bool {
+    pub(super) fn domination_air_readiness_production(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        confirmed_defense_city: Option<u32>,
+    ) -> bool {
         if !self.domination_air_readiness_active(g, pid) {
             return false;
         }
         let field = Self::air_surge_field(g, pid);
         let mut best: Option<(f64, u32, Item)> = None;
         for cid in g.player_city_ids(pid) {
-            if !g.cities[&cid].queue.is_empty() {
+            if confirmed_defense_city == Some(cid) || !g.cities[&cid].queue.is_empty() {
                 continue;
             }
             for item in g.producible_items(pid, cid) {

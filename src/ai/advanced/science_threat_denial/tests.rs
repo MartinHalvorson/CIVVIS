@@ -701,10 +701,17 @@ fn the_raid_party_is_two_soldiers_and_never_a_lone_garrison() {
 #[test]
 fn the_raid_pillages_the_pad_it_stands_on_and_marches_to_it_otherwise() {
     let (mut g, pad) = raid_board();
+    g.host_observed = std::sync::Arc::new(g.map.tiles.keys().copied().collect());
     let mut ai = warrior();
     let plan = plan();
 
     let stander = g.spawn_test_unit("warrior", 0, pad);
+    assert_eq!(
+        ai.science_denial_raid_step(&mut g, 0, stander, &plan),
+        None,
+        "an underfunded pillage leaves the soldier available for other orders"
+    );
+    g.units.get_mut(&stander).unwrap().moves_left = 3.0;
     assert_eq!(
         ai.science_denial_raid_step(&mut g, 0, stander, &plan),
         Some(true),
