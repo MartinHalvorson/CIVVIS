@@ -99,16 +99,8 @@ impl BasicAi {
         // Ask for that FIRST when one is in reach and the army has none, then
         // fall back to the ordinary melee/ranged alternation.
         let want_ranged = melee > ranged && !self.priced_melee_ready(g, pid, cid);
-        let ordinary = self
-            .best_military(g, pid, cid, Some(want_ranged))
-            .or_else(|| self.best_military(g, pid, cid, None))?;
-        if !g.owns_civ_unique(pid, "Scythia") {
-            return Some(ordinary);
-        }
-        Some(
-            self.scythian_training_alternative(g, pid, cid, Name::new(&ordinary))
-                .map_or(ordinary, |unit| unit.to_string()),
-        )
+        self.best_military(g, pid, cid, Some(want_ranged))
+            .or_else(|| self.best_military(g, pid, cid, None))
     }
 
     /// Price the additional body only when the governor already wants a unit
@@ -121,11 +113,12 @@ impl BasicAi {
         cid: u32,
         ordinary: Name,
     ) -> Option<Name> {
-        if g.has_scythian_training_copy(pid, ordinary) {
+        if !g.owns_civ_unique(pid, "Scythia") || g.has_scythian_training_copy(pid, ordinary) {
             return None;
         }
         let spec = &g.rules.units[&ordinary];
-        if spec.siege
+        if spec.class != "military"
+            || spec.siege
             || matches!(spec.domain.as_deref(), Some("air" | "sea"))
             || g.player_city_ids(pid).into_iter().any(|city| {
                 matches!(g.cities[&city].queue.first(), Some(Item::Unit { unit })
@@ -146,10 +139,25 @@ impl BasicAi {
         let ordinary_power = power(spec);
         let ordinary_rate = ordinary_power / ordinary_turns;
         let maximum_delay = g.standard_duration(4).max(1) as f64;
+        // An exposed city still needs its own full-range shooter. An intact
+        // walled city has its own ranged strike, and an Archer within two
+        // ordinary marches can cover it before even the original build.
+        let city = &g.cities[&cid];
+        let walls = g.city_max_wall_hp(city);
+        let coverage = if city.hp >= 200 && walls > 0 && city.wall_hp >= walls {
+            4
+        } else {
+            2
+        };
         let existing_shooter = spec.has_ranged_attack()
             && g.player_unit_ids(pid).into_iter().any(|uid| {
-                let other = &g.rules.units[&g.units[&uid].kind];
-                !other.siege && other.has_ranged_attack() && other.range >= spec.range
+                let unit = &g.units[&uid];
+                let other = &g.rules.units[&unit.kind];
+                unit.hp >= 50
+                    && !other.siege
+                    && other.has_ranged_attack()
+                    && other.range >= spec.range
+                    && g.wdist(unit.pos, city.pos) <= coverage
             });
         let mut best = None;
         let mut best_rate = ordinary_rate;
@@ -582,6 +590,17 @@ impl BasicAi {
             melee,
             ranged,
         )?;
+        // The threatened-city and barbarian branches can answer before the
+        // ordinary military floor. Price the second training body on the
+        // actual queue selection, where all of those paths meet. Neither a
+        // gold purchase nor a nomination of the first exposed shooter changes.
+        if let Item::Unit { unit } = item {
+            return Some(Item::Unit {
+                unit: self
+                    .scythian_training_alternative(g, pid, cid, unit)
+                    .unwrap_or(unit),
+            });
+        }
         let Item::District { district, pos } = item else {
             return Some(item);
         };

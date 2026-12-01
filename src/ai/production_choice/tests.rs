@@ -173,46 +173,70 @@ fn scythian_training_prices_a_native_pair_without_dropping_the_first_archer() {
             );
     }
     let ai = BasicAi::new();
+    let archer = crate::name!("archer");
+    let saka = crate::name!("saka_horse_archer");
+    let preferred = |g: &Game| ai.scythian_training_alternative(g, 0, city, archer);
+    assert_eq!(preferred(&g), None);
+
+    let home = g.cities[&city].pos;
+    let support = g
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .find(|pos| {
+            g.wdist(home, *pos) == 4
+                && g.rules.is_passable(&g.map.tiles[pos])
+                && !g.rules.is_water(&g.map.tiles[pos])
+        })
+        .unwrap();
+    g.spawn_test_unit("archer", 0, support);
     assert_eq!(
-        ai.combined_arms_unit(&g, 0, city, 2, 0).as_deref(),
-        Some("archer")
+        preferred(&g),
+        None,
+        "a remote shooter does not cover open ground"
     );
-    g.spawn_test_unit("archer", 0, g.cities[&city].pos);
+    g.cities
+        .get_mut(&city)
+        .unwrap()
+        .buildings
+        .push(crate::name!("walls"));
+    let max_wall_hp = g.city_max_wall_hp(&g.cities[&city]);
+    assert!(max_wall_hp > 0);
+    g.cities.get_mut(&city).unwrap().wall_hp = max_wall_hp;
+    assert_eq!(preferred(&g), Some(saka));
     assert_eq!(
-        ai.combined_arms_unit(&g, 0, city, 2, 1).as_deref(),
-        Some("saka_horse_archer")
+        ai.pick_item(&g, 0, city, 2, 0, 2, 2, 1, 0, 2, 1),
+        Some(Item::Unit { unit: saka }),
+        "the actual production entry point uses the pair valuation"
     );
-    let pair = Item::Unit {
-        unit: crate::name!("saka_horse_archer"),
-    };
-    g.cities.get_mut(&second).unwrap().queue.push(pair);
+    g.cities.get_mut(&city).unwrap().wall_hp -= 1;
     assert_eq!(
-        ai.combined_arms_unit(&g, 0, city, 2, 1).as_deref(),
-        Some("archer")
+        preferred(&g),
+        None,
+        "wait for the full-range defender under fire"
     );
+    g.cities.get_mut(&city).unwrap().wall_hp = max_wall_hp;
+
+    g.cities
+        .get_mut(&second)
+        .unwrap()
+        .queue
+        .push(Item::Unit { unit: saka });
+    assert_eq!(preferred(&g), None);
     g.cities.get_mut(&second).unwrap().queue.clear();
 
-    let quotes = Arc::make_mut(&mut g.host_buildable);
-    quotes
-        .get_mut(&city)
-        .unwrap()
-        .get_mut("unit:saka_horse_archer")
-        .unwrap()
-        .turns = Some(8.0);
-    assert_eq!(
-        ai.combined_arms_unit(&g, 0, city, 2, 1).as_deref(),
-        Some("archer")
-    );
-    let quotes = Arc::make_mut(&mut g.host_buildable);
-    quotes
-        .get_mut(&city)
-        .unwrap()
-        .get_mut("unit:saka_horse_archer")
-        .unwrap()
-        .turns = Some(3.0);
+    let set_turns = |g: &mut Game, turns| {
+        Arc::make_mut(&mut g.host_buildable)
+            .get_mut(&city)
+            .unwrap()
+            .get_mut("unit:saka_horse_archer")
+            .unwrap()
+            .turns = Some(turns);
+    };
+    set_turns(&mut g, 8.0);
+    assert_eq!(preferred(&g), None);
+    set_turns(&mut g, 3.0);
     g.players[0].gold_per_turn = 2.0;
-    assert_eq!(
-        ai.combined_arms_unit(&g, 0, city, 2, 1).as_deref(),
-        Some("archer")
-    );
+    assert_eq!(preferred(&g), None);
 }
