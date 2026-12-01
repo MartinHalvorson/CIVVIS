@@ -148,3 +148,71 @@ fn the_native_training_quote_and_remaining_game_bound_the_digger() {
     g.max_turns = g.turn + 5;
     assert_eq!(ai.culture_museum_digger(&g, 0, city), None);
 }
+
+#[test]
+fn scythian_training_prices_a_native_pair_without_dropping_the_first_archer() {
+    let (mut g, cities) =
+        crate::ai::industrial_zones::tests::producer_empire("SCYTHIAPAIR", 475_201, 2);
+    g.players[0].civ = "Scythia".into();
+    g.players[0].techs.clear();
+    for tech in ["archery", "horseback_riding"] {
+        g.players[0].techs.insert(Name::new(tech));
+    }
+    g.players[0].gold_per_turn = 7.0;
+    let (city, second) = (cities[0], cities[1]);
+    for (unit, cost, turns) in [("archer", 30.0, 2.0), ("saka_horse_archer", 50.0, 3.0)] {
+        Arc::make_mut(&mut g.host_buildable)
+            .entry(city)
+            .or_default()
+            .insert(
+                format!("unit:{unit}"),
+                HostMenuEntry {
+                    cost: Some(cost),
+                    turns: Some(turns),
+                },
+            );
+    }
+    let ai = BasicAi::new();
+    assert_eq!(
+        ai.combined_arms_unit(&g, 0, city, 2, 0).as_deref(),
+        Some("archer")
+    );
+    g.spawn_test_unit("archer", 0, g.cities[&city].pos);
+    assert_eq!(
+        ai.combined_arms_unit(&g, 0, city, 2, 1).as_deref(),
+        Some("saka_horse_archer")
+    );
+    let pair = Item::Unit {
+        unit: crate::name!("saka_horse_archer"),
+    };
+    g.cities.get_mut(&second).unwrap().queue.push(pair);
+    assert_eq!(
+        ai.combined_arms_unit(&g, 0, city, 2, 1).as_deref(),
+        Some("archer")
+    );
+    g.cities.get_mut(&second).unwrap().queue.clear();
+
+    let quotes = Arc::make_mut(&mut g.host_buildable);
+    quotes
+        .get_mut(&city)
+        .unwrap()
+        .get_mut("unit:saka_horse_archer")
+        .unwrap()
+        .turns = Some(8.0);
+    assert_eq!(
+        ai.combined_arms_unit(&g, 0, city, 2, 1).as_deref(),
+        Some("archer")
+    );
+    let quotes = Arc::make_mut(&mut g.host_buildable);
+    quotes
+        .get_mut(&city)
+        .unwrap()
+        .get_mut("unit:saka_horse_archer")
+        .unwrap()
+        .turns = Some(3.0);
+    g.players[0].gold_per_turn = 2.0;
+    assert_eq!(
+        ai.combined_arms_unit(&g, 0, city, 2, 1).as_deref(),
+        Some("archer")
+    );
+}
