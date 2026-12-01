@@ -78,7 +78,8 @@ impl AdvancedAi {
             return false;
         }
         let target = self.victory_target;
-        let due = (self.prophet_race_enabled_for(target) || self.faith_veto_due(g, pid))
+        let due = Self::prophet_race_matches_victories(g, target)
+            && (self.prophet_race_enabled_for(target) || self.faith_veto_due(g, pid))
             && self.prophet_race_open_for(g, pid)
             && self.religious_opening_viable_from(g, pid, 1)
             && !self.skip_prophet_race_2_for(g, pid, target);
