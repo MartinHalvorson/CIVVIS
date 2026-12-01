@@ -859,9 +859,79 @@ class BridgeHealth(LedgerCase):
         ]
         events.write_text("\n".join(lines) + "\n")
         self.assertEqual(civ6_ladder.orders_ledger(events), {
-            "orders_seen": 10, "orders_reported": 9, "orders_applied": 6,
-            "orders_verified_turns": 2, "orders_unverified_turns": 1})
+            "orders_seen": 10, "orders_reported_seen": 10, "orders_reported": 9,
+            "orders_applied": 6, "orders_verified_turns": 2,
+            "orders_verified_issued_turns": 1, "orders_unverified_turns": 1})
         self.assertEqual(civ6_ladder.orders_totals(events), (10, 6))
+
+    def test_verified_orders_use_the_full_issued_count_not_the_first_poll(self):
+        events = self.runs / "events.jsonl"
+        events.write_text("\n".join(map(json.dumps, [
+            {"kind": "turn", "ctx": "agent", "turn": 140,
+             "orders_seen": 35, "orders_reported": 20},
+            {"kind": "turn", "ctx": "agent", "turn": 150,
+             "orders_seen": 31, "orders_reported": 23},
+            {"kind": "turn_verified", "ctx": "agent", "turn": 140,
+             "checked_on": 141, "orders_issued": 49, "orders_applied": 32},
+            # Receiving the same settled verdict twice does not add orders.
+            {"kind": "turn_verified", "ctx": "agent", "turn": 140,
+             "checked_on": 141, "orders_issued": 49, "orders_applied": 32},
+            {"kind": "turn_verified", "ctx": "agent", "turn": 150,
+             "checked_on": 151, "orders_issued": 46, "orders_applied": 40},
+            {"kind": "turn", "ctx": "agent", "turn": 151,
+             "orders_seen": 6, "orders_reported": 5},
+        ])) + "\n")
+        ledger = civ6_ladder.orders_ledger(events)
+        self.assertEqual(civ6_ladder.orders_totals(events), (101, 77))
+        self.assertEqual(ledger["orders_reported_seen"], 72)
+        self.assertEqual(civ6_ladder.reported_pct(ledger), 66.7)
+        self.assertEqual(civ6_ladder.applied_pct(ledger), 76.2)
+        self.assertEqual(ledger["orders_verified_turns"], 2)
+        self.assertEqual(ledger["orders_unverified_turns"], 1)
+
+        old = {"orders_seen": 72, "orders_applied": 77, "orders_reported": 48}
+        repaired = civ6_ladder.with_bridge_health(old, events.with_name("summary.json"))
+        self.assertEqual(repaired, ledger)
+        self.assertEqual(old["orders_seen"], 72)
+        self.assertIsNone(civ6_ladder.applied_pct(old))
+
+    def test_verdicts_need_either_their_own_totals_or_a_matching_legacy_turn(self):
+        events = self.runs / "events.jsonl"
+        events.write_text("\n".join(map(json.dumps, [
+            {"kind": "turn_verified", "ctx": "agent", "turn": 1,
+             "orders_issued": 8, "orders_applied": 7},
+            {"kind": "turn_verified", "ctx": "agent", "turn": 2,
+             "orders_applied": 9},  # no known denominator
+            {"kind": "turn", "ctx": "agent", "turn": 3,
+             "orders_seen": 4, "orders_reported": 2},
+            {"kind": "turn_verified", "ctx": "agent", "turn": 3,
+             "orders_issued": 2, "orders_applied": 3},  # invalid tally
+        ])) + "\n")
+        ledger = civ6_ladder.orders_ledger(events)
+        self.assertEqual(civ6_ladder.orders_totals(events), (12, 9))
+        self.assertEqual(ledger["orders_reported_seen"], 4)
+        self.assertEqual(ledger["orders_verified_turns"], 1)
+        self.assertEqual(ledger["orders_unverified_turns"], 1)
+
+    def test_a_gzipped_run_repairs_legacy_totals_without_rewriting_them(self):
+        import gzip
+
+        path = write_run(self.runs, summary(
+            "compressed-replan", orders_seen=3, orders_applied=5, orders_reported=3))
+        with gzip.open(path.parent / "events.jsonl.gz", "wt") as event_file:
+            for row in [
+                {"kind": "turn", "ctx": "agent", "turn": 1,
+                 "orders_seen": 3, "orders_reported": 3},
+                {"kind": "turn_verified", "ctx": "agent", "turn": 1,
+                 "orders_issued": 6, "orders_applied": 5},
+            ]:
+                event_file.write(json.dumps(row) + "\n")
+        original = path.read_text()
+        repaired = civ6_ladder.with_bridge_health(json.loads(original), path)
+        self.assertEqual(civ6_ladder.applied_pct(repaired), 83.3)
+        self.assertEqual(civ6_ladder.reported_pct(repaired), 100.0)
+        self.assertEqual(path.read_text(), original)
+        self.assertIs(civ6_ladder.with_bridge_health(repaired, path), repaired)
 
     def test_the_summary_carries_both_counts_and_both_rates(self):
         events_lines = [
