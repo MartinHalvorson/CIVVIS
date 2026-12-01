@@ -5,6 +5,7 @@ local file = assert(io.open(here .. "/CivvisControlAgent.lua"))
 local source = file:read("*a"); file:close()
 local section = assert(source:match("(CivvisCitizenGrowth =.-)\n%-%- Expansion2/UI/Additions/SettlerInfluenceIconManager"))
 local owner, hash, production, surplus = 0, 73, 4, 6
+local cityProduction
 local preference, disfavor, requests = {[0]=false,[1]=false}, {[0]=false,[1]=false}, {}
 local can, throws = true, false
 local city = {
@@ -12,11 +13,14 @@ local city = {
     GetID=function() return 65536 end,
     GetProduction=function() return production end,
     GetPopulation=function() return 3 end,
-    GetYield=function(_, kind) assert(kind == 1); return production end,
+    GetYield=function(_, kind) assert(kind == 1); return cityProduction or production end,
     GetGrowth=function() return {
         GetHousing=function() return 6 end, GetFoodSurplus=function() return surplus end
     } end,
-    GetBuildQueue=function() return {GetCurrentProductionTypeHash=function() return hash end} end,
+    GetBuildQueue=function() return {
+        GetCurrentProductionTypeHash=function() return hash end,
+        GetProductionYield=function() return production end,
+    } end,
     GetCitizens=function() return {
         IsFavoredYield=function(_, kind) return preference[kind] end,
         IsDisfavoredYield=function(_, kind) return disfavor[kind] end
@@ -25,7 +29,10 @@ local city = {
 local env = setmetatable({
     YieldTypes={FOOD=0,PRODUCTION=1},
     CityCommandTypes={SET_FOCUS=12,PARAM_FLAGS=1,PARAM_YIELD_TYPE=2,PARAM_DATA0=3},
-    GameInfo={Units={[0]={UnitType="UNIT_SETTLER"},[73]={UnitType="UNIT_SETTLER"}}},
+    GameInfo={Units={
+        [0]={UnitType="UNIT_SETTLER"},[73]={UnitType="UNIT_SETTLER"},
+        [-798712536]={UnitType="UNIT_SETTLER"},
+    }},
     try=function(fn, fallback) local ok, result=pcall(fn); if ok then return result end; return fallback end,
     CivvisK={attempt=function(fn) return (pcall(fn)) end},
     CityManager={
@@ -51,16 +58,21 @@ disfavor[1]=false; preference[0]=true
 assert(not focus.request(city,true,11,5))
 preference[0]=false; hash=0
 assert(not focus.request(city,true,11,5) and #requests == 0, "stale Settler order never reshuffles citizens")
-hash=73; surplus=3
+hash=-798712536; surplus=3
 assert(not focus.request(city,true,11,5))
-surplus=6; production=6
-assert(not focus.request(city,true,11,5))
-production=4; can=false
+-- T9 Cartagena de Indias (20261201T125818Z, turn 56 frame 1):
+-- Snapshot production is 5, even though the city yield is 5.40234.
+surplus=13; production=6; cityProduction=5
+assert(not focus.request(city,true,11,5), "stale queue yield above 5 must still be refused")
+production=nil
+assert(not focus.request(city,true,11,5), "missing queue yield must not fall back to the city yield")
+production=5; cityProduction=5.40234; can=false
 assert(not focus.request(city,true,11,5))
 can=true; throws=true
 assert(not focus.request(city,true,11,5) and #requests == 0)
 throws=false
-assert(focus.request(city,true,11,5) and requests[1] == 1 and #requests == 1)
+assert(focus.request(city,true,11,5) and requests[1] == 1 and #requests == 1,
+    "Cartagena is eligible on the same queue yield the planner saw")
 assert(not focus.read(city,11).managed, "request alone does not own the native setting")
 assert(not focus.request(city,true,11,5.5) and #requests == 1)
 preference[1]=true
