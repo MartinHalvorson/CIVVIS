@@ -720,6 +720,16 @@ class ClockLosses(unittest.TestCase):
         self.assertEqual(live_status.best_lane(self.FILES["civvis-t8-20261126T020000Z"])["lane"], "diplomatic")
         self.assertIsNone(live_status.best_lane(self.FILES["civvis-t8-20261126T050000Z"]))
 
+    def test_archived_disabled_victory_cannot_be_reported_as_the_best_lane(self):
+        summary = {"seat": {"victories": {"diplomatic": False}},
+                   "clock_margin": {"won": False, "lanes": {
+                       "diplomatic": {"turns_short": 1}, "science": {"turns_short": 40}}}}
+        slim = live_status._slim(json.dumps(summary).encode())
+        self.assertEqual(live_status.best_lane(slim)["lane"], "science")
+        summary["seat"]["victories"]["technology"] = False
+        slim = live_status._slim(json.dumps(summary).encode())
+        self.assertIsNone(live_status.best_lane(slim))
+
     def test_the_losses(self):
         state, asked = self.status(self.fetch)
         self.assertEqual(len(asked), 6)

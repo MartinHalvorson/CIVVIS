@@ -668,7 +668,11 @@ def _slim(blob: bytes) -> dict | None:
         return None
     if not isinstance(summary, dict):
         return None
-    return {field: summary.get(field) for field in ("victory_target", "clock_margin", "reach_marks")}
+    result = {field: summary.get(field) for field in ("victory_target", "clock_margin", "reach_marks")}
+    seat = summary.get("seat")
+    if isinstance(seat, dict) and isinstance(seat.get("victories"), dict):
+        result["seat"] = {"victories": seat["victories"]}
+    return result
 
 
 def raw_summaries(tags: list[str], fetch=None, deadline: float = RAW_DEADLINE) -> dict[str, bytes]:
@@ -783,7 +787,9 @@ def best_lane(summary: dict) -> dict | None:
     times, the fewest turns short (so the largest margin; one rival clock), or
     the most progress where no lane's turns short is defined. The rival's
     clock, `won` and `eliminated` beside it; None without a reading."""
-    reading = summary.get("clock_margin")
+    import clock_margin  # noqa: PLC0415 - only when summaries are read
+
+    reading = clock_margin.summary_clock(summary)
     lanes = reading.get("lanes") if isinstance(reading, dict) else None
     if not isinstance(lanes, dict) or not lanes:
         return None

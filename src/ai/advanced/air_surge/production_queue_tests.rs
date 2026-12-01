@@ -491,12 +491,28 @@ fn the_domination_airfield_goes_to_the_fastest_city_even_when_it_is_busy() {
         "the hamlet is not paid to raise the field"
     );
 
+    let mut defended = g.clone();
+    let repair = Item::Project {
+        project: name!("repair_outer_defenses"),
+    };
+    defended.cities.get_mut(&first).unwrap().queue = vec![repair.clone()];
     assert!(ai.air_surge_production(&mut g, 0));
     assert!(matches!(
         g.cities[&first].queue.first(),
         Some(Item::District { district, .. }) if g.district_family(*district) == name!("aerodrome")
     ));
     assert!(g.cities[&second].queue.is_empty());
+
+    ai.air_surge_status = ai.air_surge_status(&defended, 0, ai.air_surge_plan.as_ref().unwrap());
+    assert!(ai.air_surge_production_keeping_defense(&mut defended, 0, Some(first)));
+    assert_eq!(defended.cities[&first].queue.first(), Some(&repair));
+    assert!(
+        matches!(
+            defended.cities[&second].queue.first(),
+            Some(Item::District { district, .. }) if defended.district_family(*district) == name!("aerodrome")
+        ),
+        "a city doing defense is no longer the comparison that makes the safe city too slow"
+    );
 
     // Outside the Domination lane the first idle city still takes it.
     let (mut g, mut ai, _plan, first, second) = fixture();
@@ -510,6 +526,57 @@ fn the_domination_airfield_goes_to_the_fastest_city_even_when_it_is_busy() {
         g.cities[&second].queue.first(),
         Some(Item::District { district, .. }) if g.district_family(*district) == name!("aerodrome")
     ));
+}
+
+#[test]
+fn a_confirmed_wall_repair_keeps_its_queue_even_after_the_war_reading_clears() {
+    let (mut g, mut ai, _, first, second) = stealth_fixture();
+    ai.victory_target = Some(crate::ai::advanced::VictoryTarget::Domination);
+    for cid in [first, second] {
+        let city = &g.cities[&cid];
+        let centre = city.pos;
+        let mut ring: Vec<_> = city
+            .owned_tiles
+            .iter()
+            .copied()
+            .filter(|pos| g.wdist(centre, *pos) == 1 && g.map.tiles[pos].district.is_none())
+            .collect();
+        ring.sort_unstable();
+        for (index, pos) in ring.into_iter().enumerate() {
+            let tile = g.map.tiles.get_mut(&pos).unwrap();
+            tile.terrain = name!("plains");
+            tile.hills = true;
+            tile.improvement = Some(name!("mine"));
+            if index == 0 {
+                tile.resource = Some(name!("aluminum"));
+            }
+        }
+    }
+    let repair = Item::Project {
+        project: name!("repair_outer_defenses"),
+    };
+    let bomber = Item::Unit {
+        unit: name!("jet_bomber"),
+    };
+    g.cities.get_mut(&first).unwrap().queue = vec![repair.clone()];
+    g.cities.get_mut(&second).unwrap().queue.clear();
+    ai.air_surge_status = ai.air_surge_status(&g, 0, ai.air_surge_plan.as_ref().unwrap());
+    assert!(g.can_produce(0, first, &bomber));
+    assert!(g.can_produce(0, second, &bomber));
+    assert!(ai.air_wing_bomber_goal(&g, 0) >= AIR_SURGE_LAUNCH_BOMBERS);
+    assert!(
+        AdvancedAi::air_surge_item_turns(&g, 0, second, &bomber)
+            <= g.max_turns.saturating_sub(g.turn) as f64
+    );
+    assert_eq!(
+        ai.threatened_city(&g, 0),
+        None,
+        "the war reading is already gone"
+    );
+
+    assert!(ai.air_surge_production_keeping_defense(&mut g, 0, Some(first)));
+    assert_eq!(g.cities[&first].queue.first(), Some(&repair));
+    assert_eq!(g.cities[&second].queue.first(), Some(&bomber));
 }
 
 /// Live King 20261001T080758Z: Advanced Flight at turn 156 and one Aerodrome,
