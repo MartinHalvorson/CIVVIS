@@ -70,6 +70,7 @@ fn both_genes_are_opt_in() {
 #[test]
 fn a_raider_in_reach_walks_onto_the_pad_and_returns_to_pillage_it() {
     let (mut g, mut ai, _, pad) = fixture();
+    g.host_observed = std::sync::Arc::new(g.map.tiles.keys().copied().collect());
     let raider = g.spawn_test_unit("cavalry", 0, (20, 12));
     let mut off = g.clone();
     assert!(ai

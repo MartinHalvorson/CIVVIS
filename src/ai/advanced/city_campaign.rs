@@ -2072,6 +2072,7 @@ mod tests {
             game.map.tiles.get_mut(farm).unwrap().improvement = Some(name!("farm"));
             assert!(game.pillageable_at(0, *farm));
         }
+        game.host_observed = std::sync::Arc::new(game.map.tiles.keys().copied().collect());
         let strategic = StrategicPlan {
             strategy: GrandStrategy::Conquest,
             target_player: Some(1),

@@ -697,6 +697,7 @@ fn the_raid_party_is_two_soldiers_and_never_a_lone_garrison() {
 #[test]
 fn the_raid_pillages_the_pad_it_stands_on_and_marches_to_it_otherwise() {
     let (mut g, pad) = raid_board();
+    g.host_observed = std::sync::Arc::new(g.map.tiles.keys().copied().collect());
     let mut ai = warrior();
     let plan = plan();
 

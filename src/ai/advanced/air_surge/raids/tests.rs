@@ -75,6 +75,7 @@ fn mine_near(g: &mut Game, target: u32) -> Pos {
 fn spare_cavalry_pillages_behind_the_wing_and_the_takers_stay() {
     let (mut g, mut ai, target) = fixture();
     let mine = mine_near(&mut g, target);
+    g.host_observed = std::sync::Arc::new(g.map.tiles.keys().copied().collect());
     // Two capture bodies nearest the objective, and one spare cavalry.
     let takers = [
         g.spawn_test_unit("cavalry", 0, (20, 12)),

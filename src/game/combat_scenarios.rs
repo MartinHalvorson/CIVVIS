@@ -666,7 +666,6 @@ fn barbarians_do_not_heal_passively_but_healing_plunder_still_works() {
     game.begin_turn(0);
     assert_eq!(game.units[&barbarian].hp, 40);
 
-    game.units.get_mut(&barbarian).unwrap().moves_left = 3.0;
     game.apply(0, &Action::Pillage { unit: barbarian }).unwrap();
     assert_eq!(
         game.units[&barbarian].hp, 90,
@@ -839,7 +838,7 @@ fn pillage_rewards_scale_and_stack_with_norway_raid_and_the_chapel() {
         .find(|position| *position != center)
         .unwrap();
     game.map.tiles.get_mut(&mine).unwrap().improvement = Some(crate::name!("mine"));
-    let raider = game.spawn_test_unit("horseman", 0, mine);
+    let raider = game.spawn_test_unit("warrior", 0, mine);
     let (gold, science, faith) = (
         game.players[0].gold,
         game.players[0].research_overflow,
@@ -3211,7 +3210,6 @@ fn pillaged_airbases_force_aircraft_to_scatter() {
     assert!(game.legal_actions(1).contains(&enter));
     game.apply(1, &enter).unwrap();
     assert_eq!(game.units[&aircraft].pos, aerodrome);
-    game.units.get_mut(&raider).unwrap().moves_left = 3.0;
     game.apply(1, &Action::Pillage { unit: raider }).unwrap();
     assert!(game.map.tiles[&aerodrome].pillaged);
     let raider_party = game.wars[&pair(0, 1)]

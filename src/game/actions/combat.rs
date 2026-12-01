@@ -1176,14 +1176,19 @@ impl Game {
             return None;
         }
         // Firaxis GlobalParameters.xml: PILLAGE_MOVEMENT_COST (3) and
-        // PILLAGE_ADVANCED_MOVEMENT_COST (1, with Depredation). The full cost
-        // is required before the action, not just charged afterward. T9's
-        // Crossbowman at 2 and Rocket Artillery at 2.5 were both refused.
+        // PILLAGE_ADVANCED_MOVEMENT_COST (1, with Depredation). The native
+        // host requires the full cost before the action. T9's Crossbowman
+        // at 2 and Rocket Artillery at 2.5 were both refused.
         let cost: f64 = if self.promotion_effect(unit, crate::name!("pillage_cost")) > 0.0 {
             1.0
         } else {
             3.0
         };
+        if unit.owner != crate::game::MIRRORED_SEAT || self.host_observed.is_empty() {
+            // Preserve the standalone game's clamp. This compatibility
+            // correction is for proposals to the observed native host.
+            return Some(cost.min(unit.moves_left));
+        }
         if unit.moves_left >= cost {
             return Some(cost);
         }
