@@ -50,11 +50,11 @@ KNOWN_GLOBALS = {
     "Automation", "CityCommandTypes", "CityManager", "CityOperationTypes",
     "Controls", "DB", "DiplomacyManager", "Events", "ExposedMembers", "Game",
     "GameConfiguration", "GameEffects", "GameInfo", "GameplayEvents", "Input",
-    "Locale", "LuaEvents", "Map", "MapConfiguration", "ModUserData",
+    "Locale", "LuaEvents", "Map", "MapConfiguration", "MapLayers", "ModUserData",
     "NotificationManager", "PlayerConfigurations", "PlayerManager", "Players",
     "PlayersVisibility",
     "RevealedState", "UI", "UILens", "UnitCommandTypes", "UnitManager",
-    "UnitOperationTypes", "YieldTypes",
+    "UnitOperationTypes", "Units", "YieldTypes",
     # Context-scoped engine globals, present in every UI script.
     "ContextPtr", "Controls", "include", "Keys", "KeyEvents", "Mouse",
     # This mod's own install-time config global.

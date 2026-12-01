@@ -400,6 +400,65 @@ fn an_attack_requires_its_own_targeted_combat_record() {
 }
 
 #[test]
+fn a_native_reserve_release_is_neither_a_hit_nor_a_host_refusal() {
+    let mut before = frame(46);
+    before.units = vec![unit(1_245_192, "UNIT_WARRIOR", 20, 17)];
+    let mut enemy = unit(786_433, "UNIT_SWORDSMAN", 20, 18);
+    enemy.player = 3;
+    before.hostiles = vec![enemy];
+    let mut after = frame(47);
+    after.units = before.units.clone();
+    let strike = order("unit", Some(1_245_192), Some("ATTACK"), Some((20, 18)));
+    let release = event(
+        r#"{"kind":"strike_reserve_released","turn":46,"frame":0,"unit":1245192,"verb":"ATTACK","x":20,"y":18,"target":786433}"#,
+    );
+    assert_eq!(
+        check(&strike, &before, &after, std::slice::from_ref(&release)),
+        Verdict::Unverifiable
+    );
+    let mut other_plot = release.clone();
+    other_plot["x"] = 21.into();
+    assert_eq!(
+        check(&strike, &before, &after, &[other_plot]),
+        failed("attacker_unproven")
+    );
+    let mut old_turn = release.clone();
+    old_turn["turn"] = 45.into();
+    assert_eq!(
+        check(&strike, &before, &after, &[old_turn]),
+        failed("attacker_unproven")
+    );
+    let other_verb = order(
+        "unit",
+        Some(1_245_192),
+        Some("RANGE_ATTACK"),
+        Some((20, 18)),
+    );
+    assert_eq!(
+        check(&other_verb, &before, &after, std::slice::from_ref(&release)),
+        failed("attacker_unproven")
+    );
+    let later_request =
+        event(r#"{"kind":"strike","turn":46,"unit":1245192,"verb":"ATTACK","x":20,"y":18}"#);
+    assert_eq!(
+        check(&strike, &before, &after, &[release.clone(), later_request]),
+        failed("attacker_unproven")
+    );
+    let native_refusal = event(r#"{"kind":"war_refused","turn":46,"unit":1245192,"x":20,"y":18}"#);
+    assert_eq!(
+        check(&strike, &before, &after, &[release.clone(), native_refusal]),
+        failed("would_declare_war")
+    );
+    let combat = event(
+        r#"{"kind":"combat","turn":46,"attacker":{"id":1245192,"player":0},"defender":{"id":786433,"x":20,"y":18}}"#,
+    );
+    assert_eq!(
+        check(&strike, &before, &after, &[release, combat]),
+        Verdict::Verified
+    );
+}
+
+#[test]
 fn production_and_purchases_are_read_off_the_city() {
     let mut before = frame(10);
     before.cities = vec![city(65_536, 20, 20, Some("UNIT_WARRIOR"))];
