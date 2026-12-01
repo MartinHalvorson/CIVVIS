@@ -2365,7 +2365,7 @@ def deal_session_quarantine(text: str) -> str:
 #: `VictoryUpdates` query enables exactly the `Victories` rows with
 #: `EnabledByDefault = 1` when the ruleset is chosen, so `install.py` renders
 #: one `EnabledByDefault = 0` update per named type. Unset or empty = every
-#: victory as shipped.
+#: victory as shipped. The seat then reads the actual switches from Civ VI.
 VICTORIES_OFF_POLICY_KEY = "CIVVIS_VICTORIES_OFF"
 VICTORY_TYPES = ("VICTORY_TECHNOLOGY", "VICTORY_CULTURE", "VICTORY_RELIGIOUS",
                  "VICTORY_DIPLOMATIC", "VICTORY_CONQUEST", "VICTORY_SCORE")
@@ -2386,6 +2386,45 @@ def parse_victories_off(value: str | None) -> list[str]:
 def victories_off_policy(path: Path | None = None) -> list[str]:
     """The policy's victory types to switch off; [] when unset."""
     return parse_victories_off(read_policy_value(VICTORIES_OFF_POLICY_KEY, path))
+
+
+def victory_switch_drift(event: dict, args: argparse.Namespace) -> list[str]:
+    """Reject an unverifiable custom victory policy as well as a wrong one.
+
+    The agent reports `Game.IsVictoryEnabled` (as used by Firaxis's
+    WorldRankings.lua). Gathering Storm ships all six switches on, so a
+    custom list there also promises that the remaining switches stay on.
+    Other rulesets need not offer all six. With no custom list, keep the
+    default lane compatible with older mods and saved games.
+    """
+    disabled = set(getattr(args, "victories_off", None) or [])
+    if not disabled:
+        return []
+    switches = event.get("victories")
+    if not isinstance(switches, dict):
+        return ["victories not reported"]
+    drift = []
+    for victory in VICTORY_TYPES:
+        if victory not in disabled and args.ruleset != "RULESET_EXPANSION_2":
+            continue
+        want = victory not in disabled
+        have = switches.get(victory.removeprefix("VICTORY_").lower())
+        if have is not want:
+            drift.append(f"{victory}: asked {want}, read {have!r}")
+    return drift
+
+
+def record_victory_switches(event: dict, args: argparse.Namespace) -> list[str]:
+    drift = victory_switch_drift(event, args)
+    if drift:
+        print("[agent] victory switch drift: " + "; ".join(drift),
+              file=sys.stderr, flush=True)
+    elif getattr(args, "victories_off", None):
+        print("[agent] victory switches verified in game: "
+              + ", ".join(f"{name}={value}" for name, value
+                          in sorted(event["victories"].items())),
+              flush=True)
+    return drift
 
 
 def build_config(args: argparse.Namespace) -> dict:
@@ -7007,8 +7046,8 @@ def play(args: argparse.Namespace) -> int:
     # host policy file names a share; `_play` reads both from `args`.
     args.victories_off = victories_off_policy()
     if args.victories_off:
-        print(f"[policy] victory types switched off at setup: {', '.join(args.victories_off)} "
-              "(operator 2026-11-19: tilt towards science and culture wins)", flush=True)
+        print(f"[policy] victory types requested off: {', '.join(args.victories_off)}",
+              flush=True)
     science_behind = science_behind_policy()
     science_behind_from = science_behind_from_turn_policy()
     args.restart_science_behind_techs = science_behind
@@ -7123,6 +7162,9 @@ def _attach_running_game(args: argparse.Namespace) -> int:
         print("the installed control mod does not match the live saved game",
               file=sys.stderr)
         return 3
+    # Attaching cannot change this board. Verify the policy recorded by the
+    # mod that started it, not a host policy edited for the next game.
+    args.victories_off = config["VictoriesOff"] = installed.get("VictoriesOff") or []
 
     binary = Path(args.civvis_bin).expanduser() if args.civvis_bin else (
         REPO_ROOT / "target" / "release" / "civvis_orders"
@@ -7189,6 +7231,7 @@ def _attach_running_game(args: argparse.Namespace) -> int:
             state["seat"] = event
             configured, modes_match, ruleset_match = seat_matches_requested(event, args)
             state["configured"] = configured
+            state["victory_switch_drift"] = record_victory_switches(event, args)
             timing_drift = order_queue_timing_drift(event, args)
             if timing_drift:
                 print("[agent] queue timing override unverified: " + "; ".join(timing_drift),
@@ -7471,6 +7514,7 @@ def seat_matches_requested(
         and event.get("speed") == args.speed
         and event.get("map") == args.map
         and not setup_drift(event, args)
+        and not victory_switch_drift(event, args)
         and not order_queue_timing_drift(event, args)
         and (args.leader is None or event.get("leader") == args.leader)
         and modes_match
@@ -7565,6 +7609,8 @@ def summary_reason(state: dict, reason: str) -> str:
         return "wrong_ruleset"
     if state.get("mode_mismatch"):
         return "wrong_game_modes"
+    if state.get("victory_switch_drift"):
+        return "wrong_game_victories"
     if state.get("seat") and not state.get("configured"):
         return "wrong_game_configuration"
     # The harness's own decision to stop is an ending too, and it must be
@@ -7594,7 +7640,7 @@ def attached_summary(args: argparse.Namespace, config: dict, state: dict,
         "seed_probe": getattr(args, "seed_probe", False),
         "seed_request": config.get("MapSeed"),
         "max_turns": config["MaxTurns"],
-        "reason": reason,
+        "reason": summary_reason(state, reason),
         "configured": bool(state.get("configured")),
         "modes": state.get("modes"),
         "modes_requested": sorted(getattr(args, "game_mode", []) or []),
@@ -7603,6 +7649,7 @@ def attached_summary(args: argparse.Namespace, config: dict, state: dict,
         "last_turn": state.get("turn"),
         "last_score": state.get("score"),
         "seat": state.get("seat"),
+        "victories_off": config.get("VictoriesOff") or [],
         "outcome": outcome,
         "operator_retire": (state.get("operator_retired")
                              or state.get("operator_retire_event")),
@@ -8269,6 +8316,7 @@ def _play(args: argparse.Namespace) -> int:
             # is `summary_reason` that decides what counts as a refusal.
             state["ruleset_match"] = ruleset_match
             state["configured"] = configured
+            state["victory_switch_drift"] = record_victory_switches(event, args)
             timing_drift = order_queue_timing_drift(event, args)
             if timing_drift:
                 print("[agent] queue timing override unverified: " + "; ".join(timing_drift),
@@ -9163,6 +9211,7 @@ def _play(args: argparse.Namespace) -> int:
         # run with the wrong modes is: it never played the game being measured.
         # An UNREADABLE ruleset is neither -- see `summary_reason`.
         "reason": summary_reason(state, reason),
+        "victories_off": config["VictoriesOff"],
         # Historical rows can carry a former score-cutoff verdict. New
         # verification runs never set this: a score gap is telemetry, not an
         # automatic retirement reason.

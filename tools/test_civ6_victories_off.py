@@ -102,5 +102,56 @@ class VictoriesOff(unittest.TestCase):
             installed_xml(dict(config(), VictoriesOff=['VICTORY_X"/><Bad']))
 
 
+class VictoryReadback(unittest.TestCase):
+    def setUp(self):
+        self.args = SimpleNamespace(
+            difficulty="DIFFICULTY_DEITY", map_size="MAPSIZE_DUEL",
+            speed="GAMESPEED_ONLINE", map="Pangaea.lua",
+            leader="LEADER_SIMON_BOLIVAR", game_mode=[], ruleset="RULESET_EXPANSION_2",
+            victories_off=["VICTORY_TECHNOLOGY", "VICTORY_CULTURE",
+                           "VICTORY_RELIGIOUS", "VICTORY_DIPLOMATIC"],
+        )
+        self.seat = {
+            "kind": "seat", "difficulty": self.args.difficulty, "size": self.args.map_size,
+            "speed": self.args.speed, "map": self.args.map, "leader": self.args.leader,
+            "modes": [], "ruleset": self.args.ruleset, "players": 2, "city_states": 3,
+            "victories": {"conquest": True, "score": True, "technology": False,
+                          "culture": False, "religious": False, "diplomatic": False},
+        }
+
+    def test_deity_duel_checks_both_enabled_and_disabled_victories(self):
+        self.assertEqual(civ6_play.seat_matches_requested(self.seat, self.args),
+                         (True, True, True))
+        for name, value in self.seat["victories"].items():
+            with self.subTest(victory=name):
+                seat = dict(self.seat, victories=dict(self.seat["victories"], **{name: not value}))
+                self.assertEqual(civ6_play.seat_matches_requested(seat, self.args),
+                                 (False, True, True))
+                drift = civ6_play.victory_switch_drift(seat, self.args)
+                self.assertEqual(len(drift), 1)
+                self.assertIn(name.upper(), drift[0])
+                self.assertEqual(civ6_play.summary_reason(
+                    {"seat": seat, "configured": False, "victory_switch_drift": drift}, "stopped"),
+                    "wrong_game_victories")
+
+    def test_missing_or_non_boolean_readback_cannot_verify_a_custom_policy(self):
+        missing = dict(self.seat)
+        del missing["victories"]
+        self.assertFalse(civ6_play.seat_matches_requested(missing, self.args)[0])
+        for value in (None, 0, "false"):
+            with self.subTest(value=value):
+                switches = dict(self.seat["victories"], culture=value)
+                self.assertFalse(civ6_play.seat_matches_requested(
+                    dict(self.seat, victories=switches), self.args)[0])
+        self.args.victories_off = []
+        self.assertTrue(civ6_play.seat_matches_requested(missing, self.args)[0])
+
+    def test_earlier_ruleset_need_not_offer_unrequested_victories(self):
+        self.args.ruleset = "RULESET_STANDARD"
+        self.args.victories_off = ["VICTORY_CULTURE"]
+        seat = dict(self.seat, ruleset=self.args.ruleset, victories={"culture": False})
+        self.assertEqual(civ6_play.seat_matches_requested(seat, self.args), (True, True, True))
+
+
 if __name__ == "__main__":
     unittest.main()

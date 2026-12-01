@@ -656,7 +656,9 @@ class _Harness:
         self.saved = {name: getattr(climb, name) for name in
                       ("LEDGER", "BLOCKED_BACKOFF_S", "teardown", "busy",
                        "wake_steam", "outcome_of", "code_state", "RUN_ROOT",
-                       "check_attempt_decider", "CRASH_REPORTS", "CRASH_REPORT_WAIT_S")}
+                       "check_attempt_decider", "CRASH_REPORTS", "CRASH_REPORT_WAIT_S",
+                       "start_ladder_backfill")}
+        climb.start_ladder_backfill = mock.Mock()
         climb.LEDGER = self.ledger
         climb.RUN_ROOT = self.runs
         # Never this seat's own DiagnosticReports: a real Civ crash on the
@@ -1145,6 +1147,18 @@ class TheHarnessOwnsItsOwnSeatState(_Harness, unittest.TestCase):
 
 
 class ClimbBudgetTests(_Harness, unittest.TestCase):
+    def test_backfill_starts_before_preflight_and_retries_between_attempts(self):
+        sequence = mock.Mock()
+        sequence.backfill.return_value = mock.sentinel.worker
+        sequence.preflight.return_value = "preflight clear"
+        with mock.patch.object(climb, "start_ladder_backfill", sequence.backfill), \
+             mock.patch.object(climb, "run", sequence.preflight):
+            self.climb_with([{"last_turn": 110}, {"last_turn": 140}], attempts=2)
+        self.assertEqual(sequence.mock_calls[0], mock.call.backfill(self.logs))
+        self.assertEqual(sequence.mock_calls[1][0], "preflight")
+        calls = sequence.backfill.call_args_list
+        self.assertEqual(calls, [mock.call(self.logs), mock.call(self.logs, mock.sentinel.worker)])
+
     # ---- the regression itself -------------------------------------------------
 
     def test_dead_steam_spends_no_attempts(self):
@@ -2746,13 +2760,9 @@ class LadderBackfillTests(unittest.TestCase):
         patch = mock.patch.object(climb, "RUN_ROOT", self.runs)
         patch.start()
         self.addCleanup(patch.stop)
-        # An absent live ledger seeds from the committed snapshot by design;
-        # point that at a temp path so the fixture is the whole history here.
-        import civ6_ladder
-        snapshot = mock.patch.object(
-            civ6_ladder, "DATA", Path(self.tmp.name) / "civ6_ladder.json")
-        snapshot.start()
-        self.addCleanup(snapshot.stop)
+        self.logs = Path(self.tmp.name)
+        self.ledger = self.runs / "ladder.json"
+        self.ledger.write_text('{"attempts": [], "wins": {}}')
 
     def write_summary(self, tag: str, **extra) -> None:
         body = {"tag": tag, "finished_utc": "2026-08-16T06:49:58Z",
@@ -2764,27 +2774,43 @@ class LadderBackfillTests(unittest.TestCase):
         run_dir.mkdir()
         (run_dir / "summary.json").write_text(json.dumps(body))
 
-    def test_an_unrecorded_summary_is_recorded_before_the_next_attempt(self):
+    def test_an_unrecorded_summary_is_recorded_by_the_worker(self):
         self.write_summary("civvis-dropped")
-        climb.heal_the_ladder()
-        state = json.loads((self.runs / "ladder.json").read_text())
+        worker = climb.start_ladder_backfill(self.logs)
+        self.assertEqual(worker.wait(timeout=10), 0)
+        state = json.loads(self.ledger.read_text())
         self.assertEqual([a["tag"] for a in state["attempts"]],
                          ["civvis-dropped"])
 
     def test_a_dropped_win_still_claims_its_rung(self):
         self.write_summary("civvis-dropped-win", outcome={
             "kind": "victory", "won": True, "victory": 0})
-        climb.heal_the_ladder()
-        state = json.loads((self.runs / "ladder.json").read_text())
+        worker = climb.start_ladder_backfill(self.logs)
+        self.assertEqual(worker.wait(timeout=10), 0)
+        state = json.loads(self.ledger.read_text())
         self.assertEqual(state["wins"]["DIFFICULTY_SETTLER"]["tag"],
                          "civvis-dropped-win")
 
     def test_a_broken_ledger_never_costs_an_attempt(self):
         # The record is worth less than the game: a backfill that cannot run
         # must report and return, not raise into the loop.
-        (self.runs / "ladder.json").write_text("{ this is not json")
+        self.ledger.write_text("{ this is not json")
         self.write_summary("civvis-1")
-        climb.heal_the_ladder()  # must not raise
+        worker = climb.start_ladder_backfill(self.logs)
+        self.assertNotEqual(worker.wait(timeout=10), 0)
+        self.assertIn("JSONDecodeError", (self.logs / "ladder-backfill.log").read_text())
+
+    def test_an_in_flight_backfill_does_not_hold_or_duplicate_startup(self):
+        worker = mock.Mock()
+        worker.poll.return_value = None
+        with mock.patch.object(climb.subprocess, "Popen") as popen:
+            self.assertIs(climb.start_ladder_backfill(self.logs, worker), worker)
+        worker.wait.assert_not_called()
+        popen.assert_not_called()
+
+    def test_failed_spawn_is_best_effort(self):
+        with mock.patch.object(climb.subprocess, "Popen", side_effect=OSError("no fork")):
+            self.assertIsNone(climb.start_ladder_backfill(self.logs))
 
 
 class BatchRefreshSecondsTests(unittest.TestCase):
