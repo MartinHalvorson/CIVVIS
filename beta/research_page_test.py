@@ -1567,12 +1567,12 @@ class Page(unittest.TestCase):
         # that day it moved to a page of its own (operator: "add another
         # page: Civ Analytics. First can be the civ records (pulled from win
         # analytics), then early build order"), and on 2026-11-24 to its top
-        # ("top chart is build order"): the first block of Civ Analytics'
-        # record, the cities and the faith after it.
+        # ("top chart is build order"). Capital settlement now comes
+        # first, followed by the build tree, then the cities and faith.
         PAGE = CIVS
         record = PAGE.index('<div class="civ-record" id="civ-record" hidden>')
         side = PAGE.index('<section class="res-block civ-builds" id="res-side-builds" aria-labelledby="res-title-builds" hidden>')
-        self.assertEqual(re.findall(r'<section [^>]*id="([a-z-]+)"', PAGE[record:side]), [])
+        self.assertEqual(re.findall(r'<section [^>]*id="([a-z-]+)"', PAGE[record:side]), ["civ-capital-settlement"])
         block = PAGE[side : PAGE.index("</section>", side)]
         after = PAGE[side + len(block) + len("</section>") :]
         self.assertEqual(re.search(r'<section [^>]*id="([a-z-]+)"', after)[1], "civ-filtered")
