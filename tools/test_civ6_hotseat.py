@@ -214,6 +214,30 @@ class HotseatInstallTest(unittest.TestCase):
         frontend = (out / "CivvisControlConfig.xml").read_text()
         self.assertIn("<DefaultValue>DIFFICULTY_KING</DefaultValue>", frontend)
 
+    def test_quick_deals_wraps_only_person_facing_hotseat_trade_contexts(self) -> None:
+        config = hotseat.hotseat_config(game_args(), Path("/tmp/r"), Path("/tmp/r/o.sqlite"))
+        out = self.install(config)
+        tree = ET.parse(out / "CivvisControl.modinfo")
+        self.assertIn(install.QUICK_DEALS_MOD_ID, {m.get("id") for m in tree.findall("References/Mod")})
+        wrapper = f"{install.QUICK_DEALS_COMPAT}.lua"
+        terms = f"{install.QUICK_DEALS_TERMS}.lua"
+        self.assertEqual(
+            {f.text for f in tree.findall("InGameActions/ImportFiles[@id='CivvisQuickDealsFiles']/File")},
+            {wrapper, terms},
+        )
+        self.assertEqual(
+            {p.findtext("LuaContext") for p in tree.findall("InGameActions/ReplaceUIScript/Properties")
+             if p.findtext("LuaReplace") == wrapper},
+            set(install.QUICK_DEALS_CONTEXTS),
+        )
+        self.assertIn('RunTag = "hotseat-test",', (out / wrapper).read_text())
+        self.assertTrue((out / terms).is_file())
+
+        unattended = self.install({**config, "HotseatHumanSeats": []})
+        self.assertFalse((unattended / wrapper).exists())
+        self.assertFalse((unattended / terms).exists())
+        self.assertNotIn(install.QUICK_DEALS_MOD_ID, (unattended / "CivvisControl.modinfo").read_text())
+
     def test_the_stub_seat_plays_the_fallback_ladder(self) -> None:
         config = hotseat.hotseat_config(game_args(auto_human="stub"), Path("/tmp/r"),
                                         Path("/tmp/r/o.sqlite"))
