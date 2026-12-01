@@ -118,7 +118,8 @@ fn native_frontage_needs_two_visible_units_hostile_intent_and_an_exposed_city() 
     let (g, home, defender) = native_frontage();
     let cid = g.player_city_ids(0)[0];
     let threat = g.player_unit_ids(1)[0];
-    let cases: [(&str, fn(&mut Game)); 3] = [
+    type Scenario = (&'static str, fn(&mut Game));
+    let cases: [Scenario; 3] = [
         ("missing attitude", |g| {
             g.players[1].observed_diplomatic_state.clear();
         }),
