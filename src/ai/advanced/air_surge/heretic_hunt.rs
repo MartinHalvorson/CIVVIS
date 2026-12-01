@@ -43,7 +43,15 @@ impl AdvancedAi {
         reserved: &BTreeSet<u32>,
     ) -> BTreeSet<u32> {
         let mut hunters = BTreeSet::new();
-        if !self.air_surge_2 || self.active_victory_target(g) != Some(VictoryTarget::Domination) {
+        // This dedicated hunt answers a religious win, not every possible
+        // spread. In the Deity Duel 034551Z, with Religious Victory off,
+        // it diverted a Bombard at t148 and an Artillery at t156 even though
+        // the only rival capital was still standing. The ordinary local
+        // condemnation pass is independent and still applies.
+        if !self.air_surge_2
+            || !g.victory_conditions.religious
+            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
+        {
             return hunters;
         }
         let homes: Vec<Pos> = g
