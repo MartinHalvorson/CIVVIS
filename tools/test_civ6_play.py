@@ -1204,18 +1204,34 @@ class Civ6PlayTest(unittest.TestCase):
         }]
         with patch.object(civ6_play, "desktop_size", return_value=(1728, 1117)), \
              patch.object(civ6_play.macos_ocr, "recognize", return_value=observations), \
-             patch.object(civ6_play, "_leader_ocr", return_value=[]), \
+             patch.object(civ6_play, "_leader_ocr", return_value=[]) as crop, \
              patch.object(civ6_play, "_leader_intro_button_ocr", return_value=button):
             self.assertTrue(
                 civ6_play._leader_intro_visible(
                     Path("leader-intro.png"), bounds, "LEADER_TRAJAN"
                 )
             )
+            crop.assert_not_called()
             self.assertFalse(
                 civ6_play._leader_intro_visible(
                     Path("leader-intro.png"), bounds, "LEADER_JADWIGA"
                 )
             )
+            crop.assert_called_once()
+
+    def test_leader_intro_keeps_the_crop_fallback_if_the_desktop_misses_the_name(self) -> None:
+        bounds = (864, 33, 864, 542)
+        name = [{"text": "TRAJAN", "x": 0.686, "y": 0.193,
+                 "width": 0.023, "height": 0.009}]
+        button = [{"text": "BEGIN GAME", "x": 0.70, "y": 0.41,
+                   "width": 0.08, "height": 0.02}]
+        shot = Path("leader-intro.png")
+        with patch.object(civ6_play, "desktop_size", return_value=(1728, 1117)), \
+             patch.object(civ6_play.macos_ocr, "recognize", return_value=[]), \
+             patch.object(civ6_play, "_leader_ocr", return_value=name) as crop, \
+             patch.object(civ6_play, "_leader_intro_button_ocr", return_value=button):
+            self.assertTrue(civ6_play._leader_intro_visible(shot, bounds, "LEADER_TRAJAN"))
+            crop.assert_called_once_with(shot, bounds, top=0.08, bottom=0.45)
 
     def test_leader_intro_rejects_the_create_game_start_button(self) -> None:
         bounds = (864, 33, 864, 542)
@@ -1228,14 +1244,16 @@ class Civ6PlayTest(unittest.TestCase):
             "width": 0.03, "height": 0.01,
         }]
         with patch.object(civ6_play, "desktop_size", return_value=(1728, 1117)), \
-             patch.object(civ6_play.macos_ocr, "recognize", return_value=observations), \
-             patch.object(civ6_play, "_leader_ocr", return_value=[]), \
+             patch.object(civ6_play.macos_ocr, "recognize", return_value=observations) as desktop, \
+             patch.object(civ6_play, "_leader_ocr", return_value=[]) as crop, \
              patch.object(civ6_play, "_leader_intro_button_ocr", return_value=button):
             self.assertFalse(
                 civ6_play._leader_intro_visible(
                     Path("create-game.png"), bounds, "LEADER_TRAJAN"
                 )
             )
+            desktop.assert_not_called()
+            crop.assert_not_called()
 
     def test_leader_intro_click_uses_only_the_verified_card(self) -> None:
         bounds = (864, 33, 864, 542)
@@ -6211,10 +6229,13 @@ class RandomLeaderTests(unittest.TestCase):
         bounds = (864, 33, 864, 542)
         button = [{"text": button_text, "x": 0.70, "y": 0.41, "width": 0.08, "height": 0.02}]
         with patch.object(civ6_play, "desktop_size", return_value=(1728, 1117)), \
-             patch.object(civ6_play.macos_ocr, "recognize", return_value=[]), \
-             patch.object(civ6_play, "_leader_ocr", return_value=[]), \
+             patch.object(civ6_play.macos_ocr, "recognize", return_value=[]) as desktop, \
+             patch.object(civ6_play, "_leader_ocr", return_value=[]) as crop, \
              patch.object(civ6_play, "_leader_intro_button_ocr", return_value=button):
-            return civ6_play._leader_intro_visible(Path("leader-intro.png"), bounds, None)
+            visible = civ6_play._leader_intro_visible(Path("leader-intro.png"), bounds, None)
+            desktop.assert_not_called()
+            crop.assert_not_called()
+            return visible
 
     def test_a_random_leader_card_is_proved_by_its_begin_game_control(self) -> None:
         self.assertTrue(self._intro("BEGIN GAME"))

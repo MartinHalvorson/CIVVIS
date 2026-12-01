@@ -4352,47 +4352,40 @@ def _leader_intro_visible(path: Path, bounds: tuple[int, int, int, int],
     screen = desktop_size()
     if screen is None:
         return False
-    wanted = _normalized_label(leader_display_name(leader)) if leader else None
     screen_w, screen_h = screen
     x, y, w, h = bounds
+
+    def label_in_band(observations, label, min_x, max_x, min_y, max_y):
+        for observation in observations:
+            if _normalized_label(str(observation.get("text", ""))) != label:
+                continue
+            point = _observation_point(observation)
+            if point is None:
+                continue
+            rx, ry = (point[0] * screen_w - x) / w, (point[1] * screen_h - y) / h
+            if min_x <= rx <= max_x and min_y <= ry <= max_y:
+                return True
+        return False
+
     try:
-        observations = macos_ocr.recognize(path)
-        observations.extend(_leader_ocr(path, bounds, top=0.08, bottom=0.45))
-        button_observations = _leader_intro_button_ocr(path, bounds)
-    except (OSError, ValueError, macos_ocr.OCRUnavailable):
-        # `OCRUnavailable` included: a missing or zero-dimensioned shot is an
-        # unreadable poll, not a reason to end the attempt.
-        return False
-    begin_game = False
-    for observation in button_observations:
-        if _normalized_label(str(observation.get("text", ""))) != "begingame":
-            continue
-        point = _observation_point(observation)
-        if point is None:
-            continue
-        px, py = point[0] * screen_w, point[1] * screen_h
-        rx, ry = (px - x) / w, (py - y) / h
-        if 0.30 <= rx <= 0.70 and 0.65 <= ry <= 0.90:
-            begin_game = True
-            break
-    if not begin_game:
-        return False
-    if wanted is None:
-        # RANDOM_LEADER: there is no name to read. The intro's own BEGIN GAME
-        # control in the lower card band is the page discriminator (the Create
-        # Game page's Start Game is rejected above), so it alone proves the card.
-        return True
-    for observation in observations:
-        if _normalized_label(str(observation.get("text", ""))) != wanted:
-            continue
-        point = _observation_point(observation)
-        if point is None:
-            continue
-        px, py = point[0] * screen_w, point[1] * screen_h
-        rx, ry = (px - x) / w, (py - y) / h
-        if 0.20 <= rx <= 0.80 and 0.05 <= ry <= 0.45:
+        # In a direct transition nearly every poll sees loading art, not a
+        # card. Do not OCR the full desktop and the leader-name crop when the
+        # positive, position-checked button proof is missing.
+        if not label_in_band(_leader_intro_button_ocr(path, bounds),
+                             "begingame", 0.30, 0.70, 0.65, 0.90):
+            return False
+        if not leader:
+            # RANDOM_LEADER has no requested name. Begin Game is sufficient.
             return True
-    return False
+        wanted = _normalized_label(leader_display_name(leader))
+        return (
+            label_in_band(macos_ocr.recognize(path), wanted, 0.20, 0.80, 0.05, 0.45)
+            or label_in_band(_leader_ocr(path, bounds, top=0.08, bottom=0.45),
+                             wanted, 0.20, 0.80, 0.05, 0.45)
+        )
+    except (OSError, ValueError, macos_ocr.OCRUnavailable):
+        # An unreadable poll is not a reason to end the attempt.
+        return False
 
 
 def _leader_intro_button_ocr(path: Path,
