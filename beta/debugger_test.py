@@ -93,6 +93,8 @@ window.CIVVIS_PAGE_MODE = ({debugger: "play", "doctor-strange": "strange", "edge
   location.pathname.replace(/\/(?:index\.html)?$/, "").split("/").pop()] || new URLSearchParams(location.search).get("mode");
 let state = null, sel = null, selCity = null;
 let SPEC = false, autoplaying = false, turnAdvancePending = false;
+let toyScreenOpen = false;
+function screenHoldsKeyboard() { return toyScreenOpen; }
 const AUTOPLAY_BATCH_TIMEOUT_MS = 60000;
 // The roster the viewer reads the Civ AIs' names from, and where it keeps its choice.
 const RULES = {strategies: [{name: "jack", username: "Jack", elo: 1211}, {name: "stock", username: "Stock", elo: 1000}]};
@@ -4907,6 +4909,11 @@ def check_edge_of_tomorrow(bar: Bar, address: str) -> None:
     assert bar.ev("[TOMORROW, STRANGE, SOLO_UI, document.documentElement.classList.contains('tomorrow')]") == \
         [True, False, True, True]
 
+    def key(letter: str, target: str = "body", **options: bool) -> bool:
+        """Whether the page took the key, as opposed to leaving it to the focused control."""
+        event = json.dumps({"key": letter, "bubbles": True, "cancelable": True, **options})
+        return bar.ev(f"!document.querySelector({json.dumps(target)}).dispatchEvent(new KeyboardEvent('keydown', {event}))")
+
     def play(turns: int) -> int:
         """Turns played, whoever played them: the seat's turn opens again each time."""
         return bar.ev("(async () => { for (let n = 0; n < %d; n++) render(await fetchJSON('/debug', {method: 'POST',"
@@ -4925,6 +4932,7 @@ def check_edge_of_tomorrow(bar: Bar, address: str) -> None:
         })()""")
 
     # A game of forty turns in which Greece declares war on the seat on turn 4.
+    assert not key("k")
     bar.ev("engine.limit = 40, engine.raids = [4], render(engineState()), true")
     bar.until("document.getElementById('tomorrowbar') && !document.getElementById('tomorrowbar').hidden",
               "the bar of Edge of Tomorrow is there")
@@ -5101,6 +5109,19 @@ def check_edge_of_tomorrow(bar: Bar, address: str) -> None:
     assert seen["here"] == {"off": True, "says": "Checkpoint here"}, seen
     assert seen["ends"] == [] and seen["mem"] == [], seen
     assert "Jump back returns the world to turn 1" in seen["said"], seen
+    assert not key("j") and not key("l")
+
+    # K presses the relocated Auto-play control, including when it is Stop.
+    # The toy does not run Auto-play itself, but records the button's effect.
+    bar.ev("document.getElementById('autoplaybtn').onclick = () => { autoplaying = !autoplaying; }, true")
+    assert key("k") and bar.ev("autoplaying")
+    assert not key("k", repeat=True) and bar.ev("autoplaying")
+    assert not key("k", metaKey=True) and bar.ev("autoplaying")
+    assert not key("k", "#autoplayturns") and bar.ev("autoplaying")
+    bar.ev("toyScreenOpen = true")
+    assert not key("k") and bar.ev("autoplaying")
+    bar.ev("toyScreenOpen = false")
+    assert key("k") and not bar.ev("autoplaying")
 
     # Five turns on. The line is the whole game, turn 1 to turn 40: the open
     # turn stands 5 of its 39 turns along, with this loop's turns drawn up to
@@ -5123,7 +5144,7 @@ def check_edge_of_tomorrow(bar: Bar, address: str) -> None:
     bar.forget()
     bar.ev("""painted.length = 0, rivalsWorld = 7, boostsWorld = 7, momentQueue.push('a banner'), momentsShowing = 1,
       document.getElementById('moments').innerHTML = '<button class="moment">A new age</button>', true""")
-    bar.click("#tmr-jump")
+    assert key("j")
     bar.until("state.turn === 1 && tomorrow.loop === 2 && tomorrowIdle()", "the world is back on the turn woken on, in loop 2")
     assert bar.sent() == [{"op": "jump", "turn": 1}], bar.sent()
     assert bar.ev("[painted.includes('advanceToNextActionUnit'), rivalsWorld, boostsWorld, momentQueue.length, momentsShowing,"
@@ -5146,7 +5167,7 @@ def check_edge_of_tomorrow(bar: Bar, address: str) -> None:
     # of the engine's under the page's one name, and a jump back wakes there.
     assert play(1) == 3
     bar.forget()
-    bar.click("#tmr-wake")
+    assert key("l")
     bar.until("tomorrow.wake.turn === 3 && tomorrowIdle()", "the wake point is moved to the open turn")
     assert bar.sent() == [{"op": "save_point", "name": "Edge of Tomorrow"}], bar.sent()
     kept = bar.ev("tomorrow.wake")
@@ -5251,7 +5272,7 @@ def check_edge_of_tomorrow(bar: Bar, address: str) -> None:
     bar.ev(f"engine.saves = {held}, tomorrow.wake = {json.dumps(kept)}, render(engineState()), true")
     assert rail()["here"] == {"off": False, "says": "Clear checkpoint"}
     bar.forget()
-    bar.click("#tmr-wake")
+    assert key("l")
     bar.until("tomorrow.wake.save === null && tomorrowIdle()", "the wake point is back on the first turn")
     assert bar.sent() == [{"op": "drop_save", "id": kept["save"]}], bar.sent()
     assert bar.ev("tomorrow.wake") == {"turn": 1, "save": None, "acted": 0}
