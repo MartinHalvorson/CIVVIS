@@ -33,7 +33,7 @@ fn board() -> (Game, AdvancedAi, StrategicPlan, [u32; 4], [Item; 2]) {
         tile.resource = None;
     }
     let ids = [(5, 5), (15, 5), (25, 5), (15, 14)].map(|p| g.found_city_for(0, p, None));
-    g.found_city_for(1, (34, 17), None);
+    g.found_city_for(1, (27, 17), None);
     g.players[0].civ = "Gran Colombia".into();
     g.players[0].techs.insert(crate::name!("pottery"));
     g.players[0].techs.insert(crate::name!("writing"));
