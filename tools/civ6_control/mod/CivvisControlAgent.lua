@@ -13418,13 +13418,16 @@ end;
 CivvisTrade.favorMarketAsk = function(market, other, commit)
 	local trade, pid, turn = CivvisTrade, market.pid, market.turn;
 	local rival, diplomacy = Players[other], Players[pid]:GetDiplomacy();
+	local retry = cfg.TradeRetryTurns or 3;
+	local probeAsked = trade.favorProbeAsked or {};
 	if rival == nil or not rival:IsMajor() or not rival:IsAlive()
 			or rival:IsHuman() or not diplomacy:HasMet(other) or diplomacy:IsAtWarWith(other)
 			or (cfg.Hotseat == true and trade.seatKind(other) ~= "ai")
 			or DealManager.HasPendingDeal(pid, other)
 			or DiplomacyManager.FindOpenSessionID(pid, other) ~= nil
 			or (trade.quarantinedUntil(other) or -1) >= turn
-			or (not commit and turn - (trade.asked[other] or -9999) < (cfg.TradeRetryTurns or 3)) then
+			or turn - (trade.asked[other] or -9999) < retry
+			or (not commit and turn - (probeAsked[other] or -9999) < retry) then
 		return false;
 	end
 	market.draft = other;
@@ -13445,7 +13448,14 @@ CivvisTrade.favorMarketAsk = function(market, other, commit)
 	if item:GetAmount() ~= amount or not item:IsValid() or not deal:IsValid() then return false; end
 	trade.pending[other] = { market = market, turn = turn, direction = market.kind,
 		amount = amount, commit = commit };
-	trade.asked[other] = turn;
+	if commit then
+		trade.asked[other] = turn;
+	else
+		-- A price check is not an ordinary trade attempt. It must not
+		-- put every queried rival on cooldown for luxury or resource deals.
+		trade.favorProbeAsked = probeAsked;
+		probeAsked[other] = turn;
+	end
 	return trade.ask(pid, other, "EQUALIZE", market.kind, turn) == "session";
 end;
 

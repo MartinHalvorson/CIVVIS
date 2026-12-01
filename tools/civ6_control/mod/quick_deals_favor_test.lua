@@ -116,7 +116,8 @@ end
 local function start(kind, limit, others)
 	turn, now, cash = 70, 100, 500
 	open, asks, sends, outgoing, incoming, caps = nil, {}, {}, {}, nil, {}
-	trade.pending, trade.asked, trade.sessions, trade.favorMarket = {}, {}, {}, nil
+	trade.pending, trade.asked, trade.sessions = {}, {}, {}
+	trade.favorMarket, trade.favorProbeAsked = nil, nil
 	local ok, reason = CivvisApplyOrder(Players[0], 0,
 		{ kind = "favor_market", subject = 1, verb = kind .. ":FAVOR=20;" .. (others or "2"), x = limit }, turn)
 	assert(ok and reason == "favor_market_started")
@@ -151,6 +152,7 @@ reply(1, quote(false, 1, 20, 1, 0))
 ask(2, 20)
 reply(2, quote(false, 2, 20, 3, 30))
 assert(#sends == 2, "quotes never execute")
+assert(next(trade.asked) == nil, "price checks do not cool down the ordinary market")
 ask(2, 20)
 reply(2, quote(false, 2, 20, 3, 30))
 assert(#sends == 4 and sends[4][1] == "accepted" and sends[4][2] == 2)
