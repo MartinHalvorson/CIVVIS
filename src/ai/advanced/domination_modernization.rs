@@ -4,6 +4,10 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 
+const DUEL_EMERGENCY_UPGRADE_CITY_DAMAGE: i32 = 60;
+const DUEL_EMERGENCY_UPGRADE_CITY_RADIUS: i32 = 2;
+const DUEL_EMERGENCY_UPGRADE_MIN_RANGED_GAIN: f64 = 10.0;
+
 impl AdvancedAi {
     /// Bring an obsolete, otherwise available land combat unit back to upgrade
     /// ground before its ordinary campaign march takes it farther away. This
@@ -328,6 +332,138 @@ impl AdvancedAi {
             })
     }
 
+    /// A home city taking damage with its walls down is what the emergency
+    /// reserve is for. Spend it once on a host-legal local shooter upgrade
+    /// while keeping the existing upkeep margin and non-negative income.
+    /// The normal campaign pass still uses its ordinary reserve.
+    pub(super) fn fund_native_duel_emergency_ranged_upgrade(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        plan: &StrategicPlan,
+    ) -> bool {
+        let v = &g.victory_conditions;
+        if pid != crate::game::MIRRORED_SEAT
+            || self.native_duel_emergency_upgrade_turn == Some(g.turn)
+            || self.war_plan.is_some()
+            || g.host_observed.is_empty()
+            || g.game_speed != crate::setup::GameSpeed::Online
+            || !v.domination
+            || !v.score
+            || v.science
+            || v.culture
+            || v.diplomatic
+            || v.religious
+            || crate::mirror::modeled_major_player_count(g) != 2
+            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
+            || !plan.target_player.is_some_and(|enemy| {
+                g.players.get(enemy).is_some_and(|rival| {
+                    rival.alive && !rival.is_minor && !rival.is_barbarian && g.is_at_war(pid, enemy)
+                })
+            })
+        {
+            return false;
+        }
+        let emergencies: Vec<_> = g
+            .player_city_ids(pid)
+            .into_iter()
+            .filter(|&cid| {
+                let city = &g.cities[&cid];
+                let original_capital = city.is_capital && city.original_owner == pid;
+                (original_capital || plan.threatened_city == Some(cid))
+                    && g.observed_city_max_wall_hp.contains_key(&cid)
+                    && city.last_attacked == g.turn
+                    && city.wall_hp == 0
+                    && city.hp > 0
+                    && CITY_MAX_HP - city.hp >= DUEL_EMERGENCY_UPGRADE_CITY_DAMAGE
+            })
+            .collect();
+        if emergencies.is_empty() {
+            return false;
+        }
+        let upkeep = g.unit_gold_maintenance(pid);
+        let best = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .filter_map(|uid| {
+                let unit = &g.units[&uid];
+                let from = &g.rules.units[unit.kind];
+                if unit.hp < 60 || g.is_embarked(unit) || !Self::emergency_duel_ground_shooter(from)
+                {
+                    return None;
+                }
+                let (capital, distance, cid) = emergencies
+                    .iter()
+                    .filter_map(|&cid| {
+                        let city = &g.cities[&cid];
+                        let distance =
+                            g.wdist_capped(unit.pos, city.pos, DUEL_EMERGENCY_UPGRADE_CITY_RADIUS);
+                        (distance <= DUEL_EMERGENCY_UPGRADE_CITY_RADIUS).then_some((
+                            city.is_capital && city.original_owner == pid,
+                            distance,
+                            cid,
+                        ))
+                    })
+                    .min_by_key(|&(capital, distance, cid)| (!capital, distance, cid))?;
+                let quoted = g.host_unit_facts.get(&uid)?.upgrade.as_ref()?;
+                let (target, gold, material) = g.unit_gold_upgrade_offer(pid, uid)?;
+                let bill = quoted.resources.as_ref()?;
+                if quoted.to != Some(target)
+                    || quoted.cost != Some(gold)
+                    || !gold.is_finite()
+                    || gold <= 0.0
+                    || bill.resource.is_some()
+                    || bill.cost != 0.0
+                    || material != 0.0
+                {
+                    return None;
+                }
+                let to = &g.rules.units[target];
+                let gain = to.ranged_attack_strength() - from.ranged_attack_strength();
+                let delta = Self::upgrade_upkeep_delta(g, uid, target).max(0.0);
+                let balance = g.players[pid].gold - gold;
+                let keep = super::gold_and_cards::upgrade_floor_from(0.0, upkeep + delta);
+                (Self::emergency_duel_ground_shooter(to)
+                    && gain >= DUEL_EMERGENCY_UPGRADE_MIN_RANGED_GAIN
+                    && balance >= keep
+                    && balance < WARTIME_UPGRADE_FLOOR
+                    && g.players[pid].gold_per_turn >= delta)
+                    .then_some((
+                        !capital,
+                        distance,
+                        gain * f64::from(unit.hp),
+                        uid,
+                        cid,
+                        gold,
+                    ))
+            })
+            .min_by(|a, b| {
+                (a.0, a.1)
+                    .cmp(&(b.0, b.1))
+                    .then_with(|| b.2.total_cmp(&a.2))
+                    .then_with(|| a.3.cmp(&b.3))
+            });
+        let Some((_, _, _, uid, cid, gold)) = best else {
+            return false;
+        };
+        if g.apply(pid, &Action::UpgradeUnit { unit: uid }).is_err() {
+            return false;
+        }
+        self.native_duel_emergency_upgrade_turn = Some(g.turn);
+        think!(self.journal(), Military, Decision,
+            "{} spends {gold:.0} Gold on a local ranged upgrade", g.cities[&cid].name;
+            "native-duel-emergency-upgrade: the host saw damage on this turn, the walls are down, and {:.0} Gold stays available for upkeep", g.players[pid].gold);
+        true
+    }
+
+    fn emergency_duel_ground_shooter(spec: &crate::rules::UnitSpec) -> bool {
+        spec.class == "military"
+            && spec.has_ranged_attack()
+            && !spec.siege
+            && spec.promotion_class != "recon"
+            && matches!(spec.domain.as_deref(), None | Some("land"))
+    }
+
     /// A named Domination offensive uses the same small cash floor as a war,
     /// plus one turn of any current deficit. The old 120-Gold peacetime floor
     /// could keep the army obsolete while its declaration waited for strength.
@@ -356,7 +492,7 @@ impl AdvancedAi {
         {
             self.strategic_policies(g, pid, self.policy_lane(g, pid, plan));
         }
-        let mut floor = 30.0 + (-g.players[pid].gold_per_turn).max(0.0);
+        let mut floor = WARTIME_UPGRADE_FLOOR + (-g.players[pid].gold_per_turn).max(0.0);
         // `solvent-or-hold`: the upkeep-reserve floor, and no upgrade whose
         // added upkeep takes income below zero. See `advanced/solvency.rs`.
         let solvency = self.solvent_or_hold;
