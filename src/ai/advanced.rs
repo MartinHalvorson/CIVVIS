@@ -8472,6 +8472,9 @@ pub struct AdvancedAi {
     /// `advanced/hidden_goal_opens_the_tree.rs`. Off by default.
     hidden_goal_opens_the_future_tree: bool,
     // ---- append: l-o ------------------------------------------------
+    /// A stronger visible column near the main native duel science city.
+    /// Tile, rival and last sighting; a mirror re-plan may reassign city IDs.
+    native_frontier_wall_warning: Option<(Pos, usize, u32)>,
     /// `lane-once-taken-holds`: an assigned lane that has once followed its
     /// lane does not hand the plan back to Expansion when the city target
     /// rises or a new site opens. See `advanced/lane_once_taken_holds.rs`.

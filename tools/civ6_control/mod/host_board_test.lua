@@ -151,7 +151,7 @@ setmetatable(_G, { __index = function(_, k)
 end })
 
 local host = { units = {}, cities = {}, barbarians = {}, hidden = {}, ops = {}, cmds = {},
-               paths = {}, queued = {}, blocked = {} }
+               paths = {}, queued = {}, blocked = {}, pathReads = {}, abilityReads = {} }
 local PID = 0
 local function unitObject(u)
 	return {
@@ -162,6 +162,7 @@ local function unitObject(u)
 		GetUnitType = function() return u.kind end,
 		GetType = function() return u.kind end,
 		GetAbility = function() return { GetAbilities = function()
+			host.abilityReads[u.id] = (host.abilityReads[u.id] or 0) + 1
 			if u.ability_unknown then return nil end
 			return u.abilities or {}
 		end } end,
@@ -197,7 +198,9 @@ UnitManager = {
 	RequestCommand = function(unit, hash) host.cmds[#host.cmds + 1] = { id = unit.GetID(), cmd = hash } end,
 	-- The fake pathfinder: `host.paths[unitId .. ":" .. destIndex]` = { plots = {...}, turns = {...} }.
 	GetMoveToPathEx = function(unit, index)
-		return host.paths[unit.GetID() .. ":" .. index]
+		local key = unit.GetID() .. ":" .. index
+		host.pathReads[key] = (host.pathReads[key] or 0) + 1
+		return host.paths[key]
 	end,
 	GetQueuedDestination = function(unit) return host.queued[unit.GetID()] end,
 }
@@ -296,6 +299,7 @@ local function row(subject, verb, x, y) return { kind = "unit", subject = subjec
 local function reset()
 	host.units, host.cities, host.barbarians, host.hidden, host.ops, host.cmds, host.paths,
 		host.queued, host.blocked, LOG = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
+	host.pathReads, host.abilityReads = {}, {}
 	featurePlots = {}
 	terrainPlots = {}
 	movementCosts = {}
@@ -1026,6 +1030,86 @@ check("native Caravel distance hold permits land Builder approach",
 check("native Caravel land clear records the observed capability decision",
 	has(lastEvent("builder_naval_land_clear"), '"hostile":8519700')
 	and has(lastEvent("builder_naval_land_clear"), '"reason":"known_no_raiding_ability"'), true)
+
+-- Multiple Builder rows and the stationary pass can ask the same ship
+-- about the same plot. A replan in the same turn may nevertheless observe a
+-- different trait ability or a new positive native path, so no memo escapes
+-- this pre-actuation pass.
+do
+	reset()
+	host.cities[1] = { x = 1, y = 1 }
+	host.units[61] = { id = 61, kind = "UNIT_BUILDER", x = 1, y = 1, moves = 2 }
+	host.units[62] = { id = 62, kind = "UNIT_BUILDER", x = 2, y = 1, moves = 2 }
+	host.barbarians[107] = { id = 107, kind = "UNIT_GALLEY", x = 4, y = 1, moves = 0,
+		abilities = { "ABILITY_TEST_PASSIVE" } }
+	for _, pos in ipairs({ plotIndex(2, 1), plotIndex(3, 1) }) do
+		terrainPlots[pos] = {
+			IsWater = function() return false end,
+			IsCity = function() return false end,
+			GetDistrictType = function() return -1 end,
+		}
+		host.paths["61:" .. pos] = { plots = { plotIndex(1, 1), pos }, turns = { 0, 1 } }
+	end
+	local function sameRows()
+		return { row(61, "MOVE_TO", 2, 1), row(61, "MOVE_TO", 2, 1), row(61, "MOVE_TO", 3, 1) }
+	end
+	local function landClears()
+		local count = 0
+		for _, line in ipairs(LOG) do
+			if has(line, '"kind":"builder_naval_land_clear"') then count = count + 1 end
+		end
+		return count
+	end
+	local rows = sameRows()
+	board.holdVisibleBuilderCaptureLegs(PID, 96, rows)
+	check("same board Builder probe: shared plot path read once", host.pathReads["107:102"], 1)
+	check("same board Builder probe: distinct plot checked", host.pathReads["107:103"], 1)
+	check("same board Builder probe: one capability query across plots", host.abilityReads[107], 1)
+	check("same board Builder probe: one land-clear witness per ship and plot", landClears(), 2)
+	check("same board Builder probe: two reach checks reused", board.stats.builder_threat_reach_probes_shared, 2)
+	check("same board Builder probe: one distinct-plot capability query reused",
+		board.stats.builder_naval_ability_queries_shared, 1)
+	check("same board Builder probe: safe route stays open", rows[1]._civvis_builder_barbarian_capture_hold, nil)
+
+	host.barbarians[107].abilities = { "ABILITY_COASTAL_RAID" }
+	rows = sameRows()
+	board.holdVisibleBuilderCaptureLegs(PID, 96, rows)
+	check("new same-turn batch: naval path reread", host.pathReads["107:102"], 2)
+	check("new same-turn batch: ability reread", host.abilityReads[107], 2)
+	check("new same-turn batch: raider holds the Builder", rows[1]._civvis_builder_barbarian_capture_hold, true)
+	check("new same-turn batch: duplicates are still held", rows[2]._civvis_builder_barbarian_capture_hold, true)
+	check("new same-turn batch: no carried capability reuse count",
+		board.stats.builder_naval_ability_queries_shared, nil)
+
+	host.barbarians[107].abilities = { "ABILITY_TEST_PASSIVE" }
+	host.paths["107:102"] = { plots = { 104, 103, 102 }, turns = { 0, 1, 1 } }
+	rows = sameRows()
+	board.holdVisibleBuilderCaptureLegs(PID, 96, rows)
+	check("new positive path outranks the land exception", rows[1]._civvis_builder_barbarian_capture_hold, true)
+	check("new positive path is actually queried", host.pathReads["107:102"], 3)
+	check("positive path returns without an ability lookup", host.abilityReads[107], 2)
+
+	host.paths["107:102"] = nil
+	host.barbarians[107].ability_unknown = true
+	rows = sameRows()
+	board.holdVisibleBuilderCaptureLegs(PID, 96, rows)
+	check("unknown capability stays conservative", rows[1]._civvis_builder_barbarian_capture_hold, true)
+	check("an unknown capability is read once in its batch", host.abilityReads[107], 3)
+	host.barbarians[107].ability_unknown = false
+	rows = sameRows()
+	board.holdVisibleBuilderCaptureLegs(PID, 96, rows)
+	check("recovered capability is read again in the next batch", host.abilityReads[107], 4)
+	check("recovered non-raider does not leave a stale hold", rows[1]._civvis_builder_barbarian_capture_hold, nil)
+	applyOrders(player, PID, 96, sameRows())
+	check("orders receipt exposes only this batch's shared probes",
+		has(lastEvent("orders"), '"builder_threat_reach_probes_shared":2')
+		and has(lastEvent("orders"), '"builder_naval_ability_queries_shared":1'), true)
+	host.barbarians = {}
+	applyOrders(player, PID, 96, {})
+	check("a subsequent empty batch has no stale cache counts",
+		not has(lastEvent("orders"), '"builder_threat_reach_probes_shared"')
+		and not has(lastEvent("orders"), '"builder_naval_ability_queries_shared"'), true)
+end
 
 reset()
 host.cities[1] = { x = 1, y = 1 }

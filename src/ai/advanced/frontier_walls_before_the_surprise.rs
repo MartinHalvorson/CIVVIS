@@ -5,6 +5,12 @@
 //! brings Masonry forward. A sighting lasts ten Online turns. Once invested,
 //! the wall finishes even when the sighting expires. The original-capital
 //! policy remains independent; this opt-in does not buy a second garrison.
+//! Separately, the live capital-wall treatment can protect one high-output
+//! science city in native Conquest/Score duels. In T9 Brazil t97, two
+//! stronger mounted units approached Panamá while a Consulate had one
+//! turn left. The next turn offered two-turn Walls, but the city started a
+//! Builder and was lost on t102. Keep that exact local warning long enough
+//! to finish the Consulate and use the next open queue.
 
 use super::*;
 
@@ -13,7 +19,150 @@ const FRONTIER_WATCH_STANDARD: u32 = 15;
 const FRONTIER_WALLS_RATIO: f64 = 2.0;
 const FRONTIER_SETTLER_FINISH_TURNS: f64 = 2.0;
 
+const SCIENCE_HUB_THREAT_TILES: i32 = 4;
+const SCIENCE_HUB_WARNING_TURNS: u32 = 2;
+const SCIENCE_HUB_MIN_SCIENCE: f64 = 12.0;
+const SCIENCE_HUB_FAST_WALL_TURNS: f64 = 2.0;
+
 impl AdvancedAi {
+    fn native_frontier_wall_profile(&self, g: &Game, pid: usize) -> bool {
+        let v = &g.victory_conditions;
+        self.capital_walls_before_the_surprise
+            && pid == crate::game::MIRRORED_SEAT
+            && !g.host_observed.is_empty()
+            && g.game_speed == crate::setup::GameSpeed::Online
+            && v.domination
+            && v.score
+            && !(v.science || v.culture || v.religious || v.diplomatic)
+            && crate::mirror::modeled_major_player_count(g) == 2
+    }
+
+    fn remember_native_frontier_wall_warning(&mut self, g: &Game, pid: usize) {
+        if !self.native_frontier_wall_profile(g, pid) {
+            self.native_frontier_wall_warning = None;
+            return;
+        }
+        let cities = g.player_city_ids(pid);
+        // Do not derive yields on the early turns or when every plausible
+        // science city already has Walls.
+        if !cities.iter().any(|cid| {
+            Self::frontier_watch_city(g, pid, *cid)
+                && g.city_has_district_family(&g.cities[cid], crate::name!("campus"))
+                && g.observed_city_yield_adjustments.contains_key(cid)
+        }) {
+            self.native_frontier_wall_warning = None;
+            return;
+        }
+
+        let mut total = 0.0;
+        let mut largest = None::<(u32, f64)>;
+        for cid in cities {
+            let science = g.city_yields(cid).science.max(0.0);
+            total += science;
+            if largest
+                .is_none_or(|(prior, best)| science > best || (science == best && cid < prior))
+            {
+                largest = Some((cid, science));
+            }
+        }
+        let Some((cid, _)) = largest.filter(|(cid, science)| {
+            *science >= SCIENCE_HUB_MIN_SCIENCE
+                && *science * 3.0 >= total
+                && Self::frontier_watch_city(g, pid, *cid)
+                && g.city_has_district_family(&g.cities[cid], crate::name!("campus"))
+                && g.observed_city_yield_adjustments.contains_key(cid)
+        }) else {
+            self.native_frontier_wall_warning = None;
+            return;
+        };
+        let at = g.cities[&cid].pos;
+        let eligible = |other| {
+            Self::frontier_watch_suspect(g, pid, other)
+                && g.peace_treaty_until(pid, other).is_none()
+                && !self.four_faces_spares(g, pid, other)
+        };
+        if let Some(rival) = self
+            .base
+            .native_wall_frontage(g, pid, cid, SCIENCE_HUB_THREAT_TILES)
+            .filter(|other| eligible(*other))
+        {
+            self.native_frontier_wall_warning = Some((at, rival, g.turn));
+        } else {
+            self.native_frontier_wall_warning =
+                self.native_frontier_wall_warning
+                    .filter(|(city, rival, seen)| {
+                        *city == at
+                            && eligible(*rival)
+                            && *seen <= g.turn
+                            && g.turn - *seen <= SCIENCE_HUB_WARNING_TURNS
+                    });
+        }
+    }
+
+    fn claim_native_frontier_hub_walls(&self, g: &mut Game, pid: usize) {
+        let Some((at, rival, seen)) = self.native_frontier_wall_warning else {
+            return;
+        };
+        if !self.native_frontier_wall_profile(g, pid)
+            || !Self::frontier_watch_suspect(g, pid, rival)
+            || g.peace_treaty_until(pid, rival).is_some()
+            || seen > g.turn
+            || g.turn - seen > SCIENCE_HUB_WARNING_TURNS
+        {
+            return;
+        }
+        let Some(cid) = g
+            .city_at(at)
+            .filter(|cid| Self::frontier_watch_city(g, pid, *cid))
+        else {
+            return;
+        };
+        let walls = Item::Building {
+            building: crate::name!("walls"),
+        };
+        let Some(turns) = g
+            .host_production_turns(cid, &walls)
+            .filter(|t| *t > 0.0 && *t <= SCIENCE_HUB_FAST_WALL_TURNS)
+        else {
+            return;
+        };
+        if !g.can_produce(pid, cid, &walls) {
+            return;
+        }
+        if let Some(head) = g.cities[&cid].queue.first() {
+            if *head == walls {
+                return;
+            }
+            let head_turns = g
+                .host_production_turns(cid, head)
+                .filter(|t| t.is_finite() && *t > 0.0)
+                .unwrap_or_else(|| {
+                    g.item_remaining_cost_for_city(pid, cid, head)
+                        / g.city_yields(cid).production.max(0.1)
+                });
+            if head_turns <= 1.0
+                || (matches!(head, Item::Unit { unit } if unit == "settler")
+                    && head_turns <= FRONTIER_SETTLER_FINISH_TURNS)
+            {
+                return;
+            }
+        }
+        if g.apply(
+            pid,
+            &Action::Produce {
+                city: cid,
+                item: walls,
+            },
+        )
+        .is_ok()
+        {
+            think!(self.journal(), Military, Decision,
+                "{} prepares walls for its science hub", g.cities[&cid].name;
+                "native science-hub walls: {} showed a stronger land column on t{seen}; {turns:.1} host turns",
+                g.players[rival].civ);
+        }
+    }
+
     pub(super) fn frontier_watch_city(g: &Game, pid: usize, cid: u32) -> bool {
         g.cities.get(&cid).is_some_and(|city| {
             city.owner == pid && !city.is_capital && g.city_max_wall_hp(city) <= 0
@@ -44,6 +193,7 @@ impl AdvancedAi {
     }
 
     pub(super) fn remember_frontier_watch_sightings(&mut self, g: &Game, pid: usize) {
+        self.remember_native_frontier_wall_warning(g, pid);
         if !self.frontier_walls_before_the_surprise {
             return;
         }
@@ -124,6 +274,7 @@ impl AdvancedAi {
     }
 
     pub(super) fn claim_frontier_walls_before_the_surprise(&self, g: &mut Game, pid: usize) {
+        self.claim_native_frontier_hub_walls(g, pid);
         if !self.frontier_walls_before_the_surprise {
             return;
         }
