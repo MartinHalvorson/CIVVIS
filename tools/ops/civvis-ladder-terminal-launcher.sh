@@ -92,7 +92,7 @@ trap 'schedule_idle_window_reap || true' EXIT
 # own output with `>>` so nothing depends on a second process staying alive.
 # Keep the launcher visible and identify its own document for idle cleanup.
 # CIVVIS_LADDER_KEEP_WINDOW=1 also preserves it after the host exits.
-if [[ -z ${CIVVIS_LADDER_KEEP_WINDOW:-} ]]; then
+if [[ -z ${CIVVIS_LADDER_KEEP_WINDOW:-} && ${TTY:-} == /dev/tty* ]]; then
   window_report=$(/usr/bin/osascript - "$TTY" "$MANAGED_WINDOW_MARKER" 2>&1 <<'APPLESCRIPT'
 on run argv
   set myTty to item 1 of argv

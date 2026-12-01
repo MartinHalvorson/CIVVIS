@@ -163,7 +163,7 @@ trap 'schedule_idle_window_reap || true' EXIT
 
 # Mark a standalone launcher document before a policy refusal can return it to
 # a shell prompt. Leave the window visible while the launcher is running.
-if [[ -z ${CIVVIS_LADDER_KEEP_WINDOW:-} ]]; then
+if [[ -z ${CIVVIS_LADDER_KEEP_WINDOW:-} && ${TTY:-} == /dev/tty* ]]; then
   window_report=$(/usr/bin/osascript - "$TTY" "$MANAGED_WINDOW_MARKER" 2>&1 <<'APPLESCRIPT'
 on run argv
   set myTty to item 1 of argv
@@ -184,7 +184,7 @@ on run argv
       end try
     end repeat
   end tell
-  return mineSeen & " marked managed window(s), tty " & myTty
+  return (mineSeen as text) & " marked managed window(s), tty " & myTty
 end run
 APPLESCRIPT
 ) || window_report="osascript failed"
