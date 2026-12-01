@@ -75,6 +75,7 @@ fn mine_near(g: &mut Game, target: u32) -> Pos {
 fn spare_cavalry_pillages_behind_the_wing_and_the_takers_stay() {
     let (mut g, mut ai, target) = fixture();
     let mine = mine_near(&mut g, target);
+    g.host_observed = std::sync::Arc::new(g.map.tiles.keys().copied().collect());
     // Two capture bodies nearest the objective, and one spare cavalry.
     let takers = [
         g.spawn_test_unit("cavalry", 0, (20, 12)),
@@ -94,10 +95,18 @@ fn spare_cavalry_pillages_behind_the_wing_and_the_takers_stay() {
     for taker in takers {
         assert!(!g.units[&taker].acted, "the capture keeps its bodies");
     }
-    // The next frame finds it on the tile and pillages from there.
+    // Still only two moves on the next frame: keep the tile, but claim no raid.
     let unit = g.units.get_mut(&raider).unwrap();
     unit.acted = false;
     unit.moves_left = 2.0;
+    let waiting = ai.plan_air_surge_raids(&mut g, 0, &peace_plan(), &BTreeSet::new());
+    assert_eq!(waiting, BTreeSet::from([raider]));
+    assert!(!g.map.tiles[&mine].pillaged);
+    assert_eq!(g.players[0].gold, gold);
+    // A fresh allowance can pay the host's full price on the same tile.
+    let unit = g.units.get_mut(&raider).unwrap();
+    unit.acted = false;
+    unit.moves_left = 3.0;
     let raiders = ai.plan_air_surge_raids(&mut g, 0, &peace_plan(), &BTreeSet::new());
     assert_eq!(raiders, BTreeSet::from([raider]));
     assert!(g.map.tiles[&mine].pillaged);

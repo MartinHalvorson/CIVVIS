@@ -682,7 +682,7 @@ impl AdvancedAi {
         }
         let here = g.units[&uid].pos;
         if here == pad {
-            if !g.pillageable_at(pid, pad) {
+            if !g.can_unit_pillage(pid, &g.units[&uid]) {
                 return None;
             }
             think!(self.journal(), Military, Decision,

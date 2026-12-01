@@ -723,6 +723,9 @@ impl AdvancedAi {
             .is_some_and(|city| city.owner == raid.target)
             && g.pillageable_at(pid, unit.pos);
         if on_prize {
+            if !g.can_unit_pillage(pid, &unit) {
+                return None;
+            }
             let kind = unit.kind.as_str();
             think!(self.journal(), Military, Decision,
                    "{kind} {uid} pillages the tile under it";

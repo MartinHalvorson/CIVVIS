@@ -165,6 +165,13 @@ impl AdvancedAi {
             } else {
                 actions
             };
+            if issued.is_empty() {
+                // Already on its prize but still short of movement. Keep the
+                // unit here for a funded raid, not an order the host refuses.
+                self.base.fortify_or_stop(g, pid, uid);
+                raiders.insert(uid);
+                continue;
+            }
             if !issued.iter().all(|action| g.apply(pid, action).is_ok()) {
                 continue;
             }
@@ -172,7 +179,7 @@ impl AdvancedAi {
             if walking {
                 think!(self.journal(), Military, Decision,
                        "{} rides out to raid behind the wing", plain(g.units[&uid].kind.as_str());
-                       "{} is worth {value:.0} to pillage from the next frame; the capture keeps its {} nearest bodies",
+                       "{} is worth {value:.0} when the raider has the movement to pillage; the capture keeps its {} nearest bodies",
                        Self::raid_label(g, target), AIR_SURGE_LAUNCH_BODIES; target);
             } else {
                 Self::raid_count(g, pid);
@@ -203,7 +210,7 @@ impl AdvancedAi {
             .unwrap_or_else(|| "a tile".to_string())
     }
 
-    /// The most valuable raid this unit can make this turn, simulated.
+    /// The most valuable raid position this unit can reach this turn.
     fn air_surge_best_raid(
         &self,
         g: &Game,
@@ -231,11 +238,23 @@ impl AdvancedAi {
                 };
                 if board.apply(pid, &step).is_err()
                     || board.units.get(&uid).is_none_or(|unit| unit.pos != tile)
-                    || board.units[&uid].moves_left <= 0.0
                 {
                     continue;
                 }
                 actions.push(step);
+            }
+            let ready = board.can_unit_pillage(pid, &board.units[&uid]);
+            if !ready {
+                // Price the prize with a fresh movement allowance without
+                // issuing that future action. Its healing and damage cannot
+                // protect the raider while it waits on this board.
+                if battle_planner_strike_danger(&board, pid, tile, uid)
+                    >= f64::from(board.units[&uid].hp) * RAID_DANGER_SHARE
+                {
+                    continue;
+                }
+                let fresh = board.unit_max_moves(uid);
+                board.units.get_mut(&uid).unwrap().moves_left = fresh;
             }
             let district = board
                 .map
@@ -261,7 +280,9 @@ impl AdvancedAi {
             if board.apply(pid, &pillage).is_err() {
                 continue;
             }
-            actions.push(pillage);
+            if ready {
+                actions.push(pillage);
+            }
             let Some(raider) = board.units.get(&uid) else {
                 continue;
             };
