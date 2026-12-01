@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 import civs_page
 import home_rankings
@@ -386,13 +387,13 @@ class TournamentWinRates(unittest.TestCase):
     def test_the_tables_list_their_levels_in_every_window(self):
         self.assertEqual(research_page.RATE_LEVELS, [8, 7, 6, 5, 4])
         self.assertEqual(research_page.RATE_DAYS, [1, 3, 7, 30])
-        self.assertEqual(research_page.RATE_TABLES, [("on", [8, 7, 6, 5, 4]), ("off", [8, 7, 6, 5, 4]), ("religion_off", [8])])
+        self.assertEqual(research_page.RATE_TABLES, [("on", [8, 7, 6, 5, 4]), ("off", [8, 7, 6, 5, 4]), ("religion_off", [8]), ("duel", [8, 7, 6, 5, 4])])
         rates = research_page.win_rates(self.games())
         self.assertEqual(list(rates), ["to", "days", "games", "tables"])
         # Every window counts back from the newest tournament game in either
         # table, the Deity loss begun 11-22 04:00.
         self.assertEqual((rates["to"], rates["days"]), ("2026-11-22 04:00Z", [1, 3, 7, 30]))
-        self.assertEqual(list(rates["tables"]), ["on", "off", "religion_off"])
+        self.assertEqual(list(rates["tables"]), ["on", "off", "religion_off", "duel"])
         cells = lambda table, level: [
             (w["days"], w["games"], w["wins"])
             for row in rates["tables"][table]["levels"] if row["level"] == level
@@ -429,6 +430,44 @@ class TournamentWinRates(unittest.TestCase):
         self.assertIsNone(research_page.win_rates([(datetime.datetime(2026, 11, 27, 7), 7, True, "religion_off")]))
         later = research_page.win_rates(self.games() + [(datetime.datetime(2026, 11, 27, 7), 7, True, "religion_off")])
         self.assertEqual(later, rates)
+
+    def test_duel_requires_native_pangaea_online_and_all_six_switches(self):
+        seat = {"players": 2, "size": "MAPSIZE_DUEL", "map": "Pangaea.lua",
+                "speed": "GAMESPEED_ONLINE", "victories": research_page.DUEL_VICTORIES}
+        self.assertEqual(research_page.rate_table({"seat": seat}), "duel")
+        for field, drift in [
+            ("map", "Continents.lua"), ("speed", "GAMESPEED_STANDARD"),
+            ("size", "MAPSIZE_TINY"), ("victories", {"diplomatic": False}),
+            ("victories", dict(seat["victories"], culture=True)),
+            ("victories", dict(seat["victories"], score=False)),
+        ]:
+            with self.subTest(field=field, drift=drift):
+                self.assertIsNone(research_page.rate_table({"seat": dict(seat, **{field: drift})}))
+
+    def test_labeled_cohorts_include_first_verified_duel_without_unrelated_tournaments(self):
+        first_duel = "civvis-20261201T034551Z"
+        second_duel = "civvis-t9-20261201T050000Z"
+        other_duel = "civvis-20261201T050000Z"
+        bench = "civvis-t7-20261201T051000Z"
+        past = "civvis-t8-20261201T052000Z"
+        duel = {"players": 2, "map": "Pangaea.lua"}
+        rows = [
+            run(first_duel, "rival_victory", 250, difficulty="DIFFICULTY_DEITY", **duel),
+            run(second_duel, "win", 100, difficulty="DIFFICULTY_PRINCE", **duel),
+            run(other_duel, "win", 100, difficulty="DIFFICULTY_PRINCE", **duel),
+            run(bench, "win", 150, difficulty="DIFFICULTY_DEITY", players=6, map="Continents.lua"),
+            run(past, "win", 150, difficulty="DIFFICULTY_DEITY", players=6, map="Continents.lua"),
+        ]
+        classes = {first_duel: "duel", second_duel: "duel", other_duel: "duel",
+                   bench: "on", past: "off"}
+        with mock.patch.object(research_page, "tables_of", side_effect=lambda _, tags: {
+            tag: classes[tag] for tag in tags
+        }):
+            tables = research_page.tournament_rates(ROOT, rows)["tables"]
+        self.assertEqual([tables[name]["games"] for name in ("on", "off", "religion_off", "duel")],
+                         [1, 0, 0, 2])
+        self.assertEqual([row["level"] for row in tables["duel"]["levels"]], [8, 7, 6, 5, 4])
+        self.assertEqual(tables["duel"]["levels"][-1]["windows"][0]["wins"], 1)
 
     def test_a_day_is_24_hours_back_from_the_newest_game(self):
         newest = datetime.datetime(2026, 11, 23, 4, 21, 12)
@@ -1164,7 +1203,7 @@ class Page(unittest.TestCase):
         # self-play's. The key to the colours and the span of a column are
         # over the first chart, in its panel.
         over = PAGE[PAGE.index('<div class="res-record" id="res-record" hidden>') : graphs]
-        self.assertEqual((over.count('class="res-section"'), over.count("<h2"), over.count("<section")), (3, 1, 1))
+        self.assertEqual((over.count('class="res-section"'), over.count("<h2"), over.count("<section")), (4, 1, 1))
         self.assertNotIn("res-side-builds", PAGE)
         self.assertNotIn("res-kind", over)
         self.assertEqual(PAGE[graphs:own].strip(), '<div class="res-graphs">')
@@ -1318,9 +1357,10 @@ class Page(unittest.TestCase):
         for gone in ("res-bench-par", "Expected win rate", "beats the Firaxis AI", "Diplomatic victory allowed ·", "Diplomatic victory off ·"):
             self.assertNotIn(gone, PAGE)
         for name, title in (
-            ("on", "6P Continents Online"),
-            ("off", "6P Continents Online, Diplo Off"),
-            ("religion_off", "6P Continents Online, Diplo Off, Religion Off"),
+            ("on", "6P Continents Online (T7)"),
+            ("off", "6P Continents Online, Diplo Off (T7)"),
+            ("religion_off", "6P Continents Online, Diplo Off, Religion Off (T7)"),
+            ("duel", "2P Pangaea Online, only Domination, Score (T9)"),
         ):
             self.assertIn(f'<h3 class="res-bench-title" id="res-title-rates-{name}">{title} <small id="res-rates-count-{name}"></small></h3>', block)
 
@@ -1334,14 +1374,14 @@ class Page(unittest.TestCase):
         self.assertIn("const PAR = 1 / 6, PAR_WHITE = [255, 255, 255], PAR_GREEN = [22, 101, 52], PAR_RED = [220, 38, 38];", PAGE)
         self.assertIn(
             '            if (games) td.append(" ", el("small", "", "(" + fmt(games) + ")"));\n'
-            "            if (rated) Object.assign(td.style, shade(wins / games));\n",
+            "            if (rated) Object.assign(td.style, shade(wins / games, name === \"duel\" ? 1 / 2 : PAR));\n",
             PAGE,
         )
         # Tiles stand apart, the games in brackets take the tile's text
         # colour, and the rules stay the benchmark's own.
         self.assertIn(".res-rates { border-collapse: separate; border-spacing: 3px; }", PAGE)
         self.assertIn(".res-rates td.is-rate small { color: inherit; opacity: 0.75; }", PAGE)
-        self.assertIn("Its shade is read against the 1/6 par: white at 16.7%, deepening to dark green at 100% and to red at 0%.", PAGE)
+        self.assertIn("White marks par: 16.7% for a six-player game and 50% for a duel, deepening to dark green at 100% and to red at 0%.", PAGE)
 
     @unittest.skipUnless(shutil.which("node"), "needs node to run the page's shade")
     def test_the_shade_is_white_at_the_par_dark_green_at_100_and_red_at_0(self):
@@ -1349,12 +1389,13 @@ class Page(unittest.TestCase):
         script = PAGE[start : PAGE.index("    const BENCH", start)]
         rates = [0, 0.05, 1 / 6, 0.4, 1]
         out = subprocess.run(
-            ["node", "-e", script + f"console.log(JSON.stringify({rates}.map(shade)));"],
+            ["node", "-e", script + f"console.log(JSON.stringify([...{rates}.map(x => shade(x)), shade(0.5, 0.5)]));"],
             check=True, capture_output=True, text=True,
         ).stdout
-        red, pink, par, green, deep = json.loads(out)
+        red, pink, par, green, deep, duel_par = json.loads(out)
         self.assertEqual(red, {"background": "rgb(220, 38, 38)", "color": "#fff"})
         self.assertEqual(par, {"background": "rgb(255, 255, 255)", "color": "#101820"})
+        self.assertEqual(duel_par, par)
         self.assertEqual(deep, {"background": "rgb(22, 101, 52)", "color": "#fff"})
         # Between, the mix is straight: 5% is 70% of the way to red, 40%
         # 28% of the way to dark green, and both still read in dark text.
@@ -1385,6 +1426,7 @@ class Page(unittest.TestCase):
             "const el = (tag, cls, text) => ({ tag, className: cls, kids: text == null ? [] : [text], style: {}, title: '',"
             " append(...k) { this.kids.push(...k); } });\n"
             "const fmt = (n) => String(n);\n"
+            "const name = 'on';\n"
             + "const pct = " + PAGE[PAGE.index("const pct = (x) =>") + len("const pct = ") : PAGE.index('"%");', PAGE.index("const pct = (x) =>")) + len('"%");')] + "\n"
             + "const tr = { cells: [], append(td) { this.cells.push(td); } };\n"
             + "const row = { windows: [{ games: 0, wins: 0 }, { games: 1, wins: 1 }, { games: 4, wins: 4 }, { games: 5, wins: 1 }, { games: 30, wins: 3 }] };\n"
@@ -1447,7 +1489,7 @@ class Page(unittest.TestCase):
         # (operator 2026-11-27: "add a third category to the tournament for
         # lv 8 deity no diplo no religion"), comes after them in the same
         # grid of two, so it stands under the left one.
-        self.assertEqual(block.count("<table"), 3)
+        self.assertEqual(block.count("<table"), 4)
         pair = block.index('<div class="res-bench-pair">')
         off, on = block.index('<div class="res-section" id="res-bench-off">'), block.index('<div class="res-section" id="res-bench-on">')
         third = block.index('<div class="res-section" id="res-bench-religion_off">')
@@ -1459,9 +1501,10 @@ class Page(unittest.TestCase):
         self.assertIn(".res-bench-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; min-width: 0; }", PAGE)
         self.assertIn("@media (max-width: 859px) { .res-bench-pair { grid-template-columns: minmax(0, 1fr); } }", PAGE)
         for name, title in (
-            ("on", "6P Continents Online"),
-            ("off", "6P Continents Online, Diplo Off"),
-            ("religion_off", "6P Continents Online, Diplo Off, Religion Off"),
+            ("on", "6P Continents Online (T7)"),
+            ("off", "6P Continents Online, Diplo Off (T7)"),
+            ("religion_off", "6P Continents Online, Diplo Off, Religion Off (T7)"),
+            ("duel", "2P Pangaea Online, only Domination, Score (T9)"),
         ):
             self.assertIn(
                 f'<h3 class="res-bench-title" id="res-title-rates-{name}">{title} <small id="res-rates-count-{name}"></small></h3>', block
@@ -1488,8 +1531,8 @@ class Page(unittest.TestCase):
         # in the record's order of rows, Lv 8 Deity first: a cell is the wins
         # as a share of its games and then the games in brackets, "14% (181)".
         self.assertIn("const BENCH = data.tournament_rates && data.tournament_rates.tables ? data.tournament_rates : null;", PAGE)
-        self.assertIn('for (const name of ["on", "off", "religion_off"]) {', PAGE)
-        self.assertEqual([name for name, _ in research_page.RATE_TABLES], ["on", "off", "religion_off"])
+        self.assertIn('for (const name of ["on", "off", "religion_off", "duel"]) {', PAGE)
+        self.assertEqual([name for name, _ in research_page.RATE_TABLES], ["on", "off", "religion_off", "duel"])
         self.assertIn('const body = document.querySelector("#res-rates-" + name + " tbody");', PAGE)
         self.assertIn('const td = el("td", rated ? "is-rate" : games ? "is-few" : "is-zero", rated ? pct(wins / games) : "—");', PAGE)
         self.assertIn('td.append(" ", el("small", "", "(" + fmt(games) + ")"));', PAGE)
@@ -1507,13 +1550,8 @@ class Page(unittest.TestCase):
         # listed on, which table a game stands in, and what a loss is, as
         # `tournament_games` counts one: every finished game that CIVVIS did
         # not win.
-        self.assertIn('Every finished game of the tournaments on the <a href="../../tournaments/">Tournaments</a> page', block)
-        self.assertIn("The left table holds the games that allowed the Diplomatic victory, the right table the games set up with it switched off.", block)
-        self.assertIn(
-            "The table under the left one holds the Lv 8 Deity games set up with the Religious victory switched off as well; "
-            "they are not in the right table.",
-            block,
-        )
+        self.assertIn('Finished benchmark games from the <a href="../../tournaments/">Tournaments</a> page', block)
+        self.assertIn("T9 counts only Online Pangaea duels whose board reports Domination and Score as the only victories.", block)
         self.assertIn("A win is a CIVVIS victory; a loss is a rival&#8217;s victory, our elimination, or a game conceded early.", block)
         self.assertIn("A day is 24 hours, counted back from the newest tournament game.", block)
         self.assertEqual(home_rankings.OUTCOMES, ["win", "defeat", "rival_victory", "abandoned", "unfinished"])

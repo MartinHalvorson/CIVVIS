@@ -45,6 +45,22 @@ fn a_spreader_near_home_is_hunted_and_condemned() {
 }
 
 #[test]
+fn a_siege_gun_is_not_sent_to_hunt_when_religious_victory_is_off() {
+    for religious in [true, false] {
+        let (mut g, mut ai) = fixture();
+        g.victory_conditions.religious = religious;
+        let start = (10, 13);
+        let target = (11, 13);
+        let apostle = spreader(&mut g, "apostle", target);
+        let gun = g.spawn_test_unit("artillery", 0, start);
+        let hunters = ai.plan_heretic_hunt(&mut g, 0, &BTreeSet::new());
+        assert_eq!(hunters.contains(&gun), religious);
+        assert_eq!(g.units.contains_key(&apostle), !religious);
+        assert_eq!(g.units[&gun].pos, if religious { target } else { start });
+    }
+}
+
+#[test]
 fn no_hunt_at_peace_far_from_home_out_of_reach_or_off_the_lane() {
     for case in ["peace", "far", "slow", "lane", "reserved"] {
         let (mut g, mut ai) = fixture();
