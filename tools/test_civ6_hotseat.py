@@ -2505,14 +2505,24 @@ class CoverTest(unittest.TestCase):
                         "human": False},
                        {"kind": "hotseat_cover", "up": True, "reason": "civvis_turn",
                         "player": 1, "turn": 5})
-            with patch.object(hotseat, "read_screen", side_effect=AssertionError("read")), \
+            with patch.object(hotseat.time, "monotonic", return_value=12.0) as clock, \
+                    patch.object(hotseat, "read_screen", side_effect=AssertionError("read")), \
                     patch.object(hotseat.popup_clear, "frontmost", return_value="Civ6"), \
                     patch.object(hotseat.operator_presence, "operator_active", return_value=False):
+                def rescue_notes() -> int:
+                    return sum("under the cover" in line for line in lines)
+
                 hotseat.rescue_popup(monitor, lines.append)
-            self.assertIn("under the cover", lines[-1])
-            # A cover believed up for too long no longer stops the rescue.
-            monitor.cover_since -= hotseat.Monitor.COVER_TRUST_S + 1
-            self.assertFalse(monitor.covered())
+                self.assertEqual(rescue_notes(), 1, "first rescue has no cooldown")
+                clock.return_value = 71.0
+                hotseat.rescue_popup(monitor, lines.append)
+                self.assertEqual(rescue_notes(), 1)
+                clock.return_value = 72.0
+                hotseat.rescue_popup(monitor, lines.append)
+                self.assertEqual(rescue_notes(), 2, "rescue is allowed again after 60 seconds")
+                # A cover believed up for too long no longer stops the rescue.
+                clock.return_value = monitor.cover_since + hotseat.Monitor.COVER_TRUST_S + 1
+                self.assertFalse(monitor.covered())
 
     def test_the_banner_says_where_the_person_is(self) -> None:
         for overrides, want in (({}, "Your map is on the screen."),
