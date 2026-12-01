@@ -8385,6 +8385,7 @@ const EVIDENCE_KINDS: &[&str] = &[
     "deal_declined",
     "deal_session",
     "peace_response",
+    "peace_result",
     "improved",
     // The host safety pass may replace the planner's Settler destination. Its
     // `sent` plot is the postcondition the ordinary distance check cannot see.
@@ -8422,6 +8423,10 @@ const EVIDENCE_KINDS: &[&str] = &[
     // both into `Game::blocked_strikes` so the next frame of the same turn
     // does not propose the identical pair again.
     "range_attack_refused",
+    // The final strike was deliberately held and never sent. This is not
+    // a native permission refusal and must not poison the next proposal.
+    "strike_reserve_released",
+    "strike",
     "war_refused",
     // A hotseat `deal` order refused as it was applied, or sent from its
     // session and failed: the mod's reason fails the order by name
@@ -9064,6 +9069,28 @@ fn settler_capture_escape_reached(
     })
 }
 
+fn strike_reserve_released(
+    evidence: &[serde_json::Value],
+    turn: u32,
+    unit: i64,
+    verb: &str,
+    target: Option<(i32, i32)>,
+) -> bool {
+    let Some((x, y)) = target else { return false };
+    // A fresh replan can strike at the same plot. Do not let the earlier
+    // release absolve an actual later host request that failed to resolve.
+    evidence.iter().rev().find_map(|event| {
+        let kind = event.get("kind").and_then(|v| v.as_str())?;
+        (matches!(kind, "strike" | "strike_reserve_released")
+            && event.get("turn").and_then(|v| v.as_u64()) == Some(u64::from(turn))
+            && event.get("unit").and_then(|v| v.as_i64()) == Some(unit)
+            && event.get("verb").and_then(|v| v.as_str()) == Some(verb)
+            && event.get("x").and_then(|v| v.as_i64()) == Some(i64::from(x))
+            && event.get("y").and_then(|v| v.as_i64()) == Some(i64::from(y)))
+        .then_some(kind)
+    }) == Some("strike_reserve_released")
+}
+
 fn combat_evidence(
     evidence: &[serde_json::Value],
     turn: u32,
@@ -9132,24 +9159,6 @@ fn deal_answered(evidence: &[serde_json::Value], subject: Option<i64>) -> bool {
                 "deal_session" => event.get("phase").and_then(|p| p.as_str()) == Some("answered"),
                 _ => false,
             }
-    })
-}
-
-fn peace_response(evidence: &[serde_json::Value], subject: Option<i64>) -> Option<bool> {
-    evidence.iter().find_map(|event| {
-        if event.get("kind").and_then(|k| k.as_str()) != Some("peace_response") {
-            return None;
-        }
-        let party = event.get("target").and_then(|p| p.as_i64());
-        if subject.is_some() && party.is_some() && party != subject {
-            return None;
-        }
-        Some(
-            event
-                .get("accepted")
-                .and_then(|a| a.as_bool())
-                .unwrap_or(false),
-        )
     })
 }
 
@@ -9357,13 +9366,14 @@ fn verify_unit_order(
             let air_target_harmed = verb == "AIR_ATTACK" && target_damage_observed;
             if exact_combat || (air_target_harmed && refusal.is_none()) {
                 Verdict::Verified
-            } else if verb == "AIR_ATTACK"
-                && refusal.is_none()
-                && anonymous_air_combat(evidence, turn, id)
+            } else if refusal.is_none()
+                && ((matches!(verb, "ATTACK" | "RANGE_ATTACK")
+                    && strike_reserve_released(evidence, turn, id, verb, order.pos))
+                    || (verb == "AIR_ATTACK" && anonymous_air_combat(evidence, turn, id)))
             {
-                // No target location or pillage-layer postcondition came back.
-                // This callback proves neither this request's success nor its
-                // failure, even when an older mod labeled (-1/-1) as killed.
+                // The host kept the reserve without issuing the request,
+                // or gave an air callback without an attributable target or
+                // infrastructure result. Neither proves combat or refusal.
                 Verdict::Unverifiable
             } else {
                 // The host's own reason when it gave one; see

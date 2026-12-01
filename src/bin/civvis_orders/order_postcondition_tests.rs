@@ -400,6 +400,65 @@ fn an_attack_requires_its_own_targeted_combat_record() {
 }
 
 #[test]
+fn a_native_reserve_release_is_neither_a_hit_nor_a_host_refusal() {
+    let mut before = frame(46);
+    before.units = vec![unit(1_245_192, "UNIT_WARRIOR", 20, 17)];
+    let mut enemy = unit(786_433, "UNIT_SWORDSMAN", 20, 18);
+    enemy.player = 3;
+    before.hostiles = vec![enemy];
+    let mut after = frame(47);
+    after.units = before.units.clone();
+    let strike = order("unit", Some(1_245_192), Some("ATTACK"), Some((20, 18)));
+    let release = event(
+        r#"{"kind":"strike_reserve_released","turn":46,"frame":0,"unit":1245192,"verb":"ATTACK","x":20,"y":18,"target":786433}"#,
+    );
+    assert_eq!(
+        check(&strike, &before, &after, std::slice::from_ref(&release)),
+        Verdict::Unverifiable
+    );
+    let mut other_plot = release.clone();
+    other_plot["x"] = 21.into();
+    assert_eq!(
+        check(&strike, &before, &after, &[other_plot]),
+        failed("attacker_unproven")
+    );
+    let mut old_turn = release.clone();
+    old_turn["turn"] = 45.into();
+    assert_eq!(
+        check(&strike, &before, &after, &[old_turn]),
+        failed("attacker_unproven")
+    );
+    let other_verb = order(
+        "unit",
+        Some(1_245_192),
+        Some("RANGE_ATTACK"),
+        Some((20, 18)),
+    );
+    assert_eq!(
+        check(&other_verb, &before, &after, std::slice::from_ref(&release)),
+        failed("attacker_unproven")
+    );
+    let later_request =
+        event(r#"{"kind":"strike","turn":46,"unit":1245192,"verb":"ATTACK","x":20,"y":18}"#);
+    assert_eq!(
+        check(&strike, &before, &after, &[release.clone(), later_request]),
+        failed("attacker_unproven")
+    );
+    let native_refusal = event(r#"{"kind":"war_refused","turn":46,"unit":1245192,"x":20,"y":18}"#);
+    assert_eq!(
+        check(&strike, &before, &after, &[release.clone(), native_refusal]),
+        failed("would_declare_war")
+    );
+    let combat = event(
+        r#"{"kind":"combat","turn":46,"attacker":{"id":1245192,"player":0},"defender":{"id":786433,"x":20,"y":18}}"#,
+    );
+    assert_eq!(
+        check(&strike, &before, &after, &[release, combat]),
+        Verdict::Verified
+    );
+}
+
+#[test]
 fn production_and_purchases_are_read_off_the_city() {
     let mut before = frame(10);
     before.cities = vec![city(65_536, 20, 20, Some("UNIT_WARRIOR"))];
@@ -1049,14 +1108,156 @@ fn diplomacy_is_verified_by_the_answer_and_the_war_flag() {
     assert_eq!(check(&peace, &before, &at_peace, &[]), Verdict::Verified);
     let refused = event(r#"{"kind":"peace_response","turn":80,"target":2,"accepted":false}"#);
     assert_eq!(
-        check(&peace, &before, &after, &[refused]),
-        Verdict::Verified
+        check(&peace, &before, &after, std::slice::from_ref(&refused)),
+        failed("peace_declined")
+    );
+    assert_eq!(
+        check(&peace, &before, &at_peace, &[refused]),
+        failed("peace_declined"),
+        "the refused offer must not get credit for an independent peace"
     );
 
     let mut calm = frame(80);
     calm.rivals = vec![rival(false)];
     assert_eq!(check(&war, &calm, &after, &[]), Verdict::Verified);
     assert_eq!(check(&war, &calm, &at_peace, &[]), failed("not_at_war"));
+}
+
+#[test]
+fn peace_needs_enactment_or_a_native_war_to_peace_transition() {
+    let peace = order("peace", Some(2), Some("MAKE_PEACE"), None);
+    let mut before = frame(80);
+    before.rivals.push(StateRival {
+        player: 2,
+        at_war: true,
+        ..StateRival::default()
+    });
+    let mut still_at_war = before.clone();
+    still_at_war.turn = 81;
+    let unseen = frame(81);
+    let evidence = |turn: u32, target: i64, enacted: bool, at_war: bool| {
+        serde_json::json!({
+            "kind": "peace_result", "turn": turn, "target": target,
+            "accepted": true, "enacted": enacted, "at_war": at_war,
+        })
+    };
+
+    assert_eq!(
+        check(&peace, &before, &unseen, &[evidence(80, 2, true, false)]),
+        Verdict::Verified,
+        "an explicit native readback is evidence when the next board omits the rival"
+    );
+    for invalid in [
+        evidence(79, 2, true, false),
+        evidence(81, 2, true, false),
+        evidence(80, 3, true, false),
+        evidence(80, 2, false, false),
+        evidence(80, 2, true, true),
+    ] {
+        assert_eq!(
+            check(&peace, &before, &still_at_war, &[invalid]),
+            failed("no_peace_response"),
+            "cannot credit a different offer, rival, or non-enacted result"
+        );
+    }
+    let accepted =
+        event(r#"{"kind":"peace_response","turn":81,"target":2,"accepted":true,"enacted":false}"#);
+    assert_eq!(
+        check(&peace, &before, &unseen, std::slice::from_ref(&accepted)),
+        Verdict::Unverifiable
+    );
+    assert_eq!(
+        check(&peace, &before, &still_at_war, &[accepted]),
+        failed("still_at_war"),
+        "an acceptance callback may arrive on the next turn without enacting peace"
+    );
+    for invalid in [
+        event(r#"{"kind":"peace_response","turn":79,"target":2,"accepted":false}"#),
+        event(r#"{"kind":"peace_response","turn":82,"target":2,"accepted":false}"#),
+        event(r#"{"kind":"peace_response","turn":80,"target":3,"accepted":false}"#),
+        event(r#"{"kind":"peace_response","turn":80,"accepted":false}"#),
+        event(r#"{"kind":"peace_response","turn":80,"target":2}"#),
+    ] {
+        assert_eq!(
+            check(&peace, &before, &still_at_war, &[invalid]),
+            failed("no_peace_response")
+        );
+    }
+
+    let minor = |at_war| StateMinor {
+        player: 2,
+        at_war,
+        ..StateMinor::default()
+    };
+    let mut before_minor = frame(80);
+    before_minor.minors.push(minor(true));
+    let mut after_minor = frame(81);
+    after_minor.minors.push(minor(false));
+    assert_eq!(
+        check(&peace, &before_minor, &after_minor, &[]),
+        Verdict::Verified,
+        "a minor's native operation does not need a major deal callback"
+    );
+    before_minor.minors[0].at_war = false;
+    assert_eq!(
+        check(&peace, &before_minor, &after_minor, &[]),
+        failed("no_peace_response"),
+        "already being at peace does not prove this order made it"
+    );
+}
+
+#[test]
+fn peace_verdict_reaches_live_order_settlement() {
+    let dir = std::env::temp_dir().join(format!("civvis-peace-native-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let events = dir.join("events.jsonl");
+    std::fs::write(
+        &events,
+        concat!(
+            "{\"kind\": \"peace_response\", \"turn\": 80, \"target\": 2, \"accepted\": false}\n",
+            "{\"kind\": \"peace_response\", \"turn\": 80, \"target\": 4, \"accepted\": true}\n",
+            "{\"kind\": \"peace_result\", \"turn\": 80, \"target\": 4, \"enacted\": true, \"at_war\": false}\n",
+        ),
+    )
+    .unwrap();
+    let mut before = frame(80);
+    before.rivals = [2, 4]
+        .into_iter()
+        .map(|player| StateRival {
+            player,
+            at_war: true,
+            ..StateRival::default()
+        })
+        .collect();
+    let mut after = frame(81);
+    after.rivals.push(before.rivals[0].clone());
+    let mut pending = vec![PendingOrders {
+        turn: 80,
+        frame: 0,
+        orders: [2, 4]
+            .into_iter()
+            .map(|p| order("peace", Some(p), Some("MAKE_PEACE"), None))
+            .collect(),
+        before,
+    }];
+    let rows = settle_pending_orders(
+        &mut pending,
+        &events,
+        &after,
+        &no_tiles(),
+        &mut HostOrderRefusals::default(),
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(pending.is_empty());
+    assert!(rows.iter().any(|row| row.kind == "order_failed"
+        && row.subject == Some(2)
+        && row.verb.as_deref() == Some("peace:MAKE_PEACE peace_declined")));
+    assert!(rows
+        .iter()
+        .any(|row| row.kind == "order_verified" && row.subject == Some(4)));
+    assert!(!rows
+        .iter()
+        .any(|row| row.kind == "order_verified" && row.subject == Some(2)));
 }
 
 #[test]

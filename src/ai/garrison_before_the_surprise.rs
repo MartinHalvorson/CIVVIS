@@ -209,17 +209,23 @@ impl BasicAi {
             .collect()
     }
 
-    fn native_frontage_calls(g: &Game, pid: usize, cid: u32, soldiers: &[&Unit]) -> bool {
+    fn native_frontage_warning(
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        soldiers: &[&Unit],
+        radius: i32,
+    ) -> Option<usize> {
         let city = &g.cities[&cid];
         if soldiers.is_empty() || g.city_max_wall_hp(city) > 0 {
-            return false;
+            return None;
         }
         let at = city.pos;
         let defense = g.city_strength(cid);
         let mut columns = BTreeMap::new();
         for u in soldiers {
             let strength = Self::frontage_strength(g, u);
-            if g.wdist(u.pos, at) > FRONTAGE_RADIUS || strength < defense + FRONTAGE_CITY_MARGIN {
+            if g.wdist(u.pos, at) > radius || strength < defense + FRONTAGE_CITY_MARGIN {
                 continue;
             }
             let (count, taker, max) = columns.entry(u.owner).or_insert((0, false, 0.0_f64));
@@ -231,7 +237,7 @@ impl BasicAi {
             .values()
             .any(|(count, taker, _)| *count >= 2 && *taker)
         {
-            return false;
+            return None;
         }
         let neighbor_tiles = g.map.neighbors(at);
         let nearest_strength = std::iter::once(at)
@@ -241,9 +247,25 @@ impl BasicAi {
             .filter(|u| u.owner == pid && Self::garrison_call_soldier(g, u))
             .map(|u| Self::frontage_strength(g, u))
             .fold(0.0, f64::max);
-        columns.values().any(|(count, taker, max)| {
-            *count >= 2 && *taker && *max > nearest_strength + FRONTAGE_FRIENDLY_MARGIN
-        })
+        columns
+            .into_iter()
+            .filter(|(_, (count, taker, max))| {
+                *count >= 2 && *taker && *max > nearest_strength + FRONTAGE_FRIENDLY_MARGIN
+            })
+            .max_by(|(left, (_, _, a)), (right, (_, _, b))| a.total_cmp(b).then(right.cmp(left)))
+            .map(|(rival, _)| rival)
+    }
+
+    /// The same visible native column used for garrison orders, with the
+    /// caller's lead distance for preparing walls rather than walking home.
+    pub(crate) fn native_wall_frontage(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        radius: i32,
+    ) -> Option<usize> {
+        Self::native_frontage_warning(g, pid, cid, &self.native_frontage_soldiers(g, pid), radius)
     }
 
     /// Our cities whose visible threats call a garrison this turn.
@@ -270,7 +292,8 @@ impl BasicAi {
                     (soldiers
                         .iter()
                         .any(|at| g.wdist(*at, pos) <= GARRISON_CALL_TILES)
-                        || Self::native_frontage_calls(g, pid, cid, &native))
+                        || Self::native_frontage_warning(g, pid, cid, &native, FRONTAGE_RADIUS)
+                            .is_some())
                     .then_some(pos)
                 })
                 .collect()
