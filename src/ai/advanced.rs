@@ -463,6 +463,9 @@ const BORDER_PARITY_RATIO: f64 = 0.8;
 /// Gold kept back from a parity purchase, so the buy never empties the
 /// treasury the way a bankruptcy would.
 const BORDER_PARITY_RESERVE: f64 = 100.0;
+/// A full turn without a new defender asks at least a quarter more field
+/// strength. Buy the credible defender now over marginal improvements.
+const BORDER_PARITY_WAIT_IMPROVEMENT: f64 = 1.25;
 /// Under this share of the bordering major's power `border-parity-2` starts
 /// the contact city's defender ahead of whatever it is building; above it,
 /// only an idle queue takes the defender.
@@ -18963,6 +18966,8 @@ impl AdvancedAi {
         Some((ours, theirs, rival, contact))
     }
 
+    /// Own the discretionary Gold pass when parity upgrades, buys a field
+    /// defender, or keeps the price of a better one within next turn's reach.
     fn border_parity_purchase(&self, g: &mut Game, pid: usize) -> bool {
         let Some((ours, theirs, rival, contact)) = self.border_parity_target(g, pid) else {
             return false;
@@ -18982,7 +18987,19 @@ impl AdvancedAi {
         if bank <= BORDER_PARITY_RESERVE || !g.purchase_action_city_ids(pid).contains(&contact) {
             return false;
         }
-        let mut defender: Option<(Name, f64, bool)> = None;
+        let next_income = g.players[pid].gold_per_turn.max(0.0);
+        let better = |(unit, power, ranged): (Name, f64, bool),
+                      incumbent: Option<(Name, f64, bool)>| {
+            incumbent.is_none_or(|(best, strength, shoots)| {
+                power
+                    .total_cmp(&strength)
+                    .then(ranged.cmp(&shoots))
+                    .then(best.cmp(&unit))
+                    .is_gt()
+            })
+        };
+        let mut defender = None;
+        let mut within_next_income = None;
         for (&unit, spec) in &g.rules.units {
             let ranged = spec.has_ranged_attack();
             if spec.class != "military"
@@ -18993,10 +19010,14 @@ impl AdvancedAi {
                 || self
                     .parity_buy_barred(g, pid, &unit, ours, theirs)
                     .is_some()
-                || !g
-                    .unit_purchase_cost(pid, contact, &unit, "gold")
-                    .is_some_and(|cost| bank + f64::EPSILON >= BORDER_PARITY_RESERVE + cost)
             {
+                continue;
+            }
+            let Some(cost) = g.unit_purchase_cost(pid, contact, &unit, "gold") else {
+                continue;
+            };
+            let needed = BORDER_PARITY_RESERVE + cost;
+            if bank + next_income + f64::EPSILON < needed {
                 continue;
             }
             let mut power = spec.strength.max(spec.ranged_strength);
@@ -19004,19 +19025,29 @@ impl AdvancedAi {
             {
                 power += super::UNIQUE_UNIT_POWER_CREDIT;
             }
-            if defender.is_none_or(|(best, strength, shoots)| {
-                power
-                    .total_cmp(&strength)
-                    .then(ranged.cmp(&shoots))
-                    .then(best.cmp(&unit))
-                    .is_gt()
-            }) {
-                defender = Some((unit, power, ranged));
+            let choice = (unit, power, ranged);
+            let best = if bank + f64::EPSILON >= needed {
+                &mut defender
+            } else {
+                &mut within_next_income
+            };
+            if better(choice, *best) {
+                *best = Some(choice);
             }
         }
-        let Some((unit, _, _)) = defender else {
+        let Some((unit, power, _)) = defender else {
             return false;
         };
+        if let Some((next, _, _)) = within_next_income.filter(|&(_, next_power, _)| {
+            next_power >= BORDER_PARITY_WAIT_IMPROVEMENT * power
+                && Self::border_parity_can_wait(g, pid, contact, rival)
+        }) {
+            think!(self.journal(), Economy, Decision,
+                   "Saving for {} in {}", plain(next.as_str()), g.cities[&contact].name;
+                   "one income tick puts the stronger defender in reach behind intact walls; \
+                    no visible rival ground attacker can enter in one move");
+            return true;
+        }
         let action = Action::Buy {
             city: contact,
             unit,
@@ -19036,6 +19067,27 @@ impl AdvancedAi {
                  four fifths of its power");
         }
         true
+    }
+
+    /// Waiting one income tick is only worth it behind intact walls and out
+    /// of immediate reach of a visible rival city-taker. Read the same
+    /// visibility and movement model as the live staging guard.
+    fn border_parity_can_wait(g: &Game, pid: usize, contact: u32, rival: usize) -> bool {
+        let city = &g.cities[&contact];
+        if city.wall_hp <= 0 || city.wall_hp < g.city_max_wall_hp(city) {
+            return false;
+        }
+        let visible = g.player_vision_frame(pid);
+        !g.units.values().filter(|u| u.owner == rival).any(|u| {
+            let spec = &g.rules.units[u.kind];
+            spec.is_melee_capable()
+                && spec.promotion_class != "recon"
+                && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
+                && g.wdist(u.pos, city.pos) <= g.unit_max_moves(u.id).ceil() as i32
+                && !g.is_embarked(u)
+                && g.sees(&visible, u.pos)
+                && g.unit_visible_to(u.id, pid)
+        })
     }
 
     /// `border-parity-3`'s local target: a city of ours with no non-recon
