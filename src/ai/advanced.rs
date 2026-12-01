@@ -7257,6 +7257,9 @@ pub struct AdvancedAi {
     /// Last visible soldier by (our city, rival), kept separately from the
     /// original-capital warning so one frontier cannot arm another.
     frontier_watch_sightings: BTreeMap<(u32, usize), u32>,
+    /// A stronger visible column near the main native duel science city.
+    /// Tile, rival and last sighting; a mirror re-plan may reassign city IDs.
+    native_frontier_wall_warning: Option<(Pos, usize, u32)>,
     /// `faith-war-before-the-flip`: a defensive war (no siege, no staging) on
     /// a founding rival whose spreaders stand at our cities while our majority
     /// still holds out and a city of ours already leans to its faith. See
