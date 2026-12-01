@@ -24,19 +24,12 @@
 //! `CityManager.RequestCommand(g_pCity, CityCommandTypes.SET_FOCUS, ...)`).
 //! The host still allocates the citizens; the preference only leans it.
 //!
-//! **What the agent mod takes today.** Only a Food focus: its `city_focus`
-//! handler refuses any other verb as `unknown_food_focus`
-//! (`tools/civ6_control/mod/CivvisControlAgent.lua`, `if verb ~=
-//! "FAVOR_FOOD" and verb ~= "RELEASE_FOOD" then return false,
-//! "unknown_food_focus"; end`), `CivvisCitizenGrowth.command` sets
-//! `PARAM_YIELD_TYPE = YieldTypes.FOOD`, and the export reads back only the
-//! Food preference. So until the mod takes `FAVOR_PRODUCTION` /
-//! `RELEASE_PRODUCTION` and exports `production_favored` /
-//! `production_focus_managed`, this gene's request is refused by the mod, its
-//! verdict is `production_focus_not_exported`, and the three-strike rule
-//! (`ORDER_REFUSAL_STRIKES`) withholds it for ten turns at a time. It
-//! releases only a preference the export says is ours, so it never releases
-//! anything today.
+//! **Native capability and ownership.** Old control mods rejected Production
+//! focus while exporting Food preference, which generated repeated refusals in
+//! the T9 duels. The roster now exports Production favor, disfavor and bridge
+//! ownership separately. The planner requires those readings before the ask.
+//! The host rechecks the Settler and food before submitting and never releases
+//! a preference it did not observe itself set.
 //!
 //! **The rule.** A city whose queue head is a Settler, with a finite Food
 //! surplus of at least 4 and a finite Production of at most 5, no Food
