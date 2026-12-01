@@ -1,0 +1,462 @@
+#!/usr/bin/env python3
+"""The player's window (`tools/civvis_play_app.py`), without a display.
+
+What a screen says is `derive(Snapshot, Want)`, and what Play does is
+`Session`; both run here with no Tk, no game and no harness. The real window is
+drawn by `civvis-hotseat app --smoke` and a real harness is driven through a
+`Session` by `civvis-hotseat selfcheck` ("the window's Play"), both on macOS and
+Windows in `.github/workflows/hotseat-bundle.yml`.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE / "civ6_control"))
+
+import civ6_hotseat as hotseat  # noqa: E402
+import civvis_hotseat_app as app  # noqa: E402
+import civvis_play_app as window  # noqa: E402
+import package_hotseat  # noqa: E402
+from civ6_control import launcher  # noqa: E402
+
+SOURCE = (HERE / "civvis_play_app.py").read_text(encoding="utf-8")
+HARNESS_SOURCE = (HERE / "civ6_hotseat.py").read_text(encoding="utf-8")
+
+
+class FakeChild:
+    """A harness child that ends when the test says so."""
+
+    def __init__(self) -> None:
+        self.exit: int | None = None
+        self.signals: list[int] = []
+
+    def poll(self) -> int | None:
+        return self.exit
+
+    def send_signal(self, number: int) -> None:
+        self.signals.append(number)
+
+    def wait(self, timeout: float | None = None) -> int | None:
+        return self.exit
+
+
+class ScreensTest(unittest.TestCase):
+    def test_every_screen_derive_can_return_has_a_sample_that_reaches_it(self):
+        """Discovered from the source, so a screen added later without a
+        sample (which `--smoke` draws) fails here."""
+        returned = set(re.findall(r'View\("([a-z_]+)"', SOURCE))
+        samples = window.sample_screens()
+        names = [name for name, _snapshot, _want in samples]
+        self.assertEqual(len(names), len(set(names)))
+        self.assertEqual(returned, set(names))
+        for name, snapshot, want in samples:
+            self.assertEqual(window.derive(snapshot, want).phase, name)
+
+    def test_every_action_a_screen_offers_is_one_the_window_carries_out(self):
+        handled = set(re.findall(r'action == "([a-z_]+)"', SOURCE))
+        for name, snapshot, want in window.sample_screens():
+            view = window.derive(snapshot, want)
+            for pair in (view.primary, view.secondary):
+                if pair:
+                    self.assertIn(pair[1], handled, f"{name}: {pair}")
+
+    def test_a_screen_always_says_something_and_waits_or_offers_a_way_on(self):
+        for name, snapshot, want in window.sample_screens():
+            view = window.derive(snapshot, want)
+            self.assertTrue(view.title and view.body, name)
+            self.assertTrue(view.busy or view.primary or view.secondary
+                            or name in ("your_turn",), name)
+
+    def test_the_turn_screens_say_whose_turn_and_how_many_opponents(self):
+        screens = {name: window.derive(snapshot, want)
+                   for name, snapshot, want in window.sample_screens()}
+        self.assertEqual(screens["your_turn"].title, "Your turn")
+        self.assertIn("Turn 12. CIVVIS plays 2 opponents", screens["your_turn"].body)
+        self.assertIn("Turn 12, opponent 2 of 2", screens["civvis_turn"].body)
+        self.assertEqual(screens["lobby"].steps, window.LOBBY_STEPS)
+
+    def test_the_lobby_steps_are_the_harness_own(self):
+        """The window's four steps are the terminal's (`MANUAL_STEPS`), which
+        the live runs were set up from: the same menu path and the same limit."""
+        steps = " ".join(window.LOBBY_STEPS)
+        for said in ("Multiplayer", "Hot Seat", "Confirm Settings", "Human", "Start Game"):
+            self.assertIn(said, steps)
+            self.assertIn(said, hotseat.MANUAL_STEPS)
+        self.assertIn("up to five", steps)
+        self.assertEqual(len(hotseat.MANUAL_SEATS), 5)
+
+    def test_a_game_that_is_starting_late_says_how_to_start_it_by_hand(self):
+        snapshot = window.Snapshot(install="x", harness_installed=True, child_running=True)
+        soon = window.Want(playing=True, started=True, launched_at=0.0, now=5.0)
+        late = window.Want(playing=True, started=True, launched_at=0.0,
+                           now=window.LAUNCH_LATE_S + 1)
+        self.assertEqual(window.derive(snapshot, soon).phase, "launching")
+        view = window.derive(snapshot, late)
+        self.assertEqual((view.phase, view.primary), ("closed", ("Start Civilization VI", "launch")))
+
+
+class HarnessWordsTest(unittest.TestCase):
+    """What the window tells the harness and reads from it is the harness's own."""
+
+    def test_the_flag_and_the_folder_are_the_harness_own(self):
+        self.assertEqual(window.MANUAL_LOBBY, hotseat.SCREEN_FREE_FLAG)
+        with mock.patch.dict(os.environ, {"CIVVIS_HOTSEAT_RUNS": ""}):
+            self.assertEqual(window.runs_folder(), Path.home() / "civvis-civ6-runs" / "hotseat")
+        self.assertIn('Path.home() / "civvis-civ6-runs" / "hotseat"', HARNESS_SOURCE)
+        self.assertEqual(window.STEAM_URL, f"steam://rungameid/{launcher.STEAM_APP_ID}")
+
+    def test_every_option_becomes_flags_the_harness_takes(self):
+        known = set(re.findall(r'ap\.add_argument\("(--[a-z-]+)"', HARNESS_SOURCE))
+        known.add(hotseat.SCREEN_FREE_FLAG)
+        for opponents, _label, agents in window.OPPONENTS:
+            for wait, _ in window.WAITS:
+                for sound, _ in window.SOUNDS:
+                    for fast in (False, True):
+                        flags = window.Options(opponents, wait, sound, fast).flags()
+                        named = [flag for flag in flags if flag.startswith("--")]
+                        self.assertLessEqual(set(named), known, flags)
+                        self.assertEqual("--see-through" in flags, wait == "map")
+                        self.assertEqual("--fast-animations" in flags, fast)
+                        if sound != hotseat.COVER_SOUND:
+                            self.assertEqual(flags[flags.index("--cover-sound") + 1], sound)
+                        else:
+                            self.assertNotIn("--cover-sound", flags)
+            if agents:
+                listed = agents.split(",")
+                self.assertLessEqual(set(listed), set(hotseat.AGENT_LANES))
+                self.assertEqual(len(listed), len(hotseat.MANUAL_SEATS),
+                                 "one agent for each seat the install can play")
+        self.assertEqual(tuple(key for key, _ in window.SOUNDS), hotseat.COVER_SOUNDS)
+        self.assertEqual(window.Options().sound, hotseat.COVER_SOUND)
+        command = window.harness_command(window.Options(), "tag-1")
+        self.assertEqual(command[-6:], [hotseat.SCREEN_FREE_FLAG, "--tag", "tag-1", "--no-notify",
+                                        "--fast-turns", "--fast-animations"])
+
+    def test_from_a_checkout_the_harness_is_the_one_program(self):
+        self.assertEqual(window.harness_program(), [sys.executable, str(HERE / "civvis_hotseat_app.py")])
+
+    def test_frozen_on_windows_the_harness_is_the_console_program_beside_the_window(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            program = str(Path(temporary) / "CIVVIS.exe")
+            console = str(Path(temporary) / window.CONSOLE_PROGRAM)
+            self.assertEqual(window.harness_program(True, True, program), [program],
+                             "no console program beside it: itself")
+            Path(console).write_text("")
+            self.assertEqual(window.harness_program(True, True, program), [console])
+            self.assertEqual(window.harness_program(True, False, program), [program])
+        self.assertEqual(window.CONSOLE_PROGRAM, package_hotseat.NAME + ".exe")
+        self.assertTrue(hotseat.is_harness_command(f'"C:\\x\\{window.CONSOLE_PROGRAM}" --manual-lobby'))
+
+    def test_the_harness_verdicts_on_a_wrong_game_are_recognised(self):
+        self.assertEqual(window.game_verdict(hotseat.modding_verdict({"mode": "SINGLEPLAYER"})),
+                         "not_hotseat")
+        self.assertEqual(window.game_verdict(
+            hotseat.modding_verdict({"mode": "HOTSEAT", "civvis": False})), "not_loaded")
+        self.assertIsNone(hotseat.modding_verdict({"mode": "HOTSEAT", "civvis": True}))
+        self.assertIsNone(window.game_verdict("[10:00:00] CIVVIS plays row 2 and row 3."))
+
+    def test_failures_are_told_apart_by_what_the_harness_said(self):
+        self.assertEqual(window.failure_kind("PermissionError: [Errno 1] Operation not permitted: "
+                                             "'/x/Civ6.app/Contents/Assets/DLC/CivvisControl'"),
+                         "permission")
+        self.assertEqual(window.failure_kind("PermissionError: [WinError 5] Access is denied"),
+                         "permission")
+        self.assertEqual(window.failure_kind("[10:00:00] another run holds Civ VI: ladder"), "busy")
+        self.assertIn("another run holds Civ VI", HARNESS_SOURCE)
+        self.assertEqual(window.failure_kind("no civvis_orders binary found; pass --orders-bin"),
+                         "broken")
+        self.assertIn("no civvis_orders binary found", HARNESS_SOURCE)
+        self.assertEqual(window.failure_kind("ValueError: x"), "other")
+        self.assertEqual(window.last_line("a\n\n  ValueError: x \n"), "ValueError: x")
+
+    def test_how_a_play_ended_is_said_from_the_harness_reason(self):
+        for reason in ("Civ VI closed", "another game", "stopped (signal 15)", "finished"):
+            self.assertIn(f'"{reason.split(" (")[0]}', HARNESS_SOURCE, reason)
+        self.assertIn("was closed", window.ended_text("Civ VI closed", False, False))
+        self.assertIn("different game", window.ended_text("another game", True, True))
+        stopped = window.ended_text("stopped (signal 15)", True, True)
+        self.assertIn("a person's again", stopped)
+        self.assertIn("does nothing by itself", stopped)
+        self.assertNotIn("mod stays", window.ended_text("stopped (signal 15)", False, False))
+
+
+class OptionsFileTest(unittest.TestCase):
+    def test_choices_are_kept_and_a_bad_file_is_the_defaults(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "deep" / "player-app.json"
+            self.assertEqual(window.Options.load(path), window.Options())
+            chosen = window.Options("mix", "map", "silent", False)
+            chosen.save(path)
+            self.assertEqual(window.Options.load(path), chosen)
+            path.write_text(json.dumps({"opponents": "nobody", "wait": 3, "sound": "silent",
+                                        "fast": "yes"}))
+            self.assertEqual(window.Options.load(path), window.Options(sound="silent"))
+            for junk in ("not json", "[1, 2]"):
+                path.write_text(junk)
+                self.assertEqual(window.Options.load(path), window.Options())
+
+
+class RoutingTest(unittest.TestCase):
+    def test_the_download_opened_bare_is_the_window_and_a_checkout_is_not(self):
+        opens = app.opens_the_window
+        self.assertTrue(opens(["app"], False))
+        self.assertTrue(opens(["app", "--smoke"], True))
+        self.assertTrue(opens([], True))
+        self.assertTrue(opens(["-psn_0_12345"], True))
+        self.assertFalse(opens([], False), "a bare start from a checkout stays the harness")
+        for argv in (["--manual-lobby"], ["doctor"], ["selfcheck"], ["--status"],
+                     ["civ6_brain.py", "--help"], ["-psn_0_1", "x"]):
+            self.assertFalse(opens(argv, True), argv)
+
+    def test_the_window_command_reaches_the_window(self):
+        done = subprocess.run([sys.executable, str(HERE / "civvis_hotseat_app.py"), "app", "--help"],
+                              capture_output=True, text=True, timeout=120)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("--smoke", done.stdout)
+
+
+class ReaderTest(unittest.TestCase):
+    def setUp(self):
+        self.scratch = tempfile.TemporaryDirectory()
+        self.root = Path(self.scratch.name)
+        (self.root / "install").mkdir()
+        (self.root / "user").mkdir()
+        self.patch = mock.patch.dict(os.environ, {"CIV6_INSTALL": str(self.root / "install"),
+                                                  "CIV6_USER_DIR": str(self.root / "user")})
+        self.patch.start()
+        os.environ.pop("CIV6_DIR", None)
+
+    def tearDown(self):
+        self.patch.stop()
+        self.scratch.cleanup()
+
+    def write(self, run_dir: Path, events: list[dict], log: list[str]) -> None:
+        with (run_dir / "events.jsonl").open("a") as handle:
+            handle.writelines(json.dumps(event) + "\n" for event in events)
+        with (run_dir / "hotseat.log").open("a") as handle:
+            handle.writelines(line + "\n" for line in log)
+
+    def test_a_run_folder_is_read_as_the_game_and_whose_turn_it_is(self):
+        run_dir = self.root / "runs" / "hotseat-1"
+        run_dir.mkdir(parents=True)
+        reader = window.Reader()
+        reader.game_running = lambda: True
+        reader.run_dir, reader.child = run_dir, FakeChild()
+        first = reader.read()
+        self.assertEqual(first.install, str(self.root / "install"))
+        self.assertTrue(first.civ_running and first.child_running)
+        self.assertFalse(first.harness_installed or first.mod_installed)
+        self.assertIsNone(first.lobby)
+
+        (run_dir / "config.json").write_text("{}")
+        self.write(run_dir, [], ["[10:00:00] " + hotseat.modding_verdict({"mode": "SINGLEPLAYER"})])
+        self.assertEqual(reader.read().verdict, "not_hotseat")
+        lobby = {"kind": "hotseat_lobby", "hotseat": True, "players": [
+            {"id": 0, "slot": "human"}, {"id": 1, "slot": "human"}, {"id": 2, "slot": "ai"},
+            {"id": 3, "slot": "human"}]}
+        self.write(run_dir, [lobby], [])
+        seated = reader.read()
+        self.assertTrue(seated.harness_installed)
+        self.assertEqual((seated.civvis, seated.problems, seated.turn), ([1, 3], [], None))
+        self.assertIsNone(seated.verdict, "a game CIVVIS plays began")
+        self.assertEqual(window.derive(seated, window.Want(playing=True, started=True)).phase,
+                         "starting")
+
+        self.write(run_dir, [
+            {"kind": "hotseat_turn", "phase": "begin", "player": 0, "human": True, "turn": 1},
+            {"kind": "hotseat_turn", "phase": "end", "player": 0, "human": True, "turn": 1},
+            {"kind": "hotseat_turn", "phase": "begin", "player": 3, "human": False, "turn": 1},
+        ], ["[10:01:00] turn 1"])
+        playing = reader.read()
+        self.assertEqual(playing.turn, {"turn": 1, "player": 3, "human": False})
+        view = window.derive(playing, window.Want(playing=True, started=True))
+        self.assertEqual((view.phase, view.body.split(".")[0]),
+                         ("civvis_turn", "Turn 1, opponent 2 of 2"))
+        self.assertEqual(playing.log_tail[-1], "[10:01:00] turn 1")
+
+        reader.child.exit = 0
+        (run_dir / "summary.json").write_text(json.dumps({"reason": "Civ VI closed"}))
+        ended = reader.read()
+        self.assertEqual((ended.child_running, ended.child_exit, ended.ended_reason),
+                         (False, 0, "Civ VI closed"))
+
+    def test_a_missing_game_is_said_not_raised(self):
+        with mock.patch.dict(os.environ, {"CIV6_INSTALL": str(self.root / "nowhere")}), \
+                mock.patch.object(window.sys.modules.get("civ6_env"), "INSTALL_CANDIDATES", []), \
+                mock.patch.object(window.sys.modules.get("civ6_env"), "on_windows",
+                                  return_value=False):
+            snapshot = window.Reader().read()
+        self.assertIsNone(snapshot.install)
+        self.assertIn("not found", snapshot.install_error)
+        self.assertEqual(window.derive(snapshot, window.Want()).phase, "missing")
+
+    def test_the_menu_is_ready_only_from_a_log_this_launch_wrote(self):
+        log = self.root / "Modding.log"
+        self.assertFalse(window.menu_ready(log, launcher.MAIN_MENU_READY_MARKERS, None))
+        log.write_text("Discovered 52 mods.\n")
+        self.assertFalse(window.menu_ready(log, launcher.MAIN_MENU_READY_MARKERS, None))
+        log.write_text("Discovered 52 mods.\n" + launcher.MAIN_MENU_READY_MARKER + "\n")
+        self.assertTrue(window.menu_ready(log, launcher.MAIN_MENU_READY_MARKERS, None))
+        self.assertTrue(window.menu_ready(log, launcher.MAIN_MENU_READY_MARKERS, time.time()))
+        self.assertFalse(window.menu_ready(log, launcher.MAIN_MENU_READY_MARKERS,
+                                           time.time() + 3600), "an earlier launch's log")
+
+
+class SessionTest(unittest.TestCase):
+    """Play carried forward over fabricated readings, with a stand-in child."""
+
+    def setUp(self):
+        self.scratch = tempfile.TemporaryDirectory()
+        self.runs = Path(self.scratch.name)
+        self.child = FakeChild()
+        self.started: list[list[str]] = []
+        self.launched: list[Path] = []
+
+        def start(options, runs, extra_flags=None):
+            self.started.append([*options.flags(), *(extra_flags or [])])
+            run_dir = runs / "hotseat-test"
+            run_dir.mkdir(exist_ok=True)
+            output = run_dir / "player-app.out"
+            output.write_text("")
+            return self.child, run_dir, output
+
+        patch = mock.patch.object(window, "start_harness", start)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.addCleanup(self.scratch.cleanup)
+        self.session = window.Session(self.runs, window.Options(sound="silent"),
+                                      start_game=lambda run_dir: self.launched.append(run_dir)
+                                      or "stand-in")
+
+    def reading(self, **facts) -> window.Snapshot:
+        facts.setdefault("install", "/games/civ6")
+        if self.session.reader.child is not None:
+            facts.setdefault("child_running", self.child.exit is None)
+            facts.setdefault("child_exit", self.child.exit)
+        return window.Snapshot(**facts)
+
+    def take(self, **facts) -> str:
+        self.session.take(self.reading(**facts))
+        return self.session.view().phase
+
+    def wait_for_launch(self) -> None:
+        deadline = time.monotonic() + 10
+        while self.session.want.launched_how is None and time.monotonic() < deadline:
+            time.sleep(0.01)
+
+    def test_play_waits_for_the_game_to_close_installs_and_starts_it_once(self):
+        self.assertEqual(self.take(), "ready")
+        self.session.play()
+        self.assertEqual(self.take(civ_running=True), "quit_civ")
+        self.assertEqual(self.started, [], "nothing is installed under a running game")
+        self.assertEqual(self.take(), "installing")
+        self.assertEqual(self.started, [["--cover-sound", "silent", "--fast-turns",
+                                         "--fast-animations"]])
+        self.assertEqual(self.take(), "installing")
+        self.assertEqual(self.launched, [])
+        self.assertEqual(self.take(harness_installed=True, mod_installed=True), "launching")
+        self.wait_for_launch()
+        self.assertEqual(self.launched, [self.runs / "hotseat-test"])
+        self.assertEqual(self.session.want.launched_how, "stand-in")
+        self.assertEqual(self.take(harness_installed=True, civ_running=True), "loading")
+        self.assertEqual(self.take(harness_installed=True, civ_running=True, menu_ready=True),
+                         "lobby")
+        self.assertEqual(len(self.launched), 1, "the game is asked for once")
+        self.assertEqual(len(self.started), 1)
+        self.assertTrue(self.session.installed_here)
+
+    def test_a_game_the_person_started_themselves_is_not_started_again(self):
+        self.session.play()
+        self.take()
+        self.assertEqual(self.take(harness_installed=True, civ_running=True), "loading")
+        self.assertEqual(self.launched, [])
+
+    def test_stop_asks_the_harness_and_says_stopped_when_it_has_ended(self):
+        self.session.play()
+        self.take()
+        self.take(harness_installed=True, civ_running=True, menu_ready=True)
+        self.session.stop()
+        run_dir = self.runs / "hotseat-test"
+        request = json.loads((run_dir / "stop.json").read_text())
+        self.assertEqual((request["quit_game"], request["resign"]), (False, False))
+        if os.name != "nt":
+            self.assertEqual(len(self.child.signals), 1)
+        self.assertEqual(self.take(harness_installed=True, civ_running=True), "stopping")
+        self.child.exit = 0
+        self.assertEqual(self.take(harness_installed=True, civ_running=True, mod_installed=True),
+                         "stopped")
+        self.assertIn("does nothing by itself", self.session.view().body)
+        self.assertFalse(self.session.running())
+
+    def test_cancel_before_anything_started_is_just_ready_again(self):
+        self.session.play()
+        self.assertEqual(self.take(civ_running=True), "quit_civ")
+        self.session.cancel()
+        self.assertEqual(self.take(civ_running=True), "ready")
+        self.assertEqual(self.started, [])
+
+    def test_the_game_closing_ends_the_play_in_the_harness_words(self):
+        self.session.play()
+        self.take()
+        self.take(harness_installed=True, civ_running=True, menu_ready=True)
+        self.child.exit = 0
+        self.assertEqual(self.take(harness_installed=True, ended_reason="Civ VI closed"), "stopped")
+        self.assertIn("was closed", self.session.view().body)
+
+    def test_a_refused_install_is_the_permission_screen_and_try_again_plays(self):
+        self.session.play()
+        self.take()
+        (self.runs / "hotseat-test" / "player-app.out").write_text(
+            "Traceback (most recent call last):\n"
+            "PermissionError: [Errno 1] Operation not permitted: '/x/DLC/CivvisControl'\n")
+        self.child.exit = 1
+        self.assertEqual(self.take(), "permission")
+        view = self.session.view()
+        self.assertEqual(view.primary, ("Try again", "play"))
+        self.child = FakeChild()
+        self.session.play()
+        self.assertEqual(self.take(), "installing")
+        self.assertEqual(len(self.started), 2)
+
+    def test_any_other_failure_shows_the_last_thing_the_harness_said(self):
+        self.session.play()
+        self.take()
+        self.child.exit = 4
+        self.assertEqual(self.take(log_tail=["[10:00:00] the orders database does not read back"]),
+                         "failed")
+        self.assertEqual(self.session.view().body,
+                         "[10:00:00] the orders database does not read back")
+
+
+class StopTest(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "Windows has no SIGTERM: the harness polls for stop.json")
+    def test_stop_writes_the_request_and_signals_a_real_child(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            run_dir = Path(temporary)
+            child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+            try:
+                window.stop_harness(child, run_dir)
+                self.assertEqual(child.wait(timeout=20), -15)
+                self.assertIn("utc", json.loads((run_dir / "stop.json").read_text()))
+                (run_dir / "stop.json").unlink()
+                window.stop_harness(child, run_dir)
+                self.assertFalse((run_dir / "stop.json").exists(), "an ended child is left alone")
+            finally:
+                if child.poll() is None:
+                    child.kill()
+
+
+if __name__ == "__main__":
+    unittest.main()
