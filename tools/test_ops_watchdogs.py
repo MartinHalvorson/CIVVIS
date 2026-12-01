@@ -223,6 +223,62 @@ class SynchronizedProgressTokenTest(unittest.TestCase):
 
 
 class WatchdogWiringTest(unittest.TestCase):
+    @staticmethod
+    def timed_event(offset: float, kind: str, **fields) -> dict:
+        stamp = datetime.fromtimestamp(
+            1796105385 + offset, timezone.utc).isoformat().replace("+00:00", "Z")
+        return {"kind": kind, "turn": 215, "utc": stamp, **fields}
+
+    def test_the_native_t9_deal_does_not_spend_the_unit_blocker_clock(self) -> None:
+        # C6 T9 055459Z t215: 30 s waiting on the native ask followed by
+        # another 30 s on the closed ask. 311 blocked notices but only one
+        # actual forced request, 0.23 s before watchdog handoff.
+        e = self.timed_event
+        blocked = lambda at: e(at, "blocked", blocker="ENDTURN_BLOCKING_UNITS")
+        events = [e(0, "turn"), blocked(0.3),
+                  e(1.2, "deal_active_hold", target=1, phase="holding"),
+                  e(3.35, "deal_session", target=1, session=1, phase="asked",
+                    sent=True, hold=30),
+                  e(3.45, "deal_active_hold", target=1, phase="holding")]
+        events += [blocked(4 + i / 5) for i in range(146)]
+        events += [e(33.345, "deal_session", target=1, phase="unanswered"),
+                   e(33.345, "deal_turn_hold", target=1, phase="held", seconds=30),
+                   e(33.48, "deal_turn_hold", target=1, phase="holding")]
+        events += [blocked(34 + i / 5) for i in range(146)]
+        now = watchdog_state._utc_seconds(e(63.3, "tick"))
+        self.assertIsNone(watchdog_state.repeating_unit_blocker(
+            events, now=now, min_age_s=60))
+        events.extend((e(63.511, "deal_turn_hold", target=1, phase="released",
+                         why="expired"), blocked(63.6), blocked(64.0)))
+        self.assertIsNone(watchdog_state.repeating_unit_blocker(
+            events, now=now + 2, min_age_s=60))
+        self.assertEqual(watchdog_state.repeating_unit_blocker(
+            events, now=now + 62, min_age_s=60),
+            (215, "ENDTURN_BLOCKING_UNITS", 2))
+
+    def test_a_missing_release_does_not_renew_the_same_reply(self) -> None:
+        e = self.timed_event
+        events = [e(0, "deal_turn_hold", target=1, phase="held", seconds=30),
+                  e(31, "deal_turn_hold", target=1, phase="held", seconds=30),
+                  e(32, "blocked", blocker="ENDTURN_BLOCKING_UNITS"),
+                  e(33, "blocked", blocker="ENDTURN_BLOCKING_UNITS")]
+        self.assertEqual(watchdog_state.repeating_unit_blocker(
+            events, now=watchdog_state._utc_seconds(e(95, "tick")), min_age_s=60),
+            (215, "ENDTURN_BLOCKING_UNITS", 2))
+
+    def test_a_different_turn_or_a_bad_duration_does_not_hide_a_stall(self) -> None:
+        e = self.timed_event
+        other_turn = e(1, "deal_turn_hold", target=1, phase="held", seconds=30)
+        other_turn["turn"] = 214
+        events = [e(0, "blocked", blocker="ENDTURN_BLOCKING_UNITS"),
+                  other_turn,
+                  e(2, "deal_turn_hold", target=2, phase="held", seconds=float("inf")),
+                  e(3, "deal_session", target=1, phase="asked", sent=False, hold=30),
+                  e(5, "blocked", blocker="ENDTURN_BLOCKING_UNITS")]
+        self.assertEqual(watchdog_state.repeating_unit_blocker(
+            events, now=watchdog_state._utc_seconds(e(61, "tick")), min_age_s=60),
+            (215, "ENDTURN_BLOCKING_UNITS", 2))
+
     def test_a_burst_inside_one_healthy_turn_is_not_a_wedge_yet(self) -> None:
         # civvis-20261004T192700Z t105: seven sightings in 0.7 s, then t106
         # three seconds later. Read between the burst and the next turn, the
