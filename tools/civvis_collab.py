@@ -133,6 +133,11 @@ ADVISORY_CHECKS = {
         "packaging files change, so it cannot be required on every PR; a PR "
         "that changes them records its passing run before shipping. Its "
         "Windows job is evidence about the bundle, never about the game.",
+    "hotseat-release":
+        "A job of the `hotseat-bundle` workflow that only a manual run with "
+        "its `release` input set can start (it puts the archives on the "
+        "`hotseat` GitHub Release). On a pull request it is always skipped, "
+        "so there is nothing for a PR to pass.",
     "wasm-paired-cost":
         "A manual full-game comparison of pinned qualified engine artifacts, "
         "which can intentionally include an unsuccessful experiment. Its PR "

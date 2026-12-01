@@ -3699,6 +3699,71 @@ fn hold_planner_favor_sales(
     before - orders.len()
 }
 
+/// Give a standalone Favor order the native Quick Deals treatment. Keep the
+/// original target first (and as the single-target fallback without sessions).
+/// The bridge, not the simulated economy, asks each rival for its real price.
+fn prepare_favor_market(state: &mirror::StateSnapshot, orders: &mut [Order]) -> bool {
+    let mut diplomacy = orders.iter_mut().filter(|order| {
+        matches!(
+            order.kind,
+            "sell" | "buy" | "deal" | "war" | "peace" | "alliance" | "friendship" | "aid_gift"
+        )
+    });
+    let Some(order) = diplomacy.next() else {
+        return false;
+    };
+    if diplomacy.next().is_some()
+        || !matches!(order.kind, "sell" | "buy")
+        || !order.pos.is_some_and(|(limit, _)| limit > 0)
+    {
+        return false;
+    }
+    let Some(amount) = order
+        .verb
+        .as_deref()
+        .and_then(|verb| verb.strip_prefix("FAVOR="))
+        .and_then(|amount| amount.parse::<u32>().ok())
+        .filter(|amount| *amount >= 10)
+    else {
+        return false;
+    };
+    let Some(preferred) = order.subject.and_then(|id| usize::try_from(id).ok()) else {
+        return false;
+    };
+    let victory_off = diplomatic_victory_off(state);
+    let mut candidates: Vec<_> = state
+        .rivals
+        .iter()
+        .filter(|rival| !rival.at_war)
+        .filter(|rival| {
+            order.kind == "buy" || victory_off || rival.dvp.unwrap_or(0) < FAVOR_BUYER_DVP_MAX
+        })
+        .map(|rival| rival.player)
+        .collect();
+    if !candidates.contains(&preferred) {
+        return false;
+    }
+    candidates.sort_unstable_by_key(|&id| (id != preferred, id));
+    candidates.dedup();
+    if candidates.len() < 2 {
+        return false;
+    }
+    let alternates = candidates
+        .iter()
+        .skip(1)
+        .take(4)
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(",");
+    *order = Order {
+        kind: "favor_market",
+        subject: order.subject,
+        verb: Some(format!("{0}:FAVOR={amount};{alternates}", order.kind)),
+        pos: order.pos,
+    };
+    true
+}
+
 /// Drop the deal offers aimed at a rival this batch also declares war on or
 /// offers peace to. Every deal, war and peace opens the same per-rival
 /// diplomacy session, and the host refuses a second request while one is
@@ -6557,6 +6622,9 @@ fn decide(
     if held_beside_alliance > 0 {
         note_bits.push(format!("deals_held_beside_alliance={held_beside_alliance}"));
     }
+    if prepare_favor_market(state, &mut orders) {
+        note_bits.push("favor_market=1".to_string());
+    }
     if let Some((target, needed)) = envoy_reclaim {
         let submitted = orders
             .iter()
@@ -8236,6 +8304,10 @@ const UNVERIFIABLE_ORDER_KINDS: &[(&str, &str)] = &[
     // Aid is a contribution to an emergency score the host reveals late and
     // rounds; the frame has no per-turn contribution field to compare.
     ("aid_gift", "no contribution field in the frame"),
+    (
+        "favor_market",
+        "quote scan may validly make no trade; native quotes and acceptance requests are logged separately",
+    ),
     // Levied units keep the city-state's ids and the frame does not mark them
     // as levied, so a levy cannot be told from the minor's own army.
     ("levy", "levied units are not marked in the frame"),

@@ -651,8 +651,25 @@ def mod_install_candidates() -> list[tuple[str, Path | None, str]]:
         return [("install DLC", dlc, "UNMEASURED on Windows; this is where install.py writes"),
                 ("user Mods", mods_dir(), "UNMEASURED on Windows; the folder hand-installed "
                  "Windows mods conventionally use; install.py does not write here")]
-    return [("install DLC", dlc, "measured on macOS: the only folder this build scans"),
-            ("user Mods", mods_dir(), "measured on macOS: never scanned (install.py)")]
+    return [("install DLC", dlc, "measured on macOS: scanned; this is where install.py writes"),
+            ("user Mods", mods_dir(), "measured on macOS: never scanned (install.py)"),
+            ("Steam Workshop", macos_workshop_dir(),
+             "measured on macOS 2026-11-29 (Modding.log): the game loads the items Steam "
+             "says are subscribed from here; install.py does not write here (a "
+             "subscription is Steam's to make)")]
+
+
+def macos_workshop_dir() -> Path:
+    """Where Steam keeps this game's subscribed Workshop items on macOS.
+
+    Measured from the game's own Logs/Modding.log of 2026-11-29 on a MacBook Air
+    (nine subscriptions): `Subscription Service - Detected 9 subscriptions`,
+    then nine lines of the form
+    `Loading Mod - <this folder>/871712879/MoreLenses.modinfo`, beside the 38
+    it loaded from `../../../DLC`. The count matched the subscriptions, so a
+    folder dropped here without a subscription is not known to be scanned.
+    """
+    return SUPPORT / "Steam" / "steamapps" / "workshop" / "content" / STEAM_APP_ID
 
 
 # ------------------------------------------------- processes, on both systems

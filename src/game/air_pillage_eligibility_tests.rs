@@ -146,10 +146,51 @@ fn removing_the_land_occupant_restores_air_pillage() {
 fn air_pillage_land_occupant_rule_does_not_change_ground_pillage() {
     let (mut game, _, target) = fixture(false);
     let raider = game.spawn_test_unit("warrior", 0, target);
+    game.units.get_mut(&raider).unwrap().moves_left = 3.0;
     let action = Action::Pillage { unit: raider };
     assert!(game.legal_actions(0).contains(&action));
     game.apply(0, &action).unwrap();
     assert!(game.map.tiles[&target].pillaged);
+}
+
+#[test]
+fn observed_ground_pillage_requires_its_full_movement_cost_before_doing_damage() {
+    for (depredation, cost) in [(false, 3.0), (true, 1.0)] {
+        let (mut game, _, target) = fixture(false);
+        let raider = game.spawn_test_unit("horseman", 0, target);
+        if depredation {
+            game.units
+                .get_mut(&raider)
+                .unwrap()
+                .promotions
+                .insert(crate::name!("depredation"));
+        }
+        let action = Action::Pillage { unit: raider };
+        let short = cost - 0.5;
+        game.units.get_mut(&raider).unwrap().moves_left = short;
+        let mut standalone = game.clone();
+        assert!(standalone.legal_actions(0).contains(&action));
+        standalone.apply(0, &action).unwrap();
+        assert!(standalone.map.tiles[&target].pillaged);
+        assert_eq!(standalone.units[&raider].moves_left, 0.0);
+
+        game.host_observed = std::sync::Arc::new(std::collections::BTreeSet::from([target]));
+        let gold = game.players[0].gold;
+        assert!(!game.legal_actions(0).contains(&action));
+        assert!(!game.legal_doctrine_actions(0, raider).contains(&action));
+        assert!(game.apply(0, &action).is_err());
+        assert_eq!(game.units[&raider].moves_left, short);
+        assert_eq!(game.players[0].gold, gold);
+        assert!(!game.map.tiles[&target].pillaged);
+        assert!(!game.players[0].counters.contains_key("pillages"));
+
+        game.units.get_mut(&raider).unwrap().moves_left = cost;
+        assert!(game.legal_actions(0).contains(&action));
+        assert!(game.legal_doctrine_actions(0, raider).contains(&action));
+        game.apply(0, &action).unwrap();
+        assert!(game.map.tiles[&target].pillaged);
+        assert_eq!(game.units[&raider].moves_left, 0.0);
+    }
 }
 
 #[test]

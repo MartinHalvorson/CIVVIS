@@ -199,19 +199,20 @@ impl AdvancedAi {
                     .collect();
                 candidates.sort();
                 for (_, uid) in candidates {
-                    let Some(step) = Self::pad_raid_step(g, pid, uid, pad) else {
-                        continue;
-                    };
-                    if g.apply(pid, &step).is_err() {
+                    if g.units[&uid].pos != pad {
+                        let Some(step) = Self::pad_raid_step(g, pid, uid, pad) else {
+                            continue;
+                        };
+                        if g.apply(pid, &step).is_err() {
+                            continue;
+                        }
+                    } else if !g.can_unit_pillage(pid, &g.units[&uid]) {
                         continue;
                     }
                     raiders.insert(uid);
-                    let on_pad = g
-                        .units
+                    if g.units
                         .get(&uid)
-                        .is_some_and(|unit| unit.pos == pad && unit.moves_left > 0.0);
-                    if on_pad
-                        && g.pillageable_at(pid, pad)
+                        .is_some_and(|unit| unit.pos == pad && g.can_unit_pillage(pid, unit))
                         && g.apply(pid, &Action::Pillage { unit: uid }).is_ok()
                     {
                         let kind = g.units.get(&uid).map(|unit| unit.kind.to_string());
