@@ -432,6 +432,7 @@
      sit below civ 6 in the list. the order in the minigames should be edge
      ..., doc...., moneyball..."). */
   .head-links > #playlink, .head-links > #civ6link, .head-links > .home-folder { grid-column: 1 / -1; }
+  .head-links > #civ6betalink { grid-column: 1 / -1; white-space: pre; text-transform: none; }
   /* A name stands on one line wherever it fits, and every one of them
      does in the typefaces measured. In a wider one a name of two words
      takes two lines, a word to each, and the link beside it in a row is as
@@ -611,9 +612,9 @@
       grid-column: 1; grid-row: 1 / span 4; grid-template-columns: minmax(0, 1fr);
       align-content: center; justify-self: stretch; margin-top: 0;
     }
-    /* Seven to the column since 2026-11-28, when the three games went into
-       Minigames/ (nine before), and every name on one line: AI DEBUGGER
-       fits on one without its CIVVIS, and the games' longer names are in
+    /* Seven to the column from 2026-11-28, when the three games went into
+       Minigames/ (nine before), and one line per name except for the Civ 6
+       beta. AI DEBUGGER fits without its CIVVIS, and the games' longer names are in
        the list Minigames/ drops down, which is as wide as the longest of
        them. The column keeps the 100px it was given for those names
        (operator, 2026-11-26: "make the vertical rows of buttons (home...
@@ -628,6 +629,9 @@
     #side .brand:has(> .head-links:not([hidden])) #playlink { min-height: calc((1.3em + 5px) * 1.3); }
     #side .brand:has(> .head-links:not([hidden])) .home-link {
       grid-column: auto; padding: 1px 2px 2px; font-size: 8.5px; letter-spacing: .02em;
+    }
+    #side .brand:has(> .head-links:not([hidden])) #civ6betalink {
+      font-family: Arial, sans-serif; font-size: 8px; letter-spacing: -.02em;
     }
   }
   /* From 246px the tagline's two lines fit beside the column too, under the
@@ -6959,12 +6963,14 @@
         <a class="home-link" id="watchlink" href="./" target="_top">CIVVIS</a>
         <a class="home-link" id="playlink" href="debugger" target="_top">AI Debugger</a>
         <a class="home-link" id="civ6link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
+        <a class="home-link" id="civ6betalink" href="https://github.com/MartinHalvorson/CIVVIS#play-against-civvis-in-your-own-civ-6" target="_blank" rel="noopener">Play CIVVIS AI in the
+classic Civ 6 game (beta)</a>
         <div class="home-folder" id="gamesfolder">
           <a class="home-link" id="gameslink" href="edge-of-tomorrow" target="_top" title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Minigames/</a>
           <div class="home-menu">
             <a class="home-link" id="tomorrowlink" href="edge-of-tomorrow" target="_top">CIVVIS: Edge of Tomorrow</a>
             <a class="home-link" id="strangelink" href="doctor-strange" target="_top">Doctor Strange's CIVVIS</a>
-            <a class="home-link" id="moneyballlink" href="moneyball" target="_top">CIVVIS: Moneyball</a>
+            <a class="home-link" id="moneyballlink" href="moneyball" target="_top">CIVVIS: Moneyball (concept)</a>
           </div>
         </div>
       </nav>

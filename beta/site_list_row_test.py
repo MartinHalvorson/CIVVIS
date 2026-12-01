@@ -63,7 +63,7 @@ CHARTS = [
 GAMES = [
     ("edge-of-tomorrow", "CIVVIS: Edge of Tomorrow"),
     ("doctor-strange", "Doctor Strange's CIVVIS"),
-    ("moneyball", "CIVVIS: Moneyball"),
+    ("moneyball", "CIVVIS: Moneyball (concept)"),
 ]
 LINK = re.compile(r'<a class="(site-link(?: sub-link)?)" href="([^"]*)"([^>]*)>([^<]+)</a>')
 
@@ -144,8 +144,15 @@ class Row(unittest.TestCase):
             with self.subTest(page=source):
                 self.assertEqual(nav.count('<div class="site-folder game-folder">'), 1)
                 before, folder = nav.split('<div class="site-folder game-folder">')
-                # It stands after Civ 6, and nothing stands after it.
-                self.assertEqual(LINK.findall(before)[-1][3], "Civ 6")
+                # The beta link follows Civ 6 and keeps its two-line label.
+                civ6_links = re.search(r'<div class="civ6-links">(.*?)</div>\s*$', before, re.S)
+                self.assertIsNotNone(civ6_links)
+                steam, beta = LINK.findall(civ6_links.group(1))
+                self.assertEqual(steam[3], "Civ 6")
+                self.assertEqual(beta[1],
+                                 "https://github.com/MartinHalvorson/CIVVIS#play-against-civvis-in-your-own-civ-6")
+                self.assertEqual(beta[3], 'Play CIVVIS AI in the\nclassic Civ 6 game (beta)')
+                self.assertIn('.site-link[href$="#play-against-civvis-in-your-own-civ-6"] { white-space: pre;', page)
                 self.assertRegex(folder, r'^\s*<a class="site-link" [^>]*>Minigames/</a>\s*<div class="site-menu">'
                                          r'(\s*<a class="site-link sub-link" [^>]*>[^<]+</a>){3}\s*</div>\s*</div>\s*$')
                 top, *listed = LINK.findall(folder)
