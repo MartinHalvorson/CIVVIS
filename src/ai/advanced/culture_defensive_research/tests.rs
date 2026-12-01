@@ -1,5 +1,228 @@
 use super::*;
 
+use crate::game::{HostMenuEntry, HostResearchQuote};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+fn native_walled_duel() -> (Game, AdvancedAi, StrategicPlan, u32, u32, u32) {
+    let mut g = Game::new(2, 26, 20, 104312, 250, 0);
+    for pid in [0, 1] {
+        for uid in g.player_unit_ids(pid) {
+            g.remove_unit(uid);
+        }
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+    }
+    let home = (11, 10);
+    g.found_city_for(0, home, None);
+    let city = g.player_city_ids(0)[0];
+    let center = g.cities.get_mut(&city).unwrap();
+    center.buildings.push(crate::name!("walls"));
+    center.wall_hp = 100;
+    g.observed_city_max_wall_hp = Arc::new(BTreeMap::from([(city, 100)]));
+    g.observed_city_yield_adjustments = Arc::new(BTreeMap::from([(
+        city,
+        crate::rules::Yields {
+            production: 30.0,
+            science: 44.0,
+            ..Default::default()
+        },
+    )]));
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.victory_conditions = crate::game::VictoryConditions::parse("domination,score").unwrap();
+    g.turn = 94;
+    g.at_war.insert((0, 1));
+    g.host_observed = Arc::new(g.wdisk(home, 8).into_iter().collect());
+    let gun = g.spawn_test_unit("bombard", 1, (17, 10));
+    let taker = g.spawn_test_unit("warrior", 1, (15, 10));
+    let castles = crate::name!("castles");
+    let held: Vec<_> = g.rules.tech_ancestors[castles.as_str()]
+        .iter()
+        .map(|tech| Name::new(tech))
+        .collect();
+    g.players[0].techs.extend(held);
+    g.host_research_eligibility =
+        Arc::new(BTreeMap::from([(0, BTreeMap::from([(castles, true)]))]));
+    g.host_research_quotes = Arc::new(BTreeMap::from([(
+        0,
+        BTreeMap::from([(
+            castles,
+            HostResearchQuote {
+                cost: Some(156.0),
+                progress: Some(61.0),
+            },
+        )]),
+    )]));
+    let ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Conquest,
+        target_player: Some(1),
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 3,
+        assessed_turn: g.turn,
+        rush: false,
+    };
+    (g, ai, plan, city, gun, taker)
+}
+
+fn duel_wall() -> Item {
+    Item::Building {
+        building: crate::name!("medieval_walls"),
+    }
+}
+
+fn quote_duel_wall(g: &mut Game, cid: u32, wall_turns: f64) {
+    g.players[0].techs.insert(crate::name!("castles"));
+    Arc::make_mut(&mut g.host_buildable)
+        .entry(cid)
+        .or_default()
+        .insert(
+            Game::production_block_key(&duel_wall()),
+            HostMenuEntry {
+                cost: Some(110.0),
+                turns: Some(wall_turns),
+            },
+        );
+}
+
+#[test]
+fn native_duel_researches_the_host_quoted_wall_tier_ahead_of_far_air() {
+    let (mut g, mut ai, plan, _, _, _) = native_walled_duel();
+    ai.enable_air_surge_2();
+    assert_eq!(
+        ai.native_duel_capital_wall_research(&g, 0),
+        Some(crate::name!("castles"))
+    );
+    ai.advanced_research(&mut g, 0, &plan);
+    assert_eq!(g.players[0].research.as_deref(), Some("castles"));
+}
+
+#[test]
+fn native_duel_does_not_preempt_for_uncertain_or_slow_capital_fortifications() {
+    let (g, ai, _, cid, gun, taker) = native_walled_duel();
+    for case in [
+        "peace",
+        "unseen siege",
+        "unsupported gun",
+        "spent gun",
+        "missing wall readback",
+        "missing quote",
+        "not legal",
+        "cannot build in time",
+        "score almost due",
+        "another lobby",
+        "non-native",
+        "already researching",
+    ] {
+        let mut board = g.clone();
+        match case {
+            "peace" => board.at_war.clear(),
+            "unseen siege" => {
+                let tile = board.units[&gun].pos;
+                Arc::make_mut(&mut board.host_observed).remove(&tile);
+            }
+            "unsupported gun" => board.remove_unit(taker),
+            "spent gun" => board.units.get_mut(&gun).unwrap().hp = 17,
+            "missing wall readback" => Arc::make_mut(&mut board.observed_city_max_wall_hp).clear(),
+            "missing quote" => Arc::make_mut(&mut board.host_research_quotes).clear(),
+            "not legal" => {
+                Arc::make_mut(&mut board.host_research_eligibility)
+                    .get_mut(&0)
+                    .unwrap()
+                    .insert(crate::name!("castles"), false);
+            }
+            "cannot build in time" => {
+                Arc::make_mut(&mut board.observed_city_yield_adjustments)
+                    .get_mut(&cid)
+                    .unwrap()
+                    .production = 0.0;
+            }
+            "score almost due" => board.max_turns = board.turn + 2,
+            "another lobby" => board.victory_conditions.science = true,
+            "non-native" => board.host_observed = Arc::new(Default::default()),
+            "already researching" => board.players[0].research = Some("machinery".into()),
+            _ => unreachable!(),
+        }
+        assert_eq!(
+            ai.native_duel_capital_wall_research(&board, 0),
+            None,
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn a_near_parity_duel_needs_the_gun_close_to_range() {
+    let (mut g, ai, _, _, gun, _) = native_walled_duel();
+    Arc::make_mut(&mut g.observed_military_power).extend([(0, 100.0), (1, 120.0)]);
+    assert_eq!(ai.native_duel_capital_wall_research(&g, 0), None);
+    g.remove_unit(gun);
+    g.spawn_test_unit("bombard", 1, (14, 10));
+    assert_eq!(
+        ai.native_duel_capital_wall_research(&g, 0),
+        Some(crate::name!("castles"))
+    );
+}
+
+#[test]
+fn native_duel_builds_only_a_quick_quoted_wall_and_keeps_started_work() {
+    let (mut g, ai, _, cid, gun, _) = native_walled_duel();
+    assert!(ai.claim_native_duel_capital_wall(&mut g, 0).is_none());
+    quote_duel_wall(&mut g, cid, 8.0);
+    assert!(ai.claim_native_duel_capital_wall(&mut g, 0).is_none());
+    quote_duel_wall(&mut g, cid, 3.0);
+    let control = g.clone();
+    assert_eq!(
+        ai.redirect_unsafe_city_queue_for_defense(&mut g, 0, None),
+        Some((cid, duel_wall()))
+    );
+    assert_eq!(g.cities[&cid].queue.first(), Some(&duel_wall()));
+    g.cities.get_mut(&cid).unwrap().production = 20.0;
+    g.remove_unit(gun);
+    assert_eq!(
+        ai.claim_native_duel_capital_wall(&mut g, 0),
+        Some((cid, duel_wall()))
+    );
+
+    let mut g = control;
+    let archer = Item::Unit {
+        unit: crate::name!("archer"),
+    };
+    g.players[0].techs.insert(crate::name!("archery"));
+    {
+        let c = g.cities.get_mut(&cid).unwrap();
+        c.queue = vec![archer.clone()];
+        c.production = 12.0;
+    }
+    Arc::make_mut(&mut g.host_buildable)
+        .get_mut(&cid)
+        .unwrap()
+        .insert(
+            Game::production_block_key(&archer),
+            HostMenuEntry {
+                cost: Some(30.0),
+                turns: Some(1.0),
+            },
+        );
+    assert_eq!(
+        ai.claim_native_duel_capital_wall(&mut g, 0),
+        Some((cid, archer.clone()))
+    );
+    Arc::make_mut(&mut g.host_buildable)
+        .get_mut(&cid)
+        .unwrap()
+        .get_mut(&Game::production_block_key(&archer))
+        .unwrap()
+        .turns = None;
+    assert_eq!(
+        ai.claim_native_duel_capital_wall(&mut g, 0),
+        Some((cid, archer))
+    );
+}
+
 fn threatened_culture() -> (Game, StrategicPlan) {
     let mut g = Game::new(2, 24, 16, 774_4071, 250, 0);
     g.players[0].civ = "Greece".to_string();

@@ -5189,6 +5189,7 @@ fn decide(
         eprintln!("civvis-orders: {why}");
         std::process::exit(2);
     }
+    ai.observe_native_duel_aluminum_offer(state);
     // `unseen-capital-is-unseen`: the board's capital and founder facts are
     // the host's by now; the seat's city memory, taken earlier in the
     // rebuild, still crowns each rival's first planted city. Re-take it

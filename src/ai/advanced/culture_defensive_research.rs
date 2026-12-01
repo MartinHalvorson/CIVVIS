@@ -5,10 +5,194 @@
 use super::{
     AdvancedAi, GrandStrategy, StrategicPlan, VictoryTarget, IMMINENT_ATTACK_STRENGTH_RATIO,
 };
-use crate::game::Game;
+use crate::game::{Action, Game, Item, MIRRORED_SEAT};
 use crate::name::Name;
 
+const DUEL_CAPITAL_GUN_TILES: i32 = 8;
+const DUEL_CAPITAL_ESCORT_TILES: i32 = 6;
+const DUEL_CAPITAL_WALL_RESEARCH_TURNS: f64 = 3.0;
+const DUEL_CAPITAL_WALL_BUILD_TURNS: f64 = 4.0;
+
 impl AdvancedAi {
+    /// Next physical wall tier at the original capital of a mirrored Online
+    /// Conquest/Score duel. Ordinary play and the frozen controller stay out
+    /// of this claim. Urban Defenses and a lost or recaptured replacement
+    /// capital are not a reason to research the older fortifications.
+    fn native_duel_next_capital_wall(&self, g: &Game, pid: usize) -> Option<(u32, Item, Name)> {
+        let v = &g.victory_conditions;
+        if pid != MIRRORED_SEAT
+            || g.host_observed.is_empty()
+            || g.game_speed != crate::setup::GameSpeed::Online
+            || !v.domination
+            || !v.score
+            || v.science
+            || v.culture
+            || v.diplomatic
+            || v.religious
+            || crate::mirror::modeled_major_player_count(g) != 2
+            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
+            || !g.is_at_war(pid, 1)
+        {
+            return None;
+        }
+        let wall_city = Self::capital_watch_city(g, pid)?;
+        let city = &g.cities[&wall_city];
+        let (building, tech) = match g.observed_city_max_wall_hp.get(&wall_city).copied()? {
+            100 if city.buildings.contains(&crate::name!("walls")) => {
+                (crate::name!("medieval_walls"), crate::name!("castles"))
+            }
+            200 if city.buildings.contains(&crate::name!("medieval_walls")) => (
+                crate::name!("renaissance_walls"),
+                crate::name!("siege_tactics"),
+            ),
+            _ => return None,
+        };
+        (city.hp > 0 && !city.buildings.contains(&building)).then_some((
+            wall_city,
+            Item::Building { building },
+            tech,
+        ))
+    }
+
+    /// A currently seen, healthy gun with an approach to firing range and a
+    /// separate nearby taker. A field gun at a distant frontier, a lone
+    /// scout, and an empire-wide strength deficit are not capital sieges.
+    /// When the armies are closer to parity, keep the existing queues until
+    /// the gun itself reaches the last step before its firing position.
+    fn native_duel_capital_column(g: &Game, cid: u32) -> bool {
+        let center = g.cities[&cid].pos;
+        let strength = g.city_strength(cid);
+        let local = |unit: &&crate::game::Unit| {
+            unit.owner == 1
+                && unit.hp >= 40
+                && g.host_observed.contains(&unit.pos)
+                && g.wdist_capped(unit.pos, center, DUEL_CAPITAL_GUN_TILES)
+                    <= DUEL_CAPITAL_GUN_TILES
+                && !g.is_embarked(unit)
+        };
+        let land = |spec: &crate::rules::UnitSpec| {
+            spec.class == "military" && matches!(spec.domain.as_deref(), None | Some("land"))
+        };
+        let takers: Vec<_> = g
+            .units
+            .values()
+            .filter(local)
+            .filter(|unit| {
+                let spec = &g.rules.units[unit.kind];
+                land(spec)
+                    && spec.is_melee_capable()
+                    && g.wdist_capped(unit.pos, center, DUEL_CAPITAL_ESCORT_TILES)
+                        <= DUEL_CAPITAL_ESCORT_TILES
+            })
+            .map(|unit| unit.id)
+            .take(2)
+            .collect();
+        !takers.is_empty()
+            && g.units.values().filter(local).any(|gun| {
+                let spec = &g.rules.units[gun.kind];
+                land(spec)
+                    && (spec.bombard_strength >= strength - 10.0 && spec.siege
+                        || spec.ranged_attack_strength() >= strength + 15.0)
+                    && takers.iter().any(|taker| *taker != gun.id)
+                    && g.route_distance(gun.id, center, spec.range.max(1))
+                        .is_some_and(|steps| {
+                            steps <= 1
+                                || (steps <= DUEL_CAPITAL_GUN_TILES as usize
+                                    && g.military_power(1) >= 1.25 * g.military_power(0).max(1.0))
+                        })
+            })
+    }
+
+    /// When a Bombard appeared in the Khmer duel, the capital had Ancient
+    /// Walls and 40 Gold. The host later priced the local Archer upgrade at
+    /// 125 Gold. Native Castles had 95 science left. Prefer a legal,
+    /// quick fortification with an attainable production bill to a distant
+    /// wing. Do not interrupt research already in progress.
+    pub(super) fn native_duel_capital_wall_research(&self, g: &Game, pid: usize) -> Option<Name> {
+        let (cid, wall, tech) = self.native_duel_next_capital_wall(g, pid)?;
+        if g.players[pid].research.is_some()
+            || g.players[pid].techs.contains(&tech)
+            || g.host_can_research(pid, tech) != Some(true)
+        {
+            return None;
+        }
+        let science = Self::war_science_per_turn(g, pid);
+        let research = (g.host_remaining_research_cost(pid, tech)? / science)
+            .ceil()
+            .max(1.0);
+        // The native build quote becomes available only after the unlock.
+        // Before then use the speed-scaled rules cost and this city's yield.
+        let build = (g.item_cost_for_city(pid, cid, &wall) / g.city_yields(cid).production).ceil();
+        if research > DUEL_CAPITAL_WALL_RESEARCH_TURNS
+            || !build.is_finite()
+            || build <= 0.0
+            || build > DUEL_CAPITAL_WALL_BUILD_TURNS
+            || f64::from(g.max_turns.saturating_sub(g.turn)) <= research + build
+        {
+            return None;
+        }
+        let air = crate::name!("advanced_flight");
+        if !g.players[pid].techs.contains(&air)
+            && Self::war_remaining_research_cost(g, pid, air) / science <= research + build
+        {
+            return None;
+        }
+        Self::native_duel_capital_column(g, cid).then_some(tech)
+    }
+
+    /// Complete the research-to-production handoff with a real host menu
+    /// quote. Never replace an invested defender that the host says will
+    /// already complete at least as soon as the wall.
+    pub(super) fn claim_native_duel_capital_wall(
+        &self,
+        g: &mut Game,
+        pid: usize,
+    ) -> Option<(u32, Item)> {
+        let (cid, wall, tech) = self.native_duel_next_capital_wall(g, pid)?;
+        if !g.players[pid].techs.contains(&tech) {
+            return None;
+        }
+        let committed = g.cities[&cid].queue.first();
+        if committed == Some(&wall)
+            && g.item_invested_production(cid, &wall) > 0.0
+            && Self::production_commitment_is_legal(g, pid, cid, &wall)
+        {
+            return Some((cid, wall));
+        }
+        let turns = g.host_production_turns(cid, &wall)?;
+        if !(0.0 < turns && turns <= DUEL_CAPITAL_WALL_BUILD_TURNS)
+            || turns >= f64::from(g.max_turns.saturating_sub(g.turn))
+            || !g.can_produce(pid, cid, &wall)
+            || !Self::native_duel_capital_column(g, cid)
+        {
+            return None;
+        }
+        if let Some(item) = committed.filter(|item| {
+            Self::active_queue_answers_siege(g, item)
+                && g.item_invested_production(cid, item) > 0.0
+                && Self::production_commitment_is_legal(g, pid, cid, item)
+                && g.host_production_turns(cid, item).is_none_or(|remaining| {
+                    !remaining.is_finite() || remaining <= 0.0 || remaining <= turns
+                })
+        }) {
+            return Some((cid, item.clone()));
+        }
+        if committed != Some(&wall) {
+            g.apply(
+                pid,
+                &Action::Produce {
+                    city: cid,
+                    item: wall.clone(),
+                },
+            )
+            .ok()?;
+            crate::think!(self.journal(), Military, Decision,
+                "{} raises {}", g.cities[&cid].name, Self::plain_item(&wall);
+                "native duel capital fortification: a visible gun and escort approach; the host quotes {turns:.0} production turns");
+        }
+        Some((cid, wall))
+    }
+
     pub(super) fn defensive_walls_research_goal(
         &self,
         g: &Game,

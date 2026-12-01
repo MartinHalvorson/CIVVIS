@@ -1272,6 +1272,11 @@ impl AdvancedAi {
         pid: usize,
         threatened_city: Option<u32>,
     ) -> Option<(u32, Item)> {
+        // In a duel, losing the original capital ends the game. Give its
+        // short, host-quoted wall tier the existing one-queue defense lease.
+        if let Some(claim) = self.claim_native_duel_capital_wall(g, pid) {
+            return Some(claim);
+        }
         let active_major_war = g.players.iter().any(|player| {
             player.id != pid
                 && player.alive
