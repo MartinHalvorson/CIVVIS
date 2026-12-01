@@ -569,6 +569,7 @@ pub(super) struct LaterOrderEvidence<'a> {
     pub(super) policy_deck: bool,
 }
 
+#[cfg(test)]
 pub(super) fn verify_orders_with_later_fortifications(
     pending: &PendingOrders,
     after: &civvis::mirror::StateSnapshot,
@@ -576,6 +577,26 @@ pub(super) fn verify_orders_with_later_fortifications(
     evidence: &[serde_json::Value],
     same_turn_orders: &[IssuedOrder],
     later: LaterOrderEvidence<'_>,
+) -> Vec<OrderCheck> {
+    verify_orders_with_arrivals(
+        pending,
+        after,
+        tiles,
+        evidence,
+        same_turn_orders,
+        later,
+        None,
+    )
+}
+
+fn verify_orders_with_arrivals(
+    pending: &PendingOrders,
+    after: &civvis::mirror::StateSnapshot,
+    tiles: &civvis::mirror::Snapshot,
+    evidence: &[serde_json::Value],
+    same_turn_orders: &[IssuedOrder],
+    later: LaterOrderEvidence<'_>,
+    arrivals: Option<&host_move_postconditions::ArrivalLog>,
 ) -> Vec<OrderCheck> {
     pending
         .orders
@@ -610,7 +631,8 @@ pub(super) fn verify_orders_with_later_fortifications(
                         pending,
                         order,
                         later.states,
-                    ),
+                    ) || arrivals
+                        .is_some_and(|log| log.reached(pending, order, same_turn_orders)),
                     later_policy_deck: later.policy_deck,
                 },
             ),
@@ -702,7 +724,7 @@ pub(super) fn settle_pending_orders(
         return Vec::new();
     }
     let turns: Vec<u32> = answered.iter().flat_map(|p| [p.turn, p.turn + 1]).collect();
-    let (evidence, states) = ledger_evidence_and_states(events, &turns);
+    let (evidence, states, arrivals) = ledger_evidence_and_states(events, &turns);
     let mut rows = Vec::new();
     let mut same_turn_orders: std::collections::BTreeMap<u32, Vec<IssuedOrder>> =
         Default::default();
@@ -724,7 +746,7 @@ pub(super) fn settle_pending_orders(
         by_turn
             .entry(frame.turn)
             .or_default()
-            .extend(verify_orders_with_later_fortifications(
+            .extend(verify_orders_with_arrivals(
                 frame,
                 after,
                 tiles,
@@ -736,6 +758,7 @@ pub(super) fn settle_pending_orders(
                     moved: &later_moved,
                     policy_deck: later_policy_replan,
                 },
+                Some(&arrivals),
             ));
     }
     for (turn, checks) in by_turn {
@@ -808,12 +831,23 @@ pub(super) fn audit_orders(events: &Path, orders_path: &Path) {
     let mut reported: std::collections::BTreeMap<u32, (i64, i64)> = Default::default();
     let mut evidence: Vec<serde_json::Value> = Vec::new();
     let mut seat: Option<civvis::mirror::Seat> = None;
+    let mut arrivals = host_move_postconditions::ArrivalLog::default();
+    let audited_turns: std::collections::BTreeSet<_> =
+        by_frame.keys().map(|&(turn, _)| u64::from(turn)).collect();
     for line in raw.lines() {
         let Ok(event) = serde_json::from_str::<serde_json::Value>(line) else {
             continue;
         };
         let kind = event.get("kind").and_then(|k| k.as_str()).unwrap_or("");
+        if event
+            .get("turn")
+            .and_then(|turn| turn.as_u64())
+            .is_some_and(|turn| audited_turns.contains(&turn))
+        {
+            arrivals.note(&event, kind, seat.as_ref());
+        }
         if kind == "seat" {
+            arrivals.note_seat(&event);
             seat = serde_json::from_value(event).ok();
         } else if kind == "state" {
             // The opening board of each turn: the one the orders were decided on.
@@ -943,7 +977,7 @@ pub(super) fn audit_orders(events: &Path, orders_path: &Path) {
             .get(&(turn, frame))
             .copied()
             .unwrap_or(false);
-        for check in verify_orders_with_later_fortifications(
+        for check in verify_orders_with_arrivals(
             &pending,
             after,
             &tiles,
@@ -955,6 +989,7 @@ pub(super) fn audit_orders(events: &Path, orders_path: &Path) {
                 moved: &later_moved,
                 policy_deck: later_policy_replan,
             },
+            Some(&arrivals),
         ) {
             let label = match check.order.kind.as_str() {
                 "unit" => check
