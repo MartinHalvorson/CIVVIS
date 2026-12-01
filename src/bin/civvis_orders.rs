@@ -8385,6 +8385,7 @@ const EVIDENCE_KINDS: &[&str] = &[
     "deal_declined",
     "deal_session",
     "peace_response",
+    "peace_result",
     "improved",
     // The host safety pass may replace the planner's Settler destination. Its
     // `sent` plot is the postcondition the ordinary distance check cannot see.
@@ -9132,24 +9133,6 @@ fn deal_answered(evidence: &[serde_json::Value], subject: Option<i64>) -> bool {
                 "deal_session" => event.get("phase").and_then(|p| p.as_str()) == Some("answered"),
                 _ => false,
             }
-    })
-}
-
-fn peace_response(evidence: &[serde_json::Value], subject: Option<i64>) -> Option<bool> {
-    evidence.iter().find_map(|event| {
-        if event.get("kind").and_then(|k| k.as_str()) != Some("peace_response") {
-            return None;
-        }
-        let party = event.get("target").and_then(|p| p.as_i64());
-        if subject.is_some() && party.is_some() && party != subject {
-            return None;
-        }
-        Some(
-            event
-                .get("accepted")
-                .and_then(|a| a.as_bool())
-                .unwrap_or(false),
-        )
     })
 }
 
