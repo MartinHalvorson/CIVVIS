@@ -2254,6 +2254,19 @@ impl AdvancedAi {
         );
         if strategic_barbarian_response {
             if let Some(barb) = g.barb_pid.filter(|barb| enemies.contains(barb)) {
+                // A camp keeps the enemy list nonempty, bypassing Basic's
+                // peacetime garrison call. On T9 Deity against Macedon, the
+                // only Warrior near Maracaibo was sent toward the camp on
+                // turn 23, with three visible Macedonian Warriors beside the
+                // city and an invasion the following turn. Keep the existing
+                // garrison call ahead of this march when no other war is on.
+                // Immediate combat, escorts and siege assignments went first.
+                if barbarian_only.is_some() {
+                    if let Some(acted) = self.base.garrison_before_the_surprise_step(g, pid, uid) {
+                        self.ordering(OrderStep::Garrison);
+                        return acted;
+                    }
+                }
                 self.ordering(OrderStep::BarbarianResponse);
                 let barb_only = [barb];
                 let garrisoned = self.base.barbarian_garrison_step(g, pid, uid, &barb_only);
@@ -3132,3 +3145,7 @@ impl AdvancedAi {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "units/surprise_garrison_tests.rs"]
+mod surprise_garrison_tests;
