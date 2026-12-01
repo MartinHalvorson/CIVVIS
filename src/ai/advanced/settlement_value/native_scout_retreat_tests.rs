@@ -8,10 +8,12 @@ fn board(kind: &str, distance: i32, blocked: bool) -> (Game, AdvancedAi, u32, u3
         g.remove_unit(uid);
     }
     g.barb_camps.clear();
+    g.map.clear_rivers();
     for tile in g.map.tiles.values_mut() {
         tile.terrain = crate::name!("grassland");
         tile.hills = false;
         tile.feature = None;
+        tile.cliff_edges = [false; 6];
     }
     if blocked {
         for p in g.nbrs(SCOUT_AT) {
