@@ -1,11 +1,21 @@
-//! Retain an observed MOVE_TO endpoint when a later replan moves the unit away.
+//! Retain an observed MOVE_TO endpoint even when the final board has lost it.
 //!
 //! A native state is a positive postcondition, not an operation acknowledgement
 //! or proof of which queued request caused it. This extends the verifier's
-//! existing final-position evidence to intermediate frames of the same turn.
+//! existing final-position evidence to intermediate frames and local native
+//! movement callbacks from the same turn.
 
 use super::{own_unit, IssuedOrder, PendingOrders};
-use civvis::mirror::StateSnapshot;
+use civvis::mirror::{Seat, StateSnapshot};
+use serde_json::Value;
+use std::collections::BTreeMap;
+
+fn same_seat(a: &Seat, b: &Seat) -> bool {
+    a.local_player == b.local_player
+        && a.players == b.players
+        && a.civ == b.civ
+        && a.leader == b.leader
+}
 
 pub(super) fn observed_endpoint(
     pending: &PendingOrders,
@@ -27,12 +37,188 @@ pub(super) fn observed_endpoint(
             && state.frame > pending.frame
             // Native unit ids are player-local. Readers attach each state's
             // preceding seat event; never borrow a matching id from a new seat.
-            && state.seat.local_player == seat.local_player
-            && state.seat.players == seat.players
-            && state.seat.civ == seat.civ
-            && state.seat.leader == seat.leader
+            && same_seat(&state.seat, seat)
             && own_unit(state, id).is_some_and(|unit| (unit.x, unit.y) == want)
     })
+}
+
+pub(super) const ARRIVAL_KINDS: &[&str] = &["orders_peek_wake", "host_move"];
+
+type Endpoint = (u32, i64, (i32, i32));
+
+struct Wake {
+    seat: Seat,
+    generation: usize,
+    line: usize,
+}
+
+struct Arrival {
+    kind: String,
+    generation: usize,
+    line: usize,
+}
+
+/// A small index of native callbacks, shared by live settlement and audit.
+/// Positions can disappear before either path sees another complete board.
+#[derive(Default)]
+pub(super) struct ArrivalLog {
+    run: Option<String>,
+    generation: usize,
+    line: usize,
+    wakes: BTreeMap<(u32, u32), Wake>,
+    arrivals: BTreeMap<Endpoint, Vec<Arrival>>,
+    refusals: BTreeMap<Endpoint, Vec<(usize, usize)>>,
+}
+
+impl ArrivalLog {
+    pub(super) fn note_seat(&mut self, event: &Value) {
+        self.generation += 1;
+        self.run = agent_run(event).map(str::to_owned);
+    }
+
+    pub(super) fn note(&mut self, event: &Value, kind: &str, seat: Option<&Seat>) {
+        if !matches!(
+            kind,
+            "orders_peek_wake" | "host_move" | "move_refused" | "order_refused"
+        ) {
+            return;
+        }
+        let Some(seat) = seat.filter(|seat| seat.local_player >= 0 && seat.players >= 2) else {
+            return;
+        };
+        if !agent_run(event).is_some_and(|run| Some(run) == self.run.as_deref()) {
+            return;
+        }
+        let Some(turn) = value_u32(event, "turn") else {
+            return;
+        };
+        self.line += 1;
+        if kind == "orders_peek_wake" {
+            if let Some(frame) = value_u32(event, "frame") {
+                self.wakes.entry((turn, frame)).or_insert_with(|| Wake {
+                    seat: seat.clone(),
+                    generation: self.generation,
+                    line: self.line,
+                });
+            }
+            return;
+        }
+        if self
+            .wakes
+            .range((turn, 0)..=(turn, u32::MAX))
+            .next()
+            .is_none()
+        {
+            return;
+        }
+        let (Some(unit), Some(dest)) = (
+            event.get("unit").and_then(Value::as_i64),
+            xy(event, "x", "y"),
+        ) else {
+            return;
+        };
+        let key = (turn, unit, dest);
+        if kind == "host_move" {
+            // The native ledger only emits a local unit's callback. Require a
+            // visible change of tile, not a repeated or incomplete position.
+            let Some(unit_kind) = event.get("unit_kind").and_then(Value::as_str) else {
+                return;
+            };
+            if event.get("locally_visible").and_then(Value::as_bool) != Some(true)
+                || !xy(event, "from_x", "from_y").is_some_and(|from| from != dest)
+                || !eligible_unit(unit_kind)
+            {
+                return;
+            }
+            self.arrivals.entry(key).or_default().push(Arrival {
+                kind: unit_kind.to_owned(),
+                generation: self.generation,
+                line: self.line,
+            });
+        } else if kind == "move_refused"
+            || event.get("verb").and_then(Value::as_str) == Some("MOVE_TO")
+        {
+            self.refusals
+                .entry(key)
+                .or_default()
+                .push((self.generation, self.line));
+        }
+    }
+
+    pub(super) fn reached(
+        &self,
+        pending: &PendingOrders,
+        order: &IssuedOrder,
+        same_turn_orders: &[IssuedOrder],
+    ) -> bool {
+        if order.kind != "unit" || order.verb.as_deref() != Some("MOVE_TO") {
+            return false;
+        }
+        let (Some(id), Some(want)) = (order.subject, order.pos) else {
+            return false;
+        };
+        let key = (pending.turn, id, want);
+        let (Some(arrivals), Some(wake), Some(unit)) = (
+            self.arrivals.get(&key),
+            self.wakes.get(&(pending.turn, pending.frame)),
+            own_unit(&pending.before, id),
+        ) else {
+            return false;
+        };
+        if !same_seat(&wake.seat, &pending.before.seat) || (unit.x, unit.y) == want {
+            return false;
+        }
+        // Do not let one callback account for multiple requests for this unit.
+        if same_turn_orders
+            .iter()
+            .filter(|other| {
+                other.subject == Some(id)
+                    && other.kind == "unit"
+                    && other.verb.as_deref() == Some("MOVE_TO")
+            })
+            .take(2)
+            .count()
+            != 1
+        {
+            return false;
+        }
+        arrivals.iter().any(|arrival| {
+            arrival.generation == wake.generation
+                && arrival.line > wake.line
+                && arrival.kind == unit.kind
+                && !self.refusals.get(&key).is_some_and(|refusals| {
+                    refusals.iter().any(|&(generation, line)| {
+                        generation == wake.generation && wake.line < line && line < arrival.line
+                    })
+                })
+        })
+    }
+}
+
+fn eligible_unit(kind: &str) -> bool {
+    // Autonomous trade routes and host-retargeted civilian orders need their
+    // own attribution. They still use the ordinary snapshot verifier.
+    !kind.is_empty()
+        && !matches!(
+            kind,
+            "UNIT_TRADER" | "UNIT_BUILDER" | "UNIT_SETTLER" | "UNIT_SPY"
+        )
+}
+
+fn agent_run(event: &Value) -> Option<&str> {
+    if event.get("ctx")?.as_str()? != "agent" {
+        return None;
+    }
+    event.get("run")?.as_str().filter(|run| !run.is_empty())
+}
+
+fn value_u32(event: &Value, key: &str) -> Option<u32> {
+    event.get(key)?.as_u64()?.try_into().ok()
+}
+
+fn xy(event: &Value, x: &str, y: &str) -> Option<(i32, i32)> {
+    let coord = |key| -> Option<i32> { value_u32(event, key)?.try_into().ok() };
+    Some((coord(x)?, coord(y)?))
 }
 
 #[cfg(test)]

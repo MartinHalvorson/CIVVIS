@@ -1,5 +1,7 @@
 use super::super::*;
+use super::ArrivalLog;
 use civvis::mirror::{Seat, Snapshot, StateSnapshot, StateUnit};
+use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
 fn state(turn: u32, frame: u32, pos: (i32, i32)) -> StateSnapshot {
@@ -226,6 +228,200 @@ fn another_native_seat_cannot_prove_completion() {
             Verdict::Failed("superseded_by_move".into())
         );
     }
+}
+
+fn ledger_seat() -> Value {
+    json!({"kind":"seat", "ctx":"agent", "run":"test", "local_player":0, "players":4,
+        "civ":"CIVILIZATION_GRAN_COLOMBIA", "leader":"LEADER_SIMON_BOLIVAR"})
+}
+
+fn wake(frame: u32) -> Value {
+    json!({"kind":"orders_peek_wake", "ctx":"agent", "run":"test", "turn":2, "frame":frame})
+}
+
+fn callback() -> Value {
+    json!({"kind":"host_move", "ctx":"agent", "run":"test", "turn":2, "unit":131073,
+        "unit_kind":"UNIT_WARRIOR", "from_x":15, "from_y":7, "x":16, "y":6,
+        "locally_visible":true, "state_change":false})
+}
+
+fn arrival_log(rows: &[Value]) -> ArrivalLog {
+    let mut log = ArrivalLog::default();
+    let mut seat = None;
+    for row in rows {
+        let kind = row["kind"].as_str().unwrap();
+        if kind == "seat" {
+            log.note_seat(row);
+            seat = serde_json::from_value(row.clone()).ok();
+        } else {
+            log.note(row, kind, seat.as_ref());
+        }
+    }
+    log
+}
+
+fn callback_reaches(rows: &[Value]) -> bool {
+    let pending = fixture((15, 7), (16, 6));
+    arrival_log(rows).reached(&pending, &pending.orders[0], &pending.orders)
+}
+
+#[test]
+fn callback_accepts_exact_arrival_after_original_or_later_frame_wake() {
+    assert!(callback_reaches(&[ledger_seat(), wake(0), callback()]));
+    assert!(callback_reaches(&[
+        ledger_seat(),
+        wake(0),
+        wake(1),
+        callback()
+    ]));
+    assert!(!callback_reaches(&[ledger_seat(), wake(1), callback()]));
+    assert!(!callback_reaches(&[
+        ledger_seat(),
+        wake(1),
+        callback(),
+        wake(0)
+    ]));
+    assert!(!callback_reaches(&[ledger_seat(), callback(), wake(0)]));
+    assert!(!callback_reaches(&[wake(0), callback()]));
+}
+
+#[test]
+fn callback_rejects_other_tiles_units_turns_contexts_and_non_movement() {
+    for (key, value) in [
+        ("x", json!(17)),
+        ("y", json!(7)),
+        ("unit", json!(131074)),
+        ("unit_kind", json!("UNIT_ARCHER")),
+        ("turn", json!(3)),
+        ("ctx", json!("mirror")),
+        ("run", json!("another")),
+        ("locally_visible", json!(false)),
+        ("from_x", Value::Null),
+        ("from_y", json!(-1)),
+    ] {
+        let mut native = callback();
+        native[key] = value;
+        assert!(
+            !callback_reaches(&[ledger_seat(), wake(0), native]),
+            "{key}"
+        );
+    }
+    let mut repeated = callback();
+    repeated["from_x"] = json!(16);
+    repeated["from_y"] = json!(6);
+    assert!(!callback_reaches(&[ledger_seat(), wake(0), repeated]));
+}
+
+#[test]
+fn callback_cannot_borrow_a_seat_or_certify_multiple_walks() {
+    let mut other = ledger_seat();
+    other["local_player"] = json!(1);
+    assert!(!callback_reaches(&[other.clone(), wake(0), callback()]));
+    assert!(!callback_reaches(&[
+        ledger_seat(),
+        wake(0),
+        other,
+        callback()
+    ]));
+    let mut pending = fixture((15, 7), (16, 6));
+    let log = arrival_log(&[ledger_seat(), wake(0), callback()]);
+    let command = pending.orders[0].clone();
+    let mut different = command.clone();
+    different.pos = Some((12, 8));
+    assert!(!log.reached(&pending, &command, &[command.clone(), different]));
+    assert!(!log.reached(&pending, &command, &[command.clone(), command.clone()]));
+    pending.before.units.clear();
+    assert!(!log.reached(&pending, &command, &pending.orders));
+    for kind in ["UNIT_TRADER", "UNIT_BUILDER", "UNIT_SETTLER", "UNIT_SPY"] {
+        let mut civilian = fixture((15, 7), (16, 6));
+        civilian.before.units[0].kind = kind.into();
+        let mut native = callback();
+        native["unit_kind"] = json!(kind);
+        let log = arrival_log(&[ledger_seat(), wake(0), native]);
+        assert!(!log.reached(&civilian, &civilian.orders[0], &civilian.orders));
+    }
+}
+
+#[test]
+fn callback_never_reinterprets_an_explicit_refusal_of_this_leg_as_applied() {
+    for kind in ["move_refused", "order_refused"] {
+        let refusal = json!({"kind":kind,"ctx":"agent","run":"test", "turn":2,
+            "unit":131073, "x":16, "y":6, "verb":"MOVE_TO"});
+        assert!(!callback_reaches(&[
+            ledger_seat(),
+            wake(0),
+            refusal.clone(),
+            callback()
+        ]));
+        assert!(callback_reaches(&[
+            ledger_seat(),
+            wake(1),
+            refusal.clone(),
+            wake(0),
+            callback()
+        ]));
+        let mut different = refusal;
+        different["x"] = json!(17);
+        assert!(callback_reaches(&[
+            ledger_seat(),
+            wake(0),
+            different,
+            callback()
+        ]));
+    }
+}
+
+#[test]
+fn live_settlement_reads_native_callback_and_does_not_remember_false_failure() {
+    use std::io::Write;
+    let initial = fixture((15, 7), (16, 6));
+    let order = initial.orders[0].clone();
+    let identity = order_identity(&order);
+    let mut refusals = HostOrderRefusals::default();
+    refusals.observe(
+        &[OrderCheck {
+            order,
+            verdict: Verdict::Failed("did_not_move".into()),
+        }],
+        1,
+    );
+    assert!(refusals.seen.contains_key(&identity));
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!(
+        "civvis-native-arrival-{}-{stamp}.jsonl",
+        std::process::id()
+    ));
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .unwrap();
+    for row in [ledger_seat(), wake(0), wake(1), callback()] {
+        writeln!(file, "{row}").unwrap();
+    }
+    drop(file);
+    let mut after = state(3, 0, (16, 7));
+    after.units.clear();
+    let mut pending = vec![initial];
+    let rows = settle_pending_orders(
+        &mut pending,
+        &path,
+        &after,
+        &Snapshot::from_chunks(&[]),
+        &mut refusals,
+    );
+    std::fs::remove_file(path).unwrap();
+    assert!(pending.is_empty());
+    assert_eq!(
+        rows.iter()
+            .filter(|row| row.kind == "order_verified")
+            .count(),
+        1
+    );
+    assert!(!refusals.seen.contains_key(&identity));
 }
 
 #[test]

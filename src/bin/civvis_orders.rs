@@ -8447,12 +8447,17 @@ const EVIDENCE_KINDS: &[&str] = &[
 fn ledger_evidence_and_states(
     path: &Path,
     turns: &[u32],
-) -> (Vec<serde_json::Value>, Vec<civvis::mirror::StateSnapshot>) {
+) -> (
+    Vec<serde_json::Value>,
+    Vec<civvis::mirror::StateSnapshot>,
+    host_move_postconditions::ArrivalLog,
+) {
     let Ok(raw) = civvis::mirror::read_events(path) else {
-        return (Vec::new(), Vec::new());
+        return Default::default();
     };
     let mut evidence = Vec::new();
     let mut states = Vec::new();
+    let mut arrivals = host_move_postconditions::ArrivalLog::default();
     let mut seat: Option<civvis::mirror::Seat> = None;
     // ★★★★ ONLY THE LINES THAT NAME A KIND WE KEEP, AND ONLY THEIR TURNS.
     // This ran on the first frame of every turn and built a full
@@ -8466,7 +8471,10 @@ fn ledger_evidence_and_states(
     // State events omit identity; retain the preceding seat even though its
     // metadata event has no requested turn. Do not parse unrelated state rows.
     lines.extend(civvis::mirror::line_ranges_containing(&raw, "\"seat\""));
-    for kind in EVIDENCE_KINDS {
+    for kind in EVIDENCE_KINDS
+        .iter()
+        .chain(host_move_postconditions::ARRIVAL_KINDS)
+    {
         lines.extend(civvis::mirror::line_ranges_containing(
             &raw,
             &format!("\"{kind}\""),
@@ -8483,6 +8491,7 @@ fn ledger_evidence_and_states(
             continue;
         };
         if event.get("kind").and_then(|kind| kind.as_str()) == Some("seat") {
+            arrivals.note_seat(&event);
             seat = serde_json::from_value(event).ok();
             continue;
         }
@@ -8491,6 +8500,7 @@ fn ledger_evidence_and_states(
             continue;
         }
         let kind = event.get("kind").and_then(|k| k.as_str()).unwrap_or("");
+        arrivals.note(&event, kind, seat.as_ref());
         if kind == "state" {
             if let Ok(mut state) = serde_json::from_value::<civvis::mirror::StateSnapshot>(event) {
                 if let Some(seat) = &seat {
@@ -8502,7 +8512,7 @@ fn ledger_evidence_and_states(
             evidence.push(event);
         }
     }
-    (evidence, states)
+    (evidence, states, arrivals)
 }
 
 /// Unit ids that were explicitly fortified on a later frame of this turn.
