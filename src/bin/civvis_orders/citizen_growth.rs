@@ -144,15 +144,20 @@ pub(super) fn choices(
 /// [`SETTLER_PUMP_MAX_PRODUCTION`], with no Food preference and no
 /// Production preference, asks for `FAVOR_PRODUCTION`. A Production
 /// preference the export says is ours is kept while the Settler trains and
-/// the city does not starve, then released. Unknown Production readback
-/// (an export from a mod that takes no Production focus) counts as no
-/// preference set, so the ask is made and refused there; nothing is ever
-/// released without readback.
+/// the city does not starve, then released. Older hosts export no
+/// Production preference and receive no request for it.
 pub(super) fn settler_pump_choices(state: &mirror::StateSnapshot) -> Vec<Choice> {
     let mut choices = Vec::new();
     for city in &state.cities {
+        let (Some(favored), Some(disfavored), Some(managed)) = (
+            city.production_favored,
+            city.production_disfavored,
+            city.production_focus_managed,
+        ) else {
+            continue;
+        };
         let settler = city.producing.as_deref() == Some("UNIT_SETTLER");
-        let verb = if city.production_focus_managed == Some(true) {
+        let verb = if managed && favored && !disfavored {
             let starving = city.food_surplus.is_finite() && city.food_surplus < 0.0;
             (!settler || starving).then_some("RELEASE_PRODUCTION")
         } else {
@@ -163,8 +168,11 @@ pub(super) fn settler_pump_choices(state: &mirror::StateSnapshot) -> Vec<Choice>
                 && city.production >= 0.0
                 && city.production <= SETTLER_PUMP_MAX_PRODUCTION
                 && city.food_favored == Some(false)
-                && city.production_favored != Some(true))
-            .then_some("FAVOR_PRODUCTION")
+                && city.food_disfavored == Some(false)
+                && !favored
+                && !disfavored
+                && !managed)
+                .then_some("FAVOR_PRODUCTION")
         };
         if let Some(verb) = verb {
             choices.push(Choice {

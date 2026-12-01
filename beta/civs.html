@@ -156,6 +156,8 @@
   .site-link:hover,
   .site-link:focus-visible { background: var(--action-hover); color: #fff; }
   .site-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .civ6-links { display: grid; gap: 5px; justify-items: start; }
+  .site-link[href$="#play-against-civvis-in-your-own-civ-6"] { white-space: pre; text-transform: none; letter-spacing: normal; }
   /* A button wears the ground of what it opens (operator, 2026-11-23: "make
      home, charts/ and auto-tourneys buttons all have a blue background
      (like the pages do). civvis, ai debugger have a black background (same
@@ -300,7 +302,7 @@
      one under the other, with room between. */
   .civ-record { display: grid; gap: 34px; min-width: 0; }
   .civ-part { display: grid; gap: 12px; min-width: 0; }
-  .civ-builds { max-width: 760px; }
+  .civ-builds, .civ-settlement { max-width: 760px; }
   .civ-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
   .civ-trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: start; }
   @media (max-width: 979px) { .civ-trio { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -379,7 +381,7 @@
   .civ-step-title .civ-step-turns { margin-left: 8px; }
   .civ-step-why { max-width: 860px; margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.55; }
   .civ-step-tag { display: flex; align-items: center; margin: 0 0 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
-  .civ-step, #res-side-builds, #civ-civs { scroll-margin-top: 12px; }
+  .civ-step, #civ-capital-settlement, #res-side-builds, #civ-civs { scroll-margin-top: 12px; }
   /* Where CIVVIS stands at a mark, beside the chart of it: two tiles, one
      over the other, and side by side once the chart stands over them. */
   .civ-tiles.civ-stand { grid-template-columns: minmax(0, 1fr); align-content: start; }
@@ -559,13 +561,17 @@
       </div>
       <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
       <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
-      <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
+      <div class="civ6-links">
+        <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
+        <a class="site-link" href="https://github.com/MartinHalvorson/CIVVIS#play-against-civvis-in-your-own-civ-6" target="_blank" rel="noopener">Play CIVVIS AI in the
+classic Civ 6 game (beta)</a>
+      </div>
       <div class="site-folder game-folder">
         <a class="site-link" href="../../edge-of-tomorrow" title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Minigames/</a>
         <div class="site-menu">
           <a class="site-link sub-link" href="../../edge-of-tomorrow" title="You play one civilization, with a jump back: the world returns to the turn you woke on, as it stood.">CIVVIS: Edge of Tomorrow</a>
           <a class="site-link sub-link" href="../../doctor-strange" title="One world, two timelines: the same game played two ways, side by side, on a timeline that branches.">Doctor Strange's CIVVIS</a>
-          <a class="site-link sub-link" href="../../moneyball" title="Only the numbers: pick a player strategy by its stats, ten turns at a time, and try to play the best game.">CIVVIS: Moneyball</a>
+          <a class="site-link sub-link" href="../../moneyball" title="Only the numbers: pick a player strategy by its stats, ten turns at a time, and try to play the best game.">CIVVIS: Moneyball (concept)</a>
         </div>
       </div>
     </nav>
@@ -662,12 +668,13 @@
     <nav class="civ-steps" aria-labelledby="civ-steps-title">
       <h2 class="civ-steps-title" id="civ-steps-title">The decisions of a game, in the order it asks them</h2>
       <ol class="civ-steps-list">
-        <li><a href="#res-side-builds" style="--from: 1; --to: 30"><span class="civ-step-n">1</span><span class="civ-step-name">Capital Build Order</span><span class="civ-step-turns">Turns 1&#8211;30</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
-        <li><a href="#civ-step-expand" style="--from: 1; --to: 50"><span class="civ-step-n">2</span><span class="civ-step-name">How fast and how wide to expand</span><span class="civ-step-turns">Turns 1&#8211;50</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
-        <li><a href="#civ-step-faith" style="--from: 10; --to: 60"><span class="civ-step-n">3</span><span class="civ-step-name">A pantheon, and a religion or none</span><span class="civ-step-turns">Turns 10&#8211;60</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
-        <li><a href="#civ-step-invaded" style="--from: 30; --to: 150"><span class="civ-step-n">4</span><span class="civ-step-name">Holding the land when a neighbour invades</span><span class="civ-step-turns">Turns 30&#8211;150</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
-        <li><a href="#civ-step-science" style="--from: 50; --to: 150"><span class="civ-step-n">5</span><span class="civ-step-name">Keeping up with the leader&#8217;s science</span><span class="civ-step-turns">Turns 50&#8211;150</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
-        <li><a href="#civ-step-victory" style="--from: 100; --to: 250"><span class="civ-step-n">6</span><span class="civ-step-name">Which victory to race for</span><span class="civ-step-turns">Turns 100&#8211;250</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
+        <li><a href="#civ-capital-settlement" style="--from: 1; --to: 2"><span class="civ-step-n">1</span><span class="civ-step-name">When to settle the capital</span><span class="civ-step-turns">Turns 1&#8211;2</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
+        <li><a href="#res-side-builds" style="--from: 1; --to: 30"><span class="civ-step-n">2</span><span class="civ-step-name">Capital Build Order</span><span class="civ-step-turns">Turns 1&#8211;30</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
+        <li><a href="#civ-step-expand" style="--from: 1; --to: 50"><span class="civ-step-n">3</span><span class="civ-step-name">How fast and how wide to expand</span><span class="civ-step-turns">Turns 1&#8211;50</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
+        <li><a href="#civ-step-faith" style="--from: 10; --to: 60"><span class="civ-step-n">4</span><span class="civ-step-name">A pantheon, and a religion or none</span><span class="civ-step-turns">Turns 10&#8211;60</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
+        <li><a href="#civ-step-invaded" style="--from: 30; --to: 150"><span class="civ-step-n">5</span><span class="civ-step-name">Holding the land when a neighbour invades</span><span class="civ-step-turns">Turns 30&#8211;150</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
+        <li><a href="#civ-step-science" style="--from: 50; --to: 150"><span class="civ-step-n">6</span><span class="civ-step-name">Keeping up with the leader&#8217;s science</span><span class="civ-step-turns">Turns 50&#8211;150</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
+        <li><a href="#civ-step-victory" style="--from: 100; --to: 250"><span class="civ-step-n">7</span><span class="civ-step-name">Which victory to race for</span><span class="civ-step-turns">Turns 100&#8211;250</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
       </ol>
       <div class="civ-steps-axis" aria-hidden="true"><span class="civ-steps-ticks"><span style="--at: 1">Turn 1</span><span style="--at: 50">50</span><span style="--at: 100">100</span><span style="--at: 150">150</span><span style="--at: 200">200</span><span style="--at: 250">250</span></span></div>
       <p class="civ-steps-note">Turns at Online speed, a game of 250. <a href="#civ-civs">Winningest civs</a> close the page.</p>
@@ -683,7 +690,22 @@
          sentence. -->
     <p class="civ-empty" id="civ-empty">This copy of the page has no figures. They are written in when the site is published.</p>
     <div class="civ-record" id="civ-record" hidden>
-      <!-- First, the tree of build orders (operator 2026-11-23: "add a tree
+      <section class="civ-part civ-settlement" id="civ-capital-settlement" aria-labelledby="civ-capital-title" hidden>
+        <header class="res-side-head">
+          <div class="res-side-name">
+            <p class="civ-step-tag"><span class="civ-step-n">1</span>When to settle the capital &#183; turns 1&#8211;2</p>
+            <h2 class="res-side-title" id="civ-capital-title">Win rate by capital settlement turn</h2>
+            <p class="res-counted">Finished games against Civilization VI&#8217;s AI, all recorded difficulties combined</p>
+          </div>
+        </header>
+        <div class="civ-tiles" id="civ-capital-tiles"></div>
+        <details class="fine">
+          <summary>How it is counted</summary>
+          <p class="rank-note">Each finished game counts once. The chart compares only capitals recorded as founded on turn 1 or 2. Self-play does not record this turn. These rates show what went with winning, not what caused it.</p>
+        </details>
+      </section>
+
+      <!-- Next, the tree of build orders (operator 2026-11-23: "add a tree
            for the early build order win rates for deity games. meaning, when
            scout was built first, what percentage of those games won? when
            settler was secnod, what percentage of scout-settler won? a person
@@ -699,7 +721,7 @@
       <section class="res-block civ-builds" id="res-side-builds" aria-labelledby="res-title-builds" hidden>
         <header class="res-side-head">
           <div class="res-side-name">
-            <p class="civ-step-tag"><span class="civ-step-n">1</span>Capital Build Order &#183; turns 1&#8211;30</p>
+            <p class="civ-step-tag"><span class="civ-step-n">2</span>Capital Build Order &#183; turns 1&#8211;30</p>
             <h2 class="res-side-title" id="res-title-builds">Early build order: win rate against Lv 8 Deity AI</h2>
             <p class="res-counted" id="res-counted-builds">What the capital finished first, second and third against Civilization VI&#8217;s own AI.</p>
           </div>
@@ -733,7 +755,7 @@
       <section class="civ-part" id="civ-filtered" aria-labelledby="civ-filtered-title" hidden>
         <header class="res-side-head">
           <div class="res-side-name">
-            <h2 class="res-side-title" id="civ-filtered-title">Decisions 2 to 6: win rate by what CIVVIS did</h2>
+            <h2 class="res-side-title" id="civ-filtered-title">Decisions 3 to 7: win rate by what CIVVIS did</h2>
             <p class="res-counted" id="civ-counted"></p>
           </div>
         </header>
@@ -760,7 +782,7 @@
           </div>
         </div>
         <header class="civ-step" id="civ-step-expand">
-          <h3 class="civ-step-title"><span class="civ-step-n">2</span><span>How fast and how wide to expand <span class="civ-step-turns">turns 1&#8211;50</span></span></h3>
+          <h3 class="civ-step-title"><span class="civ-step-n">3</span><span>How fast and how wide to expand <span class="civ-step-turns">turns 1&#8211;50</span></span></h3>
           <p class="civ-step-why">An early city yields all game, and the land runs out fast.</p>
         </header>
         <div class="civ-pair">
@@ -787,7 +809,7 @@
           <div class="civ-tiles civ-stand" id="civ-cities50-stand" aria-label="Where CIVVIS stands at turn 50"></div>
         </div>
         <header class="civ-step" id="civ-step-faith">
-          <h3 class="civ-step-title"><span class="civ-step-n">3</span><span>A pantheon, and a religion or none <span class="civ-step-turns">turns 10&#8211;60</span></span></h3>
+          <h3 class="civ-step-title"><span class="civ-step-n">4</span><span>A pantheon, and a religion or none <span class="civ-step-turns">turns 10&#8211;60</span></span></h3>
           <p class="civ-step-why">Great Prophets run out early at Deity.</p>
         </header>
         <div class="civ-tiles" id="civ-religion"></div>
@@ -812,7 +834,7 @@
              that a civ is first invaded by another civ and add to civ
              analytics". -->
         <header class="civ-step" id="civ-step-invaded">
-          <h3 class="civ-step-title"><span class="civ-step-n">4</span><span>Holding the land when a neighbour invades <span class="civ-step-turns">turns 30&#8211;150</span></span></h3>
+          <h3 class="civ-step-title"><span class="civ-step-n">5</span><span>Holding the land when a neighbour invades <span class="civ-step-turns">turns 30&#8211;150</span></span></h3>
           <p class="civ-step-why">The Deity AI fields armies early.</p>
         </header>
         <section class="res-section" id="civ-invaded" aria-labelledby="civ-invaded-title">
@@ -821,7 +843,7 @@
           <div data-chart></div>
         </section>
         <header class="civ-step" id="civ-step-science">
-          <h3 class="civ-step-title"><span class="civ-step-n">5</span><span>Keeping up with the leader&#8217;s science <span class="civ-step-turns">turns 50&#8211;150</span></span></h3>
+          <h3 class="civ-step-title"><span class="civ-step-n">6</span><span>Keeping up with the leader&#8217;s science <span class="civ-step-turns">turns 50&#8211;150</span></span></h3>
           <p class="civ-step-why">A civ far behind the leader at turn 100 seldom catches up.</p>
         </header>
         <!-- CIVVIS's science at turn 100 as a share of the best rival's,
@@ -836,7 +858,7 @@
           <div class="civ-tiles civ-stand" id="civ-science100-stand" aria-label="Where CIVVIS stands at turn 100"></div>
         </div>
         <header class="civ-step" id="civ-step-victory">
-          <h3 class="civ-step-title"><span class="civ-step-n">6</span><span>Which victory to race for <span class="civ-step-turns">turns 100&#8211;250</span></span></h3>
+          <h3 class="civ-step-title"><span class="civ-step-n">7</span><span>Which victory to race for <span class="civ-step-turns">turns 100&#8211;250</span></span></h3>
           <p class="civ-step-why">By turn 100 the map shows which victory is in reach.</p>
         </header>
         <!-- Its chart, the win rate by the victory aimed for, is on Unreviewed Gen
@@ -937,6 +959,23 @@
     const RUNGS = { 4: "Prince", 5: "King", 6: "Emperor", 7: "Immortal", 8: "Deity" };
     const levelName = (lv) => "Lv " + lv + (RUNGS[lv] ? " " + RUNGS[lv] : "");
     const shown = [];
+
+    // Capital settlement pools all recorded difficulties, independently
+    // of the filters on the later decisions.
+    const capital = data.games?.capital_settlement;
+    if (capital) {
+      const tiles = document.getElementById("civ-capital-tiles");
+      for (const turn of [1, 2]) {
+        const { games = 0, wins = 0 } = capital[turn] || {};
+        const tile = el("div", "civ-tile");
+        tile.append(el("span", "civ-tile-label", "Turn " + turn),
+          el("span", "civ-tile-value", games ? (100 * wins / games).toFixed(1) + "%" : "\u2014"),
+          el("span", "civ-tile-sub", games ? plural(wins, "win", "wins") + " in " + plural(games, "game", "games") : "No recorded games"));
+        tiles.append(tile);
+      }
+      document.getElementById("civ-capital-settlement").hidden = false;
+      shown.push("capital");
+    }
 
     // ---- The one tooltip, for a column or a row under the pointer or the
     // keyboard: the figure first, then what it counts.

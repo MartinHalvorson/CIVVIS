@@ -257,8 +257,8 @@ pub struct Plot {
     /// plot whose continent does not resolve.
     #[serde(default)]
     pub ct: Option<String>,
-    /// Gathering Storm coastal-lowland band (1–3 metres); -1 or 0 for ground that
-    /// sea-level rise cannot reach.
+    /// Firaxis `TerrainManager.GetCoastalLowlandType`: 0, 1 and 2 mean one,
+    /// two and three metres. -1 means none, or the export could not read it.
     #[serde(default = "minus_one")]
     pub cl: i32,
     /// Exact Gathering Storm tile state (`TerrainManager.IsFlooded` /
@@ -2817,6 +2817,7 @@ const CITY_KEYS: &[&str] = &[
     "food_disfavored",
     "food_focus_managed",
     "production_favored",
+    "production_disfavored",
     "production_focus_managed",
     "yield_sources",
     "center_yields",
