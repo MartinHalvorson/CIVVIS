@@ -438,6 +438,8 @@
      narrow for two stacks them, Diplomatic allowed first. The table's
      rules stand after the shared table's, which they adjust. */
   .res-bench-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; min-width: 0; }
+  @media (min-width: 1700px) { .res-bench-pair { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-inline: max(calc((1120px - 100vw) / 2), -420px); } }
+  @media (min-width: 1700px) { .res-bench-pair .res-wide { display: none; } }
   @media (max-width: 859px) { .res-bench-pair { grid-template-columns: minmax(0, 1fr); } }
   .res-bench-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; margin: 0 0 8px; color: #fff; font-size: 15px; font-weight: 700; line-height: 1.3; }
   .res-bench-title small { color: var(--muted); font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; }
@@ -675,7 +677,7 @@
              third, from 2026-11-27, is named the same way. -->
         <div class="res-bench-pair">
           <div class="res-section" id="res-bench-on">
-            <h3 class="res-bench-title" id="res-title-rates-on">6P Continents Online <small id="res-rates-count-on"></small></h3>
+            <h3 class="res-bench-title" id="res-title-rates-on">6P Continents Online (T7) <small id="res-rates-count-on"></small></h3>
             <div class="res-scroll">
               <table class="rank-table res-rates" id="res-rates-on" aria-labelledby="res-title-rates-on">
                 <thead>
@@ -687,7 +689,7 @@
             </div>
           </div>
           <div class="res-section" id="res-bench-off">
-            <h3 class="res-bench-title" id="res-title-rates-off">6P Continents Online, Diplo Off <small id="res-rates-count-off"></small></h3>
+            <h3 class="res-bench-title" id="res-title-rates-off">6P Continents Online, Diplo Off (T7) <small id="res-rates-count-off"></small></h3>
             <div class="res-scroll">
               <table class="rank-table res-rates" id="res-rates-off" aria-labelledby="res-title-rates-off">
                 <thead>
@@ -699,9 +701,21 @@
             </div>
           </div>
           <div class="res-section" id="res-bench-religion_off">
-            <h3 class="res-bench-title" id="res-title-rates-religion_off">6P Continents Online, Diplo Off, Religion Off <small id="res-rates-count-religion_off"></small></h3>
+            <h3 class="res-bench-title" id="res-title-rates-religion_off">6P Continents Online, Diplo Off, Religion Off (T7) <small id="res-rates-count-religion_off"></small></h3>
             <div class="res-scroll">
               <table class="rank-table res-rates" id="res-rates-religion_off" aria-labelledby="res-title-rates-religion_off">
+                <thead>
+                  <tr><th scope="col" rowspan="2">AI level</th><th scope="colgroup" colspan="4" class="is-group">Win rate (total games)</th></tr>
+                  <tr><th scope="col" data-days="1"><span class="res-wide">Last </span>1 day</th><th scope="col" data-days="3"><span class="res-wide">Last </span>3 days</th><th scope="col" data-days="7"><span class="res-wide">Last </span>7 days</th><th scope="col" data-days="30"><span class="res-wide">Last </span>30 days</th></tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="res-section" id="res-bench-duel">
+            <h3 class="res-bench-title" id="res-title-rates-duel">2P Pangaea Online, only Domination, Score (T9) <small id="res-rates-count-duel"></small></h3>
+            <div class="res-scroll">
+              <table class="rank-table res-rates" id="res-rates-duel" aria-labelledby="res-title-rates-duel">
                 <thead>
                   <tr><th scope="col" rowspan="2">AI level</th><th scope="colgroup" colspan="4" class="is-group">Win rate (total games)</th></tr>
                   <tr><th scope="col" data-days="1"><span class="res-wide">Last </span>1 day</th><th scope="col" data-days="3"><span class="res-wide">Last </span>3 days</th><th scope="col" data-days="7"><span class="res-wide">Last </span>7 days</th><th scope="col" data-days="30"><span class="res-wide">Last </span>30 days</th></tr>
@@ -714,11 +728,11 @@
         <details class="fine">
         <summary>How it is counted</summary>
         <p class="rank-note">
-          Every finished game of the tournaments on the <a href="../../tournaments/">Tournaments</a> page, by the level Civilization VI&#8217;s own AI played at.
-          The left table holds the games that allowed the Diplomatic victory, the right table the games set up with it switched off.
-          The table under the left one holds the Lv 8 Deity games set up with the Religious victory switched off as well; they are not in the right table.
+          Finished benchmark games from the <a href="../../tournaments/">Tournaments</a> page, by the level Civilization VI&#8217;s own AI played at.
+          T7 separates Diplomatic allowed, Diplomatic off, and the Lv 8 Deity games with both Diplomatic and Religious victories off.
+          T9 counts only Online Pangaea duels whose board reports Domination and Score as the only victories.
           A cell is CIVVIS&#8217;s win rate and, in brackets, the games it is a share of.
-          Its shade is read against the 1/6 par: white at 16.7%, deepening to dark green at 100% and to red at 0%.
+          White marks par: 16.7% for a six-player game and 50% for a duel, deepening to dark green at 100% and to red at 0%.
           A cell of fewer than 5 games is left out: a grey tile with no rate, only its games in brackets.
           A win is a CIVVIS victory; a loss is a rival&#8217;s victory, our elimination, or a game conceded early.
           A day is 24 hours, counted back from the newest tournament game.
@@ -1117,8 +1131,8 @@
     // results. can show the box grayed out"): a grey tile with no rate and
     // no shade, only its games in brackets.
     const MIN_GAMES = 5;
-    const shade = (rate) => {
-      const [to, t] = rate >= PAR ? [PAR_GREEN, (rate - PAR) / (1 - PAR)] : [PAR_RED, (PAR - rate) / PAR];
+    const shade = (rate, par = PAR) => {
+      const [to, t] = rate >= par ? [PAR_GREEN, (rate - par) / (1 - par)] : [PAR_RED, (par - rate) / par];
       const rgb = PAR_WHITE.map((c, i) => Math.round(c + (to[i] - c) * Math.min(1, Math.max(0, t))));
       const [r, g, b] = rgb.map((c) => (c / 255 <= 0.04045 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4));
       const light = 0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05;
@@ -1133,7 +1147,7 @@
       const spans = Array.isArray(BENCH.days) ? BENCH.days : [];
       document.getElementById("res-counted-tourney").textContent = count(Number(BENCH.games) || 0, "tournament game", "tournament games")
         + " against Civilization VI\u2019s own AI in the last " + spans[spans.length - 1] + " days · to " + day(date) + ", " + String(time).replace("Z", " UTC");
-      for (const name of ["on", "off", "religion_off"]) {
+      for (const name of ["on", "off", "religion_off", "duel"]) {
         const table = BENCH.tables[name] || {};
         document.getElementById("res-rates-count-" + name).textContent = count(Number(table.games) || 0, "game", "games");
         const body = document.querySelector("#res-rates-" + name + " tbody");
@@ -1147,7 +1161,7 @@
             const games = Number(w.games) || 0, wins = Number(w.wins) || 0, rated = games >= MIN_GAMES;
             const td = el("td", rated ? "is-rate" : games ? "is-few" : "is-zero", rated ? pct(wins / games) : "—");
             if (games) td.append(" ", el("small", "", "(" + fmt(games) + ")"));
-            if (rated) Object.assign(td.style, shade(wins / games));
+            if (rated) Object.assign(td.style, shade(wins / games, name === "duel" ? 1 / 2 : PAR));
             else if (games) td.title = "Fewer than " + MIN_GAMES + " games: left out, too few to rate";
             tr.append(td);
           }

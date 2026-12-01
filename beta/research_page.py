@@ -228,7 +228,10 @@ RECENT = [("1", 1), ("3", 3)]
 TOURNAMENTS = pathlib.Path("data/tournaments.json")
 RATE_LEVELS = LEVELS[::-1]
 RATE_DAYS = [1, 3, 7, 30]
-RATE_TABLES = [("on", RATE_LEVELS), ("off", RATE_LEVELS), ("religion_off", [8])]
+RATE_TABLES = [("on", RATE_LEVELS), ("off", RATE_LEVELS), ("religion_off", [8]),
+               ("duel", RATE_LEVELS)]
+DUEL_VICTORIES = {"conquest": True, "score": True, "diplomatic": False,
+                  "religious": False, "technology": False, "culture": False}
 
 #: The snapshot of the openings, in the source tree, and what the tree of
 #: build orders lists (operator 2026-11-23: "early build order win rates for
@@ -401,13 +404,13 @@ def victory_on(summary: dict, victory: str) -> bool | None:
     switch per victory type). `None` when it says neither: a launch that
     never reached a board, or a run from before the game reported its
     switches."""
-    off = summary.get("victories_off")
-    if isinstance(off, list):
-        return f"VICTORY_{victory.upper()}" not in off
     seat = summary.get("seat")
     reported = seat.get("victories") if isinstance(seat, dict) else None
     on = reported.get(victory) if isinstance(reported, dict) else None
-    return on if isinstance(on, bool) else None
+    if isinstance(on, bool):
+        return on
+    off = summary.get("victories_off")
+    return f"VICTORY_{victory.upper()}" not in off if isinstance(off, list) else None
 
 
 def diplomatic(summary: dict) -> bool | None:
@@ -421,10 +424,12 @@ def religious(summary: dict) -> bool | None:
 
 
 def victories(summary: dict) -> dict[str, bool | None]:
-    """A run's Diplomatic and Religious victories, each on, off or `None`
-    (`victory_on`): what `home_rankings.played_with` holds a definition's
-    `victories` to."""
-    return {victory: victory_on(summary, victory) for victory in ("diplomatic", "religious")}
+    """Prefer the game's own switches; keep legacy Diplo and Religion rows."""
+    seat = summary.get("seat") or {}
+    actual = seat.get("victories") if isinstance(seat, dict) else None
+    if isinstance(actual, dict) and actual:
+        return {name: value for name, value in actual.items() if isinstance(value, bool)}
+    return {name: victory_on(summary, name) for name in ("diplomatic", "religious")}
 
 
 def victories_of(source: pathlib.Path, tags: list[str]) -> dict[str, dict]:
@@ -447,6 +452,16 @@ def rate_table(summary: dict) -> str | None:
     with it on, as every game was before the third table. `None` when it
     says nothing of the Diplomatic victory, and for a game with only the
     Religious victory off, which no table lists."""
+    seat = summary.get("seat")
+    if isinstance(seat, dict) and seat.get("players") == 2:
+        # Never pool a partial or misconfigured Duel with a six-player cohort.
+        actual = seat.get("victories")
+        if (seat.get("size") == "MAPSIZE_DUEL" and seat.get("map") == "Pangaea.lua"
+                and seat.get("speed") == "GAMESPEED_ONLINE"
+                and isinstance(actual, dict)
+                and ranks.played_with(actual, DUEL_VICTORIES, strict=True)):
+            return "duel"
+        return None
     on = diplomatic(summary)
     if on is None:
         return None
@@ -559,7 +574,7 @@ def tournament_games(rows: list[dict], specs: list[dict], switch=lambda tags: {}
     and, where that run does not say, of the game's first; a game neither
     says it for stands in no table and is left out."""
     games: dict[str, tuple] = {}
-    for series in ranks.tournament_series(rows, specs, detail=True) or []:
+    for series in ranks.tournament_series(rows, specs, detail=True, enforce_victories=False) or []:
         for key, ending in series["played"]:
             at = started(key, ending)
             if ranks.level(ending.get("difficulty")) in RATE_LEVELS and at:
@@ -819,7 +834,10 @@ def tournament_rates(source: pathlib.Path, rows: list[dict] | None) -> dict | No
         if not rows:
             return None
         specs = json.loads((source / TOURNAMENTS).read_text(encoding="utf-8")).get("tournaments") or []
-        return win_rates(tournament_games(rows, specs, lambda tags: tables_of(source, tags)))
+        # On Home these columns name benchmarks by their tournament tags.
+        # Legacy ad-hoc tournaments should not inflate a labeled cohort.
+        benchmarks = [spec for spec in specs if spec.get("benchmark")]
+        return win_rates(tournament_games(rows, benchmarks or specs, lambda tags: tables_of(source, tags)))
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         print(f"research_page: no win rates over the tournaments' games ({error})", file=sys.stderr)
         return None
