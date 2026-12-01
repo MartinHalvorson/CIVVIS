@@ -2554,7 +2554,7 @@ class Monitor:
                                               "last": {}, "errors": 0} for seat in watched}
         self.timings = (run_dir / "turns.jsonl").open("a", buffering=1)
         self.notified_turn = -1
-        self.rescued_at = 0.0
+        self.rescued_at: float | None = None
         self.quiet = False
         self.seat_stalls = 0
         # `--manual-lobby`: the game the person set up, as the HUD read it
@@ -2997,9 +2997,10 @@ class Monitor:
 def rescue_popup(monitor: Monitor, log: Log) -> None:
     """Our seat has gone quiet: try the visual popup rescue, but only on our turn,
     with Civ VI already in front and nobody at the keyboard."""
-    if time.monotonic() - monitor.rescued_at < 60:
+    now = time.monotonic()
+    if monitor.rescued_at is not None and now - monitor.rescued_at < 60:
         return
-    monitor.rescued_at = time.monotonic()
+    monitor.rescued_at = now
     monitor.poll()
     if monitor.active is None or monitor.active_human:
         return

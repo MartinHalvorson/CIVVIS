@@ -2014,7 +2014,7 @@ impl AdvancedAi {
         let Some(plan) = self.air_surge_plan.as_ref() else {
             return self.domination_air_readiness_value(g, pid, cid, item, turns);
         };
-        if self.air_surge_city_too_slow(g, pid, cid, item) {
+        if self.air_surge_city_too_slow(g, pid, cid, item, &[]) {
             return None;
         }
         let mut status = self.air_surge_status_framed(g, pid, plan);
@@ -2213,12 +2213,18 @@ impl AdvancedAi {
 
     /// The fastest any of our cities could deliver an item of `item`'s kind,
     /// at its current production rate. `None` when no city can.
-    fn air_surge_fastest_rate(g: &Game, pid: usize, item: &Item) -> Option<f64> {
+    fn air_surge_fastest_rate(
+        g: &Game,
+        pid: usize,
+        item: &Item,
+        held: &[Option<u32>],
+    ) -> Option<f64> {
         // One memo for the whole sweep; see `Game::query_memo`.
         let _memo = g.query_memo();
         let mut rates: Vec<(f64, u32)> = g
             .player_city_ids(pid)
             .into_iter()
+            .filter(|cid| !held.contains(&Some(*cid)))
             .map(|cid| {
                 (
                     g.city_yields(cid).production * g.item_prod_mult(pid, cid, Some(item)),
@@ -2255,14 +2261,21 @@ impl AdvancedAi {
     /// governor prices a 34-turn airfield at 8,128, far above anything else
     /// that city could build. A slow city now leaves these two items to the
     /// fast one; [`Self::air_surge_fast_claim`] switches that city to them.
-    fn air_surge_city_too_slow(&self, g: &Game, pid: usize, cid: u32, item: &Item) -> bool {
+    fn air_surge_city_too_slow(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        item: &Item,
+        held: &[Option<u32>],
+    ) -> bool {
         if !self.air_surge_2
             || self.active_victory_target(g) != Some(VictoryTarget::Domination)
             || !Self::air_surge_slow_sensitive(g, pid, item)
         {
             return false;
         }
-        let Some(fastest) = Self::air_surge_fastest_rate(g, pid, item) else {
+        let Some(fastest) = Self::air_surge_fastest_rate(g, pid, item, held) else {
             return false;
         };
         let rate = g.city_yields(cid).production * g.item_prod_mult(pid, cid, Some(item));
@@ -2282,14 +2295,14 @@ impl AdvancedAi {
         pid: usize,
         plan: &AirSurge,
         wants_field: bool,
-        threatened: Option<u32>,
+        held: &[Option<u32>],
     ) -> bool {
         if !self.air_surge_2 || self.active_victory_target(g) != Some(VictoryTarget::Domination) {
             return false;
         }
         let mut best: Option<(f64, u32, Item, f64)> = None;
         for cid in g.player_city_ids(pid) {
-            if threatened == Some(cid) {
+            if held.contains(&Some(cid)) {
                 continue;
             }
             let city = &g.cities[&cid];
@@ -2310,7 +2323,7 @@ impl AdvancedAi {
                 if !wanted
                     || !Self::air_surge_slow_sensitive(g, pid, &item)
                     || !self.air_resource_item_preserves_wing(g, pid, cid, &item)
-                    || self.air_surge_city_too_slow(g, pid, cid, &item)
+                    || self.air_surge_city_too_slow(g, pid, cid, &item, held)
                 {
                     continue;
                 }
@@ -2371,18 +2384,34 @@ impl AdvancedAi {
         Self::war_remaining_research_cost(g, pid, goal) / Self::war_science_per_turn(g, pid)
     }
 
-    /// Claim one idle city queue for the next missing member of the package.
+    #[cfg(test)]
+    pub(crate) fn air_surge_production(&mut self, g: &mut Game, pid: usize) -> bool {
+        self.air_surge_production_keeping_defense(g, pid, None)
+    }
+
+    /// Claim one city queue for the next missing member of the package.
     ///
     /// The adaptive controller hands empty cities to `BasicAi::cities`, which
     /// never consults `production_value` at all — so without this the surge
     /// would price a Bomber nobody ever asked it about. Same claim discipline
     /// as `prioritize_envoy_infrastructure`: one idle, unthreatened queue per
     /// turn, and an exact no-op while the gene is off.
-    pub(crate) fn air_surge_production(&mut self, g: &mut Game, pid: usize) -> bool {
+    pub(super) fn air_surge_production_keeping_defense(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        confirmed_defense_city: Option<u32>,
+    ) -> bool {
         let Some(plan) = self.air_surge_plan.clone() else {
-            return self.domination_air_readiness_production(g, pid);
+            return self.domination_air_readiness_production(g, pid, confirmed_defense_city);
         };
         let threatened = self.threatened_city(g, pid);
+        // The pre-diplomacy defense selection owns its city even if a peace
+        // offer erased the threat on the planning clone. Live T9 Deity t146
+        // switched Bogotá from an outer-defense repair to an 18-turn Bomber
+        // during a siege, then asked for the repair again. Do not issue the
+        // intervening order. Rank the other cities without the held city.
+        let held = [confirmed_defense_city, threatened];
         // `surge-fields-the-bombers`: an airfield city buys a Bomber when the
         // treasury carries it, beside whatever the queues train.
         if self.surge_fields_the_bombers
@@ -2411,7 +2440,7 @@ impl AdvancedAi {
             return false;
         }
         if (wants_field || wants_bomber)
-            && self.air_surge_fast_claim(g, pid, &plan, wants_field, threatened)
+            && self.air_surge_fast_claim(g, pid, &plan, wants_field, &held)
         {
             return true;
         }
@@ -2500,13 +2529,13 @@ impl AdvancedAi {
         let remaining = g.max_turns.saturating_sub(g.turn) as f64;
         let mut best: Option<(u8, f64, u32, String, Item, f64)> = None;
         for cid in g.player_city_ids(pid) {
-            if !g.cities[&cid].queue.is_empty() || threatened == Some(cid) {
+            if !g.cities[&cid].queue.is_empty() || held.contains(&Some(cid)) {
                 continue;
             }
             let production = g.city_yields(cid).production.max(0.1);
             for item in g.producible_items(pid, cid) {
                 if !self.air_resource_item_preserves_wing(g, pid, cid, &item)
-                    || self.air_surge_city_too_slow(g, pid, cid, &item)
+                    || self.air_surge_city_too_slow(g, pid, cid, &item, &held)
                 {
                     continue;
                 }

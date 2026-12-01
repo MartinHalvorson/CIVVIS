@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 import time
 from collections.abc import Iterable
@@ -39,6 +40,10 @@ TERMINAL_KINDS = frozenset({"outcome", "summary", "finished"})
 # first seen, so the CLI requires that age as well as the count.
 BLOCKER_MIN_AGE_S = 60.0
 GAME_TERMINAL_KINDS = TERMINAL_KINDS | frozenset({"victory"})
+# The host's ordinary per-reply budget is 30 seconds. Cap single receipts
+# at a minute so a corrupt lease cannot suppress recovery indefinitely.
+DEAL_REPLY_DEFAULT_S = 30.0
+DEAL_REPLY_MAX_S = 60.0
 
 
 def _turn(event: dict[str, Any]) -> int | None:
@@ -59,6 +64,54 @@ def _utc_seconds(event: dict[str, Any]) -> float | None:
         return None
 
 
+class _DealReplyWindows:
+    """Read the live reasons the controller has not submitted End Turn."""
+
+    def __init__(self) -> None:
+        self.windows: dict[tuple[int, int, str], float] = {}
+        self.receipts: set[tuple[int, int, str, str | int | None]] = set()
+
+    def observe(self, event: dict[str, Any], turn: int) -> bool:
+        """Return true on a fresh bounded lease, never on a repeated notice."""
+
+        kind, phase = event.get("kind"), event.get("phase")
+        if kind not in ("deal_active_hold", "deal_session", "deal_turn_hold"):
+            return False
+        target = event.get("target")
+        if type(target) is not int or target < 0:
+            return False
+        slot = (turn, target, "closed" if kind == "deal_turn_hold" else "active")
+        if phase == "released" or (kind == "deal_session"
+                                   and phase in ("answered", "unanswered")):
+            self.windows.pop(slot, None)
+            return False
+        if kind == "deal_active_hold" and phase == "holding":
+            receipt = (*slot, "opening")
+            seconds = event.get("seconds", DEAL_REPLY_DEFAULT_S)
+        elif kind == "deal_session" and phase == "asked" and event.get("sent") is True:
+            session = event.get("session")
+            receipt = (*slot, session if type(session) is int else "asked")
+            seconds = event.get("hold", DEAL_REPLY_DEFAULT_S)
+        elif kind == "deal_turn_hold" and phase == "held":
+            receipt = (*slot, "held")
+            seconds = event.get("seconds", DEAL_REPLY_DEFAULT_S)
+        else:
+            return False
+        at = _utc_seconds(event)
+        if (at is None or type(seconds) not in (int, float)
+                or not 0 < seconds <= DEAL_REPLY_MAX_S or not math.isfinite(seconds)
+                or receipt in self.receipts):
+            return False
+        self.receipts.add(receipt)
+        # The active-hold notice can follow the more precise submitted ask.
+        self.windows[slot] = max(self.windows.get(slot, at), at + seconds)
+        return True
+
+    def holds(self, turn: int, at: float | None) -> bool:
+        return any(owner_turn == turn and (at is None or at < until)
+                   for (owner_turn, _, _), until in self.windows.items())
+
+
 def repeating_unit_blocker(
     events: Iterable[dict[str, Any]],
     *,
@@ -69,8 +122,10 @@ def repeating_unit_blocker(
 
     The count is scoped to one ``(turn, blocker)`` tuple. A normal turn may
     report one or two unit reminders; repeated notifications on that same turn
-    prove that the controller's recovery has failed. A later turn or terminal
-    event makes an older notification irrelevant.
+    prove that the controller's recovery has failed only when it is permitted
+    to end the turn. A native deal reply lease restarts the count, and no
+    notification while that lease owns End Turn is counted. A later turn or
+    terminal event makes an older notification irrelevant.
 
     With ``now`` and ``min_age_s``, a blocker whose first sighting on its turn
     is younger than ``min_age_s`` is not reported yet. A sighting without a
@@ -82,23 +137,36 @@ def repeating_unit_blocker(
     first_seen: dict[tuple[int, str], float | None] = {}
     latest_turn = -1
     terminal_turns: set[int] = set()
+    deal = _DealReplyWindows()
 
     for event in events:
         kind = event.get("kind")
         turn = _turn(event)
         if turn is not None and kind == "turn":
             latest_turn = max(latest_turn, turn)
-        if turn is not None and kind in TERMINAL_KINDS:
+        if turn is not None and _terminal_game_event(event):
             terminal_turns.add(turn)
+        if turn is not None and deal.observe(event, turn):
+            # Native T9 t215 emitted 311 "forced" blocker notices while
+            # an asked deal then a closed ask's reply window prevented the
+            # request. It actually sent End Turn only after both released.
+            if latest is not None and latest[0] == turn:
+                latest = None
+            for blocker in UNIT_BLOCKERS:
+                counts.pop((turn, blocker), None)
+                first_seen.pop((turn, blocker), None)
         if kind != "blocked" or turn is None:
             continue
         blocker = event.get("blocker")
         if blocker not in UNIT_BLOCKERS:
             continue
+        at = _utc_seconds(event)
+        if deal.holds(turn, at):
+            continue
         key = (turn, str(blocker))
         counts[key] = counts.get(key, 0) + 1
         if key not in first_seen:
-            first_seen[key] = _utc_seconds(event)
+            first_seen[key] = at
         latest = key
 
     if latest is None:
@@ -218,8 +286,9 @@ def synchronized_progress_token(
     return server_instance, mirror_turn, frame_sequence, latest_turn
 
 
-def events_from(path: Path) -> list[dict[str, Any]]:
-    events: list[dict[str, Any]] = []
+def events_from(path: Path) -> Iterable[dict[str, Any]]:
+    """Stream a live log; the watchdog probes it several times per poll."""
+
     try:
         with path.open(encoding="utf-8") as handle:
             for line in handle:
@@ -228,10 +297,9 @@ def events_from(path: Path) -> list[dict[str, Any]]:
                 except json.JSONDecodeError:
                     continue
                 if isinstance(event, dict):
-                    events.append(event)
+                    yield event
     except OSError:
-        return []
-    return events
+        return
 
 
 def main() -> int:
