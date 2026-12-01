@@ -20087,7 +20087,15 @@ local function applyOrder(player, pid, row, turn)
 			local fromX = tonumber(try(function() return unit:GetX(); end, nil));
 			local fromY = tonumber(try(function() return unit:GetY(); end, nil));
 			local movesBefore = tonumber(try(function() return unit:GetMovesRemaining(); end, nil));
+			-- Only large, identified land volleys enroll melee in the same
+			-- settlement receipts ranged requests already use. Single attacks,
+			-- city sieges and the hotseat path retain their present timing.
+			local strikeTicket;
+			if verb == "ATTACK" and row._civvis_strike_group ~= nil and row._civvis_strike_reserve ~= true then
+				strikeTicket = CivvisFrames.startStrike(pid, subject, turn, x, y, row._civvis_strike_group, true);
+			end
 			local moved = operate(unit, OP["UNITOPERATION_MOVE_TO"], params);
+			if not moved and strikeTicket ~= nil then CivvisFrames.finishStrike(strikeTicket); end
 			if moved and verb == "MOVE_TO" then
 				CivvisBoard.noteMoveAttempt(subject, turn, fromX, fromY, x, y, movesBefore);
 			end
@@ -20199,7 +20207,7 @@ local function applyOrder(player, pid, row, turn)
 			CivvisLedger.strike(unit, subject, verb, x, y, turn);
 			-- Arm before RequestOperation: the host can deliver its completion
 			-- callback synchronously. A refused request removes only its ticket.
-			local strikeTicket = CivvisFrames.startStrike(pid, subject, turn, x, y);
+			local strikeTicket = CivvisFrames.startStrike(pid, subject, turn, x, y, row._civvis_strike_group);
 			local accepted = operate(unit, OP["UNITOPERATION_RANGE_ATTACK"], params);
 			if not accepted then
 				CivvisFrames.finishStrike(strikeTicket);
@@ -24191,6 +24199,99 @@ CivvisQueue.isStrike = function(row)
 	return verb == "ATTACK" or verb == "RANGE_ATTACK" or verb == "AIR_ATTACK";
 end;
 
+-- The stock UI reads the live stack with Units.GetUnitsInPlotLayerID
+-- (WorldInput.lua:453) and consumes completion in CombatVisEnd
+-- (WorldView/SelectedUnit.lua:295). Never use a fogged, uncertain, stacked
+-- or district target as proof that a planned field strike has become stale.
+CivvisQueue.mobileStrikeTarget = function(player, pid, x, y)
+	return try(function()
+		if PlayersVisibility[pid]:IsVisible(x, y) ~= true then return nil; end
+		local plot = Map.GetPlot(x, y);
+		if plot == nil or plot:GetDistrictType() ~= -1 then return nil; end
+		local units = Units.GetUnitsInPlotLayerID(x, y, MapLayers.ANY);
+		if type(units) ~= "table" then return nil; end
+		local diplomacy = player:GetDiplomacy();
+		local target = { x = x, y = y };
+		for _, unit in ipairs(units) do
+			local owner = unit:GetOwner();
+			if owner ~= pid and (Players[owner]:IsBarbarian() or diplomacy:IsAtWarWith(owner) == true) then
+				local kind = GameInfo.Units[unit:GetUnitType()];
+				if kind == nil or (kind.Domain ~= "DOMAIN_LAND") or target.id ~= nil then return nil; end
+				local id = unit:GetID();
+				if type(id) ~= "number" or (tonumber(kind.Combat) or 0) <= 0 then return nil; end
+				target.owner, target.id = owner, id;
+			end
+		end
+		return target;
+	end, nil);
+end;
+
+-- Send the first n-1 strikes as before. Keep only the final actor as a
+-- reserve for one settled native replan and only if its opening order was
+-- a direct land strike. Russia t46 on T9 issued five at (20,18): four
+-- fought and killed the Swordsman while the untouched Warrior still had
+-- three moves and its attack. The reserve must still strike if the target
+-- survives, including damage rolls below the preview, so do not use
+-- predicted damage as a substitute for the native completion receipt.
+CivvisQueue.markReserveStrikes = function(player, pid, rows)
+	if cfg.CivvisDecides ~= true or cfg.Hotseat == true or cfg.OrderQueue == false
+			or CivvisFrames.current >= CivvisFrames.max() then return; end
+	local seen, groups = {}, {};
+	for _, row in ipairs(rows) do
+		local subject = row.kind == "unit" and tonumber(row.subject) or nil;
+		if subject ~= nil then
+			if not seen[subject] and (row.verb == "ATTACK" or row.verb == "RANGE_ATTACK") then
+				local x, y = tonumber(row.x), tonumber(row.y);
+				if x ~= nil and y ~= nil then
+					local key = tostring(x) .. "," .. tostring(y);
+					local group = groups[key] or {};
+					group[#group + 1] = row;
+					groups[key] = group;
+				end
+			end
+			seen[subject] = true;
+		end
+	end
+	for _, group in pairs(groups) do
+		if #group >= 3 then
+			local reserve = group[#group];
+			local target = CivvisQueue.mobileStrikeTarget(player, pid, tonumber(reserve.x), tonumber(reserve.y));
+			if target ~= nil and target.id ~= nil then
+				for _, row in ipairs(group) do row._civvis_strike_group = target; end
+				reserve._civvis_strike_reserve = true;
+			end
+		end
+	end
+end;
+
+-- Return true while the reserve is kept, or after we retire it for a fresh
+-- plan. Unknown target data or a missing callback after the ordinary grace
+-- falls through to the ordinary native CanStartOperation gate.
+CivvisQueue.holdReserveStrike = function(player, pid, turn, subject, entry, row, grace)
+	local group = row._civvis_strike_group;
+	if row._civvis_strike_reserve ~= true or group == nil then return false; end
+	if CivvisFrames.hasStrikeGroup(group) then
+		if entry.wait < grace then return true; end
+		-- A missing new melee receipt must not add a second wait at the
+		-- frame boundary. Keep the existing ranged-shot settlement there.
+		CivvisFrames.expireReserveMelee(group);
+		emit("strike_reserve_wait_expired", { turn = turn, unit = subject, waited = entry.wait });
+	end
+	local target = CivvisQueue.mobileStrikeTarget(player, pid, group.x, group.y);
+	if target == nil or (target.id == group.id and target.owner == group.owner) then
+		return false;
+	end
+	local rest = #entry.rows - entry.next + 1;
+	CivvisQueue.count = CivvisQueue.count - rest;
+	CivvisQueue.pending[subject] = nil;
+	emit("strike_reserve_released", {
+		turn = turn, frame = CivvisFrames.current, unit = subject, verb = row.verb,
+		x = group.x, y = group.y, target = group.id, target_owner = group.owner,
+		replacement = target.id, waited = entry.wait, rows = rest,
+	});
+	return true;
+end;
+
 CivvisQueue.push = function(subject, row, expect, afterRow)
 	local q = CivvisQueue;
 	local entry = q.pending[subject];
@@ -24900,6 +25001,8 @@ CivvisQueue.drain = function(player, pid, turn)
 								or CivvisQueue.isStrike(row)) then
 							-- Nothing that needs movement can run; say why, don't ask.
 							CivvisQueue.refuseRest(subject, entry, "queue_no_moves");
+						elseif CivvisQueue.holdReserveStrike(player, pid, turn, subject, entry, row, grace) then
+							-- A native result will decide before the next board is read.
 						elseif verb == "TOURISM_BOMB" and CivvisTrade.concertWaits(turn) then
 							-- See `CivvisTrade.concertWaits`: kept, asked again next
 							-- tick, and the turn is held for it meanwhile.
@@ -26896,15 +26999,29 @@ end;
 -- RequestOperation's return proves a settled board. The shipped
 -- WorldView/SelectedUnit.lua:295 reads CombatVisEnd's attacker after combat.
 -- Track only requested ranged shots, not every animation or foreign combat.
-CivvisFrames.startStrike = function(pid, subject, turn, x, y)
+CivvisFrames.startStrike = function(pid, subject, turn, x, y, group, reserveMelee)
 	-- Production repair can request a frame even with both normal caps at
 	-- zero. Its two leases are separate, but its board must be settled too.
 	if CivvisFrames.max() <= 0 and cfg.CivvisDecides ~= true then return nil; end
 	CivvisFrames.pendingStrikes = CivvisFrames.pendingStrikes or {};
 	CivvisFrames.strikeSequence = (CivvisFrames.strikeSequence or 0) + 1;
 	local ticket = CivvisFrames.strikeSequence;
-	CivvisFrames.pendingStrikes[ticket] = { player = pid, unit = subject, turn = turn, x = x, y = y };
+	CivvisFrames.pendingStrikes[ticket] = { player = pid, unit = subject, turn = turn, x = x, y = y,
+		group = group, reserve_melee = reserveMelee };
 	return ticket;
+end;
+
+CivvisFrames.hasStrikeGroup = function(group)
+	for _, shot in pairs(CivvisFrames.pendingStrikes or {}) do
+		if shot.group == group then return true; end
+	end
+	return false;
+end;
+
+CivvisFrames.expireReserveMelee = function(group)
+	for ticket, shot in pairs(CivvisFrames.pendingStrikes or {}) do
+		if shot.group == group and shot.reserve_melee == true then CivvisFrames.pendingStrikes[ticket] = nil; end
+	end
 end;
 
 CivvisFrames.finishStrike = function(ticket)
@@ -27551,6 +27668,7 @@ local function applyOrders(player, pid, turn, rows)
 	-- name rather than fired from the wrong one.
 	local queueOn = cfg.OrderQueue ~= false;
 	local firstRun, firstRefused = {}, {};
+	CivvisQueue.markReserveStrikes(player, pid, rows);
 	-- See `CivvisQueue.holdersAt`: read afresh for this batch.
 	CivvisQueue.plotHolders = nil;
 	CivvisQueue.plotClaims = nil;
@@ -27574,16 +27692,25 @@ local function applyOrders(player, pid, turn, rows)
 				else
 					CivvisQueue.push(subject, row, firstRun[subject].expect);
 				end
-			elseif departureWait ~= nil then
+			elseif departureWait ~= nil or (queueOn and isUnit and row._civvis_strike_reserve == true) then
 				ordered[index] = true;
 				CivvisQueue.push(subject, row, nil);
 				CivvisQueue.pending[subject].departure_wait = departureWait;
 				CivvisQueue.firstOrder(subject);
 				firstRun[subject] = { expect = nil };
-				emit(departureWait.move and "queue_move_departure_wait" or "queue_ranged_departure_wait", {
-					turn = turn, unit = subject, at = { departureWait.x, departureWait.y },
-					departures = #departureWait.peers,
-				});
+				if departureWait ~= nil then
+					emit(departureWait.move and "queue_move_departure_wait" or "queue_ranged_departure_wait", {
+						turn = turn, unit = subject, at = { departureWait.x, departureWait.y },
+						departures = #departureWait.peers,
+					});
+				end
+				if row._civvis_strike_reserve == true then
+					local target = row._civvis_strike_group;
+					emit("strike_reserve_queued", {
+						turn = turn, frame = CivvisFrames.current, unit = subject, verb = row.verb,
+						x = target.x, y = target.y, target = target.id, target_owner = target.owner,
+					});
+				end
 			elseif queueOn and isUnit
 					and CivvisQueue.warPending(player, pid, row, turn) ~= nil then
 				-- No earlier unit order is needed for this dependency: the war
