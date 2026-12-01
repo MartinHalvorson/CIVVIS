@@ -65,11 +65,12 @@ fn both_genes_are_opt_in() {
     opt_in_off_in_both_controllers("no-peace-with-a-launcher", |ai| ai.no_peace_with_a_launcher);
 }
 
-/// G422's shape, on foot: a cavalry in reach of a standing pad walks onto
-/// it and pillages it.
+/// G422's shape, on foot: a cavalry walks onto the pad, then waits for a
+/// movement allowance that can pay for the pillage.
 #[test]
-fn a_raider_in_reach_walks_onto_the_pad_and_pillages_it() {
+fn a_raider_in_reach_walks_onto_the_pad_and_returns_to_pillage_it() {
     let (mut g, mut ai, _, pad) = fixture();
+    g.host_observed = std::sync::Arc::new(g.map.tiles.keys().copied().collect());
     let raider = g.spawn_test_unit("cavalry", 0, (20, 12));
     let mut off = g.clone();
     assert!(ai
@@ -80,6 +81,18 @@ fn a_raider_in_reach_walks_onto_the_pad_and_pillages_it() {
     let raiders = ai.plan_pad_raids(&mut g, 0, &plan(), &BTreeSet::new());
     assert_eq!(raiders, BTreeSet::from([raider]));
     assert_eq!(g.units[&raider].pos, pad);
+    assert!(
+        !g.map.tiles[&pad].pillaged,
+        "the march leaves too few moves"
+    );
+    assert!(!g.players[0].counters.contains_key("pad_raid:pillaged"));
+    let unit = g.units.get_mut(&raider).unwrap();
+    unit.acted = false;
+    unit.moves_left = 3.0;
+    assert_eq!(
+        ai.plan_pad_raids(&mut g, 0, &plan(), &BTreeSet::new()),
+        BTreeSet::from([raider])
+    );
     assert!(g.map.tiles[&pad].pillaged, "the pad is pillaged");
     assert_eq!(g.players[0].counters.get("pad_raid:pillaged"), Some(&1));
 }
