@@ -186,6 +186,8 @@ class Snapshot:
     log_tail: list[str] = field(default_factory=list)
     #: The harness's last record of how it ended (`summary.json` `reason`).
     ended_reason: str | None = None
+    #: No reading has been taken yet: the window has only just opened.
+    unread: bool = False
 
 
 @dataclass
@@ -294,6 +296,11 @@ def seat_count(snapshot: Snapshot) -> str:
 def derive(snapshot: Snapshot, want: Want) -> View:
     """The screen for this reading of the machine. Pure: no clock, no files."""
     stop = ("Stop CIVVIS", "stop")
+    if snapshot.unread:
+        # The first reading takes a moment (it starts a `ps` and imports the
+        # harness). Until it is in, nothing is known: saying "not found" here
+        # was the first thing every player saw (live trace, 2026-12-01).
+        return View("checking", "Looking for Civilization VI", "One moment.", busy=True)
     if snapshot.install is None:
         return View("missing", "Civilization VI was not found",
                     "CIVVIS plays inside Sid Meier's Civilization VI from Steam, with the "
@@ -681,7 +688,7 @@ class Session:
         self.extra_flags = list(extra_flags or [])
         self.want = Want()
         self.reader = Reader()
-        self.snapshot = Snapshot()
+        self.snapshot = Snapshot(unread=True)
         #: What the harness child printed (before its own log exists).
         self.output: Path | None = None
         #: The harness installed the mod during this window's life.
@@ -1140,6 +1147,7 @@ def sample_screens() -> list[tuple[str, Snapshot, Want]]:
                 child_running=True, harness_installed=True)
     playing = dict(playing=True, started=True, launched_at=0.0, now=10.0)
     return [
+        ("checking", Snapshot(unread=True), Want()),
         ("missing", Snapshot(install_error="not found"), Want()),
         ("ready", Snapshot(install=here), Want()),
         ("other", Snapshot(install=here, other_harness="hotseat-1"), Want()),
