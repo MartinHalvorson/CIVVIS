@@ -231,10 +231,11 @@ impl AdvancedAi {
         self.science_threat_denial && self.science_denial_war
     }
 
-    /// The Spaceport city of `rival` we would aim at: the one whose pad we
-    /// have explored and whose city produces the most, ties to the older
-    /// city. A pad we have never seen is not a target — the raid has to walk
-    /// to a tile and the spy has to be posted to a city.
+    /// The Spaceport city of `rival` we would aim at: prefer a standing pad
+    /// we have explored, then the most productive city, ties to the older
+    /// city. A pillaged pad still establishes that this rival can race, but
+    /// must not hide its other pads from a spy or raider. Unseen pads are
+    /// never targets — both orders need a location on our board.
     pub(crate) fn science_denial_pad(g: &Game, pid: usize, rival: usize) -> Option<(u32, Pos)> {
         let explored = &g.players[pid].explored;
         let _memo = g.query_memo();
@@ -247,10 +248,15 @@ impl AdvancedAi {
                 })?;
                 explored.contains(&pad).then_some((cid, pad))
             })
-            .max_by(|(left, _), (right, _)| {
-                g.city_yields(*left)
-                    .production
-                    .total_cmp(&g.city_yields(*right).production)
+            .max_by(|(left, lpad), (right, rpad)| {
+                let standing = |pad| g.map.get(pad).is_some_and(|tile| !tile.pillaged);
+                standing(*lpad)
+                    .cmp(&standing(*rpad))
+                    .then_with(|| {
+                        g.city_yields(*left)
+                            .production
+                            .total_cmp(&g.city_yields(*right).production)
+                    })
                     .then_with(|| right.cmp(left))
             })
     }
