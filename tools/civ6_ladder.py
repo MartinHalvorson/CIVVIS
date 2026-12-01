@@ -259,69 +259,81 @@ def is_defeat(summary: dict) -> bool:
 
 
 def orders_ledger(events_path: Path) -> dict | None:
-    """Sum a run's order accounting from its own events.
+    """Pair each order-success count with the orders it actually describes.
 
-    Three numbers, because the bridge has two sides and they disagree:
-
-    - `orders_seen`: rows the mod received, summed over its `turn` events.
-    - `orders_reported`: rows whose arm returned ok — the mod's own count,
-      `turn.orders_reported` (older runs: `turn.orders_applied`). This was the
-      whole of "applied" until 2026-08-25, and `pcall` success is not
-      acceptance: it ran 95–98% while a Settler was requested on 83
-      consecutive turns with nothing built.
-    - `orders_applied`: rows the NEXT frame verified — the decider's
-      postcondition check, re-emitted by the mod as one `turn_verified` event
-      per turn (`civvis_orders`, "order postconditions"). A turn that got no
-      verdict (the last turn of a game, the turn before a decider restart, or
-      any run older than the check) keeps its reported count, so a legacy run
-      reads exactly as it did and a verified one is never worse-informed than
-      the return codes; `orders_unverified_turns` says how many turns fell
-      back.
-
-    The bridge's health is how much of what CIVVIS said the engine actually
-    did. It was 79.9% once and nobody noticed for days, because the number
-    lived in a status tool somebody had to think to run; summing it into the
-    summary puts it on the ledger where `check --min-applied` can floor it.
-    Tolerant of a truncated tail line — the game can die mid-write.
+    The decider's next-turn verdict covers all checked frames of that turn,
+    including administrative orders the host's opening poll does not count.
+    Compare its `orders_applied` with its own `orders_issued`. Do not compare
+    7,547 verified from all replies with the host's 5,749 from opening polls
+    (T9 France, civvis-t9-20261201T095013Z). Keep the host's reported count
+    and its own denominator as a separate rate. A turn without trustworthy
+    verification retains the historical host fallback, including the final
+    turn. Verdict rows are full turn tallies, not increments.
     """
     if not events_path.is_file():
         return None
-    seen = reported = 0
-    reported_by_turn: dict[int, int] = {}
-    verified_by_turn: dict[int, int] = {}
-    counted = False
+
+    def count(event, key):
+        value = event.get(key)
+        return value if type(value) is int and value >= 0 else None
+
+    host: dict[int, tuple[int, int]] = {}
+    verdicts: dict[int, tuple[int | None, int]] = {}
     for event in events_of(events_path):
-        if event.get("ctx") != "agent":
+        if not isinstance(event, dict) or event.get("ctx") != "agent":
             continue
         kind = event.get("kind")
-        turn = int(event.get("turn") or 0)
+        if kind not in {"turn", "turn_verified"}:
+            continue
+        turn = count(event, "turn")
+        if turn is None:
+            continue
         if kind == "turn":
-            if event.get("orders_seen") is None:
+            seen = count(event, "orders_seen")
+            if seen is None:
                 continue
-            counted = True
-            seen += int(event.get("orders_seen") or 0)
-            ok = event.get("orders_reported")
-            if ok is None:
-                ok = event.get("orders_applied")
-            reported += int(ok or 0)
-            reported_by_turn[turn] = reported_by_turn.get(turn, 0) + int(ok or 0)
-        elif kind == "turn_verified":
-            counted = True
-            verified = int(event.get("orders_applied") or 0)
-            verified_by_turn[turn] = verified_by_turn.get(turn, 0) + verified
-    if not counted:
+            reported = count(event, "orders_reported")
+            if reported is None:
+                reported = count(event, "orders_applied")
+            prev_seen, prev_reported = host.get(turn, (0, 0))
+            host[turn] = (prev_seen + seen, prev_reported + (reported or 0))
+        else:
+            applied = count(event, "orders_applied")
+            issued = count(event, "orders_issued")
+            if applied is None or (
+                "orders_issued" in event and (issued is None or applied > issued)
+            ):
+                continue
+            if issued is not None or verdicts.get(turn, (None, 0))[0] is None:
+                verdicts[turn] = issued, applied
+
+    seen = applied = verified = paired = unverified = 0
+    for turn in host.keys() | verdicts.keys():
+        turn_seen, reported = host.get(turn, (0, 0))
+        issued, confirmed = verdicts.get(turn, (None, None))
+        if issued is not None:
+            seen += issued
+            applied += confirmed
+            verified += 1
+            paired += 1
+        elif turn in host:
+            seen += turn_seen
+            if confirmed is not None and confirmed <= turn_seen:
+                applied += confirmed
+                verified += 1
+            else:
+                applied += reported
+                unverified += 1
+    if not (verified or unverified):
         return None
-    applied = sum(verified_by_turn.get(turn, ok)
-                  for turn, ok in reported_by_turn.items())
-    applied += sum(verified for turn, verified in verified_by_turn.items()
-                   if turn not in reported_by_turn)
     return {
         "orders_seen": seen,
-        "orders_reported": reported,
+        "orders_reported_seen": sum(turn_seen for turn_seen, _ in host.values()),
+        "orders_reported": sum(reported for _, reported in host.values()),
         "orders_applied": applied,
-        "orders_verified_turns": len(verified_by_turn),
-        "orders_unverified_turns": sum(1 for turn in reported_by_turn
-                                       if turn not in verified_by_turn),
+        "orders_verified_turns": verified,
+        "orders_verified_issued_turns": paired,
+        "orders_unverified_turns": unverified,
     }
 
 
@@ -2224,59 +2236,49 @@ def applied_pct(summary: dict) -> float | None:
 
     `orders_applied` is the verified count on a run that carries verdicts
     (`orders_ledger`), so this is the RECEIVING side's rate; `reported_pct`
-    is the return codes' rate, and the distance between them is the gap.
+    is the host's separate return-code rate over what its poll counted.
     """
     seen = summary.get("orders_seen")
-    applied = summary.get("orders_applied")
-    if not seen:
+    applied = summary.get("orders_applied") or 0
+    if not seen or not 0 <= applied <= seen:
         return None
-    return round(100.0 * (applied or 0) / seen, 1)
+    return round(100.0 * applied / seen, 1)
 
 
 def reported_pct(summary: dict) -> float | None:
-    """The mod's own rate: arms that returned ok over orders issued."""
-    seen = summary.get("orders_seen")
+    """The mod's return-code rate, over its own opening-poll count."""
+    seen = summary.get("orders_reported_seen", summary.get("orders_seen"))
     reported = summary.get("orders_reported")
-    if not seen or reported is None:
+    if not seen or reported is None or not 0 <= reported <= seen:
         return None
     return round(100.0 * reported / seen, 1)
 
 
 def with_bridge_health(summary: dict, summary_path: Path) -> dict:
-    """Fill a summary's order totals from the run's own events, if it lacks them.
+    """Read missing or mixed-scope order totals from the raw run journal.
 
-    ⚠⚠ THE BACKFILL RECORDED FORTY-ONE ATTEMPTS WITH NO BRIDGE HEALTH WHILE THE
-    EVIDENCE SAT BESIDE THEM ON DISK. `civ6_play.py` sums `events.jsonl` into
-    the summary at the end of a run, and `sync` — the self-healing path that
-    exists precisely because that write is best-effort and may not happen —
-    recorded whatever the summary happened to contain. So the one path built
-    for runs whose bookkeeping failed was the path that could not repair the
-    number, and it lost it permanently: rows 266 to 306 of the live ledger, the
-    same 41 summaries `civ6_civvis_climb.heal_the_ladder` was written to
-    rescue, carry no `applied_pct` at all. **Both Settler wins are among them**,
-    so the bridge health of the project's only external results is unknown.
-
-    A run's `events.jsonl` is the evidence and it outlives the summary write.
-    Reading it here means a backfilled row is as complete as a live one, and
-    the derivation stays in one place rather than two that can disagree.
-
-    Non-destructive: a summary that already carries totals is returned
-    unchanged except for `orders_reported`, which is filled from the events
-    when the summary predates it, and an unreadable or absent events file
-    leaves it as it was.
+    A summary carrying the separate host denominator was already measured
+    with matched scopes. Keep a legacy summary's own numbers when the journal
+    has no exact verdict denominators, or is unavailable. Enrich the in-memory
+    copy only; do not rewrite raw summaries or historical outcomes.
     """
-    if summary.get("orders_seen") and summary.get("orders_reported") is not None:
+    if "orders_reported_seen" in summary and summary.get("orders_reported") is not None:
         return summary
-    ledger = orders_ledger(Path(summary_path).parent / "events.jsonl")
-    if not ledger:
+    from civ6_race_audit import event_path
+    evidence = event_path(Path(summary_path).parent)
+    ledger = orders_ledger(evidence) if evidence is not None else None
+    if ledger is None:
         return summary
-    enriched = dict(summary)
-    if not summary.get("orders_seen"):
-        enriched["orders_seen"] = ledger["orders_seen"]
-        enriched["orders_applied"] = ledger["orders_applied"]
-    enriched["orders_reported"] = ledger["orders_reported"]
-    enriched["orders_unverified_turns"] = ledger["orders_unverified_turns"]
-    return enriched
+    if ledger["orders_verified_issued_turns"] or not summary.get("orders_seen"):
+        return {**summary, **ledger}
+    if summary.get("orders_reported") is not None:
+        return summary
+    return {
+        **summary,
+        "orders_reported": ledger["orders_reported"],
+        "orders_reported_seen": ledger["orders_reported_seen"],
+        "orders_unverified_turns": ledger["orders_unverified_turns"],
+    }
 
 
 def with_air_supply(summary: dict, summary_path: Path) -> dict:

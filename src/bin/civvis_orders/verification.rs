@@ -30,6 +30,50 @@ pub(super) struct VerificationContext<'a> {
     later_policy_deck: bool,
 }
 
+/// A diplomatic reply proves that an offer was answered, not that war ended.
+fn verify_peace(
+    subject: Option<i64>,
+    turn: u32,
+    before: &civvis::mirror::StateSnapshot,
+    after: &civvis::mirror::StateSnapshot,
+    evidence: &[serde_json::Value],
+) -> Verdict {
+    let failed = |why: &str| Verdict::Failed(why.to_string());
+    let Some(target) = subject else {
+        return failed("peace_target_unmapped");
+    };
+    let turn = u64::from(turn);
+    let for_target = |event: &&serde_json::Value| event["target"].as_i64() == Some(target);
+    // Only same-turn treaty records are used here. With a later timestamp,
+    // use the first board instead: an offline audit can also see callbacks
+    // from new orders issued after that board.
+    if evidence.iter().filter(for_target).any(|event| {
+        event["kind"] == "peace_result"
+            && event["turn"].as_u64() == Some(turn)
+            && event["enacted"].as_bool() == Some(true)
+            && event["at_war"].as_bool() == Some(false)
+    }) {
+        return Verdict::Verified;
+    }
+    let reply = evidence.iter().rev().filter(for_target).find_map(|event| {
+        let when = event["turn"].as_u64()?;
+        if event["kind"] != "peace_response" || !(turn..=turn + 1).contains(&when) {
+            return None;
+        }
+        event["accepted"].as_bool()
+    });
+    let war_now = at_war_with(after, target);
+    match reply {
+        Some(false) => failed("peace_declined"),
+        _ if at_war_with(before, target) == Some(true) && war_now == Some(false) => {
+            Verdict::Verified
+        }
+        Some(true) if war_now == Some(true) => failed("still_at_war"),
+        Some(true) => Verdict::Unverifiable,
+        None => failed("no_peace_response"),
+    }
+}
+
 /// The next frame's verdict on one order issued on `turn`.
 fn verify_order_with_context(
     order: &IssuedOrder,
@@ -271,16 +315,7 @@ fn verify_order_with_context(
                 failed("no_deal_response".to_string())
             }
         }
-        "peace" => {
-            let war_now = order.subject.and_then(|p| at_war_with(after, p));
-            let war_before = order.subject.and_then(|p| at_war_with(before, p));
-            match peace_response(evidence, order.subject) {
-                Some(true) if war_now == Some(true) => failed("still_at_war".to_string()),
-                Some(_) => Verdict::Verified,
-                None if war_before == Some(true) && war_now == Some(false) => Verdict::Verified,
-                None => failed("no_peace_response".to_string()),
-            }
-        }
+        "peace" => verify_peace(order.subject, turn, before, after, evidence),
         "war" => match order.subject.and_then(|p| at_war_with(after, p)) {
             Some(true) => Verdict::Verified,
             Some(false) => failed("not_at_war".to_string()),

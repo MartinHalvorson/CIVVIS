@@ -1694,6 +1694,60 @@ impl AdvancedAi {
             && self.air_surge_affordable(g, pid)
     }
 
+    /// In the native two-player Conquest/Score game, the only other major
+    /// cannot sell us fuel while at war. Once the host has revealed the
+    /// resource and explicitly read back no bank or income, an unfinished
+    /// Bomber technology must not outrank useful ground research unless
+    /// there is a known non-enemy deposit. This does not close the wing
+    /// appointment or prevent ordinary research from taking Advanced Flight.
+    ///
+    /// France T9 t118: Radio was known, Aluminum bank and income were zero,
+    /// all mapped plots lacked a revealed deposit, and the only rival was
+    /// at war with us. The beeline vetoed the ground window and picked
+    /// Advanced Flight. We never fielded a Bomber.
+    fn native_duel_air_research_has_no_fuel(&self, g: &Game, pid: usize) -> bool {
+        let v = &g.victory_conditions;
+        if !self.air_surge_2
+            || pid != crate::game::MIRRORED_SEAT
+            || g.host_observed.is_empty()
+            || g.game_speed != crate::setup::GameSpeed::Online
+            || !v.domination
+            || !v.score
+            || v.science
+            || v.culture
+            || v.religious
+            || v.diplomatic
+            || crate::mirror::modeled_major_player_count(g) != 2
+            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
+            || !g.is_at_war(pid, 1)
+            || g.players[pid]
+                .techs
+                .contains(&Name::new(AIR_SURGE_GOAL_TECH))
+        {
+            return false;
+        }
+        let Some(metal) = Self::air_surge_metal(g, pid) else {
+            return false;
+        };
+        if g.players[pid].strategic_resources.get(&metal) != Some(&0.0)
+            || !g
+                .observed_strategic_income_adjustments
+                .get(&pid)
+                .is_some_and(|income| income.contains_key(&metal))
+            || g.strategic_resource_rate(pid, metal.as_str()) > 0.0
+        {
+            return false;
+        }
+        !g.map.tiles.iter().any(|(pos, tile)| {
+            tile.resource == Some(metal)
+                && g.players[pid].explored.contains(pos)
+                && tile
+                    .owner_city
+                    .and_then(|id| g.cities.get(&id))
+                    .is_none_or(|city| !g.is_at_war(pid, city.owner))
+        })
+    }
+
     /// The forced research goal while the breakthrough is still missing.
     /// Consumed by `advanced_research`, which walks the cheapest legal step
     /// toward it.
@@ -1704,6 +1758,9 @@ impl AdvancedAi {
     /// A nearer standing-army upgrade can temporarily take priority; the air
     /// goal retires when the breakthrough technology lands.
     pub(crate) fn air_surge_research_goal(&self, g: &Game, pid: usize) -> Option<&'static str> {
+        if self.native_duel_air_research_has_no_fuel(g, pid) {
+            return None;
+        }
         let lane_beeline = self.air_surge_lane_beeline(g, pid);
         if self.air_surge_plan.is_none()
             && !lane_beeline
