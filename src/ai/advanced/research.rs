@@ -409,6 +409,7 @@ impl AdvancedAi {
             let defensive_walls_goal = self
                 .frontier_walls_research_goal(g, pid)
                 .or_else(|| self.defensive_walls_research_goal(g, pid, plan));
+            let duel_capital_walls_goal = self.native_duel_capital_wall_research(g, pid);
             let standing_army_fuel_goal = self.standing_army_fuel_goal(g, pid);
             // `breaker-research-first`: no non-breaker upgrade while a siege
             // is held for its wall-breaker. See `advanced/decisive_window.rs`.
@@ -527,6 +528,7 @@ impl AdvancedAi {
                 }
                 _ if opening_archery_goal.is_some() => opening_archery_goal.as_deref(),
                 _ if defensive_walls_goal.is_some() => defensive_walls_goal.as_deref(),
+                _ if duel_capital_walls_goal.is_some() => duel_capital_walls_goal.as_deref(),
                 _ if stone_research_goal.is_some() => stone_research_goal.as_deref(),
                 _ if first_capital_army_goal.is_some() => first_capital_army_goal.as_deref(),
                 // `edge-unit-takes-the-soft-city`: behind the walls, the
@@ -844,6 +846,13 @@ impl AdvancedAi {
                     && science_victory_goal.is_some()
                     && forced_goal == science_victory_goal
             });
+            // Admit the exact short wall unlock through the rolling era
+            // window only while it owns the slot and the host says it is legal.
+            if let Some(goal) = duel_capital_walls_goal
+                .filter(|goal| forced_goal == Some(goal.as_str()) && !available.contains(goal))
+            {
+                available.push(goal);
+            }
             // An appointed wing must be allowed to finish its already legal
             // breakthrough. The rolling era window otherwise strands Advanced
             // Flight behind unrelated Renaissance backlog after Radio lands.
@@ -1176,6 +1185,8 @@ impl AdvancedAi {
                                     "old-techs-before-the-beeline: the {step} step toward {}, owed from an era the world has left",
                                     plain(goal)
                                 )
+                            } else if duel_capital_walls_goal.as_deref() == Some(goal) {
+                                "native duel capital fortification: the host quotes a quick unlock and a visible gun has an escort".to_string()
                             } else if domination_siege_goal.as_deref() == Some(goal) {
                                 format!("domination-siege-research: unlock {} to supply the missing wall-breaking capability for the campaign", plain(goal))
                             } else if standing_army_fuel_goal.as_deref() == Some(goal) {
