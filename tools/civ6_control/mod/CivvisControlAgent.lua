@@ -8261,7 +8261,9 @@ CivvisProductionFocus.request = function(city, enable, turn, now)
 		-- Orders were planned on an earlier frame. Do not lean on a Settler
 		-- already replaced, or on food the city no longer makes.
 		local food = CivvisCitizenGrowth.facts(city);
-		local production = try(function() return city:GetYield(YieldTypes.PRODUCTION); end, nil);
+		-- Match the snapshot's production field. The fractional city yield
+		-- can be above the cutoff even when the build queue reports 5.
+		local production = try(function() return city:GetBuildQueue():GetProductionYield(); end, nil);
 		if CivvisProductionFocus.trainingSettler(city) ~= true or food == nil
 				or food.favored or food.disfavored or type(food.surplus) ~= "number"
 				or not (food.surplus >= 4 and food.surplus < math.huge)
