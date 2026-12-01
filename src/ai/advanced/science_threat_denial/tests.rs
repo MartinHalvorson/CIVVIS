@@ -68,6 +68,10 @@ fn warrior() -> AdvancedAi {
 /// see the tile. Returns the city and the pad.
 fn give_pad(g: &mut Game, owner: usize) -> (u32, Pos) {
     let cid = g.player_city_ids(owner)[0];
+    (cid, give_pad_at(g, cid))
+}
+
+fn give_pad_at(g: &mut Game, cid: u32) -> Pos {
     let centre = g.cities[&cid].pos;
     let pad = g.cities[&cid]
         .owned_tiles
@@ -91,7 +95,7 @@ fn give_pad(g: &mut Game, owner: usize) -> (u32, Pos) {
         .districts
         .insert(crate::name!("spaceport"), pad);
     g.players[0].explored.insert(pad);
-    (cid, pad)
+    pad
 }
 
 /// Hand `owner` `count` technologies seat 0 does not have.
@@ -1237,6 +1241,54 @@ fn the_leading_pad_is_the_most_pressing_threats_standing_pad() {
     assert_eq!(
         leader_reader().science_denial_leading_pad_city(&g, 0),
         Some(other)
+    );
+}
+
+#[test]
+fn a_pillaged_primary_does_not_hide_the_same_rivals_standing_backup() {
+    let (mut g, primary, other) = two_racers();
+    let site = g
+        .map
+        .tiles
+        .values()
+        .map(|tile| tile.pos)
+        .filter(|&pos| g.map.get(pos).is_some_and(|tile| !g.rules.is_water(tile)))
+        .find(|&pos| g.cities.values().all(|city| g.wdist(city.pos, pos) >= 5))
+        .expect("a second city site clear of the fixture's capitals");
+    let backup = g.found_city_for(1, site, None);
+    let spare = give_pad_at(&mut g, backup);
+    g.players[0].explored.insert(site);
+    let pad = *g.cities[&primary]
+        .districts
+        .get(crate::name!("spaceport"))
+        .unwrap();
+    std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+        primary,
+        crate::rules::Yields {
+            production: 30.0,
+            ..Default::default()
+        },
+    );
+    assert!(g.city_yields(primary).production > g.city_yields(backup).production);
+    let mut ai = leader_reader();
+    assert_eq!(ai.science_denial_leading_pad_city(&g, 0), Some(primary));
+
+    g.map.tiles.get_mut(&pad).unwrap().pillaged = true;
+    assert_eq!(ai.science_denial_leading_pad_city(&g, 0), Some(backup));
+    let home = g.player_city_ids(0)[0];
+    let spy = idle_spy(&mut g, home);
+    ai.advanced_spies(&mut g, 0, &conquest_on(2));
+    assert_eq!(g.spies[&spy].city, Some(backup));
+
+    g.players[0].explored.remove(&spare);
+    assert_eq!(ai.science_denial_leading_pad_city(&g, 0), Some(other));
+    g.players[0].explored.insert(spare);
+    g.map.tiles.get_mut(&spare).unwrap().pillaged = true;
+    assert_eq!(ai.science_denial_leading_pad_city(&g, 0), Some(other));
+    assert_eq!(
+        ai.science_threats(&g, 0)[0].rival,
+        1,
+        "still a science threat"
     );
 }
 
