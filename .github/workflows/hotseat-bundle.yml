@@ -244,8 +244,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  release:
-    name: hotseat release (${{ inputs.release }})
+  hotseat-release:
+    name: hotseat-release (${{ inputs.release || 'none' }})
     if: github.event_name == 'workflow_dispatch' && inputs.release != 'none'
     # Both archives, each from a job that unpacked it and passed its self-check
     # and its window smoke: a release with one platform missing is not made.
