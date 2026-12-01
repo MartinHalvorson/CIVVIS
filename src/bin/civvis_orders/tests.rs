@@ -2688,6 +2688,66 @@ fn a_deferred_production_hint_preserves_a_slow_host_queue() {
     );
 }
 
+#[test]
+fn an_expired_next_build_hint_keeps_the_same_owned_native_queue() {
+    let (snapshot, mut state) = production_board();
+    let observed = &mut state.cities[0];
+    observed.producing = Some("UNIT_WARRIOR".into());
+    observed.production = 11.0;
+    observed.production_cost = 40.0;
+    observed.production_progress = 26.0;
+    observed.production_turns = 1.0;
+    let city_id = observed.id;
+    let mut ours = std::collections::BTreeMap::from([(city_id, "UNIT_WARRIOR".into())]);
+
+    remember_production_hint(&mut ours, observed, "UNIT_BUILDER");
+    // A same-turn refresh cannot lose the head that preceded the earlier hint.
+    remember_production_hint(&mut ours, observed, "UNIT_SETTLER");
+    assert_eq!(settle_deferred_production_hints(&mut ours, &state), (0, 0));
+
+    // The same native head and progress now need longer. We still own it.
+    state.cities[0].production_turns = 2.0;
+    let mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 2, 1, 500, 0);
+    let mut planned = mirror.game.clone();
+    let city = mirror.cid_of[&city_id];
+    assert_eq!(settle_deferred_production_hints(&mut ours, &state), (0, 1));
+    assert_eq!(ours[&city_id], "UNIT_WARRIOR");
+    assert_eq!(
+        release_foreign_production(&mut planned, &mirror.cid_of, &state, &ours),
+        0
+    );
+    assert_eq!(planned.cities[&city].production, 26.0);
+    assert!(!planned.cities[&city].queue.is_empty());
+}
+
+#[test]
+fn a_production_hint_does_not_claim_an_unowned_or_different_native_queue() {
+    let (_, mut state) = production_board();
+    let id = state.cities[0].id;
+    state.cities[0].producing = Some("UNIT_WARRIOR".into());
+    state.cities[0].production = 5.0;
+    state.cities[0].production_cost = 40.0;
+    state.cities[0].production_progress = 26.0;
+    state.cities[0].production_turns = 2.0;
+
+    let mut ours = std::collections::BTreeMap::new();
+    remember_production_hint(&mut ours, &state.cities[0], "UNIT_SETTLER");
+    assert_eq!(settle_deferred_production_hints(&mut ours, &state), (0, 1));
+    assert!(!ours.contains_key(&id));
+
+    for (observed, expected, totals) in [
+        ("UNIT_SLINGER", None, (0, 1)),
+        ("UNIT_SETTLER", Some("UNIT_SETTLER"), (1, 0)),
+    ] {
+        state.cities[0].producing = Some("UNIT_WARRIOR".into());
+        ours.insert(id, "UNIT_WARRIOR".into());
+        remember_production_hint(&mut ours, &state.cities[0], "UNIT_SETTLER");
+        state.cities[0].producing = Some(observed.into());
+        assert_eq!(settle_deferred_production_hints(&mut ours, &state), totals);
+        assert_eq!(ours.get(&id).map(String::as_str), expected);
+    }
+}
+
 /// ★★★★ A DECIDER RESTARTED MID-GAME MUST NOT HAND BACK EVERY CITY. A fresh
 /// process holds an empty `ours`, so on its first turn all work in progress
 /// read as foreign and was re-decided (run civvis-20260816T213447Z, t139 and
