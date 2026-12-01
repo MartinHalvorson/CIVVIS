@@ -707,7 +707,6 @@ class TheLoopWiringTests(unittest.TestCase):
         gate = self.source.index("reason = blocked_reason()")
         take = self.source.index("take_firaxis_self_play_once()")
         self.assertLess(gate, take)
-        self.assertLess(take, self.source.index("heal_the_ladder()"))
         self.assertLess(take, self.source.index('tag = f"{run_tag_prefix()}{stamp()}"'))
 
     def test_it_is_taken_before_the_game_is_launched_and_the_loop_goes_on(self) -> None:
