@@ -701,13 +701,13 @@ class TheLoopWiringTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls.source = inspect.getsource(climb.main)
+        cls.source = inspect.getsource(climb._main)
 
     def test_the_marker_is_read_between_the_gate_and_the_attempt(self) -> None:
         gate = self.source.index("reason = blocked_reason()")
         take = self.source.index("take_firaxis_self_play_once()")
         self.assertLess(gate, take)
-        self.assertLess(take, self.source.index('tag = f"{run_tag_prefix()}{stamp()}"'))
+        self.assertLess(take, self.source.index("attempt = played + 1"))
 
     def test_it_is_taken_before_the_game_is_launched_and_the_loop_goes_on(self) -> None:
         take = self.source.index("take_firaxis_self_play_once()")

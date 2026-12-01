@@ -174,6 +174,17 @@ impl AdvancedAi {
         uid: u32,
         plan: &StrategicPlan,
     ) -> Option<bool> {
+        // On T9 Deity t187 the capital watch ordered a new defender while
+        // this march took an existing Bombard out of Bogotá. Both use the
+        // same watch now, before either peacetime staging route can take it.
+        if let Some(capital) = self.capital_staging_garrison(g, pid, uid) {
+            let city = &g.cities[&capital];
+            think!(self.journal(), Military, Decision,
+                "{} holds the watched capital {}", plain(g.units[&uid].kind.as_str()), city.name;
+                "a stronger rival has visible soldiers nearby, so peacetime staging keeps its local guard";
+                city.pos);
+            return Some(self.base.fortify_or_stop(g, pid, uid));
+        }
         // `edge-unit-takes-the-soft-city`: a body of the edge force walks to
         // its stand 3-4 tiles from the soft city and holds it. `None` with
         // the gene off and for every other unit. See
