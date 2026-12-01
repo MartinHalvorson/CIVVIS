@@ -7524,6 +7524,35 @@ fn translate(
                 pos: Some((actor.x, actor.y)),
             })
         }
+        Action::ContributeDistrict { unit, city } => {
+            // Firaxis's DISTRICT_PRODUCTION command is parameterless. Only
+            // send it when the observed Builder already stands on the exact
+            // active foundation; a planned approach cannot assert this fact.
+            let actor = own_unit(state, *civ6_of.get(unit)?)?;
+            let native_city = mirror_state.cid_of.iter()
+                .find(|(_, cid)| **cid == *city)
+                .and_then(|(id, _)| state.cities.iter().find(|c| c.id == *id))?;
+            let head = native_city.producing.as_deref()?;
+            if state.seat.civ != "CIVILIZATION_AZTEC"
+                || actor.kind != "UNIT_BUILDER"
+                || !actor.build_charges.is_some_and(|charges| charges > 0)
+                || actor.moves <= 0.0
+                || !native_city.districts.iter().any(|district| {
+                    district.kind == head
+                        && !district.complete
+                        && !district.pillaged
+                        && (district.x, district.y) == (actor.x, actor.y)
+                })
+            {
+                return None;
+            }
+            Some(Order {
+                kind: "unit",
+                subject: Some(actor.id),
+                verb: Some("CONTRIBUTE_DISTRICT".to_string()),
+                pos: Some((actor.x, actor.y)),
+            })
+        }
         Action::UpgradeUnit { unit } => civ6_of.get(unit).map(|civ6| Order {
             kind: "unit",
             subject: Some(*civ6),
@@ -8172,7 +8201,6 @@ fn translate(
         // Real host orders with no bridge arm yet. Any the planner chooses
         // lands in the run's `skipped` notes by variant name.
         | Action::BuildRailroad { .. }
-        | Action::ContributeDistrict { .. }
         | Action::DemandGold { .. }
         | Action::PriorityTarget { .. }
         | Action::ProposeDefensivePact { .. }
@@ -8329,6 +8357,10 @@ const UNVERIFIABLE_UNIT_VERBS: &[(&str, &str)] = &[
     (
         "CONTRIBUTE_PROJECT",
         "no per-command project-production attribution; builder disappearance alone is not proof of contribution",
+    ),
+    (
+        "CONTRIBUTE_DISTRICT",
+        "no per-command district-production attribution; interleaved builds can also change the available Builder charges",
     ),
     (
         "SKIP_TURN",

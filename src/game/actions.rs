@@ -2169,6 +2169,24 @@ impl Game {
         .then_some(*pos)
     }
 
+    /// Legend of the Five Suns applies to the active district foundation,
+    /// not a building, project, completed district, or a paused queue entry.
+    pub(crate) fn aztec_district_contribution_target(&self, pid: usize, cid: u32) -> Option<Pos> {
+        if !self.owns_civ_unique(pid, "Aztec") {
+            return None;
+        }
+        let city = self.cities.get(&cid).filter(|city| city.owner == pid)?;
+        let Some(Item::District { district, pos }) = city.queue.first() else {
+            return None;
+        };
+        let tile = self.map.get(*pos)?;
+        (tile.owner_city == Some(cid)
+            && !city.districts.contains_key(district)
+            && !tile.pillaged
+            && !tile.submerged)
+            .then_some(*pos)
+    }
+
     pub(crate) fn can_build_railroad(&self, pid: usize, uid: u32) -> bool {
         let Some(unit) = self.units.get(&uid) else {
             return false;
@@ -2244,18 +2262,25 @@ impl Game {
         let Some(unit) = self.units.get(&uid) else {
             return false;
         };
-        unit.owner == pid
-            && unit.kind == "military_engineer"
-            && unit.charges > 0
-            && unit.moves_left > 0.0
-            && unit.linked_to.is_none()
-            && self.district_contribution_target(pid, cid) == Some(unit.pos)
+        if unit.owner != pid
+            || unit.charges <= 0
+            || unit.moves_left <= 0.0
+            || unit.linked_to.is_some()
+        {
+            return false;
+        }
+        let target = match unit.kind.as_str() {
+            "military_engineer" => self.district_contribution_target(pid, cid),
+            "builder" => self.aztec_district_contribution_target(pid, cid),
+            _ => None,
+        };
+        target == Some(unit.pos)
     }
 
-    /// Gathering Storm Military Engineers spend one charge to add 20% of an
-    /// Aqueduct, Dam, or Canal's cost. Workshop of the World doubles this to
-    /// 40% for England. Contributions may finish the district immediately and
-    /// preserve ordinary base-production overflow.
+    /// One Builder charge adds 20% to an active Aztec district. The existing
+    /// Military Engineer contribution remains limited to engineering districts
+    /// and supplies 40% for England. An eligible contribution can complete
+    /// the district immediately.
     pub(super) fn do_contribute_district(
         &mut self,
         pid: usize,
@@ -2263,15 +2288,16 @@ impl Game {
         cid: u32,
     ) -> Result<(), String> {
         if !self.can_contribute_district(pid, uid, cid) {
-            return Err("military engineer cannot contribute to that district".into());
+            return Err("unit cannot contribute to that active district".into());
         }
         let item = self.cities[&cid].queue[0].clone();
         let cost = self.item_cost_for_city(pid, cid, &item);
-        let percent = if self.players[pid].civ == "England" {
-            40.0
-        } else {
-            20.0
-        };
+        let percent =
+            if self.units[&uid].kind == "military_engineer" && self.players[pid].civ == "England" {
+                40.0
+            } else {
+                20.0
+            };
         self.cities.get_mut(&cid).unwrap().production += cost * percent / 100.0;
         {
             let engineer = self.units.get_mut(&uid).unwrap();
