@@ -1694,12 +1694,37 @@ impl AdvancedAi {
             && self.air_surge_affordable(g, pid)
     }
 
-    /// In the native two-player Conquest/Score game, the only other major
-    /// cannot sell us fuel while at war. Once the host has revealed the
-    /// resource and explicitly read back no bank or income, an unfinished
-    /// Bomber technology must not outrank useful ground research unless
-    /// there is a known non-enemy deposit. This does not close the wing
-    /// appointment or prevent ordinary research from taking Advanced Flight.
+    /// Read the sole met major's public strategic catalogue before planning.
+    /// Only a queried catalogue can establish that Aluminum is not available
+    /// now. Run this on every bridge decision so an old offer, empty list,
+    /// or rival cannot carry over to a new frame.
+    pub fn observe_native_duel_aluminum_offer(&mut self, state: &crate::mirror::StateSnapshot) {
+        self.native_duel_rival_aluminum_offer = (|| {
+            let [rival] = state.rivals.as_slice() else {
+                return None;
+            };
+            if state.seat.players != 2
+                || rival.player == usize::try_from(state.seat.local_player).ok()?
+                || rival.at_war
+            {
+                return None;
+            }
+            let offers = rival.tradeable_strategics.as_ref()?;
+            match offers.get("RESOURCE_ALUMINUM").copied().unwrap_or(0) {
+                0 => Some(false),
+                quantity if quantity > 0 => Some(true),
+                _ => None,
+            }
+        })();
+    }
+
+    /// In the native two-player Conquest/Score game, the other major cannot
+    /// supply fuel while at war or when its current catalogue offers none.
+    /// Once the host has revealed the resource and explicitly read back no
+    /// bank or income, an unfinished Bomber technology must not outrank useful
+    /// ground research unless there is a known non-enemy deposit. This does
+    /// not close the wing appointment or prevent ordinary research from
+    /// taking Advanced Flight.
     ///
     /// France T9 t118: Radio was known, Aluminum bank and income were zero,
     /// all mapped plots lacked a revealed deposit, and the only rival was
@@ -1719,7 +1744,6 @@ impl AdvancedAi {
             || v.diplomatic
             || crate::mirror::modeled_major_player_count(g) != 2
             || self.active_victory_target(g) != Some(VictoryTarget::Domination)
-            || !g.is_at_war(pid, 1)
             || g.players[pid]
                 .techs
                 .contains(&Name::new(AIR_SURGE_GOAL_TECH))
@@ -1729,6 +1753,12 @@ impl AdvancedAi {
         let Some(metal) = Self::air_surge_metal(g, pid) else {
             return false;
         };
+        if !g.is_at_war(pid, 1)
+            && (metal != crate::name!("aluminum")
+                || self.native_duel_rival_aluminum_offer != Some(false))
+        {
+            return false;
+        }
         if g.players[pid].strategic_resources.get(&metal) != Some(&0.0)
             || !g
                 .observed_strategic_income_adjustments

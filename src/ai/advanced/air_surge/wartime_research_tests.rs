@@ -494,3 +494,85 @@ fn native_duel_keeps_the_air_goal_when_supply_is_possible_or_unknown() {
         );
     }
 }
+
+#[test]
+fn native_duel_at_peace_releases_only_for_a_current_negative_aluminum_quote() {
+    let (mut g, mut ai, plan) = native_duel_one_tech_from_air();
+    g.at_war.clear();
+    let mut state = crate::mirror::StateSnapshot::default();
+    state.seat.players = 2;
+    state.rivals.push(crate::mirror::StateRival {
+        player: 1,
+        ..Default::default()
+    });
+
+    for (case, catalogue, expected) in [
+        ("older export", None, Some(AIR_SURGE_GOAL_TECH)),
+        ("empty catalogue", Some("[]"), None),
+        ("other offers only", Some(r#"{"RESOURCE_COAL":10}"#), None),
+        (
+            "positive quote",
+            Some(r#"{"RESOURCE_ALUMINUM":37}"#),
+            Some(AIR_SURGE_GOAL_TECH),
+        ),
+        ("zero quote", Some(r#"{"RESOURCE_ALUMINUM":0}"#), None),
+        (
+            "invalid quantity",
+            Some(r#"{"RESOURCE_ALUMINUM":-1}"#),
+            Some(AIR_SURGE_GOAL_TECH),
+        ),
+        ("known again", Some("{}"), None),
+        ("quote disappeared", None, Some(AIR_SURGE_GOAL_TECH)),
+    ] {
+        let rival = catalogue.map_or_else(
+            || r#"{"player":1}"#.to_owned(),
+            |offers| format!(r#"{{"player":1,"tradeable_strategics":{offers}}}"#),
+        );
+        state.rivals[0] = serde_json::from_str(&rival).unwrap();
+        ai.observe_native_duel_aluminum_offer(&state);
+        assert_eq!(ai.air_surge_research_goal(&g, 0), expected, "{case}");
+    }
+
+    state.rivals[0].tradeable_strategics = Some(Default::default());
+    ai.observe_native_duel_aluminum_offer(&state);
+    assert_eq!(ai.air_surge_research_goal(&g, 0), None);
+    assert!(ai.air_surge_plan.is_some());
+    let mut dry = g.clone();
+    ai.advanced_research(&mut dry, 0, &plan);
+    assert!(dry.players[0].research.is_some());
+    assert_ne!(
+        dry.players[0].research.as_deref(),
+        Some(AIR_SURGE_GOAL_TECH)
+    );
+
+    let mut funded = g.clone();
+    funded.players[0]
+        .strategic_resources
+        .insert(crate::name!("aluminum"), 8.0);
+    assert_eq!(
+        ai.air_surge_research_goal(&funded, 0),
+        Some(AIR_SURGE_GOAL_TECH)
+    );
+
+    // A partial or ambiguous roster is not a current quote from the only
+    // opponent. Each of these must clear the previously observed answer.
+    for case in ["no roster size", "unmet", "duplicate", "own seat", "at war"] {
+        ai.observe_native_duel_aluminum_offer(&state);
+        assert_eq!(ai.air_surge_research_goal(&g, 0), None);
+        let mut uncertain = state.clone();
+        match case {
+            "no roster size" => uncertain.seat.players = 0,
+            "unmet" => uncertain.rivals.clear(),
+            "duplicate" => uncertain.rivals.push(uncertain.rivals[0].clone()),
+            "own seat" => uncertain.rivals[0].player = 0,
+            "at war" => uncertain.rivals[0].at_war = true,
+            _ => unreachable!(),
+        }
+        ai.observe_native_duel_aluminum_offer(&uncertain);
+        assert_eq!(
+            ai.air_surge_research_goal(&g, 0),
+            Some(AIR_SURGE_GOAL_TECH),
+            "{case}"
+        );
+    }
+}
