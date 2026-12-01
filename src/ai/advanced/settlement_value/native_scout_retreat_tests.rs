@@ -29,6 +29,7 @@ fn board(kind: &str, distance: i32, blocked: bool) -> (Game, AdvancedAi, u32, u3
     ai.enable_live_formationless_settler_shadow();
     ai.enable_live_settler_capture_lessons();
     ai.enable_live_barbarian_scouts_capture();
+    ai.disable_barbarian_scouts_are_scouts();
     (g, ai, settler, scout, pos)
 }
 
