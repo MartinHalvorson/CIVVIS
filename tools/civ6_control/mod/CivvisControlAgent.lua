@@ -30458,6 +30458,16 @@ local function tick()
 		local congressBallotPending = false;
 		if blocker ~= nil and blocker ~= none then
 			local name = blockerName(blocker);
+			-- A deal can own End Turn while the UI still reports a ready unit.
+			-- T9 Deity t215 ran the full park/dismiss pass 311 times during a
+			-- native reply and its closed-ask hold, though only the final
+			-- attempt could send End Turn. Pump orphan replies as the submit
+			-- path would, then leave the readiness and notifications alone
+			-- until the existing hold releases. Other blockers are unchanged.
+			if cfg.CivvisDecides and UNIT_BLOCKERS[name] and try(function()
+				CivvisTrade.answerOrphanSessions(turn);
+				return CivvisTrade.holdsEndTurn(turn);
+			end, false) then return; end
 			congressBallotPending = name == "ENDTURN_BLOCKING_WORLD_CONGRESS_SESSION"
 				and envoyTally.ballot_turn ~= turn
 				and (softSeen[name] == nil or softSeen[name].voted_turn ~= turn);
