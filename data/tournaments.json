@@ -339,6 +339,34 @@
             "Game end": "Played out: a victory, our elimination or turn 250",
             "CIVVIS agent": "The newest build when each game launched; Claude Opus 5.5 reviews every game, and a mistake it finds in several games is fixed in code and armed"
           }
+        },
+        {
+          "name": "2P Pangaea Online, only Domination, Score (T9)",
+          "description": "2P Pangaea Online, only Domination, Score (T9)",
+          "idea": "A separate one-on-one benchmark against Firaxis AI. Half the games are Deity and one eighth each are Prince, King, Emperor and Immortal.",
+          "conditions": "Lv 4–8, 2P Pangaea Online, only Domination and Score",
+          "start": "civvis-t9-",
+          "prefix": "civvis-t9-",
+          "include_games": ["civvis-20261201T034551Z"],
+          "indefinite": true,
+          "match": {"players": 2, "map": "Pangaea.lua"},
+          "strict_victories": true,
+          "victories": {"conquest": true, "score": true, "diplomatic": false, "religious": false, "technology": false, "culture": false},
+          "hyperparameters": {
+            "Games": "Indefinite",
+            "AI level": "Lv 8 Deity 1/2; Lv 4 Prince, Lv 5 King, Lv 6 Emperor and Lv 7 Immortal 1/8 each",
+            "Players": "2: 1 CIVVIS agent + 1 Firaxis AI",
+            "Victory types": "Domination and Score only",
+            "Civ": "Gran Colombia to start",
+            "Strategy": "Domination with Score enabled",
+            "Map": "Pangaea, Duel, 3 city-states",
+            "Game speed": "Online",
+            "Turn limit": "250",
+            "Ruleset": "Gathering Storm",
+            "Played in": "Civ VI single player",
+            "Game end": "A native victory, our elimination or the score limit",
+            "CIVVIS agent": "The newest verification build at launch"
+          }
         }
       ]
     },

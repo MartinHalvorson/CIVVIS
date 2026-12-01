@@ -373,17 +373,19 @@ def when(tag: str) -> str:
     return f"{m[1]}-{m[2]}-{m[3]} {m[4]}:{m[5]}Z" if m else tag
 
 
-def played_with(said: dict, victories: dict) -> bool:
+def played_with(said: dict, victories: dict, *, strict: bool = False) -> bool:
     """Whether a game was played with the victory switches a definition names
     (`victories`, `{"religious": false}`), as its run summary says them
     (`said`, `research_page.victories`). A switch the summary does not
     report is on: every victory is, unless the game was set up without it,
     and every game was before the first with one off."""
+    if strict:
+        return all(said.get(victory) is bool(on) for victory, on in victories.items())
     return all((said.get(victory) is not False) == bool(on) for victory, on in victories.items())
 
 
 def tournament_series(rows: list[dict], tournaments: list[dict], detail: bool = False,
-                      switches=lambda tags: {}) -> list[dict] | None:
+                      switches=lambda tags: {}, *, enforce_victories: bool = True) -> list[dict] | None:
     """Each tournament's series: consecutive blocks of `series_size` finished games.
 
     A tournament counts every game whose tag sorts at or after its `start` (and
@@ -432,11 +434,15 @@ def tournament_series(rows: list[dict], tournaments: list[dict], detail: bool = 
     for _, _, spec in defined:
         start = str(spec.get("start") or "")
         end = str(spec.get("end") or "")
+        prefix = str(spec.get("prefix") or "")
+        included = set(spec.get("include_games") or ())
         match = spec.get("match") or {}
         games: dict[str, list[dict]] = {}
         for row in rows:
             key = game_key(row)
-            if (key and key >= start and (not end or key < end) and row.get("outcome") in OUTCOMES
+            if (key and (key in included or (key >= start and (not end or key < end)
+                                              and key.startswith(prefix)))
+                    and row.get("outcome") in OUTCOMES
                     and all(row.get(field) == value for field, value in match.items())):
                 games.setdefault(key, []).append(row)
         finished = []
@@ -447,7 +453,8 @@ def tournament_series(rows: list[dict], tournaments: list[dict], detail: bool = 
         held.append(finished)
     # The switches of every game a definition naming them holds, read in one
     # pass.
-    asked = sorted({tag for (_, _, spec), finished in zip(defined, held) if spec.get("victories")
+    asked = sorted({tag for (_, _, spec), finished in zip(defined, held)
+                    if enforce_victories and spec.get("victories")
                     for key, ending in finished for tag in (ending.get("tag") or key, key)})
     said = switches(asked) if asked else {}
     out = []
@@ -455,9 +462,10 @@ def tournament_series(rows: list[dict], tournaments: list[dict], detail: bool = 
         indefinite = bool(spec.get("indefinite"))
         size = None if indefinite else int(spec.get("series_size") or 10)
         end = str(spec.get("end") or "")
-        if spec.get("victories"):
+        if enforce_victories and spec.get("victories"):
             finished = [(key, ending) for key, ending in finished if played_with(
-                said.get(ending.get("tag") or key, said.get(key)) or {}, spec["victories"])]
+                said.get(ending.get("tag") or key, said.get(key)) or {}, spec["victories"],
+                strict=bool(spec.get("strict_victories")))]
         blocks = [0] if indefinite and finished else list(range(0, len(finished), size or 1))
         for number, first in enumerate(blocks, 1):
             block = finished[first:] if indefinite else finished[first:first + size]
