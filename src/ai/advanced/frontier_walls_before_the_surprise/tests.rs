@@ -295,3 +295,146 @@ fn a_nearly_finished_settler_finishes_before_the_first_wall() {
     ai.claim_frontier_walls_before_the_surprise(&mut game, 0);
     assert_eq!(game.cities[&frontier].queue.first(), Some(&walls()));
 }
+
+fn quote_native(game: &mut Game, cid: u32, item: &Item, turns: f64) {
+    Arc::make_mut(&mut game.host_buildable)
+        .entry(cid)
+        .or_default()
+        .insert(
+            Game::production_block_key(item),
+            crate::game::HostMenuEntry {
+                cost: None,
+                turns: Some(turns),
+            },
+        );
+}
+
+fn native_science_front() -> (Game, u32, Item) {
+    let (mut game, front) = watched_frontier();
+    game.game_speed = crate::setup::GameSpeed::Online;
+    game.victory_conditions = crate::game::VictoryConditions::parse("domination,score").unwrap();
+    game.players[0].techs.insert(crate::name!("masonry"));
+    game.players[1]
+        .observed_diplomatic_state
+        .insert(0, "UNFRIENDLY".into());
+    for uid in game.player_unit_ids(1) {
+        game.remove_unit(uid);
+    }
+    game.spawn_test_unit("cavalry", 1, (27, 10));
+    game.spawn_test_unit("cuirassier", 1, (28, 10));
+    crate::game::install_test_district(&mut game, front, "campus");
+    Arc::make_mut(&mut game.observed_city_yield_adjustments).insert(
+        front,
+        crate::rules::Yields {
+            science: 24.0,
+            ..Default::default()
+        },
+    );
+    let builder = Item::Unit {
+        unit: crate::name!("builder"),
+    };
+    quote_native(&mut game, front, &builder, 4.0);
+    quote_native(&mut game, front, &walls(), 2.0);
+    game.cities.get_mut(&front).unwrap().queue = vec![builder.clone()];
+    (game, front, builder)
+}
+
+#[test]
+fn a_native_science_hub_uses_the_following_queue_without_stalling_the_finisher() {
+    let (mut game, front, builder) = native_science_front();
+    let mut ai = AdvancedAi::new();
+    ai.enable_capital_walls_before_the_surprise();
+
+    let consulate = Item::Building {
+        building: crate::name!("consulate"),
+    };
+    quote_native(&mut game, front, &consulate, 1.0);
+    game.cities.get_mut(&front).unwrap().queue = vec![consulate.clone()];
+    ai.remember_frontier_watch_sightings(&game, 0);
+    assert!(
+        ai.native_frontier_wall_warning.is_some(),
+        "two dangerous troops at the gate"
+    );
+    ai.claim_frontier_walls_before_the_surprise(&mut game, 0);
+    assert_eq!(game.cities[&front].queue.first(), Some(&consulate));
+
+    game.turn += 1;
+    game.cities.get_mut(&front).unwrap().queue = vec![builder.clone()];
+    game.players[1]
+        .observed_diplomatic_state
+        .insert(0, "NEUTRAL".into());
+    ai.remember_frontier_watch_sightings(&game, 0);
+
+    let mut no_quote = game.clone();
+    Arc::make_mut(&mut no_quote.host_buildable).remove(&front);
+    ai.claim_frontier_walls_before_the_surprise(&mut no_quote, 0);
+    assert_eq!(no_quote.cities[&front].queue.first(), Some(&builder));
+
+    let mut slow = game.clone();
+    quote_native(&mut slow, front, &walls(), 3.0);
+    ai.claim_frontier_walls_before_the_surprise(&mut slow, 0);
+    assert_eq!(slow.cities[&front].queue.first(), Some(&builder));
+
+    let mut soon = game.clone();
+    let settler = Item::Unit {
+        unit: crate::name!("settler"),
+    };
+    quote_native(&mut soon, front, &settler, 2.0);
+    soon.cities.get_mut(&front).unwrap().queue = vec![settler.clone()];
+    ai.claim_frontier_walls_before_the_surprise(&mut soon, 0);
+    assert_eq!(soon.cities[&front].queue.first(), Some(&settler));
+
+    let mut expired = game.clone();
+    expired.turn += SCIENCE_HUB_WARNING_TURNS;
+    ai.claim_frontier_walls_before_the_surprise(&mut expired, 0);
+    assert_eq!(expired.cities[&front].queue.first(), Some(&builder));
+
+    ai.claim_frontier_walls_before_the_surprise(&mut game, 0);
+    assert_eq!(game.cities[&front].queue.first(), Some(&walls()));
+}
+
+#[test]
+fn no_native_hub_warning_for_neutral_small_or_different_setup_boards() {
+    let (game, front, builder) = native_science_front();
+    for control in [
+        "policy off",
+        "no hostility",
+        "no key science",
+        "religion on",
+        "not native",
+        "one attacker",
+        "not online",
+    ] {
+        let mut board = game.clone();
+        let mut ai = AdvancedAi::new();
+        if control != "policy off" {
+            ai.enable_capital_walls_before_the_surprise();
+        }
+        match control {
+            "no hostility" => {
+                board.players[1]
+                    .observed_diplomatic_state
+                    .insert(0, "NEUTRAL".into());
+            }
+            "no key science" => {
+                Arc::make_mut(&mut board.observed_city_yield_adjustments)
+                    .get_mut(&front)
+                    .unwrap()
+                    .science = 2.0
+            }
+            "religion on" => board.victory_conditions.religious = true,
+            "not native" => board.host_observed = Arc::default(),
+            "one attacker" => board.remove_unit(board.player_unit_ids(1)[0]),
+            "not online" => board.game_speed = crate::setup::GameSpeed::Standard,
+            _ => {}
+        }
+        ai.remember_frontier_watch_sightings(&board, 0);
+        assert!(ai.native_frontier_wall_warning.is_none(), "{control}");
+        ai.claim_frontier_walls_before_the_surprise(&mut board, 0);
+        assert_eq!(
+            board.cities[&front].queue.first(),
+            Some(&builder),
+            "{control}"
+        );
+    }
+}
