@@ -36,6 +36,114 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan, Vec<u32>) {
     )
 }
 
+fn native_emergency_fixture() -> (Game, AdvancedAi, StrategicPlan, Vec<u32>, u32) {
+    let (mut g, ai, mut plan, units) = fixture();
+    let city = g.player_city_ids(0)[0];
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.victory_conditions = crate::game::VictoryConditions::parse("domination,score").unwrap();
+    g.at_war.insert((0, 1));
+    let (position, turn) = (g.cities[&city].pos, g.turn);
+    std::sync::Arc::make_mut(&mut g.host_observed).insert(position);
+    std::sync::Arc::make_mut(&mut g.observed_city_max_wall_hp).insert(city, 100);
+    let center = g.cities.get_mut(&city).unwrap();
+    center.hp = 140;
+    center.wall_hp = 0;
+    center.last_attacked = turn;
+    plan.strategy = GrandStrategy::Recovery;
+    plan.threatened_city = Some(city);
+    g.players[0].gold = 147.0;
+    for &uid in &units {
+        std::sync::Arc::make_mut(&mut g.host_unit_facts)
+            .entry(uid)
+            .or_default()
+            .upgrade = Some(crate::game::HostUnitUpgrade {
+            to: Some(crate::name!("crossbowman")),
+            cost: Some(125.0),
+            resources: Some(crate::game::HostUnitUpgradeResource {
+                resource: None,
+                cost: 0.0,
+            }),
+            blocked: None,
+        });
+    }
+    (g, ai, plan, units, city)
+}
+
+#[test]
+fn native_duel_spends_the_emergency_reserve_on_the_local_shooter() {
+    let (mut g, mut ai, plan, units, city) = native_emergency_fixture();
+    let mut second_frame_without_readback = g.clone();
+    assert!(ai.fund_native_duel_emergency_ranged_upgrade(&mut g, 0, &plan));
+    assert_eq!(g.units[&units[0]].kind, "crossbowman");
+    assert_eq!(g.units[&units[1]].kind, "archer");
+    assert_eq!(g.players[0].gold, 22.0);
+    let again = &mut second_frame_without_readback;
+    assert!(!ai.fund_native_duel_emergency_ranged_upgrade(again, 0, &plan));
+    again.turn += 1;
+    again.cities.get_mut(&city).unwrap().last_attacked = again.turn;
+    assert!(ai.fund_native_duel_emergency_ranged_upgrade(again, 0, &plan));
+}
+
+#[test]
+fn native_duel_emergency_requires_a_fresh_breach_and_a_payable_local_host_quote() {
+    for case in [
+        "missing wall readback",
+        "standing walls",
+        "old attack",
+        "mild damage",
+        "distant",
+        "ran out of moves",
+        "host refused",
+        "unknown native material",
+        "income deficit",
+        "upkeep",
+        "peace",
+        "other setup",
+    ] {
+        let (mut g, mut ai, plan, units, city) = native_emergency_fixture();
+        match case {
+            "missing wall readback" => {
+                std::sync::Arc::make_mut(&mut g.observed_city_max_wall_hp).clear()
+            }
+            "standing walls" => g.cities.get_mut(&city).unwrap().wall_hp = 1,
+            "old attack" => g.cities.get_mut(&city).unwrap().last_attacked -= 1,
+            "mild damage" => g.cities.get_mut(&city).unwrap().hp += 1,
+            "distant" => units
+                .iter()
+                .for_each(|uid| g.units.get_mut(uid).unwrap().pos = (9, 4)),
+            "ran out of moves" => units
+                .iter()
+                .for_each(|uid| g.units.get_mut(uid).unwrap().moves_left = 0.0),
+            "host refused" => std::sync::Arc::make_mut(&mut g.host_unit_facts)
+                .values_mut()
+                .for_each(|f| {
+                    f.upgrade.as_mut().unwrap().blocked =
+                        Some("Must be in friendly territory.".into());
+                }),
+            "unknown native material" => std::sync::Arc::make_mut(&mut g.host_unit_facts)
+                .values_mut()
+                .for_each(|f| {
+                    f.upgrade.as_mut().unwrap().resources = None;
+                }),
+            "income deficit" => g.players[0].gold_per_turn = -1.0,
+            "upkeep" => g.players[0].gold = 125.0,
+            "peace" => g.at_war.clear(),
+            "other setup" => g.victory_conditions.science = true,
+            _ => unreachable!(),
+        }
+        let gold = g.players[0].gold;
+        assert!(
+            !ai.fund_native_duel_emergency_ranged_upgrade(&mut g, 0, &plan),
+            "{case}"
+        );
+        assert_eq!(g.players[0].gold, gold, "{case}");
+        assert!(
+            units.iter().all(|uid| g.units[uid].kind == "archer"),
+            "{case}"
+        );
+    }
+}
+
 #[test]
 fn named_peacetime_offensive_upgrades_below_old_cash_floor() {
     let (mut g, ai, plan, units) = fixture();

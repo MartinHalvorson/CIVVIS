@@ -8712,6 +8712,9 @@ pub struct AdvancedAi {
     /// appointed war package runs its own exact pass and this stands down for
     /// it.
     modernize_before_spending: bool,
+    /// The native emergency upgrade may spend below the ordinary floor only
+    /// once per host turn, including while the same quote awaits readback.
+    native_duel_emergency_upgrade_turn: Option<u32>,
     /// The army's turn planned from a ranked Objective Board — Defend,
     /// Relieve, Siege, Destroy, ClearCamp, Escort, Deter, Recon rows valued in
     /// hammers with a requirement and a deadline — served by persistent task
@@ -28153,7 +28156,9 @@ impl AdvancedAi {
         // breakthrough arrives still upgrades appointed predecessors before
         // Great Person patronage, ordinary purchases, diplomacy, or movement.
         self.execute_war_upgrades(g, pid);
-        self.fund_domination_upgrades(g, pid, &plan);
+        if !self.fund_native_duel_emergency_ranged_upgrade(g, pid, &plan) {
+            self.fund_domination_upgrades(g, pid, &plan);
+        }
         self.modernize_science_core(g, pid);
         // Modernization normally waits until after every purchase and is
         // suppressed by an appointed war package. A defender that did not
