@@ -25,6 +25,7 @@ import urllib.request
 
 import elo_page
 import home_rankings
+import research_page
 import tournaments_page
 from verify import Devtools, find_chrome, free_port, fresh_profile, tether
 
@@ -330,6 +331,8 @@ class TournamentsPage(unittest.TestCase):
         self.assertEqual([(spec["name"], spec["description"], spec["start"]) for spec in marked[0]["categories"]], [
             ("Lv 8 Deity against the Firaxis AI, 1 CIVVIS agent + 5 AI, Diplomatic and Religious victories off",
              "Lv 8 Deity, Diplomatic and Religious off", "civvis-t7-20261127T063345Z"),
+            ("2P Pangaea Online, only Domination, Score (T9)",
+             "2P Pangaea Online, only Domination, Score (T9)", "civvis-t9-"),
         ])
         # Operator 2026-11-26: "please add a tournament with 100 lv 8 deity
         # games, no diplo." The definition after the benchmark's is
@@ -911,9 +914,13 @@ class TournamentsPage(unittest.TestCase):
         # The benchmark's are on its definition, all thirteen, and so are
         # its third category's.
         (bench,) = [spec for spec in defined["tournaments"] if spec.get("benchmark")]
-        (third,) = bench["categories"]
+        third, duel = bench["categories"]
         self.assertEqual(tuple(bench["hyperparameters"]), tournaments_page.HYPERPARAMETERS)
         self.assertEqual(tuple(third["hyperparameters"]), tournaments_page.HYPERPARAMETERS)
+        self.assertEqual(tuple(duel["hyperparameters"]), tournaments_page.HYPERPARAMETERS)
+        self.assertEqual(duel["match"], {"players": 2, "map": "Pangaea.lua"})
+        self.assertTrue(duel["strict_victories"])
+        self.assertEqual(duel["victories"], research_page.DUEL_VICTORIES)
         # What the ledger shows, spelled out where it differs from the rest.
         hp = {**defined["hyperparameters"], "benchmark": bench["hyperparameters"], "third": third["hyperparameters"]}
         self.assertEqual({n: hp[n]["Map"] for n in hp}, {n: "Continents, Small, 9 city-states, a new map each game" for n in hp})

@@ -736,12 +736,14 @@ class HomeRankings(unittest.TestCase):
         # parts of the title. leave diplo off at the end of the second").
         self.assertNotIn("Diplomatic victory allowed ·", ours)
         self.assertNotIn("Diplomatic victory off ·", ours)
-        self.assertIn(">6P Continents Online <small", ours)
-        self.assertIn(">6P Continents Online, Diplo Off <small", ours)
-        self.assertIn(">6P Continents Online, Diplo Off, Religion Off <small", ours)
-        self.assertEqual(ours.count("<table"), 3)
+        self.assertIn(">6P Continents Online (T7) <small", ours)
+        self.assertIn(">6P Continents Online, Diplo Off (T7) <small", ours)
+        self.assertIn(">6P Continents Online, Diplo Off, Religion Off (T7) <small", ours)
+        self.assertIn(">2P Pangaea Online, only Domination, Score (T9) <small", ours)
+        self.assertEqual(ours.count("<table"), 4)
         self.assertLess(ours.index('id="res-rates-on"'), ours.index('id="res-rates-off"'))
         self.assertLess(ours.index('id="res-rates-off"'), ours.index('id="res-rates-religion_off"'))
+        self.assertLess(ours.index('id="res-rates-religion_off"'), ours.index('id="res-rates-duel"'))
         # How the games are counted stays on Win Analytics, a link away.
         self.assertIn('<p class="home-bench-more"><a href="../charts/win-analytics/">Win Analytics</a></p>', section)
         self.assertNotIn("<details", section)
@@ -773,7 +775,7 @@ class HomeRankings(unittest.TestCase):
             ("const pct = (x) =>", '"%");'),
             ("const day = (iso) =>", "};"),
             ("const count = (n, one, many) =>", '.replace("Z", " UTC");'),
-            ('for (const name of ["on", "off", "religion_off"]) {', "body.append(tr);"),
+            ('for (const name of ["on", "off", "religion_off", "duel"]) {', "body.append(tr);"),
         ):
             self.assertEqual(cut(LANDING, start, end), cut(CHARTS, start, end), start)
         self.assertNotIn("innerHTML", LANDING)
@@ -791,7 +793,7 @@ class HomeRankings(unittest.TestCase):
             self.assertIsNone(shown)
         else:
             self.assertEqual({key: value for key, value in shown.items() if key != "rungs"}, rates)
-            self.assertEqual(sorted(shown["tables"]), ["off", "on", "religion_off"])
+            self.assertEqual(sorted(shown["tables"]), ["duel", "off", "on", "religion_off"])
         # Whatever the ledger holds: the record as it is, and with it the
         # levels' names, which Win Analytics has from its level picker.
         record = {"to": "2026-11-24 20:18Z", "days": [1, 3, 7, 30], "games": 4, "tables": {
@@ -1048,6 +1050,7 @@ class HomeRankings(unittest.TestCase):
         self.assertEqual([(spec["start"], spec.get("victories")) for spec in [committed, *committed["categories"]]], [
             ("civvis-t7-", {"religious": True}),
             ("civvis-t7-20261127T063345Z", {"diplomatic": False, "religious": False}),
+            ("civvis-t9-", research_page.DUEL_VICTORIES),
         ])
         self.assertEqual([spec for spec in specs if spec.get("categories")], [committed])
 
