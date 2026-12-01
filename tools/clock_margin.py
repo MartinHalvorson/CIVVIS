@@ -19,7 +19,8 @@ One reading per run, from the `state` frames the control mod already exports
 * **turns short**: that shortfall over our own pace in the last
   `PACE_WINDOW` turns (None when we made no progress: no honest estimate);
 * **the rival's clock**: the fewest turns any rival still needed by the lanes
-  the boards can time (its expedition, its culture count), 0 when one won;
+  the boards can time (its expedition, its culture count), 0 when one won.
+  Neither side's clock forecasts victories the host explicitly switched off;
 * **margin** = rival clock - our turns short: positive, we were ahead; at a
   rival's win it is minus our turns short. Both clocks are also given as the
   turn they run out (`finish_turn`, `rival_clock.finish_turn`): the rival's
@@ -57,7 +58,7 @@ from civ6_ladder import MARS_COLONY_PARTS, SPACE_RACE_STAGES  # noqa: E402
 
 #: The Diplomatic Victory's bar (`src/game.rs` `DIPLOMATIC_VICTORY_POINTS`, the
 #: Gathering Storm rule the engine models). The board exports each player's
-#: points (`congress_dvp`) but not the bar.
+#: points (`dvp`, or the older Congress readback) but not the bar.
 DIPLOMATIC_VICTORY_POINTS = 20
 
 #: How far back our pace is read. Twenty turns covers a Missionary's walk and a
@@ -76,6 +77,12 @@ EXPEDITION_BASE_SPEED = 1.0
 LANE_VICTORY = {"religious": "VICTORY_RELIGIOUS", "diplomatic": "VICTORY_DIPLOMATIC",
                 "science": "VICTORY_TECHNOLOGY"}
 LANES = tuple(LANE_VICTORY)
+
+
+def victory_enabled(switches, victory: str | None) -> bool:
+    """An unreported switch is unknown, not off (older host exports)."""
+    return not (isinstance(switches, dict) and isinstance(victory, str)
+                and switches.get(victory.removeprefix("VICTORY_").lower()) is False)
 
 
 def _stages(projects) -> int:
@@ -112,6 +119,11 @@ def board_reading(event: dict, us: int | None) -> dict:
     for row in (event.get("congress_dvp") or {}).get("points") or []:
         if isinstance(row, dict) and type(row.get("player")) is int:
             dvp[row["player"]] = _num(row.get("points"))
+
+    def points(seat: dict, player: int | None):
+        direct = _num(seat.get("dvp"))
+        return direct if direct is not None else dvp.get(player)
+
     rivals = {}
     for rival in event.get("rivals") or []:
         if not isinstance(rival, dict) or type(rival.get("player")) is not int:
@@ -128,7 +140,7 @@ def board_reading(event: dict, us: int | None) -> dict:
             "svp_rate": _num(rival.get("science_victory_points_per_turn")),
             "culture_turns": _num(rival.get("culture_turns_to_victory")),
             "at_war": rival.get("at_war") is True,
-            "dvp": dvp.get(rival["player"]),
+            "dvp": points(rival, rival["player"]),
         }
     return {
         "turn": event.get("turn"),
@@ -139,7 +151,7 @@ def board_reading(event: dict, us: int | None) -> dict:
         "svp": _num(event.get("science_victory_points")),
         "svp_needed": _num(event.get("science_victory_points_needed")),
         "svp_rate": _num(event.get("science_victory_points_per_turn")),
-        "dvp": dvp.get(us) if us is not None else _num(event.get("dvp")),
+        "dvp": points(event, us),
         "rivals": rivals,
     }
 
@@ -237,10 +249,10 @@ def _landed_turns(boards: list[dict], read) -> list[int]:
     return turns
 
 
-def read_events(events: Iterable) -> tuple[int | None, dict | None, list[dict]]:
-    """(our player id, the victory/defeat outcome, the opening board of each
-    turn plus the last board)."""
+def read_events(events: Iterable) -> tuple[dict, dict | None, list[dict]]:
+    """(host victory switches, terminal outcome, opening boards and last board)."""
     us = None
+    switches = {}
     outcome = None
     boards: list[dict] = []
     last_event = None
@@ -249,8 +261,12 @@ def read_events(events: Iterable) -> tuple[int | None, dict | None, list[dict]]:
         if not isinstance(event, dict):
             continue
         kind = event.get("kind")
-        if kind == "seat" and type(event.get("local_player")) is int:
-            us = event["local_player"]
+        if kind == "seat":
+            if type(event.get("local_player")) is int:
+                us = event["local_player"]
+            if isinstance(event.get("victories"), dict):
+                switches.update({key: value for key, value in event["victories"].items()
+                                 if type(value) is bool})
         elif kind == "victory":
             outcome = event
         elif kind == "defeat" and event.get("ours") is True:
@@ -267,10 +283,10 @@ def read_events(events: Iterable) -> tuple[int | None, dict | None, list[dict]]:
             boards[-1] = final
         else:
             boards.append(final)
-    return us, outcome, boards
+    return switches, outcome, boards
 
 
-def _rival_clock(boards: list[dict], outcome: dict | None, us: int | None) -> dict:
+def _rival_clock(boards: list[dict], outcome: dict | None, switches: dict) -> dict:
     """The fewest turns a rival still needed, by the lanes a board can time."""
     last = boards[-1]
     if outcome and outcome.get("won") is False and outcome.get("victory_type"):
@@ -281,10 +297,12 @@ def _rival_clock(boards: list[dict], outcome: dict | None, us: int | None) -> di
                 "lane": outcome.get("victory_type")}
     best = {"turns": None, "player": None, "civ": None, "lane": None}
     for player, rival in last["rivals"].items():
-        landed = _landed_turns(boards, lambda b, p=player: (b["rivals"].get(p) or {}).get("stages"))
-        candidates = [("VICTORY_TECHNOLOGY", _science_turns(
-            rival["stages"], rival["svp"], last["svp_needed"], rival["svp_rate"], landed))]
-        if rival["culture_turns"]:
+        candidates = []
+        if victory_enabled(switches, "VICTORY_TECHNOLOGY"):
+            landed = _landed_turns(boards, lambda b, p=player: (b["rivals"].get(p) or {}).get("stages"))
+            candidates.append(("VICTORY_TECHNOLOGY", _science_turns(
+                rival["stages"], rival["svp"], last["svp_needed"], rival["svp_rate"], landed)))
+        if victory_enabled(switches, "VICTORY_CULTURE") and rival["culture_turns"]:
             candidates.append(("VICTORY_CULTURE", rival["culture_turns"]))
         for lane, turns in candidates:
             if turns is not None and (best["turns"] is None or turns < best["turns"]):
@@ -295,7 +313,7 @@ def _rival_clock(boards: list[dict], outcome: dict | None, us: int | None) -> di
 def clock_margin(events: Iterable, lane: str | None = None) -> dict | None:
     """The clock reading of one game (see the module header), for `lane`, or
     for every lane when None. None without a board."""
-    us, outcome, boards = read_events(events)
+    switches, outcome, boards = read_events(events)
     if not boards:
         return None
     last = boards[-1]
@@ -303,7 +321,7 @@ def clock_margin(events: Iterable, lane: str | None = None) -> dict | None:
     won = bool(outcome and outcome.get("won") is True)
     lanes = {}
     for name in ([lane] if lane else LANES):
-        if name not in LANES:
+        if name not in LANES or not victory_enabled(switches, LANE_VICTORY[name]):
             continue
         reading, units = _lane_units(last, name)
         turns = None
@@ -324,7 +342,7 @@ def clock_margin(events: Iterable, lane: str | None = None) -> dict | None:
                 turns = round(units / ((then - units) / span), 1)
         reading["turns_short"] = turns
         lanes[name] = reading
-    rival = _rival_clock(boards, outcome, us)
+    rival = _rival_clock(boards, outcome, switches)
     rival["finish_turn"] = (round(last["turn"] + rival["turns"], 1)
                             if rival["turns"] is not None else None)
     for reading in lanes.values():
@@ -346,8 +364,8 @@ def open_events(path: Path) -> Iterator[dict]:
     """Events from `events.jsonl` or `events.jsonl.gz`; only the kinds read here
     are parsed, the rest skipped on a substring test."""
     opener = gzip.open if path.suffix == ".gz" else open
-    wanted = ('"kind": "state"', '"kind": "seat"', '"kind": "victory"',
-              '"kind":"state"', '"kind":"seat"', '"kind":"victory"')
+    wanted = tuple(f'"kind"{sep}"{kind}"' for sep in (": ", ":")
+                   for kind in ("state", "seat", "victory", "defeat"))
     with opener(path, "rt", errors="replace") as handle:
         for line in handle:
             if not any(needle in line for needle in wanted):
@@ -358,12 +376,37 @@ def open_events(path: Path) -> Iterator[dict]:
                 continue  # a torn final line
 
 
+def summary_clock(summary: dict) -> dict | None:
+    """Read archived clocks using their own seat's switches, without rewriting them.
+
+    If an old rival estimate pointed at a disabled race, its next enabled
+    estimate is unrecoverable without the replay. Keep our shortfall, but
+    clear the estimated comparison. A real terminal outcome is not a forecast.
+    """
+    reading = summary.get("clock_margin")
+    if not isinstance(reading, dict):
+        return None
+    seat = summary.get("seat")
+    switches = seat.get("victories") if isinstance(seat, dict) else None
+    recorded_lanes = reading.get("lanes")
+    lanes = {name: lane for name, lane in recorded_lanes.items()
+             if isinstance(lane, dict) and victory_enabled(switches, LANE_VICTORY.get(name))
+             } if isinstance(recorded_lanes, dict) else {}
+    rival = reading.get("rival_clock") or {}
+    lane = rival.get("lane")
+    terminal = reading.get("won") is False and reading.get("victory") == lane and rival.get("turns") == 0
+    if not terminal and not victory_enabled(switches, lane):
+        rival = dict.fromkeys(("turns", "finish_turn", "player", "civ", "lane"))
+        lanes = {name: {**lane, "margin": None} for name, lane in lanes.items()}
+    return {**reading, "lanes": lanes, "rival_clock": rival or reading.get("rival_clock")}
+
+
 def lane_margin(summary: dict) -> dict | None:
     """Our assigned lane's reading off a summary, with the rival's clock and the
     game's turn beside it; None when the summary has no reading or no lane.
 
     This is the call a ledger reader (`tools/live_status.py`) makes per game."""
-    reading = summary.get("clock_margin")
+    reading = summary_clock(summary)
     lane = summary.get("victory_target")
     if not isinstance(reading, dict) or lane not in (reading.get("lanes") or {}):
         return None

@@ -28363,7 +28363,11 @@ impl AdvancedAi {
             // consults `production_value`, so without this claim the surge
             // would price an Aerodrome nobody ever asked it about. One idle,
             // unthreatened queue per turn; exact no-op while the gene is off.
-            self.air_surge_production(g, pid);
+            self.air_surge_production_keeping_defense(
+                g,
+                pid,
+                confirmed_defense_queue.as_ref().map(|(city, _)| *city),
+            );
             self.reserve_adopted_faith_sanctuary(g, pid, &plan);
             // Explicit victory-target runs use strategic production directly;
             // otherwise the baseline governor remains the stronger general
