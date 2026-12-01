@@ -330,7 +330,10 @@ def derive(snapshot: Snapshot, want: Want) -> View:
         if snapshot.other_harness:
             return View("other", "CIVVIS is already playing",
                         f"A game is being played from another window ({snapshot.other_harness}). "
-                        "This one stays out of its way.", primary=("Look again", "refresh"))
+                        "This one stays out of its way. If that window is gone, stop its "
+                        "CIVVIS here: Civilization VI and the game stay as they are.",
+                        primary=("Look again", "refresh"),
+                        secondary=("Stop that CIVVIS", "stop_other"))
         if want.ended is not None:
             return View("stopped", "CIVVIS has stopped",
                         ended_text(want.ended, snapshot.mod_installed, snapshot.civ_running),
@@ -633,6 +636,18 @@ def open_url(url: str) -> None:
             subprocess.Popen(["xdg-open", url])
     except OSError:
         pass
+
+
+def stop_other() -> str:
+    """Stop a harness this window did not start, as `civvis-hotseat --stop`
+    does (it is that command); what it said last, for a person."""
+    try:
+        done = subprocess.run([*harness_program(), "--stop"], capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=240,
+                              stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError) as error:
+        return f"Could not stop it: {error}"
+    return last_line(done.stdout + done.stderr)
 
 
 def remove_mod() -> str:
@@ -1081,6 +1096,10 @@ class App:
                 self.details.pack(side="bottom", fill="x", padx=24, pady=(8, 0))
             else:
                 self.details.pack_forget()
+        elif action == "stop_other":
+            self.note = "Stopping it."
+            threading.Thread(target=lambda: self.results.put(("note", stop_other())),
+                             daemon=True).start()
         elif action == "remove":
             self.note = "Removing CIVVIS from Civilization VI."
             threading.Thread(target=lambda: self.results.put(("note", remove_mod())),

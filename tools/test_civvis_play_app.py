@@ -211,6 +211,17 @@ class HarnessWordsTest(unittest.TestCase):
         self.assertNotIn("mod stays", window.ended_text("stopped (signal 15)", False, False))
 
 
+class StopOtherTest(unittest.TestCase):
+    def test_a_harness_from_a_closed_window_is_stopped_with_the_harness_own_stop(self):
+        """With nothing running the command says so, from a scratch runs folder."""
+        with tempfile.TemporaryDirectory() as temporary, \
+                mock.patch.dict(os.environ, {"CIVVIS_HOTSEAT_RUNS": temporary}):
+            self.assertEqual(window.stop_other(), "no hotseat harness is running")
+        self.assertIn('print("no hotseat harness is running")', HARNESS_SOURCE)
+        view = window.derive(window.Snapshot(install="x", other_harness="hotseat-9"), window.Want())
+        self.assertEqual(view.secondary, ("Stop that CIVVIS", "stop_other"))
+
+
 class OptionsFileTest(unittest.TestCase):
     def test_choices_are_kept_and_a_bad_file_is_the_defaults(self):
         with tempfile.TemporaryDirectory() as temporary:
