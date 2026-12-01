@@ -22,6 +22,11 @@ use super::*;
 use crate::game::adjacency::PlotAdjacencies;
 use crate::shared_sort::SharedSort;
 
+enum SettlementRiskRead {
+    Route { discount_support: bool },
+    NativeScoutRetreat,
+}
+
 impl AdvancedAi {
     pub(super) fn settlement_base_housing(g: &Game, pid: usize, pos: Pos) -> f64 {
         let (fresh, coastal) = g.city_site_water(pid, pos);
@@ -710,6 +715,52 @@ impl AdvancedAi {
         visible: &TileBits,
         discount_support: bool,
     ) -> f64 {
+        self.settlement_tile_risk_for(
+            g,
+            pid,
+            uid,
+            pos,
+            visible,
+            SettlementRiskRead::Route { discount_support },
+        )
+    }
+
+    /// An unstacked live Settler must not retreat from a visible Scout that
+    /// the march correctly found unable to reach this land tile. Preserve
+    /// the host's conservative two-hex floor and the exact terrain-aware
+    /// reach outside it, like `barbarian_reach`. Site scoring remains cheap
+    /// and the other sources of urgent retreat pressure are unchanged.
+    pub(super) fn settlement_retreat_risk(
+        &self,
+        g: &Game,
+        pid: usize,
+        settler: u32,
+        pos: Pos,
+        visible: &TileBits,
+    ) -> f64 {
+        self.settlement_tile_risk_for(
+            g,
+            pid,
+            Some(settler),
+            pos,
+            visible,
+            SettlementRiskRead::NativeScoutRetreat,
+        )
+    }
+
+    fn settlement_tile_risk_for(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: Option<u32>,
+        pos: Pos,
+        visible: &TileBits,
+        read: SettlementRiskRead,
+    ) -> f64 {
+        let discount_support = match read {
+            SettlementRiskRead::Route { discount_support } => discount_support,
+            SettlementRiskRead::NativeScoutRetreat => true,
+        };
         let escorted = discount_support
             && uid
                 .and_then(|unit| g.units.get(&unit))
@@ -846,7 +897,24 @@ impl AdvancedAi {
             // is a threat to the turn after, the approach tier.
             if (civilian_mover || !at_war) && domain != Some("sea") {
                 let capture_reach = spec.moves.ceil() as i32;
-                if distance <= capture_reach {
+                // In a native T9 archive the Settler left (6,16), then
+                // immediately returned twice with the same Scout in sight.
+                // At distance three the old radius counted a direct capture
+                // even across a river or other movement blocker. Keep an
+                // approach cost there, but let the movement flood decide
+                // whether this particular Scout can actually enter the tile.
+                let radius_only_scout = matches!(read, SettlementRiskRead::NativeScoutRetreat)
+                    && civilian_mover
+                    && self.live_barbarian_scouts_capture
+                    && g.players[unit.owner].is_barbarian
+                    && spec.promotion_class == "recon"
+                    && g.host_observed.contains(&unit.pos)
+                    && g.host_observed.contains(&pos)
+                    && distance > super::civilian_safety::LIVE_SCOUT_CAPTURE_RADIUS
+                    && distance <= capture_reach
+                    && g.map.get(pos).is_some_and(|tile| !g.rules.is_water(tile))
+                    && !g.threat_reach(unit.id).contains(&pos);
+                if distance <= capture_reach && !radius_only_scout {
                     risk += 34.0 + strength() * 0.45;
                 } else if distance <= capture_reach + 1 {
                     risk += 12.0 + strength() * 0.15;
@@ -1241,6 +1309,8 @@ impl SettlementAtlas {
 
 #[cfg(test)]
 mod atlas_keeping_tests;
+#[cfg(test)]
+mod native_scout_retreat_tests;
 
 /// `CIVVIS_SETTLE_PREFILTER_AUDIT`: read once per process.
 fn settle_prefilter_audit() -> bool {

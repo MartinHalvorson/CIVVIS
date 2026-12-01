@@ -2205,7 +2205,7 @@ impl AdvancedAi {
                 });
             if !guarded_here {
                 let visible = self.battlefront_visibility(g, pid);
-                let here = self.settlement_tile_risk(g, pid, Some(uid), current, &visible);
+                let here = self.settlement_retreat_risk(g, pid, uid, current, &visible);
                 if here > SETTLER_STEP_RISK_LIMIT {
                     let mut retreat: Option<(f64, Pos)> = None;
                     for step in g.nbrs(current) {
