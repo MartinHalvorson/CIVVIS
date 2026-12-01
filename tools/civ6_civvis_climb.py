@@ -32,6 +32,7 @@ project has had to repair: a number that reports a result where nothing happened
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import collections
 import json
@@ -244,6 +245,21 @@ def decider_provenance_line(orders_bin: Path) -> str:
             f"sha256={digest or 'unknown'} path={orders_bin}")
 
 
+def _clone_attempt_binary(source: Path, destination: Path) -> bool:
+    """On macOS use copy-on-write when both names share a cloneable volume."""
+    if sys.platform != "darwin":
+        return False
+    import ctypes
+
+    try:
+        clonefile = ctypes.CDLL(None).clonefile
+    except (AttributeError, OSError):
+        return False
+    clonefile.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int)
+    clonefile.restype = ctypes.c_int
+    return clonefile(os.fsencode(source), os.fsencode(destination), 0) == 0
+
+
 def freeze_attempt_decider(orders_bin: Path, tag: str) -> Path:
     """Keep one executable image across a game and all its autosave reloads.
 
@@ -259,32 +275,27 @@ def freeze_attempt_decider(orders_bin: Path, tag: str) -> Path:
     revision, source_kind = binary_provenance(source)
     # Keep preflight failures outside `control/<tag>`: that directory denotes
     # a launched game to the status and ledger tools.
-    target = RUN_ROOT.parent / "decider-snapshots" / tag / "civvis_orders"
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if target.exists():
+    snapshots = RUN_ROOT.parent / "decider-snapshots"
+    target = snapshots / tag / "civvis_orders"
+    manifest = target.with_name(target.name + ".provenance.json")
+    snapshots.mkdir(parents=True, exist_ok=True)
+
+    def reuse_existing() -> Path:
         # A pre-turn failure can retry in the same wall-clock second and reuse
-        # the tag. Keep the image if it is exactly the one already frozen;
-        # never overwrite an earlier attempt with different bytes.
-        manifest = target.with_name(target.name + ".provenance.json")
+        # the tag. Never overwrite an earlier attempt with different bytes.
         try:
             frozen = json.loads(manifest.read_text())
         except (OSError, ValueError):
             frozen = {}
-        if (binary_sha256(target) == digest
+        if (isinstance(frozen, dict)
                 and frozen.get("kind") == "frozen_attempt_decider"
-                and frozen.get("sha256") == digest):
+                and frozen.get("sha256") == digest
+                and binary_sha256(target) == digest):
             return target
         raise FileExistsError(f"attempt decider already exists: {target}")
-    fd, temporary = tempfile.mkstemp(prefix=".civvis_orders-", dir=target.parent)
-    os.close(fd)
-    try:
-        shutil.copy2(source, temporary)
-        if binary_sha256(Path(temporary)) != digest:
-            raise OSError(f"decider changed while copying {source}")
-        os.replace(temporary, target)
-    finally:
-        Path(temporary).unlink(missing_ok=True)
-    manifest = target.with_name(target.name + ".provenance.json")
+
+    if target.exists():
+        return reuse_existing()
     provenance = {
         "schema": 1,
         "kind": "frozen_attempt_decider",
@@ -293,9 +304,25 @@ def freeze_attempt_decider(orders_bin: Path, tag: str) -> Path:
         "source_kind": source_kind,
         "source_path": str(source),
     }
-    staged = manifest.with_name(manifest.name + ".tmp")
-    staged.write_text(json.dumps(provenance, sort_keys=True) + "\n")
-    os.replace(staged, manifest)
+    # Publish the complete directory on the same volume. An interrupted
+    # metadata write must not leave a visible, unreusable executable, and a
+    # competing same-tag attempt must not replace a published pair.
+    with tempfile.TemporaryDirectory(prefix=".freeze-", dir=snapshots) as temporary:
+        staged = Path(temporary) / "attempt"
+        staged.mkdir()
+        executable = staged / target.name
+        if not _clone_attempt_binary(source, executable):
+            executable.unlink(missing_ok=True)
+            shutil.copy2(source, executable)
+        if binary_sha256(executable) != digest:
+            raise OSError(f"decider changed while copying {source}")
+        (staged / manifest.name).write_text(json.dumps(provenance, sort_keys=True) + "\n")
+        try:
+            os.rename(staged, target.parent)
+        except OSError as exc:
+            if exc.errno not in (errno.EEXIST, errno.ENOTEMPTY):
+                raise
+            return reuse_existing()
     return target
 
 

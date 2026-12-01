@@ -1089,6 +1089,82 @@ class DeciderProvenanceTests(unittest.TestCase):
                 self.assertEqual(civ6_brain.binary_provenance(frozen),
                                  (None, "attempt-snapshot-unverified"))
 
+    def test_interrupted_manifest_write_leaves_no_partial_snapshot_and_can_retry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            binary = root / "source"
+            binary.write_bytes(b"first image")
+            snapshots = root / "decider-snapshots"
+            write_text = Path.write_text
+
+            def interrupt_manifest(path, *args, **kwargs):
+                if path.name in ("civvis_orders.provenance.json", "civvis_orders.provenance.json.tmp"):
+                    raise OSError("injected interrupted manifest write")
+                return write_text(path, *args, **kwargs)
+
+            with mock.patch.object(climb, "RUN_ROOT", root / "runs"):
+                with mock.patch.object(Path, "write_text", interrupt_manifest):
+                    with self.assertRaisesRegex(OSError, "interrupted manifest"):
+                        climb.freeze_attempt_decider(binary, "same-second")
+                self.assertEqual(list(snapshots.iterdir()), [])
+                frozen = climb.freeze_attempt_decider(binary, "same-second")
+                self.assertEqual(frozen.read_bytes(), b"first image")
+                self.assertEqual(climb.freeze_attempt_decider(binary, "same-second"), frozen)
+
+    def test_concurrent_publication_keeps_the_first_pair_and_reuses_only_identical_bytes(self):
+        for different in (True, False):
+            with self.subTest(different=different), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                first = root / "first"
+                other = root / "other"
+                first.write_bytes(b"first image")
+                other.write_bytes(b"other image" if different else b"first image")
+                actual_rename = climb.os.rename
+                published = []
+
+                def competing_rename(source, target):
+                    # Publish the first image after the other image has been
+                    # staged but before its directory reaches the public tag.
+                    if not published:
+                        published.append(None)
+                        published[0] = climb.freeze_attempt_decider(first, "same-second")
+                    return actual_rename(source, target)
+
+                with mock.patch.object(climb, "RUN_ROOT", root / "runs"), \
+                     mock.patch.object(climb.os, "rename", side_effect=competing_rename):
+                    if different:
+                        with self.assertRaises(FileExistsError):
+                            climb.freeze_attempt_decider(other, "same-second")
+                    else:
+                        self.assertEqual(climb.freeze_attempt_decider(other, "same-second"),
+                                         published[0])
+                self.assertEqual(published[0].read_bytes(), b"first image")
+                manifest = json.loads(published[0].with_suffix(".provenance.json").read_text())
+                self.assertEqual(manifest["source_path"], str(first.resolve()))
+                self.assertEqual(manifest["sha256"], climb.binary_sha256(published[0]))
+
+    def test_copy_fallback_keeps_executable_mode_and_still_detects_changed_source(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            binary = root / "source"
+            binary.write_bytes(b"first image")
+            binary.chmod(0o751)
+            with mock.patch.object(climb, "RUN_ROOT", root / "runs"):
+                with mock.patch.object(climb, "_clone_attempt_binary", return_value=False) as clone:
+                    frozen = climb.freeze_attempt_decider(binary, "portable")
+                clone.assert_called_once()
+                self.assertEqual(frozen.stat().st_mode & 0o777, 0o751)
+                self.assertEqual(frozen.read_bytes(), b"first image")
+
+                def change_during_clone(*args):
+                    binary.write_bytes(b"a rebuilt executable")
+                    return False
+
+                with mock.patch.object(climb, "_clone_attempt_binary", side_effect=change_during_clone):
+                    with self.assertRaisesRegex(OSError, "decider changed while copying"):
+                        climb.freeze_attempt_decider(binary, "rebuild")
+                self.assertFalse((frozen.parent.parent / "rebuild").exists())
+
 
 class BlockedReasonTests(unittest.TestCase):
     def test_explicit_operator_halt_is_reported_before_launcher_checks(self):
