@@ -86,6 +86,71 @@ fn flat_watched_capital() -> (Game, u32) {
     (game, capital)
 }
 
+// The T9 Greece seat had a bigger empire army, but the two observed
+// Cuirassiers five and six tiles from unwalled Bogotá were locally stronger.
+fn native_column_below_capital_parity() -> (Game, u32, u32) {
+    let (mut game, capital) = flat_watched_capital();
+    power(&mut game, 0, 553.0);
+    power(&mut game, 1, 471.0);
+    Arc::make_mut(&mut game.observed_city_strength).insert(capital, 44.0);
+    game.players[1]
+        .observed_diplomatic_state
+        .insert(0, "UNFRIENDLY".into());
+    let first = ground(&game, capital, 5);
+    let second = ground(&game, capital, CAPITAL_DOOR_TILES);
+    game.spawn_unit("cuirassier", 1, first);
+    let second = game.spawn_unit("cuirassier", 1, second);
+    (game, capital, second)
+}
+
+#[test]
+fn an_unwalled_native_capital_prepares_for_the_stronger_local_column() {
+    let (mut game, capital, _) = native_column_below_capital_parity();
+    let mut ai = armed();
+    ai.observe_turn_start_hostiles(&game, 0);
+    assert!(ai.capital_watched_major_power(&game, 0).is_none());
+    assert_eq!(
+        ai.capital_walls_research_threat(&game, 0)
+            .map(|(rival, ratio)| (rival, ratio < 1.0)),
+        Some((1, true))
+    );
+    game.players[0].techs.insert(crate::name!("masonry"));
+    let mut off = game.clone();
+    AdvancedAi::new().claim_capital_walls_before_the_surprise(&mut off, 0);
+    assert!(off.cities[&capital].queue.is_empty());
+    ai.claim_capital_walls_before_the_surprise(&mut game, 0);
+    assert_eq!(game.cities[&capital].queue.first(), Some(&walls()));
+    assert!(ai.capital_walls_hold(&game, 0, capital, &walls()));
+}
+
+#[test]
+fn native_walls_need_an_unfriendly_column_that_outclasses_the_local_guard() {
+    let (game, capital, second) = native_column_below_capital_parity();
+    let ai = armed();
+    let check = |case: &Game| assert!(ai.capital_walls_threat(case, 0).is_none());
+    let mut lone = game.clone();
+    lone.remove_unit(second);
+    check(&lone);
+    let mut no_attitude = game.clone();
+    no_attitude.players[1].observed_diplomatic_state.clear();
+    check(&no_attitude);
+    let mut no_vision = game.clone();
+    no_vision.host_observed = Arc::new([game.cities[&capital].pos].into_iter().collect());
+    check(&no_vision);
+    let mut strong_guard = game.clone();
+    let home = strong_guard.cities[&capital].pos;
+    strong_guard.spawn_unit("tank", 0, home);
+    check(&strong_guard);
+    let mut already_walled = game.clone();
+    already_walled
+        .cities
+        .get_mut(&capital)
+        .unwrap()
+        .buildings
+        .push(crate::name!("walls"));
+    check(&already_walled);
+}
+
 #[test]
 fn peacetime_staging_cannot_march_the_guard_out_of_the_watched_capital() {
     let (mut game, capital) = flat_watched_capital();

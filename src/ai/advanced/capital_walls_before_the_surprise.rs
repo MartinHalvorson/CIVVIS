@@ -28,6 +28,13 @@
 //! walls' 40 Production being the cost. Walls cannot be bought: Civilization
 //! VI declares no purchase yield for them. A defender can, so the door
 //! signal's short lead buys the body.
+//!
+//! T9 Greece (2026-12-01T091920Z): Bogotá had no walls and two visible
+//! Cuirassiers within six tiles by t95. It had the larger army overall, but
+//! its own local units were weaker and Ancient Walls cost only three turns.
+//! Greece first attacked at t108 and took the original capital at t110.
+//! The native local warning uses the existing garrison's evidence with the
+//! six-tile door radius, so construction can begin before the declaration.
 
 use super::*;
 
@@ -53,6 +60,13 @@ pub(crate) const CAPITAL_DOOR_UNITS: usize = 2;
 /// Our land soldiers within [`CAPITAL_GARRISON_TILES`] the defender leg wants.
 pub(crate) const CAPITAL_GARRISON: usize = 2;
 pub(crate) const CAPITAL_GARRISON_TILES: i32 = 2;
+
+#[derive(Clone, Copy)]
+struct CapitalWallWarning {
+    rival: usize,
+    ratio: f64,
+    local_column: bool,
+}
 
 impl AdvancedAi {
     /// The original capital we still hold.
@@ -134,18 +148,42 @@ impl AdvancedAi {
         self.remember_capital_archers_door(g, pid, at);
     }
 
-    /// The strongest watched major seen at our door within the window that
-    /// fields [`CAPITAL_WALLS_RATIO`] times our power, and that ratio.
-    /// `None` with the gene off.
-    pub(super) fn capital_walls_threat(&self, g: &Game, pid: usize) -> Option<(usize, f64)> {
+    fn capital_walls_warning(&self, g: &Game, pid: usize) -> Option<CapitalWallWarning> {
         if !self.capital_walls_before_the_surprise {
             return None;
         }
         // `surprise-watch-holds-its-ratio`: a 2x major seen within ten tiles
         // keeps the walls armed through a dip in the live ratio. `None` with
         // the gene off. See `advanced/surprise_watch_latch.rs`.
-        self.capital_watched_major_power(g, pid)
+        if let Some((rival, ratio)) = self
+            .capital_watched_major_power(g, pid)
             .or_else(|| self.capital_surprise_latched(g, pid))
+        {
+            return Some(CapitalWallWarning {
+                rival,
+                ratio,
+                local_column: false,
+            });
+        }
+        let capital = Self::capital_watch_city(g, pid)?;
+        if g.city_max_wall_hp(&g.cities[&capital]) > 0 {
+            return None;
+        }
+        let rival = self
+            .base
+            .native_wall_frontage(g, pid, capital, CAPITAL_DOOR_TILES)?;
+        Some(CapitalWallWarning {
+            rival,
+            ratio: g.military_power(rival) / g.military_power(pid).max(1.0),
+            local_column: true,
+        })
+    }
+
+    /// The watched rival and its empire-wide ratio. A visible native column
+    /// can arm the walls even when that ratio alone would read harmless.
+    pub(super) fn capital_walls_threat(&self, g: &Game, pid: usize) -> Option<(usize, f64)> {
+        self.capital_walls_warning(g, pid)
+            .map(|warning| (warning.rival, warning.ratio))
     }
 
     /// Shared observation, without enabling either policy's spending or research.
@@ -433,7 +471,7 @@ impl AdvancedAi {
             if head.as_ref() == Some(&walls) {
                 return;
             }
-            let threat = self.capital_walls_threat(g, pid);
+            let threat = self.capital_walls_warning(g, pid);
             if g.apply(
                 pid,
                 &Action::Produce {
@@ -449,7 +487,14 @@ impl AdvancedAi {
                 });
                 let why = threat.map_or_else(
                     || "the walls already started finish".to_string(),
-                    |(rival, ratio)| {
+                    |CapitalWallWarning { rival, ratio, local_column }| {
+                        if local_column {
+                            return format!(
+                                "{} has a visible column stronger than the unwalled capital and its \
+                                 nearby defenders within {CAPITAL_DOOR_TILES} tiles",
+                                g.players[rival].civ
+                            );
+                        }
                         format!(
                             "{} fields {ratio:.1}x our power and its soldiers stood within \
                              {CAPITAL_WATCH_TILES} tiles",
