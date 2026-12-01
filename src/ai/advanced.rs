@@ -18890,13 +18890,12 @@ impl AdvancedAi {
     /// The gene reads the host's own power figures: in peacetime, once a met
     /// major's visible city stands within `BORDER_PARITY_CONTACT_RADIUS` of a
     /// city of ours, and our `military_power` is under `BORDER_PARITY_RATIO`
-    /// of the strongest such neighbour's, buy the best ranged (else melee)
-    /// unit the contact city nearest that neighbour can produce, with Gold
+    /// of the strongest such neighbour's, buy the strongest field defender
+    /// the contact city nearest that neighbour can purchase, with Gold
     /// above `BORDER_PARITY_RESERVE` — one purchase a turn, ahead of the
-    /// ordinary shopping. The unit is a garrison: `best_military` ranks by
-    /// movement and strength, and the ranged answer is what a walled city
-    /// turns into damage. Nothing here declares, raises the production
-    /// target, or fires at war.
+    /// ordinary shopping. Siege, recon, naval and air units are not field
+    /// defenders for this purpose. Nothing here declares, raises the
+    /// production target, or fires at war.
     /// `border-parity`'s target: in peacetime, the strongest met major with a
     /// visible city within `BORDER_PARITY_CONTACT_RADIUS` of one of ours
     /// while our military power is under `BORDER_PARITY_RATIO` of its —
@@ -18973,37 +18972,56 @@ impl AdvancedAi {
         if self.parity_upgrades_first(g, pid, rival, ours, theirs) > 0 {
             return true;
         }
-        // The best ranged unit first, then the best melee one — and the first
-        // of them the treasury can pay for. Run civvis-20260829T094737Z read
-        // 0.16 of Scotland at t100–t111 with 152–277 Gold, and the host's own
-        // purchasable list held a Spearman: asking only for the Crossbowman
-        // bought nothing for eleven turns.
+        // Rank the contact city's affordable field units, not its best
+        // producible designs. The generic ranged picker includes bombard
+        // strength: Bogotá spent 400 of 503 Gold on a Trebuchet at t129
+        // against Vietnam even though a 360-Gold Pikeman was in its menu.
+        // Use the ordinary Gold quote (native menu, refusal cooldown and
+        // simulated legality) directly; no empire-wide shop is needed.
         let bank = g.players[pid].gold;
-        let mut candidates: Vec<String> = Vec::new();
-        for want_ranged in [Some(true), Some(false)] {
-            if let Some(unit) = self.base.best_military(g, pid, contact, want_ranged) {
-                if !candidates.contains(&unit) {
-                    candidates.push(unit);
-                }
+        if bank <= BORDER_PARITY_RESERVE || !g.purchase_action_city_ids(pid).contains(&contact) {
+            return false;
+        }
+        let mut defender: Option<(Name, f64, bool)> = None;
+        for (&unit, spec) in &g.rules.units {
+            let ranged = spec.has_ranged_attack();
+            if spec.class != "military"
+                || spec.siege
+                || spec.promotion_class == "recon"
+                || matches!(spec.domain.as_deref(), Some("sea" | "air"))
+                || (!ranged && !spec.is_melee_capable())
+                || self
+                    .parity_buy_barred(g, pid, &unit, ours, theirs)
+                    .is_some()
+                || !g
+                    .unit_purchase_cost(pid, contact, &unit, "gold")
+                    .is_some_and(|cost| bank + f64::EPSILON >= BORDER_PARITY_RESERVE + cost)
+            {
+                continue;
+            }
+            let mut power = spec.strength.max(spec.ranged_strength);
+            if self.base.unique_unit_preference && self.base.unique_unit_wanted(g, pid, unit, spec)
+            {
+                power += super::UNIQUE_UNIT_POWER_CREDIT;
+            }
+            if defender.is_none_or(|(best, strength, shoots)| {
+                power
+                    .total_cmp(&strength)
+                    .then(ranged.cmp(&shoots))
+                    .then(best.cmp(&unit))
+                    .is_gt()
+            }) {
+                defender = Some((unit, power, ranged));
             }
         }
-        let Some(unit) = candidates.into_iter().find(|unit| {
-            self.parity_buy_barred(g, pid, unit, ours, theirs).is_none()
-                && g.unit_purchase_cost(pid, contact, unit, "gold")
-                    .is_some_and(|cost| bank + f64::EPSILON >= BORDER_PARITY_RESERVE + cost)
-        }) else {
+        let Some((unit, _, _)) = defender else {
             return false;
         };
-        let wanted = Name::new(&unit);
-        let action = self.legal_purchase_actions(g, pid).into_iter().find(|action| {
-            matches!(
-                action,
-                Action::Buy { city, unit, formation, currency }
-                    if *city == contact && *formation == 0 && currency == "gold" && *unit == wanted
-            )
-        });
-        let Some(action) = action else {
-            return false;
+        let action = Action::Buy {
+            city: contact,
+            unit,
+            formation: 0,
+            currency: "gold".to_string(),
         };
         if g.apply(pid, &action).is_err() {
             return false;
