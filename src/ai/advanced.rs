@@ -12794,6 +12794,7 @@ mod industrial_zone_claims_the_factory;
 /// Industrial Zone or Workshop claims its city's queue. See
 /// `advanced/industrial_zone_claims_the_producer_queue.rs`.
 mod industrial_zone_claims_the_producer_queue;
+mod native_duel_first_campus;
 /// `nearly-built-keeps-its-queue`: see `advanced/nearly_built_keeps_its_queue.rs`.
 mod nearly_built_keeps_its_queue;
 /// `science-seat-campus-before-the-settler`: see
@@ -28325,6 +28326,7 @@ impl AdvancedAi {
         // `near-done-work-finishes`: every city's head before any production
         // writer runs. Empty while the gene is off.
         let near_done_heads = self.near_done_heads(g, pid);
+        let first_campus_idle = self.native_duel_first_campus_idle(g, pid, &plan);
         // `religion-seat-guards-the-race`: Prayers heads before any writer.
         let race_guard_heads = self.race_guard_heads(g, pid);
 
@@ -28684,6 +28686,9 @@ impl AdvancedAi {
         }
         Self::culture_faith_release_the_slots(g, held_faith_slots);
         Self::surge_release_field_slot(g, held_field_slot);
+        // Exchanges only a fresh Monument after the ordinary governors.
+        // Near-finished work and every final defence writer still win.
+        self.claim_native_duel_first_campus(g, pid, &plan, &first_campus_idle);
         // `religion-seat-first-shrine`: the founder's first Shrine, after every
         // ordinary writer so none of them takes the head back, and before the
         // defence handoffs below, which may. An earlier claim here was
