@@ -3794,6 +3794,26 @@ class TheSummaryCarriesTheFirstInvasion(unittest.TestCase):
             self._board(90))
         self.assertEqual(reading, {"turn": None, "by": None, "from": 1, "through": 90})
 
+    def test_theological_duels_on_our_land_do_not_start_the_invasion_clock(self):
+        # In the T9 England match an Apostle hit our Missionary on t84
+        # before England's own Knights started fighting us on t87.
+        faith = self._attack(84, self.CHINA, (5, 5))
+        faith["attacker"]["kind"] = "UNIT_APOSTLE"
+        faith["defender"]["kind"] = "UNIT_MISSIONARY"
+        self.assertIsNone(self._read(self._board(1), faith, self._board(85))["turn"])
+        knight = self._attack(87, self.CHINA, (5, 5))
+        knight["attacker"]["kind"] = "UNIT_KNIGHT"
+        self.assertEqual(self._read(self._board(1), faith, knight, self._board(90))["turn"], 87)
+
+    def test_military_attacks_on_religious_units_and_warrior_monks_still_count(self):
+        knight = self._attack(84, self.CHINA, (5, 5))
+        knight["attacker"]["kind"] = "UNIT_KNIGHT"
+        knight["defender"]["kind"] = "UNIT_MISSIONARY"
+        self.assertEqual(self._read(self._board(1), knight, self._board(85))["turn"], 84)
+        monk = self._attack(89, self.CHINA, (5, 5), kind="district")
+        monk["attacker"]["kind"] = "UNIT_WARRIOR_MONK"
+        self.assertEqual(self._read(self._board(1), monk, self._board(90))["turn"], 89)
+
     def test_a_fight_past_our_borders_is_not_until_it_crosses_them(self):
         reading = self._read(
             self._board(1),

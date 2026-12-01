@@ -234,12 +234,7 @@ fn first_builder_reserve_2_is_a_one_shot_after_expansion() {
     assert!(gene.opt_in() && gene.screenable());
 }
 
-/// `border-parity`: a met major's city six tiles from our capital, fielding
-/// six Warriors against our none, makes the seat buy its capital a defender
-/// with Gold above the reserve; at parity, or off, or with the treasury at
-/// the reserve, it buys nothing.
-#[test]
-fn a_weak_seat_beside_a_strong_neighbour_buys_the_contact_citys_defender() {
+fn border_parity_fixture() -> (Game, u32, Pos) {
     let mut game = Game::new_full(2, 40, 24, 91_776, 250, 0, false);
     game.current = 0;
     for pid in 0..2 {
@@ -289,6 +284,16 @@ fn a_weak_seat_beside_a_strong_neighbour_buys_the_contact_citys_defender() {
         game.military_power(0) < BORDER_PARITY_RATIO * game.military_power(1),
         "fixture: the seat is below parity"
     );
+    (game, ours, home)
+}
+
+/// `border-parity`: a met major's city six tiles from our capital, fielding
+/// six Warriors against our none, makes the seat buy its capital a defender
+/// with Gold above the reserve; at parity, or off, or with the treasury at
+/// the reserve, it buys nothing.
+#[test]
+fn a_weak_seat_beside_a_strong_neighbour_buys_the_contact_citys_defender() {
+    let (mut game, _, home) = border_parity_fixture();
     let plan = StrategicPlan {
         strategy: GrandStrategy::Diplomacy,
         target_player: None,
@@ -339,6 +344,148 @@ fn a_weak_seat_beside_a_strong_neighbour_buys_the_contact_citys_defender() {
     );
     ai.disable_border_parity();
     assert!(!ai.border_parity);
+}
+
+fn border_parity_native_quotes(game: &mut Game, city: u32) {
+    let offers = [
+        ("horseman", 160.0),
+        ("crossbowman", 360.0),
+        ("pikeman", 360.0),
+        ("knight", 440.0),
+        ("musketman", 480.0),
+        ("trebuchet", 400.0),
+        ("skirmisher", 300.0),
+    ];
+    game.players[0].civ = "Gran Colombia".to_string();
+    for (unit, _) in offers {
+        let spec = &game.rules.units[unit];
+        game.players[0].techs.extend(spec.tech);
+        if let Some(resource) = spec.requires_resource {
+            game.players[0].strategic_resources.insert(resource, 40.0);
+        }
+    }
+    let menu_key = |unit: &str| {
+        Game::production_block_key(&Item::Unit {
+            unit: Name::new(unit),
+        })
+    };
+    game.replace_host_menus(
+        BTreeMap::from([(
+            city,
+            offers
+                .iter()
+                .map(|(unit, _)| (menu_key(unit), crate::game::HostMenuEntry::default()))
+                .collect(),
+        )]),
+        BTreeMap::from([(
+            city,
+            offers
+                .iter()
+                .map(|(unit, gold)| {
+                    (
+                        menu_key(unit),
+                        crate::game::HostPurchaseEntry {
+                            gold: Some(*gold),
+                            faith: None,
+                        },
+                    )
+                })
+                .collect(),
+        )]),
+        BTreeMap::new(),
+    );
+    for (unit, _) in offers {
+        let item = Item::Unit {
+            unit: Name::new(unit),
+        };
+        assert!(game.can_produce(0, city, &item), "{unit} must be unlocked");
+    }
+}
+
+#[test]
+fn border_parity_buys_an_affordable_native_field_defender_over_siege() {
+    let (mut game, city, _) = border_parity_fixture();
+    let mut ai = AdvancedAi::new();
+    ai.enable_border_parity();
+    border_parity_native_quotes(&mut game, city);
+    Arc::make_mut(&mut game.observed_city_max_wall_hp).insert(city, 100);
+    game.cities.get_mut(&city).unwrap().wall_hp = 100;
+    game.players[0].gold = 503.0;
+    game.players[0].gold_per_turn = 82.0;
+    let mut refused = game.clone();
+    let mut unbuildable = game.clone();
+    assert!(ai.border_parity_purchase(&mut game, 0));
+    let units = game.player_unit_ids(0);
+    assert_eq!(units.len(), 1);
+    assert_eq!(game.units[&units[0]].kind, "pikeman");
+    assert_eq!(game.players[0].gold, 143.0);
+
+    refused.replace_blocked_purchases(BTreeMap::from([(
+        city,
+        BTreeSet::from(["unit:pikeman".to_string()]),
+    )]));
+    refused.players[0].gold_per_turn = 0.0;
+    let mut poor = refused.clone();
+    assert!(ai.border_parity_purchase(&mut refused, 0));
+    let units = refused.player_unit_ids(0);
+    assert_eq!(units.len(), 1);
+    assert_eq!(refused.units[&units[0]].kind, "crossbowman");
+
+    unbuildable.players[0]
+        .techs
+        .remove(&crate::name!("military_tactics"));
+    unbuildable.players[0].gold_per_turn = 0.0;
+    assert!(ai.border_parity_purchase(&mut unbuildable, 0));
+    assert_eq!(
+        unbuildable.units[&unbuildable.player_unit_ids(0)[0]].kind,
+        "crossbowman"
+    );
+
+    poor.players[0].gold = 250.0;
+    assert!(!ai.border_parity_purchase(&mut poor, 0));
+    assert!(poor.player_unit_ids(0).is_empty());
+    assert_eq!(poor.players[0].gold, 250.0);
+}
+
+#[test]
+fn border_parity_saves_one_income_tick_unless_a_city_taker_is_in_reach() {
+    let (mut game, city, home) = border_parity_fixture();
+    let mut ai = AdvancedAi::new();
+    ai.enable_border_parity();
+    border_parity_native_quotes(&mut game, city);
+    Arc::make_mut(&mut game.observed_city_max_wall_hp).insert(city, 100);
+    game.cities.get_mut(&city).unwrap().wall_hp = 100;
+    game.players[0].gold = 410.0;
+    game.players[0].gold_per_turn = 82.0;
+    let mut urgent = game.clone();
+    let mut long_wait = game.clone();
+
+    assert!(AdvancedAi::border_parity_can_wait(&game, 0, city, 1));
+    assert!(ai.border_parity_purchase(&mut game, 0));
+    assert!(game.player_unit_ids(0).is_empty());
+    assert_eq!(game.players[0].gold, 410.0);
+    game.players[0].gold += game.players[0].gold_per_turn;
+    assert!(ai.border_parity_purchase(&mut game, 0));
+    assert_eq!(game.units[&game.player_unit_ids(0)[0]].kind, "pikeman");
+
+    let approach = urgent
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .find(|pos| urgent.wdist(*pos, home) == 1)
+        .expect("a tile next to the capital");
+    urgent.spawn_test_unit("warrior", 1, approach);
+    assert!(!AdvancedAi::border_parity_can_wait(&urgent, 0, city, 1));
+    assert!(ai.border_parity_purchase(&mut urgent, 0));
+    assert_eq!(urgent.units[&urgent.player_unit_ids(0)[0]].kind, "horseman");
+
+    long_wait.players[0].gold_per_turn = 49.0;
+    assert!(ai.border_parity_purchase(&mut long_wait, 0));
+    assert_eq!(
+        long_wait.units[&long_wait.player_unit_ids(0)[0]].kind,
+        "horseman"
+    );
 }
 
 /// `age-closer`: three points short of a Normal Age names the shortfall;

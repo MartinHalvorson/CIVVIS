@@ -402,8 +402,7 @@ impl AdvancedAi {
             forecast.score + (housing - 2.0) * 4.0 + growth_readiness + dependable_jobs * 0.75;
         value += self.settlement_adjacency_value_from_positions(g, pid, pos, &positions, plots);
         value += self.coastal_city_site_bonus(g, pos, &positions);
-        // `fresh-water-prices-the-site`: zero with the gene off. See
-        // `advanced/fresh_water_site.rs`.
+        // Match the shortlist's fresh-water credit beyond base housing.
         value += self.fresh_water_site_bonus(g, pid, pos);
         // `nusantara-settles-the-shore`: zero with the gene off and for any
         // other civilization. See `advanced/nusantara_settles_the_shore.rs`.

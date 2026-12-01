@@ -1,4 +1,5 @@
--- Hot seat: no queued order waits on an operation past the 30-tick grace.
+-- Hot seat and verification ladder: stale operations cannot hold the frame
+-- to the 240-tick floor.
 --
 -- confirm-deals-1210Z seat 1 turn 14 held a person behind the cover 64.4 s.
 -- Frame 0 moved a Warrior onto (7,33) and queued its FORTIFY; frame 1 sent it
@@ -11,7 +12,7 @@
 -- 240-tick floor ended it (`orders_queue waited 241`, `queue_stalled`).
 --
 -- Loads the SHIPPED `CivvisControlAgent.lua` on the `order_queue_test` host and
--- checks, with `cfg.Hotseat`:
+-- checks, in hotseat and non-hotseat CIVVIS modes:
 --   1. the incident: the Warrior's wait is released as soon as the Scout has
 --      left, its leftover operation cancelled first, and it walks; well inside
 --      the grace;
@@ -23,8 +24,9 @@
 --   4. a strike's next row (no expectation) behind an operation that never
 --      ends: the same;
 --   5. a plain column with no leftover operation: unchanged (no cancel asked);
---   6. without `cfg.Hotseat` (the ladder): every shape above as before, still
---      waiting at tick 60.
+--   6. an operation that settles within the grace still lets its follow-up
+--      run;
+--   7. without either controller flag, preserve the legacy wait.
 --
 -- Run: lua5.1 tools/civ6_control/mod/hotseat_queue_stall_test.lua
 
@@ -406,25 +408,43 @@ local function scenarios(label)
 	drain(); host.arrive(SCOUT); drain()
 	check(label .. "5. a column with no operation: released", ops(WARRIOR), "UNITOPERATION_MOVE_TO")
 	check(label .. "…with no cancel asked", commands(WARRIOR), "")
+
+	-- 6. Genuine follow-ups keep the grace when the host settles late,
+	-- even when a strike carries no plot expectation.
+	reset(); LOG = {}
+	host.units[60] = { id = 60, kind = "UNIT_ARCHER", x = 1, y = 1, moves = 2 }
+	applyOrders(player, PID, 7, { row(60, "RANGE_ATTACK", 3, 1), row(60, "MOVE_TO", 1, 2) })
+	host.units[60].activity = "operation"
+	drain(29)
+	check(label .. "6. no early attempt during the grace", ops(60), "UNITOPERATION_RANGE_ATTACK")
+	host.units[60].activity = nil
+	drain()
+	check(label .. "…the next move still goes out", ops(60),
+		"UNITOPERATION_RANGE_ATTACK,UNITOPERATION_MOVE_TO")
+	check(label .. "…no unsettled refusal", count("queue_operation_unsettled"), 0)
 end
 
 cfg.Hotseat = true
 scenarios("hotseat ")
 
--- 6. The ladder: each shape is held as it was, by nothing but the floor.
 cfg.Hotseat = nil
+cfg.CivvisDecides = true
+scenarios("ladder ")
+
+-- 7. The legacy path: each shape is held as it was, by the floor.
+cfg.CivvisDecides = nil
 incident()
 drain(); host.arrive(SCOUT); drain(59)
-check("ladder 6. the incident's Warrior is still waiting at tick 60", queue.pending[WARRIOR] ~= nil, true)
-check("ladder …with nothing asked of the host for it", ops(WARRIOR), "")
-check("ladder …and no cancel", commands(WARRIOR), "")
+check("legacy 7. the incident's Warrior is still waiting at tick 60", queue.pending[WARRIOR] ~= nil, true)
+check("legacy …with nothing asked of the host for it", ops(WARRIOR), "")
+check("legacy …and no cancel", commands(WARRIOR), "")
 reset(); LOG = {}
 host.units[50] = { id = 50, kind = "UNIT_WARRIOR", x = 1, y = 1, moves = 2, active_operation = true }
 applyOrders(player, PID, 7, { row(50, "MOVE_TO", 2, 1), row(50, "FORTIFY") })
 host.arrive(50)
 drain(60)
-check("ladder 6. an arrived walk's operation still holds its FORTIFY at tick 60", queue.pending[50] ~= nil, true)
-check("ladder …and no unsettled record", count("queue_operation_unsettled"), 0)
+check("legacy 7. an arrived walk's operation still holds its FORTIFY at tick 60", queue.pending[50] ~= nil, true)
+check("legacy …and no unsettled record", count("queue_operation_unsettled"), 0)
 
 if failures > 0 then
 	print(string.format("\n%d check(s) failed", failures))

@@ -1234,15 +1234,23 @@ def reach_marks(events_path: Path) -> dict | None:
     }
 
 
+# The base Firaxis Units.xml:754–757 gives these civilian units
+# ReligiousStrength. Warrior Monks have military Combat instead.
+THEOLOGICAL_COMBATANTS = frozenset({
+    "UNIT_APOSTLE", "UNIT_INQUISITOR", "UNIT_MISSIONARY", "UNIT_GURU",
+})
+
+
 def invasion_reading(events) -> dict | None:
     """When another civilization first invaded us (operator 2026-11-24: "a
     chart of the win odds by the turn that a civ is first invaded by another
     civ"): the first turn a major civ's unit fought us on our own ground.
     That is an attack on one of our cities or districts, or on one of our
-    units while it or its attacker stood on a tile we own. A barbarian's or a
-    city-state's attack is not another civilization's. A fight out past our
-    borders is not an invasion, and neither is a unit walking in without a
-    fight, which the log does not record.
+    units while it or its attacker stood on a tile we own. Theological
+    combat between two religious civilians does not count. A barbarian's or
+    a city-state's attack is not another civilization's. A fight out past
+    our borders is not an invasion, and neither is a unit walking in
+    without a fight, which the log does not record.
 
     `events` is a run's events in order, read once. Majors are the players
     seen in `rivals` during the run, as `conquest_marks` reads them. Who owns
@@ -1276,6 +1284,10 @@ def invasion_reading(events) -> dict | None:
         elif kind == "combat" and event.get("against_us") is True and type(turn) is int:
             attacker = event.get("attacker") if isinstance(event.get("attacker"), dict) else {}
             defender = event.get("defender") if isinstance(event.get("defender"), dict) else {}
+            if all(side.get("type") == "unit" and isinstance(side.get("kind"), str)
+                   and side["kind"] in THEOLOGICAL_COMBATANTS
+                   for side in (attacker, defender)):
+                continue
             who = attacker.get("player")
             if type(who) is not int or who == local_player or who in first or local_player is None:
                 continue
