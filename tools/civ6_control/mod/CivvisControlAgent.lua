@@ -167,6 +167,17 @@ function CivvisHarness.mine(pid)
 	return false;
 end
 -- <<< CivvisHarness
+-- The optional Quick Deals UI has no controller of its own. Use the same
+-- live-harness check the seat uses, keyed to the table rather than its pN tag.
+if cfg.Hotseat == true and #(cfg.HotseatHumanSeats or {}) > 0 and cfg.CivvisDecides == true then
+	pcall(function()
+		include("CivvisQuickDealsTerms");
+		ExposedMembers.CivvisQuickDealsLive = function(run)
+			return run == cfg.HarnessRun and CivvisHarness.live();
+		end;
+	end);
+end
+
 -- Whether `name` is a civilization's own Holy Site. Russia's Lavra is ordered
 -- under its own type (`DistrictReplaces`, Districts.xml:34), so a test for
 -- DISTRICT_HOLY_SITE alone never sees it.
@@ -14721,7 +14732,13 @@ CivvisTrade.seatBoard = function(player, pid, turn)
 							give = give, get = get, source = source, counter_of = seen.counter_of,
 							round = seen.round });
 					end
+					local quickQuote = kind == "person" and CivvisQuickDealsTerms ~= nil
+						and try(function()
+							return CivvisQuickDealsTerms.reviewed(cfg.HarnessRun or cfg.RunTag:gsub("%-p%d+$", ""),
+								other, pid, turn, deal);
+						end, false) == true;
 					board.incoming[#board.incoming + 1] = { from = other, from_kind = kind, id = id,
+						quick_deals_quote = quickQuote or nil,
 						first_seen_turn = seen.first, pending_turns = turn - seen.first,
 						gift = #give == 0, source = source, give = give, get = get,
 						counter_of = seen.counter_of, round = seen.round };

@@ -88,14 +88,26 @@ pub(super) fn answer_orders(
             counters_sent: answer::counters_sent(deal, &board.outcomes, turn),
             refused,
         };
-        let Some(answered) = answer::answer(&position, deal, partner, &works, &exchange) else {
-            notes.push(format!("own_price_deal={}:unpriced", deal.from));
-            continue;
-        };
         let net = deal
             .terms
             .deal(&works)
             .map_or(f64::NAN, |priced| position.net(&priced, partner));
+        // The person is booking the terms we published in Quick Deals. The
+        // host matched every item to the reviewed quote. Keep the posted
+        // price when the still-legal deal arrives, rather than negotiating
+        // it under the manual barter book. The engine revalidates on close.
+        let quoted = deal.from_kind == "person"
+            && board.quick_deals_quotes.get(&deal.from) == Some(&deal.id)
+            && net.is_finite();
+        let answered = if quoted {
+            Some(Answer::Accept)
+        } else {
+            answer::answer(&position, deal, partner, &works, &exchange)
+        };
+        let Some(answered) = answered else {
+            notes.push(format!("own_price_deal={}:unpriced", deal.from));
+            continue;
+        };
         let verb = match &answered {
             Answer::Accept => "ACCEPT".to_string(),
             Answer::Reject(_) => "REJECT".to_string(),
@@ -105,6 +117,7 @@ pub(super) fn answer_orders(
             },
         };
         let why = match &answered {
+            Answer::Accept if quoted => ":quick_deals_quote".to_string(),
             Answer::Reject(why) => format!(":{why}"),
             _ => String::new(),
         };
@@ -463,6 +476,35 @@ mod tests {
             notes[0].starts_with("own_price_deal=1:COUNTER:net="),
             "{notes:?}"
         );
+    }
+
+    #[test]
+    fn a_reviewed_quick_deals_offer_keeps_its_price_but_cannot_overdraw_favor() {
+        let mut state = canada_with_deals(0);
+        state.favor = Some(20.0);
+        state.deals.as_mut().unwrap()["incoming"] = serde_json::json!([
+            {"from":0,"from_kind":"person","id":5100,
+             "give":[{"type":"FAVOR","amount":20}],
+             "get":[{"type":"GOLD","amount":42,"duration":0}]}
+        ]);
+
+        let (manual, _) = answer_orders(&state, None);
+        assert_ne!(manual[0].verb.as_deref(), Some("ACCEPT"));
+
+        state.deals.as_mut().unwrap()["incoming"][0]["quick_deals_quote"] = true.into();
+        let (quoted, notes) = answer_orders(&state, None);
+        assert_eq!(quoted[0].verb.as_deref(), Some("ACCEPT"));
+        assert_eq!(quoted[0].pos, Some((5100, 0)));
+        assert!(notes[0].contains(":quick_deals_quote"));
+
+        state.favor = Some(19.0);
+        let (stale, _) = answer_orders(&state, None);
+        assert_ne!(stale[0].verb.as_deref(), Some("ACCEPT"));
+
+        state.favor = Some(20.0);
+        state.deals.as_mut().unwrap()["incoming"][0]["from_kind"] = "civvis".into();
+        let (not_person, _) = answer_orders(&state, None);
+        assert_ne!(not_person[0].verb.as_deref(), Some("ACCEPT"));
     }
 
     #[test]
