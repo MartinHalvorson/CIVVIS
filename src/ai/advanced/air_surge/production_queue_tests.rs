@@ -1,6 +1,7 @@
 use super::super::{GrandStrategy, StrategicPlan};
 use super::*;
 use crate::name;
+use std::collections::BTreeSet;
 
 fn fixture() -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
     let mut g = Game::new_full(2, 40, 24, 936000, 1000, 0, false);
@@ -81,6 +82,70 @@ fn stealth_fixture() -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
         g.map.tiles.get_mut(&pos).unwrap().district = Some(name!("aerodrome"));
     }
     (g, ai, plan, first, second)
+}
+
+fn coastal_airfield_fixture() -> (Game, u32, Pos, Pos, Pos) {
+    let (mut g, ai, _, cid, _) = fixture();
+    let target = ai.air_surge_plan.as_ref().unwrap().objective_pos;
+    let field = name!("aerodrome");
+    let mut sites = g.district_sites(cid, field);
+    sites.sort_by_key(|at| (g.wdist(*at, target), *at));
+    let (near, far) = (*sites.first().unwrap(), *sites.last().unwrap());
+    assert!(g.wdist(near, target) < g.wdist(far, target));
+    for pos in [near, far] {
+        let tile = g.map.tiles.get_mut(&pos).unwrap();
+        tile.coastal_lowland = 0;
+        tile.flooded = false;
+        tile.submerged = false;
+    }
+    std::sync::Arc::make_mut(&mut g.host_district_plots)
+        .entry(cid)
+        .or_default()
+        .insert(field, BTreeSet::from([near, far]));
+    (g, cid, target, near, far)
+}
+
+#[test]
+fn aerodrome_uses_the_native_dry_offer_when_it_does_not_lose_ground() {
+    let (mut g, cid, target, near, far) = coastal_airfield_fixture();
+    let field = name!("aerodrome");
+    let lowland = Item::District {
+        district: field,
+        pos: far,
+    };
+    g.map.tiles.get_mut(&far).unwrap().coastal_lowland = 1;
+    assert_eq!(
+        AdvancedAi::air_surge_safer_native_field(&g, 0, cid, &lowland, target),
+        Some(Item::District {
+            district: field,
+            pos: near
+        })
+    );
+    g.map.tiles.get_mut(&near).unwrap().flooded = true;
+    assert!(AdvancedAi::air_surge_safer_native_field(&g, 0, cid, &lowland, target).is_none());
+}
+
+#[test]
+fn aerodrome_relocation_preserves_reach_foundations_and_unobserved_sites() {
+    let (mut g, cid, target, near, far) = coastal_airfield_fixture();
+    let field = name!("aerodrome");
+    let item = |pos| Item::District {
+        district: field,
+        pos,
+    };
+    g.map.tiles.get_mut(&near).unwrap().coastal_lowland = 1;
+    assert!(AdvancedAi::air_surge_safer_native_field(&g, 0, cid, &item(near), target).is_none());
+    g.map.tiles.get_mut(&near).unwrap().coastal_lowland = 0;
+    g.map.tiles.get_mut(&far).unwrap().coastal_lowland = 1;
+    g.map.tiles.get_mut(&far).unwrap().district_foundation =
+        Some(crate::world::DistrictFoundation {
+            district: field,
+            cost: 60.0,
+        });
+    assert!(AdvancedAi::air_surge_safer_native_field(&g, 0, cid, &item(far), target).is_none());
+    g.map.tiles.get_mut(&far).unwrap().district_foundation = None;
+    std::sync::Arc::make_mut(&mut g.host_district_plots).clear();
+    assert!(AdvancedAi::air_surge_safer_native_field(&g, 0, cid, &item(far), target).is_none());
 }
 
 #[test]

@@ -87,6 +87,9 @@ pub struct DealOutcome {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DealBoard {
     pub incoming: Vec<IncomingDeal>,
+    /// Exact Quick Deals quote the person reviewed, as confirmed by the host
+    /// against the submitted terms. Keyed by the proposer, value = deal id.
+    pub quick_deals_quotes: BTreeMap<usize, i64>,
     pub outgoing: Vec<OutgoingDeal>,
     pub outcomes: Vec<DealOutcome>,
     /// Ids of our proposals the person refused, with the turn and (when the
@@ -183,6 +186,13 @@ impl DealBoard {
                 })
             })
             .collect();
+        let quick_deals_quotes = list_at(deals, "incoming")
+            .filter(|deal| {
+                deal.get("quick_deals_quote").and_then(Value::as_bool) == Some(true)
+                    && deal.get("from_kind").and_then(Value::as_str) == Some("person")
+            })
+            .filter_map(|deal| Some((player_at(deal, "from")?, int_at(deal, "id")?)))
+            .collect();
         let outgoing = list_at(deals, "outgoing")
             .filter_map(|deal| {
                 Some(OutgoingDeal {
@@ -218,6 +228,7 @@ impl DealBoard {
             .collect();
         Some(DealBoard {
             incoming,
+            quick_deals_quotes,
             outgoing,
             outcomes,
             refused_by_person,

@@ -393,6 +393,33 @@ def hotseat_load_order(text: str) -> str:
             + text[found.end(1):])
 
 
+QUICK_DEALS_COMPAT = "CivvisQuickDeals"
+QUICK_DEALS_TERMS = "CivvisQuickDealsTerms"
+QUICK_DEALS_MOD_ID = "5aceed03-8639-4a81-8cbf-03f54d543502"
+QUICK_DEALS_CONTEXTS = ("qd_offerautomator", "qd_popuptab_sale", "qd_popuptab_purchase")
+
+
+def hotseat_quick_deals_modinfo(text: str) -> str:
+    """One optional wrapper for the installed Quick Deals contexts."""
+    text = text.replace("\t</References>",
+                        f'\t\t<Mod id="{QUICK_DEALS_MOD_ID}" title="Quick Deals"/>\n\t</References>', 1)
+    files = "".join(f"\t\t<File>{name}.lua</File>\n"
+                    for name in (QUICK_DEALS_COMPAT, QUICK_DEALS_TERMS))
+    text = text.replace("\t</Files>", files + "\t</Files>", 1)
+    imports = ('\t\t<ImportFiles id="CivvisQuickDealsFiles">\n'
+               + files.replace("\t\t<File>", "\t\t\t<File>") + '\t\t</ImportFiles>\n')
+    replacements = "".join(
+        f'\t\t<ReplaceUIScript id="CivvisQuickDeals_{context}">\n'
+        f'\t\t\t<Properties>\n'
+        f'\t\t\t\t<LoadOrder>{HOTSEAT_LOAD_ORDER}</LoadOrder>\n'
+        f'\t\t\t\t<LuaContext>{context}</LuaContext>\n'
+        f'\t\t\t\t<LuaReplace>{QUICK_DEALS_COMPAT}.lua</LuaReplace>\n'
+        f'\t\t\t</Properties>\n'
+        f'\t\t</ReplaceUIScript>\n'
+        for context in QUICK_DEALS_CONTEXTS)
+    return text.replace("\t</InGameActions>", imports + replacements + "\t</InGameActions>", 1)
+
+
 def hotseat_modinfo(text: str, seats: list[int], cover: bool = False,
                     see_through: bool = False) -> str:
     """The modinfo for a hotseat install: seat agents, the hand-over screen,
@@ -446,8 +473,14 @@ def _write_mod(target: Path, config: dict) -> None:
     text = prelude(config)
     cover = hotseat_cover_wanted(config)
     see_through = hotseat_see_through_wanted(config)
+    quick_deals = bool(config.get("Hotseat") and config.get("HotseatHumanSeats")
+                       and config.get("HotseatSeats"))
     for src in sorted(MOD_SOURCE.iterdir()):
-        if src.stem == HOTSEAT_OBSERVER:
+        if src.stem in (QUICK_DEALS_COMPAT, QUICK_DEALS_TERMS):
+            if quick_deals:
+                source = installed_lua(src.read_text())
+                _write_script(target / src.name, (text if src.stem == QUICK_DEALS_COMPAT else "") + source)
+        elif src.stem == HOTSEAT_OBSERVER:
             # In no install but a `--see-through` game's. It reads no settings.
             if see_through:
                 shutil.copy2(src, target / src.name)
@@ -495,6 +528,8 @@ def _write_mod(target: Path, config: dict) -> None:
         modinfo = target / "CivvisControl.modinfo"
         text = hotseat_modinfo((MOD_SOURCE / "CivvisControl.modinfo").read_text(), seats,
                                cover=cover, see_through=see_through)
+        if quick_deals:
+            text = hotseat_quick_deals_modinfo(text)
         if config.get("RequireHarness"):
             text = person_facing_modinfo(text)
         modinfo.write_text(text)

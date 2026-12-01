@@ -2285,6 +2285,72 @@ impl AdvancedAi {
         here > there * AIR_SURGE_SLOW_FACTOR + AIR_SURGE_SLOW_SLACK
     }
 
+    /// Bogotá's first T9 Emperor Aerodrome went on one-metre lowland at t130,
+    /// flooded by t164 and submerged by t172. Six sites on the same native
+    /// menu were above the flood bands. Once the fast claim has chosen a
+    /// city, keep its assignment but avoid a vulnerable fresh position when
+    /// another host-offered plot is no farther from the chosen operation.
+    fn air_surge_safer_native_field(
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        item: &Item,
+        objective: Pos,
+    ) -> Option<Item> {
+        let Item::District { district, pos } = *item else {
+            return None;
+        };
+        let sites = g.host_district_plots.get(&cid)?.get(&district)?;
+        let city = &g.cities[&cid];
+        let start = g.map.get(pos)?;
+        let family = g.district_family(district);
+        if !sites.contains(&pos)
+            || (start.coastal_lowland == 0 && !start.flooded && !start.submerged)
+            || (city.buildings.contains(&crate::name!("flood_barrier"))
+                && !city
+                    .pillaged_buildings
+                    .contains(&crate::name!("flood_barrier")))
+            || city
+                .districts
+                .keys()
+                .any(|key| g.district_family(*key) == family)
+            || city.owned_tiles.iter().any(|at| {
+                g.map
+                    .get(*at)
+                    .and_then(|tile| tile.district_foundation.as_ref())
+                    .is_some_and(|f| g.district_family(f.district) == family)
+            })
+        {
+            return None;
+        }
+        let before = g.wdist(pos, objective);
+        let safe = sites
+            .iter()
+            .copied()
+            .filter(|next| {
+                g.wdist(*next, objective) <= before
+                    && g.map.get(*next).is_some_and(|tile| {
+                        tile.coastal_lowland == 0
+                            && !tile.flooded
+                            && !tile.submerged
+                            && tile.district_foundation.is_none()
+                    })
+                    && g.can_produce(
+                        pid,
+                        cid,
+                        &Item::District {
+                            district,
+                            pos: *next,
+                        },
+                    )
+            })
+            .min_by_key(|next| (g.wdist(*next, objective), g.wdist(*next, pos), *next))?;
+        Some(Item::District {
+            district,
+            pos: safe,
+        })
+    }
+
     /// `air-surge-2`, Domination lane: put the airfield (or, with one built,
     /// the next Bomber) in the fastest city that can take it, switching that
     /// city's queue when no idle city is competitive. Civilization VI banks
@@ -2342,9 +2408,18 @@ impl AdvancedAi {
                 }
             }
         }
-        let Some((_, city, item, turns)) = best else {
+        let Some((_, city, mut item, mut turns)) = best else {
             return false;
         };
+        if let Some(safer) =
+            Self::air_surge_safer_native_field(g, pid, city, &item, plan.objective_pos)
+        {
+            let safer_turns = Self::air_surge_item_turns(g, pid, city, &safer);
+            if safer_turns <= turns {
+                item = safer;
+                turns = safer_turns;
+            }
+        }
         // The fastest city that can actually take the item claims it, idle or
         // busy: the slow-city filter reads the empire's fastest rate, which
         // may belong to a city with no room for the district.
