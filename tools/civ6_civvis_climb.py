@@ -117,8 +117,10 @@ import genes  # noqa: E402
 BLOCKED_BACKOFF_S = (15.0, 30.0, 60.0, 120.0, 240.0)
 
 
-def heal_the_ladder() -> None:
-    """Record any summary the live ledger is missing, before the next attempt.
+def start_ladder_backfill(
+    logs: Path, worker: subprocess.Popen | None = None,
+) -> subprocess.Popen | None:
+    """Repair missing ledger rows without holding game startup.
 
     ★★★★★ RECORDING IS BEST-EFFORT AND NOTHING WAS COMING BACK FOR THE MISSES.
     `civ6_play.py` deliberately swallows a ladder-recording failure — a
@@ -130,17 +132,25 @@ def heal_the_ladder() -> None:
     victory (`civvis-20260816T054344Z`, turn 251, score 1022).
     `civ6_ladder.py check` had been reporting it the whole time, to nobody.
 
-    So the backfill runs here, at the top of every attempt: the one place in
-    the fleet that is guaranteed to execute between games, on the machine that
-    owns the ledger. It is idempotent and takes milliseconds, and a failure
-    must not cost an attempt — the record is worth less than the game.
+    The ledger on the verification seat reached 294 MB; reading it and the
+    published snapshot took 1.3 s before any repair. The climb does not use
+    this repair to decide what it starts. Overlap it with preflight or game
+    setup and let the usual ledger lock serialize any writes. A detached
+    worker can finish and release that lock even if the batch exits early.
     """
+    if worker is not None and worker.poll() is None:
+        return worker
+    path = logs / "ladder-backfill.log"
+    command = [sys.executable, "-u", str(HERE / "civ6_ladder.py"), "--runs",
+               str(RUN_ROOT), "sync"]
     try:
-        import civ6_ladder  # noqa: PLC0415 — optional, and only needed here
-        civ6_ladder.sync(RUN_ROOT, civ6_ladder.live_ledger_for(RUN_ROOT),
-                         quiet=True)
-    except Exception as exc:  # noqa: BLE001 — see above: never cost an attempt
-        print(f"ladder backfill skipped: {exc}", flush=True)
+        with path.open("ab") as out:
+            return subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=out,
+                                    stderr=subprocess.STDOUT, start_new_session=True,
+                                    close_fds=True)
+    except OSError as exc:
+        print(f"ladder backfill could not start ({path}): {exc}", flush=True)
+        return None
 
 
 def stamp() -> str:
@@ -3729,6 +3739,8 @@ def main() -> int:
               flush=True)
         return 3
 
+    backfill = None if args.load_save else start_ladder_backfill(logs)
+
     # ★★★★ GATE THE BATCH ON PREFLIGHT. `civ6_preflight.py` says in its own docstring
     # that "exit status is 0 only when every check passes, so this can gate a ladder"
     # -- and nothing called it. A gate nothing invokes is a gate that does not exist.
@@ -3821,9 +3833,10 @@ def main() -> int:
             play_firaxis_self_play(args, logs, self_play_request)
             continue
 
-        # Between games is the only safe moment to touch the ledger, and it is
-        # the moment this loop is standing in. See `heal_the_ladder`.
-        heal_the_ladder()
+        # The first repair already overlaps preflight. On a multi-attempt
+        # batch, give the previous attempt's summary the same recovery path.
+        if started and not args.load_save:
+            backfill = start_ladder_backfill(logs, backfill)
 
         attempt = played + 1
         started += 1
