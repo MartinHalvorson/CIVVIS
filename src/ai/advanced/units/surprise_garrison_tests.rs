@@ -77,6 +77,24 @@ fn a_stronger_peaceful_neighbour_calls_the_last_local_guard_home_before_a_camp_m
 }
 
 #[test]
+fn the_peacetime_campaign_does_not_take_the_guard_before_the_call() {
+    let (mut g, mut plan, fighter, raider, _, home, _) = board();
+    g.remove_unit(raider);
+    let target = g.found_city_for(1, (5, 12), None);
+    plan.strategy = GrandStrategy::Conquest;
+    plan.target_player = Some(1);
+    plan.target_city = Some(target);
+    let mut baseline = g.clone();
+    let mut off = controller(false);
+    assert!(off.advanced_military_step(&mut baseline, 0, fighter, &plan));
+    assert_ne!(baseline.units[&fighter].pos, home);
+
+    let mut on = controller(true);
+    assert!(on.advanced_military_step(&mut g, 0, fighter, &plan));
+    assert_eq!(g.units[&fighter].pos, home);
+}
+
+#[test]
 fn a_ready_kill_is_not_dropped_for_the_garrison_call() {
     let (mut g, plan, fighter, raider, _, city, _) = board();
     g.relocate(raider, (15, 12));
@@ -85,4 +103,40 @@ fn a_ready_kill_is_not_dropped_for_the_garrison_call() {
     assert!(ai.advanced_military_step(&mut g, 0, fighter, &plan));
     assert!(!g.units.contains_key(&raider));
     assert_ne!(g.units[&fighter].pos, city);
+}
+
+#[test]
+fn the_camp_formation_reserves_the_guard_for_the_call() {
+    let (mut g, plan, fighter, raider, _, home, camp) = board();
+    g.remove_unit(raider);
+    g.barb_camps.insert(camp, g.turn + 8);
+    g.map.tiles.get_mut(&camp).unwrap().improvement = Some(name!("barbarian_camp"));
+    let far = g.spawn_test_unit("slinger", 0, (13, 12));
+    let formation = ForceGroup {
+        id: 1,
+        domain: ForceDomain::Land,
+        units: vec![fighter, far],
+        anchor: (16, 12),
+        objective: camp,
+        focus_target: None,
+        posture: ForcePosture::Advance,
+        readiness: 1.0,
+        local_strength_ratio: 3.0,
+    };
+    let mut off = controller(false);
+    off.enable_battle_planner_2();
+    off.force_groups.push(formation.clone());
+    let mut baseline = g.clone();
+    off.plan_battle(&mut baseline, 0, &plan);
+    assert_ne!(baseline.units[&fighter].pos, home);
+
+    let mut on = controller(true);
+    on.enable_battle_planner_2();
+    on.force_groups.push(formation);
+    on.plan_battle(&mut g, 0, &plan);
+    assert_eq!(g.units[&fighter].pos, home);
+    assert!(
+        on.battle_planner_claims(fighter),
+        "later passes leave the guard at home"
+    );
 }

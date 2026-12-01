@@ -1629,6 +1629,13 @@ impl AdvancedAi {
                 self.ordering(OrderStep::Staging);
                 return acted;
             }
+            // These errands run before the Basic fallback. On the first
+            // native Macedon frame of turn 23 the camp was known but no
+            // barbarian soldier was visible, so the enemy list was empty.
+            if let Some(acted) = self.base.garrison_before_the_surprise_step(g, pid, uid) {
+                self.ordering(OrderStep::Garrison);
+                return acted;
+            }
             if let Some(acted) = self.campaign_staging_step(g, pid, uid, plan) {
                 self.ordering(OrderStep::Staging);
                 return acted;
@@ -2255,11 +2262,9 @@ impl AdvancedAi {
         if strategic_barbarian_response {
             if let Some(barb) = g.barb_pid.filter(|barb| enemies.contains(barb)) {
                 // A camp keeps the enemy list nonempty, bypassing Basic's
-                // peacetime garrison call. On T9 Deity against Macedon, the
-                // only Warrior near Maracaibo was sent toward the camp on
-                // turn 23, with three visible Macedonian Warriors beside the
-                // city and an invasion the following turn. Keep the existing
-                // garrison call ahead of this march when no other war is on.
+                // peacetime garrison call. Keep it ahead of this march
+                // when no other war is on. On the T9 Deity Macedon board
+                // this gives the Warrior a road home on turns 19 and 24.
                 // Immediate combat, escorts and siege assignments went first.
                 if barbarian_only.is_some() {
                     if let Some(acted) = self.base.garrison_before_the_surprise_step(g, pid, uid) {
