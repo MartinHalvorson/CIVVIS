@@ -65,6 +65,22 @@ fn a_lone_capital_researches_astrology_for_an_open_race() {
 }
 
 #[test]
+fn a_lone_conquest_capital_does_not_beeline_astrology_with_religious_victory_off() {
+    let (mut game, mut ai, plan) = opening();
+    ai.enable_astrology_before_the_second_city();
+    assert!(ai.astrology_before_the_second_city_due(&game, 0));
+
+    game.victory_conditions.religious = false;
+    assert!(
+        ai.prophet_race_open_for(&game, 0),
+        "a Prophet is still available"
+    );
+    assert!(!ai.astrology_before_the_second_city_due(&game, 0));
+    ai.advanced_research(&mut game, 0, &plan);
+    assert_ne!(game.players[0].research.as_deref(), Some("astrology"));
+}
+
+#[test]
 fn the_capital_waits_for_the_opening_techs() {
     let (mut game, mut ai, plan) = opening();
     ai.enable_astrology_before_the_second_city();

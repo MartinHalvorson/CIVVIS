@@ -275,6 +275,19 @@ impl AdvancedAi {
         self.enter_the_prophet_race_2 && target != Some(VictoryTarget::Science)
     }
 
+    /// A Domination or Score seat enters a secondary Prophet race to avoid
+    /// a Religious defeat. With that result disabled, leave the opening
+    /// research, district, and Revelation slots to the active objective.
+    /// This only gates new optional race commitments. A held Prophet can
+    /// still claim a site and the city's ordinary faith economy is unchanged.
+    pub(super) fn prophet_race_matches_victories(g: &Game, target: Option<VictoryTarget>) -> bool {
+        g.victory_conditions.religious
+            || !matches!(
+                target,
+                Some(VictoryTarget::Domination | VictoryTarget::Score)
+            )
+    }
+
     /// The secondary Prophet-race package has to agree on one admission gate:
     /// research, district reservation, and Prophet affinity all use this
     /// rather than reopening the race after v2 withdrew from it.
@@ -284,7 +297,8 @@ impl AdvancedAi {
         pid: usize,
         target: Option<VictoryTarget>,
     ) -> bool {
-        (self.prophet_race_enabled_for(target) || self.faith_veto_due(g, pid))
+        Self::prophet_race_matches_victories(g, target)
+            && (self.prophet_race_enabled_for(target) || self.faith_veto_due(g, pid))
             && self.prophet_race_open_for(g, pid)
             && self.religious_opening_viable(g, pid)
             && !self.skip_prophet_race_2_for(g, pid, target)
