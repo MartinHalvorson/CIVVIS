@@ -199,6 +199,8 @@ assert(#sends == 4 and sends[4][2] == 2, "40 for 20 beats 21 for 10")
 start("sell", 5)
 trade.favorMarketTick()
 local id = open.id
+now = now + 4
+assert(not trade.holdsEndTurn(turn), "the market cannot extend the normal opening timeout")
 turn = turn + 1
 CivvisOnDiplomacyStatement(0, 1, { SessionID = id, StatementType = "MAKE_DEAL" })
 trade.favorMarketTick()

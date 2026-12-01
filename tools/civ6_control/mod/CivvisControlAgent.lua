@@ -13509,7 +13509,7 @@ CivvisTrade.favorMarketStart = function(pid, turn, kind, first, others, amount, 
 			or DealItemTypes.FAVOR == nil then return nil; end -- Single-rival fallback.
 	local now = try(function() return CivvisClock.now(); end, nil);
 	if type(now) ~= "number" then return nil; end
-	if trade.favorMarket ~= nil or next(trade.sessions) ~= nil then return false; end
+	if trade.favorMarket ~= nil or next(trade.sessions) ~= nil or trade.turnHold ~= nil then return false; end
 	if next(trade.pending) ~= nil then return nil; end -- Let the targeted arm expire its own ask.
 	local targets, seen = { first }, { [first] = true };
 	for id in string.gmatch(others, "%d+") do
@@ -29005,12 +29005,15 @@ end;
 -- again next turn (see "CLOSED, NOT ASKED"), a trade ask is put late.
 CivvisTrade.OPENING_HOLD_SECONDS = 3;
 CivvisTrade.holdsEndTurn = function(turn)
-	-- A check game's stand-in, over a deal waiting for it (`standInHolds`).
+	-- Bridge the gap between probes without extending any session's existing
+	-- opening or reply timeout.
 	local market = CivvisTrade.favorMarket;
-	if market and market.turn == turn and not market.committing then
+	if market and market.turn == turn and not market.committing
+			and (market.target == nil or CivvisTrade.sessions[market.target] == nil) then
 		local now = CivvisClock.now();
 		if type(now) == "number" and now < market.until_at then return true; end
 	end
+	-- A check game's stand-in, over a deal waiting for it (`standInHolds`).
 	local standInRan, standInHeld = pcall(CivvisTrade.standInHolds, turn);
 	if standInRan and standInHeld == true then return true; end
 	-- Opening, asked and counter-wait sessions still own a live UI reply.
