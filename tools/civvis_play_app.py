@@ -1,0 +1,1287 @@
+#!/usr/bin/env python3
+"""CIVVIS for Civilization VI: the window a player opens, with one Play button.
+
+    civvis-hotseat                    (the download, double-clicked: this window)
+    civvis-hotseat app                the same, from a terminal or a checkout
+    civvis-hotseat app --smoke        draw every screen once and exit (CI)
+
+Why a window. `civvis-hotseat --manual-lobby` already plays a person's Hot Seat
+game screen-free, but it is a terminal program: a download had to be unzipped,
+cleared of quarantine, checked with `doctor`, started with a flag and left
+running in a shell. This is the same harness behind a window. Play does, in
+order, what the terminal steps did:
+
+  1. waits for Civilization VI to be closed (the game looks for mods only as it
+     starts), then starts the harness, `civvis-hotseat --manual-lobby`, as a
+     child process: it installs the control mod and waits for a game;
+  2. starts Civilization VI (macOS: the game's own binary, as the harness
+     launches it, when Steam is up; otherwise Steam is asked to);
+  3. shows the four things to do in the game's own Hot Seat menus, and then
+     whose turn it is, read from the game's own events.
+
+Nothing here touches the screen or the game's window: the harness child runs
+`--manual-lobby` (screen-free), and this process engages the same guard before
+it imports anything of `civ6_control`.
+
+What a screen says is decided by `derive`, a pure function from a `Snapshot`
+(what the machine holds: the install, the game process, the harness, the game's
+events) and a `Want` (what the player asked for), so `tools/test_civvis_play_app.py`
+holds every screen to its text without a display. The Tk layer below only draws
+a `View`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import queue
+import signal
+import subprocess
+import sys
+import threading
+import time
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE / "civ6_control"))
+
+FROZEN = bool(getattr(sys, "frozen", False))
+#: The harness flag this window runs (`civ6_hotseat.SCREEN_FREE_FLAG`; the test
+#: holds the two equal). Spelled here so the window can start without importing
+#: the harness.
+MANUAL_LOBBY = "--manual-lobby"
+#: The bundle's console program beside the window's own on Windows
+#: (`tools/package_hotseat.py`); elsewhere the window's program is the harness.
+CONSOLE_PROGRAM = "civvis-hotseat.exe"
+STEAM_URL = "steam://rungameid/289070"
+HELP_URL = "https://github.com/MartinHalvorson/CIVVIS/blob/main/docs/CIV6_HOTSEAT_RELEASE.md"
+#: macOS System Settings -> Privacy & Security -> App Management.
+APP_MANAGEMENT_URL = "x-apple.systempreferences:com.apple.preference.security?Privacy_AppBundles"
+#: Extra harness options, for the project's own check games (a stand-in for the
+#: person: `--auto-human gated --turns 8`). Split as a shell would.
+EXTRA_FLAGS_ENV = "CIVVIS_PLAY_EXTRA_FLAGS"
+#: A file the window appends each screen it shows to (time, phase, title), so
+#: a check game can say what a person would have seen while Civ VI covered it.
+TRACE_ENV = "CIVVIS_PLAY_TRACE"
+#: How often the machine is read while the window is open.
+POLL_S = 1.0
+#: A launch this old with no game process: say how to start the game by hand.
+LAUNCH_LATE_S = 45.0
+#: A game process this old that has not finished loading: say what macOS may be
+#: showing (`civ6_control.launcher.gatekeeper_refusal`).
+LOAD_LATE_S = 240.0
+
+
+# ------------------------------------------------------------------ options
+
+#: (key, what the player reads, the harness's `--agents`). Each agent must be
+#: one of `civ6_hotseat.AGENT_LANES`; the list is in seat order for all five
+#: seats the install can play (`civ6_hotseat.MANUAL_SEATS`).
+OPPONENTS = (
+    ("jack", "The all-rounder in every seat", None),
+    ("mix", "A mix of specialists (religion, culture, science, conquest)",
+     "jack,holy,tourist,moonshot,siege"),
+)
+#: (key, what the player reads). `map` is the harness's `--see-through`.
+WAITS = (
+    ("cover", "Hide the screen"),
+    ("map", "Keep my own map on screen"),
+)
+#: (key, what the player reads): the harness's `--cover-sound` (`COVER_SOUNDS`).
+SOUNDS = (
+    ("music", "Music only"),
+    ("silent", "Silence"),
+    ("all", "Every sound"),
+)
+
+
+@dataclass
+class Options:
+    """What the player chose, as the harness is told it."""
+
+    opponents: str = OPPONENTS[0][0]
+    wait: str = WAITS[0][0]
+    sound: str = SOUNDS[0][0]
+    fast: bool = True
+
+    def flags(self) -> list[str]:
+        """The harness options after `--manual-lobby`."""
+        flags: list[str] = []
+        agents = {key: named for key, _label, named in OPPONENTS}.get(self.opponents)
+        if agents:
+            flags += ["--agents", agents]
+        if self.wait == "map":
+            flags.append("--see-through")
+        if self.sound in {key for key, _label in SOUNDS} and self.sound != SOUNDS[0][0]:
+            flags += ["--cover-sound", self.sound]
+        if self.fast:
+            flags += ["--fast-turns", "--fast-animations"]
+        return flags
+
+    @classmethod
+    def load(cls, path: Path) -> "Options":
+        """The last choices, or the defaults: an unreadable or outdated file is
+        the defaults, never an error at the first screen."""
+        try:
+            saved = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return cls()
+        if not isinstance(saved, dict):
+            return cls()
+        options = cls()
+        allowed = {"opponents": {key for key, *_ in OPPONENTS},
+                   "wait": {key for key, _ in WAITS}, "sound": {key for key, _ in SOUNDS}}
+        for name, keys in allowed.items():
+            if saved.get(name) in keys:
+                setattr(options, name, saved[name])
+        if isinstance(saved.get("fast"), bool):
+            options.fast = saved["fast"]
+        return options
+
+    def save(self, path: Path) -> None:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(asdict(self), indent=2) + "\n", encoding="utf-8")
+        except OSError:
+            pass  # the choices are a convenience; the game does not wait on them
+
+
+# ------------------------------------------------------- what the machine holds
+
+@dataclass
+class Snapshot:
+    """One reading of the machine. Everything `derive` may look at."""
+
+    #: The game's install folder, or None with `install_error` saying why.
+    install: str | None = None
+    install_error: str | None = None
+    #: Whether the Steam client runs (macOS; None where it is not asked).
+    steam: bool | None = None
+    civ_running: bool = False
+    #: The game finished loading its content since it started (Modding.log).
+    menu_ready: bool = False
+    #: The control mod is in the game's folder.
+    mod_installed: bool = False
+    #: This window's harness child: running, and its exit code once it ended.
+    child_running: bool = False
+    child_exit: int | None = None
+    #: The harness wrote its install (`config.json` in the run folder).
+    harness_installed: bool = False
+    #: A harness this window did not start is playing (`current.json`).
+    other_harness: str | None = None
+    #: The game the person set up, as the game reported it (`hotseat_lobby`).
+    lobby: dict | None = None
+    civvis: list[int] = field(default_factory=list)
+    problems: list[str] = field(default_factory=list)
+    #: The newest `hotseat_turn` begin: {"turn", "player", "human"}.
+    turn: dict | None = None
+    #: What the harness said of a game Civ VI set up that CIVVIS cannot play
+    #: (`game_verdict`): "not_hotseat", "not_loaded" or None.
+    verdict: str | None = None
+    #: The last lines of the harness's own log, for Details.
+    log_tail: list[str] = field(default_factory=list)
+    #: The harness's last record of how it ended (`summary.json` `reason`).
+    ended_reason: str | None = None
+
+
+@dataclass
+class Want:
+    """What the player asked for and what this window has done about it."""
+
+    playing: bool = False
+    #: The harness child was started for this Play.
+    started: bool = False
+    #: When this window started the game, and how ("direct", "steam", None).
+    launched_at: float | None = None
+    launched_how: str | None = None
+    #: Stop was pressed and the harness has not ended yet.
+    stopping: bool = False
+    #: A finished Play: how it ended, in the harness's words, or a failure.
+    ended: str | None = None
+    failure: str | None = None
+    now: float = 0.0
+
+
+@dataclass(frozen=True)
+class View:
+    """One screen: what it is called, what it says and what can be pressed."""
+
+    phase: str
+    title: str
+    body: str
+    steps: tuple[str, ...] = ()
+    #: (label, action) pairs; actions are the `App.act` names.
+    primary: tuple[str, str] | None = None
+    secondary: tuple[str, str] | None = None
+    #: Something is under way with nothing for the player to do: a moving bar.
+    busy: bool = False
+    #: "plain", "good" (the player's move) or "warn".
+    tone: str = "plain"
+    #: The options are shown and can be changed.
+    options: bool = False
+
+
+LOBBY_STEPS = (
+    "In the main menu choose Multiplayer, then Hot Seat.",
+    "Pick the map, speed and anything else you like, then Confirm Settings.",
+    "The first row is you. Add a player for each opponent CIVVIS should play and "
+    "set it to Human (up to five). Rows left as AI are Civ VI's own AI.",
+    "Press Start Game.",
+)
+
+
+def game_verdict(line: str) -> str | None:
+    """Whether a line of the harness's log says Civ VI set up a game CIVVIS
+    cannot play (`civ6_hotseat.modding_verdict`; the test holds this to its
+    text): "not_hotseat", "not_loaded", or None."""
+    if "CIVVIS plays only Hot Seat games" in line:
+        return "not_hotseat"
+    if "without the CIVVIS mod" in line:
+        return "not_loaded"
+    return None
+
+
+def failure_kind(text: str) -> str:
+    """What a failed start was, from the harness's output: "permission",
+    "busy" (another run holds the game), "broken" (the download lacks its
+    decider) or "other"."""
+    lowered = text.lower()
+    if ("operation not permitted" in lowered or "permission denied" in lowered
+            or "permissionerror" in lowered or "access is denied" in lowered):
+        return "permission"
+    if "another run holds civ vi" in lowered:
+        return "busy"
+    if "no civvis_orders binary" in lowered:
+        return "broken"
+    return "other"
+
+
+def last_line(text: str) -> str:
+    """The last thing a failed harness said, without its log stamp."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    return lines[-1] if lines else "it ended without saying why"
+
+
+def ended_text(reason: str | None, mod_installed: bool, civ_running: bool) -> str:
+    """How a Play ended, for a person, from the harness's `reason`."""
+    reason = reason or ""
+    if reason.startswith("Civ VI closed"):
+        said = "Civilization VI was closed, so CIVVIS stopped with it."
+    elif reason.startswith("another game"):
+        said = ("Civilization VI started a different game, so CIVVIS stopped: its orders "
+                "belonged to the first one. Press Play to have it join a new game.")
+    elif reason.startswith("stopped"):
+        said = "Every seat in your game is a person's again."
+    elif reason.startswith("game over") or reason.startswith("finished"):
+        said = "That game is over."
+    else:
+        said = "Press Play again whenever you like."
+    if mod_installed and civ_running:
+        said += (" Its mod stays inside Civilization VI until you quit the game, and does "
+                 "nothing by itself.")
+    return said
+
+
+def seat_count(snapshot: Snapshot) -> str:
+    count = len(snapshot.civvis)
+    return f"{count} opponent{'' if count == 1 else 's'}"
+
+
+def derive(snapshot: Snapshot, want: Want) -> View:
+    """The screen for this reading of the machine. Pure: no clock, no files."""
+    stop = ("Stop CIVVIS", "stop")
+    if snapshot.install is None:
+        return View("missing", "Civilization VI was not found",
+                    "CIVVIS plays inside Sid Meier's Civilization VI from Steam, with the "
+                    "Gathering Storm expansion. Install it from Steam, start it once, and "
+                    "then look again.", primary=("Look again", "refresh"), tone="warn")
+    if want.failure is not None:
+        kind = failure_kind(want.failure)
+        if kind == "permission" and sys.platform == "darwin":
+            return View("permission", "macOS needs your permission",
+                        "CIVVIS adds its mod inside the Civilization VI app, and macOS asks "
+                        "before one app changes another. Open System Settings, go to "
+                        "Privacy & Security, then App Management, switch CIVVIS on, and "
+                        "try again.", primary=("Try again", "play"),
+                        secondary=("Open System Settings", "settings"), tone="warn")
+        if kind == "permission":
+            return View("permission", "CIVVIS could not write into the game's folder",
+                        "Its mod goes into the Civilization VI folder inside your Steam "
+                        "library, and Windows refused the write. Close this window, "
+                        "right-click CIVVIS, choose Run as administrator, and press Play "
+                        "again.", primary=("Try again", "play"), tone="warn")
+        if kind == "busy":
+            return View("busy", "CIVVIS is already running",
+                        "Another CIVVIS is holding Civilization VI on this computer. Close "
+                        "it, then try again.", primary=("Try again", "play"), tone="warn")
+        if kind == "broken":
+            return View("broken", "This download is incomplete",
+                        "The program that decides CIVVIS's moves is missing from this "
+                        "copy. Download CIVVIS again and open the new copy.",
+                        secondary=("Help", "help"), tone="warn")
+        return View("failed", "CIVVIS could not start",
+                    last_line(want.failure), primary=("Try again", "play"),
+                    secondary=("Show details", "details"), tone="warn")
+    if not want.playing:
+        if snapshot.other_harness:
+            return View("other", "CIVVIS is already playing",
+                        f"A game is being played from another window ({snapshot.other_harness}). "
+                        "This one stays out of its way. If that window is gone, stop its "
+                        "CIVVIS here: Civilization VI and the game stay as they are.",
+                        primary=("Look again", "refresh"),
+                        secondary=("Stop that CIVVIS", "stop_other"))
+        if want.ended is not None:
+            return View("stopped", "CIVVIS has stopped",
+                        ended_text(want.ended, snapshot.mod_installed, snapshot.civ_running),
+                        primary=("Play again", "play"), options=True)
+        return View("ready", "Play Civilization VI against CIVVIS",
+                    "Press Play. CIVVIS adds itself to Civilization VI, starts the game, "
+                    "and plays every opponent you seat it in. Your own turns play like "
+                    "single player.", primary=("Play", "play"), options=True)
+    # The player pressed Play.
+    if want.stopping:
+        return View("stopping", "Stopping CIVVIS",
+                    "Civilization VI and your game stay as they are.", busy=True)
+    if not want.started:
+        if snapshot.civ_running:
+            return View("quit_civ", "Quit Civilization VI first",
+                        "The game only looks for add-ons while it starts. Quit it from its "
+                        "own menu (Exit to Desktop) and this carries on by itself.",
+                        secondary=("Cancel", "cancel"), busy=True)
+        return View("installing", "Adding CIVVIS to Civilization VI",
+                    "One moment.", busy=True)
+    if not snapshot.harness_installed:
+        return View("installing", "Adding CIVVIS to Civilization VI",
+                    "One moment. macOS may ask whether CIVVIS may change other apps: "
+                    "allow it." if sys.platform == "darwin" else "One moment.",
+                    secondary=stop, busy=True)
+    if snapshot.lobby is None:
+        since = None if want.launched_at is None else want.now - want.launched_at
+        if not snapshot.civ_running:
+            if since is not None and since < LAUNCH_LATE_S:
+                return View("launching", "Starting Civilization VI",
+                            "This takes a minute or two. If a launcher window appears, "
+                            "press PLAY in it.", secondary=stop, busy=True)
+            return View("closed", "Start Civilization VI",
+                        "CIVVIS is ready and waiting for the game. Start Civilization VI "
+                        "here, or from Steam as you always do.",
+                        primary=("Start Civilization VI", "launch"), secondary=stop)
+        if not snapshot.menu_ready:
+            late = since is not None and since > LOAD_LATE_S and sys.platform == "darwin"
+            return View("loading", "Civilization VI is loading",
+                        ("Still loading. If macOS is showing a message that Civilization VI "
+                         "is damaged or cannot be opened, press Cancel there, open System "
+                         "Settings, Privacy & Security, and choose Open Anyway."
+                         if late else "This takes a minute or two."),
+                        secondary=stop, busy=True, tone="warn" if late else "plain")
+        if snapshot.verdict == "not_loaded":
+            return View("restart_civ", "Quit Civilization VI and start it again",
+                        "That game started without CIVVIS, because Civilization VI was "
+                        "already open when CIVVIS was added. Quit the game completely "
+                        "(Exit to Desktop), then start it again from here.",
+                        secondary=stop, tone="warn")
+        if snapshot.verdict == "not_hotseat":
+            return View("wrong_mode", "That was not a Hot Seat game",
+                        "CIVVIS plays only Hot Seat games. Go back to the main menu, then:",
+                        steps=LOBBY_STEPS, secondary=stop, tone="warn")
+        return View("lobby", "Set up your game", "In Civilization VI:", steps=LOBBY_STEPS,
+                    secondary=stop)
+    if not snapshot.civvis:
+        return View("problem", "CIVVIS has no seat in this game",
+                    " ".join(snapshot.problems) or
+                    "Only your row is Human. Quit to the main menu and set the Hot Seat "
+                    "game up again with at least one more player set to Human.",
+                    secondary=stop, tone="warn")
+    notes = (" " + " ".join(snapshot.problems)) if snapshot.problems else ""
+    turn = snapshot.turn
+    if turn is None:
+        return View("starting", "The game is starting",
+                    f"CIVVIS plays {seat_count(snapshot)}.{notes}", secondary=stop, busy=True)
+    number = turn.get("turn")
+    if turn.get("human"):
+        return View("your_turn", "Your turn",
+                    f"Turn {number}. CIVVIS plays {seat_count(snapshot)} and waits for you "
+                    f"to end your turn.{notes}", secondary=stop, tone="good")
+    seat = turn.get("player")
+    place = (f", opponent {snapshot.civvis.index(seat) + 1} of {len(snapshot.civvis)}"
+             if seat in snapshot.civvis and len(snapshot.civvis) > 1 else "")
+    return View("civvis_turn", "CIVVIS is playing",
+                f"Turn {number}{place}. Your turn comes back by itself.{notes}",
+                secondary=stop, busy=True)
+
+
+# --------------------------------------------------------- reading the machine
+
+def backend():
+    """The harness's own modules, screen-free: (civ6_env, civ6_hotseat,
+    launcher, install). Imported on first use, off the window's thread: the
+    harness imports the whole live-play toolchain."""
+    os.environ["CIVVIS_SCREEN_FREE"] = "1"
+    import civ6_env as env  # noqa: PLC0415
+    import civ6_hotseat as hotseat  # noqa: PLC0415
+    from civ6_control import install as modinstall  # noqa: PLC0415
+    from civ6_control import launcher  # noqa: PLC0415
+    return env, hotseat, launcher, modinstall
+
+
+def harness_program(frozen: bool | None = None, windows: bool | None = None,
+                    program: str | None = None) -> list[str]:
+    """The harness as a child process is started. Frozen on Windows it is the
+    console program beside the window's own (a windowed program has no
+    standard output for the harness and its workers to write to)."""
+    frozen = FROZEN if frozen is None else frozen
+    windows = os.name == "nt" if windows is None else windows
+    program = program or sys.executable
+    if not frozen:
+        return [program, str(HERE / "civvis_hotseat_app.py")]
+    console = os.path.join(os.path.dirname(program), CONSOLE_PROGRAM)
+    return [console if windows and os.path.isfile(console) else program]
+
+
+def harness_command(options: Options, tag: str) -> list[str]:
+    return [*harness_program(), MANUAL_LOBBY, "--tag", tag, "--no-notify", *options.flags()]
+
+
+def new_tag() -> str:
+    return "hotseat-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def menu_ready(log: Path, markers: tuple[str, ...], since: float | None) -> bool:
+    """Whether the running game finished loading: its Modding.log, written
+    since `since` (when this window started the game; None: whenever), holds
+    the line the front end writes once its content is configured."""
+    try:
+        if since is not None and log.stat().st_mtime < since - 5:
+            return False
+        text = log.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return any(marker in text for marker in markers)
+
+
+class Reader:
+    """Reads the machine into `Snapshot`s. One instance per window; `run_dir`,
+    `child` and `launched_wall` are set by the window as it starts things."""
+
+    def __init__(self) -> None:
+        self.run_dir: Path | None = None
+        self.child: subprocess.Popen | None = None
+        self.launched_wall: float | None = None
+        #: Asked instead of the process table when set (`selfcheck`, which must
+        #: pass on a machine where somebody's game is running).
+        self.game_running = None
+        self._journal = None
+        self._journal_dir: Path | None = None
+        self._lobby: dict | None = None
+        self._turn: dict | None = None
+        self._log_at = 0
+        self._verdict: str | None = None
+
+    def read(self) -> Snapshot:
+        env, hotseat, launcher, modinstall = backend()
+        snapshot = Snapshot()
+        try:
+            snapshot.install = str(env.install_dir())
+        except SystemExit as missing:
+            snapshot.install_error = str(missing)
+            return snapshot
+        snapshot.civ_running = bool(self.game_running() if self.game_running
+                                    else env.game_pids())
+        if sys.platform == "darwin":
+            snapshot.steam = launcher.steam_running()
+        try:
+            snapshot.mod_installed = modinstall.install_dir().is_dir()
+        except SystemExit:
+            snapshot.mod_installed = False
+        if snapshot.civ_running:
+            snapshot.menu_ready = menu_ready(env.logs_dir() / "Modding.log",
+                                             launcher.MAIN_MENU_READY_MARKERS,
+                                             self.launched_wall)
+        child = self.child
+        if child is not None:
+            snapshot.child_exit = child.poll()
+            snapshot.child_running = snapshot.child_exit is None
+        else:
+            current = hotseat.read_current()
+            if current and hotseat.harness_alive(current.get("pid", -1)):
+                snapshot.other_harness = str(current.get("tag"))
+        run_dir = self.run_dir
+        if run_dir is None:
+            return snapshot
+        snapshot.harness_installed = (run_dir / "config.json").is_file()
+        if self._journal_dir != run_dir:
+            self._journal = hotseat.Journal(run_dir / "events.jsonl")
+            self._journal_dir, self._lobby, self._turn = run_dir, None, None
+            self._log_at, self._verdict = 0, None
+        for event in self._journal.read():
+            kind = event.get("kind")
+            if kind == "hotseat_lobby":
+                self._lobby, self._turn = event, None
+            elif kind == "hotseat_turn" and event.get("phase") == "begin":
+                self._turn = {"turn": event.get("turn"), "player": event.get("player"),
+                              "human": bool(event.get("human"))}
+        snapshot.lobby, snapshot.turn = self._lobby, self._turn
+        if snapshot.lobby is not None:
+            snapshot.civvis, snapshot.problems = hotseat.lobby_seats(snapshot.lobby)
+        snapshot.log_tail = tail(run_dir / "hotseat.log")
+        for line in self.new_log_lines(run_dir / "hotseat.log"):
+            self._verdict = game_verdict(line) or self._verdict
+        if not snapshot.civ_running or snapshot.lobby is not None:
+            self._verdict = None  # that game is gone, or a game CIVVIS plays began
+        snapshot.verdict = self._verdict
+        if not snapshot.child_running:
+            try:
+                summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
+                snapshot.ended_reason = summary.get("reason")
+            except (OSError, ValueError):
+                pass
+        return snapshot
+
+    def new_log_lines(self, path: Path) -> list[str]:
+        """The complete lines the harness's log gained since the last reading."""
+        try:
+            with path.open("rb") as handle:
+                handle.seek(self._log_at)
+                chunk = handle.read()
+        except OSError:
+            return []
+        end = chunk.rfind(b"\n")
+        if end < 0:
+            return []
+        self._log_at += end + 1
+        return chunk[:end].decode("utf-8", errors="replace").splitlines()
+
+
+def tail(path: Path, lines: int = 14, limit: int = 16384) -> list[str]:
+    try:
+        with path.open("rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            size = handle.tell()
+            handle.seek(max(0, size - limit))
+            text = handle.read().decode("utf-8", errors="replace")
+    except OSError:
+        return []
+    return text.splitlines()[-lines:]
+
+
+# ------------------------------------------------------ doing what was asked
+
+def start_harness(options: Options, runs: Path,
+                  extra_flags: list[str] | None = None) -> tuple[subprocess.Popen, Path, Path]:
+    """Start `--manual-lobby` for a new run: the child, its run folder and the
+    file its own output goes to (what it says before its log exists)."""
+    tag = new_tag()
+    run_dir = runs / tag
+    run_dir.mkdir(parents=True, exist_ok=True)
+    output = run_dir / "player-app.out"
+    clean = {key: value for key, value in os.environ.items() if key != "CIVVIS_SCREEN_FREE"}
+    extra = {}
+    if os.name == "nt":
+        # A console child without a console window; its workers inherit it.
+        extra["creationflags"] = subprocess.CREATE_NO_WINDOW
+    with output.open("w", encoding="utf-8") as stream:
+        child = subprocess.Popen([*harness_command(options, tag), *(extra_flags or [])],
+                                 stdout=stream,
+                                 stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                 env=clean, cwd=str(runs), **extra)
+    return child, run_dir, output
+
+
+def stop_harness(child: subprocess.Popen, run_dir: Path) -> None:
+    """Ask the harness to stop as `civvis-hotseat --stop` does: the request on
+    disk (Windows polls for it), and the signal where there is one. Civ VI and
+    the game stay up."""
+    if child.poll() is not None:
+        return
+    try:
+        (run_dir / "stop.json").write_text(json.dumps({
+            "quit_game": False, "resign": False,
+            "utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}))
+    except OSError:
+        pass
+    if os.name != "nt":
+        try:
+            child.send_signal(signal.SIGTERM)
+        except OSError:
+            pass
+
+
+def start_game(run_dir: Path | None = None) -> str:
+    """Start Civilization VI; how it was done: "direct" (macOS, the game's own
+    binary, as `civ6_hotseat.py` launches it: no LaunchPad to click through)
+    or "steam" (Steam is asked to, as a person does)."""
+    _env, _hotseat, launcher, _modinstall = backend()
+    if sys.platform == "darwin" and os.environ.get("CIVVIS_PLAY_LAUNCH") != "steam":
+        try:
+            if launcher.steam_running() and launcher.game_binary().is_file():
+                launcher.launch(stdout=(run_dir / "civ-stdout.log") if run_dir else None)
+                return "direct"
+        except (OSError, SystemExit):
+            pass
+    open_url(STEAM_URL)
+    return "steam"
+
+
+def open_url(url: str) -> None:
+    try:
+        if sys.platform == "darwin":
+            subprocess.Popen(["open", url])
+        elif os.name == "nt":
+            os.startfile(url)  # noqa: S606 - a fixed URL or a folder of ours
+        else:
+            subprocess.Popen(["xdg-open", url])
+    except OSError:
+        pass
+
+
+def stop_other() -> str:
+    """Stop a harness this window did not start, as `civvis-hotseat --stop`
+    does (it is that command); what it said last, for a person."""
+    try:
+        done = subprocess.run([*harness_program(), "--stop"], capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=240,
+                              stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError) as error:
+        return f"Could not stop it: {error}"
+    return last_line(done.stdout + done.stderr)
+
+
+def remove_mod() -> str:
+    """Take the control mod out of the game; what happened, for a person."""
+    env, hotseat, _launcher, modinstall = backend()
+    if env.game_pids():
+        return "Quit Civilization VI first: the game is using the mod."
+    current = hotseat.read_current()
+    if current and hotseat.harness_alive(current.get("pid", -1)):
+        return "Stop CIVVIS first."
+    try:
+        return ("CIVVIS is removed from Civilization VI." if modinstall.uninstall()
+                else "CIVVIS is not in Civilization VI: there is nothing to remove.")
+    except SystemExit as missing:
+        return str(missing)
+    except OSError as error:
+        return f"Could not remove it: {error}"
+
+
+class Session:
+    """One window's Play, without the window: what was asked (`Want`), the
+    machine as last read (`Snapshot`), and the steps that carry a Play forward.
+    `civvis-hotseat selfcheck` drives one with no display and no game."""
+
+    def __init__(self, runs: Path, options: Options | None = None, *,
+                 start_game=start_game, extra_flags: list[str] | None = None) -> None:
+        self.runs = runs
+        self.options = options or Options()
+        self.start_game = start_game
+        #: Harness options beyond the player's (`--orders-bin` from a checkout).
+        self.extra_flags = list(extra_flags or [])
+        self.want = Want()
+        self.reader = Reader()
+        self.snapshot = Snapshot()
+        #: What the harness child printed (before its own log exists).
+        self.output: Path | None = None
+        #: The harness installed the mod during this window's life.
+        self.installed_here = False
+
+    def view(self) -> View:
+        self.want.now = time.monotonic()
+        return derive(self.snapshot, self.want)
+
+    def take(self, snapshot: Snapshot) -> None:
+        """A new reading of the machine: keep it and carry the Play forward."""
+        self.snapshot = snapshot
+        want = self.want
+        if not want.playing:
+            return
+        if not want.started:
+            if want.stopping or snapshot.install is None or snapshot.civ_running:
+                return
+            try:
+                child, run_dir, self.output = start_harness(self.options, self.runs,
+                                                            self.extra_flags)
+            except OSError as error:
+                self.want = Want(failure=f"could not start CIVVIS: {error}")
+                return
+            self.reader.child, self.reader.run_dir = child, run_dir
+            want.started = True
+            return
+        if self.reader.child is None or (snapshot.child_exit is None
+                                         and not snapshot.child_running):
+            return  # a reading taken before this Play's child was started
+        if snapshot.child_exit is not None:
+            self.finished(snapshot)
+            return
+        if snapshot.harness_installed and not want.stopping:
+            self.installed_here = True
+            if want.launched_at is None and not snapshot.civ_running:
+                self.launch()
+
+    def launch(self) -> None:
+        """Start Civilization VI, off the caller's thread."""
+        want = self.want
+        want.launched_at = time.monotonic()
+        self.reader.launched_wall = time.time()
+        run_dir = self.reader.run_dir
+
+        def work() -> None:
+            want.launched_how = self.start_game(run_dir)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def finished(self, snapshot: Snapshot) -> None:
+        """The harness child ended: by request, with the game, or in failure."""
+        failed = snapshot.child_exit != 0 or not snapshot.harness_installed
+        if self.want.stopping:
+            self.want = Want(ended="stopped")
+        elif failed:
+            said = "\n".join(self.own_output() + snapshot.log_tail)
+            self.want = Want(failure=said or "it ended without saying why")
+        else:
+            self.want = Want(ended=snapshot.ended_reason or "stopped")
+        self.reader.child = None
+
+    def own_output(self) -> list[str]:
+        return tail(self.output) if self.output else []
+
+    def play(self) -> None:
+        self.want = Want(playing=True, now=time.monotonic())
+        self.reader.child, self.reader.run_dir, self.reader.launched_wall = None, None, None
+
+    def cancel(self) -> None:
+        self.want = Want()
+
+    def stop(self) -> None:
+        """Stop CIVVIS; Civilization VI and the game stay as they are."""
+        child, run_dir = self.reader.child, self.reader.run_dir
+        if child is None or run_dir is None:
+            self.want = Want()
+            return
+        self.want.stopping = True
+        stop_harness(child, run_dir)
+
+    def running(self) -> bool:
+        child = self.reader.child
+        return child is not None and child.poll() is None
+
+
+# ----------------------------------------------------------------- the window
+
+INK, PANEL, LINE = "#07110f", "#0d1817", "#29413b"
+GOLD, GOLD_HI, GOLD_INK = "#d7b66a", "#f6e4ac", "#15221c"
+TEXT, MUTED, GOOD, WARN = "#e6efe9", "#8fa69d", "#8fd6a4", "#f0b072"
+WIDTH, HEIGHT = 520, 700
+
+
+class App:
+    """The Tk window: draws `derive`'s View and carries out its actions."""
+
+    def __init__(self, root, runs: Path, smoke: bool = False) -> None:
+        import tkinter as tk  # noqa: PLC0415
+        from tkinter import font as tkfont  # noqa: PLC0415
+
+        self.tk, self.root, self.runs, self.smoke = tk, root, runs, smoke
+        self.options_path = runs / "player-app.json"
+        self.session = Session(runs, Options.load(self.options_path),
+                               extra_flags=extra_flags())
+        self.options = self.session.options
+        self.view: View | None = None
+        self.details_open = False
+        self.note = ""
+        self.results: queue.Queue = queue.Queue()
+        self.closing = False
+        self.bar_at = 0.0
+        #: What is drawn around the card (the checks, the note, Details).
+        self.around: tuple | None = None
+
+        family = tkfont.nametofont("TkDefaultFont").actual()["family"]
+        base = 13 if sys.platform == "darwin" else 10
+        self.fonts = {
+            "mark": tkfont.Font(family="Georgia", size=base + 13, weight="bold"),
+            "sub": tkfont.Font(family=family, size=base),
+            "title": tkfont.Font(family=family, size=base + 7, weight="bold"),
+            "body": tkfont.Font(family=family, size=base + 1),
+            "small": tkfont.Font(family=family, size=base - 1),
+            "button": tkfont.Font(family=family, size=base + 3, weight="bold"),
+            "mono": tkfont.Font(family="Menlo" if sys.platform == "darwin" else "Consolas",
+                                size=base - 2),
+        }
+        root.title("CIVVIS for Civilization VI")
+        root.configure(bg=INK)
+        root.geometry(f"{WIDTH}x{HEIGHT}")
+        root.minsize(WIDTH, 560)
+        root.protocol("WM_DELETE_WINDOW", self.close)
+        self.build()
+        self.draw(self.session.view())
+        if not smoke:
+            threading.Thread(target=self.poll_machine, daemon=True).start()
+            root.after(100, self.tick)
+
+    # ---- layout
+
+    def build(self) -> None:
+        tk, root = self.tk, self.root
+        pad = 24
+        head = tk.Frame(root, bg=INK)
+        head.pack(fill="x", padx=pad, pady=(22, 6))
+        logo = tk.Canvas(head, width=44, height=44, bg=INK, highlightthickness=0)
+        logo.create_oval(3, 3, 41, 41, fill=GOLD, outline=GOLD_HI, width=2)
+        logo.create_text(22, 23, text="V", fill=GOLD_INK, font=("Georgia", 20, "bold"))
+        logo.pack(side="left")
+        words = tk.Frame(head, bg=INK)
+        words.pack(side="left", padx=12)
+        tk.Label(words, text="CIVVIS", bg=INK, fg=GOLD, font=self.fonts["mark"],
+                 anchor="w").pack(anchor="w")
+        tk.Label(words, text="for Civilization VI", bg=INK, fg=MUTED,
+                 font=self.fonts["sub"], anchor="w").pack(anchor="w")
+
+        self.checks = tk.Label(root, bg=INK, fg=MUTED, font=self.fonts["small"],
+                               anchor="w", justify="left")
+        self.checks.pack(fill="x", padx=pad, pady=(2, 10))
+
+        card = tk.Frame(root, bg=PANEL, highlightbackground=LINE, highlightthickness=1)
+        card.pack(fill="x", padx=pad)
+        inner = tk.Frame(card, bg=PANEL)
+        inner.pack(fill="x", padx=20, pady=18)
+        wrap = WIDTH - 2 * pad - 42
+        self.title = tk.Label(inner, bg=PANEL, fg=TEXT, font=self.fonts["title"],
+                              anchor="w", justify="left", wraplength=wrap)
+        self.title.pack(fill="x")
+        self.body = tk.Label(inner, bg=PANEL, fg=TEXT, font=self.fonts["body"],
+                             anchor="w", justify="left", wraplength=wrap)
+        self.body.pack(fill="x", pady=(8, 0))
+        self.steps = tk.Frame(inner, bg=PANEL)
+        self.steps.pack(fill="x")
+        self.bar = tk.Canvas(inner, height=4, bg=LINE, highlightthickness=0)
+        self.buttons = tk.Frame(inner, bg=PANEL)
+        self.buttons.pack(fill="x", pady=(16, 0))
+        self.primary = tk.Label(self.buttons, bg=GOLD, fg=GOLD_INK, font=self.fonts["button"],
+                                padx=26, pady=9, cursor="hand2")
+        self.primary.bind("<Button-1>", lambda _e: self.press("primary"))
+        self.primary.bind("<Enter>", lambda _e: self.primary.configure(bg=GOLD_HI))
+        self.primary.bind("<Leave>", lambda _e: self.primary.configure(bg=GOLD))
+        self.secondary = tk.Label(self.buttons, bg=PANEL, fg=GOLD, font=self.fonts["body"],
+                                  padx=4, pady=9, cursor="hand2")
+        self.secondary.bind("<Button-1>", lambda _e: self.press("secondary"))
+        self.message = tk.Label(inner, bg=PANEL, fg=MUTED, font=self.fonts["small"],
+                                anchor="w", justify="left", wraplength=wrap)
+
+        self.choices = tk.Frame(root, bg=INK)
+        self.build_choices(self.choices)
+
+        foot = tk.Frame(root, bg=INK)
+        foot.pack(side="bottom", fill="x", padx=pad, pady=(6, 14))
+        for label, action in (("Remove CIVVIS from Civ VI", "remove"), ("Game records", "records"),
+                              ("Details", "details"), ("Help", "help")):
+            link = tk.Label(foot, text=label, bg=INK, fg=MUTED, font=self.fonts["small"],
+                            cursor="hand2")
+            link.pack(side="left", padx=(0, 16))
+            link.bind("<Button-1>", lambda _e, name=action: self.act(name))
+        self.details = tk.Text(root, height=8, bg=PANEL, fg=MUTED, font=self.fonts["mono"],
+                               relief="flat", highlightbackground=LINE, highlightthickness=1,
+                               wrap="none", state="disabled")
+        root.bind("<Return>", lambda _e: self.press("primary"))
+
+    def build_choices(self, parent) -> None:
+        """The choices, drawn here rather than by the system's own radio
+        buttons, which are grey on grey on this background."""
+        tk = self.tk
+        self.vars = {"opponents": tk.StringVar(value=self.options.opponents),
+                     "wait": tk.StringVar(value=self.options.wait),
+                     "sound": tk.StringVar(value=self.options.sound),
+                     "fast": tk.BooleanVar(value=self.options.fast)}
+        #: (canvas, option name, key or None for the one tick box).
+        self.marks: list[tuple] = []
+
+        def heading(text: str) -> None:
+            tk.Label(parent, text=text, bg=INK, fg=MUTED, font=self.fonts["small"],
+                     anchor="w").pack(fill="x", pady=(12, 3))
+
+        def choice(name: str, key: str | None, label: str, row=None) -> None:
+            holder = tk.Frame(row or parent, bg=INK, cursor="hand2")
+            mark = tk.Canvas(holder, width=18, height=18, bg=INK, highlightthickness=0)
+            text = tk.Label(holder, text=label, bg=INK, fg=TEXT, font=self.fonts["body"],
+                            anchor="w")
+            mark.pack(side="left")
+            text.pack(side="left", padx=(7, 0))
+            if row is None:
+                holder.pack(anchor="w", pady=2)
+            else:
+                holder.pack(side="left", padx=(0, 20), pady=2)
+
+            def pressed(_event=None) -> None:
+                variable = self.vars[name]
+                variable.set((not variable.get()) if key is None else key)
+                self.chose()
+
+            for widget in (holder, mark, text):
+                widget.bind("<Button-1>", pressed)
+            self.marks.append((mark, name, key))
+
+        heading("CIVVIS PLAYS AS")
+        for key, label, _agents in OPPONENTS:
+            choice("opponents", key, label)
+        for title, name, pairs in (("WHILE CIVVIS TAKES ITS TURNS", "wait", WAITS),
+                                   ("WHAT YOU HEAR MEANWHILE", "sound", SOUNDS)):
+            heading(title)
+            row = tk.Frame(parent, bg=INK)
+            row.pack(fill="x")
+            for key, label in pairs:
+                choice(name, key, label, row)
+        heading("SPEED")
+        choice("fast", None, "Shorter waits: CIVVIS's turns run faster")
+        self.paint_marks()
+
+    def paint_marks(self) -> None:
+        for mark, name, key in self.marks:
+            value = self.vars[name].get()
+            on = bool(value) if key is None else value == key
+            mark.delete("all")
+            if key is None:
+                mark.create_rectangle(3, 3, 15, 15, outline=GOLD if on else MUTED,
+                                      fill=GOLD if on else INK, width=1.5)
+                if on:
+                    mark.create_line(5.5, 9.5, 8, 12, 12.5, 6, fill=GOLD_INK, width=2)
+            else:
+                mark.create_oval(3, 3, 15, 15, outline=GOLD if on else MUTED, width=1.5)
+                if on:
+                    mark.create_oval(6.5, 6.5, 11.5, 11.5, fill=GOLD, outline=GOLD)
+
+    def chose(self) -> None:
+        self.options = Options(self.vars["opponents"].get(), self.vars["wait"].get(),
+                               self.vars["sound"].get(), bool(self.vars["fast"].get()))
+        self.session.options = self.options
+        self.options.save(self.options_path)
+        self.paint_marks()
+
+    # ---- drawing
+
+    def draw(self, view: View) -> None:
+        tk = self.tk
+        changed = self.view is None or view != self.view
+        if self.view is None or view.phase != self.view.phase:
+            trace(view)
+        self.view = view
+        if changed:
+            colour = {"good": GOOD, "warn": WARN}.get(view.tone, TEXT)
+            self.title.configure(text=view.title, fg=colour)
+            self.body.configure(text=view.body)
+            for child in self.steps.winfo_children():
+                child.destroy()
+            # An emptied frame keeps the height its rows gave it: take it out.
+            self.steps.pack_forget()
+            if view.steps:
+                self.steps.pack(fill="x", after=self.body)
+            for number, step in enumerate(view.steps, 1):
+                row = tk.Frame(self.steps, bg=PANEL)
+                row.pack(fill="x", pady=(8, 0))
+                tk.Label(row, text=str(number), bg=PANEL, fg=GOLD, font=self.fonts["title"],
+                         width=2, anchor="n").pack(side="left", anchor="n")
+                tk.Label(row, text=step, bg=PANEL, fg=TEXT, font=self.fonts["body"],
+                         anchor="w", justify="left",
+                         wraplength=WIDTH - 140).pack(side="left", fill="x")
+            self.primary.pack_forget()
+            self.secondary.pack_forget()
+            if view.primary:
+                self.primary.configure(text=view.primary[0])
+                self.primary.pack(side="left")
+            if view.secondary:
+                self.secondary.configure(text=view.secondary[0])
+                self.secondary.pack(side="left", padx=(14 if view.primary else 0, 0))
+            if view.busy:
+                self.bar.pack(fill="x", pady=(14, 0), before=self.buttons)
+            else:
+                self.bar.pack_forget()
+            if view.options:
+                self.choices.pack(fill="x", padx=24, pady=(6, 0))
+            else:
+                self.choices.pack_forget()
+        snapshot = self.session.snapshot
+        marks = []
+        if snapshot.install is not None:
+            marks.append("Civilization VI found")
+            if snapshot.steam is False:
+                marks.append("Steam is not running")
+            marks.append("CIVVIS mod added" if snapshot.mod_installed else "CIVVIS mod not added yet")
+        lines = ((snapshot.log_tail or self.session.own_output())
+                 if self.details_open else None)
+        around = ("   ·   ".join(marks), self.note, lines)
+        if around == self.around:
+            return
+        self.around = around
+        self.checks.configure(text=around[0])
+        if self.note:
+            self.message.configure(text=self.note)
+            self.message.pack(fill="x", pady=(12, 0))
+        else:
+            self.message.pack_forget()
+        if lines is not None:
+            self.details.configure(state="normal")
+            self.details.delete("1.0", "end")
+            self.details.insert("1.0", "\n".join(lines) or "Nothing yet.")
+            self.details.configure(state="disabled")
+            self.details.see("end")
+
+    def animate(self) -> None:
+        """The moving bar: a third of the track sweeping left to right."""
+        if self.view is None or not self.view.busy:
+            return
+        width = max(self.bar.winfo_width(), 1)
+        self.bar_at = (self.bar_at + 0.02) % 1.4
+        left = (self.bar_at - 0.4) * width
+        self.bar.delete("all")
+        self.bar.create_rectangle(left, 0, left + 0.4 * width, 4, fill=GOLD, width=0)
+
+    # ---- the loop
+
+    def poll_machine(self) -> None:
+        """Off the window's thread: reading the machine starts a `ps` and the
+        first reading imports the harness."""
+        while not self.closing:
+            started = time.monotonic()
+            try:
+                self.results.put(("snapshot", self.session.reader.read()))
+            except (Exception, SystemExit) as error:  # noqa: BLE001 - shown, never fatal
+                self.results.put(("note", f"{type(error).__name__}: {error}"))
+            time.sleep(max(0.2, POLL_S - (time.monotonic() - started)))
+
+    def tick(self) -> None:
+        if self.closing:
+            return
+        try:
+            while True:
+                kind, payload = self.results.get_nowait()
+                if kind == "snapshot":
+                    self.session.take(payload)
+                else:
+                    self.note = payload
+        except queue.Empty:
+            pass
+        self.draw(self.session.view())
+        self.animate()
+        self.root.after(50, self.tick)
+
+    # ---- actions
+
+    def press(self, which: str) -> None:
+        pair = getattr(self.view, which, None) if self.view else None
+        if pair:
+            self.act(pair[1])
+
+    def act(self, action: str) -> None:
+        self.note = ""
+        if action == "play":
+            self.session.play()
+        elif action == "cancel":
+            self.session.cancel()
+        elif action == "stop":
+            self.session.stop()
+        elif action == "launch":
+            self.session.launch()
+        elif action == "refresh":
+            self.note = "Looking again."
+        elif action == "settings":
+            open_url(APP_MANAGEMENT_URL)
+        elif action == "help":
+            open_url(HELP_URL)
+        elif action == "records":
+            self.runs.mkdir(parents=True, exist_ok=True)
+            open_url(str(self.runs))
+        elif action == "details":
+            self.details_open = not self.details_open
+            if self.details_open:
+                self.details.pack(side="bottom", fill="x", padx=24, pady=(8, 0))
+            else:
+                self.details.pack_forget()
+        elif action == "stop_other":
+            self.note = "Stopping it."
+            threading.Thread(target=lambda: self.results.put(("note", stop_other())),
+                             daemon=True).start()
+        elif action == "remove":
+            self.note = "Removing CIVVIS from Civilization VI."
+            threading.Thread(target=lambda: self.results.put(("note", remove_mod())),
+                             daemon=True).start()
+
+    def close(self) -> None:
+        """Closing the window stops CIVVIS (never the game), and takes the mod
+        back out when the game is not running."""
+        from tkinter import messagebox  # noqa: PLC0415
+
+        session = self.session
+        running = session.running()
+        if running and session.snapshot.lobby is not None and not messagebox.askokcancel(
+                "CIVVIS", "CIVVIS is playing in your game. Stop it and close this window?\n\n"
+                "Civilization VI stays open, and every seat becomes a person's."):
+            return
+        self.closing = True
+        if running:
+            session.stop()
+            try:
+                session.reader.child.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                pass
+        elif session.installed_here:
+            remove_mod()  # the harness removes it itself when it ends with the game closed
+        self.root.destroy()
+
+
+# ------------------------------------------------------------------ entry
+
+#: One fabricated reading per screen, for `--smoke` and the tests: every phase
+#: `derive` can return, each reachable from the pair beside its name.
+def sample_screens() -> list[tuple[str, Snapshot, Want]]:
+    here = "/Applications/Civ VI"
+    lobby = {"hotseat": True, "players": [{"id": 0, "slot": "human"}, {"id": 1, "slot": "human"},
+                                          {"id": 2, "slot": "human"}]}
+    game = dict(install=here, civ_running=True, menu_ready=True, mod_installed=True,
+                child_running=True, harness_installed=True)
+    playing = dict(playing=True, started=True, launched_at=0.0, now=10.0)
+    return [
+        ("missing", Snapshot(install_error="not found"), Want()),
+        ("ready", Snapshot(install=here), Want()),
+        ("other", Snapshot(install=here, other_harness="hotseat-1"), Want()),
+        ("stopped", Snapshot(install=here), Want(ended="stopped (signal 15)")),
+        ("quit_civ", Snapshot(install=here, civ_running=True), Want(playing=True)),
+        ("stopping", Snapshot(**game), Want(**playing, stopping=True)),
+        ("restart_civ", Snapshot(**game, verdict="not_loaded"), Want(**playing)),
+        ("wrong_mode", Snapshot(**game, verdict="not_hotseat"), Want(**playing)),
+        ("installing", Snapshot(install=here), Want(playing=True, started=True)),
+        ("launching", Snapshot(install=here, harness_installed=True, child_running=True),
+         Want(**playing)),
+        ("closed", Snapshot(install=here, harness_installed=True, child_running=True),
+         Want(playing=True, started=True, launched_at=0.0, now=LAUNCH_LATE_S + 1)),
+        ("loading", Snapshot(**{**game, "menu_ready": False}), Want(**playing)),
+        ("lobby", Snapshot(**game), Want(**playing)),
+        ("problem", Snapshot(**game, lobby={"players": [{"id": 0, "slot": "human"}]},
+                             problems=["Only your row is Human, so CIVVIS has no seat to play."]),
+         Want(**playing)),
+        ("starting", Snapshot(**game, lobby=lobby, civvis=[1, 2]), Want(**playing)),
+        ("your_turn", Snapshot(**game, lobby=lobby, civvis=[1, 2],
+                               turn={"turn": 12, "player": 0, "human": True}), Want(**playing)),
+        ("civvis_turn", Snapshot(**game, lobby=lobby, civvis=[1, 2],
+                                 turn={"turn": 12, "player": 2, "human": False}), Want(**playing)),
+        ("permission", Snapshot(install=here),
+         Want(failure="PermissionError: [Errno 1] Operation not permitted")),
+        ("busy", Snapshot(install=here), Want(failure="another run holds Civ VI: ladder-7")),
+        ("broken", Snapshot(install=here), Want(failure="no civvis_orders binary found")),
+        ("failed", Snapshot(install=here), Want(failure="Traceback\nValueError: something else")),
+    ]
+
+
+def trace(view: View, environ: dict | None = None) -> None:
+    """One line for a screen the window began to show, where `CIVVIS_PLAY_TRACE` says."""
+    target = (os.environ if environ is None else environ).get(TRACE_ENV)
+    if not target:
+        return
+    try:
+        with open(target, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps({"utc": datetime.now(timezone.utc).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"), "phase": view.phase, "title": view.title}) + "\n")
+    except OSError:
+        pass
+
+
+def extra_flags(environ: dict | None = None) -> list[str]:
+    """`CIVVIS_PLAY_EXTRA_FLAGS`, as harness options."""
+    import shlex  # noqa: PLC0415
+    return shlex.split((os.environ if environ is None else environ).get(EXTRA_FLAGS_ENV, ""))
+
+
+def runs_folder() -> Path:
+    """Where the harness keeps its runs (`civ6_hotseat.RUN_ROOT`), read the way
+    it reads it, without importing the harness for the first screen."""
+    named = os.environ.get("CIVVIS_HOTSEAT_RUNS", "")
+    return Path(named).expanduser() if named else Path.home() / "civvis-civ6-runs" / "hotseat"
+
+
+def shoot(root, target: Path) -> bool:
+    """A picture of the window as the screen shows it (macOS: `screencapture`
+    of its rectangle). False where there is no way to take one."""
+    if sys.platform != "darwin":
+        return False
+    root.update()
+    time.sleep(0.25)  # the window server draws after Tk says it has
+    root.update()
+    box = f"{root.winfo_rootx()},{root.winfo_rooty()},{root.winfo_width()},{root.winfo_height()}"
+    try:
+        done = subprocess.run(["screencapture", "-x", "-R", box, str(target)],
+                              capture_output=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return done.returncode == 0 and target.is_file()
+
+
+def smoke(report: Path | None, shots: Path | None = None) -> int:
+    """Draw every screen in a real window and leave: the frozen program's Tk
+    works, and no screen's text breaks the layout code. With `shots`, a
+    picture of each is kept there (macOS)."""
+    import tempfile  # noqa: PLC0415
+    import tkinter as tk  # noqa: PLC0415
+
+    root = tk.Tk()
+    drawn = []
+    pictures = 0
+    if shots:
+        shots.mkdir(parents=True, exist_ok=True)
+        root.attributes("-topmost", True)
+    with tempfile.TemporaryDirectory() as scratch:
+        app = App(root, Path(scratch), smoke=True)
+        for name, snapshot, want in sample_screens():
+            app.session.snapshot = snapshot
+            view = derive(snapshot, want)
+            app.draw(view)
+            app.animate()
+            root.update()
+            if view.phase != name:
+                raise SystemExit(f"app smoke: {name} drew {view.phase}")
+            drawn.append(name)
+            if shots:
+                pictures += shoot(root, shots / f"{len(drawn):02d}-{name}.png")
+        app.act("details")
+        root.update()
+        patch = root.tk.call("info", "patchlevel")
+        root.destroy()
+    line = f"app smoke: {len(drawn)} screens drawn with Tk {patch}: {', '.join(drawn)}"
+    if shots:
+        line += f"; {pictures} pictures in {shots}"
+    print(line, flush=True)
+    if report:
+        report.write_text(line + "\n", encoding="utf-8")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="civvis-hotseat app",
+                                 description="The CIVVIS window: play Civilization VI against "
+                                             "CIVVIS with one button.")
+    ap.add_argument("--play", action="store_true",
+                    help="press Play as the window opens")
+    ap.add_argument("--smoke", action="store_true",
+                    help="draw every screen once in a real window and exit")
+    ap.add_argument("--smoke-report", type=Path, default=None, metavar="FILE",
+                    help="with --smoke: also write the result line here (a windowed "
+                         "program has no terminal to print to)")
+    ap.add_argument("--smoke-shots", type=Path, default=None, metavar="DIR",
+                    help="with --smoke: keep a picture of each screen there (macOS)")
+    args = ap.parse_args(argv)
+    try:
+        import tkinter as tk  # noqa: PLC0415
+    except ImportError as missing:
+        print(f"this Python has no Tk ({missing}), so the window cannot open; "
+              f"play from the terminal instead: civvis-hotseat {MANUAL_LOBBY}", file=sys.stderr)
+        return 3
+    if args.smoke:
+        return smoke(args.smoke_report, args.smoke_shots)
+    root = tk.Tk()
+    app = App(root, runs_folder())
+    if args.play:
+        app.act("play")
+    root.mainloop()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
