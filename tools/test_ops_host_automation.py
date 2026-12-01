@@ -712,6 +712,31 @@ class TheSwitchIsTheTrackedOne(unittest.TestCase):
             self.assertEqual(calls("open"), 1, "ensure reopened a closed window")
             self.assertEqual(intent.read_text(), "terminal\n")
 
+    def test_terminal_starter_runs_only_on_explicit_start_and_never_opens_a_window(self):
+        with TemporaryDirectory() as raw:
+            home, env, calls = self._switch_host(raw, "CIVVIS_CONTROL=terminal")
+            starter = home / ".config/civvis/terminal-ladder-start"
+            starter.parent.mkdir(parents=True)
+            starter.write_text('#!/bin/zsh\n'
+                               '[[ $(< "$HOME/.civvis-operator-intent") == terminal ]] || exit 88\n'
+                               '[[ $(< "$HOME/.civvis-play-pin") == head ]] || exit 89\n'
+                               'print -r -- "$1:$CIVVIS_LADDER_KEEP_WINDOW" >> "$HOME/starter-calls"\n'
+                               'exit ${STARTER_EXIT:-0}\n')
+            starter.chmod(0o755)
+            done = zsh(SWITCH, "on", env=env)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertEqual((home / "starter-calls").read_text().strip(),
+                             f"{home / civvis_collab.LADDER_OPERATOR_WRAPPER.name}:1")
+            done = zsh(SWITCH, "ensure", env=env)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertEqual(calls("starter"), 1)
+
+            done = zsh(SWITCH, "on", env={**env, "STARTER_EXIT": "7"})
+            self.assertEqual(done.returncode, 7, done.stdout + done.stderr)
+            self.assertEqual(calls("starter"), 2)
+            self.assertEqual(calls("open"), 0)
+            self.assertEqual(calls("launchctl"), 0)
+
     def test_unattended_control_is_unchanged_and_still_recovers(self):
         with TemporaryDirectory() as raw:
             home, env, calls = self._switch_host(raw)
