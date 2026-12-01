@@ -1658,7 +1658,7 @@ fn a_refusal_of_a_trader_with_no_movement_does_not_retire_the_route() {
 fn the_landmass_is_civ6s_and_the_generated_cliffs_are_gone() {
     let mut home = plot(5, 5, "TERRAIN_GRASS");
     home.ct = Some("CONTINENT_AFRICA".to_string());
-    home.cl = 2;
+    home.cl = 1;
     let mut away = plot(9, 9, "TERRAIN_GRASS");
     away.ct = Some("CONTINENT_ASIA".to_string());
     let mut beside = plot(5, 6, "TERRAIN_GRASS");
@@ -6238,11 +6238,11 @@ fn met_city_state_is_an_actor_instead_of_anonymous_blocked_land() {
 #[test]
 fn the_hosts_climate_level_is_the_boards_phase_and_floods_the_bands_it_names() {
     let mut one = plot(6, 7, "TERRAIN_PLAINS");
-    one.cl = 1;
+    one.cl = 0;
     let mut two = plot(7, 7, "TERRAIN_PLAINS");
-    two.cl = 2;
+    two.cl = 1;
     let mut three = plot(8, 7, "TERRAIN_PLAINS");
-    three.cl = 3;
+    three.cl = 2;
     let snapshot = Snapshot::from_chunks(&[TilesChunk {
         turn: 30,
         width: 20,
@@ -6327,7 +6327,7 @@ fn city_yield_calibration_follows_capital_and_climate_state() {
     first.o = 0;
     let mut capital = plot(8, 4, "TERRAIN_PLAINS");
     capital.o = 0;
-    capital.cl = 1;
+    capital.cl = 0;
     let snapshot = Snapshot::from_chunks(&[TilesChunk {
         turn: 30,
         width: 20,

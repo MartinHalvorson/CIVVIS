@@ -897,6 +897,13 @@ class MirrorCheckTest(unittest.TestCase):
         self.assertEqual(civ6_mirror_check.exported_route_pairs(state, 45), expected)
         self.assertEqual(civ6_mirror_check.board_route_pairs(board), expected)
 
+    def test_firaxis_lowland_indices_include_the_one_metre_band(self) -> None:
+        plots = ({}, {'cl': -1}, {'cl': 0}, {'cl': 1}, {'cl': 2}, {'cl': 3})
+        self.assertEqual(
+            [civ6_mirror_check.expected_tile_fields(p)['coastal_lowland'] for p in plots],
+            [0, 0, 1, 2, 3, 0],
+        )
+
     def test_exact_tile_check_compares_contents_not_only_coordinate_overlap(self) -> None:
         plot = {
             "x": 4,
@@ -906,7 +913,7 @@ class MirrorCheckTest(unittest.TestCase):
             "r": "RESOURCE_DEER",
             "im": "IMPROVEMENT_CAMP",
             "ri": True,
-            "cl": 2,
+            "cl": 1,
         }
         exact = {
             "terrain": "grassland",
