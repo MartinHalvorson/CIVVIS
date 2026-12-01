@@ -4491,6 +4491,41 @@ fn harbors_and_coastal_city_centers_remove_the_shore_penalty_and_open_cliffs() {
 }
 
 #[test]
+fn airframes_do_not_form_escorts_with_ground_support_at_their_base() {
+    let (mut g, base, _) = controlled_game(3204);
+    let artillery = g.spawn_unit("artillery", 0, base);
+    for (aircraft, ground_support) in [
+        ("bomber", "observation_balloon"),
+        ("jet_bomber", "supply_convoy"),
+    ] {
+        let air = g.spawn_unit(aircraft, 0, base);
+        let support = g.spawn_unit(ground_support, 0, base);
+        for (unit, with) in [(air, support), (support, air)] {
+            let link = Action::LinkUnits { unit, with };
+            assert!(!g.can_link_units(0, unit, with));
+            assert!(!g
+                .legal_actions_within(0, ActionFamilies::FORMATIONS)
+                .contains(&link));
+            assert!(g.apply(0, &link).is_err());
+        }
+        assert_eq!(g.units[&air].linked_to, None);
+        let ground_link = Action::LinkUnits {
+            unit: artillery,
+            with: support,
+        };
+        assert!(g
+            .legal_actions_within(0, ActionFamilies::FORMATIONS)
+            .contains(&ground_link));
+        g.apply(0, &ground_link).unwrap();
+        assert_eq!(g.units[&artillery].linked_to, Some(support));
+        g.apply(0, &Action::UnlinkUnits { unit: artillery })
+            .unwrap();
+        g.remove_unit(support);
+        g.remove_unit(air);
+    }
+}
+
+#[test]
 fn embarked_defense_stacking_and_gdr_water_rules_match_native_domains() {
     let (mut g, land, ring) = controlled_game(3203);
     let coast = ring[0];
