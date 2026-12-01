@@ -555,7 +555,13 @@ def _finder_replace(source: Path, target: Path) -> None:
     if exists folder {json.dumps(target.name)} of dlcFolder then
         delete folder {json.dumps(target.name)} of dlcFolder
     end if
-    set targetFolder to make new folder at dlcFolder with properties {{name:{json.dumps(target.name)}}}
+    try
+        set targetFolder to make new folder at dlcFolder with properties {{name:{json.dumps(target.name)}}}
+    on error number -15267
+        -- "An item with the same name already exists": a folder made on disk a
+        -- moment ago that Finder's `exists` above had not noticed yet.
+        set targetFolder to folder {json.dumps(target.name)} of dlcFolder
+    end try
     repeat with sourceItem in (get every item of sourceFolder)
         duplicate sourceItem to targetFolder
     end repeat
@@ -645,6 +651,28 @@ def _drop_mod_index() -> None:
         _finder_delete(mod_db)
 
 
+def _drop_empty(target: Path) -> None:
+    """Take `target` away again if it is a folder with nothing in it.
+
+    Under macOS App Management a refused program may still CREATE the folder
+    inside the game's bundle and is then refused its first file (live
+    2026-12-01, CIVVIS.app opened from Finder with the permission off). The
+    empty folder left behind read as an installed mod, and made the Finder
+    fallback fail on "An item with the same name already exists" (-15267).
+    """
+    try:
+        if target.is_dir() and not any(target.iterdir()):
+            target.rmdir()
+    except OSError:
+        pass
+
+
+def mod_present(target: Path | None = None) -> bool:
+    """Whether the mod is installed: its .modinfo, not merely its folder."""
+    target = install_dir() if target is None else target
+    return (target / "CivvisControl.modinfo").is_file()
+
+
 def install(config: dict, *, drop_index: bool = True) -> Path:
     """Write the mod for `config`; `drop_index=False` while Civ VI is running.
 
@@ -660,11 +688,13 @@ def install(config: dict, *, drop_index: bool = True) -> Path:
         # The Steam application tree can be under a macOS privacy rule that
         # grants Finder access while denying a child of Terminal. Build first in
         # /tmp, then have Finder replace only this mod's directory.
+        _drop_empty(target)
         staging = Path(tempfile.mkdtemp(prefix="civvis-control-"))
         try:
             _write_mod(staging, config)
             _finder_replace(staging, target)
         except Exception as fallback_error:
+            _drop_empty(target)
             raise PermissionError(
                 f"cannot install {target} directly or through Finder: {fallback_error}"
             ) from direct_error

@@ -501,7 +501,7 @@ class Reader:
         if sys.platform == "darwin":
             snapshot.steam = launcher.steam_running()
         try:
-            snapshot.mod_installed = modinstall.install_dir().is_dir()
+            snapshot.mod_installed = modinstall.mod_present()
         except SystemExit:
             snapshot.mod_installed = False
         if snapshot.civ_running:
