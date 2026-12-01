@@ -828,6 +828,50 @@ class AttemptDeciderPreflightTests(_Harness, unittest.TestCase):
         player.assert_not_called()
         self.assertFalse(any(self.runs.glob("*/orders.sqlite")))
 
+    def test_the_climb_runs_and_records_each_balanced_slot_with_its_native_result(self):
+        policy = climb.VERIFICATION_POLICY_FILE
+        policy.parent.mkdir(parents=True, exist_ok=True)
+        policy.write_text(
+            "CIVVIS_SEAT_DIFFICULTY_SCHEDULE=blocks\n"
+            "CIVVIS_SEAT_DIFFICULTY_MIX=DIFFICULTY_PRINCE:1,DIFFICULTY_DEITY:1\n"
+            "CIVVIS_SEAT_MAP=Pangaea.lua\nCIVVIS_SEAT_MAP_SIZE=MAPSIZE_DUEL\n"
+            "CIVVIS_SEAT_LEADER=LEADER_SIMON_BOLIVAR\n")
+        disabled = ["VICTORY_TECHNOLOGY", "VICTORY_CULTURE", "VICTORY_RELIGIOUS",
+                    "VICTORY_DIPLOMATIC"]
+        records, picked = [{}, {}], []
+
+        class RecordingPlayer(FakeProc):
+            def __init__(self, argv, *args, **kwargs):
+                tag = argv[argv.index("--tag") + 1]
+                difficulty = argv[argv.index("--difficulty") + 1]
+                record = records[len(picked)]
+                picked.append((tag, difficulty))
+                record.update(last_turn=250, seat={
+                    "ctx": "agent", "kind": "seat", "run": tag, "difficulty": difficulty,
+                    "map": "Pangaea.lua", "size": "MAPSIZE_DUEL", "players": 2,
+                    "speed": "GAMESPEED_ONLINE", "ruleset": "RULESET_EXPANSION_2",
+                    "max_turns": 250, "leader": "LEADER_SIMON_BOLIVAR",
+                    "victories": {"conquest": True, "score": True, "technology": False,
+                                  "culture": False, "religious": False, "diplomatic": False},
+                }, outcome={"ctx": "agent", "run": tag, "kind": "victory", "won": False,
+                            "victory_type": "VICTORY_SCORE", "turns_played": 250})
+                super().__init__(argv, *args, **kwargs)
+
+        with mock.patch.object(climb, "run_tag_prefix", return_value="civvis-t9-"), \
+             mock.patch.object(climb, "stamp", side_effect=["20261201T010000Z", "20261201T020000Z"]), \
+             mock.patch.object(climb, "victories_off_policy", return_value=disabled), \
+             mock.patch.object(climb.subprocess, "Popen", RecordingPlayer):
+            code, rows = self.climb_with(records, attempts=2,
+                                         argv_extra=["--no-build", "--max-turns", "250"])
+        self.assertEqual(code, 1)
+        self.assertCountEqual([difficulty for _, difficulty in picked],
+                              ["DIFFICULTY_PRINCE", "DIFFICULTY_DEITY"])
+        self.assertEqual([row["difficulty_block"]["slot"] for row in rows], [1, 2])
+        self.assertEqual([row["difficulty_asked"] for row in rows],
+                         [difficulty for _, difficulty in picked])
+        cursor = json.loads(next((self.runs / ".difficulty-blocks").glob("*.json")).read_text())
+        self.assertEqual((cursor["block"], cursor["cursor"], cursor["pending"]), (1, 2, None))
+
 
 class SavedGameDiagnostics(_Harness, unittest.TestCase):
     def setUp(self):
@@ -3988,6 +4032,43 @@ class OperatorSeatTests(unittest.TestCase):
                        rng=rng)[0].difficulty for _ in range(2000))
         self.assertEqual(set(rolls), {"DIFFICULTY_IMMORTAL", "DIFFICULTY_DEITY"})
         self.assertAlmostEqual(rolls["DIFFICULTY_DEITY"] / 2000, 0.30, delta=0.04)
+
+    def test_shuffled_blocks_defer_the_draw_to_the_owned_game_launch(self) -> None:
+        args, applied, _ = self._seat(
+            "CIVVIS_SEAT_DIFFICULTY_SCHEDULE=blocks\n"
+            "CIVVIS_SEAT_DIFFICULTY_MIX=DIFFICULTY_PRINCE:2,DIFFICULTY_DEITY:8\n")
+        self.assertEqual(applied, {"difficulty_schedule": "blocks"})
+        self.assertEqual(args.difficulty_block_weights,
+                         (("DIFFICULTY_DEITY", 4), ("DIFFICULTY_PRINCE", 1)))
+        self.assertEqual(args.difficulty, self._args().difficulty)
+
+    def test_shuffled_blocks_do_not_silently_fall_back_to_independent_draws(self) -> None:
+        for mix in ("", "DIFFICULTY_PRINCE:0.1,DIFFICULTY_DEITY:0.9", "DIFFICULTY_DEITY:nan"):
+            with self.subTest(mix=mix), self.assertRaises(ValueError):
+                self._seat(f"CIVVIS_SEAT_DIFFICULTY_SCHEDULE=blocks\n"
+                           f"CIVVIS_SEAT_DIFFICULTY_MIX={mix}\n")
+
+    def test_balanced_duel_requires_the_native_tournament_profile(self) -> None:
+        args, _, _ = self._seat(
+            "CIVVIS_SEAT_DIFFICULTY_SCHEDULE=blocks\n"
+            "CIVVIS_SEAT_DIFFICULTY_MIX=DIFFICULTY_PRINCE:1,DIFFICULTY_DEITY:4\n"
+            "CIVVIS_SEAT_MAP=Pangaea.lua\nCIVVIS_SEAT_MAP_SIZE=MAPSIZE_DUEL\n"
+            "CIVVIS_SEAT_LEADER=LEADER_SIMON_BOLIVAR\n")
+        args.load_save = None
+        args.max_turns = 250
+        args.speed = "GAMESPEED_ONLINE"
+        with tempfile.TemporaryDirectory() as temporary:
+            schedule = climb.difficulty_blocks_for(args, Path(temporary), "civvis-t9-", [
+                "VICTORY_TECHNOLOGY", "VICTORY_CULTURE", "VICTORY_RELIGIOUS", "VICTORY_DIPLOMATIC"])
+            self.assertEqual(schedule.seat, {
+                "map": "Pangaea.lua", "size": "MAPSIZE_DUEL", "players": 2,
+                "speed": "GAMESPEED_ONLINE", "max_turns": 250, "ruleset": "RULESET_EXPANSION_2",
+                "leader": "LEADER_SIMON_BOLIVAR",
+                "victories": {"conquest": True, "score": True, "technology": False,
+                              "culture": False, "religious": False, "diplomatic": False},
+            })
+            args.load_save = "/saved-board.Civ6Save"
+            self.assertIsNone(climb.difficulty_blocks_for(args, Path(temporary), "civvis-t9-", []))
 
     def test_the_victory_mix_rolls_only_the_named_lanes(self) -> None:
         import random

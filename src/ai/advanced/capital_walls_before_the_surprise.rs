@@ -217,13 +217,25 @@ impl AdvancedAi {
         pid: usize,
         capital: u32,
     ) -> Option<(usize, f64, usize)> {
+        self.capital_door_threat_matching(g, pid, capital, |_| true)
+    }
+
+    fn capital_door_threat_matching(
+        &self,
+        g: &Game,
+        pid: usize,
+        capital: u32,
+        candidate: impl Fn(usize) -> bool,
+    ) -> Option<(usize, f64, usize)> {
         if !self.capital_walls_before_the_surprise {
             return None;
         }
         let at = g.cities[&capital].pos;
         let mut near: BTreeMap<usize, usize> = BTreeMap::new();
         for unit in Self::capital_watch_seen(g, pid, at, CAPITAL_DOOR_TILES) {
-            *near.entry(unit.owner).or_default() += 1;
+            if candidate(unit.owner) {
+                *near.entry(unit.owner).or_default() += 1;
+            }
         }
         let ours = g.military_power(pid).max(1.0);
         near.into_iter()
@@ -234,6 +246,45 @@ impl AdvancedAi {
             .map(|(other, soldiers)| (other, g.military_power(other) / ours, soldiers))
             .filter(|(_, ratio, _)| *ratio >= CAPITAL_DOOR_RATIO)
             .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
+    }
+
+    /// Staging consumes the same bodies that the capital watch tries to keep.
+    /// Retain its nearest two guards only while a stronger, uncommitted major
+    /// has a visible army at the door. At war the ordinary defense plan owns
+    /// their orders. The rest of the army can still stage.
+    pub(super) fn capital_staging_garrison(&self, g: &Game, pid: usize, uid: u32) -> Option<u32> {
+        if !self.capital_walls_before_the_surprise {
+            return None;
+        }
+        let unit = g.units.get(&uid)?;
+        let eligible = |unit: &crate::game::Unit| {
+            unit.owner == pid && Self::capital_watch_soldier(g, unit) && !g.is_embarked(unit)
+        };
+        if !eligible(unit) {
+            return None;
+        }
+        let capital = Self::capital_watch_city(g, pid)?;
+        let at = g.cities[&capital].pos;
+        let rank =
+            |unit: &crate::game::Unit| (g.wdist(unit.pos, at), std::cmp::Reverse(unit.hp), unit.id);
+        let rank_here = rank(unit);
+        if rank_here.0 > CAPITAL_GARRISON_TILES
+            || g.player_unit_ids(pid)
+                .into_iter()
+                .map(|id| &g.units[&id])
+                .filter(|other| eligible(other) && rank(other) < rank_here)
+                .take(CAPITAL_GARRISON)
+                .count()
+                >= CAPITAL_GARRISON
+        {
+            return None;
+        }
+        self.capital_door_threat_matching(g, pid, capital, |other| {
+            !g.is_at_war(pid, other)
+                && !g.are_friends(pid, other)
+                && g.alliance_with(pid, other).is_none()
+        })
+        .map(|_| capital)
     }
 
     /// Our land soldiers within [`CAPITAL_GARRISON_TILES`] of the capital.

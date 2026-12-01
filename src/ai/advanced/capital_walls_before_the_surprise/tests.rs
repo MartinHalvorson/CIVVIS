@@ -75,6 +75,115 @@ fn walls() -> Item {
     }
 }
 
+fn flat_watched_capital() -> (Game, u32) {
+    let (mut game, capital) = watched().expect("fixture: watched capital");
+    for position in game.map.tiles.keys().copied().collect::<Vec<_>>() {
+        let tile = game.map.tiles.get_mut(&position).unwrap();
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    (game, capital)
+}
+
+#[test]
+fn peacetime_staging_cannot_march_the_guard_out_of_the_watched_capital() {
+    let (mut game, capital) = flat_watched_capital();
+    let home = game.cities[&capital].pos;
+    game.cities
+        .get_mut(&capital)
+        .unwrap()
+        .buildings
+        .push(crate::name!("walls"));
+    let guard = game.spawn_unit("bombard", 0, home);
+    let far_guard = ground(&game, capital, 2);
+    let outside = ground(&game, capital, 3);
+    game.spawn_unit("musketman", 0, far_guard);
+    game.spawn_unit("warrior", 0, outside);
+    let first = ground(&game, capital, 5);
+    let second = ground(&game, capital, 6);
+    game.spawn_unit("warrior", 1, first);
+    game.spawn_unit("warrior", 1, second);
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Conquest,
+        target_player: Some(1),
+        target_city: Some(game.player_city_ids(1)[0]),
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: game.turn,
+        rush: false,
+    };
+
+    let mut stock = game.clone();
+    assert_eq!(
+        AdvancedAi::new().campaign_staging_step(&mut stock, 0, guard, &plan),
+        Some(true),
+        "without the watch a reachable staging ring takes the guard"
+    );
+    assert_ne!(stock.units[&guard].pos, home);
+    let mut ai = armed();
+    assert_eq!(
+        ai.campaign_staging_step(&mut game, 0, guard, &plan),
+        Some(false)
+    );
+    assert_eq!(game.units[&guard].pos, home);
+    assert!(game.units[&guard].fortified);
+}
+
+#[test]
+fn the_watch_keeps_only_the_nearest_guards_while_the_rival_can_surprise_them() {
+    let (mut game, capital) = flat_watched_capital();
+    let home = game.cities[&capital].pos;
+    let guard = game.spawn_unit("bombard", 0, home);
+    let inner = ground(&game, capital, 1);
+    let second = game.spawn_unit("musketman", 0, inner);
+    let outer = ground(&game, capital, 2);
+    let extra = game.spawn_unit("courser", 0, outer);
+    // The represented three defenders raise our power above the base
+    // fixture's observed floor. Keep this arm decisively outmatched.
+    power(&mut game, 1, 500.0);
+    let first = ground(&game, capital, 5);
+    game.spawn_unit("warrior", 1, first);
+    let ai = armed();
+    assert_eq!(
+        ai.capital_staging_garrison(&game, 0, guard),
+        None,
+        "one passer-by"
+    );
+    let another = ground(&game, capital, 6);
+    game.spawn_unit("warrior", 1, another);
+    assert_eq!(ai.capital_staging_garrison(&game, 0, guard), Some(capital));
+    assert_eq!(ai.capital_staging_garrison(&game, 0, second), Some(capital));
+    assert_eq!(
+        ai.capital_staging_garrison(&game, 0, extra),
+        None,
+        "surplus can march"
+    );
+
+    for state in ["weak", "war", "friend", "unseen"] {
+        let mut released = game.clone();
+        match state {
+            "weak" => power(&mut released, 1, 150.0),
+            "war" => {
+                released.at_war.insert((0, 1));
+            }
+            "friend" => {
+                let until = released.turn + 10;
+                released.players[0].friends_until.insert(1, until);
+            }
+            "unseen" => {
+                released.host_observed = Arc::new([home].into_iter().collect());
+            }
+            _ => unreachable!(),
+        }
+        assert_eq!(
+            ai.capital_staging_garrison(&released, 0, guard),
+            None,
+            "{state}"
+        );
+    }
+}
+
 /// War must neither erase a recent approach warning nor prevent a new
 /// sighting from arming walls before the original capital takes damage.
 #[test]
