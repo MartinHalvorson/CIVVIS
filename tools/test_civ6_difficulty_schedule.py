@@ -17,6 +17,8 @@ SEAT = {"map": "Pangaea.lua", "size": "MAPSIZE_DUEL", "players": 2,
         "speed": "GAMESPEED_ONLINE", "ruleset": "RULESET_EXPANSION_2", "max_turns": 250,
         "victories": {"conquest": True, "score": True, "culture": False,
                       "diplomatic": False, "religious": False, "technology": False}}
+BASELINE = "LEADER_SIMON_BOLIVAR"
+ROTATION = ("LEADER_SHAKA", "LEADER_GENGHIS_KHAN", "LEADER_MONTEZUMA", "LEADER_TOMYRIS")
 
 
 def tag(number):
@@ -37,8 +39,9 @@ class DifficultyBlocksTest(unittest.TestCase):
         self.runs = Path(self.temp.name)
         self.rng = random.Random(631)
 
-    def schedule(self, prefix=PREFIX, seat=SEAT, mix=MIX):
-        return DifficultyBlocks(self.runs, prefix, block_weights(mix), seat, rng=self.rng)
+    def schedule(self, prefix=PREFIX, seat=SEAT, mix=MIX, deity_leaders=()):
+        return DifficultyBlocks(self.runs, prefix, block_weights(mix), seat, rng=self.rng,
+                                deity_leaders=deity_leaders)
 
     def summary(self, run, result):
         path = self.runs / run
@@ -58,6 +61,56 @@ class DifficultyBlocksTest(unittest.TestCase):
         for levels in blocks.values():
             self.assertEqual(collections.Counter(levels), dict(MIX))
         self.assertNotEqual(blocks[1], blocks[2])
+
+    def test_each_four_deity_slots_name_all_four_leaders_without_changing_other_slots(self):
+        levels, leaders = [], []
+        seat = {**SEAT, "leader": BASELINE}
+        for n in range(16):
+            with self.schedule(seat=seat, deity_leaders=ROTATION) as scheduler:
+                pick = scheduler.reserve(tag(n))
+                levels.append(pick["difficulty"])
+                result = native(tag(n), pick["difficulty"])
+                if pick["difficulty"] == "DIFFICULTY_DEITY":
+                    leaders.append(pick["leader"])
+                else:
+                    self.assertNotIn("leader", pick)
+                result["seat"]["leader"] = pick.get("leader", BASELINE)
+                self.assertTrue(scheduler.settle(tag(n), tag(n), result))
+        self.assertEqual(leaders, list(ROTATION * 2))
+        self.assertEqual(collections.Counter(levels[:8]), dict(MIX))
+        self.assertEqual(collections.Counter(levels[8:]), dict(MIX))
+
+    def test_arming_leaders_recovers_the_legacy_pending_run_and_keeps_its_block(self):
+        seat = {**SEAT, "leader": BASELINE}
+        with self.schedule(seat=seat) as stock:
+            pick = stock.reserve(tag(0))
+            old_state = stock.path
+        old_result = native(tag(0), pick["difficulty"])
+        old_result["seat"]["leader"] = BASELINE
+        self.summary(tag(0), old_result)
+        with self.schedule(seat=seat, deity_leaders=ROTATION) as rotated:
+            self.assertEqual(rotated.path, old_state)
+            self.assertEqual(rotated.reserve(tag(1))["slot"], 2)
+            self.assertEqual(rotated.state["last_verified"], tag(0))
+
+    def test_deity_retry_pins_the_leader_even_after_the_policy_changes(self):
+        seat = {**SEAT, "leader": BASELINE}
+        mix = [("DIFFICULTY_DEITY", 1)]
+        with self.schedule(seat=seat, mix=mix, deity_leaders=ROTATION) as rotated:
+            initial = rotated.reserve(tag(1))
+            self.assertEqual(initial["leader"], ROTATION[0])
+            wrong = native(tag(1), initial["difficulty"])
+            wrong["seat"]["leader"] = BASELINE
+            self.summary(tag(1), wrong)
+            self.assertFalse(rotated.settle(tag(1), tag(1), wrong))
+        with self.schedule(seat=seat, mix=mix, deity_leaders=ROTATION[1:]) as rotated:
+            retried = rotated.reserve(tag(2))
+            self.assertEqual(initial, retried)
+            result = native(tag(2), retried["difficulty"])
+            result["seat"]["leader"] = ROTATION[0]
+            self.assertTrue(rotated.settle(tag(2), tag(2), result))
+            self.assertNotIn("pending_leader", rotated.state)
+            self.assertEqual(rotated.reserve(tag(3))["leader"], ROTATION[2])
 
     def test_an_unfinished_or_bad_seat_retries_the_same_slot_after_restart(self):
         for i, problem in enumerate(("unfinished", "wrong-difficulty", "bad-map", "bad-speed",
