@@ -1166,24 +1166,49 @@ impl Game {
         Ok(())
     }
 
-    pub(in crate::game) fn do_pillage(&mut self, pid: usize, uid: u32) -> Result<(), String> {
-        let unit = self.own_unit(pid, uid)?;
+    fn ground_pillage_cost(&self, unit: &Unit) -> Option<f64> {
         let spec = &self.rules.units[unit.kind];
         if spec.class != "military"
             || spec.domain.as_deref() == Some("air")
-            || self.is_embarked(&unit)
+            || self.is_embarked(unit)
             || unit.moves_left <= 0.0
         {
-            return Err("unit cannot pillage".into());
+            return None;
         }
-        self.pillage_tile(pid, uid, unit.pos, false, true)?;
-        let cost = if self.promotion_effect(&unit, crate::name!("pillage_cost")) > 0.0 {
+        // Firaxis GlobalParameters.xml: PILLAGE_MOVEMENT_COST (3) and
+        // PILLAGE_ADVANCED_MOVEMENT_COST (1, with Depredation). The full cost
+        // is required before the action, not just charged afterward. T9's
+        // Crossbowman at 2 and Rocket Artillery at 2.5 were both refused.
+        let cost: f64 = if self.promotion_effect(unit, crate::name!("pillage_cost")) > 0.0 {
             1.0
         } else {
             3.0
         };
+        if unit.moves_left >= cost {
+            return Some(cost);
+        }
+        // The model also uses this action to clear a camp already under the
+        // unit. That is distinct from spending movement on a native pillage.
+        self.map
+            .get(unit.pos)
+            .is_some_and(|tile| tile.improvement.as_deref() == Some("barbarian_camp"))
+            .then_some(unit.moves_left)
+    }
+
+    pub(crate) fn can_unit_pillage(&self, pid: usize, unit: &Unit) -> bool {
+        unit.owner == pid
+            && self.ground_pillage_cost(unit).is_some()
+            && self.pillageable_at(pid, unit.pos)
+    }
+
+    pub(in crate::game) fn do_pillage(&mut self, pid: usize, uid: u32) -> Result<(), String> {
+        let unit = self.own_unit(pid, uid)?;
+        let cost = self
+            .ground_pillage_cost(&unit)
+            .ok_or_else(|| "unit cannot pillage".to_string())?;
+        self.pillage_tile(pid, uid, unit.pos, false, true)?;
         let unit = self.units.get_mut(&uid).unwrap();
-        unit.moves_left = (unit.moves_left - cost).max(0.0);
+        unit.moves_left -= cost;
         unit.acted = true;
         Ok(())
     }

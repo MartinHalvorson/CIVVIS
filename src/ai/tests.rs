@@ -8913,6 +8913,7 @@ fn barbarian_raider_uses_pillage_when_no_attack_is_available() {
         tile.improvement = Some(crate::name!("farm"));
     }
     g.units.get_mut(&raider).unwrap().pos = raid_tile;
+    g.units.get_mut(&raider).unwrap().moves_left = 3.0;
     let snapshot = serde_json::to_value(&g).unwrap();
     let mut g: Game = serde_json::from_value(snapshot).unwrap();
     g.current = barb;

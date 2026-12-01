@@ -18970,7 +18970,7 @@ fn a_cluster_of_improvements_in_reach_is_a_pillage_raid() {
         .find(|position| game.unit_ids_at(**position).is_empty())
         .unwrap();
     game.relocate(warrior, mine);
-    game.units.get_mut(&warrior).unwrap().moves_left = 2.0;
+    game.units.get_mut(&warrior).unwrap().moves_left = 3.0;
     assert!(game.pillageable_at(0, mine));
     let acted = ai
         .raid_prize_step(&mut game, 0, warrior, &plan, false)

@@ -1362,12 +1362,8 @@ impl AdvancedAi {
             return None;
         }
         let unit = g.units.get(&uid)?;
-        let spec = &g.rules.units[unit.kind];
-        if spec.class != "military"
-            || matches!(spec.domain.as_deref(), Some("sea" | "air"))
-            || g.is_embarked(unit)
-            || unit.moves_left <= 0.0
-            || !g.pillageable_at(pid, unit.pos)
+        if g.rules.units[unit.kind].domain.as_deref() == Some("sea")
+            || !g.can_unit_pillage(pid, unit)
         {
             return None;
         }
@@ -2054,8 +2050,8 @@ mod tests {
     }
 
     /// A warrior at war on an enemy Farm: with a holding force it pillages;
-    /// advancing with a march still in it, it does not; with half a move
-    /// left it cannot step and pillages; off, never.
+    /// advancing with a march still in it, it does not. Half a move cannot
+    /// pay for a pillage, even when the unit is stuck.
     #[test]
     fn leftover_movement_pillages_and_a_march_does_not() {
         let mut game = flat_board(80_304, &[(6, 10), (16, 10)]);
@@ -2099,6 +2095,7 @@ mod tests {
 
         let warrior = game.spawn_test_unit("warrior", 0, farms[0]);
         fresh(&mut game, warrior);
+        game.units.get_mut(&warrior).unwrap().moves_left = 3.0;
         let mut stock = AdvancedAi::new();
         let hold = group(ForcePosture::Hold, warrior, farms[0]);
         assert_eq!(
@@ -2126,20 +2123,21 @@ mod tests {
         assert_eq!(game.units[&warrior].moves_left, 0.0);
         assert_eq!(game.players[0].counters.get("campaign:pillaged"), Some(&1));
 
-        // Half a move left cannot pay a step and is spent on the pillage.
+        // Half a move cannot pay for the raid or disappear into a refusal.
         let stuck = game.spawn_test_unit("warrior", 0, farms[1]);
         fresh(&mut game, stuck);
         game.units.get_mut(&stuck).unwrap().moves_left = 0.5;
         assert!(!AdvancedAi::can_still_march(&game, stuck));
         assert_eq!(
             ai.campaign_pillage_step(&mut game, 0, stuck, &strategic, None),
-            Some(true)
+            None
         );
-        assert!(game.map.tiles[&farms[1]].pillaged);
+        assert!(!game.map.tiles[&farms[1]].pillaged);
 
         // In the siege ring with its blow declined, it pillages too.
         let besieging = game.spawn_test_unit("warrior", 0, farms[2]);
         fresh(&mut game, besieging);
+        game.units.get_mut(&besieging).unwrap().moves_left = 3.0;
         let siege = StrategicPlan {
             target_city: Some(rival_city),
             ..strategic.clone()

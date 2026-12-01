@@ -144,6 +144,7 @@ fn recovery_pillage_board() -> (Game, u32, Pos) {
     tile.pillaged = false;
     let unit_id = game.spawn_test_unit("warrior", 0, position);
     game.units.get_mut(&unit_id).unwrap().hp = 40;
+    game.units.get_mut(&unit_id).unwrap().moves_left = 3.0;
     assert!(game.pillageable_at(0, position));
     assert_eq!(game.unit_heal_rate(unit_id), 5);
     (game, unit_id, position)
