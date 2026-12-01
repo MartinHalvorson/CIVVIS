@@ -45,6 +45,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from contextlib import ExitStack
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -93,6 +94,8 @@ from civ6_play import LADDER as DIFFICULTIES, RANDOM_LEADER  # noqa: E402
 from civ6_play import OPTIONS as SETUP_OPTIONS  # noqa: E402
 from civ6_play import read_policy_value  # noqa: E402
 from civ6_play import FIRAXIS_SELF_PLAY_PREFIX, FIRAXIS_SELF_PLAY_ROOT  # noqa: E402
+from civ6_play import VICTORY_TYPES, victories_off_policy  # noqa: E402
+from civ6_difficulty_schedule import DifficultyBlocks, block_weights  # noqa: E402
 
 # The map scripts `civ6_play` can drive the Create Game panel to. Taken from
 # that module rather than restated here: a list copied into a second file is
@@ -3189,7 +3192,10 @@ def operator_turn_cap(requested: int, path: Path | None = None,
 #: * `CIVVIS_SEAT_LEADER`: a `LEADER_*` id, or `random` for Civ VI's own Random
 #:   Leader row (see `civ6_play.RANDOM_LEADER`).
 #: * `CIVVIS_SEAT_DIFFICULTY_MIX`: `DIFFICULTY_X:weight,...`, rolled once per
-#:   game; a single difficulty with no weight pins it.
+#:   batch (the verification supervisor starts a new batch for each game).
+#:   A single difficulty with no weight pins it. `CIVVIS_SEAT_DIFFICULTY_SCHEDULE=blocks`
+#:   instead shuffles each exact whole-number quota block and retries its slot
+#:   until the native seat and a completed result verify it. The default is unchanged.
 #: * `CIVVIS_SEAT_MAP` / `CIVVIS_SEAT_MAP_SIZE`: the map script and size (the
 #:   size IS the player count: Small is six).
 #: * `CIVVIS_SEAT_VICTORY_MIX`: `lane:weight,...` over `VICTORY_LANES`, rolled
@@ -3201,6 +3207,7 @@ def operator_turn_cap(requested: int, path: Path | None = None,
 #: a warning, never fatal, as with VICTORY_LANE_FILE: a typo must not stop an
 #: unattended ladder.
 SEAT_KEYS = ("CIVVIS_SEAT_LEADER", "CIVVIS_SEAT_DIFFICULTY_MIX",
+             "CIVVIS_SEAT_DIFFICULTY_SCHEDULE",
              "CIVVIS_SEAT_MAP", "CIVVIS_SEAT_MAP_SIZE", "CIVVIS_SEAT_VICTORY_MIX")
 MAP_SIZES = ("MAPSIZE_DUEL", "MAPSIZE_TINY", "MAPSIZE_SMALL", "MAPSIZE_STANDARD",
              "MAPSIZE_LARGE", "MAPSIZE_HUGE")
@@ -3216,7 +3223,7 @@ def _weighted_mix(raw: str, names) -> "list[tuple[str, float]] | None":
             value = float(weight) if weight.strip() else 1.0
         except ValueError:
             return None
-        if name not in names or value < 0:
+        if name not in names or not math.isfinite(value) or value < 0:
             return None
         mix.append((name, value))
     return mix if mix and sum(w for _, w in mix) > 0 else None
@@ -3251,7 +3258,17 @@ def operator_seat(args, path: Path | None = None, warn=None, rng=None) -> dict:
             warn(f"CIVVIS_SEAT_LEADER={leader!r} is neither LEADER_* nor "
                  f"{RANDOM_LEADER!r}; keeping {args.leader}")
     raw_mix = values.get("CIVVIS_SEAT_DIFFICULTY_MIX")
-    if raw_mix:
+    schedule = values.get("CIVVIS_SEAT_DIFFICULTY_SCHEDULE", "")
+    if schedule and schedule != "blocks":
+        warn(f"CIVVIS_SEAT_DIFFICULTY_SCHEDULE={schedule!r} is not 'blocks'; "
+             "using the usual random draw")
+    if schedule == "blocks" and not getattr(args, "load_save", None):
+        mix = _difficulty_mix(raw_mix) if raw_mix else None
+        if mix is None:
+            raise ValueError("shuffled difficulty blocks need a valid CIVVIS_SEAT_DIFFICULTY_MIX")
+        args.difficulty_block_weights = block_weights(mix)
+        applied["difficulty_schedule"] = "blocks"
+    elif raw_mix:
         mix = _difficulty_mix(raw_mix)
         if mix is None:
             warn(f"CIVVIS_SEAT_DIFFICULTY_MIX={raw_mix!r} is not DIFFICULTY_X:weight,...; "
@@ -3286,7 +3303,29 @@ def operator_seat(args, path: Path | None = None, warn=None, rng=None) -> dict:
     return applied
 
 
+def difficulty_blocks_for(args, runs: Path, prefix: str, victories_off: list[str]):
+    """Bind the cursor to the native seat profile the climb actually asks for."""
+    weights = getattr(args, "difficulty_block_weights", None)
+    if not weights or args.load_save:
+        return None
+    seat = {"map": args.map, "size": args.map_size, "speed": args.speed,
+            "max_turns": args.max_turns, "ruleset": "RULESET_EXPANSION_2"}
+    if args.map_size == "MAPSIZE_DUEL":
+        seat["players"] = 2
+    if args.leader and args.leader != RANDOM_LEADER:
+        seat["leader"] = args.leader
+    if victories_off:
+        seat["victories"] = {name.removeprefix("VICTORY_").lower(): name not in victories_off
+                             for name in VICTORY_TYPES}
+    return DifficultyBlocks(runs, prefix, weights, seat)
+
+
 def main() -> int:
+    with ExitStack() as resources:
+        return _main(resources)
+
+
+def _main(resources: ExitStack) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--attempts", type=int, default=10)
     ap.add_argument("--load-save", default=None, metavar="PATH",
@@ -3669,7 +3708,11 @@ def main() -> int:
         args.diagnostic_label = args.diagnostic_label.strip()
     # The seat (leader, difficulty mix, map, size) is re-read per game from the
     # policy file, ahead of the leader default. See SEAT_KEYS.
-    operator_seat(args)
+    try:
+        operator_seat(args)
+    except ValueError as exc:
+        print(f"difficulty schedule refused: {exc}", file=sys.stderr, flush=True)
+        return 4
     args.leader = resolve_live_leader(args.leader)
     # Re-read per game, so the lane can be changed without restarting a
     # supervisor that has held its environment for days. See VICTORY_LANE_FILE.
@@ -3738,6 +3781,17 @@ def main() -> int:
         print("something already holds the game; refusing to stop an unowned run",
               flush=True)
         return 3
+
+    block_prefix, difficulty_blocks = None, None
+    if getattr(args, "difficulty_block_weights", None):
+        block_prefix = run_tag_prefix()
+        try:
+            schedule = difficulty_blocks_for(args, RUN_ROOT, block_prefix, victories_off_policy())
+            if schedule is not None:
+                difficulty_blocks = resources.enter_context(schedule)
+        except (OSError, ValueError) as exc:
+            print(f"difficulty schedule unavailable: {exc}", file=sys.stderr, flush=True)
+            return 4
 
     backfill = None if args.load_save else start_ladder_backfill(logs)
 
@@ -3840,7 +3894,7 @@ def main() -> int:
 
         attempt = played + 1
         started += 1
-        tag = f"{run_tag_prefix()}{stamp()}"
+        tag = f"{block_prefix or run_tag_prefix()}{stamp()}"
         # ⚠ THE CODE CHANGES BETWEEN ATTEMPTS AND THE LEDGER COULD ONLY SAY SO
         # AFTERWARDS. The harness re-installs the mod at the start of every attempt,
         # so a fix landed mid-batch takes effect on the next row — and every earlier
@@ -3860,6 +3914,17 @@ def main() -> int:
                   f"{code_rev}, or pass --no-pin to mix revisions deliberately.",
                   flush=True)
             return 4
+        difficulty_slot = None
+        if difficulty_blocks is not None:
+            try:
+                difficulty_slot = difficulty_blocks.reserve(tag)
+            except (OSError, ValueError) as exc:
+                print(f"could not reserve a difficulty slot: {exc}", file=sys.stderr, flush=True)
+                return 4
+            args.difficulty = difficulty_slot["difficulty"]
+            print(f"[difficulty schedule] block {difficulty_slot['block']} "
+                  f"slot {difficulty_slot['slot']}/{difficulty_slot['slots']}: "
+                  f"{args.difficulty}", flush=True)
         # ★★★★ The program that will actually play: see `refresh_orders_binary`.
         print(refresh_orders_binary(orders_bin, args.build), flush=True)
         try:
@@ -4106,6 +4171,8 @@ def main() -> int:
         record["utc"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         record["victory_target"] = args.victory
         record["difficulty_asked"] = args.difficulty
+        if difficulty_slot is not None:
+            record["difficulty_block"] = difficulty_slot
         record["leader_asked"] = args.leader or None
         # Stamp the requested ledger override here too, rather than relying
         # solely on a graceful child summary: a crashed force-on arm is still
@@ -4179,6 +4246,17 @@ def main() -> int:
         outcomes[str(record.get("reason") or "unknown")] += 1
         record["attempt"] = played
         write_attempt_record(record, diagnostic, tag)
+
+        if difficulty_blocks is not None:
+            try:
+                settled = difficulty_blocks.settle(tag, run_tag, record)
+            except OSError as exc:
+                print(f"could not save the verified difficulty slot: {exc}",
+                      file=sys.stderr, flush=True)
+                return 4
+            if not settled:
+                print("[difficulty schedule] no matching native result; retrying this slot "
+                      "on the next launch", flush=True)
 
         print(f"  turn={record.get('last_turn')} score={record.get('last_score')} "
               f"rival_best={record.get('rival_best')} cities={record.get('cities')}",
