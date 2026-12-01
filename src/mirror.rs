@@ -2817,6 +2817,7 @@ const CITY_KEYS: &[&str] = &[
     "food_disfavored",
     "food_focus_managed",
     "production_favored",
+    "production_disfavored",
     "production_focus_managed",
     "yield_sources",
     "center_yields",

@@ -294,7 +294,8 @@ fn cree_capital_turn_11() -> (Snapshot, StateSnapshot) {
         "production":4,"production_cost":40,"production_progress":20,
         "producing":"UNIT_SETTLER","food_surplus":7,"housing":7,
         "damage":0,"wall_damage":0,"overall_growth_mult":1,
-        "food_favored":false,"food_disfavored":false,"food_focus_managed":false
+        "food_favored":false,"food_disfavored":false,"food_focus_managed":false,
+        "production_favored":false,"production_disfavored":false,"production_focus_managed":false
     }]}))
     .unwrap();
     let chunk: TilesChunk = serde_json::from_value(serde_json::json!({
@@ -327,7 +328,7 @@ fn the_slow_settler_pump_asks_for_a_production_focus() {
 #[test]
 fn only_a_slow_settler_pump_with_food_to_spare_and_no_preference_asks() {
     let (snapshot, state) = cree_capital_turn_11();
-    for change in 0..9 {
+    for change in 0..13 {
         let mut altered = state.clone();
         let city = &mut altered.cities[0];
         match change {
@@ -339,7 +340,11 @@ fn only_a_slow_settler_pump_with_food_to_spare_and_no_preference_asks() {
             5 => city.food_favored = None,
             6 => city.production_favored = Some(true),
             7 => city.production = f64::NAN,
-            _ => city.food_surplus = f64::NAN,
+            8 => city.food_surplus = f64::NAN,
+            9 => city.production_disfavored = Some(true),
+            10 => city.production_favored = None,
+            11 => city.production_focus_managed = None,
+            _ => city.food_disfavored = Some(true),
         }
         assert!(orders_pump(&snapshot, &altered).is_empty(), "case {change}");
     }
@@ -389,7 +394,10 @@ fn a_production_focus_is_read_back_from_its_own_pair() {
         verb: Some("FAVOR_PRODUCTION".into()),
         pos: None,
     };
-    // Today's mod takes no Production focus and exports no readback for it.
+    // Old hosts issued no production readback. Historical proposals still
+    // cannot use those frames as proof.
+    after.cities[0].production_favored = None;
+    after.cities[0].production_focus_managed = None;
     assert_eq!(
         verify(&order, &after),
         Verdict::Failed("production_focus_not_exported".into())

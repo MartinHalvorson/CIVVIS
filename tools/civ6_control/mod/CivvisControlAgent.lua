@@ -8191,6 +8191,109 @@ CivvisCitizenGrowth.pending = function(final)
 	return pending;
 end;
 
+-- CityPanel.lua:445-458 selects one yield with SET_FOCUS. A temporary
+-- Production preference belongs to the order that set it, not to every
+-- city where the native governor already sees Production favored.
+CivvisProductionFocus = { requests = {} };
+CivvisProductionFocus.read = function(city, turn)
+	local facts = try(function()
+		local owner, id = city:GetOwner(), city:GetID();
+		if type(owner) ~= "number" or owner < 0 or type(id) ~= "number" then return nil; end
+		local citizens = city:GetCitizens();
+		local favored = citizens:IsFavoredYield(YieldTypes.PRODUCTION);
+		local disfavored = citizens:IsDisfavoredYield(YieldTypes.PRODUCTION);
+		if type(favored) ~= "boolean" or type(disfavored) ~= "boolean" then return nil; end
+		return { key = tostring(owner) .. ":" .. tostring(id), favored = favored, disfavored = disfavored };
+	end, nil);
+	if facts == nil then return nil; end
+	local entry = CivvisProductionFocus.requests[facts.key];
+	if entry ~= nil then
+		if facts.disfavored or (not facts.favored and
+				(entry.phase ~= "favoring" or turn > entry.turn + 1)) then
+			CivvisProductionFocus.requests[facts.key] = nil;
+			entry = nil;
+		elseif facts.favored and entry.phase == "favoring" then
+			entry.phase = "owned";
+		end
+	end
+	facts.managed = entry ~= nil and entry.phase ~= "favoring";
+	return facts;
+end;
+CivvisProductionFocus.trainingSettler = function(city)
+	return try(function()
+		local hash = city:GetBuildQueue():GetCurrentProductionTypeHash();
+		if hash == nil then return nil; end
+		if hash == 0 then return false; end
+		local row = GameInfo.Units[hash];
+		return row ~= nil and row.UnitType == "UNIT_SETTLER";
+	end, nil);
+end;
+CivvisProductionFocus.submit = function(city, enable)
+	return try(function()
+		local params = {
+			[CityCommandTypes.PARAM_FLAGS] = 0,
+			[CityCommandTypes.PARAM_YIELD_TYPE] = YieldTypes.PRODUCTION,
+			[CityCommandTypes.PARAM_DATA0] = enable and 1 or 0,
+		};
+		return CityManager.CanStartCommand(city, CityCommandTypes.SET_FOCUS, params) == true
+			and CivvisK.attempt(function() CityManager.RequestCommand(city, CityCommandTypes.SET_FOCUS, params); end);
+	end, false);
+end;
+CivvisProductionFocus.request = function(city, enable, turn, now)
+	local facts = CivvisProductionFocus.read(city, turn);
+	if facts == nil then return false, "no_production_focus_readback"; end
+	local entry = CivvisProductionFocus.requests[facts.key];
+	if enable then
+		if facts.disfavored then return false, "production_disfavored"; end
+		if facts.favored then return facts.managed, "production_already_favored"; end
+		if entry ~= nil then return false, "production_focus_pending"; end
+		-- Orders were planned on an earlier frame. Do not lean on a Settler
+		-- already replaced, or on food the city no longer makes.
+		local food = CivvisCitizenGrowth.facts(city);
+		local production = try(function() return city:GetYield(YieldTypes.PRODUCTION); end, nil);
+		if CivvisProductionFocus.trainingSettler(city) ~= true or food == nil
+				or food.favored or food.disfavored or type(food.surplus) ~= "number"
+				or not (food.surplus >= 4 and food.surplus < math.huge)
+				or type(production) ~= "number" or not (production >= 0 and production <= 5) then
+			return false, "settler_pump_changed";
+		end
+	elseif not facts.managed or not facts.favored then
+		return false, "production_focus_not_owned";
+	elseif entry.phase == "releasing" and turn <= entry.turn then
+		return false, "production_focus_pending";
+	end
+	if not CivvisProductionFocus.submit(city, enable) then return false, "cannot_set_production_focus"; end
+	CivvisProductionFocus.requests[facts.key] = {
+		phase = enable and "favoring" or "releasing", city = city, turn = turn, at = now,
+	};
+	return true, "production_focus_requested";
+end;
+CivvisProductionFocus.settleEndTurn = function(turn, now)
+	local hold = false;
+	for key, entry in pairs(CivvisProductionFocus.requests) do
+		local city = entry.city;
+		local facts = CivvisProductionFocus.read(city, turn);
+		if (facts ~= nil and facts.key ~= key) or (facts == nil and turn > entry.turn + 2) then
+			-- Missing/captured city. Never release a different owner's focus.
+			CivvisProductionFocus.requests[key] = nil;
+		elseif facts ~= nil and facts.managed and facts.favored then
+			local surplus = try(function() return city:GetGrowth():GetFoodSurplus(); end, nil);
+			if CivvisProductionFocus.trainingSettler(city) == false
+					or (type(surplus) == "number" and surplus < 0) then
+				CivvisProductionFocus.request(city, false, turn, now);
+			end
+			local latest = CivvisProductionFocus.requests[key];
+			-- Give an accepted release time to settle, but an unresponsive
+			-- command must not stall the game indefinitely.
+			if latest ~= nil and latest.phase == "releasing" and type(now) == "number"
+					and type(latest.at) == "number" and now >= latest.at and now - latest.at < 1 then
+				hold = true;
+			end
+		end
+	end
+	return hold;
+end;
+
 -- Expansion2/UI/Additions/SettlerInfluenceIconManager.lua:103-112 displays
 -- Map.GetContinentPlotsLoyalty(). Expansion1_InGameText.xml:566 describes
 -- nearby-city influence, not total loyalty after governors and local bonuses.
@@ -8627,6 +8730,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 			local q = city:GetBuildQueue();
 			return q and q:GetCurrentProductionTypeHash() or 0;
 		end, 0);
+		local productionFocus = CivvisProductionFocus.read(city, turn);
 		-- Once per city, not three times: this runs for every city every turn and
 		-- each call is three guarded engine reads.
 		local loyalNow, loyalRate, loyalFallsTo = cityLoyalty(city);
@@ -9174,6 +9278,9 @@ local function exportState(player, pid, turn, frame, eventKind)
 			food_favored = try(function() return CivvisCitizenGrowth.read(city).favored; end, nil),
 			food_disfavored = try(function() return CivvisCitizenGrowth.read(city).disfavored; end, nil),
 			food_focus_managed = try(function() return CivvisCitizenGrowth.read(city).managed; end, nil),
+			production_favored = productionFocus and productionFocus.favored,
+			production_disfavored = productionFocus and productionFocus.disfavored,
+			production_focus_managed = productionFocus and productionFocus.managed,
 			food_surplus = try(function()
 				return city:GetGrowth():GetFoodSurplus();
 			end, -1),
@@ -17159,6 +17266,9 @@ local function applyOrder(player, pid, row, turn)
 	if kind == "city_focus" then
 		local city = liveCity(player, subject);
 		if city == nil then return false, "no_city"; end
+		if verb == "FAVOR_PRODUCTION" or verb == "RELEASE_PRODUCTION" then
+			return CivvisProductionFocus.request(city, verb == "FAVOR_PRODUCTION", turn, CivvisClock.now());
+		end
 		if verb ~= "FAVOR_FOOD" and verb ~= "RELEASE_FOOD" then return false, "unknown_food_focus"; end
 		return CivvisCitizenGrowth.request(city, verb == "FAVOR_FOOD");
 	end
@@ -29785,6 +29895,7 @@ CivvisQueue.requestEndTurn = function(turn, parameters)
 		end
 	end
 	if CivvisCitizenGrowth ~= nil and CivvisCitizenGrowth.pending(true) then return false; end
+	if CivvisProductionFocus ~= nil and CivvisProductionFocus.settleEndTurn(turn, now) then return false; end
 	if type(now) == "number" and now == now and now >= 0 and now < math.huge then
 		CivvisQueue.endTurnSubmittedTurn = turn;
 		CivvisQueue.endTurnSubmittedAt = now;
