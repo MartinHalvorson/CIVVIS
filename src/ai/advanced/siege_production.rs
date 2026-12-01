@@ -32,6 +32,10 @@ pub(super) const SUPPLY_GUNS_MAX: usize = 3;
 /// A city may set aside a building it has invested in for the gun only
 /// when the gun reaches the front within this many turns.
 pub(super) const SUPPLY_DISPLACE_ARRIVAL: f64 = 10.0;
+/// Recovery alone is not an emergency: both the winning Shendu and London
+/// campaigns still reserved guns when the rival had about a third more power.
+/// Hold distant reservations only against a substantially larger force.
+const DUEL_HOME_DEFENSE_POWER_RATIO: f64 = 1.5;
 /// `breaker-supply-scales-2`: a stronger gun is preferred only when it
 /// arrives within this many turns of the soonest.
 pub(super) const SUPPLY_STRENGTH_WINDOW: f64 = 3.0;
@@ -418,6 +422,33 @@ impl AdvancedAi {
         }
     }
 
+    /// The delegated reservation is for a gun arriving at the enemy city,
+    /// not for local defense. In a native duel, a losing home war cannot
+    /// wait for a gun that would take longer to arrive than the existing
+    /// fast-breaker window. A quick counter-siege remains available.
+    fn native_duel_needs_home_defense_before_distant_siege(
+        g: &Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        enemy: usize,
+    ) -> bool {
+        let v = &g.victory_conditions;
+        pid == crate::game::MIRRORED_SEAT
+            && !g.host_observed.is_empty()
+            && g.game_speed == crate::setup::GameSpeed::Online
+            && v.domination
+            && v.score
+            && !v.science
+            && !v.culture
+            && !v.diplomatic
+            && !v.religious
+            && crate::mirror::modeled_major_player_count(g) == 2
+            && g.is_at_war(pid, enemy)
+            && Self::home_city_threatened(g, pid, plan)
+            && g.military_power(enemy)
+                > DUEL_HOME_DEFENSE_POWER_RATIO * g.military_power(pid).max(1.0)
+    }
+
     /// The delegated city governor does not call `production_value`, where the
     /// ordinary missing-siege reservation lives. Give a walled Domination
     /// assault one real bombardment unit before delegation fills every idle
@@ -462,6 +493,8 @@ impl AdvancedAi {
                 target.pos);
             return None;
         }
+        let defend_before_distant_siege =
+            Self::native_duel_needs_home_defense_before_distant_siege(g, pid, plan, target.owner);
         let objective = target.pos;
         let target_name = target.name.clone();
         let counts = self.counts(g, pid);
@@ -642,7 +675,12 @@ impl AdvancedAi {
                             g.wdist(g.cities[&cid].pos, objective),
                             spec.moves,
                         );
-                    if busy && arrival > SUPPLY_DISPLACE_ARRIVAL {
+                    // In the native Korea duel, the recovery plan was already
+                    // defending Cumaná, but three fresh Catapults were aimed
+                    // at Seoul with 23–29 turn arrivals. Bogotá fell 13 turns
+                    // after the first of those orders. Leave such queues for
+                    // the ordinary governor and the confirmed defense pass.
+                    if (busy || defend_before_distant_siege) && arrival > SUPPLY_DISPLACE_ARRIVAL {
                         continue;
                     }
                     candidates.push((fresh_routine || busy, arrival, cid, unit));

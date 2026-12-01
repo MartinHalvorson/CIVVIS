@@ -54,6 +54,82 @@ pub(super) fn siege_gap_case() -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
 }
 
 #[test]
+fn a_losing_native_duel_releases_a_distant_offensive_siege_queue() {
+    let (mut game, ai, mut plan, home, target) = siege_gap_case();
+    game.game_speed = crate::setup::GameSpeed::Online;
+    game.victory_conditions = crate::game::VictoryConditions::parse("domination,score").unwrap();
+    let home_pos = game.cities[&home].pos;
+    std::sync::Arc::make_mut(&mut game.host_observed).insert(home_pos);
+    std::sync::Arc::make_mut(&mut game.observed_military_power).insert(1, 540.0);
+    let builder = Item::Unit {
+        unit: crate::name!("builder"),
+    };
+    game.cities.get_mut(&home).unwrap().queue = vec![builder.clone()];
+    let catapult = Item::Unit {
+        unit: crate::name!("catapult"),
+    };
+    let arrival = ai.production_build_turns(&game, 0, home, &catapult)
+        + ai.breaker_march_turns(
+            game.wdist(home_pos, game.cities[&target].pos),
+            game.rules.units[crate::name!("catapult")].moves,
+        );
+    assert!(arrival > super::SUPPLY_DISPLACE_ARRIVAL && arrival <= 30.0);
+    let mut safe = game.clone();
+    assert_eq!(
+        ai.reserve_delegated_domination_siege(&mut safe, 0, &plan),
+        Some((home, catapult.clone())),
+        "a stronger rival without a home threat does not block the campaign"
+    );
+
+    plan.strategy = GrandStrategy::Recovery;
+    assert_eq!(
+        ai.reserve_delegated_domination_siege(&mut game, 0, &plan),
+        None
+    );
+    assert_eq!(game.cities[&home].queue, vec![builder]);
+
+    let mut near = game.clone();
+    let assault_pos = near
+        .wdisk(home_pos, 4)
+        .into_iter()
+        .find(|pos| near.wdist(home_pos, *pos) == 4 && near.map.get(*pos).is_some())
+        .expect("an adjacent capital approach on the fixture board");
+    near.cities.get_mut(&target).unwrap().pos = assault_pos;
+    std::sync::Arc::make_mut(&mut near.host_buildable)
+        .entry(home)
+        .or_default()
+        .insert(
+            Game::production_block_key(&catapult),
+            crate::game::HostMenuEntry {
+                turns: Some(8.0),
+                ..Default::default()
+            },
+        );
+    assert_eq!(
+        ai.reserve_delegated_domination_siege(&mut near, 0, &plan),
+        Some((home, catapult.clone())),
+        "a quoted counter-siege at the ten-turn limit remains available"
+    );
+
+    let mut ordinary = game.clone();
+    ordinary.victory_conditions = crate::game::VictoryConditions::parse("domination").unwrap();
+    assert_eq!(
+        ai.reserve_delegated_domination_siege(&mut ordinary, 0, &plan),
+        Some((home, catapult.clone())),
+        "other victory settings keep the existing queue policy"
+    );
+
+    let mut holding = game;
+    let moderate_rival = 1.33 * holding.military_power(0);
+    std::sync::Arc::make_mut(&mut holding.observed_military_power).insert(1, moderate_rival);
+    assert_eq!(
+        ai.reserve_delegated_domination_siege(&mut holding, 0, &plan),
+        Some((home, catapult)),
+        "Recovery against a moderately stronger rival still permits an offensive reservation"
+    );
+}
+
+#[test]
 fn a_full_army_can_add_missing_siege_for_medieval_walls() {
     let (mut g, mut ai, plan, home, _) = siege_gap_case();
     let catapult = Item::Unit {
