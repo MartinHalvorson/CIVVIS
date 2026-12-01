@@ -3831,9 +3831,33 @@ local function parkReadyUnits(player)
 	end
 	-- No "is it ready?" guard. `GetMovesRemaining` is not trusted anywhere in
 	-- this mod (see `orderUnits` pass 2) and an order that cannot be given
-	-- fails harmlessly, so attempting it on the whole roster is strictly safer
-	-- than guarding it and silently skipping everyone.
+	-- fails harmlessly. The narrow exception below is a Trader the host says
+	-- has an active route and did NOT offer in the ready query above. T9
+	-- civvis-t9-20261201T064039Z logged over 250 refusals of all four idle
+	-- operations for IDs its same-turn export showed on active routes.
+	-- With no route reading, keep parking. Read once per pass, only as needed.
+	local traderType = cfg.CivvisDecides and try(function()
+		return GameInfo.Units["UNIT_TRADER"].Index;
+	end, nil) or nil;
+	local activeTraders = nil;
 	eachUnit(player, function(unit)
+		if traderType ~= nil and try(function() return unit:GetUnitType(); end, -1) == traderType then
+			local id = try(function() return unit:GetID(); end, -1);
+			if type(id) == "number" and id >= 0 and tries[id] == nil then
+				if activeTraders == nil then
+					activeTraders = {};
+					eachCity(player, function(city)
+						local outgoing = try(function() return city:GetTrade():GetOutgoingRoutes(); end);
+						if type(outgoing) ~= "table" then return; end
+						for _, route in ipairs(outgoing) do
+							local trader = try(function() return tonumber(route.TraderUnitID); end);
+							if trader ~= nil and trader >= 0 then activeTraders[trader] = true; end
+						end
+					end);
+				end
+				if activeTraders[id] then return; end
+			end
+		end
 		if orderIdle(unit) ~= nil then parked = parked + 1; end
 	end);
 	return parked;
