@@ -61,6 +61,9 @@ STEAM_URL = "steam://rungameid/289070"
 HELP_URL = "https://github.com/MartinHalvorson/CIVVIS/blob/main/docs/CIV6_HOTSEAT_RELEASE.md"
 #: macOS System Settings -> Privacy & Security -> App Management.
 APP_MANAGEMENT_URL = "x-apple.systempreferences:com.apple.preference.security?Privacy_AppBundles"
+#: Extra harness options, for the project's own check games (a stand-in for the
+#: person: `--auto-human gated --turns 8`). Split as a shell would.
+EXTRA_FLAGS_ENV = "CIVVIS_PLAY_EXTRA_FLAGS"
 #: How often the machine is read while the window is open.
 POLL_S = 1.0
 #: A launch this old with no game process: say how to start the game by hand.
@@ -764,7 +767,8 @@ class App:
 
         self.tk, self.root, self.runs, self.smoke = tk, root, runs, smoke
         self.options_path = runs / "player-app.json"
-        self.session = Session(runs, Options.load(self.options_path))
+        self.session = Session(runs, Options.load(self.options_path),
+                               extra_flags=extra_flags())
         self.options = self.session.options
         self.view: View | None = None
         self.details_open = False
@@ -1112,6 +1116,12 @@ def sample_screens() -> list[tuple[str, Snapshot, Want]]:
     ]
 
 
+def extra_flags(environ: dict | None = None) -> list[str]:
+    """`CIVVIS_PLAY_EXTRA_FLAGS`, as harness options."""
+    import shlex  # noqa: PLC0415
+    return shlex.split((os.environ if environ is None else environ).get(EXTRA_FLAGS_ENV, ""))
+
+
 def runs_folder() -> Path:
     """Where the harness keeps its runs (`civ6_hotseat.RUN_ROOT`), read the way
     it reads it, without importing the harness for the first screen."""
@@ -1119,14 +1129,36 @@ def runs_folder() -> Path:
     return Path(named).expanduser() if named else Path.home() / "civvis-civ6-runs" / "hotseat"
 
 
-def smoke(report: Path | None) -> int:
+def shoot(root, target: Path) -> bool:
+    """A picture of the window as the screen shows it (macOS: `screencapture`
+    of its rectangle). False where there is no way to take one."""
+    if sys.platform != "darwin":
+        return False
+    root.update()
+    time.sleep(0.25)  # the window server draws after Tk says it has
+    root.update()
+    box = f"{root.winfo_rootx()},{root.winfo_rooty()},{root.winfo_width()},{root.winfo_height()}"
+    try:
+        done = subprocess.run(["screencapture", "-x", "-R", box, str(target)],
+                              capture_output=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return done.returncode == 0 and target.is_file()
+
+
+def smoke(report: Path | None, shots: Path | None = None) -> int:
     """Draw every screen in a real window and leave: the frozen program's Tk
-    works, and no screen's text breaks the layout code."""
+    works, and no screen's text breaks the layout code. With `shots`, a
+    picture of each is kept there (macOS)."""
     import tempfile  # noqa: PLC0415
     import tkinter as tk  # noqa: PLC0415
 
     root = tk.Tk()
     drawn = []
+    pictures = 0
+    if shots:
+        shots.mkdir(parents=True, exist_ok=True)
+        root.attributes("-topmost", True)
     with tempfile.TemporaryDirectory() as scratch:
         app = App(root, Path(scratch), smoke=True)
         for name, snapshot, want in sample_screens():
@@ -1138,11 +1170,15 @@ def smoke(report: Path | None) -> int:
             if view.phase != name:
                 raise SystemExit(f"app smoke: {name} drew {view.phase}")
             drawn.append(name)
+            if shots:
+                pictures += shoot(root, shots / f"{len(drawn):02d}-{name}.png")
         app.act("details")
         root.update()
         patch = root.tk.call("info", "patchlevel")
         root.destroy()
     line = f"app smoke: {len(drawn)} screens drawn with Tk {patch}: {', '.join(drawn)}"
+    if shots:
+        line += f"; {pictures} pictures in {shots}"
     print(line, flush=True)
     if report:
         report.write_text(line + "\n", encoding="utf-8")
@@ -1153,11 +1189,15 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="civvis-hotseat app",
                                  description="The CIVVIS window: play Civilization VI against "
                                              "CIVVIS with one button.")
+    ap.add_argument("--play", action="store_true",
+                    help="press Play as the window opens")
     ap.add_argument("--smoke", action="store_true",
                     help="draw every screen once in a real window and exit")
     ap.add_argument("--smoke-report", type=Path, default=None, metavar="FILE",
                     help="with --smoke: also write the result line here (a windowed "
                          "program has no terminal to print to)")
+    ap.add_argument("--smoke-shots", type=Path, default=None, metavar="DIR",
+                    help="with --smoke: keep a picture of each screen there (macOS)")
     args = ap.parse_args(argv)
     try:
         import tkinter as tk  # noqa: PLC0415
@@ -1166,9 +1206,11 @@ def main(argv: list[str] | None = None) -> int:
               f"play from the terminal instead: civvis-hotseat {MANUAL_LOBBY}", file=sys.stderr)
         return 3
     if args.smoke:
-        return smoke(args.smoke_report)
+        return smoke(args.smoke_report, args.smoke_shots)
     root = tk.Tk()
-    App(root, runs_folder())
+    app = App(root, runs_folder())
+    if args.play:
+        app.act("play")
     root.mainloop()
     return 0
 

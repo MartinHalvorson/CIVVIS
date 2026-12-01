@@ -144,6 +144,13 @@ class HarnessWordsTest(unittest.TestCase):
         self.assertEqual(command[-6:], [hotseat.SCREEN_FREE_FLAG, "--tag", "tag-1", "--no-notify",
                                         "--fast-turns", "--fast-animations"])
 
+    def test_a_check_game_can_hand_the_harness_more_options(self):
+        self.assertEqual(window.extra_flags({}), [])
+        self.assertEqual(window.extra_flags({window.EXTRA_FLAGS_ENV: "--auto-human gated --turns 8"}),
+                         ["--auto-human", "gated", "--turns", "8"])
+        for flag in ("--auto-human", "--turns"):
+            self.assertIn(f'ap.add_argument("{flag}"', HARNESS_SOURCE)
+
     def test_from_a_checkout_the_harness_is_the_one_program(self):
         self.assertEqual(window.harness_program(), [sys.executable, str(HERE / "civvis_hotseat_app.py")])
 
