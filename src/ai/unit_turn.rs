@@ -30,7 +30,10 @@ impl BasicAi {
         g.cities
             .get(&city)
             .filter(|known| {
-                known.owner != pid && known.pos == target && g.is_at_war(pid, known.owner)
+                known.owner != pid
+                    && known.pos == target
+                    && g.is_at_war(pid, known.owner)
+                    && !AdvancedAi::native_revolt_retaking_would_not_hold(g, pid, known.id)
             })
             .map(|_| target)
     }
@@ -1403,6 +1406,7 @@ impl BasicAi {
         }
         for c in g.cities.values() {
             if enemy_ids.contains(&c.owner)
+                && !AdvancedAi::native_revolt_retaking_would_not_hold(g, pid, c.id)
                 && (!self.minor
                     || (self.barb && self.barbarian_tactics)
                     || Self::minor_home(g, pid)
@@ -1498,6 +1502,7 @@ impl BasicAi {
                     .values()
                     .filter(|city| {
                         enemy_ids.contains(&city.owner)
+                            && !AdvancedAi::native_revolt_retaking_would_not_hold(g, pid, city.id)
                             && Self::city_is_coastal(g, city.id)
                             && (!self.minor
                                 || (self.barb && self.barbarian_tactics)
@@ -2738,6 +2743,13 @@ impl BasicAi {
                 {
                     continue;
                 }
+                // This fallback can see a Free City even when the advanced
+                // war plan has no country at war. Use the same occupation
+                // test before pricing its attacks. A priority shot at a
+                // support unit is not an attack on the city.
+                let city_deferred = g.city_at(pos).is_some_and(|city| {
+                    AdvancedAi::native_revolt_retaking_would_not_hold(g, pid, city)
+                });
                 let distance = g.wdist(upos, pos);
                 let mut modes = Vec::with_capacity(2);
                 // ⚠ Candidates here are scored statically, not on a clone, so
@@ -2748,7 +2760,8 @@ impl BasicAi {
                 // this loop. Behind `legal_tactical_candidates` the engine's
                 // own predicates screen the set; the frozen identities keep
                 // the historical candidates (see the field's note).
-                if spec.has_ranged_attack()
+                if !city_deferred
+                    && spec.has_ranged_attack()
                     && distance <= g.unit_attack_range(uid)
                     && (!(self.legal_tactical_candidates || self.naval_threat_triage) || {
                         let frames = vision_frames.get_or_insert_with(|| {
@@ -2785,7 +2798,8 @@ impl BasicAi {
                         },
                     ));
                 }
-                if spec.is_melee_capable()
+                if !city_deferred
+                    && spec.is_melee_capable()
                     && distance == 1
                     && (!self.legal_tactical_candidates || g.melee_order_is_legal(pid, uid, pos))
                 {

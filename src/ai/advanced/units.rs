@@ -1006,6 +1006,9 @@ impl AdvancedAi {
         let target_city = g
             .city_at(target)
             .filter(|city| g.cities[city].owner != pid && g.is_at_war(pid, g.cities[city].owner));
+        if target_city.is_some_and(|cid| Self::native_revolt_retaking_would_not_hold(g, pid, cid)) {
+            return f64::NEG_INFINITY;
+        }
         let target_encampment = target_city
             .is_none()
             .then(|| g.defending_district_at(target))
@@ -1817,6 +1820,9 @@ impl AdvancedAi {
             if unusable_settler && g.city_at(pos).is_none() {
                 continue;
             }
+            let city_deferred = g
+                .city_at(pos)
+                .is_some_and(|cid| Self::native_revolt_retaking_would_not_hold(g, pid, cid));
             let distance = g.wdist(unit.pos, pos);
             let mut actions = Vec::with_capacity(2);
             // ★★★★★ EVERY CANDIDATE BELOW COSTS TWO SPECULATIVE CLONES AND A
@@ -1851,7 +1857,7 @@ impl AdvancedAi {
             // hoisted below for that reason. Do not inline them back.
             let frames = vision_frames
                 .get_or_insert_with(|| (g.player_vision_frame(pid), g.visibility_viewers(pid)));
-            if g.ranged_order_is_legal(pid, uid, pos, &frames.0, &frames.1) {
+            if !city_deferred && g.ranged_order_is_legal(pid, uid, pos, &frames.0, &frames.1) {
                 actions.push(Action::Ranged {
                     unit: uid,
                     target: pos,
@@ -1866,7 +1872,7 @@ impl AdvancedAi {
                     target: pos,
                 });
             }
-            if Self::tactical_melee_candidate_is_legal(g, pid, uid, pos) {
+            if !city_deferred && Self::tactical_melee_candidate_is_legal(g, pid, uid, pos) {
                 actions.push(Action::Attack {
                     unit: uid,
                     target: pos,

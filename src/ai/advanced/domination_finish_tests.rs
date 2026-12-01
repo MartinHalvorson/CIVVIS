@@ -45,6 +45,140 @@ fn take(mut g: Game, target: u32) -> Game {
     g
 }
 
+fn native_revolt() -> (Game, u32, usize) {
+    let (mut g, _, town) = board();
+    g.players[2].is_minor = true;
+    let free = g.players.iter().find(|p| p.is_free_city).unwrap().id;
+    g.players[free].alive = true;
+    let city = g.cities.get_mut(&town).unwrap();
+    city.owner = free;
+    city.original_owner = 0;
+    city.is_capital = false;
+    city.hp = 100;
+    let at = city.pos;
+    std::sync::Arc::make_mut(&mut g.host_observed).insert(at);
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.victory_conditions = crate::game::VictoryConditions::parse("domination,score").unwrap();
+    assert_eq!(g.player_city_ids(free), vec![town]);
+    (g, town, free)
+}
+
+#[test]
+fn the_last_free_city_is_not_an_elimination_when_it_would_revolt_again() {
+    let (g, town, _) = native_revolt();
+    assert!(AdvancedAi::should_defer_city_capture(&g, 0, town));
+
+    for control in [
+        "capital",
+        "holdable",
+        "end of score game",
+        "other victory",
+        "not a revolt",
+    ] {
+        let mut g = g.clone();
+        match control {
+            "capital" => g.cities.get_mut(&town).unwrap().is_capital = true,
+            "holdable" => {
+                let pressure = g.city_at(at(28, 8)).unwrap();
+                g.cities.get_mut(&pressure).unwrap().owner = 0;
+            }
+            "end of score game" => g.turn = g.max_turns - 4,
+            "other victory" => g.victory_conditions.culture = true,
+            "not a revolt" => {
+                g.cities.get_mut(&town).unwrap().owner = 2;
+                g.at_war.insert((0, 2));
+                assert_eq!(g.player_city_ids(2), vec![town]);
+            }
+            _ => unreachable!(),
+        }
+        assert!(
+            !AdvancedAi::should_defer_city_capture(&g, 0, town),
+            "{control}"
+        );
+    }
+}
+
+#[test]
+fn a_sortie_is_not_spent_preparing_a_recapture_we_cannot_hold() {
+    let (mut g, city, free) = native_revolt();
+    let target = g.cities[&city].pos;
+    g.spawn_test_unit("archer", 0, at(23, 8));
+    let bomber = g.spawn_test_unit("bomber", 0, at(22, 8));
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Conquest,
+        target_player: Some(free),
+        target_city: Some(city),
+        threatened_city: None,
+        desired_cities: 3,
+        assessed_turn: g.turn,
+        rush: false,
+    };
+    let strike = Action::AirStrike {
+        unit: bomber,
+        target,
+    };
+    assert!(g.legal_doctrine_actions(0, bomber).contains(&strike));
+    let ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    assert_eq!(
+        ai.air_strike_value(&g, 0, bomber, target, &plan),
+        f64::NEG_INFINITY
+    );
+    g.victory_conditions.culture = true;
+    assert!(ai.air_strike_value(&g, 0, bomber, target, &plan) > 0.0);
+}
+
+#[test]
+fn the_peacetime_fallback_does_not_reopen_the_free_city_assault() {
+    let (mut g, city, free) = native_revolt();
+    g.at_war.remove(&(0, 1));
+    g.cities.get_mut(&city).unwrap().hp = 0;
+    let taker = g.spawn_test_unit("giant_death_robot", 0, at(23, 8));
+    let mut fallback = BasicAi::new();
+    assert_eq!(fallback.nearest_enemy(&g, 0, taker, &[free]), None);
+    let mut legacy = g.clone();
+    legacy.victory_conditions.culture = true;
+    assert_eq!(
+        fallback.nearest_enemy(&legacy, 0, taker, &[free]),
+        Some(legacy.cities[&city].pos)
+    );
+    assert!(fallback.military_step(&mut legacy, 0, taker));
+    assert_eq!(legacy.cities[&city].owner, 0);
+    fallback.military_step(&mut g, 0, taker);
+    assert_eq!(g.cities[&city].owner, free);
+}
+
+#[test]
+fn a_siege_group_releases_a_free_city_it_cannot_hold() {
+    let (mut g, city, free) = native_revolt();
+    let target = g.cities[&city].pos;
+    let archer = g.spawn_test_unit("archer", 0, at(23, 8));
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Conquest,
+        target_player: Some(free),
+        target_city: Some(city),
+        threatened_city: None,
+        desired_cities: 3,
+        assessed_turn: g.turn,
+        rush: false,
+    };
+    let group = ForceGroup {
+        id: archer,
+        domain: ForceDomain::Land,
+        units: vec![archer],
+        anchor: g.units[&archer].pos,
+        objective: target,
+        focus_target: Some(target),
+        posture: ForcePosture::Engage,
+        readiness: 1.0,
+        local_strength_ratio: 1.5,
+    };
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.enable_siege_train();
+    assert_eq!(ai.siege_city_of(&g, 0, &plan, &group), None);
+    g.victory_conditions.culture = true;
+    assert_eq!(ai.siege_city_of(&g, 0, &plan, &group), Some(city));
+}
+
 #[test]
 fn a_lost_home_capital_preserves_occupation_safety_on_the_last_foreign_capital() {
     let (mut g, home, target) = board();
