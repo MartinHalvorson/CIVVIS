@@ -296,6 +296,7 @@ class SharedDesktopFocusTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, \
              patch.object(civ6_play.Path, "home", return_value=Path(tmp)), \
              patch.object(civ6_play.time, "monotonic", return_value=100), \
+             patch.object(civ6_play, "shared_desktop_in_use", return_value=False), \
              patch.object(civ6_play, "screen_locked", return_value=True) as locked, \
              patch.object(civ6_play, "focus_game") as focus, \
              patch.object(civ6_play, "place_game") as place:
@@ -3660,12 +3661,30 @@ class SafeScreenCaptureWaitTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary, \
              patch.object(civ6_play, "desktop_size", return_value=(1512, 982)), \
              patch.object(
-                 civ6_play.macos_ocr, "recognize",
-                 side_effect=civ6_play.macos_ocr.OCRUnavailable("0 x 0")):
+                 civ6_play, "_leader_intro_button_ocr",
+                 side_effect=civ6_play.macos_ocr.OCRUnavailable("0 x 0")), \
+             patch.object(civ6_play.macos_ocr, "recognize") as recognize:
             visible = civ6_play._leader_intro_visible(
                 Path(temporary) / "intro.png", (756, 33, 756, 480),
                 "LEADER_TRAJAN")
         self.assertFalse(visible)
+        recognize.assert_not_called()
+
+    def test_intro_without_pillow_is_an_unreadable_poll(self) -> None:
+        native_import = builtins.__import__
+
+        def without_pillow(name, *args, **kwargs):
+            if name == "PIL":
+                raise ModuleNotFoundError("No module named 'PIL'")
+            return native_import(name, *args, **kwargs)
+
+        with patch.object(builtins, "__import__", side_effect=without_pillow), \
+             patch.object(civ6_play, "desktop_size", return_value=(1512, 982)), \
+             patch.object(civ6_play.macos_ocr, "recognize") as recognize:
+            visible = civ6_play._leader_intro_visible(
+                Path("intro.png"), (756, 33, 756, 480), "LEADER_TRAJAN")
+        self.assertFalse(visible)
+        recognize.assert_not_called()
 
     def test_menu_label_probe_survives_an_unavailable_ocr(self) -> None:
         """A zero-dimensioned menu shot must consume a poll, not the attempt."""

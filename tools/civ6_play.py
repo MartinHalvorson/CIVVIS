@@ -4417,7 +4417,8 @@ def _leader_intro_button_ocr(path: Path,
         crop_path = path.with_name(path.stem + "-begin-game-crop.png")
         crop.save(crop_path)
         observations = macos_ocr.recognize(crop_path)
-    except (OSError, ValueError):
+    except (ImportError, OSError, ValueError):
+        # Without a crop there is no position-checked button proof.
         return []
 
     left, crop_top, right, crop_bottom = rect
