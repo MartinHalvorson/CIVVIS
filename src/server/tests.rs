@@ -8934,7 +8934,7 @@ fn browser_orders_controls_interface_setup_and_logs() {
     // it, while a lone recon unit cannot continually zoom the map out.
     assert!(EMBEDDED_INDEX.contains("function watchedEmpireSubjects(player)"));
     assert!(EMBEDDED_INDEX.contains(
-        "function observedViewGoal(anchors, oneEmpire = Number.isInteger(state?.view_player))"
+        "function observedViewGoal(anchors, oneEmpire = Number.isInteger(state?.view_player),"
     ));
     assert!(EMBEDDED_INDEX.contains("watchedEmpireAutoFrame"));
     // The same portrait on a round world. Framing the whole globe is the
@@ -8949,12 +8949,13 @@ fn browser_orders_controls_interface_setup_and_logs() {
         .split("function mainLandmassAnchor()")
         .next()
         .unwrap();
-    assert!(observed_view.contains("if (planetMap() && !watched) { fitPlanetView(); return; }"));
+    assert!(observed_view
+        .contains("if (planetMap() && !watched && !landmass.length) { fitPlanetView(); return; }"));
     assert!(observed_view.contains("if (planetMap()) skyReturnHome();"));
     assert!(EMBEDDED_INDEX.contains("function observedCameraPoints(anchors)"));
-    assert!(EMBEDDED_INDEX.contains("function observedPlanetViewGoal(anchors, maximum)"));
+    assert!(EMBEDDED_INDEX.contains("function observedPlanetViewGoal(anchors, maximum,"));
     assert!(EMBEDDED_INDEX
-        .contains("if (planetMap()) return observedPlanetViewGoal(anchors, maximum);"));
+        .contains("if (planetMap()) return observedPlanetViewGoal(anchors, maximum, centerOnLand, focusIndex);"));
     // A far-flung scout must not zoom the empire shot out past the world
     // itself and off into the system.
     assert!(EMBEDDED_INDEX
@@ -10412,6 +10413,13 @@ fn a_game_has_a_start_a_pause_and_its_payoffs() {
         .find(r#"<script src="/assets/app_standings.js?instance=7"></script>"#)
         .expect("the standings script is served under the instance");
     assert!(standings < renderer, "app_standings.js loads before app.js");
+    let camera = served
+        .find(r#"<script src="/assets/app_camera.js?instance=7"></script>"#)
+        .expect("the camera script is served under the instance");
+    assert!(
+        camera < renderer,
+        "the camera is available on the first frame"
+    );
     for id in [
         "moments",
         "fd-pause",
@@ -18153,6 +18161,7 @@ fn no_two_page_scripts_declare_the_same_function() {
         ("app_launches.js", super::EMBEDDED_APP_LAUNCHES_JS),
         ("app_clock.js", super::EMBEDDED_APP_CLOCK_JS),
         ("app_standings.js", super::EMBEDDED_APP_STANDINGS_JS),
+        ("app_camera.js", super::EMBEDDED_APP_CAMERA_JS),
         ("app.js", EMBEDDED_APP_JS),
         ("app_setup.js", EMBEDDED_APP_SETUP_JS),
         ("app_moments.js", EMBEDDED_APP_MOMENTS_JS),

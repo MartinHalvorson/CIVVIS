@@ -863,6 +863,24 @@ check(activeAreaTrack.memory.size <= 1, "arrivals older than the memory are forg
 const founded = {owner:0, pos:[5, 5], hp:200, wall_hp:0, wall_max:0};
 check(near(at(world(2, 30, marching, [founded])), 5, 5), "a city that becomes ours is where we are acting");
 check(near(at(world(2, 5, [unit(0, [11, 10])])), 10, 10), "a reload to an earlier turn starts over");
+// The war-only camera uses current contact rather than domestic activity
+// or the location of a wounded unit with no visible rival nearby.
+const lone = [unit(0, [10, 10], {hp:10})];
+check(!warCameraSubjects(world(9, 10, lone), 0, 0).length,
+      "declaring a distant war does not grab the camera");
+check(warCameraSubjects(world(9, 11, [...lone, ...army, guard], [addis]), 0, 100).length &&
+      near(warCameraTrack.center, 32, 20), "war centres on the active siege, not a wounded unit elsewhere");
+check(warCameraSubjects(world(9, 12, [...sieged, ...westWorse, westRaider], [breached]), 0, 200).length &&
+      near(warCameraTrack.center, 32, 20), "two active fronts do not bounce during the hold");
+check(warCameraSubjects(world(9, 13, [...westWorse, westRaider], []), 0, 300).length &&
+      near(warCameraTrack.center, 10, 32), "when the previous front is gone, frame the remaining battle");
+const peace = {...world(9, 14, [...westWorse, westRaider]), players:[{id:0}, {id:1}]};
+check(!warCameraSubjects(peace, 0, 400).length && warCameraTrack === null,
+      "peace releases the war camera even while the units are still beside each other");
+const barbarians = {...world(9, 15, [...westWorse, westRaider]),
+                    players:[{id:0}, {id:1, is_barbarian:true, at_war_with_me:true}]};
+check(!warCameraSubjects(barbarians, 0, 500).length,
+      "standing hostility with barbarians does not become a war shot");
 console.log("active area checks passed");
 """
 
@@ -874,14 +892,16 @@ class TheDedicatedDisplayFollowsTheActiveArea(unittest.TestCase):
     (2026-10-04). Framing the whole empire showed the whole map."""
 
     def test_only_the_dedicated_display_frames_the_active_area(self):
-        source = (ASSETS / "app.js").read_text(encoding="utf-8")
+        source = (ASSETS / "app_camera.js").read_text(encoding="utf-8")
         body = source[source.index("function watchedEmpireSubjects(player)"):]
         body = body[:body.index("\n}\n")]
         self.assertIn("if (DEDICATED_DISPLAY) {", body)
         self.assertIn("activeAreaSubjects(state, player)", body)
+        self.assertLess(body.index("warCameraSubjects(state, player)"),
+                        body.index("if (DEDICATED_DISPLAY) {"))
 
     def test_the_frame_follows_the_hottest_front(self):
-        source = (ASSETS / "app.js").read_text(encoding="utf-8")
+        source = (ASSETS / "app_camera.js").read_text(encoding="utf-8")
         start = source.index("const ACTIVE_AREA = {")
         block = source[start:source.index("function watchedEmpireSubjects(player)")]
         done = subprocess.run(
@@ -890,6 +910,113 @@ class TheDedicatedDisplayFollowsTheActiveArea(unittest.TestCase):
         )
         self.assertEqual(done.returncode, 0, done.stderr.strip())
         self.assertIn("active area checks passed", done.stdout)
+
+
+@unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+class PangaeaOverviewFraming(unittest.TestCase):
+    def test_overview_centres_on_connected_land_without_replacing_a_seat_view(self):
+        source = (ASSETS / "app_camera.js").read_text(encoding="utf-8")
+        block = source[source.index("function unwrapPointAxis("):]
+        stubs = r"""
+const S = 25, SQ3 = Math.sqrt(3), MAPW = 1100, MAPH = 780;
+const DIRS = [[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]];
+const REDUCED_MOTION_QUERY = {matches:false};
+let COSR = 1, SINR = 0, state, globe = false, geometry = false, planetFallback = 0;
+let cam = {x:0, y:0, scale:1}, cameraFlight = null, cameraZoom = null;
+let watchedEmpireSubjectsCache = {};
+const key = pos => pos.join(",");
+const xy = ([c, r]) => [c - Math.floor(r / 2), r];
+const WW = () => state.map.width * S * SQ3;
+const WH = () => state.map.height * S * 1.5;
+const isWater = t => ["ocean", "coast", "lake"].includes(t.terrain);
+const mapWrapsX = () => state.map.wrap_x;
+const mapWrapsY = () => false;
+const planetMap = () => globe;
+const planetReady = () => geometry;
+const planetCameraTargetFor = ([q, r]) => [S * SQ3 * (q + r / 2), S * 1.5 * r];
+const planetScaleClamp = n => n;
+const mapProjectionY = () => .8;
+const observedFrameRect = () => ({left:100, right:960, top:140, bottom:730});
+const mapFocusPoint = () => ({x:515, y:431});
+const clampCameraY = () => -999;  // ordinary scenes clamp, land and active battles must not
+const clearCameraInertia = () => {};
+const skyReturnHome = () => {};
+const fitPlanetView = () => { planetFallback++; };
+const observedPlayerAnchors = () => [state.anchor];
+const watchedEmpireSubjects = () => [state.anchor, {pos:xy([2, 4])}];
+const wrapX = (x, about) => mapWrapsX() ? x + Math.round((about - x) / WW()) * WW() : x;
+const wrapY = y => y;
+const worldCanonPos = ([q, r]) => xy([((q + Math.floor(r / 2)) % state.map.width + state.map.width)
+                                     % state.map.width, r]);
+const PLANET = {cells:new Map()};
+"""
+        scenarios = r"""
+const check = (ok, why) => { if (!ok) throw Error(why); };
+const close = (a, b) => Math.abs(a - b) < 1e-7;
+function world(land, extras) {
+  const width = 24, height = 18, tiles = [];
+  for (let r = 0; r < height; r++) for (let c = 0; c < width; c++) {
+    tiles.push({pos:xy([c,r]), terrain:land(c,r) ? "plains" :
+      (c === 23 && r === 17 ? "unknown" : "ocean")});
+  }
+  return {spectate:true, view_player:null, anchor:{pos:xy([17, 13])},
+          map:{width, height, script:"pangaea", wrap_x:true, tiles}, ...extras};
+}
+function groundAtFocus() {
+  const d = mapFocusPoint();
+  const vx = (d.x - MAPW / 2) / cam.scale, vy = (d.y - MAPH / 2) / cam.scale / mapProjectionY();
+  return {x:cam.x + COSR * vx + SINR * vy, y:cam.y - SINR * vx + COSR * vy};
+}
+const hole = (c,r) => c >= 1 && c <= 7 && r >= 2 && r <= 8 &&
+                          (c === 1 || c === 7 || r === 2 || r === 8);
+state = world((c,r) => hole(c,r) || ((c === 17 || c === 18) && r === 13));
+check(mainLandmassTiles().length === 24, "lake and distant islands cannot own the overview");
+setObservedPlayersView();
+let at = groundAtFocus();
+check(unwrapObservedPoints(mainLandmassTiles()).some(p => close(p.x, at.x) && close(p.y, at.y)),
+      "the centre of the uncovered screen is a mainland tile even with a sea at the centroid");
+check(cam.y !== -999, "a Pangaea in a corner is not clamped back over the ocean");
+const landScale = cam.scale;
+COSR = 0; SINR = 1;
+setObservedPlayersView();
+at = groundAtFocus();
+check(unwrapObservedPoints(mainLandmassTiles()).some(p => close(p.x, at.x) && close(p.y, at.y)),
+      "facing the map sideways still places land at the screen focus");
+COSR = 1; SINR = 0;
+state.view_player = 0;
+setObservedPlayersView();
+check(cam.y === -999, "the fogged seat keeps its standard framing");
+watchedEmpireSubjectsCache = {focus:state.anchor.pos};
+setObservedPlayersView();
+at = groundAtFocus();
+const [fx, fy] = planetCameraTargetFor(state.anchor.pos);
+check(close(fx, at.x) && close(fy, at.y), "the actual battle tile is at the focus, not the middle of its surroundings");
+watchedEmpireSubjectsCache = {};
+state.view_player = null;
+state.map.script = "continents";
+setObservedPlayersView();
+check(cam.y === -999, "other scripts keep their old overview");
+state = world((c,r) => (c < 2 || c > 21) && r >= 3 && r <= 6 ||
+                       c >= 8 && c <= 10 && r === 16);
+check(mainLandmassTiles().length === 16, "the two sides of the world seam are one landmass");
+setObservedPlayersView();
+check(cam.scale >= landScale, "the seam does not force zooming out across the whole ocean");
+at = groundAtFocus();
+check(unwrapObservedPoints(mainLandmassTiles()).some(p => close(p.x, at.x) && close(p.y, at.y)),
+      "the seam-crossing land is still at screen centre");
+globe = true;
+setObservedPlayersView();
+check(planetFallback === 1, "a globe waits for its geometry");
+geometry = true;
+const mainland = state.map.tiles.filter(t => !isWater(t) && t.terrain !== "unknown" && t.pos[1] !== 16);
+for (const tile of mainland) PLANET.cells.set(key(tile.pos), {nbrs:mainland.map(t => key(t.pos))});
+check(mainLandmassTiles().length === 16, "the rounded world reads its own neighbors, not the flat hex grid");
+setObservedPlayersView();
+check(planetFallback === 1 && cam.scale > 0, "a ready Pangaea globe frames land, not its arbitrary initial face");
+"""
+        done = subprocess.run([NODE, "-e", stubs + block + scenarios], capture_output=True,
+                              text=True, timeout=20)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
 
 
 VICTORY_FIT_SCENARIOS = r"""
@@ -1564,6 +1691,7 @@ const localStorage = {getItem:k => saved.has(k) ? saved.get(k) : null, setItem:(
 let state = {}, SPEC = false, WORLD_SPIN = true;
 let dragState = null, touchGesture = null, cameraFlight = null, cameraZoom = null;
 let cameraFollowManual = false, wraps = true, worldSpinPeriodMs = 36000;
+let pangaeaOverviewAutoFrame = false;
 const REDUCED_MOTION_QUERY = {matches:false};
 const spinSpeedBar = null;
 function mapWrapsX() { return wraps; }
@@ -1599,6 +1727,9 @@ restoreWorldSpin();
 expect(WORLD_SPIN && spinRunning() && attributes["aria-pressed"] === "true", "the next world did not open turning again");
 stopWorldSpin(); setWorldSpin(true);
 expect(WORLD_SPIN && spinRunning(), "the button does not bring the turn back after a hand");
+pangaeaOverviewAutoFrame = true;
+setWorldSpin(true);
+expect(!pangaeaOverviewAutoFrame, "explicit spin can leave the Pangaea overview");
 setWorldSpin(false); restoreWorldSpin();
 expect(!WORLD_SPIN && saved.get("spin") === "0", "the next world overrode the button's off");
 '''
@@ -1619,6 +1750,7 @@ const saved = new Map();
 const localStorage = {getItem:k => saved.has(k) ? saved.get(k) : null, setItem:(k,v) => saved.set(k, v)};
 let state = null, SPEC = true, WORLD_SPIN = true, wraps = true;
 let dragState = null, touchGesture = null, cameraFlight = null, cameraZoom = null, cameraFollowManual = false;
+let pangaeaOverviewAutoFrame = false;
 const REDUCED_MOTION_QUERY = {matches:false};
 function mapWrapsX() { return wraps; }
 const window = {addEventListener() {}};
