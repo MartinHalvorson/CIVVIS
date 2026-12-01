@@ -1291,6 +1291,42 @@ fn enter_the_prophet_race_2_waits_for_a_feasible_commitment() {
 }
 
 #[test]
+fn conquest_and_score_do_not_start_a_defensive_prophet_race_when_religious_victory_is_off() {
+    let mut game = Game::new_full(4, 34, 20, 76_108, 120, 0, false);
+    let settler = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|unit| game.units[unit].kind == "settler")
+        .unwrap();
+    game.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+    let capital = game.player_city_ids(0)[0];
+    let anchor = game.cities[&capital].pos;
+    found_nearby_test_city(&mut game, 0, anchor);
+    for target in [VictoryTarget::Domination, VictoryTarget::Score] {
+        let mut ai = AdvancedAi::targeting(target);
+        ai.enable_enter_the_prophet_race_2();
+        ai.enable_prophet_race_earns_its_points();
+        ai.enable_prophet_builds_its_site();
+        assert!(ai.prophet_race_enterable_for(&game, 0, Some(target)));
+        assert!(ai.race_points_wanted(&game, 0));
+        assert!(ai.prophet_site_due(&game, 0).is_some());
+
+        let mut disabled = game.clone();
+        disabled.victory_conditions.religious = false;
+        assert!(!ai.prophet_race_enterable_for(&disabled, 0, Some(target)));
+        assert!(!ai.race_points_wanted(&disabled, 0));
+        assert!(ai.prophet_site_due(&disabled, 0).is_none());
+
+        // A Prophet already awarded by the host still has a use. Availability
+        // and the ordinary faith economy are not the optional race policy.
+        disabled.players[0].prophet_pending = true;
+        assert!(ai.prophet_race_open_for(&disabled, 0));
+        assert!(ai.prophet_site_due(&disabled, 0).is_some());
+        assert!(!ai.race_points_wanted(&disabled, 0));
+    }
+}
+
+#[test]
 fn skip_the_prophet_race_2_leaves_only_a_last_call_race() {
     let mut game = Game::new_full(6, 74, 46, 76_107, 250, 0, false);
     let mut cities = Vec::new();
