@@ -6,6 +6,12 @@ name: hotseat-bundle
 # artifact. Nothing is published and nothing is signed: this repository holds no
 # Apple or Windows signing credentials.
 #
+# What a player opens is a window (tools/civvis_play_app.py): `CIVVIS.app` on
+# macOS, `CIVVIS.exe` on Windows. Two steps stand in for a person at it:
+# `app --smoke` draws every one of its screens in a real window from the frozen
+# program, and `selfcheck`'s last step drives what its Play and Stop buttons do
+# against a real frozen harness, with no game.
+#
 # ⚠ THE WINDOWS JOB IS THE ONLY WINDOWS EVIDENCE THERE IS. No machine in the
 # fleet has a Windows Civilization VI. What this job proves: the bundle builds,
 # its program starts, it resolves a Steam layout (none here, so it says the game
@@ -15,14 +21,36 @@ name: hotseat-bundle
 # section 2 lists those measurements and the commands for them.
 #
 # Not a required check, and it runs only when the packaging changes.
+#
+# The download's address. "Run workflow" with `release` set to `draft` or
+# `publish` builds the decider with the full release profile and puts both
+# archives on the GitHub Release tagged `hotseat`, under fixed names, so the
+# address never changes:
+#   https://github.com/MartinHalvorson/CIVVIS/releases/download/hotseat/civvis-hotseat-macos-arm64.zip
+#   https://github.com/MartinHalvorson/CIVVIS/releases/download/hotseat/civvis-hotseat-windows-x86_64.zip
+# The release is a prerelease and never "latest": civvis.ai/download links
+# `releases/latest/download/<asset>` for the engine (release.yml), and a hot
+# seat release that became latest would break every one of those links.
+# `draft` is for looking before anyone else can: a draft release is visible to
+# the repository's owner only, and `publish` (or the Publish button on the
+# draft) makes it public. A pull request never releases.
 
 on:
   workflow_dispatch:
+    inputs:
+      release:
+        description: "Put the archives on the `hotseat` release: none, draft (owner-only) or publish"
+        type: choice
+        options: [none, draft, publish]
+        default: none
   pull_request:
     paths:
       - tools/civvis_hotseat_app.py
+      - tools/civvis_play_app.py
+      - tools/hotseat_app/**
       - tools/package_hotseat.py
       - tools/test_civvis_hotseat_app.py
+      - tools/test_civvis_play_app.py
       - tools/fixtures/hotseat_selfcheck_events.jsonl
       - tools/civ6_env.py
       - tools/civ6_hotseat.py
@@ -47,20 +75,28 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # `program` takes every command; `window` is what a player opens.
           - os: macos-latest
             name: macos-arm64
-            program: civvis-hotseat
+            program: CIVVIS.app/Contents/MacOS/civvis-hotseat
+            window: CIVVIS.app/Contents/MacOS/civvis-hotseat
           - os: windows-latest
             name: windows-x86_64
-            program: civvis-hotseat.exe
+            program: civvis-hotseat/civvis-hotseat.exe
+            window: civvis-hotseat/CIVVIS.exe
     env:
       CARGO_INCREMENTAL: 0
-      # The decider for a bundle check, not for a public release: the release
-      # profile without its single-unit LTO pass, minutes instead of tens.
-      CARGO_PROFILE_RELEASE_LTO: "false"
-      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     steps:
       - uses: actions/checkout@v4
+      # The decider for a bundle check is the release profile without its
+      # single-unit LTO pass, minutes instead of tens. One that is released is
+      # built with the full profile, as Cargo.toml says it.
+      - name: A bundle check builds the decider without LTO
+        if: github.event_name != 'workflow_dispatch' || inputs.release == 'none'
+        shell: bash
+        run: |
+          echo "CARGO_PROFILE_RELEASE_LTO=false" >> "$GITHUB_ENV"
+          echo "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -99,29 +135,57 @@ jobs:
         shell: bash
         working-directory: ${{ runner.temp }}/player
         run: |
-          ls -la civvis-hotseat civvis-hotseat/_internal
-          du -sh civvis-hotseat
+          ls -la
+          if [ -d CIVVIS.app ]; then
+            ls -la CIVVIS.app/Contents CIVVIS.app/Contents/MacOS CIVVIS.app/Contents/Resources
+            codesign -v CIVVIS.app && echo "CIVVIS.app: signature valid (ad hoc)"
+            plutil -p CIVVIS.app/Contents/Info.plist
+            du -sh CIVVIS.app
+          else
+            ls -la civvis-hotseat civvis-hotseat/_internal
+            du -sh civvis-hotseat
+          fi
           ls -l "$GITHUB_WORKSPACE"/target/hotseat-bundle/civvis-hotseat-*.zip
       - name: civvis-hotseat --help
         shell: bash
         working-directory: ${{ runner.temp }}/player
-        run: ./civvis-hotseat/${{ matrix.program }} --help
+        run: ./${{ matrix.program }} --help
       - name: civvis-hotseat --status and --stop with nothing running
         shell: bash
         working-directory: ${{ runner.temp }}/player
         run: |
-          ./civvis-hotseat/${{ matrix.program }} --status
-          ./civvis-hotseat/${{ matrix.program }} --stop
+          ./${{ matrix.program }} --status
+          ./${{ matrix.program }} --stop
       - name: civvis-hotseat doctor
         shell: bash
         working-directory: ${{ runner.temp }}/player
         run: |
-          ./civvis-hotseat/${{ matrix.program }} doctor
-          ./civvis-hotseat/${{ matrix.program }} doctor --json
+          ./${{ matrix.program }} doctor
+          ./${{ matrix.program }} doctor --json
       - name: civvis-hotseat selfcheck (the frozen worker, end to end)
         shell: bash
         working-directory: ${{ runner.temp }}/player
-        run: ./civvis-hotseat/${{ matrix.program }} selfcheck
+        run: ./${{ matrix.program }} selfcheck
+      # The window itself, from the frozen program: every screen drawn once in
+      # a real Tk window (the runner has a desktop session), then closed. The
+      # report file is how a windowed program, which has no terminal, says so.
+      - name: The window draws every screen (app --smoke)
+        shell: bash
+        working-directory: ${{ runner.temp }}/player
+        run: |
+          ./${{ matrix.window }} app --smoke --smoke-report "$RUNNER_TEMP/app-smoke.txt" \
+            --smoke-shots "$RUNNER_TEMP/app-screens"
+          cat "$RUNNER_TEMP/app-smoke.txt"
+          grep -q "screens drawn with Tk" "$RUNNER_TEMP/app-smoke.txt"
+      # What each screen looks like, for whoever changes the window (macOS: the
+      # runner's own screencapture; none is taken on Windows).
+      - uses: actions/upload-artifact@v4
+        if: always() && runner.os == 'macOS'
+        with:
+          name: civvis-window-screens-${{ matrix.name }}
+          path: ${{ runner.temp }}/app-screens
+          if-no-files-found: warn
+          retention-days: 14
 
       # Findings, not gates: measurements of the Windows Python the bundle runs
       # on, printed for docs/CIV6_HOTSEAT_RELEASE.md. Run whatever came before.
@@ -179,3 +243,54 @@ jobs:
           path: target/hotseat-bundle/civvis-hotseat-*.zip
           if-no-files-found: error
           retention-days: 14
+
+  hotseat-release:
+    name: hotseat-release (${{ inputs.release || 'none' }})
+    if: github.event_name == 'workflow_dispatch' && inputs.release != 'none'
+    # Both archives, each from a job that unpacked it and passed its self-check
+    # and its window smoke: a release with one platform missing is not made.
+    needs: hotseat-bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: hotseat
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: civvis-hotseat-*
+          path: archives
+          merge-multiple: true
+      - name: Put the archives on the release
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -l archives
+          test -f archives/civvis-hotseat-macos-arm64.zip
+          test -f archives/civvis-hotseat-windows-x86_64.zip
+          (cd archives && sha256sum civvis-hotseat-*.zip) | tee archives/SHA256SUMS.txt
+          {
+            echo "CIVVIS for Civilization VI: play a Hot Seat game of your own Civ VI against CIVVIS."
+            echo
+            echo "Download the archive for your computer, unzip it and open CIVVIS (CIVVIS.app on macOS, CIVVIS.exe on Windows). The guide, with what is and is not verified, is docs/CIV6_HOTSEAT_RELEASE.md."
+            echo
+            echo "Not signed: macOS and Windows warn on first open (the guide says what to press). Windows is untested with the game."
+            echo
+            echo "Built from ${GITHUB_SHA} by run ${GITHUB_RUN_ID}."
+          } > notes.md
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --notes-file notes.md --prerelease --latest=false \
+              --target "$GITHUB_SHA"
+          else
+            gh release create "$TAG" --title "CIVVIS for Civilization VI (hot seat)" \
+              --notes-file notes.md --prerelease --latest=false --draft --target "$GITHUB_SHA"
+          fi
+          gh release upload "$TAG" archives/civvis-hotseat-*.zip archives/SHA256SUMS.txt --clobber
+          if [ "${{ inputs.release }}" = "publish" ]; then
+            gh release edit "$TAG" --draft=false --prerelease --latest=false
+          fi
+          gh release view "$TAG" --json isDraft,isPrerelease,url,assets \
+            --jq '{isDraft, isPrerelease, url, assets: [.assets[].name]}'

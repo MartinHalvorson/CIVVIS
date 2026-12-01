@@ -1,36 +1,66 @@
 # Civilization VI hotseat against CIVVIS: the download
 
-One folder you download and run, and a Hot Seat game of the real Sid Meier's
+One thing you download and open, and a Hot Seat game of the real Sid Meier's
 Civilization VI in which you play the first seat and CIVVIS plays every other
-human seat. No checkout, no Rust, no Python install. Inside the folder:
+human seat. No checkout, no Rust, no Python install, and no terminal: it opens
+a window with one **Play** button.
 
-```
-civvis-hotseat/
-  civvis-hotseat            the program (civvis-hotseat.exe on Windows)
-  README.md                 this document
-  _internal/                its Python runtime, the control mod (civ6_control/mod/),
-                            the CIVVIS decider (civvis_orders), bundle.json
-```
+| | what you download | what you open |
+|---|---|---|
+| macOS (Apple silicon) | `civvis-hotseat-macos-arm64.zip` | `CIVVIS.app` |
+| Windows (x86-64) | `civvis-hotseat-windows-x86_64.zip` | `civvis-hotseat\CIVVIS.exe` |
 
-It is the same harness the project plays with (`tools/civ6_hotseat.py`, its
-decision workers `tools/civ6_brain.py` and the `civvis_orders` decider), frozen
-by `tools/package_hotseat.py` with PyInstaller. Nothing was rewritten for it.
+Inside is the same harness the project plays with (`tools/civ6_hotseat.py`, its
+decision workers `tools/civ6_brain.py` and the `civvis_orders` decider), the
+control mod, and the window over them (`tools/civvis_play_app.py`), frozen by
+`tools/package_hotseat.py` with PyInstaller. Nothing was rewritten for it.
 
 | | macOS (Apple silicon) | Windows (x86-64) |
 |---|---|---|
 | The harness with the game | **measured** from a checkout: the project plays on it | **unmeasured**: nobody has run it with the game |
-| The bundle | built, run and self-checked on a Mac and in CI; **has not yet played a real game** | built and self-checked in CI only |
-| Supported | once the bundle has played one game (section 2) | not yet: see section 2 |
+| The download | built, unpacked, run and self-checked on a Mac and in CI; **has not yet played a real game** | built and self-checked in CI only |
+| Supported | once the download has played one game (section 2) | not yet: see section 2 |
 
 Steam installs only. Epic Games installs and Linux (native or Proton) are out
 of scope: nothing resolves them and nothing has been tried on them. The macOS
-bundle is arm64 only.
+download is arm64 only.
 
-The bundle is for `--manual-lobby`: you set the Hot Seat game up in Civ VI by
-hand and nothing of CIVVIS's touches the screen. The harness's other mode, the
-one that sets the game up itself by reading the screen, needs a Swift compiler
-and Screen Recording and Accessibility permissions that a downloaded copy does
-not have.
+The download plays `--manual-lobby`: you set the Hot Seat game up in Civ VI's
+own menus and nothing of CIVVIS's touches the screen. The harness's other mode,
+the one that sets the game up itself by reading the screen, needs a Swift
+compiler and Screen Recording and Accessibility permissions that a downloaded
+copy does not have.
+
+## Why an app, and not only a Steam Workshop mod
+
+The question a player asks first, so the answer with its evidence:
+
+- **A mod cannot think.** Civ VI runs mod scripts in a sandbox with no files,
+  no sockets and no processes (measured on this build: `io`, `loadfile` and
+  `dofile` are nil; `docs/CIV6_COMPUTER_CONTROL.md`, "Measured DEAD on this
+  build"). CIVVIS's moves are decided by a native program, `civvis_orders` (the
+  Rust engine, 34 MB), which a mod script cannot run or reach. So a program
+  outside the game is not a convenience, it is the player: the mod is its
+  hands (it carries the orders out) and its eyes (it writes the board to
+  `Logs/Automation.log`), and the two talk through a SQLite file the mod
+  attaches.
+- **So the download is that program, and it brings the mod with it.** It
+  installs the mod, starts the game and removes the mod again, which is why
+  there is one thing to download and one button.
+- **What the Workshop could carry later is the mod half.** The game does load
+  subscribed Workshop items on macOS: its own `Logs/Modding.log` of 2026-11-29
+  on a MacBook Air reads `Subscription Service - Detected 9 subscriptions` and
+  then nine lines of the form `Loading Mod - .../steamapps/workshop/content/
+  289070/871712879/MoreLenses.modinfo`, beside the 38 it loaded from
+  `../../../DLC` (`civvis-hotseat doctor` prints all three places). A
+  subscribed copy would need neither of the two costs of today's install, which
+  writes inside `Civ6.app`: the App Management permission and the game's broken
+  code signature (below). Two things stand between here and that, and neither
+  is built: the mod is written per run today (its run name and the path of the
+  orders file are prepended to its scripts, `tools/civ6_control/install.py`),
+  so a Workshop copy needs a mod that finds the program at a fixed place
+  instead; and publishing needs the owner's Steam account. The app would still
+  be needed, and would still be what a player opens.
 
 ## 1. Installing and playing
 
@@ -39,71 +69,106 @@ not have.
 - Sid Meier's Civilization VI from Steam with Gathering Storm (the control mod
   is measured on 1.0.12.54 with Gathering Storm; other versions are untested).
 - macOS on Apple silicon, or 64-bit Windows 10/11.
-- A terminal: the program prints your turns and its own progress there.
 
 ### Download and first run
 
 1. Download `civvis-hotseat-macos-arm64.zip` or `civvis-hotseat-windows-x86_64.zip`.
-   Until there is a release, these are the artifacts of a
+   Until a release is published (section 3), these are the artifacts of a
    [`hotseat-bundle`](../.github/workflows/hotseat-bundle.yml) workflow run
    (GitHub wraps each artifact in one more zip; unzip both).
-2. Unzip it anywhere, for example your Downloads folder.
-3. The program is not signed (section 3), so the system will stop it the first
-   time. Expected, not yet measured with this bundle:
-   - **macOS** quarantines everything a browser downloads, and the folder holds
-     dozens of libraries. Clear the quarantine once, in Terminal:
-     `xattr -dr com.apple.quarantine ~/Downloads/civvis-hotseat`
+2. Unzip it (macOS does when you double-click the zip). On macOS move
+   `CIVVIS.app` to your Applications folder.
+3. Open it. It is not signed (section 3), so the system stops it the first
+   time. Expected, not yet measured with this download:
+   - **macOS** says Apple could not verify CIVVIS. Press Done, open System
+     Settings, Privacy & Security, scroll to the line about CIVVIS and choose
+     **Open Anyway**. Once is enough: the whole application is judged together.
+     (The terminal way, if you prefer it:
+     `xattr -dr com.apple.quarantine /Applications/CIVVIS.app`.)
    - **Windows** SmartScreen says "Windows protected your PC": choose
      *More info* then *Run anyway*.
-4. Check the machine and the bundle:
-
-   ```
-   ./civvis-hotseat/civvis-hotseat doctor      # macOS
-   civvis-hotseat\civvis-hotseat.exe doctor    # Windows (Command Prompt)
-   ```
-
-   `doctor` prints where it found the game, your user folder
-   (`AppOptions.txt`, `Logs`, `Mods`), where the control mod goes, whether the
-   game is running, and what the bundle contains. On Windows it says plainly
-   that game behaviour there is unverified.
-
-   `civvis-hotseat selfcheck` then proves the bundle works on this computer
-   without touching the game, all in a scratch folder: it installs the mod the
-   way `--manual-lobby` does, feeds a recorded opening board through a scratch
-   `Automation.log`, has a real decision worker answer it and stops it, checks
-   that the bundled decider takes every gene on the live ladder's list the
-   bundle ships (`deploy/live-force-on.txt` and the hotseat-only genes on top,
-   `deploy/hotseat-force-on.txt`, with its mod arms `deploy/live-mod-arms.txt`:
-   what the CIVVIS seats play), then starts
-   `--manual-lobby` itself and stops it with `--stop` (about twenty seconds).
-
-5. **macOS only:** the control mod is installed inside the game's application
-   bundle, so the first install shows an App Management prompt, or answers
-   "Operation not permitted": allow your terminal under System Settings ->
-   Privacy & Security -> App Management, then run it again.
+4. The window says whether it found Civilization VI. Press **Play**.
 
 ### Playing a game
 
-1. Start the harness and leave its window open:
+1. **Play.** If Civilization VI is open the window asks you to quit it and
+   carries on by itself when you have (the game looks for mods only when it
+   starts). Then it adds the CIVVIS mod to the game.
+   **macOS only:** the mod goes inside the game's application bundle, so the
+   first time macOS asks whether CIVVIS may change other apps, or refuses
+   quietly and the window says so. Allow CIVVIS under System Settings ->
+   Privacy & Security -> App Management (the window has a button that opens
+   it) and press Try again.
+2. The window starts Civilization VI. On macOS, with Steam running, it starts
+   the game directly; otherwise Steam is asked to, and if the game's launcher
+   window appears you press PLAY in it. Starting the game yourself from Steam
+   works as well: the window waits for it either way.
+3. The window now shows four steps, done in the game's own menus:
+   - Main menu -> **Multiplayer -> Hot Seat**.
+   - Choose the map, speed and anything else you like, then **Confirm Settings**.
+   - In the staging room the **first row is you**. Add a player for each seat
+     CIVVIS should play and set it to **Human** (up to five). AI rows are
+     Civ VI's own AI.
+   - **Start Game.**
+4. The window reads the game you made back from the game itself and from then
+   on says whose turn it is: "Your turn", or "CIVVIS is playing" with the turn
+   and which opponent.
 
-   ```
-   ./civvis-hotseat/civvis-hotseat --manual-lobby
-   ```
+The choices under the Play button, kept for next time (each is a harness
+option, named in brackets):
 
-   It installs the control mod and prints the steps below. If Civ VI is already
-   running it says so: the game looks for mods only when it starts, so quit it
-   completely (Civ VI menu -> Quit) and start it again.
-2. Start Civilization VI.
-3. Main menu -> **Multiplayer -> Hot Seat**. Choose the map, speed and anything
-   else you like, then **Confirm Settings**.
-4. In the staging room the **first row is you**. Add a player for each seat
-   CIVVIS should play and set it to **Human** (up to five). AI rows are Civ VI's
-   own AI.
-5. **Start Game.** The harness reads the game you made back from the game
-   itself (one line in its window) and starts one CIVVIS worker per Human row
-   after yours, named "CIVVIS jack 1", "CIVVIS jack 2", ...
+- **CIVVIS plays as**: the all-rounder in every seat, or a mix of specialists
+  (`--agents jack,holy,tourist,moonshot,siege`, in row order).
+- **While CIVVIS takes its turns**: hide the screen, or keep your own map on
+  screen (`--see-through`).
+- **What you hear meanwhile**: music only, silence, or every sound
+  (`--cover-sound`).
+- **Shorter waits**, on unless you switch it off (`--fast-turns
+  --fast-animations`).
 
-What to expect:
+**Stop CIVVIS** in the window, or closing the window, stops CIVVIS and never
+the game: Civ VI and your game stay up, and within seconds every seat is a
+person's again (the mod acts only while it hears the harness). Along the bottom
+of the window: **Remove CIVVIS from Civ VI** (with the game closed), **Game
+records** (the folder below), **Details** (what the harness is saying) and
+**Help** (this document).
+
+### From a terminal instead
+
+The window is the program's bare start. With an argument the same program is
+the terminal tool it always was; on macOS it is inside the application:
+
+```
+/Applications/CIVVIS.app/Contents/MacOS/civvis-hotseat doctor      # macOS
+civvis-hotseat\civvis-hotseat.exe doctor                           # Windows (Command Prompt)
+```
+
+- `doctor` prints where it found the game, your user folder (`AppOptions.txt`,
+  `Logs`, `Mods`), the places a mod can be, whether the game is running, and
+  what the download contains. On Windows it says plainly that game behaviour
+  there is unverified.
+- `selfcheck` proves the download works on this computer without touching the
+  game, all in a scratch folder: it installs the mod the way `--manual-lobby`
+  does, feeds a recorded opening board through a scratch `Automation.log`, has
+  a real decision worker answer it and stops it, checks that the bundled
+  decider takes every gene on the live ladder's list the download ships
+  (`deploy/live-force-on.txt` and the hotseat-only genes on top,
+  `deploy/hotseat-force-on.txt`, with its mod arms `deploy/live-mod-arms.txt`:
+  what the CIVVIS seats play), starts `--manual-lobby` itself and stops it with
+  `--stop`, and last drives what the window's Play and Stop buttons do against
+  a real harness, with a stand-in where the game would be started (about
+  twenty seconds in all).
+- `--manual-lobby` is what Play runs: it installs the mod, prints the four
+  steps, and plays until Ctrl-C or `civvis-hotseat --stop` from another
+  terminal. `--status` says what is running, `uninstall` removes the mod, and
+  `--help` lists every option.
+- `app` opens the window; `app --smoke` draws every one of its screens once and
+  closes.
+
+### What to expect in the game
+
+Options named below are the terminal's; the window's choices cover the ones a
+player wants.
 
 - **Your turn plays like single player.** When you end it, a cover ("CIVVIS is
   taking its turn", with the seat and turn and nothing about that empire) hides
@@ -149,18 +214,20 @@ What to expect:
   seat active), and the harness window says what you can do: close a screen
   that is waiting for a click, or press NEXT TURN. Nothing of CIVVIS's clicks
   for you in this mode.
-- The terminal prints a line when it is your turn and one per CIVVIS turn.
+- The window says whose turn it is; a terminal run prints a line when it is
+  your turn and one per CIVVIS turn.
 - **Hot Seat only.** With no harness running, the installed mod does nothing
   at all, in a Hot Seat game or any other.
 - Diplomacy with a CIVVIS seat works the way Hot Seat diplomacy does: a proposal
   waits for the other seat's turn.
 
-Stopping: Ctrl-C in the harness window, or `civvis-hotseat --stop` from another
-one. Civ VI and your game stay up, and within seconds every seat is a person's
-again (the mod acts only while it hears the harness). `civvis-hotseat --status`
-says what is running. Every line of a game is kept in
-`~/civvis-civ6-runs/hotseat/<tag>/` (`hotseat.log`, `turns.jsonl`, and one
-folder per CIVVIS seat).
+Stopping: **Stop CIVVIS** in the window or closing it; in a terminal run,
+Ctrl-C, or `civvis-hotseat --stop` from another terminal. Civ VI and your game
+stay up, and within seconds every seat is a person's again (the mod acts only
+while it hears the harness). Every line of a game is kept in
+`~/civvis-civ6-runs/hotseat/<tag>/` (`hotseat.log`, `turns.jsonl`, one folder
+per CIVVIS seat, and `player-app.out`, what the harness printed for the
+window); the window's choices are in `player-app.json` beside the runs.
 
 ### What the mod changes while it is installed
 
@@ -176,22 +243,27 @@ Tell anyone who plays with it:
   mod of yours for one of those screens does not load while this one is
   installed.
 - **macOS asks for App Management**, because the mod goes inside the game's
-  application bundle (`Civ6.app/Contents/Assets/DLC/CivvisControl`, the only
-  folder this build of the game scans). Installing also breaks the bundle's
-  code signature, and removing the mod restores it.
+  application bundle (`Civ6.app/Contents/Assets/DLC/CivvisControl`: of the
+  places this build scans, the one a program can write to; the user `Mods`
+  folder is never scanned, and the Workshop folder holds only what Steam says
+  is subscribed). Installing also breaks the bundle's code signature, and
+  removing the mod restores it. On a Mac where macOS then calls Civilization
+  VI "damaged", press Cancel and choose Open Anyway under System Settings ->
+  Privacy & Security; Steam's "Verify integrity of game files" also clears it,
+  and removes the mod.
 - Five CIVVIS seat contexts load in every game, single player included. They
   stay dormant outside Hot Seat, but they are parsed.
 
 ### Uninstalling
 
 1. Quit Civilization VI. (The harness removes the mod by itself when it ends
-   with Civ VI closed; with Civ VI running it leaves the mod installed and says
-   so.)
-2. `civvis-hotseat uninstall` removes the control mod from the game. On macOS
-   that restores the game bundle's code signature. Like installing, it deletes
-   `Mods.sqlite`.
-3. Delete the `civvis-hotseat` folder, and if you like the game records in
-   `~/civvis-civ6-runs/hotseat`.
+   with Civ VI closed, and so does closing the window; with Civ VI running the
+   mod stays installed, inert, and the window says so.)
+2. **Remove CIVVIS from Civ VI** at the bottom of the window (or `civvis-hotseat
+   uninstall`) removes the control mod from the game. On macOS that restores
+   the game bundle's code signature. Like installing, it deletes `Mods.sqlite`.
+3. Delete `CIVVIS.app` (the `civvis-hotseat` folder on Windows), and if you
+   like the game records in `~/civvis-civ6-runs/hotseat`.
 
 ### Building the bundle yourself
 
@@ -203,9 +275,14 @@ python3 tools/package_hotseat.py --build-orders --archive
 
 This builds `civvis_orders`, installs the pinned PyInstaller into a private
 virtual environment under `target/hotseat-bundle/`, and writes
-`target/hotseat-bundle/dist/civvis-hotseat/` and
-`target/hotseat-bundle/civvis-hotseat-<os>-<arch>.zip`. `--orders-bin PATH`
-ships an existing `civvis_orders` instead of building one.
+`target/hotseat-bundle/dist/CIVVIS.app` (macOS) or
+`target/hotseat-bundle/dist/civvis-hotseat/` (Windows: `CIVVIS.exe`, the
+window, and `civvis-hotseat.exe`, the console program it starts the harness
+with) and `target/hotseat-bundle/civvis-hotseat-<os>-<arch>.zip`.
+`--orders-bin PATH` ships an existing `civvis_orders` instead of building one.
+The Python needs Tk (python.org's and GitHub's do; Homebrew's needs
+`python-tk`): the window is the standard library's `tkinter`. From a checkout
+the window is `python3 tools/civvis_hotseat_app.py app`.
 
 ## 2. What is verified where
 
@@ -224,7 +301,12 @@ on a runner with no game.
 
 | | macOS | Windows |
 |---|---|---|
-| bundle builds (PyInstaller 6.22.3, Python 3.12) | measured, locally and in CI | measured, in CI |
+| the download builds (PyInstaller 6.22.3, Python 3.12): `CIVVIS.app` on macOS, `CIVVIS.exe` beside `civvis-hotseat.exe` on Windows | measured, locally and in CI; unpacked from its zip, `codesign -v` reports the application valid (ad hoc) | measured, in CI |
+| the window: every one of its screens drawn in a real window by the frozen program (`app --smoke`) | measured, in CI (`hotseat-bundle` run 46586635653: 21 screens, Tk 8.6.16, a picture of each kept as the run's `civvis-window-screens-macos-arm64` artifact) | measured, in CI (the same run: 21 screens, Tk 8.6.15, from the windowed `CIVVIS.exe`; no pictures are taken there) |
+| what the window's Play and Stop buttons do, against a real frozen harness with no game (`selfcheck`'s last step: ready -> installing -> launching -> stopping -> stopped, the game asked for once, the mod gone after Stop) | measured, from the unpacked archive on a Mac (2026-11-30, beside somebody's running game) and in CI | measured, in CI |
+| a person at the window: its buttons pressed by hand | **unmeasured** | **unmeasured** |
+| the window starting Civilization VI | **unmeasured** from the window (the direct start is the harness's own, measured from a checkout; asking Steam is unmeasured) | **unmeasured** |
+| macOS asking for App Management in CIVVIS's own name (opened from Finder, not started from a terminal) | **unmeasured** | not applicable |
 | `--help`, `--status`, `--stop`, `doctor` from the unpacked archive | measured | measured, in CI |
 | `selfcheck`: screen-free from the first import; the `--manual-lobby` install (five seat agents, the cover, `RequireHarness` in every prelude, no `FrontEndActions`) from the bundle into a scratch install tree; the `Automation.log` relay; a frozen worker answers a recorded board into SQLite with a `ready` row; the bundled decider takes every gene of the bundled live list and every mod arm is known (since 2026-11-28; tests only until the first CI run of it); the worker is recognised and stopped; a stale game lock is taken over; a child of the program inherits screen-free mode; the frozen `--manual-lobby` harness installs, `--status` sees it, `--stop` ends it and its beat and mod go | measured | measured, in CI |
 | Steam install and user folder resolution | measured | unit-tested over fake trees (`tools/test_civ6_env.py`); on the runner, with no game, `doctor` reports the install not found and the user folder as `C:\Users\runneradmin\Documents\My Games\Sid Meier's Civilization VI` |
@@ -318,12 +400,13 @@ Seen, and left as they are:
 
 ### What must be measured on a Mac before the bundle is called supported there
 
-One whole short game played by the unpacked bundle, not a checkout, from a
-browser download: clear the quarantine as in section 1, `doctor`, `selfcheck`,
-then `civvis-hotseat --manual-lobby` with one Human row after yours for ten
-turns. The seat's `turn` events must read `"orders_source": "civvis"`, and
-`civvis-hotseat --stop` then `uninstall` must leave `codesign -v` on `Civ6.app`
-reporting the bundle valid again.
+One whole short game played by the unpacked download, not a checkout, from a
+browser download: open `CIVVIS.app` as in section 1 (Open Anyway, then App
+Management when Play asks), Play, one Human row after yours, ten turns. The
+window must say whose turn it is throughout, the seat's `turn` events must read
+`"orders_source": "civvis"`, and Stop CIVVIS, quitting Civ VI and Remove CIVVIS
+from Civ VI must leave `codesign -v` on `Civ6.app` reporting the game valid
+again.
 
 ### What must be measured on a Windows machine with Civilization VI
 
@@ -384,8 +467,16 @@ Storm) runs each of these and writes the result into this section and
 - **Windows code signing**: an Authenticode certificate (OV or EV) to sign the
   program and the decider. Without it SmartScreen warns on every new download.
 - **The Windows measurements above.**
-- **A publishing workflow.** `hotseat-bundle.yml` only keeps workflow artifacts
-  (14 days). A release needs fixed asset names on a GitHub Release, like
-  `release.yml` does for the `civvis` engine, and the decider built with the
-  full release profile (the bundle check builds without LTO to stay fast).
+- **Somebody to press the button.** The publishing is built and has not been
+  run: "Run workflow" on `hotseat-bundle.yml` with `release` set to `draft` or
+  `publish` builds the decider with the full release profile (a bundle check
+  builds without LTO to stay fast) and puts both archives, under fixed names,
+  on the GitHub Release tagged `hotseat`, so the download's address never
+  changes:
+  `https://github.com/MartinHalvorson/CIVVIS/releases/download/hotseat/civvis-hotseat-macos-arm64.zip`
+  (and `...-windows-x86_64.zip`). It is a prerelease and never "latest":
+  civvis.ai/download resolves `releases/latest/download/<asset>` for the
+  engine, and a hot seat release that became latest would break those links.
+  A `draft` is visible to the owner only until its Publish button is pressed.
+  Until one is published, the downloads are the workflow's artifacts (14 days).
 - An Intel macOS build, if Intel Macs are to be served (`macos-15-intel`).

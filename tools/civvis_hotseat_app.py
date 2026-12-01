@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
-"""The hotseat companion as one program: the harness, its workers, a doctor, a self-check.
+"""The hotseat companion as one program: the window, the harness, its workers, a doctor, a self-check.
 
+    civvis-hotseat                    the download, opened with no options: the window with
+                                      one Play button (tools/civvis_play_app.py)
+    civvis-hotseat app [--smoke]      that window, from a terminal or a checkout
     civvis-hotseat [options]          play: tools/civ6_hotseat.py (--help lists every option)
     civvis-hotseat doctor [--json]    what this computer has: the game, its folders, the
                                       control mod, the game process, this bundle
@@ -58,6 +61,8 @@ FIXTURE = HERE / "fixtures" / "hotseat_selfcheck_events.jsonl"
 #: Must equal `civ6_hotseat.WORKER_COMMAND`; imported lazily there, so a
 #: worker start does not pay for the harness (test_civvis_hotseat_app pins it).
 WORKER_COMMAND = "civ6_brain.py"
+#: The window (`tools/civvis_play_app.py`), by name.
+APP_COMMAND = "app"
 SEAT = 1
 
 WINDOWS_WARNING = (
@@ -74,6 +79,8 @@ def main(argv: list[str] | None = None) -> int:
     command = argv[0] if argv else ""
     if command == WORKER_COMMAND:
         return run_worker(argv[1:])
+    if opens_the_window(argv, FROZEN):
+        return run_window(argv[1:] if command == APP_COMMAND else [])
     if command in ("doctor", "--doctor"):
         return doctor(argv[1:])
     if command == "selfcheck":
@@ -87,6 +94,22 @@ def main(argv: list[str] | None = None) -> int:
     # as a script: `--manual-lobby` is seen there before `civ6_control` loads
     # (screen-free from the first import), and an abbreviated flag re-executes.
     return civ6_hotseat.main(None if from_command_line else argv)
+
+
+def opens_the_window(argv: list[str], frozen: bool) -> bool:
+    """Whether this start is the window: asked for by name anywhere, and what
+    the download does when it is opened with nothing (a double click; old
+    macOS versions hand a Finder launch one `-psn_...` argument). From a
+    checkout a bare start stays the harness, as it always was."""
+    if argv and argv[0] == APP_COMMAND:
+        return True
+    return frozen and (not argv or (len(argv) == 1 and argv[0].startswith("-psn_")))
+
+
+def run_window(argv: list[str]) -> int:
+    """The player's window: one Play button over `--manual-lobby`."""
+    import civvis_play_app  # noqa: PLC0415 - only the window pays for Tk
+    return civvis_play_app.main(argv)
 
 
 def run_worker(argv: list[str]) -> int:
@@ -374,6 +397,7 @@ def selfcheck(argv: list[str]) -> int:
     step("processes", lambda: _check_processes(state))
     step("screen-free child", lambda: _check_screen_free_child(state))
     step("manual lobby", lambda: _check_manual_lobby(state, root, args.orders_bin))
+    step("the window's Play", lambda: _check_window_play(state, root, args.orders_bin))
     if "brains" in state:
         state["brains"].stop()
     passed = sum(ok for ok, _, _ in results)
@@ -724,6 +748,75 @@ def _check_manual_lobby(state: dict, root: Path, orders_bin: str | None) -> str:
     finally:
         if harness.poll() is None:
             harness.kill()
+
+
+def _check_window_play(state: dict, root: Path, orders_bin: str | None) -> str:
+    """The window's Play with no display and no game (`civvis_play_app.Session`,
+    what the window's buttons drive): Play starts the harness as the window
+    does, its install is seen, the game is asked for (a stand-in takes the
+    request: nothing is launched), and Stop ends the harness.
+
+    The session is told no game runs, so this passes beside somebody's own
+    game; the harness child still reads the real process table, as it must.
+    """
+    import civvis_play_app as window  # noqa: PLC0415
+
+    env, modinstall, hotseat = state["env"], state["modinstall"], state["hotseat"]
+    asked: list = []
+
+    def stand_in(run_dir) -> str:  # noqa: ANN001
+        asked.append(run_dir)
+        return "stand-in"
+
+    session = window.Session(root / "runs", window.Options(), start_game=stand_in,
+                             extra_flags=["--orders-bin", orders_bin] if orders_bin else [])
+    session.reader.game_running = lambda: False
+    seen: list[str] = []
+
+    def until(phase: str, seconds: float) -> None:
+        deadline = time.monotonic() + seconds
+        while True:
+            session.take(session.reader.read())
+            now = session.view().phase
+            if not seen or seen[-1] != now:
+                seen.append(now)
+            if now == phase:
+                return
+            if time.monotonic() > deadline or now in ("failed", "permission", "busy", "broken"):
+                raise Failed(f"the window went {' -> '.join(seen)}, not to {phase}: "
+                             + " | ".join((session.own_output() + session.snapshot.log_tail)[-6:]))
+            time.sleep(0.3)
+
+    try:
+        until("ready", 30)
+        session.play()
+        until("launching", 120)
+        _need(len(asked) == 1 and asked[0] == session.reader.run_dir,
+              f"the game was asked for {len(asked)} times")
+        run_dir = session.reader.run_dir
+        command = " ".join(window.harness_command(session.options, run_dir.name))
+        installed = json.loads((run_dir / "config.json").read_text(encoding="utf-8"))
+        _need(installed.get("RequireHarness") is True and window.MANUAL_LOBBY in command,
+              f"the window's harness is not the person-facing install: {command}")
+        current = hotseat.read_current() or {}
+        _need(current.get("tag") == run_dir.name and current.get("manual_lobby") is True
+              and hotseat.harness_alive(current.get("pid", -1)),
+              f"the record does not name the window's harness: {current}")
+        target = modinstall.install_dir()
+        _need(target.is_relative_to(root) and target.is_dir(), f"no mod at {target}")
+        session.stop()
+        until("stopped", 120)
+        if env.game_pids():
+            modinstall.uninstall()  # left in place beside a running game, as it should be
+        _need(not target.exists(), "the harness ended with Civ VI closed and left its mod")
+        _need(hotseat.read_current() is None, "the harness left its record behind")
+        return (f"{' -> '.join(seen)}; the harness ran `{window.MANUAL_LOBBY} "
+                f"{' '.join(session.options.flags())}`, the game was asked for once, "
+                "Stop ended it and the mod is gone")
+    finally:
+        child = session.reader.child
+        if child is not None and child.poll() is None:
+            child.kill()
 
 
 if __name__ == "__main__":

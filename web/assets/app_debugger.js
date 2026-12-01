@@ -9729,8 +9729,8 @@ function tomorrowMount() {
       <div class="tmr-said" id="tmr-said" role="status"></div>
     </div>
     <div class="tmr-acts">
-      <button type="button" id="tmr-jump"></button>
-      <button type="button" id="tmr-wake"></button>
+      <button type="button" id="tmr-jump" aria-keyshortcuts="J"></button>
+      <button type="button" id="tmr-wake" aria-keyshortcuts="L"></button>
     </div>`;
   document.body.appendChild(bar);
   bar.querySelector("#tmr-jump").addEventListener("click", () => { tomorrowJump(); });
@@ -9742,6 +9742,11 @@ function tomorrowMount() {
   const autoplay = document.getElementById("autoplaybar");
   if (autoplay) {
     bar.querySelector(".tmr-acts").prepend(autoplay);
+    const button = autoplay.querySelector("#autoplaybtn");
+    if (button) {
+      button.setAttribute("aria-keyshortcuts", "K");
+      button.title = "Start or stop Auto-play with the selected strategy (K)";
+    }
     for (const [picker, place] of [["autoplayturns", "tmr-turns"], ["autoplaystrategy", "tmr-ai"]]) {
       const field = document.getElementById(picker)?.closest(".autoplay-field");
       if (field) field.classList.add(place);
@@ -9772,6 +9777,17 @@ function tomorrowMount() {
   });
   tomorrowBar = bar;
   return bar;
+}
+function tomorrowKeydown(event) {
+  if (!tomorrowBar || tomorrowBar.hidden || event.defaultPrevented || event.repeat || event.isComposing ||
+      event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !/^[jkl]$/i.test(event.key)) return;
+  const target = event.target;
+  if (target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea, select"))) return;
+  if (screenHoldsKeyboard()) return;
+  const button = tomorrowBar.querySelector(`button[aria-keyshortcuts="${event.key.toUpperCase()}"]`);
+  if (!button || button.disabled) return;
+  event.preventDefault();
+  button.click();
 }
 // The bar stands under the map area, from where it begins to the right edge.
 let tomorrowDocked = -1, tomorrowDockedLeft = -1;
@@ -9845,14 +9861,14 @@ function tomorrowDraw(measure = true) {
   jump.disabled = !idle || !tomorrowCanJump();
   jump.classList.toggle("tmr-due", !!t.fate && t.fate.how !== "won" && t.looking);
   jump.title = `Go back to turn ${wake} as the world stood then, and begin loop ${t.loop + 1}. ` +
-    "The rivals play the same game again until you play a different one";
+    "The rivals play the same game again until you play a different one (J)";
   const here = bar.querySelector("#tmr-wake");
   const standing = turn === wake && (timeline.acted || 0) === t.wake.acted;
   const back = standing && t.wake.save !== null;
   debugDrawn(here, back ? "Clear checkpoint" : "Checkpoint here");
   here.disabled = !idle || !!t.fate || (standing && !back);
-  here.title = back ? `Clear the checkpoint: a jump back returns to turn ${first} again`
-    : `Checkpoint here: from now on a jump back returns to turn ${turn}, as it stands`;
+  here.title = back ? `Clear the checkpoint: a jump back returns to turn ${first} again (L)`
+    : `Checkpoint here: from now on a jump back returns to turn ${turn}, as it stands (L)`;
   if (measure) tomorrowDock(bar);
 }
 
@@ -9897,6 +9913,7 @@ function tomorrowOpenGround(bounds, box) {
 }
 
 if (TOMORROW) {
+  window.addEventListener("keydown", tomorrowKeydown);
   if (typeof openBesideBox === "function") openBesideBox = tomorrowOpenGround;
   // And an automatic frame fits into that same open ground. The viewer's
   // frame keeps fixed room for a world minimap in the lower left and map

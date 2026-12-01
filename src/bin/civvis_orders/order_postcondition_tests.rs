@@ -2501,3 +2501,57 @@ fn palace_rehang_is_verified_when_the_work_left_the_palace_for_its_slot() {
         failed("palace_rehang_inventory_unknown")
     );
 }
+
+#[test]
+fn favor_market_keeps_the_preferred_target_and_skips_wars_and_vote_leaders() {
+    let state = StateSnapshot {
+        rivals: vec![
+            StateRival {
+                player: 4,
+                dvp: Some(FAVOR_BUYER_DVP_MAX),
+                ..Default::default()
+            },
+            StateRival {
+                player: 3,
+                at_war: true,
+                ..Default::default()
+            },
+            StateRival {
+                player: 2,
+                ..Default::default()
+            },
+            StateRival {
+                player: 7,
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    let favor = |kind| Order {
+        kind,
+        subject: Some(7),
+        verb: Some("FAVOR=20".into()),
+        pos: Some((45, 0)),
+    };
+    let mut sale = [favor("sell")];
+    assert!(prepare_favor_market(&state, &mut sale));
+    assert_eq!(sale[0].kind, "favor_market");
+    assert_eq!(sale[0].subject, Some(7));
+    assert_eq!(sale[0].verb.as_deref(), Some("sell:FAVOR=20;2"));
+    assert_eq!(sale[0].pos, Some((45, 0)));
+
+    let mut buy = [favor("buy")];
+    assert!(prepare_favor_market(&state, &mut buy));
+    assert_eq!(buy[0].verb.as_deref(), Some("buy:FAVOR=20;2,4"));
+    let mut contested = [
+        favor("sell"),
+        Order {
+            kind: "peace",
+            subject: Some(3),
+            verb: None,
+            pos: None,
+        },
+    ];
+    assert!(!prepare_favor_market(&state, &mut contested));
+    assert_eq!(contested[0].kind, "sell");
+}
