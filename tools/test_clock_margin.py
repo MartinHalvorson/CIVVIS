@@ -136,6 +136,40 @@ class OtherLanes(unittest.TestCase):
         self.assertEqual(lane["points_short"], 6)
         self.assertEqual(lane["turns_short"], 30.0)
 
+    def test_live_diplomatic_totals_outrank_older_congress_readbacks(self):
+        earlier = board(150, [], dvp=4) | {"dvp": 10}
+        later = board(170, [], dvp=4) | {"dvp": 14}
+        lane = clock_margin.clock_margin([SEAT, earlier, later], "diplomatic")["lanes"]["diplomatic"]
+        self.assertEqual((lane["points_short"], lane["turns_short"]), (6, 30))
+
+    def test_disabled_lanes_do_not_get_a_clock_on_either_side(self):
+        seat = SEAT | {"victories": {"religious": False, "diplomatic": False,
+                                     "technology": False, "culture": False, "conquest": True}}
+        state = board(140, [rival(1, stages=4, svp=20, rate=1, culture_turns=3)], stages=4, dvp=19)
+        reading = clock_margin.clock_margin([seat, state])
+        self.assertEqual(reading["lanes"], {})
+        self.assertIsNone(reading["rival_clock"]["turns"])
+        lost = clock_margin.clock_margin([seat, state, lost_to(1, 140, "VICTORY_CONQUEST")])
+        self.assertEqual((lost["rival_clock"]["lane"], lost["rival_clock"]["turns"]), ("VICTORY_CONQUEST", 0))
+
+    def test_next_enabled_rival_clock_beats_a_disabled_faster_one(self):
+        seat = SEAT | {"victories": {"technology": False, "culture": True}}
+        state = board(140, [rival(1, stages=4, svp=20, rate=1, culture_turns=8)])
+        reading = clock_margin.clock_margin([seat, state])
+        self.assertNotIn("science", reading["lanes"])
+        self.assertEqual((reading["rival_clock"]["lane"], reading["rival_clock"]["turns"]), ("VICTORY_CULTURE", 8))
+
+    def test_old_summary_discards_disabled_forecast_but_keeps_our_enabled_shortfall(self):
+        summary = {"seat": {"victories": {"culture": False, "diplomatic": False}}, "victory_target": "science",
+                   "clock_margin": {"won": None, "rival_clock": {"lane": "VICTORY_CULTURE", "turns": 4},
+                                    "lanes": {"science": {"turns_short": 6, "margin": -2}, "diplomatic": {}}}}
+        reading = clock_margin.lane_margin(summary)
+        self.assertEqual(reading["turns_short"], 6)
+        self.assertIsNone(reading["margin"])
+        self.assertIsNone(reading["rival_clock"]["turns"])
+        self.assertEqual(summary["clock_margin"]["lanes"]["science"]["margin"], -2)
+        self.assertIsNone(clock_margin.lane_margin(summary | {"victory_target": "diplomatic"}))
+
     def test_elimination_is_a_loss_with_no_winner(self):
         events = [SEAT, board(100, [rival(1, cities=5)]),
                   {"kind": "defeat", "ours": True, "player": 0, "turn": 100}]
@@ -172,6 +206,13 @@ class LedgerWiring(unittest.TestCase):
         margin = clock_margin.run_margin(path.parent)
         self.assertEqual((margin["lane"], margin["turns_short"]), ("religious", 20.0))
         self.assertEqual(clock_margin.batch_summary([margin])["losses_within_20"], 1)
+
+    def test_the_replay_reader_keeps_our_defeat_but_not_a_rivals(self):
+        path = self.write([SEAT, board(40, []), {"kind": "defeat", "ours": False},
+                           {"kind": "defeat", "ours": True}], gz=True)
+        result = clock_margin.clock_margin(clock_margin.open_events(path))
+        self.assertTrue(result["eliminated"])
+        self.assertIs(result["won"], False)
 
     def test_the_live_ledger_grades_every_game_on_it(self):
         path = self.write(ReligiousLane().game())
