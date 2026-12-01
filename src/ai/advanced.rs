@@ -8486,6 +8486,9 @@ pub struct AdvancedAi {
     /// Ask the host for a cash price for a native land upgrade material bill.
     /// Opt-in; see `advanced/army_upgrade_materials.rs`.
     land_army_asks_the_host_price: bool,
+    /// The sole native rival's current public Aluminum offer. Refreshed on
+    /// every bridge decision; a missing catalogue is not a negative quote.
+    native_duel_rival_aluminum_offer: Option<bool>,
     /// `no-city-limit`: no city target of its own. The empire settles every
     /// seat it can hold while the city founded there out-earns its Settler,
     /// several Settlers at a time. See `advanced/no_city_limit.rs`. Off by
