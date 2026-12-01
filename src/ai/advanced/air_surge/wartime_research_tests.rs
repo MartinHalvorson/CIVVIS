@@ -411,3 +411,86 @@ fn the_era_window_does_not_strand_the_domination_beeline() {
     other.advanced_research(&mut culture, 0, &plan);
     assert_ne!(culture.players[0].research.as_deref(), Some("flight"));
 }
+
+fn native_duel_one_tech_from_air() -> (Game, AdvancedAi, StrategicPlan) {
+    let (mut g, ai, plan) = fixture();
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.victory_conditions = crate::game::VictoryConditions::parse("domination,score").unwrap();
+    g.players[0].techs.extend([
+        crate::name!("steam_power"),
+        crate::name!("flight"),
+        crate::name!("radio"),
+    ]);
+    g.host_observed = std::sync::Arc::new(g.wdisk((12, 12), 8).into_iter().collect());
+    let metal = crate::name!("aluminum");
+    g.players[0].strategic_resources.insert(metal, 0.0);
+    g.observed_strategic_income_adjustments = std::sync::Arc::new(
+        [(0, [(metal, 0.0)].into_iter().collect())]
+            .into_iter()
+            .collect(),
+    );
+    (g, ai, plan)
+}
+
+#[test]
+fn native_duel_with_read_back_zero_metal_releases_the_air_research_override() {
+    let (mut g, ai, plan) = native_duel_one_tech_from_air();
+    assert_eq!(ai.air_surge_research_goal(&g, 0), None);
+    assert!(ai.air_surge_plan.is_some());
+    ai.advanced_research(&mut g, 0, &plan);
+    assert!(g.players[0].research.is_some());
+    assert_ne!(g.players[0].research.as_deref(), Some(AIR_SURGE_GOAL_TECH));
+}
+
+#[test]
+fn native_duel_keeps_the_air_goal_when_supply_is_possible_or_unknown() {
+    let (g, ai, _) = native_duel_one_tech_from_air();
+    let metal = crate::name!("aluminum");
+    for case in [
+        "radio still pending",
+        "stockpiled",
+        "income",
+        "unreported stock",
+        "unreported income",
+        "known supply",
+        "another lobby",
+        "at peace",
+    ] {
+        let mut board = g.clone();
+        match case {
+            "radio still pending" => {
+                board.players[0].techs.remove(&crate::name!("radio"));
+            }
+            "stockpiled" => {
+                board.players[0].strategic_resources.insert(metal, 8.0);
+            }
+            "income" => {
+                std::sync::Arc::make_mut(&mut board.observed_strategic_income_adjustments)
+                    .get_mut(&0)
+                    .unwrap()
+                    .insert(metal, 1.0);
+            }
+            "unreported stock" => {
+                board.players[0].strategic_resources.remove(&metal);
+            }
+            "unreported income" => {
+                std::sync::Arc::make_mut(&mut board.observed_strategic_income_adjustments).clear();
+            }
+            "known supply" => {
+                let pos = (12, 12);
+                board.players[0].explored.insert(pos);
+                board.map.tiles.get_mut(&pos).unwrap().resource = Some(metal);
+            }
+            "another lobby" => {
+                board.victory_conditions.science = true;
+            }
+            "at peace" => board.at_war.clear(),
+            _ => unreachable!(),
+        }
+        assert_eq!(
+            ai.air_surge_research_goal(&board, 0),
+            Some(AIR_SURGE_GOAL_TECH),
+            "{case}"
+        );
+    }
+}
