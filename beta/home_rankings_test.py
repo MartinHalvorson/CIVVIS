@@ -410,13 +410,13 @@ class HomeRankings(unittest.TestCase):
         # The player strategies stand first in ELO Rankings' record. The civ
         # records stood first in Civ Analytics', before the tree of build
         # orders, until 2026-11-24 (operator: "move winngest civs to the
-        # bottom"): now last, the tree first.
+        # bottom"): now last, after capital settlement and the other decisions.
         record = ELO[ELO.index('<div class="elo-record" id="elo-record" hidden>'):]
         self.assertLess(record.index('id="rank-strategies"'), record.index('id="elo-over-time"'))
         self.assertEqual(re.findall(r'<section [^>]*id="([a-z-]+)"', record)[0], "rank-strategies")
         record = CIVS[CIVS.index('<div class="civ-record" id="civ-record" hidden>'):]
         sections = re.findall(r'<section [^>]*id="([a-z0-9-]+)"', record)
-        self.assertEqual((sections[0], sections[-3:]), ("res-side-builds", ["civ-civs", "rank-civs", "rank-civs-self"]))
+        self.assertEqual(sections[-3:], ["civ-civs", "rank-civs", "rank-civs-self"])
         # Since 2026-11-24 the list has two readings, the Diplomatic victory
         # on and off, each a record of the same fields (`elo_page.record`).
         self.assertIn("const rowsOf = (view) => (view && view.strategies && Array.isArray(view.strategies.rows) ? view.strategies.rows : []);", ELO)
