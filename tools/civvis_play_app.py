@@ -275,11 +275,11 @@ def ended_text(reason: str | None, mod_installed: bool, civ_running: bool) -> st
         said = ("Civilization VI started a different game, so CIVVIS stopped: its orders "
                 "belonged to the first one. Press Play to have it join a new game.")
     elif reason.startswith("stopped"):
-        said = "CIVVIS has stopped. Every seat in your game is a person's again."
+        said = "Every seat in your game is a person's again."
     elif reason.startswith("game over") or reason.startswith("finished"):
         said = "That game is over."
     else:
-        said = "CIVVIS has stopped."
+        said = "Press Play again whenever you like."
     if mod_installed and civ_running:
         said += (" Its mod stays inside Civilization VI until you quit the game, and does "
                  "nothing by itself.")
@@ -871,49 +871,76 @@ class App:
         root.bind("<Return>", lambda _e: self.press("primary"))
 
     def build_choices(self, parent) -> None:
+        """The choices, drawn here rather than by the system's own radio
+        buttons, which are grey on grey on this background."""
         tk = self.tk
         self.vars = {"opponents": tk.StringVar(value=self.options.opponents),
                      "wait": tk.StringVar(value=self.options.wait),
                      "sound": tk.StringVar(value=self.options.sound),
                      "fast": tk.BooleanVar(value=self.options.fast)}
+        #: (canvas, option name, key or None for the one tick box).
+        self.marks: list[tuple] = []
 
         def heading(text: str) -> None:
             tk.Label(parent, text=text, bg=INK, fg=MUTED, font=self.fonts["small"],
-                     anchor="w").pack(fill="x", pady=(10, 1))
+                     anchor="w").pack(fill="x", pady=(12, 3))
 
-        def radio(name: str, key: str, label: str, row=None) -> None:
-            button = tk.Radiobutton(row or parent, text=label, value=key, variable=self.vars[name],
-                                    command=self.chose, bg=INK, fg=TEXT, selectcolor=PANEL,
-                                    activebackground=INK, activeforeground=TEXT,
-                                    font=self.fonts["body"], anchor="w", highlightthickness=0,
-                                    borderwidth=0)
-            button.pack(side="left" if row else "top", fill=None if row else "x",
-                        padx=(0, 14) if row else 0)
+        def choice(name: str, key: str | None, label: str, row=None) -> None:
+            holder = tk.Frame(row or parent, bg=INK, cursor="hand2")
+            mark = tk.Canvas(holder, width=18, height=18, bg=INK, highlightthickness=0)
+            text = tk.Label(holder, text=label, bg=INK, fg=TEXT, font=self.fonts["body"],
+                            anchor="w")
+            mark.pack(side="left")
+            text.pack(side="left", padx=(7, 0))
+            if row is None:
+                holder.pack(anchor="w", pady=2)
+            else:
+                holder.pack(side="left", padx=(0, 20), pady=2)
+
+            def pressed(_event=None) -> None:
+                variable = self.vars[name]
+                variable.set((not variable.get()) if key is None else key)
+                self.chose()
+
+            for widget in (holder, mark, text):
+                widget.bind("<Button-1>", pressed)
+            self.marks.append((mark, name, key))
 
         heading("CIVVIS PLAYS AS")
         for key, label, _agents in OPPONENTS:
-            radio("opponents", key, label)
-        heading("WHILE CIVVIS TAKES ITS TURNS")
-        row = tk.Frame(parent, bg=INK)
-        row.pack(fill="x")
-        for key, label in WAITS:
-            radio("wait", key, label, row)
-        heading("WHAT YOU HEAR MEANWHILE")
-        row = tk.Frame(parent, bg=INK)
-        row.pack(fill="x")
-        for key, label in SOUNDS:
-            radio("sound", key, label, row)
-        tk.Checkbutton(parent, text="Shorter waits (CIVVIS's turns run faster)",
-                       variable=self.vars["fast"], command=self.chose, bg=INK, fg=TEXT,
-                       selectcolor=PANEL, activebackground=INK, activeforeground=TEXT,
-                       font=self.fonts["body"], anchor="w", highlightthickness=0,
-                       borderwidth=0).pack(fill="x", pady=(10, 0))
+            choice("opponents", key, label)
+        for title, name, pairs in (("WHILE CIVVIS TAKES ITS TURNS", "wait", WAITS),
+                                   ("WHAT YOU HEAR MEANWHILE", "sound", SOUNDS)):
+            heading(title)
+            row = tk.Frame(parent, bg=INK)
+            row.pack(fill="x")
+            for key, label in pairs:
+                choice(name, key, label, row)
+        heading("SPEED")
+        choice("fast", None, "Shorter waits: CIVVIS's turns run faster")
+        self.paint_marks()
+
+    def paint_marks(self) -> None:
+        for mark, name, key in self.marks:
+            value = self.vars[name].get()
+            on = bool(value) if key is None else value == key
+            mark.delete("all")
+            if key is None:
+                mark.create_rectangle(3, 3, 15, 15, outline=GOLD if on else MUTED,
+                                      fill=GOLD if on else INK, width=1.5)
+                if on:
+                    mark.create_line(5.5, 9.5, 8, 12, 12.5, 6, fill=GOLD_INK, width=2)
+            else:
+                mark.create_oval(3, 3, 15, 15, outline=GOLD if on else MUTED, width=1.5)
+                if on:
+                    mark.create_oval(6.5, 6.5, 11.5, 11.5, fill=GOLD, outline=GOLD)
 
     def chose(self) -> None:
         self.options = Options(self.vars["opponents"].get(), self.vars["wait"].get(),
                                self.vars["sound"].get(), bool(self.vars["fast"].get()))
         self.session.options = self.options
         self.options.save(self.options_path)
+        self.paint_marks()
 
     # ---- drawing
 
@@ -929,6 +956,10 @@ class App:
             self.body.configure(text=view.body)
             for child in self.steps.winfo_children():
                 child.destroy()
+            # An emptied frame keeps the height its rows gave it: take it out.
+            self.steps.pack_forget()
+            if view.steps:
+                self.steps.pack(fill="x", after=self.body)
             for number, step in enumerate(view.steps, 1):
                 row = tk.Frame(self.steps, bg=PANEL)
                 row.pack(fill="x", pady=(8, 0))

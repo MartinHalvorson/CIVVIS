@@ -301,7 +301,12 @@ on a runner with no game.
 
 | | macOS | Windows |
 |---|---|---|
-| bundle builds (PyInstaller 6.22.3, Python 3.12) | measured, locally and in CI | measured, in CI |
+| the download builds (PyInstaller 6.22.3, Python 3.12): `CIVVIS.app` on macOS, `CIVVIS.exe` beside `civvis-hotseat.exe` on Windows | measured, locally and in CI; unpacked from its zip, `codesign -v` reports the application valid (ad hoc) | measured, in CI |
+| the window: every one of its screens drawn in a real window by the frozen program (`app --smoke`) | measured, in CI (`hotseat-bundle` run 46586635653: 21 screens, Tk 8.6.16, a picture of each kept as the run's `civvis-window-screens-macos-arm64` artifact) | measured, in CI (the same run: 21 screens, Tk 8.6.15, from the windowed `CIVVIS.exe`; no pictures are taken there) |
+| what the window's Play and Stop buttons do, against a real frozen harness with no game (`selfcheck`'s last step: ready -> installing -> launching -> stopping -> stopped, the game asked for once, the mod gone after Stop) | measured, from the unpacked archive on a Mac (2026-11-30, beside somebody's running game) and in CI | measured, in CI |
+| a person at the window: its buttons pressed by hand | **unmeasured** | **unmeasured** |
+| the window starting Civilization VI | **unmeasured** from the window (the direct start is the harness's own, measured from a checkout; asking Steam is unmeasured) | **unmeasured** |
+| macOS asking for App Management in CIVVIS's own name (opened from Finder, not started from a terminal) | **unmeasured** | not applicable |
 | `--help`, `--status`, `--stop`, `doctor` from the unpacked archive | measured | measured, in CI |
 | `selfcheck`: screen-free from the first import; the `--manual-lobby` install (five seat agents, the cover, `RequireHarness` in every prelude, no `FrontEndActions`) from the bundle into a scratch install tree; the `Automation.log` relay; a frozen worker answers a recorded board into SQLite with a `ready` row; the bundled decider takes every gene of the bundled live list and every mod arm is known (since 2026-11-28; tests only until the first CI run of it); the worker is recognised and stopped; a stale game lock is taken over; a child of the program inherits screen-free mode; the frozen `--manual-lobby` harness installs, `--status` sees it, `--stop` ends it and its beat and mod go | measured | measured, in CI |
 | Steam install and user folder resolution | measured | unit-tested over fake trees (`tools/test_civ6_env.py`); on the runner, with no game, `doctor` reports the install not found and the user folder as `C:\Users\runneradmin\Documents\My Games\Sid Meier's Civilization VI` |
@@ -395,12 +400,13 @@ Seen, and left as they are:
 
 ### What must be measured on a Mac before the bundle is called supported there
 
-One whole short game played by the unpacked bundle, not a checkout, from a
-browser download: clear the quarantine as in section 1, `doctor`, `selfcheck`,
-then `civvis-hotseat --manual-lobby` with one Human row after yours for ten
-turns. The seat's `turn` events must read `"orders_source": "civvis"`, and
-`civvis-hotseat --stop` then `uninstall` must leave `codesign -v` on `Civ6.app`
-reporting the bundle valid again.
+One whole short game played by the unpacked download, not a checkout, from a
+browser download: open `CIVVIS.app` as in section 1 (Open Anyway, then App
+Management when Play asks), Play, one Human row after yours, ten turns. The
+window must say whose turn it is throughout, the seat's `turn` events must read
+`"orders_source": "civvis"`, and Stop CIVVIS, quitting Civ VI and Remove CIVVIS
+from Civ VI must leave `codesign -v` on `Civ6.app` reporting the game valid
+again.
 
 ### What must be measured on a Windows machine with Civilization VI
 
