@@ -107,6 +107,7 @@ impl AdvancedAi {
                     && g.is_at_war(pid, city.owner)
                     && city.hp <= AIR_ASSAULT_BREACH_HP
                     && city.wall_hp <= 0
+                    && !Self::native_revolt_retaking_would_not_hold(g, pid, city.id)
                     && self.air_assault_target_visible(g, pid, city.pos)
             })
             .map(|city| city.id)
@@ -223,7 +224,10 @@ impl AdvancedAi {
         let Some(city) = plan.target_city.and_then(|id| g.cities.get(&id)) else {
             return reserved;
         };
-        if city.owner == pid || !g.is_at_war(pid, city.owner) {
+        if city.owner == pid
+            || !g.is_at_war(pid, city.owner)
+            || Self::native_revolt_retaking_would_not_hold(g, pid, city.id)
+        {
             return reserved;
         }
         let (cid, target) = (city.id, city.pos);
