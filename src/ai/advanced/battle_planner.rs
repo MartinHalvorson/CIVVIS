@@ -637,9 +637,84 @@ pub(super) struct DangerField {
     floods: BTreeMap<u32, Vec<Pos>>,
     /// `field-reads-the-tile-it-leaves`: see `steps_into_the_tile_left`.
     pub(super) reads_the_tile_it_leaves: bool,
+    /// A native duel should not move a ground shooter into a fresh fort
+    /// shot for a clearly unfavorable exchange.
+    native_duel_city_trade: bool,
 }
 
 impl DangerField {
+    pub(super) fn native_duel_city_trade(g: &Game, pid: usize) -> bool {
+        let v = &g.victory_conditions;
+        pid == crate::game::MIRRORED_SEAT
+            && !g.host_observed.is_empty()
+            && g.game_speed == crate::setup::GameSpeed::Online
+            && v.domination
+            && v.score
+            && !v.science
+            && !v.culture
+            && !v.diplomatic
+            && !v.religious
+            && crate::mirror::modeled_major_player_count(g) == 2
+    }
+
+    /// Could a standing hostile fort hit the new stand but not the old
+    /// one? This only needs the geometry, so a movement-only caller can
+    /// check it without cloning the board or projecting unit counterblows.
+    pub(super) fn enters_fort_fire(g: &Game, pid: usize, from: Pos, to: Pos) -> bool {
+        let garrison = |p| g.city_at(p).is_some() || g.defending_district_at(p).is_some();
+        if from == to || garrison(to) {
+            return false;
+        }
+        let was_garrisoned = garrison(from);
+        let hostile = |city: &crate::game::City| city.owner != pid && g.is_at_war(pid, city.owner);
+        g.wdisk(to, 2).into_iter().any(|pos| {
+            if !was_garrisoned && g.wdist(from, pos) <= 2 {
+                return false;
+            }
+            g.city_at(pos)
+                .is_some_and(|cid| hostile(&g.cities[&cid]) && g.cities[&cid].wall_hp > 0)
+                || g.defending_district_at(pos).is_some_and(|cid| {
+                    hostile(&g.cities[&cid])
+                        && g.defending_district_state(cid, pos)
+                            .is_some_and(|district| {
+                                district.hp > 0 && district.wall_hp > 0 && !district.pillaged
+                            })
+                })
+        })
+    }
+
+    /// Compare only the added fire from standing forts. Ordinary mobile
+    /// retaliation keeps its existing value, and one wall already firing
+    /// at this unit is not a reason to stop shooting without moving.
+    fn new_structure_reply(&mut self, uid: u32, from: Pos, to: Pos) -> f64 {
+        if !self.native_duel_city_trade || from == to {
+            return 0.0;
+        }
+        let Some(unit) = self.probe.units.get(&uid) else {
+            return 0.0;
+        };
+        let spec = &self.probe.rules.units[unit.kind];
+        if matches!(spec.domain.as_deref(), Some("air" | "sea")) || self.probe.is_embarked(unit) {
+            return 0.0;
+        }
+        let structure = |field: &mut Self, pos| -> f64 {
+            field
+                .contributions(pos, uid)
+                .iter()
+                .filter_map(|(source, damage)| {
+                    source
+                        .is_some_and(|id| id & STRUCTURE_SOURCE != 0)
+                        .then_some(*damage)
+                })
+                .sum()
+        };
+        let after = structure(self, to);
+        if after == 0.0 {
+            return 0.0;
+        }
+        (after - structure(self, from)).max(0.0)
+    }
+
     /// Possible replies after a visible enemy has had one turn to reposition.
     /// Each source remains one source even when several routes cover a tile.
     pub(super) fn second_turn(g: &Game, pid: usize) -> Self {
@@ -675,6 +750,7 @@ impl DangerField {
             shares: BTreeMap::new(),
             floods: first.floods.clone(),
             reads_the_tile_it_leaves: false,
+            native_duel_city_trade: Self::native_duel_city_trade(g, first.pid),
         };
         for (uid, reach) in &mut field.reaches {
             widen(*uid, reach);
@@ -740,6 +816,7 @@ impl DangerField {
             shares: BTreeMap::new(),
             floods,
             reads_the_tile_it_leaves: false,
+            native_duel_city_trade: Self::native_duel_city_trade(g, pid),
         }
     }
 
@@ -1244,6 +1321,9 @@ struct BeamState {
     /// `ranged-kills-are-free`: targets a kill-only blow has landed on; the
     /// sequence is worthless unless each of them dies in it.
     kill_only_on: u32,
+    /// Targets that must fall before a new fort-fire exposure pays for
+    /// itself. Track by target so the beam can still find a joint kill.
+    city_trade_kill_on: u32,
 }
 
 impl BeamState {
@@ -1260,6 +1340,7 @@ impl BeamState {
             reply_cost: 0.0,
             survives: true,
             kill_only_on: 0,
+            city_trade_kill_on: 0,
         }
     }
 
@@ -1386,6 +1467,21 @@ impl BeamState {
         if candidate.kill_only {
             next.kill_only_on |= target_bit;
         }
+        // Move-and-fire previews price a simulated stand, not a native
+        // exchange. At Geneva t105 a forecast 11 out / 16 back was in
+        // fact 19 out / 11 back. Require a clear (two-to-one) difference
+        // before vetoing a non-kill rather than treating a close estimate
+        // as certain. The t56 Geneva mistake still qualifies (12 / 27).
+        if candidate.ranged
+            && moves
+            && !shooter.holds_walls
+            && target.wall_threat == 0.0
+            && target.hostage == 0.0
+            && field.new_structure_reply(shooter.uid, shooter.pos, candidate.from)
+                > 2.0 * damage.min(remaining) + f64::EPSILON
+        {
+            next.city_trade_kill_on |= target_bit;
+        }
         if !candidate.ranged {
             next.melee_on |= target_bit;
         }
@@ -1426,7 +1522,7 @@ impl BeamState {
     /// The sequence's worth once it stops: its running score less the
     /// penalty for every target it left low with a finisher still to spare.
     fn terminal(&self, shooters: &[Shooter], targets: &[Target], candidates: &[Candidate]) -> f64 {
-        if !self.survives {
+        if !self.survives || self.city_trade_kill_on & !self.killed != 0 {
             return f64::NEG_INFINITY;
         }
         // `ranged-kills-are-free`: a kill-only blow on a target that lives
@@ -4132,6 +4228,9 @@ mod recon_veto_tests;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod native_city_fire_tests;
 
 #[cfg(test)]
 mod siege_position_tests;

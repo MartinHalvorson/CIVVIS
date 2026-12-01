@@ -1503,6 +1503,21 @@ impl AdvancedAi {
             ForcePosture::Engage => group.focus_target.unwrap_or(group.objective),
             ForcePosture::Advance => group.objective,
         };
+        // The kill planner prices move-and-fire. Do not turn a declined
+        // exchange into a free fort shot by advancing the same shooter
+        // without firing. Keep explicit city assaults and home defense on
+        // their existing rules.
+        let cover_shooter = role == ForceRole::Ranged
+            && super::battle_planner::DangerField::native_duel_city_trade(g, pid)
+            && !g.is_embarked(&unit)
+            && !self.holds_the_walls(g, pid, uid)
+            && [target, group.objective]
+                .iter()
+                .all(|pos| g.city_at(*pos).is_none() && g.defending_district_at(*pos).is_none());
+        let covered = |g: &Game, pos| {
+            !cover_shooter
+                || !super::battle_planner::DangerField::enters_fort_fire(g, pid, upos, pos)
+        };
         let preferred_depth = match role {
             ForceRole::Recon => spec.range.max(2),
             ForceRole::Vanguard | ForceRole::Mobile => 1,
@@ -1777,6 +1792,7 @@ impl AdvancedAi {
         {
             g.route_step(uid, target, stop_range)
                 .filter(|pos| g.can_move(uid, *pos))
+                .filter(|pos| covered(g, *pos))
                 // `risk-is-priced`: never with the gene off.
                 .filter(|pos| !self.base.priced_risk_refuses(g, uid, upos, *pos))
                 .filter(|pos| {
@@ -1825,6 +1841,7 @@ impl AdvancedAi {
         let mut refused: Option<(f64, Pos, super::priced_risk::Refusal)> = None;
         for pos in g.nbrs(upos).into_iter().filter(|pos| {
             g.can_move(uid, *pos)
+                && covered(g, *pos)
                 && !(decline_settlers
                     && g.unit_ids_at(*pos).iter().any(|other| {
                         let other = &g.units[other];
@@ -1901,6 +1918,7 @@ impl AdvancedAi {
             if let Some(pos) = g
                 .route_step(uid, target, stop_range)
                 .filter(|pos| g.can_move(uid, *pos))
+                .filter(|pos| covered(g, *pos))
                 // `risk-is-priced`: never with the gene off.
                 .filter(|pos| !self.base.priced_risk_refuses(g, uid, upos, *pos))
                 .filter(|pos| {
