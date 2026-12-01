@@ -257,8 +257,13 @@ def replay(items, row, configured_seat):
     early = {str(t): readings(first[t], winner, religion) for t in (50, 75, 100, 125, 150, 175, 200, 225)
              if t in first}
     # On the winning turn use the last published board, not the opening board.
-    first_rocket = first_launch = first_expedition = first_vote = None
+    first_rocket = first_launch = first_expedition = first_vote = first_majority = None
     for t, board in sorted({**first, last["turn"]: last}.items()):
+        if religion and first_majority is None:
+            cities = board.get("cities")
+            if isinstance(cities, list) and sum(isinstance(c, dict) and c.get("religion") == religion
+                                                 for c in cities) * 2 > len(cities):
+                first_majority = t
         rival = next((r for r in (board.get("rivals") or []) if isinstance(r, dict)
                       and winner is not None and r.get("player") == winner), None)
         if rival is None:
@@ -283,6 +288,7 @@ def replay(items, row, configured_seat):
         "winner_first_observed_rocketry": first_rocket, "winner_first_observed_launch": first_launch,
         "winner_first_observed_expedition": first_expedition, "winner_first_observed_18_dvp": first_vote,
         "first_board_missing_original_capital": capital_missing_turn,
+        "first_observed_home_majority_for_winning_faith": first_majority,
         "city_losses": city_losses, "disrupt_rocketry_results": disruptions,
         "observed_own_spy_missions": len(spy_results), "congress_sessions": congress, "ballot_readbacks": ballots,
         "marks": early, "last": readings(last, winner, religion),
@@ -314,7 +320,8 @@ def audit(rows, summaries, setup, level, since, tags, replay_per_loss, gene=None
         summary = summaries.get(tag)
         seat = (summary or {}).get("seat") or {}
         actual = switches(seat)
-        played = (summary or {}).get("genome_treatments")
+        genome = (summary or {}).get("genome_treatments")
+        played = genome.get("treatments") if isinstance(genome, dict) else None
         armed = gene in played if gene and isinstance(played, list) else None
         # A terminal outcome contradicting its recorded switch is evidence of
         # inconsistent data, not a verified enabled-game rate.

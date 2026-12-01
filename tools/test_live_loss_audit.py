@@ -75,8 +75,9 @@ class Cohorts(unittest.TestCase):
     def test_treatment_is_read_from_decider_genome_not_requested_flags(self):
         rows = [run(f"a-20261201T0{i}0000Z", "defeat") for i in range(3)]
         base = summary(technology=True)
-        readbacks = [base | {"genome_treatments": ["test-gene"]},
-                     base | {"genome_treatments": [], "forced": ["test-gene"]}, base]
+        readbacks = [base | {"genome_treatments": {"treatments": ["test-gene"]}},
+                     base | {"genome_treatments": {"treatments": [], "forced": ["test-gene"]}},
+                     base | {"genome_treatments": {"forced": ["test-gene"]}}]
         report, _ = audit.audit(rows, dict(zip((r["tag"] for r in rows), readbacks)),
                                 "continents", 8, None, [], 0, "test-gene")
         self.assertEqual({c["gene_enabled"]: c["games"] for c in report["cohorts"]}, {True: 1, False: 1, None: 1})
