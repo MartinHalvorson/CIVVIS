@@ -26495,6 +26495,10 @@ end;
 -- exact leg.  The planner still owns the destination and the existing opt-in
 -- advanced Builder gene remains independent of this actuation floor.
 CivvisBoard.holdVisibleBuilderCaptureLegs = function(pid, turn, rows)
+	-- Reset at this boundary, not at the start of the player turn: each
+	-- orders receipt should count only reuse in its own batch.
+	CivvisBoard.stats.builder_threat_reach_probes_shared = nil;
+	CivvisBoard.stats.builder_naval_ability_queries_shared = nil;
 	local player = try(function() return Players[pid]; end, nil);
 	if player == nil then return; end
 	local visible = function(x, y)
@@ -26532,7 +26536,7 @@ CivvisBoard.holdVisibleBuilderCaptureLegs = function(pid, turn, rows)
 	-- Read the active host abilities, including trait-granted ones, rather than
 	-- treating every ship as unable to raid a civilian on shore. UnitPanel.lua
 	-- reads GetAbility():GetAbilities(); UnitAbilities.xml binds raiding effects.
-	local function canCoastalRaid(threat)
+	local function readCoastalRaid(threat)
 		return try(function()
 			local abilities = threat.unit:GetAbility():GetAbilities();
 			if type(abilities) ~= "table" then return nil; end
@@ -26556,7 +26560,19 @@ CivvisBoard.holdVisibleBuilderCaptureLegs = function(pid, turn, rows)
 		end, nil);
 	end
 
-	local function threatReaches(threat, x, y)
+	local function canCoastalRaid(threat)
+		if not threat.raidRead then
+			threat.raid = readCoastalRaid(threat);
+			threat.raidRead = true;
+		else
+			CivvisBoard.stats.builder_naval_ability_queries_shared =
+				(CivvisBoard.stats.builder_naval_ability_queries_shared or 0) + 1;
+		end
+		-- An unavailable capability is still unknown, not a non-raiding unit.
+		return threat.raid;
+	end
+
+	local function probeThreatReach(threat, x, y)
 		if threat.scout then
 			local distance = tonumber(try(function()
 				return Map.GetPlotDistance(x, y, threat.x, threat.y);
@@ -26601,6 +26617,26 @@ CivvisBoard.holdVisibleBuilderCaptureLegs = function(pid, turn, rows)
 			return Map.GetPlotDistance(x, y, threat.x, threat.y);
 		end, -1)) or -1;
 		return distance >= 0 and distance <= baseMoves, "base_moves";
+	end
+
+	-- Destination checks, escape searches and stationary escort checks read
+	-- the same native board here. This pass only adjusts the proposed rows;
+	-- Firaxis has not been asked to execute them. Reuse one native path and
+	-- classification for each threat/plot, including a false result. Each
+	-- threat record is local to this batch, so every replan reads fresh
+	-- positions, terrain and abilities even within the same player turn.
+	local function threatReaches(threat, x, y)
+		if threat.reachByPlot == nil then threat.reachByPlot = {}; end
+		local key = x .. "," .. y;
+		local hit = threat.reachByPlot[key];
+		if hit ~= nil then
+			CivvisBoard.stats.builder_threat_reach_probes_shared =
+				(CivvisBoard.stats.builder_threat_reach_probes_shared or 0) + 1;
+			return hit[1], hit[2];
+		end
+		local reaches, reason = probeThreatReach(threat, x, y);
+		threat.reachByPlot[key] = { reaches, reason };
+		return reaches, reason;
 	end
 
 	local function onOwnCity(x, y)
@@ -27926,6 +27962,8 @@ local function applyOrders(player, pid, turn, rows)
 		-- already exposed before the current order frame.
 		builder_barbarian_capture_held = CivvisBoard.stats.builder_barbarian_capture_held,
 		builder_capture_escaped = CivvisBoard.stats.builder_capture_escaped,
+		builder_threat_reach_probes_shared = CivvisBoard.stats.builder_threat_reach_probes_shared,
+		builder_naval_ability_queries_shared = CivvisBoard.stats.builder_naval_ability_queries_shared,
 		-- Civilian MOVE_TO legs refused because the host's actual destination is
 		-- an active forest/jungle fire.  Random-event escorts do not prevent the
 		-- shipped `UNIT_KILLED_CIVILIAN` outcome.
