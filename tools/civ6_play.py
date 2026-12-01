@@ -7700,9 +7700,9 @@ def attached_summary(args: argparse.Namespace, config: dict, state: dict,
     }
     try:
         import civ6_ladder
-        totals = civ6_ladder.orders_totals(run_dir / "events.jsonl")
-        if totals:
-            summary["orders_seen"], summary["orders_applied"] = totals
+        order_accounting = civ6_ladder.orders_ledger(run_dir / "events.jsonl")
+        if order_accounting is not None:
+            summary.update(order_accounting)
         by_kind = civ6_ladder.orders_by_kind(run_dir / "events.jsonl")
         if by_kind:
             summary["orders"] = by_kind
@@ -9341,9 +9341,9 @@ def _play(args: argparse.Namespace) -> int:
     # it; `civ6_ladder.py check --min-applied` floors it on the ledger.
     try:
         import civ6_ladder
-        totals = civ6_ladder.orders_totals(run_dir / "events.jsonl")
-        if totals:
-            summary["orders_seen"], summary["orders_applied"] = totals
+        order_accounting = civ6_ladder.orders_ledger(run_dir / "events.jsonl")
+        if order_accounting is not None:
+            summary.update(order_accounting)
         # And the same per order kind, with each kind's refusal reasons, so
         # "which kind is refused and why" is a column `live_actuation.py`
         # can floor instead of an excavation over events.jsonl.
