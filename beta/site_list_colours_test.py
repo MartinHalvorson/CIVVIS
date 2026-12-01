@@ -198,7 +198,7 @@ def lists() -> dict[str, list[tuple[str, str]]]:
         page = (BETA / source).read_text(encoding="utf-8")
         nav = NAV.search(page)
         if nav:
-            found[source] = [(name, href) for _, href, _, name in LINK.findall(nav.group(1))]
+            found[source] = [(" ".join(name.split()), href) for _, href, _, name in LINK.findall(nav.group(1))]
     return found
 
 
@@ -279,7 +279,7 @@ class Pages(unittest.TestCase):
                 self.assertEqual(folders, {"Minigames/"})
                 self.assertEqual({name for name, kind in worn.items() if kind == "folder"}, {"Minigames/"})
                 self.assertEqual({name for name, kind in worn.items() if kind == "tomorrow"}, {"CIVVIS: Edge of Tomorrow"})
-                self.assertEqual({name for name, kind in worn.items() if kind == "moneyball"}, {"CIVVIS: Moneyball"})
+                self.assertEqual({name for name, kind in worn.items() if kind == "moneyball"}, {"CIVVIS: Moneyball (concept)"})
                 # The list in the operator's order: Tournaments before
                 # Charts/, and CIVVIS just above AI Debugger (2026-11-28:
                 # "move tournaments above charts in the ordering", "move
@@ -289,18 +289,18 @@ class Pages(unittest.TestCase):
                 # ("move our minigames into a new folder: minigames/ that
                 # can sit below civ 6 in the list").
                 self.assertEqual([name for name in worn if name not in under_names(source)],
-                                 ["Home", "Tournaments", "Charts/", "CIVVIS", "AI Debugger", "Civ 6", "Minigames/"])
+                                 ["Home", "Tournaments", "Charts/", "CIVVIS", "AI Debugger", "Civ 6", "Play CIVVIS AI in the classic Civ 6 game (beta)", "Minigames/"])
                 # And in the folder, the games in the order asked for ("the
                 # order in the minigames should be edge ..., doc....,
                 # moneyball...").
                 self.assertEqual(listed_under(source, '<div class="site-folder game-folder">'),
-                                 ["CIVVIS: Edge of Tomorrow", "Doctor Strange's CIVVIS", "CIVVIS: Moneyball"])
+                                 ["CIVVIS: Edge of Tomorrow", "Doctor Strange's CIVVIS", "CIVVIS: Moneyball (concept)"])
                 self.assertEqual({name for name, kind in worn.items() if kind == "strange"}, {"Doctor Strange's CIVVIS"})
                 self.assertEqual({name for name, kind in worn.items() if kind == "steam"}, {"Civ 6"})
                 # The list ends at the folder and its three games: Wizard
                 # Chess, which stood last, below Civ 6, is set aside.
                 self.assertEqual(list(worn)[-4:], ["Minigames/", "CIVVIS: Edge of Tomorrow",
-                                                   "Doctor Strange's CIVVIS", "CIVVIS: Moneyball"])
+                                                   "Doctor Strange's CIVVIS", "CIVVIS: Moneyball (concept)"])
                 self.assertNotIn("Wizard Chess", worn)
                 blue = {name for name, kind in worn.items() if kind == "blue"}
                 self.assertLessEqual({"Home", "Charts/", "Tournaments"}, blue)
@@ -312,9 +312,9 @@ class Pages(unittest.TestCase):
                 # its own colours: none of them is blue.
                 under = set(listed_under(source, '<div class="site-folder">'))
                 self.assertGreaterEqual(len(under), 6)
-                self.assertEqual(blue - {"Home", "Charts/", "Tournaments"}, under)
+                self.assertEqual(blue - {"Home", "Charts/", "Tournaments", "Play CIVVIS AI in the classic Civ 6 game (beta)"}, under)
                 self.assertEqual(under_names(source) - under,
-                                 {"CIVVIS: Edge of Tomorrow", "Doctor Strange's CIVVIS", "CIVVIS: Moneyball"})
+                                 {"CIVVIS: Edge of Tomorrow", "Doctor Strange's CIVVIS", "CIVVIS: Moneyball (concept)"})
 
     def test_the_simulator_is_never_the_page_on_screen_here(self):
         # The page on screen here is always one of the blue pages.
@@ -336,10 +336,11 @@ class Simulator(unittest.TestCase):
             ("watchlink", "CIVVIS"),
             ("playlink", "AI Debugger"),
             ("civ6link", "Civ 6"),
+            ("civ6betalink", 'Play CIVVIS AI in the\nclassic Civ 6 game (beta)'),
             ("gameslink", "Minigames/"),
             ("tomorrowlink", "CIVVIS: Edge of Tomorrow"),
             ("strangelink", "Doctor Strange's CIVVIS"),
-            ("moneyballlink", "CIVVIS: Moneyball"),
+            ("moneyballlink", "CIVVIS: Moneyball (concept)"),
         ):
             self.assertRegex(VIEWER, rf'<a class="home-link" id="{mark}" [^>]*>{re.escape(name)}</a>')
 
@@ -364,7 +365,7 @@ class Simulator(unittest.TestCase):
         nav = nav[:nav.index("</nav>")]
         self.assertEqual(
             re.findall(r'<a class="home-link" id="([a-z0-9]+)"', nav),
-            ["homelink", "tourlink", "chartslink", "watchlink", "playlink", "civ6link",
+            ["homelink", "tourlink", "chartslink", "watchlink", "playlink", "civ6link", "civ6betalink",
              "gameslink", "tomorrowlink", "strangelink", "moneyballlink"])
         self.assertNotRegex(VIEWER, SET_ASIDE)
 
@@ -381,7 +382,7 @@ class Simulator(unittest.TestCase):
             '          <div class="home-menu">\n'
             '            <a class="home-link" id="tomorrowlink" href="edge-of-tomorrow" target="_top">CIVVIS: Edge of Tomorrow</a>\n'
             '            <a class="home-link" id="strangelink" href="doctor-strange" target="_top">Doctor Strange\'s CIVVIS</a>\n'
-            '            <a class="home-link" id="moneyballlink" href="moneyball" target="_top">CIVVIS: Moneyball</a>\n'
+            '            <a class="home-link" id="moneyballlink" href="moneyball" target="_top">CIVVIS: Moneyball (concept)</a>\n'
             '          </div>\n'
             '        </div>\n'
             '      </nav>\n',

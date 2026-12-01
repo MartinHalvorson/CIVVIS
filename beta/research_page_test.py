@@ -1797,11 +1797,12 @@ class Page(unittest.TestCase):
         # into a new folder: minigames/ that can sit below civ 6 in the
         # list. the order in the minigames should be edge ..., doc....,
         # moneyball...").
-        self.assertRegex(PAGE, r'>Civ 6</a>\s*<div class="site-folder game-folder">\s*'
+        self.assertRegex(PAGE, r'>Civ 6</a>\s*<a class="site-link" [^>]*>Play CIVVIS AI in the\nclassic Civ 6 game \(beta\)</a>\s*'
+                               r'</div>\s*<div class="site-folder game-folder">\s*'
                                r'<a class="site-link" href="\.\./\.\./edge-of-tomorrow"[^>]*>Minigames/</a>\s*<div class="site-menu">\s*'
                                r'<a class="site-link sub-link" href="\.\./\.\./edge-of-tomorrow"[^>]*>CIVVIS: Edge of Tomorrow</a>\s*'
                                r'<a class="site-link sub-link" href="\.\./\.\./doctor-strange"[^>]*>Doctor Strange\'s CIVVIS</a>\s*'
-                               r'<a class="site-link sub-link" href="\.\./\.\./moneyball"[^>]*>CIVVIS: Moneyball</a>\s*</div>\s*</div>\s*</nav>')
+                               r'<a class="site-link sub-link" href="\.\./\.\./moneyball"[^>]*>CIVVIS: Moneyball \(concept\)</a>\s*</div>\s*</div>\s*</nav>')
         nav = PAGE[PAGE.index('<nav class="site-nav"'):PAGE.index("</nav>")]
         self.assertEqual(nav.count('aria-current="page"'), 1)
         self.assertIn("  .site-folder:hover > .site-menu,\n  .site-folder:focus-within > .site-menu,\n  .site-folder.is-open > .site-menu { display: grid; }\n", PAGE)
