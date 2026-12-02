@@ -4708,11 +4708,9 @@ fn append_next_production_hints(
             continue;
         };
         // The hint is a CIVVIS choice that the host has not consumed yet.  Keep
-        // a marker in the persistent production ownership map so the next mirror
-        // does not classify the still-running queue as foreign and immediately
-        // release it.  `settle_deferred_production_hints` removes the marker once
-        // the host reports the hinted item as its current queue.
-        ours.insert(city.id, format!("{DEFERRED_PRODUCTION_PREFIX}{name}"));
+        // the forecast alongside the ownership of the still-running build.
+        // A fresh host ETA can delay the blocker without changing the build.
+        remember_production_hint(ours, city, &name);
         orders.push(Order {
             kind: "produce_next",
             subject: Some(city.id),
@@ -4724,49 +4722,72 @@ fn append_next_production_hints(
     hinted
 }
 
-/// Reconcile deferred production ownership against the next authoritative host
-/// frame.  A matching queue means the hint was consumed and becomes ordinary
-/// CIVVIS ownership.  A different queue is released only when it is not itself
-/// still approaching its blocker; this keeps a slow or lagging host queue intact
-/// for another frame instead of turning a timing miss into an early replacement.
+/// Fields in a deferred lease: the forecast and the old head if the bridge
+/// already owned it. Firaxis type identifiers never contain the separator.
+fn deferred_production_hint(value: &str) -> Option<(&str, Option<&str>)> {
+    let deferred = value.strip_prefix(DEFERRED_PRODUCTION_PREFIX)?;
+    Some(
+        deferred
+            .split_once('|')
+            .map_or((deferred, None), |(next, old)| (next, Some(old))),
+    )
+}
+
+fn remember_production_hint(
+    ours: &mut std::collections::BTreeMap<i64, String>,
+    city: &civvis::mirror::StateCity,
+    next: &str,
+) {
+    let previous = ours.get(&city.id).and_then(|owned| {
+        let previous = match deferred_production_hint(owned) {
+            Some((_, previous)) => previous,
+            None => Some(owned.as_str()),
+        };
+        previous.filter(|previous| city.producing.as_deref() == Some(*previous))
+    });
+    let lease = match previous {
+        Some(previous) => format!("{DEFERRED_PRODUCTION_PREFIX}{next}|{previous}"),
+        None => format!("{DEFERRED_PRODUCTION_PREFIX}{next}"),
+    };
+    ours.insert(city.id, lease);
+}
+
+/// Reconcile a deferred hint against the next authoritative host frame.
+/// The host can report that the old head needs another turn, for example
+/// after a yield change. Expire the hint without forgetting an owned head
+/// that the host still reports. An unrelated host pick remains foreign.
 fn settle_deferred_production_hints(
     ours: &mut std::collections::BTreeMap<i64, String>,
     state: &civvis::mirror::StateSnapshot,
 ) -> (usize, usize) {
-    let pending: Vec<(i64, String)> = ours
-        .iter()
-        .filter_map(|(city, value)| {
-            value
-                .strip_prefix(DEFERRED_PRODUCTION_PREFIX)
-                .map(|name| (*city, name.to_string()))
-        })
-        .collect();
     let mut consumed = 0;
     let mut expired = 0;
-    for (city_id, expected) in pending {
-        let Some(city) = state.cities.iter().find(|city| city.id == city_id) else {
-            ours.remove(&city_id);
+    ours.retain(|city_id, lease| {
+        let Some((expected, previous)) = deferred_production_hint(lease) else {
+            return true;
+        };
+        let Some(city) = state.cities.iter().find(|city| city.id == *city_id) else {
             expired += 1;
-            continue;
+            return false;
         };
         match city.producing.as_deref() {
             Some(current) if current == expected => {
-                ours.insert(city_id, expected);
+                *lease = current.to_owned();
                 consumed += 1;
+                true
             }
-            Some(_) if host_production_finishes_this_turn(city) => {
-                // The old queue is still near its blocker; leave the lease in
-                // place for the host's next production callback.
+            Some(_) if host_production_finishes_this_turn(city) => true,
+            Some(current) if previous == Some(current) => {
+                *lease = current.to_owned();
+                expired += 1;
+                true
             }
             Some(_) | None => {
-                // A different, non-finishing queue means the host answered the
-                // blocker without consuming this lease.  Let normal foreign
-                // production release recover the city on this frame.
-                ours.remove(&city_id);
                 expired += 1;
+                false
             }
         }
-    }
+    });
     (consumed, expired)
 }
 
