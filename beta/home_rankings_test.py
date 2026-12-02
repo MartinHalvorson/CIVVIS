@@ -708,14 +708,8 @@ class HomeRankings(unittest.TestCase):
         self.assertEqual(re.findall(r"<section [^>]*\bid=\"([\w-]+)\"", main), ["elo", "bench", "watch"])
         section = LANDING[places[2]:places[3]]
         bare = lambda text: [line.strip() for line in text.strip().split("\n")]  # noqa: E731
-        # Its title and the line under it are Win Analytics' own, and so is
-        # everything from the pair's opening to the end of the two tables:
-        # the games that allowed the Diplomatic victory at the left, the
-        # games with it off at the right, each titled with the games it
-        # counts, the four windows as columns, and under the left one the
-        # Deity games with the Religious victory off as well (operator,
-        # 2026-11-27: "add a third category to the tournament for lv 8 deity
-        # no diplo no religion").
+        # The benchmark keeps Win Analytics' section header and table
+        # structure, but Home puts the qualifiers first in its table titles.
         for line in (
             '<h2 class="res-side-title" id="res-title-tourney">Firaxis Civ 6 AI benchmark: win rate by level</h2>',
             '<p class="res-counted" id="res-counted-tourney">Tournament games against Civilization VI&#8217;s own AI.</p>',
@@ -725,21 +719,22 @@ class HomeRankings(unittest.TestCase):
         pair = '<div class="res-bench-pair">'
         theirs = CHARTS[CHARTS.index(pair) : CHARTS.index('<details class="fine">', CHARTS.index(pair))]
         ours = section[section.index(pair) : section.index("</section>")]
-        self.assertEqual(bare(ours), bare(theirs))
+        title = re.compile(r'(<h3 class="res-bench-title" id="res-title-rates-([\w-]+)">)([^<]+) (?=<small)')
+        self.assertEqual(bare(title.sub(r"\1", ours)), bare(title.sub(r"\1", theirs)))
+        self.assertEqual(
+            [(match[2], match[3]) for match in title.finditer(ours)],
+            [
+                ("on", "6P Continents Online (T7)"),
+                ("off", "No Diplo, 6P Continents Online (T7)"),
+                ("religion_off", "No Diplo or Religion, 6P Continents Online (T7)"),
+                ("duel", "Only Domination, 2P Pangaea Online (T9)"),
+            ],
+        )
         # The note of the 1/6 par is gone from the copy too (operator,
         # 2026-11-26: "drop the expected win rate thing warning message").
         for page in (LANDING, CHARTS):
             self.assertNotIn("res-bench-par", page)
             self.assertNotIn("Expected win rate", page)
-        # And the titles are only the games they count (operator, later on
-        # 2026-11-26: "remove the diplo vicotry alloewd and diplo vicotry off
-        # parts of the title. leave diplo off at the end of the second").
-        self.assertNotIn("Diplomatic victory allowed ·", ours)
-        self.assertNotIn("Diplomatic victory off ·", ours)
-        self.assertIn(">6P Continents Online (T7) <small", ours)
-        self.assertIn(">6P Continents Online, Diplo Off (T7) <small", ours)
-        self.assertIn(">6P Continents Online, Diplo Off, Religion Off (T7) <small", ours)
-        self.assertIn(">2P Pangaea Online, only Domination, Score (T9) <small", ours)
         self.assertEqual(ours.count("<table"), 4)
         self.assertLess(ours.index('id="res-rates-on"'), ours.index('id="res-rates-off"'))
         self.assertLess(ours.index('id="res-rates-off"'), ours.index('id="res-rates-religion_off"'))

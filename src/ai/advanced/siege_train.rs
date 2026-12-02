@@ -2308,7 +2308,14 @@ impl AdvancedAi {
         // An adjacent landing capture does not require a dry siege-ring post.
         // Keep embarked units out of the ordinary shooter and screen roles.
         if self.siege_train && g.units.get(&uid).is_some_and(|unit| g.is_embarked(unit)) {
-            if let Some(city) = plan.target_city.and_then(|cid| CityView::of(g, cid)) {
+            if let Some(city) = plan
+                .target_city
+                .filter(|cid| {
+                    g.cities.contains_key(cid)
+                        && !Self::native_revolt_retaking_would_not_hold(g, pid, *cid)
+                })
+                .and_then(|cid| CityView::of(g, cid))
+            {
                 if city.wall_hp <= 0
                     && g.melee_order_is_legal(pid, uid, city.pos)
                     && f64::from(city.hp) <= taker_blow(g, pid, uid, city.id)
@@ -2368,7 +2375,10 @@ impl AdvancedAi {
         group: &ForceGroup,
     ) -> Option<u32> {
         // `capture-holds-the-ring`: see `loyalty_prey_for`.
-        if let Some(prey) = self.loyalty_prey_for(g, pid, group.anchor) {
+        if let Some(prey) = self
+            .loyalty_prey_for(g, pid, group.anchor)
+            .filter(|cid| !Self::native_revolt_retaking_would_not_hold(g, pid, *cid))
+        {
             return Some(prey);
         }
         // `outclassed-siege-stands-down`: a stood-down city musters no train.
@@ -2376,6 +2386,7 @@ impl AdvancedAi {
             g.cities
                 .get(&cid)
                 .filter(|city| city.owner != pid && g.is_at_war(pid, city.owner))
+                .filter(|_| !Self::native_revolt_retaking_would_not_hold(g, pid, cid))
                 .filter(|city| !self.siege_stood_down_at(g, city.pos))
                 // `siege-goes-on-the-forecast`: nor does a hopeless one.
                 .filter(|city| !self.forecast_stood_down_at(g, city.pos))
