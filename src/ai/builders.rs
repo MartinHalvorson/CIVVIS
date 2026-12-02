@@ -234,7 +234,13 @@ impl BasicAi {
     /// of progress. Compare the full contribution with the cost of replacing
     /// the charge, and don't take a Builder off an unimproved key resource.
     pub(super) fn aztec_district_job(g: &Game, pid: usize, uid: u32) -> Option<(u32, Pos)> {
-        if !g.owns_civ_unique(pid, "Aztec") {
+        // This priority was measured against native Aztec play. Keep the
+        // standalone and frozen controllers' existing job order. The shared
+        // game action still supports builders in every rules-engine game.
+        if pid != crate::game::MIRRORED_SEAT
+            || g.host_observed.is_empty()
+            || !g.owns_civ_unique(pid, "Aztec")
+        {
             return None;
         }
         let builder = g.units.get(&uid)?;
