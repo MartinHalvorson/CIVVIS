@@ -2756,6 +2756,7 @@ const CITY_KEYS: &[&str] = &[
     "great_works",
     "great_work_turns",
     "yields",
+    "power",
     "producing",
     "producing_hash",
     "production_progress",
