@@ -507,7 +507,8 @@ Storm) runs each of these and writes the result into this section and
 - **The Windows measurements above.**
 - **The publishing** is run by hand ("Run workflow" on `hotseat-bundle.yml`
   with `release` set to `draft` or `publish`; first run 2026-12-01 as a
-  draft). It builds the decider with the full release profile (a bundle check
+  draft, and the build of `865e2de8` was published on 2026-12-03, sha256
+  `70bb2fcc...` for macOS and `2bae42b3...` for Windows). It builds the decider with the full release profile (a bundle check
   builds without LTO to stay fast) and puts both archives, under fixed names,
   on the GitHub Release tagged `hotseat`, so the download's address never
   changes:
