@@ -322,6 +322,17 @@ class SeatPickerTest(unittest.TestCase):
         self.assertLessEqual(set(hotseat.AGENT_LANES.values()), set(window.LANE_WORDS))
         self.assertIn((window.EACH, "Choose each seat", None), window.OPPONENTS)
 
+    def test_the_smoke_opens_the_picker_on_a_screen_that_shows_the_choices(self):
+        """`--smoke` (the bundle job's window check) fails when the picker's
+        screen hides the choices: on 12-03 it took the first sample,
+        "checking", and failed every bundle build."""
+        found = [(snapshot, want) for name, snapshot, want in window.sample_screens()
+                 if name == window.PICKER_SCREEN]
+        self.assertEqual(len(found), 1)
+        self.assertTrue(window.derive(*found[0]).options)
+        self.assertFalse(window.derive(*window.sample_screens()[0][1:]).options,
+                         "the first sample hides them, which is why it is not used")
+
     def test_the_ratings_are_found_in_the_bundle(self):
         """Frozen, the file is under the unpacked program (`sys._MEIPASS`), where
         tools/package_hotseat.py puts "data"; beside `tools/` it is not."""
