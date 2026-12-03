@@ -86,6 +86,105 @@ fn flat_watched_capital() -> (Game, u32) {
     (game, capital)
 }
 
+fn native_wartime_wall_window() -> (Game, AdvancedAi, u32, Item) {
+    let (mut game, capital) = flat_watched_capital();
+    game.difficulty = "deity".into();
+    game.game_speed = crate::setup::GameSpeed::Online;
+    game.map_script = crate::setup::MapScript::Pangaea;
+    game.victory_conditions = crate::game::VictoryConditions::parse("domination,score").unwrap();
+    game.at_war.insert((0, 1));
+    game.turn = 163;
+    power(&mut game, 0, 81.0);
+    power(&mut game, 1, 2228.0);
+    game.players[0].techs.insert(crate::name!("castles"));
+    let city = game.cities.get_mut(&capital).unwrap();
+    city.buildings.push(crate::name!("walls"));
+    city.wall_hp = 100;
+    Arc::make_mut(&mut game.observed_city_max_wall_hp).insert(capital, 100);
+    let castle = Item::Building {
+        building: crate::name!("medieval_walls"),
+    };
+    Arc::make_mut(&mut game.host_buildable)
+        .entry(capital)
+        .or_default()
+        .insert(
+            Game::production_block_key(&castle),
+            crate::game::HostMenuEntry {
+                cost: Some(110.0),
+                turns: Some(4.0),
+            },
+        );
+    let close = ground(&game, capital, 5);
+    let visible = game.spawn_unit("modern_armor", 1, close);
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.enable_capital_walls_before_the_surprise();
+    ai.remember_capital_watch_sightings(&game, 0);
+    // The modern armor ducked out of sight on the turn the capital went idle.
+    game.remove_unit(visible);
+    game.turn += 1;
+    (game, ai, capital, castle)
+}
+
+#[test]
+fn an_intact_native_capital_raises_its_quoted_next_tier_after_recent_war_contact() {
+    let (mut game, ai, capital, castle) = native_wartime_wall_window();
+    assert!(ai.capital_door_threat(&game, 0, capital).is_none());
+    assert_eq!(
+        ai.capital_walls_threat(&game, 0).map(|(rival, _)| rival),
+        Some(1)
+    );
+    assert_eq!(
+        ai.native_capital_next_wall(&game, 0, capital),
+        Some(castle.clone())
+    );
+    ai.claim_capital_walls_before_the_surprise(&mut game, 0);
+    assert_eq!(game.cities[&capital].queue, [castle.clone()]);
+    assert!(ai.capital_walls_hold(&game, 0, capital, &castle));
+}
+
+#[test]
+fn missing_war_contact_real_offer_or_remaining_window_cannot_leapfrog_work() {
+    for case in [
+        "peace",
+        "cold",
+        "no offer",
+        "damage",
+        "different format",
+        "late",
+        "wrong profile",
+    ] {
+        let (mut game, mut ai, capital, _) = native_wartime_wall_window();
+        match case {
+            "peace" => game.at_war.clear(),
+            "cold" => ai.capital_watch_sightings.clear(),
+            "no offer" => Arc::make_mut(&mut game.host_buildable).clear(),
+            "damage" => game.cities.get_mut(&capital).unwrap().wall_hp = 51,
+            "different format" => game.victory_conditions.science = true,
+            "late" => game.turn = game.max_turns - 3,
+            "wrong profile" => game.difficulty = "immortal".into(),
+            _ => unreachable!(),
+        }
+        assert!(
+            ai.native_capital_next_wall(&game, 0, capital).is_none(),
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn a_local_defender_already_about_to_finish_retains_its_turn() {
+    let (mut game, ai, capital, _) = native_wartime_wall_window();
+    let item = Item::Unit {
+        unit: crate::name!("musketman"),
+    };
+    let paid = game.item_cost_for_city(0, capital, &item) - 0.01;
+    let city = game.cities.get_mut(&capital).unwrap();
+    city.queue = vec![item.clone()];
+    city.production = paid;
+    ai.claim_capital_walls_before_the_surprise(&mut game, 0);
+    assert_eq!(game.cities[&capital].queue, [item]);
+}
+
 // The T9 Greece seat had a bigger empire army, but the two observed
 // Cuirassiers five and six tiles from unwalled Bogotá were locally stronger.
 fn native_column_below_capital_parity() -> (Game, u32, u32) {
