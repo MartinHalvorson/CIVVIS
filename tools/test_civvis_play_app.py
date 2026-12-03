@@ -611,6 +611,11 @@ class SessionTest(unittest.TestCase):
         self.assertEqual(self.take(), "permission")
         view = self.session.view()
         self.assertEqual(view.primary, ("Try again", "play"))
+        if sys.platform == "darwin":
+            # Live 2026-12-02, the owner at the switch: macOS quits and reopens
+            # the app once it is switched on, so the next press is Play.
+            self.assertIn("Quit & Reopen", view.body)
+            self.assertIn("press Play", view.body)
         self.child = FakeChild()
         self.session.play()
         self.assertEqual(self.take(), "installing")

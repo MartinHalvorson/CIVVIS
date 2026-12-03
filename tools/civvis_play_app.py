@@ -392,8 +392,9 @@ def derive(snapshot: Snapshot, want: Want) -> View:
             return View("permission", "macOS needs your permission",
                         "CIVVIS adds its mod inside the Civilization VI app, and macOS asks "
                         "before one app changes another. Open System Settings, go to "
-                        "Privacy & Security, then App Management, switch CIVVIS on, and "
-                        "try again.", primary=("Try again", "play"),
+                        "Privacy & Security, then App Management, and switch CIVVIS on. "
+                        "macOS then offers Quit & Reopen: choose it, and press Play when "
+                        "CIVVIS comes back.", primary=("Try again", "play"),
                         secondary=("Open System Settings", "settings"), tone="warn")
         if kind == "permission":
             return View("permission", "CIVVIS could not write into the game's folder",
