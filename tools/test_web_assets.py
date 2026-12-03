@@ -1932,7 +1932,7 @@ class PlanetEmpireNames(unittest.TestCase):
         frame = source[start:source.index("\n}\n", start)]
         for names in (frame.index("drawPlanetEmpireLabels(cx,"),
                       frame.index("paintPlanetEmpireLabelLayer(")):
-            for below in ("drawCityIcon(cx", "drawCityNameplate(", "drawStrategicUnitCounter(",
+            for below in ("drawCityIcon(cx", "drawCityNameplate(", "drawPlanetUnitFlag(",
                           "drawPlanetBlasts("):
                 self.assertLess(frame.index(below), names, below)
             self.assertLess(names, frame.index("drawPlanetSky("))
