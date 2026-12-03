@@ -488,6 +488,96 @@ fn border_parity_saves_one_income_tick_unless_a_city_taker_is_in_reach() {
     );
 }
 
+fn late_native_parity_shopping(quotes: &[(&str, f64)]) -> (Game, u32, Pos, AdvancedAi) {
+    let (mut g, city, home) = border_parity_fixture();
+    g.difficulty = "deity".into();
+    g.map_script = crate::setup::MapScript::Pangaea;
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.victory_conditions = crate::game::VictoryConditions::parse("domination,score").unwrap();
+    g.world_era = 5;
+    g.host_observed = Arc::new(g.wdisk(home, 8).into_iter().collect());
+    Arc::make_mut(&mut g.observed_military_power).insert(1, 1_800.0);
+    g.players[0].gold = 300.0;
+    g.players[0].gold_per_turn = 30.0;
+    let menus: BTreeMap<_, _> = quotes
+        .iter()
+        .map(|(unit, gold)| {
+            let kind = Name::new(unit);
+            g.players[0].techs.extend(g.rules.units[kind].tech);
+            (
+                Game::production_block_key(&Item::Unit { unit: kind }),
+                crate::game::HostPurchaseEntry {
+                    gold: Some(*gold),
+                    faith: None,
+                },
+            )
+        })
+        .collect();
+    g.replace_host_menus(
+        BTreeMap::from([(
+            city,
+            menus
+                .keys()
+                .map(|k| (k.clone(), crate::game::HostMenuEntry::default()))
+                .collect(),
+        )]),
+        BTreeMap::from([(city, menus)]),
+        BTreeMap::new(),
+    );
+    for (kind, distance) in [("archer", 1), ("musketman", 2)] {
+        let pos = g
+            .wdisk(home, distance)
+            .into_iter()
+            .find(|p| g.wdist(*p, home) == distance)
+            .unwrap();
+        g.spawn_test_unit(kind, 0, pos);
+    }
+    let mut ai = AdvancedAi::new();
+    ai.enable_border_parity();
+    (g, city, home, ai)
+}
+
+#[test]
+fn a_screened_late_native_border_does_not_buy_another_ancient_shooter() {
+    let (mut g, city, _, ai) = late_native_parity_shopping(&[("archer", 120.0)]);
+    assert!(AdvancedAi::border_parity_already_screens_late_duel(
+        &g, 0, city, 1
+    ));
+    assert!(!ai.border_parity_purchase(&mut g, 0));
+    assert_eq!(g.players[0].gold, 300.0);
+    let (mut g, _, _, ai) =
+        late_native_parity_shopping(&[("archer", 120.0), ("crossbowman", 200.0)]);
+    assert!(ai.border_parity_purchase(&mut g, 0));
+    assert!(g
+        .units
+        .values()
+        .any(|u| u.owner == 0 && u.kind == "crossbowman"));
+}
+
+#[test]
+fn a_close_taker_thin_screen_or_early_era_keeps_the_affordable_archer() {
+    let (mut early, _, home, ai) = late_native_parity_shopping(&[("archer", 120.0)]);
+    let mut thin = early.clone();
+    let modern = thin
+        .units
+        .values()
+        .find(|u| u.owner == 0 && u.kind == "musketman")
+        .unwrap()
+        .id;
+    thin.remove_unit(modern);
+    assert!(ai.border_parity_purchase(&mut thin, 0));
+    let mut threatened = early.clone();
+    let clear = threatened
+        .wdisk(home, 1)
+        .into_iter()
+        .find(|pos| threatened.wdist(*pos, home) == 1 && threatened.unit_ids_at(*pos).is_empty())
+        .unwrap();
+    threatened.spawn_test_unit("cavalry", 1, clear);
+    assert!(ai.border_parity_purchase(&mut threatened, 0));
+    early.world_era = 2;
+    assert!(ai.border_parity_purchase(&mut early, 0));
+}
+
 /// `age-closer`: three points short of a Normal Age names the shortfall;
 /// at the bar, eight short, or off, nothing; and the ordinary closeness
 /// limit stands for the buyer to lift.
