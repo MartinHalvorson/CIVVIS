@@ -17,7 +17,7 @@ impl AdvancedAi {
                 .observed_strategic_income_adjustments
                 .get(&pid)
                 .is_some_and(|rates| rates.contains_key(&resource))
-            || !(g.strategic_resource_rate(pid, resource.as_str()) <= 0.0)
+            || g.strategic_resource_rate(pid, resource.as_str()) != 0.0
         {
             return false;
         }
