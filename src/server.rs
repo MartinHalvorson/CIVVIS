@@ -4453,6 +4453,12 @@ fn new_game_params(current: &Params, request: &Value) -> Params {
     {
         p.map_topology = v;
     }
+    // A mirror world is a globe whatever shape it was asked for with: its
+    // mirrors are the lattice's own, and a flat map has none. Settled here so
+    // the size below is the globe's and the lobby names the world it builds.
+    if p.map_script.is_mirror_world() {
+        p.map_topology = MapTopology::Planet;
+    }
     if let Some(v) = request["map_poles"].as_str().and_then(MapPoles::from_id) {
         p.map_poles = v;
     }
