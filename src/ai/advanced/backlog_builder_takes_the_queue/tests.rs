@@ -422,19 +422,39 @@ fn native_paid_first_builder() -> (Game, AdvancedAi, u32, StrategicPlan) {
 #[test]
 fn a_native_idle_capital_resumes_its_paid_first_builder_ahead_of_fresh_growth() {
     let (mut game, ai, city, plan) = native_paid_first_builder();
+    // The first writer already placed a speculative Monument, but the
+    // native bank has no paid work for it.
+    let monument = Item::Building {
+        building: crate::name!("monument"),
+    };
+    game.cities.get_mut(&city).unwrap().queue = vec![monument];
     let draft = ai.banked_first_backlog_builder(&game, 0, &plan);
     assert!(draft.is_some());
     let granary = Item::Building {
         building: crate::name!("granary"),
     };
     let c = game.cities.get_mut(&city).unwrap();
-    c.queue.push(granary.clone());
+    c.queue = vec![granary.clone()];
     ai.resume_banked_first_backlog_builder(&mut game, 0, draft);
     assert_eq!(game.cities[&city].queue.first(), Some(&unit("builder")));
     assert_eq!(game.cities[&city].production, 19.0);
     assert!(!game.cities[&city]
         .production_progress
         .contains_key(&Game::item_progress_key(&granary)));
+}
+
+#[test]
+fn an_invested_native_granary_is_not_a_fresh_foundation() {
+    let (mut game, ai, city, plan) = native_paid_first_builder();
+    let granary = Item::Building {
+        building: crate::name!("granary"),
+    };
+    game.cities.get_mut(&city).unwrap().queue = vec![granary.clone()];
+    std::sync::Arc::make_mut(&mut game.host_saved_work)
+        .get_mut(&city)
+        .unwrap()
+        .insert(Game::item_progress_key(&granary), 7.0);
+    assert!(ai.banked_first_backlog_builder(&game, 0, &plan).is_none());
 }
 
 #[test]

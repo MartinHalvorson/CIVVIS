@@ -41,8 +41,8 @@ pub(super) struct BankedFirstBacklogBuilder {
 }
 
 impl AdvancedAi {
-    /// Resume the first Builder on the next safe, empty capital turn if it
-    /// is already paid to a single turn. Native Istanbul (2026-12-03 t42)
+    /// Resume the first Builder on the next safe, uncommitted capital turn
+    /// if it is already paid to a single turn. Native Istanbul (2026-12-03 t42)
     /// had an 18/25 Builder after an emergency Warrior, no Builders afield,
     /// and an empty queue. A Monument then a Granary took the opening; the
     /// capital did not verify another Builder order until t116.
@@ -70,13 +70,13 @@ impl AdvancedAi {
         let city = cities
             .iter()
             .map(|cid| &g.cities[cid])
-            .find(|city| city.is_capital && city.original_owner == pid && city.queue.is_empty())?;
+            .find(|city| city.is_capital && city.original_owner == pid)?;
         if plan.threatened_city == Some(city.id)
             || city.hp < CITY_MAX_HP
             || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
-            || self
-                .base
-                .barbarian_local_alarm_for_controller(g, pid, city.id)
+            || city.queue.first().is_some_and(|item| {
+                !Self::unpaid_foundation_yields_to_builder(g, city.id, item, 0.0)
+            })
         {
             return None;
         }
@@ -103,6 +103,10 @@ impl AdvancedAi {
             && eta <= 1.0)
             || !g.can_produce(pid, city.id, &builder)
             || BasicAi::unimproved_worked_tiles(g, pid) < 2
+            // A seven-tile camp alarm can hold a fresh civilian build for
+            // several turns. This build finishes in one. Keep the city's
+            // actual attack-reach alarm and planned emergency above.
+            || Self::imminent_city_attack(g, pid, city.id, &g.player_vision_frame(pid))
         {
             return None;
         }
@@ -113,10 +117,29 @@ impl AdvancedAi {
         })
     }
 
-    /// Only an empty original queue qualified. A new Monument or Granary
-    /// proposed during the same pass may wait one turn, but the Settlement
-    /// and emergency claims still win. Retain unassigned production and use
-    /// the host's saved-work amount once, not once for each queue proposal.
+    fn unpaid_foundation_yields_to_builder(
+        g: &Game,
+        cid: u32,
+        item: &Item,
+        free_overflow: f64,
+    ) -> bool {
+        if !matches!(item, Item::Building { building } if matches!(building.as_str(), "monument" | "granary"))
+        {
+            return false;
+        }
+        if g.host_observed.is_empty() {
+            g.item_invested_production(cid, item) <= free_overflow
+        } else {
+            g.host_saved_work
+                .get(&cid)
+                .and_then(|bank| bank.get(&Game::item_progress_key(item)))
+                .is_none_or(|paid| *paid <= 0.0)
+        }
+    }
+
+    /// A new Monument or Granary may wait one turn, but paid builds,
+    /// Settlers and emergency claims still win. Retain unassigned production
+    /// and use the host's saved-work amount once.
     pub(super) fn resume_banked_first_backlog_builder(
         &self,
         g: &mut Game,
@@ -136,13 +159,8 @@ impl AdvancedAi {
         };
         let displaced = match city.queue.first() {
             None => None,
-            Some(item @ Item::Building { building })
-                if matches!(building.as_str(), "monument" | "granary")
-                    && g.item_invested_production(cid, item) <= free_overflow
-                    && g.host_saved_work
-                        .get(&cid)
-                        .and_then(|bank| bank.get(&Game::item_progress_key(item)))
-                        .is_none_or(|saved| *saved <= 0.0) =>
+            Some(item)
+                if Self::unpaid_foundation_yields_to_builder(g, cid, item, free_overflow) =>
             {
                 Some((Game::item_progress_key(item), city.production))
             }
