@@ -32,7 +32,7 @@
 		<Label ID="TickerHead" Anchor="L,T" Offset="12,8" Style="FontFlair16" FontStyle="Shadow" Color="214,190,128,255" String=""/>
 		<Label ID="TickerText" Anchor="L,T" Offset="12,34" Style="FontNormal14" FontStyle="Shadow" WrapWidth="356" String=""/>
 	</Container>
-	<Container ID="Card" Anchor="C,C" Offset="0,-40" Size="660,240" Hidden="1">
+	<Container ID="Card" Anchor="C,C" Offset="0,-40" Size="660,140" Hidden="1">
 		<Box ID="CardBack" Size="parent,parent" Color="10,14,22,235"/>
 		<Box ID="CardStripe" Anchor="L,T" Size="parent,6" Color="214,190,128,255"/>
 		<Label ID="CardTitle" Anchor="C,T" Offset="0,18" Style="FontFlair22" FontStyle="Shadow" String=""/>
