@@ -20,7 +20,7 @@ def function(name: str) -> str:
 PAGE_CODE = "\n".join(function(name) for name in (
     "pointInsidePlanetCell", "pixelToHex", "mapProjectionsCanSwap", "mapProjectionsSwapped",
     "planetMainUsesChart", "syncMapProjectionSwapControl", "eventViewPlayer", "statePlayerAnchor",
-    "playerAnchor", "observedPlayerIds",
+    "playerAnchor", "observedPlayerIds", "drawPlanetUnitFlag",
 ))
 CLICK = re.search(r'^document\.getElementById\("swapmaps"\)\?\.addEventListener\("click",.*?\);$',
                   APP, re.M | re.S).group()
@@ -72,6 +72,14 @@ const pcol2 = cityBannerColor;
 const cityDraws = [];
 const drawCityIcon = (_, x, y) => {cityDraws.push([x, y])};
 const strategicUnitStackSlots = () => new Map();
+const strategicUnitStackPlacement = () => ({x:0, y:0, r:3});
+const civ6UnitFlagStyle = () => 'civilian';
+const pcol = () => '#835fbe';
+const unitTokenInk = () => '#171522';
+const strategicUnitGlyphSeat = (x, y, r) => ({x, y, size:r / 2});
+const flagDraws = [], glyphDraws = [];
+const drawStrategicUnitCounter = (...args) => flagDraws.push(args);
+const drawUnitPictogram = (...args) => glyphDraws.push(args);
 const retirePlanetEffects = () => {};
 
 const faceVertices = id => corners.filter((_, index) => index !== id);
@@ -139,6 +147,9 @@ for (let home = 0; home < 4; home++) {
     def test_unfold_and_fold_drive_the_actual_tile_picker(self):
         self.run_js(r"""
 world();
+state.units = [{pos:[0, 0], owner:0, type:'settler', id:11},
+               {pos:[10, 0], owner:1, type:'warrior', id:12}];
+sel = state.units[0];
 syncMapProjectionSwapControl();
 assert.equal(button.textContent, 'Unfold map');
 assert.equal(button.hidden, false);
@@ -163,6 +174,8 @@ const cut = layout.tiles.get('5,0').pieces.map(piece => avg(piece.points));
 assert.ok(Math.hypot(cut[0][0] - cut[1][0], cut[0][1] - cut[1][1]) > .6);
 assert.equal(pixelToHex(0, MAPH - 1), null);
 const home = tetraNetScreen(layout.tiles.get('0,0').marker, frame);
+assert.deepEqual(flagDraws, [[home.x, home.y, 3, 'civilian', '#835fbe', '#fff2a8', 2]]);
+assert.deepEqual(glyphDraws, [['settler', home.x, home.y, 1.5, '#171522']]);
 tetraNetZoomTo(2, home.x, home.y);
 close(Object.values(tetraNetScreen(layout.tiles.get('0,0').marker, tetraNetFrame())), Object.values(home));
 tetraNetDrag({}, 35, 15);

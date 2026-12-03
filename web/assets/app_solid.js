@@ -483,13 +483,9 @@ function drawTetraNet() {
   for (const unit of units) {
     const point = markers.get(key(unit.pos));
     if (!point) continue;
-    const selected = sel?.id === unit.id, outline = selected ? 2 : 1;
+    const outline = sel?.id === unit.id ? 2 : 1;
     const offset = strategicUnitStackPlacement(stacks, unit, Math.max(3, step * .4), outline);
-    const style = civ6UnitFlagStyle(unit), ink = unitTokenInk(unit.owner);
-    const x = point.x + offset.x, y = point.y + offset.y;
-    drawStrategicUnitCounter(x, y, offset.r, style, pcol(unit.owner), selected ? "#fff2a8" : ink, outline);
-    const seat = strategicUnitGlyphSeat(x, y, offset.r, style);
-    drawUnitPictogram(unit.type, seat.x, seat.y, seat.size, ink);
+    drawPlanetUnitFlag(unit, point.x + offset.x, point.y + offset.y, offset.r, outline);
   }
   retirePlanetEffects(performance.now());
   cx.setTransform(1, 0, 0, 1, 0, 0);

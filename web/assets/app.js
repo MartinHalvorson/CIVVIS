@@ -24921,6 +24921,16 @@ function retirePlanetEffects(now) {
   live(anim.floats, () => 700);
   if (anim.strike && now - anim.strike.t0 >= 220) anim.strike = null;
 }
+// The globe and its unfolded net share the flag, glyph and selection ink.
+function drawPlanetUnitFlag(unit, x, y, r, outline) {
+  const style = civ6UnitFlagStyle(unit);
+  const tokenInk = unitTokenInk(unit.owner);
+  drawStrategicUnitCounter(x, y, r, style, pcol(unit.owner),
+                           sel?.id === unit.id ? "#fff2a8" : tokenInk, outline);
+  const seat = strategicUnitGlyphSeat(x, y, r, style);
+  drawUnitPictogram(unit.type, seat.x, seat.y, seat.size, tokenInk);
+  return style;
+}
 function drawPlanetMap() {
   cityPlateBoxes = [];
   if (!planetMap()) { planetGpuHide(); return false; }
@@ -25232,16 +25242,11 @@ function drawPlanetMap() {
     const lunge = showEffects ? planetStrikeLunge(unit, cellByKey, onSheet, now) : null;
     const ux = (walking?.x ?? cell.center.x) + stack.x + (lunge?.x ?? 0);
     const uy = (walking?.y ?? cell.center.y) + stack.y + (lunge?.y ?? 0);
-    const tokenInk = unitTokenInk(unit.owner);
     cx.save();
     cx.globalAlpha = unitAlpha;
     const commandTokenClip = !stack.stacked && !walking && !lunge;
     if (commandTokenClip) { cx.save(); planetPath(cx, cell.points); cx.clip(); }
-    const style = civ6UnitFlagStyle(unit);
-    drawStrategicUnitCounter(ux, uy, r, style, pcol(unit.owner),
-                             sel?.id === unit.id ? "#fff2a8" : tokenInk, outline);
-    const seat = strategicUnitGlyphSeat(ux, uy, r, style);
-    drawUnitPictogram(unit.type, seat.x, seat.y, seat.size, tokenInk);
+    const style = drawPlanetUnitFlag(unit, ux, uy, r, outline);
     if (unitHasHealth(unit))
       drawStrategicUnitHealth(ux, uy, r, unit.hp, now, style);
     if (commandTokenClip) cx.restore();
