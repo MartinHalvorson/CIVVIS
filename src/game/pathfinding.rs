@@ -1390,7 +1390,7 @@ impl Game {
             }
         }
         // Built outside the borrow: the flood only reads map and rules.
-        let zones = std::sync::Arc::new(self.build_routing_zones(class));
+        let zones = self.kept_routing_zones(class);
         let mut cache = self.routing.borrow_mut();
         if cache.stamp == stamp && !cache.zones.iter().any(|(c, _)| *c == class) {
             cache.zones.push((class, zones.clone()));
@@ -1398,10 +1398,115 @@ impl Game {
         zones
     }
 
+    /// [`Self::routing_zones`] past a stamp change: the class's kept labels
+    /// when nothing they were drawn from has moved, else what changed re-read,
+    /// else the whole map. See [`KeptZones`].
+    fn kept_routing_zones(&self, class: TraversalClass) -> std::sync::Arc<Vec<u32>> {
+        let prior = self
+            .routing
+            .borrow()
+            .kept
+            .iter()
+            .find(|kept| kept.class == class)
+            .cloned();
+        let kept = prior
+            .and_then(|prior| self.refresh_kept_zones(prior))
+            .unwrap_or_else(|| {
+                let traversable = self.routing_traversable(class);
+                let zones = self.label_routing_zones(&traversable);
+                KeptZones {
+                    class,
+                    rules: Arc::clone(&self.rules),
+                    chain: self.map.tiles.write_chain(),
+                    cities: Arc::clone(self.city_by_pos.slots()),
+                    traversable: Arc::new(traversable),
+                    zones: Arc::new(zones),
+                }
+            });
+        if Self::routing_zones_audit_enabled() {
+            assert_eq!(
+                *kept.zones,
+                self.build_routing_zones(class),
+                "CIVVIS_ROUTING_ZONES_AUDIT: kept {class:?} region labels differ from a fresh \
+                 flood on turn {}",
+                self.turn
+            );
+        }
+        let zones = Arc::clone(&kept.zones);
+        let mut cache = self.routing.borrow_mut();
+        match cache.kept.iter_mut().find(|slot| slot.class == class) {
+            Some(slot) => *slot = kept,
+            None => cache.kept.push(kept),
+        }
+        zones
+    }
+
+    /// `kept` brought up to the board, re-reading only the tiles written
+    /// since and the tiles whose city changed. `None` when that cannot be
+    /// told: another ruleset, another grid, or a write log that no longer
+    /// reaches back to the kept chain.
+    fn refresh_kept_zones(&self, mut kept: KeptZones) -> Option<KeptZones> {
+        let grid = &self.map.tiles;
+        let cities = self.city_by_pos.slots();
+        if !Arc::ptr_eq(&kept.rules, &self.rules) || kept.traversable.len() != grid.len() {
+            return None;
+        }
+        let chain = grid.write_chain();
+        let mut stale = Vec::new();
+        if kept.chain != chain {
+            for position in grid.writes_since(kept.chain)? {
+                if let Some(index) = grid.index_of(position) {
+                    stale.push(index);
+                }
+            }
+        }
+        if !Arc::ptr_eq(&kept.cities, cities) {
+            let span = kept.cities.len().max(cities.len());
+            if span > grid.len() {
+                return None;
+            }
+            for index in 0..span {
+                if pos_map::CityIndex::names_a_city(kept.cities.get(index))
+                    != pos_map::CityIndex::names_a_city(cities.get(index))
+                {
+                    stale.push(index);
+                }
+            }
+        }
+        let tiles = grid.values().as_slice();
+        let mut moved = false;
+        for index in stale {
+            let fresh = self.class_can_traverse(kept.class, &tiles[index]) as u8;
+            if kept.traversable[index] != fresh {
+                Arc::make_mut(&mut kept.traversable)[index] = fresh;
+                moved = true;
+            }
+        }
+        if moved {
+            kept.zones = Arc::new(self.label_routing_zones(&kept.traversable));
+        }
+        kept.chain = chain;
+        kept.cities = Arc::clone(cities);
+        Some(kept)
+    }
+
+    /// ⚠ DIAGNOSTIC ONLY. With `CIVVIS_ROUTING_ZONES_AUDIT` set, every region
+    /// labeling [`KeptZones`] answers is flooded again from the whole map and
+    /// compared, and a difference panics: the way to find an input
+    /// `class_can_traverse` reads that the kept bits do not follow.
+    fn routing_zones_audit_enabled() -> bool {
+        static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ENABLED.get_or_init(|| std::env::var_os("CIVVIS_ROUTING_ZONES_AUDIT").is_some())
+    }
+
     /// Label every tile with its connected region under `class`, 0 for
-    /// impassable. A breadth-first flood in map order keeps labels
-    /// deterministic, though only label *equality* ever matters.
-    fn build_routing_zones(&self, class: TraversalClass) -> Vec<u32> {
+    /// impassable, from the whole map: what [`KeptZones`] keeps.
+    pub(super) fn build_routing_zones(&self, class: TraversalClass) -> Vec<u32> {
+        self.label_routing_zones(&self.routing_traversable(class))
+    }
+
+    /// `class_can_traverse` of every tile, in map order.
+    fn routing_traversable(&self, class: TraversalClass) -> Vec<u8> {
         // ⚠ #2309 moved `improvements[name].effects["passage"]` behind
         // `Game::passage_improvements`, which builds a table over the whole
         // improvement list and keeps it for the memo scope — and *rebuilds it
@@ -1413,19 +1518,24 @@ impl Game {
         // sweep is all it needs; the guard borrows the world immutably, so the
         // flood below cannot see a table it did not build.
         let _memo = self.query_memo();
-        let mut zones = vec![0u32; self.map.tiles.len()];
         // The flood visits a tile once as a seed or neighbor and may inspect
         // it many more times from adjacent frontier tiles. Evaluate the
         // static terrain/domain predicate once per tile, then let the BFS
         // read the dense result. This preserves map-order labels while
         // avoiding repeated ruleset and city-passage lookups on Ludicrous
         // maps.
-        let traversable: Vec<u8> = self
-            .map
+        self.map
             .tiles
             .values()
             .map(|tile| self.class_can_traverse(class, tile) as u8)
-            .collect();
+            .collect()
+    }
+
+    /// Connected regions over `traversable`: a breadth-first flood in map
+    /// order keeps labels deterministic, though only label *equality* ever
+    /// matters.
+    fn label_routing_zones(&self, traversable: &[u8]) -> Vec<u32> {
+        let mut zones = vec![0u32; self.map.tiles.len()];
         let mut label = 0u32;
         let mut queue = VecDeque::new();
         for index in 0..self.map.tiles.len() {
@@ -1683,3 +1793,6 @@ impl Game {
         best
     }
 }
+
+#[cfg(test)]
+mod kept_zones_tests;
