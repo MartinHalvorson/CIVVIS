@@ -53,16 +53,12 @@ fn a_watched_frontier_unlocks_masonry_before_a_peaceful_rival_declares() {
     let mut capital_only = AdvancedAi::new();
     capital_only.enable_capital_walls_before_the_surprise();
     capital_only.observe_turn_start_hostiles(&game, 0);
-    assert!(
-        capital_only
-            .capital_walls_research_threat(&game, 0)
-            .is_none()
-    );
-    assert!(
-        capital_only
-            .frontier_walls_research_goal(&game, 0)
-            .is_none()
-    );
+    assert!(capital_only
+        .capital_walls_research_threat(&game, 0)
+        .is_none());
+    assert!(capital_only
+        .frontier_walls_research_goal(&game, 0)
+        .is_none());
 
     let mut ai = armed();
     ai.observe_turn_start_hostiles(&game, 0);
