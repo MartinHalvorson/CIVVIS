@@ -126,8 +126,10 @@ The question a player asks first, so the answer with its evidence:
    program forward because another started it, and Civilization VI loads very
    slowly while it is hidden (seen 2026-12-03: 30 seconds after the start the
    window was still the program in front). Click Civilization VI in the Dock.
-   #6288 has the window hand the screen over itself; it is not in the
-   published download yet.
+   Since #6288 the window puts the game it started in front itself. That is
+   in `main` and **not in the published download yet**, and it has been seen
+   only with the application started from a shell (section 2), so the click
+   stays in these steps for now.
 3. Civilization VI opens its Hot Seat setup page by itself (#6226; seen 23 to
    45 seconds after the game started, the window saying "Opening the Hot Seat
    setup page" meanwhile). The window then shows two steps:
@@ -484,9 +486,28 @@ by the unpacked download, not a checkout, opened as in section 1.
   the stand-in, not in the program. Found on the way: the game does not come
   forward by itself (section 1, step 2).
 
+- **2026-12-03, the game coming forward by itself** (#6288; run by the
+  session that wrote it: a frozen build of the change started from a shell,
+  and a stand-in that raised nothing for the first 41 seconds;
+  `app-forward-20261203T1608Z`): Civilization VI was the program in front at
+  each of seven looks, 4 to 41 seconds after its process appeared, and the
+  window went from Play through the turns to stopped at turn 8 in 1 minute 46
+  seconds; Civ VI quit, the mod removed, `codesign -v Civ6.app` valid. The
+  control, the build before the change (`771a1fa7`) under the same script
+  (`app-forward-control-20261203T1656Z`): Google Chrome was in front at all
+  seven looks, the game had no window the stand-in could read at 43 seconds,
+  and it played only once the stand-in had raised it (2 minutes 15 seconds).
+  In both runs the two-step lobby held: the Hot Seat page open with no click,
+  the rows CIVVIS 1 to 5, and the stand-in pressing only Confirm Settings and
+  Start Game. **Not covered:** both were started from a shell. A start in the
+  application's own name, where the window is the program in front and hands
+  its place to the game, has not been run with the change, because a rebuilt
+  application needs its owner at the App Management switch.
+
 Left: Open Anyway pressed on a copy a browser really downloaded; a person
 playing a game through the window by hand; whether a newer build needs the
-App Management switch again.
+App Management switch again; the game coming forward by itself when the
+application is started in its own name.
 
 ### What must be measured on a Windows machine with Civilization VI
 

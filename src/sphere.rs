@@ -13,6 +13,13 @@
 //!
 //! A frequency-`n` sphere holds `10n² + 2` tiles.
 //!
+//! The same construction on another solid gives another world ([`Solid`]). A
+//! tetrahedron's four faces, cut the same way, make `2n² + 2` tiles: hexagons,
+//! and four triangles at its corners. The rules do not know the difference.
+//! They ask this module who is next to whom and how far apart, and it answers
+//! from the lattice; only a viewer, which draws that world with flat faces and
+//! sharp edges, is told which solid it is.
+//!
 //! ## Where this construction comes from
 //!
 //! It is the same shape Uber's H3 geospatial index uses, and for the same
@@ -56,6 +63,8 @@ use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, VecDeque};
 use std::sync::atomic::{AtomicU16, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
+
+use serde::{Deserialize, Serialize};
 
 use crate::fast_map::FastMap;
 use crate::hex;
@@ -176,6 +185,108 @@ const RECENT_ADMISSION_MISSES: u8 = 3;
 /// corner.
 const WELD: f64 = 1.0e6;
 
+/// The solid a lattice is cut from.
+///
+/// The icosahedron is the globe: twenty faces are near enough to a ball that
+/// it is drawn as one. A tetrahedron is not, and is drawn as itself.
+#[derive(
+    Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum Solid {
+    #[default]
+    Icosahedron,
+    Tetrahedron,
+}
+
+impl Solid {
+    pub const fn id(self) -> &'static str {
+        match self {
+            Solid::Icosahedron => "icosahedron",
+            Solid::Tetrahedron => "tetrahedron",
+        }
+    }
+
+    /// Columns in the storage rectangle.
+    pub const fn width_for(self, frequency: i32) -> i32 {
+        match self {
+            Solid::Icosahedron => 5 * frequency,
+            Solid::Tetrahedron => 2 * frequency,
+        }
+    }
+
+    /// Rows in the storage rectangle, including the two single-tile rows at
+    /// its ends.
+    pub const fn height_for(self, frequency: i32) -> i32 {
+        match self {
+            Solid::Icosahedron => 2 * frequency + 2,
+            Solid::Tetrahedron => frequency + 2,
+        }
+    }
+
+    /// Tiles on a lattice of this frequency.
+    pub const fn tiles_for(self, frequency: i32) -> usize {
+        match self {
+            Solid::Icosahedron => (10 * frequency * frequency + 2) as usize,
+            Solid::Tetrahedron => (2 * frequency * frequency + 2) as usize,
+        }
+    }
+
+    /// The frequency whose lattice is nearest a number of tiles, the smaller
+    /// of two equally near.
+    ///
+    /// A tetrahedron's is always even. The middle of an edge is then a tile,
+    /// which is where a face world stands the pass and the city-state that
+    /// two faces share (`mapgen::mirror_world::faces`).
+    pub const fn frequency_for_tiles(self, wanted: i64) -> i32 {
+        let (first, step) = match self {
+            Solid::Icosahedron => (1, 1),
+            Solid::Tetrahedron => (2, 2),
+        };
+        let mut best = first;
+        let mut least = i64::MAX;
+        let mut frequency = first;
+        while frequency <= 512 {
+            let off = (self.tiles_for(frequency) as i64 - wanted).abs();
+            if off < least {
+                least = off;
+                best = frequency;
+            }
+            frequency += step;
+        }
+        best
+    }
+
+    /// The corners of the solid, as unit vectors.
+    pub fn vertices(self) -> Vec<[f64; 3]> {
+        match self {
+            Solid::Icosahedron => icosahedron().to_vec(),
+            Solid::Tetrahedron => tetrahedron().to_vec(),
+        }
+    }
+
+    /// The faces a viewer draws flat, as outward unit normals: none for the
+    /// icosahedron, which is drawn as the ball it nearly is.
+    pub fn faces(self) -> Vec<[f64; 3]> {
+        match self {
+            Solid::Icosahedron => Vec::new(),
+            // Each face is opposite a corner.
+            Solid::Tetrahedron => tetrahedron()
+                .iter()
+                .map(|corner| [-corner[0], -corner[1], -corner[2]])
+                .collect(),
+        }
+    }
+
+    /// How far a face is from the centre when a corner is one unit away.
+    pub fn inradius(self) -> f64 {
+        match self {
+            Solid::Icosahedron => 1.0,
+            Solid::Tetrahedron => 1.0 / 3.0,
+        }
+    }
+}
+
 /// The shape of one tile, for anything that has to draw the globe.
 #[derive(Clone, Debug)]
 pub struct Cell {
@@ -196,6 +307,7 @@ pub struct Cell {
 /// neighbouring *positions* next to each other means answering one costs a
 /// single lookup instead of a walk through six separate tiles.
 pub struct Sphere {
+    solid: Solid,
     frequency: i32,
     width: i32,
     height: i32,
@@ -205,7 +317,8 @@ pub struct Sphere {
     around: Vec<[Pos; 6]>,
     /// Each tile's neighbouring cell indices, in the same order.
     adjacent: Vec<[u32; 6]>,
-    /// Five at a pentagon, six everywhere else.
+    /// Five at a pentagon, three at a tetrahedron's corner, six everywhere
+    /// else.
     degree: Vec<u8>,
     /// Drawing geometry, which no rule reads.
     cells: Vec<Cell>,
@@ -226,7 +339,8 @@ pub struct Sphere {
     /// queries can binary-search integers without making disk iteration pay
     /// an index-to-position indirection.
     ring_indices: Vec<Box<[(u32, u8)]>>,
-    /// Exact rows from the twelve evenly distributed pentagons. Their triangle
+    /// Exact rows from the evenly distributed tiles that are not hexagons: a
+    /// globe's twelve pentagons, a tetrahedron's four corners. Their triangle
     /// inequalities are an admissible A* heuristic for any other pair.
     landmarks: Vec<Box<[u16]>>,
     /// Full rows retained for reused endpoints. Each row has its own lock-free
@@ -254,6 +368,7 @@ pub struct Sphere {
 /// freely because nothing else reads it.
 #[derive(Default)]
 struct RecentRows {
+    solid: Solid,
     frequency: i32,
     capacity: usize,
     /// Endpoint to its slot in `rows`.
@@ -272,12 +387,13 @@ thread_local! {
 
 impl RecentRows {
     fn distance(&mut self, sphere: &Sphere, from: u32, to: u32) -> Option<u16> {
-        if self.frequency != sphere.frequency {
+        if self.frequency != sphere.frequency || self.solid != sphere.solid {
             let row_bytes = sphere
                 .len()
                 .saturating_mul(std::mem::size_of::<u16>())
                 .max(1);
             *self = RecentRows {
+                solid: sphere.solid,
                 frequency: sphere.frequency,
                 capacity: (RECENT_ROW_BYTES / row_bytes).max(1),
                 seen: vec![(0, 0); RECENT_ADMISSION_SLOTS],
@@ -368,6 +484,11 @@ const EMPTY: u32 = u32::MAX;
 impl Sphere {
     pub fn frequency(&self) -> i32 {
         self.frequency
+    }
+
+    /// The solid this lattice is cut from.
+    pub fn solid(&self) -> Solid {
+        self.solid
     }
 
     /// Columns in the storage rectangle.
@@ -518,11 +639,14 @@ impl Sphere {
     /// can do better than orient itself: the map generator is told where these
     /// twelve are and leaves them under water, so no city, district or
     /// adjacency bonus ever sits on a tile with a neighbour missing.
+    ///
+    /// On another solid these are its corners, whatever their shape: a
+    /// tetrahedron's four, which have three neighbours each.
     pub fn pentagons(&self) -> Vec<Pos> {
         self.pos
             .iter()
             .zip(&self.degree)
-            .filter(|(_, degree)| **degree == 5)
+            .filter(|(_, degree)| **degree != 6)
             .map(|(pos, _)| *pos)
             .collect()
     }
@@ -1131,6 +1255,52 @@ fn rhombi() -> [[usize; 4]; 10] {
     out
 }
 
+/// The four corners of a tetrahedron: every other corner of a cube.
+///
+/// The first is above the equator and the last below it, which is all the
+/// storage rectangle asks (they take its two end rows). The two poles are the
+/// middles of the edge joining the first two corners and of the edge joining
+/// the last two.
+fn tetrahedron() -> [[f64; 3]; 4] {
+    let s = 1.0 / 3f64.sqrt();
+    [[s, s, s], [-s, -s, s], [-s, s, -s], [s, -s, -s]]
+}
+
+/// What a lattice is built from: the solid's corners, its faces paired into
+/// rhombi, and the block of the storage rectangle each rhombus owns.
+struct Frame {
+    corners: Vec<[f64; 3]>,
+    /// `(A, B, C, D)` as [`rhombi`] describes them.
+    rhombi: Vec<[usize; 4]>,
+    /// For each rhombus the column and row its block starts at, and the first
+    /// `u` it owns: the block is `u ∈ [first, first + n)`, `v ∈ [0, n)`.
+    blocks: Vec<(i32, i32, i32)>,
+}
+
+impl Frame {
+    fn of(solid: Solid, n: i32) -> Frame {
+        match solid {
+            Solid::Icosahedron => Frame {
+                corners: icosahedron().to_vec(),
+                rhombi: rhombi().to_vec(),
+                blocks: (0..10)
+                    .map(|index| ((index % 5) * n, 1 + (index / 5) * n, 1))
+                    .collect(),
+            },
+            // Two rhombi side by side. The first owns its `B` corner and the
+            // three edges that meet there, as a globe's do. The second owns
+            // what is left of the solid's edges, the three round the face
+            // opposite that corner, and its own `A`; its `B` and `C` are the
+            // two corners nobody owns, which take the end rows.
+            Solid::Tetrahedron => Frame {
+                corners: tetrahedron().to_vec(),
+                rhombi: vec![[0, 1, 2, 3], [2, 0, 3, 1]],
+                blocks: vec![(0, 1, 1), (n, 1, 0)],
+            },
+        }
+    }
+}
+
 fn normalize(p: [f64; 3]) -> [f64; 3] {
     let length = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt();
     [p[0] / length, p[1] / length, p[2] / length]
@@ -1147,13 +1317,7 @@ fn blend(weights: [f64; 3], points: [[f64; 3]; 3]) -> [f64; 3] {
 /// Where local coordinate `(u, v)` of a rhombus lands on the globe. Below the
 /// shared diagonal the point is barycentric in face `A B C`, above it in face
 /// `B C D`; the two agree along the diagonal itself.
-fn rhombus_point(
-    corners: &[[f64; 3]; 12],
-    rhombus: [usize; 4],
-    n: i32,
-    u: i32,
-    v: i32,
-) -> [f64; 3] {
+fn rhombus_point(corners: &[[f64; 3]], rhombus: [usize; 4], n: i32, u: i32, v: i32) -> [f64; 3] {
     let [a, b, c, d] = rhombus.map(|index| corners[index]);
     let (n, u, v) = (n as f64, u as f64, v as f64);
     if u + v <= n {
@@ -1161,6 +1325,49 @@ fn rhombus_point(
     } else {
         blend([n - v, n - u, u + v - n], [b, c, d])
     }
+}
+
+/// Where local coordinate `(u, v)` of a rhombus lands on a solid with flat
+/// faces: the direction its tile is given, and the point of the face itself.
+///
+/// The point is the plain barycentric one, so on the solid the tiles of a
+/// face are regular hexagons, and a viewer draws them from it. The direction
+/// is not the direction of that point. A tetrahedron's face is three times
+/// nearer the centre at its middle than at its corners, so pushing a face
+/// straight out to the sphere spreads the middle tiles wide and packs the
+/// corner ones together, twenty-seven to one by area, and everything that
+/// measures the world by angle (climate, the fractal fields a map is rolled
+/// from, lines of sight) would see a different grain in different parts of
+/// one face. Weighting each corner by the sine of its share of the angle
+/// between two corners instead is the three-cornered form of a great-circle
+/// blend: along an edge it is exactly even, and across a face it is within
+/// about two to one.
+fn flat_rhombus_point(
+    corners: &[[f64; 3]],
+    rhombus: [usize; 4],
+    n: i32,
+    u: i32,
+    v: i32,
+) -> ([f64; 3], [f64; 3]) {
+    let [a, b, c, d] = rhombus.map(|index| corners[index]);
+    let (n, u, v) = (n as f64, u as f64, v as f64);
+    let (weights, points) = if u + v <= n {
+        ([n - u - v, u, v], [a, b, c])
+    } else {
+        ([n - v, n - u, u + v - n], [b, c, d])
+    };
+    let between = trig::acos(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]);
+    let mut flat = [0.0; 3];
+    let mut round = [0.0; 3];
+    for (weight, point) in weights.iter().zip(points) {
+        let share = weight / n;
+        let pull = trig::sin(share * between);
+        for axis in 0..3 {
+            flat[axis] += share * point[axis];
+            round[axis] += pull * point[axis];
+        }
+    }
+    (normalize(round), flat)
 }
 
 /// Matches lattice points that two rhombi both compute, so a shared edge is
@@ -1204,52 +1411,72 @@ impl Weld {
     }
 }
 
+/// A globe built fresh, outside the shared cache, for tests that fill and
+/// measure a lattice's own caches.
+#[cfg(test)]
 fn build(frequency: i32) -> Sphere {
+    build_solid(Solid::Icosahedron, frequency)
+}
+
+fn build_solid(solid: Solid, frequency: i32) -> Sphere {
     assert!(frequency >= 1, "a globe needs at least one subdivision");
     let n = frequency;
-    let corners = icosahedron();
-    let rhombi = rhombi();
-    let width = Sphere::width_for(n);
-    let height = Sphere::height_for(n);
+    let Frame {
+        corners,
+        rhombi,
+        blocks,
+    } = Frame::of(solid, n);
+    let width = solid.width_for(n);
+    let height = solid.height_for(n);
 
     // Every lattice point of every rhombus, welded so that shared edges and
     // corners are one tile. `lattice[r][u][v]` is the tile at that local
     // coordinate; the same tile appears in more than one rhombus.
     let mut weld = Weld::new();
-    let mut points: Vec<[f64; 3]> = Vec::with_capacity(Sphere::tiles_for(n));
-    let mut lattice = vec![vec![vec![0u32; (n + 1) as usize]; (n + 1) as usize]; 10];
+    let mut points: Vec<[f64; 3]> = Vec::with_capacity(solid.tiles_for(n));
+    // Where each tile stands on the solid itself, when the solid is drawn
+    // with flat faces: empty for a globe.
+    let mut flats: Vec<[f64; 3]> = Vec::new();
+    let mut lattice = vec![vec![vec![0u32; (n + 1) as usize]; (n + 1) as usize]; rhombi.len()];
     for (index, rhombus) in rhombi.iter().enumerate() {
         for u in 0..=n {
             for v in 0..=n {
-                let point = rhombus_point(&corners, *rhombus, n, u, v);
+                let (point, flat) = match solid {
+                    Solid::Icosahedron => (rhombus_point(&corners, *rhombus, n, u, v), None),
+                    Solid::Tetrahedron => {
+                        let (point, flat) = flat_rhombus_point(&corners, *rhombus, n, u, v);
+                        (point, Some(flat))
+                    }
+                };
                 let id = weld.intern(point, points.len() as u32);
                 if id as usize == points.len() {
                     points.push(point);
+                    flats.extend(flat);
                 }
                 lattice[index][u as usize][v as usize] = id;
             }
         }
     }
-    debug_assert_eq!(points.len(), Sphere::tiles_for(n));
+    debug_assert_eq!(points.len(), solid.tiles_for(n));
 
     // Each rhombus owns u ∈ [1, n], v ∈ [0, n): its own quarter of the globe,
-    // written into the rectangle as an n-wide, n-tall block.
+    // written into the rectangle as an n-wide, n-tall block. (A tetrahedron's
+    // second rhombus owns u ∈ [0, n) instead: `Frame::of`.)
     let mut position = vec![None; points.len()];
-    for (index, block) in lattice.iter().enumerate() {
-        let lune = (index % 5) as i32;
-        let half = (index / 5) as i32;
-        for u in 1..=n {
+    for (block, (first_col, first_row, first)) in lattice.iter().zip(blocks) {
+        for u in first..first + n {
             for v in 0..n {
                 let id = block[u as usize][v as usize] as usize;
                 debug_assert!(position[id].is_none(), "two rhombi claimed one tile");
-                let col = lune * n + (u - 1);
-                let row = 1 + half * n + v;
+                let col = first_col + (u - first);
+                let row = first_row + v;
                 position[id] = Some(hex::offset_to_axial(col, row));
             }
         }
     }
     // What is left over is the pair of poles, which get the spare row at each
-    // end of the rectangle.
+    // end of the rectangle. (On a tetrahedron, the two corners no rhombus
+    // owns.)
     for (id, slot) in position.iter_mut().enumerate() {
         if slot.is_none() {
             let row = if points[id][2] > 0.0 { 0 } else { height - 1 };
@@ -1349,8 +1576,23 @@ fn build(frequency: i32) -> Sphere {
         let mut corners = Vec::with_capacity(sides);
         for at in 0..sides {
             let before = (at + sides - 1) % sides;
-            let a = cells[adjacent[index][before] as usize].center;
-            let b = cells[adjacent[index][at] as usize].center;
+            let (before, at) = (
+                adjacent[index][before] as usize,
+                adjacent[index][at] as usize,
+            );
+            // On a solid with flat faces the three tiles are a triangle of
+            // one face, and the corner is the direction of its middle there,
+            // which is what makes the tiles regular when they are laid back
+            // on the face.
+            let (center, a, b) = if flats.is_empty() {
+                (center, cells[before].center, cells[at].center)
+            } else {
+                (
+                    flats[order[index] as usize],
+                    flats[order[before] as usize],
+                    flats[order[at] as usize],
+                )
+            };
             corners.push(normalize([
                 center[0] + a[0] + b[0],
                 center[1] + a[1] + b[1],
@@ -1367,6 +1609,7 @@ fn build(frequency: i32) -> Sphere {
     }
 
     let mut sphere = Sphere {
+        solid,
         frequency: n,
         width,
         height,
@@ -1389,7 +1632,7 @@ fn build(frequency: i32) -> Sphere {
         .degree
         .iter()
         .enumerate()
-        .filter(|(_, degree)| **degree == 5)
+        .filter(|(_, degree)| **degree != 6)
         .map(|(index, _)| sphere.search_all(index as u32))
         .collect();
     // One flood per tile, each over the same scratch: `seen` is blank again
@@ -1471,17 +1714,24 @@ impl Sphere {
 
 /// The globe of a given frequency, built once and shared.
 pub fn sphere(frequency: i32) -> Arc<Sphere> {
-    static BUILT: RwLock<Option<HashMap<i32, Arc<Sphere>>>> = RwLock::new(None);
+    lattice(Solid::Icosahedron, frequency)
+}
+
+/// The lattice of a solid at a given frequency, built once and shared.
+pub fn lattice(solid: Solid, frequency: i32) -> Arc<Sphere> {
+    type Built = HashMap<(Solid, i32), Arc<Sphere>>;
+    static BUILT: RwLock<Option<Built>> = RwLock::new(None);
+    let key = (solid, frequency);
     {
         let guard = BUILT.read().unwrap();
-        if let Some(found) = guard.as_ref().and_then(|built| built.get(&frequency)) {
+        if let Some(found) = guard.as_ref().and_then(|built| built.get(&key)) {
             return Arc::clone(found);
         }
     }
-    let made = Arc::new(build(frequency));
+    let made = Arc::new(build_solid(solid, frequency));
     let mut guard = BUILT.write().unwrap();
     let built = guard.get_or_insert_with(HashMap::new);
-    Arc::clone(built.entry(frequency).or_insert(made))
+    Arc::clone(built.entry(key).or_insert(made))
 }
 
 #[cfg(test)]
@@ -1491,6 +1741,131 @@ mod tests {
     use std::time::Instant;
 
     use super::*;
+
+    /// A tetrahedron cut the same way: `2n² + 2` tiles, four of them the
+    /// three-sided corners, every tile in the rectangle once, every edge
+    /// agreed on from both sides, and every corner of every outline shared by
+    /// exactly three tiles (the solid is closed).
+    #[test]
+    fn a_tetrahedron_is_hexagons_and_exactly_four_triangles() {
+        for frequency in [1, 2, 3, 6, 7, 12] {
+            let solid = lattice(Solid::Tetrahedron, frequency);
+            assert_eq!(solid.solid(), Solid::Tetrahedron);
+            assert_eq!(solid.len(), Solid::Tetrahedron.tiles_for(frequency));
+            assert_eq!(solid.width(), 2 * frequency);
+            assert_eq!(solid.height(), frequency + 2);
+            let places: HashSet<Pos> = solid.positions().collect();
+            assert_eq!(places.len(), solid.len(), "frequency {frequency}");
+            let mut triangles = 0;
+            let mut met: HashMap<(i64, i64, i64), usize> = HashMap::new();
+            for cell in solid.cells() {
+                let around = solid.neighbors(cell.pos);
+                match around.len() {
+                    3 => triangles += 1,
+                    6 => {}
+                    degree => panic!("frequency {frequency}: {:?} has {degree}", cell.pos),
+                }
+                assert_eq!(cell.corners.len(), around.len());
+                for (direction, other) in around.iter().enumerate() {
+                    assert!(solid.contains(*other));
+                    assert_ne!(*other, cell.pos);
+                    let back = solid
+                        .direction_to(*other, cell.pos)
+                        .unwrap_or_else(|| panic!("{:?} and {other:?} are one-way", cell.pos));
+                    // The side facing a neighbour is the side of the
+                    // neighbour facing back, end for end.
+                    let sides = around.len();
+                    let (from, to) = (
+                        cell.corners[direction],
+                        cell.corners[(direction + 1) % sides],
+                    );
+                    let theirs = solid.corners(*other);
+                    let (their_from, their_to) = (theirs[back], theirs[(back + 1) % theirs.len()]);
+                    let near = |a: [f64; 3], b: [f64; 3]| {
+                        (0..3).all(|axis| (a[axis] - b[axis]).abs() < 1.0e-9)
+                    };
+                    assert!(
+                        near(from, their_to) && near(to, their_from),
+                        "frequency {frequency}: {:?} and {other:?} disagree about their side",
+                        cell.pos
+                    );
+                }
+                for corner in &cell.corners {
+                    let length =
+                        (corner[0] * corner[0] + corner[1] * corner[1] + corner[2] * corner[2])
+                            .sqrt();
+                    assert!((length - 1.0).abs() < 1.0e-12);
+                    let key = (
+                        (corner[0] * 1.0e7).round() as i64,
+                        (corner[1] * 1.0e7).round() as i64,
+                        (corner[2] * 1.0e7).round() as i64,
+                    );
+                    *met.entry(key).or_default() += 1;
+                }
+            }
+            assert_eq!(triangles, 4, "frequency {frequency}");
+            assert!(
+                met.values().all(|count| *count == 3),
+                "frequency {frequency}: a corner is not shared by three tiles"
+            );
+            // Distance is the graph's, and the same both ways.
+            let far = solid.positions().last().unwrap();
+            let near = solid.positions().next().unwrap();
+            assert_eq!(solid.distance(near, far), solid.distance(far, near));
+        }
+        // The same frequency of another solid is another lattice.
+        assert_ne!(lattice(Solid::Tetrahedron, 7).len(), sphere(7).len());
+    }
+
+    /// Laid back on its faces, a tetrahedron's tiles are regular: every corner
+    /// of an outline is on a face (a third of a unit from the centre along
+    /// that face's normal), and the three corners of one tile that share a
+    /// face with the next are the same distance apart everywhere.
+    #[test]
+    fn a_tetrahedrons_outlines_lie_on_its_faces() {
+        let frequency = 9;
+        let solid = lattice(Solid::Tetrahedron, frequency);
+        let normals = Solid::Tetrahedron.faces();
+        let inradius = Solid::Tetrahedron.inradius();
+        let on_solid = |corner: [f64; 3]| -> ([f64; 3], usize) {
+            let (face, most) = normals
+                .iter()
+                .map(|normal| normal[0] * corner[0] + normal[1] * corner[1] + normal[2] * corner[2])
+                .enumerate()
+                .fold((0, f64::MIN), |held, (face, toward)| {
+                    if toward > held.1 {
+                        (face, toward)
+                    } else {
+                        held
+                    }
+                });
+            let scale = inradius / most;
+            (
+                [corner[0] * scale, corner[1] * scale, corner[2] * scale],
+                face,
+            )
+        };
+        let side = (8f64 / 3.0).sqrt() / frequency as f64 / 3f64.sqrt();
+        for cell in solid.cells() {
+            let flat: Vec<([f64; 3], usize)> = cell.corners.iter().map(|c| on_solid(*c)).collect();
+            for index in 0..flat.len() {
+                let (here, face) = flat[index];
+                let (there, other) = flat[(index + 1) % flat.len()];
+                if face != other {
+                    continue;
+                }
+                let length = (0..3)
+                    .map(|axis| (here[axis] - there[axis]).powi(2))
+                    .sum::<f64>()
+                    .sqrt();
+                assert!(
+                    (length - side).abs() < 1.0e-9,
+                    "{:?}: a side of {length} against {side}",
+                    cell.pos
+                );
+            }
+        }
+    }
 
     #[test]
     fn a_globe_is_hexagons_and_exactly_twelve_pentagons() {
@@ -1895,6 +2270,7 @@ mod tests {
         let globe = sphere(14);
         let tiles = globe.len() as u64;
         let mut recent = RecentRows {
+            solid: globe.solid,
             frequency: globe.frequency,
             capacity: 3,
             seen: vec![(0, 0); RECENT_ADMISSION_SLOTS],
