@@ -349,7 +349,7 @@ class SelfcheckTest(unittest.TestCase):
             self.assertEqual(done.returncode, 0, output)
             self.assertIn("11 of 11 checks passed", output)
             self.assertIn("PASS  the window's Play: ready -> installing -> launching -> "
-                          "stopping -> stopped; the harness ran `--manual-lobby --fast-turns "
+                          "stopping -> stopped; the harness ran `--manual-lobby --front-lobby --fast-turns "
                           "--fast-animations`, the game was asked for once", output)
             ladder = hotseat.force_tags(hotseat.LIVE_FORCE_FILE.read_text(encoding="utf-8"))
             extra = [tag for tag in hotseat.hotseat_treatments() if tag not in ladder]
