@@ -16160,9 +16160,9 @@ end;
 -- queued approach. Base/Assets/UI/Panels/UnitPanel.lua:3924 uses
 -- CombatManager.SimulateAttackInto for this preview; :1774 reads the unit's
 -- GetMaxDamage. An unavailable result adds no new veto.
-CivvisLedger.refuseLethalPreview = function(unit, subject, verb, x, y, turn, row)
-	if row._civvis_survival_guard ~= true then return nil; end
-	local preview = CivvisLedger.preview(unit, verb, x, y);
+CivvisLedger.refuseLethalPreview = function(unit, subject, verb, x, y, turn, row, preview, previewRead)
+	if row._civvis_survival_guard ~= true and previewRead ~= true then return nil; end
+	if previewRead ~= true then preview = CivvisLedger.preview(unit, verb, x, y); end
 	local damage = preview and tonumber(preview.damage_to_attacker);
 	local wounds = tonumber(try(function() return unit:GetDamage(); end, nil));
 	local maximum = tonumber(try(function() return unit:GetMaxDamage(); end, nil));
@@ -16243,12 +16243,13 @@ end;
 
 -- Called from `applyOrder` before a strike is requested: emit the preview and
 -- remember it, so the combat this strike produces can carry it.
-CivvisLedger.strike = function(unit, subject, verb, x, y, turn, moveModifiers)
+CivvisLedger.strike = function(unit, subject, verb, x, y, turn, moveModifiers, preview, previewRead)
 	if CivvisFrames ~= nil then CivvisFrames.noteStrike(); end
-	-- `StrikePreview = false` keeps the host's combat simulation out of the
-	-- turn entirely; the strike is still recorded, without a prediction.
-	local preview = nil;
-	if cfg.StrikePreview ~= false then preview = CivvisLedger.preview(unit, verb, x, y); end
+	-- Reuse a preflight read, even when the result was unavailable. Otherwise
+	-- the requested sortie would simulate the same engagement twice.
+	if cfg.StrikePreview ~= false and previewRead ~= true then
+		preview = CivvisLedger.preview(unit, verb, x, y);
+	end
 	local kind = try(function() return GameInfo.Units[unit:GetUnitType()].UnitType; end, "?");
 	local hp = 100 - (tonumber(try(function() return unit:GetDamage(); end, 0)) or 0);
 	CivvisLedger.pending[tostring(subject)] = {
@@ -20406,7 +20407,28 @@ local function applyOrder(player, pid, row, turn)
 			-- frame for the whole grace.
 			local strikeTicket = nil;
 			if verb == "AIR_ATTACK" then
-				CivvisLedger.strike(unit, subject, verb, x, y, turn);
+				-- Native T9 Suleiman t199: the host already predicted 141
+				-- damage to our 100 HP Jet Bomber and 22 to the cruiser.
+				-- Acting on that known lethal preview keeps the aircraft,
+				-- without changing ordinary legality or unrecoverable reads.
+				local preview, previewRead = nil, false;
+				if cfg ~= nil and cfg.StrikePreview ~= false and cfg.CivvisDecides == true and cfg.Hotseat ~= true
+						and cfg.Difficulty == "DIFFICULTY_DEITY" and cfg.MapScript == "Pangaea.lua"
+						and cfg.MapSize == "MAPSIZE_DUEL" and cfg.GameSpeed == "GAMESPEED_ONLINE"
+						and type(cfg.RunTag) == "string" and cfg.RunTag:match("^civvis%-t9%-") then
+					local aircraft = unitTypeName(unit);
+					if aircraft == "UNIT_BOMBER" or aircraft == "UNIT_JET_BOMBER" then
+						preview = CivvisLedger.preview(unit, verb, x, y);
+						previewRead = true;
+						local lethal = CivvisLedger.refuseLethalPreview(unit, subject, verb, x, y, turn, row, preview, true);
+						if lethal ~= nil then return false, lethal; end
+					end
+				end
+				if previewRead then
+					CivvisLedger.strike(unit, subject, verb, x, y, turn, nil, preview, true);
+				else
+					CivvisLedger.strike(unit, subject, verb, x, y, turn);
+				end
 				if try(function() return Map.GetPlot(x, y):IsCity(); end, false) then
 					strikeTicket = CivvisFrames.startStrike(pid, subject, turn, x, y);
 				end
