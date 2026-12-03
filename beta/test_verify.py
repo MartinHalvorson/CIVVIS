@@ -3,12 +3,77 @@
 
 import os
 import pathlib
+import queue
+import socket
 import subprocess
 import sys
+import threading
 import time
 import unittest
+from unittest import mock
 
 import verify
+
+
+class DevtoolsTransportTests(unittest.TestCase):
+    HANDSHAKE = b"HTTP/1.1 101 Switching Protocols\r\n\r\n"
+
+    def test_idle_reads_do_not_discard_a_split_frame(self):
+        transport = mock.Mock()
+        transport.recv.side_effect = [
+            self.HANDSHAKE,
+            socket.timeout("idle before a frame"),
+            b"\x81\x04a",
+            socket.timeout("idle within a frame"),
+            b"bcd",
+        ]
+        with mock.patch.object(verify.socket, "create_connection", return_value=transport) as connect:
+            connection = verify.WebSocket("ws://127.0.0.1:9222/devtools/test")
+        connect.assert_called_once_with(("127.0.0.1", 9222), timeout=30)
+        self.assertEqual(connection.recv(), "abcd")
+
+    def connect(self):
+        client, peer = socket.socketpair()
+        self.addCleanup(client.close)
+        self.addCleanup(peer.close)
+        peer.settimeout(2)
+        peer.sendall(self.HANDSHAKE)
+        with mock.patch.object(verify.socket, "create_connection", return_value=client):
+            connection = verify.Devtools("ws://127.0.0.1/devtools/test")
+        self.assertIn(b"Upgrade: websocket", peer.recv(4096))
+        return connection, peer
+
+    def test_eof_wakes_a_pending_call_and_future_calls_fail_immediately(self):
+        connection, peer = self.connect()
+        completed = queue.Queue()
+
+        def evaluate():
+            try:
+                completed.put(connection.call("Runtime.evaluate"))
+            except Exception as error:
+                completed.put(error)
+
+        threading.Thread(target=evaluate, daemon=True).start()
+        self.assertTrue(peer.recv(4096))
+        peer.shutdown(socket.SHUT_RDWR)
+        error = completed.get(timeout=2)
+        self.assertIsInstance(error, RuntimeError)
+        self.assertIn("Runtime.evaluate: debugging connection closed", str(error))
+        self.assertIn("closed the debugging socket", str(error.__cause__))
+        self.assertFalse(connection.answers)
+        with self.assertRaisesRegex(RuntimeError, "Page.screencastFrameAck.*closed"):
+            connection.call("Page.screencastFrameAck", wait=False)
+
+    def test_deadline_drops_the_pending_command_without_breaking_the_socket(self):
+        connection, _ = self.connect()
+        box = mock.Mock()
+        box.get.side_effect = queue.Empty
+        with mock.patch.object(verify.queue, "Queue", return_value=box):
+            with self.assertRaisesRegex(RuntimeError, "Runtime.evaluate never answered"):
+                connection.call("Runtime.evaluate")
+        box.get.assert_called_once_with(timeout=60)
+        self.assertFalse(connection.answers)
+        self.assertTrue(connection.alive)
 
 
 def map_report(
