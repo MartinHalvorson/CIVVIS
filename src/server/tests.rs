@@ -2499,6 +2499,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "            <a class=\"home-link\" id=\"strangelink\" href=\"doctor-strange\" target=\"_top\">Doctor Strange's CIVVIS</a>\n",
         "            <a class=\"home-link\" id=\"moneyballlink\" href=\"moneyball\" target=\"_top\">CIVVIS: Moneyball (concept)</a>\n",
         "            <a class=\"home-link\" id=\"frontslink\" href=\"three-fronts\" target=\"_top\">CIVVIS: Three Fronts</a>\n",
+        "            <a class=\"home-link\" id=\"worldsendlink\" href=\"at-worlds-end\" target=\"_top\">CIVVIS: At World's End</a>\n",
         "          </div>\n",
         "        </div>\n",
         "      </nav>",
@@ -2522,7 +2523,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     assert!(EMBEDDED_INDEX.contains("const folder = document.getElementById(\"gamesfolder\");"));
     // A game on screen rings its folder as well as itself.
     assert!(EMBEDDED_INDEX.contains(concat!(
-        "  html.seat-known:is(.strange, .tomorrow, .moneyball) body:not(.watching-sim) #gameslink ",
+        "  html.seat-known:is(.strange, .tomorrow, .moneyball, .worldsend) body:not(.watching-sim) #gameslink ",
         "{ border-color: #fff; box-shadow: inset 0 0 0 1px #fff; }\n",
     )));
     assert!(!EMBEDDED_INDEX.contains("CIVVIS AI Debugger"));
@@ -2561,7 +2562,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // Which page it is, the address says: the head script reads the
     // simulator's page off it, or an old link's `?mode=`, and the shim, which
     // runs before it, reads the same table.
-    let table = "const SIMULATOR_PAGES = {debugger: \"play\", \"doctor-strange\": \"strange\", \"edge-of-tomorrow\": \"tomorrow\", moneyball: \"moneyball\", \"three-fronts\": \"fronts\"};";
+    let table = "const SIMULATOR_PAGES = {debugger: \"play\", \"doctor-strange\": \"strange\", \"edge-of-tomorrow\": \"tomorrow\", moneyball: \"moneyball\", \"three-fronts\": \"fronts\", \"at-worlds-end\": \"worldsend\"};";
     assert!(EMBEDDED_INDEX.contains(table));
     assert!(include_str!("../../beta/shim.js").contains(table));
     assert!(include_str!("../../beta/_worker.js").contains(table));
@@ -2587,6 +2588,13 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // CIVVIS: Three Fronts is watched: every civilization plays itself.
     assert!(include_str!("../../beta/shim.js")
         .contains("else if (mode === \"fronts\") payload.spectate = true;"));
+    // CIVVIS: At World's End is played from the first seat (operator,
+    // 2026-12-03: "add a minigame - CIVVIS: At World's End that plays a 4P
+    // game on a Mobius strip"), and marks the page the way the others do.
+    assert!(include_str!("../../beta/shim.js")
+        .contains("else if (mode === \"worldsend\") payload.spectate = false;"));
+    assert!(include_str!("../../web/assets/app_debugger.js")
+        .contains("if (WORLDSEND) document.documentElement.classList.add(\"worldsend\");"));
     // Each opens on a world of its own (operator, 2026-11-25: "lets use 4p
     // pangaea maps for doctor strange's civ 6. 2p Duel maps for edge of
     // tomorrow"), and a link's own players, map or shape still wins.
@@ -2607,6 +2615,11 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "      // fought none either (2026-12-02).\n",
         "      fronts: {num_players: 4, map_script: \"pangaea\", map_topology: \"planet\", rival_strategy: \"siege\",\n",
         "        victory_conditions: {science: false, culture: false, religious: false, diplomatic: false, domination: true, score: true}},\n",
+        "      // CIVVIS: At World's End is four civilizations on the Möbius Strip\n",
+        "      // world: islands along a sheet whose top is its bottom turned over\n",
+        "      // (operator, 2026-12-03: \"plays a 4P game on a Mobius strip. small\n",
+        "      // continents / islands type map where players sail around\").\n",
+        "      worldsend: {num_players: 4, map_script: \"mobius_strip\", map_topology: \"mobius\"},\n",
         "    };\n",
         "    for (const [setting, value] of Object.entries(MODE_WORLDS[mode] || {})) {\n",
         "      if (!(setting in payload)) payload[setting] = value;\n",
@@ -2669,10 +2682,11 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // hides one any more.
     assert!(EMBEDDED_INDEX.contains(concat!(
         "  html:not(.fronts) body.watching-sim #watchlink,\n",
-        "  html.seat-known:not(.strange):not(.tomorrow):not(.moneyball) body:not(.watching-sim) #playlink,\n",
+        "  html.seat-known:not(.strange):not(.tomorrow):not(.moneyball):not(.worldsend) body:not(.watching-sim) #playlink,\n",
         "  html.seat-known.strange body:not(.watching-sim) #strangelink,\n",
         "  html.seat-known.tomorrow body:not(.watching-sim) #tomorrowlink,\n",
         "  html.seat-known.moneyball body:not(.watching-sim) #moneyballlink,\n",
+        "  html.seat-known.worldsend body:not(.watching-sim) #worldsendlink,\n",
         "  html.seat-known.fronts #frontslink {\n",
         "    border-color: #fff; box-shadow: inset 0 0 0 1px #fff;\n",
         "  }",
@@ -3139,6 +3153,8 @@ fn the_home_page_lists_the_sites_with_itself_ringed() {
             "title=\"Only the numbers: pick a player strategy by its stats, ten turns at a time, and try to play the best game.\">CIVVIS: Moneyball (concept)</a>\n",
             "          <a class=\"site-link sub-link\" href=\"../three-fronts\" ",
             "title=\"Watch one civilization of four, with a war correspondent on its three fronts and the wire for every other war.\">CIVVIS: Three Fronts</a>\n",
+            "          <a class=\"site-link sub-link\" href=\"../at-worlds-end\" ",
+            "title=\"Four civilizations on a Möbius strip of islands: sail off the top of the map and arrive at the bottom of its other side.\">CIVVIS: At World's End</a>\n",
             "        </div>\n",
             "      </div>\n",
             "    </nav>\n",
@@ -12656,6 +12672,7 @@ fn the_simulators_pages_route_to_the_embedded_page() {
         "/edge-of-tomorrow",
         "/moneyball",
         "/three-fronts",
+        "/at-worlds-end",
     ] {
         assert!(viewer_path(page), "{page} is not the viewer");
     }
