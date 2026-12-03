@@ -1832,6 +1832,31 @@ CivvisOnRockBandConcert = function(owner, unit, x, y, result, tourism)
 	});
 end;
 
+-- UnitFlagManager.lua's levy badge reads the original owner and the host's
+-- countdown. A transferred unit can have a different id, so neither its id
+-- nor a successful RequestPlayerOperation is evidence of its city-state.
+function CivvisK.unitLevy(unit, turn)
+	return try(function()
+		local owner, original = unit:GetOwner(), unit:GetOriginalOwner();
+		if type(owner) ~= "number" or type(original) ~= "number" or original < 0
+				or original ~= math.floor(original) or owner == original then return nil; end
+		local started, duration = unit:GetProperty("LEVY_TURN"), unit:GetProperty("LEVY_DURATION");
+		local left;
+		if type(started) == "number" and type(duration) == "number" and duration > 0 then
+			left = started + duration - turn;
+		else
+			local source = Players[original];
+			local influence = source and source:GetInfluence();
+			if not influence or influence:GetSuzerain() ~= owner then return nil; end
+			local elapsed, limit = influence:GetLevyTurnCounter(), influence:GetLevyTurnLimit();
+			if type(elapsed) ~= "number" or elapsed < 0 or type(limit) ~= "number" or limit <= 0 then return nil; end
+			left = limit - elapsed;
+		end
+		if not (left >= 0 and left <= 65535 and left == math.floor(left)) then return nil; end
+		return { from = original, turns_left = left };
+	end, nil);
+end
+
 -- Facts that decide what a unit may do next. Reconstructing every live unit from
 -- its type defaults reset Apostles to full charges with no promotion and military
 -- units to level one on every turn, so CIVVIS repeatedly chose actions Firaxis had
@@ -9696,6 +9721,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 			religion = progress.religion,
 			combat = row ~= nil and (row.Combat or 0) or 0,
 			ranged = row ~= nil and (row.RangedCombat or 0) or 0,
+			levy = row ~= nil and ((row.Combat or 0) > 0 or (row.RangedCombat or 0) > 0)
+				and CivvisK.unitLevy(unit, turn) or nil,
 			-- ★★★ ALREADY FORTIFIED, WHICH IS WHY FORTIFY WAS BEING REFUSED.
 			--
 			-- Civilization VI refuses `UNITOPERATION_FORTIFY` on a unit that is
@@ -18668,7 +18695,8 @@ local function applyOrder(player, pid, row, turn)
 			UI.RequestPlayerOperation(pid, levyOp, params);
 		end);
 		if ok then
-			emit("levy", { turn = turn, target = subject, source = "civvis", cost = cost, purse = purse });
+			emit("levy", { turn = turn, frame = (CivvisFrames ~= nil and CivvisFrames.current) or 0, target = subject,
+				source = "civvis", cost = cost, purse = purse });
 		end
 		return ok, ok and "levy_bought" or "throw";
 	end

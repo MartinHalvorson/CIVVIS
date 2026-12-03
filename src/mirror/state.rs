@@ -855,6 +855,13 @@ pub struct StateCity {
     pub loyalty: f64,
 }
 
+/// The native city-state lease of one unit, with its original host player id.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+pub struct StateUnitLevy {
+    pub from: i64,
+    pub turns_left: u32,
+}
+
 /// One unit as Civilization VI reported it, in OFFSET coordinates.
 #[derive(Clone, Debug, Default, serde::Deserialize)]
 pub struct StateUnit {
@@ -904,6 +911,10 @@ pub struct StateUnit {
     pub combat: f64,
     #[serde(default)]
     pub ranged: f64,
+    /// Active lease on this frame. Older mods and units without lease evidence
+    /// omit it. Zero remaining turns is still a host-owned unit on this frame.
+    #[serde(default)]
+    pub levy: Option<StateUnitLevy>,
     /// Present on the aggregate hostile export; ownership is implicit elsewhere.
     #[serde(default = "minus_one_i64")]
     pub player: i64,

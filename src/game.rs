@@ -3128,8 +3128,11 @@ struct MemoryUnder {
     /// The map's write chain at the pass: the tiles opened since are
     /// `TileGrid::writes_since` this.
     chain: u64,
-    /// The tiles the pass reconciled.
+    /// The tiles reconciled on `turn` and not written since: this pass's
+    /// sight, and what the turn's earlier passes covered.
     covered: TileBits,
+    /// The tiles in sight at the pass, which bound its early return.
+    sight: TileBits,
     /// The turn the pass marked every covered tile seen on.
     turn: u32,
 }
