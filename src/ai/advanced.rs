@@ -55,6 +55,7 @@ mod domination_governors;
 mod domination_land_first;
 mod domination_modernization;
 mod domination_siege_milestones;
+mod duel_settlement_age;
 /// `exalted-goddess-buys-the-coastal-guard`: see
 /// `advanced/exalted_goddess_buys_the_coastal_guard.rs`.
 mod exalted_goddess_buys_the_coastal_guard;
@@ -25656,7 +25657,7 @@ impl AdvancedAi {
                 ));
             }
         }
-        None
+        self.duel_settlement_age_verdict(g, pid, site)
     }
 
     /// The narrow, default-on frontier floor only prices a rival major city
