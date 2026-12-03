@@ -240,28 +240,22 @@ impl Game {
         let effects = &self.rules.districts[district].effects;
         Yields {
             food: effects
-                .get(crate::name!("building_food"))
-                .copied()
+                .get_name(crate::name!("building_food"))
                 .unwrap_or(0.0),
             production: effects
-                .get(crate::name!("building_production"))
-                .copied()
+                .get_name(crate::name!("building_production"))
                 .unwrap_or(0.0),
             gold: effects
-                .get(crate::name!("building_gold"))
-                .copied()
+                .get_name(crate::name!("building_gold"))
                 .unwrap_or(0.0),
             science: effects
-                .get(crate::name!("building_science"))
-                .copied()
+                .get_name(crate::name!("building_science"))
                 .unwrap_or(0.0),
             culture: effects
-                .get(crate::name!("building_culture"))
-                .copied()
+                .get_name(crate::name!("building_culture"))
                 .unwrap_or(0.0),
             faith: effects
-                .get(crate::name!("building_faith"))
-                .copied()
+                .get_name(crate::name!("building_faith"))
                 .unwrap_or(0.0),
         }
     }

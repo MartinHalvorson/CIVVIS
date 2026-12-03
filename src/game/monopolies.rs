@@ -360,8 +360,7 @@ impl Game {
             .map(|building| {
                 self.rules.buildings[building]
                     .effects
-                    .get(crate::name!("product_slots"))
-                    .copied()
+                    .get_name(crate::name!("product_slots"))
                     .unwrap_or(0.0)
                     .max(0.0) as usize
             })
