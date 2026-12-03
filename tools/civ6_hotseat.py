@@ -3483,6 +3483,21 @@ CIVVIS plays its seats from the first turn. Keep this window open while you
 play: Ctrl-C here (or `tools/civ6_hotseat.py --stop`) stops CIVVIS and leaves
 Civ VI and your game alone.
 """
+#: The same with `--front-lobby` installed (`modinstall.front_menu`): the game
+#: opens on the Hot Seat setup page and CIVVIS's rows are already seated.
+FRONT_STEPS = """\
+CIVVIS is installed. Now set up the game in Civilization VI:
+  1. {start}
+  2. Civ VI opens on its Hot Seat setup page by itself. Choose the map, speed
+     and anything else you like, then Confirm Settings.
+  3. In the staging room the rows named CIVVIS are your opponents (up to
+     {most}); switch a row to AI for Civ VI's own AI there. Start Game.
+If Civ VI stays on its main menu, go to Multiplayer -> Hot Seat yourself, and
+set each row CIVVIS should play to Human.
+CIVVIS plays its seats from the first turn. Keep this window open while you
+play: Ctrl-C here (or `tools/civ6_hotseat.py --stop`) stops CIVVIS and leaves
+Civ VI and your game alone.
+"""
 
 
 def manual_lobby_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> dict:
@@ -3510,6 +3525,11 @@ def manual_lobby_config(args: argparse.Namespace, run_dir: Path, orders_db: Path
         "MapScript": None, "MapSize": None, "Leader": None, "HumanPlayers": None,
         "VictoriesOff": [],
     })
+    if getattr(args, "front_lobby", False):
+        # The installer decides whether this install can carry it
+        # (`modinstall.front_menu`); the stamp is what makes a later launch of
+        # a mod left behind the shipped menu again (CivvisFrontLobby.lua).
+        config.update({"FrontLobby": True, "FrontLobbyAt": int(time.time())})
     return config
 
 
@@ -3847,8 +3867,15 @@ def run_manual(args: argparse.Namespace) -> int:
         log(f"screen-free: {len(screen_free.SCREEN_MODULES)} screen modules are refusing "
             f"stand-ins, {len(screen_free.loaded_for_real())} loaded for real, Pillow absent")
         restart_wanted = bool(civ_at_install)
-        print("\n" + MANUAL_STEPS.format(start=RESTART_CIV if restart_wanted else START_CIV,
-                                         most=len(MANUAL_SEATS)), flush=True)
+        front = (target / modinstall.FRONT_MENU).is_file()
+        if config.get("FrontLobby"):
+            log("front lobby: Civ VI will open on its Hot Seat setup page with CIVVIS's rows "
+                "seated" if front else
+                "front lobby: not installed (this Civ VI's main menu script was not found or "
+                "is not the one CIVVIS knows); the game is set up by hand")
+        steps = FRONT_STEPS if front else MANUAL_STEPS
+        print("\n" + steps.format(start=RESTART_CIV if restart_wanted else START_CIV,
+                                  most=len(MANUAL_SEATS)), flush=True)
         bridges = [watch.EventLogBridge(run_dir, tag=args.tag)]
         for seat in agents:
             bridges.append(watch.EventLogBridge(
@@ -4100,6 +4127,14 @@ def main(argv: list[str] | None = None) -> int:
                     help="with --fast-animations: also through the game's own turn "
                          "processing after the last CIVVIS seat (barbarians, city-states, "
                          "the autosave), until your turn begins")
+    ap.add_argument("--front-lobby", action="store_true",
+                    help="off by default, with --manual-lobby: Civ VI opens on its Hot Seat "
+                         "setup page by itself, and when you confirm the settings the rows the "
+                         "game filled with its own AI (up to five) are already Human and named "
+                         "CIVVIS. You still choose every setting and press Start Game. It rides "
+                         "on a copy of this install's own main menu script and acts only on a "
+                         f"launch within {modinstall.FRONT_LOBBY_WINDOW_S // 60} minutes of the "
+                         "install")
     ap.add_argument("--see-through", action="store_true",
                     help="off by default: instead of the cover's dark screen you keep looking "
                          "at your own map, with your own fog, while the CIVVIS seats play; "
