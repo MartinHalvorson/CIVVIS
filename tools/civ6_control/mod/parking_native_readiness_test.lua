@@ -17,6 +17,7 @@ local function fixture(roster, queue)
     player.GetUnits = function() return units; end;
     local env = {
         cfg = {CivvisDecides = true}, GameInfo = {Units = {}},
+        CivvisQueue = {}, active = true,
         Game = {GetCurrentGameTurn = function() return 153; end},
         try = function(fn, fallback)
             local ok, v = pcall(fn);
@@ -35,6 +36,7 @@ local function fixture(roster, queue)
         emit = function(k, v) events[#events + 1] = {kind = k, row = v}; end,
         ipairs = ipairs, type = type, pcall = pcall,
     };
+    player.IsTurnActive = function() return env.active; end;
     for _, u in ipairs(roster) do
         u.GetID = function() return u.id; end;
         u.IsReadyToMove = function()
@@ -124,4 +126,48 @@ park, calls, events, reads, env = fixture({off, hot}, {});
 env.cfg.CivvisDecides = false;
 assert(park() == 2 and calls[4] == 1 and calls[90] == 1);
 assert(next(reads) == nil and #events == 0, "legacy parking is unchanged");
+
+-- The host says our turn ended, even if the current game turn number
+-- and the supposedly ready head are still the pre-end values.
+park, calls, events, reads, env = fixture({off, hot}, {hot});
+env.CivvisQueue.parkingClosedTurn = 153;
+assert(park(true) == 0 and next(calls) == nil and #events == 0);
+
+-- Exercise the actual begin/end event methods. End must close parking
+-- even with no request-timing record. Begin can release the same turn.
+local endFirst = assert(source:find("CivvisQueue.onLocalTurnEnd = function()", 1, true));
+local endLast = assert(source:find("-- ★★ THE APP CAN STOP", endFirst, true));
+local closed = assert(loadstring(source:sub(endFirst, endLast-1)));
+setfenv(closed, env); closed();
+env.CivvisQueue.parkingClosedTurn = nil;
+env.CivvisQueue.onLocalTurnEnd();
+assert(env.CivvisQueue.parkingClosedTurn == 153);
+env.ensureStarted, env.tick = function() end, function() end;
+env.CivvisQueue.startPendingTimescale, env.CivvisQueue.timescaleBlock = function() end, function() end;
+env.CivvisTrade = {pollPeace = function() end};
+local beginFirst = assert(source:find("local function onLocalPlayerTurnBegin()", 1, true));
+local beginLast = assert(source:find("-- A blocker-state change", beginFirst, true));
+local reopened = assert(loadstring(source:sub(beginFirst, beginLast-1) .. "\nreturn onLocalPlayerTurnBegin"));
+setfenv(reopened, env); reopened()();
+assert(env.CivvisQueue.parkingClosedTurn == nil and park(true) > 0);
+
+-- A known inactive player also fails closed before any end notification.
+-- If the capability is absent, the old fallback remains available.
+park, calls, events, reads, env = fixture({off, hot}, {hot});
+env.active = false;
+assert(park(true) == 0 and next(calls) == nil);
+env.active = nil;
+assert(park(true) > 0);
+
+-- In the observed race, a parking operation itself ends the player turn.
+-- Keep the first operation, but neither the next ready-head read nor the
+-- fallback walk may try to act on any other unit.
+park, calls, events, reads, env = fixture({off, hot}, {hot, off});
+local idle = env.orderIdle;
+env.orderIdle = function(u)
+    local result = idle(u);
+    env.CivvisQueue.parkingClosedTurn = 153;
+    return result;
+end;
+assert(park(true) == 1 and calls[90] == 1 and calls[4] == nil and #events == 0);
 print("native parking distinguishes drained, submitted, unhandled and unavailable ready heads");
