@@ -11440,3 +11440,188 @@ if (FRONTS) {
   window.addEventListener("resize", () => frontsDraw());
   if (state) { frontsRead(); frontsDraw(); }
 }
+
+// ---- CIVVIS: At World's End
+//
+// Operator, 2026-12-03: "add a minigame - CIVVIS: At World's End that plays a
+// 4P game on a Mobius strip. small continents / islands type map where
+// players sail around".
+//
+// A game of four on the Möbius Strip world, played from the first seat like
+// any game under the debugger (Auto-play plays the seat for whoever would
+// sooner watch). The world is the game: off the top of the map is the bottom
+// of its other side, so there is no far end to be safe behind. The page adds
+// a log of who has been over the edge, read off the frames it is sent:
+// a unit last seen in the rows at one end and now in the rows at the other
+// has crossed. Nothing is asked of the engine, and what the seat cannot see
+// is not in the log.
+const WORLDSEND = (() => {
+  try { return DEBUG_PANE === null && window.CIVVIS_PAGE_MODE === "worldsend"; }
+  catch (_) { return false; }
+})();
+if (WORLDSEND) document.documentElement.classList.add("worldsend");
+// What the log shows and the most it keeps, and how many rows a unit may be
+// from the edge, before and after together, for a move to be a crossing.
+const WORLDSEND_LINES = 5, WORLDSEND_KEPT = 200, WORLDSEND_REACH = 12;
+const worldsend = {
+  world: null,      // the world (seed) everything below was read from
+  turn: null,       // the turn last read
+  view: undefined,  // the eyes it was read through
+  seen: new Map(),  // unit id -> where it last stood
+  wound: new Map(), // unit id -> times over the top, less times over the bottom
+  tally: new Map(), // player id -> crossings seen
+  lines: [],
+  round: null,      // the first unit seen home again the right way up
+  folded: false,
+};
+let worldsendPanel = null;
+const WORLDSEND_STYLE = `
+  #worldsend {
+    position: fixed; z-index: 30; left: var(--we-left, 16px); top: var(--we-top, 64px);
+    width: min(310px, calc(100vw - 32px)); max-height: min(300px, calc(100vh - var(--we-top, 64px) - 70px));
+    display: flex; flex-direction: column; overflow: hidden;
+    color: var(--text, #edf2e9); font: 12px/1.4 var(--font-ui, system-ui, sans-serif);
+    background: rgba(7, 19, 28, .94); border: 1px solid #2a5560; border-radius: 10px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, .45);
+  }
+  #worldsend[hidden] { display: none; }
+  #worldsend.is-folded > :not(.we-head) { display: none; }
+  #worldsend .we-head { display: flex; align-items: center; gap: 6px; padding: 7px 9px 6px; border-bottom: 1px solid #1b3a44; }
+  #worldsend.is-folded .we-head { border-bottom: 0; }
+  #worldsend .we-title { margin: 0; font: 700 14px/1 var(--font-display, Georgia, serif); color: #d8c27a; letter-spacing: .02em; white-space: nowrap; }
+  #worldsend .we-turn { color: var(--muted, #a9bbb4); font-size: 11px; white-space: nowrap; margin-right: auto; }
+  #worldsend button { font: inherit; color: var(--muted, #a9bbb4); cursor: pointer; background: none; border: 1px solid #2a5560; border-radius: 6px; padding: 1px 7px; }
+  #worldsend button:hover, #worldsend button:focus-visible { color: #fff; border-color: #d8c27a; }
+  #worldsend .we-body { overflow-y: auto; padding: 7px 9px 9px; display: grid; gap: 7px; align-content: start; }
+  #worldsend .we-how { margin: 0; color: var(--muted, #a9bbb4); font-size: 11px; }
+  #worldsend .we-tally { display: flex; flex-wrap: wrap; gap: 4px; }
+  #worldsend .we-civ { border: 1px solid rgba(255, 255, 255, .18); border-radius: 999px; padding: 1px 8px; font-size: 11px; font-weight: 700; }
+  #worldsend .we-civ b { font-variant-numeric: tabular-nums; margin-left: 4px; }
+  #worldsend .we-round { padding: 5px 8px; border-radius: 8px; background: rgba(216, 194, 122, .1); border: 1px solid rgba(216, 194, 122, .35); color: #f0e2ae; }
+  #worldsend .we-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+  #worldsend .we-lines li { display: grid; grid-template-columns: auto 1fr auto; gap: 6px; align-items: baseline; }
+  #worldsend .we-t { color: var(--faint, #82958e); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+  #worldsend .we-at { padding: 0 5px; line-height: 1.2; }
+  #worldsend .we-none { color: var(--faint, #82958e); }
+`;
+
+// Which way a move went over the edge: 1 off the top, -1 off the bottom, and
+// 0 for a move that stayed on the sheet.
+function worldsendCrossing(from, to, rows) {
+  const a = from[1], b = to[1];
+  if (b - a > rows / 2 && a + (rows - b) <= WORLDSEND_REACH) return 1;
+  if (a - b > rows / 2 && b + (rows - a) <= WORLDSEND_REACH) return -1;
+  return 0;
+}
+
+function worldsendRead() {
+  if (!state || !MOBIUS_H) return;
+  const world = String(state.seed ?? "");
+  const view = state.view_player ?? null;
+  if (worldsend.world !== world || (worldsend.turn !== null && state.turn < worldsend.turn)) {
+    Object.assign(worldsend, {world, turn: null, view: undefined, lines: [], round: null});
+    worldsend.seen.clear(); worldsend.wound.clear(); worldsend.tally.clear();
+  }
+  // A frame read through other eyes shows other units where the last showed
+  // none, and a page that opens on a world under way has seen nothing move.
+  const telling = worldsend.turn !== null && worldsend.view === view;
+  const seen = new Map();
+  for (const unit of state.units || []) {
+    if (!Array.isArray(unit.pos)) continue;
+    seen.set(unit.id, unit.pos);
+    const was = worldsend.seen.get(unit.id);
+    const way = telling && was ? worldsendCrossing(was, unit.pos, MOBIUS_H) : 0;
+    if (!way) continue;
+    worldsend.tally.set(unit.owner, (worldsend.tally.get(unit.owner) || 0) + 1);
+    const wound = (worldsend.wound.get(unit.id) || 0) + way;
+    worldsend.wound.set(unit.id, wound);
+    const whose = `${civPossessive(civName(unit.owner))} ${titleCase(unit.kind || "unit")}`;
+    worldsend.lines.push({turn: state.turn, at: unit.pos.slice(0, 2), owner: unit.owner,
+      text: `${whose} went off the ${way > 0 ? "top" : "bottom"} of the map and is at the ${way > 0 ? "bottom" : "top"}, turned over.`});
+    // Once over the edge is the other side of the world. Twice the same way
+    // is home again, the right way up.
+    if (Math.abs(wound) === 2 && !worldsend.round)
+      worldsend.round = {turn: state.turn, text: `${whose} was the first seen twice over the edge: all the way round, and home the right way up.`};
+  }
+  if (worldsend.lines.length > WORLDSEND_KEPT) worldsend.lines.splice(0, worldsend.lines.length - WORLDSEND_KEPT);
+  Object.assign(worldsend, {seen, turn: state.turn, view});
+}
+
+function worldsendDraw() {
+  const panel = worldsendPanel;
+  if (!panel) return;
+  panel.hidden = !state || !MOBIUS_H;
+  if (panel.hidden) return;
+  // The map's top left corner, under the standings: the corner of a played
+  // game's map that no card of the seat's own stands in.
+  const area = document.getElementById("maparea")?.getBoundingClientRect();
+  const hud = document.getElementById("playerhud")?.getBoundingClientRect();
+  const top = Math.max(area ? area.top : 0, hud && hud.height ? hud.bottom : 0);
+  panel.style.setProperty("--we-left", `${Math.round((area ? Math.max(0, area.left) : 0) + 10)}px`);
+  panel.style.setProperty("--we-top", `${Math.round(top + 10)}px`);
+  panel.classList.toggle("is-folded", worldsend.folded);
+  const fold = panel.querySelector(".we-fold");
+  fold.textContent = worldsend.folded ? "Show" : "Hide";
+  fold.setAttribute("aria-expanded", String(!worldsend.folded));
+  const strip = panel.querySelector(".we-strip");
+  strip.textContent = MOBIUS_MAIN_STRIP ? "Flat map" : "3D strip";
+  strip.title = MOBIUS_MAIN_STRIP ? "Show the flat sheet on the main map" : "Show the Möbius strip on the main map";
+  panel.querySelector(".we-turn").textContent = `Turn ${state.turn}`;
+  const esc = escapeAttr;
+  panel.querySelector(".we-tally").innerHTML = frontsMajors().map(player =>
+    `<span class="we-civ" style="background:${esc(pcol(player.id))};color:${esc(hudJerseyInk(player.id))}" ` +
+    `title="Times ${esc(player.civ)} has been seen going over the edge">${esc(player.civ)}<b>${worldsend.tally.get(player.id) || 0}</b></span>`).join("");
+  const round = panel.querySelector(".we-round");
+  round.hidden = !worldsend.round;
+  round.textContent = worldsend.round ? `Turn ${worldsend.round.turn}: ${worldsend.round.text}` : "";
+  const lines = worldsend.lines.slice(-WORLDSEND_LINES).reverse();
+  panel.querySelector(".we-log").innerHTML = lines.length
+    ? `<ol class="we-lines">${lines.map(line => `<li><span class="we-t">T${line.turn}</span><span>${esc(line.text)}</span>` +
+        `<button type="button" class="we-at" data-we-at="${line.at[0]},${line.at[1]}" title="Show this place on the map">⌖</button></li>`).join("")}</ol>`
+    : `<div class="we-none">Nobody has been seen going over the edge yet.</div>`;
+}
+
+function worldsendMount() {
+  const style = document.createElement("style");
+  style.id = "worldsend-style";
+  style.textContent = WORLDSEND_STYLE;
+  document.head.appendChild(style);
+  const panel = document.createElement("section");
+  panel.id = "worldsend";
+  panel.hidden = true;
+  panel.setAttribute("aria-label", "At World's End");
+  panel.innerHTML = `
+    <div class="we-head"><h2 class="we-title">At World's End</h2><span class="we-turn"></span>
+      <button type="button" class="we-strip"></button>
+      <button type="button" class="we-fold" aria-controls="worldsend-body">Hide</button></div>
+    <div class="we-body" id="worldsend-body">
+      <p class="we-how">Off the top of the map is the bottom of its other side. Over the edge, as far as this seat has seen:</p>
+      <div class="we-tally" role="group" aria-label="Crossings seen, by civilization"></div>
+      <div class="we-round" hidden></div>
+      <div class="we-log" aria-live="polite"></div>
+    </div>`;
+  document.body.appendChild(panel);
+  panel.addEventListener("click", event => {
+    if (event.target.closest(".we-fold")) { worldsend.folded = !worldsend.folded; worldsendDraw(); return; }
+    if (event.target.closest(".we-strip")) { mobiusSwap(); worldsendDraw(); return; }
+    const at = event.target.closest("[data-we-at]");
+    if (at) {
+      const [x, y] = at.dataset.weAt.split(",").map(Number);
+      try { stopCameraFollow(); centerWorld([x, y]); } catch (error) { console.error("worldsend", error); }
+    }
+  });
+  worldsendPanel = panel;
+}
+
+if (WORLDSEND) {
+  worldsendMount();
+  worldsend.folded = innerWidth < 1100;
+  const drawState = render;
+  render = function (st, ...rest) {
+    const drawn = drawState(st, ...rest);
+    try { worldsendRead(); worldsendDraw(); } catch (error) { console.error("worldsend", error); }
+    return drawn;
+  };
+  window.addEventListener("resize", () => worldsendDraw());
+  if (state) { worldsendRead(); worldsendDraw(); }
+}

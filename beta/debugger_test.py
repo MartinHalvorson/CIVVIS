@@ -88,8 +88,8 @@ body { display: flex; }
 // ---- what the viewer gives the bar
 // Which of the simulator's pages this is, as the viewer's head script says
 // it: the address names it (/debugger, /doctor-strange, /edge-of-tomorrow,
-// /moneyball, /three-fronts), or an old link's `?mode=` does, which is how this page is asked.
-window.CIVVIS_PAGE_MODE = ({debugger: "play", "doctor-strange": "strange", "edge-of-tomorrow": "tomorrow", moneyball: "moneyball", "three-fronts": "fronts"})[
+// /moneyball, /three-fronts, /at-worlds-end), or an old link's `?mode=` does, which is how this page is asked.
+window.CIVVIS_PAGE_MODE = ({debugger: "play", "doctor-strange": "strange", "edge-of-tomorrow": "tomorrow", moneyball: "moneyball", "three-fronts": "fronts", "at-worlds-end": "worldsend"})[
   location.pathname.replace(/\/(?:index\.html)?$/, "").split("/").pop()] || new URLSearchParams(location.search).get("mode");
 let state = null, sel = null, selCity = null;
 let SPEC = false, autoplaying = false, turnAdvancePending = false;
@@ -188,7 +188,13 @@ function hudJerseyInk() { return "#fcfbf6"; }
 let viewChanging = false;
 function spectatePlayer() {}
 function stopCameraFollow() {}
-function centerWorld() {}
+const centred = [];
+function centerWorld(pos) { centred.push(pos); }
+// The Möbius Strip world's own module (web/assets/app_mobius.js), as far as
+// CIVVIS: At World's End reads it: how many rows the strip has (none on any
+// other world), which map is the main one, and the swap.
+let MOBIUS_H = 0, MOBIUS_MAIN_STRIP = false;
+function mobiusSwap() { MOBIUS_MAIN_STRIP = !MOBIUS_MAIN_STRIP; return true; }
 async function send() { return state; }
 // A run waits a frame between turns, and a page nobody is looking at has none.
 window.requestAnimationFrame = drawn => setTimeout(drawn, 0);
@@ -5585,6 +5591,83 @@ def check_three_fronts(bar: Bar, address: str) -> None:
     bar.ev("delete window.__frontsFrames, true")
 
 
+def check_at_worlds_end(bar: Bar, address: str) -> None:
+    """CIVVIS: At World's End: a game of four on the Möbius Strip, with a log
+    of who has been seen going over the edge.
+
+    Operator, 2026-12-03: "add a minigame - CIVVIS: At World's End that plays
+    a 4P game on a Mobius strip. small continents / islands type map where
+    players sail around".
+
+    The stand-in has no strip, so the frames here are made by hand on a strip
+    of 77 rows, each one turn on from the last, and read as the page reads a
+    frame.
+    """
+    ready = "typeof drawDebugBar === 'function' && typeof engineState === 'function'"
+    bar.dev.call("Page.navigate", {"url": f"{address}?mode=worldsend"})
+    bar.until(f"{ready} && location.search === '?mode=worldsend' && state === null", "the page, asked for as CIVVIS: At World's End")
+    assert bar.ev("[WORLDSEND, FRONTS, MONEYBALL, TOMORROW, document.documentElement.classList.contains('worldsend'),"
+                  " !!document.getElementById('worldsend')]") == [True, False, False, False, True, True]
+    # On a world that is not a strip there is no edge to go over.
+    bar.ev("render(engineState()), true")
+    assert bar.ev("document.getElementById('worldsend').hidden") is True
+    # Which way a move went: off the top is from the first rows to the last.
+    assert bar.ev("[[[3, 1], [9, 75]], [[9, 75], [3, 1]], [[3, 1], [3, 4]], [[3, 30], [3, 50]], [[3, 0], [3, 76]],"
+                  " [[3, 7], [3, 70]], [[3, 3], [3, 73]]].map(([from, to]) => worldsendCrossing(from, to, 77))") == [1, -1, 0, 0, 1, 0, 1]
+    frames = """(() => {
+      const players = [0, 1, 2, 3].map(id => ({id, civ: ["Rome", "Greece", "Egypt", "China"][id], alive: true}));
+      const frame = (turn, units, view = 0) => ({...state, seed: "worldsend-test", turn, view_player: view, players,
+        units: units.map(([id, owner, kind, pos]) => ({id, owner, kind, pos}))});
+      return [
+        frame(20, [[1, 0, "galley", [4, 1]], [2, 1, "scout", [9, 74]], [3, 2, "caravel", [6, 40]]]),
+        // Rome's galley off the top; Greece's scout walks on, on the sheet.
+        frame(21, [[1, 0, "galley", [-33, 76]], [2, 1, "scout", [9, 75]], [3, 2, "caravel", [6, 43]]]),
+        // Greece's scout off the bottom; a unit seen for the first time at the far end has not crossed.
+        frame(22, [[1, 0, "galley", [-33, 74]], [2, 1, "scout", [20, 0]], [3, 2, "caravel", [6, 46]], [4, 3, "settler", [-30, 76]]]),
+        // Read through other eyes: nothing in it is news.
+        frame(23, [[1, 0, "galley", [5, 2]], [2, 1, "scout", [20, 1]]], 1),
+        // Rome's galley was back at the top by turn 23, which nobody saw through Rome's eyes; off the top again.
+        frame(24, [[1, 0, "galley", [5, 0]], [2, 1, "scout", [20, 2]]], 0),
+        frame(25, [[1, 0, "galley", [-33, 76]], [2, 1, "scout", [20, 3]]], 0),
+      ];
+    })()"""
+    read = """(frame => { MOBIUS_H = 77; state = frame; worldsendRead(); worldsendDraw();
+      const panel = document.getElementById('worldsend');
+      return {hidden: panel.hidden, turn: panel.querySelector('.we-turn').textContent,
+        tally: [...panel.querySelectorAll('.we-civ')].map(chip => chip.textContent),
+        lines: [...panel.querySelectorAll('.we-lines li')].map(li => [li.children[0].textContent, li.children[1].textContent, li.children[2].dataset.weAt]),
+        none: !!panel.querySelector('.we-none'), round: panel.querySelector('.we-round').hidden ? null : panel.querySelector('.we-round').textContent}; })"""
+    bar.ev(f"window.__worldsendFrames = {frames}, true")
+    seen = [bar.ev(f"{read}(window.__worldsendFrames[{at}])") for at in range(6)]
+    # The world as the page finds it is not news.
+    assert seen[0]["hidden"] is False and seen[0]["none"] is True and seen[0]["turn"] == "Turn 20", seen[0]
+    assert seen[0]["tally"] == ["Rome0", "Greece0", "Egypt0", "China0"], seen[0]
+    galley = "Rome's Galley went off the top of the map and is at the bottom, turned over."
+    scout = "Greece's Scout went off the bottom of the map and is at the top, turned over."
+    assert seen[1]["lines"] == [["T21", galley, "-33,76"]], seen[1]
+    assert seen[1]["tally"] == ["Rome1", "Greece0", "Egypt0", "China0"] and seen[1]["round"] is None, seen[1]
+    # The newest first; China's settler, first seen at the far end, is not counted.
+    assert seen[2]["lines"] == [["T22", scout, "20,0"], ["T21", galley, "-33,76"]], seen[2]
+    assert seen[2]["tally"] == ["Rome1", "Greece1", "Egypt0", "China0"], seen[2]
+    # Through other eyes, and back: neither frame tells anything.
+    assert seen[3]["lines"] == seen[2]["lines"] and seen[4]["lines"] == seen[2]["lines"], (seen[3], seen[4])
+    # Twice over the top is all the way round, and said once.
+    assert seen[5]["lines"][0] == ["T25", galley, "-33,76"] and seen[5]["tally"][0] == "Rome2", seen[5]
+    assert seen[5]["round"] == ("Turn 25: Rome's Galley was the first seen twice over the edge: "
+                                "all the way round, and home the right way up."), seen[5]
+    # A line's mark shows its place, the 3D strip button swaps the maps, and the panel folds.
+    assert bar.ev("""(() => { const panel = document.getElementById('worldsend'); centred.length = 0;
+      panel.querySelector('.we-at').click();
+      const strip = panel.querySelector('.we-strip'), before = strip.textContent; strip.click();
+      const swapped = [MOBIUS_MAIN_STRIP, strip.textContent]; strip.click();
+      panel.querySelector('.we-fold').click(); const folded = panel.classList.contains('is-folded'); panel.querySelector('.we-fold').click();
+      return [centred, before, swapped, folded, panel.classList.contains('is-folded')]; })()""") == [
+          [[-33, 76]], "3D strip", [True, "Flat map"], True, False]
+    # A new world starts the log again.
+    assert bar.ev(f"{read}({{...window.__worldsendFrames[0], seed: 'another', turn: 1}})")["none"] is True
+    bar.ev("delete window.__worldsendFrames, MOBIUS_H = 0, true")
+
+
 def check_moneyball(bar: Bar, address: str) -> None:
     """CIVVIS: Moneyball: the seat played by the strategy picked off a board
     of its futures, by their numbers alone.
@@ -5901,6 +5984,10 @@ def main() -> int:
         check_edge_of_tomorrow(bar, f"http://127.0.0.1:{port}/")
         check_moneyball(bar, f"http://127.0.0.1:{port}/")
         check_three_fronts(bar, f"http://127.0.0.1:{port}/")
+        check_at_worlds_end(bar, f"http://127.0.0.1:{port}/")
+        print("CIVVIS: At World's End logs who has been seen going over the edge of a Möbius Strip world: off the top or "
+              "off the bottom, a count for each civilization, the first unit seen all the way round, each line's place "
+              "a click away, and a button that swaps the flat map for the 3D strip.")
         print("CIVVIS: Three Fronts watches one civilization of four: a card for each of its three rivals with the war, "
               "the losses on each side and the dispatches, the shape of the fighting (3 v 1, 2 v 2, 1 v 1 v 1 v 1) "
               "with the turn it took it, and the wire for every war the others fight among themselves.")
