@@ -97,3 +97,36 @@ fn shakas_mercenaries_unlock_does_not_authorize_a_naval_fleet() {
     assert!(g.units.values().all(|unit| unit.formation == 0));
     assert_eq!(g.player_unit_ids(0).len(), 6);
 }
+
+#[test]
+fn native_stack_is_not_spent_and_an_already_adjacent_pair_can_form() {
+    let (mut g, archer, adjacent) = formation_board("Zulu", true, crate::name!("mercenaries"));
+    let home = g.units[&archer].pos;
+    let stacked = g.spawn_test_unit("archer", 0, home);
+    g.units.get_mut(&archer).unwrap().xp = 35;
+    g.units.get_mut(&stacked).unwrap().xp = 30;
+
+    assert_eq!(g.can_combine_units(0, archer, stacked), None);
+    assert_eq!(g.can_combine_units(0, archer, adjacent), Some(1));
+    AdvancedAi::new().advanced_formations(&mut g, 0);
+    assert_eq!(g.units[&archer].formation, 1);
+    assert!(!g.units.contains_key(&adjacent));
+    assert_eq!(g.units[&stacked].formation, 0);
+    assert!(g.units[&stacked].moves_left > 0.0);
+}
+
+#[test]
+fn only_the_native_geometry_rejects_a_same_plot_army_pair() {
+    for observed in [true, false] {
+        let (mut g, archer, adjacent) =
+            formation_board("Zulu", observed, crate::name!("nationalism"));
+        let home = g.units[&archer].pos;
+        g.units.get_mut(&archer).unwrap().formation = 1;
+        let stacked = g.spawn_test_unit("archer", 0, home);
+        assert_eq!(g.can_combine_units(0, archer, adjacent), Some(2));
+        assert_eq!(
+            g.can_combine_units(0, archer, stacked),
+            if observed { None } else { Some(2) }
+        );
+    }
+}

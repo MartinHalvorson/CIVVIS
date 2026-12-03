@@ -4630,6 +4630,12 @@ impl Game {
     /// Return the resulting formation size if these two units may combine.
     pub(crate) fn can_combine_units(&self, pid: usize, a: u32, b: u32) -> Option<u8> {
         let (a, b) = (self.units.get(&a)?, self.units.get(&b)?);
+        // Firaxis treats two combat units stacked on one host plot as
+        // separate units that must unstack before consolidating. The native
+        // archive contains 112 same-plot refusals and no verified combines
+        // there. The standalone simulation keeps its existing rule.
+        let native_stack =
+            a.pos == b.pos && pid == super::MIRRORED_SEAT && !self.host_observed.is_empty();
         if a.owner != pid
             || b.owner != pid
             || a.id == b.id
@@ -4641,6 +4647,7 @@ impl Game {
             || b.linked_to.is_some()
             || a.moves_left <= 0.0
             || b.moves_left <= 0.0
+            || native_stack
             || self.wdist(a.pos, b.pos) > 1
             || self.rules.units[a.kind].class != "military"
             || self.rules.units[a.kind].domain.as_deref() == Some("air")
