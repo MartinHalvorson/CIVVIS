@@ -20,8 +20,8 @@
 -- menu is the shipped menu and nothing here runs again.
 -- Nothing in here may raise: an error at load would take the main menu with it.
 (function()
-	local cfg = CivvisFrontLobbyConfig;
-	if type(cfg) ~= "table" then cfg = {}; end
+	local cfg = {};
+	if type(CivvisFrontLobbyConfig) == "table" then cfg = CivvisFrontLobbyConfig; end
 	local armed = nil;	-- decided at the first show
 	local function say(text)
 		pcall(function() print("CIVVIS_FRONT_LOBBY " .. text); end);
@@ -59,10 +59,10 @@
 		say("seats ok=" .. tostring(ok) .. " " .. tostring(told));
 	end
 	local ok, problem = pcall(function()
-		local stockShow, stockHotSeat = OnShow, OnHotSeat;
-		if type(stockShow) ~= "function" or type(stockHotSeat) ~= "function" then
+		if type(OnShow) ~= "function" or type(OnHotSeat) ~= "function" then
 			error("this MainMenu.lua has no OnShow or OnHotSeat");
 		end
+		local stockShow, stockHotSeat = OnShow, OnHotSeat;
 		ContextPtr:SetShowHandler(function()
 			stockShow();
 			if armed ~= nil then return; end
