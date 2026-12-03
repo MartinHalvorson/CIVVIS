@@ -33,7 +33,10 @@ python3 tools/civvis_collab.py bootstrap
 Bootstrap installs two clone-wide safeguards:
 
 1. The repository-managed pre-push guard is installed in Git's common hooks
-   directory, so it covers every linked worktree in that clone.
+   directory, so it covers every linked worktree in that clone. Besides where
+   a push may go, it checks who every commit it sends credits, on any ref:
+   authors, committers and `Co-authored-by:` must be martbot-1,
+   MartinHalvorson, claude or the clone's own configured identity.
 2. A per-user background service runs `civvis_collab.py refresh --scheduled`
    every five minutes through launchd, a systemd user timer, or Windows Task
    Scheduler. It fetches and prunes GitHub refs, force-updates the dedicated
@@ -558,8 +561,11 @@ reach GitHub anyway.
 name that is not `agent/<machine>/<agent>/<task>-<UTC>-<nonce>`, so a snapshot
 written to `refs/heads/wip/...` is refused and the rescue silently does nothing
 while still reporting success — worse than no rescue at all. `refs/civvis/` sits
-outside that check, next to the `refs/civvis/recovery/main/` this document
-already specifies.
+outside that branch-name check, next to the `refs/civvis/recovery/main/` this
+document already specifies. It is NOT outside the hook's identity check: a
+worktree holding commits under a made-up identity reports `NOT SNAPSHOTTED` or
+`NOT PRESERVED` until they are re-authored, because pushing them as-is is how
+`combo <x@x>` put a stranger's name on CIVVIS commits.
 
 Two rules this encodes, both learned by getting them wrong:
 
