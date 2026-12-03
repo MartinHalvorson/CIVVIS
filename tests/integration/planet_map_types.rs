@@ -76,7 +76,11 @@ fn every_world_type_generates_a_playable_world_on_either_shape_and_climate() {
                     &mut rng,
                 );
                 let case = format!("{} / {} / {}", spec.id, shape.id(), poles.id());
-                let shape_built = if spec.script.is_planet_battlefield() {
+                // A mirror world is a reflection of the globe's own lattice: a
+                // globe whatever shape was asked for.
+                let always_globe =
+                    spec.script.is_planet_battlefield() || spec.script.is_mirror_world();
+                let shape_built = if always_globe {
                     MapTopology::Planet
                 } else if spec.script.is_battlefield() {
                     MapTopology::Flat
@@ -266,7 +270,9 @@ fn every_world_type_starts_a_game_on_either_shape() {
                 // The bounded Battlefield is the scripted exception to shape
                 // independence; the Tactics Planet intentionally remains a
                 // globe so its cities can face each other around the world.
-                if spec.script.is_planet_battlefield() {
+                // A mirror world is one too: it is a reflection of the
+                // globe's own lattice.
+                if spec.script.is_planet_battlefield() || spec.script.is_mirror_world() {
                     Topology::Globe(size.globe_frequency)
                 } else if spec.script.is_battlefield() {
                     Topology::Rectangle
