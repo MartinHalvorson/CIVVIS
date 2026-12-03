@@ -19,6 +19,8 @@ points to it rather than repeating the steps.
 
 from __future__ import annotations
 
+import ast
+import html
 import pathlib
 import re
 import unittest
@@ -37,6 +39,26 @@ RELEASE = "https://github.com/MartinHalvorson/CIVVIS/releases/download/hotseat/"
 STEAM_CIV6 = "https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/"
 STEAM_STORM = "https://store.steampowered.com/app/947510/Sid_Meiers_Civilization_VI_Gathering_Storm/"
 SYSTEMS = [("windows", "Windows"), ("mac", "Mac"), ("linux", "Linux")]
+
+
+def window_words() -> dict:
+    """The CIVVIS window's own words (`tools/civvis_play_app.py`), read from its
+    source: the page quotes them, so a player finds on the window what the
+    page told them to look for."""
+    tree = ast.parse((ROOT / "tools" / "civvis_play_app.py").read_text(encoding="utf-8"))
+    wanted = {"SETUPS", "OPPONENTS", "QUICK_NOTE", "BEHIND_NOTICE"}
+    words = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            name = getattr(node.targets[0], "id", None)
+            if name in wanted:
+                words[name] = ast.literal_eval(node.value)
+    return words
+
+
+def said(fragment: str) -> str:
+    """A piece of the page as a reader sees it: no tags, entities resolved."""
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", fragment))).replace("\u2019", "'")
 
 
 def panel(os: str) -> str:
@@ -117,6 +139,42 @@ class SetupPage(unittest.TestCase):
         pressed = re.findall(r'<span class="bt-ui[^"]*">([^<]+)</span>', play)
         for button in ("Play", "Confirm Settings", "Start Game", "Stop CIVVIS"):
             self.assertIn(button, pressed)
+
+    def test_then_play_is_the_quick_game_one_press(self):
+        """The download's window starts a quick game unless the player chooses
+        their own setup (#6367): the row is Play and what follows by itself,
+        and Civ VI's two buttons belong to the other choice only."""
+        words = window_words()
+        play = PAGE[PAGE.index('<section class="bt-play"'):]
+        play = play[:play.index("</section>")]
+        flow = play[play.index('<ol class="bt-flow">'):play.index("</ol>")]
+        self.assertEqual(flow.count("<li>"), 3)
+        steps = re.findall(r'<span class="bt-ui[^"]*">([^<]+)</span>', flow)
+        self.assertEqual(steps, ["Play"], "the row asks for one press")
+        # The quick game is described as the window describes it.
+        note = words["QUICK_NOTE"].replace("Civ VI", "Civ 6")
+        self.assertIn(note, said(flow))
+        self.assertIn("Nothing to press.", said(flow))
+        # The other choice, by its name on the window, keeps the two buttons.
+        mine = dict(words["SETUPS"])["mine"]
+        own = re.search(r'<p class="bt-after"><b>Your own map and leader\?</b>(.*?)</p>', play, re.S).group(1)
+        self.assertEqual(re.findall(r'<span class="bt-ui[^"]*">([^<]+)</span>', own),
+                         [mine, "Play", "Confirm Settings", "Start Game"])
+        # A game hidden behind other windows: the window's sentence, word for
+        # word, and no claim that the game comes forward by itself.
+        self.assertIn(f"<q>{words['BEHIND_NOTICE']}</q>", play)
+        for claim in ("comes to the front", "comes forward", "brings itself"):
+            self.assertNotIn(claim, said(play))
+
+    def test_the_opponent_choices_are_the_windows(self):
+        words = window_words()
+        more = PAGE[PAGE.index('<details class="bt-more">'):]
+        more = more[:more.index("</details>")]
+        named = re.findall(r'<span class="bt-ui[^"]*">([^<]+)</span>', more)
+        for _key, label, _agents in words["OPPONENTS"]:
+            with self.subTest(choice=label):
+                self.assertIn(label.split(" (")[0], named)
+        self.assertIn("--manual-lobby --front-lobby --quick-game", more)
 
     def test_every_site_list_and_the_simulator_open_it(self):
         for source in SOURCES:
