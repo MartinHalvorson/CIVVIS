@@ -40,9 +40,15 @@ impl AdvancedAi {
     /// displaced other work in three cities, while a short first Campus still
     /// fit. Culture victory was off. Removing `culture-defense-theater-2` was
     /// an exact no-op over 152 archived requests. This guard is in generic
-    /// district pricing, independent of that reservation. Drop only the extra credit,
-    /// not the real civic value or already banked district production.
-    fn native_duel_theater_yields_to_first_campus(&self, frame: &ProductionFrame<'_>) -> bool {
+    /// district pricing, independent of that reservation. Native three-seat
+    /// Hungary (2026-12-03T214704Z) still took Theaters in Debrecen and
+    /// Eger with a short legal Campus in each and only Buda supplying
+    /// Campus science. In these small Pangaea games, drop only the fresh
+    /// Theater's extra balance credit, not its real civic value or banked work.
+    fn native_small_pangaea_theater_yields_to_first_campus(
+        &self,
+        frame: &ProductionFrame<'_>,
+    ) -> bool {
         let ProductionFrame {
             g,
             pid,
@@ -57,7 +63,6 @@ impl AdvancedAi {
             || g.difficulty != "deity"
             || g.game_speed != crate::setup::GameSpeed::Online
             || g.map_script != crate::setup::MapScript::Pangaea
-            || crate::mirror::modeled_major_player_count(g) != 2
             || !victories.domination
             || !victories.score
             || victories.culture
@@ -71,13 +76,20 @@ impl AdvancedAi {
         {
             return false;
         }
-        if g.player_city_ids(pid).into_iter().any(|city| {
+        let cities = g.player_city_ids(pid);
+        let prior_campus_limit = match crate::mirror::modeled_major_player_count(g) {
+            2 => 0,
+            3 if cities.len() >= 4 => 1,
+            _ => return false,
+        };
+        let campus_commitments = cities.into_iter().filter(|&city| {
             g.city_has_district_family(&g.cities[&city], crate::name!("campus"))
                 || g.cities[&city].queue.first().is_some_and(|item| {
                     matches!(item, Item::District { district, .. }
                         if g.district_family(*district) == "campus")
                 })
-        }) {
+        });
+        if campus_commitments.take(prior_campus_limit + 1).count() > prior_campus_limit {
             return false;
         }
         let Some(campus) = BasicAi::first_campus_item_with_budget(g, pid, cid, 8.0) else {
@@ -269,7 +281,7 @@ impl AdvancedAi {
             && city.pop >= CAMPUS_EVERY_CITY_POP_FLOOR;
 
         let balanced_core = if family == "theater_square"
-            && self.native_duel_theater_yields_to_first_campus(frame)
+            && self.native_small_pangaea_theater_yields_to_first_campus(frame)
         {
             0.0
         } else if self.first_district_first {
@@ -1106,9 +1118,8 @@ mod first_campus_theater_credit_tests {
     use crate::setup::{GameSpeed, MapScript};
     use std::sync::Arc;
 
-    #[test]
-    fn only_a_short_host_quoted_first_campus_in_a_safe_native_duel_discounts_theater() {
-        let mut g = Game::new_full(2, 40, 24, 18_420, 250, 0, false);
+    fn native_campus_fixture(major_seats: usize) -> (Game, u32, u32) {
+        let mut g = Game::new_full(major_seats, 40, 24, 18_420, 250, 0, false);
         for tile in g.map.tiles.values_mut() {
             tile.terrain = crate::name!("grassland");
             tile.feature = None;
@@ -1117,6 +1128,9 @@ mod first_campus_theater_credit_tests {
         let cid = g.found_city_for(0, (5, 5), None);
         let other = g.found_city_for(0, (15, 8), None);
         g.found_city_for(1, (18, 13), None);
+        if major_seats == 3 {
+            g.found_city_for(2, (26, 10), None);
+        }
         g.players[0].civ = "Scythia".into();
         g.players[0].techs.insert(crate::name!("writing"));
         g.game_speed = GameSpeed::Online;
@@ -1145,6 +1159,10 @@ mod first_campus_theater_credit_tests {
                     turns: Some(5.0),
                 },
             );
+        (g, cid, other)
+    }
+
+    fn discount(g: &Game, cid: u32, threatened: bool, item: &Item) -> bool {
         let ai = AdvancedAi::targeting(VictoryTarget::Domination);
         let plan = StrategicPlan {
             strategy: GrandStrategy::Recovery,
@@ -1155,38 +1173,75 @@ mod first_campus_theater_credit_tests {
             assessed_turn: g.turn,
             rush: false,
         };
-        let item = Item::District {
+        let counts = EmpireCounts::default();
+        ai.native_small_pangaea_theater_yields_to_first_campus(&ProductionFrame {
+            g,
+            pid: 0,
+            cid,
+            item,
+            plan: &plan,
+            counts: &counts,
+            city: &g.cities[&cid],
+            city_count: g.player_city_ids(0).len(),
+            specialization_active: false,
+            turns: 5.0,
+            remaining_turns: 185.0,
+            threatened,
+            strategic_land_force_gap: false,
+        })
+    }
+
+    fn theater() -> Item {
+        Item::District {
             district: crate::name!("theater_square"),
             pos: (6, 5),
-        };
-        let counts = EmpireCounts::default();
-        let discount = |g: &Game, threatened| {
-            ai.native_duel_theater_yields_to_first_campus(&ProductionFrame {
-                g,
-                pid: 0,
-                cid,
-                item: &item,
-                plan: &plan,
-                counts: &counts,
-                city: &g.cities[&cid],
-                city_count: 2,
-                specialization_active: false,
-                turns: 5.0,
-                remaining_turns: 185.0,
-                threatened,
-                strategic_land_force_gap: false,
-            })
-        };
-        assert!(discount(&g, false));
-        assert!(!discount(&g, true));
+        }
+    }
+
+    #[test]
+    fn only_a_short_host_quoted_first_campus_in_a_safe_native_duel_discounts_theater() {
+        let (mut g, cid, other) = native_campus_fixture(2);
+        let item = theater();
+        assert!(discount(&g, cid, false, &item));
+        assert!(!discount(&g, cid, true, &item));
         g.victory_conditions.culture = true;
-        assert!(!discount(&g, false));
+        assert!(!discount(&g, cid, false, &item));
         g.victory_conditions.culture = false;
         g.cities
             .get_mut(&other)
             .unwrap()
             .districts
             .insert(crate::name!("campus"), (16, 8));
-        assert!(!discount(&g, false));
+        assert!(!discount(&g, cid, false, &item));
+    }
+
+    #[test]
+    fn a_three_seat_empire_with_one_campus_may_begin_its_second_but_not_its_third() {
+        let (mut g, cid, other) = native_campus_fixture(3);
+        let item = theater();
+        let campus = crate::name!("campus");
+        g.cities
+            .get_mut(&other)
+            .unwrap()
+            .districts
+            .insert(campus, (16, 8));
+        assert!(
+            !discount(&g, cid, false, &item),
+            "leave the small opening unchanged"
+        );
+
+        let third = g.found_city_for(0, (8, 13), None);
+        g.found_city_for(0, (3, 19), None);
+        assert!(discount(&g, cid, false, &item));
+        assert!(!discount(&g, cid, true, &item));
+
+        g.cities.get_mut(&third).unwrap().queue = vec![Item::District {
+            district: campus,
+            pos: (9, 13),
+        }];
+        assert!(
+            !discount(&g, cid, false, &item),
+            "honor the second Campus already in progress"
+        );
     }
 }
