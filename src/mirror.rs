@@ -486,6 +486,15 @@ impl Snapshot {
         self.revealed.get(&pos)
     }
 
+    /// A plot observation new enough to be evidence for an intervening order.
+    /// Unlike `plot`, a cached observation from an earlier turn is not proof.
+    pub fn plot_observed_since(&self, pos: (i32, i32), turn: u32) -> Option<&Plot> {
+        self.stamped
+            .get(&pos)
+            .filter(|stamp| **stamp >= turn)
+            .and_then(|_| self.plot(pos))
+    }
+
     /// Record a finished improvement (an `improved` event) on an already revealed
     /// plot. Returns false when the plot is not revealed; the event says nothing
     /// about terrain, so it cannot reveal one.
