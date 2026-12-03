@@ -288,8 +288,19 @@ fn modeled_treasury_tick_spares_maintained_units_when_the_discount_is_restored()
     assert!(holds(&g, "conscription"));
 
     let initial_units = g.player_unit_ids(0).len();
-    assert!(off.apply(0, &Action::EndTurn).is_ok());
-    assert!(g.apply(0, &Action::EndTurn).is_ok());
+    for game in [&mut off, &mut g] {
+        let before = game.turn;
+        // Upkeep is paid when our next turn begins, not when we end
+        // the current one. Advance the opponent (and any minor seats).
+        for _ in 0..game.players.len() {
+            let current = game.current;
+            assert!(game.apply(current, &Action::EndTurn).is_ok());
+            if game.current == 0 && game.turn > before {
+                break;
+            }
+        }
+        assert_eq!((game.current, game.turn), (0, before + 1));
+    }
     assert_eq!(off.players[0].gold, 0.0);
     assert!(off.player_unit_ids(0).len() < initial_units);
     assert!(g.players[0].gold > 0.0);
