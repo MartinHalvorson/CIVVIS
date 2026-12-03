@@ -1928,6 +1928,8 @@ fn domination_metric_counts_cities_against_every_city_on_the_map() {
     }
     let domination =
         |observed: &Value, pid: usize| observed["players"][pid]["victories"]["domination"].clone();
+    let religious =
+        |observed: &Value, pid: usize| observed["players"][pid]["victories"]["religious"].clone();
 
     let on_the_map = game.cities.len();
     assert!(on_the_map >= 3);
@@ -1939,6 +1941,7 @@ fn domination_metric_counts_cities_against_every_city_on_the_map() {
             json!(on_the_map)
         );
         assert_eq!(domination(&everything, pid)["target"], json!(3));
+        assert_eq!(religious(&everything, pid)["city_total"], json!(on_the_map));
     }
 
     let alone = observation(&game, 0);
@@ -1947,6 +1950,11 @@ fn domination_metric_counts_cities_against_every_city_on_the_map() {
         domination(&alone, 0)["city_total"],
         json!(2),
         "an empire the seat has not met is on no ledger"
+    );
+    assert_eq!(
+        religious(&alone, 0)["city_total"],
+        Value::Null,
+        "a partial city total cannot be paired with the global religion count"
     );
 
     game.players[0].met.insert(1);
@@ -1967,6 +1975,14 @@ fn domination_metric_counts_cities_against_every_city_on_the_map() {
         domination(&reported, 0)["city_total"],
         json!(6),
         "the host's count of a rival's cities, not the one the board holds"
+    );
+    let all_met = game.players.iter().map(|player| player.id).collect();
+    game.players[0].met = all_met;
+    let reported = observation(&game, 0);
+    assert_eq!(
+        religious(&reported, 0)["city_total"],
+        json!(on_the_map + 3),
+        "the world denominator includes the host's additional cities"
     );
 }
 

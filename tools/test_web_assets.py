@@ -1282,8 +1282,21 @@ eq(victoryCityShare({city_total:15}), "0%", "a civilization that holds no city")
 eq(victoryCityShare({cities:15, city_total:15}), "100%", "every city on the map");
 eq(victoryCityShare({capitals:3, target:6, progress:50}), "", "an older frame has no share to print");
 eq(victoryTrackerStats("domination", {capitals:3, target:6, progress:50}), "3/6", "nor a column for it");
-// No other path gains a column.
-eq(victoryTrackerStats("religious", {converted:1, target:4, cities:9, city_total:36}), "1/4", "religious");
+// Religion prints the spread of the faith, not the ownership of cities or
+// the percent of civilizations converted. The meter and civ count stay put.
+const religion = {converted:1, target:4, cities_following:8, city_total:36, progress:25};
+eq(victoryTrackerStats("religious", religion), '<i class="victory-share">22%</i>1/4', "religious city share");
+eq(victoryTrackerSubheading("religious"), "<span>Cities</span><span>Civs</span>", "religious headings");
+eq(victoryDescription("religious", religion),
+   "8 of 36 cities follow its religion · 1 of 4 civilizations converted", "religious hover");
+eq(victoryReligionCityShare(religion, 1), "", "religious share starts on turn 2");
+eq(victoryReligionCityShare({...religion, cities_following:0}), "0%", "no cities follow yet");
+eq(victoryReligionCityShare({...religion, cities_following:36}), "100%", "every city follows");
+eq(victoryReligionCityShare({...religion, cities_following:37}), "", "incomplete mirror");
+for (const city_total of [undefined, null, 0]) {
+  eq(victoryTrackerStats("religious", {...religion, city_total}), "1/4", "unknown or empty world");
+}
+eq(victoryTrackerStats("religious", {...religion, cities_following:undefined}), "1/4", "unknown numerator");
 eq(victoryTrackerSubheading("domination"), "<span>Cities</span><span>Capitals</span>", "the heading");
 eq(victoryDescription("domination", metric),
    "9 of 36 cities on the map · 2 of 6 original capitals controlled, their own counted", "the hover");
@@ -1296,7 +1309,7 @@ eq(victoryMeterFill("domination", {capitals:3, target:6, progress:50}), 50, "an 
 eq(victoryDescription("domination", {capitals:3, target:6}),
    "3 of 6 original capitals controlled, their own counted", "an older frame's hover");
 // Every other path's meter is its progress, as before.
-eq(victoryMeterFill("religious", {converted:1, target:4, progress:25, cities:9, city_total:36}), 25, "religious");
+eq(victoryMeterFill("religious", religion), 25, "religious meter still tracks converted civilizations");
 eq(victoryMeterFill("score", {points:400, progress:61.5}), 61.5, "score");
 // Capitals lead. Level on capitals, the larger empire stands first.
 eq(order([seat(0, 1, 12), seat(1, 2, 3), seat(2, 1, 5)]), [1, 0, 2], "capitals, then cities");
