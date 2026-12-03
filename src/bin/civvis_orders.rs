@@ -4688,10 +4688,9 @@ fn append_next_production_hints(
     // production prompt itself — was emitted zero times across the whole
     // 2026-08-16..19 ladder (0 `produce_next` orders, 0 `build_hint` events,
     // 70–174 ladder `build` picks per game, ~85% of them displaced by
-    // CIVVIS's own order on the following turn). Give the preview a board on
-    // which it is still this seat's turn: a throwaway copy, never applied.
-    let mut preview_board = planned_game.clone();
-    preview_board.current = 0;
+    // CIVVIS's own order on the following turn). Restore the producing seat
+    // inside the preview's own copy, not by cloning the entire board on every
+    // decision frame, even when no city qualifies for a hint.
     for city in &state.cities {
         if !host_production_finishes_this_turn(city)
             || orders
@@ -4703,7 +4702,7 @@ fn append_next_production_hints(
         let Some(cid) = mirror_state.cid_of.get(&city.id).copied() else {
             continue;
         };
-        let Some(item) = ai.preview_live_production(&preview_board, 0, cid) else {
+        let Some(item) = ai.preview_live_production_after_end_turn(planned_game, 0, cid) else {
             continue;
         };
         let Some(name) = civ6_live_build_name(&item, planned_game) else {
