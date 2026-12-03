@@ -40,6 +40,9 @@
 //!   for a walled one, calibrated (`calibrated_within`) for its walls.
 //! - **Go:** some city reads at least [`DECLARE_P`], and a walled one has a
 //!   siege gun, or a Ram or Tower that works on its walls, in the corps.
+//!   A Domination or Score seat must also be able to pay through that same
+//!   window after losing its active trade with the target. A rival on an
+//!   urgent victory clock is exempt from the treasury check.
 //! - **Hold:** otherwise; the line names the best city, its reading and what
 //!   one more unit would lift it most (`ShortOf`).
 //!
@@ -53,7 +56,7 @@ use crate::game::Game;
 use crate::shared_sort::SharedSort;
 use crate::think;
 use crate::Pos;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Calibrated P(capture within the window) a declaration needs.
 pub(crate) const DECLARE_P: f32 = 0.5;
@@ -104,7 +107,8 @@ pub(crate) enum CaptureVerdict {
 #[derive(Clone, Default)]
 pub(crate) struct CaptureMemo {
     turn: u32,
-    held: BTreeMap<usize, bool>,
+    windows: BTreeMap<usize, Option<usize>>,
+    reported_runway: BTreeSet<usize>,
 }
 
 /// The raw reading whose calibrated value is `bar` against `walls`.
@@ -173,24 +177,103 @@ impl AdvancedAi {
         {
             return false;
         }
-        {
+        let cached = {
             let memo = self.declaration_capture_memo.borrow();
             if memo.turn == g.turn {
-                if let Some(&held) = memo.held.get(&target) {
-                    return held;
-                }
+                memo.windows.get(&target).copied()
+            } else {
+                None
             }
+        };
+        let window = cached.unwrap_or_else(|| {
+            let verdict = self.capture_verdict(g, pid, target);
+            self.journal_capture_verdict(g, target, &verdict);
+            let window = match verdict {
+                CaptureVerdict::Go(reading) => Some(reading.window),
+                CaptureVerdict::Hold(_) => None,
+            };
+            let mut memo = self.declaration_capture_memo.borrow_mut();
+            if memo.turn != g.turn {
+                memo.turn = g.turn;
+                memo.windows.clear();
+                memo.reported_runway.clear();
+            }
+            memo.windows.insert(target, window);
+            window
+        });
+        let Some(window) = window else { return true };
+        // Capturing changes the board slowly, but cash, cards, and routes
+        // can change before the next opening attempt on the same turn.
+        let Some((trade, income, needed)) =
+            self.declaration_capture_runway_shortfall(g, pid, target, window)
+        else {
+            return false;
+        };
+        if self
+            .declaration_capture_memo
+            .borrow_mut()
+            .reported_runway
+            .insert(target)
+        {
+            think!(self.journal(), Military, Decision,
+                   "Holding the war on {} for the capture budget", player.civ;
+                   "war ends {trade:.1} Gold per turn in active trade with the target; {income:.1} Gold per turn leaves {:.1} in the treasury against {needed:.1} needed for {window} turns",
+                   g.players[pid].gold);
         }
-        let verdict = self.capture_verdict(g, pid, target);
-        let held = !matches!(verdict, CaptureVerdict::Go(_));
-        self.journal_capture_verdict(g, target, &verdict);
-        let mut memo = self.declaration_capture_memo.borrow_mut();
-        if memo.turn != g.turn {
-            memo.turn = g.turn;
-            memo.held.clear();
+        true
+    }
+
+    /// A capture forecast does not pay the army. The Firaxis Sumeria loss
+    /// to Phoenicia on t190 cleared a 10-turn capture forecast, but canceled
+    /// all seven routes to the target and turned +39.7 income into -73.8.
+    /// Price only routes the declaration itself ends, not all foreign
+    /// trade, prospective routes or cash the army might loot. For a native
+    /// route without a yield witness do not make up a number. Self-play can
+    /// use its own route's modeled base yield.
+    fn declaration_capture_runway_shortfall(
+        &self,
+        g: &Game,
+        pid: usize,
+        target: usize,
+        window: usize,
+    ) -> Option<(f64, f64, f64)> {
+        if !self.conquest_or_score_seat(g) {
+            return None;
         }
-        memo.held.insert(target, held);
-        held
+        let lost: f64 = g
+            .routes
+            .iter()
+            .filter(|route| {
+                route.owner == pid
+                    && route.ends > g.turn
+                    && g.cities
+                        .get(&route.dest)
+                        .is_some_and(|city| city.owner == target)
+            })
+            .filter_map(|route| {
+                g.observed_route_yields
+                    .get(&(route.origin, route.dest))
+                    .map(|yields| yields.gold)
+                    .or_else(|| {
+                        g.host_observed
+                            .is_empty()
+                            .then(|| g.trade_route_yields(pid, route.dest).gold)
+                    })
+            })
+            .filter(|gold| gold.is_finite() && *gold > 0.0)
+            .sum();
+        let player = &g.players[pid];
+        let income = player.gold_per_turn - lost;
+        let needed = -income * window as f64;
+        if lost > 0.0
+            && needed.is_finite()
+            && needed > player.gold.max(0.0)
+            && !self.urgent_victory_threat(g, target)
+        {
+            Some((lost, income, needed))
+        } else {
+            None
+        }
     }
 
     /// The gate's reading of a war on `target` begun this turn.
