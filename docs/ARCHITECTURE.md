@@ -73,7 +73,7 @@ CLI / HTTP server / browser / WASM / evaluation tools
   `web/assets/app_clock.js` and `web/assets/app_standings.js` (the map's
   palette, the Arena Stats record between games, the turn plate's Live time
   stopwatch, and the player standings' per-city averages and heading
-  explanations; all carved out of `app.js` and loaded ahead of it), `web/assets/app_solid.js` (what a world with flat faces draws differently from a ball: where a direction lands on its face, which faces are in view, and the silhouette), `web/assets/app_moments.js` (sound and payoff banners, which only read
+  explanations; all carved out of `app.js` and loaded ahead of it), `web/assets/app_solid.js` (what a world with flat faces draws differently from a ball: where a direction lands on its face, which faces are in view, and the silhouette), `web/assets/app_mobius.js` (what a Möbius strip world draws differently from a flat sheet: the far end's rows past each end, a unit in them drawn twice, the camera's cut across the seam, and the strip itself in three dimensions for the minimap), `web/assets/app_moments.js` (sound and payoff banners, which only read
   the turn's events, and the result card's per-civ game stats graphs drawn from
   `/state` `game_stats`) and `web/assets/app_frontdoor.js`, the main menu, Create
   Game and game menu screens that only the published site shows. The site lands
