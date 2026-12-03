@@ -114,6 +114,7 @@ ADDRESSES = {
     "insights": "charts/ai-insights",
     "random": "charts/unreviewed-gen-ai-charts",
     "chronology": "charts/project-chronology",
+    "battle": "battle-civvis-ai-in-civ-6",
     "download": "download",
 }
 
@@ -323,7 +324,7 @@ class Lanes(unittest.TestCase):
         self.assertTrue((self.test / "charts" / "ai-insights" / "index.html").is_file())
         self.assertFalse((self.stable / "interpretability").exists())
         self.assertFalse((self.stable / "charts").exists())
-        self.assertIn("published without: ai-insights interpretability civ-analytics elo-rankings unreviewed-gen-ai-charts project-chronology\n", self.stable_said)
+        self.assertIn("published without: ai-insights interpretability civ-analytics elo-rankings unreviewed-gen-ai-charts project-chronology battle-civvis-ai-in-civ-6\n", self.stable_said)
         # And each lane says which pages it carries, by address, for the
         # checks and for the router.
         self.assertEqual(
@@ -339,7 +340,7 @@ class Lanes(unittest.TestCase):
             # router opens a folder's first page in this list.
             ["home", "tournaments", "charts/ai-insights", "charts/civ-ai-interpretability", "charts/civ-analytics",
              "charts/win-analytics", "charts/elo-rankings", "charts/civvis-performance", "charts/unreviewed-gen-ai-charts",
-             "charts/project-chronology", "download"],
+             "charts/project-chronology", "battle-civvis-ai-in-civ-6", "download"],
         )
         # And the publish check reads each list in the order it was written.
         # It asks a folder for the first page the list has in it, which is
@@ -427,7 +428,8 @@ class Lanes(unittest.TestCase):
         # were written for, with nothing of main's layout beside them.
         self.assertEqual(
             sorted(str(found.relative_to(self.test)) for found in self.test.glob("**/index.html")),
-            ["charts/ai-insights/index.html", "charts/civ-ai-interpretability/index.html",
+            ["battle-civvis-ai-in-civ-6/index.html",
+             "charts/ai-insights/index.html", "charts/civ-ai-interpretability/index.html",
              "charts/civ-analytics/index.html", "charts/civvis-performance/index.html",
              "charts/elo-rankings/index.html", "charts/project-chronology/index.html",
              "charts/unreviewed-gen-ai-charts/index.html", "charts/win-analytics/index.html",

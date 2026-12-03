@@ -1203,6 +1203,7 @@ let pendingStrike = null;
 // the map itself drew nearest the camera.
 function unitMapPoint(p, nearX = null, nearY = null) {
   const t = TMAP.get(key(p));
+  if (MOBIUS_H) return mobiusUnitMapPoint(p, nearX, nearY, t ? elev(t) : 0);
   const x = wrapX(S * SQ3 * (p[0] + p[1] / 2), nearX);
   const y = wrapY(S * 1.5 * p[1], nearY);
   return {x, y, lift:t ? elev(t) : 0};
@@ -1351,7 +1352,7 @@ function animateDiff(prev, next) {
   if (!prev.units || !next.units) return;
   const prevU = new Map(prev.units.map(u => [u.id, u]));
   const nextU = new Map(next.units.map(u => [u.id, u]));
-  TMAP = new Map(next.map.tiles.map(t => [key(t.pos), t])); // for worldXY
+  mobiusSync(next); TMAP = new Map(next.map.tiles.map(t => [key(t.pos), t])); // for worldXY
   const cityKeys = new Set((next.cities || []).map(c => key(c.pos)));
   detonate(prev, next);
   for (const nu of next.units) {
@@ -1393,7 +1394,7 @@ function animateDiff(prev, next) {
                                 mapPoints, steps, positions,
                                 fromCity: cityKeys.has(key(pu.pos)),
                                 toCity: cityKeys.has(key(nu.pos)),
-                                t0: now, dur });
+                                t0: now, dur, turn: end.turn || 0 });
       }
     }
     if (unitHasHealth(nu) && unitHasHealth(pu) && nu.hp < pu.hp) {
@@ -4553,7 +4554,7 @@ function loadCameraTilt() {
   catch (_) { return 0; }
 }
 cam.tilt = loadCameraTilt();
-function key(p) { return p[0] + "," + p[1]; }
+function key(p) { return MOBIUS_H && (p[1] < 0 || p[1] >= MOBIUS_H) ? mobiusKey(p) : p[0] + "," + p[1]; }
 let jerseyCacheState = null, jerseyCache = [];
 function playerJerseys() {
   if (jerseyCacheState === state) return jerseyCache;
@@ -4785,12 +4786,14 @@ function worldCanonPos(pos) {
   return canonicalOffsetPos(pos, worldWrapsX(), false);
 }
 function canonPos(p) {
+  if (MOBIUS_H) return mobiusFold(p);
   return canonicalOffsetPos(p, mapWrapsX(), mapWrapsY());
 }
 function nbrTile(pos, d) {
   return TMAP.get(key(canonPos([pos[0] + d[0], pos[1] + d[1]])));
 }
 function whexDist(a, b) {
+  if (MOBIUS_H) return mobiusDist(a, b);
   if (!state || (!mapWrapsX() && !mapWrapsY())) return hexDist(a, b);
   const cols = mapWrapsX() ? [-state.map.width, 0, state.map.width] : [0];
   const rows = mapWrapsY() ? [-state.map.height, 0, state.map.height] : [0];
@@ -5951,10 +5954,12 @@ function pixelToHex(sx, sy) {
     }
     return null;
   }
+  if (mobiusMainIsStrip()) return mobiusStripHit("main", sx, sy);
   const [wx, wy] = screenToWorld(sx, sy);
   // Off the end of an open chart there is ground in the world but none on the
   // sheet, and the copy the arithmetic below would find was never drawn.
   if (!chartCovers(wx)) return null;
+  if (MOBIUS_H && !mobiusRowIsDrawn(axialRound(wx, wy)[1])) return null;
   const pos = canonPos(axialRound(wx, wy));
   return TMAP.has(key(pos)) ? pos : null;
 }
@@ -8944,7 +8949,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   }
   if (SPEC || debuggerView()) sel = null;
   if (sel) sel = st.units.find(u => u.id === sel.id && u.owner === 0) || null;
-  TMAP = new Map(st.map.tiles.map(t => [key(t.pos), t]));
+  mobiusSync(st); TMAP = new Map(st.map.tiles.map(t => [key(t.pos), t]));
   syncMapSearchCivilizations(st);
   syncMapSearchStatus();
   // A watched player can change between observations. Keep the district menu
@@ -16726,7 +16731,7 @@ function planetMiniUsesGlobe() {
 }
 function syncMapProjectionSwapControl() {
   const button = document.getElementById("swapmaps");
-  if (!button) return;
+  if (!button || mobiusSyncSwapControl(button)) return;
   const available = mapProjectionsCanSwap();
   const swapped = available && mapProjectionsSwapped();
   button.closest(".minimap-frame")?.classList.toggle("minimap-can-swap", available);
@@ -25433,6 +25438,7 @@ function drawScene() {
   // leaves a globe.
   syncSkyNav();
   if (drawPlanetMap()) return;
+  if (mobiusDrawMain()) return;
   const now0 = performance.now();
   cx.setTransform(1, 0, 0, 1, 0, 0);
   cx.fillStyle = "#0a0e14";
@@ -25466,7 +25472,7 @@ function drawScene() {
   drawHiddenMapMonsters(hiddenMap);
   // painter's order by view depth (changes as the camera rotates)
   const onscreen = [];
-  for (const t of state.map.tiles) {
+  for (const t of mobiusSheetTiles(state.map.tiles)) {
     const [x, y] = hexXY(t.pos[0], t.pos[1]);
     if (x < -halfW || x > halfW || y < topY || y > botY) continue;
     onscreen.push([y, t]);
@@ -25958,7 +25964,7 @@ function drawScene() {
     cx.fillText("📍", x, yy - (tt ? elev(tt) : 0) - 6);
   }
   // --- cities
-  for (const c of [...state.cities].sort((a, b) =>
+  for (const c of [...mobiusWithGhosts(state.cities)].sort((a, b) =>
       hexXY(a.pos[0], a.pos[1])[1] - hexXY(b.pos[0], b.pos[1])[1])) {
     const ct = TMAP.get(key(c.pos));
     const [x, yy] = hexXY(c.pos[0], c.pos[1]);
@@ -26094,7 +26100,7 @@ function drawScene() {
     cx.restore();
   }
   // --- units
-  const sorted = [...drawnUnits].sort((a, b) =>
+  const sorted = [...mobiusWithGhosts(drawnUnits)].sort((a, b) =>
     (hexXY(a.pos[0], a.pos[1])[1] - hexXY(b.pos[0], b.pos[1])[1]) ||
     (CIVILIAN_UNITS.has(a.type) ? -1 : 1));
   // Stationary units sharing a tile receive stable seats before this pass. A
@@ -26110,12 +26116,14 @@ function drawScene() {
     let moving = false;
     let moveSample = null, trailPoints = null;
     const mv = anim.moves.get(u.id);
+    const toView = MOBIUS_H && mv ? mobiusUnitView(u, mv, now) : mapPointToView;
+    if (!toView) continue;
     if (mv) {
       moveSample = sampleUnitMove(mv, now);
       const currentPoint = {x:moveSample.x, y:moveSample.y, lift:moveSample.lift};
-      [x, y] = mapPointToView(currentPoint);
+      [x, y] = toView(currentPoint);
       trailPoints = mv.mapPoints.slice(0, moveSample.leg + 1)
-        .map(mapPointToView);
+        .map(toView);
       trailPoints.push([x, y]);
       y -= Math.abs(Math.sin(moveSample.local * Math.PI)) * 2.4; // little hops
       mv.mapX = moveSample.x; mv.mapY = moveSample.y; mv.mapLift = moveSample.lift;
@@ -26261,6 +26269,7 @@ function draw() {
   if (!state) return;
   const started = performance.now();
   drawScene();
+  mobiusVeilSeams();
   recordPerformanceRender(performance.now() - started);
   paintLiveClockWithFrame();
 }
@@ -27286,7 +27295,7 @@ function drawMiniNaturalWonderPerimeters(tiles, layout) {
 }
 function drawMini() {
   if (!state) return;
-  if (drawPlanetMini()) return;
+  if (drawPlanetMini() || mobiusDrawMini()) return;
   const tiles = state.map.tiles;
   const {width:miniWidth, height:miniHeight} = syncMiniCanvas();
   mx2.setTransform(DPR, 0, 0, DPR, 0, 0);
@@ -27387,6 +27396,7 @@ mini.addEventListener("click", ev => {
     if (tile) { takeCameraControl(); centerWorld(tile.pos); }
     return;
   }
+  if (mobiusMiniClick(ev.clientX - r.left, ev.clientY - r.top)) return;
   const layout = miniLayout(r.width, r.height);
   takeCameraControl();
   // Undo the chart's own bearing before reading a tile off it, so a click lands
@@ -27408,7 +27418,7 @@ mini.addEventListener("click", ev => {
   } else cameraFlight = {x, y, scale:cam.scale};
 });
 document.getElementById("swapmaps")?.addEventListener("click", () =>
-  setMapProjectionsSwapped(!mapProjectionsSwapped()));
+  mobiusSwap() || setMapProjectionsSwapped(!mapProjectionsSwapped()));
 
 // ---------------------------------------------------------------- panels
 function victoryMetric(player, victory) {
@@ -36063,7 +36073,7 @@ function cameraYBounds(scale = cam.scale) {
   if (planetMap()) {
     return {min:0, max:S * 1.5 * Math.max(1, state.map.height - 1)};
   }
-  if (mapWrapsY()) return null;
+  if (mapWrapsY() || mobiusMainIsStrip()) return null;
   // While the extent is unmeasured the veil owns this axis instead. Framing
   // against the map's own last row is the one thing that must not happen here:
   // a camera that stops dead the moment the final row reaches the bottom of
@@ -36077,8 +36087,8 @@ function cameraYBounds(scale = cam.scale) {
   const projection = mapProjectionY();
   const aboveFocus = (MAPH / 2 - focusBounds.top) / (actualScale * projection);
   const belowFocus = (focusBounds.bottom - MAPH / 2) / (actualScale * projection);
-  const top = -S;
-  const bottom = S * 1.5 * Math.max(0, state.map.height - 1) + S + 0 / projection;
+  const top = -S - mobiusGhostSpan();
+  const bottom = S * 1.5 * Math.max(0, state.map.height - 1) + S + mobiusGhostSpan();
   if (bottom - top <= aboveFocus + belowFocus) {
     const middle = (top + bottom) / 2;
     const focus = (focusBounds.top + focusBounds.bottom) / 2;
@@ -36343,6 +36353,7 @@ function cameraTargetFor(pos, scale = cam.scale) {
 function applyCameraAnchor(wx, wy, sx, sy, scale = cam.scale) {
   cam.scale = planetMap() ? planetScaleClamp(scale)
                           : Math.max(.25, Math.min(3.2, scale));
+  if (mobiusMainIsStrip()) return;
   const vx = (sx - MAPW / 2) / cam.scale;
   const vy = (sy - MAPH / 2) / cam.scale / mapProjectionY();
   cam.x = clampCameraX(wx - (COSR * vx + SINR * vy));
@@ -36351,6 +36362,7 @@ function applyCameraAnchor(wx, wy, sx, sy, scale = cam.scale) {
 function flyCameraTo(pos, scale = cam.scale) {
   if (!Array.isArray(pos)) return;
   if (planetMap()) scale = planetScaleClamp(scale);
+  mobiusCameraCut(pos);
   const [x, y] = cameraTargetFor(pos, scale);
   cameraZoom = null; clearCameraInertia();
   // A tile is on the Earth, so going to one is also coming back from the
@@ -36607,6 +36619,7 @@ function advanceCameraFollow(now = performance.now()) {
   const unit = state?.units?.find(candidate => candidate.id === cameraFollowUnitId);
   if (!unit) { stopCameraFollow(); return false; }
   const subject = animatedUnitMapPoint(unit, now);
+  mobiusFollowCut(subject);
   let gx = subject.x, gy = subject.y;
   const dt = Math.max(1, Math.min(80, now - cameraFollowMotionLast));
   cameraFollowMotionLast = now;
@@ -36837,7 +36850,7 @@ window.addEventListener("pointermove", ev => {
       dragState.vtilt = dragState.vtilt * .55 + vt * .45;
       dragState.lastRot = cam.rot; dragState.lastTilt = cam.tilt; dragState.lastT = now;
       draw(); drawMini();
-    } else if (dragMoved && skyDragApply(dragState, dx, dy)) {
+    } else if (dragMoved && (skyDragApply(dragState, dx, dy) || mobiusStripDrag(dragState, dx, dy))) {
       draw(); drawMini();
     } else if (dragMoved && dragState.basis) {
       // The sky above has first refusal and hands Earth back here. The same

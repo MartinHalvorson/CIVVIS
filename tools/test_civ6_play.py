@@ -1355,6 +1355,31 @@ class Civ6PlayTest(unittest.TestCase):
         screenshot.assert_called_once()
         click.assert_called_once()
 
+    def test_a_game_that_exits_during_the_deferral_does_not_wait_for_the_deadline(self) -> None:
+        bounds = (864, 33, 864, 542)
+        clock = [100.0]
+        checked = []
+
+        def fake_sleep(seconds):
+            clock[0] += seconds
+
+        def alive():
+            checked.append(clock[0])
+            return clock[0] < 101.0
+
+        with tempfile.TemporaryDirectory() as temporary, \
+             patch.object(civ6_play, "screenshot") as screenshot, \
+             patch.object(civ6_play, "click_at") as click, \
+             patch.object(civ6_play.time, "monotonic", side_effect=lambda: clock[0]), \
+             patch.object(civ6_play.time, "sleep", side_effect=fake_sleep), patch("sys.stdout"):
+            self.assertFalse(civ6_play.advance_leader_intro(
+                bounds, "LEADER_TRAJAN", Path(temporary), 1, retries=4,
+                poll_s=1.0, board_ready=lambda: False, defer_s=45.0, alive=alive))
+        self.assertEqual(checked, [100.0, 101.0])
+        self.assertEqual(clock[0], 101.0)
+        screenshot.assert_not_called()
+        click.assert_not_called()
+
     def test_the_leader_intro_defer_arm_is_45_seconds_and_off_by_default(self) -> None:
         import tempfile as _tempfile
         with _tempfile.TemporaryDirectory() as tmp:

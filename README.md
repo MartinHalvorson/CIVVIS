@@ -6,7 +6,7 @@ On a quest to fix Civ 6 AI.
 
 **Latest: CIVVIS has won on Deity (Lv 8) by five of the six victory types:** Science, Culture, Religious, Diplomatic and Domination. Only Score is left. [Watch the wins](#deity-wins).
 
-**And you can play against it** in your own copy of Civ 6: [get the app and press Play](#play-against-civvisai-agents-in-civ-6).
+**And you can play against it** in your own copy of Civ 6: [setup steps for Windows, Mac and Linux](#battle-civvis-ai-in-civ-6).
 
 All for fun. Everything is free, open source, and runs locally. Only ask is don't use AI against other players in multiplayer online.
 
@@ -40,40 +40,17 @@ Benchmark through 2026-12-03, every game since 11-22: 1 CIVVIS agent + 5 Firaxis
 Progress videos go on the YouTube channel [CIVVIS](https://www.youtube.com/@civvis): the [Lv 8 wins playlist](https://www.youtube.com/playlist?list=PLWcKlP8e8iy4) and the [self-play performance demos](https://www.youtube.com/playlist?list=PLPI7k77hCAR4). Video production is all automated; I just stamp the ones that go to the channel. Most videos don't have audio and are simply screen recordings of games with Civ 6 and CIVVIS side-by-side.
 
 <a id="play-against-civvis-in-your-own-civ-6"></a>
+<a id="play-against-civvisai-agents-in-civ-6"></a>
 
-## Play against CIVVIS.ai agents in Civ 6
+## Battle CIVVIS AI in Civ 6
 
 You take the first seat of a Hot Seat game in your own copy of Civ 6, and CIVVIS agents play the other seats. It's brand new, so expect rough edges.
 
-You need Civ 6 from Steam with Gathering Storm. A Mac with Apple silicon is what it's tested on. There is a Windows download too, but nobody has played a game with it yet.
+**Setup steps for Windows, Mac and Linux: [civvis.ai/battle-civvis-ai-in-civ-6](https://civvis.ai/battle-civvis-ai-in-civ-6/).** Get Civ 6 on Steam, download CIVVIS, add the mod, press Play. That page is where the setup steps are kept; this README doesn't repeat them.
 
-### Mac
+Until the front page of civvis.ai is next updated, the same page is at [civvis.ai/test/battle-civvis-ai-in-civ-6](https://civvis.ai/test/battle-civvis-ai-in-civ-6/).
 
-1. Get the app. Paste this into Terminal; it puts `CIVVIS.app` in Applications and opens it:
-
-   ```bash
-   curl -L https://github.com/MartinHalvorson/CIVVIS/releases/download/hotseat/civvis-hotseat-macos-arm64.zip -o /tmp/civvis.zip && unzip -oq /tmp/civvis.zip -d /Applications && open /Applications/CIVVIS.app
-   ```
-
-   Or [download the zip](https://github.com/MartinHalvorson/CIVVIS/releases/download/hotseat/civvis-hotseat-macos-arm64.zip), unzip it, move `CIVVIS.app` to Applications and open it. The app isn't signed with Apple yet, so a copy downloaded in a browser is stopped the first time ("Apple could not verify..."): press **Done**, then **Open Anyway** under System Settings → Privacy & Security.
-2. Press **Play**. The first time, the window says macOS needs your permission, because CIVVIS adds its mod inside the Civ 6 app: press **Open System Settings**, switch **CIVVIS** on under App Management, choose **Quit & Reopen**, and press **Play** again.
-3. Civ 6 starts; if it stays behind the CIVVIS window, click it in the Dock. Within a minute it opens its Hot Seat setup page by itself. Pick any map and settings, then **Confirm Settings**.
-4. The first row is you. The rows under it are already CIVVIS's, named CIVVIS 1 and up (one for each opponent the map has, up to five). To have the game's own AI in a row instead, switch that row to AI. Then **Start Game**.
-
-If the setup page doesn't open by itself, the CIVVIS window lists the way to do it by hand: **Multiplayer → Hot Seat**, and a player set to **Human** for each seat CIVVIS should play.
-
-Your turns play like single player. A cover hides the screen while CIVVIS takes its turns, and the CIVVIS window says whose turn it is. Under the Play button you pick your opponents: the all-rounder in every seat, or a mix of specialists. **Stop CIVVIS**, or closing the window, stops the agents and leaves your game alone. **Remove CIVVIS from Civ VI** takes the mod out again once Civ 6 is closed.
-
-### Windows (not tested with the game yet)
-
-[Download the zip](https://github.com/MartinHalvorson/CIVVIS/releases/download/hotseat/civvis-hotseat-windows-x86_64.zip), unzip it and run `CIVVIS.exe` in the `civvis-hotseat` folder. It isn't signed yet either, so SmartScreen warns the first time: **More info**, then **Run anyway**. Press **Play** and follow steps 3 and 4. CI builds it and runs its self-check, but it has never played a game, so please [say how it went](https://github.com/MartinHalvorson/CIVVIS/issues).
-
-### Good to know
-
-- Steam only, on an Apple silicon Mac or 64-bit Windows. Not Epic, Linux or Intel Macs.
-- While the mod is installed, your Civ 6 mod groups are back at their defaults, and a UI mod of yours that replaces one of the same screens won't load.
-- From source instead of the download (needs Apple's Command Line Tools and [Rust](https://rustup.rs)): `git clone --depth 1 https://github.com/MartinHalvorson/CIVVIS`, then in that folder `cargo build --release --locked --bin civvis_orders` and `python3 tools/civ6_hotseat.py --manual-lobby --front-lobby`. Start Civ 6 and follow steps 3 and 4. Ctrl-C stops CIVVIS.
-- What has and hasn't been tested, and everything else: [the full guide](docs/CIV6_HOTSEAT_RELEASE.md).
+The downloads are on the [`hotseat` release](https://github.com/MartinHalvorson/CIVVIS/releases/tag/hotseat). What has and hasn't been tested, and how it works: [the full guide](docs/CIV6_HOTSEAT_RELEASE.md).
 
 ## Watch
 

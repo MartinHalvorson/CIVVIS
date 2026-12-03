@@ -1691,6 +1691,8 @@ enum CityDistance {
     Cylinder(i32),
     /// A bounded arena: four walls and no seam to measure through.
     Bounded,
+    /// A Möbius strip of this width and length: measured through its seam.
+    Strip(i32, i32),
     Globe(Arc<crate::sphere::Sphere>),
 }
 
@@ -1699,6 +1701,9 @@ impl CityDistance {
         match self {
             CityDistance::Cylinder(width) => crate::hex::wdistance(first, second, *width),
             CityDistance::Bounded => crate::hex::distance(first, second),
+            CityDistance::Strip(width, height) => {
+                crate::hex::mobius_distance(first, second, *width, *height)
+            }
             CityDistance::Globe(sphere) => sphere.distance(first, second),
         }
     }
@@ -12445,6 +12450,7 @@ pub(super) use battle_planner::strike_reach_of as movement_strike_reach;
 mod close_as_a_body;
 
 mod siege_production;
+mod slow_siege_yields_to_frontier_wall;
 
 /// `siege-at-the-walls-dies-first`: a gun at our walls is the first target.
 /// See `advanced/siege_at_the_walls_dies_first.rs`.
@@ -22888,6 +22894,25 @@ impl AdvancedAi {
                     if !(displaces_commitment && score > -1_000.0) {
                         break;
                     }
+                    let wall_first = self.wall_in_place_of_slow_siege(g, pid, cid, &item);
+                    if let Some((wall, wall_turns, siege_turns)) = wall_first {
+                        if g.apply(
+                            pid,
+                            &Action::Produce {
+                                city: cid,
+                                item: wall.clone(),
+                            },
+                        )
+                        .is_ok()
+                        {
+                            think!(self.journal(), Military, Decision,
+                                "{} puts walls before a distant siege gun", g.cities[&cid].name;
+                                "the first wall takes {wall_turns:.0} turns, {} takes {siege_turns:.0}, and a stronger wartime raider already has a dry approach",
+                                Self::plain_item(&item));
+                            chosen = Some((score, wall));
+                            break;
+                        }
+                    }
                     if g.apply(
                         pid,
                         &Action::Produce {
@@ -28490,6 +28515,7 @@ impl AdvancedAi {
         let near_done_heads = self.near_done_heads(g, pid);
         let first_campus_queues = self.native_duel_first_campus_queues(g, pid, &plan);
         let banked_library = self.native_banked_capital_library(g, pid, &plan);
+        let banked_builder = self.banked_first_backlog_builder(g, pid, &plan);
         let first_keshig_queues = self.native_duel_first_keshig_queues(g, pid, &plan);
         // `religion-seat-guards-the-race`: Prayers heads before any writer.
         let race_guard_heads = self.race_guard_heads(g, pid);
@@ -28912,6 +28938,9 @@ impl AdvancedAi {
         // no-op while the gene is off. See `advanced/near_done_work_finishes.rs`.
         self.claim_near_done_work_finishes(g, pid, &plan, &near_done_heads);
         self.claim_native_banked_capital_library(g, pid, banked_library);
+        // A confirmed one-turn Builder may reclaim an unpaid civic build.
+        // The wartime and local emergency handoffs below still own defense.
+        self.resume_banked_first_backlog_builder(g, pid, banked_builder);
         // `score-seat-raises-wonders`: a standing race a later writer displaced
         // with routine work goes back to the head, before the defence handoffs
         // below, which keep the last word. Starts nothing. Exact no-op while
