@@ -126,10 +126,11 @@ The question a player asks first, so the answer with its evidence:
    program forward because another started it, and Civilization VI loads very
    slowly while it is hidden (seen 2026-12-03: 30 seconds after the start the
    window was still the program in front). Click Civilization VI in the Dock.
-   Since #6288 the window puts the game it started in front itself. That is
-   in `main` and **not in the published download yet**, and it has been seen
-   only with the application started from a shell (section 2), so the click
-   stays in these steps for now.
+   Since #6288 the window hands its place on the screen to the game it
+   started. That is in `main` and **not in the published download yet**, and
+   it does not always work: the game came forward by itself in one run and
+   stayed behind a browser in another (section 2). So the click stays in
+   these steps.
 3. Civilization VI opens its Hot Seat setup page by itself (#6226; seen 23 to
    45 seconds after the game started, the window saying "Opening the Hot Seat
    setup page" meanwhile). The window then shows two steps:
@@ -499,9 +500,16 @@ by the unpacked download, not a checkout, opened as in section 1.
   and it played only once the stand-in had raised it (2 minutes 15 seconds).
   In both runs the two-step lobby held: the Hot Seat page open with no click,
   the rows CIVVIS 1 to 5, and the stand-in pressing only Confirm Settings and
-  Start Game. **Not covered:** both were started from a shell. A start in the
-  application's own name, where the window is the program in front and hands
-  its place to the game, has not been run with the change, because a rebuilt
+  Start Game. **It did not hold in a third run** the same day
+  (`app-quick-20261203T1733Z`, a later frozen build with the change, started
+  from a shell): Google Chrome was the program in front at all seven looks
+  and still was after the game had begun, and the game played its 8 turns
+  behind it. By the account of the session that ran all three, the
+  difference is which program was in front at the start: the window can hand
+  over its own place, and macOS refuses when another program holds it; a
+  shell start does not decide which. **Not covered:** a start in the
+  application's own name (a double click), where the window is the program
+  in front. It has not been run with the change, because a rebuilt
   application needs its owner at the App Management switch.
 
 Left: Open Anyway pressed on a copy a browser really downloaded; a person
