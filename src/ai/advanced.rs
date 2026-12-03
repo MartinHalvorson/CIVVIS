@@ -16095,10 +16095,19 @@ impl AdvancedAi {
             .iter()
             .filter(|owner| **owner != pid)
             .count();
+        // The numerator must use the same original owners as its denominator.
+        // A city-state centre stays marked as a capital even after conquest.
+        // In native duel 20261203T081308Z, Germany taking Cardiff at turn 55
+        // read as 100% Domination while Bogotá was still Colombia's.
         let controlled_capitals = g
             .cities
             .values()
-            .filter(|city| city.is_capital && city.original_owner != pid && city.owner == pid)
+            .filter(|city| {
+                city.is_capital
+                    && city.owner == pid
+                    && city.original_owner != pid
+                    && starting_majors.contains(&city.original_owner)
+            })
             .count();
         // `domination_city_count`: the same question asked of cities rather
         // than capitals. Numerator is what this empire has taken from
