@@ -23125,7 +23125,7 @@ impl AdvancedAi {
     /// return the item it would start.  The caller carries that item as a
     /// deferred hint; no authoritative game or controller state is mutated.
     pub fn preview_live_production(&self, g: &Game, pid: usize, city: u32) -> Option<Item> {
-        self.preview_production_on_seat(g, pid, city, g.current)
+        self.preview_production_on_seat(g, pid, city, g.current, None)
     }
 
     /// The native host can still need a queue after its planning board has
@@ -23137,7 +23137,19 @@ impl AdvancedAi {
         pid: usize,
         city: u32,
     ) -> Option<Item> {
-        self.preview_production_on_seat(g, pid, city, pid)
+        self.preview_production_on_seat(g, pid, city, pid, None)
+    }
+
+    /// Exclude an authoritative, non-repeatable finishing head from this
+    /// private forecast. The key uses the live production menu's vocabulary.
+    pub fn preview_live_production_after_end_turn_avoiding(
+        &self,
+        g: &Game,
+        pid: usize,
+        city: u32,
+        finishing_key: &str,
+    ) -> Option<Item> {
+        self.preview_production_on_seat(g, pid, city, pid, Some(finishing_key))
     }
 
     fn preview_production_on_seat(
@@ -23146,12 +23158,19 @@ impl AdvancedAi {
         pid: usize,
         city: u32,
         current: usize,
+        finishing_key: Option<&str>,
     ) -> Option<Item> {
         let plan = self.plan.clone()?;
         g.cities.get(&city)?;
         let mut preview = self.clone();
         let mut board = g.clone();
         board.current = current;
+        if let Some(key) = finishing_key {
+            std::sync::Arc::make_mut(&mut board.blocked_production)
+                .entry(city)
+                .or_default()
+                .insert(key.to_owned());
+        }
         // The danger veto saw the unmodified preview board in the old path.
         // Snapshot it before clearing the queue or reserving new district sites.
         let in_reach_of_war = self.hint_city_in_reach_of_war(&board, pid, city);
