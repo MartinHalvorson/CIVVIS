@@ -443,6 +443,38 @@ fn native_duel_with_read_back_zero_metal_releases_the_air_research_override() {
 }
 
 #[test]
+fn native_duel_neutral_metal_needs_nearby_cities_or_a_settler_already_approaching() {
+    let (mut g, mut ai, plan) = native_duel_one_tech_from_air();
+    let metal = crate::name!("aluminum");
+    let distant = (29, 12);
+    assert_eq!(g.wdist((12, 12), distant), 17);
+    let distant_tile = g.map.tiles.get_mut(&distant).unwrap();
+    assert_eq!(distant_tile.owner_city, None);
+    distant_tile.resource = Some(metal);
+    g.players[0].explored.insert(distant);
+    assert!(ai.air_surge_plan.is_some());
+    assert_eq!(ai.air_surge_research_goal(&g, 0), None);
+    ai.advanced_research(&mut g, 0, &plan);
+    assert_ne!(g.players[0].research.as_deref(), Some(AIR_SURGE_GOAL_TECH));
+
+    let mut local = g.clone();
+    let near = (15, 14);
+    let near_tile = local.map.tiles.get_mut(&near).unwrap();
+    near_tile.owner_city = None;
+    near_tile.resource = Some(metal);
+    local.players[0].explored.insert(near);
+    assert_eq!(
+        ai.air_surge_research_goal(&local, 0),
+        Some(AIR_SURGE_GOAL_TECH)
+    );
+
+    let settler = g.spawn_test_unit("settler", 0, (28, 12));
+    ai.settler_targets.insert(settler, distant);
+    assert_eq!(g.route_distance(settler, distant, 0), Some(1));
+    assert_eq!(ai.air_surge_research_goal(&g, 0), Some(AIR_SURGE_GOAL_TECH));
+}
+
+#[test]
 fn native_duel_keeps_the_air_goal_when_supply_is_possible_or_unknown() {
     let (g, ai, _) = native_duel_one_tech_from_air();
     let metal = crate::name!("aluminum");
