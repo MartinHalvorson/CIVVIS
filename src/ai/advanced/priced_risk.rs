@@ -699,7 +699,11 @@ impl AdvancedAi {
             Some(ObjectiveKey::Escort(_)) => Mission::Escort,
             Some(ObjectiveKey::Camp(_)) => Mission::ClearCamp,
             Some(ObjectiveKey::Deter(_)) => Mission::Deter,
-            Some(ObjectiveKey::Recon(_) | ObjectiveKey::FindCapital(_)) => Mission::Recon,
+            Some(
+                ObjectiveKey::Recon(_)
+                | ObjectiveKey::FindCapital(_)
+                | ObjectiveKey::SpotCapital(_, _),
+            ) => Mission::Recon,
             Some(ObjectiveKey::Reserve) => Mission::Reserve,
             None if self.staging_siege_member(g, pid, uid) => Mission::Staging,
             None => match group {
