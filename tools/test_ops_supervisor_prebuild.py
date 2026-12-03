@@ -261,6 +261,98 @@ class NextHeadPrebuildTest(unittest.TestCase):
         self.assertEqual((dest / "civvis_orders").read_text(), "old")
         self.assertFalse((dest / ".civvis-built-revision").exists())
 
+    def test_cpu_sample_counts_only_the_prebuild_tree_on_mac_and_linux(self) -> None:
+        done = self._zsh(textwrap.dedent("""\
+            PREBUILD_PID=70
+            ps() {
+              print -r -- '70 1 00:01.000'
+              print -r -- '71 70 00:00:04'
+              print -r -- '72 71 02:03.500'
+              print -r -- '73 72 1-00:00:01'
+              print -r -- '80 1 01:11:10'
+              print -r -- '81 80 15:28.500'
+            }
+            prebuild_cpu_seconds
+            PREBUILD_PID=999999
+            prebuild_cpu_seconds || print missing
+            """))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.stdout.splitlines(), ["86529.500", "missing"])
+
+    def _wait_on_progress(self, sample: str, *, finish_during_grace: bool) -> list[str]:
+        if not self.tree.exists():
+            self._make_tree()
+        newer = self._commit(f"prebuild {sample}")
+        src = self.tree / "target/release"
+        src.mkdir(parents=True)
+        dest = self.repo / "target/release"
+        dest.mkdir(parents=True)
+        (dest / "civvis_orders").write_text("previous", encoding="utf-8")
+        tick = self.root / "ticks"
+        tick.write_text("0", encoding="utf-8")
+        sample_body = {
+            "busy": f'print "$(( 30 * $(<{tick}) )).000"',
+            "stalled": "print 0.000",
+            "unreadable": "return 1",
+        }[sample]
+        done = self._zsh(textwrap.dedent(f"""\
+            PREBUILD_WAIT_S=1
+            PREBUILD_PROGRESS_SAMPLE_S=1
+            PREBUILD_PROGRESS_GRACE_S=2
+            prebuild_building() {{
+              [[ $(<{tick}) -lt 3 || {int(finish_during_grace)} -eq 0 ]] && print {newer}
+            }}
+            prebuild_cpu_seconds() {{ {sample_body}; }}
+            prebuild_stop() {{ print stopped; }}
+            sleep() {{
+              local -i count=$(<{tick})
+              count=$(( count + 1 ))
+              print $count > {tick}
+              if (( count == 3 && {int(finish_during_grace)} )); then
+                print -r -- orders > {src}/civvis_orders
+                print -r -- mirror > {src}/civvis
+                write_build_stamp {src} {newer}
+              fi
+              command sleep 0.55
+            }}
+            adopt_prebuilt {newer} {dest} && print adopted || print rebuilt
+            """))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        if "adopted" in done.stdout.splitlines():
+            self.assertEqual((dest / "civvis_orders").read_text(), "orders\n")
+            self.assertEqual((dest / ".civvis-built-revision").read_text().split()[0], newer)
+        else:
+            self.assertEqual((dest / "civvis_orders").read_text(), "previous")
+            self.assertFalse((dest / ".civvis-built-revision").exists())
+        return done.stdout.splitlines()
+
+    def test_busy_exact_prebuild_gets_one_window_and_avoids_a_fresh_build(self) -> None:
+        out = self._wait_on_progress("busy", finish_during_grace=True)
+        self.assertEqual(sum("handoff window" in line for line in out), 1, out)
+        self.assertEqual(out[-1], "adopted", out)
+
+    def test_idle_or_unreadable_compiler_is_not_given_more_time(self) -> None:
+        for sample in ("stalled", "unreadable"):
+            with self.subTest(sample=sample):
+                # Each scenario gets a fresh fixture; the mock holds neither
+                # a real Cargo process nor a ready output stamp.
+                out = self._wait_on_progress(sample, finish_during_grace=False)
+                self.assertFalse(any("handoff window" in line for line in out), out)
+                self.assertEqual(out[-1], "rebuilt", out)
+                shutil.rmtree(self.repo / "target")
+                shutil.rmtree(self.tree / "target")
+
+    def test_even_a_busy_compiler_cannot_extend_the_window_twice(self) -> None:
+        out = self._wait_on_progress("busy", finish_during_grace=False)
+        self.assertEqual(sum("handoff window" in line for line in out), 1, out)
+        self.assertEqual(out[-1], "rebuilt", out)
+
+    def test_an_explicit_operator_wait_limit_stays_absolute(self) -> None:
+        self.env["CIVVIS_PREBUILD_WAIT_S"] = "14"
+        out = self._zsh('print -r -- "$PREBUILD_WAIT_S $PREBUILD_PROGRESS_GRACE_S"')
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(out.stdout.splitlines(), ["14 0"])
+
     # -- while another harness holds the seat -----------------------------------
 
     def _waiting(self, *, pin: str | None, stamp: str | None, live_loop: bool) -> list[str]:
