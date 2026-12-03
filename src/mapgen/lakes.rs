@@ -61,6 +61,9 @@ pub(super) fn large_lake_budget(script: MapScript, num_continents: usize) -> usi
         | MapScript::TeninsBall
         | MapScript::Fjords
         | MapScript::WaterWorld => 0,
+        // A mirror world is rolled as its base script, which is what is asked
+        // here; its own name never is.
+        MapScript::DuelPangaea | MapScript::MirrorPlanet => 0,
         // The battlefield carves its own ponds when its land is laid; a
         // spread lake on a ten-tile-wide arena would be most of the arena.
         MapScript::Battlefield => 0,

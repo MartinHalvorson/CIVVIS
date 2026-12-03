@@ -36,6 +36,7 @@ STUB_CARGO = textwrap.dedent("""\
     #!/bin/sh
     # Stand-in for `cargo build --release --bin civvis_orders --bin civvis`.
     echo "$*" >> "$CARGO_CALLS"
+    pwd >> "$CARGO_CALLS.cwd"
     rev=$(git rev-parse HEAD)
     # A merge that lands while this build runs (once): see the re-poll test.
     if [ -n "${CARGO_HOOK:-}" ] && [ ! -e "$CARGO_CALLS.hooked" ]; then
@@ -162,6 +163,53 @@ class NextHeadPrebuildTest(unittest.TestCase):
         self.assertEqual(self._cargo_calls(),
                          ["build --release --bin civvis_orders --bin civvis"])
 
+    def test_timed_out_exact_build_finishes_in_the_same_cargo_cache(self) -> None:
+        self._make_tree()
+        newer = self._commit("second")
+        done = self._zsh(textwrap.dedent(f"""\
+            PREBUILD_WAIT_S=0.4
+            PREBUILD_PROGRESS_GRACE_S=0
+            export CARGO_HOOK='echo compiled-library > target/example-artifact; exec sleep 5'
+            prebuild_start {self.first}
+            for i in {{1..100}}; do
+              [[ -f "$PREBUILD_TREE/target/example-artifact" ]] && break
+              sleep 0.05
+            done
+            [[ -f "$PREBUILD_TREE/target/example-artifact" ]] || exit 31
+            adopt_prebuilt {newer} "$REPO/target/release" && exit 32
+            [[ "$PREBUILD_INTERRUPTED_REVISION" == {newer} ]] || exit 33
+            finish_interrupted_prebuild {newer} "$REPO/target/release" || exit 34
+            build_stamp_matches "$REPO/target/release" {newer} || exit 35
+            finish_interrupted_prebuild {newer} "$REPO/target/release" && exit 36
+            exit 0
+            """))
+        self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
+        self.assertEqual((self.calls.with_suffix('.cwd')).read_text().splitlines(),
+                         [str(self.tree), str(self.tree)])
+        self.assertEqual((self.tree / 'target' / 'example-artifact').read_text().strip(),
+                         'compiled-library')
+        self.assertIn('in its existing cache', done.stdout)
+
+    def test_foreground_recovery_refuses_an_unowned_running_wrong_or_dirty_tree(self) -> None:
+        self._make_tree()
+        newer = self._commit("second")
+        done = self._zsh(textwrap.dedent(f"""\
+            finish_interrupted_prebuild {self.first} "$REPO/target/release" && exit 41
+            PREBUILD_INTERRUPTED_REVISION={self.first}
+            PREBUILD_PID=$$
+            finish_interrupted_prebuild {self.first} "$REPO/target/release" && exit 45
+            PREBUILD_PID=""
+            PREBUILD_INTERRUPTED_REVISION={newer}
+            finish_interrupted_prebuild {newer} "$REPO/target/release" && exit 42
+            PREBUILD_INTERRUPTED_REVISION={self.first}
+            print dirty >> "$PREBUILD_TREE/file.txt"
+            finish_interrupted_prebuild {self.first} "$REPO/target/release" && exit 43
+            [[ ! -e "$REPO/target/release/civvis_orders" ]] || exit 44
+            exit 0
+            """))
+        self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
+        self.assertEqual(self._cargo_calls(), [])
+
     def test_the_revision_in_play_and_an_already_built_tip_are_not_rebuilt(self) -> None:
         self._make_tree()
         done = self._zsh(f"prebuild_once {self.first} && print skipped")
@@ -261,6 +309,98 @@ class NextHeadPrebuildTest(unittest.TestCase):
         self.assertEqual((dest / "civvis_orders").read_text(), "old")
         self.assertFalse((dest / ".civvis-built-revision").exists())
 
+    def test_cpu_sample_counts_only_the_prebuild_tree_on_mac_and_linux(self) -> None:
+        done = self._zsh(textwrap.dedent("""\
+            PREBUILD_PID=70
+            ps() {
+              print -r -- '70 1 00:01.000'
+              print -r -- '71 70 00:00:04'
+              print -r -- '72 71 02:03.500'
+              print -r -- '73 72 1-00:00:01'
+              print -r -- '80 1 01:11:10'
+              print -r -- '81 80 15:28.500'
+            }
+            prebuild_cpu_seconds
+            PREBUILD_PID=999999
+            prebuild_cpu_seconds || print missing
+            """))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.stdout.splitlines(), ["86529.500", "missing"])
+
+    def _wait_on_progress(self, sample: str, *, finish_during_grace: bool) -> list[str]:
+        if not self.tree.exists():
+            self._make_tree()
+        newer = self._commit(f"prebuild {sample}")
+        src = self.tree / "target/release"
+        src.mkdir(parents=True)
+        dest = self.repo / "target/release"
+        dest.mkdir(parents=True)
+        (dest / "civvis_orders").write_text("previous", encoding="utf-8")
+        tick = self.root / "ticks"
+        tick.write_text("0", encoding="utf-8")
+        sample_body = {
+            "busy": f'print "$(( 30 * $(<{tick}) )).000"',
+            "stalled": "print 0.000",
+            "unreadable": "return 1",
+        }[sample]
+        done = self._zsh(textwrap.dedent(f"""\
+            PREBUILD_WAIT_S=1
+            PREBUILD_PROGRESS_SAMPLE_S=1
+            PREBUILD_PROGRESS_GRACE_S=2
+            prebuild_building() {{
+              [[ $(<{tick}) -lt 3 || {int(finish_during_grace)} -eq 0 ]] && print {newer}
+            }}
+            prebuild_cpu_seconds() {{ {sample_body}; }}
+            prebuild_stop() {{ print stopped; }}
+            sleep() {{
+              local -i count=$(<{tick})
+              count=$(( count + 1 ))
+              print $count > {tick}
+              if (( count == 3 && {int(finish_during_grace)} )); then
+                print -r -- orders > {src}/civvis_orders
+                print -r -- mirror > {src}/civvis
+                write_build_stamp {src} {newer}
+              fi
+              command sleep 0.55
+            }}
+            adopt_prebuilt {newer} {dest} && print adopted || print rebuilt
+            """))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        if "adopted" in done.stdout.splitlines():
+            self.assertEqual((dest / "civvis_orders").read_text(), "orders\n")
+            self.assertEqual((dest / ".civvis-built-revision").read_text().split()[0], newer)
+        else:
+            self.assertEqual((dest / "civvis_orders").read_text(), "previous")
+            self.assertFalse((dest / ".civvis-built-revision").exists())
+        return done.stdout.splitlines()
+
+    def test_busy_exact_prebuild_gets_one_window_and_avoids_a_fresh_build(self) -> None:
+        out = self._wait_on_progress("busy", finish_during_grace=True)
+        self.assertEqual(sum("handoff window" in line for line in out), 1, out)
+        self.assertEqual(out[-1], "adopted", out)
+
+    def test_idle_or_unreadable_compiler_is_not_given_more_time(self) -> None:
+        for sample in ("stalled", "unreadable"):
+            with self.subTest(sample=sample):
+                # Each scenario gets a fresh fixture; the mock holds neither
+                # a real Cargo process nor a ready output stamp.
+                out = self._wait_on_progress(sample, finish_during_grace=False)
+                self.assertFalse(any("handoff window" in line for line in out), out)
+                self.assertEqual(out[-1], "rebuilt", out)
+                shutil.rmtree(self.repo / "target")
+                shutil.rmtree(self.tree / "target")
+
+    def test_even_a_busy_compiler_cannot_extend_the_window_twice(self) -> None:
+        out = self._wait_on_progress("busy", finish_during_grace=False)
+        self.assertEqual(sum("handoff window" in line for line in out), 1, out)
+        self.assertEqual(out[-1], "rebuilt", out)
+
+    def test_an_explicit_operator_wait_limit_stays_absolute(self) -> None:
+        self.env["CIVVIS_PREBUILD_WAIT_S"] = "14"
+        out = self._zsh('print -r -- "$PREBUILD_WAIT_S $PREBUILD_PROGRESS_GRACE_S"')
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(out.stdout.splitlines(), ["14 0"])
+
     # -- while another harness holds the seat -----------------------------------
 
     def _waiting(self, *, pin: str | None, stamp: str | None, live_loop: bool) -> list[str]:
@@ -310,7 +450,8 @@ class NextHeadPrebuildTest(unittest.TestCase):
 
     # -- the boundary build ------------------------------------------------------
 
-    def _head_build(self, pin: str, stamp: bool, adopt: bool, cargo_ok: bool = True) -> list[str]:
+    def _head_build(self, pin: str, stamp: bool, adopt: bool, cargo_ok: bool = True,
+                    resume: bool = False) -> list[str]:
         block = _between("  # >>> head build\n", "  # <<< head build\n")
         script = "\n".join([
             "set -u",
@@ -320,6 +461,7 @@ class NextHeadPrebuildTest(unittest.TestCase):
             "sleep() { print \"sleep $1\" }",
             f"build_stamp_matches() {{ {'return 0' if stamp else 'return 1'} }}",
             f"adopt_prebuilt() {{ print adopt; {'return 0' if adopt else 'return 1'} }}",
+            f"finish_interrupted_prebuild() {{ {'print resume; return 0' if resume else 'return 1'} }}",
             "write_build_stamp() { print stamp-written; return 0 }",
             "prebuild_stop() { print prebuild-stopped }",
             f"cargo() {{ print -u3 cargo; {'return 0' if cargo_ok else 'return 1'} }}",
@@ -337,6 +479,12 @@ class NextHeadPrebuildTest(unittest.TestCase):
 
     def test_an_adopted_prebuild_skips_the_boundary_build(self) -> None:
         out = self._head_build("head", stamp=False, adopt=True)
+        self.assertNotIn("cargo", out)
+        self.assertEqual(out[-1], "args --no-build")
+
+    def test_finishing_the_prebuild_skips_cargo_in_the_fresh_tree(self) -> None:
+        out = self._head_build("head", stamp=False, adopt=False, resume=True)
+        self.assertEqual(out[:2], ["adopt", "resume"])
         self.assertNotIn("cargo", out)
         self.assertEqual(out[-1], "args --no-build")
 
@@ -363,8 +511,8 @@ class NextHeadPrebuildTest(unittest.TestCase):
         self.assertLess(source.index('prebuild_start "$HEAD_REVISION"'), climb)
         self.assertIn('"${CLIMB_BUILD_ARGS[@]}"', source[climb:climb + 2000])
         self.assertIn("prebuild_stop", source[source.index("trap "):source.index("trap ") + 200])
-        self.assertEqual(source.count("cargo build --release --bin civvis_orders --bin civvis"), 2,
-                         "the boundary build and the prebuild run the same command")
+        self.assertEqual(source.count("cargo build --release --bin civvis_orders --bin civvis"), 3,
+                         "prebuild, same-tree retry and fallback run the same command")
 
 
 if __name__ == "__main__":

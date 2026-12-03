@@ -12806,6 +12806,12 @@ mod industrial_zone_claims_the_factory;
 /// `advanced/industrial_zone_claims_the_producer_queue.rs`.
 mod industrial_zone_claims_the_producer_queue;
 mod native_duel_first_campus;
+/// Mongolia starts one affordable short Keshig before routine development.
+mod native_duel_first_keshig;
+
+/// The first working Horse pasture for a native Mongolia duel.
+mod duel_keshig_pasture;
+
 /// `nearly-built-keeps-its-queue`: see `advanced/nearly_built_keeps_its_queue.rs`.
 mod nearly_built_keeps_its_queue;
 /// `science-seat-campus-before-the-settler`: see
@@ -16011,6 +16017,7 @@ impl AdvancedAi {
         culture_pressure: Option<i32>,
     ) -> VictoryFocus {
         let player = &g.players[pid];
+        let enabled = &g.victory_conditions;
         let starting_majors: Vec<usize> = g
             .players
             .iter()
@@ -16023,36 +16030,46 @@ impl AdvancedAi {
             .filter(|candidate| g.players[*candidate].alive)
             .collect();
 
-        let science = self
-            .science_race_pressure(g, pid)
-            // `science_chain_alarm`: the prerequisite chain a rival has already
-            // climbed, which the launch ladder above scores as nothing. The
-            // unearned 25 base of `rocketry_readiness` is dropped so a rival
-            // racing nothing still reads nothing.
-            .max(if self.science_chain_alarm {
-                (self.rocketry_readiness(g, pid) - 25).max(0)
-            } else {
-                0
-            });
+        // Disabled clocks never reach the maximum below. Do not look up
+        // tourists, converted cities, Space Race work or Congress Favor for
+        // clocks the native lobby has removed from this game.
+        let science = if enabled.science {
+            self.science_race_pressure(g, pid)
+                // `science_chain_alarm`: the prerequisite chain a rival has already
+                // climbed, which the launch ladder above scores as nothing. The
+                // unearned 25 base of `rocketry_readiness` is dropped so a rival
+                // racing nothing still reads nothing.
+                .max(if self.science_chain_alarm {
+                    (self.rocketry_readiness(g, pid) - 25).max(0)
+                } else {
+                    0
+                })
+        } else {
+            0
+        };
 
-        let culture = culture_pressure.unwrap_or_else(|| {
-            let culture_target = living_majors
-                .iter()
-                .filter(|other| **other != pid)
-                .map(|other| g.domestic_tourists(*other))
-                .max()
-                .unwrap_or(1)
-                .max(1);
-            // See `engine_culture_pressure`.
-            self.engine_culture_pressure(
-                g,
-                pid,
-                (100 * g.foreign_tourists(pid) / culture_target).clamp(0, 100) as i32,
-            )
-        });
+        let culture = if enabled.culture {
+            culture_pressure.unwrap_or_else(|| {
+                let culture_target = living_majors
+                    .iter()
+                    .filter(|other| **other != pid)
+                    .map(|other| g.domestic_tourists(*other))
+                    .max()
+                    .unwrap_or(1)
+                    .max(1);
+                // See `engine_culture_pressure`.
+                self.engine_culture_pressure(
+                    g,
+                    pid,
+                    (100 * g.foreign_tourists(pid) / culture_target).clamp(0, 100) as i32,
+                )
+            })
+        } else {
+            0
+        };
 
-        let (converted, living_religious_rivals) = self.religious_conversion_tally(g, pid);
-        let religion = if player.religion.is_some() {
+        let religion = if enabled.religious && player.religion.is_some() {
+            let (converted, living_religious_rivals) = self.religious_conversion_tally(g, pid);
             // `conversion_majority_alarm` reads the same condition without the
             // five-step staircase, and can only raise the number.
             ((100 * converted / living_religious_rivals.max(1)) as i32)
@@ -16063,7 +16080,7 @@ impl AdvancedAi {
         // `rival_suzerainty_alarm`: the Favor engine behind the points, which
         // `lane_progress_table` already reads when the empire is our own. The
         // weight is that function's, copied rather than chosen.
-        let suzerainties = if self.rival_suzerainty_alarm {
+        let suzerainties = if enabled.diplomatic && self.rival_suzerainty_alarm {
             g.players
                 .iter()
                 .filter(|minor| minor.alive && minor.is_minor && !minor.is_barbarian)
@@ -16201,6 +16218,9 @@ impl AdvancedAi {
     /// civilization count. Domestic and foreign tourist totals are public
     /// table state, so calculate each once and reuse them across the pass.
     fn rival_culture_pressures(&self, g: &Game) -> BTreeMap<usize, i32> {
+        if !g.victory_conditions.culture {
+            return BTreeMap::new();
+        }
         let living_majors: Vec<usize> = g
             .players
             .iter()
@@ -19392,8 +19412,12 @@ impl AdvancedAi {
         // False, and nothing touched, with the gene off. See
         // `advanced/gun_resource_tile.rs`.
         let bought_gun_tile = self.gun_resource_tile_purchase(g, pid, plan, reserve);
-        let mut purchased =
-            bought_out_an_outpost || bought_a_first_asset || bought_aluminum || bought_gun_tile;
+        let bought_horse_pasture = self.native_duel_keshig_pasture_purchase(g, pid, plan, reserve);
+        let mut purchased = bought_out_an_outpost
+            || bought_a_first_asset
+            || bought_aluminum
+            || bought_gun_tile
+            || bought_horse_pasture;
         let mut purchased_units = 0;
         for _ in 0..purchase_limit {
             let bank = g.players[pid].gold;
@@ -23103,7 +23127,7 @@ impl AdvancedAi {
     /// return the item it would start.  The caller carries that item as a
     /// deferred hint; no authoritative game or controller state is mutated.
     pub fn preview_live_production(&self, g: &Game, pid: usize, city: u32) -> Option<Item> {
-        self.preview_production_on_seat(g, pid, city, g.current)
+        self.preview_production_on_seat(g, pid, city, g.current, None)
     }
 
     /// The native host can still need a queue after its planning board has
@@ -23115,7 +23139,19 @@ impl AdvancedAi {
         pid: usize,
         city: u32,
     ) -> Option<Item> {
-        self.preview_production_on_seat(g, pid, city, pid)
+        self.preview_production_on_seat(g, pid, city, pid, None)
+    }
+
+    /// Exclude an authoritative, non-repeatable finishing head from this
+    /// private forecast. The key uses the live production menu's vocabulary.
+    pub fn preview_live_production_after_end_turn_avoiding(
+        &self,
+        g: &Game,
+        pid: usize,
+        city: u32,
+        finishing_key: &str,
+    ) -> Option<Item> {
+        self.preview_production_on_seat(g, pid, city, pid, Some(finishing_key))
     }
 
     fn preview_production_on_seat(
@@ -23124,12 +23160,19 @@ impl AdvancedAi {
         pid: usize,
         city: u32,
         current: usize,
+        finishing_key: Option<&str>,
     ) -> Option<Item> {
         let plan = self.plan.clone()?;
         g.cities.get(&city)?;
         let mut preview = self.clone();
         let mut board = g.clone();
         board.current = current;
+        if let Some(key) = finishing_key {
+            std::sync::Arc::make_mut(&mut board.blocked_production)
+                .entry(city)
+                .or_default()
+                .insert(key.to_owned());
+        }
         // The danger veto saw the unmodified preview board in the old path.
         // Snapshot it before clearing the queue or reserving new district sites.
         let in_reach_of_war = self.hint_city_in_reach_of_war(&board, pid, city);
@@ -28417,6 +28460,8 @@ impl AdvancedAi {
         // writer runs. Empty while the gene is off.
         let near_done_heads = self.near_done_heads(g, pid);
         let first_campus_queues = self.native_duel_first_campus_queues(g, pid, &plan);
+        let banked_library = self.native_banked_capital_library(g, pid, &plan);
+        let first_keshig_queues = self.native_duel_first_keshig_queues(g, pid, &plan);
         // `religion-seat-guards-the-race`: Prayers heads before any writer.
         let race_guard_heads = self.race_guard_heads(g, pid);
 
@@ -28837,6 +28882,7 @@ impl AdvancedAi {
         // and before the pad holds and the defence handoffs below. Exact
         // no-op while the gene is off. See `advanced/near_done_work_finishes.rs`.
         self.claim_near_done_work_finishes(g, pid, &plan, &near_done_heads);
+        self.claim_native_banked_capital_library(g, pid, banked_library);
         // `score-seat-raises-wonders`: a standing race a later writer displaced
         // with routine work goes back to the head, before the defence handoffs
         // below, which keep the last word. Starts nothing. Exact no-op while
@@ -28987,6 +29033,10 @@ impl AdvancedAi {
         // `districts-price-the-improvement`: a fresh District on a Farm,
         // Mine or bonus resource moves to a clean site before the turn ends.
         self.resite_bulldozing_districts(g, pid);
+        // All cities share the Horse stockpile. Let a threatened city's
+        // confirmed defender and the live upgrades commit theirs before
+        // diverting a quiet city's routine development to the first Keshig.
+        self.claim_native_duel_first_keshig(g, pid, &plan, &first_keshig_queues);
         // `fresh-war-holds-the-home`: the majors at peace with us once our
         // own declarations are made. Exact no-op with the gene off.
         self.note_fresh_war_peace(g, pid);

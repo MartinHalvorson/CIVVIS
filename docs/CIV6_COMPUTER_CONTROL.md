@@ -1245,19 +1245,58 @@ copies of one `CivvisHarness` block (agent, screen closer, HUD, the person's cov
 - The person's cover (`CivvisHotseatCover.lua`, #5943) carries the same block: while live it covers CIVVIS's seats' turns and presses the person's own Start Turn exactly as for the operator; it never covers a seat that is neither the person's nor CIVVIS's.
 
 The person-facing install also sets no Create Game default: `install.py` drops
-the modinfo's `FrontEndActions` (the `UpdateDatabase` of
-`CivvisControlConfig.xml`), leaving the InGameActions-only shape shipped DLC
-already have (`DLC/ScoutCat/ScoutCat.modinfo`). The agent imposes no turn
+the modinfo's `UpdateDatabase` of `CivvisControlConfig.xml`, leaving (without
+the front lobby below) the InGameActions-only shape shipped DLC already have
+(`DLC/ScoutCat/ScoutCat.modinfo`). The agent imposes no turn
 limit (`MaxTurns` nil) and does not confirm a person's Exit
 (`UserRequestClose`). The mod is removed only when Civ VI is not running; under
 a running game it stays, inert, and the harness says how to remove it later.
+
+**The front lobby (`--front-lobby`, off by default; the CIVVIS window passes
+it).** With it the modinfo keeps a `FrontEndActions` block holding one
+`ImportFiles` (LoadOrder 9999) of `MainMenu.lua`: this install's own shipped
+script, byte for byte, with `mod/CivvisFrontLobby.lua` appended
+(`install.front_menu`; no copy of the game's code is in the repository or the
+bundle). `ImportFiles` is the one FrontEnd action besides the database updates
+that loads on this build; it replaces a shipped UI file by name, as Workshop
+mods do. The appended lines do two things, once: at the first show of the main
+menu they call the shipped `OnHotSeat()`, so the game opens on the Hot Seat
+setup page; and when the staging room is raised they turn the rows the game
+filled with its own AI among seats 1-5 into Human rows named CIVVIS (the
+shipped `OnSlotType` calls: `SetSlotStatus`, `SetMajorCiv`,
+`Network.BroadcastPlayerInfo`). The person still chooses every setting and
+presses Start Game, and may switch a row back. It writes what it did to
+`Automation.log` (`CIVVIS_FRONT_LOBBY ...`, each line followed by a second
+record that releases it: this build writes no `Lua.log`, and the game holds its
+latest Automation record until the next), which the window reads to show only
+the steps that are left. The first line names its install (`armed=`), so the
+last session's lines still in that file are not taken for this launch's. It is left out, and the by-hand steps shown, when the menu
+script is missing or is not the one the lines were written against.
+`mod/front_lobby_test.lua` holds each of these, and that nothing in it raises
+(an error at load would take the main menu with it).
+
+`--front-seats 1,2,4` (the window's "Choose each seat" passes it when a row is
+given to Civ VI's own AI) limits the rows it turns Human to those seats; the
+rest stay the game's AI. With `--agents`, each row it seats is named for its
+agent (`CIVVIS HolyRoller`, numbered when two rows share one, at most 32
+characters; `install.front_names`). Every seat keeps its context and worker:
+the first whole round finds the rows left to Civ VI's AI, stops their workers
+and says so, without the setup warning a row the person set to Computer by
+hand gets.
+
+It cannot ask the harness whether it is alive (the front end has no orders
+database), so it is bounded by time instead: the install stamps `FrontLobbyAt`,
+and at a first show more than `FRONT_LOBBY_WINDOW_S` (20 minutes) later, or
+with no `os.time`, the menu is the shipped menu and no row is touched. So a mod
+left behind by a crash can open the Hot Seat page unasked only within twenty
+minutes of the Play that installed it.
 
 | A hotseat install left in place, then | Before (`civ6_hotseat.py` install) | `--manual-lobby` install |
 |---|---|---|
 | (a) a single-player game | popup closers armed, standing down only because seat 0 is in `HotseatHumanSeats`, each writing `autoclose_armed` and a heartbeat a minute; `UI` wrapped; each seat context writing `loaded`; the HUD's seat watch armed | the shipped screens and HUD: no listener, no wrapper (`UI`, `UIManager`), no line; the person's cover context kept hidden |
 | (b) a hotseat game, no harness | each installed CIVVIS seat's turn played (the fallback ladder after the order wait), its Start Turn pressed, its popups closed and its diplomacy answered; lines written; with #5943's cover, the screen covered from the end of the person's turn and their own Start Turn pressed | every seat is a person's: nothing closed, pressed, answered, ordered or written; no cover, no key taken, no camera or selection change, the hand-over's own text shown and the popup queue as shipped |
 | (b′) a hotseat game whose harness stops or dies under the cover | — | the cover comes down within the freshness window (3 s after a stop deletes the beat, at most 23 s after a crash lets it go stale) and every seat is a person's again |
-| (c) the front end | Create Game defaults rewritten: difficulty, speed, map, size, a custom turn limit | untouched |
+| (c) the front end | Create Game defaults rewritten: difficulty, speed, map, size, a custom turn limit | untouched; with `--front-lobby`, untouched from 20 minutes after the install (before that the game opens on the Hot Seat setup page and AI rows 1-5 of a hot seat staging room become Human) |
 
 What could not be made stock, and why:
 

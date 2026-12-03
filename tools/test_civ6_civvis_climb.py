@@ -4147,6 +4147,28 @@ class OperatorSeatTests(unittest.TestCase):
         args, _, _ = self._seat(leaders)
         self.assertFalse(hasattr(args, "deity_leaders"))
 
+    def test_block_leaders_keep_the_profile_and_accept_a_deity_override(self) -> None:
+        shared = "CIVVIS_SEAT_BLOCK_LEADERS=LEADER_ALEXANDER, LEADER_AMBIORIX\n"
+        base = ("CIVVIS_SEAT_DIFFICULTY_SCHEDULE=blocks\n"
+                "CIVVIS_SEAT_DIFFICULTY_MIX=DIFFICULTY_PRINCE:1,DIFFICULTY_DEITY:4\n"
+                "CIVVIS_SEAT_DEITY_LEADERS=LEADER_SHAKA,LEADER_TOMYRIS\n")
+        args, applied, _ = self._seat(base + shared)
+        self.assertEqual(applied["block_leaders"], ("LEADER_ALEXANDER", "LEADER_AMBIORIX"))
+        self.assertEqual(applied["deity_leaders"], ("LEADER_SHAKA", "LEADER_TOMYRIS"))
+        self.assertEqual(args.leader, self._args().leader)
+        args.load_save, args.max_turns, args.speed = None, 250, "GAMESPEED_ONLINE"
+        with tempfile.TemporaryDirectory() as temporary:
+            schedule = climb.difficulty_blocks_for(args, Path(temporary), "civvis-t9-", [])
+            self.assertEqual(schedule.seat["leader"], self._args().leader)
+            self.assertEqual(schedule.block_leaders, args.block_leaders)
+            self.assertEqual(schedule.deity_leaders, args.deity_leaders)
+        args, applied, warns = self._seat(base + "CIVVIS_SEAT_BLOCK_LEADERS=LEADER_ALEXANDER,random\n")
+        self.assertNotIn("block_leaders", applied)
+        self.assertIn("deity_leaders", applied)
+        self.assertTrue(any("CIVVIS_SEAT_BLOCK_LEADERS" in warning for warning in warns))
+        args, _, _ = self._seat(shared)
+        self.assertFalse(hasattr(args, "block_leaders"))
+
     def test_malformed_deity_rosters_leave_the_active_block_intact(self) -> None:
         for roster in ("LEADER_SHAKA, LEADER_SHAKA", "LEADER_NOT_A_REAL_PLAYER",
                        "LEADER_SHAKA,", "random"):

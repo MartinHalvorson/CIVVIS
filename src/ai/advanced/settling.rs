@@ -841,6 +841,14 @@ impl AdvancedAi {
             return BasicAi::first_reachable_settle_site(g, uid, &candidates);
         }
         let visible = self.battlefront_visibility(g, pid);
+        // Do not name a site that the native march would immediately drop
+        // on the same threat picture. Risk in the score alone can still let
+        // a rich but exposed site win, particularly beyond this turn's walk.
+        if self.settler_routing_recovery_on() && !self.commitment_patience {
+            candidates.retain(|(position, _)| {
+                !self.settler_destination_over_risk_limit(g, pid, uid, *position, &visible)
+            });
+        }
         // The one-turn routed branch: the candidate value already carries
         // the gene's walk price, so it is not charged again here.
         //
@@ -1179,6 +1187,17 @@ impl AdvancedAi {
             (Some(local), _) => Some(local),
             (None, global) => global,
         }
+    }
+
+    fn settler_destination_over_risk_limit(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        target: Pos,
+        visible: &TileBits,
+    ) -> bool {
+        self.settlement_tile_risk(g, pid, Some(uid), target, visible) > SETTLER_STEP_RISK_LIMIT
     }
 
     /// The cached site can remain legal and well-scored while a visible enemy
@@ -2411,7 +2430,6 @@ impl AdvancedAi {
                     self.note_settler_progress_turn(g, uid);
                     self.settler_blocked_turns.remove(&uid);
                 } else if self.settler_commit {
-                    *self.settler_blocked_turns.entry(uid).or_insert(0) += 1;
                     if self.count_settler_stall(g, uid) >= SETTLER_STALL_LIMIT {
                         if self.founds_where_it_stands(g, pid, uid, current) {
                             return true;
@@ -2528,8 +2546,7 @@ impl AdvancedAi {
             }
             if self.settlement_safety
                 && !self.commitment_patience
-                && self.settlement_tile_risk(g, pid, Some(uid), target, &visible)
-                    > SETTLER_STEP_RISK_LIMIT
+                && self.settler_destination_over_risk_limit(g, pid, uid, target, &visible)
             {
                 return Some("step risk above the limit");
             }
@@ -3058,20 +3075,17 @@ impl AdvancedAi {
             if Self::settler_delay_is_resolved(retargeted, closer) {
                 self.settler_blocked_turns.remove(&uid);
             }
-        } else {
-            *self.settler_blocked_turns.entry(uid).or_insert(0) += 1;
-            if self.count_settler_stall(g, uid) >= SETTLER_STALL_LIMIT {
-                let here = g.units[&uid].pos;
-                if self.founds_where_it_stands(g, pid, uid, here) {
-                    return true;
-                }
-                self.journal_settler_stall_drop(g, uid, target);
-                self.settler_avoid
-                    .insert(uid, (target, g.turn + g.standard_duration(8)));
-                self.settler_targets.remove(&uid);
-                self.settler_stalls.remove(&uid);
-                self.settler_closest.remove(&uid);
+        } else if self.count_settler_stall(g, uid) >= SETTLER_STALL_LIMIT {
+            let here = g.units[&uid].pos;
+            if self.founds_where_it_stands(g, pid, uid, here) {
+                return true;
             }
+            self.journal_settler_stall_drop(g, uid, target);
+            self.settler_avoid
+                .insert(uid, (target, g.turn + g.standard_duration(8)));
+            self.settler_targets.remove(&uid);
+            self.settler_stalls.remove(&uid);
+            self.settler_closest.remove(&uid);
         }
         moved
     }
@@ -3374,21 +3388,20 @@ impl AdvancedAi {
                 self.settler_blocked_turns.remove(&settler);
                 think!(self.journal(), Expansion, Detail, "Escort opening the route";
                        "the Settler formation advances toward {target:?}"; target);
-            } else if self.linked_settler_progress || !moved {
-                *self.settler_blocked_turns.entry(settler).or_insert(0) += 1;
-                if self.count_settler_stall(g, settler) >= SETTLER_STALL_LIMIT {
-                    self.settler_avoid
-                        .insert(settler, (target, g.turn + g.standard_duration(8)));
-                    self.settler_targets.remove(&settler);
-                    self.settler_stalls.remove(&settler);
-                    self.settler_closest.remove(&settler);
-                    think!(self.journal(), Expansion, Decision,
-                           "Escort abandoning a route without progress";
-                           "the formation failed to get closer to {target:?}; the site will be \
-                            reconsidered after a cooldown"; target);
-                    let unlinked = g.apply(pid, &Action::UnlinkUnits { unit: uid }).is_ok();
-                    return Some(moved || unlinked || self.base.fortify_or_stop(g, pid, uid));
-                }
+            } else if (self.linked_settler_progress || !moved)
+                && self.count_settler_stall(g, settler) >= SETTLER_STALL_LIMIT
+            {
+                self.settler_avoid
+                    .insert(settler, (target, g.turn + g.standard_duration(8)));
+                self.settler_targets.remove(&settler);
+                self.settler_stalls.remove(&settler);
+                self.settler_closest.remove(&settler);
+                think!(self.journal(), Expansion, Decision,
+                       "Escort abandoning a route without progress";
+                       "the formation failed to get closer to {target:?}; the site will be \
+                        reconsidered after a cooldown"; target);
+                let unlinked = g.apply(pid, &Action::UnlinkUnits { unit: uid }).is_ok();
+                return Some(moved || unlinked || self.base.fortify_or_stop(g, pid, uid));
             }
             return Some(moved || self.base.fortify_or_stop(g, pid, uid));
         }

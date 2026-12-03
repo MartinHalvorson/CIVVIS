@@ -74,15 +74,18 @@ class DifficultyBlocks:
     """An atomic host-local cursor bound to the tournament and requested seat."""
 
     def __init__(self, runs: Path, prefix: str, weights: tuple[tuple[str, int], ...],
-                 seat: dict, rng=None, *, deity_leaders: tuple[str, ...] = ()):
+                 seat: dict, rng=None, *, deity_leaders: tuple[str, ...] = (),
+                 block_leaders: tuple[str, ...] = ()):
         self.runs = runs
         self.prefix = prefix
         self.seat = seat
         self.rng = random.SystemRandom() if rng is None else rng
         self.slots = [name for name, weight in weights for _ in range(weight)]
         self.deity_leaders = deity_leaders
-        # A leader experiment decorates Deity reservations. It never starts
-        # another cursor or invalidates the completed part of a block.
+        self.block_leaders = block_leaders
+        self.leader_offsets = {level: index for index, level in enumerate(sorted(set(self.slots)))}
+        # Leader rosters decorate a reservation. Changing either roster does
+        # not start another cursor or invalidate the completed part of a block.
         config = json.dumps([prefix, weights, seat], sort_keys=True).encode()
         key = hashlib.sha256(config).hexdigest()[:24]
         self.directory = runs / ".difficulty-blocks"
@@ -129,9 +132,8 @@ class DifficultyBlocks:
             not isinstance(leader, str)
             or not re.fullmatch(r"LEADER_[A-Z0-9_]+", leader)
             or state.get("pending") is None
-            or state["order"][state["cursor"]] != DEITY
         ):
-            raise ValueError(f"invalid Deity leader reservation at {self.path}")
+            raise ValueError(f"invalid block leader reservation at {self.path}")
 
     def _save(self) -> None:
         temporary = None
@@ -191,10 +193,16 @@ class DifficultyBlocks:
         cursor = self.state["cursor"]
         difficulty = self.state["order"][cursor]
         leader = self.state.get("pending_leader")
-        if leader is None and difficulty == DEITY and self.deity_leaders:
-            index = ((self.state["block"] - 1) * self.slots.count(DEITY)
-                     + self.state["order"][:cursor].count(DEITY))
-            leader = self.deity_leaders[index % len(self.deity_leaders)]
+        deity_override = difficulty == DEITY and bool(self.deity_leaders)
+        roster = self.deity_leaders if deity_override else self.block_leaders
+        if leader is None and roster:
+            # Advance each difficulty only on its own verified results.
+            # Stagger the shared roster's start so rare difficulties do not
+            # all spend a whole block with the same leader.
+            offset = 0 if deity_override else self.leader_offsets[difficulty]
+            index = ((self.state["block"] - 1) * self.slots.count(difficulty)
+                     + self.state["order"][:cursor].count(difficulty) + offset)
+            leader = roster[index % len(roster)]
             self.state["pending_leader"] = leader
         self.state["pending"] = tag
         self._save()

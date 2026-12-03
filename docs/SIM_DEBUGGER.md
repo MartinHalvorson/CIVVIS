@@ -244,6 +244,24 @@ every other setting as it stands. Game Setup then shows what the game was
 started with. They are off while a game is being started and in the Civilization VI
 mode, whose maps are that game's.
 
+Operator, 2026-12-02: "2 pangaea duel (planet). All land. interesting lanes.
+2 player doesnt go much into water", "also a 4P equally spaced planet map. all
+reflective sides. everyone plays the same map. see who plays it best. Fairer
+ELO".
+
+There are three buttons now, one to a row with the name and New Game on one
+line (half the panel cut the new names short): **2P Pangaea Duel New Game**,
+**4P Mirror Planet New Game** and **6P Continents New Game**. The first two start a mirror world
+(`duel_pangaea`, `mirror_planet`; `src/mapgen/mirror_world.rs`): one sector of a
+globe is rolled and reflected onto the rest, so every seat opens on the same
+ground, and the mirrors between the seats are drawn as borders of mountain or
+sea with a few passes through them. A new seed is a new board; on any one
+board the seats differ in nothing but who plays them. A mirror world is always
+a globe, so those two buttons set World shape to Planet as well
+(`data-preset-shape`), and the engine makes it one whatever shape it is asked
+with. The 2P Pangaea button this replaces started the stock Pangaea, which is
+still on the Map menu.
+
 ## Two views
 
 A game under the debugger is shown one of two ways, and the bar's **Single
@@ -1011,6 +1029,42 @@ start level every time, at the split and at every rematch, and differ only in
 what the seat does and in what follows from it. A half that is kept (the
 other was dropped) is the game itself again, and keeps its agents from then
 on.
+
+### One gene flipped
+
+Operator, 2026-12-02: "Add gene editing to the AI debugger menu from point
+in time in a given strategy we can flip a single gene to be on or off and
+play the strategy out see what about the game changes".
+
+Under the Civ AIs, Branch's question offers **the timeline's own Civ AI with
+one gene flipped**. Pressed, the question lists every gene in the pool
+(`GENES`, over a thousand) with whether it is on or off in that Civ AI, the
+ranking's best first, sixty at a time: a field finds genes by a word of the
+tag or of the gene's own sentence, and All, On and Off narrow the list. The
+engine says which genes are on (`POST /debug {op: "genes", of: <name>}`,
+answered from `strategies::genes_on`, which reads each chassis as the
+registry and the ledger describe it, and which a test holds to the planner's
+own flags). A gene picked makes the branch at once: B is played by the same
+Civ AI with that gene switched the other way, named `jack!tag` for a gene
+switched off and `jack+tag` for one switched on (`strategies::build_named`),
+and shown as `JackOfAllTrades −tag` or `+tag`.
+
+Both halves sit fresh agents down on the turn of the split, and the engine
+is deterministic, so two halves played by one Civ AI play one game, print
+for print. With one gene flipped, whatever the two do differently, the gene
+did. For that to hold, A must start the same way: a turn A kept past the
+open one was played by agents that remembered the game, while B's have just
+sat down. So a branch with a gene flipped tells A to let go of the turns it
+held past the open turn as well (`branch`), and A plays them again; the
+question says so before anything is picked.
+
+Head to head then says which gene B has switched, and where the two games
+part: the last turn from the split on that both halves hold one world on
+(each half's `debug.worlds`), so the play of that turn is where the gene
+first changed a move. Its button puts both halves on that turn, to watch it
+played. Until then it says the two are one game so far, or asks for them to
+be played on. The numbers and the chart above it say what the gene did to
+the game after that.
 
 ### Identical halves are played once
 
@@ -2605,6 +2659,54 @@ turn and Food Surplus) and the techs, civics and tourism earned, beside what
 it carried for Autosearch. It runs where copies of the engine can be made:
 on civvis.ai, in the browser. The desktop program has none, and the board
 says so.
+
+## CIVVIS: Three Fronts
+
+Operator 2026-12-02: "civ mode where we watch one civ in 4p tetrahedron or
+whatever. game commentary on the 3 separate battles, and any news between the
+others of a battle", and "3 v 1 and 2 v 2 and 1 v 1 v 1 v 1 are al lvery
+common".
+
+`/three-fronts` (the last section of `web/assets/app_debugger.js`) is a
+watched game of four civilizations (`payload.spectate`), followed from one of
+them, the watched seat, with a war correspondent's panel beside the map.
+
+| Part | What it is |
+| --- | --- |
+| Watching | The four civilizations in their colours; a click follows another one (`spectatePlayer`, the same view the Watch page's seat picker sets). |
+| The shape | Who is fighting whom, read from the wars between the four: `3 v 1`, `2 v 2`, `2 v 1 v 1`, `1 v 1 v 1 v 1`, `1 v 1` with the two who stay out of it, or no wars. The sides are the fewest that keep every war between sides, allies kept together where that is one of the fewest; the panel says the turn it came to that shape and what it was before. |
+| A card a rival | One for each of the watched civilization's three rivals: at war and for how long, or the bond or mood between them, not met, or wiped out; what each side has lost in this war (or the last one), the two armies' strength side by side, and the last dispatches from that front. |
+| The wire | The three pairs of the others, what stands between each pair, the city-state wars still on, and the last dispatches from every war the watched civilization is not in. |
+
+A dispatch is told when the turn's state differs from the last turn's: a war
+declared or joined (drawn into an ally's war), a city taken (a capital said
+so), a battle with what each side lost and where (at the walls of a city, near
+one, in open country), a front gone quiet, peace with the tally, a war over
+because a side is no more, first contact, a bond made or run out, a mood
+turned, an army grown by half, a civilization wiped out, and the shape
+changing. A dispatch with a place has a button that centres the map on it.
+The first frame of a world is the world as found and tells nothing; a seat
+switched to tells nothing it could not see before.
+
+Losses are told front by front. A conflict (`wars[]`, `parties`) folds every
+front of a pact together, so `obs::wars_json` gives each conflict its
+`fronts`: each bilateral war under it, its own losses by side (units, unit
+kinds, cities and which), the turn of its last action, and where that was if
+the viewer has seen the tile (`src/game/district_mechanics.rs`,
+`a_conflicts_fronts_keep_each_pairs_own_losses`). An engine without `fronts`
+is read from `parties`, counting a side's losses against the other side only
+where that side is one major civilization.
+
+The world is four civilizations on a Pangaea globe, every seat played by
+Siege the Day, and only Domination and Score open (`MODE_WORLDS` in
+`beta/shim.js`): the house AIs with every victory open went 250 turns
+without a war between the four in the runs this page was made with, and
+with this world there were three wars in 270 turns, one of them a
+conquest. Tetrahedron (#6293) is the world asked for, when it is on main.
+
+`beta/debugger_test.py` (`check_three_fronts`) plays it frames made by hand
+in a browser: the shapes, a declaration, a 3 v 1 with a city taken, a war
+between two others on the wire and not on a card, and peace with its tally.
 
 ## `POST /autosearch`
 

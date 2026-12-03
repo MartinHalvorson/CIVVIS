@@ -86,6 +86,105 @@ fn flat_watched_capital() -> (Game, u32) {
     (game, capital)
 }
 
+fn native_wartime_wall_window() -> (Game, AdvancedAi, u32, Item) {
+    let (mut game, capital) = flat_watched_capital();
+    game.difficulty = "deity".into();
+    game.game_speed = crate::setup::GameSpeed::Online;
+    game.map_script = crate::setup::MapScript::Pangaea;
+    game.victory_conditions = crate::game::VictoryConditions::parse("domination,score").unwrap();
+    game.at_war.insert((0, 1));
+    game.turn = 163;
+    power(&mut game, 0, 81.0);
+    power(&mut game, 1, 2228.0);
+    game.players[0].techs.insert(crate::name!("castles"));
+    let city = game.cities.get_mut(&capital).unwrap();
+    city.buildings.push(crate::name!("walls"));
+    city.wall_hp = 100;
+    Arc::make_mut(&mut game.observed_city_max_wall_hp).insert(capital, 100);
+    let castle = Item::Building {
+        building: crate::name!("medieval_walls"),
+    };
+    Arc::make_mut(&mut game.host_buildable)
+        .entry(capital)
+        .or_default()
+        .insert(
+            Game::production_block_key(&castle),
+            crate::game::HostMenuEntry {
+                cost: Some(110.0),
+                turns: Some(4.0),
+            },
+        );
+    let close = ground(&game, capital, 5);
+    let visible = game.spawn_unit("modern_armor", 1, close);
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.enable_capital_walls_before_the_surprise();
+    ai.remember_capital_watch_sightings(&game, 0);
+    // The modern armor ducked out of sight on the turn the capital went idle.
+    game.remove_unit(visible);
+    game.turn += 1;
+    (game, ai, capital, castle)
+}
+
+#[test]
+fn an_intact_native_capital_raises_its_quoted_next_tier_after_recent_war_contact() {
+    let (mut game, ai, capital, castle) = native_wartime_wall_window();
+    assert!(ai.capital_door_threat(&game, 0, capital).is_none());
+    assert_eq!(
+        ai.capital_walls_threat(&game, 0).map(|(rival, _)| rival),
+        Some(1)
+    );
+    assert_eq!(
+        ai.native_capital_next_wall(&game, 0, capital),
+        Some(castle.clone())
+    );
+    ai.claim_capital_walls_before_the_surprise(&mut game, 0);
+    assert_eq!(game.cities[&capital].queue, [castle.clone()]);
+    assert!(ai.capital_walls_hold(&game, 0, capital, &castle));
+}
+
+#[test]
+fn missing_war_contact_real_offer_or_remaining_window_cannot_leapfrog_work() {
+    for case in [
+        "peace",
+        "cold",
+        "no offer",
+        "damage",
+        "different format",
+        "late",
+        "wrong profile",
+    ] {
+        let (mut game, mut ai, capital, _) = native_wartime_wall_window();
+        match case {
+            "peace" => game.at_war.clear(),
+            "cold" => ai.capital_watch_sightings.clear(),
+            "no offer" => Arc::make_mut(&mut game.host_buildable).clear(),
+            "damage" => game.cities.get_mut(&capital).unwrap().wall_hp = 51,
+            "different format" => game.victory_conditions.science = true,
+            "late" => game.turn = game.max_turns - 3,
+            "wrong profile" => game.difficulty = "immortal".into(),
+            _ => unreachable!(),
+        }
+        assert!(
+            ai.native_capital_next_wall(&game, 0, capital).is_none(),
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn a_local_defender_already_about_to_finish_retains_its_turn() {
+    let (mut game, ai, capital, _) = native_wartime_wall_window();
+    let item = Item::Unit {
+        unit: crate::name!("musketman"),
+    };
+    let paid = game.item_cost_for_city(0, capital, &item) - 0.01;
+    let city = game.cities.get_mut(&capital).unwrap();
+    city.queue = vec![item.clone()];
+    city.production = paid;
+    ai.claim_capital_walls_before_the_surprise(&mut game, 0);
+    assert_eq!(game.cities[&capital].queue, [item]);
+}
+
 // The T9 Greece seat had a bigger empire army, but the two observed
 // Cuirassiers five and six tiles from unwalled Bogotá were locally stronger.
 fn native_column_below_capital_parity() -> (Game, u32, u32) {
@@ -537,4 +636,141 @@ fn the_door_signal_buys_or_trains_a_defender() {
         !ai.capital_garrison_purchase(&mut lone, 0),
         "one soldier: no door signal"
     );
+}
+
+fn native_denounced_duel() -> (Game, u32, AdvancedAi) {
+    let (mut game, capital) = flat_watched_capital();
+    game.turn = 152;
+    game.difficulty = "deity".into();
+    game.game_speed = crate::setup::GameSpeed::Online;
+    game.map_script = crate::setup::MapScript::Pangaea;
+    game.victory_conditions.domination = true;
+    game.victory_conditions.score = true;
+    game.victory_conditions.science = false;
+    game.victory_conditions.culture = false;
+    game.victory_conditions.religious = false;
+    game.victory_conditions.diplomatic = false;
+    game.players[0].civ = "Ottomans".into();
+    game.players[0].government = Some("monarchy".into());
+    game.players[0].gold = 174.0;
+    game.players[0].faith = 276.0;
+    game.players[0].techs.insert(crate::name!("gunpowder"));
+    game.players[0]
+        .strategic_resources
+        .insert(crate::name!("niter"), 12.0);
+    // The native Faith unlock came from the Grand Master's Chapel in
+    // Ankara, not the capital and not the government.
+    let ankara_at = ground(&game, capital, 4);
+    let ankara = game.place_city(0, ankara_at, Some("Ankara".into()));
+    let plaza_at = game.cities[&ankara]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|pos| *pos != ankara_at)
+        .unwrap();
+    let plaza = crate::name!("government_plaza");
+    let city = game.cities.get_mut(&ankara).unwrap();
+    city.districts.insert(plaza, plaza_at);
+    city.buildings.push(crate::name!("grand_masters_chapel"));
+    game.map.tiles.get_mut(&plaza_at).unwrap().district = Some(plaza);
+    game.players[1]
+        .observed_diplomatic_state
+        .insert(0, "DENOUNCED".into());
+    Arc::make_mut(&mut game.observed_city_strength).insert(capital, 78.0);
+    power(&mut game, 0, 1114.0);
+    power(&mut game, 1, 3098.0);
+    Arc::make_mut(&mut game.host_purchasable).insert(
+        capital,
+        BTreeMap::from([
+            (
+                "unit:janissary".into(),
+                crate::game::HostPurchaseEntry {
+                    gold: None,
+                    faith: Some(120.0),
+                },
+            ),
+            (
+                "unit:horseman".into(),
+                crate::game::HostPurchaseEntry {
+                    gold: Some(160.0),
+                    faith: Some(80.0),
+                },
+            ),
+            (
+                "unit:crossbowman".into(),
+                crate::game::HostPurchaseEntry {
+                    gold: None,
+                    faith: Some(180.0),
+                },
+            ),
+            (
+                "unit:skirmisher".into(),
+                crate::game::HostPurchaseEntry {
+                    gold: None,
+                    faith: Some(150.0),
+                },
+            ),
+        ]),
+    );
+    let mut ai = armed();
+    ai.victory_target = Some(VictoryTarget::Domination);
+    (game, capital, ai)
+}
+
+#[test]
+fn a_denounced_duel_converts_the_capitals_native_faith_quote_into_one_defender() {
+    let (mut game, capital, ai) = native_denounced_duel();
+    let near = ground(&game, capital, 2);
+    game.spawn_unit("crossbowman", 0, near);
+    assert!(ai.capital_garrison_purchase(&mut game, 0));
+    let guard = AdvancedAi::native_capital_ready_guard(&game, 0, capital).unwrap();
+    assert_eq!(game.units[&guard].kind, "janissary");
+    assert_eq!(game.units[&guard].pos, game.cities[&capital].pos);
+    assert_eq!(game.players[0].faith, 156.0);
+    assert_eq!(game.players[0].gold, 174.0);
+    assert!(!ai.capital_garrison_purchase(&mut game, 0), "no repeat buy");
+    assert_eq!(
+        ai.capital_staging_garrison(&game, 0, guard),
+        Some(capital),
+        "the forecast guard is not sent to the rally"
+    );
+    game.at_war.extend([(1, 0), (0, 1)]);
+    assert_eq!(
+        ai.capital_staging_garrison(&game, 0, guard),
+        None,
+        "the wartime defense planner takes over"
+    );
+}
+
+#[test]
+fn the_extra_purchase_needs_the_native_offer_and_the_exact_duel_warning() {
+    let (original, capital, ai) = native_denounced_duel();
+    let variants: [fn(&mut Game, u32); 7] = [
+        |g, _| {
+            g.players[1]
+                .observed_diplomatic_state
+                .insert(0, "UNFRIENDLY".into());
+        },
+        |g, _| {
+            g.at_war.extend([(1, 0), (0, 1)]);
+        },
+        |g, _| power(g, 1, 2500.0),
+        |g, _| g.victory_conditions.religious = true,
+        |g, _| g.difficulty = "immortal".into(),
+        |g, cap| {
+            Arc::make_mut(&mut g.host_purchasable).remove(&cap);
+        },
+        |g, _| g.players[0].faith = 119.0,
+    ];
+    for (i, vary) in variants.into_iter().enumerate() {
+        let mut game = original.clone();
+        vary(&mut game, capital);
+        assert!(!ai.capital_garrison_purchase(&mut game, 0), "variant {i}");
+    }
+    let mut unwatched = original.clone();
+    assert!(!AdvancedAi::new().capital_garrison_purchase(&mut unwatched, 0));
+    let mut occupied = original;
+    let near = ground(&occupied, capital, 1);
+    occupied.spawn_unit("janissary", 0, near);
+    assert!(!ai.capital_garrison_purchase(&mut occupied, 0));
 }

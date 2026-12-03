@@ -148,6 +148,7 @@ import lane_force  # noqa: E402
 from civ6_control import gamelock, launcher, operator_presence, popup_clear, watch  # noqa: E402
 from civ6_control import install as modinstall  # noqa: E402
 from civ6_control import screen_free  # noqa: E402
+from civ6_control import workshop  # noqa: E402
 from civ6_control.orders import reset_orders_db  # noqa: E402
 
 RUN_ROOT = Path(os.environ.get("CIVVIS_HOTSEAT_RUNS", "")
@@ -286,6 +287,19 @@ COVER_SOUND = COVER_SOUNDS[0]
 #: scales the ladder has played (`civ6_play.TREE_MOD_ARMS`).
 FAST_ANIMATIONS = 3.0
 FAST_ANIMATIONS_MAX = 4.0
+#: `--watch [SECONDS]`: the CIVVIS seats' turns played one action at a time,
+#: the camera on each and every action named (CivvisWatch.lua, `CivvisPace` in
+#: CivvisControlAgent.lua). SECONDS is one action's pace; a seat with many
+#: units is sped up so its turn stays near `WATCH_BUDGET` seconds, never under
+#: `WATCH_MIN_PACE` an action.
+WATCH_PACE = 1.5
+WATCH_PACE_RANGE = (0.5, 6.0)
+WATCH_BUDGET = 75.0
+WATCH_MIN_PACE = 0.35
+#: The seat watch ends a CIVVIS turn that stands this long (`SeatLongTurnSeconds`,
+#: 180 everywhere else); a watched turn is long on purpose, up to the budget
+#: plus what the frame shows first.
+WATCH_LONG_TURN = 600
 #: A CIVVIS seat's order queue is given up after this many controller ticks
 #: of one frame (`OrderQueueMaxTicks`: its remaining follow-ups refused as
 #: `queue_stalled`, and the turn ends as it always does). The ladder's floor is
@@ -317,7 +331,10 @@ HOTSEAT_ORDER_QUEUE_MAX_TICKS = 45
 HOTSEAT_ANSWER_POLLS = {"CombatFramePolls": 40, "OrdersWaitPolls": 40, "OrdersFallbackPolls": 80}
 #: `--agents strongest`: the roster agent the ELO Rankings page rates highest.
 STRONGEST = "strongest"
-PUBLISHED_ELO = HERE.parent / "data" / "strategy_elo.json"
+#: In the bundle (`tools/package_hotseat.py`, "data" in its datas) the file is
+#: under the unpacked program, not beside a checkout's `tools/`.
+PUBLISHED_ELO = ((Path(getattr(sys, "_MEIPASS", HERE)) if FROZEN else HERE.parent)
+                 / "data" / "strategy_elo.json")
 #: A person's name as the game and the people's record take it (`--name`).
 PERSON_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.-]{0,23}")
 
@@ -380,6 +397,24 @@ def read_people_flags(args: argparse.Namespace) -> str | None:
         if bad:
             return f"--agents: {', '.join(bad)} not one of {', '.join(AGENT_LANES)}"
         args.agents = agents
+    return None
+
+
+def read_front_seats(args: argparse.Namespace) -> str | None:
+    """`--front-seats` checked and read into seat numbers; what is wrong, if anything."""
+    given = getattr(args, "front_seats", None)
+    if given is None or isinstance(given, list):
+        return None
+    if not getattr(args, "front_lobby", False):
+        return "--front-seats chooses the rows --front-lobby seats: give --front-lobby too"
+    try:
+        seats = sorted({int(seat) for seat in str(given).replace(" ", "").split(",") if seat})
+    except ValueError:
+        seats = []
+    if not seats or any(seat not in MANUAL_SEATS for seat in seats):
+        return (f"--front-seats: seat numbers from {MANUAL_SEATS[0]} to {MANUAL_SEATS[-1]}, "
+                "comma separated, at least one")
+    args.front_seats = seats
     return None
 
 
@@ -560,6 +595,28 @@ def hotseat_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> 
             # after the last CIVVIS seat too, until the person's turn begins.
             "HotseatFastRollover": bool(getattr(args, "fast_animations_rollover", False)),
         })
+    # `--watch` (off unless asked): every CIVVIS seat's turn is played one
+    # action at a time and shown from that seat's own view, each action named
+    # (CivvisWatch.lua; `CivvisPace` in CivvisControlAgent.lua). So nothing
+    # hides it or hurries it: no cover, no wait bar, no faster animations, no
+    # see-through, and the person's own hand-over still pressed for them.
+    # Read by the installer (`install.hotseat_watch_wanted`) and every seat's agent.
+    pace = getattr(args, "watch", None)
+    if pace:
+        config.update({
+            "HotseatWatch": True,
+            "HotseatWatchPace": float(pace),
+            "HotseatWatchBudget": WATCH_BUDGET,
+            "HotseatWatchMinPace": WATCH_MIN_PACE,
+            "HotseatWatchRound": not getattr(args, "no_watch_round", False),
+            "HotseatCover": False,
+            "HotseatCoverTimer": False,
+            "HotseatCoverSound": "all",
+            "HotseatSeeThrough": False,
+            "SeatLongTurnSeconds": WATCH_LONG_TURN,
+        })
+        config.pop("HotseatFastAnimations", None)
+        config.pop("HotseatFastRollover", None)
     if args.auto_human:
         config["HotseatNames"][str(HUMAN_SEAT)] = "Test stub"
         # `--stand-in-deal` / `--stand-in-deal-hold`: the check games' deals
@@ -624,6 +681,53 @@ def see_through_note(args: argparse.Namespace, config: dict) -> str | None:
     return ("see-through wait: while the CIVVIS seats play you keep your own map and fog "
             "(wheel, drag and arrow keys move it); their screens and the game's panels are "
             "hidden until your turn")
+
+
+def watch_pace(text: str) -> float:
+    """`--watch SECONDS`: one action's pace, within `WATCH_PACE_RANGE`."""
+    value = float(text)
+    low, high = WATCH_PACE_RANGE
+    if not low <= value <= high:
+        raise argparse.ArgumentTypeError(f"--watch takes {low:g}-{high:g} seconds an action")
+    return value
+
+
+def keep_display_awake(args: argparse.Namespace, log) -> bool:
+    """`--watch`: the CIVVIS turns are watched hands-off, so the display must
+    not sleep under them (macOS `caffeinate -d -i`, held until this harness
+    exits). Anything else, and any other system, is left as it was."""
+    if getattr(args, "watch", None) is None or sys.platform != "darwin":
+        return False
+    tool = shutil.which("caffeinate")
+    if tool is None:
+        return False
+    try:
+        subprocess.Popen([tool, "-d", "-i", "-w", str(os.getpid())], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError as error:
+        log(f"--watch: could not keep the display awake ({error}); it sleeps on the Mac's own setting")
+        return False
+    log("--watch: the display is kept awake while this table runs (caffeinate -d -i)")
+    return True
+
+
+def watch_note(args: argparse.Namespace, config: dict) -> str | None:
+    """What the log says about `--watch`, when it was asked for."""
+    if not getattr(args, "watch", None):
+        return None
+    if config.get("RequireHarness"):
+        return ("--watch needs a table this harness sets up (not --manual-lobby, whose "
+                "install a person keeps): off for this game")
+    dropped = [flag for flag, on in (("--fast-animations", getattr(args, "fast_animations", None)),
+                                      ("--see-through", getattr(args, "see_through", False)))
+               if on]
+    extra = f" ({', '.join(dropped)} set aside: they hurry or hide those turns)" if dropped else ""
+    return (f"watch: every CIVVIS seat's turn is played one action at a time, about "
+            f"{config['HotseatWatchPace']:g} s each (a seat's turn kept near "
+            f"{config['HotseatWatchBudget']:g} s), from that seat's own view, the camera on "
+            f"each action and every action named; policy changes show what was swapped"
+            + ("; each round ends with every seat's turn side by side"
+               if config.get("HotseatWatchRound") else "") + extra)
 
 
 # --------------------------------------------------------------- the decider
@@ -2878,11 +2982,22 @@ class Monitor:
             return
         self.seats_checked = True
         missing = [seat for seat in self.seats if seat not in whole]
-        if not missing:
-            self.say(f"seats verified: every CIVVIS seat ({_rows(self.seats)}) took turn {turn - 1} "
-                     "as a Hot Seat human")
-            return
         self.unseated += missing
+        # `--front-seats`: the rows the player gave to Civ VI's own AI take no
+        # turn here, as asked.
+        chosen = front_seats(self.args)
+        given = [seat for seat in missing if chosen is not None and seat not in chosen]
+        if given:
+            one = len(given) == 1
+            self.say(f"{_rows(given)}: Civ VI's own AI, as chosen, so "
+                     f"{'its decision worker is' if one else 'their decision workers are'} stopped")
+        missing = [seat for seat in missing if seat not in given]
+        if not missing:
+            played = [seat for seat in self.seats if seat not in given]
+            if played:
+                self.say(f"seats verified: every CIVVIS seat ({_rows(played)}) took turn "
+                         f"{turn - 1} as a Hot Seat human")
+            return
         # A seat this run saw eliminated takes no turn either: no fault of the setup.
         gone = [seat for seat in missing if seat in self.defeated]
         if gone:
@@ -3483,6 +3598,21 @@ CIVVIS plays its seats from the first turn. Keep this window open while you
 play: Ctrl-C here (or `tools/civ6_hotseat.py --stop`) stops CIVVIS and leaves
 Civ VI and your game alone.
 """
+#: The same with `--front-lobby` installed (`modinstall.front_menu`): the game
+#: opens on the Hot Seat setup page and CIVVIS's rows are already seated.
+FRONT_STEPS = """\
+CIVVIS is installed. Now set up the game in Civilization VI:
+  1. {start}
+  2. Civ VI opens on its Hot Seat setup page by itself. Choose the map, speed
+     and anything else you like, then Confirm Settings.
+  3. In the staging room the rows named CIVVIS are your opponents (up to
+     {most}); switch a row to AI for Civ VI's own AI there. Start Game.
+If Civ VI stays on its main menu, go to Multiplayer -> Hot Seat yourself, and
+set each row CIVVIS should play to Human.
+CIVVIS plays its seats from the first turn. Keep this window open while you
+play: Ctrl-C here (or `tools/civ6_hotseat.py --stop`) stops CIVVIS and leaves
+Civ VI and your game alone.
+"""
 
 
 def manual_lobby_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> dict:
@@ -3499,6 +3629,9 @@ def manual_lobby_config(args: argparse.Namespace, run_dir: Path, orders_db: Path
     table.civvis_seats = None
     table.leader = None
     table.victories_off = []
+    # `--watch` is a harness table's (`watch_note` says it is off here): the
+    # person's install keeps its cover and the seat watch's 180 s.
+    table.watch = None
     # Only to satisfy the controller's parser; `MaxTurns` is dropped below.
     table.max_turns = table.max_turns or default_max_turns(table.speed)
     config = hotseat_config(table, run_dir, orders_db)
@@ -3510,7 +3643,28 @@ def manual_lobby_config(args: argparse.Namespace, run_dir: Path, orders_db: Path
         "MapScript": None, "MapSize": None, "Leader": None, "HumanPlayers": None,
         "VictoriesOff": [],
     })
+    if getattr(args, "front_lobby", False):
+        # The installer decides whether this install can carry it
+        # (`modinstall.front_menu`); the stamp is what makes a later launch of
+        # a mod left behind the shipped menu again (CivvisFrontLobby.lua).
+        config.update({"FrontLobby": True, "FrontLobbyAt": int(time.time())})
+        seats = front_seats(args)
+        if seats is not None:
+            config["FrontLobbySeats"] = seats
     return config
+
+
+def front_seats(args: argparse.Namespace) -> list[int] | None:
+    """`--front-seats`: the rows the front lobby makes CIVVIS's, None for every
+    row the game filled with its AI (`MANUAL_SEATS`). The CIVVIS window's
+    seat picker passes it when the player gave some rows to Civ VI's own AI."""
+    given = getattr(args, "front_seats", None)
+    if not given:
+        return None
+    if isinstance(given, list):
+        return given
+    seats = sorted({int(seat) for seat in str(given).replace(" ", "").split(",") if seat})
+    return seats
 
 
 class HarnessBeat:
@@ -3765,6 +3919,33 @@ def manual_table_record(monitor: Monitor, args: argparse.Namespace, civvis: list
     return table_record(monitor, table, civvis, began)
 
 
+def publish_to_workshop(config: dict, copy: Path, log: Log) -> Path:
+    """Hand a person-facing run's settings to the Workshop copy of the mod
+    (`civ6_control/workshop.py`): nothing is installed, so neither macOS's App
+    Management permission nor `Civ6.app`'s seal is touched. What that build
+    does not carry is switched off here, with a line saying so. A DLC install
+    left by an earlier run would replace the same screens: it is removed."""
+    for key, what in (("HotseatSeeThrough", "see-through wait (--see-through); it is off for "
+                                            "this game"),
+                      ("FrontLobby", "front lobby (--front-lobby): set the game up in Civ VI by "
+                                     "hand")):
+        if config.get(key):
+            config[key] = False
+            log(f"the Workshop copy of the mod has no {what}")
+    config.pop("FrontLobbyAt", None)
+    workshop.publish(config)
+    if modinstall.mod_present():
+        try:
+            modinstall.uninstall()
+            log("removed an older CIVVIS install from the game's DLC folder: the Workshop copy "
+                "plays in its place")
+        except Exception as error:  # noqa: BLE001 - it is quiet without its own run's beat
+            log(f"an older CIVVIS install is still in the game's DLC folder ({error}); it does "
+                "nothing without its own run, but remove it when you can: "
+                "python3 tools/civ6_control/install.py --uninstall")
+    return copy
+
+
 def run_manual(args: argparse.Namespace) -> int:
     """`--manual-lobby`: install, say what to do, read the person's game back,
     and play its CIVVIS seats until Civ VI closes or the harness is stopped.
@@ -3802,6 +3983,8 @@ def run_manual(args: argparse.Namespace) -> int:
     civvis: list[int] = []
     lobby: dict | None = None
     installed = False
+    # The Workshop copy reads this run's settings (`publish_to_workshop`).
+    published = False
     # When the game began (the HUD's clock as it read the game back) and the
     # revision that played it, for the people's record.
     began: dict = {"started": None, "revision": checkout_revision()}
@@ -3826,7 +4009,8 @@ def run_manual(args: argparse.Namespace) -> int:
         live_genome(args, binary, run_dir, log)
         civ_at_install = set(env.game_pids())
         config = manual_lobby_config(args, run_dir, orders_db)
-        for note in (fast_animations_note(args, config), see_through_note(args, config)):
+        for note in (fast_animations_note(args, config), see_through_note(args, config),
+                     watch_note(args, config)):
             if note:
                 log(note)
         reset_orders_db(orders_db)
@@ -3839,16 +4023,37 @@ def run_manual(args: argparse.Namespace) -> int:
                 f"(age {age}); the game could not tell that CIVVIS is running")
             stop_reason = "beat unreadable"
             return 4
-        target = modinstall.install(config)
-        installed = True
+        copy = workshop.copy_in_use()
+        if copy is not None:
+            target = publish_to_workshop(config, copy, log)
+            published = True
+        else:
+            target = modinstall.install(config)
+            installed = True
+            # A Workshop copy gone since an earlier run: leave it no run to name.
+            try:
+                workshop.withdraw()
+            except Exception as error:  # noqa: BLE001 - quiet anyway without this run's beat
+                log(f"could not clear an earlier run's Workshop settings: {error}")
         (run_dir / "config.json").write_text(json.dumps(config, indent=2, sort_keys=True))
-        log(f"installed the CIVVIS mod for a Hot Seat game you set up, at {target}; "
-            f"CIVVIS seats play with {binary}")
+        if published:
+            log(f"handed this run's settings to the CIVVIS Workshop mod at {target}, for a Hot "
+                f"Seat game you set up; CIVVIS seats play with {binary}")
+        else:
+            log(f"installed the CIVVIS mod for a Hot Seat game you set up, at {target}; "
+                f"CIVVIS seats play with {binary}")
         log(f"screen-free: {len(screen_free.SCREEN_MODULES)} screen modules are refusing "
             f"stand-ins, {len(screen_free.loaded_for_real())} loaded for real, Pillow absent")
         restart_wanted = bool(civ_at_install)
-        print("\n" + MANUAL_STEPS.format(start=RESTART_CIV if restart_wanted else START_CIV,
-                                         most=len(MANUAL_SEATS)), flush=True)
+        front = (target / modinstall.FRONT_MENU).is_file()
+        if config.get("FrontLobby"):
+            log("front lobby: Civ VI will open on its Hot Seat setup page with CIVVIS's rows "
+                "seated" if front else
+                "front lobby: not installed (this Civ VI's main menu script was not found or "
+                "is not the one CIVVIS knows); the game is set up by hand")
+        steps = FRONT_STEPS if front else MANUAL_STEPS
+        print("\n" + steps.format(start=RESTART_CIV if restart_wanted else START_CIV,
+                                  most=len(MANUAL_SEATS)), flush=True)
         bridges = [watch.EventLogBridge(run_dir, tag=args.tag)]
         for seat in agents:
             bridges.append(watch.EventLogBridge(
@@ -4009,6 +4214,12 @@ def run_manual(args: argparse.Namespace) -> int:
                     log("removed the CIVVIS mod")
             except Exception as error:  # noqa: BLE001 - cleanup must finish
                 log(f"could not remove the CIVVIS mod: {error}")
+        if published:
+            # Quiet already without the beat; this makes it quiet with no run to name.
+            try:
+                workshop.withdraw()
+            except Exception as error:  # noqa: BLE001 - cleanup must finish
+                log(f"could not clear the Workshop mod's settings: {error}")
         gamelock.release()
         current = read_current()
         if current and current.get("pid") == os.getpid():
@@ -4100,6 +4311,20 @@ def main(argv: list[str] | None = None) -> int:
                     help="with --fast-animations: also through the game's own turn "
                          "processing after the last CIVVIS seat (barbarians, city-states, "
                          "the autosave), until your turn begins")
+    ap.add_argument("--front-lobby", action="store_true",
+                    help="off by default, with --manual-lobby: Civ VI opens on its Hot Seat "
+                         "setup page by itself, and when you confirm the settings the rows the "
+                         "game filled with its own AI (up to five) are already Human and named "
+                         "CIVVIS. You still choose every setting and press Start Game. It rides "
+                         "on a copy of this install's own main menu script and acts only on a "
+                         f"launch within {modinstall.FRONT_LOBBY_WINDOW_S // 60} minutes of the "
+                         "install")
+    ap.add_argument("--front-seats", default=None, metavar="ROWS",
+                    help="with --front-lobby: the rows CIVVIS takes, as seat numbers 1-5 "
+                         "(the second row is 1), comma separated; the rows left out stay Civ "
+                         "VI's own AI. `--front-seats 1,2,4 --agents holy,siege,jack,tourist` "
+                         "seats HolyRoller, SiegeTheDay and TouristTrap and leaves row 4 to "
+                         "Civ VI (--agents names all five rows in order)")
     ap.add_argument("--see-through", action="store_true",
                     help="off by default: instead of the cover's dark screen you keep looking "
                          "at your own map, with your own fog, while the CIVVIS seats play; "
@@ -4109,6 +4334,20 @@ def main(argv: list[str] | None = None) -> int:
                          "whose turn it is. Needs the cover; give it again with --resume. "
                          "Its parts were seen in gated live games 2026-11-28; the camera hold "
                          "in its final form and a person's hands on it, not yet")
+    ap.add_argument("--watch", nargs="?", type=watch_pace, const=WATCH_PACE, default=None,
+                    metavar="SECONDS",
+                    help="off by default: watch the CIVVIS seats play. Each seat's turn is "
+                         "played one action at a time, about SECONDS each (default "
+                         f"{WATCH_PACE:g}; a seat with many units is sped up so its turn "
+                         f"stays near {WATCH_BUDGET:g} s), from that seat's own view: the "
+                         "camera goes to each unit before it acts and a caption names the "
+                         "action; research, civics, production and policies are named first, "
+                         "a policy change as a card of what went out and what came in. Each "
+                         "round ends with every seat's turn side by side, yours included. "
+                         "No cover: with a person at the table you watch their turns too. "
+                         "Works unattended (`--self-play --watch`). Give it again with --resume")
+    ap.add_argument("--no-watch-round", action="store_true",
+                    help="with --watch: no side-by-side panel at the end of each round")
     ap.add_argument("--no-cover-queue", action="store_true",
                     help="DIAGNOSTIC: under the cover, the jack seats' announcements keep "
                          "their shipped queueing (they wait until the cover stands aside)")
@@ -4239,7 +4478,7 @@ def main(argv: list[str] | None = None) -> int:
                   "nothing to do: load a save or switch victories off in Civ VI's own setup",
                   file=sys.stderr)
             return 2
-        wrong = read_people_flags(args)
+        wrong = read_people_flags(args) or read_front_seats(args)
         if wrong:
             print(wrong, file=sys.stderr)
             return 2
@@ -4390,6 +4629,9 @@ def run(args: argparse.Namespace) -> int:
         args.fast_animations = attach_config.get("HotseatFastAnimations") or None
         args.fast_animations_rollover = attach_config.get("HotseatFastRollover") is True
         args.see_through = attach_config.get("HotseatSeeThrough") is True
+        args.watch = (attach_config.get("HotseatWatchPace") or WATCH_PACE
+                      if attach_config.get("HotseatWatch") is True else None)
+        args.no_watch_round = attach_config.get("HotseatWatchRound") is False
     elif env.game_pids():
         print("Civ VI is already running. Quit it first (this starts a fresh game), "
               "or pass --attach to drive a hotseat game you loaded.", file=sys.stderr)
@@ -4465,9 +4707,12 @@ def run(args: argparse.Namespace) -> int:
             (run_dir / TABLE).write_text(json.dumps(table_settings(args, began, resumed or None),
                                                     indent=2, sort_keys=True))
             log(f"installed the control mod for hotseat at {target}")
-            for note in (fast_animations_note(args, config), see_through_note(args, config)):
+            for note in (fast_animations_note(args, config), see_through_note(args, config),
+                     watch_note(args, config)):
                 if note:
                     log(note)
+            if config.get("HotseatWatch") is True:
+                keep_display_awake(args, log)
             if args.resume_save is not None:
                 staged = stage_save(args.resume_save)
                 log(f"resuming {args.resume_save} (staged as {staged.name})")

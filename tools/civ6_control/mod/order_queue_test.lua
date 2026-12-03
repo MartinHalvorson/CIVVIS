@@ -1459,6 +1459,78 @@ do
 	queue.drain(player, PID, 7)
 	check("stuck ahead: by name", (lastEvent("orders_queue") or ""):find("queue_move_departure_not_clear", 1, true) ~= nil, true)
 
+	-- Montezuma t114: four occupied plots clear in the same 0.797 s game
+	-- burst, after six callbacks at 0.569 s. Keep the original follower rows
+	-- rather than requiring a fresh replan frame to submit identical moves.
+	local oldElapsed = UI.GetElapsedTime
+	local pulse = 50
+	UI.GetElapsedTime = function() return pulse end
+	local function tickAt(offset)
+		pulse = 50 + offset
+		queue.drain(player, PID, 7)
+	end
+	local function firstSix()
+		for _, offset in ipairs({0.08, 0.16, 0.25, 0.34, 0.45, 0.569}) do tickAt(offset) end
+	end
+	column()
+	local fourRows, leaders, followers = {follow(), lead()}, {AHEAD}, {BEHIND}
+	for n = 1, 3 do
+		local head, tail, y = AHEAD + n, BEHIND + n, 5 + n * 2
+		host.units[head] = {id = head, kind = "UNIT_WARRIOR", x = 5, y = y, moves = 2}
+		host.units[tail] = {id = tail, kind = "UNIT_ARCHER", x = 4, y = y, moves = 2}
+		fourRows[#fourRows + 1] = row(tail, "MOVE_TO", 5, y)
+		fourRows[#fourRows + 1] = row(head, "MOVE_TO", 6, y)
+		leaders[#leaders + 1], followers[#followers + 1] = head, tail
+	end
+	applyOrders(player, PID, 7, fourRows)
+	firstSix()
+	for _, id in ipairs(followers) do
+		check("t114: each follower still waits beyond six packed callbacks", queue.pending[id] ~= nil, true)
+		check("t114: can't move into the occupied plot", ops(id), "")
+	end
+	for _, id in ipairs(leaders) do host.arrive(id) end
+	tickAt(0.797)
+	for i, id in ipairs(followers) do
+		check("t114: all four original moves are sent once within the batch", ops(id), "UNITOPERATION_MOVE_TO")
+		host.arrive(id)
+		check("t114: the destination is unchanged", host.units[id].x .. "," .. host.units[id].y, "5," .. (5 + (i-1) * 2))
+	end
+	tickAt(0.85)
+	check("t114: no abandonment or replan needed", lastEvent("queue_move_departure_abandoned"), nil)
+	check("t114: release telemetry distinguishes added grace",
+		(lastEvent("queue_move_departure_released") or ""):find('"grace":true', 1, true) ~= nil, true)
+	check("t114: queue drains", queue.pendingCount(), 0)
+
+	-- A genuinely stuck departure still fails within the bounded grace.
+	column()
+	applyOrders(player, PID, 7, {follow(), lead()})
+	firstSix()
+	tickAt(1.14)
+	check("timed out: accepted unit did not clear within a real second", queue.pending[BEHIND], nil)
+	check("timed out: follower has no speculative move", ops(BEHIND), "")
+
+	-- A high-frequency callback burst cannot outrun the hard total cap.
+	column()
+	applyOrders(player, PID, 7, {follow(), lead()})
+	for i = 1, 18 do tickAt(i / 100) end
+	check("rapid callbacks: absolute 18-pass bound remains", queue.pending[BEHIND], nil)
+
+	-- A native lookup failure is not a vacated plot, nor a submitted move.
+	column()
+	applyOrders(player, PID, 7, {follow(), lead()})
+	local oldGetUnit = UnitManager.GetUnit
+	UnitManager.GetUnit = function(pid, id)
+		if id == AHEAD then error("native occupant temporarily unreadable") end
+		return oldGetUnit(pid, id)
+	end
+	firstSix()
+	check("unreadable: ends at six without extending the old budget", queue.pending[BEHIND], nil)
+	check("unreadable: does not send the follower into uncertain ground", ops(BEHIND), "")
+	check("unreadable: the receipt is distinct from a submitted departure",
+		field(lastEvent("queue_move_departure_abandoned"), "ahead"), "unreadable")
+	UnitManager.GetUnit = oldGetUnit
+	UI.GetElapsedTime = oldElapsed
+
 	-- A column of three: the last unit's occupant is itself waiting, and those
 	-- ticks are not counted against it. civvis-20261115T100810Z and 101703Z:
 	-- 50 and 48 unit-turns timed out at six ticks, about half of them a third

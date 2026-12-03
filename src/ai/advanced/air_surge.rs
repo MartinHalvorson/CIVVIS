@@ -3007,7 +3007,15 @@ impl AdvancedAi {
                 if let Some(action @ Action::Denounce { .. }) =
                     self.preferred_war_opening(g, pid, target)
                 {
-                    let _ = g.apply(pid, &action);
+                    if let Some((ours, theirs)) =
+                        self.native_unready_air_denouncement(g, pid, &plan)
+                    {
+                        think!(self.journal(), Military, Detail,
+                            "Holding the air surge's denouncement of {}", g.players[target].civ;
+                            "{ours:.0} power against {theirs:.0}; the launch wing is not funded and ready by the Formal War window");
+                    } else {
+                        let _ = g.apply(pid, &action);
+                    }
                 }
             }
             return true;
@@ -3100,6 +3108,7 @@ mod raids;
 
 mod heretic_hunt;
 
+mod denouncement;
 mod readiness;
 
 #[cfg(test)]

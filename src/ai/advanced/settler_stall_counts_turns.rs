@@ -14,10 +14,10 @@
 //! the unexplained mid-walk site changes on single-Settler turns carried that
 //! signature.
 //!
-//! With the gene on, a stall is counted at most once per game turn, a turn on
-//! which the Settler got closer is never a stall, the limit's site drop is
-//! journaled, and the march's journal lines carry the Settler's stable id.
-//! Off, every call counts as before and no line changes.
+//! The native bridge and the opt-in sim treatment count a stall at most once
+//! per game turn, including the delay that admits a replacement Settler.
+//! A turn on which the Settler got closer is not stalled. Site drops and
+//! marches are journaled with the stable unit id. The historical sim is unchanged.
 use super::{hostile_memory_key, AdvancedAi, Game, SETTLER_STALL_LIMIT};
 use crate::think;
 use crate::Pos;
@@ -31,11 +31,19 @@ impl AdvancedAi {
             .map_or(i64::from(uid), |unit| hostile_memory_key(g, unit))
     }
 
-    /// Count a stall for this Settler and return its stall count. Off, every
-    /// call counts. On, a game turn already spoken for (a stall counted, or
+    fn settler_stalls_count_game_turns(&self, g: &Game, uid: u32) -> bool {
+        self.settler_stall_counts_turns
+            || (self.settler_routing_recovery_on()
+                && g.host_unit_facts
+                    .get(&uid)
+                    .is_some_and(|unit| unit.civ6_id.is_some()))
+    }
+
+    /// Count a stall for the current target and the outstanding delay across
+    /// targets. A native game turn already spoken for (a stall counted, or
     /// progress made) does not count again.
     pub(super) fn count_settler_stall(&mut self, g: &Game, uid: u32) -> u32 {
-        let counts = !self.settler_stall_counts_turns
+        let counts = !self.settler_stalls_count_game_turns(g, uid)
             || self
                 .settler_stall_turn
                 .insert(Self::settler_stall_key(g, uid), g.turn)
@@ -43,23 +51,24 @@ impl AdvancedAi {
         let stalls = self.settler_stalls.entry(uid).or_insert(0);
         if counts {
             *stalls += 1;
+            *self.settler_blocked_turns.entry(uid).or_insert(0) += 1;
         }
         *stalls
     }
 
     /// The Settler got closer this turn, so a later frame that finds it out of
-    /// movement short of a costly tile is not a stall. A no-op with the gene off.
+    /// movement short of a costly tile is not a stall.
     pub(super) fn note_settler_progress_turn(&mut self, g: &Game, uid: u32) {
-        if self.settler_stall_counts_turns {
+        if self.settler_stalls_count_game_turns(g, uid) {
             self.settler_stall_turn
                 .insert(Self::settler_stall_key(g, uid), g.turn);
         }
     }
 
-    /// "; settler N" for the march's journal lines while the gene is on, so a
-    /// line can be joined to one Settler when two are walking; empty when off.
+    /// "; settler N" for the march's journal lines, so a line can be joined to
+    /// one Settler when two are walking; empty outside the turn-based rule.
     pub(super) fn settler_stall_id_note(&self, g: &Game, uid: u32) -> String {
-        if self.settler_stall_counts_turns {
+        if self.settler_stalls_count_game_turns(g, uid) {
             format!("; settler {}", Self::settler_stall_key(g, uid))
         } else {
             String::new()
@@ -68,7 +77,7 @@ impl AdvancedAi {
 
     /// Journal the stall limit's site drop, the one silent drop in the march.
     pub(super) fn journal_settler_stall_drop(&self, g: &Game, uid: u32, target: Pos) {
-        if !self.settler_stall_counts_turns {
+        if !self.settler_stalls_count_game_turns(g, uid) {
             return;
         }
         let id = Self::settler_stall_key(g, uid);
@@ -146,6 +155,36 @@ mod tests {
         }
         assert_eq!(ai.settler_stalls.get(&settler), Some(&1));
         assert_eq!(ai.settler_targets.get(&settler), Some(&target));
+    }
+
+    #[test]
+    fn native_replans_count_one_stall_and_one_blocked_turn() {
+        let (mut g, mut ai, settler, start, target) = committed_settler(false);
+        ai.enable_live_settler_capture_lessons();
+        Arc::make_mut(&mut g.host_unit_facts).insert(
+            settler,
+            HostUnitFacts {
+                civ6_id: Some(327_682),
+                ..HostUnitFacts::default()
+            },
+        );
+        assert!(!ai.settler_stall_counts_turns, "no new treatment is armed");
+
+        for turn in 1..=SETTLER_STALL_LIMIT {
+            g.turn += 1;
+            for _ in 0..SETTLER_STALL_LIMIT {
+                frame(&mut g, &mut ai, settler, start);
+                if ai.settler_targets.get(&settler) != Some(&target) {
+                    assert_eq!(turn, SETTLER_STALL_LIMIT, "do not drop a site early");
+                    break;
+                }
+            }
+            assert_eq!(ai.settler_blocked_turns.get(&settler), Some(&turn));
+        }
+        assert_eq!(
+            ai.settler_avoid.get(&settler).map(|entry| entry.0),
+            Some(target)
+        );
     }
 
     #[test]

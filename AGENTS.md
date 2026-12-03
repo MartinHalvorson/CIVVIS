@@ -124,7 +124,12 @@ order, and read the same report on the next games to confirm it.
   commit's authors and trailers onto `main`. A placeholder in #5753 made an
   unrelated stranger a public CIVVIS contributor. `collaboration-policy`
   refuses any other identity (`tools/commit_identity.py`); a tool that needs a
-  fallback identity uses `commit_identity.FLEET_IDENTITY`.
+  fallback identity uses `commit_identity.FLEET_IDENTITY`. The pre-push guard
+  refuses it earlier and everywhere, on every ref a push sends, rescue refs
+  under `refs/civvis/` included: a rescued `combo <x@x>` commit credited
+  another stranger without any pull request. An owner address that is not the
+  clone's `user.email` is vouched for once per machine with
+  `git config --global --add civvis.allowedEmail <address>`.
 - Do not force-push. Do not rebase a branch after it has been pushed. To update
   a task branch, fetch and merge `origin/main` into it once, resolve carefully,
   rerun validation, and push normally.

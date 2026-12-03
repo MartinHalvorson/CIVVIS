@@ -331,6 +331,30 @@ def hotseat_see_through_wanted(config: dict) -> bool:
                 and config.get("HotseatSeeThrough") is True)
 
 
+#: Watching the CIVVIS seats play (`tools/civ6_hotseat.py --watch`, off unless
+#: asked; CivvisWatch.lua): the overlay that names every action as the seat's
+#: agent issues it one at a time (`CivvisPace` in CivvisControlAgent.lua),
+#: shows a policy change as a card, and puts every seat's turn side by side.
+#: A context of its own that takes no input; in no install but that game's.
+HOTSEAT_WATCH = "CivvisWatch"
+HOTSEAT_WATCH_ACTION = """		<!-- The watch only (install.py): every CIVVIS action named on screen. -->
+		<AddUserInterfaces id="CivvisWatchUI">
+			<Properties>
+				<Context>InGame</Context>
+			</Properties>
+			<File>CivvisWatch.xml</File>
+		</AddUserInterfaces>
+"""
+
+
+def hotseat_watch_wanted(config: dict) -> bool:
+    """Whether this install carries the watch: a harness-run hotseat game
+    asked for it (`--watch`). Never the person-facing `--manual-lobby` install,
+    which a person keeps and plays other games with."""
+    return bool(config.get("Hotseat") and config.get("HotseatWatch") is True
+                and config.get("HotseatSeats") and not config.get("RequireHarness"))
+
+
 def hotseat_seat_tag(tag: str | None, seat: int) -> str:
     """The run tag one hotseat seat's agent writes and its brain reads."""
     return f"{tag or 'unset'}-p{int(seat)}"
@@ -421,10 +445,11 @@ def hotseat_quick_deals_modinfo(text: str) -> str:
 
 
 def hotseat_modinfo(text: str, seats: list[int], cover: bool = False,
-                    see_through: bool = False) -> str:
+                    see_through: bool = False, watch: bool = False) -> str:
     """The modinfo for a hotseat install: seat agents, the hand-over screen,
-    with `cover` the person's cover context, and with `see_through` the
-    gameplay script that sets whose fog is drawn."""
+    with `cover` the person's cover context, with `see_through` the
+    gameplay script that sets whose fog is drawn, and with `watch` the
+    overlay that names every CIVVIS action."""
     names = [HOTSEAT_AGENT.format(seat=seat) for seat in seats]
     action = re.search(r'(<AddUserInterfaces id="CivvisControlAgentUI">.*?)'
                        r'(\t*<File>CivvisControlAgent\.xml</File>\n)(.*?</AddUserInterfaces>)',
@@ -437,13 +462,15 @@ def hotseat_modinfo(text: str, seats: list[int], cover: bool = False,
     # Every file an action names must be listed under <Files>, or the game drops
     # the action without a word (the note above <Files> in the modinfo).
     listed = "".join(f"\t\t<File>{name}.xml</File>\n\t\t<File>{name}.lua</File>\n"
-                     for name in names + ([HOTSEAT_COVER] if cover else []))
+                     for name in names + ([HOTSEAT_COVER] if cover else [])
+                     + ([HOTSEAT_WATCH] if watch else []))
     if see_through:
         listed += f"\t\t<File>{HOTSEAT_OBSERVER}.lua</File>\n"
     text = text.replace("\t</Files>", listed + "\t</Files>", 1)
     text = hotseat_load_order(text)
     actions = (HOTSEAT_PLAYER_CHANGE + HOTSEAT_EVENT_POPUP + (HOTSEAT_COVER_ACTION if cover else "")
-               + (HOTSEAT_OBSERVER_ACTION if see_through else ""))
+               + (HOTSEAT_OBSERVER_ACTION if see_through else "")
+               + (HOTSEAT_WATCH_ACTION if watch else ""))
     return text.replace("\t</InGameActions>", actions + "\t</InGameActions>", 1)
 
 
@@ -451,18 +478,124 @@ def hotseat_modinfo(text: str, seats: list[int], cover: bool = False,
 #: Create Game defaults (CivvisControlConfig.xml).
 _FRONTEND_ACTIONS = re.compile(r"\t<FrontEndActions>.*?</FrontEndActions>\n", re.S)
 
+#: The front lobby (`FrontLobby`, the person-facing install only): the game
+#: opens on the Hot Seat setup page and CIVVIS's rows are seated for the player
+#: (mod/CivvisFrontLobby.lua, which says what it does and when it does not).
+FRONT_LOBBY = "CivvisFrontLobby"
+#: The shipped main menu script it rides on, and the name its copy must keep:
+#: a FrontEnd `ImportFiles` replaces a shipped UI file by its file name.
+FRONT_MENU = "MainMenu.lua"
+#: How long after the install a launch still counts as the one CIVVIS started.
+FRONT_LOBBY_WINDOW_S = 1200
+#: What the shipped script must hold for the appended lines to mean anything.
+_FRONT_MENU_NEEDS = (re.compile(rb"\bfunction\s+OnHotSeat\s*\("),
+                     re.compile(rb"\bfunction\s+OnShow\s*\("),
+                     re.compile(rb"ContextPtr:SetShowHandler\(\s*OnShow\s*\)"))
+#: ⚠ `AddUserInterfaces` and `ReplaceUIScript` never load in FrontEndActions on
+#: this build (the note in CivvisControl.modinfo). `ImportFiles` does: it is how
+#: Workshop mods replace a front-end script, with a LoadOrder above the shipped
+#: content's so the copy wins.
+FRONT_LOBBY_ACTIONS = f"""\t<FrontEndActions>
+\t\t<!-- The front lobby (install.py `front_menu`): this install's own
+\t\t     {FRONT_MENU} with {FRONT_LOBBY}.lua appended. Nothing here touches
+\t\t     the Create Game defaults. -->
+\t\t<ImportFiles id="CivvisControlFrontLobby">
+\t\t\t<Properties>
+\t\t\t\t<LoadOrder>9999</LoadOrder>
+\t\t\t</Properties>
+\t\t\t<File>{FRONT_MENU}</File>
+\t\t</ImportFiles>
+\t</FrontEndActions>
+"""
 
-def person_facing_modinfo(text: str) -> str:
+
+def stock_front_menu() -> Path:
+    """The main menu script this install ships."""
+    return env.assets_dir() / "Base" / "Assets" / "UI" / "FrontEnd" / FRONT_MENU
+
+
+def front_names(config: dict, seats: list[int]) -> dict[int, str]:
+    """Each front-lobby row's name in the staging room: its agent's
+    (`HotseatNames`, "CIVVIS HolyRoller"), numbered where two rows would share
+    one. A row with no agent named (`--agents` not given: `HotseatSeatAgents`
+    empty) keeps the hook's own ("CIVVIS n")."""
+    named = config.get("HotseatNames") or {}
+    agents = config.get("HotseatSeatAgents") or {}
+    names = {seat: named.get(str(seat)) or named.get(seat) for seat in seats
+             if agents.get(str(seat)) or agents.get(seat)}
+    names = {seat: str(name)[:32] for seat, name in names.items() if name}
+    count: dict[str, int] = {}
+    for name in names.values():
+        count[name] = count.get(name, 0) + 1
+    seen: dict[str, int] = {}
+    for seat in sorted(names):
+        name = names[seat]
+        if count[name] > 1:
+            seen[name] = seen.get(name, 0) + 1
+            names[seat] = f"{name} {seen[name]}"
+    return names
+
+
+def front_menu(config: dict, stock: bytes | None = None) -> bytes | None:
+    """The main menu script a front-lobby install carries, or None for none.
+
+    It is THIS install's own script, byte for byte, with the front lobby
+    appended: no copy of the game's code is shipped, and a game update is
+    picked up at the next install. None, and so the shipped menu and the
+    by-hand steps, when the install did not ask (`FrontLobby` with
+    `RequireHarness`), when the script cannot be read, or when it is not the
+    script the appended lines were written against.
+    """
+    if not (config.get("RequireHarness") and config.get("FrontLobby")):
+        return None
+    try:
+        armed = int(config.get("FrontLobbyAt") or 0)
+    except (TypeError, ValueError):
+        return None
+    # CIVVIS's own seats: never row 0, the player's, and never a test stub's.
+    seats = sorted({int(s) for s in config.get("HotseatSeats") or [] if int(s) > 0})
+    # The rows the player gave CIVVIS (`--front-seats`); the others stay Civ VI's AI.
+    chosen = config.get("FrontLobbySeats")
+    if chosen:
+        seats = [seat for seat in seats if seat in {int(s) for s in chosen}]
+    if armed <= 0 or not seats or not config.get("Hotseat"):
+        return None
+    if stock is None:
+        try:
+            stock = stock_front_menu().read_bytes()
+        except (OSError, SystemExit):
+            return None
+    if not all(need.search(stock) for need in _FRONT_MENU_NEEDS):
+        return None
+    names = front_names(config, seats)
+    settings = ("CivvisFrontLobbyConfig = { "
+                f"ArmedAt = {armed}, WindowSeconds = {FRONT_LOBBY_WINDOW_S}, "
+                f"Seats = {{ {', '.join(str(int(seat)) for seat in seats)} }}"
+                + (f", Names = {lua_value(names)}" if names else "") + " };\n")
+    hook = (MOD_SOURCE / f"{FRONT_LOBBY}.lua").read_text(encoding="utf-8")
+    return stock + b"\n\n" + (settings + hook).encode("utf-8")
+
+
+def person_facing_modinfo(text: str, front_lobby: bool = False) -> str:
     """The modinfo for `RequireHarness` (`civ6_hotseat.py --manual-lobby`).
 
     That install is left in place by a person who plays other games with it,
-    so it must not re-default their Create Game screen: the FrontEnd block goes
-    and only InGameActions remain, the shape shipped DLC already has
-    (`DLC/ScoutCat/ScoutCat.modinfo`: InGameActions only). The settings file
-    stays listed under <Files>, unreferenced, like CivvisControlSetup.lua.
+    so it must not re-default their Create Game screen: the FrontEnd block's
+    `UpdateDatabase` goes. Without `front_lobby` only InGameActions remain,
+    the shape shipped DLC already has (`DLC/ScoutCat/ScoutCat.modinfo`:
+    InGameActions only); with it the block holds the one file import of
+    `front_menu`. The settings file stays listed under <Files>, unreferenced,
+    like CivvisControlSetup.lua.
     """
-    text, removed = _FRONTEND_ACTIONS.subn("", text, count=1)
-    if removed != 1 or "<FrontEndActions>" in text:
+    text, removed = _FRONTEND_ACTIONS.subn(lambda _: FRONT_LOBBY_ACTIONS if front_lobby else "",
+                                           text, count=1)
+    if removed != 1 or "CivvisControlSetupDefaults" in text:
+        raise SystemExit("CivvisControl.modinfo has no single FrontEndActions block to drop")
+    if front_lobby:
+        if "\t</Files>" not in text:
+            raise SystemExit("CivvisControl.modinfo has no <Files> list")
+        text = text.replace("\t</Files>", f"\t\t<File>{FRONT_MENU}</File>\n\t</Files>", 1)
+    elif "<FrontEndActions>" in text:
         raise SystemExit("CivvisControl.modinfo has no single FrontEndActions block to drop")
     return text
 
@@ -480,9 +613,20 @@ def _write_mod(target: Path, config: dict) -> None:
             if quick_deals:
                 source = installed_lua(src.read_text())
                 _write_script(target / src.name, (text if src.stem == QUICK_DEALS_COMPAT else "") + source)
+        elif src.stem == FRONT_LOBBY:
+            # Never a file of its own: `front_menu` appends it to the menu script.
+            continue
         elif src.stem == HOTSEAT_OBSERVER:
             # In no install but a `--see-through` game's. It reads no settings.
             if see_through:
+                shutil.copy2(src, target / src.name)
+        elif src.stem == HOTSEAT_WATCH:
+            # In no install but a `--watch` game's.
+            if not hotseat_watch_wanted(config):
+                continue
+            if src.suffix == ".lua":
+                _write_script(target / src.name, text + installed_lua(src.read_text()))
+            else:
                 shutil.copy2(src, target / src.name)
         elif src.stem == HOTSEAT_COVER:
             # Only a game a person plays carries it; every other install is
@@ -527,11 +671,15 @@ def _write_mod(target: Path, config: dict) -> None:
             (target / f"{name}.xml").write_text(context)
         modinfo = target / "CivvisControl.modinfo"
         text = hotseat_modinfo((MOD_SOURCE / "CivvisControl.modinfo").read_text(), seats,
-                               cover=cover, see_through=see_through)
+                               cover=cover, see_through=see_through,
+                               watch=hotseat_watch_wanted(config))
         if quick_deals:
             text = hotseat_quick_deals_modinfo(text)
         if config.get("RequireHarness"):
-            text = person_facing_modinfo(text)
+            menu = front_menu(config)
+            text = person_facing_modinfo(text, front_lobby=menu is not None)
+            if menu is not None:
+                (target / FRONT_MENU).write_bytes(menu)
         modinfo.write_text(text)
     # Kept beside the scripts so the active settings are readable in the
     # install without reading a whole script.

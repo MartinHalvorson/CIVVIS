@@ -1,10 +1,15 @@
 from pathlib import Path
+import os
+import shutil
+import subprocess
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import civvis_push_guard as guard
+import commit_identity
 
 
 ZERO = "0" * 40
@@ -79,6 +84,229 @@ class PushGuardTests(unittest.TestCase):
         error, calls = self.validate("refs/tags/v1", remote_sha=OLD)
         self.assertIsNone(error)
         self.assertEqual(calls, [])
+
+
+FLEET = "285244636+martbot-1@users.noreply.github.com"
+MINE = "owner@example.invalid"
+PARTNER = "partner@example.invalid"
+PRE_POLICY = "2026-07-23T12:00:00Z"
+POST_POLICY = "2026-12-01T12:00:00Z"
+
+
+def commit(author=FLEET, committer=FLEET, message="subject\n"):
+    return ("a" * 40, "Name", author, "Name", committer, message)
+
+
+class IdentityTests(unittest.TestCase):
+    allowed = set(guard.ACCOUNT_NOREPLY) | {MINE}
+
+    def errors(self, *commits):
+        return guard.identity_errors(commits, self.allowed)
+
+    def test_the_hook_copy_agrees_with_the_pull_request_policy(self):
+        # The hook runs from .git/hooks and cannot import commit_identity.
+        self.assertEqual(set(guard.ACCOUNT_NOREPLY),
+                         set(commit_identity.ACCOUNT_NOREPLY))
+        self.assertEqual(guard.TRAILER_RE.pattern, commit_identity.TRAILER_RE.pattern)
+        self.assertEqual(guard.TRAILER_RE.flags, commit_identity.TRAILER_RE.flags)
+        self.assertIn(commit_identity.FLEET_IDENTITY["GIT_AUTHOR_EMAIL"],
+                      guard.ACCOUNT_NOREPLY)
+
+    def test_fleet_and_configured_identities_pass(self):
+        message = ("subject\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>\n"
+                   f"Co-Authored-By: me <{MINE.upper()}>\n")
+        self.assertEqual(self.errors(commit(), commit(author=MINE, message=message)), [])
+
+    def test_a_placeholder_author_or_committer_is_refused(self):
+        errors = self.errors(commit(author="x@x"), commit(committer="d@d"))
+        self.assertEqual(len(errors), 2)
+        self.assertIn("authored by 'Name <x@x>'", errors[0])
+        self.assertIn("committed by 'Name <d@d>'", errors[1])
+
+    def test_web_flow_may_commit_but_never_author(self):
+        self.assertEqual(self.errors(commit(committer=guard.WEB_FLOW_EMAIL)), [])
+        self.assertEqual(len(self.errors(commit(author=guard.WEB_FLOW_EMAIL))), 1)
+
+    def test_a_foreign_co_author_is_refused(self):
+        errors = self.errors(commit(message="subject\n\nco-authored-by: draft <d@d>\n"))
+        self.assertEqual(len(errors), 1)
+        self.assertIn("Co-authored-by: draft <d@d>", errors[0])
+
+    def test_command_line_config_cannot_vouch_for_itself(self):
+        env = {"PATH": "/bin", "GIT_CONFIG_PARAMETERS": "'user.email'='d@d'",
+               "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "user.email",
+               "GIT_CONFIG_VALUE_0": "d@d", "GIT_DIR": "/repo/.git"}
+        self.assertEqual(guard.config_environment(env),
+                         {"PATH": "/bin", "GIT_DIR": "/repo/.git"})
+
+
+@unittest.skipIf(os.name == "nt", "runs the hook through its shebang")
+class InstalledHookTests(unittest.TestCase):
+    """The guard as git runs it: a copy in the clone's hooks directory."""
+
+    BRANCH = "refs/heads/agent/m/a/task-20261203T000000Z-abcd"
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        # Hermetic: no inherited GIT_* (a test run from inside a hook has
+        # GIT_DIR set), no user or system config.
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        self.env.update(HOME=str(root), XDG_CONFIG_HOME=str(root),
+                        GIT_CONFIG_NOSYSTEM="1")
+        self.remote = root / "remote.git"
+        self.clone = root / "clone"
+        self.run_git(root, "init", "-q", "--bare", "-b", "main", str(self.remote))
+        self.run_git(root, "init", "-q", "-b", "main", str(self.clone))
+        self.git("config", "user.name", "Owner")
+        self.git("config", "user.email", MINE)
+        self.git("config", "commit.gpgsign", "false")
+        self.git("remote", "add", "origin", str(self.remote))
+        self.base = self.commit("base", identity=("martbot-1", FLEET))
+        self.git("push", "-q", "origin", "HEAD:refs/heads/main")
+        self.git("fetch", "-q", "origin")
+        hook = self.clone / ".git" / "hooks" / "pre-push"
+        shutil.copyfile(Path(guard.__file__), hook)
+        hook.chmod(0o755)
+
+    def run_git(self, cwd, *args, check=True):
+        return subprocess.run(("git", *args), cwd=cwd, env=self.env,
+                              capture_output=True, text=True, check=check)
+
+    def git(self, *args, check=True):
+        return self.run_git(self.clone, *args, check=check)
+
+    def commit(self, name, identity=None, message=None, date=None, committer=None):
+        (self.clone / f"{name}.txt").write_text(name, encoding="utf-8")
+        self.git("add", f"{name}.txt")
+        override = ("-c", f"user.name={identity[0]}", "-c", f"user.email={identity[1]}") \
+            if identity else ()
+        env = dict(self.env)
+        if date:
+            env.update(GIT_AUTHOR_DATE=date, GIT_COMMITTER_DATE=date)
+        if committer:
+            env.update(GIT_COMMITTER_NAME="Committer", GIT_COMMITTER_EMAIL=committer)
+        subprocess.run(("git", *override, "commit", "-q", "-m", message or name),
+                       cwd=self.clone, env=env, capture_output=True, text=True, check=True)
+        return self.git("rev-parse", "HEAD").stdout.strip()
+
+    def land_on_main(self, *args, **kwargs):
+        """A commit on GitHub's main, then this clone back at the base."""
+        sha = self.commit(*args, **kwargs)
+        self.git("push", "-q", "--no-verify", "origin", "HEAD:refs/heads/main")
+        self.git("fetch", "-q", "origin")
+        self.git("reset", "-q", "--hard", self.base)
+        return sha
+
+    def push(self, ref, *config):
+        return self.git(*config, "push", "origin", f"HEAD:{ref}", check=False)
+
+    def on_remote(self, ref):
+        return self.run_git(self.remote, "rev-parse", "-q", "--verify", ref,
+                            check=False).stdout.strip()
+
+    def test_a_rescue_ref_push_under_a_placeholder_is_refused(self):
+        # The 2026-11-05 route: a combo worktree's own commits, rescued as-is.
+        self.commit("combo", identity=("combo", "x@x"))
+        pushed = self.push("refs/civvis/wip/combo")
+        self.assertNotEqual(pushed.returncode, 0)
+        self.assertIn("authored by 'combo <x@x>'", pushed.stderr)
+        self.assertIn("--reset-author", pushed.stderr)
+        self.assertEqual(self.on_remote("refs/civvis/wip/combo"), "")
+
+    def test_a_task_branch_is_checked_too(self):
+        self.commit("draft", identity=("draft", "d@d"))
+        pushed = self.push(self.BRANCH)
+        self.assertNotEqual(pushed.returncode, 0)
+        self.assertIn("<d@d>", pushed.stderr)
+
+    def test_pushing_with_c_user_email_does_not_vouch_for_it(self):
+        self.commit("combo", identity=("combo", "x@x"))
+        pushed = self.push("refs/civvis/wip/combo", "-c", "user.email=x@x")
+        self.assertNotEqual(pushed.returncode, 0)
+
+    def test_a_foreign_co_author_is_refused(self):
+        self.commit("work", message="work\n\nCo-authored-by: draft <d@d>\n")
+        pushed = self.push(self.BRANCH)
+        self.assertNotEqual(pushed.returncode, 0)
+        self.assertIn("Co-authored-by: draft <d@d>", pushed.stderr)
+
+    def test_the_clones_own_identity_and_the_fleet_pass(self):
+        self.commit("mine")
+        self.commit("fleet", identity=("martbot-1", FLEET),
+                    message="fleet\n\nCo-authored-by: Claude <noreply@anthropic.com>\n")
+        pushed = self.push(self.BRANCH)
+        self.assertEqual(pushed.returncode, 0, pushed.stderr)
+        self.assertNotEqual(self.on_remote(self.BRANCH), "")
+
+    def test_history_github_already_has_is_not_rechecked(self):
+        # main carries old placeholder commits that can no longer be rewritten;
+        # building on main must not trip on them.
+        self.commit("old", identity=("civvis", "civvis@local"), date=PRE_POLICY)
+        self.git("push", "-q", "--no-verify", "origin", "HEAD:refs/heads/main")
+        self.git("fetch", "-q", "origin")
+        self.commit("new")
+        pushed = self.push(self.BRANCH)
+        self.assertEqual(pushed.returncode, 0, pushed.stderr)
+
+    def test_an_address_main_credited_since_the_policy_is_proven(self):
+        # A shallow clone cannot prove an older main commit is on GitHub, so it
+        # is checked; martbot-1's own address must not be refused on a machine
+        # whose user.email is the owner's.
+        merged = self.land_on_main("squash", identity=("martbot-1", PARTNER),
+                                   date=POST_POLICY, committer=guard.WEB_FLOW_EMAIL)
+        self.git("cherry-pick", merged)
+        pushed = self.push(self.BRANCH)
+        self.assertEqual(pushed.returncode, 0, pushed.stderr)
+
+    def test_main_before_the_policy_proves_nothing(self):
+        old = self.land_on_main("old", identity=("civvis", "civvis@local"), date=PRE_POLICY)
+        self.git("cherry-pick", old)
+        pushed = self.push(self.BRANCH)
+        self.assertNotEqual(pushed.returncode, 0)
+        self.assertIn("<civvis@local>", pushed.stderr)
+
+    def test_a_main_committer_is_not_proven_as_an_author(self):
+        self.land_on_main("merged", date=POST_POLICY, committer="gh@example.invalid")
+        self.commit("forged", identity=("GitHub", "gh@example.invalid"))
+        self.assertNotEqual(self.push(self.BRANCH).returncode, 0)
+
+    def test_a_rescue_mirror_does_not_excuse_its_own_commits(self):
+        # 2026-12-03: a rescue pushed these before the check existed and
+        # mirrored the ref locally; GitHub's copy was then re-credited. The
+        # worktree still holds the originals, and a later snapshot on top must
+        # not carry them out again on the strength of the stale local mirror.
+        old = self.commit("combo", identity=("combo", "x@x"))
+        self.git("push", "-q", "--no-verify", "origin", "HEAD:refs/civvis/wip/combo")
+        self.git("update-ref", "refs/civvis/wip/combo", old)
+        self.run_git(self.remote, "update-ref", "refs/civvis/wip/combo", self.base)
+        self.commit("snapshot", identity=("martbot-1", FLEET))
+        pushed = self.push("refs/civvis/wip/combo")
+        self.assertNotEqual(pushed.returncode, 0)
+        self.assertIn("<x@x>", pushed.stderr)
+        self.assertEqual(self.on_remote("refs/civvis/wip/combo"), self.base)
+
+    def test_what_the_ref_already_holds_on_github_is_not_rechecked(self):
+        # Nothing new reaches GitHub by extending a ref past commits it holds.
+        self.commit("combo", identity=("combo", "x@x"))
+        self.git("push", "-q", "--no-verify", "origin", "HEAD:refs/civvis/wip/combo")
+        self.commit("snapshot", identity=("martbot-1", FLEET))
+        pushed = self.push("refs/civvis/wip/combo")
+        self.assertEqual(pushed.returncode, 0, pushed.stderr)
+
+    def test_an_address_the_machine_vouches_for_passes(self):
+        self.commit("picked", identity=("Owner", "second@example.invalid"))
+        self.assertNotEqual(self.push(self.BRANCH).returncode, 0)
+        self.git("config", "--add", guard.ALLOWED_EMAIL_KEY, "Second@example.invalid")
+        pushed = self.push(self.BRANCH)
+        self.assertEqual(pushed.returncode, 0, pushed.stderr)
+
+    def test_a_deletion_sends_nothing_to_check(self):
+        self.commit("combo", identity=("combo", "x@x"))
+        self.git("push", "-q", "--no-verify", "origin", "HEAD:refs/civvis/wip/combo")
+        pushed = self.git("push", "origin", ":refs/civvis/wip/combo", check=False)
+        self.assertEqual(pushed.returncode, 0, pushed.stderr)
 
 
 if __name__ == "__main__":

@@ -1648,9 +1648,53 @@ fn wars_json(g: &Game, explored: &BTreeSet<Pos>) -> Vec<Value> {
                     "second": peace.second,
                     "terms": peace.terms,
                 })).collect::<Vec<_>>(),
+                "fronts": records.iter().map(|war| front_json(war, explored)).collect::<Vec<_>>(),
             })
         })
         .collect()
+}
+
+/// One front of a conflict on its own: the pair fighting it and what each
+/// side has lost on it.
+///
+/// `sides` and `parties` fold a conflict's fronts together, which is the
+/// account a war card wants. A view that follows one civilization's wars
+/// pair by pair cannot take it apart again: in a war of three against one,
+/// the one's losses are a single sum over three fronts. Each front is one
+/// bilateral record (`WarRecord`), so it is told here as it is kept.
+///
+/// A city-state fighting in its Suzerain's front has its own row. Where the
+/// front last saw action is given only on ground this view has explored, as
+/// the conflict's `theater` is. The turn alone gives no ground away.
+fn front_json(war: &crate::game::WarRecord, explored: &BTreeSet<Pos>) -> Value {
+    let mut players = vec![war.aggressor, war.defender];
+    players.extend(
+        war.losses
+            .keys()
+            .copied()
+            .filter(|player| *player != war.aggressor && *player != war.defender),
+    );
+    let last = war.theater.iter().max_by_key(|site| site.turn);
+    json!({
+        "aggressor": war.aggressor,
+        "defender": war.defender,
+        "started": war.started,
+        "ended": war.ended,
+        "losses": players.into_iter().map(|player| {
+            let toll = war.losses_for(player);
+            json!({
+                "player": player,
+                "units_lost": toll.units,
+                "cities_lost": toll.cities,
+                "unit_kinds": toll.unit_kinds,
+                "city_losses": toll.city_losses,
+            })
+        }).collect::<Vec<_>>(),
+        "last_action": last.map(|site| site.turn),
+        "last_action_at": last
+            .filter(|site| explored.contains(&site.pos))
+            .map(|site| [site.pos.0, site.pos.1]),
+    })
 }
 
 /// The tail of a civilization's event stream. Bounded because an observation

@@ -1432,9 +1432,12 @@ document.getElementById("setup-start").onclick = startNewSimulation;
 // as a person picking them would (each select's own listener re-fits what
 // follows from it, and the panel stages them), and the game is started as
 // Start new game starts it, with every other setting as it stands.
-function startPresetGame(players, map) {
+// A button that names a shape sets World shape too: a mirror world is a
+// globe, and the lobby should say so before the engine does. One that names
+// none leaves the shape alone.
+function startPresetGame(players, map, shape) {
   if (newSimulationBusy) return;
-  for (const [id, value] of [["np", String(players)], ["maptype", map]]) {
+  for (const [id, value] of [["np", String(players)], ["mapshape", shape], ["maptype", map]]) {
     const select = document.getElementById(id);
     if (!select || ![...select.options].some(option => option.value === value)) continue;
     if (select.value === value) continue;
@@ -1444,7 +1447,7 @@ function startPresetGame(players, map) {
   startNewSimulation();
 }
 for (const button of document.querySelectorAll("#preset-games [data-preset-players]"))
-  button.onclick = () => startPresetGame(Number(button.dataset.presetPlayers), button.dataset.presetMap);
+  button.onclick = () => startPresetGame(Number(button.dataset.presetPlayers), button.dataset.presetMap, button.dataset.presetShape);
 document.getElementById("mapseed-replay").onclick = replayShownWorldSeed;
 document.getElementById("newgame-options").addEventListener("change", stageSelectedSimulationSettings);
 

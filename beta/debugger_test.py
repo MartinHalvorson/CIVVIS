@@ -88,8 +88,8 @@ body { display: flex; }
 // ---- what the viewer gives the bar
 // Which of the simulator's pages this is, as the viewer's head script says
 // it: the address names it (/debugger, /doctor-strange, /edge-of-tomorrow,
-// /moneyball), or an old link's `?mode=` does, which is how this page is asked.
-window.CIVVIS_PAGE_MODE = ({debugger: "play", "doctor-strange": "strange", "edge-of-tomorrow": "tomorrow", moneyball: "moneyball"})[
+// /moneyball, /three-fronts), or an old link's `?mode=` does, which is how this page is asked.
+window.CIVVIS_PAGE_MODE = ({debugger: "play", "doctor-strange": "strange", "edge-of-tomorrow": "tomorrow", moneyball: "moneyball", "three-fronts": "fronts"})[
   location.pathname.replace(/\/(?:index\.html)?$/, "").split("/").pop()] || new URLSearchParams(location.search).get("mode");
 let state = null, sel = null, selCity = null;
 let SPEC = false, autoplaying = false, turnAdvancePending = false;
@@ -176,6 +176,19 @@ function escapeAttr(text) {
   return String(text).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 }
 function titleCase(text) { return String(text).replace(/\b\w/g, c => c.toUpperCase()); }
+// ---- what CIVVIS: Three Fronts reads off the viewer: a civilization's name
+// and colours, the map's tiles by place, whether a view is being changed,
+// and the camera, which the stand-in has no use for.
+const TMAP = new Map();
+function key(p) { return p[0] + "," + p[1]; }
+function civName(id) { return (state.players.find(player => player.id === id) || {}).civ || `Player ${id}`; }
+function civPossessive(civ) { return civ.toLowerCase().endsWith("s") ? civ + "'" : civ + "'s"; }
+function pcol(id) { return ["#7b3fa0", "#2f6fd6", "#d6a12f", "#c0392b"][id % 4]; }
+function hudJerseyInk() { return "#fcfbf6"; }
+let viewChanging = false;
+function spectatePlayer() {}
+function stopCameraFollow() {}
+function centerWorld() {}
 async function send() { return state; }
 // A run waits a frame between turns, and a page nobody is looking at has none.
 window.requestAnimationFrame = drawn => setTimeout(drawn, 0);
@@ -213,6 +226,14 @@ function engineOf(frames, pane) {
 }
 // A toy engine's world: everything but the record of what its page sent and
 // how slow the test made it.
+// The toy's gene pool: tag, kind, its sentence and its rank, and the genes
+// each Civ AI has on (`genes`). A Civ AI with none listed takes no genes.
+const TOY_GENES = [
+  ["war-reinforcement", "repair-war", "Reinforcements reach the front.", 2],
+  ["founder-temple", "opt-in", "A founder builds a temple first.", 1],
+  ["no-city-limit", "opt-in", null, null],
+];
+const TOY_GENES_ON = {jack: ["war-reinforcement"], stock: []};
 function worldOf(held) {
   const {sent, wait, ...world} = JSON.parse(JSON.stringify(held));
   return world;
@@ -494,7 +515,7 @@ function engineDebug(body) {
     engine.swans = (engine.swans || []).filter(swan => swan.turn < engine.turn);
     const from = engine.worlds[behind[behind.length - 1]] || 0;
     engine.worlds = Object.fromEntries(Object.entries(engine.worlds).filter(([turn]) => +turn < engine.turn));
-    engine.worlds[engine.turn] = (from * 31 + (by === "stock" ? 2 : by ? 1 : 3)) % 2147483647;
+    engine.worlds[engine.turn] = (from * 31 + (by === "stock" ? 2 : !by ? 3 : by.includes("!") && engine.turn % 4 === 0 ? 5 : 1)) % 2147483647;
   };
   // The round comes back to the played seat, and that is the next turn.
   const opens = () => {
@@ -506,7 +527,7 @@ function engineDebug(body) {
   if (engine.current !== 0 && (body.op === "step" || body.op === "finish_round")) opens();
   const marks = engineLine(), at = marks.indexOf(engine.turn);
   const others = engine.marks[marks.length];
-  let error = null, readings = null, terms = null, alerts = null, swan = null, foresight = null;
+  let error = null, readings = null, terms = null, alerts = null, swan = null, foresight = null, genes = null;
   // One whole turn by the Civ AI seated.
   const step = () => {
     engine.turn += 1;
@@ -680,6 +701,21 @@ function engineDebug(body) {
     if (engine.acted > 0) engine.acted -= 1; else error = "nothing has been done this turn";
   } else if (body.op === "room") {
     engine.line = body.megabytes;
+  } else if (body.op === "genes") {
+    // Every gene and whether it is on in the Civ AI named, or the one seated
+    // (`routes::gene_switches`). The toy's pool is three genes: Jack has the
+    // first on and Stock none, and a name's switches are thrown after.
+    const name = body.of || engine.seat || "", at = name.search(/[+!]/);
+    const base = at < 0 ? name : name.slice(0, at);
+    if (!TOY_GENES_ON[base]) error = `${base} is scripted and takes no victory target or genes`;
+    else {
+      const on = new Set(TOY_GENES_ON[base]);
+      for (const [, sign, tag] of (at < 0 ? "" : name.slice(at)).matchAll(/([+!])([^+!]*)/g)) {
+        if (sign === "+") on.add(tag); else on.delete(tag);
+      }
+      genes = {strategy: name, on: on.size, genes: TOY_GENES.map(([tag, kind, description, rank]) =>
+        ({tag, kind, on: on.has(tag), ...(description ? {description} : {}), ...(rank ? {rank} : {})}))};
+    }
   } else if (body.op === "branch") {
     // A branch begins on the open turn: nothing kept past it is its own.
     engine.marks = engine.marks.filter(turn => turn <= engine.turn);
@@ -701,6 +737,7 @@ function engineDebug(body) {
   if (alerts !== null) answer.alerts = alerts;
   if (swan !== null) answer.black_swan = swan;
   if (foresight !== null) answer.foresight = foresight;
+  if (genes !== null) answer.genes = genes;
   if (terms !== null) { answer.terms = terms; answer.killed = null; }
   // Played once for both: the twin is made a copy of what this half holds.
   if (twin !== null) {
@@ -2731,7 +2768,9 @@ def check_the_box_asks(bar: Bar) -> None:
     seen = bar.ev(asked)
     assert seen["title"] == f"Branch on turn {turn}: which Civ AI plays it?", seen
     assert seen["buttons"] == [["seat", "jack", "1211 - JackOfAllTradesplays this timeline", False],
-                               ["seat", "stock", "1000 - ByTheBook", False], ["close", "", "Cancel", False]], seen
+                               ["seat", "stock", "1000 - ByTheBook", False],
+                               ["genes", "", "⇄ Jack with one gene flipped…", False],
+                               ["close", "", "Cancel", False]], seen
     assert bar.ev(f"{under}('#debugbar [data-dbg=\"split\"]')"), seen
     lit = ("(() => { const branch = document.querySelector('#debugbar [data-dbg=\"split\"]');"
            " return [branch.classList.contains('on'), branch.getAttribute('aria-expanded')]; })()")
@@ -2795,6 +2834,117 @@ def check_the_box_asks(bar: Bar) -> None:
     assert bar.ev(asked) is None and bar.ev("debugAsk") is None
     assert bar.ev("[state.turn, engine.seat]") == [turn, "jack"]
     assert not bar.dev.console, f"the page complained: {bar.dev.console}"
+
+
+def check_a_gene_flipped_branch(bar: Bar) -> None:
+    """Branch with one gene of the timeline's Civ AI flipped, and the turn head to head says it first changed a move.
+
+    Operator, 2026-12-02: "Add gene editing to the AI debugger menu from
+    point in time in a given strategy we can flip a single gene to be on or
+    off and play the strategy out see what about the game changes".
+    """
+    half = "debugSplit.panes.{}.frame.contentWindow.eval({})".format
+    ops = lambda letter: bar.ev(half(letter, json.dumps(
+        "engine.sent.filter(call => call.path === '/debug' && call.body.op !== 'status').map(call => call.body.op)")))
+    both = "debugSplit.panes.a.turn === {0} && debugSplit.panes.b.turn === {0}".format
+    deck_idle = "!!debugSplitDeck() && debugSplitDeck().idle && !debugSplit.busy"
+    said = "debugSplit.panes.a.marks && debugSplit.panes.b.marks"
+    listed = ("[...document.querySelectorAll('#dbg-ask [data-dbg-ask=\"flip\"]')]"
+              ".map(row => [row.value, row.querySelector('b').textContent, row.querySelector('i').textContent])")
+    parted = "debugSplit.host.querySelector('[data-dbg-parted]').textContent"
+
+    def find(words: str) -> None:
+        bar.ev(f"(() => {{ const find = document.querySelector('#dbg-ask [data-dbg-gene-find]'); find.value = {json.dumps(words)};"
+               " find.dispatchEvent(new Event('input', {bubbles: true})); return true; })()")
+
+    # Jack plays two turns past the last one played, and the world is
+    # walked back one: a branch made here has a turn ahead of it.
+    seat_the_timeline(bar, "jack")
+    bar.idle("engine.seat === 'jack'", "Jack holds the seat")
+    bar.type_turn(bar.ev("Math.max(state.debug.last, state.turn)"))
+    bar.idle("state.turn === Math.max(state.debug.last, state.turn)", "the world stands on the last turn played")
+    end = bar.ev("state.turn") + 2
+    bar.drag("dbg-slider", end)
+    bar.idle(f"state.turn === {end}", "two turns are played on")
+    turn = end - 1
+    bar.drag("dbg-slider", turn)
+    bar.idle(f"state.turn === {turn} && state.debug.last === {end}", "the world is walked a turn back")
+
+    # Branch asks which Civ AI plays the branch, and offers this one with a
+    # gene flipped. Nothing is asked of the engine until that is pressed.
+    bar.forget()
+    bar.click('[data-dbg="split"]')
+    bar.click('#dbg-ask [data-dbg-ask="genes"]')
+    assert bar.ev("debugAsk.kind") == "gene"
+    bar.until(f"document.querySelectorAll('#dbg-ask [data-dbg-ask=\"flip\"]').length === 3", "Jack's genes are listed")
+    assert bar.sent() == [{"op": "genes", "of": "jack", "lean": True}], bar.sent()
+    assert bar.ev("document.querySelector('#dbg-ask h4').textContent") == f"Flip a gene of Jack on turn {turn}"
+    assert f"this timeline plays turns {turn + 1} to {end} again" in bar.ev("document.querySelector('#dbg-ask p').textContent")
+    assert bar.ev("document.activeElement === document.querySelector('#dbg-ask [data-dbg-gene-find]')"), "the field to type in is ready"
+    # The ranking's best first, each with its state and what pressing it does.
+    assert bar.ev(listed) == [["founder-temple", "Off", "switch on"], ["war-reinforcement", "On", "switch off"],
+                              ["no-city-limit", "Off", "switch on"]], bar.ev(listed)
+    # Each row holds what it says, its words under its name and over the
+    # next row, also when the list is shorter than its rows and scrolls.
+    rows_hold = """(() => { const list = document.querySelector('#dbg-ask .dbg-gene-list'); list.style.maxHeight = '40px';
+      const box = el => el.getBoundingClientRect(), rows = [...list.querySelectorAll('[data-dbg-ask="flip"]')];
+      const held = rows.every((row, n) => (n === 0 || box(rows[n - 1]).bottom <= box(row).top + 0.5) && (!row.querySelector('small') ||
+        box(row.querySelector('small')).top >= box(row.querySelector('span')).bottom - 0.5 && box(row.querySelector('small')).bottom <= box(row).bottom + 0.5));
+      list.style.maxHeight = ''; return held && list.querySelectorAll('small').length === 2; })()"""
+    assert bar.ev(rows_hold), "each gene's row holds its words"
+    shows = "[...document.querySelectorAll('#dbg-ask [data-dbg-ask=\"show\"]')].map(chip => [chip.value, chip.textContent, chip.classList.contains('on')])"
+    assert bar.ev(shows) == [["all", "All 3", True], ["on", "On 1", False], ["off", "Off 2", False]], bar.ev(shows)
+    # Found by a word of the tag or of what it does, and shown on or off.
+    find("temple")
+    assert bar.ev(listed) == [["founder-temple", "Off", "switch on"]]
+    find("front")
+    assert bar.ev(listed) == [["war-reinforcement", "On", "switch off"]]
+    find("nothing like this")
+    assert bar.ev(listed) == [] and "No gene matches" in bar.ev("document.querySelector('#dbg-ask [data-dbg-genes]').textContent")
+    find("")
+    bar.click('#dbg-ask [data-dbg-ask="show"][value="off"]')
+    assert [row[0] for row in bar.ev(listed)] == ["founder-temple", "no-city-limit"]
+    assert bar.ev("document.querySelector('#dbg-ask [data-dbg-gene-find]').value") == ""
+    bar.click('#dbg-ask [data-dbg-ask="show"][value="on"]')
+    assert [row[0] for row in bar.ev(listed)] == ["war-reinforcement"]
+    # Back to the Civ AIs, and in again: the list is not asked for twice.
+    bar.click('#dbg-ask [data-dbg-ask="civ-ais"]')
+    assert bar.ev("debugAsk") == {"kind": "branch"}
+    bar.click('#dbg-ask [data-dbg-ask="genes"]')
+    bar.until(f"document.querySelectorAll('#dbg-ask [data-dbg-ask=\"flip\"]').length === 3", "Jack's genes are listed again")
+    assert len(bar.sent()) == 1, bar.sent()
+
+    # A gene picked makes the branch: Jack with that gene switched off, and
+    # both halves played on from here, so A lets go of its turn ahead too.
+    bar.click('#dbg-ask [data-dbg-ask="flip"][value="war-reinforcement"]')
+    bar.until(f"debugSplit && {both(turn)} && {said} && {deck_idle}", "the branch with a gene flipped is made")
+    assert bar.ev("[debugSplit.panes.a.strategy, debugSplit.panes.b.strategy, debugAsk]") == ["jack", "jack!war-reinforcement", None]
+    bar.until(half("b", "'debugStrategy()'") + " === 'jack!war-reinforcement' && " + half("b", "'engine.seat'") +
+              " === 'jack!war-reinforcement'", "the branch is seated with the gene flipped")
+    bar.until(f"!debugSplit.branches && !debugSplit.replays && Math.max(...debugSplit.panes.a.marks.turns) === {turn}",
+              "both halves let go of the turn ahead")
+    assert (ops("a"), ops("b")) == (["branch"], ["branch"]), (ops("a"), ops("b"))
+    assert bar.ev("['a', 'b'].map(letter => debugLanes[letter].agent.value)") == ["jack", "jack!war-reinforcement"]
+    named = "debugLanes.b.agent.selectedOptions[0].textContent"
+    assert bar.ev(named) == "Jack −war-reinforcement", bar.ev(named)
+    assert bar.ev(parted) == "B: war-reinforcement off · Play both on to see the turn the gene first changes a move.", bar.ev(parted)
+
+    # Played on, the two are one game until the gene first makes another
+    # move (the toy's gene does on every fourth turn), and head to head says
+    # on which turn. Its button puts both halves on that turn.
+    fires = next(at for at in range(turn + 1, turn + 9) if at % 4 == 0)
+    until = fires + 2
+    bar.ev(f"(() => {{ debugSplit.host.querySelector('[data-dbg-until]').value = '{until}'; debugVersusRun(); return true; }})()")
+    bar.until(f"{both(until)} && debugSplit.running === 0 && {deck_idle} && "
+              f"debugSplit.panes.a.marks.turns.includes({until}) && debugSplit.panes.b.marks.turns.includes({until})",
+              "both halves are played on")
+    assert bar.ev("debugSplitParted()") == {"same": fires - 1, "parted": fires}, bar.ev("debugSplitParted()")
+    assert bar.ev(parted) == (f"B: war-reinforcement off · One game through turn {fires - 1}: the gene first changed a move "
+                              f"on turn {fires - 1}. Turn {fires - 1}"), bar.ev(parted)
+    bar.click('[data-dbg-split="parted"]')
+    bar.until(f"{both(fires - 1)} && {deck_idle}", "both halves stand on the last turn they share")
+    bar.click('[data-dbg-close="b"]')
+    bar.until("!debugSplit", "the branch is closed")
 
 
 def check_the_game_opens_on_one_timeline(bar: Bar, address: str) -> None:
@@ -5337,6 +5487,104 @@ def check_edge_of_tomorrow(bar: Bar, address: str) -> None:
     assert ground == [[0, 940, 110, 800], [0, 900, 110, 800], True], ground
 
 
+def check_three_fronts(bar: Bar, address: str) -> None:
+    """CIVVIS: Three Fronts: one civilization of four watched, a card for each
+    of its three rivals, the shape of the fighting, and the wire.
+
+    Operator, 2026-12-02: "civ mode where we watch one civ in 4p tetrahedron
+    or whatever. game commentary on the 3 separate battles, and any news
+    between the others of a battle", and "3 v 1 and 2 v 2 and 1 v 1 v 1 v 1
+    are al lvery common".
+
+    The stand-in's frames carry no wars between four, so the frames here are
+    made by hand, each one turn on from the last, and read as the page reads
+    a frame.
+    """
+    ready = "typeof drawDebugBar === 'function' && typeof engineState === 'function'"
+    bar.dev.call("Page.navigate", {"url": f"{address}?mode=fronts"})
+    bar.until(f"{ready} && location.search === '?mode=fronts' && state === null", "the page, asked for as CIVVIS: Three Fronts")
+    assert bar.ev("[FRONTS, MONEYBALL, TOMORROW, document.documentElement.classList.contains('fronts'),"
+                  " !!document.getElementById('fronts')]") == [True, False, False, True, True]
+    bar.ev("render(engineState()), true")
+    # The shape of the fighting, from who is at war with whom.
+    shape = """((pairs, allied = []) => {
+      const war = (a, b) => pairs.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
+      const ally = (a, b) => allied.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
+      const made = frontsShape([0, 1, 2, 3], war, ally);
+      return [made.label, made.idle, frontsShapeWords(made, 0)];
+    })"""
+    assert bar.ev(f"{shape}([])") == ["No wars", [0, 1, 2, 3], "Every civilization is at peace, for now."]
+    assert bar.ev(f"{shape}([[1, 0], [2, 0], [3, 0]])")[:2] == ["3 v 1", []]
+    assert bar.ev(f"{shape}([[0, 2], [0, 3], [1, 2], [1, 3]])")[:2] == ["2 v 2", []]
+    assert bar.ev(f"{shape}([[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]])")[0] == "1 v 1 v 1 v 1"
+    assert bar.ev(f"{shape}([[1, 2]])")[:2] == ["1 v 1", [0, 3]]
+    # Two at war across, each pair allied: 2 v 2 with the allies together.
+    assert bar.ev(f"{shape}([[0, 2], [1, 3]], [[0, 1], [2, 3]])")[0] == "2 v 2"
+    # A world of four played turn by turn: Rome watched, Greece declares,
+    # Egypt and China join in against Rome, Antium falls, Egypt and China
+    # fall out, and Greece makes peace.
+    frames = """(() => {
+      const players = [["Rome", 300], ["Greece", 320], ["Egypt", 280], ["China", 260]].map(([civ, military], id) =>
+        ({id, civ, alive: true, met: true, military}));
+      const row = () => ({units_lost: 0, cities_lost: 0, unit_kinds: {}, city_losses: []});
+      const front = (aggressor, defender, started, ended, lost = {}) => ({aggressor, defender, started, ended,
+        losses: [aggressor, defender].map(player => ({player, ...row(), ...(lost[player] || {})})), last_action: null, last_action_at: null});
+      const war = (conflict, front) => ({conflict, aggressor: front.aggressor, defender: front.defender, started: front.started,
+        ended: front.ended, casus_belli: conflict === 1 ? "formal_war" : null, parties: [], fronts: [front]});
+      const politics = wars => ({bonds: wars.length ? [] : [{first: 0, second: 1, kind: "friendship"}],
+        wars: wars.filter(w => w.ended === null).map(w => ({first: Math.min(w.aggressor, w.defender), second: Math.max(w.aggressor, w.defender)})),
+        attitudes: {civs: [0, 1, 2, 3], rows: ["-NNN", "N-NN", "NN-N", "NNN-"]}});
+      const frame = (turn, wars) => ({...state, seed: "fronts-test", turn, view_player: 0, players, wars, world_politics: politics(wars)});
+      const greece = front(1, 0, 11, null), lostAntium = {0: {units_lost: 2, unit_kinds: {archer: 2}, city_losses: [{name: "Antium", turn: 12, pop: 5, capital: false}]},
+        1: {units_lost: 1, unit_kinds: {warrior: 1}}};
+      return [
+        frame(10, []),
+        frame(11, [war(1, greece)]),
+        frame(12, [war(1, front(1, 0, 11, null, lostAntium)), war(2, front(2, 0, 12, null)), war(3, front(3, 0, 12, null))]),
+        frame(13, [war(1, front(1, 0, 11, null, lostAntium)), war(2, front(2, 0, 12, null)), war(3, front(3, 0, 12, null)), war(4, front(3, 2, 13, null))]),
+        frame(14, [war(1, front(1, 0, 11, 14, lostAntium)), war(2, front(2, 0, 12, null)), war(3, front(3, 0, 12, null)), war(4, front(3, 2, 13, null))]),
+      ];
+    })()"""
+    read = """(frame => { state = frame; frontsRead(); frontsDraw();
+      return {shape: fronts.shape.label, words: fronts.shape.words, lines: fronts.lines.map(line => [line.turn, line.kind, line.text]),
+        cards: [...document.querySelectorAll('#fronts .fr-card')].map(card => [card.querySelector('b').textContent,
+          card.classList.contains('is-war'), card.querySelector('.fr-state').textContent,
+          [...card.querySelectorAll('.fr-lines li')].map(li => li.children[1].textContent)]),
+        wire: [...document.querySelectorAll('#fronts .fr-wire .fr-lines li')].map(li => li.children[1].textContent)}; })"""
+    bar.ev(f"window.__frontsFrames = {frames}, true")
+    seen = [bar.ev(f"{read}(window.__frontsFrames[{at}])") for at in range(5)]
+    # The first frame is the world as found: nothing in it is news.
+    assert seen[0]["lines"] == [] and seen[0]["shape"] == "No wars", seen[0]
+    assert [card[0] for card in seen[0]["cards"]] == ["Greece", "Egypt", "China"], seen[0]["cards"]
+    # Greece declares: a 1 v 1, told on Greece's card.
+    assert seen[1]["shape"] == "1 v 1", seen[1]
+    assert seen[1]["cards"][0][:2] == ["Greece", True], seen[1]["cards"]
+    # (The stand-in's titleCase leaves an id's underscore where the viewer's
+    # makes it a space.)
+    assert any(line.startswith("War! Greece declares war on Rome (Formal") for line in seen[1]["cards"][0][3]), seen[1]["cards"]
+    # Egypt and China join in: 3 v 1, Rome alone against the three. Antium
+    # falls, and the battle is told with what each side lost.
+    assert seen[2]["shape"] == "3 v 1", seen[2]
+    assert seen[2]["words"] == "Rome stands alone against Greece, Egypt and China.", seen[2]["words"]
+    greece = seen[2]["cards"][0][3]
+    assert any("Antium" in line and "Greece" in line and "population 5" in line for line in greece), greece
+    assert any("Greece loses a Warrior" in line and "Rome loses 2 Archers" in line for line in greece), greece
+    assert all(card[1] for card in seen[2]["cards"]), seen[2]["cards"]
+    assert any(line.startswith("War! Egypt declares war on Rome") or line.startswith("Egypt declares war on Rome")
+               for line in seen[2]["cards"][1][3]), seen[2]["cards"]
+    # Egypt and China fall out: that war is the wire's, not a card's.
+    assert seen[3]["shape"] == "2 v 1 v 1", seen[3]
+    assert any("China declares war on Egypt" in line for line in seen[3]["wire"]), seen[3]["wire"]
+    assert not any("China declares war on Egypt" in line for card in seen[3]["cards"] for line in card[3]), seen[3]["cards"]
+    # Peace with Greece, with the tally.
+    assert seen[4]["cards"][0][1] is False, seen[4]["cards"]
+    assert "Peace between Greece and Rome after 3 turns. Greece lost 1 unit, Rome lost 2 units and 1 city." in seen[4]["cards"][0][3], seen[4]["cards"]
+    # Every line is told once.
+    told = [tuple(line) for line in seen[4]["lines"]]
+    assert len(told) == len(set(told)), told
+    bar.ev("delete window.__frontsFrames, true")
+
+
 def check_moneyball(bar: Bar, address: str) -> None:
     """CIVVIS: Moneyball: the seat played by the strategy picked off a board
     of its futures, by their numbers alone.
@@ -5558,6 +5806,11 @@ def main() -> int:
         print("another Civ AI picked on the one timeline is asked about first, Switch seats it and Branch "
               "makes a branch for it; Branch asks which Civ AI plays the branch, under itself, before there is "
               "one, makes it when one is picked, and makes none when it is not.")
+        check_a_gene_flipped_branch(bar)
+        print("Branch offers the timeline's Civ AI with one gene flipped: its genes are listed on and off, the "
+              "ranking's best first, found by a word and shown on or off; one picked makes the branch with that "
+              "gene switched, both halves played on from the turn, and head to head says the turn it first "
+              "changed a move and puts both halves there.")
         doc = " ".join((here.parent / "docs" / "SIM_DEBUGGER.md").read_text(encoding="utf-8").split())
         check_one_screen_and_two_change_places_in_one_move(bar, doc)
         print("Branch holds the window as it stands while the halves load unseen and shows the two screens once, "
@@ -5647,6 +5900,10 @@ def main() -> int:
               "makes as many as fit in the twelve.")
         check_edge_of_tomorrow(bar, f"http://127.0.0.1:{port}/")
         check_moneyball(bar, f"http://127.0.0.1:{port}/")
+        check_three_fronts(bar, f"http://127.0.0.1:{port}/")
+        print("CIVVIS: Three Fronts watches one civilization of four: a card for each of its three rivals with the war, "
+              "the losses on each side and the dispatches, the shape of the fighting (3 v 1, 2 v 2, 1 v 1 v 1 v 1) "
+              "with the turn it took it, and the wire for every war the others fight among themselves.")
         print("CIVVIS: Moneyball is a board over the map: a column for each of the top six player strategies, named by "
               "a letter in an order drawn afresh, each played ten turns on a copy of the world and on to the end of the "
               "game, a row for each stat with the best lit, a row's name sorting the columns by it, where each game ends "

@@ -3815,6 +3815,72 @@ class TheSummaryCarriesTheCitiesAndTheFaith(unittest.TestCase):
         self.assertNotIn("founding_marks", civ6_ladder.entry_from({"tag": "civvis-s", "founding_marks": {"cities": [1]}}))
 
 
+class TheSummaryCarriesThePolicyCardsAndTechs(unittest.TestCase):
+    """Operator 2026-12-03: "add a graph to civ analytics on policy cards
+    (maybe bucketed to every 5-10 turns) by win rate descending"; "add a
+    ranking of the techs in the tree most accelerate too". The site reads
+    the cards slotted turn by turn and the turn each tech was ours off the
+    run's summary; this is how they are read off the boards."""
+
+    @staticmethod
+    def _board(turn, techs, policies=None, frame=0):
+        board = {"kind": "state", "turn": turn, "frame": frame, "techs": techs,
+                 # A rival's techs and the cards on offer are not ours.
+                 "rivals": [{"techs": ["TECH_SAILING"]}], "available_policies": ["POLICY_SURVEY"]}
+        if policies is not None:
+            board["policies"] = policies
+        return board
+
+    def test_a_card_in_play_is_a_run_of_turns_and_a_tech_its_first_board(self):
+        events = [
+            {"kind": "seat", "local_player": 0},
+            self._board(1, []),
+            self._board(5, ["TECH_MINING"], []),
+            self._board(9, ["TECH_MINING"], []),
+            # Slotted on turn 9, in the turn's later board.
+            self._board(9, ["TECH_MINING"], ["POLICY_GOD_KING", "POLICY_DISCIPLINE"], frame=1),
+            {"kind": "policy_deck_readback", "turn": 10, "actual": ["POLICY_GOD_KING"]},
+            self._board(10, ["TECH_MINING", "TECH_POTTERY"], ["POLICY_GOD_KING", "POLICY_DISCIPLINE"]),
+            # No board for turns 11 and 12: the cards' runs do not break.
+            self._board(13, ["TECH_MINING", "TECH_POTTERY"], ["POLICY_URBAN_PLANNING", "POLICY_DISCIPLINE"]),
+            # A reload plays turn 13 over: nothing is counted twice.
+            self._board(13, ["TECH_MINING", "TECH_POTTERY"], ["POLICY_URBAN_PLANNING", "POLICY_DISCIPLINE"]),
+            self._board(14, ["TECH_MINING", "TECH_POTTERY", "TECH_ARCHERY"], ["POLICY_GOD_KING"]),
+            "not a board",
+            {"kind": "state", "turn": "15", "techs": ["TECH_WRITING"]},
+        ]
+        self.assertEqual(civ6_ladder.policy_tech_reading(events), {
+            "first": 1,
+            "last": 14,
+            "techs": {"TECH_MINING": 5, "TECH_POTTERY": 10, "TECH_ARCHERY": 14},
+            "policies": {
+                "POLICY_DISCIPLINE": [[9, 13]],
+                # Out on turn 13 and back on 14: two runs.
+                "POLICY_GOD_KING": [[9, 10], [14, 14]],
+                "POLICY_URBAN_PLANNING": [[13, 13]],
+            },
+        })
+
+    def test_boards_without_the_slots_read_no_cards_and_no_boards_nothing(self):
+        reading = civ6_ladder.policy_tech_reading([self._board(3, ["TECH_POTTERY"])])
+        self.assertEqual(reading, {"first": 3, "last": 3, "techs": {"TECH_POTTERY": 3}, "policies": None})
+        self.assertIsNone(civ6_ladder.policy_tech_reading([{"kind": "found", "turn": 1}, {"kind": "state", "turn": 2}]))
+
+    def test_every_summary_carries_it_and_the_ladder_row_does_not(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "events.jsonl"
+            path.write_text("".join(json.dumps(record) + "\n" for record in [
+                self._board(1, [], []),
+                self._board(2, ["TECH_MINING"], ["POLICY_DISCIPLINE"]),
+            ]), encoding="utf-8")
+            marks = civ6_ladder.progress_marks(path)
+        self.assertEqual(marks["policy_tech_marks"], {
+            "first": 1, "last": 2, "techs": {"TECH_MINING": 2}, "policies": {"POLICY_DISCIPLINE": [[2, 2]]}})
+        self.assertIn(("policy_tech_marks", civ6_ladder.policy_tech_marks), civ6_ladder.SUMMARY_MARKS)
+        self.assertNotIn("policy_tech_marks", dict(civ6_ladder.PROGRESS_MARKS))
+        self.assertNotIn("policy_tech_marks", civ6_ladder.entry_from({"tag": "civvis-s", "policy_tech_marks": {"first": 1}}))
+
+
 class TheSummaryCarriesTheFirstInvasion(unittest.TestCase):
     """Operator 2026-11-24: "make a chart of the win odds by the turn that a
     civ is first invaded by another civ". The site reads the turn off the

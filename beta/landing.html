@@ -150,12 +150,20 @@
   .site-link:hover,
   .site-link:focus-visible { background: var(--action-hover); color: #fff; }
   .site-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  /* The way to play the agents in Civilization VI itself is a name in the
-     row like the others, after Civ 6 (operator, 2026-12-01: "fix the
-     positioning"): stacked under Civ 6 it was a box two lines tall that
-     lifted Civ 6 out of the row and ran Minigames/ off a phone. It keeps
-     its own capitals, CIVVIS.ai as the site writes it. */
-  .site-link[href$="#play-against-civvis-in-your-own-civ-6"] { text-transform: none; letter-spacing: normal; }
+  /* Keep the beta in the nav row. The lavender network is decorative and
+     static, with dark text over it in every state. */
+  .site-link[href$="#play-against-civvis-in-your-own-civ-6"] {
+    text-transform: none; letter-spacing: normal;
+    padding-right: 16px;
+    color: #2c1748;
+    background:
+      url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20104%2026'%3E%3Cpath%20d='M1%2020%2018%209%2034%2019%2049%205%2064%2014%2079%203%2092%2013%20103%205M18%209%2049%205%2079%203M34%2019%2064%2014%2092%2013%20102%2023M64%2014%2078%2023%20103%205'%20fill='none'%20stroke='%237151a6'%20stroke-opacity='.29'%20stroke-width='.8'/%3E%3Cpath%20d='M18%209h.01m16%2010h.01m15-14h.01m15%209h.01m15-11h.01m13%2010h.01m10%2010h.01'%20stroke='%237151a6'%20stroke-opacity='.43'%20stroke-width='2.6'%20stroke-linecap='round'/%3E%3C/svg%3E") right center / auto 100% no-repeat,
+      linear-gradient(110deg, #f2e8ff 20%, transparent 85%) #d4b9f6;
+    box-shadow: inset 0 0 0 1px #eadbff;
+  }
+  .site-link[href$="#play-against-civvis-in-your-own-civ-6"]:hover,
+  .site-link[href$="#play-against-civvis-in-your-own-civ-6"]:focus-visible { background-color: #e5cffc; color: #2c1748; }
+  .site-link[href$="#play-against-civvis-in-your-own-civ-6"]:focus-visible { outline-color: #eadbff; }
   /* A button wears the ground of what it opens (operator, 2026-11-23: "make
      home, charts/ and auto-tourneys buttons all have a blue background
      (like the pages do). civvis, ai debugger have a black background (same
@@ -213,6 +221,20 @@
   .site-link[href$="/moneyball"]:focus-visible {
     background: linear-gradient(135deg, #1a5034 35%, #38a057); color: #fff;
     box-shadow: inset 0 0 0 1px #e6f4de, 0 0 10px rgba(170, 240, 150, 0.75);
+  }
+  /* CIVVIS: Three Fronts (operator, 2026-12-02: "civ mode where we watch one
+     civ in 4p tetrahedron or whatever. game commentary on the 3 separate
+     battles") wears a war correspondent's colours: a field jacket's olive
+     drab running into a signal flare's red, ringed in brass, the name in a
+     dispatch's parchment (the colours are this lane's choice). */
+  .site-link[href$="/three-fronts"] {
+    background: linear-gradient(135deg, #2f3a1f 35%, #a8321e); color: #f4ecd8;
+    box-shadow: inset 0 0 0 1px #d1b06a, 0 0 6px rgba(240, 120, 70, 0.45);
+  }
+  .site-link[href$="/three-fronts"]:hover,
+  .site-link[href$="/three-fronts"]:focus-visible {
+    background: linear-gradient(135deg, #3c4a27 35%, #c03c24); color: #fff;
+    box-shadow: inset 0 0 0 1px #e6cb8a, 0 0 10px rgba(250, 140, 80, 0.75);
   }
   /* Doctor Strange's Civ 6 (strange mode, the same game shown as a tree of
      two timelines) stands out in Doctor Strange's own colours (operator,
@@ -605,13 +627,14 @@
       <a class="site-link" href="../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
       <a class="site-link" href="../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
       <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
-      <a class="site-link" href="https://github.com/MartinHalvorson/CIVVIS#play-against-civvis-in-your-own-civ-6" target="_blank" rel="noopener" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps, on GitHub.">Play against CIVVIS.ai Agents in Civ 6</a>
+      <a class="site-link" href="https://github.com/MartinHalvorson/CIVVIS#play-against-civvis-in-your-own-civ-6" target="_blank" rel="noopener" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps, on GitHub.">Play CIVVIS in Civ 6 (beta)</a>
       <div class="site-folder game-folder">
         <a class="site-link" href="../edge-of-tomorrow" title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Minigames/</a>
         <div class="site-menu">
           <a class="site-link sub-link" href="../edge-of-tomorrow" title="You play one civilization, with a jump back: the world returns to the turn you woke on, as it stood.">CIVVIS: Edge of Tomorrow</a>
           <a class="site-link sub-link" href="../doctor-strange" title="One world, two timelines: the same game played two ways, side by side, on a timeline that branches.">Doctor Strange's CIVVIS</a>
           <a class="site-link sub-link" href="../moneyball" title="Only the numbers: pick a player strategy by its stats, ten turns at a time, and try to play the best game.">CIVVIS: Moneyball (concept)</a>
+          <a class="site-link sub-link" href="../three-fronts" title="Watch one civilization of four, with a war correspondent on its three fronts and the wire for every other war.">CIVVIS: Three Fronts</a>
         </div>
       </div>
     </nav>
@@ -752,7 +775,7 @@
          Online, Diplo Off, Religion Off", the Lv 8 Deity games with the
          Religious victory off as well (operator, 2026-11-27: "add a third
          category to the tournament for lv 8 deity no diplo no religion").
-         Home puts the victory qualifiers first in its table titles. The
+         Home puts the victory qualifiers first in its Continents titles. The
          rest of the table markup, the script that fills it, and the shade
          of a cell match Win Analytics
          (`beta/home_rankings_test.py` holds the two pages to each other).
@@ -808,7 +831,7 @@
           </div>
         </div>
         <div class="res-section" id="res-bench-duel">
-          <h3 class="res-bench-title" id="res-title-rates-duel">Only Domination, 2P Pangaea Online (T9) <small id="res-rates-count-duel"></small></h3>
+          <h3 class="res-bench-title" id="res-title-rates-duel">2P Pangaea Online, only Domination, Score (T9) <small id="res-rates-count-duel"></small></h3>
           <div class="res-scroll">
             <table class="rank-table res-rates" id="res-rates-duel" aria-labelledby="res-title-rates-duel">
               <thead>
