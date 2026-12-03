@@ -134,18 +134,14 @@ fn an_adaptive_inquisitor_uses_the_existing_last_recruiter_guard() {
     // The same defender is free to reclaim other cities if Religious victory
     // is disabled or the threat cannot spend another spread charge.
     g.victory_conditions.religious = false;
-    assert!(
-        adaptive
-            .inquisitor_purchase_source_guard(&g, 0, inquisitor, "Home Faith")
-            .is_none()
-    );
+    assert!(adaptive
+        .inquisitor_purchase_source_guard(&g, 0, inquisitor, "Home Faith")
+        .is_none());
     g.victory_conditions.religious = true;
     g.units.get_mut(&invader).unwrap().charges = 0;
-    assert!(
-        adaptive
-            .inquisitor_purchase_source_guard(&g, 0, inquisitor, "Home Faith")
-            .is_none()
-    );
+    assert!(adaptive
+        .inquisitor_purchase_source_guard(&g, 0, inquisitor, "Home Faith")
+        .is_none());
 }
 
 #[test]
