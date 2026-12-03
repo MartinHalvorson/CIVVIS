@@ -87,7 +87,7 @@
 //!   flee that carries one farther out switches to a homeward return.
 
 use super::{
-    AdvancedAi, SETTLER_CAPTURE_SCAR_RADIUS, SETTLER_DEAD_SITE_AVOID_TURNS,
+    AdvancedAi, CITY_MAX_HP, SETTLER_CAPTURE_SCAR_RADIUS, SETTLER_DEAD_SITE_AVOID_TURNS,
     SETTLER_ESCORT_THREAT_RADIUS, SETTLER_RETREAT_LIMIT, STACKED_GUARD_MIN_HP,
 };
 use crate::game::{Action, Game};
@@ -702,6 +702,111 @@ impl AdvancedAi {
         }
     }
 
+    /// Being in a city is not a shield if a visible army can take the city
+    /// before this Settler moves again. Only leave for an observed, reachable
+    /// land tile outside the current capture envelope.
+    fn settler_escapes_falling_city(&self, g: &mut Game, pid: usize, uid: u32) -> bool {
+        let unit = &g.units[&uid];
+        if !self.live_settler_capture_lessons || unit.kind != "settler" || unit.moves_left <= 0.0 {
+            return false;
+        }
+        let current = unit.pos;
+        let Some(cid) = g.city_at(current) else {
+            return false;
+        };
+        let city = &g.cities[&cid];
+        if city.owner != pid || city.wall_hp > 0 || city.hp <= 0 || city.hp >= CITY_MAX_HP {
+            return false;
+        }
+        let defense = g.city_strength(cid);
+        let visible = self.battlefront_visibility(g, pid);
+        let mut taker_at_the_gate = false;
+        let mut pressure = 0.0;
+        for hostile in g.units.values() {
+            let owner = &g.players[hostile.owner];
+            let spec = &g.rules.units[hostile.kind];
+            if hostile.owner == pid
+                || !owner.alive
+                || owner.is_minor
+                || owner.is_barbarian
+                || owner.is_free_city
+                || !g.is_at_war(pid, hostile.owner)
+                || spec.class != "military"
+                || spec.domain.as_deref() == Some("air")
+                || g.is_embarked(hostile)
+                || !g.sees(&visible, hostile.pos)
+                || !g.unit_visible_to(hostile.id, pid)
+            {
+                continue;
+            }
+            let distance = g.wdist(current, hostile.pos);
+            let melee = spec.is_melee_capable() && distance <= 1;
+            let ranged = spec.has_ranged_attack() && distance <= spec.range;
+            if !melee && !ranged {
+                continue;
+            }
+            taker_at_the_gate |= melee;
+            let melee_power = if melee {
+                g.unit_strength(hostile, false)
+            } else {
+                0.0
+            };
+            let volley = if ranged {
+                g.unit_ranged_attack_strength(hostile)
+            } else {
+                0.0
+            };
+            // As for founding for shelter, use an upper estimate for a
+            // visible attack. A unit capable of either gets one blow, not two.
+            pressure +=
+                (1.2 * crate::game::expected_damage(melee_power.max(volley), defense)).min(100.0);
+        }
+        if !taker_at_the_gate || pressure < f64::from(city.hp) {
+            return false;
+        }
+
+        let reach = self.barbarian_reach(g, pid, current, REACH_SCAN_RADIUS);
+        let refuge = g
+            .player_city_ids(pid)
+            .into_iter()
+            .filter(|id| *id != cid && g.cities[id].hp > CITY_MAX_HP / 2)
+            .map(|id| g.cities[&id].pos)
+            .min_by_key(|pos| (g.wdist(current, *pos), *pos));
+        let mut destinations: Vec<_> = g
+            .reachable(uid)
+            .into_iter()
+            .filter(|pos| {
+                *pos != current
+                    && g.sees(&visible, *pos)
+                    && g.map.get(*pos).is_some_and(|tile| !g.rules.is_water(tile))
+                    && g.city_at(*pos).is_none_or(|id| {
+                        g.cities[&id].owner == pid && g.cities[&id].hp > CITY_MAX_HP / 2
+                    })
+                    && !reach.covers(g, *pos)
+                    && !self.scarred_ground(g, pid, *pos)
+                    && g.path_to(uid, *pos).is_some()
+            })
+            .collect();
+        destinations.sort_unstable_by_key_shared(|pos| {
+            (
+                g.city_at(*pos).is_none(),
+                refuge.map_or(0, |home| g.wdist(*pos, home)),
+                -reach.nearest(g, *pos),
+                *pos,
+            )
+        });
+        let name = city.name.clone();
+        let hp = city.hp;
+        for to in destinations {
+            if self.civilian_escape_move(g, pid, uid, to) {
+                think!(self.journal(), Expansion, Decision, "Settler leaves threatened {name}";
+                       "the unshielded city has {hp} HP, a visible taker adjacent, and up to {pressure:.0} incoming damage; this reachable land escapes the capture envelope"; to);
+                return true;
+            }
+        }
+        false
+    }
+
     /// Rule 1: a civilian standing inside the reach, unguarded, moves before
     /// anything else. `Some(moved)` when the rule decided the unit's turn;
     /// `None` when it stands safe (or on a site it can found right now).
@@ -711,6 +816,9 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> Option<bool> {
+        if self.settler_escapes_falling_city(g, pid, uid) {
+            return Some(true);
+        }
         let current = g.units[&uid].pos;
         let kind = g.units[&uid].kind;
         let reach = self.barbarian_reach(g, pid, current, REACH_SCAN_RADIUS);

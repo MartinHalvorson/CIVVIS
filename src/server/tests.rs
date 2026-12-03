@@ -9282,6 +9282,49 @@ fn browser_orders_controls_interface_setup_and_logs() {
     assert!(!EMBEDDED_INDEX.contains("${state.turn}/${maxTurns}"));
 }
 
+/// The deck opens like a game menu (operator 2026-12-02: "transform the
+/// left panel into being more like opening a menu. all the other
+/// categories should disappear. we can have a back button to the left of
+/// the title, which brings back to the opening screen"). With every section
+/// closed the labels are the list; opening one leaves it alone in the deck,
+/// and an arrow before its title closes it again.
+#[test]
+fn an_open_deck_section_stands_alone_with_a_way_back() {
+    // The rest of the menu steps out while a section is open. AI strategy
+    // and Government are shown with an inline `display: block`, so only an
+    // `!important` rule takes them out.
+    assert!(EMBEDDED_INDEX.contains(
+        "#side:not(.deck-open-unshown) .side-scroll:has(> .sidebar-section[open]) > \
+             .sidebar-section:not([open]) { display: none !important; }"
+    ));
+    // The back arrow leads the open label and replaces its chevron. It is a
+    // button of its own, so a click on it does not reach the <summary>; it
+    // closes the section itself.
+    assert!(EMBEDDED_INDEX.contains(".section-back { display: none; }"));
+    assert!(EMBEDDED_INDEX.contains(".sidebar-section[open] > .section-label > .section-back {"));
+    assert!(EMBEDDED_INDEX
+        .contains(".sidebar-section[open] > .section-label .section-chevron { display: none; }"));
+    assert!(EMBEDDED_APP_JS.contains("function addSidebarSectionBack(section) {"));
+    assert!(EMBEDDED_APP_JS.contains("back.setAttribute(\"aria-label\", \"Back to the menu\");"));
+    assert!(EMBEDDED_APP_JS.contains(
+        "    event.preventDefault();\n    event.stopPropagation();\n    section.open = false;"
+    ));
+    assert!(EMBEDDED_APP_JS.contains("label.prepend(back);"));
+    assert!(EMBEDDED_APP_JS.contains(
+        "if (section.classList.contains(\"sidebar-section\")) addSidebarSectionBack(section);"
+    ));
+    // Going in or back out starts the deck's new page at its top.
+    assert!(EMBEDDED_APP_JS.contains(
+        "if (section.open || !document.querySelector(`${SIDEBAR_SECTIONS}[open]`)) scroller.scrollTop = 0;"
+    ));
+    // When the game stops showing the open section — Government for a
+    // full-map spectator — the menu comes back instead of an empty deck,
+    // and the reader's choice stays open for when the section returns.
+    assert!(EMBEDDED_APP_JS.contains(
+        "side.classList.toggle(\"deck-open-unshown\", !!openSection && !openSection.getClientRects().length);"
+    ));
+}
+
 /// The deck's six labels are its menu, and a menu is only a menu while it
 /// is on screen. Opening a long section — Game setup is nine hundred
 /// pixels of form — used to carry every label below it out of the deck, so
