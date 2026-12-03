@@ -36,6 +36,7 @@ mod builder_operation_refusals;
 /// Builders: job ranking, improvement values, the Builder and special-improver
 /// steps. See `advanced/builders.rs`.
 mod builders;
+mod capital_crossbow_watch;
 mod counterfaith_condemnation;
 mod counterfaith_source;
 mod defensive_apostle;
