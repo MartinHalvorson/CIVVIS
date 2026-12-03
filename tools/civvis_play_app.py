@@ -80,6 +80,17 @@ LOAD_LATE_S = 240.0
 #: writes in its Automation.log when it does (mod/CivvisFrontLobby.lua).
 FRONT_LOBBY = "--front-lobby"
 FRONT_MARK = "CIVVIS_FRONT_LOBBY"
+#: The quick game (`civ6_hotseat.py --quick-game`): the game also confirms its
+#: own default settings and starts, so the player presses nothing in it.
+QUICK_GAME = "--quick-game"
+#: (key, what the player reads): who sets the game up.
+SETUPS = (
+    ("quick", "Quick game: it starts by itself"),
+    ("mine", "I set it up in Civ VI"),
+)
+#: How long after the game opened its setup page a quick game may take to say
+#: what it did (it says within 13 s) before the steps are shown instead.
+QUICK_LATE_S = 40.0
 #: With that installed, how long after the game finished loading the window
 #: waits to hear the page was opened before it shows the by-hand steps.
 FRONT_LATE_S = 75.0
@@ -173,6 +184,8 @@ class Options:
     fast: bool = True
     #: With `opponents` EACH: each of the five seats' agent, or FIRAXIS.
     seats: list[str] = field(default_factory=lambda: ["jack"] * SEATS)
+    #: `SETUPS`: "quick" (the game sets itself up and starts) or "mine".
+    setup: str = SETUPS[0][0]
 
     def seat_plan(self) -> list[str]:
         """Each of the five rows after the player's: an agent, "strongest", or
@@ -185,6 +198,8 @@ class Options:
     def flags(self) -> list[str]:
         """The harness options after `--manual-lobby`."""
         flags: list[str] = [FRONT_LOBBY]
+        if self.setup == SETUPS[0][0]:
+            flags.append(QUICK_GAME)
         plan = self.seat_plan()
         # A row left to Civ VI still holds a place in `--agents`, which names
         # the five rows in order (`manual_seat_agents`): jack, never played.
@@ -214,7 +229,8 @@ class Options:
             return cls()
         options = cls()
         allowed = {"opponents": {key for key, *_ in OPPONENTS},
-                   "wait": {key for key, _ in WAITS}, "sound": {key for key, _ in SOUNDS}}
+                   "wait": {key for key, _ in WAITS}, "sound": {key for key, _ in SOUNDS},
+                   "setup": {key for key, _ in SETUPS}}
         for name, keys in allowed.items():
             if saved.get(name) in keys:
                 setattr(options, name, saved[name])
@@ -283,6 +299,13 @@ class Snapshot:
     front_installed: bool = False
     front: str | None = None
     front_seated: int | None = None
+    #: The quick game: this install carries it (the setup page's and the
+    #: staging room's scripts too), what the game has said of it (`quick_game`):
+    #: "confirmed", "started", "confirm_yours" or "start_yours" (that press is
+    #: left to the player), None; and the seconds since the page opened.
+    quick_installed: bool = False
+    quick: str | None = None
+    front_opened_s: float | None = None
     #: Seconds since this window first saw the game finished loading.
     menu_ready_s: float | None = None
 
@@ -366,6 +389,8 @@ def front_lobby(lines, state: tuple[str | None, int | None] = (None, None),
         if at < 0:
             continue
         said = line[at + len(FRONT_MARK):].strip()
+        if said.startswith("loaded") and " role=" in said:
+            continue  # the quick game's other two copies: `quick_game` reads them
         if said.startswith("loaded ok=true"):
             front, seated = None, None  # a front end that has just loaded
         elif said.startswith(("loaded", "first show", "page ok=false")):
@@ -376,6 +401,30 @@ def front_lobby(lines, state: tuple[str | None, int | None] = (None, None),
             count = re.match(r"seats ok=true seated=(\d+)", said)
             seated = int(count.group(1)) if count else 0
     return front, seated
+
+
+def quick_game(lines, state: str | None = None) -> str | None:
+    """`Snapshot.quick` after these lines of the game's Automation.log, from
+    what it was. The words are CivvisFrontLobby.lua's (`presser` and `seat`)."""
+    for line in lines:
+        at = line.find(FRONT_MARK)
+        if at < 0:
+            continue
+        said = line[at + len(FRONT_MARK):].strip()
+        if said.startswith("loaded"):
+            if " role=" not in said:
+                state = None  # a front end that has just loaded
+            elif not said.startswith("loaded ok=true"):
+                state = "confirm_yours"  # a copy that could not hook its script
+        elif said.startswith("confirm ok=true"):
+            state = "confirmed"
+        elif said.startswith("start ok=true"):
+            state = "started"
+        elif said.startswith(("confirm declined", "confirm ok=false")):
+            state = "confirm_yours"
+        elif said.startswith(("start declined", "start ok=false")):
+            state = "start_yours"
+    return state
 
 
 def own_front_lines(lines, armed: int | None, mine: bool = False) -> tuple[list[str], bool]:
@@ -568,7 +617,18 @@ def derive(snapshot: Snapshot, want: Want) -> View:
                         "Civilization VI goes there by itself. One moment.",
                         secondary=stop, busy=True)
         opened = snapshot.front == "opened"
+        yours = snapshot.quick in ("confirm_yours", "start_yours")
+        if (snapshot.quick_installed and opened and not yours
+                and (snapshot.front_opened_s or 0.0) < QUICK_LATE_S):
+            # The game says each press it makes, and each it leaves, within
+            # seconds; silence past `QUICK_LATE_S` and the steps are shown.
+            return View("quick", "Starting your game",
+                        "Civilization VI is setting up a Hot Seat game with its default "
+                        "settings and starting it by itself. Nothing to press.",
+                        secondary=stop, busy=True)
         steps = lobby_steps(opened, snapshot.front_seated)
+        if snapshot.quick == "start_yours" and snapshot.front_seated:
+            steps = (FRONT_START,)  # the settings are confirmed: one press is left
         if steps == LOBBY_STEPS:
             return View("lobby", "Set up your game", "In Civilization VI:", steps=steps,
                         secondary=stop)
@@ -671,6 +731,8 @@ class Reader:
         self._front: tuple[str | None, int | None] = (None, None)
         self._front_mine = False
         self._armed: tuple[float, int | None] | None = None
+        self._quick: str | None = None
+        self._opened_at: float | None = None
 
     def read(self) -> Snapshot:
         env, hotseat, launcher, modinstall = backend()
@@ -696,6 +758,8 @@ class Reader:
                                       or workshop.copy_in_use() is not None)
             snapshot.front_installed = (snapshot.mod_installed and (
                 modinstall.install_dir() / modinstall.FRONT_MENU).is_file())
+            snapshot.quick_installed = snapshot.front_installed and all(
+                (modinstall.install_dir() / name).is_file() for name in modinstall.FRONT_FILES)
         except SystemExit:
             snapshot.mod_installed = False
         if snapshot.civ_running:
@@ -710,6 +774,7 @@ class Reader:
         else:
             # A game that is closed or still loading has said nothing yet.
             self._menu_ready_at, self._front, self._front_mine = None, (None, None), False
+            self._quick, self._opened_at = None, None
             self._said = Follower()
         child = self.child
         if child is not None:
@@ -743,7 +808,16 @@ class Reader:
                 self._said.new(env.logs_dir() / "Automation.log"),
                 self.front_armed(modinstall), self._front_mine)
             self._front = front_lobby(lines, self._front)
+            self._quick = quick_game(lines, self._quick)
         snapshot.front, snapshot.front_seated = self._front
+        snapshot.quick = self._quick
+        if snapshot.front == "opened":
+            now = time.monotonic()
+            if self._opened_at is None:
+                self._opened_at = now
+            snapshot.front_opened_s = now - self._opened_at
+        else:
+            self._opened_at = None
         snapshot.log_tail = tail(run_dir / "hotseat.log")
         for line in self.new_log_lines(run_dir / "hotseat.log"):
             self._verdict = game_verdict(line) or self._verdict
@@ -1210,7 +1284,8 @@ class App:
         """The choices, drawn here rather than by the system's own radio
         buttons, which are grey on grey on this background."""
         tk = self.tk
-        self.vars = {"opponents": tk.StringVar(value=self.options.opponents),
+        self.vars = {"setup": tk.StringVar(value=self.options.setup),
+                     "opponents": tk.StringVar(value=self.options.opponents),
                      "wait": tk.StringVar(value=self.options.wait),
                      "sound": tk.StringVar(value=self.options.sound),
                      "fast": tk.BooleanVar(value=self.options.fast)}
@@ -1246,7 +1321,8 @@ class App:
         for key, label, _agents in OPPONENTS:
             choice("opponents", key, label)
         self.build_seats(parent)
-        for title, name, pairs in (("WHILE CIVVIS TAKES ITS TURNS", "wait", WAITS),
+        for title, name, pairs in (("THE GAME", "setup", SETUPS),
+                                   ("WHILE CIVVIS TAKES ITS TURNS", "wait", WAITS),
                                    ("WHAT YOU HEAR MEANWHILE", "sound", SOUNDS)):
             heading(title)
             row = tk.Frame(parent, bg=INK)
@@ -1335,7 +1411,7 @@ class App:
     def chose(self) -> None:
         self.options = Options(self.vars["opponents"].get(), self.vars["wait"].get(),
                                self.vars["sound"].get(), bool(self.vars["fast"].get()),
-                               list(self.options.seats))
+                               list(self.options.seats), setup=self.vars["setup"].get())
         self.session.options = self.options
         self.options.save(self.options_path)
         self.paint_marks()
@@ -1548,6 +1624,8 @@ def sample_screens() -> list[tuple[str, Snapshot, Want]]:
         ("opening", Snapshot(**game, front_installed=True, menu_ready_s=5.0), Want(**playing)),
         ("setup", Snapshot(**game, front_installed=True, front="opened", menu_ready_s=20.0),
          Want(**playing)),
+        ("quick", Snapshot(**game, front_installed=True, quick_installed=True, front="opened",
+                           menu_ready_s=20.0, front_opened_s=2.0), Want(**playing)),
         ("problem", Snapshot(**game, lobby={"players": [{"id": 0, "slot": "human"}]},
                              problems=["Only your row is Human, so CIVVIS has no seat to play."]),
          Want(**playing)),

@@ -402,6 +402,8 @@ def read_people_flags(args: argparse.Namespace) -> str | None:
 
 def read_front_seats(args: argparse.Namespace) -> str | None:
     """`--front-seats` checked and read into seat numbers; what is wrong, if anything."""
+    if getattr(args, "quick_game", False) and not getattr(args, "front_lobby", False):
+        return "--quick-game is the front lobby pressing its two buttons: give --front-lobby too"
     given = getattr(args, "front_seats", None)
     if given is None or isinstance(given, list):
         return None
@@ -3613,6 +3615,20 @@ CIVVIS plays its seats from the first turn. Keep this window open while you
 play: Ctrl-C here (or `tools/civ6_hotseat.py --stop`) stops CIVVIS and leaves
 Civ VI and your game alone.
 """
+#: The same with `--quick-game` installed (`modinstall.front_scripts`): the game
+#: also confirms its own default settings and starts.
+QUICK_STEPS = """\
+CIVVIS is installed. Now:
+  1. {start}
+  2. Nothing else. Civ VI opens its Hot Seat setup page, confirms the game's
+     own default settings, seats the rows named CIVVIS (up to {most}) and
+     starts the game by itself.
+If it stops on the setup page or in the staging room, press Confirm Settings
+or Start Game yourself: whatever CIVVIS could not press is left to you.
+CIVVIS plays its seats from the first turn. Keep this window open while you
+play: Ctrl-C here (or `tools/civ6_hotseat.py --stop`) stops CIVVIS and leaves
+Civ VI and your game alone.
+"""
 
 
 def manual_lobby_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> dict:
@@ -3651,6 +3667,11 @@ def manual_lobby_config(args: argparse.Namespace, run_dir: Path, orders_db: Path
         seats = front_seats(args)
         if seats is not None:
             config["FrontLobbySeats"] = seats
+        if getattr(args, "quick_game", False):
+            # Whether the install can carry it is the installer's to say
+            # (`modinstall.front_scripts`: all three scripts, or the plain
+            # front lobby).
+            config["FrontLobbyQuick"] = True
     return config
 
 
@@ -3925,6 +3946,7 @@ def publish_to_workshop(config: dict, copy: Path, log: Log) -> Path:
     Management permission nor `Civ6.app`'s seal is touched. What that build
     does not carry is switched off here, with a line saying so. A DLC install
     left by an earlier run would replace the same screens: it is removed."""
+    config.pop("FrontLobbyQuick", None)
     for key, what in (("HotseatSeeThrough", "see-through wait (--see-through); it is off for "
                                             "this game"),
                       ("FrontLobby", "front lobby (--front-lobby): set the game up in Civ VI by "
@@ -4046,12 +4068,19 @@ def run_manual(args: argparse.Namespace) -> int:
             f"stand-ins, {len(screen_free.loaded_for_real())} loaded for real, Pillow absent")
         restart_wanted = bool(civ_at_install)
         front = (target / modinstall.FRONT_MENU).is_file()
+        quick = front and all((target / name).is_file() for name in modinstall.FRONT_FILES)
         if config.get("FrontLobby"):
             log("front lobby: Civ VI will open on its Hot Seat setup page with CIVVIS's rows "
                 "seated" if front else
                 "front lobby: not installed (this Civ VI's main menu script was not found or "
                 "is not the one CIVVIS knows); the game is set up by hand")
-        steps = FRONT_STEPS if front else MANUAL_STEPS
+        if config.get("FrontLobbyQuick"):
+            log("quick game: Civ VI will confirm its default settings and start the game by "
+                "itself" if quick else
+                "quick game: not installed (this Civ VI's setup or staging room script was not "
+                "found or is not the one CIVVIS knows); Confirm Settings and Start Game are "
+                "yours")
+        steps = QUICK_STEPS if quick else FRONT_STEPS if front else MANUAL_STEPS
         print("\n" + steps.format(start=RESTART_CIV if restart_wanted else START_CIV,
                                   most=len(MANUAL_SEATS)), flush=True)
         bridges = [watch.EventLogBridge(run_dir, tag=args.tag)]
@@ -4319,6 +4348,12 @@ def main(argv: list[str] | None = None) -> int:
                          "on a copy of this install's own main menu script and acts only on a "
                          f"launch within {modinstall.FRONT_LOBBY_WINDOW_S // 60} minutes of the "
                          "install")
+    ap.add_argument("--quick-game", action="store_true",
+                    help="with --front-lobby: Civ VI also presses Confirm Settings (the game's "
+                         "own default Hot Seat settings) and Start Game by itself, so nothing "
+                         "is set up by hand. Each is pressed once and only when the button is "
+                         "enabled; what could not be pressed is left to you. It rides on copies "
+                         "of this install's own setup page and staging room scripts")
     ap.add_argument("--front-seats", default=None, metavar="ROWS",
                     help="with --front-lobby: the rows CIVVIS takes, as seat numbers 1-5 "
                          "(the second row is 1), comma separated; the rows left out stay Civ "

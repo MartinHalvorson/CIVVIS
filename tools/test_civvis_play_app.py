@@ -229,8 +229,89 @@ class HarnessWordsTest(unittest.TestCase):
         self.assertEqual(tuple(key for key, _ in window.SOUNDS), hotseat.COVER_SOUNDS)
         self.assertEqual(window.Options().sound, hotseat.COVER_SOUND)
         command = window.harness_command(window.Options(), "tag-1")
-        self.assertEqual(command[-7:], [hotseat.SCREEN_FREE_FLAG, "--tag", "tag-1", "--no-notify",
-                                        window.FRONT_LOBBY, "--fast-turns", "--fast-animations"])
+        self.assertEqual(command[-8:], [hotseat.SCREEN_FREE_FLAG, "--tag", "tag-1", "--no-notify",
+                                        window.FRONT_LOBBY, window.QUICK_GAME,
+                                        "--fast-turns", "--fast-animations"])
+
+    def test_a_quick_game_is_the_first_choice_and_one_more_flag(self):
+        """The player who presses Play and nothing else gets a game: the
+        harness is asked for the quick game unless they chose to set it up."""
+        self.assertEqual(window.Options().setup, "quick")
+        self.assertEqual(window.Options().flags()[:2], [window.FRONT_LOBBY, window.QUICK_GAME])
+        mine = window.Options(setup="mine").flags()
+        self.assertEqual(mine[0], window.FRONT_LOBBY)
+        self.assertNotIn(window.QUICK_GAME, mine)
+        self.assertIn(f'ap.add_argument("{window.QUICK_GAME}"', HARNESS_SOURCE)
+        self.assertEqual([key for key, _ in window.SETUPS], ["quick", "mine"])
+        with tempfile.TemporaryDirectory() as temporary:
+            saved = Path(temporary) / "options.json"
+            window.Options(setup="mine").save(saved)
+            self.assertEqual(window.Options.load(saved).setup, "mine")
+            saved.write_text(json.dumps({"setup": "whatever", "wait": "map"}))
+            loaded = window.Options.load(saved)
+            self.assertEqual((loaded.setup, loaded.wait), ("quick", "map"),
+                             "choices saved before the quick game existed keep it on")
+
+    def test_a_quick_game_shows_no_steps_until_the_game_leaves_one(self):
+        game = dict(install="x", civ_running=True, menu_ready=True, mod_installed=True,
+                    child_running=True, harness_installed=True, front_installed=True,
+                    quick_installed=True, menu_ready_s=20.0)
+        want = window.Want(playing=True, started=True, launched_at=0.0, now=10.0)
+
+        def screen(**front):
+            return window.derive(window.Snapshot(**{**game, **front}), want)
+        self.assertEqual(screen().phase, "opening", "until the page opens, as before")
+        for said in (None, "confirmed", "started"):
+            going = screen(front="opened", quick=said, front_opened_s=3.0)
+            self.assertEqual((going.phase, going.busy, going.steps), ("quick", True, ()), said)
+            self.assertIn("Nothing to press", going.body)
+        self.assertEqual(screen(front="opened", front_seated=5, quick="confirmed",
+                                front_opened_s=6.0).phase, "quick", "rows seated, start to come")
+        plain = screen(front="opened", quick_installed=False, front_opened_s=3.0)
+        self.assertEqual((plain.phase, len(plain.steps)), ("setup", 2),
+                         "an install without the quick game: the two steps at once")
+        confirm = screen(front="opened", quick="confirm_yours", front_opened_s=3.0)
+        self.assertEqual((confirm.phase, len(confirm.steps)), ("setup", 2),
+                         "Confirm Settings was left to the player: both steps")
+        start = screen(front="opened", front_seated=5, quick="start_yours", front_opened_s=9.0)
+        self.assertEqual((start.phase, start.steps), ("setup", (window.FRONT_START,)),
+                         "only Start Game was left")
+        unseated = screen(front="opened", front_seated=0, quick="start_yours", front_opened_s=9.0)
+        self.assertEqual(unseated.steps, window.LOBBY_STEPS[1:],
+                         "no row seated: the by-hand rows and Start Game")
+        silent = screen(front="opened", front_opened_s=window.QUICK_LATE_S)
+        self.assertEqual((silent.phase, len(silent.steps)), ("setup", 2),
+                         "a game that said nothing more: the steps come back")
+        self.assertEqual(screen(front="declined").phase, "lobby")
+
+    def test_the_games_own_words_say_what_the_quick_game_did(self):
+        """Held to the Lua that writes them."""
+        hook = (HERE / "civ6_control" / "mod" / "CivvisFrontLobby.lua").read_text(encoding="utf-8")
+        for words in ('" declined: "', '" ok=" .. tostring(done)', 'presser("confirm"',
+                      'presser("start"', '"start declined: not every CIVVIS row',
+                      '" role=" .. role'):
+            self.assertIn(words, hook)
+        read = window.quick_game
+        mark = "CIVVIS_FRONT_LOBBY "
+        self.assertEqual(read([mark + "confirm ok=true nil"]), "confirmed")
+        self.assertEqual(read([mark + "start ok=true nil"], "confirmed"), "started")
+        for said in ("confirm declined: the button is not available", "confirm ok=false no session"):
+            self.assertEqual(read([mark + said]), "confirm_yours", said)
+        for said in ("start declined: not every CIVVIS row could be seated",
+                     "start declined: the button is not available", "start ok=false x"):
+            self.assertEqual(read([mark + said], "confirmed"), "start_yours", said)
+        self.assertEqual(read([mark + "loaded ok=false fresh=true armed=1 no handler role=setup quick"]),
+                         "confirm_yours", "a copy that could not hook its script")
+        self.assertEqual(read([mark + "loaded ok=true fresh=true armed=1 nil role=room quick"],
+                              "confirmed"), "confirmed", "the other copies loading change nothing")
+        self.assertIsNone(read([mark + "loaded ok=true fresh=true armed=1 nil quick"], "started"),
+                          "a front end that has just loaded has done nothing yet")
+        self.assertEqual(read(["unrelated", mark + "."], "confirmed"), "confirmed")
+        # The menu's own state is not disturbed by the two other copies' lines.
+        front = window.front_lobby
+        self.assertEqual(front([mark + "loaded ok=true fresh=true armed=1 nil role=setup quick",
+                                mark + "loaded ok=false fresh=true armed=1 x role=room quick"],
+                               ("opened", None)), ("opened", None))
 
     def test_a_check_game_can_hand_the_harness_more_options(self):
         self.assertEqual(window.extra_flags({}), [])
@@ -537,6 +618,16 @@ class ReaderTest(unittest.TestCase):
                          "this install's lines, not the last session's (seated=4) and not Lua.log")
         self.assertIsNotNone(opened.menu_ready_s)
         self.assertEqual(window.derive(opened, want).phase, "setup")
+        self.assertEqual((opened.quick_installed, opened.quick), (False, None))
+        self.assertIsNotNone(opened.front_opened_s)
+        # The quick game's two other scripts in the install, and its words.
+        for name in (modinstall.FRONT_SETUP, modinstall.FRONT_ROOM):
+            (mod / name).write_text("-- script")
+        with lua.open("a") as handle:
+            handle.write("CIVVIS_FRONT_LOBBY confirm ok=true nil\nCIVVIS_FRONT_LOBBY .\n")
+        quick = reader.read()
+        self.assertEqual((quick.quick_installed, quick.quick), (True, "confirmed"))
+        self.assertEqual(window.derive(quick, want).phase, "quick")
         with lua.open("a") as handle:
             handle.write("CIVVIS_FRONT_LOBBY seats ok=true seated=3 rows 1:3,2:3\nhalf a li")
         self.assertEqual(reader.read().front_seated, 3)
@@ -638,7 +729,8 @@ class SessionTest(unittest.TestCase):
         self.assertEqual(self.take(civ_running=True), "quit_civ")
         self.assertEqual(self.started, [], "nothing is installed under a running game")
         self.assertEqual(self.take(), "installing")
-        self.assertEqual(self.started, [[window.FRONT_LOBBY, "--cover-sound", "silent",
+        self.assertEqual(self.started, [[window.FRONT_LOBBY, window.QUICK_GAME,
+                                         "--cover-sound", "silent",
                                          "--fast-turns", "--fast-animations"]])
         self.assertEqual(self.take(), "installing")
         self.assertEqual(self.launched, [])

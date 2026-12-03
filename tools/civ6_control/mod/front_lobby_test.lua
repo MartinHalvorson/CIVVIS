@@ -7,7 +7,11 @@
 --   3. do nothing at all on a later launch (a mod left behind), with no clock,
 --      with no settings, or in a game that is not hot seat;
 --   4. never raise: not at load, not from the show handler it installs beyond
---      what the shipped OnShow raises, and not from the staging room listener.
+--      what the shipped OnShow raises, and not from the staging room listener;
+--   5. in a quick game (`Quick`), appended to the setup page's and the staging
+--      room's scripts too (`Role`), press Confirm Settings and Start Game for
+--      the player: each once, only when the button could be pressed by hand,
+--      only in the chain this launch's menu began, and say what it left.
 -- Run: lua5.1 tools/civ6_control/mod/front_lobby_test.lua
 local here = arg[0]:match("(.*)/[^/]*$") or "."
 local handle = assert(io.open(here .. "/CivvisFrontLobby.lua", "r"))
@@ -26,7 +30,7 @@ local AI, HUMAN, CLOSED = 3, 2, 1
 
 -- One front end: the globals the shipped menu script and the engine give.
 local function world(opts)
-	local w = { calls = {}, lines = {}, rows = {}, raised = {}, records = {} }
+	local w = { calls = {}, lines = {}, rows = {}, raised = {}, records = {}, bus = {}, hidden = true }
 	local function note(name) w.calls[#w.calls + 1] = name end
 	for id, status in pairs(opts.rows or {}) do
 		local row = { status = status, name = "" }
@@ -50,8 +54,29 @@ local function world(opts)
 		PlayerConfigurations = configs,
 		GameConfiguration = { IsHotseat = function() return opts.hotseat ~= false end },
 		Network = { BroadcastPlayerInfo = function(id) w.raised[#w.raised + 1] = id end },
-		ContextPtr = { SetShowHandler = function(_, fn) w.show = fn end },
-		LuaEvents = { JoiningRoom_ShowStagingRoom = { Add = function(fn) w.staging = fn end } },
+		ContextPtr = {
+			SetShowHandler = function(_, fn) w.show = fn end,
+			SetUpdate = function(_, fn)
+				if opts.no_update then error("no update") end
+				w.update = fn
+			end,
+			ClearUpdate = function() w.update = nil end,
+			IsHidden = function() return w.hidden end,
+		},
+		-- One front end's events: every script's copy of the hook hears them
+		-- (`opts.bus`, shared by the worlds of one launch).
+		LuaEvents = setmetatable({}, { __index = function(_, name)
+			local bus = opts.bus or w.bus
+			bus[name] = bus[name] or {}
+			local listeners = bus[name]
+			return setmetatable({ Add = function(fn)
+				listeners[#listeners + 1] = fn
+				if name == "JoiningRoom_ShowStagingRoom" then w.staging = fn end
+			end }, { __call = function(_, ...)
+				for _, fn in ipairs(listeners) do fn(...) end
+			end })
+		end }),
+		Controls = opts.controls or {},
 		-- The one channel that reaches a file on this build: each record is held
 		-- until the next is logged, so `written` is what a reader could see.
 		Automation = { Log = function(text)
@@ -68,6 +93,17 @@ local function world(opts)
 		env.os = { time = function() return opts.now end }
 	end
 	if opts.no_hotseat_function then env.OnHotSeat = nil end
+	local role = type(opts.config) == "table" and opts.config.Role or nil
+	if role ~= nil then env.OnHotSeat = nil end
+	if role == "setup" and not opts.no_handler then
+		env.OnConfirmClick = function()
+			note("OnConfirmClick")
+			if opts.press_raises then error("no session") end
+		end
+	end
+	if role == "room" and not opts.no_handler then
+		env.OnReadyButton = function() note("OnReadyButton") end
+	end
 	if opts.no_automation then env.Automation = nil end
 	w.env = env
 	local chunk = assert(loadstring((opts.above or "") .. source, "CivvisFrontLobby.lua"))
@@ -252,6 +288,189 @@ do
 		"each picked row is named for its agent")
 	check(w.rows[2].status ~= AI and w.rows[2].name == "CIVVIS 2", "a picked row with no name: the hook's own")
 	check(w.rows[3].status == AI and w.rows[3].name == "", "a row left to Civ VI stays its AI")
+end
+
+-- 5: the quick game. One launch: the three scripts' copies on one event bus.
+local function button(state)
+	return { IsHidden = function() return state.hidden == true end,
+		IsDisabled = function() return state.disabled == true end }
+end
+local function launch(over)
+	over = over or {}
+	local l = { bus = {}, confirm = {}, ready = {} }
+	local function config(role)
+		local c = { ArmedAt = over.armed or 1000, WindowSeconds = 1200, Seats = { 1, 2 },
+			Quick = over.quick ~= false or nil, Role = role }
+		return c
+	end
+	local rows = over.rows or { [0] = HUMAN, [1] = AI, [2] = AI, [3] = AI }
+	local now = over.now or 1010
+	l.menu = world({ config = config(nil), now = now, bus = l.bus, rows = rows,
+		hotseat_raises = over.hotseat_raises })
+	l.setup = world({ config = config("setup"), now = now, bus = l.bus, rows = rows,
+		controls = { ConfirmButton = button(l.confirm) }, press_raises = over.press_raises,
+		no_update = over.no_update })
+	l.room = world({ config = config("room"), now = now, bus = l.bus, rows = rows,
+		controls = { ReadyButton = button(l.ready) } })
+	return l
+end
+local function raise(w)
+	w.hidden = false
+	w.show()
+end
+local function ticks(w, seconds)
+	local left = seconds
+	while left > 0 and w.update do
+		w.update(0.25)
+		left = left - 0.25
+	end
+end
+
+do
+	local l = launch()
+	check(l.menu.loaded and l.setup.loaded and l.room.loaded, "all three copies load")
+	check(said(l.setup, "role=setup quick") and said(l.room, "role=room quick")
+		and said(l.menu, " quick") and not said(l.menu, "role="),
+		"each says which script it is in, and that the game is quick")
+	check(l.setup.update == nil and l.room.update == nil, "nothing waits before the menu shows")
+	raise(l.menu)
+	check(count(l.menu, "OnHotSeat") == 1, "the menu opens the page")
+	check(l.setup.update == nil, "the setup page is not up yet: nothing is counted")
+	raise(l.setup)
+	check(count(l.setup, "OnShow") == 1 and l.setup.update ~= nil, "its shipped OnShow ran, and the wait began")
+	ticks(l.setup, 0.75)
+	check(count(l.setup, "OnConfirmClick") == 0, "not pressed in the page's first second")
+	ticks(l.setup, 0.5)
+	check(count(l.setup, "OnConfirmClick") == 1 and l.setup.update == nil,
+		"then Confirm Settings is pressed, once, and the wait ends")
+	check(written(l.setup, "CIVVIS_FRONT_LOBBY confirm ok=true"), "and said, in the file")
+	l.menu.staging()
+	check(l.menu.rows[1].status == HUMAN and l.menu.rows[2].status == HUMAN, "the rows are seated")
+	check(l.room.update == nil, "the staging room is not up yet")
+	l.ready.disabled = true
+	raise(l.room)
+	ticks(l.room, 3)
+	check(count(l.room, "OnReadyButton") == 0 and l.room.update ~= nil,
+		"Start Game is not pressed while a person could not press it")
+	l.ready.disabled = false
+	ticks(l.room, 0.25)
+	check(count(l.room, "OnReadyButton") == 1 and l.room.update == nil, "then it is, once")
+	check(written(l.room, "CIVVIS_FRONT_LOBBY start ok=true"), "and said")
+	-- The same screens again, by the player's hand: theirs.
+	raise(l.setup)
+	ticks(l.setup, 3)
+	l.menu.staging()
+	raise(l.room)
+	ticks(l.room, 3)
+	check(count(l.setup, "OnConfirmClick") == 1 and count(l.room, "OnReadyButton") == 1,
+		"a page the player opens again is not pressed for them")
+end
+-- The room already up when the word comes: the wait starts at the word.
+do
+	local l = launch()
+	raise(l.menu)
+	raise(l.setup)
+	ticks(l.setup, 2)
+	l.room.hidden = false
+	l.menu.staging()
+	check(l.room.update ~= nil, "a staging room that is already up starts counting at once")
+	ticks(l.room, 2)
+	check(count(l.room, "OnReadyButton") == 1, "and Start Game is pressed")
+end
+-- Not a quick game: the two extra copies do nothing, the menu says no word.
+do
+	local l = launch({ quick = false })
+	check(l.setup.loaded and l.setup.show == nil and l.room.show == nil,
+		"without Quick the setup and room copies install nothing")
+	raise(l.menu)
+	l.menu.staging()
+	check(count(l.menu, "OnHotSeat") == 1 and l.menu.rows[1].status == HUMAN,
+		"and the menu does what it always did")
+	check(next(l.bus.CivvisFrontLobby_Quick or {}) == nil, "nobody listens for a quick game")
+end
+-- The player confirmed by hand (the hook did not): Start Game is theirs.
+do
+	local l = launch()
+	raise(l.menu)
+	l.menu.staging()
+	raise(l.room)
+	ticks(l.room, 3)
+	check(count(l.room, "OnReadyButton") == 0, "settings the player confirmed are started by the player")
+end
+-- A row that could not be seated: the room is left to the player, and said.
+do
+	local l = launch({ rows = { [0] = HUMAN, [1] = AI, [2] = CLOSED } })
+	raise(l.menu)
+	raise(l.setup)
+	ticks(l.setup, 2)
+	l.menu.staging()
+	raise(l.room)
+	ticks(l.room, 3)
+	check(count(l.room, "OnReadyButton") == 0 and said(l.menu, "start declined"),
+		"with a CIVVIS row missing, Start Game is left and that is said")
+end
+-- Confirm Settings never becomes available: said, and the rest is the player's.
+do
+	local l = launch()
+	l.confirm.disabled = true
+	raise(l.menu)
+	raise(l.setup)
+	ticks(l.setup, 9)
+	check(count(l.setup, "OnConfirmClick") == 0 and l.setup.update == nil
+		and said(l.setup, "confirm declined"), "a Confirm that cannot be pressed is given up, and said")
+	l.confirm.disabled = false
+	l.menu.staging()
+	raise(l.room)
+	ticks(l.room, 3)
+	check(count(l.room, "OnReadyButton") == 0, "and Start Game is then the player's too")
+end
+-- A press that raises, a page that did not open, no update handler: said, never raised.
+do
+	local l = launch({ press_raises = true })
+	raise(l.menu)
+	raise(l.setup)
+	check(pcall(ticks, l.setup, 2) and said(l.setup, "confirm ok=false"), "a failing Confirm is reported")
+	l.menu.staging()
+	raise(l.room)
+	ticks(l.room, 3)
+	check(count(l.room, "OnReadyButton") == 0, "and nothing is started after it")
+end
+do
+	local l = launch({ hotseat_raises = true })
+	check(pcall(raise, l.menu), "a failing Hot Seat press does not raise")
+	raise(l.setup)
+	ticks(l.setup, 3)
+	check(count(l.setup, "OnConfirmClick") == 0, "a page the hook could not open is not confirmed")
+end
+do
+	local l = launch({ no_update = true })
+	raise(l.menu)
+	check(pcall(raise, l.setup) and said(l.setup, "confirm declined"), "no update handler: declined, not raised")
+end
+-- A mod left behind: nothing is pressed, whatever word is on the bus.
+do
+	local l = launch({ now = 1000 + 1201 })
+	raise(l.menu)
+	check(count(l.menu, "OnHotSeat") == 0, "a stale quick install opens nothing")
+	for _, fn in ipairs(l.bus.CivvisFrontLobby_Quick) do fn("confirm", 1000) end
+	raise(l.setup)
+	ticks(l.setup, 3)
+	check(count(l.setup, "OnConfirmClick") == 0, "and confirms nothing, even told to")
+end
+-- Another install's word is not this one's.
+do
+	local l = launch()
+	raise(l.setup)
+	for _, fn in ipairs(l.bus.CivvisFrontLobby_Quick) do fn("confirm", 999) end
+	ticks(l.setup, 3)
+	check(count(l.setup, "OnConfirmClick") == 0, "a word from another install is ignored")
+end
+-- A script that is not the one these lines were written against.
+do
+	local w = world({ config = { ArmedAt = 1000, WindowSeconds = 1200, Seats = { 1 }, Quick = true,
+		Role = "setup" }, now = 1000, no_handler = true })
+	check(w.loaded and said(w, "loaded ok=false") and said(w, "role=setup") and w.show == nil,
+		"a setup script without its handler loads, says so, and installs nothing")
 end
 
 if failures > 0 then
