@@ -85,7 +85,7 @@ fn vision_frames_reuse_static_inputs_and_invalidate_on_sight_changes() {
     // the inherited Arc without disturbing the source world's cache.
     let source_unit_cache = Arc::clone(&game.vision.borrow().entries);
     let inherited_worker_cache = game.speculative_clone().vision.into_inner();
-    let stamp = game.world_stamp();
+    let stamp = game.vision_geometry_stamp();
     game.vision
         .borrow_mut()
         .merge_current(inherited_worker_cache, stamp);
@@ -1759,4 +1759,134 @@ fn a_hills_city_behind_a_hill_is_seen_but_not_shot_from_flat_ground() {
         game.unit_has_line_of_sight(archer, target),
         "a Hill supplies the matching vantage to shoot from"
     );
+}
+
+/// `map_vision_geometry_stamp` refolds only the tiles the grid's write log
+/// names (`MapGeometry`). After a write it must answer what a fresh fold of
+/// the same map answers; a write to a field no sight ray reads must leave it
+/// where it was; and undoing a write must give the first stamp back.
+#[test]
+fn kept_map_geometry_answers_what_a_fresh_fold_does() {
+    let (mut game, center) = controlled_game(63_200);
+    let first = game.map_vision_geometry_stamp();
+    game.map.tiles.get_mut(&center).unwrap().road = 1;
+    assert_eq!(
+        game.map_vision_geometry_stamp(),
+        first,
+        "a road changes no sight ray"
+    );
+    game.map.tiles.get_mut(&center).unwrap().feature = Some(crate::name!("forest"));
+    let wooded = game.map_vision_geometry_stamp();
+    assert_ne!(wooded, first, "woods stand in a sight ray's way");
+    let fresh = game.clone();
+    *fresh.vision_frames.map_geometry.borrow_mut() = None;
+    assert_eq!(
+        fresh.map_vision_geometry_stamp(),
+        wooded,
+        "the kept per-tile sum is the fold of the whole map"
+    );
+    game.map.tiles.get_mut(&center).unwrap().feature = None;
+    assert_eq!(
+        game.map_vision_geometry_stamp(),
+        first,
+        "undoing the write gives the first stamp back"
+    );
+}
+
+/// The roster keeps its half of `memory_world_stamp` (`Cities::memory_stamp`)
+/// until a city is next exposed mutably. A write to a city fact a remembered
+/// city is drawn from must move the stamp, and putting it back must restore
+/// it: the kept half is a function of the roster.
+#[test]
+fn memory_world_stamp_follows_a_city_write() {
+    let (mut game, center) = controlled_game(63_300);
+    let city = game.place_city(0, center, None);
+    let first = game.memory_world_stamp();
+    assert_eq!(game.memory_world_stamp(), first, "nothing was written");
+    game.cities.get_mut(&city).unwrap().pop += 1;
+    let grown = game.memory_world_stamp();
+    assert_ne!(
+        grown, first,
+        "a city's population is part of what is remembered"
+    );
+    game.cities.get_mut(&city).unwrap().pop -= 1;
+    assert_eq!(
+        game.memory_world_stamp(),
+        first,
+        "the same roster gives the same stamp"
+    );
+}
+
+/// The per-unit ray cache is keyed by sight geometry (`Game::height_field`).
+/// A unit that has not moved keeps its ray across a turn and a road anywhere,
+/// and a change to what a ray reads still casts it again, to the answer an
+/// empty cache gives.
+#[test]
+fn a_stationary_units_ray_outlives_a_turn_and_a_road() {
+    let (mut game, center) = controlled_game(63_400);
+    let scout = game.spawn_unit("scout", 0, center);
+    let first = game.unit_visible_tiles(scout);
+    let rays = Arc::clone(&game.vision.borrow().entries);
+
+    game.turn += 1;
+    let road = along(&game, center, 3);
+    game.map.tiles.get_mut(&road).unwrap().road = 1;
+    assert_eq!(game.unit_visible_tiles(scout), first);
+    assert!(
+        Arc::ptr_eq(&rays, &game.vision.borrow().entries),
+        "neither the turn nor the road is part of a sight line"
+    );
+
+    let hill = along(&game, center, 1);
+    game.map.tiles.get_mut(&hill).unwrap().hills = true;
+    let behind_the_hill = game.unit_visible_tiles(scout);
+    assert!(
+        !Arc::ptr_eq(&rays, &game.vision.borrow().entries),
+        "a hill stands in a sight line"
+    );
+    let fresh = game.clone();
+    *fresh.vision.borrow_mut() = VisionCache::default();
+    assert_eq!(behind_the_hill, fresh.unit_visible_tiles(scout));
+}
+
+/// A seat's sight from its borders, city-states and spies is kept per seat
+/// (`Game::standing_sight`). A unit's move leaves it as it was; a border that
+/// grows changes it, and the kept answer is then the one a fresh sweep gives.
+#[test]
+fn standing_sight_outlives_a_unit_move_and_follows_a_border() {
+    let (mut game, center) = controlled_game(63_500);
+    let city = game.place_city(0, center, None);
+    let scout = game.spawn_unit("scout", 0, along(&game, center, 2));
+    let mut heights = game.height_field();
+    let first = game.standing_sight(&mut heights, 0);
+    assert!(
+        *first == game.standing_sight_uncached(&mut heights, 0),
+        "the kept standing sight is a fresh sweep's"
+    );
+
+    game.relocate(scout, along(&game, center, 3));
+    let mut heights = game.height_field();
+    assert!(
+        Arc::ptr_eq(&first, &game.standing_sight(&mut heights, 0)),
+        "a unit's move is no part of a seat's standing sight"
+    );
+
+    let outside = along(&game, center, 4);
+    game.cities
+        .get_mut(&city)
+        .unwrap()
+        .owned_tiles
+        .push(outside);
+    let mut heights = game.height_field();
+    let grown = game.standing_sight(&mut heights, 0);
+    assert!(
+        !Arc::ptr_eq(&first, &grown),
+        "a border tile is a sight source"
+    );
+    assert!(
+        *grown == game.standing_sight_uncached(&mut heights, 0),
+        "the refreshed standing sight is a fresh sweep's"
+    );
+    let index = game.map.tiles.index_of(outside).unwrap();
+    assert!(grown.contains(index), "the new border tile is in sight");
 }

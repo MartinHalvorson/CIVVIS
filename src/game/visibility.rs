@@ -843,6 +843,24 @@ impl Game {
             let mut cache = self.vision.borrow_mut();
             if let Some(seen) = cache.lookup(heights.stamp, uid, key) {
                 into.union_with(seen);
+                if Self::ray_cache_audit_enabled() {
+                    let kept = seen.clone();
+                    drop(cache);
+                    let fresh = self.visible_tiles_from(
+                        heights,
+                        origin,
+                        sight,
+                        viewer_height,
+                        see_through_woods,
+                        flying,
+                    );
+                    assert!(
+                        kept == fresh,
+                        "CIVVIS_RAY_CACHE_AUDIT: unit {uid}'s kept sight ray differs from a \
+                         fresh one on turn {}",
+                        self.turn
+                    );
+                }
                 return;
             }
         }
@@ -856,6 +874,15 @@ impl Game {
         );
         into.union_with(&seen);
         self.vision.borrow_mut().put(heights.stamp, uid, key, seen);
+    }
+
+    /// ⚠ DIAGNOSTIC ONLY. With `CIVVIS_RAY_CACHE_AUDIT` set, every unit ray
+    /// the cache answers is cast again and compared, and a difference panics
+    /// naming the unit: the way to find a sight input the ray cache's stamp
+    /// (`Game::height_field`) does not fold.
+    fn ray_cache_audit_enabled() -> bool {
+        static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ENABLED.get_or_init(|| std::env::var_os("CIVVIS_RAY_CACHE_AUDIT").is_some())
     }
 
     /// Reuse one pid's shared-vision viewer set until the diplomacy epoch
@@ -899,10 +926,95 @@ impl Game {
     }
 
     pub(super) fn base_player_visibility(&self, heights: &mut HeightField, pid: usize) -> TileBits {
-        let mut visible = TileBits::with_capacity(self.map.tiles.len());
+        let mut visible = TileBits::clone(&self.standing_sight(heights, pid));
         for uid in self.player_unit_ids(pid) {
             self.union_unit_vision(&mut visible, heights, uid);
         }
+        visible
+    }
+
+    /// What a seat sees from everything but its units: its borders and the
+    /// ring beyond them, its suzerained city-states' cities, and its
+    /// established spies. Kept per seat behind a key of exactly those
+    /// inputs (`standing_sight_key`).
+    ///
+    /// ★★ THE SPIES' RAYS AGAIN FOR EVERY STEP. A seat's sight frame is
+    /// rebuilt whenever one of its units moves, and the rebuild cast every
+    /// spy's three-tile ray and marked every border tile again, though none
+    /// of them moved: 0.8% of a gene-screen game in the spies alone. The
+    /// union of sight sources is order-free, so this part is taken whole and
+    /// the unit rays are added to it.
+    pub(super) fn standing_sight(&self, heights: &mut HeightField, pid: usize) -> Arc<TileBits> {
+        let key = self.standing_sight_key(pid);
+        let kept = self
+            .vision_frames
+            .standing
+            .borrow()
+            .get(pid)
+            .and_then(|slot| slot.as_ref())
+            .filter(|(at, _)| *at == key)
+            .map(|(_, bits)| Arc::clone(bits));
+        if let Some(bits) = kept {
+            if Self::ray_cache_audit_enabled() {
+                assert!(
+                    *bits == self.standing_sight_uncached(heights, pid),
+                    "CIVVIS_RAY_CACHE_AUDIT: seat {pid}'s kept standing sight differs from a \
+                     fresh one on turn {}",
+                    self.turn
+                );
+            }
+            return bits;
+        }
+        let bits = Arc::new(self.standing_sight_uncached(heights, pid));
+        let mut standing = self.vision_frames.standing.borrow_mut();
+        if standing.len() <= pid {
+            standing.resize(pid + 1, None);
+        }
+        standing[pid] = Some((key, Arc::clone(&bits)));
+        bits
+    }
+
+    /// Everything [`Self::standing_sight_uncached`] reads: the sight geometry
+    /// (map, cities' centres and districts, topology), this seat's borders,
+    /// which city-states it is suzerain of and their city centres, and which
+    /// spies of its stand established where. The filters are the ones the
+    /// sweep applies, so a seat or spy it skips leaves the key alone.
+    fn standing_sight_key(&self, pid: usize) -> u64 {
+        let city_stamps = self.cities.vision_stamps();
+        let mut key = vision_key(&[
+            0x73,
+            pid as u64,
+            self.vision_geometry_stamp(),
+            city_stamps.owned(pid),
+        ]);
+        for minor in self.players.iter().filter(|minor| {
+            minor.alive
+                && minor.is_minor
+                && !minor.is_barbarian
+                && self.suzerain_of(minor.id) == Some(pid)
+        }) {
+            key = vision_key(&[key, 4, minor.id as u64, city_stamps.centres(minor.id)]);
+        }
+        for spy in self.spies.values().filter(|spy| {
+            spy.owner == pid && spy.captured_by.is_none() && spy.ready_turn <= self.turn
+        }) {
+            key = vision_key(&[key, 5, spy.id as u64, spy.city.unwrap_or(u32::MAX) as u64]);
+            if let Some(position) = spy
+                .city
+                .and_then(|city| self.cities.get(&city).map(|city| city.pos))
+            {
+                key = vision_key(&[key, position.0 as i64 as u64, position.1 as i64 as u64]);
+            }
+        }
+        key
+    }
+
+    pub(super) fn standing_sight_uncached(
+        &self,
+        heights: &mut HeightField,
+        pid: usize,
+    ) -> TileBits {
+        let mut visible = TileBits::with_capacity(self.map.tiles.len());
         // Civ VI grants unconditional visibility to every owned border tile
         // and the one-tile ring beyond it, regardless of terrain blockers.
         for city in self.cities.values().filter(|city| city.owner == pid) {
@@ -1131,7 +1243,17 @@ impl Game {
     /// Full team/all-player refreshes compute this once, then add the three
     /// seat-local collection lengths below. This avoids walking every city's
     /// defenses and religious pressures once per player in the same sweep.
-    fn memory_world_stamp(&self) -> u64 {
+    ///
+    /// ★★ EVERY CITY, AFTER EVERY ACTION. A sight refresh follows each action
+    /// and each step of a move, and every one of them walked the whole roster
+    /// here (the city half is most of this fold, defences and religious
+    /// pressures included), though a unit's step changes no city. The
+    /// roster now keeps its half (`Cities::memory_stamp`) until a city is
+    /// next exposed mutably. The value is only ever compared with another
+    /// value of this function, never saved (`remembered_under` is skipped by
+    /// serde), so folding the roster on its own and mixing the result in
+    /// last changes no answer.
+    pub(super) fn memory_world_stamp(&self) -> u64 {
         let mut key = vision_key(&[
             self.map.tiles.epoch(),
             self.turn as u64,
@@ -1142,7 +1264,15 @@ impl Game {
             // A city's outer defenses are read from the trees.
             key = vision_key(&[key, other.techs.len() as u64, other.civics.len() as u64]);
         }
-        for city in self.cities.values() {
+        vision_key(&[key, self.cities.memory_stamp(Self::city_memory_fold)])
+    }
+
+    /// The cities' half of [`Self::memory_world_stamp`]: what a remembered
+    /// city is drawn from, every city in id order. Reads the roster only, as
+    /// `Cities::memory_stamp` requires.
+    fn city_memory_fold(cities: &crate::idmap::IdMap<City>) -> u64 {
+        let mut key = vision_key(&[0x6d, cities.len() as u64]);
+        for city in cities.values() {
             key = vision_key(&[
                 key,
                 city.id as u64,
@@ -1908,7 +2038,7 @@ impl Game {
                 results
             });
 
-            let vision_stamp = self.world_stamp();
+            let vision_stamp = self.vision_geometry_stamp();
             for (_, cache) in &mut computed {
                 if let Some(cache) = cache.take() {
                     self.vision.borrow_mut().merge_current(cache, vision_stamp);

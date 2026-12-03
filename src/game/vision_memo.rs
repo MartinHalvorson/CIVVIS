@@ -39,28 +39,72 @@ impl Game {
     /// resources, and ownership can all open the map for writing without
     /// changing a ray; the tile epoch is therefore just the memo's invalidator
     /// rather than part of the resulting geometry stamp.
-    fn map_vision_geometry_stamp(&self) -> u64 {
-        let epoch = self.map.tiles.epoch();
-        if let Some((cached_epoch, stamp)) = *self.vision_frames.map_geometry.borrow() {
-            if cached_epoch == epoch {
-                return stamp;
+    ///
+    /// Kept per tile and refolded only where the grid's write log says it was
+    /// written; see [`MapGeometry`]. The stamp is only ever compared with
+    /// another value of this function, so the per-tile sum in place of one
+    /// running fold changes no answer.
+    pub(super) fn map_vision_geometry_stamp(&self) -> u64 {
+        let grid = &self.map.tiles;
+        let (epoch, chain) = (grid.epoch(), grid.write_chain());
+        let mut kept = self.vision_frames.map_geometry.borrow_mut();
+        if let Some(geometry) = kept.as_mut() {
+            if geometry.chain == chain
+                && geometry.epoch == epoch
+                && geometry.tiles.len() == grid.len()
+            {
+                return Self::map_geometry_stamp(geometry);
+            }
+            if geometry.tiles.len() == grid.len() {
+                if let Some(written) = grid.writes_since(geometry.chain) {
+                    let tiles = grid.values().as_slice();
+                    let keys = Arc::make_mut(&mut geometry.tiles);
+                    for position in written {
+                        let Some(index) = grid.index_of(position) else {
+                            continue;
+                        };
+                        let fresh = Self::tile_geometry_key(&tiles[index]);
+                        geometry.sum = geometry.sum.wrapping_sub(keys[index]).wrapping_add(fresh);
+                        keys[index] = fresh;
+                    }
+                    geometry.epoch = epoch;
+                    geometry.chain = chain;
+                    return Self::map_geometry_stamp(geometry);
+                }
             }
         }
-        let mut stamp = vision_key(&[self.map.tiles.len() as u64]);
-        for tile in self.map.tiles.values() {
-            stamp = vision_key(&[
-                stamp,
-                tile.pos.0 as i64 as u64,
-                tile.pos.1 as i64 as u64,
-                tile.terrain.id() as u64,
-                tile.feature.map_or(u32::MAX, Name::id) as u64,
-                tile.hills as u64,
-                tile.district.map_or(u32::MAX, Name::id) as u64,
-                tile.owner_city.unwrap_or(u32::MAX) as u64,
-            ]);
-        }
-        *self.vision_frames.map_geometry.borrow_mut() = Some((epoch, stamp));
+        let keys: Vec<u64> = grid.values().map(Self::tile_geometry_key).collect();
+        let sum = keys.iter().fold(0u64, |sum, key| sum.wrapping_add(*key));
+        let geometry = MapGeometry {
+            epoch,
+            chain,
+            tiles: Arc::new(keys),
+            sum,
+        };
+        let stamp = Self::map_geometry_stamp(&geometry);
+        *kept = Some(geometry);
         stamp
+    }
+
+    /// One tile's sight fields, the terms [`Self::map_vision_geometry_stamp`]
+    /// sums. The position is part of the key, so two tiles trading contents
+    /// still move the sum.
+    fn tile_geometry_key(tile: &Tile) -> u64 {
+        vision_key(&[
+            tile.pos.0 as i64 as u64,
+            tile.pos.1 as i64 as u64,
+            tile.terrain.id() as u64,
+            tile.feature.map_or(u32::MAX, Name::id) as u64,
+            tile.hills as u64,
+            tile.district.map_or(u32::MAX, Name::id) as u64,
+            tile.owner_city.unwrap_or(u32::MAX) as u64,
+            // `district_viewpoint_bonus` reads a district tile's pillage.
+            (tile.district.is_some() && tile.pillaged) as u64,
+        ])
+    }
+
+    fn map_geometry_stamp(geometry: &MapGeometry) -> u64 {
+        vision_key(&[geometry.tiles.len() as u64, geometry.sum])
     }
 
     /// The part of [`Self::world_stamp`] that can alter a sight ray.  A turn
@@ -142,16 +186,22 @@ impl Game {
         stamp
     }
 
+    /// Every viewer's unit-source stamp: each unit's sight fields mixed into a
+    /// key of its own, summed per owner, then mixed with the owner.
+    ///
+    /// ★ ONE CHAIN THROUGH THE WHOLE ROSTER. The keys used to be folded one
+    /// into the next, so every unit waited on the multiply before it, and the
+    /// walk ran at the latency of a multiply chain as long as the army. The
+    /// unit's id is in its own key, so the sum names the same set of units
+    /// as the chain did; the stamp is only ever compared with another value
+    /// of this function.
     fn collect_unit_vision_input_stamps(&self) -> Vec<u64> {
-        let mut stamps: Vec<u64> = (0..self.players.len())
-            .map(|viewer| vision_key(&[viewer as u64]))
-            .collect();
+        let mut sums = vec![0u64; self.players.len()];
         for unit in self.units.values() {
-            let Some(stamp) = stamps.get_mut(unit.owner) else {
+            let Some(sum) = sums.get_mut(unit.owner) else {
                 continue;
             };
-            *stamp = vision_key(&[
-                *stamp,
+            let mut key = vision_key(&[
                 1,
                 unit.id as u64,
                 unit.kind.id() as u64,
@@ -166,10 +216,14 @@ impl Game {
                     .unwrap_or_default(),
             ]);
             for promotion in &unit.promotions {
-                *stamp = vision_key(&[*stamp, 2, promotion.id() as u64]);
+                key = vision_key(&[key, 2, promotion.id() as u64]);
             }
+            *sum = sum.wrapping_add(key);
         }
-        stamps
+        sums.into_iter()
+            .enumerate()
+            .map(|(viewer, sum)| vision_key(&[viewer as u64, sum]))
+            .collect()
     }
 
     /// Reuse the all-viewer unit stamp fan-out until any unit has been
