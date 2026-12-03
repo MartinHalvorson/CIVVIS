@@ -2627,6 +2627,24 @@ class WatchTest(unittest.TestCase):
     def head(path: Path) -> str:
         return path.read_text().split("}\n", 1)[0]
 
+    def test_a_watched_table_keeps_the_display_awake_on_a_mac(self) -> None:
+        said: list[str] = []
+        with patch.object(hotseat.sys, "platform", "darwin"), \
+                patch.object(hotseat.shutil, "which", return_value="/usr/bin/caffeinate"), \
+                patch.object(hotseat.subprocess, "Popen") as popen:
+            self.assertTrue(hotseat.keep_display_awake(game_args(watch=1.5), said.append))
+            argv = popen.call_args.args[0]
+            self.assertEqual(argv[:4], ["/usr/bin/caffeinate", "-d", "-i", "-w"])
+            self.assertEqual(argv[4], str(os.getpid()))   # released when the harness exits
+            popen.reset_mock()
+            self.assertFalse(hotseat.keep_display_awake(game_args(watch=None), said.append))
+            popen.assert_not_called()
+        with patch.object(hotseat.sys, "platform", "win32"), \
+                patch.object(hotseat.subprocess, "Popen") as popen:
+            self.assertFalse(hotseat.keep_display_awake(game_args(watch=1.5), said.append))
+            popen.assert_not_called()
+        self.assertEqual(len(said), 1)
+
     def test_the_watch_is_off_unless_asked_for(self) -> None:
         # Not even a nil key in any game that did not ask.
         for name, overrides in {"a person's game": {}, "the gated stand-in": {"auto_human": "gated"},

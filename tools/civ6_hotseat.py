@@ -691,6 +691,25 @@ def watch_pace(text: str) -> float:
     return value
 
 
+def keep_display_awake(args: argparse.Namespace, log) -> bool:
+    """`--watch`: the CIVVIS turns are watched hands-off, so the display must
+    not sleep under them (macOS `caffeinate -d -i`, held until this harness
+    exits). Anything else, and any other system, is left as it was."""
+    if getattr(args, "watch", None) is None or sys.platform != "darwin":
+        return False
+    tool = shutil.which("caffeinate")
+    if tool is None:
+        return False
+    try:
+        subprocess.Popen([tool, "-d", "-i", "-w", str(os.getpid())], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError as error:
+        log(f"--watch: could not keep the display awake ({error}); it sleeps on the Mac's own setting")
+        return False
+    log("--watch: the display is kept awake while this table runs (caffeinate -d -i)")
+    return True
+
+
 def watch_note(args: argparse.Namespace, config: dict) -> str | None:
     """What the log says about `--watch`, when it was asked for."""
     if not getattr(args, "watch", None):
@@ -4642,6 +4661,8 @@ def run(args: argparse.Namespace) -> int:
                      watch_note(args, config)):
                 if note:
                     log(note)
+            if config.get("HotseatWatch") is True:
+                keep_display_awake(args, log)
             if args.resume_save is not None:
                 staged = stage_save(args.resume_save)
                 log(f"resuming {args.resume_save} (staged as {staged.name})")
