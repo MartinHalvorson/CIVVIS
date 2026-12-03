@@ -383,7 +383,12 @@ def hotseat_seat_config(config: dict, seat: int) -> dict:
     seat_config.update({
         "RunTag": hotseat_seat_tag(config.get("RunTag"), seat),
         "HotseatSeat": int(seat),
-        "HotseatName": names.get(str(seat)) or names.get(seat),
+        # A row the front lobby names keeps that name in the game: the seat
+        # claims its name on its first turn (`CivvisSeat.claim`), and used to
+        # claim the harness's ("CIVVIS jack 3", or one "CIVVIS HolyRoller" for
+        # two rows the staging room had numbered).
+        "HotseatName": (front_row_names(config).get(int(seat))
+                        or names.get(str(seat)) or names.get(seat)),
     })
     # `--agents`: a seat's agent plays its own victory lane, and the mod's
     # lane-read rules (the congress votes, the alliances) follow the lane its
@@ -604,6 +609,30 @@ def front_scripts(config: dict, stock: dict[str, bytes] | None = None) -> dict[s
     return scripts
 
 
+def front_rows(config: dict) -> list[int]:
+    """The rows a front-lobby install makes CIVVIS's, in order: CIVVIS's own
+    seats (never row 0, the player's, and never a test stub's), less the rows
+    the player gave to Civ VI's AI (`--front-seats`). [] when the install did
+    not ask for the front lobby."""
+    if not (config.get("RequireHarness") and config.get("FrontLobby") and config.get("Hotseat")):
+        return []
+    seats = sorted({int(s) for s in config.get("HotseatSeats") or [] if int(s) > 0})
+    chosen = config.get("FrontLobbySeats")
+    if chosen:
+        seats = [seat for seat in seats if seat in {int(s) for s in chosen}]
+    return seats
+
+
+def front_row_names(config: dict) -> dict[int, str]:
+    """The one name of each front-lobby row, in the staging room and in the
+    game: its agent's where one was named (`front_names`), else "CIVVIS n" by
+    its place among the rows ("CIVVIS" when it is the only one)."""
+    seats = front_rows(config)
+    named = front_names(config, seats)
+    return {seat: named.get(seat) or ("CIVVIS" if len(seats) == 1 else f"CIVVIS {place}")
+            for place, seat in enumerate(seats, 1)}
+
+
 def front_menu(config: dict, stock: bytes | None = None, *, quick: bool = False,
                role: str | None = None) -> bytes | None:
     """The main menu script a front-lobby install carries, or None for none.
@@ -621,13 +650,8 @@ def front_menu(config: dict, stock: bytes | None = None, *, quick: bool = False,
         armed = int(config.get("FrontLobbyAt") or 0)
     except (TypeError, ValueError):
         return None
-    # CIVVIS's own seats: never row 0, the player's, and never a test stub's.
-    seats = sorted({int(s) for s in config.get("HotseatSeats") or [] if int(s) > 0})
-    # The rows the player gave CIVVIS (`--front-seats`); the others stay Civ VI's AI.
-    chosen = config.get("FrontLobbySeats")
-    if chosen:
-        seats = [seat for seat in seats if seat in {int(s) for s in chosen}]
-    if armed <= 0 or not seats or not config.get("Hotseat"):
+    seats = front_rows(config)
+    if armed <= 0 or not seats:
         return None
     if stock is None:
         try:
@@ -636,7 +660,9 @@ def front_menu(config: dict, stock: bytes | None = None, *, quick: bool = False,
             return None
     if role is None and not all(need.search(stock) for need in _FRONT_MENU_NEEDS):
         return None
-    names = front_names(config, seats)
+    # Every row's name is told, never worked out in the game: it is the name
+    # the seat claims on its first turn too (`hotseat_seat_config`).
+    names = front_row_names(config)
     # `quick` and `role` are `front_scripts`'s: the quick game's three copies.
     settings = ("CivvisFrontLobbyConfig = { "
                 f"ArmedAt = {armed}, WindowSeconds = {FRONT_LOBBY_WINDOW_S}, "
