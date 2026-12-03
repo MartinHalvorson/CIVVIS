@@ -82,10 +82,12 @@ below 0.35 s an action. A long walk takes as long as the walk itself, up to
 |---|---|---|
 | `watch_armed` | the overlay loads | pace, budget, round, seats, people |
 | `watch_seat_begin` | a CIVVIS seat's turn starts | pid, turn, banner |
-| `watch_beat` | a non-unit change shown | pid, turn, text, card |
-| `watch_action` | a unit action shown | pid, unit, verb, at, to, text |
-| `watch_seat_turn` | any seat's turn ends (the person's too) | pid, turn, person, line, moved, new, lost, research, civic, policies_in, policies_out, founded, builds, diplomacy |
+| `watch_beat` | a non-unit change shown (or, `unshown`, one the turn ended before showing; `mine` for the person's own) | pid, turn, text, card, unshown, mine |
+| `watch_action` | a unit action shown | pid, turn, unit, verb, from, to, text |
+| `watch_seat_turn` | any seat's turn ends (the person's too) | pid, turn, name, person, gov, line, moved, new, lost, research, civic, policies_in, policies_out, founded, builds, diplomacy |
 | `watch_round` | the side-by-side panel shown | turn, seats, lines |
+
+Every record also carries `ui`, the game's own clock (`UI.GetElapsedTime`).
 
 `tools/hotseat_watch.py <run_dir>` prints them per turn. `--chapters` prints
 chapter lines for a recording.

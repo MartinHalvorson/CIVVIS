@@ -1125,6 +1125,21 @@ do
 	check("B3 each beat is logged", #beats, 3)
 	check("B3 …the card one says so", beats[2] and beats[2].card, "Policies")
 	check("B3 …with its seat and turn", beats[1] and (beats[1].pid .. ":" .. beats[1].turn), "1:5")
+	check("B3 …on the game's own clock", beats[1] and beats[1].ui, 50)
+	-- A turn that ends before its beats are shown still puts them on the record.
+	do
+		local n0 = #records(w.logs, "watch_beat")
+		W.turnStart[1] = W.snapshot(1)
+		W.queue = { { text = "late one", pid = 1, turn = 5 }, { text = "late two", pid = 1, turn = 5 } }
+		W.onTurnEnd()
+		local after = records(w.logs, "watch_beat")
+		check("B3b unshown beats are logged at the turn's end", #after - n0, 2)
+		check("B3b …marked unshown", after[#after] and after[#after].unshown, true)
+		check("B3b …in order", after[n0 + 1] and after[n0 + 1].text, "late one")
+		check("B3b the queue is empty after", #W.queue, 0)
+		local turns = records(w.logs, "watch_seat_turn")
+		check("B3b the seat's turn names the seat", turns[#turns] and turns[#turns].name, "Babylon")
+	end
 	-- A frame clock jump does not skip beats: one tick is at most half a second.
 	W.queue = { { text = "one", pid = 1, turn = 5 }, { text = "two", pid = 1, turn = 5 } }
 	w.ctx.update(30)
@@ -1151,7 +1166,7 @@ do
 	local actions = records(w.logs, "watch_action")
 	check("B4 both actions are logged", #actions, 2)
 	check("B4 …with the unit", actions[1] and actions[1].unit, 7)
-	check("B4 …its plot", actions[1] and (actions[1].at[1] .. "," .. actions[1].at[2]), "1,1")
+	check("B4 …its plot", actions[1] and (actions[1].from[1] .. "," .. actions[1].from[2]), "1,1")
 	check("B4 …its target", actions[1] and (actions[1].to[1] .. "," .. actions[1].to[2]), "4,1")
 	check("B4 …and the words", actions[2] and actions[2].text, "Warrior fortifies")
 	-- More actions than the Ticker keeps: the newest stay.

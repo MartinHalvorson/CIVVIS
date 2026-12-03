@@ -75,6 +75,10 @@ end
 
 function CivvisWatch.report(kind, fields)
 	local parts = { string.format('"kind":"%s","ctx":"watch","run":"%s"', kind, RUN) };
+	-- The game's own clock, so a recording can place the record on its frames
+	-- (the relay's stamp is one per read pass).
+	local okClock, ui = pcall(function() return UI.GetElapsedTime(); end);
+	if okClock and type(ui) == "number" then parts[#parts + 1] = '"ui":' .. W.field(ui); end
 	for _, pair in ipairs(fields or {}) do
 		if pair ~= nil then
 			parts[#parts + 1] = string.format('"%s":%s', pair[1], W.field(pair[2]));
@@ -632,8 +636,10 @@ function CivvisWatch.onUnit(pid, unitId, verb, ux, uy, tx, ty, _, nth, planned)
 		W.look(ux, uy);
 	end
 	W.addLine(line);
-	W.report("watch_action", { { "pid", pid }, { "unit", unitId }, { "verb", verb },
-		{ "at", { ux, uy } }, { "to", { tx, ty } }, { "text", line } });
+	-- The plot it starts from is `from`: `at` is the clock key of the cover's
+	-- records, which the recording's calibration reads.
+	W.report("watch_action", { { "pid", pid }, { "turn", W.turn() }, { "unit", unitId }, { "verb", verb },
+		{ "from", { ux, uy } }, { "to", { tx, ty } }, { "text", line } });
 end
 
 -- The order has gone out: a long walk takes the camera along half way.
@@ -750,7 +756,8 @@ function CivvisWatch.onTurnEnd()
 		local s = W.summary(pid, turn, start, W.snapshot(pid));
 		W.rounds[turn] = W.rounds[turn] or {};
 		W.rounds[turn][pid] = s;
-		W.report("watch_seat_turn", { { "pid", pid }, { "turn", turn }, { "person", s.person },
+		W.report("watch_seat_turn", { { "pid", pid }, { "turn", turn }, { "name", s.name },
+			{ "person", s.person }, { "gov", s.gov },
 			{ "line", W.summaryLine(s) }, { "moved", s.moved }, { "new", s.new }, { "lost", s.lost },
 			{ "research", s.research }, { "civic", s.civic }, { "policies_in", s.into },
 			{ "policies_out", s.out }, { "founded", s.founded }, { "builds", s.builds },
@@ -760,6 +767,13 @@ function CivvisWatch.onTurnEnd()
 	-- Forget old rounds: two are all the panel ever shows.
 	for old in pairs(W.rounds) do
 		if old < turn - 2 then W.rounds[old] = nil; end
+	end
+	-- Beats the turn ended before showing (a long turn of many cities) are
+	-- still on the record, marked `unshown`.
+	for _, beat in ipairs(W.queue) do
+		-- (`card` last: a nil in the middle of the list would end `ipairs` there)
+		W.report("watch_beat", { { "pid", beat.pid }, { "turn", beat.turn }, { "text", beat.text },
+			{ "unshown", true }, beat.card ~= nil and { "card", beat.card.title } or nil });
 	end
 	W.queue, W.current, W.before[pid] = {}, nil, nil;
 	W.publishBusy();
