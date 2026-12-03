@@ -1027,3 +1027,71 @@ fn heritage_priority_requires_usable_works_and_existing_policy_capacity() {
     ai.disable_culture_cold_war_window();
     assert_eq!(ai.culture_heritage_unlock_goal(&ready, 0), None);
 }
+
+#[test]
+fn visible_rival_band_earns_censorship_without_private_civic_names() {
+    let mut world = board();
+    world.players[0].government = Some("classical_republic".into());
+    world.players[0].civics.extend([
+        crate::name!("political_philosophy"),
+        crate::name!("code_of_laws"),
+        crate::name!("space_race"),
+    ]);
+    world.players[0]
+        .policies
+        .insert(crate::name!("charismatic_leader"));
+    world.players[1].civics.insert(crate::name!("cold_war"));
+    Arc::make_mut(&mut world.observed_public_empire_stats)
+        .get_mut(&1)
+        .unwrap()
+        .foreign_tourists = Some(75);
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    let home = world.cities[&world.player_city_ids(0)[0]].pos;
+    let sight = world.player_visibility(0);
+    let far = *world
+        .map
+        .tiles
+        .keys()
+        .find(|&p| !sight.contains(p))
+        .expect("fixture needs an unseen plot");
+    let band = world.spawn_unit("rock_band", 1, far);
+    let fog = world.player_decision_view(0);
+    assert!(!fog.players[1].civics.contains(&crate::name!("cold_war")));
+    assert!(!fog.units.contains_key(&band));
+    assert_eq!(
+        ai.culture_defense_cards(&fog, 0),
+        vec!["future_counter_culture"]
+    );
+    assert!(!AdvancedAi::culture_visible_band_threat(
+        &world,
+        0,
+        &BTreeSet::from([1])
+    ));
+
+    world.remove_unit(band);
+    let band = world.spawn_unit("rock_band", 1, home);
+    let mut visible = world.player_decision_view(0);
+    assert!(visible.units.contains_key(&band));
+    assert!(!visible.players[1]
+        .civics
+        .contains(&crate::name!("cold_war")));
+    assert_eq!(
+        ai.culture_defense_cards(&visible, 0),
+        vec!["future_counter_culture", "music_censorship"]
+    );
+    ai.strategic_policies(&mut visible, 0, GrandStrategy::Science);
+    assert!(visible.has_policy(0, "music_censorship"));
+
+    // Keep the passive-tourism response but release the costly concert card
+    // when the same rival falls below the visible-band threshold.
+    Arc::make_mut(&mut visible.observed_public_empire_stats)
+        .get_mut(&1)
+        .unwrap()
+        .foreign_tourists = Some(55);
+    ai.strategic_policies(&mut visible, 0, GrandStrategy::Science);
+    assert!(!visible.has_policy(0, "music_censorship"));
+    assert_eq!(
+        ai.culture_defense_cards(&visible, 0),
+        vec!["future_counter_culture"]
+    );
+}
