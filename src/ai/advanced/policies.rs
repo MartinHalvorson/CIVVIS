@@ -965,7 +965,16 @@ impl AdvancedAi {
         // `bankruptcy-exits-the-drain`: the gold cards that pay go first while
         // the treasury holds less than one turn of the deficit. See
         // `advanced/solvency.rs`.
-        let drain_cards = self.drain_gold_cards(g, pid);
+        // The early route card is a fallback when the regular wartime deck
+        // cannot supply income. It must not take the first economic seat
+        // before a priced Economic Union can reach it, especially after a
+        // government change has temporarily emptied the slot. The ordinary
+        // bankruptcy pass still runs once the treasury is actually drained.
+        let drain_cards = if protect_wartime_income.is_some() && !self.drained(g, pid) {
+            Vec::new()
+        } else {
+            self.drain_gold_cards(g, pid)
+        };
         if !drain_cards.is_empty() {
             for (card, _) in drain_cards.iter().rev() {
                 desired.retain(|wanted| *wanted != *card);

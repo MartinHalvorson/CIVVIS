@@ -202,3 +202,52 @@ fn wartime_cash_runway_keeps_a_productive_income_card_in_the_armys_slot() {
         .policies
         .contains(&crate::name!("economic_union")));
 }
+
+#[test]
+fn early_trade_relief_does_not_take_the_wartime_income_seat_in_a_fresh_deck() {
+    let (mut g, mut ai, capital) = policy_board();
+    let second = g.found_city_for(0, (15, 8), None);
+    let third = g.found_city_for(0, (15, 13), None);
+    for city in [capital, second, third] {
+        let hub = crate::game::install_test_district(&mut g, city, "commercial_hub");
+        g.map.tiles.get_mut(&hub).unwrap().river_edges[0] = true;
+    }
+    for dest in [second, third] {
+        g.routes.push(crate::game::TradeRoute {
+            owner: 0,
+            origin: capital,
+            dest,
+            ends: g.turn + 10,
+        });
+    }
+    g.players[0]
+        .civics
+        .extend([crate::name!("ideology"), crate::name!("mercantilism")]);
+    g.players[0].gold = 38.0;
+    g.players[0].gold_per_turn = -22.0;
+    g.at_war.insert((0, 1));
+    ai.enable_solvent_or_hold();
+    ai.enable_bankruptcy_exits_the_drain();
+    assert!(!ai.drained(&g, 0));
+    assert!(
+        !g.players[0]
+            .policies
+            .contains(&crate::name!("economic_union")),
+        "the board has an empty economic seat, not an incumbent to protect"
+    );
+    assert!(
+        ai.drain_gold_cards(&g, 0)
+            .iter()
+            .any(|(card, _)| *card == "triangular_trade"),
+        "in isolation the emergency trade fallback activates"
+    );
+
+    ai.strategic_policies(&mut g, 0, GrandStrategy::Conquest);
+
+    assert!(g.players[0]
+        .policies
+        .contains(&crate::name!("economic_union")));
+    assert!(!g.players[0]
+        .policies
+        .contains(&crate::name!("triangular_trade")));
+}
