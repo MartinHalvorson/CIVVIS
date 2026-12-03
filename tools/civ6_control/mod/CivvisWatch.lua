@@ -46,6 +46,7 @@ CivvisWatch = {
 	clock = 0,
 	seat = nil,        -- the CIVVIS seat whose turn is on screen
 	mine = nil,        -- the person's turn: { pid, last board, seconds since read }
+	pending = nil,     -- a frame whose board is still to be read (`settle`)
 	MAX_LINES = 12,
 };
 local W = CivvisWatch;
@@ -521,7 +522,7 @@ function CivvisWatch.look(x, y)
 end
 
 function CivvisWatch.publishBusy()
-	local busy = W.current ~= nil or #W.queue > 0;
+	local busy = W.current ~= nil or #W.queue > 0 or W.pending ~= nil;
 	pcall(function() ExposedMembers.CivvisWatchBusy = busy; end);
 	-- The agent trusts the flag only while this frame clock moves (`CivvisPace.busy`).
 	pcall(function() ExposedMembers.CivvisWatchSeen = UI.GetElapsedTime(); end);
@@ -588,6 +589,7 @@ function CivvisWatch.tick(dt)
 	dt = math.max(0, math.min(tonumber(dt) or 0, 0.5));
 	W.clock = W.clock + dt;
 	pcall(W.readMine, dt);
+	pcall(W.settle, false);
 	if W.roundLeft > 0 then
 		W.roundLeft = W.roundLeft - dt;
 		if W.roundLeft <= 0 then show("Round", false); end
@@ -606,20 +608,44 @@ end
 -- ------------------------------------------------------------- the agent's
 
 -- `CivvisPace.batch`: the board before a frame, then what the frame changed.
+-- What a frame sent lands a moment later: the game applies a request on its
+-- own next update, so the board read the instant the frame ends still shows
+-- the old research, the old production, the city not yet founded (measured on
+-- the first live table: every frame's beats came out empty). The board is read
+-- `HotseatWatchSettle` seconds after the frame (0.6), and once more as long
+-- again if nothing had landed yet. The units wait meanwhile (busy), so the
+-- frame's choices are still shown before the first unit moves.
 function CivvisWatch.onBatch(pid, phase, turn)
 	if phase == "before" then
+		if W.pending ~= nil then W.settle(true); end
 		if W.before[pid] == nil then W.before[pid] = W.snapshot(pid); end
 		return;
 	end
 	local before = W.before[pid];
 	W.before[pid] = nil;
 	if before == nil then return; end
-	for _, beat in ipairs(W.changes(pid, before, W.snapshot(pid))) do
-		beat.pid, beat.turn = pid, turn;
-		W.queue[#W.queue + 1] = beat;
-	end
+	local wait = math.max(0, tonumber(cfg.HotseatWatchSettle) or 0.6);
+	W.pending = { pid = pid, turn = turn, before = before, due = W.clock + wait, wait = wait, tries = 0 };
 	-- Busy from this moment: the agent's next tick must already see it.
 	W.publishBusy();
+end
+
+-- Reads the board a frame left (at once with `force`) and queues its beats.
+function CivvisWatch.settle(force)
+	local p = W.pending;
+	if p == nil then return; end
+	if not force and W.clock < p.due then return; end
+	local beats = W.changes(p.pid, p.before, W.snapshot(p.pid));
+	if #beats == 0 and not force and p.tries < 1 then
+		p.tries = p.tries + 1;
+		p.due = W.clock + p.wait;
+		return;
+	end
+	W.pending = nil;
+	for _, beat in ipairs(beats) do
+		beat.pid, beat.turn = p.pid, p.turn;
+		W.queue[#W.queue + 1] = beat;
+	end
 end
 
 -- `CivvisPace.holds`: this unit acts next; the camera goes to it now.
@@ -700,7 +726,7 @@ function CivvisWatch.onTurnBegin()
 	local pid, turn = W.localPlayer(), W.turn();
 	W.mine = nil;
 	W.turnStart[pid] = W.snapshot(pid);
-	W.queue, W.current, W.lines = {}, nil, {};
+	W.queue, W.current, W.lines, W.pending = {}, nil, {}, nil;
 	W.publishBusy();
 	show("Card", false);
 	show("Caption", false);
@@ -745,6 +771,7 @@ end
 
 function CivvisWatch.onTurnEnd()
 	local pid, turn = W.localPlayer(), W.turn();
+	pcall(W.settle, true);   -- a frame's beats still to read are on the record
 	-- The person's last second, then no more reading.
 	if W.mine ~= nil and W.mine.pid == pid then
 		W.mine.since = 1;

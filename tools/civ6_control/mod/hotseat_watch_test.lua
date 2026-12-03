@@ -1091,7 +1091,8 @@ do
 	world.players[1].slots = { 12, 11, -1 }
 	world.players[1].units[2] = { id = 9, kind = UNIT.ARCHER, x = 3, y = 4 }
 	W.onBatch(1, "after", 5)
-	check("B3 three beats queued", #W.queue, 3)
+	check("B3 the frame's board is read later, not at once", #W.queue, 0)
+	check("B3 …it is pending", W.pending ~= nil, true)
 	check("B3 busy from the frame's end", w.env.ExposedMembers.CivvisWatchBusy, true)
 	check("B3 …with the overlay's frame clock", w.env.ExposedMembers.CivvisWatchSeen, 50)
 	local shown = {}
@@ -1114,8 +1115,8 @@ do
 	check("B3 …and what came in", ui.text.CardIn, "God King")
 	check("B3 …named for the seat", ui.text.CardTitle, "Policies · Babylon")
 	check("B3 …and taken down when its beat ended", cardHiddenAfter ~= nil, true)
-	-- 1.5 s, then 3.0 s for the card, then 1.5 s: busy until about 6 s.
-	check("B3 busy until the last beat ended (about 6 s)", t > 5.8 and t < 6.4, true)
+	-- Read at 0.6 s, then 1.5 s, 3.0 s for the card, 1.5 s: busy until about 6.6 s.
+	check("B3 busy until the last beat ended (about 6.6 s)", t > 6.4 and t < 7.0, true)
 	check("B3 the flag is down after it", w.env.ExposedMembers.CivvisWatchBusy, false)
 	check("B3 the frame clock is still published", w.env.ExposedMembers.CivvisWatchSeen, world.clock)
 	check("B3 the camera went to the new unit", world.looks[#world.looks], "3,4")
@@ -1125,7 +1126,8 @@ do
 	check("B3 each beat is logged", #beats, 3)
 	check("B3 …the card one says so", beats[2] and beats[2].card, "Policies")
 	check("B3 …with its seat and turn", beats[1] and (beats[1].pid .. ":" .. beats[1].turn), "1:5")
-	check("B3 …on the game's own clock", beats[1] and beats[1].ui, 50)
+	check("B3 …on the game's own clock (the board read 0.6 s after the frame)",
+		beats[1] ~= nil and beats[1].ui >= 50.5 and beats[1].ui <= 50.8, true)
 	-- A turn that ends before its beats are shown still puts them on the record.
 	do
 		local n0 = #records(w.logs, "watch_beat")
@@ -1139,6 +1141,42 @@ do
 		check("B3b the queue is empty after", #W.queue, 0)
 		local turns = records(w.logs, "watch_seat_turn")
 		check("B3b the seat's turn names the seat", turns[#turns] and turns[#turns].name, "Babylon")
+	end
+	-- B3c. A frame whose orders land late: nothing at the first read (0.6 s),
+	-- the research by the second (1.2 s), still before any unit.
+	do
+		W.queue, W.current = {}, nil
+		world.players[1].research = 5
+		W.onBatch(1, "before", 6)
+		W.onBatch(1, "after", 6)
+		local base = W.clock
+		local function run(seconds)
+			local stop = W.clock + seconds
+			while W.clock < stop - 1e-9 do w.ctx.update(0.1) end
+		end
+		run(0.7)
+		check("B3c nothing yet at the first read: read again", W.pending ~= nil, true)
+		check("B3c …still busy", w.env.ExposedMembers.CivvisWatchBusy, true)
+		world.players[1].research = 4
+		run(0.8)
+		check("B3c the second read finds it", W.pending, nil)
+		check("B3c …and shows it", ui.text.CaptionText, "Research: Pottery")
+		W.queue, W.current = {}, nil
+		W.onBatch(1, "before", 6)
+		W.onBatch(1, "after", 6)
+		run(1.6)
+		check("B3c a frame that changed nothing is let go after the second read", W.pending, nil)
+		w.ctx.update(0.1)
+		check("B3c …and holds the agent no longer", w.env.ExposedMembers.CivvisWatchBusy, false)
+		W.onBatch(1, "before", 6)
+		W.onBatch(1, "after", 6)
+		world.players[1].research = 5
+		W.onTurnEnd()
+		check("B3c the turn's end reads a pending frame at once", W.pending, nil)
+		local b = records(w.logs, "watch_beat")
+		check("B3c …its beat on the record, unshown", b[#b] and (b[#b].text .. ":" .. tostring(b[#b].unshown)),
+			"Research: Archery:true")
+		local _ = base
 	end
 	-- A frame clock jump does not skip beats: one tick is at most half a second.
 	W.queue = { { text = "one", pid = 1, turn = 5 }, { text = "two", pid = 1, turn = 5 } }
@@ -1462,17 +1500,17 @@ do
 	reset()
 	warrior(10, 1, 1)
 	warrior(11, 5, 5)
-	-- The frame chooses a technology: it lands between the two batch events.
-	local landed = false
-	table.insert(HANDLERS.CivvisWatchBatch, function(_, phase)
-		if phase == "before" and not landed then world.players[0].research = 5; landed = true end
-	end)
+	-- The frame chooses a technology: as in the game, it lands a moment after
+	-- the frame (0.3 s), when the board read at the frame's end shows nothing.
+	local frameAt = NOW
 	applyOrders(player, PID, 7, { row(10, "MOVE_TO", 2, 1), row(11, "MOVE_TO", 6, 5) })
-	check("C2 the overlay has the frame's research to show", #w.W.queue, 1)
+	check("C2 nothing to show at the frame's end", #w.W.queue, 0)
+	check("C2 …the overlay reads the board later", w.W.pending ~= nil, true)
 	check("C2 …and the agent sees it busy", ExposedMembers.CivvisWatchBusy, true)
 	local namedAt, firstBeatAt
 	for _ = 1, 100 do
 		NOW = NOW + 0.1
+		if NOW >= frameAt + 0.3 then world.players[0].research = 5 end
 		w.ctx.update(0.1)
 		if firstBeatAt == nil and w.ui.text.CaptionText == "Research: Archery" then firstBeatAt = NOW end
 		queue.drain(player, PID, 7)
