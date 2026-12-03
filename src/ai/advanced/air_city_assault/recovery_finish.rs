@@ -8,6 +8,8 @@ use crate::setup::{GameSpeed, MapScript};
 const RECOVERY_CITY_HP: i32 = 40;
 const HOME_DEFENSE_RADIUS: i32 = 3;
 const MIN_BOMBER_HP: i32 = 50;
+const RECOVERY_RETAKER_MAX_SORTIES: usize = 2;
+const RECOVERY_RETAKER_WOUNDED_HP: i32 = 25;
 
 impl AdvancedAi {
     /// On native Deity Pangaea duel `civvis-t9-20261203T054911Z`, Palenque
@@ -61,11 +63,19 @@ impl AdvancedAi {
             let unit = &g.units[uid];
             !g.is_embarked(unit)
                 && home.is_none_or(|home| g.wdist(unit.pos, home.pos) > HOME_DEFENSE_RADIUS)
-                && self.capture_holdable(g, pid, cid, *uid)
         });
         if takers.is_empty() {
             return none;
         }
+        let holdable: Vec<u32> = takers
+            .iter()
+            .copied()
+            .filter(|uid| self.capture_holdable(g, pid, cid, *uid))
+            .collect();
+        if holdable.is_empty() {
+            return self.prepare_recovery_breach(g, pid, plan, cid, &takers);
+        }
+        let takers = holdable;
         let finish = self
             .air_assault_best_capture(g, pid, cid, &takers)
             .map(|(taker, actions)| (taker, actions, Vec::new()));
@@ -140,6 +150,131 @@ impl AdvancedAi {
         });
         reserved
     }
+
+    /// On Palenque t158 the local takers were real, but the visible 67 HP AT
+    /// Crew stopped the holdable-ring check. The two in-range Bombers could
+    /// reduce it to 10 HP, not guarantee a kill. Prepare the approach and ask
+    /// the host what happened. Do not send a capture or bypass the hold check.
+    fn prepare_recovery_breach(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        cid: u32,
+        takers: &[u32],
+    ) -> BTreeSet<u32> {
+        let none = BTreeSet::new();
+        if !self.air_surge_2
+            || !self.capture_holds_the_ring
+            || Self::should_defer_city_capture(g, pid, cid)
+            || self
+                .air_assault_observation
+                .as_ref()
+                .is_none_or(|(_, left)| *left == 0)
+        {
+            return none;
+        }
+        let city = &g.cities[&cid];
+        let target = city.pos;
+        let mut retakers = g.units.values().filter(|unit| {
+            let spec = &g.rules.units[unit.kind];
+            unit.owner == city.owner
+                && spec.class == "military"
+                && spec.is_melee_capable()
+                && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
+                && !g.is_embarked(unit)
+                && unit.pos != target
+                && g.wdist(unit.pos, target) <= 2
+                && self.air_assault_target_visible(g, pid, unit.pos)
+                && g.unit_visible_to(unit.id, pid)
+                && g.city_at(unit.pos).is_none()
+                && g.defending_district_at(unit.pos).is_none()
+        });
+        let Some(defender) = retakers.next() else {
+            return none;
+        };
+        if retakers.next().is_some() || defender.hp <= RECOVERY_RETAKER_WOUNDED_HP {
+            return none;
+        }
+        let (defender_id, at) = (defender.id, defender.pos);
+        let mut unguarded = g.speculative_clone();
+        unguarded.remove_unit(defender_id);
+        if !takers.iter().any(|uid| {
+            unguarded.wdist(unguarded.units[uid].pos, target) <= 3
+                && self.capture_holdable(&unguarded, pid, cid, *uid)
+        }) {
+            return none;
+        }
+        let mut board = g.speculative_clone();
+        let mut sorties = Vec::new();
+        let defender_hp = |board: &Game| board.units.get(&defender_id).map_or(0, |unit| unit.hp);
+        for uid in g
+            .player_unit_ids(pid)
+            .into_iter()
+            .filter(|uid| {
+                let unit = &g.units[uid];
+                let spec = &g.rules.units[unit.kind];
+                spec.domain.as_deref() == Some("air")
+                    && spec.siege
+                    && unit.hp >= MIN_BOMBER_HP
+                    && unit.moves_left > 0.0
+                    && !unit.acted
+                    && g.wdist(unit.pos, at) <= g.unit_attack_range(*uid)
+                    && !g.strike_blocked(*uid, at)
+            })
+            .take(AIR_ASSAULT_MAX_SORTIES)
+        {
+            match self.advanced_air_action(g, pid, uid, plan) {
+                None | Some(Action::AirPillage { .. }) => {}
+                Some(Action::AirStrike { target, .. }) if target == at => {}
+                _ => continue,
+            }
+            let action = Action::AirStrike {
+                unit: uid,
+                target: at,
+            };
+            let mut after = board.speculative_clone();
+            if after.apply(pid, &action).is_err()
+                || after
+                    .units
+                    .get(&uid)
+                    .is_none_or(|unit| unit.hp < MIN_BOMBER_HP)
+                || defender_hp(&after) >= defender_hp(&board)
+            {
+                continue;
+            }
+            board = after;
+            sorties.push((uid, action));
+            if defender_hp(&board) <= RECOVERY_RETAKER_WOUNDED_HP
+                || sorties.len() == RECOVERY_RETAKER_MAX_SORTIES
+            {
+                break;
+            }
+        }
+        if sorties.is_empty() || defender_hp(&board) > RECOVERY_RETAKER_WOUNDED_HP {
+            return none;
+        }
+        let aircraft: Vec<u32> = sorties
+            .into_iter()
+            .filter_map(|(uid, action)| g.apply(pid, &action).ok().map(|()| uid))
+            .collect();
+        if aircraft.is_empty() {
+            return none;
+        }
+        crate::think!(self.journal(), Military, Decision,
+            "Preparing the held breach at {}", g.cities[&cid].name;
+            "{} spare sorties against the visible recapture threat; check the host before attempting the city",
+            aircraft.len(); at);
+        let reserved = aircraft.iter().copied().collect();
+        self.air_city_assault = Some(AirCityAssault {
+            target,
+            cavalry: None,
+            spot: target,
+            moved_to_spot: false,
+            aircraft,
+        });
+        reserved
+    }
 }
 
 #[cfg(test)]
@@ -208,6 +343,74 @@ mod tests {
         let assault = ai.planned_air_city_assault().unwrap();
         assert_eq!(assault.aircraft, vec![bomber]);
         assert_eq!(assault.cavalry, Some(taker));
+    }
+
+    fn guarded_palenque() -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
+        const RETAKER: Pos = (20, 12);
+        let (mut g, mut ai, plan, taker, _) = fixture();
+        let defense = g.spawn_test_unit("at_crew", 1, RETAKER);
+        g.units.get_mut(&defense).unwrap().hp = 60;
+        g.spawn_test_unit("bomber", 0, (10, 11));
+        ai.air_surge_2 = true;
+        ai.capture_holds_the_ring = true;
+        ai.observe_air_assault_frame([TARGET, RETAKER].into(), 2);
+        (g, ai, plan, taker, defense)
+    }
+
+    #[test]
+    fn recovery_weakens_a_lone_retake_threat_and_observes_without_sending_a_taker() {
+        let (mut g, mut ai, plan, taker, defender) = guarded_palenque();
+        let cid = plan.target_city.unwrap();
+        assert!(!ai.capture_holdable(&g, 0, cid, taker));
+        let reserved = ai.plan_air_city_assault(&mut g, 0, &plan);
+        assert!(!reserved.is_empty() && reserved.len() <= RECOVERY_RETAKER_MAX_SORTIES);
+        assert!(g
+            .units
+            .get(&defender)
+            .is_none_or(|unit| unit.hp <= RECOVERY_RETAKER_WOUNDED_HP));
+        assert!(!reserved.contains(&taker));
+        assert_eq!(g.cities[&cid].owner, 1);
+        assert!(ai.phantom_contingent_captures.is_empty());
+        let request = ai.planned_air_city_assault().unwrap();
+        assert_eq!(request.target, TARGET);
+        assert!(request.cavalry.is_none());
+        assert_eq!(
+            request.aircraft.iter().copied().collect::<BTreeSet<_>>(),
+            reserved
+        );
+    }
+
+    #[test]
+    fn recovery_needs_one_visible_retake_threat_and_a_meaningful_safe_volley() {
+        for case in [
+            "no observation",
+            "no sight",
+            "multiple",
+            "too healthy",
+            "already wounded",
+        ] {
+            let (mut g, mut ai, plan, _, defender) = guarded_palenque();
+            let retaker = g.units[&defender].pos;
+            match case {
+                "no observation" => ai.observe_air_assault_frame([TARGET, retaker].into(), 0),
+                "no sight" => ai.observe_air_assault_frame([TARGET].into(), 2),
+                "multiple" => {
+                    let other = (19, 11);
+                    g.spawn_test_unit("at_crew", 1, other);
+                    ai.observe_air_assault_frame([TARGET, retaker, other].into(), 2);
+                }
+                "too healthy" => g.units.get_mut(&defender).unwrap().hp = 100,
+                "already wounded" => g.units.get_mut(&defender).unwrap().hp = 20,
+                _ => unreachable!(),
+            }
+            let log_len = g.log.len();
+            assert!(
+                ai.plan_air_city_assault(&mut g, 0, &plan).is_empty(),
+                "{case}"
+            );
+            assert!(ai.planned_air_city_assault().is_none(), "{case}");
+            assert_eq!(g.log.len(), log_len, "{case}");
+        }
     }
 
     #[test]
