@@ -71,8 +71,10 @@ fn native_opening_with_a_finishing_near_queue() -> (Game, AdvancedAi, StrategicP
     g.host_observed = Arc::new(g.wdisk(objective, 6).into_iter().collect());
     g.cities.get_mut(&target).unwrap().wall_hp = 400;
     Arc::make_mut(&mut g.observed_city_max_wall_hp).insert(target, 400);
+    // A setup civilization can receive a free Monument on founding. Use a
+    // Granary so both real production legality and the mock quotes agree.
     let paid = Item::Building {
-        building: crate::name!("monument"),
+        building: crate::name!("granary"),
     };
     let catapult = Item::Unit {
         unit: crate::name!("catapult"),
@@ -98,6 +100,8 @@ fn native_opening_with_a_finishing_near_queue() -> (Game, AdvancedAi, StrategicP
             BTreeMap::from([(catapult_key, quote(4.0)), (paid_key, quote(1.0))]),
         ),
     ]));
+    assert!(g.can_produce(0, idle, &paid));
+    assert!(!g.cities[&near].buildings.contains(&crate::name!("granary")));
     ai.enable_breaker_before_the_war();
     (g, ai, plan, idle, near)
 }
