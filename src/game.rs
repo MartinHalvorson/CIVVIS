@@ -1657,9 +1657,9 @@ impl Clone for VisionCache {
 /// many ordinary unit actions in one turn. The context is derived state, not
 /// game state: `QueryCache` drops it before a mutation that can change a
 /// resource's world count, connected ownership, or city-state patronage.
-#[derive(Clone)]
 type WorldResourceCounts = Arc<crate::fast_map::FastMap<Name, i32>>;
 
+#[derive(Clone)]
 struct MonopolyContext {
     /// Every resource's count on the map. Only ever asked by resource, so
     /// hashed (as `connected` is), and shared across rebuilds while the tile
