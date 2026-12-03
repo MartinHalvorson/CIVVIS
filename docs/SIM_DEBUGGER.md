@@ -244,6 +244,24 @@ every other setting as it stands. Game Setup then shows what the game was
 started with. They are off while a game is being started and in the Civilization VI
 mode, whose maps are that game's.
 
+Operator, 2026-12-02: "2 pangaea duel (planet). All land. interesting lanes.
+2 player doesnt go much into water", "also a 4P equally spaced planet map. all
+reflective sides. everyone plays the same map. see who plays it best. Fairer
+ELO".
+
+The row is three buttons now, two to a row with the odd one across the
+bottom: **2P Pangaea Duel New Game**, **4P Mirror Planet New Game** and
+**6P Continents New Game**. The first two start a mirror world
+(`duel_pangaea`, `mirror_planet`; `src/mapgen/mirror_world.rs`): one sector of a
+globe is rolled and reflected onto the rest, so every seat opens on the same
+ground, and the mirrors between the seats are drawn as borders of mountain or
+sea with a few passes through them. A new seed is a new board; on any one
+board the seats differ in nothing but who plays them. A mirror world is always
+a globe, so those two buttons set World shape to Planet as well
+(`data-preset-shape`), and the engine makes it one whatever shape it is asked
+with. The 2P Pangaea button this replaces started the stock Pangaea, which is
+still on the Map menu.
+
 ## Two views
 
 A game under the debugger is shown one of two ways, and the bar's **Single

@@ -9652,6 +9652,13 @@ impl Game {
             .iter()
             .map(|index| rules.city_states.roster[*index].site())
             .collect();
+        // A world that scatters its climates does so whatever was asked for,
+        // and the game records the climate it has, not the one requested.
+        let map_poles = if map_script.scatters_climate() {
+            MapPoles::Randomized
+        } else {
+            map_poles
+        };
         let mut rng = Rng::new(seed);
         let map_size = MapSize::from_dimensions(width, height)
             .unwrap_or_else(|| MapSize::for_players(num_players));
