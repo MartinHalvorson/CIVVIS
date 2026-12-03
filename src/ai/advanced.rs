@@ -12806,6 +12806,8 @@ mod industrial_zone_claims_the_factory;
 /// `advanced/industrial_zone_claims_the_producer_queue.rs`.
 mod industrial_zone_claims_the_producer_queue;
 mod native_duel_first_campus;
+/// Mongolia starts one affordable short Keshig before routine development.
+mod native_duel_first_keshig;
 
 /// The first working Horse pasture for a native Mongolia duel.
 mod duel_keshig_pasture;
@@ -28439,6 +28441,7 @@ impl AdvancedAi {
         // writer runs. Empty while the gene is off.
         let near_done_heads = self.near_done_heads(g, pid);
         let first_campus_queues = self.native_duel_first_campus_queues(g, pid, &plan);
+        let first_keshig_queues = self.native_duel_first_keshig_queues(g, pid, &plan);
         // `religion-seat-guards-the-race`: Prayers heads before any writer.
         let race_guard_heads = self.race_guard_heads(g, pid);
 
@@ -29009,6 +29012,10 @@ impl AdvancedAi {
         // `districts-price-the-improvement`: a fresh District on a Farm,
         // Mine or bonus resource moves to a clean site before the turn ends.
         self.resite_bulldozing_districts(g, pid);
+        // All cities share the Horse stockpile. Let a threatened city's
+        // confirmed defender and the live upgrades commit theirs before
+        // diverting a quiet city's routine development to the first Keshig.
+        self.claim_native_duel_first_keshig(g, pid, &plan, &first_keshig_queues);
         // `fresh-war-holds-the-home`: the majors at peace with us once our
         // own declarations are made. Exact no-op with the gene off.
         self.note_fresh_war_peace(g, pid);

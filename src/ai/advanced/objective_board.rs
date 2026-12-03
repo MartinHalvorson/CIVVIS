@@ -91,6 +91,8 @@ use crate::game::{effective_strength, Game};
 use crate::think;
 use crate::Pos;
 
+mod recovery_capital_contact;
+
 /// A Defend row's requirement is the hostile strength within
 /// How far, in land steps, a siege rally is searched for from its force.
 const SIEGE_RALLY_LAND_REACH: i32 = 60;
@@ -1193,10 +1195,12 @@ impl AdvancedAi {
             // with a hostile beside it, damaged or pressed, is an urgent
             // Defend. Damage counts the walls: a walled city keeps its hit
             // points whole until they fall. All three read false when off.
-            let contact =
+            let adjacent_contact =
                 self.capital_defense_holds && self.capital_defense_contact(g, pid, *pos, visible);
             let damaged = self.capital_defense_holds
                 && (city.hp < super::CITY_MAX_HP || city.wall_hp < g.city_max_wall_hp(city));
+            let contact = adjacent_contact
+                || (damaged && self.native_recovery_capital_contact(g, pid, plan, *cid, visible));
             // `city-under-fire-ranks-first`: a city losing health with a
             // hostile beside it keeps its row through the pressure gate. Off,
             // `under_fire` reads false.
