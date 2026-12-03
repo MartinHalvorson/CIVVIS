@@ -53,12 +53,16 @@ fn a_watched_frontier_unlocks_masonry_before_a_peaceful_rival_declares() {
     let mut capital_only = AdvancedAi::new();
     capital_only.enable_capital_walls_before_the_surprise();
     capital_only.observe_turn_start_hostiles(&game, 0);
-    assert!(capital_only
-        .capital_walls_research_threat(&game, 0)
-        .is_none());
-    assert!(capital_only
-        .frontier_walls_research_goal(&game, 0)
-        .is_none());
+    assert!(
+        capital_only
+            .capital_walls_research_threat(&game, 0)
+            .is_none()
+    );
+    assert!(
+        capital_only
+            .frontier_walls_research_goal(&game, 0)
+            .is_none()
+    );
 
     let mut ai = armed();
     ai.observe_turn_start_hostiles(&game, 0);
@@ -509,6 +513,32 @@ fn frontier_opening_preserves_active_production_and_requires_a_real_column() {
             game.cities[&frontier].queue.first(),
             Some(&walls()),
             "{reason}"
+        );
+    }
+}
+
+#[test]
+fn early_frontier_walls_replace_only_a_builder_without_invested_production() {
+    let builder = Item::Unit {
+        unit: crate::name!("builder"),
+    };
+    for (paid, saved, walls_claimed) in [(0.0, 0.0, true), (4.0, 0.0, false), (0.0, 4.0, false)] {
+        let (mut game, frontier, ai) = early_native_two_cities();
+        let city = game.cities.get_mut(&frontier).unwrap();
+        city.queue = vec![builder.clone()];
+        city.production = paid;
+        city.production_progress
+            .insert(Game::item_progress_key(&builder), saved);
+        ai.claim_frontier_walls_before_the_surprise(&mut game, 0);
+        let expected = if walls_claimed {
+            walls()
+        } else {
+            builder.clone()
+        };
+        assert_eq!(
+            game.cities[&frontier].queue.first(),
+            Some(&expected),
+            "{paid}/{saved}"
         );
     }
 }

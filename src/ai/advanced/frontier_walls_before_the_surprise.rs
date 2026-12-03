@@ -345,8 +345,9 @@ impl AdvancedAi {
     /// city can quote. Native Deity Chalkidiki was idle on t28 with a
     /// nine-turn wall and three stronger Swedes inside four tiles. Its
     /// Builder took the slot, and the only other Macedonian city fell on
-    /// t39. Keep the paid Slinger and claim only the next genuinely empty
-    /// queue, after the capital has already committed to its own walls.
+    /// t39. Keep the paid Slinger and take the next empty queue back from
+    /// the governor's uninvested Builder, after the capital has committed
+    /// to its own walls.
     fn claim_native_second_city_open_walls(&self, g: &mut Game, pid: usize) {
         if !self.native_frontier_wall_profile(g, pid) || g.turn > 45 {
             return;
@@ -365,8 +366,19 @@ impl AdvancedAi {
         let wall = Item::Building {
             building: crate::name!("walls"),
         };
+        // The main writer runs after the governor. It may see the Builder
+        // the governor just picked for an idle city. Protect every other
+        // head and any real or saved Builder production.
+        let queue = &g.cities[&frontier].queue;
+        let free_slot = match queue.as_slice() {
+            [] => true,
+            [head @ Item::Unit { unit }] if *unit == "builder" => {
+                g.item_invested_production(frontier, head) == 0.0
+            }
+            _ => false,
+        };
         if !Self::frontier_watch_city(g, pid, frontier)
-            || !g.cities[&frontier].queue.is_empty()
+            || !free_slot
             || !(g.city_max_wall_hp(&g.cities[&capital]) > 0
                 || g.cities[&capital].queue.first() == Some(&wall))
         {
