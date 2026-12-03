@@ -4714,6 +4714,15 @@ impl Game {
             return false;
         }
         let (aspec, bspec) = (&self.rules.units[a.kind], &self.rules.units[b.kind]);
+        // Aircraft share a basing plot with land support, not a movement
+        // layer. Native Bomber/Balloon and Jet Bomber/Convoy link commands
+        // are refused even when both units stand on that same plot.
+        if [aspec, bspec]
+            .iter()
+            .any(|unit| unit.domain.as_deref() == Some("air"))
+        {
+            return false;
+        }
         let ordinary = (aspec.class == "military"
             && matches!(bspec.class.as_str(), "civilian" | "support" | "religious"))
             || (bspec.class == "military"
