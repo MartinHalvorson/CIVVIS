@@ -18,7 +18,7 @@ def native(row=WIN):
     event = {"kind": "defeat", "ours": True} if defeat else {
         "kind": "victory", "victory_type": row["victory"], "won": row["outcome"] == "win"}
     return {"seat": {**copy.deepcopy(status.PROFILE), "kind": "seat", "ctx": "agent", "run": row["tag"],
-                     "leader": row["leader"]},
+                     "leader": row["leader"], "map_seed": -1695464319, "game_seed": -1695464320},
             "outcome": {**event, "ctx": "agent", "run": row["tag"],
                         "turn": row["turns"] + (not defeat and row["victory"] == "VICTORY_SCORE")},
             "last_turn": row["turns"], "turns_played": 71}
@@ -137,6 +137,35 @@ class LiveT9StatusTest(unittest.TestCase):
         self.assertEqual(report["exact_native_games"], 1)
         self.assertEqual(report["wins"], 1)
         self.assertEqual(report["verified"][0]["tag"], win["tag"])
+
+    def test_continuation_requires_original_native_duel_not_just_two_survivors(self):
+        won = {**WIN, "tag": TAG + "-cont1", "players": 2}
+        opening = {**WIN, "outcome": "unfinished", "victory": None, "turns": 129}
+        with tempfile.TemporaryDirectory() as directory:
+            runs = Path(directory)
+            resumed = runs / won["tag"] / "summary.json"
+            root = runs / TAG / "summary.json"
+            for path in (resumed, root):
+                path.parent.mkdir()
+            resumed.write_text(json.dumps(native(won)), encoding="utf-8")
+
+            def audit():
+                return status.audit([opening, won], {"source": "file fixture", "ref": None}, runs, runs)
+
+            self.assertEqual(audit()["unverified_or_wrong_profile"][TAG][won["tag"]],
+                             ["no_native_root_summary"])
+            doc = native(WIN)
+            doc.update(outcome=None, last_turn=129)
+            for field, value, reason in (("players", 3, "native_root_profile_mismatch"),
+                                         ("run", won["tag"], "native_root_seat_identity_mismatch"),
+                                         ("game_seed", 20, "native_root_seed_mismatch")):
+                with self.subTest(field=field):
+                    root.write_text(json.dumps({**doc, "seat": {**doc["seat"], field: value}}), encoding="utf-8")
+                    self.assertEqual(audit()["unverified_or_wrong_profile"][TAG][won["tag"]], [reason])
+            root.write_text(json.dumps(doc), encoding="utf-8")
+            report = audit()
+            self.assertEqual((report["exact_native_games"], report["wins"]), (1, 1))
+            self.assertEqual(report["verified"][0]["root_evidence"], "local_native_summary")
 
 
 if __name__ == "__main__":
