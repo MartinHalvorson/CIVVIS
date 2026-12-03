@@ -18,6 +18,7 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 
+mod capital_sortie;
 mod garrison_firepower;
 
 impl AdvancedAi {
@@ -1408,8 +1409,13 @@ impl AdvancedAi {
                 .then(|| self.paused_district_finish_item(g, pid, city))
                 .flatten()
                 .map(|(item, _, _)| item);
+            let finish_sortie = total_damage == 0
+                && committed.as_ref().is_some_and(|head| {
+                    self.capital_sortie_holds_the_queue(g, pid, city, head, &defence)
+                });
             if let Some(item) = committed.as_ref().filter(|item| {
                 (Self::active_queue_answers_siege(g, item)
+                    || finish_sortie
                     || finish_campus
                     || paused_finish.as_ref() == Some(*item))
                     // The host may already have paid this defender's Iron.
