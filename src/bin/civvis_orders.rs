@@ -6396,11 +6396,6 @@ fn decide(
         ));
     }
 
-    let cancelled_escorts = formation_cancellation::cancel(&mut orders, state);
-    if cancelled_escorts > 0 {
-        note_bits.push(format!("cancelled_escort_pairs={cancelled_escorts}"));
-    }
-
     // Keep the first speculative local step before a whole walk is compressed
     // into one host operation. `HostMoveRefusals` uses it only if Firaxis then
     // leaves the unit exactly where it started.
@@ -6454,14 +6449,6 @@ fn decide(
         let moved = ranged_before_melee(&mut orders);
         if moved > 0 {
             note_bits.push(format!("ranged_before_melee={moved}"));
-        }
-    }
-    if sequenced {
-        // How many orders now ride the mod's per-unit queue instead of waiting
-        // a turn — the number the queue exists to move off zero.
-        let followups = sequenced_unit_followups(&orders);
-        if followups > 0 {
-            note_bits.push(format!("sequenced_unit_followups={followups}"));
         }
     }
     if state.seat.moves_at_turn_start {
@@ -6553,6 +6540,21 @@ fn decide(
     let deferred_tile_work = bound_work.defer_unreached(&mut orders, state);
     if deferred_tile_work > 0 {
         note_bits.push(format!("deferred_tile_work={deferred_tile_work}"));
+    }
+
+    // Cancel inverses only on the commands the host can receive. An earlier
+    // speculative move withheld by the same-turn filters cannot depend on the
+    // escort, and inverse commands must not enter the outbound receipt ledger.
+    let cancelled_escorts = formation_cancellation::cancel(&mut orders, state);
+    if cancelled_escorts > 0 {
+        note_bits.push(format!("cancelled_escort_pairs={cancelled_escorts}"));
+    }
+    if sequenced {
+        // How many actions still ride the mod's per-unit queue this frame.
+        let followups = sequenced_unit_followups(&orders);
+        if followups > 0 {
+            note_bits.push(format!("sequenced_unit_followups={followups}"));
+        }
     }
 
     // Remember where each move sends which host unit, so next turn's positions
