@@ -202,3 +202,72 @@ fn wartime_cash_runway_keeps_a_productive_income_card_in_the_armys_slot() {
         .policies
         .contains(&crate::name!("economic_union")));
 }
+
+fn craftsmen_board() -> (Game, AdvancedAi, u32, Pos) {
+    let (mut game, ai, city) = policy_board();
+    game.players[0].government = Some("monarchy".into());
+    game.players[0].civics.extend([
+        crate::name!("divine_right"),
+        crate::name!("guilds"),
+        crate::name!("mercantilism"),
+    ]);
+    game.players[0]
+        .policies
+        .extend([crate::name!("craftsmen"), crate::name!("conscription")]);
+    let zone = crate::game::install_test_district(&mut game, city, "industrial_zone");
+    let neighbors: Vec<_> = game
+        .nbrs(zone)
+        .into_iter()
+        .filter(|pos| game.city_at(*pos).is_none())
+        .take(2)
+        .collect();
+    for (position, district) in neighbors.into_iter().zip(["aqueduct", "dam"]) {
+        let name = Name::new(district);
+        let tile = game.map.tiles.get_mut(&position).unwrap();
+        tile.owner_city = Some(city);
+        tile.district = Some(name);
+        game.cities
+            .get_mut(&city)
+            .unwrap()
+            .districts
+            .insert(name, position);
+    }
+    (game, ai, city, zone)
+}
+
+#[test]
+fn paying_craftsmen_stays_ahead_of_routine_peacetime_logistics() {
+    let (mut game, ai, city, _) = craftsmen_board();
+    assert!(ai
+        .domination_craftsmen_production(&game, 0, &[city], false)
+        .is_some_and(|production| production >= 3.0));
+    ai.strategic_policies(&mut game, 0, GrandStrategy::Conquest);
+    assert!(game.players[0]
+        .policies
+        .contains(&crate::name!("craftsmen")));
+}
+
+#[test]
+fn removed_craftsmen_can_reclaim_logistics_but_only_for_a_paying_industry_at_peace() {
+    let (mut game, mut ai, city, zone) = craftsmen_board();
+    ai.turn_start_policies = game.players[0].policies.clone();
+    game.players[0].policies.remove(&crate::name!("craftsmen"));
+    game.players[0].policies.insert(crate::name!("logistics"));
+    assert!(ai
+        .domination_craftsmen_production(&game, 0, &[city], false)
+        .is_some());
+    assert_eq!(
+        ai.domination_craftsmen_production(&game, 0, &[city], true),
+        None
+    );
+    game.map.tiles.get_mut(&zone).unwrap().pillaged = true;
+    assert_eq!(
+        ai.domination_craftsmen_production(&game, 0, &[city], false),
+        None
+    );
+    game.map.tiles.get_mut(&zone).unwrap().pillaged = false;
+    ai.strategic_policies(&mut game, 0, GrandStrategy::Conquest);
+    assert!(game.players[0]
+        .policies
+        .contains(&crate::name!("craftsmen")));
+}

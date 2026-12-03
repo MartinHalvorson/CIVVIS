@@ -885,6 +885,20 @@ impl AdvancedAi {
         desired.splice(0..0, culture_defense_cards.iter().copied());
         let unproductive_economic_cards =
             self.domination_productive_policy_fallbacks(g, pid, &mut desired);
+        let craftsmen_production = if desired.contains(&"logistics") {
+            self.domination_craftsmen_production(g, pid, &city_ids, at_major_war)
+        } else {
+            None
+        };
+        if let Some(production) = craftsmen_production {
+            desired.retain(|card| *card != "craftsmen");
+            if let Some(at) = desired.iter().position(|card| *card == "logistics") {
+                desired.insert(at, "craftsmen");
+            }
+            think!(self.journal(), Policies, Detail, "Craftsmen keeps the industrial output";
+                   "standing Industrial Zones gain {production:.1} Production per turn; \
+                    routine Logistics ranks below it while at peace");
+        }
         // `upgrade-card-for-the-backlog`: every other target's backlog takes
         // the same card through the same slot. `None` with the gene off.
         let upgrade_card = self
@@ -1256,6 +1270,9 @@ impl AdvancedAi {
                         return true;
                     }
                     !desired_set.contains(current.as_str())
+                        || (craftsmen_production.is_some()
+                            && card == "craftsmen"
+                            && current.as_str() == "logistics")
                         || self.religion_orders_may_displace(g, pid, &desired, card, current.as_str())
                         || self.domination_multiplier_reclaims_fallback(
                             g, card, current.as_str(), &unproductive_economic_cards,
