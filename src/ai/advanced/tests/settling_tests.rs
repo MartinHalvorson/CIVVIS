@@ -2346,7 +2346,13 @@ fn a_native_settler_skips_an_exposed_destination_and_founds_the_safe_one() {
     }
     game.found_city_for(0, home, None);
     let settler = game.spawn_test_unit("settler", 0, start);
-    let all_other_sites = game.map.tiles.keys().copied().filter(|pos| *pos != exposed);
+    let all_other_sites: Vec<_> = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .filter(|pos| *pos != exposed)
+        .collect();
     std::sync::Arc::make_mut(&mut game.blocked_city_sites).extend(all_other_sites);
     game.spawn_test_unit("scout", 0, (15, 7));
     game.spawn_test_unit("warrior", 1, raider_at);
