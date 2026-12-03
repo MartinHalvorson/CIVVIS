@@ -14,6 +14,7 @@ use super::*;
 
 mod culture_education;
 mod domination_education;
+mod duel_land_tech;
 mod duel_ranged_defense;
 mod host_offer;
 mod walls_interrupt;
@@ -1048,15 +1049,21 @@ impl AdvancedAi {
             ) {
                 self.explain_chemistry_before_the_rocket(goal, pick.as_str());
             }
-            let fallback_pick = available
+            // Read each candidate's geography and economy once on this board,
+            // and only when no named goal already owns the research slot.
+            let fallback_values: Vec<_> = available
                 .iter()
-                .max_by(|a, b| {
-                    self.tech_value(g, pid, a, plan.strategy)
-                        .partial_cmp(&self.tech_value(g, pid, b, plan.strategy))
-                        .unwrap()
-                        .then_with(|| b.cmp(a))
-                })
-                .cloned();
+                .filter(|_| goal_pick.is_none())
+                .map(|&tech| (tech, self.tech_value(g, pid, &tech, plan.strategy)))
+                .collect();
+            let by_value = |(a, x): &(Name, f64), (b, y): &(Name, f64)| {
+                x.partial_cmp(y).unwrap().then_with(|| b.cmp(a))
+            };
+            let fallback_pick = fallback_values
+                .iter()
+                .copied()
+                .max_by(by_value)
+                .map(|(t, _)| t);
             // V1 above can replace a forced goal merely because a side node
             // is cheap. V2 enters only here, after `goal_pick` is absent, and
             // may replace the ordinary fallback only with a one-turn boosted
@@ -1260,26 +1267,22 @@ impl AdvancedAi {
                             }
                         }
                         _ => {
-                            let runner_up = available
+                            let runner_up = fallback_values
                                 .iter()
-                                .filter(|other| **other != tech)
-                                .max_by(|a, b| {
-                                    self.tech_value(g, pid, a, plan.strategy)
-                                        .partial_cmp(&self.tech_value(g, pid, b, plan.strategy))
-                                        .unwrap()
-                                        .then_with(|| b.cmp(a))
-                                })
-                                .map(|other| {
-                                    format!(
-                                        "ahead of {} at {:.0}",
-                                        plain(other),
-                                        self.tech_value(g, pid, other, plan.strategy)
-                                    )
+                                .copied()
+                                .filter(|(other, _)| *other != tech)
+                                .max_by(by_value)
+                                .map(|(other, value)| {
+                                    format!("ahead of {} at {value:.0}", plain(other.as_str()))
                                 })
                                 .unwrap_or_else(|| "with nothing else on offer".to_string());
+                            let value = fallback_values
+                                .iter()
+                                .find_map(|(name, value)| (*name == tech).then_some(*value))
+                                .unwrap_or_else(|| self.tech_value(g, pid, &tech, plan.strategy));
                             format!(
                                 "worth {:.0} to the {} plan, {runner_up}",
-                                self.tech_value(g, pid, &tech, plan.strategy),
+                                value,
                                 plan.strategy.as_str()
                             )
                         }
@@ -2166,7 +2169,9 @@ impl AdvancedAi {
         // while off. See `advanced/early_conquest.rs`.
         value += self.conquest_research_value(g, pid, tech);
         if let Some(goal) = BasicAi::water_research_goal(g, pid) {
-            if self.tech_leads_to(g, tech, goal) {
+            if self.tech_leads_to(g, tech, goal)
+                && !self.native_duel_navigation_is_optional(g, pid, goal)
+            {
                 // Embarkation and ocean access change which parts of the map
                 // are strategically reachable, so their prerequisites must
                 // compete with ordinary yield unlocks rather than wait for a

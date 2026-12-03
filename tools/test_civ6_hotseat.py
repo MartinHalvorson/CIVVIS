@@ -1866,6 +1866,47 @@ class LockTest(unittest.TestCase):
 
 
 
+class PersonWithFiraxisSeatsTest(unittest.TestCase):
+    """Operator 2026-11-30: "me, 2 civvis strategies and 1 firaxis deity ai"."""
+
+    def test_civvis_plays_between_the_person_and_the_firaxis_seats(self) -> None:
+        args = game_args(players=4, firaxis_seats=1, agents=["siege", "siege"],
+                         difficulty="DIFFICULTY_DEITY", name="dev")
+        config = hotseat.hotseat_config(args, Path("/tmp/run"), Path("/tmp/run/o.sqlite"))
+        self.assertEqual(config["HotseatSeats"], [1, 2])
+        self.assertEqual(config["HotseatHumanSeats"], [0])
+        self.assertEqual(config["HumanPlayers"], 3)
+        self.assertEqual(config["HotseatPlayers"], 4)
+        self.assertEqual(config["HotseatSeatAgents"], {"1": "siege", "2": "siege"})
+        self.assertEqual(config["PlayerDifficulty"], "DIFFICULTY_DEITY")
+        self.assertTrue(config["HotseatCover"])
+        self.assertEqual(hotseat.human_slots(args), 3)
+        self.assertEqual(hotseat.wanted_slots(4, hotseat.human_slots(args)),
+                         ["host", "player", "player", "computer"])
+        self.assertEqual(hotseat.agent_seats(4, None, None, 1), [1, 2])
+        self.assertEqual(hotseat.human_slots(game_args()), None, "every row human by default")
+        self.assertEqual(hotseat.jack_seats(4), [1, 2, 3], "the operator's table is unchanged")
+
+    def test_an_unattended_table_ignores_it(self) -> None:
+        args = game_args(players=6, civvis_seats=2, firaxis_seats=3, leader=None)
+        self.assertEqual(hotseat.firaxis_of(args), 0)
+        self.assertEqual(hotseat.human_slots(args), 2)
+
+    def test_attach_reads_the_firaxis_seats_back(self) -> None:
+        args = game_args(players=4, firaxis_seats=1, agents=["siege", "siege"])
+        config = hotseat.hotseat_config(args, Path("/tmp/run"), Path("/tmp/run/o.sqlite"))
+        players, civvis = hotseat.attached_table(config)
+        self.assertEqual((players, civvis), (4, None))
+
+    def test_the_command_line_checks_it(self) -> None:
+        for argv in (["--players", "4", "--firaxis-seats", "3"],
+                     ["--players", "4", "--firaxis-seats", "1", "--civvis-seats", "2"]):
+            with contextlib.redirect_stderr(io.StringIO()) as err, \
+                    patch.object(hotseat, "run", side_effect=AssertionError("ran")):
+                self.assertEqual(hotseat.main(argv), 2, argv)
+            self.assertIn("--firaxis-seats", err.getvalue())
+
+
 class UnattendedTableTest(unittest.TestCase):
     """Operator 2026-11-21: "2 civvis agents and 4 deity ais", unattended."""
 

@@ -240,71 +240,199 @@ pub fn find(name: &str) -> Option<&'static PlayerStrategy> {
         .find(|row| row.id == name || row.handle == name || row.aliases.contains(&name))
 }
 
-/// A Civ AI by a name a search may give it: a roster row's, or one with a
-/// victory target and gene tags on top, `<row>[@<target>][+<gene>...]`, as in
-/// `jack@science+no-city-limit`. The roster has a handful of agents; a
-/// search's alphabet is wider than that because a gene is a switch an agent
-/// reads as it plays (operator 2026-11-23, pasting a review of Autosearch:
-/// "Let a stretch be a chassis, a victory target and a list of gene tags,
-/// since genes are runtime booleans").
+/// A Civ AI by a name a search or the debugger may give it: a roster row's,
+/// or one with a victory target and gene switches on top,
+/// `<row>[@<target>][+<gene>|!<gene>...]`, as in `jack@science+no-city-limit`.
+/// `+` switches a gene on and `!` switches one off. The roster has a handful
+/// of agents; a search's alphabet is wider than that because a gene is a
+/// switch an agent reads as it plays (operator 2026-11-23, pasting a review
+/// of Autosearch: "Let a stretch be a chassis, a victory target and a list
+/// of gene tags, since genes are runtime booleans"). A gene switched off is
+/// the AI Debugger's: one gene of a Civ AI flipped on a branch, to see what
+/// it changes (operator 2026-12-02: "from point in time in a given strategy
+/// we can flip a single gene to be on or off and play the strategy out see
+/// what about the game changes").
 ///
 /// The agent is the row's, built the way the row builds it: the target, when
-/// one is named, replaces the row's, and the genes are switched on after the
-/// row's own. The scripted chassis (TrainingWheels, the frozen OldGuard)
-/// take no target and no genes. The answer is the agent and the name written
-/// the one way (`jack@science+no-city-limit`), which is what the seat is said
-/// to be held by.
+/// one is named, replaces the row's, and the switches are thrown after the
+/// row's own genes, in the order they are written. The scripted chassis
+/// (TrainingWheels, the frozen OldGuard) take no target and no genes. The
+/// answer is the agent and the name written the one way
+/// (`jack@science+no-city-limit`), which is what the seat is said to be held
+/// by.
 pub fn build_named(name: &str) -> Result<(Box<dyn Ai + Send>, String), String> {
-    let mut parts = name.split('+').map(str::trim);
-    let head = parts.next().unwrap_or("");
-    let (base, target) = match head.split_once('@') {
-        Some((base, target)) => (base.trim(), Some(target.trim())),
-        None => (head, None),
-    };
-    let row = find(base).ok_or_else(|| format!("no strategy named {base}"))?;
-    let target = target
-        .map(|target| target.parse::<VictoryTarget>())
-        .transpose()?;
-    let mut genes: Vec<&str> = Vec::new();
-    for tag in parts {
-        if tag.is_empty() {
-            continue;
+    let named = Named::parse(name)?;
+    if named.target.is_none() && named.switches.is_empty() {
+        return Ok((named.row.build(), named.row.id.to_string()));
+    }
+    Ok((Box::new(named.planner()?), named.written()))
+}
+
+/// The planner `build_named` seats for a name, as itself rather than behind
+/// the seat's interface, so a test can read its flags. A scripted row is
+/// refused.
+#[cfg(test)]
+fn planner_named(name: &str) -> Result<(AdvancedAi, String), String> {
+    let named = Named::parse(name)?;
+    Ok((named.planner()?, named.written()))
+}
+
+/// A name `build_named` takes, read: the row, the victory target named, and
+/// each gene switched, on (`true`) or off, in the order written.
+struct Named {
+    row: &'static PlayerStrategy,
+    target: Option<VictoryTarget>,
+    switches: Vec<(&'static crate::ai::Gene, bool)>,
+}
+
+impl Named {
+    fn parse(name: &str) -> Result<Named, String> {
+        let sign = |c: char| c == '+' || c == '!';
+        let start = name.find(sign).unwrap_or(name.len());
+        let head = name[..start].trim();
+        let (base, target) = match head.split_once('@') {
+            Some((base, target)) => (base.trim(), Some(target.trim())),
+            None => (head, None),
+        };
+        let row = find(base).ok_or_else(|| format!("no strategy named {base}"))?;
+        let target = target
+            .map(|target| target.parse::<VictoryTarget>())
+            .transpose()?;
+        let mut switches: Vec<(&'static crate::ai::Gene, bool)> = Vec::new();
+        let mut rest = &name[start..];
+        while let Some(on) = rest.chars().next().map(|c| c == '+') {
+            let body = &rest[1..];
+            let end = body.find(sign).unwrap_or(body.len());
+            let tag = body[..end].trim();
+            rest = &body[end..];
+            if tag.is_empty() {
+                continue;
+            }
+            let gene = crate::ai::gene(tag).ok_or_else(|| format!("no gene tagged {tag}"))?;
+            match switches.iter().find(|(held, _)| held.tag == gene.tag) {
+                Some(&(_, was)) if was != on => {
+                    return Err(format!("{tag} is switched both on and off"));
+                }
+                Some(_) => {}
+                None => switches.push((gene, on)),
+            }
         }
-        crate::ai::gene(tag).ok_or_else(|| format!("no gene tagged {tag}"))?;
-        if !genes.contains(&tag) {
-            genes.push(tag);
+        Ok(Named {
+            row,
+            target,
+            switches,
+        })
+    }
+
+    /// Only the planners take a victory target or a gene.
+    fn takes_genes(&self) -> Result<(), String> {
+        if matches!(self.row.chassis, Chassis::Stock | Chassis::Deployment) {
+            Ok(())
+        } else {
+            Err(format!(
+                "{} is scripted and takes no victory target or genes",
+                self.row.handle
+            ))
         }
     }
-    if target.is_none() && genes.is_empty() {
-        return Ok((row.build(), row.id.to_string()));
+
+    /// The row's planner, built the way the row builds it, with this
+    /// target and these switches thrown after the row's own genes.
+    fn planner(&self) -> Result<AdvancedAi, String> {
+        self.takes_genes()?;
+        let row = self.row;
+        let mut ai = match self.target.or(row.target) {
+            Some(target) => AdvancedAi::targeting(target),
+            None => AdvancedAi::new(),
+        };
+        if row.chassis == Chassis::Deployment {
+            ai.enable_native_deployment();
+        }
+        for tag in row.genes {
+            let gene = crate::ai::gene(tag).ok_or_else(|| format!("no gene tagged {tag}"))?;
+            (gene.enable)(&mut ai);
+        }
+        for &(gene, on) in &self.switches {
+            if on {
+                (gene.enable)(&mut ai);
+            } else {
+                (gene.disable)(&mut ai);
+            }
+        }
+        Ok(ai)
     }
-    if !matches!(row.chassis, Chassis::Stock | Chassis::Deployment) {
-        return Err(format!(
-            "{} is scripted and takes no victory target or genes",
-            row.handle
-        ));
+
+    /// The name written the one way: the row's id, the target, the switches.
+    fn written(&self) -> String {
+        let mut written = self.row.id.to_string();
+        if let Some(target) = self.target {
+            written.push('@');
+            written.push_str(target.as_str());
+        }
+        for (gene, on) in &self.switches {
+            written.push(if *on { '+' } else { '!' });
+            written.push_str(gene.tag);
+        }
+        written
     }
-    let mut ai = match target.or(row.target) {
-        Some(target) => AdvancedAi::targeting(target),
-        None => AdvancedAi::new(),
+}
+
+/// The genes on in the Civ AI `build_named(name)` seats, in the order they
+/// were switched on, and its name written the one way.
+///
+/// Read from the registry's own account of each chassis, the same one
+/// `gene_screen` and `/gene-program` give: the stock planner carries the
+/// production genes (`production_and_opt_in_rows_are_real` holds the
+/// constructor to that), and the deployment genome is those and the live
+/// bundle, with the ledger's holds taken off and its opt-ins put on
+/// (`apply_gene_ledger`). Then the row's own genes and the name's switches,
+/// in order. A version of a gene that clears its siblings when it is
+/// switched on (`gene_ledger::mutually_exclusive_family`) clears them here.
+/// The scripted chassis have no genes to switch, and are refused.
+pub fn genes_on(name: &str) -> Result<(String, Vec<&'static str>), String> {
+    use crate::ai::gene_ledger::{ledger_default_on, mutually_exclusive_family};
+    let named = Named::parse(name)?;
+    named.takes_genes()?;
+    let mut on: Vec<&'static str> = Vec::new();
+    let mut switch = |tag: &'static str, wanted: bool| {
+        if wanted {
+            if let Some(family) = mutually_exclusive_family(tag) {
+                on.retain(|held| mutually_exclusive_family(held) != Some(family));
+            }
+            if !on.contains(&tag) {
+                on.push(tag);
+            }
+        } else {
+            on.retain(|held| *held != tag);
+        }
     };
-    if row.chassis == Chassis::Deployment {
-        ai.enable_native_deployment();
+    let pool = crate::ai::GENES;
+    for gene in pool.iter().filter(|gene| gene.stock_on()) {
+        switch(gene.tag, true);
     }
-    for tag in row.genes.iter().chain(&genes) {
+    if named.row.chassis == Chassis::Deployment {
+        for gene in pool.iter().filter(|gene| gene.live()) {
+            switch(gene.tag, true);
+        }
+        for gene in pool.iter().filter(|gene| gene.live() || gene.production()) {
+            if ledger_default_on(gene.tag) == Some(false) {
+                switch(gene.tag, false);
+            }
+        }
+        for gene in pool.iter().filter(|gene| gene.opt_in()) {
+            if ledger_default_on(gene.tag) == Some(true) {
+                switch(gene.tag, true);
+            }
+        }
+    }
+    for tag in named.row.genes {
         let gene = crate::ai::gene(tag).ok_or_else(|| format!("no gene tagged {tag}"))?;
-        (gene.enable)(&mut ai);
+        switch(gene.tag, true);
     }
-    let mut written = row.id.to_string();
-    if let Some(target) = target {
-        written.push('@');
-        written.push_str(target.as_str());
+    for &(gene, wanted) in &named.switches {
+        switch(gene.tag, wanted);
     }
-    for tag in genes {
-        written.push('+');
-        written.push_str(tag);
-    }
-    Ok((Box::new(ai), written))
+    Ok((named.written(), on))
 }
 
 /// The roster by published Elo, strongest first. An agent nothing has rated
@@ -784,6 +912,75 @@ mod tests {
             let _ = row.build();
         }
         assert!(find(CIV6_REFERENCE).is_some());
+    }
+
+    /// `!` switches a gene off as `+` switches one on, in the order written,
+    /// and the name is written back the one way.
+    #[test]
+    fn a_gene_is_switched_off_with_a_bang_and_named_one_way() {
+        let (_, written) =
+            build_named("JackOfAllTrades!war-reinforcement+no-city-limit!war-reinforcement")
+                .unwrap();
+        assert_eq!(written, "jack!war-reinforcement+no-city-limit");
+        let (_, written) = build_named("forward@science!no-city-limit").unwrap();
+        assert_eq!(written, "forward@science!no-city-limit");
+        let refused = |name: &str| build_named(name).err().unwrap_or_default();
+        assert!(refused("jack+no-city-limit!no-city-limit").contains("both on and off"));
+        assert!(refused("jack!no such gene").contains("gene"));
+        assert!(refused("oldguard!war-reinforcement").contains("scripted"));
+        assert!(genes_on("wheels").is_err());
+        // The row's own gene is switched off by name like any other.
+        assert!(genes_on("forward").unwrap().1.contains(&"no-city-limit"));
+        assert!(!genes_on("forward!no-city-limit")
+            .unwrap()
+            .1
+            .contains(&"no-city-limit"));
+        // The deployment genome the live seat reports is on in jack, and the
+        // stock agent carries production genes alone.
+        let (_, jack) = genes_on("jack").unwrap();
+        for tag in crate::ai::deployment_treatments() {
+            assert!(jack.contains(&tag), "{tag}");
+        }
+        let (_, stock) = genes_on("stock").unwrap();
+        assert!(!stock.is_empty());
+        assert!(stock
+            .iter()
+            .all(|tag| crate::ai::gene(tag).is_some_and(|gene| gene.production())));
+    }
+
+    /// What `genes_on` says a name plays is what the planner it seats has,
+    /// read off the planner's own flags: a repair, a production gene and an
+    /// opt-in, on each kind of chassis, left alone and switched each way.
+    #[test]
+    fn the_genes_a_name_lists_are_the_flags_its_planner_has() {
+        let tags = [
+            "war-reinforcement",
+            "great-person-housing",
+            "founder-temple",
+        ];
+        let flags = |ai: &AdvancedAi| {
+            [
+                ai.war_reinforcement,
+                ai.great_person_housing,
+                ai.founder_temple,
+            ]
+        };
+        for base in ["jack", "moonshot", "forward", "stock"] {
+            for tag in tags {
+                for name in [
+                    base.to_string(),
+                    format!("{base}+{tag}"),
+                    format!("{base}!{tag}"),
+                ] {
+                    let (ai, written) = planner_named(&name).unwrap();
+                    let (said, on) = genes_on(&name).unwrap();
+                    assert_eq!(said, written);
+                    for (flag, set) in tags.into_iter().zip(flags(&ai)) {
+                        assert_eq!(on.contains(&flag), set, "{name}: {flag}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]

@@ -28,8 +28,13 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 import urllib.error
 import urllib.request
 
-# A sibling in tools/, which is sys.path[0] whenever this script runs.
-import commit_identity
+# ⚠ NO MODULE-LEVEL IMPORT FROM tools/. The scheduled freshness service runs a
+# lone COPY of this file from the clone's git directory (`freshness_worker_path`),
+# where no sibling module exists. A top-level `import commit_identity` (#5919)
+# made every scheduled refresh die on import from about 2026-11-30, and since
+# refreshing its own copy is one of the things the worker does, it could never
+# repair itself. Siblings are imported inside the one function that needs them;
+# `test_the_freshness_worker_runs_as_a_lone_copy` holds the line.
 
 
 REPOSITORY = "MartinHalvorson/CIVVIS"
@@ -1127,6 +1132,10 @@ def missing_live_game_citation(
 
 
 def check_pr_action(event_path: Path, token: str, repository: str) -> int:
+    # A sibling in tools/, which is sys.path[0] whenever this script runs from
+    # the repository. Not at module level: see the note below the imports.
+    import commit_identity
+
     event = json.loads(event_path.read_text(encoding="utf-8"))
     if "pull_request" not in event:
         print("collaboration policy: non-PR event, nothing to validate")
@@ -2333,11 +2342,34 @@ def is_managed_push_guard(data: bytes) -> bool:
     return bool(PUSH_GUARD_SIGNATURE.search(data.decode("utf-8", errors="replace")))
 
 
-def install_push_guard(repo: Path) -> Path:
-    source, target = push_guard_paths(repo)
+def push_guard_source(repo: Path) -> Tuple[bytes, str]:
+    """The guard every installer puts in place: origin/main's, else this checkout's.
+
+    ⚠ Installing from whichever checkout ran the command let an old checkout
+    put an old guard back over a newer one. On 2026-12-03 #6259's commit
+    identity check was replaced within minutes by a session that ran `start`
+    from a checkout predating it. `origin/main` is what this clone last
+    fetched (the scheduled refresh does so every five minutes), so every
+    installer on the machine agrees on one guard, and it is the newest. A
+    clone with no `origin/main` (a fresh test repository) uses its own file.
+    """
+    spec = f"origin/{DEFAULT_BRANCH}:tools/civvis_push_guard.py"
+    shown = subprocess.run(
+        ("git", "-C", str(repo), "show", spec),
+        capture_output=True,
+        check=False,
+    )
+    if shown.returncode == 0 and is_managed_push_guard(shown.stdout):
+        return shown.stdout, spec
+    source, _ = push_guard_paths(repo)
     if not source.is_file():
         raise CommandError(f"versioned push guard is missing: {source}")
-    source_bytes = source.read_bytes()
+    return source.read_bytes(), str(source)
+
+
+def install_push_guard(repo: Path) -> Path:
+    _, target = push_guard_paths(repo)
+    source_bytes, _ = push_guard_source(repo)
     if target.is_symlink():
         raise CommandError(f"refusing to replace symlinked pre-push hook: {target}")
     if target.exists():
@@ -2370,9 +2402,11 @@ def install_push_guard(repo: Path) -> Path:
 
 
 def push_guard_error(repo: Path) -> Optional[str]:
-    source, target = push_guard_paths(repo)
-    if not source.is_file():
-        return f"versioned push guard is missing: {source}"
+    _, target = push_guard_paths(repo)
+    try:
+        source_bytes, _ = push_guard_source(repo)
+    except CommandError as error:
+        return str(error)
     if target.is_symlink():
         return f"local pre-push guard must not be a symlink: {target}"
     if not target.is_file():
@@ -2380,7 +2414,7 @@ def push_guard_error(repo: Path) -> Optional[str]:
             "local pre-push guard is not installed; run "
             "python3 tools/civvis_collab.py install-hooks"
         )
-    if target.read_bytes() != source.read_bytes():
+    if target.read_bytes() != source_bytes:
         return (
             "local pre-push guard is outdated or unmanaged; run "
             "python3 tools/civvis_collab.py install-hooks"
@@ -2841,6 +2875,13 @@ def refresh_repository(repo: Path, *, wait_seconds: float = 0.0) -> Dict[str, An
                 report["main_update_error"] = str(error)
             report["worktrees"] = worktree_freshness(root, origin_main)
             refresh_managed_worker(root)
+            # The guard heals here too, so a checkout that predates it cannot
+            # leave an older guard installed for longer than one interval, and
+            # a machine nobody starts a task on still gets the new one.
+            try:
+                install_push_guard(root)
+            except CommandError as error:
+                report["push_guard_error"] = str(error)
         write_freshness_state(root, report)
         return report
 
@@ -2868,6 +2909,8 @@ def print_refresh_report(report: Dict[str, Any]) -> None:
         print(detail)
     if report.get("main_update_error"):
         print(f"main sync ERROR: {report['main_update_error']}", file=sys.stderr)
+    if report.get("push_guard_error"):
+        print(f"push guard ERROR: {report['push_guard_error']}", file=sys.stderr)
     for row in report.get("worktrees", []):
         if row.get("prunable"):
             detail = "prunable"

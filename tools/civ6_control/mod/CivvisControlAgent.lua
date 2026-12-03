@@ -3830,20 +3830,34 @@ end
 -- alone would park one unit, leave the rest ready, and the blocker would come
 -- straight back -- which is the "nineteen units, three orders given" failure
 -- already recorded above.
-local function parkReadyUnits(player)
+local function parkReadyUnits(player, mayDeferSubmittedHead)
 	local parked = 0;
 	local tries = {};
+	local submitted = cfg.CivvisDecides and mayDeferSubmittedHead and {} or nil;
+	local function submitParking(unit, id)
+		if orderIdle(unit) == nil then return; end
+		parked = parked + 1;
+		if submitted ~= nil and type(id) == "number" and id >= 0 then
+			submitted[id] = true;
+		end
+	end
 	for _ = 1, (cfg.MaxUnitOrders or 40) do
 		local unit = try(function() return player:GetUnits():GetFirstReadyUnit(); end);
 		if unit == nil then break; end
 		local id = try(function() return unit:GetID(); end, -1);
 		tries[id] = (tries[id] or 0) + 1;
 		if tries[id] > 2 then break; end
-		if orderIdle(unit) ~= nil then parked = parked + 1; end
+		submitParking(unit, id);
 	end
-	-- No "is it ready?" guard. `GetMovesRemaining` is not trusted anywhere in
-	-- this mod (see `orderUnits` pass 2) and an order that cannot be given
-	-- fails harmlessly. The narrow exception below is a Trader the host says
+	-- Movement points do not establish readiness. The native UnitPanel.lua
+	-- uses IsReadyToMove for the unit's actionable state. Defer those the
+	-- host positively says are not ready. In civvis-t9-20261203T031358Z
+	-- through t208, the post-pass query did not report a drained list on
+	-- any of the 37 sightings, so all 466 deferred entries used fallback.
+	-- The query can still name a unit we just submitted parking for.
+	-- Do not treat that as proof of refusal or park unrelated settled units
+	-- again on the first forced request. The caller can do this only once.
+	-- The independent exception below is a Trader the host says
 	-- has an active route and did NOT offer in the ready query above. T9
 	-- civvis-t9-20261201T064039Z logged over 250 refusals of all four idle
 	-- operations for IDs its same-turn export showed on active routes.
@@ -3852,9 +3866,10 @@ local function parkReadyUnits(player)
 		return GameInfo.Units["UNIT_TRADER"].Index;
 	end, nil) or nil;
 	local activeTraders = nil;
+	local deferred = {};
 	eachUnit(player, function(unit)
+		local id = cfg.CivvisDecides and try(function() return unit:GetID(); end, -1) or -1;
 		if traderType ~= nil and try(function() return unit:GetUnitType(); end, -1) == traderType then
-			local id = try(function() return unit:GetID(); end, -1);
 			if type(id) == "number" and id >= 0 and tries[id] == nil then
 				if activeTraders == nil then
 					activeTraders = {};
@@ -3870,9 +3885,43 @@ local function parkReadyUnits(player)
 				if activeTraders[id] then return; end
 			end
 		end
-		if orderIdle(unit) ~= nil then parked = parked + 1; end
+		-- A unit returned by the ready queue wins over any conflicting unit
+		-- flag. Missing, non-Boolean or failed reads give no permission to skip.
+		if type(id) == "number" and id >= 0 and tries[id] == nil then
+			-- Optional query: a missing method should not generate one engine
+			-- error event for every roster entry on an older build.
+			local ok, ready = pcall(function() return unit:IsReadyToMove(); end);
+			if ok and ready == false then
+				deferred[#deferred + 1] = unit;
+				return;
+			end
+		end
+		submitParking(unit, id);
 	end);
-	return parked;
+	local deferToEndTurn = false;
+	if #deferred > 0 then
+		local ok, head = pcall(function() return player:GetUnits():GetFirstReadyUnit(); end);
+		local headId = nil;
+		if ok and head ~= nil then
+			headId = try(function() return head:GetID(); end);
+		end
+		deferToEndTurn = submitted ~= nil and type(headId) == "number"
+			and submitted[headId] == true;
+		local fallback = not ok or (head ~= nil and not deferToEndTurn);
+		if fallback then
+			for _, unit in ipairs(deferred) do
+				if orderIdle(unit) ~= nil then parked = parked + 1; end
+			end
+		end
+		local headState = not ok and "unavailable" or head == nil and "drained"
+			or deferToEndTurn and "submitted" or "fallback_pending";
+		emit("parking_readiness", {
+			turn = try(function() return Game.GetCurrentGameTurn(); end, -1),
+			deferred = #deferred, skipped = fallback and 0 or #deferred, fallback = fallback,
+			parked = parked, head = headId, head_state = headState,
+		});
+	end
+	return parked, deferToEndTurn;
 end
 
 -- --------------------------------------------------------- city production
@@ -24092,15 +24141,17 @@ end;
 -- things stand; every unit of ours of the same formation class on the plot
 -- has a MOVE_TO elsewhere in this same batch; and none of them is headed for
 -- the follower's own plot (two units trading plots is the decider's SWAP, and
--- waiting on each other would only spend the wait). The wait is short: a
--- unit that is leaving has left within a few ticks, and one that has not by
--- `MOVE_DEPARTURE_TICKS` is refused by name, where it used to be refused at
--- once.
+-- waiting on each other would only spend the wait). Six callbacks are not six
+-- timed intervals. In Deity civvis-t9-20261203T032715Z t114, four accepted
+-- moves cleared their plots 0.797 s after queuing, but six callbacks fit into
+-- 0.569 s and refused all four followers. The next frame resent those moves.
+-- Give an accepted move time to land inside the existing whole-column cap.
 --
 -- The host calls are the ones already made here: `UnitManager.GetMoveToPathEx`
 -- (Base/Assets/UI/WorldInput.lua:961) through `capToTurn`, and the unit and
 -- roster reads `rangedDepartureWait` makes.
 CivvisQueue.MOVE_DEPARTURE_TICKS = 6;
+CivvisQueue.MOVE_DEPARTURE_SECONDS = 1.0;
 -- Our units by plot, read once per batch of orders (`applyOrders` clears it):
 -- requests are asynchronous, so nobody moves while the batch is applied.
 CivvisQueue.holdersAt = function(player, x, y)
@@ -24178,8 +24229,8 @@ end;
 -- What the units a follower waits for are doing: "clear" (none of them is
 -- on the plot any more), "leaving" (one still is, and the host accepted its
 -- move this batch), "queued" (one still is, and is itself waiting for the plot
--- ahead of it), or "stuck" (one still is, and no move of its was accepted:
--- its order was refused, so it is not going anywhere).
+-- ahead of it), "stuck" (one still is, and no move has been sent), or
+-- "unreadable" (the host did not answer the occupancy read).
 --
 -- #5325 counted six ticks whatever the unit ahead was doing. Measured on its
 -- first two wartime games (civvis-20261115T100810Z, 101703Z): 50 and 48
@@ -24201,12 +24252,13 @@ end;
 -- What says a unit is leaving is that the host accepted its move
 -- (`CivvisQueue.departing`, set where the move is issued), not that a watch
 -- is still open on it.
--- A read that fails answers "leaving", and the short wait refuses by name.
+-- An unreadable unit keeps the old short callback budget, but is not
+-- evidence that a request has been sent.
 CivvisQueue.moveDepartureState = function(pid, dependency)
 	return try(function()
 		local state = "clear";
 		for _, id in ipairs(dependency.peers) do
-			local other = liveUnit(pid, id);
+			local other = UnitManager.GetUnit(pid, id);
 			if other ~= nil and other:GetX() == dependency.x and other:GetY() == dependency.y then
 				local ahead = CivvisQueue.pending[id];
 				local waiting = ahead ~= nil and ahead.rows[ahead.next] or nil;
@@ -24223,7 +24275,7 @@ CivvisQueue.moveDepartureState = function(pid, dependency)
 			end
 		end
 		return state;
-	end, "leaving");
+	end, "unreadable");
 end;
 
 -- ★★★ A QUEUED FIRST ORDER DOES NOT WAIT ON AN OPERATION THE QUEUE
@@ -24987,17 +25039,30 @@ CivvisQueue.drain = function(player, pid, turn)
 					-- and `moveDepartureState` for what the unit ahead is doing.
 					local ahead = CivvisQueue.moveDepartureState(pid, entry.departure_wait);
 					if ahead ~= "clear" then
-						if ahead == "leaving" then
+						if ahead == "leaving" or ahead == "unreadable" then
 							entry.departure_ticks = (entry.departure_ticks or 0) + 1;
+							if ahead == "leaving" and entry.departure_ticks == 1 then
+								entry.departure_clock = CivvisClock.now();
+							end
 						end
-						-- A column resolves one unit at a time, so the whole wait is
-						-- bounded too: three units' worth.
-						if ahead == "stuck"
-								or (entry.departure_ticks or 0) >= CivvisQueue.MOVE_DEPARTURE_TICKS
-								or entry.wait >= 3 * CivvisQueue.MOVE_DEPARTURE_TICKS then
+						local expired = (entry.departure_ticks or 0) >= CivvisQueue.MOVE_DEPARTURE_TICKS;
+						if expired and ahead == "leaving" and entry.departure_clock ~= nil then
+							-- Before six callbacks no clock can shorten the wait. After
+							-- six, only a progressing, normalized native clock extends
+							-- it, and only for a known submitted move.
+							local now = CivvisClock.now();
+							if now ~= nil and now > entry.departure_clock
+									and now - entry.departure_clock < CivvisQueue.MOVE_DEPARTURE_SECONDS then
+								expired = false;
+								entry.departure_grace = true;
+							end
+						end
+						-- Keep the absolute bound for a column or a dependency cycle.
+						if ahead == "stuck" or expired or entry.wait >= 3 * CivvisQueue.MOVE_DEPARTURE_TICKS then
 							emit("queue_move_departure_abandoned", {
 								turn = turn, unit = subject, waited = entry.wait,
 								counted = entry.departure_ticks or 0, ahead = ahead,
+								grace = entry.departure_grace,
 							});
 							CivvisQueue.refuseRest(subject, entry, "queue_move_departure_not_clear");
 						end
@@ -25005,6 +25070,7 @@ CivvisQueue.drain = function(player, pid, turn)
 					else
 						emit("queue_move_departure_released", {
 							turn = turn, unit = subject, waited = entry.wait,
+							grace = entry.departure_grace,
 						});
 						entry.departure_wait = nil;
 					end
@@ -31178,7 +31244,14 @@ local function tick()
 					-- assigned first and the park only appends to it.
 					answered = "civvis_complete";
 					if UNIT_BLOCKERS[name] then
-						local parked = parkReadyUnits(player);
+						local parked;
+						if softSeen.parking_deferred_submitted_head then
+							-- The same-turn retry gets unrestricted recovery if the
+							-- first forced request did not clear the pending head.
+							parked = parkReadyUnits(player);
+						else
+							parked, softSeen.parking_deferred_submitted_head = parkReadyUnits(player, true);
+						end
 						if parked > 0 then
 							answered = answered .. "+parked:" .. parked;
 						end
