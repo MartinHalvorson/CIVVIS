@@ -137,6 +137,9 @@ impl AdvancedAi {
     /// Replace only an ordinary fresh head in a queue that the host showed
     /// idle, or that had already committed the first Keshig. A Campus,
     /// walls, military, settlers, Builders and paid work keep their place.
+    /// Run after defensive handoffs and upgrades spend from the shared pool:
+    /// at t90 Choir's emergency Horseman cost ten of thirteen Horses, so
+    /// even a safe city's five-Horse Keshig could displace that defense.
     pub(super) fn claim_native_duel_first_keshig(
         &self,
         g: &mut Game,
@@ -148,11 +151,14 @@ impl AdvancedAi {
             return;
         }
         let item = keshig();
-        // An ordinary writer already put one in a queue. Do not claim a
-        // second city, move the first unit's investment, or charge again.
+        // An ordinary writer may have queued or bought one since the
+        // original snapshot. Don't claim another city or charge again.
         if g.player_city_ids(pid)
             .into_iter()
             .any(|cid| g.cities[&cid].queue.iter().any(is_keshig))
+            || g.player_unit_ids(pid)
+                .into_iter()
+                .any(|id| g.units[&id].kind == crate::name!("keshig"))
         {
             return;
         }
@@ -357,6 +363,52 @@ mod tests {
         assert_eq!(g.cities[&fast].queue, [building("market")]);
         assert_eq!(g.cities[&slow].queue, [keshig()]);
         assert_eq!(g.strategic_stockpile(0, crate::name!("horses")), 9.0);
+    }
+
+    #[test]
+    fn a_defender_in_another_city_gets_the_shared_horses_first() {
+        let (mut g, ai, mut plan, [safe, emergency]) = board();
+        plan.threatened_city = Some(emergency);
+        g.players[0]
+            .strategic_resources
+            .insert(crate::name!("horses"), 13.0);
+        g.players[0].techs.insert(crate::name!("horseback_riding"));
+        let horseman = Item::Unit {
+            unit: crate::name!("horseman"),
+        };
+        Arc::make_mut(&mut g.host_buildable)
+            .get_mut(&emergency)
+            .unwrap()
+            .insert(
+                Game::production_block_key(&horseman),
+                HostMenuEntry {
+                    cost: Some(40.0),
+                    turns: Some(3.0),
+                },
+            );
+        Arc::make_mut(&mut g.host_unit_resource_prices)
+            .get_mut(&emergency)
+            .unwrap()
+            .insert("unit:horseman".into(), 10.0);
+
+        let idle = ai.native_duel_first_keshig_queues(&g, 0, &plan);
+        assert_eq!(idle.idle, [(5.0, safe)]);
+        city_head(&mut g, safe, building("market"));
+        // This simulates the earlier emergency handoff claiming the defender
+        // in Choir. The Keshig is still quoted but no longer affordable.
+        g.apply(
+            0,
+            &Action::Produce {
+                city: emergency,
+                item: horseman.clone(),
+            },
+        )
+        .unwrap();
+        ai.claim_native_duel_first_keshig(&mut g, 0, &plan, &idle);
+
+        assert_eq!(g.cities[&emergency].queue, [horseman]);
+        assert_eq!(g.cities[&safe].queue, [building("market")]);
+        assert_eq!(g.strategic_stockpile(0, crate::name!("horses")), 3.0);
     }
 
     #[test]

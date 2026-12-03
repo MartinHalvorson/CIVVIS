@@ -28782,7 +28782,6 @@ impl AdvancedAi {
         // Campus active through a routine Monument or extra Trader claim.
         // Defence wins.
         self.claim_native_duel_first_campus(g, pid, &plan, &first_campus_queues);
-        self.claim_native_duel_first_keshig(g, pid, &plan, &first_keshig_queues);
         // `religion-seat-first-shrine`: the founder's first Shrine, after every
         // ordinary writer so none of them takes the head back, and before the
         // defence handoffs below, which may. An earlier claim here was
@@ -28990,6 +28989,10 @@ impl AdvancedAi {
         // `districts-price-the-improvement`: a fresh District on a Farm,
         // Mine or bonus resource moves to a clean site before the turn ends.
         self.resite_bulldozing_districts(g, pid);
+        // All cities share the Horse stockpile. Let a threatened city's
+        // confirmed defender and the live upgrades commit theirs before
+        // diverting a quiet city's routine development to the first Keshig.
+        self.claim_native_duel_first_keshig(g, pid, &plan, &first_keshig_queues);
         // `fresh-war-holds-the-home`: the majors at peace with us once our
         // own declarations are made. Exact no-op with the gene off.
         self.note_fresh_war_peace(g, pid);
