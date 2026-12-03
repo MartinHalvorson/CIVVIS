@@ -279,6 +279,27 @@ either solid), and the page draws it with flat faces and sharp edges
 (`web/assets/app_solid.js`). A set world's own shape does not outlive it: after
 a Tetrahedron, 6P Continents is a planet again.
 
+The lobby's Map menu lists every world type under one of four headings
+(operator, 2026-12-03: "original (ones in the original civ 6 game), expanded
+(stuff like tennis ball), Comp (balanced maps - 2P pangaea, 4P mirror planet,
+geometric (4P Tetrahedron, Mobius strip)"): **Original**, **Expanded**,
+**Comp** and **Geometric**. Which heading a type is under is the engine's to
+say (`MapScript::menu_group`, published as each type's `group` and as
+`map_groups` in `/rules`), so a new type is listed by adding it there.
+
+Comp holds the worlds where "every player [is] playing the exact same map",
+which lets each see how the others played the same ground. Besides the two
+mirror planets it has **Mirror Tennis Ball** (`mirror_tennis_ball`;
+`src/mapgen/mirror_world/lobes.rs`; operator: "a version of tennis ball can
+appear in comp too"). A Tennis Ball's seam has half-turn symmetries, and with
+the seam laid round one of the globe's sets of half-turn axes the lattice has
+them too. One half of one lobe is rolled and the other three halves are that
+half turned: four boards, two to a lobe. The seam is the sea between the lobes,
+and each lobe is split across its waist by a ridge or a channel with a pass at
+its middle. Two civilizations open on opposite lobes. It builds the next even
+globe for its size, so the middle of each waist is a tile, where a city-state
+can stand equally near both civilizations of the lobe.
+
 ## Two views
 
 A game under the debugger is shown one of two ways, and the bar's **Single

@@ -400,6 +400,7 @@ pub enum MapScript {
     WaterWorld,
     DuelPangaea,
     MirrorPlanet,
+    MirrorTennisBall,
     Tetrahedron,
     Battlefield,
     TacticsPlanet,
@@ -449,6 +450,7 @@ impl MapScript {
             Self::WaterWorld => "water_world",
             Self::DuelPangaea => "duel_pangaea",
             Self::MirrorPlanet => "mirror_planet",
+            Self::MirrorTennisBall => "mirror_tennis_ball",
             Self::Tetrahedron => "tetrahedron",
             Self::Battlefield => "battlefield",
             Self::TacticsPlanet => "tactics_planet",
@@ -618,7 +620,10 @@ impl MapScript {
     /// onto a tile, and a flat rectangle has no such planes to offer four
     /// seats.
     pub const fn is_mirror_world(self) -> bool {
-        matches!(self, Self::DuelPangaea | Self::MirrorPlanet)
+        matches!(
+            self,
+            Self::DuelPangaea | Self::MirrorPlanet | Self::MirrorTennisBall
+        )
     }
 
     /// The shape a script is always built on, whatever shape is asked for.
@@ -630,7 +635,9 @@ impl MapScript {
     /// out on any shape.
     pub const fn fixed_topology(self) -> Option<MapTopology> {
         match self {
-            Self::DuelPangaea | Self::MirrorPlanet => Some(MapTopology::Planet),
+            Self::DuelPangaea | Self::MirrorPlanet | Self::MirrorTennisBall => {
+                Some(MapTopology::Planet)
+            }
             Self::Tetrahedron => Some(MapTopology::Tetrahedron),
             _ => None,
         }
@@ -651,8 +658,46 @@ impl MapScript {
     /// The Tetrahedron world scatters for the same reason. Its poles are the
     /// middles of two edges, and a face that had one would be copied onto
     /// faces that do not.
+    ///
+    /// Mirror Tennis Ball's quarters are carried onto each other by half-turns
+    /// about three axes, none of them the polar one, so it scatters too.
     pub const fn scatters_climate(self) -> bool {
-        matches!(self, Self::MirrorPlanet | Self::Tetrahedron)
+        matches!(
+            self,
+            Self::MirrorPlanet | Self::MirrorTennisBall | Self::Tetrahedron
+        )
+    }
+
+    /// The lattice frequency a script builds when a size asks for `frequency`.
+    ///
+    /// Mirror Tennis Ball takes the next even one. The middle of each lobe is
+    /// on one of the globe's half-turn axes, which pass through the middles of
+    /// the icosahedron's edges, and only an even lattice has a tile there:
+    /// the tile that is the pass across the lobe's waist, and the one place a
+    /// city-state can stand equally near both civilizations of the lobe
+    /// (`mapgen::mirror_world::lobes`).
+    pub const fn frequency_built(self, frequency: i32) -> i32 {
+        match self {
+            Self::MirrorTennisBall => frequency + frequency % 2,
+            _ => frequency,
+        }
+    }
+
+    /// Which part of the lobby's Map menu the script is listed under.
+    pub const fn menu_group(self) -> MapMenuGroup {
+        match self {
+            Self::Lakes
+            | Self::InlandSea
+            | Self::Pangaea
+            | Self::Earth
+            | Self::TrueStartEarth
+            | Self::Continents
+            | Self::SmallContinents
+            | Self::Islands => MapMenuGroup::Original,
+            Self::DuelPangaea | Self::MirrorPlanet | Self::MirrorTennisBall => MapMenuGroup::Comp,
+            Self::Tetrahedron => MapMenuGroup::Geometric,
+            _ => MapMenuGroup::Expanded,
+        }
     }
 
     /// Whether the script draws a fixed world instead of rolling a new one.
@@ -721,6 +766,9 @@ impl MapScript {
             // world in four draws its lines as sea more often than a duel
             // does: about one in four of them is nothing but channels.
             Self::MirrorPlanet => 82,
+            // Land Only's ground, less the seam between the two lobes and the
+            // border across the waist of each.
+            Self::MirrorTennisBall => 74,
             // Four faces of ground and six borders between them, a third of
             // which are sea channels three tiles across.
             Self::Tetrahedron => 86,
@@ -965,19 +1013,93 @@ pub const MAP_POLES: [MapPolesSpec; 2] = [
     },
 ];
 
+/// The parts of the lobby's Map menu, in the order it lists them.
+///
+/// The menu had grown to one long list of every world type there is. It is
+/// read in four parts instead: the worlds Civilization VI ships, the ones
+/// added here, the ones built so that every seat opens on the same board, and
+/// the ones that are a shape of their own.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MapMenuGroup {
+    Original,
+    Expanded,
+    Comp,
+    Geometric,
+}
+
+impl MapMenuGroup {
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Original => "original",
+            Self::Expanded => "expanded",
+            Self::Comp => "comp",
+            Self::Geometric => "geometric",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
-pub struct MapScriptSpec {
+pub struct MapMenuGroupSpec {
     pub id: &'static str,
     pub name: &'static str,
     pub description: &'static str,
     #[serde(skip)]
+    pub group: MapMenuGroup,
+}
+
+pub const MAP_MENU_GROUPS: [MapMenuGroupSpec; 4] = [
+    MapMenuGroupSpec {
+        id: "original",
+        name: "Original",
+        description: "The world types Civilization VI itself ships.",
+        group: MapMenuGroup::Original,
+    },
+    MapMenuGroupSpec {
+        id: "expanded",
+        name: "Expanded",
+        description: "World types added here, rolled fresh for every seat like the originals.",
+        group: MapMenuGroup::Expanded,
+    },
+    MapMenuGroupSpec {
+        id: "comp",
+        name: "Comp",
+        description: "Balanced worlds: every civilization opens on the same board, so a result measures the play and not the land each was dealt, and each can see how the others played the same ground.",
+        group: MapMenuGroup::Comp,
+    },
+    MapMenuGroupSpec {
+        id: "geometric",
+        name: "Geometric",
+        description: "Worlds that are a shape of their own.",
+        group: MapMenuGroup::Geometric,
+    },
+];
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct MapScriptSpec {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub description: &'static str,
     pub script: MapScript,
+}
+
+/// A spec is published as its three strings and the part of the Map menu its
+/// script is listed under, which is read off the script so that no roster has
+/// to repeat it.
+impl Serialize for MapScriptSpec {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut out = serializer.serialize_struct("MapScriptSpec", 4)?;
+        out.serialize_field("id", self.id)?;
+        out.serialize_field("name", self.name)?;
+        out.serialize_field("description", self.description)?;
+        out.serialize_field("group", self.script.menu_group().id())?;
+        out.end()
+    }
 }
 
 /// The world types in the order [`MapScript`] declares them. The Tactics maps
 /// sit last because they are not Civ worlds: the game mode offers them only
 /// when Tactics is chosen.
-pub const CIV6_MAP_SCRIPTS: [MapScriptSpec; 21] = [
+pub const CIV6_MAP_SCRIPTS: [MapScriptSpec; 22] = [
     MapScriptSpec {
         id: "land_only",
         name: "Land Only",
@@ -1073,6 +1195,12 @@ pub const CIV6_MAP_SCRIPTS: [MapScriptSpec; 21] = [
         name: "Mirror Planet",
         description: "A globe in four identical quarters for four civilizations, evenly spaced around it: every border is a mirror, drawn as mountains or as sea with a few crossings. Its climates are scattered, not banded.",
         script: MapScript::MirrorPlanet,
+    },
+    MapScriptSpec {
+        id: "mirror_tennis_ball",
+        name: "Mirror Tennis Ball",
+        description: "A Tennis Ball whose two lobes are the same board, each lobe split across its waist by mountains or sea with a few crossings: four identical quarters for four civilizations, two to a lobe. Two civilizations open on opposite lobes. Its climates are scattered, not banded.",
+        script: MapScript::MirrorTennisBall,
     },
     MapScriptSpec {
         id: "tetrahedron",
@@ -2202,6 +2330,13 @@ impl MapSize {
         CIV6_MAP_SIZES.iter().find(|size| {
             (size.width == width && size.height == height)
                 || (size.globe_width() == width && size.globe_height() == height)
+                || {
+                    // The globe a script that wants an even lattice builds
+                    // for this size ([`MapScript::frequency_built`]). No two
+                    // sizes share one, and none is another size's own globe.
+                    let even = size.globe_frequency + size.globe_frequency % 2;
+                    5 * even == width && 2 * even + 2 == height
+                }
                 || {
                     let (solid_width, solid_height) = size.dimensions(MapTopology::Tetrahedron);
                     solid_width == width && solid_height == height

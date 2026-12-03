@@ -51,7 +51,7 @@ fn world_digest(world: &WorldMap, spawns: &[Pos]) -> u64 {
 ///
 /// Hoisted out of the test so `every_rolled_map_script_has_a_pinned_world`
 /// can check the coverage of this very table rather than a copy of it.
-const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 36] = [
+const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 38] = [
     (1013, GLOBE, MapScript::Continents, 0x1ed7_a677_2c07_6301),
     (1037, GLOBE, MapScript::Continents, 0x4465_4d52_631f_e4f7),
     (4242, GLOBE, MapScript::Continents, 0xe30b_4810_a13f_3c24),
@@ -107,6 +107,18 @@ const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 36] = [
     (31337, GLOBE, MapScript::DuelPangaea, 0xc010_f319_e9cb_6e73),
     (1013, GLOBE, MapScript::MirrorPlanet, 0xabf2_7dec_62e2_58ff),
     (31337, GLOBE, MapScript::MirrorPlanet, 0x7c83_0fd7_076f_5a70),
+    (
+        1013,
+        GLOBE,
+        MapScript::MirrorTennisBall,
+        0x7340_2b6e_dda4_0080,
+    ),
+    (
+        31337,
+        GLOBE,
+        MapScript::MirrorTennisBall,
+        0x42ec_536e_d509_8d72,
+    ),
     // The Tetrahedron is its own solid whatever shape it is asked with. Its
     // lattice is trig of its own (`sphere::flat_rhombus_point`), and so is
     // which tile a symmetry carries onto which.
@@ -196,6 +208,7 @@ fn rolls_a_world(script: MapScript) -> bool {
         | MapScript::WaterWorld
         | MapScript::DuelPangaea
         | MapScript::MirrorPlanet
+        | MapScript::MirrorTennisBall
         | MapScript::Tetrahedron => true,
         // Fixed geography: the ground comes from a stored plan, not from
         // the seed, so a digest here would pin the data file rather than
@@ -233,7 +246,7 @@ fn rolls_a_world(script: MapScript) -> bool {
 }
 
 /// Every script this test knows about, checked against the enum itself.
-const EVERY_MAP_SCRIPT: [MapScript; 44] = [
+const EVERY_MAP_SCRIPT: [MapScript; 45] = [
     MapScript::LandOnly,
     MapScript::Lakes,
     MapScript::InlandSea,
@@ -250,6 +263,7 @@ const EVERY_MAP_SCRIPT: [MapScript; 44] = [
     MapScript::WaterWorld,
     MapScript::DuelPangaea,
     MapScript::MirrorPlanet,
+    MapScript::MirrorTennisBall,
     MapScript::Tetrahedron,
     MapScript::Battlefield,
     MapScript::TacticsPlanet,

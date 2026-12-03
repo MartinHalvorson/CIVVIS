@@ -2458,6 +2458,9 @@ def build_config(args: argparse.Namespace) -> dict:
         "RuleSet": args.ruleset,
         "MapScript": args.map,
         "MapSize": args.map_size,
+        # `--players`: majors on the map, us included (None = the size's own
+        # default). install.py renders it as the size's DefaultPlayers.
+        "MajorPlayers": getattr(args, "players", None),
         "Difficulty": args.difficulty,
         "GameSpeed": args.speed,
         # The seed rows are a diagnostic probe only. They are omitted from normal
@@ -7417,6 +7420,28 @@ MAP_SIZE_DEFAULTS = {
     "MAPSIZE_LARGE": (10, 15),
     "MAPSIZE_HUGE": (12, 18),
 }
+#: The most majors each size admits (`MapSizes.xml` `MaxPlayers`). `--players`
+#: may ask for any count from 2 up to this; Create Game spawns the size's
+#: `DefaultPlayers` (`MapSize_ValueChanged`), which `install.py` renders to the
+#: requested count. Operator 2026-12-03: "start playing 3 civ battles on duel
+#: maps" — three majors on a Duel map, which the shipped data allows (2..4).
+MAP_SIZE_MAX_PLAYERS = {
+    "MAPSIZE_DUEL": 4,
+    "MAPSIZE_TINY": 6,
+    "MAPSIZE_SMALL": 10,
+    "MAPSIZE_STANDARD": 14,
+    "MAPSIZE_LARGE": 16,
+    "MAPSIZE_HUGE": 20,
+}
+
+
+def requested_players(args: argparse.Namespace) -> int | None:
+    """The majors this run asked for: `--players`, else the size's default."""
+    players = getattr(args, "players", None)
+    if players:
+        return int(players)
+    expected = MAP_SIZE_DEFAULTS.get(str(getattr(args, "map_size", "")))
+    return expected[0] if expected else None
 
 
 def setup_drift(event: dict, args: argparse.Namespace) -> list[str]:
@@ -7447,7 +7472,10 @@ def setup_drift(event: dict, args: argparse.Namespace) -> list[str]:
         return []
     reloaded = bool(getattr(args, "load_save", None))
     drift = []
-    for field, want in (("players", expected[0]), ("city_states", expected[1])):
+    # `--players` replaces the size's default majors (install.py renders it as
+    # the size's DefaultPlayers); city-states stay the size's own.
+    majors = int(getattr(args, "players", None) or expected[0])
+    for field, want in (("players", majors), ("city_states", expected[1])):
         have = event.get(field)
         if isinstance(have, int) and not isinstance(have, bool) and have != want:
             if reloaded and 0 < have < want:
@@ -9728,6 +9756,9 @@ def main(argv: list[str] | None = None) -> int:
         order_queue_timing_config(args)
     except ValueError as exc:
         ap.error(str(exc))
+    if args.players is not None and not 2 <= args.players <= MAP_SIZE_MAX_PLAYERS.get(args.map_size, 0):
+        ap.error(f"--players {args.players} is outside 2..{MAP_SIZE_MAX_PLAYERS.get(args.map_size, '?')} "
+                 f"for {args.map_size} (MapSizes.xml MaxPlayers)")
     global GAME_SIDE, GAME_FRACTION, GAME_VFRACTION
     GAME_SIDE, GAME_FRACTION = args.window_side, args.window_frac
     GAME_VFRACTION = args.window_vfrac
@@ -9772,6 +9803,11 @@ def build_parser() -> argparse.ArgumentParser:
     # player count back from inside the running game and `configured` is false
     # unless they match what was asked, so this is checked rather than assumed.
     ap.add_argument("--map-size", default="MAPSIZE_SMALL")
+    # Operator 2026-12-03: "start playing 3 civ battles on duel maps". The size
+    # still sets the map and city-states; this sets the majors (us included).
+    ap.add_argument("--players", type=int, default=None,
+                    help="major civilizations in the game, us included (default: the map "
+                         "size's own, Duel 2 ... Huge 12); from 2 to the size's MaxPlayers")
     ap.add_argument("--speed", default="GAMESPEED_ONLINE")
     ap.add_argument("--seed", type=int, default=424242,
                     help="candidate map/game seed, written only with --seed-probe")
