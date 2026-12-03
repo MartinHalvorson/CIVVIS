@@ -54,6 +54,7 @@ fn native_peacetime_column() -> (Game, AdvancedAi, StrategicPlan, u32, u32, u32)
     g.players[0].techs.insert(crate::name!("masonry"));
     g.players[0].gold = 149.0;
     g.players[0].research = Some(incumbent().to_string());
+    g.players[0].research_progress = 70.0;
     g.host_research_eligibility = Arc::new(BTreeMap::from([(
         0,
         BTreeMap::from([(tech(), true), (incumbent(), true)]),
@@ -97,6 +98,7 @@ fn a_visible_prewar_column_prompts_the_short_native_archer_upgrade() {
     assert_eq!(ai.native_duel_ranged_defense_goal(&g, 0), Some(tech()));
     ai.advanced_research(&mut g, 0, &plan);
     assert_eq!(g.players[0].research.as_deref(), Some(tech().as_str()));
+    assert_eq!(g.players[0].research_progress, 71.0);
     assert_eq!(g.host_remaining_research_cost(0, incumbent()), Some(50.0));
     assert_eq!(ai.native_duel_ranged_defense_goal(&g, 0), None);
 }
