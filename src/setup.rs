@@ -626,6 +626,10 @@ impl MapScript {
     /// middle latitudes of the next quarter. Its heat is rolled like
     /// [`MapPoles::Randomized`] instead. The duel's one mirror is a meridian
     /// plane, which leaves latitude alone, so it keeps the setting.
+    ///
+    /// The game still records the setting it was started with. Writing
+    /// `randomized` back would put it in the lobby's Climate control, and the
+    /// next game on any other map would then be scattered too.
     pub const fn scatters_climate(self) -> bool {
         matches!(self, Self::MirrorPlanet)
     }
@@ -1010,7 +1014,7 @@ pub const CIV6_MAP_SCRIPTS: [MapScriptSpec; 20] = [
     MapScriptSpec {
         id: "mirror_planet",
         name: "Mirror Planet",
-        description: "A globe in four identical quarters for four civilizations, evenly spaced around it: every border is a mirror, drawn as mountains or as sea with a few crossings.",
+        description: "A globe in four identical quarters for four civilizations, evenly spaced around it: every border is a mirror, drawn as mountains or as sea with a few crossings. Its climates are scattered, not banded.",
         script: MapScript::MirrorPlanet,
     },
     // The Tactics maps are named for what fills them, because the lobby asks

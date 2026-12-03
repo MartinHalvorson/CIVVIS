@@ -4471,11 +4471,6 @@ fn new_game_params(current: &Params, request: &Value) -> Params {
     if request["map_poles"].as_bool() == Some(true) {
         p.map_poles = MapPoles::Poles;
     }
-    // Some worlds scatter their climates whatever is asked, and the lobby
-    // names the world it is about to build.
-    if p.map_script.scatters_climate() {
-        p.map_poles = MapPoles::Randomized;
-    }
     // A globe is stored in a rectangle of its own shape, so the chosen size is
     // re-expressed whenever either the size or the shape moves, and the lobby
     // always names the world it is about to build.

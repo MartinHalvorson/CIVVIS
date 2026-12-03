@@ -365,7 +365,7 @@ fn a_played_game_offers_the_set_worlds_over_start_new_game() {
         .expect("6P Continents");
     assert!(
         two < four && four < six,
-        "the mirror worlds first, the duel on the left; 6P Continents after them"
+        "the mirror worlds first, the duel at the top; 6P Continents after them"
     );
     assert!(markup.contains(
         "><span class=\"lbl\">2P Pangaea Duel</span> <span class=\"sub\">New Game</span></button>"
@@ -401,9 +401,10 @@ fn a_played_game_offers_the_set_worlds_over_start_new_game() {
         );
     }
     assert_eq!(named, 3, "three set worlds");
-    // Three buttons in two columns: the odd one out takes the row.
-    assert!(EMBEDDED_INDEX
-        .contains(".preset-games button:last-child:nth-child(odd) { grid-column: 1 / -1; }"));
+    // One to a row: half the panel cut the mirror worlds' names short.
+    assert!(EMBEDDED_INDEX.contains(
+        "body.debugger-view .preset-games, html.tomorrow .preset-games { grid-template-columns: minmax(0, 1fr); gap: 6px; }"
+    ));
     // Only a played game has a Start new game to stand over.
     assert!(EMBEDDED_INDEX.contains(".preset-games { display: none; }"));
     assert!(EMBEDDED_INDEX.contains(
@@ -4750,16 +4751,15 @@ fn a_globe_draws_and_drains_everything_the_map_animates() {
     assert_eq!(EMBEDDED_APP_JS.matches("pos: nc.pos, rise: 20").count(), 1);
 }
 
-/// A mirror world is a globe, and Mirror Planet scatters its climates,
-/// whatever the request says. The settings a lobby is shown are the ones the
-/// world is built with, and the size is the globe's own rectangle, which is
-/// what `mapgen` then builds from.
+/// A mirror world is a globe whatever shape the request names. The shape a
+/// lobby is shown is the one the world is built with, and the size is the
+/// globe's own rectangle, which is what `mapgen` then builds from. The
+/// climate setting is left as it was sent: Mirror Planet scatters its
+/// climates itself, and writing that into the lobby would carry it into the
+/// next game on some other map, which nobody asked for.
 #[test]
 fn a_mirror_world_request_is_answered_with_the_globe_it_will_be() {
-    for (script, players, poles) in [
-        ("duel_pangaea", 2, MapPoles::Poles),
-        ("mirror_planet", 4, MapPoles::Randomized),
-    ] {
+    for (script, players) in [("duel_pangaea", 2), ("mirror_planet", 4)] {
         let asked = new_game_params(
             &current(),
             &json!({"num_players": players, "map_script": script,
@@ -4767,7 +4767,7 @@ fn a_mirror_world_request_is_answered_with_the_globe_it_will_be() {
         );
         assert!(asked.map_script.is_mirror_world(), "{script}");
         assert_eq!(asked.map_topology, MapTopology::Planet, "{script}");
-        assert_eq!(asked.map_poles, poles, "{script}");
+        assert_eq!(asked.map_poles, MapPoles::Poles, "{script}");
         let frequency = crate::mapgen::globe_frequency(asked.width, asked.height);
         assert_eq!(
             (asked.width, asked.height),
