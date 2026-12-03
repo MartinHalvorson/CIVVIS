@@ -90,7 +90,7 @@ class Row(unittest.TestCase):
         self.assertGreaterEqual(set(headed()), {
             "landing.html", "tournaments.html", "research.html", "elo.html",
             "civs.html", "performance.html", "interpretability.html", "insights.html",
-            "random.html", "chronology.html",
+            "random.html", "chronology.html", "battle.html",
         })
 
     def test_the_list_is_first_in_the_header_over_the_title(self):
@@ -158,15 +158,19 @@ class Row(unittest.TestCase):
                 self.assertNotIn("civ6-links", page)
                 steam, beta = LINK.findall(before)[-2:]
                 self.assertEqual(steam[3], "Civ 6")
-                self.assertEqual(beta[1],
-                                 "https://github.com/MartinHalvorson/CIVVIS#play-against-civvis-in-your-own-civ-6")
+                # It opens the setup page on the site, lane-relative, not the
+                # README on GitHub (operator, 2026-12-03: "the online page
+                # should have instruction on how to help setup visually ...
+                # this will be our canonical setup instructions").
+                self.assertEqual(beta[1], ("../../" if here.startswith("charts/") else "../") + "battle-civvis-ai-in-civ-6/")
+                self.assertNotIn("target=", beta[2])
                 # The same name on every page, Home's too (operator,
                 # 2026-12-03: "Change button wording to: Battle CIVVIS AI
                 # in Civ 6 (swords emoji)").
                 self.assertEqual(beta[3], 'Battle CIVVIS AI in Civ 6 ⚔️')
-                self.assertRegex(before, r'>Civ 6</a>\n      <a class="site-link" href="https://github\.com/[^>]*>[^<\n]+</a>\s*$')
+                self.assertRegex(before, r'>Civ 6</a>\n      <a class="site-link" href="(\.\./)+battle-civvis-ai-in-civ-6/"[^>]*>[^<\n]+</a>\s*$')
                 # The label keeps its own case and stays on one line.
-                self.assertRegex(page, r'\.site-link\[href\$="#play-against-civvis-in-your-own-civ-6"\] \{'
+                self.assertRegex(page, r'\.site-link\[href\$="/battle-civvis-ai-in-civ-6/"\] \{'
                                        r'\s*text-transform: none; letter-spacing: normal;')
                 self.assertNotIn("white-space: pre", page[page.index(".site-link {"):page.index(".site-folder {")])
                 self.assertRegex(folder, r'^\s*<a class="site-link" [^>]*>Minigames/</a>\s*<div class="site-menu">'

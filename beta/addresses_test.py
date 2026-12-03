@@ -473,7 +473,7 @@ class Moved(unittest.TestCase):
             # their addresses; a page written since has only the one it
             # states, folder and all.
             self.assertRegex(
-                PUBLISH, rf'\n[a-z]+_at="\$\(address "\${name}_page" [a-z]+(/[a-z-]+)?\)"\n', source)
+                PUBLISH, rf'\n[a-z]+_at="\$\(address "\${name}_page" [a-z][a-z0-9-]*(/[a-z][a-z0-9-]*)?\)"\n', source)
 
 
 if __name__ == "__main__":
