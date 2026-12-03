@@ -13,6 +13,8 @@
 
 use super::*;
 
+mod match_point;
+
 impl AdvancedAi {
     fn timed_war_launch_ready(
         &self,
@@ -1727,6 +1729,7 @@ impl AdvancedAi {
                 self.major_war_since = None;
             }
         }
+        self.cast_modeled_match_point_veto(g, pid);
         if let Some(session) = g.congress.clone() {
             for resolution in session.resolutions {
                 if resolution.ballots.contains_key(&pid) {

@@ -53,6 +53,141 @@ pub(super) fn siege_gap_case() -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
     (g, ai, plan, home, target)
 }
 
+fn native_opening_with_a_finishing_near_queue() -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
+    let (mut g, mut ai, plan, idle, target) = siege_gap_case();
+    g.at_war.clear();
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.map_script = crate::setup::MapScript::Pangaea;
+    g.difficulty = "deity".to_string();
+    g.victory_conditions = crate::game::VictoryConditions::parse("domination,score").unwrap();
+    let objective = g.cities[&target].pos;
+    let near_pos = g
+        .wdisk(objective, 4)
+        .into_iter()
+        .find(|p| g.wdist(*p, objective) == 4 && g.map.get(*p).is_some() && g.city_at(*p).is_none())
+        .unwrap();
+    g.map.tiles.get_mut(&near_pos).unwrap().terrain = crate::name!("grassland");
+    let near = g.place_city(0, near_pos, None);
+    g.host_observed = Arc::new(g.wdisk(objective, 6).into_iter().collect());
+    g.cities.get_mut(&target).unwrap().wall_hp = 400;
+    Arc::make_mut(&mut g.observed_city_max_wall_hp).insert(target, 400);
+    // A setup civilization can receive a free Monument on founding. Use a
+    // Granary so both real production legality and the mock quotes agree.
+    g.players[0].techs.insert(crate::name!("pottery"));
+    let paid = Item::Building {
+        building: crate::name!("granary"),
+    };
+    let catapult = Item::Unit {
+        unit: crate::name!("catapult"),
+    };
+    g.cities.get_mut(&near).unwrap().queue = vec![paid.clone()];
+    g.cities.get_mut(&near).unwrap().production = 20.0;
+    let catapult_key = Game::production_block_key(&catapult);
+    let paid_key = Game::production_block_key(&paid);
+    let quote = |turns| crate::game::HostMenuEntry {
+        cost: None,
+        turns: Some(turns),
+    };
+    g.host_buildable = Arc::new(BTreeMap::from([
+        (
+            idle,
+            BTreeMap::from([
+                (catapult_key.clone(), quote(64.0)),
+                (paid_key.clone(), quote(17.0)),
+            ]),
+        ),
+        (
+            near,
+            BTreeMap::from([(catapult_key, quote(4.0)), (paid_key, quote(1.0))]),
+        ),
+    ]));
+    assert!(g.can_produce(0, idle, &paid));
+    assert!(!g.cities[&near].buildings.contains(&crate::name!("granary")));
+    ai.enable_breaker_before_the_war();
+    (g, ai, plan, idle, near)
+}
+
+#[test]
+fn a_native_campaign_waits_for_the_next_turns_faster_siege_queue() {
+    let (mut g, ai, plan, idle, near) = native_opening_with_a_finishing_near_queue();
+    let paid = g.cities[&near].queue.clone();
+    assert_eq!(
+        ai.reserve_delegated_domination_siege(&mut g, 0, &plan),
+        None
+    );
+    assert_eq!(g.cities[&idle].queue, paid, "the distant town develops");
+    assert_eq!(g.cities[&near].queue, paid);
+    assert_eq!(g.cities[&near].production, 20.0);
+
+    g.turn += 1;
+    g.cities.get_mut(&near).unwrap().queue.clear();
+    assert_eq!(
+        ai.reserve_delegated_domination_siege(&mut g, 0, &plan),
+        Some((
+            near,
+            Item::Unit {
+                unit: crate::name!("catapult")
+            }
+        ))
+    );
+}
+
+#[test]
+fn a_slow_idle_gun_stays_an_option_without_a_native_finishing_quote_or_during_war() {
+    let (g, ai, plan, idle, near) = native_opening_with_a_finishing_near_queue();
+    let paid = &g.cities[&near].queue[0];
+    let mut unquoted = g.clone();
+    Arc::make_mut(&mut unquoted.host_buildable)
+        .get_mut(&near)
+        .unwrap()
+        .get_mut(&Game::production_block_key(paid))
+        .unwrap()
+        .turns = None;
+    let mut late = g.clone();
+    Arc::make_mut(&mut late.host_buildable)
+        .get_mut(&near)
+        .unwrap()
+        .get_mut(&Game::production_block_key(paid))
+        .unwrap()
+        .turns = Some(4.0);
+    let mut no_local_investment = g.clone();
+    Arc::make_mut(&mut no_local_investment.host_buildable)
+        .get_mut(&idle)
+        .unwrap()
+        .remove(&Game::production_block_key(paid));
+    let mut slow_local_investment = g.clone();
+    Arc::make_mut(&mut slow_local_investment.host_buildable)
+        .get_mut(&idle)
+        .unwrap()
+        .get_mut(&Game::production_block_key(paid))
+        .unwrap()
+        .turns = Some(34.0);
+    let mut war = g.clone();
+    war.at_war.insert((0, 1));
+    let threatened = StrategicPlan {
+        threatened_city: Some(near),
+        ..plan.clone()
+    };
+    for (mut board, plan) in [
+        (unquoted, &plan),
+        (late, &plan),
+        (no_local_investment, &plan),
+        (slow_local_investment, &plan),
+        (war, &plan),
+        (g, &threatened),
+    ] {
+        assert_eq!(
+            ai.reserve_delegated_domination_siege(&mut board, 0, plan),
+            Some((
+                idle,
+                Item::Unit {
+                    unit: crate::name!("catapult")
+                }
+            ))
+        );
+    }
+}
+
 #[test]
 fn a_losing_native_duel_releases_a_distant_offensive_siege_queue() {
     let (mut game, ai, mut plan, home, target) = siege_gap_case();
