@@ -2660,6 +2660,54 @@ it carried for Autosearch. It runs where copies of the engine can be made:
 on civvis.ai, in the browser. The desktop program has none, and the board
 says so.
 
+## CIVVIS: Three Fronts
+
+Operator 2026-12-02: "civ mode where we watch one civ in 4p tetrahedron or
+whatever. game commentary on the 3 separate battles, and any news between the
+others of a battle", and "3 v 1 and 2 v 2 and 1 v 1 v 1 v 1 are al lvery
+common".
+
+`/three-fronts` (the last section of `web/assets/app_debugger.js`) is a
+watched game of four civilizations (`payload.spectate`), followed from one of
+them, the watched seat, with a war correspondent's panel beside the map.
+
+| Part | What it is |
+| --- | --- |
+| Watching | The four civilizations in their colours; a click follows another one (`spectatePlayer`, the same view the Watch page's seat picker sets). |
+| The shape | Who is fighting whom, read from the wars between the four: `3 v 1`, `2 v 2`, `2 v 1 v 1`, `1 v 1 v 1 v 1`, `1 v 1` with the two who stay out of it, or no wars. The sides are the fewest that keep every war between sides, allies kept together where that is one of the fewest; the panel says the turn it came to that shape and what it was before. |
+| A card a rival | One for each of the watched civilization's three rivals: at war and for how long, or the bond or mood between them, not met, or wiped out; what each side has lost in this war (or the last one), the two armies' strength side by side, and the last dispatches from that front. |
+| The wire | The three pairs of the others, what stands between each pair, the city-state wars still on, and the last dispatches from every war the watched civilization is not in. |
+
+A dispatch is told when the turn's state differs from the last turn's: a war
+declared or joined (drawn into an ally's war), a city taken (a capital said
+so), a battle with what each side lost and where (at the walls of a city, near
+one, in open country), a front gone quiet, peace with the tally, a war over
+because a side is no more, first contact, a bond made or run out, a mood
+turned, an army grown by half, a civilization wiped out, and the shape
+changing. A dispatch with a place has a button that centres the map on it.
+The first frame of a world is the world as found and tells nothing; a seat
+switched to tells nothing it could not see before.
+
+Losses are told front by front. A conflict (`wars[]`, `parties`) folds every
+front of a pact together, so `obs::wars_json` gives each conflict its
+`fronts`: each bilateral war under it, its own losses by side (units, unit
+kinds, cities and which), the turn of its last action, and where that was if
+the viewer has seen the tile (`src/game/district_mechanics.rs`,
+`a_conflicts_fronts_keep_each_pairs_own_losses`). An engine without `fronts`
+is read from `parties`, counting a side's losses against the other side only
+where that side is one major civilization.
+
+The world is four civilizations on a Pangaea globe, every seat played by
+Siege the Day, and only Domination and Score open (`MODE_WORLDS` in
+`beta/shim.js`): the house AIs with every victory open went 250 turns
+without a war between the four in the runs this page was made with, and
+with this world there were three wars in 270 turns, one of them a
+conquest. Tetrahedron (#6293) is the world asked for, when it is on main.
+
+`beta/debugger_test.py` (`check_three_fronts`) plays it frames made by hand
+in a browser: the shapes, a declaration, a 3 v 1 with a city taken, a war
+between two others on the wire and not on a card, and peace with its tally.
+
 ## `POST /autosearch`
 
 The climb, for a page that plays its lines on copies of the engine

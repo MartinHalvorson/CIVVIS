@@ -23136,7 +23136,7 @@ impl AdvancedAi {
     /// return the item it would start.  The caller carries that item as a
     /// deferred hint; no authoritative game or controller state is mutated.
     pub fn preview_live_production(&self, g: &Game, pid: usize, city: u32) -> Option<Item> {
-        self.preview_production_on_seat(g, pid, city, g.current)
+        self.preview_production_on_seat(g, pid, city, g.current, None)
     }
 
     /// The native host can still need a queue after its planning board has
@@ -23148,7 +23148,19 @@ impl AdvancedAi {
         pid: usize,
         city: u32,
     ) -> Option<Item> {
-        self.preview_production_on_seat(g, pid, city, pid)
+        self.preview_production_on_seat(g, pid, city, pid, None)
+    }
+
+    /// Exclude an authoritative, non-repeatable finishing head from this
+    /// private forecast. The key uses the live production menu's vocabulary.
+    pub fn preview_live_production_after_end_turn_avoiding(
+        &self,
+        g: &Game,
+        pid: usize,
+        city: u32,
+        finishing_key: &str,
+    ) -> Option<Item> {
+        self.preview_production_on_seat(g, pid, city, pid, Some(finishing_key))
     }
 
     fn preview_production_on_seat(
@@ -23157,12 +23169,19 @@ impl AdvancedAi {
         pid: usize,
         city: u32,
         current: usize,
+        finishing_key: Option<&str>,
     ) -> Option<Item> {
         let plan = self.plan.clone()?;
         g.cities.get(&city)?;
         let mut preview = self.clone();
         let mut board = g.clone();
         board.current = current;
+        if let Some(key) = finishing_key {
+            std::sync::Arc::make_mut(&mut board.blocked_production)
+                .entry(city)
+                .or_default()
+                .insert(key.to_owned());
+        }
         // The danger veto saw the unmodified preview board in the old path.
         // Snapshot it before clearing the queue or reserving new district sites.
         let in_reach_of_war = self.hint_city_in_reach_of_war(&board, pid, city);
@@ -28450,6 +28469,7 @@ impl AdvancedAi {
         // writer runs. Empty while the gene is off.
         let near_done_heads = self.near_done_heads(g, pid);
         let first_campus_queues = self.native_duel_first_campus_queues(g, pid, &plan);
+        let banked_library = self.native_banked_capital_library(g, pid, &plan);
         let first_keshig_queues = self.native_duel_first_keshig_queues(g, pid, &plan);
         // `religion-seat-guards-the-race`: Prayers heads before any writer.
         let race_guard_heads = self.race_guard_heads(g, pid);
@@ -28871,6 +28891,7 @@ impl AdvancedAi {
         // and before the pad holds and the defence handoffs below. Exact
         // no-op while the gene is off. See `advanced/near_done_work_finishes.rs`.
         self.claim_near_done_work_finishes(g, pid, &plan, &near_done_heads);
+        self.claim_native_banked_capital_library(g, pid, banked_library);
         // `score-seat-raises-wonders`: a standing race a later writer displaced
         // with routine work goes back to the head, before the defence handoffs
         // below, which keep the last word. Starts nothing. Exact no-op while

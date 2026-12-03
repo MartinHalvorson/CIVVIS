@@ -64,6 +64,7 @@ GAMES = [
     ("edge-of-tomorrow", "CIVVIS: Edge of Tomorrow"),
     ("doctor-strange", "Doctor Strange's CIVVIS"),
     ("moneyball", "CIVVIS: Moneyball (concept)"),
+    ("three-fronts", "CIVVIS: Three Fronts"),
 ]
 LINK = re.compile(r'<a class="(site-link(?: sub-link)?)" href="([^"]*)"([^>]*)>([^<]+)</a>')
 
@@ -166,7 +167,7 @@ class Row(unittest.TestCase):
                                        r'\s*text-transform: none; letter-spacing: normal;')
                 self.assertNotIn("white-space: pre", page[page.index(".site-link {"):page.index(".site-folder {")])
                 self.assertRegex(folder, r'^\s*<a class="site-link" [^>]*>Minigames/</a>\s*<div class="site-menu">'
-                                         r'(\s*<a class="site-link sub-link" [^>]*>[^<]+</a>){3}\s*</div>\s*</div>\s*$')
+                                         r'(\s*<a class="site-link sub-link" [^>]*>[^<]+</a>){%d}\s*</div>\s*</div>\s*$' % len(GAMES))
                 top, *listed = LINK.findall(folder)
                 self.assertEqual((top[0], top[3]), ("site-link", "Minigames/"))
                 self.assertEqual([(cls, href, name) for cls, href, _, name in listed],
