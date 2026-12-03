@@ -115,6 +115,8 @@ impl Game {
         let topology = match self.map.topology {
             crate::world::Topology::Cylinder => 0,
             crate::world::Topology::Rectangle => 1,
+            // Below every solid's stamp and above any frequency a globe has.
+            crate::world::Topology::Mobius => 1 << 31,
             crate::world::Topology::Globe(frequency) => 2_u64.wrapping_add(frequency as i64 as u64),
             crate::world::Topology::Solid(solid, frequency) => (solid as u64 + 1)
                 .wrapping_mul(1 << 32)
