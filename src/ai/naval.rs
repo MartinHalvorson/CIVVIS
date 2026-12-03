@@ -137,17 +137,16 @@ impl BasicAi {
         if !ours.is_finite() || !theirs.is_finite() || *ours <= 0.0 || *theirs < *ours * 1.75 {
             return false;
         }
-        // Preserve the local water response to an observed fighting ship or
-        // an amphibious expedition already in progress. This is not a
-        // restriction on a port actually needed for a regional fleet.
+        // An already visible foreign ship makes a 25-plus-turn hull a
+        // worse answer to the present warning, not a quicker one. Short
+        // hulls and wartime needs have already been left alone above.
+        // Preserve an amphibious expedition actually in progress nearby.
         !g.units.values().any(|u| {
-            let spec = &g.rules.units[u.kind];
-            g.wdist_capped(u.pos, g.cities[&cid].pos, HOME_THREAT_RADIUS) <= HOME_THREAT_RADIUS
-                && ((u.owner == pid && u.kind == "settler" && g.is_embarked(u))
-                    || ((u.owner == rival.id || g.is_at_war(pid, u.owner))
-                        && g.host_observed.contains(&u.pos)
-                        && spec.class == "military"
-                        && spec.domain.as_deref() == Some("sea")))
+            u.owner == pid
+                && u.kind == "settler"
+                && g.is_embarked(u)
+                && g.wdist_capped(u.pos, g.cities[&cid].pos, HOME_THREAT_RADIUS)
+                    <= HOME_THREAT_RADIUS
         })
     }
 

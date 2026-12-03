@@ -60,6 +60,8 @@ fn unwalled_native_port_leaves_a_slow_unstarted_hull_off_the_peacetime_menu() {
     let hull = crate::name!("ironclad");
     assert!(g.can_produce(0, city, &Item::Unit { unit: hull }));
     assert!(ai.native_unwalled_port_defers_slow_hull(&g, 0, city, hull));
+    g.spawn_unit("frigate", 1, (6, 9));
+    assert!(ai.native_unwalled_port_defers_slow_hull(&g, 0, city, hull));
     assert_ne!(ai.best_naval_unit(&g, 0, city), Some(hull));
 
     quote(&mut g, city, "unit:ironclad", 190.0, 10.0);
@@ -68,12 +70,11 @@ fn unwalled_native_port_leaves_a_slow_unstarted_hull_off_the_peacetime_menu() {
 }
 
 #[test]
-fn paid_work_a_walled_town_a_near_ship_and_peaceful_relations_keep_the_hull() {
+fn paid_work_a_walled_town_active_war_and_peaceful_relations_keep_the_hull() {
     let hull = crate::name!("ironclad");
     for what in [
         "walled",
         "paid",
-        "near_ship",
         "naval_war",
         "friendly",
         "no_quote",
@@ -90,9 +91,6 @@ fn paid_work_a_walled_town_a_near_ship_and_peaceful_relations_keep_the_hull() {
                     .unwrap()
                     .production_progress
                     .insert("unit:ironclad".to_owned(), 70.0);
-            }
-            "near_ship" => {
-                g.spawn_unit("ironclad", 1, (6, 9));
             }
             "naval_war" => {
                 g.at_war.insert((0, 1));
