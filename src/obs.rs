@@ -115,6 +115,9 @@ pub fn sees_outer_system(p: &crate::game::Player) -> bool {
 /// each, as thousandths, with every tile naming its own by index. The order of
 /// a tile's corners is the order of its neighbours, counter-clockwise seen
 /// from outside the globe.
+///
+/// A tetrahedron's is the same message with its faces added, as outward unit
+/// normals, its corners, and how far a face is from the centre.
 pub fn planet_geometry(g: &Game) -> Option<Value> {
     const SCALE: f64 = 10_000.0;
     let sphere = g.map.sphere()?;
@@ -138,12 +141,24 @@ pub fn planet_geometry(g: &Game) -> Option<Value> {
         }
         cells.push(entry);
     }
-    Some(json!({
+    let mut geometry = json!({
         "frequency": sphere.frequency(),
         "scale": SCALE,
         "corners": corners,
         "cells": cells,
-    }))
+    });
+    // A solid drawn with flat faces says which faces. Its corners are still
+    // directions, as a globe's are: the page puts each back on its face, and
+    // anything that only wants directions keeps the round lattice.
+    let solid = sphere.solid();
+    let faces = solid.faces();
+    if !faces.is_empty() {
+        geometry["solid"] = json!(solid.id());
+        geometry["faces"] = json!(faces);
+        geometry["vertices"] = json!(solid.vertices());
+        geometry["inradius"] = json!(solid.inradius());
+    }
+    Some(geometry)
 }
 
 /// Fog-free view of the whole world from `pid`'s empire perspective —
@@ -642,7 +657,10 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
             // The world's shape, which the browser needs in order to know
             // whether it is drawing a rectangle or a globe. It is read off the
             // map rather than off the setup, so a loaded save answers too.
-            "shape": if g.map.sphere().is_some() { "planet" } else { "flat" },
+            "shape": crate::setup::MapTopology::of_solid(
+                g.map.sphere().map(|sphere| sphere.solid()),
+            )
+            .id(),
             // Whether east and west are the same edge. A Tactics arena is the
             // one shape where they are not, and the browser cannot infer that
             // from `shape`: an arena is flat like every stock script and only

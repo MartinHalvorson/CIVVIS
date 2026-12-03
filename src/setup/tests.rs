@@ -280,6 +280,7 @@ fn the_world_types_follow_the_requested_menu_order() {
             MapScript::WaterWorld,
             MapScript::DuelPangaea,
             MapScript::MirrorPlanet,
+            MapScript::Tetrahedron,
             MapScript::Battlefield,
             MapScript::TacticsPlanet,
             MapScript::TacticsOcean,
@@ -807,6 +808,44 @@ fn the_world_shape_and_its_poles_are_asked_for_separately_from_the_world_type() 
     }
     assert!(MapTopology::Planet.is_globe());
     assert!(!MapTopology::Flat.is_globe());
+    // A tetrahedron is closed like a globe and laid out the same way, on a
+    // lattice of its own; each shape is the shape of its own solid.
+    assert!(MapTopology::Tetrahedron.is_globe());
+    for spec in MAP_TOPOLOGIES {
+        assert_eq!(MapTopology::of_solid(spec.topology.solid()), spec.topology);
+    }
+    for size in CIV6_MAP_SIZES {
+        let (width, height) = size.dimensions(MapTopology::Tetrahedron);
+        let frequency = width / 2;
+        assert_eq!(
+            frequency % 2,
+            0,
+            "{}: the middle of an edge is a tile",
+            size.id
+        );
+        assert_eq!(
+            (width, height),
+            (2 * frequency, frequency + 2),
+            "{}",
+            size.id
+        );
+        assert_eq!(
+            MapSize::from_dimensions(width, height).map(|found| found.id),
+            Some(size.id),
+            "{}: its tetrahedron names it",
+            size.id
+        );
+        // As near the flat map in tiles as an even frequency gets.
+        let tiles = |frequency: i32| (2 * frequency * frequency + 2) as i64;
+        let wanted = size.width as i64 * size.height as i64;
+        for other in [frequency - 2, frequency + 2] {
+            assert!(
+                other < 2 || (tiles(frequency) - wanted).abs() <= (tiles(other) - wanted).abs(),
+                "{}",
+                size.id
+            );
+        }
+    }
     assert!(MapPoles::Poles.has_poles());
     // Randomized heat has cold ground but no cold *ends*, so it does not
     // get the polar sea-ice band or the polar cap on start placement.
