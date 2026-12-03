@@ -641,6 +641,27 @@ impl AdvancedAi {
         if let Some(acted) = self.air_resource_builder_step(g, pid, uid) {
             return acted;
         }
+        if let Some((city, pos)) = BasicAi::aztec_district_job(g, pid, uid) {
+            if pos == current
+                && g.can_contribute_district(pid, uid, city)
+                && g.apply(pid, &Action::ContributeDistrict { unit: uid, city })
+                    .is_ok()
+            {
+                self.builder_targets.remove(&uid);
+                return true;
+            }
+            if pos != current {
+                let stepped = if self.builder_reach_safety_on() {
+                    self.builder_step_out_of_reach(g, pid, uid, pos)
+                } else {
+                    self.builder_step_toward_barbarian_safe(g, pid, uid, pos)
+                };
+                if stepped {
+                    self.builder_targets.remove(&uid);
+                    return true;
+                }
+            }
+        }
         let repairable = g.map.get(current).is_some_and(|tile| {
             tile.pillaged
                 && tile.improvement.is_some()

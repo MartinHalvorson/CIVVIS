@@ -145,3 +145,21 @@ rawget(_G, "CivvisResolveActions")()
 ok, why = applyOrder(player,PID,row,118)
 assert(not ok and why == "unknown_cmd_CONTRIBUTE_PROJECT" and #requests == 1)
 print("Royal Society command: strict refusal, two-argument request, stale/missing positions, missing command and request errors pass")
+
+raise_request = false
+row.verb = "CONTRIBUTE_DISTRICT"
+local districtHash = hashFor("UNITCOMMAND_DISTRICT_PRODUCTION")
+ok, why = applyOrder(player,PID,row,118)
+assert(not ok and why == "cannot_district_production" and #requests == 1)
+host.allow[districtHash] = true
+row.y = 5
+ok, why = applyOrder(player,PID,row,118)
+assert(not ok and why == "district_position_changed" and #requests == 1)
+row.y = nil
+ok, why = applyOrder(player,PID,row,118)
+assert(not ok and why == "no_district_position" and #requests == 1)
+row.y = 4
+ok, why = applyOrder(player,PID,row,118)
+assert(ok and why == "district_contribution_requested")
+assert(#requests == 2 and requests[2].hash == districtHash and requests[2].unit == 41)
+print("Aztec district command: strict native gate, exact placement and parameterless request pass")
