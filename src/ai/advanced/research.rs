@@ -14,6 +14,7 @@ use super::*;
 
 mod culture_education;
 mod domination_education;
+mod duel_ranged_defense;
 mod host_offer;
 mod walls_interrupt;
 
@@ -287,16 +288,21 @@ impl AdvancedAi {
         // `capital-archers-before-the-surprise`: Archery interrupts the way
         // the walls' Masonry does. `None` with the gene off.
         let archers_switch = self.capital_archers_research_switch(g, pid);
+        let ranged_duel_defense = self.native_duel_ranged_defense_goal(g, pid);
         if g.players[pid].research.is_none()
             || revealed_launch_switch.is_some()
             || walls_switch.is_some()
             || archers_switch.is_some()
+            || ranged_duel_defense.is_some()
         {
             // Every candidate's value reads the empire's science rate, and a
             // comparator asks for two values per comparison: under one memo
             // each city's yields are derived once for the whole choice.
             let memo = g.query_memo();
             let mut available = BasicAi::era_window_techs(g, pid);
+            if let Some(tech) = ranged_duel_defense.filter(|tech| !available.contains(tech)) {
+                available.push(tech);
+            }
             let science_commitment = objective == GrandStrategy::Science
                 || self.diplomatic_science_backup(g, pid, plan)
                 || (self.science_drive_active() && plan.strategy != GrandStrategy::Recovery);
@@ -529,6 +535,7 @@ impl AdvancedAi {
                 _ if opening_archery_goal.is_some() => opening_archery_goal.as_deref(),
                 _ if defensive_walls_goal.is_some() => defensive_walls_goal.as_deref(),
                 _ if duel_capital_walls_goal.is_some() => duel_capital_walls_goal.as_deref(),
+                _ if ranged_duel_defense.is_some() => ranged_duel_defense.as_deref(),
                 _ if stone_research_goal.is_some() => stone_research_goal.as_deref(),
                 _ if first_capital_army_goal.is_some() => first_capital_army_goal.as_deref(),
                 // `edge-unit-takes-the-soft-city`: behind the walls, the
@@ -1093,6 +1100,7 @@ impl AdvancedAi {
                     || (walls_switch == Some(tech.as_str()) && forced_goal == Some(tech.as_str()))
                     || (archers_switch.as_deref() == Some(tech.as_str())
                         && forced_goal == Some(tech.as_str()))
+                    || (ranged_duel_defense == Some(*tech) && forced_goal == Some(tech.as_str()))
             });
             if let Some(tech) = pick {
                 if self.journal().wants(crate::reasoning::Level::Decision) {
@@ -1107,6 +1115,8 @@ impl AdvancedAi {
                         (Some(goal), Some(_)) => {
                             if let Some(opening) = hidden_goal.as_ref() {
                                 Self::hidden_goal_reason(goal, opening)
+                            } else if ranged_duel_defense.as_deref() == Some(goal) {
+                                "native duel ranged defense: a visible gun and assault unit are near our cities, and our Archer line can reach and afford a quick upgrade".to_string()
                             } else if foundation_goal == Some(goal) {
                                 format!("science-foundation-before-backlog: the {step} step toward {}, opening usable labs and the first Spaceport before advanced backlog", plain(goal))
                             } else if let Some(reason) = self
