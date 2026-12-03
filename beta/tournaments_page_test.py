@@ -728,7 +728,7 @@ class TournamentsPage(unittest.TestCase):
                       r'[\s\S]*?</div>\s*</div>\s*<a class="site-link" href="\.\./"[^>]*>CIVVIS</a>'
                       r'\s*<a class="site-link" href="\.\./debugger"[^>]*>AI Debugger</a>'
                       r'\s*<a class="site-link" href="https://store\.steampowered\.com/[^>]*>Civ 6</a>'
-                      r'\s*<a class="site-link" [^>]*>Play against CIVVIS\.ai Agents in Civ 6</a>'
+                      r'\s*<a class="site-link" [^>]*>Play CIVVIS in Civ 6 \(beta\)</a>'
                       r'\s*<div class="site-folder game-folder">\s*<a class="site-link" href="\.\./edge-of-tomorrow"[^>]*>Minigames/</a>'
                       r'\s*<div class="site-menu">\s*<a class="site-link sub-link" href="\.\./edge-of-tomorrow"[^>]*>CIVVIS: Edge of Tomorrow</a>'
                       r'\s*<a class="site-link sub-link" href="\.\./doctor-strange"[^>]*>[^<]*</a>'

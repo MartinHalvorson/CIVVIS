@@ -398,6 +398,8 @@ pub enum MapScript {
     Fjords,
     Islands,
     WaterWorld,
+    DuelPangaea,
+    MirrorPlanet,
     Battlefield,
     TacticsPlanet,
     TacticsOcean,
@@ -444,6 +446,8 @@ impl MapScript {
             Self::Fjords => "fjords",
             Self::Islands => "islands",
             Self::WaterWorld => "water_world",
+            Self::DuelPangaea => "duel_pangaea",
+            Self::MirrorPlanet => "mirror_planet",
             Self::Battlefield => "battlefield",
             Self::TacticsPlanet => "tactics_planet",
             Self::TacticsOcean => "tactics_ocean",
@@ -602,6 +606,34 @@ impl MapScript {
         matches!(self, Self::TacticsOcean)
     }
 
+    /// Whether the script draws a mirror world: one sector of a globe rolled
+    /// and then reflected onto the rest, so every seat opens on the same
+    /// ground and a result measures the players rather than the land they
+    /// were dealt. See `mapgen::mirror_world`.
+    ///
+    /// A mirror world is always a globe. Its mirrors are symmetry planes of
+    /// the geodesic lattice itself, which is what lets a tile be reflected
+    /// onto a tile, and a flat rectangle has no such planes to offer four
+    /// seats.
+    pub const fn is_mirror_world(self) -> bool {
+        matches!(self, Self::DuelPangaea | Self::MirrorPlanet)
+    }
+
+    /// Whether the script scatters its climates whatever was asked for.
+    ///
+    /// Mirror Planet's two mirrors cut the globe round an axis that is not
+    /// the polar one, so a banded world's ice cap would be reflected into the
+    /// middle latitudes of the next quarter. Its heat is rolled like
+    /// [`MapPoles::Randomized`] instead. The duel's one mirror is a meridian
+    /// plane, which leaves latitude alone, so it keeps the setting.
+    ///
+    /// The game still records the setting it was started with. Writing
+    /// `randomized` back would put it in the lobby's Climate control, and the
+    /// next game on any other map would then be scattered too.
+    pub const fn scatters_climate(self) -> bool {
+        matches!(self, Self::MirrorPlanet)
+    }
+
     /// Whether the script draws a fixed world instead of rolling a new one.
     /// Earth is the same Earth every game, so the seed moves its resources and
     /// its rivers around but never its coastlines. Fixed geography is still
@@ -660,6 +692,14 @@ impl MapScript {
             Self::Fjords => 60,
             Self::Islands => 33,
             Self::WaterWorld => 5,
+            // Cut like Land Only, less the mountain line between the two
+            // sides, which is ground, and the lake stretches of it, which
+            // are not.
+            Self::DuelPangaea => 90,
+            // The same ground cut by two mirror lines instead of one, and a
+            // world in four draws its lines as sea more often than a duel
+            // does: about one in four of them is nothing but channels.
+            Self::MirrorPlanet => 82,
             // Ground everywhere except the one-column seam that seals the
             // cylinder's east-west wrap into a bounded arena, plus a pond or
             // two so rivers have somewhere to reach the sea.
@@ -880,7 +920,7 @@ pub struct MapScriptSpec {
 /// The world types in the order [`MapScript`] declares them. The Tactics maps
 /// sit last because they are not Civ worlds: the game mode offers them only
 /// when Tactics is chosen.
-pub const CIV6_MAP_SCRIPTS: [MapScriptSpec; 18] = [
+pub const CIV6_MAP_SCRIPTS: [MapScriptSpec; 20] = [
     MapScriptSpec {
         id: "land_only",
         name: "Land Only",
@@ -964,6 +1004,18 @@ pub const CIV6_MAP_SCRIPTS: [MapScriptSpec; 18] = [
         name: "Water World",
         description: "Almost nothing but ocean — scattered specks of land, and the sea lanes between them are the map.",
         script: MapScript::WaterWorld,
+    },
+    MapScriptSpec {
+        id: "duel_pangaea",
+        name: "Duel Pangaea",
+        description: "A mirrored globe of solid ground for two: both sides open on the same land, with a mountain line between them and a few passes through it to fight over.",
+        script: MapScript::DuelPangaea,
+    },
+    MapScriptSpec {
+        id: "mirror_planet",
+        name: "Mirror Planet",
+        description: "A globe in four identical quarters for four civilizations, evenly spaced around it: every border is a mirror, drawn as mountains or as sea with a few crossings. Its climates are scattered, not banded.",
+        script: MapScript::MirrorPlanet,
     },
     // The Tactics maps are named for what fills them, because the lobby asks
     // for the world type first and the map second: a flat world offers Land,
