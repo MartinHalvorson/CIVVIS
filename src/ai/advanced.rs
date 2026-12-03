@@ -26556,6 +26556,9 @@ impl AdvancedAi {
     }
 
     fn advanced_formations(&self, g: &mut Game, pid: usize) {
+        // The native bridge uses the shared action's actual civilization
+        // and domain unlocks. Preserve the standalone planning anchor.
+        let native_rules = pid == crate::game::MIRRORED_SEAT && !g.host_observed.is_empty();
         let reserve = (g.player_city_ids(pid).len() + 3).max(5);
         let military: Vec<u32> = g
             .player_unit_ids(pid)
@@ -26568,27 +26571,41 @@ impl AdvancedAi {
             for with in &military[index + 1..] {
                 let a = &g.units[unit];
                 let b = &g.units[with];
-                let valid_formation = match (a.formation, b.formation) {
-                    (0, 0) => g.players[pid].civics.contains(&crate::name!("nationalism")),
-                    (0, 1) | (1, 0) => g.players[pid]
-                        .civics
-                        .contains(&crate::name!("mobilization")),
-                    _ => false,
-                };
                 if a.kind != b.kind
                     || self.combination_refused(*unit, *with)
                     || self.amphibious_locked(*unit)
                     || self.amphibious_locked(*with)
-                    || a.linked_to.is_some()
+                {
+                    continue;
+                }
+                let tier = if native_rules {
+                    g.can_combine_units(pid, *unit, *with)
+                } else if a.linked_to.is_some()
                     || b.linked_to.is_some()
                     || a.moves_left <= 0.0
                     || b.moves_left <= 0.0
                     || g.wdist(a.pos, b.pos) > 1
-                    || !valid_formation
                 {
+                    None
+                } else {
+                    match (a.formation, b.formation) {
+                        (0, 0) if g.players[pid].civics.contains(&crate::name!("nationalism")) => {
+                            Some(1)
+                        }
+                        (0, 1) | (1, 0)
+                            if g.players[pid]
+                                .civics
+                                .contains(&crate::name!("mobilization")) =>
+                        {
+                            Some(2)
+                        }
+                        _ => None,
+                    }
+                };
+                let Some(tier) = tier else {
                     continue;
-                }
-                let army = (a.formation.max(b.formation) == 1) as i64;
+                };
+                let army = i64::from(tier == 2);
                 let score = army * 100 + a.xp.max(b.xp) + a.hp.max(b.hp) as i64 / 10;
                 pairs.push((
                     std::cmp::Reverse(score),
@@ -28965,6 +28982,9 @@ mod treasury_local_builder_tests;
 
 #[cfg(test)]
 mod faith_army_budget_tests;
+
+#[cfg(test)]
+mod native_formation_unlocks_tests;
 
 #[cfg(test)]
 mod tests;

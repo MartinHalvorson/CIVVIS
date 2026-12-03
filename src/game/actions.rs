@@ -4628,7 +4628,7 @@ impl Game {
     }
 
     /// Return the resulting formation size if these two units may combine.
-    pub(super) fn can_combine_units(&self, pid: usize, a: u32, b: u32) -> Option<u8> {
+    pub(crate) fn can_combine_units(&self, pid: usize, a: u32, b: u32) -> Option<u8> {
         let (a, b) = (self.units.get(&a)?, self.units.get(&b)?);
         if a.owner != pid
             || b.owner != pid
