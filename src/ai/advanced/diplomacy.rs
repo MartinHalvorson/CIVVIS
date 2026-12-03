@@ -14,6 +14,7 @@
 use super::*;
 
 mod closing_ballot;
+mod match_point;
 
 impl AdvancedAi {
     fn timed_war_launch_ready(
@@ -1729,6 +1730,7 @@ impl AdvancedAi {
                 self.major_war_since = None;
             }
         }
+        self.cast_modeled_match_point_veto(g, pid);
         if let Some(session) = g.congress.clone() {
             let resolved_closing_ballot = self.fund_modeled_closing_ballot(g, pid, &session);
             for resolution in session.resolutions {

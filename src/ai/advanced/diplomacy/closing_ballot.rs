@@ -156,4 +156,24 @@ mod tests {
             assert_eq!(g.players[0].diplomatic_favor, favor, "{control}");
         }
     }
+
+    #[test]
+    fn defense_and_offense_share_one_world_leader_ballot_without_double_spending() {
+        let ai = AdvancedAi::new();
+        for (rival_points, expected_choice, expected_votes) in
+            [(15, "A:0", 9), (17, "A:0", 9), (18, "B:1", 6)]
+        {
+            let (mut g, _) = closing_session();
+            g.players[1].dvp = rival_points;
+            ai.cast_modeled_match_point_veto(&mut g, 0);
+            let session = g.congress.clone().unwrap();
+            assert_eq!(
+                ai.fund_modeled_closing_ballot(&mut g, 0, &session),
+                expected_choice == "A:0"
+            );
+            let ballots = &g.congress.as_ref().unwrap().resolutions[0].ballots;
+            assert_eq!(ballots.len(), 1);
+            assert_eq!(ballots[&0], (expected_choice.to_string(), expected_votes));
+        }
+    }
 }
