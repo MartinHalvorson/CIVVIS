@@ -202,3 +202,125 @@ fn the_plaza_goes_to_another_city_while_the_capital_builds_its_campus() {
             .collect::<Vec<_>>()
     );
 }
+
+fn banked_native_library() -> (Game, AdvancedAi, StrategicPlan, u32, Item, Item) {
+    use crate::game::{HostMenuEntry, VictoryConditions};
+    use crate::rules::Yields;
+    use std::sync::Arc;
+
+    let (mut g, capital, _, mut plan) = board();
+    g.turn = 117;
+    plan.assessed_turn = g.turn;
+    g.map_script = MapScript::Pangaea;
+    g.game_speed = GameSpeed::Online;
+    g.difficulty = "deity".into();
+    g.victory_conditions = VictoryConditions::parse("domination,score").unwrap();
+    g.host_observed = Arc::new(g.map.tiles.keys().copied().collect());
+    g.players[0].met.insert(1);
+    g.players[1].met.insert(0);
+    Arc::make_mut(&mut g.observed_yield_adjustments).insert(
+        1,
+        Yields {
+            science: 300.0,
+            ..Yields::default()
+        },
+    );
+    let home = g.cities[&capital].pos;
+    let worker = g.spawn_test_unit("builder", 0, home);
+    g.units.get_mut(&worker).unwrap().charges = 3;
+    place_district(&mut g, capital, crate::name!("campus"));
+    let library = Item::Building {
+        building: crate::name!("library"),
+    };
+    let builder = Item::Unit {
+        unit: crate::name!("builder"),
+    };
+    for (item, cost, turns) in [(&library, 45.0, 1.0), (&builder, 47.0, 2.0)] {
+        Arc::make_mut(&mut g.host_buildable)
+            .entry(capital)
+            .or_default()
+            .insert(
+                Game::production_block_key(item),
+                HostMenuEntry {
+                    cost: Some(cost),
+                    turns: Some(turns),
+                },
+            );
+    }
+    let city = g.cities.get_mut(&capital).unwrap();
+    city.production_progress
+        .insert(Game::item_progress_key(&library), 23.0);
+    city.production = 5.0;
+    let mut ai = AdvancedAi::targeting(crate::ai::advanced::VictoryTarget::Domination);
+    ai.enable_capital_campus_before_the_plaza();
+    (g, ai, plan, capital, library, builder)
+}
+
+#[test]
+fn the_banked_library_beats_a_fresh_builder_and_keeps_unassigned_overflow() {
+    let (mut g, ai, plan, capital, library, builder) = banked_native_library();
+    let candidate = ai
+        .native_banked_capital_library(&g, 0, &plan)
+        .expect("native one-turn quote");
+    g.apply(
+        0,
+        &Action::Produce {
+            city: capital,
+            item: builder.clone(),
+        },
+    )
+    .unwrap();
+    assert_eq!(g.item_invested_production(capital, &builder), 5.0);
+    ai.claim_native_banked_capital_library(&mut g, 0, Some(candidate));
+    assert_eq!(g.cities[&capital].queue, [library.clone()]);
+    assert_eq!(g.item_invested_production(capital, &library), 28.0);
+    assert_eq!(g.item_invested_production(capital, &builder), 0.0);
+}
+
+#[test]
+fn it_preserves_paid_builders_and_later_military_or_settler_choices() {
+    let (mut g, ai, plan, capital, _, builder) = banked_native_library();
+    let candidate = ai.native_banked_capital_library(&g, 0, &plan).unwrap();
+    g.cities.get_mut(&capital).unwrap().queue = vec![builder.clone()];
+    g.cities.get_mut(&capital).unwrap().production = 6.0;
+    ai.claim_native_banked_capital_library(&mut g, 0, Some(candidate));
+    assert_eq!(g.cities[&capital].queue, [builder]);
+    for unit in [crate::name!("archer"), crate::name!("settler")] {
+        let (mut g, ai, plan, capital, _, _) = banked_native_library();
+        let candidate = ai.native_banked_capital_library(&g, 0, &plan).unwrap();
+        g.cities.get_mut(&capital).unwrap().queue = vec![Item::Unit { unit }];
+        ai.claim_native_banked_capital_library(&mut g, 0, Some(candidate));
+        assert_eq!(g.cities[&capital].queue, [Item::Unit { unit }]);
+    }
+}
+
+#[test]
+fn no_library_promotion_without_safety_native_quote_or_the_science_need() {
+    for control in [
+        "war",
+        "nominal threat",
+        "no host quote",
+        "science parity",
+        "no worker",
+    ] {
+        let (mut g, ai, mut plan, capital, _, _) = banked_native_library();
+        match control {
+            "war" => {
+                g.at_war.insert((0, 1));
+            }
+            "nominal threat" => plan.threatened_city = Some(capital),
+            "no host quote" => std::sync::Arc::make_mut(&mut g.host_buildable).clear(),
+            "science parity" => std::sync::Arc::make_mut(&mut g.observed_yield_adjustments).clear(),
+            "no worker" => {
+                for unit in g.units.values_mut().filter(|u| u.kind == "builder") {
+                    unit.charges = 1;
+                }
+            }
+            _ => unreachable!(),
+        }
+        assert!(
+            ai.native_banked_capital_library(&g, 0, &plan).is_none(),
+            "{control}"
+        );
+    }
+}

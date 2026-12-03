@@ -24,10 +24,17 @@
 //! and an open Prophet race all leave the capital alone, and the Campus or
 //! Library must finish within `BasicAi::FIRST_CAMPUS_MAX_TURNS`.
 
-use super::{AdvancedAi, StrategicPlan};
+use super::{AdvancedAi, GrandStrategy, StrategicPlan};
 use crate::ai::BasicAi;
-use crate::game::{Action, Game, Item};
+use crate::game::{Action, Game, Item, MIRRORED_SEAT};
+use crate::setup::{GameSpeed, MapScript};
 use crate::think;
+
+pub(super) struct NativeBankedLibrary {
+    city: u32,
+    item: Item,
+    free_overflow: f64,
+}
 
 impl AdvancedAi {
     /// The capital's first Campus, else its Campus's Library, for the
@@ -123,6 +130,165 @@ impl AdvancedAi {
                     .is_some_and(|district| g.district_family(district) == "campus"),
                 _ => false,
             }
+    }
+
+    /// The turn-opening vacancy matters. Native Deity Montezuma's capital
+    /// kept 23/45 Production in its first Library from t65 to t132. At t117
+    /// the native quote was one turn, two Builders already had local charges,
+    /// and the idle capital started another one. On the next frame the Library
+    /// only came back as a hint. The previous head was empty, so finishing a
+    /// displaced near-done head did not reach it.
+    pub(super) fn native_banked_capital_library(
+        &self,
+        g: &Game,
+        pid: usize,
+        plan: &StrategicPlan,
+    ) -> Option<NativeBankedLibrary> {
+        let rules = &g.victory_conditions;
+        if !self.capital_campus_before_the_plaza
+            || pid != MIRRORED_SEAT
+            || g.host_observed.is_empty()
+            || g.difficulty != "deity"
+            || g.game_speed != GameSpeed::Online
+            || g.map_script != MapScript::Pangaea
+            || !rules.domination
+            || !rules.score
+            || rules.science
+            || rules.culture
+            || rules.religious
+            || rules.diplomatic
+            || crate::mirror::modeled_major_player_count(g) != 2
+            || !self.conquest_or_score_seat(g)
+            || plan.rush
+            || plan.strategy == GrandStrategy::Recovery
+            || i64::from(g.turn) + 20 > g.max_turns as i64
+            || g.players[pid].gold_per_turn < 1.0
+        {
+            return None;
+        }
+        let own_cities = g.player_city_ids(pid);
+        if own_cities.len() < BasicAi::CAPITAL_CAMPUS_MIN_CITIES {
+            return None;
+        }
+        let city = own_cities
+            .iter()
+            .map(|cid| &g.cities[cid])
+            .find(|city| city.is_capital && city.original_owner == pid && city.queue.is_empty())?;
+        if plan.threatened_city == Some(city.id)
+            || city.hp < super::CITY_MAX_HP
+            || city.wall_hp < g.city_max_wall_hp(city)
+            || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
+        {
+            return None;
+        }
+        let library = BasicAi::campus_library_item(g, pid, city.id)?;
+        let builder = Item::Unit {
+            unit: crate::name!("builder"),
+        };
+        if g.item_invested_production(city.id, &builder) > 0.0 {
+            return None;
+        }
+        let turns = g.host_production_turns(city.id, &library)?;
+        let cost = g.item_cost_for_city(pid, city.id, &library);
+        let saved = g.item_invested_production(city.id, &library);
+        if !(turns > 0.0 && turns <= 1.0 && cost > 0.0 && saved >= cost * 0.5) {
+            return None;
+        }
+        let rival = g.players.iter().find(|p| {
+            p.id != pid && p.alive && !p.is_minor && !p.is_barbarian && !p.is_free_city
+        })?;
+        if !g.has_met(pid, rival.id)
+            || g.is_at_war(pid, rival.id)
+            || Self::capital_watch_seen(
+                g,
+                pid,
+                city.pos,
+                super::capital_walls_before_the_surprise::CAPITAL_DOOR_TILES,
+            )
+            .next()
+            .is_some()
+            || g.units
+                .values()
+                .filter(|u| u.owner == pid && u.kind == "builder" && g.wdist(city.pos, u.pos) <= 5)
+                .map(|u| u.charges.max(0))
+                .sum::<i32>()
+                < 2
+        {
+            return None;
+        }
+        let _memo = g.query_memo();
+        let science = |seat| {
+            g.player_city_ids(seat)
+                .into_iter()
+                .map(|cid| g.city_yields(cid).science)
+                .sum::<f64>()
+                + g.player_yield_extras(seat).science
+                + g.observed_yield_adjustments
+                    .get(&seat)
+                    .map_or(0.0, |y| y.science)
+        };
+        let ours = science(pid);
+        let theirs = science(rival.id);
+        (ours > 0.0 && theirs.is_finite() && theirs >= 3.0 * ours).then_some(NativeBankedLibrary {
+            city: city.id,
+            item: library,
+            free_overflow: city.production.max(0.0),
+        })
+    }
+
+    /// Finish the confirmed one-turn work over a fresh Builder or no head.
+    /// Long projects, hard production commitments and every later defense
+    /// handoff keep their existing authority.
+    pub(super) fn claim_native_banked_capital_library(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        candidate: Option<NativeBankedLibrary>,
+    ) {
+        let Some(NativeBankedLibrary {
+            city: cid,
+            item: library,
+            free_overflow,
+        }) = candidate
+        else {
+            return;
+        };
+        let Some(city) = g.cities.get(&cid) else {
+            return;
+        };
+        if city.owner != pid || !g.can_produce(pid, cid, &library) {
+            return;
+        }
+        let displaced = match city.queue.first() {
+            None => None,
+            Some(item @ Item::Unit { unit })
+                if *unit == "builder" && g.item_invested_production(cid, item) <= free_overflow =>
+            {
+                Some((Game::item_progress_key(item), city.production))
+            }
+            _ => return,
+        };
+        if g.apply(
+            pid,
+            &Action::Produce {
+                city: cid,
+                item: library,
+            },
+        )
+        .is_ok()
+        {
+            if let Some((key, overflow)) = displaced {
+                // Only the proposed Builder saw this overflow. The native
+                // capital starts the Library directly, so give it the same
+                // unassigned hammers on the planning board.
+                let city = g.cities.get_mut(&cid).expect("produced in this city");
+                city.production += overflow;
+                city.production_progress.remove(&key);
+            }
+            think!(self.journal(), Economy, Decision,
+                "{} finishes its banked Library", g.cities[&cid].name;
+                "one native turn left, a local Builder can already work, and our science is trailing");
+        }
     }
 }
 
