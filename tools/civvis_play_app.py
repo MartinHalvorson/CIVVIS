@@ -92,9 +92,33 @@ FRONT_LATE_S = 75.0
 #: seats the install can play (`civ6_hotseat.MANUAL_SEATS`).
 OPPONENTS = (
     ("jack", "The all-rounder in every seat", None),
+    ("strongest", "The highest rated agent in every seat",
+     "strongest,strongest,strongest,strongest,strongest"),
     ("mix", "A mix of specialists (religion, culture, science, conquest)",
      "jack,holy,tourist,moonshot,siege"),
+    ("each", "Choose each seat", None),
 )
+#: The preset that hands the five seats to the seat picker (`Options.seats`).
+EACH = "each"
+#: A seat the player gave to Civ VI's own AI: the front lobby leaves its row
+#: the game's AI (`civ6_hotseat.py --front-seats`).
+FIRAXIS = "firaxis"
+#: What each agent plays for, as the player reads it (`civ6_hotseat.AGENT_LANES`).
+LANE_WORDS = {"civvis": "all-rounder", "religious": "religion", "culture": "culture",
+              "science": "science", "domination": "conquest", "diplomatic": "diplomacy"}
+#: Rows the picker sets: `civ6_hotseat.MANUAL_SEATS` (the test holds them together).
+SEATS = 5
+#: Every agent a seat can play: (handle, lane), as `civ6_hotseat.AGENT_HANDLES`
+#: and `AGENT_LANES` have them (the test holds them together). Spelled here so
+#: the window can start without importing the harness.
+AGENTS = {"jack": ("JackOfAllTrades", "civvis"), "holy": ("HolyRoller", "religious"),
+          "tourist": ("TouristTrap", "culture"), "moonshot": ("MoonshotMaven", "science"),
+          "siege": ("SiegeTheDay", "domination"), "swing": ("SwingVote", "diplomatic")}
+SEAT_KEYS = tuple(AGENTS)
+#: The ELO Rankings page's ratings (`civ6_hotseat.PUBLISHED_ELO`): beside a
+#: checkout's `tools/`, or under the unpacked program in the bundle.
+PUBLISHED_ELO = ((Path(getattr(sys, "_MEIPASS", HERE)) if FROZEN else HERE.parent)
+                 / "data" / "strategy_elo.json")
 #: (key, what the player reads). `map` is the harness's `--see-through`.
 WAITS = (
     ("cover", "Hide the screen"),
@@ -108,6 +132,31 @@ SOUNDS = (
 )
 
 
+def seat_choices(lanes: dict[str, str], handles: dict[str, str],
+                 ratings: dict[str, float]) -> list[tuple[str, str]]:
+    """(key, what the player reads) for one seat of the picker, in the order a
+    click steps through them: the agents by published Elo, highest first (the
+    ELO Rankings page's), then Civ VI's own AI."""
+    order = sorted(lanes, key=lambda agent: (-ratings.get(agent, float("-inf")), agent))
+    out = []
+    for agent in order:
+        words = [handles.get(agent, agent), LANE_WORDS.get(lanes[agent], lanes[agent])]
+        if agent in ratings:
+            words.append(f"Elo {ratings[agent]:.0f}")
+        out.append((agent, " · ".join(words)))
+    return out + [(FIRAXIS, "Civ VI's own AI")]
+
+
+def published_ratings(path: Path) -> dict[str, float]:
+    """The roster's published Elo (`data/strategy_elo.json`), or none."""
+    try:
+        ratings = json.loads(path.read_text(encoding="utf-8"))["ratings"]
+        return {agent: float(row["elo"]) for agent, row in ratings.items()
+                if isinstance(row, dict) and "elo" in row}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
 @dataclass
 class Options:
     """What the player chose, as the harness is told it."""
@@ -116,13 +165,29 @@ class Options:
     wait: str = WAITS[0][0]
     sound: str = SOUNDS[0][0]
     fast: bool = True
+    #: With `opponents` EACH: each of the five seats' agent, or FIRAXIS.
+    seats: list[str] = field(default_factory=lambda: ["jack"] * SEATS)
+
+    def seat_plan(self) -> list[str]:
+        """Each of the five rows after the player's: an agent, "strongest", or
+        FIRAXIS."""
+        if self.opponents == EACH:
+            return list(self.seats)
+        named = {key: agents for key, _label, agents in OPPONENTS}.get(self.opponents)
+        return named.split(",") if named else ["jack"] * SEATS
 
     def flags(self) -> list[str]:
         """The harness options after `--manual-lobby`."""
         flags: list[str] = [FRONT_LOBBY]
-        agents = {key: named for key, _label, named in OPPONENTS}.get(self.opponents)
-        if agents:
-            flags += ["--agents", agents]
+        plan = self.seat_plan()
+        # A row left to Civ VI still holds a place in `--agents`, which names
+        # the five rows in order (`manual_seat_agents`): jack, never played.
+        agents = ["jack" if seat == FIRAXIS else seat for seat in plan]
+        if any(agent != "jack" for agent in agents):
+            flags += ["--agents", ",".join(agents)]
+        civvis = [row for row, seat in enumerate(plan, start=1) if seat != FIRAXIS]
+        if len(civvis) < len(plan):
+            flags += ["--front-seats", ",".join(str(row) for row in civvis)]
         if self.wait == "map":
             flags.append("--see-through")
         if self.sound in {key for key, _label in SOUNDS} and self.sound != SOUNDS[0][0]:
@@ -149,6 +214,11 @@ class Options:
                 setattr(options, name, saved[name])
         if isinstance(saved.get("fast"), bool):
             options.fast = saved["fast"]
+        seats = saved.get("seats")
+        known = set(SEAT_KEYS) | {FIRAXIS}
+        if (isinstance(seats, list) and len(seats) == SEATS and all(s in known for s in seats)
+                and any(s != FIRAXIS for s in seats)):
+            options.seats = list(seats)
         return options
 
     def save(self, path: Path) -> None:
@@ -603,7 +673,11 @@ class Reader:
         if sys.platform == "darwin":
             snapshot.steam = launcher.steam_running()
         try:
-            snapshot.mod_installed = modinstall.mod_present()
+            from civ6_control import workshop  # noqa: PLC0415
+            # The DLC install, or a Workshop copy (subscribed or sideloaded),
+            # which the harness hands its settings to instead of installing.
+            snapshot.mod_installed = (modinstall.mod_present()
+                                      or workshop.copy_in_use() is not None)
             snapshot.front_installed = (snapshot.mod_installed and (
                 modinstall.install_dir() / modinstall.FRONT_MENU).is_file())
         except SystemExit:
@@ -1086,6 +1160,7 @@ class App:
         heading("CIVVIS PLAYS AS")
         for key, label, _agents in OPPONENTS:
             choice("opponents", key, label)
+        self.build_seats(parent)
         for title, name, pairs in (("WHILE CIVVIS TAKES ITS TURNS", "wait", WAITS),
                                    ("WHAT YOU HEAR MEANWHILE", "sound", SOUNDS)):
             heading(title)
@@ -1096,6 +1171,66 @@ class App:
         heading("SPEED")
         choice("fast", None, "Shorter waits: CIVVIS's turns run faster")
         self.paint_marks()
+        self.paint_seats()
+
+    def build_seats(self, parent) -> None:
+        """The seat picker, under "Choose each seat": one line per row of the
+        Hot Seat table after the player's. A click steps a seat to the next
+        choice (`seat_choices`), a right click back. Shown only while that
+        preset is chosen; `pack_forget` while not, or the frame keeps its
+        height."""
+        tk = self.tk
+        ratings = published_ratings(PUBLISHED_ELO)
+        self.seat_options = seat_choices({k: lane for k, (_h, lane) in AGENTS.items()},
+                                         {k: handle for k, (handle, _l) in AGENTS.items()},
+                                         ratings)
+        self.seat_frame = tk.Frame(parent, bg=INK)
+        self.seat_labels = []
+        for row in range(SEATS):
+            line = tk.Frame(self.seat_frame, bg=INK, cursor="hand2")
+            line.pack(anchor="w", pady=1, padx=(25, 0))
+            tk.Label(line, text=f"Player {row + 2}", width=9, anchor="w", bg=INK, fg=MUTED,
+                     font=self.fonts["small"]).pack(side="left")
+            shown = tk.Label(line, text="", anchor="w", bg=INK, fg=GOLD, font=self.fonts["body"])
+            shown.pack(side="left")
+            self.seat_labels.append(shown)
+
+            for widget in (line, shown):
+                widget.bind("<Button-1>", lambda e, row=row: self.step_seat(row, 1))
+                widget.bind("<Button-2>", lambda e, row=row: self.step_seat(row, -1))
+                widget.bind("<Button-3>", lambda e, row=row: self.step_seat(row, -1))
+        tk.Label(self.seat_frame, text="Click a seat to change it. Rows past your map's player "
+                 "count are left out.", anchor="w", bg=INK, fg=MUTED,
+                 font=self.fonts["small"]).pack(anchor="w", padx=(25, 0), pady=(2, 0))
+
+    def step_seat(self, row: int, by: int) -> None:
+        keys = [key for key, _label in self.seat_options]
+        seats = list(self.options.seats)
+        at = keys.index(seats[row]) if seats[row] in keys else 0
+        seats[row] = keys[(at + by) % len(keys)]
+        if all(seat == FIRAXIS for seat in seats):
+            seats[row] = keys[(at + 2 * by) % len(keys)]  # one seat stays CIVVIS's
+        self.options.seats = seats
+        self.chose()
+
+    def paint_seats(self) -> None:
+        names = dict(self.seat_options)
+        for label, seat in zip(self.seat_labels, self.options.seats):
+            label.configure(text=names.get(seat, seat),
+                            fg=MUTED if seat == FIRAXIS else GOLD)
+        showing = self.seat_frame.winfo_ismapped()
+        if self.vars["opponents"].get() == EACH and not showing:
+            # Right under the preset that opened it.
+            self.seat_frame.pack(after=self.marks_holder(EACH), anchor="w", fill="x")
+        elif self.vars["opponents"].get() != EACH and showing:
+            self.seat_frame.pack_forget()
+
+    def marks_holder(self, key: str):
+        """The line of the opponents choice `key`."""
+        for mark, name, choice_key in self.marks:
+            if name == "opponents" and choice_key == key:
+                return mark.master
+        raise KeyError(key)
 
     def paint_marks(self) -> None:
         for mark, name, key in self.marks:
@@ -1114,10 +1249,12 @@ class App:
 
     def chose(self) -> None:
         self.options = Options(self.vars["opponents"].get(), self.vars["wait"].get(),
-                               self.vars["sound"].get(), bool(self.vars["fast"].get()))
+                               self.vars["sound"].get(), bool(self.vars["fast"].get()),
+                               list(self.options.seats))
         self.session.options = self.options
         self.options.save(self.options_path)
         self.paint_marks()
+        self.paint_seats()
 
     # ---- drawing
 
@@ -1406,6 +1543,25 @@ def smoke(report: Path | None, shots: Path | None = None) -> int:
             drawn.append(name)
             if shots:
                 pictures += shoot(root, shots / f"{len(drawn):02d}-{name}.png")
+        # The seat picker open, with a row left to Civ VI and one stepped by a click.
+        name, snapshot, want = sample_screens()[0]
+        app.options.seats = ["holy", "siege", FIRAXIS, "jack", "tourist"]
+        app.vars["opponents"].set(EACH)
+        app.chose()
+        app.step_seat(4, 1)
+        app.session.snapshot = snapshot
+        app.draw(derive(snapshot, want))
+        root.update()
+        if not app.seat_frame.winfo_ismapped():
+            raise SystemExit("app smoke: the seat picker is not on screen")
+        drawn.append("seat-picker")
+        if shots:
+            pictures += shoot(root, shots / f"{len(drawn):02d}-seat-picker.png")
+        app.vars["opponents"].set(OPPONENTS[0][0])
+        app.chose()
+        root.update()
+        if app.seat_frame.winfo_ismapped():
+            raise SystemExit("app smoke: the seat picker stayed after another choice")
         app.act("details")
         root.update()
         patch = root.tk.call("info", "patchlevel")

@@ -148,6 +148,7 @@ import lane_force  # noqa: E402
 from civ6_control import gamelock, launcher, operator_presence, popup_clear, watch  # noqa: E402
 from civ6_control import install as modinstall  # noqa: E402
 from civ6_control import screen_free  # noqa: E402
+from civ6_control import workshop  # noqa: E402
 from civ6_control.orders import reset_orders_db  # noqa: E402
 
 RUN_ROOT = Path(os.environ.get("CIVVIS_HOTSEAT_RUNS", "")
@@ -317,7 +318,10 @@ HOTSEAT_ORDER_QUEUE_MAX_TICKS = 45
 HOTSEAT_ANSWER_POLLS = {"CombatFramePolls": 40, "OrdersWaitPolls": 40, "OrdersFallbackPolls": 80}
 #: `--agents strongest`: the roster agent the ELO Rankings page rates highest.
 STRONGEST = "strongest"
-PUBLISHED_ELO = HERE.parent / "data" / "strategy_elo.json"
+#: In the bundle (`tools/package_hotseat.py`, "data" in its datas) the file is
+#: under the unpacked program, not beside a checkout's `tools/`.
+PUBLISHED_ELO = ((Path(getattr(sys, "_MEIPASS", HERE)) if FROZEN else HERE.parent)
+                 / "data" / "strategy_elo.json")
 #: A person's name as the game and the people's record take it (`--name`).
 PERSON_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.-]{0,23}")
 
@@ -380,6 +384,24 @@ def read_people_flags(args: argparse.Namespace) -> str | None:
         if bad:
             return f"--agents: {', '.join(bad)} not one of {', '.join(AGENT_LANES)}"
         args.agents = agents
+    return None
+
+
+def read_front_seats(args: argparse.Namespace) -> str | None:
+    """`--front-seats` checked and read into seat numbers; what is wrong, if anything."""
+    given = getattr(args, "front_seats", None)
+    if given is None or isinstance(given, list):
+        return None
+    if not getattr(args, "front_lobby", False):
+        return "--front-seats chooses the rows --front-lobby seats: give --front-lobby too"
+    try:
+        seats = sorted({int(seat) for seat in str(given).replace(" ", "").split(",") if seat})
+    except ValueError:
+        seats = []
+    if not seats or any(seat not in MANUAL_SEATS for seat in seats):
+        return (f"--front-seats: seat numbers from {MANUAL_SEATS[0]} to {MANUAL_SEATS[-1]}, "
+                "comma separated, at least one")
+    args.front_seats = seats
     return None
 
 
@@ -2878,11 +2900,22 @@ class Monitor:
             return
         self.seats_checked = True
         missing = [seat for seat in self.seats if seat not in whole]
-        if not missing:
-            self.say(f"seats verified: every CIVVIS seat ({_rows(self.seats)}) took turn {turn - 1} "
-                     "as a Hot Seat human")
-            return
         self.unseated += missing
+        # `--front-seats`: the rows the player gave to Civ VI's own AI take no
+        # turn here, as asked.
+        chosen = front_seats(self.args)
+        given = [seat for seat in missing if chosen is not None and seat not in chosen]
+        if given:
+            one = len(given) == 1
+            self.say(f"{_rows(given)}: Civ VI's own AI, as chosen, so "
+                     f"{'its decision worker is' if one else 'their decision workers are'} stopped")
+        missing = [seat for seat in missing if seat not in given]
+        if not missing:
+            played = [seat for seat in self.seats if seat not in given]
+            if played:
+                self.say(f"seats verified: every CIVVIS seat ({_rows(played)}) took turn "
+                         f"{turn - 1} as a Hot Seat human")
+            return
         # A seat this run saw eliminated takes no turn either: no fault of the setup.
         gone = [seat for seat in missing if seat in self.defeated]
         if gone:
@@ -3530,7 +3563,23 @@ def manual_lobby_config(args: argparse.Namespace, run_dir: Path, orders_db: Path
         # (`modinstall.front_menu`); the stamp is what makes a later launch of
         # a mod left behind the shipped menu again (CivvisFrontLobby.lua).
         config.update({"FrontLobby": True, "FrontLobbyAt": int(time.time())})
+        seats = front_seats(args)
+        if seats is not None:
+            config["FrontLobbySeats"] = seats
     return config
+
+
+def front_seats(args: argparse.Namespace) -> list[int] | None:
+    """`--front-seats`: the rows the front lobby makes CIVVIS's, None for every
+    row the game filled with its AI (`MANUAL_SEATS`). The CIVVIS window's
+    seat picker passes it when the player gave some rows to Civ VI's own AI."""
+    given = getattr(args, "front_seats", None)
+    if not given:
+        return None
+    if isinstance(given, list):
+        return given
+    seats = sorted({int(seat) for seat in str(given).replace(" ", "").split(",") if seat})
+    return seats
 
 
 class HarnessBeat:
@@ -3785,6 +3834,33 @@ def manual_table_record(monitor: Monitor, args: argparse.Namespace, civvis: list
     return table_record(monitor, table, civvis, began)
 
 
+def publish_to_workshop(config: dict, copy: Path, log: Log) -> Path:
+    """Hand a person-facing run's settings to the Workshop copy of the mod
+    (`civ6_control/workshop.py`): nothing is installed, so neither macOS's App
+    Management permission nor `Civ6.app`'s seal is touched. What that build
+    does not carry is switched off here, with a line saying so. A DLC install
+    left by an earlier run would replace the same screens: it is removed."""
+    for key, what in (("HotseatSeeThrough", "see-through wait (--see-through); it is off for "
+                                            "this game"),
+                      ("FrontLobby", "front lobby (--front-lobby): set the game up in Civ VI by "
+                                     "hand")):
+        if config.get(key):
+            config[key] = False
+            log(f"the Workshop copy of the mod has no {what}")
+    config.pop("FrontLobbyAt", None)
+    workshop.publish(config)
+    if modinstall.mod_present():
+        try:
+            modinstall.uninstall()
+            log("removed an older CIVVIS install from the game's DLC folder: the Workshop copy "
+                "plays in its place")
+        except Exception as error:  # noqa: BLE001 - it is quiet without its own run's beat
+            log(f"an older CIVVIS install is still in the game's DLC folder ({error}); it does "
+                "nothing without its own run, but remove it when you can: "
+                "python3 tools/civ6_control/install.py --uninstall")
+    return copy
+
+
 def run_manual(args: argparse.Namespace) -> int:
     """`--manual-lobby`: install, say what to do, read the person's game back,
     and play its CIVVIS seats until Civ VI closes or the harness is stopped.
@@ -3822,6 +3898,8 @@ def run_manual(args: argparse.Namespace) -> int:
     civvis: list[int] = []
     lobby: dict | None = None
     installed = False
+    # The Workshop copy reads this run's settings (`publish_to_workshop`).
+    published = False
     # When the game began (the HUD's clock as it read the game back) and the
     # revision that played it, for the people's record.
     began: dict = {"started": None, "revision": checkout_revision()}
@@ -3859,11 +3937,25 @@ def run_manual(args: argparse.Namespace) -> int:
                 f"(age {age}); the game could not tell that CIVVIS is running")
             stop_reason = "beat unreadable"
             return 4
-        target = modinstall.install(config)
-        installed = True
+        copy = workshop.copy_in_use()
+        if copy is not None:
+            target = publish_to_workshop(config, copy, log)
+            published = True
+        else:
+            target = modinstall.install(config)
+            installed = True
+            # A Workshop copy gone since an earlier run: leave it no run to name.
+            try:
+                workshop.withdraw()
+            except Exception as error:  # noqa: BLE001 - quiet anyway without this run's beat
+                log(f"could not clear an earlier run's Workshop settings: {error}")
         (run_dir / "config.json").write_text(json.dumps(config, indent=2, sort_keys=True))
-        log(f"installed the CIVVIS mod for a Hot Seat game you set up, at {target}; "
-            f"CIVVIS seats play with {binary}")
+        if published:
+            log(f"handed this run's settings to the CIVVIS Workshop mod at {target}, for a Hot "
+                f"Seat game you set up; CIVVIS seats play with {binary}")
+        else:
+            log(f"installed the CIVVIS mod for a Hot Seat game you set up, at {target}; "
+                f"CIVVIS seats play with {binary}")
         log(f"screen-free: {len(screen_free.SCREEN_MODULES)} screen modules are refusing "
             f"stand-ins, {len(screen_free.loaded_for_real())} loaded for real, Pillow absent")
         restart_wanted = bool(civ_at_install)
@@ -4036,6 +4128,12 @@ def run_manual(args: argparse.Namespace) -> int:
                     log("removed the CIVVIS mod")
             except Exception as error:  # noqa: BLE001 - cleanup must finish
                 log(f"could not remove the CIVVIS mod: {error}")
+        if published:
+            # Quiet already without the beat; this makes it quiet with no run to name.
+            try:
+                workshop.withdraw()
+            except Exception as error:  # noqa: BLE001 - cleanup must finish
+                log(f"could not clear the Workshop mod's settings: {error}")
         gamelock.release()
         current = read_current()
         if current and current.get("pid") == os.getpid():
@@ -4135,6 +4233,12 @@ def main(argv: list[str] | None = None) -> int:
                          "on a copy of this install's own main menu script and acts only on a "
                          f"launch within {modinstall.FRONT_LOBBY_WINDOW_S // 60} minutes of the "
                          "install")
+    ap.add_argument("--front-seats", default=None, metavar="ROWS",
+                    help="with --front-lobby: the rows CIVVIS takes, as seat numbers 1-5 "
+                         "(the second row is 1), comma separated; the rows left out stay Civ "
+                         "VI's own AI. `--front-seats 1,2,4 --agents holy,siege,jack,tourist` "
+                         "seats HolyRoller, SiegeTheDay and TouristTrap and leaves row 4 to "
+                         "Civ VI (--agents names all five rows in order)")
     ap.add_argument("--see-through", action="store_true",
                     help="off by default: instead of the cover's dark screen you keep looking "
                          "at your own map, with your own fog, while the CIVVIS seats play; "
@@ -4274,7 +4378,7 @@ def main(argv: list[str] | None = None) -> int:
                   "nothing to do: load a save or switch victories off in Civ VI's own setup",
                   file=sys.stderr)
             return 2
-        wrong = read_people_flags(args)
+        wrong = read_people_flags(args) or read_front_seats(args)
         if wrong:
             print(wrong, file=sys.stderr)
             return 2
