@@ -52,6 +52,9 @@ fn a_funded_culture_tour_opens_before_a_later_government() {
         .collect();
     g.turn = 162;
     g.players[0].government = Some("monarchy".into());
+    // Past halfway, the ladder still offers a late government only while
+    // another living major has more policy slots than us.
+    g.players[1].government = Some("democracy".into());
     g.players[0].civic = None;
     let host = g.player_city_ids(1)[0];
     let stage = crate::game::install_test_district(&mut g, host, "theater_square");
