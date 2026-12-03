@@ -13,6 +13,10 @@ const DUEL_CAPITAL_ESCORT_TILES: i32 = 6;
 const DUEL_CAPITAL_BATTERY_GUN_TILES: i32 = 6;
 const DUEL_CAPITAL_BATTERY_GUN_STEPS: usize = 4;
 const DUEL_CAPITAL_BATTERY_MOBILE_TILES: i32 = 10;
+const DUEL_CAPITAL_ARMOR_TILES: i32 = 4;
+const DUEL_CAPITAL_ARMOR_DRY_STEPS: usize = 4;
+const DUEL_CAPITAL_ARMOR_POWER_RATIO: f64 = 1.4;
+const DUEL_CAPITAL_ARMOR_MARGIN: f64 = 5.0;
 const DUEL_CAPITAL_WALL_RESEARCH_TURNS: f64 = 3.0;
 const DUEL_CAPITAL_WALL_BUILD_TURNS: f64 = 4.0;
 const TRUCE_FRONTIER_TILES: i32 = 6;
@@ -203,6 +207,66 @@ impl AdvancedAi {
             })
     }
 
+    /// Armour can take the capital without a separate gun. In the native
+    /// Deity Mongolia duel (134733Z t136), Qaraqorum could build Medieval
+    /// Walls in two turns on an idle queue. Three healthy Russian Tanks were
+    /// three, three and four tiles out, with 85 strength against the capital's
+    /// observed 76. No visible siege gun qualified. The existing gun-only
+    /// warning left the Ancient Walls in place until Qaraqorum fell on t150.
+    fn native_duel_capital_armor(g: &Game, cid: u32) -> bool {
+        let city = &g.cities[&cid];
+        let pid = city.owner;
+        if g.difficulty != "deity"
+            || g.map_script != crate::setup::MapScript::Pangaea
+            || !g.is_at_war(pid, 1)
+        {
+            return false;
+        }
+        let (Some(&ours), Some(&theirs), Some(&defense)) = (
+            g.observed_military_power.get(&pid),
+            g.observed_military_power.get(&1),
+            g.observed_city_strength.get(&cid),
+        ) else {
+            return false;
+        };
+        if !ours.is_finite()
+            || ours <= 0.0
+            || !theirs.is_finite()
+            || theirs < DUEL_CAPITAL_ARMOR_POWER_RATIO * ours
+            || !defense.is_finite()
+            || defense <= 0.0
+        {
+            return false;
+        }
+        g.units
+            .values()
+            .filter(|unit| {
+                unit.owner == 1
+                    && unit.hp >= 70
+                    && g.host_observed.contains(&unit.pos)
+                    && g.wdist_capped(unit.pos, city.pos, DUEL_CAPITAL_ARMOR_TILES)
+                        <= DUEL_CAPITAL_ARMOR_TILES
+            })
+            .filter(|unit| {
+                let spec = &g.rules.units[unit.kind];
+                spec.promotion_class == "heavy_cavalry"
+                    && spec.is_melee_capable()
+                    && matches!(spec.domain.as_deref(), None | Some("land"))
+                    && !g.is_embarked(unit)
+                    && g.unit_strength(unit, false) >= defense + DUEL_CAPITAL_ARMOR_MARGIN
+            })
+            .filter(|unit| {
+                // An occupied first step can clear before a two-turn wall
+                // finishes. A water crossing or mountain detour is not the
+                // same immediate ground threat. Keep this route search local.
+                g.dry_road_steps(unit.id, city.pos, 1, DUEL_CAPITAL_ARMOR_DRY_STEPS)
+                    .contains_key(&unit.pos)
+            })
+            .take(2)
+            .count()
+            == 2
+    }
+
     /// When a Bombard appeared in the Khmer duel, the capital had Ancient
     /// Walls and 40 Gold. The host later priced the local Archer upgrade at
     /// 125 Gold. Native Castles had 95 science left. Prefer a legal,
@@ -261,8 +325,10 @@ impl AdvancedAi {
         {
             return None;
         }
-        (truce_warning || Self::native_duel_capital_column(g, cid, interrupting_research))
-            .then_some(tech)
+        (truce_warning
+            || Self::native_duel_capital_column(g, cid, interrupting_research)
+            || Self::native_duel_capital_armor(g, cid))
+        .then_some(tech)
     }
 
     /// Complete the research-to-production handoff with a real host menu
@@ -297,10 +363,18 @@ impl AdvancedAi {
         if !(0.0 < turns && turns <= build_limit)
             || turns >= f64::from(g.max_turns.saturating_sub(g.turn))
             || !g.can_produce(pid, cid, &wall)
-            || (!truce_warning && !Self::native_duel_capital_column(g, cid, false))
         {
             return None;
         }
+        let warning = if truce_warning {
+            "a stronger hostile rival holds one of our original cities near the capital"
+        } else if Self::native_duel_capital_column(g, cid, false) {
+            "a visible gun and escort approach"
+        } else if Self::native_duel_capital_armor(g, cid) {
+            "multiple stronger armoured units have a short dry approach"
+        } else {
+            return None;
+        };
         // Use the peace window without throwing away paid troop training or
         // a civilian build the host says will finish this turn.
         if let Some(item) = committed.filter(|item| {
@@ -333,11 +407,6 @@ impl AdvancedAi {
                 },
             )
             .ok()?;
-            let warning = if truce_warning {
-                "a stronger hostile rival holds one of our original cities near the capital"
-            } else {
-                "a visible gun and escort approach"
-            };
             crate::think!(self.journal(), Military, Decision,
                 "{} raises {}", g.cities[&cid].name, Self::plain_item(&wall);
                 "native duel capital fortification: {warning}; the host quotes {turns:.0} production turns");
