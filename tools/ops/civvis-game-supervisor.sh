@@ -690,13 +690,16 @@ wait_for_mirror_listener() {
 # environment (`CIVVIS_COMMIT`) and every CARGO_MANIFEST_DIR read is a test.
 PREBUILD_TREE=${CIVVIS_PREBUILD_TREE:-$HOME/civvis-verification-prebuild}
 PREBUILD_POLL_S=${CIVVIS_PREBUILD_POLL_S:-20}
-# ★ A STARVED PREBUILD IS NOT WORTH WAITING OUT. At nice 10 on a host at load
-# ~90 a build can crawl: 3428a40 (a 28-line change) started 10:48:25Z on
-# 2026-11-05 and was still compiling seven minutes later, so the boundary at
-# 10:52:20 waited the whole 180 s, gave up, and then built anyway (87 s). Every
-# other in-flight wait so far ended in 4-49 s, and past ~90 s a fresh boundary
-# build at nice 0 (~85 s) is never slower, so cap the wait there.
+# A starved compiler is not worth waiting out. But at the 04:30Z T9
+# boundary (2026-12-03), the 90s cap discarded 143s of background work
+# on 085a792, then the foreground repeated that revision in 94s. Give a
+# still-working exact prebuild one short chance to hand off; a stalled
+# process or a different revision still reaches the normal fallback.
+# An explicit operator wait cap is absolute, as before.
 PREBUILD_WAIT_S=${CIVVIS_PREBUILD_WAIT_S:-90}
+PREBUILD_PROGRESS_SAMPLE_S=8
+PREBUILD_PROGRESS_GRACE_S=30
+[[ -n "${CIVVIS_PREBUILD_WAIT_S:-}" ]] && PREBUILD_PROGRESS_GRACE_S=0
 PREBUILD_NICE=${CIVVIS_PREBUILD_NICE:-10}
 PREBUILD_LOG=${CIVVIS_PREBUILD_LOG:-$LOGS/prebuild.log}
 BUILD_STAMP_NAME=.civvis-built-revision
@@ -818,18 +821,73 @@ prebuild_start() {
   PREBUILD_PID=$!
 }
 
+# CPU seconds consumed by the actual prebuild process tree, not elapsed
+# time, a live PID, or an mtime touched by a waiting Cargo process. ps prints
+# MM:SS.xx on Darwin and may include hours and days on Linux. A child that
+# exits between samples can only make this test more conservative.
+prebuild_cpu_seconds() {
+  [[ -n "$PREBUILD_PID" ]] || return 1
+  LC_ALL=C ps -axo pid=,ppid=,time= 2>/dev/null | LC_ALL=C awk -v root="$PREBUILD_PID" '
+    function seconds(clock, days, n, part, value, i) {
+      days = 0
+      if (split(clock, part, "-") == 2) {
+        days = part[1] * 86400
+        clock = part[2]
+      }
+      n = split(clock, part, ":")
+      value = 0
+      for (i = 1; i <= n; ++i) value = 60 * value + part[i]
+      return days + value
+    }
+    NF == 3 { parent[$1] = $2; used[$1] = seconds($3) }
+    END {
+      if (!(root in parent)) exit 1
+      for (pid in parent) {
+        p = pid
+        for (depth = 0; depth < 256 && p in parent; ++depth) {
+          if (p == root) { total += used[pid]; break }
+          if (parent[p] == p) break
+          p = parent[p]
+        }
+      }
+      printf "%.3f\n", total
+    }'
+}
+
 # Put the prebuilt binaries for `$1` into `$2`, or fail without touching it.
 adopt_prebuilt() {
   local revision=$1 dest=$2 src=$PREBUILD_TREE/target/release bin="" building=""
-  local -F deadline
+  local cpu_before="" cpu_after="" sampled=0
+  local -F deadline sampled_at elapsed
   building=$(prebuild_building || true)
   if [[ "$building" == "$revision" ]]; then
     say "waiting up to ${PREBUILD_WAIT_S}s for the prebuild of ${revision:0:7} already compiling"
     zmodload zsh/datetime 2>/dev/null
     deadline=$(( EPOCHREALTIME + PREBUILD_WAIT_S ))
     while [[ "$(prebuild_building || true)" == "$revision" ]] && (( EPOCHREALTIME < deadline )); do
+      if (( PREBUILD_PROGRESS_GRACE_S > 0 && ! sampled &&
+            EPOCHREALTIME >= deadline - PREBUILD_PROGRESS_SAMPLE_S )); then
+        cpu_before=$(prebuild_cpu_seconds || true)
+        sampled_at=$EPOCHREALTIME
+        sampled=1
+      fi
       sleep 0.5
     done
+    if [[ "$cpu_before" == <->.<-> && "$(prebuild_building || true)" == "$revision" ]]; then
+      cpu_after=$(prebuild_cpu_seconds || true)
+      elapsed=$(( EPOCHREALTIME - sampled_at ))
+      # Require sustained work (at least half a core over the sample).
+      # Even a constantly active process gets this extension only once.
+      if [[ "$cpu_after" == <->.<-> ]] &&
+         (( elapsed >= PREBUILD_PROGRESS_SAMPLE_S / 2.0 &&
+            cpu_after - cpu_before >= elapsed / 2.0 )); then
+        deadline=$(( deadline + PREBUILD_PROGRESS_GRACE_S ))
+        say "prebuild of ${revision:0:7} is still using CPU; allowing one ${PREBUILD_PROGRESS_GRACE_S}s handoff window"
+        while [[ "$(prebuild_building || true)" == "$revision" ]] && (( EPOCHREALTIME < deadline )); do
+          sleep 0.5
+        done
+      fi
+    fi
   fi
   prebuild_stop
   build_stamp_matches "$src" "$revision" || return 1
