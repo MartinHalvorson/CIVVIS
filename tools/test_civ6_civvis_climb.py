@@ -2225,7 +2225,7 @@ class FinalScreenHoldTests(unittest.TestCase):
         holding there would add ten seconds to every failure in a batch."""
         source = (Path(__file__).resolve().parent / "civ6_play.py").read_text(
             encoding="utf-8")
-        self.assertIn('if state["outcome"] and (args.end_game_seconds > 0 or state["outcome"].get("won") is True):', source)
+        self.assertIn('if state["outcome"] and (args.end_game_seconds > 0 or finish_win_movie):', source)
 
 
 class IdleSettlerTests(unittest.TestCase):

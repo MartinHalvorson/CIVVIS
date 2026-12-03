@@ -7525,19 +7525,46 @@ def seat_matches_requested(
     )
 
 
-#: How long a game we did NOT win keeps its final screen. The full
-#: `--end-game-seconds` is for the win clip, and the clip keeper deletes a
-#: loss's recording, so a loss's hold only serves someone watching live: a
-#: short look at the result, not ten seconds the next game waits for.
+#: How long a game without a retained win movie keeps its final screen.
+#: Losses and unrecorded T9 benchmark wins only need a brief look at the
+#: result rather than holding up the next game for a cinematic.
 LOSS_SCREEN_HOLD_S = 3.0
 VICTORY_MOVIE_FALLBACK_S = 45.0
 VICTORY_MOVIE_TIMEOUT_S = 180.0
 VICTORY_RESULT_HOLD_S = 3.0
 
 
-def end_game_hold_seconds(outcome: dict, requested: float) -> float:
-    """The final-screen hold: all of ``requested`` for our win, a short look otherwise."""
-    if isinstance(outcome, dict) and outcome.get("won") is True:
+def should_finish_t9_win_movie(tag: str, seat: dict | None, configured: bool) -> bool:
+    """Keep a full movie unless the keeper explicitly excludes this native seat."""
+    if not (tag.startswith("civvis-t9-") and configured and seat
+            and seat.get("ctx") == "agent" and seat.get("run") == tag
+            and seat.get("difficulty") in (
+                "DIFFICULTY_PRINCE", "DIFFICULTY_KING",
+                "DIFFICULTY_EMPEROR", "DIFFICULTY_IMMORTAL")):
+        return True
+    # These are the clip keeper's two path overrides. Do not assume all local
+    # automation writes to the default clips location.
+    runs = Path(os.environ.get("CIVVIS_CLIPS_RUNS", Path.home() / "civvis-civ6-runs"))
+    clips = Path(os.environ.get("CIVVIS_CLIPS_DIR", runs / "clips"))
+    try:
+        (clips / "deity-only").stat()
+    except OSError:
+        return True
+    # Recording may have started before the preference changed or before
+    # the keeper knew the difficulty. Cut the hold only if staging is absent,
+    # not if we were unable to read it.
+    try:
+        (clips / "staging" / tag).stat()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        pass
+    return True
+
+
+def end_game_hold_seconds(outcome: dict, requested: float, *, finish_win_movie: bool = True) -> float:
+    """The final-screen hold for a winning movie or a short result view."""
+    if finish_win_movie and isinstance(outcome, dict) and outcome.get("won") is True:
         return max(requested, VICTORY_MOVIE_FALLBACK_S)
     return min(requested, LOSS_SCREEN_HOLD_S)
 
@@ -9129,12 +9156,16 @@ def _play(args: argparse.Namespace) -> int:
     def end_mark(step: str) -> None:
         print(f"[end-time] {step} +{time.monotonic() - end_t0:.2f}s", flush=True)
 
-    if state["outcome"] and (args.end_game_seconds > 0 or state["outcome"].get("won") is True):
-        hold = end_game_hold_seconds(state["outcome"], args.end_game_seconds)
-        print(f"holding the final screen through native playback (fallback {hold:.0f}s)", flush=True)
-        if state["outcome"].get("won") is True:
+    won = bool(state["outcome"] and state["outcome"].get("won") is True)
+    finish_win_movie = won and should_finish_t9_win_movie(args.tag, state["seat"], state["configured"])
+    if state["outcome"] and (args.end_game_seconds > 0 or finish_win_movie):
+        hold = end_game_hold_seconds(
+            state["outcome"], args.end_game_seconds, finish_win_movie=finish_win_movie)
+        if finish_win_movie:
+            print(f"holding the final screen through native playback (fallback {hold:.0f}s)", flush=True)
             hold_native_victory(tail, state["outcome"], args.end_game_seconds, record)
         else:
+            print(f"holding the final screen briefly ({hold:.0f}s)", flush=True)
             time.sleep(hold)
     elif state.get("operator_retire_event") and not state.get("restart_parked"):
         # ``UI.RequestAction`` crosses from the control mod into the game core
@@ -9143,6 +9174,11 @@ def _play(args: argparse.Namespace) -> int:
         print(f"holding the native retire action for {OPERATOR_RETIRE_SETTLE_S:.1f}s",
               flush=True)
         time.sleep(OPERATOR_RETIRE_SETTLE_S)
+    if won and not finish_win_movie:
+        # This is not a completed cinematic, so do not leave a publisher
+        # completion receipt for a movie that we deliberately did not wait for.
+        record(dict(kind="victory_presentation_skipped", reason="deity_only_recording",
+                    turn=state["outcome"].get("turn"), difficulty=state["seat"]["difficulty"]))
     end_mark("held")
     # After the hold: `hold_native_victory` records the movie's callbacks and the
     # `victory_presentation_complete` receipt the publisher requires. Closed
@@ -10139,11 +10175,10 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--wc-join-plurality", dest="wc_join_plurality", action="store_true",
                     help="on the Migration Treaty, World Ideology and Mercenary Companies "
                          "resolutions, vote with the block predicted to carry them (opt-in)")
-    # Wins always finish the native movie. This setting retains a minimum
-    # presentation time; it cannot shorten a winning cinematic.
+    # Eligible wins finish the native movie regardless of this minimum.
     ap.add_argument("--end-game-seconds", type=float, default=10.0,
-                    help="minimum end-of-game presentation time; wins always finish "
-                         "their native victory movie before shutdown")
+                    help="minimum end-of-game presentation time; wins normally finish "
+                         "their movie, with a short hold for T9 wins excluded by Deity-only recording")
     ap.add_argument("--survey", action="store_true", default=True)
     ap.add_argument("--no-survey", dest="survey", action="store_false")
     ap.add_argument("--survey-enums", action="store_true",

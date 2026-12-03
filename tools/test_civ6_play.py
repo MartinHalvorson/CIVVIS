@@ -5957,7 +5957,7 @@ class DesktopRescueRunsOffTheRelay(unittest.TestCase):
 
 
 class TheFinalScreenHoldIsForTheWinClip(unittest.TestCase):
-    """A loss's recording is deleted, so its final screen is held only briefly."""
+    """Only a victory that may have a retained recording needs the full hold."""
 
     def test_a_win_keeps_the_full_hold(self) -> None:
         self.assertEqual(civ6_play.end_game_hold_seconds(
@@ -5971,12 +5971,61 @@ class TheFinalScreenHoldIsForTheWinClip(unittest.TestCase):
     def test_a_shorter_request_is_never_lengthened(self) -> None:
         self.assertEqual(civ6_play.end_game_hold_seconds({"won": False}, 1.0), 1.0)
 
+    def test_an_unrecorded_win_only_holds_for_the_short_result(self) -> None:
+        for requested, expected in ((10.0, 3.0), (1.0, 1.0), (0.0, 0.0)):
+            self.assertEqual(civ6_play.end_game_hold_seconds(
+                {"kind": "victory", "won": True}, requested, finish_win_movie=False),
+                expected)
+
     def test_the_run_uses_it(self) -> None:
         import inspect
         source = inspect.getsource(civ6_play._play)
-        self.assertIn('hold = end_game_hold_seconds(state["outcome"], args.end_game_seconds)',
-                      source)
+        self.assertIn('finish_win_movie = won and should_finish_t9_win_movie(', source)
+        self.assertIn('finish_win_movie=finish_win_movie)', source)
+        self.assertIn('if finish_win_movie:', source)
+        self.assertIn('kind="victory_presentation_skipped"', source)
         self.assertIn("time.sleep(hold)", source)
+
+
+class T9WinMovieCapturePolicy(unittest.TestCase):
+    TAG = "civvis-t9-20261203T100555Z"
+
+    def seat(self, difficulty="DIFFICULTY_PRINCE"):
+        return {"ctx": "agent", "run": self.TAG, "difficulty": difficulty}
+
+    def test_live_seat_controls_deity_only_ending_policy(self):
+        with tempfile.TemporaryDirectory() as td, mock.patch.dict(
+                os.environ, {"CIVVIS_CLIPS_DIR": td}):
+            marker = Path(td) / "deity-only"
+            self.assertTrue(civ6_play.should_finish_t9_win_movie(self.TAG, self.seat(), True))
+            marker.touch()
+            for label in ("PRINCE", "KING", "EMPEROR", "IMMORTAL"):
+                with self.subTest(label=label):
+                    self.assertFalse(civ6_play.should_finish_t9_win_movie(
+                        self.TAG, self.seat("DIFFICULTY_" + label), True))
+            for tag, seat, configured in (
+                (self.TAG, self.seat("DIFFICULTY_DEITY"), True),
+                (self.TAG, self.seat(None), True),
+                (self.TAG, None, True),
+                (self.TAG, self.seat(), False),
+                (self.TAG, {**self.seat(), "ctx": "setup"}, True),
+                (self.TAG, {**self.seat(), "run": "civvis-t9-previous"}, True),
+                ("civvis-t8-20261203T100555Z", {**self.seat(), "run": "civvis-t8-20261203T100555Z"}, True),
+            ):
+                with self.subTest(tag=tag, seat=seat, configured=configured):
+                    self.assertTrue(civ6_play.should_finish_t9_win_movie(tag, seat, configured))
+
+    def test_existing_capture_and_unreadable_staging_keep_the_movie(self):
+        with tempfile.TemporaryDirectory() as td, mock.patch.dict(
+                os.environ, {"CIVVIS_CLIPS_RUNS": td}, clear=True):
+            clips = Path(td) / "clips"
+            clips.mkdir()
+            (clips / "deity-only").touch()
+            self.assertFalse(civ6_play.should_finish_t9_win_movie(self.TAG, self.seat(), True))
+            (clips / "staging" / self.TAG).mkdir(parents=True)
+            self.assertTrue(civ6_play.should_finish_t9_win_movie(self.TAG, self.seat(), True))
+            with mock.patch.object(Path, "stat", side_effect=[None, PermissionError("staging")]):
+                self.assertTrue(civ6_play.should_finish_t9_win_movie(self.TAG, self.seat(), True))
 
 
 class NativeVictoryMovieHold(unittest.TestCase):
