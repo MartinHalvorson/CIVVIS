@@ -126,7 +126,13 @@ fn pressure_history_and_requisition_follow_the_city_instead_of_its_old_id() {
     let home = old.city_at((6, 12)).unwrap();
     let new_home = next.city_at((6, 12)).unwrap();
     let mut ai = AdvancedAi::new();
-    ai.objective_board_state.city_health.insert(home, (59, 155));
+    let reading = CityHealthReading {
+        turn: 59,
+        center: 132,
+        walls: 23,
+        native_wall_capacity: Some(100),
+    };
+    ai.objective_board_state.city_health.insert(home, reading);
     ai.objective_board_state.damage_rate.insert(home, 45.0);
     ai.objective_board_state.requisitions.push(Requisition {
         kind: ObjectiveKind::Defend,
@@ -141,7 +147,7 @@ fn pressure_history_and_requisition_follow_the_city_instead_of_its_old_id() {
     ai.remap_objective_board_memory(&old, &next, &correspondence(&old, &next));
     assert_eq!(
         ai.objective_board_state.city_health.get(&new_home),
-        Some(&(59, 155))
+        Some(&reading)
     );
     assert_eq!(
         ai.objective_board_state.damage_rate.get(&new_home),
@@ -224,9 +230,15 @@ fn missing_objectives_and_soldiers_do_not_attach_to_reused_ids() {
         aimed_at: (18, 12),
         formed: 55,
     }];
-    ai.objective_board_state
-        .city_health
-        .insert(old_city, (59, 100));
+    ai.objective_board_state.city_health.insert(
+        old_city,
+        CityHealthReading {
+            turn: 59,
+            center: 100,
+            walls: 0,
+            native_wall_capacity: None,
+        },
+    );
     ai.remap_objective_board_memory(&old, &next, &BTreeMap::new());
     assert!(ai.objective_board_state.rows.is_empty());
     assert!(ai.objective_board_state.forces.is_empty());

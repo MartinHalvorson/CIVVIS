@@ -678,9 +678,10 @@ wait_for_mirror_listener() {
 # exact head it just checked out (stamp revision == HEAD, bytes re-hashed),
 # copying both binaries into $REPO/target/release and stamping them there; a
 # prebuild of that head still compiling is waited on (bounded) rather than
-# raced. Anything else -- no prebuild, another revision, a stamp that does not
-# match the bytes -- falls through to the ordinary build in $REPO, exactly as
-# before. The game itself never plays a binary the stamp cannot vouch for, and
+# raced. If the wait interrupted exactly the selected prebuild, try finishing
+# in its existing Cargo cache first. A missing or different build, or a stamp
+# that cannot vouch for the bytes, falls through to the ordinary build in
+# $REPO. The game itself never plays a binary the stamp cannot vouch for, and
 # a stamp that already vouches for $REPO's binaries skips the no-op cargo run.
 #
 # The prebuild fetches with an empty refmap, so it never moves the shared
@@ -704,6 +705,7 @@ PREBUILD_NICE=${CIVVIS_PREBUILD_NICE:-10}
 PREBUILD_LOG=${CIVVIS_PREBUILD_LOG:-$LOGS/prebuild.log}
 BUILD_STAMP_NAME=.civvis-built-revision
 PREBUILD_PID=""
+PREBUILD_INTERRUPTED_REVISION=""
 
 # "<sha256 civvis_orders> <sha256 civvis>" for a release directory.
 release_digests() {
@@ -854,11 +856,27 @@ prebuild_cpu_seconds() {
     }'
 }
 
-# Put the prebuilt binaries for `$1` into `$2`, or fail without touching it.
+# Copy a proven pair from the prebuild worktree into the runtime worktree.
+install_prebuilt() {
+  local revision=$1 dest=$2 src=$PREBUILD_TREE/target/release bin=""
+  build_stamp_matches "$src" "$revision" || return 1
+  mkdir -p "$dest" || return 1
+  for bin in civvis_orders civvis; do
+    cp -c "$src/$bin" "$dest/.$bin.$$.tmp" 2>/dev/null \
+      || cp "$src/$bin" "$dest/.$bin.$$.tmp" || return 1
+    mv -f "$dest/.$bin.$$.tmp" "$dest/$bin" || return 1
+  done
+  cp "$src/$BUILD_STAMP_NAME" "$dest/$BUILD_STAMP_NAME.$$.tmp" || return 1
+  mv -f "$dest/$BUILD_STAMP_NAME.$$.tmp" "$dest/$BUILD_STAMP_NAME" || return 1
+  build_stamp_matches "$dest" "$revision"
+}
+
+# Put the prebuilt binaries for `$1` into `$2`, or fail the checked handoff.
 adopt_prebuilt() {
-  local revision=$1 dest=$2 src=$PREBUILD_TREE/target/release bin="" building=""
+  local revision=$1 dest=$2 building="" interrupted_pid=""
   local cpu_before="" cpu_after="" sampled=0
   local -F deadline sampled_at elapsed
+  PREBUILD_INTERRUPTED_REVISION=""
   building=$(prebuild_building || true)
   if [[ "$building" == "$revision" ]]; then
     say "waiting up to ${PREBUILD_WAIT_S}s for the prebuild of ${revision:0:7} already compiling"
@@ -889,19 +907,54 @@ adopt_prebuilt() {
       fi
     fi
   fi
+  if [[ "$(prebuild_building || true)" == "$revision" ]]; then
+    interrupted_pid=$PREBUILD_PID
+  fi
   prebuild_stop
-  build_stamp_matches "$src" "$revision" || return 1
-  mkdir -p "$dest" || return 1
-  for bin in civvis_orders civvis; do
-    cp -c "$src/$bin" "$dest/.$bin.$$.tmp" 2>/dev/null \
-      || cp "$src/$bin" "$dest/.$bin.$$.tmp" || return 1
-    mv -f "$dest/.$bin.$$.tmp" "$dest/$bin" || return 1
-  done
-  cp "$src/$BUILD_STAMP_NAME" "$dest/$BUILD_STAMP_NAME.$$.tmp" || return 1
-  mv -f "$dest/$BUILD_STAMP_NAME.$$.tmp" "$dest/$BUILD_STAMP_NAME" || return 1
-  build_stamp_matches "$dest" "$revision"
+  if [[ -n "$interrupted_pid" ]] && ! kill -0 "$interrupted_pid" 2>/dev/null; then
+    PREBUILD_INTERRUPTED_REVISION=$revision
+  fi
+  install_prebuilt "$revision" "$dest"
+}
+
+# On timeout the same compiler may already have finished the expensive library.
+# Native T9 2026-12-03 06:30Z stopped the 1f76b22 binary compile after the
+# library was complete, then rebuilt the library in a second worktree. Run
+# the foreground Cargo in the same exact tree so its own fingerprints can
+# reuse what completed. No background wait cap is extended by this retry.
+finish_interrupted_prebuild() {
+  local revision=$1 dest=$2 dirty=""
+  [[ "$PREBUILD_INTERRUPTED_REVISION" == "$revision" && -z "$PREBUILD_PID" ]] || return 1
+  PREBUILD_INTERRUPTED_REVISION=""
+  [[ "$(git -C "$PREBUILD_TREE" rev-parse HEAD 2>/dev/null)" == "$revision" ]] || return 1
+  dirty=$(git -C "$PREBUILD_TREE" status --porcelain 2>/dev/null) || return 1
+  [[ -z "$dirty" ]] || return 1
+  say "finishing the interrupted ${revision:0:7} prebuild in its existing cache"
+  ( cd "$PREBUILD_TREE" && cargo build --release --bin civvis_orders --bin civvis ) >>"$SUP" 2>&1 || return 1
+  [[ "$(git -C "$PREBUILD_TREE" rev-parse HEAD 2>/dev/null)" == "$revision" ]] || return 1
+  dirty=$(git -C "$PREBUILD_TREE" status --porcelain 2>/dev/null) || return 1
+  [[ -z "$dirty" ]] || return 1
+  write_build_stamp "$PREBUILD_TREE/target/release" "$revision" || return 1
+  install_prebuilt "$revision" "$dest"
 }
 # <<< next-head prebuild
+
+# >>> native capture headroom
+# T9 Bolívar on 2026-12-03 missed the first 107 turns of capture with
+# 30 GB free. An idle incremental prebuild cache alone released 20 GB
+# without changing the verified binaries. Do this before opening the
+# next seat, never by lowering the recorder's threshold or deleting media.
+reserve_native_capture_headroom() {
+  local report=""
+  if (( ! CAPTURE_FREE )) && [[ "$PIN" == "head" &&
+        ! -e "${CIVVIS_CLIPS_OFF_SWITCH:-$HOME/.civvis-clips-off}" &&
+        -f "$REPO/tools/ops/civvis-prebuild-capture-headroom.py" ]]; then
+    report=$(python3 "$REPO/tools/ops/civvis-prebuild-capture-headroom.py" \
+      "$REPO" "$PREBUILD_TREE" "${CIVVIS_CLIPS_DIR:-${RUNS_DIR:h}/clips}" 2>&1) || true
+    [[ -z "$report" ]] || say "$report"
+  fi
+}
+# <<< native capture headroom
 
 # >>> prebuild while waiting
 # ★ THE SEAT WAS SOMEONE ELSE'S FOR A FIFTH OF THE NIGHT, AND THE LANE CAME BACK
@@ -1164,6 +1217,9 @@ while true; do
   elif [[ "$PIN" == "head" ]] && adopt_prebuilt "$HEAD_REVISION" "$REPO/target/release"; then
     say "adopted the $HEAD_SHA build made while the last game played (no boundary build)"
     CLIMB_BUILD_ARGS=(--no-build)
+  elif [[ "$PIN" == "head" ]] && finish_interrupted_prebuild "$HEAD_REVISION" "$REPO/target/release"; then
+    say "finished and adopted the $HEAD_SHA prebuild at the boundary"
+    CLIMB_BUILD_ARGS=(--no-build)
   else
     prebuild_stop
     if ! cargo build --release --bin civvis_orders --bin civvis >>"$SUP" 2>&1; then
@@ -1319,6 +1375,7 @@ while true; do
     say "verification intent is not running; exiting before launch ($(intent_reason))"
     exit 0
   fi
+  reserve_native_capture_headroom
   LAUNCH_UNOWNED_PID=$(unowned_harness_pid || true)
   if [[ -n "$LAUNCH_UNOWNED_PID" ]]; then
     say "an unowned Civ VI harness appeared during preflight (pid $LAUNCH_UNOWNED_PID); leaving it alone and retrying in 60s"

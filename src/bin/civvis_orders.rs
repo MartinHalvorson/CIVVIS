@@ -4662,6 +4662,9 @@ impl Order {
     }
 }
 
+#[path = "civvis_orders/production_hints.rs"]
+mod production_hints;
+
 /// Add deferred production choices for host queues that will finish this turn.
 ///
 /// The ordinary `produce` orders still actuate immediately.  These hints are a
@@ -4702,9 +4705,17 @@ fn append_next_production_hints(
         let Some(cid) = mirror_state.cid_of.get(&city.id).copied() else {
             continue;
         };
-        let Some(item) = ai.preview_live_production_after_end_turn(planned_game, 0, cid) else {
-            continue;
+        let finishing_key = city
+            .producing
+            .as_deref()
+            .and_then(|head| production_hints::finishing_one_off_key(&planned_game.rules, head));
+        let item = match finishing_key.as_deref() {
+            Some(key) => {
+                ai.preview_live_production_after_end_turn_avoiding(planned_game, 0, cid, key)
+            }
+            None => ai.preview_live_production_after_end_turn(planned_game, 0, cid),
         };
+        let Some(item) = item else { continue };
         let Some(name) = civ6_live_build_name(&item, planned_game) else {
             continue;
         };

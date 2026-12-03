@@ -287,6 +287,19 @@ COVER_SOUND = COVER_SOUNDS[0]
 #: scales the ladder has played (`civ6_play.TREE_MOD_ARMS`).
 FAST_ANIMATIONS = 3.0
 FAST_ANIMATIONS_MAX = 4.0
+#: `--watch [SECONDS]`: the CIVVIS seats' turns played one action at a time,
+#: the camera on each and every action named (CivvisWatch.lua, `CivvisPace` in
+#: CivvisControlAgent.lua). SECONDS is one action's pace; a seat with many
+#: units is sped up so its turn stays near `WATCH_BUDGET` seconds, never under
+#: `WATCH_MIN_PACE` an action.
+WATCH_PACE = 1.5
+WATCH_PACE_RANGE = (0.5, 6.0)
+WATCH_BUDGET = 75.0
+WATCH_MIN_PACE = 0.35
+#: The seat watch ends a CIVVIS turn that stands this long (`SeatLongTurnSeconds`,
+#: 180 everywhere else); a watched turn is long on purpose, up to the budget
+#: plus what the frame shows first.
+WATCH_LONG_TURN = 600
 #: A CIVVIS seat's order queue is given up after this many controller ticks
 #: of one frame (`OrderQueueMaxTicks`: its remaining follow-ups refused as
 #: `queue_stalled`, and the turn ends as it always does). The ladder's floor is
@@ -582,6 +595,28 @@ def hotseat_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> 
             # after the last CIVVIS seat too, until the person's turn begins.
             "HotseatFastRollover": bool(getattr(args, "fast_animations_rollover", False)),
         })
+    # `--watch` (off unless asked): every CIVVIS seat's turn is played one
+    # action at a time and shown from that seat's own view, each action named
+    # (CivvisWatch.lua; `CivvisPace` in CivvisControlAgent.lua). So nothing
+    # hides it or hurries it: no cover, no wait bar, no faster animations, no
+    # see-through, and the person's own hand-over still pressed for them.
+    # Read by the installer (`install.hotseat_watch_wanted`) and every seat's agent.
+    pace = getattr(args, "watch", None)
+    if pace:
+        config.update({
+            "HotseatWatch": True,
+            "HotseatWatchPace": float(pace),
+            "HotseatWatchBudget": WATCH_BUDGET,
+            "HotseatWatchMinPace": WATCH_MIN_PACE,
+            "HotseatWatchRound": not getattr(args, "no_watch_round", False),
+            "HotseatCover": False,
+            "HotseatCoverTimer": False,
+            "HotseatCoverSound": "all",
+            "HotseatSeeThrough": False,
+            "SeatLongTurnSeconds": WATCH_LONG_TURN,
+        })
+        config.pop("HotseatFastAnimations", None)
+        config.pop("HotseatFastRollover", None)
     if args.auto_human:
         config["HotseatNames"][str(HUMAN_SEAT)] = "Test stub"
         # `--stand-in-deal` / `--stand-in-deal-hold`: the check games' deals
@@ -646,6 +681,53 @@ def see_through_note(args: argparse.Namespace, config: dict) -> str | None:
     return ("see-through wait: while the CIVVIS seats play you keep your own map and fog "
             "(wheel, drag and arrow keys move it); their screens and the game's panels are "
             "hidden until your turn")
+
+
+def watch_pace(text: str) -> float:
+    """`--watch SECONDS`: one action's pace, within `WATCH_PACE_RANGE`."""
+    value = float(text)
+    low, high = WATCH_PACE_RANGE
+    if not low <= value <= high:
+        raise argparse.ArgumentTypeError(f"--watch takes {low:g}-{high:g} seconds an action")
+    return value
+
+
+def keep_display_awake(args: argparse.Namespace, log) -> bool:
+    """`--watch`: the CIVVIS turns are watched hands-off, so the display must
+    not sleep under them (macOS `caffeinate -d -i`, held until this harness
+    exits). Anything else, and any other system, is left as it was."""
+    if getattr(args, "watch", None) is None or sys.platform != "darwin":
+        return False
+    tool = shutil.which("caffeinate")
+    if tool is None:
+        return False
+    try:
+        subprocess.Popen([tool, "-d", "-i", "-w", str(os.getpid())], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError as error:
+        log(f"--watch: could not keep the display awake ({error}); it sleeps on the Mac's own setting")
+        return False
+    log("--watch: the display is kept awake while this table runs (caffeinate -d -i)")
+    return True
+
+
+def watch_note(args: argparse.Namespace, config: dict) -> str | None:
+    """What the log says about `--watch`, when it was asked for."""
+    if not getattr(args, "watch", None):
+        return None
+    if config.get("RequireHarness"):
+        return ("--watch needs a table this harness sets up (not --manual-lobby, whose "
+                "install a person keeps): off for this game")
+    dropped = [flag for flag, on in (("--fast-animations", getattr(args, "fast_animations", None)),
+                                      ("--see-through", getattr(args, "see_through", False)))
+               if on]
+    extra = f" ({', '.join(dropped)} set aside: they hurry or hide those turns)" if dropped else ""
+    return (f"watch: every CIVVIS seat's turn is played one action at a time, about "
+            f"{config['HotseatWatchPace']:g} s each (a seat's turn kept near "
+            f"{config['HotseatWatchBudget']:g} s), from that seat's own view, the camera on "
+            f"each action and every action named; policy changes show what was swapped"
+            + ("; each round ends with every seat's turn side by side"
+               if config.get("HotseatWatchRound") else "") + extra)
 
 
 # --------------------------------------------------------------- the decider
@@ -3547,6 +3629,9 @@ def manual_lobby_config(args: argparse.Namespace, run_dir: Path, orders_db: Path
     table.civvis_seats = None
     table.leader = None
     table.victories_off = []
+    # `--watch` is a harness table's (`watch_note` says it is off here): the
+    # person's install keeps its cover and the seat watch's 180 s.
+    table.watch = None
     # Only to satisfy the controller's parser; `MaxTurns` is dropped below.
     table.max_turns = table.max_turns or default_max_turns(table.speed)
     config = hotseat_config(table, run_dir, orders_db)
@@ -3924,7 +4009,8 @@ def run_manual(args: argparse.Namespace) -> int:
         live_genome(args, binary, run_dir, log)
         civ_at_install = set(env.game_pids())
         config = manual_lobby_config(args, run_dir, orders_db)
-        for note in (fast_animations_note(args, config), see_through_note(args, config)):
+        for note in (fast_animations_note(args, config), see_through_note(args, config),
+                     watch_note(args, config)):
             if note:
                 log(note)
         reset_orders_db(orders_db)
@@ -4248,6 +4334,20 @@ def main(argv: list[str] | None = None) -> int:
                          "whose turn it is. Needs the cover; give it again with --resume. "
                          "Its parts were seen in gated live games 2026-11-28; the camera hold "
                          "in its final form and a person's hands on it, not yet")
+    ap.add_argument("--watch", nargs="?", type=watch_pace, const=WATCH_PACE, default=None,
+                    metavar="SECONDS",
+                    help="off by default: watch the CIVVIS seats play. Each seat's turn is "
+                         "played one action at a time, about SECONDS each (default "
+                         f"{WATCH_PACE:g}; a seat with many units is sped up so its turn "
+                         f"stays near {WATCH_BUDGET:g} s), from that seat's own view: the "
+                         "camera goes to each unit before it acts and a caption names the "
+                         "action; research, civics, production and policies are named first, "
+                         "a policy change as a card of what went out and what came in. Each "
+                         "round ends with every seat's turn side by side, yours included. "
+                         "No cover: with a person at the table you watch their turns too. "
+                         "Works unattended (`--self-play --watch`). Give it again with --resume")
+    ap.add_argument("--no-watch-round", action="store_true",
+                    help="with --watch: no side-by-side panel at the end of each round")
     ap.add_argument("--no-cover-queue", action="store_true",
                     help="DIAGNOSTIC: under the cover, the jack seats' announcements keep "
                          "their shipped queueing (they wait until the cover stands aside)")
@@ -4529,6 +4629,9 @@ def run(args: argparse.Namespace) -> int:
         args.fast_animations = attach_config.get("HotseatFastAnimations") or None
         args.fast_animations_rollover = attach_config.get("HotseatFastRollover") is True
         args.see_through = attach_config.get("HotseatSeeThrough") is True
+        args.watch = (attach_config.get("HotseatWatchPace") or WATCH_PACE
+                      if attach_config.get("HotseatWatch") is True else None)
+        args.no_watch_round = attach_config.get("HotseatWatchRound") is False
     elif env.game_pids():
         print("Civ VI is already running. Quit it first (this starts a fresh game), "
               "or pass --attach to drive a hotseat game you loaded.", file=sys.stderr)
@@ -4604,9 +4707,12 @@ def run(args: argparse.Namespace) -> int:
             (run_dir / TABLE).write_text(json.dumps(table_settings(args, began, resumed or None),
                                                     indent=2, sort_keys=True))
             log(f"installed the control mod for hotseat at {target}")
-            for note in (fast_animations_note(args, config), see_through_note(args, config)):
+            for note in (fast_animations_note(args, config), see_through_note(args, config),
+                     watch_note(args, config)):
                 if note:
                     log(note)
+            if config.get("HotseatWatch") is True:
+                keep_display_awake(args, log)
             if args.resume_save is not None:
                 staged = stage_save(args.resume_save)
                 log(f"resuming {args.resume_save} (staged as {staged.name})")
