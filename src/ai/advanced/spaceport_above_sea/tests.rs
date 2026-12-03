@@ -190,7 +190,7 @@ fn modeled_planner_keeps_a_legal_dry_choice_even_outside_the_two_default_sites()
 fn modeled_preference_leaves_native_paid_and_lowland_only_queues_alone() {
     let (g, _, cid, low, safe) = board();
     let mut only_lowland = g.clone();
-    for pos in only_lowland.district_sites(cid, "spaceport") {
+    for pos in only_lowland.district_sites(cid, crate::name!("spaceport")) {
         only_lowland
             .map
             .tiles
