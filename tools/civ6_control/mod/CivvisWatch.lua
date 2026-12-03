@@ -533,6 +533,24 @@ local function fit(box, back, label, top, bottom, low, high)
 	end);
 end
 
+-- The card's two columns side by side: as tall as the longer one (a one-name
+-- change was a 240-high card with one line in it, live 12-03).
+local function fitCard()
+	pcall(function()
+		local h = math.max(Controls.CardOut:GetSizeY(), Controls.CardIn:GetSizeY());
+		h = math.max(140, math.min(420, 88 + h + 28));
+		Controls.Card:SetSizeY(h);
+		Controls.CardBack:SetSizeY(h);
+	end);
+end
+
+-- A column with no names says why: a policy put in an empty slot took nothing
+-- out, and one taken out left its slot empty.
+function CivvisWatch.cardColumn(names, none)
+	if names ~= nil and #names > 0 then return table.concat(names, "[NEWLINE]"); end
+	return none;
+end
+
 function CivvisWatch.look(x, y)
 	if x == nil or y == nil or x < 0 or y < 0 then return false; end
 	return pcall(function() UI.LookAtPlot(x, y); end);
@@ -571,8 +589,11 @@ function CivvisWatch.startBeat(beat)
 	W.current = { beat = beat, left = beat.hold or W.hold(beat.card ~= nil) };
 	if beat.card ~= nil then
 		text("CardTitle", beat.card.title .. " · " .. W.shortName(beat.pid));
-		text("CardOut", table.concat(beat.card.out or {}, "[NEWLINE]"));
-		text("CardIn", table.concat(beat.card.into or {}, "[NEWLINE]"));
+		local into = beat.card.into or {};
+		text("CardOut", W.cardColumn(beat.card.out,
+			#into > 1 and "(" .. #into .. " empty slots)" or "(an empty slot)"));
+		text("CardIn", W.cardColumn(into, "(left empty)"));
+		fitCard();
 		show("Card", true);
 	end
 	W.caption(beat.text, W.shortName(beat.pid));
