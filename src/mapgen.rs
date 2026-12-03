@@ -17,6 +17,7 @@ mod canals;
 mod cliffs;
 mod earth;
 mod lakes;
+mod mirror_world;
 mod natural_wonders;
 mod rivers;
 pub mod shipped;
@@ -696,6 +697,11 @@ fn flat_land(
         // And likewise for the blocks of Grand Canals II, which are measured
         // in tiles and so are the same construction on either shape.
         MapScript::GrandCanalsTwo => canal_blocks(wm, poles, rng).land,
+        // Rolled as its base script on a globe (`mapgen/mirror_world.rs`), so its
+        // own name is never asked for flat land.
+        MapScript::DuelPangaea | MapScript::MirrorPlanet => {
+            unreachable!("a mirror world is drawn on a globe by its base script")
+        }
     }
 }
 
@@ -1981,6 +1987,26 @@ pub fn generate_with_script_and_leader_starts(
     } else {
         topology
     };
+    // A mirror world is drawn by another type's generator and then reflected,
+    // so from here on the script is the one that draws its ground. It is
+    // always a globe, plants no natural wonders (a wonder reflected is a
+    // wonder twice, and a wonder on one side only is the uneven deal the type
+    // exists to remove), and unless its mirror leaves latitude alone it
+    // scatters its climates. See `mapgen/mirror_world.rs`.
+    let mirror_kind = mirror_world::kind(script);
+    let (script, topology, poles, num_natural_wonders) = match mirror_kind {
+        Some(kind) => (
+            kind.base_script(),
+            MapTopology::Planet,
+            if script.scatters_climate() {
+                MapPoles::Randomized
+            } else {
+                poles
+            },
+            0,
+        ),
+        None => (script, topology, poles, num_natural_wonders),
+    };
     // Nothing on a battlefield exists to be developed or discovered, so the
     // arena seats no city-states and plants no natural wonders whatever the
     // size profile that reached this call would have asked for.
@@ -2016,6 +2042,13 @@ pub fn generate_with_script_and_leader_starts(
     // rolled along with the blocks, so asking a second time would not get the
     // same answer back. Every other type, [`grand_canals`] included, is the
     // same geometry every time it is asked.
+    // A mirror world's borders are laid out before anything is rolled, on a
+    // stream of their own that only such a world draws the seed for.
+    let symmetry = mirror_kind.and_then(|kind| mirror_world::Symmetry::of(&wm, kind));
+    let barrier = symmetry.as_ref().map(|symmetry| {
+        let mut border_rng = Rng::new(rng.next_u64());
+        mirror_world::Barrier::plan(&wm, symmetry, &mut border_rng)
+    });
     let blocks = (script == MapScript::GrandCanalsTwo).then(|| canal_blocks(&wm, poles, rng));
     let earth = script.is_fixed_geography().then(|| earth_tile_cache(&wm));
     // A world type the game ships is drawn by the game's own script: its
@@ -2032,6 +2065,9 @@ pub fn generate_with_script_and_leader_starts(
             None => generate_land(&wm, script, poles, num_major_spawns, num_minor_spawns, rng),
         },
     };
+    if let Some(barrier) = &barrier {
+        barrier.cut(&mut land);
+    }
 
     // Every stock script stamps its continents before the relief pass whose
     // volcanoes and mountains follow the seams between them. Keep the planning
@@ -2065,6 +2101,9 @@ pub fn generate_with_script_and_leader_starts(
         apply_tectonics(&mut wm, &land, script, rng);
         assign_biomes(&mut wm, &land_list, poles, rng)
     };
+    if let Some(barrier) = &barrier {
+        barrier.raise(&mut wm, &land, &mut mountain_terrain);
+    }
 
     // A battlefield is temperate throughout. The latitude bands paint a
     // ten-row arena from pole to pole — half of it snow and tundra — but the
@@ -2474,7 +2513,23 @@ pub fn generate_with_script_and_leader_starts(
         leader_starts,
         minor_starts,
     };
-    place_starts_and_finish(wm, land, rules, script, seats, rng)
+    let (mut wm, spawns) = place_starts_and_finish(wm, land, rules, script, seats, rng);
+    // Everything above rolled an ordinary world. A mirror world keeps one
+    // sector of it and seats that sector's reflections.
+    if let Some(symmetry) = symmetry {
+        let symmetry = &mirror_world::best_sector(&wm, rules, symmetry);
+        mirror_world::reflect_world(&mut wm, symmetry);
+        let spawns = mirror_world::seat(
+            &mut wm,
+            rules,
+            symmetry,
+            num_major_spawns,
+            num_minor_spawns,
+            rng,
+        );
+        return (wm, spawns);
+    }
+    (wm, spawns)
 }
 
 /// Draw one eligible resource using the game's separate land and sea weights.

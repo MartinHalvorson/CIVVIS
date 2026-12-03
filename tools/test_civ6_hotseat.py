@@ -2598,6 +2598,233 @@ class CoverTest(unittest.TestCase):
                 self.assertIn(want, printed.call_args.args[0])
 
 
+class WatchTest(unittest.TestCase):
+    """`--watch [SECONDS]`: every CIVVIS seat's turn played one action at a
+    time, the camera on each, every action named (CivvisWatch.lua, `CivvisPace`
+    in CivvisControlAgent.lua; their behaviour is mod/hotseat_watch_test.lua's)."""
+
+    WATCH_KEYS = ("HotseatWatch", "HotseatWatchPace", "HotseatWatchBudget", "HotseatWatchMinPace",
+                  "HotseatWatchRound")
+
+    def config(self, **overrides) -> dict:
+        return hotseat.hotseat_config(game_args(**overrides), Path("/tmp/r"), Path("/tmp/r/o.sqlite"))
+
+    def install(self, config: dict) -> Path:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        with patch.object(install, "check_syntax", return_value=None):
+            install._write_mod(Path(tmp.name), config)
+        return Path(tmp.name)
+
+    def started_with(self, *flags: str) -> argparse.Namespace:
+        with patch.object(hotseat, "run", return_value=0) as run, \
+                patch.object(hotseat, "read_current", return_value=None), \
+                patch.object(hotseat, "strongest_agent", return_value="holy"):
+            self.assertEqual(hotseat.main(list(flags)), 0)
+        return run.call_args.args[0]
+
+    @staticmethod
+    def head(path: Path) -> str:
+        return path.read_text().split("}\n", 1)[0]
+
+    def test_a_watched_table_keeps_the_display_awake_on_a_mac(self) -> None:
+        said: list[str] = []
+        with patch.object(hotseat.sys, "platform", "darwin"), \
+                patch.object(hotseat.shutil, "which", return_value="/usr/bin/caffeinate"), \
+                patch.object(hotseat.subprocess, "Popen") as popen:
+            self.assertTrue(hotseat.keep_display_awake(game_args(watch=1.5), said.append))
+            argv = popen.call_args.args[0]
+            self.assertEqual(argv[:4], ["/usr/bin/caffeinate", "-d", "-i", "-w"])
+            self.assertEqual(argv[4], str(os.getpid()))   # released when the harness exits
+            popen.reset_mock()
+            self.assertFalse(hotseat.keep_display_awake(game_args(watch=None), said.append))
+            popen.assert_not_called()
+        with patch.object(hotseat.sys, "platform", "win32"), \
+                patch.object(hotseat.subprocess, "Popen") as popen:
+            self.assertFalse(hotseat.keep_display_awake(game_args(watch=1.5), said.append))
+            popen.assert_not_called()
+        self.assertEqual(len(said), 1)
+
+    def test_the_watch_is_off_unless_asked_for(self) -> None:
+        # Not even a nil key in any game that did not ask.
+        for name, overrides in {"a person's game": {}, "the gated stand-in": {"auto_human": "gated"},
+                                "unattended": {"players": 6, "civvis_seats": 2, "leader": None},
+                                "see-through": {"see_through": True},
+                                "fast animations": {"fast_animations": 3.0}}.items():
+            with self.subTest(name):
+                config = self.config(**overrides)
+                for key in self.WATCH_KEYS + ("SeatLongTurnSeconds",):
+                    self.assertNotIn(key, config)
+                out = self.install(config)
+                self.assertEqual(list(out.glob("CivvisWatch*")), [])
+                self.assertNotIn("CivvisWatch", (out / "CivvisControl.modinfo").read_text())
+                self.assertNotIn("HotseatWatch", self.head(out / "CivvisControlAgentSeat1.lua"))
+        self.assertIsNone(self.started_with().watch)
+        self.assertFalse(self.started_with().no_watch_round)
+
+    def test_the_watch_keys_are_the_ones_the_flag_asks_for(self) -> None:
+        self.assertEqual(self.started_with("--watch").watch, hotseat.WATCH_PACE)
+        self.assertEqual(hotseat.WATCH_PACE, 1.5)
+        self.assertEqual(self.started_with("--watch", "3").watch, 3.0)
+        config = self.config(watch=self.started_with("--watch", "2.5").watch)
+        self.assertIs(config["HotseatWatch"], True)
+        self.assertEqual((config["HotseatWatchPace"], config["HotseatWatchBudget"],
+                          config["HotseatWatchMinPace"], config["HotseatWatchRound"]),
+                         (2.5, hotseat.WATCH_BUDGET, hotseat.WATCH_MIN_PACE, True))
+        self.assertEqual((hotseat.WATCH_BUDGET, hotseat.WATCH_MIN_PACE), (75.0, 0.35))
+        # A watched CIVVIS turn is long on purpose: the seat watch's 180 s
+        # (CivvisControlHeartbeat.lua `SeatLongTurnSeconds`) would end it.
+        self.assertEqual(config["SeatLongTurnSeconds"], hotseat.WATCH_LONG_TURN)
+        self.assertGreater(hotseat.WATCH_LONG_TURN, hotseat.WATCH_BUDGET + 180)
+        heartbeat = (Path(install.__file__).parent / "mod" / "CivvisControlHeartbeat.lua").read_text()
+        self.assertIn("tonumber(cfg.SeatLongTurnSeconds) or 180", heartbeat)
+
+    def test_the_watch_hides_and_hurries_nothing(self) -> None:
+        """No cover, no wait bar, no quieted sound, no see-through, no faster
+        animations: each would hide or hurry the turns the watch is for. The
+        person's own hand-over is still pressed for them."""
+        plain = self.config()
+        self.assertEqual((plain["HotseatCover"], plain["HotseatCoverTimer"], plain["HotseatCoverSound"]),
+                         (True, True, "music"), "a person's game is covered by default")
+        asked = self.config(watch=1.5, see_through=True, fast_animations=3.0, fast_animations_rollover=True)
+        self.assertEqual((asked["HotseatCover"], asked["HotseatCoverTimer"], asked["HotseatCoverSound"],
+                          asked["HotseatSeeThrough"]), (False, False, "all", False))
+        self.assertNotIn("HotseatFastAnimations", asked)
+        self.assertNotIn("HotseatFastRollover", asked)
+        self.assertIs(asked["HotseatAutoStart"], True)
+        # ...as every context reads them: the agents, the HUD, the hand-over.
+        out = self.install(asked)
+        for name in ("CivvisControlAgentSeat1.lua", "CivvisControlHeartbeat.lua", "CivvisControlAutoClose.lua"):
+            head = self.head(out / name)
+            self.assertIn("HotseatSeeThrough = false,", head, name)
+            self.assertNotIn("HotseatFastAnimations", head, name)
+        # The cover's context is installed with its switch off; the
+        # see-through's gameplay script not at all.
+        self.assertIn("HotseatCover = false,", self.head(out / "CivvisHotseatCover.lua"))
+        self.assertFalse((out / "CivvisHotseatObserver.lua").exists())
+        self.assertIn("SeatLongTurnSeconds = 600,", self.head(out / "CivvisControlHeartbeat.lua"))
+
+    def test_every_context_that_reads_the_watch_is_given_it(self) -> None:
+        config = self.config(watch=1.5)
+        out = self.install(config)
+        # Every CIVVIS seat's agent paces its turn (`CivvisPace.on`)...
+        for seat in config["HotseatSeats"]:
+            head = self.head(out / f"CivvisControlAgentSeat{seat}.lua")
+            for line in ("HotseatWatch = true,", "HotseatWatchPace = 1.5,", "HotseatWatchBudget = 75.0,",
+                         "HotseatWatchMinPace = 0.35,", "Hotseat = true,", "CivvisDecides = true,"):
+                self.assertIn(line, head, seat)
+            self.assertNotIn("RequireHarness = true", head)
+        # ...and the overlay reads the run's whole table: who sits where, by name.
+        script = (out / "CivvisWatch.lua").read_text()
+        self.assertTrue(script.startswith(install.prelude(config)))
+        head = self.head(out / "CivvisWatch.lua")
+        for line in ("HotseatWatch = true,", "HotseatWatchRound = true,",
+                     f"HotseatSeats = {install.lua_value([1, 2, 3])},",
+                     f"HotseatHumanSeats = {install.lua_value([0])},", '["1"] = "CIVVIS jack 1"'):
+            self.assertIn(line, head)
+        self.assertIn("CivvisWatch.arm();", script)
+        tree = ET.parse(out / "CivvisControl.modinfo").getroot()
+        files = {f.text for f in tree.find("./Files")}
+        self.assertTrue({"CivvisWatch.lua", "CivvisWatch.xml"} <= files)
+        contexts = [f.text for f in tree.findall("./InGameActions/AddUserInterfaces[@id='CivvisWatchUI']/File")]
+        self.assertEqual(contexts, ["CivvisWatch.xml"])
+        for action in tree.find("./InGameActions"):
+            for named in action.findall("File"):
+                self.assertIn(named.text, files)
+
+    def test_the_watch_plays_an_unattended_table_too(self) -> None:
+        args = self.started_with("--duel", "--self-play", "--watch")
+        self.assertEqual((args.civvis_seats, args.watch), (2, 1.5))
+        args = self.started_with("--players", "6", "--civvis-seats", "2", "--watch", "4")
+        self.assertEqual((args.civvis_seats, args.watch), (2, 4.0))
+        config = self.config(players=6, civvis_seats=2, leader=None, watch=4.0)
+        self.assertEqual((config["HotseatSeats"], config["HotseatHumanSeats"]), ([0, 1], []))
+        self.assertIs(config["HotseatWatch"], True)
+        self.assertTrue(install.hotseat_watch_wanted(config))
+        out = self.install(config)
+        self.assertTrue((out / "CivvisWatch.lua").is_file())
+        self.assertIn(f"HotseatHumanSeats = {install.lua_value([])},", self.head(out / "CivvisWatch.lua"))
+        for seat in (0, 1):
+            self.assertIn("HotseatWatchPace = 4.0,", self.head(out / f"CivvisControlAgentSeat{seat}.lua"))
+
+    def test_the_pace_is_one_a_person_can_follow(self) -> None:
+        for text, want in (("0.5", 0.5), ("1.5", 1.5), ("6", 6.0)):
+            self.assertEqual(hotseat.watch_pace(text), want)
+        for text in ("0.49", "6.01", "0", "-1", "nan", "inf"):
+            with self.subTest(text), self.assertRaises(argparse.ArgumentTypeError):
+                hotseat.watch_pace(text)
+        with self.assertRaises(ValueError):
+            hotseat.watch_pace("fast")
+        with patch.object(hotseat, "run") as ran, \
+                patch.object(hotseat, "read_current", return_value=None), \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            for argv in (["--watch", "0.3"], ["--watch", "10"], ["--watch", "slow"]):
+                with self.subTest(argv=argv), self.assertRaises(SystemExit):
+                    hotseat.main(argv)
+            self.assertFalse(ran.called, "refused before anything starts")
+        self.assertIn("--watch takes 0.5-6 seconds an action", err.getvalue())
+
+    def test_no_watch_round_drops_the_side_by_side_panel(self) -> None:
+        args = self.started_with("--watch", "--no-watch-round")
+        self.assertTrue(args.no_watch_round)
+        config = self.config(watch=args.watch, no_watch_round=True)
+        self.assertIs(config["HotseatWatchRound"], False)
+        self.assertIs(config["HotseatWatch"], True, "the watch itself stays")
+        self.assertIn("HotseatWatchRound = false,", self.head(self.install(config) / "CivvisWatch.lua"))
+        self.assertNotIn("side by side", hotseat.watch_note(game_args(watch=1.5, no_watch_round=True), config))
+
+    def test_the_log_says_what_the_watch_does_and_when_it_is_off(self) -> None:
+        self.assertIsNone(hotseat.watch_note(game_args(), self.config()))
+        said = hotseat.watch_note(game_args(watch=2.0), self.config(watch=2.0))
+        self.assertIn("one action at a time, about 2 s each", said)
+        self.assertIn("near 75 s", said)
+        self.assertIn("policy changes show what was swapped", said)
+        self.assertIn("each round ends with every seat's turn side by side", said)
+        self.assertNotIn("set aside", said)
+        both = game_args(watch=1.5, fast_animations=3.0, see_through=True)
+        self.assertIn("(--fast-animations, --see-through set aside: they hurry or hide those turns)",
+                      hotseat.watch_note(both, self.config(watch=1.5, fast_animations=3.0, see_through=True)))
+        lobby = hotseat.manual_lobby_config(game_args(watch=1.5), Path("/tmp/r"), Path("/tmp/r/o.sqlite"))
+        self.assertEqual(hotseat.watch_note(game_args(watch=1.5), lobby),
+                         "--watch needs a table this harness sets up (not --manual-lobby, whose "
+                         "install a person keeps): off for this game")
+
+    def test_a_manual_lobby_asked_for_the_watch_is_the_manual_lobby(self) -> None:
+        """The person-facing install never carries the watch, and the log says
+        it is off for this game: so nothing else may change either (the
+        person's cover, its sound and wait bar, the seat watch's 180 s)."""
+        paths = (Path("/tmp/r"), Path("/tmp/r/o.sqlite"))
+        lobby = hotseat.manual_lobby_config(game_args(watch=1.5), *paths)
+        self.assertFalse(install.hotseat_watch_wanted(lobby))
+        plain = hotseat.manual_lobby_config(game_args(), *paths)
+        self.assertEqual({key: (plain.get(key), lobby.get(key)) for key in set(plain) | set(lobby)
+                          if plain.get(key) != lobby.get(key)}, {})
+
+    def test_an_attach_watches_the_game_it_was_installed_for(self) -> None:
+        def attached(installed: dict) -> argparse.Namespace:
+            with tempfile.TemporaryDirectory() as tmp, \
+                    patch.object(hotseat, "RUN_ROOT", Path(tmp)), \
+                    patch.object(hotseat.modinstall, "installed_config", return_value=installed), \
+                    patch.object(hotseat.env, "game_pids", return_value=[4242]), \
+                    patch.object(hotseat.gamelock, "acquire", return_value=False), \
+                    patch.object(hotseat.gamelock, "foreign_run", return_value="another run"), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                args = game_args(attach=True, tag=None, name=None, watch=None, no_watch_round=False)
+                self.assertEqual(hotseat.run(args), 6)
+            return args
+
+        watched = attached(self.config(watch=2.5, no_watch_round=True))
+        self.assertEqual((watched.watch, watched.no_watch_round), (2.5, True))
+        self.assertEqual(hotseat.hotseat_config(watched, Path("/tmp/r"), Path("/tmp/r/o.sqlite"))["HotseatWatchPace"],
+                         2.5)
+        plain = attached(self.config())
+        self.assertEqual((plain.watch, plain.no_watch_round), (None, False))
+        # An install from before the pace was written down watches at the default.
+        old = self.config(watch=2.5)
+        del old["HotseatWatchPace"]
+        self.assertEqual(attached(old).watch, hotseat.WATCH_PACE)
+
+
 class DuelUnderYourNameTest(unittest.TestCase):
     """`--duel --name dev`: one against one with the strongest agent, the
     person's seat under their name, and the ending kept for their Elo."""

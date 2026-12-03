@@ -3258,6 +3258,24 @@ local function orderIdle(unit)
 	});
 end
 
+-- An active espionage mission is already the Spy's order. Its movement can
+-- still be full: native T9 20261203T130237Z exported two moves on its Spy
+-- during Gain Sources and Foment Unrest and refused every idle operation.
+-- Re-read the host instead of remembering a prior turn's mission. On the
+-- completion turn, a missing API, or a disagreeing activity, do not skip.
+CivvisBusySpy = function(unit, turn)
+	if type(turn) ~= "number" or turn < 0 then return false; end
+	local ok, busy = pcall(function()
+		local activity = ActivityTypes.ACTIVITY_OPERATION;
+		if activity == nil or UnitManager.GetActivityType(unit) ~= activity then return false; end
+		local operation = unit:GetSpyOperation();
+		if type(operation) ~= "number" or operation < 0 then return false; end
+		local ends = unit:GetSpyOperationEndTurn();
+		return type(ends) == "number" and ends > turn;
+	end);
+	return ok and busy == true;
+end;
+
 -- --------------------------------------------------------------------- war
 --
 -- A duel on the lowest difficulty ends fastest by conquest: two players, one
@@ -3831,10 +3849,23 @@ end
 -- straight back -- which is the "nineteen units, three orders given" failure
 -- already recorded above.
 local function parkReadyUnits(player, mayDeferSubmittedHead)
+	-- The publish callback can enter while the seat is active, then see
+	-- LocalPlayerTurnEnd during a hold or a forced request. Firaxis still
+	-- reports the same game turn while the rival plays: T9 Montezuma t107
+	-- ran five more full parking sweeps after that host end event.
+	local turn = cfg.CivvisDecides and try(function() return Game.GetCurrentGameTurn(); end, -1) or -1;
+	local function phaseClosed()
+		return turn >= 0 and CivvisQueue ~= nil and CivvisQueue.parkingClosedTurn == turn;
+	end
+	if cfg.CivvisDecides
+		and (phaseClosed() or try(function() return player:IsTurnActive(); end, nil) == false) then
+		return 0, false;
+	end
 	local parked = 0;
 	local tries = {};
 	local submitted = cfg.CivvisDecides and mayDeferSubmittedHead and {} or nil;
 	local function submitParking(unit, id)
+		if phaseClosed() then return; end
 		if orderIdle(unit) == nil then return; end
 		parked = parked + 1;
 		if submitted ~= nil and type(id) == "number" and id >= 0 then
@@ -3842,6 +3873,7 @@ local function parkReadyUnits(player, mayDeferSubmittedHead)
 		end
 	end
 	for _ = 1, (cfg.MaxUnitOrders or 40) do
+		if phaseClosed() then return parked, false; end
 		local unit = try(function() return player:GetUnits():GetFirstReadyUnit(); end);
 		if unit == nil then break; end
 		local id = try(function() return unit:GetID(); end, -1);
@@ -3865,9 +3897,13 @@ local function parkReadyUnits(player, mayDeferSubmittedHead)
 	local traderType = cfg.CivvisDecides and try(function()
 		return GameInfo.Units["UNIT_TRADER"].Index;
 	end, nil) or nil;
+	local spyType = cfg.CivvisDecides and try(function()
+		return GameInfo.Units["UNIT_SPY"].Index;
+	end, nil) or nil;
 	local activeTraders = nil;
 	local deferred = {};
 	eachUnit(player, function(unit)
+		if phaseClosed() then return; end
 		local id = cfg.CivvisDecides and try(function() return unit:GetID(); end, -1) or -1;
 		if traderType ~= nil and try(function() return unit:GetUnitType(); end, -1) == traderType then
 			if type(id) == "number" and id >= 0 and tries[id] == nil then
@@ -3888,6 +3924,8 @@ local function parkReadyUnits(player, mayDeferSubmittedHead)
 		-- A unit returned by the ready queue wins over any conflicting unit
 		-- flag. Missing, non-Boolean or failed reads give no permission to skip.
 		if type(id) == "number" and id >= 0 and tries[id] == nil then
+			if spyType ~= nil and try(function() return unit:GetUnitType(); end, -1) == spyType
+					and CivvisBusySpy(unit, turn) then return; end
 			-- Optional query: a missing method should not generate one engine
 			-- error event for every roster entry on an older build.
 			local ok, ready = pcall(function() return unit:IsReadyToMove(); end);
@@ -3898,6 +3936,7 @@ local function parkReadyUnits(player, mayDeferSubmittedHead)
 		end
 		submitParking(unit, id);
 	end);
+	if phaseClosed() then return parked, false; end
 	local deferToEndTurn = false;
 	if #deferred > 0 then
 		local ok, head = pcall(function() return player:GetUnits():GetFirstReadyUnit(); end);
@@ -3910,6 +3949,7 @@ local function parkReadyUnits(player, mayDeferSubmittedHead)
 		local fallback = not ok or (head ~= nil and not deferToEndTurn);
 		if fallback then
 			for _, unit in ipairs(deferred) do
+				if phaseClosed() then return parked, false; end
 				if orderIdle(unit) ~= nil then parked = parked + 1; end
 			end
 		end
@@ -16143,9 +16183,9 @@ end;
 -- queued approach. Base/Assets/UI/Panels/UnitPanel.lua:3924 uses
 -- CombatManager.SimulateAttackInto for this preview; :1774 reads the unit's
 -- GetMaxDamage. An unavailable result adds no new veto.
-CivvisLedger.refuseLethalPreview = function(unit, subject, verb, x, y, turn, row)
-	if row._civvis_survival_guard ~= true then return nil; end
-	local preview = CivvisLedger.preview(unit, verb, x, y);
+CivvisLedger.refuseLethalPreview = function(unit, subject, verb, x, y, turn, row, preview, previewRead)
+	if row._civvis_survival_guard ~= true and previewRead ~= true then return nil; end
+	if previewRead ~= true then preview = CivvisLedger.preview(unit, verb, x, y); end
 	local damage = preview and tonumber(preview.damage_to_attacker);
 	local wounds = tonumber(try(function() return unit:GetDamage(); end, nil));
 	local maximum = tonumber(try(function() return unit:GetMaxDamage(); end, nil));
@@ -16226,12 +16266,13 @@ end;
 
 -- Called from `applyOrder` before a strike is requested: emit the preview and
 -- remember it, so the combat this strike produces can carry it.
-CivvisLedger.strike = function(unit, subject, verb, x, y, turn, moveModifiers)
+CivvisLedger.strike = function(unit, subject, verb, x, y, turn, moveModifiers, preview, previewRead)
 	if CivvisFrames ~= nil then CivvisFrames.noteStrike(); end
-	-- `StrikePreview = false` keeps the host's combat simulation out of the
-	-- turn entirely; the strike is still recorded, without a prediction.
-	local preview = nil;
-	if cfg.StrikePreview ~= false then preview = CivvisLedger.preview(unit, verb, x, y); end
+	-- Reuse a preflight read, even when the result was unavailable. Otherwise
+	-- the requested sortie would simulate the same engagement twice.
+	if cfg.StrikePreview ~= false and previewRead ~= true then
+		preview = CivvisLedger.preview(unit, verb, x, y);
+	end
 	local kind = try(function() return GameInfo.Units[unit:GetUnitType()].UnitType; end, "?");
 	local hp = 100 - (tonumber(try(function() return unit:GetDamage(); end, 0)) or 0);
 	CivvisLedger.pending[tostring(subject)] = {
@@ -20389,7 +20430,28 @@ local function applyOrder(player, pid, row, turn)
 			-- frame for the whole grace.
 			local strikeTicket = nil;
 			if verb == "AIR_ATTACK" then
-				CivvisLedger.strike(unit, subject, verb, x, y, turn);
+				-- Native T9 Suleiman t199: the host already predicted 141
+				-- damage to our 100 HP Jet Bomber and 22 to the cruiser.
+				-- Acting on that known lethal preview keeps the aircraft,
+				-- without changing ordinary legality or unrecoverable reads.
+				local preview, previewRead = nil, false;
+				if cfg ~= nil and cfg.StrikePreview ~= false and cfg.CivvisDecides == true and cfg.Hotseat ~= true
+						and cfg.Difficulty == "DIFFICULTY_DEITY" and cfg.MapScript == "Pangaea.lua"
+						and cfg.MapSize == "MAPSIZE_DUEL" and cfg.GameSpeed == "GAMESPEED_ONLINE"
+						and type(cfg.RunTag) == "string" and cfg.RunTag:match("^civvis%-t9%-") then
+					local aircraft = unitTypeName(unit);
+					if aircraft == "UNIT_BOMBER" or aircraft == "UNIT_JET_BOMBER" then
+						preview = CivvisLedger.preview(unit, verb, x, y);
+						previewRead = true;
+						local lethal = CivvisLedger.refuseLethalPreview(unit, subject, verb, x, y, turn, row, preview, true);
+						if lethal ~= nil then return false, lethal; end
+					end
+				end
+				if previewRead then
+					CivvisLedger.strike(unit, subject, verb, x, y, turn, nil, preview, true);
+				else
+					CivvisLedger.strike(unit, subject, verb, x, y, turn);
+				end
 				if try(function() return Map.GetPlot(x, y):IsCity(); end, false) then
 					strikeTicket = CivvisFrames.startStrike(pid, subject, turn, x, y);
 				end
@@ -24686,6 +24748,67 @@ CivvisQueue.noteRefused = function(pid, row, turn, why)
 	end);
 end;
 
+-- Native T9 Suleiman t156-158: a machine gun with movement, no fortification
+-- and ACTIVITY_SENTRY repeatedly had an explicit FORTIFY refused. A sentry
+-- is not necessarily fortified. Honor the new order by waking only a land
+-- soldier with zero defensive turns, and only after the native Fortify gate
+-- says no. WAKE is the stock in-place command (UnitCommands.xml:35); FORTIFY
+-- is a separate in-place operation (UnitOperations.xml:78).
+CivvisQueue.beginSentryFortify = function(unit, subject, turn)
+	if cfg.CivvisDecides ~= true or cfg.Hotseat == true or unit == nil then return nil; end
+	local hash = OP["UNITOPERATION_FORTIFY"];
+	if hash == nil then return nil; end
+	if CivvisQueue.sentry_wake_turn ~= turn then
+		CivvisQueue.sentry_wake_turn, CivvisQueue.sentry_wakes = turn, {};
+	end
+	if CivvisQueue.sentry_wakes[subject] then return nil; end
+	local wake = try(function()
+		if ActivityTypes.ACTIVITY_SENTRY == nil or ActivityTypes.ACTIVITY_AWAKE == nil
+				or UnitManager.GetActivityType(unit) ~= ActivityTypes.ACTIVITY_SENTRY
+				or unit:GetFortifyTurns() ~= 0 or unit:IsEmbarked() ~= false then return nil; end
+		local row = GameInfo.Units[unitTypeName(unit)];
+		if row == nil or row.Domain ~= "DOMAIN_LAND"
+				or ((row.Combat or 0) <= 0 and (row.RangedCombat or 0) <= 0) then return nil; end
+		local x, y, moves, full = unit:GetX(), unit:GetY(), unit:GetMovesRemaining(), unit:GetMaxMoves();
+		if type(x) ~= "number" or type(y) ~= "number" or x < 0 or y < 0
+				or type(moves) ~= "number" or type(full) ~= "number"
+				or full <= 0 or moves < full then return nil; end
+		return { x = x, y = y, moves = moves };
+	end, nil);
+	if wake == nil or canOperate(unit, hash, {})
+			or not commandUnit(unit, CMD["UNITCOMMAND_WAKE"]) then return nil; end
+	CivvisQueue.sentry_wakes[subject] = true;
+	emit("fortify_wake_requested", { turn = turn, unit = subject, x = wake.x, y = wake.y });
+	return wake;
+end;
+
+-- RequestCommand is asynchronous. The same unit and plot must read awake,
+-- with the same movement and a legal FORTIFY, before the original order can
+-- proceed. Four passes cover ordinary callback lag without stalling a turn.
+CivvisQueue.waitSentryFortify = function(pid, unit, subject, row, entry, turn, ux, uy, moves)
+	local wake = entry.sentry_wake;
+	if wake == nil then return false; end
+	local activity = try(function() return UnitManager.GetActivityType(unit); end, nil);
+	local why;
+	if ux ~= wake.x or uy ~= wake.y or moves == nil or moves ~= wake.moves then
+		why = "fortify_wake_unit_changed";
+	elseif activity == ActivityTypes.ACTIVITY_AWAKE
+			and canOperate(unit, OP["UNITOPERATION_FORTIFY"], {}) then
+		entry.sentry_wake = nil;
+		emit("fortify_wake_released", { turn = turn, unit = subject, waited = entry.wait });
+		return false;
+	elseif activity ~= ActivityTypes.ACTIVITY_SENTRY and activity ~= ActivityTypes.ACTIVITY_AWAKE then
+		why = "fortify_wake_activity_changed";
+	elseif entry.wait >= 4 then
+		why = "fortify_wake_not_ready";
+	end
+	if why ~= nil then
+		CivvisQueue.noteRefused(pid, row, turn, why);
+		CivvisQueue.refuseRest(subject, entry, why);
+	end
+	return true;
+end;
+
 CivvisQueue.drain = function(player, pid, turn)
 	local q = CivvisQueue;
 	if q.count + q.watching <= 0 then return 0; end
@@ -24865,7 +24988,7 @@ CivvisQueue.drain = function(player, pid, turn)
 				-- order to protect and the next board can re-plan from the landed unit.
 				-- A real queued follow-up must wait for the host operation to deactivate,
 				-- even when the unit has arrived, spent its movement, or raised an event.
-				local active_operation = #entry.rows > 0 and try(function()
+				local active_operation = entry.sentry_wake == nil and #entry.rows > 0 and try(function()
 					return ActivityTypes ~= nil
 						and ActivityTypes.ACTIVITY_OPERATION ~= nil
 						and UnitManager.GetActivityType(unit) == ActivityTypes.ACTIVITY_OPERATION;
@@ -25164,6 +25287,9 @@ CivvisQueue.drain = function(player, pid, turn)
 							CivvisQueue.refuseRest(subject, entry, "queue_no_moves");
 						elseif CivvisQueue.holdReserveStrike(player, pid, turn, subject, entry, row, grace) then
 							-- A native result will decide before the next board is read.
+						elseif entry.sentry_wake ~= nil
+								and CivvisQueue.waitSentryFortify(pid, unit, subject, row, entry, turn, ux, uy, moves) then
+							-- The first FORTIFY waits for the in-place Wake to take.
 						elseif verb == "TOURISM_BOMB" and CivvisTrade.concertWaits(turn) then
 							-- See `CivvisTrade.concertWaits`: kept, asked again next
 							-- tick, and the turn is held for it meanwhile.
@@ -25171,6 +25297,8 @@ CivvisQueue.drain = function(player, pid, turn)
 								emit("concert_deferred", { turn = turn, unit = subject, from = "queue" });
 							end
 							entry.concert_waits = (entry.concert_waits or 0) + 1;
+						elseif CivvisPace.holds(pid, subject, row, ux, uy) then
+							-- `--watch`: a later tick (the camera first, one action at a time).
 						else
 							-- See `CivvisQueue.firstOrder`: a first order goes out as
 							-- `applyOrders` sends one, behind a cancel of its unit's
@@ -25249,6 +25377,30 @@ CivvisQueue.drain = function(player, pid, turn)
 									and tostring(entry.rows[entry.next].verb or "") == "FORTIFY"
 									and 1 or 0;
 							end
+							-- `--watch` (`CivvisPace.routes`): a refused first order
+							-- refuses the rest, as `applyOrders` does when it issues it.
+							-- Named and watched as `applyOrders` names and watches it.
+							if entry.paced_first == true then
+								entry.paced_first = nil;
+								if not ok then
+									CivvisQueue.noteRefused(pid, row, turn, why);
+									if q.pending[subject] == entry then
+										CivvisQueue.refuseRest(subject, entry, "queue_prior_refused");
+									end
+								elseif q.pending[subject] == entry and entry.expect ~= nil then
+									entry.origin = { x = ux, y = uy };
+									entry.opening_verb = verb;
+								elseif q.pending[subject] == nil and verb ~= "MOVE_TO" then
+									landing = CivvisQueue.expectFor(row);
+									if landing ~= nil and (ux ~= landing.x or uy ~= landing.y) then
+										q.pending[subject] = {
+											rows = {}, next = 1, expect = landing, origin = { x = ux, y = uy },
+											ready = false, wait = 0, settle_passes = 0, opening_verb = verb,
+										};
+										q.watching = q.watching + 1;
+									end
+								end
+							end
 						end
 					end
 				end
@@ -25264,6 +25416,182 @@ CivvisQueue.drain = function(player, pid, turn)
 end;
 
 -- Past the cap the queue is abandoned by name and the turn may end.
+-- ★★ HOTSEAT `--watch` (`HotseatWatch`, off unless asked): A SEAT'S TURN AT
+-- A PACE A PERSON CAN FOLLOW, ONE ACTION AT A TIME, THE CAMERA ON EACH.
+--
+-- Every other install issues a frame's orders in one callback, so a seat's
+-- units all start at once and its whole turn is over in under a second
+-- (600 seat turns on this Mac: 0.5-36 s, most of it waiting for answers).
+-- That is right for play and useless to watch. Under the key:
+--   * every unit's FIRST order goes through this queue too (`routes`), not
+--     straight out of `applyOrders`, so the drain below issues all of them;
+--   * the drain issues at most one order at a time (`holds`): the watch
+--     context (CivvisWatch.lua) is told which unit acts and where
+--     (`LuaEvents.CivvisWatchUnit`), moves the camera there and names the
+--     action, and only `lead` seconds later is the order sent; the next one
+--     waits for the unit's own move to finish (`UnitMoveComplete`, at most
+--     `HotseatWatchWalkSeconds`) and for the pace (`HotseatWatchPace`
+--     seconds an action, shortened so a seat's turn stays near
+--     `HotseatWatchBudget` seconds however many units it has);
+--   * what a frame did that is not a unit's (research, civic, policies,
+--     government, production, a founded city, a bought unit) is read off
+--     the board by the watch context before and after the frame
+--     (`LuaEvents.CivvisWatchBatch`) and shown first, while the queue waits
+--     (`ExposedMembers.CivvisWatchBusy`), as a person plays a turn: the
+--     choices, then the units.
+-- WHAT IT DOES NOT CHANGE: the orders, their order per unit, and every check
+-- the queue makes. A unit's first order refused refuses the rest of its
+-- orders by name (`queue_prior_refused`), as it does when issued at once.
+-- Ticks spent waiting on the pace are not counted against
+-- `OrderQueueMaxTicks`, which bounds stalls, not pacing; the watch's own
+-- holds are bounded (the context's busy flag for `HotseatWatchBusyMax`, each
+-- wait by its clock).
+CivvisPace = { on = cfg.HotseatWatch == true and cfg.Hotseat == true and cfg.CivvisDecides ~= false
+		and cfg.RequireHarness ~= true,
+	aimed = nil, nextAt = nil, last = nil, lastAt = nil, settled = {}, held = false,
+	planned = 0, turn = -1, busySince = nil, issued = 0 };
+CivvisPace.reset = function(turn)
+	local p = CivvisPace;
+	if p.on and p.turn == turn then return; end
+	p.aimed, p.nextAt, p.last, p.lastAt, p.settled = nil, nil, nil, nil, {};
+	p.held, p.planned, p.turn, p.busySince, p.issued = false, 0, turn, nil, 0;
+end;
+-- The pace of one action this turn: `HotseatWatchPace`, or less when the
+-- turn's planned unit orders would take longer than `HotseatWatchBudget`,
+-- never under `HotseatWatchMinPace`.
+CivvisPace.step = function()
+	local p = CivvisPace;
+	local pace = tonumber(cfg.HotseatWatchPace) or 1.5;
+	local budget = tonumber(cfg.HotseatWatchBudget) or 75;
+	local floor = tonumber(cfg.HotseatWatchMinPace) or 0.35;
+	return math.max(floor, math.min(pace, budget / math.max(1, p.planned)));
+end;
+CivvisPace.lead = function()
+	return math.min(tonumber(cfg.HotseatWatchLead) or 0.6, CivvisPace.step() * 0.6);
+end;
+-- The watch context is still showing what the frame decided. A context that
+-- never clears its flag holds nothing past `HotseatWatchBusyMax` seconds.
+CivvisPace.busy = function(now)
+	local p = CivvisPace;
+	local busy, seen = false, nil;
+	pcall(function()
+		busy = ExposedMembers.CivvisWatchBusy == true;
+		seen = ExposedMembers.CivvisWatchSeen;
+	end);
+	-- A context whose frame clock stopped (hidden, or gone) says nothing.
+	local raw = CivvisClock.raw();
+	if busy and type(seen) == "number" and type(raw) == "number" and raw - seen > 2 then busy = false; end
+	if not busy then p.busySince = nil; return false; end
+	if p.busySince == nil or now < p.busySince then p.busySince = now; end
+	return now - p.busySince < (tonumber(cfg.HotseatWatchBusyMax) or 20);
+end;
+-- Whether this unit row is the queue's to issue under the watch: every unit
+-- order but the host-only escort shadow and the rows a bridge hold already
+-- refuses (`runOrder` names those at once, as before).
+CivvisPace.routes = function(row)
+	if not CivvisPace.on or row._civvis_escort_shadow == true then return false; end
+	for key, value in pairs(row) do
+		if value == true and type(key) == "string" and string.sub(key, 1, 8) == "_civvis_"
+				and string.sub(key, -5) == "_hold" then
+			return false;
+		end
+	end
+	return true;
+end;
+-- A frame's orders before and after they are applied: the watch context reads
+-- the board at both and shows what changed.
+CivvisPace.batch = function(pid, turn, phase, rows)
+	local p = CivvisPace;
+	if not p.on then return; end
+	if phase == "before" then
+		p.reset(turn);
+		for _, row in ipairs(rows or {}) do
+			if tostring(row.kind or "") == "unit" then p.planned = p.planned + 1; end
+		end
+	end
+	pcall(function() LuaEvents.CivvisWatchBatch(pid, phase, turn); end);
+end;
+-- The host's own word that a unit's move is over (UnitMoveComplete /
+-- UnitOperationDeactivated): the next action need not wait out the walk.
+CivvisPace.settle = function(player, unitId)
+	if not CivvisPace.on then return; end
+	local pid = tonumber(try(function() return Game.GetLocalPlayer(); end, -1));
+	if tonumber(player) ~= pid then return; end
+	CivvisPace.settled[tonumber(unitId) or -1] = true;
+end;
+-- Asked by the drain right before it would issue `row` for `subject`: true
+-- holds it to a later tick (the camera is on its way, the last action still
+-- plays, or the context is still talking), false lets it go now.
+CivvisPace.holds = function(pid, subject, row, ux, uy)
+	local p = CivvisPace;
+	if not p.on then return false; end
+	local now = CivvisClock.now();
+	if type(now) ~= "number" or now ~= now then return false; end
+	if p.busy(now) or (p.nextAt ~= nil and now < p.nextAt) then
+		p.held = true;
+		return true;
+	end
+	if p.last ~= nil and p.last ~= subject and not p.settled[p.last]
+			and now < (p.lastAt or now) + (tonumber(cfg.HotseatWatchWalkSeconds) or 3) then
+		p.held = true;
+		return true;
+	end
+	local verb = tostring(row.verb or "");
+	local quiet = p.QUIET[verb] == true;
+	if p.aimed ~= subject then
+		p.aimed = subject;
+		p.nextAt = now + (quiet and math.min(0.2, p.lead()) or p.lead());
+		pcall(function()
+			LuaEvents.CivvisWatchUnit(pid, subject, verb, ux, uy,
+				tonumber(row.x) or -1, tonumber(row.y) or -1, tostring(row.kind or "unit"),
+				p.issued + 1, p.planned);
+		end);
+		p.held = true;
+		return true;
+	end
+	-- Only a walk (or a melee blow, which may advance) is waited for by the
+	-- host's own word; a strike or a stand-still action gets its dwell alone.
+	p.aimed, p.lastAt = nil, now;
+	p.last = p.WALKS[verb] == true and subject or nil;
+	p.settled[subject] = nil;
+	local floor = tonumber(cfg.HotseatWatchMinPace) or 0.35;
+	if quiet then
+		p.nextAt = now + floor * 0.5;
+	elseif verb == "RANGE_ATTACK" or verb == "AIR_ATTACK" or verb == "WMD_STRIKE" then
+		p.nextAt = now + math.max(p.step() - p.lead(), math.min(1.2, p.step()));
+	else
+		p.nextAt = now + math.max(0, p.step() - p.lead());
+	end
+	p.issued = p.issued + 1;
+	pcall(function()
+		LuaEvents.CivvisWatchGo(pid, subject, verb, tonumber(row.x) or -1, tonumber(row.y) or -1);
+	end);
+	return false;
+end;
+-- Orders that move a unit and end with the host's UnitMoveComplete or
+-- UnitOperationDeactivated, and orders a person would barely look at: shown
+-- in passing, a short lead and half the floor's dwell.
+CivvisPace.WALKS = { MOVE_TO = true, SWAP = true, REBASE = true, PATROL = true, ATTACK = true,
+	CAPTURE = true };
+CivvisPace.QUIET = { FORTIFY = true, SKIP_TURN = true, SKIP = true, SLEEP = true, ALERT = true,
+	HEAL = true, WAKE = true };
+-- `settleTurn`: whether this tick is the watch's (not counted against the
+-- stall cap). Read once per tick.
+CivvisPace.spare = function()
+	local held = CivvisPace.held;
+	CivvisPace.held = false;
+	return CivvisPace.on and held;
+end;
+-- `settleTurn`: the turn does not end while the context is still showing
+-- the frame or the last action's dwell runs.
+CivvisPace.lingers = function()
+	local p = CivvisPace;
+	if not p.on then return false; end
+	local now = CivvisClock.now();
+	if type(now) ~= "number" or now ~= now then return false; end
+	return p.busy(now) or (p.nextAt ~= nil and now < p.nextAt);
+end;
+
 CivvisQueue.giveUp = function(turn)
 	local q = CivvisQueue;
 	for subject, entry in pairs(q.pending) do
@@ -26704,6 +27032,21 @@ CivvisBoard.holdVisibleBuilderCaptureLegs = function(pid, turn, rows)
 		return threat.raid;
 	end
 
+	-- These positions do not change during this pre-actuation pass. Reuse
+	-- them for the threat check, escape check, and stationary escort check.
+	local ownCityTiles = nil;
+	local function onOwnCity(x, y)
+		if ownCityTiles == nil then
+			ownCityTiles = {};
+			eachCity(player, function(city)
+				local cx = tonumber(try(function() return city:GetX(); end, nil));
+				local cy = tonumber(try(function() return city:GetY(); end, nil));
+				if cx ~= nil and cy ~= nil then ownCityTiles[cx .. "," .. cy] = true; end
+			end);
+		end
+		return ownCityTiles[x .. "," .. y] == true;
+	end
+
 	local function probeThreatReach(threat, x, y)
 		if threat.scout then
 			local distance = tonumber(try(function()
@@ -26728,18 +27071,30 @@ CivvisBoard.holdVisibleBuilderCaptureLegs = function(pid, turn, rows)
 		end, nil);
 		-- A non-raiding naval distance envelope cannot capture a Builder on
 		-- ordinary land. Native 20261102T202907Z t96 held its Iron
-		-- approach for a Caravel under the distance fallback. Keep positive paths,
-		-- water, city/district transitions and unavailable terrain conservative.
+		-- approach for a Caravel under the distance fallback. T9 Shaka t26,
+		-- t36 and t39 held the Builder outside its own city for a Quadrireme
+		-- that can bombard, not occupy, that city. Other ships at the city are
+		-- still checked separately. Keep any positive path, water and non-city
+		-- district transitions conservative.
 		if definition ~= nil and definition.Domain == "DOMAIN_SEA"
 				and canCoastalRaid(threat) == false then
 			local plot = try(function() return Map.GetPlot(x, y); end, nil);
 			local water = try(function() return plot:IsWater(); end, nil);
 			local city = try(function() return plot:IsCity(); end, nil);
 			local district = tonumber(try(function() return plot:GetDistrictType(); end, nil));
+			local reason = nil;
 			if water == false and city == false and district ~= nil and district < 0 then
+				reason = "known_no_raiding_ability";
+			elseif water == false and city == true and district ~= nil and district >= 0
+					and definition.PromotionClass == "PROMOTION_CLASS_NAVAL_RANGED"
+					and (tonumber(definition.RangedCombat) or 0) > 0
+					and (tonumber(definition.Range) or 0) > 0 and onOwnCity(x, y) then
+				reason = "ranged_non_raider_cannot_enter_own_city";
+			end
+			if reason ~= nil then
 				emit("builder_naval_land_clear", {
 					turn = turn, hostile = threat.id, hostile_type = threat.name,
-					at = { x, y }, reason = "known_no_raiding_ability",
+					at = { x, y }, reason = reason,
 				});
 				return false, "naval_land";
 			end
@@ -26769,17 +27124,6 @@ CivvisBoard.holdVisibleBuilderCaptureLegs = function(pid, turn, rows)
 		local reaches, reason = probeThreatReach(threat, x, y);
 		threat.reachByPlot[key] = { reaches, reason };
 		return reaches, reason;
-	end
-
-	local function onOwnCity(x, y)
-		local found = false;
-		eachCity(player, function(city)
-			if found then return; end
-			local cx = tonumber(try(function() return city:GetX(); end, nil));
-			local cy = tonumber(try(function() return city:GetY(); end, nil));
-			if cx == x and cy == y then found = true; end
-		end);
-		return found;
 	end
 
 	-- `reachesThisTurn` is the strongest proof, but Civ VI can return no path
@@ -27523,6 +27867,8 @@ CivvisFrames.awaitProduction = function(player, pid, turn)
 end;
 
 local function applyOrders(player, pid, turn, rows)
+	-- `--watch`: the watch context reads the board before the frame lands.
+	CivvisPace.batch(pid, turn, "before", rows);
 	-- Consume only the recognized batch directive. Attach the policy to the
 	-- rows themselves so delayed strikes retain it without global frame state.
 	local survival = false;
@@ -27876,10 +28222,13 @@ local function applyOrders(player, pid, turn, rows)
 		if not ordered[index] and not CivvisTrade.SESSION_ORDER_KINDS[tostring(row.kind or "")] then
 			local subject = tonumber(row.subject);
 			local isUnit = tostring(row.kind or "") == "unit" and subject ~= nil;
-			local departureWait;
+			local departureWait, sentryWake;
 			if queueOn and isUnit and firstRun[subject] == nil then
 				departureWait = CivvisQueue.rangedDepartureWait(player, pid, row, rows, index)
 					or CivvisQueue.moveDepartureWait(player, pid, row, rows, index);
+				if departureWait == nil and row.verb == "FORTIFY" then
+					sentryWake = CivvisQueue.beginSentryFortify(liveUnit(pid, subject), subject, turn);
+				end
 			end
 			if queueOn and isUnit and firstRun[subject] then
 				ordered[index] = true;
@@ -27888,6 +28237,13 @@ local function applyOrders(player, pid, turn, rows)
 				else
 					CivvisQueue.push(subject, row, firstRun[subject].expect);
 				end
+			elseif sentryWake ~= nil then
+				ordered[index] = true;
+				CivvisQueue.push(subject, row, nil);
+				CivvisQueue.pending[subject].sentry_wake = sentryWake;
+				-- Like a paced first order, a final refusal invalidates its tail.
+				CivvisQueue.pending[subject].paced_first = true;
+				firstRun[subject] = { expect = nil };
 			elseif departureWait ~= nil or (queueOn and isUnit and row._civvis_strike_reserve == true) then
 				ordered[index] = true;
 				CivvisQueue.push(subject, row, nil);
@@ -27926,6 +28282,17 @@ local function applyOrders(player, pid, turn, rows)
 				firstRun[subject] = { expect = nil };
 				emit("concert_deferred", { turn = turn, unit = subject,
 					frame = awaiting.frame or 0, from = "frame" });
+			elseif queueOn and isUnit and CivvisPace.routes(row) then
+				-- `--watch`: the queue issues it, one action at a time (`CivvisPace`).
+				ordered[index] = true;
+				CivvisQueue.push(subject, row, nil);
+				CivvisQueue.firstOrder(subject);
+				CivvisQueue.pending[subject].paced_first = true;
+				firstRun[subject] = { expect = nil };
+				if foundRetry[subject] ~= nil and tostring(row.verb or "") == "MOVE_TO" then
+					CivvisQueue.push(subject, foundRetry[subject], nil);
+					foundRetry[subject] = nil;
+				end
 			else
 				local ok, why = runOrder(index, row);
 				if isUnit then
@@ -27988,7 +28355,7 @@ local function applyOrders(player, pid, turn, rows)
 	-- the board saw the threat.  Explicit movement comes only from CIVVIS rows.
 	-- Everything else gets a position-preserving order so it cannot block the
 	-- turn, and is reconsidered from a fresh board next turn.
-	local unmentionedHeld, unmentionedHeldApplied = 0, 0;
+	local unmentionedHeld, unmentionedHeldApplied, busySpies = 0, 0, 0;
 	local civiliansSkipped = 0;
 	-- NEVER on a combat frame: every unit not named by the frame's answer was
 	-- already dispositioned by the opening board and is exactly where CIVVIS
@@ -28005,6 +28372,10 @@ local function applyOrders(player, pid, turn, rows)
 			if id == -1 or mentioned[id] or gpHandled[id] then return; end
 			if CivvisBoard.escortHolds[id] then return; end
 			local name = unitTypeName(unit);
+			if name == "UNIT_SPY" and CivvisBusySpy(unit, turn) then
+				busySpies = busySpies + 1;
+				return;
+			end
 			-- Civilians receive SKIP_TURN and nothing else. Fortify would be
 			-- wrong for a civilian and Alert wrong for a Trader. Skipping changes
 			-- no gameplay — the unit stays exactly where CIVVIS left it and is
@@ -28030,6 +28401,8 @@ local function applyOrders(player, pid, turn, rows)
 		end);
 	end
 
+	-- `--watch`: ...and after: what changed is shown before the units move.
+	CivvisPace.batch(pid, turn, "after");
 	emit("orders", {
 		turn = turn, frame = awaiting.frame or 0, source = "civvis", ui = CivvisClock.stamp(),
 		seen = #rows - deferred - verdicts - shadowRows,
@@ -28047,6 +28420,7 @@ local function applyOrders(player, pid, turn, rows)
 		-- ready, so the end-turn parking pass can diagnose it.
 		unmentioned_held = unmentionedHeld,
 		unmentioned_held_applied = unmentionedHeldApplied,
+		busy_spies_left_alone = busySpies > 0 and busySpies or nil,
 		-- Unmentioned civilians told to skip so the turn can end; this is the
 		-- civilian portion of `unmentioned_held_applied`.
 		civilians_skipped = civiliansSkipped,
@@ -28714,6 +29088,7 @@ local function beginTurn(player, pid, turn)
 	-- its turn is reported and dropped, never carried into a board CIVVIS has
 	-- not seen.
 	CivvisQueue.reset(turn);
+	CivvisPace.reset(-1);
 	-- Per turn, or the tally becomes cumulative and unreadable.
 	residualAnswers = {};
 	-- The same table carries direct choices and deferred `city:next` leases.
@@ -28733,7 +29108,8 @@ local function settleTurn(player, pid, turn, playFallback)
 		-- The decisions are in; the per-unit follow-ups may still be
 		-- draining. Hold the turn for them, bounded — see `CivvisQueue`.
 		if CivvisQueue.pendingCount() > 0 then
-			CivvisQueue.ticks = CivvisQueue.ticks + 1;
+			-- `--watch`: a tick its pace held is not a stalled tick.
+			if not (CivvisPace ~= nil and CivvisPace.spare()) then CivvisQueue.ticks = CivvisQueue.ticks + 1; end
 			if CivvisQueue.ticks > (tonumber(cfg.OrderQueueMaxTicks) or 240) then
 				CivvisQueue.giveUp(turn);
 				return true;
@@ -28753,6 +29129,8 @@ local function settleTurn(player, pid, turn, playFallback)
 			end
 			CivvisFrames.settled = true;
 		end
+		-- `--watch`: not while the last action or the frame's news is on screen.
+		if CivvisPace ~= nil and CivvisPace.lingers() then return false; end
 		return true;
 	end
 	awaiting.ticks = awaiting.ticks + 1;
@@ -29153,6 +29531,7 @@ end;
 CivvisQueue.onLocalTurnEnd = function()
 	local w = CivvisQueue.endTurnWait;
 	local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
+	CivvisQueue.parkingClosedTurn = turn;
 	if w == nil or w.turn ~= turn or w.emitted then return; end
 	w.emitted = true;
 	local now = CivvisClock.now();
@@ -31885,6 +32264,8 @@ local function onGameCoreTick()
 end
 
 local function onLocalPlayerTurnBegin()
+	-- The host can unready and hand back the same numbered turn.
+	CivvisQueue.parkingClosedTurn = nil;
 	ensureStarted();
 	pcall(CivvisQueue.startPendingTimescale);
 	pcall(CivvisQueue.timescaleBlock, try(function() return Game.GetCurrentGameTurn(); end, nil));
@@ -33287,8 +33668,14 @@ function Initialize()
 		LocalPlayerTurnEnd = function() CivvisQueue.onLocalTurnEnd(); end,
 		GameCoreEventPublishComplete = onGameCoreTick,
 		EndTurnBlockingChanged = onEndTurnBlockingChanged,
-		UnitMoveComplete = function(player, unitId) CivvisQueue.onUnitSettled(player, unitId); end,
-		UnitOperationDeactivated = function(player, unitId) CivvisQueue.onUnitSettled(player, unitId); end,
+		UnitMoveComplete = function(player, unitId)
+			CivvisQueue.onUnitSettled(player, unitId);
+			CivvisPace.settle(player, unitId);
+		end,
+		UnitOperationDeactivated = function(player, unitId)
+			CivvisQueue.onUnitSettled(player, unitId);
+			CivvisPace.settle(player, unitId);
+		end,
 		CityAddedToMap = onGameCoreTick,
 		UnitAddedToMap = onGameCoreTick,
 		CityProductionCompleted = onGameCoreTick,

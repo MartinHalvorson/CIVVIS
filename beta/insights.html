@@ -160,8 +160,20 @@
      row like the others, after Civ 6 (operator, 2026-12-01: "fix the
      positioning"): stacked under Civ 6 it was a box two lines tall that
      lifted Civ 6 out of the row and ran Minigames/ off a phone. It keeps
-     its own capitals, CIVVIS.ai as the site writes it. */
-  .site-link[href$="#play-against-civvis-in-your-own-civ-6"] { text-transform: none; letter-spacing: normal; }
+     its own capitals. It is a call to battle on every page (operator,
+     2026-12-03: "Change button wording to: Battle CIVVIS AI in Civ 6
+     (swords emoji). Change the color on the button to whatever you think
+     best"), so it wears a battle red: crimson under the name running to
+     a brighter red, edged in the steel of the swords, with a red glow
+     beside the Steam blue of Civ 6. Home's lavender went with the old
+     name. */
+  .site-link[href$="#play-against-civvis-in-your-own-civ-6"] {
+    text-transform: none; letter-spacing: normal;
+    background: linear-gradient(135deg, #7c0d14 35%, #cf2f36); color: #fff3e8;
+    box-shadow: inset 0 0 0 1px #c9d1d8, 0 0 6px rgba(225, 50, 55, 0.5);
+  }
+  .site-link[href$="#play-against-civvis-in-your-own-civ-6"]:hover,
+  .site-link[href$="#play-against-civvis-in-your-own-civ-6"]:focus-visible { background: linear-gradient(135deg, #9a121b 35%, #e8454b); color: #fff; }
   /* A button wears the ground of what it opens (operator, 2026-11-23: "make
      home, charts/ and auto-tourneys buttons all have a blue background
      (like the pages do). civvis, ai debugger have a black background (same
@@ -219,6 +231,20 @@
   .site-link[href$="/moneyball"]:focus-visible {
     background: linear-gradient(135deg, #1a5034 35%, #38a057); color: #fff;
     box-shadow: inset 0 0 0 1px #e6f4de, 0 0 10px rgba(170, 240, 150, 0.75);
+  }
+  /* CIVVIS: Three Fronts (operator, 2026-12-02: "civ mode where we watch one
+     civ in 4p tetrahedron or whatever. game commentary on the 3 separate
+     battles") wears a war correspondent's colours: a field jacket's olive
+     drab running into a signal flare's red, ringed in brass, the name in a
+     dispatch's parchment (the colours are this lane's choice). */
+  .site-link[href$="/three-fronts"] {
+    background: linear-gradient(135deg, #2f3a1f 35%, #a8321e); color: #f4ecd8;
+    box-shadow: inset 0 0 0 1px #d1b06a, 0 0 6px rgba(240, 120, 70, 0.45);
+  }
+  .site-link[href$="/three-fronts"]:hover,
+  .site-link[href$="/three-fronts"]:focus-visible {
+    background: linear-gradient(135deg, #3c4a27 35%, #c03c24); color: #fff;
+    box-shadow: inset 0 0 0 1px #e6cb8a, 0 0 10px rgba(250, 140, 80, 0.75);
   }
   /* Doctor Strange's Civ 6 (strange mode, the same game shown as a tree of
      two timelines) stands out in Doctor Strange's own colours (operator,
@@ -435,13 +461,14 @@
       <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
       <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
       <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
-      <a class="site-link" href="https://github.com/MartinHalvorson/CIVVIS#play-against-civvis-in-your-own-civ-6" target="_blank" rel="noopener" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps, on GitHub.">Play against CIVVIS.ai Agents in Civ 6</a>
+      <a class="site-link" href="https://github.com/MartinHalvorson/CIVVIS#play-against-civvis-in-your-own-civ-6" target="_blank" rel="noopener" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps, on GitHub.">Battle CIVVIS AI in Civ 6 ⚔️</a>
       <div class="site-folder game-folder">
         <a class="site-link" href="../../edge-of-tomorrow" title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Minigames/</a>
         <div class="site-menu">
           <a class="site-link sub-link" href="../../edge-of-tomorrow" title="You play one civilization, with a jump back: the world returns to the turn you woke on, as it stood.">CIVVIS: Edge of Tomorrow</a>
           <a class="site-link sub-link" href="../../doctor-strange" title="One world, two timelines: the same game played two ways, side by side, on a timeline that branches.">Doctor Strange's CIVVIS</a>
           <a class="site-link sub-link" href="../../moneyball" title="Only the numbers: pick a player strategy by its stats, ten turns at a time, and try to play the best game.">CIVVIS: Moneyball (concept)</a>
+          <a class="site-link sub-link" href="../../three-fronts" title="Watch one civilization of four, with a war correspondent on its three fronts and the wire for every other war.">CIVVIS: Three Fronts</a>
         </div>
       </div>
     </nav>

@@ -291,11 +291,13 @@ impl AdvancedAi {
         // the walls' Masonry does. `None` with the gene off.
         let archers_switch = self.capital_archers_research_switch(g, pid);
         let ranged_duel_defense = self.native_duel_ranged_defense_goal(g, pid);
+        let duel_capital_walls_goal = self.native_duel_capital_wall_research(g, pid);
         if g.players[pid].research.is_none()
             || revealed_launch_switch.is_some()
             || walls_switch.is_some()
             || archers_switch.is_some()
             || ranged_duel_defense.is_some()
+            || duel_capital_walls_goal.is_some()
         {
             // Every candidate's value reads the empire's science rate, and a
             // comparator asks for two values per comparison: under one memo
@@ -417,7 +419,6 @@ impl AdvancedAi {
             let defensive_walls_goal = self
                 .frontier_walls_research_goal(g, pid)
                 .or_else(|| self.defensive_walls_research_goal(g, pid, plan));
-            let duel_capital_walls_goal = self.native_duel_capital_wall_research(g, pid);
             let standing_army_fuel_goal = self.standing_army_fuel_goal(g, pid);
             // `breaker-research-first`: no non-breaker upgrade while a siege
             // is held for its wall-breaker. See `advanced/decisive_window.rs`.
@@ -1127,7 +1128,7 @@ impl AdvancedAi {
                 })
             };
             // Reconsider an in-flight path only for an observed milestone or
-            // the existing capital warning, when the priority ladder agrees.
+            // a capital warning, when the priority ladder agrees.
             let pick = pick.filter(|tech| {
                 g.players[pid].research.is_none()
                     || (revealed_launch_switch == Some(tech.as_str())
@@ -1136,6 +1137,8 @@ impl AdvancedAi {
                     || (archers_switch.as_deref() == Some(tech.as_str())
                         && forced_goal == Some(tech.as_str()))
                     || (ranged_duel_defense == Some(*tech) && forced_goal == Some(tech.as_str()))
+                    || (duel_capital_walls_goal == Some(*tech)
+                        && forced_goal == Some(tech.as_str()))
             });
             if let Some(tech) = pick {
                 if self.journal().wants(crate::reasoning::Level::Decision) {
@@ -1233,7 +1236,12 @@ impl AdvancedAi {
                                     plain(goal)
                                 )
                             } else if duel_capital_walls_goal.as_deref() == Some(goal) {
-                                "native duel capital fortification: the host quotes a quick unlock and a visible gun has an escort".to_string()
+                                let warning = if g.is_at_war(pid, 1) {
+                                    "a visible gun has an escort"
+                                } else {
+                                    "a stronger hostile rival holds one of our original cities near the capital"
+                                };
+                                format!("native duel capital fortification: the host quotes a quick unlock and {warning}")
                             } else if domination_siege_goal.as_deref() == Some(goal) {
                                 format!("domination-siege-research: unlock {} to supply the missing wall-breaking capability for the campaign", plain(goal))
                             } else if standing_army_fuel_goal.as_deref() == Some(goal) {
@@ -1416,6 +1424,15 @@ impl AdvancedAi {
                 _ if decisive_civic_goal.is_some() => decisive_civic_goal.map(Name::as_str),
                 _ if self.domination_upgrade_civic_goal(g, pid).is_some() => {
                     self.domination_upgrade_civic_goal(g, pid)
+                }
+                // The first Rock Band is already funded and Cold War is
+                // available now. No reason to finish a later government
+                // before opening the tour; keep the window goals above it.
+                _ if self
+                    .funded_cold_war_goal(g, pid, plan, &available)
+                    .is_some() =>
+                {
+                    Some("cold_war")
                 }
                 // `cold-war-then-heritage`: after Cold War, Conservation and
                 // then Cultural Heritage, below the emergency and window goals

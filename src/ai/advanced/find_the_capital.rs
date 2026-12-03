@@ -30,6 +30,7 @@
 //! fog beside that rival's ground, which is where such a city would stand.
 use super::objective_board::{ForceNeed, Objective, ObjectiveKey, ObjectiveKind, RowState};
 use super::{AdvancedAi, Game, VictoryTarget};
+use crate::shared_sort::SharedSort;
 use crate::Pos;
 
 /// What the passage to a rival whose needed capital we have never seen is
@@ -45,6 +46,11 @@ const FIND_CAPITAL_FOG_REACH: i32 = 4;
 /// Unattributed foreign ground this close to a rival's known city is read as
 /// that rival's; a city owns plots out to five rings.
 const FIND_CAPITAL_GROUND_REACH: i32 = 6;
+/// Reserve a spotter while there is still time to reduce walls and move a taker.
+pub(super) const NATIVE_FINISH_SIGHT_WINDOW: std::ops::RangeInclusive<u32> = 4..=40;
+const NATIVE_SPOTTER_HP: i32 = 55;
+const NATIVE_SPOTTER_POSTS: usize = 4;
+const NATIVE_SPOTTER_CANDIDATES: usize = 3;
 
 impl AdvancedAi {
     /// `unseen-capital-is-unseen`: whether the decider re-takes the seat's
@@ -193,10 +199,147 @@ impl AdvancedAi {
             .min_by_key(|pos| (g.wdist(centre, *pos), *pos))
     }
 
+    /// Shaka t237 had three healthy Jet Bombers in range of Uruk, the only
+    /// capital still needed, but the native board kept its location in fog.
+    /// The generic hunt does not revisit a known city and the wing went on
+    /// raiding infrastructure. Give the unit that can actually reach a
+    /// lookout its own assignment before trying to order a strike.
+    pub(super) fn native_fogged_finishing_capital(&self, g: &Game, pid: usize) -> Option<u32> {
+        let win = &g.victory_conditions;
+        if !self.find_the_capital
+            || pid != crate::game::MIRRORED_SEAT
+            || g.host_observed.is_empty()
+            || g.difficulty != "deity"
+            || g.map_script != crate::setup::MapScript::Pangaea
+            || g.game_speed != crate::setup::GameSpeed::Online
+            || !win.domination
+            || !win.score
+            || win.science
+            || win.culture
+            || win.religious
+            || win.diplomatic
+            || crate::mirror::modeled_major_player_count(g) != 2
+            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
+            || !NATIVE_FINISH_SIGHT_WINDOW.contains(&g.max_turns.saturating_sub(g.turn))
+        {
+            return None;
+        }
+        let needed = Self::domination_capitals_needed(g, pid)?;
+        let [cid] = needed.as_slice() else {
+            return None;
+        };
+        let city = &g.cities[cid];
+        // Re-observe the known rival capital, not our own lost capital or a
+        // rebel city. Keep unobserved targets out of the host's attack list.
+        if city.original_owner != city.owner
+            || !g.is_at_war(pid, city.owner)
+            || g.host_observed.contains(&city.pos)
+            || !g.players[pid].explored.contains(&city.pos)
+        {
+            return None;
+        }
+        g.player_unit_ids(pid)
+            .into_iter()
+            .any(|uid| {
+                let unit = &g.units[&uid];
+                let spec = &g.rules.units[unit.kind];
+                let origin = unit.air_patrol_pos.unwrap_or(unit.pos);
+                spec.promotion_class == "air_bomber"
+                    && unit.hp >= NATIVE_SPOTTER_HP
+                    && g.wdist(origin, city.pos) <= g.unit_attack_range(uid)
+            })
+            .then_some(*cid)
+    }
+
+    pub(super) fn native_spotter_available(&self, g: &Game, pid: usize, uid: u32) -> bool {
+        let Some(unit) = g.units.get(&uid) else {
+            return false;
+        };
+        let spec = &g.rules.units[unit.kind];
+        unit.owner == pid
+            && unit.hp >= NATIVE_SPOTTER_HP
+            && unit.linked_to.is_none()
+            && !g.is_embarked(unit)
+            && spec.class == "military"
+            && !spec.siege
+            && !matches!(spec.domain.as_deref(), Some("air" | "sea"))
+            && !self.guard_is_bound_to_any_settler(uid)
+            && !self.builder_guard_reserved(uid)
+            && !self.guard_is_reserved_for_civilian(uid)
+            && !self.amphibious_locked(uid)
+    }
+
+    fn native_capital_observer_goal(&self, g: &Game, pid: usize, at: Pos) -> Option<(u32, Pos)> {
+        let mut units: Vec<_> = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .filter(|uid| self.native_spotter_available(g, pid, *uid))
+            .filter_map(|uid| {
+                let distance = g.wdist(g.units[&uid].pos, at);
+                let turns = f64::from(distance) / g.unit_max_moves(uid).max(1.0);
+                (turns <= 5.0).then_some((turns, uid))
+            })
+            .collect();
+        units.sort_by_shared(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let mut best = None;
+        for (_, uid) in units.into_iter().take(NATIVE_SPOTTER_CANDIDATES) {
+            let origin = g.units[&uid].pos;
+            let sight = g.unit_sight(uid);
+            let mut posts: Vec<_> = g
+                .wdisk(at, sight)
+                .into_iter()
+                .filter(|pos| {
+                    *pos != origin
+                        && g.wdist(*pos, at) >= 2
+                        && g.players[pid].explored.contains(pos)
+                        && g.city_at(*pos).is_none()
+                        && g.unit_ids_at(*pos).is_empty()
+                        && g.map.get(*pos).is_some_and(|tile| !g.rules.is_water(tile))
+                        && g.unit_can_traverse(uid, *pos)
+                        && g.unit_would_see_from(uid, *pos, at)
+                })
+                .collect();
+            // Same-length approach prefers sight from outside the city's
+            // normal bombardment range. Bound expensive route queries here.
+            posts.sort_unstable_by_key_shared(|pos| {
+                (g.wdist(origin, *pos), g.wdist(*pos, at) <= 2, *pos)
+            });
+            for post in posts.into_iter().take(NATIVE_SPOTTER_POSTS) {
+                let Some(steps) = g.route_distance(uid, post, 0) else {
+                    continue;
+                };
+                let turns = steps as f64 / g.unit_max_moves(uid).max(1.0);
+                if turns > 4.0 {
+                    continue;
+                }
+                let key = (
+                    (turns * 100.0).ceil() as u32,
+                    g.wdist(post, at) <= 2,
+                    post,
+                    uid,
+                );
+                if best.is_none_or(|old| key < old) {
+                    best = Some(key);
+                }
+            }
+        }
+        best.map(|(_, _, post, uid)| (uid, post))
+    }
+
     /// The Board's hunt row: one Recon row for the nearest rival (to our
     /// cities) whose needed capital is unseen and whose ground is open to
     /// us, aimed at [`Self::find_capital_goal`].
     pub(super) fn find_capital_row(&self, g: &Game, pid: usize) -> Option<Objective> {
+        if let Some(capital) = self.native_fogged_finishing_capital(g, pid) {
+            let city = &g.cities[&capital];
+            if let Some((spotter, goal)) = self.native_capital_observer_goal(g, pid, city.pos) {
+                return Some(Self::capital_recon_row(
+                    ObjectiveKey::SpotCapital(city.owner, spotter),
+                    goal,
+                    format!("sight of {}", city.name),
+                ));
+            }
+        }
         let ours: Vec<Pos> = g
             .player_city_ids(pid)
             .into_iter()
@@ -216,30 +359,37 @@ impl AdvancedAi {
                 Some((home, rival, goal))
             })
             .min()
-            .map(|(_, rival, goal)| Objective {
-                kind: ObjectiveKind::Recon,
-                key: ObjectiveKey::FindCapital(rival),
-                at: goal,
-                value: FIND_CAPITAL_ROW_VALUE,
-                requirement: ForceNeed {
-                    strength: 0.0,
-                    melee: 0,
-                    ranged: 0,
-                    siege: 0,
-                    bodies: 1,
-                },
-                deadline: None,
-                state: RowState::Open,
-                depends_on: None,
-                land: true,
-                sea: false,
-                label: if unfound.contains(&rival) {
+            .map(|(_, rival, goal)| {
+                let label = if unfound.contains(&rival) {
                     format!("{}'s capital", g.players[rival].civ)
                 } else {
                     format!("{}'s cities", g.players[rival].civ)
-                },
-                urgent: false,
+                };
+                Self::capital_recon_row(ObjectiveKey::FindCapital(rival), goal, label)
             })
+    }
+
+    fn capital_recon_row(key: ObjectiveKey, goal: Pos, label: String) -> Objective {
+        Objective {
+            kind: ObjectiveKind::Recon,
+            key,
+            at: goal,
+            value: FIND_CAPITAL_ROW_VALUE,
+            requirement: ForceNeed {
+                strength: 0.0,
+                melee: 0,
+                ranged: 0,
+                siege: 0,
+                bodies: 1,
+            },
+            deadline: None,
+            state: RowState::Open,
+            depends_on: None,
+            land: true,
+            sea: false,
+            label,
+            urgent: false,
+        }
     }
 }
 

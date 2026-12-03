@@ -261,8 +261,8 @@ fn a_founder_the_host_shields_is_denounced_first() {
     assert_eq!(denounced(true), (true, true), "on: denounced");
 }
 
-/// Off, the declaration desk holds the war on the counter war's floor and
-/// says "cannot stop it". Under the gene, at match point, that floor does
+/// Off, the declaration desk holds the war and names the counter's 70% floor.
+/// Under the gene, at match point, that floor does
 /// not hold the founder and the line is not written. Version 2's cooldown
 /// holds the faith war itself so the desk is reached.
 #[test]
@@ -294,10 +294,17 @@ fn the_counter_floor_line_is_not_written_at_match_point() {
         let held_off = thoughts
             .iter()
             .any(|thought| thought.headline == format!("Holding off war with {civ}"));
-        let cannot = thoughts
+        let counter_floor = thoughts
             .iter()
-            .any(|thought| thought.detail.contains("cannot stop it"));
-        (holds, held_off, cannot, g.is_at_war(0, 1))
+            .find(|thought| thought.detail.contains("the counter-war floor requires"));
+        if let Some(thought) = counter_floor {
+            assert!(
+                thought.detail.contains("requires 70%"),
+                "{}",
+                thought.detail
+            );
+        }
+        (holds, held_off, counter_floor.is_some(), g.is_at_war(0, 1))
     };
     assert_eq!(
         desk(false),

@@ -652,7 +652,7 @@ class TheSiteList(unittest.TestCase):
                 ("site-link", "../../", "CIVVIS"),
                 ("site-link", "../../debugger", "AI Debugger"),
                 ("site-link", "https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/", "Civ 6"),
-                ("site-link", "https://github.com/MartinHalvorson/CIVVIS#play-against-civvis-in-your-own-civ-6", 'Play against CIVVIS.ai Agents in Civ 6'),
+                ("site-link", "https://github.com/MartinHalvorson/CIVVIS#play-against-civvis-in-your-own-civ-6", 'Battle CIVVIS AI in Civ 6 ⚔️'),
                 # The folder of the three games ends the list (operator
                 # 2026-11-28: "move our minigames into a new folder:
                 # minigames/ that can sit below civ 6 in the list. the order
@@ -662,6 +662,7 @@ class TheSiteList(unittest.TestCase):
                 ("site-link sub-link", "../../edge-of-tomorrow", "CIVVIS: Edge of Tomorrow"),
                 ("site-link sub-link", "../../doctor-strange", "Doctor Strange's CIVVIS"),
                 ("site-link sub-link", "../../moneyball", "CIVVIS: Moneyball (concept)"),
+                ("site-link sub-link", "../../three-fronts", "CIVVIS: Three Fronts"),
             ],
         )
         self.assertEqual(nav.count('aria-current="page"'), 1)

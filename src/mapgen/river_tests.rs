@@ -51,7 +51,7 @@ fn world_digest(world: &WorldMap, spawns: &[Pos]) -> u64 {
 ///
 /// Hoisted out of the test so `every_rolled_map_script_has_a_pinned_world`
 /// can check the coverage of this very table rather than a copy of it.
-const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 30] = [
+const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 34] = [
     (1013, GLOBE, MapScript::Continents, 0x1ed7_a677_2c07_6301),
     (1037, GLOBE, MapScript::Continents, 0x4465_4d52_631f_e4f7),
     (4242, GLOBE, MapScript::Continents, 0xe30b_4810_a13f_3c24),
@@ -100,6 +100,13 @@ const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 30] = [
     (777, FLAT, MapScript::Islands, 0x8090_4961_ea6a_3af1),
     (1013, GLOBE, MapScript::WaterWorld, 0x4f84_a841_81ea_8aa4),
     (777, FLAT, MapScript::WaterWorld, 0xe616_eee1_e7d3_6672),
+    // The mirror worlds are globes whatever shape they are asked with, and
+    // their own geometry (which tile reflects onto which, where a border's
+    // passes fall) is trig on top of the base script's. Two seeds each.
+    (1013, GLOBE, MapScript::DuelPangaea, 0x9826_033f_9595_332a),
+    (31337, GLOBE, MapScript::DuelPangaea, 0xc010_f319_e9cb_6e73),
+    (1013, GLOBE, MapScript::MirrorPlanet, 0xabf2_7dec_62e2_58ff),
+    (31337, GLOBE, MapScript::MirrorPlanet, 0x7c83_0fd7_076f_5a70),
 ];
 
 /// The digest every platform must agree on, per seed and shape.
@@ -181,7 +188,9 @@ fn rolls_a_world(script: MapScript) -> bool {
         | MapScript::SmallContinents
         | MapScript::Fjords
         | MapScript::Islands
-        | MapScript::WaterWorld => true,
+        | MapScript::WaterWorld
+        | MapScript::DuelPangaea
+        | MapScript::MirrorPlanet => true,
         // Fixed geography: the ground comes from a stored plan, not from
         // the seed, so a digest here would pin the data file rather than
         // the arithmetic this gate is about. Their own tests hold them.
@@ -218,7 +227,7 @@ fn rolls_a_world(script: MapScript) -> bool {
 }
 
 /// Every script this test knows about, checked against the enum itself.
-const EVERY_MAP_SCRIPT: [MapScript; 41] = [
+const EVERY_MAP_SCRIPT: [MapScript; 43] = [
     MapScript::LandOnly,
     MapScript::Lakes,
     MapScript::InlandSea,
@@ -233,6 +242,8 @@ const EVERY_MAP_SCRIPT: [MapScript; 41] = [
     MapScript::Fjords,
     MapScript::Islands,
     MapScript::WaterWorld,
+    MapScript::DuelPangaea,
+    MapScript::MirrorPlanet,
     MapScript::Battlefield,
     MapScript::TacticsPlanet,
     MapScript::TacticsOcean,

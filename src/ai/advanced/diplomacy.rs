@@ -13,6 +13,9 @@
 
 use super::*;
 
+mod closing_ballot;
+mod match_point;
+
 impl AdvancedAi {
     fn timed_war_launch_ready(
         &self,
@@ -1727,9 +1730,13 @@ impl AdvancedAi {
                 self.major_war_since = None;
             }
         }
+        self.cast_modeled_match_point_veto(g, pid);
         if let Some(session) = g.congress.clone() {
+            let resolved_closing_ballot = self.fund_modeled_closing_ballot(g, pid, &session);
             for resolution in session.resolutions {
-                if resolution.ballots.contains_key(&pid) {
+                if resolution.ballots.contains_key(&pid)
+                    || (resolved_closing_ballot && resolution.id == "world_leader")
+                {
                     continue;
                 }
                 // In an explicit victory evaluation every major shares the
@@ -2988,9 +2995,10 @@ impl AdvancedAi {
             let blocker = if !close_enough {
                 "no city of theirs is within 18 tiles of one of mine".to_string()
             } else if below_counter_floor {
+                let floor = self.counter_war_power_floor(g, pid, target);
                 format!(
-                    "their faith is close to winning, but a war at under {:.0}% of their power cannot stop it",
-                    one_war::COUNTER_WAR_POWER_FLOOR * 100.0
+                    "the counter-war floor requires {:.0}% of the leader's power",
+                    floor.unwrap_or(one_war::COUNTER_WAR_PARITY) * 100.0
                 )
             } else if !ready {
                 match &policy {

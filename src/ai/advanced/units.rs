@@ -16,7 +16,12 @@
 
 use super::last_orders::OrderStep;
 use super::*;
+
+mod native_prewar_capital_posts;
 use crate::shared_sort::SharedSort;
+
+#[path = "coastal_capital_garrison.rs"]
+mod coastal_capital_garrison;
 
 impl AdvancedAi {
     pub(super) fn guard_is_bound_to_any_settler(&self, guard: u32) -> bool {
@@ -1639,6 +1644,10 @@ impl AdvancedAi {
                 self.ordering(OrderStep::Garrison);
                 return acted;
             }
+            if let Some(acted) = self.native_prewar_capital_post(g, pid, uid) {
+                self.ordering(OrderStep::DefendHold);
+                return acted;
+            }
             if let Some(acted) = self.campaign_staging_step(g, pid, uid, plan) {
                 self.ordering(OrderStep::Staging);
                 return acted;
@@ -2320,6 +2329,13 @@ impl AdvancedAi {
         // pulls correctly staged units out of position. Major wars continue to
         // use their existing group and reinforcement path unchanged.
         if barbarian_only.is_some() {
+            // Adjacent threats and real combat responses already had first
+            // claim. A distant raider does not pull every capital shooter
+            // away from a major siege column that has not yet declared.
+            if let Some(acted) = self.native_prewar_capital_post(g, pid, uid) {
+                self.ordering(OrderStep::DefendHold);
+                return acted;
+            }
             if let Some(acted) = self.campaign_staging_step(g, pid, uid, plan) {
                 self.ordering(OrderStep::Staging);
                 return acted;
@@ -2774,13 +2790,15 @@ impl AdvancedAi {
         let evacuated_aircraft = self.evacuate_air_bases(g, pid, plan);
         self.stage_culture_air_interception(g, pid, plan);
         let held_aircraft = self.hold_staged_culture_aircraft(g, pid, plan);
+        let coastal_garrison = self.hold_native_coastal_capital_garrison(g, pid);
         self.execute_culture_air_interception(g, pid, plan);
         self.credit_orders(g, OrderStep::Air);
-        // Hide waiting planes from the early coordinated assignments. Restore
-        // their real readiness immediately afterwards: holding is no action,
-        // not an invented engine operation or a permanent readiness change.
+        // Hide waiting aircraft and the fixed centre garrison from early
+        // assignments. Restore their real readiness afterwards: holding is
+        // no action, not an engine operation or a permanent readiness change.
         let mut held_readiness: Vec<_> = held_aircraft
             .iter()
+            .chain(coastal_garrison.iter())
             .filter_map(|uid| {
                 let unit = g.units.get_mut(uid)?;
                 let saved = (*uid, unit.moves_left, unit.attacks_left);
@@ -2820,9 +2838,16 @@ impl AdvancedAi {
         // nearby, keeps one shooter and steps the others beside it, before
         // the capital's shooters are called and the battle is planned.
         // Nothing with the gene off. See `advanced/stacked_shooter_steps_out.rs`.
-        self.owned_pass(g, pid, OrderStep::CentreGarrison, |ai, g| {
-            ai.step_stacked_soldiers_out(g, pid)
+        let (_, breached_keepers) = self.owned_pass(g, pid, OrderStep::CentreGarrison, |ai, g| {
+            ai.unstack_city_centres(g, pid)
         });
+        for &uid in &breached_keepers {
+            if let Some(unit) = g.units.get_mut(&uid) {
+                held_readiness.push((uid, unit.moves_left, unit.attacks_left));
+                unit.moves_left = 0.0;
+                unit.attacks_left = 0;
+            }
+        }
         // `shooters-man-the-capital`: with a war party or a siege engine in
         // sight of the original capital, the called shooters take their
         // orders before the battle is planned and are held for the turn (the
@@ -2887,6 +2912,10 @@ impl AdvancedAi {
             ai.plan_air_city_assault(g, pid, plan)
         });
         air_assault_units.extend(manning.iter().copied());
+        // The early pass zeros readiness only until it is restored below.
+        // A keeper must also skip the later tactical claims and unit loop:
+        // even a melee attack can empty the centre if it kills its target.
+        air_assault_units.extend(breached_keepers);
         for (uid, moves, attacks) in held_readiness {
             if let Some(unit) = g.units.get_mut(&uid) {
                 unit.moves_left = moves;
@@ -2894,6 +2923,7 @@ impl AdvancedAi {
             }
         }
         air_assault_units.extend(held_aircraft);
+        air_assault_units.extend(coastal_garrison);
         // `falling-city-calls-the-takers`: a falling city is taken, or its
         // nearest fit bodies close in. Nothing with the gene off. See
         // `advanced/falling_city_takers.rs`.

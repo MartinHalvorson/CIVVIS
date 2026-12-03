@@ -150,9 +150,12 @@ class BuildTest(unittest.TestCase):
         on_disk = {p.name for p in self.out.iterdir()}
         self.assertLessEqual(listed, on_disk)
         self.assertFalse([n for n in on_disk if n.endswith("_test.lua")])
+        # The `--watch` overlay is a harness game's only (workshop.build's skip).
         for gone in ("CivvisQuickDeals.lua", "CivvisHotseatObserver.lua", "config.json",
-                     "CivvisControlAgent.lua", "CivvisControlAgent.xml"):
+                     "CivvisControlAgent.lua", "CivvisControlAgent.xml",
+                     "CivvisWatch.lua", "CivvisWatch.xml"):
             self.assertNotIn(gone, on_disk)
+        self.assertNotIn("CivvisWatch", self.modinfo)
 
     def test_the_person_facing_shape(self) -> None:
         self.assertNotIn("<FrontEndActions>", self.modinfo)

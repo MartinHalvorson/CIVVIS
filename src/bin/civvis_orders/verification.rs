@@ -750,23 +750,22 @@ pub(super) fn settle_pending_orders(
         let later_moved = later_moved_units(&answered, frame.turn, frame.frame);
         let later_policy_replan =
             later_policy_deck_matches(&answered, frame.turn, frame.frame, after);
-        by_turn
-            .entry(frame.turn)
-            .or_default()
-            .extend(verify_orders_with_arrivals(
-                frame,
-                after,
-                tiles,
-                &evidence,
-                context,
-                LaterOrderEvidence {
-                    states: &states,
-                    fortified: &later_fortified,
-                    moved: &later_moved,
-                    policy_deck: later_policy_replan,
-                },
-                Some(&arrivals),
-            ));
+        let checks = verify_orders_with_arrivals(
+            frame,
+            after,
+            tiles,
+            &evidence,
+            context,
+            LaterOrderEvidence {
+                states: &states,
+                fortified: &later_fortified,
+                moved: &later_moved,
+                policy_deck: later_policy_replan,
+            },
+            Some(&arrivals),
+        );
+        super::friendship_refusals::observe_opinions(&frame.before, &checks, refusals);
+        by_turn.entry(frame.turn).or_default().extend(checks);
     }
     for (turn, checks) in by_turn {
         // The contract's memory reads the checks here, where an `IssuedOrder`

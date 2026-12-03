@@ -1739,6 +1739,78 @@ def founding_marks(events_path: Path) -> dict | None:
     return founding_reading(events_of(events_path))
 
 
+def policy_tech_reading(events) -> dict | None:
+    """The policy cards we had slotted turn by turn, and the turn each tech
+    was first ours, as one run's `events` show them: `{"first": turn,
+    "last": turn, "techs": {tech: turn}, "policies": {card: [[from, to],
+    ...]}}`.
+
+    ⭐ THE POLICY CARDS AND THE TECHS, PER GAME (operator 2026-12-03: "add
+    a graph to civ analytics on policy cards (maybe bucketed to every 5-10
+    turns) by win rate descending. i want to see what policy cards help win
+    rate the most"; "also, add a ranking of the techs in the tree most
+    accelerate too. which were more consistently before the others in the
+    tree. which were really gotten first?"). Civ Analytics
+    (`beta/civs_page.py`) reads it off every run's summary.
+
+    Both come off the `state` boards. `policies` is the cards in our slots:
+    a card is in play on every turn one of that turn's boards shows it in
+    a slot, so a card swapped out mid-turn counts on that turn too, and a
+    card's turns are runs of turns with a board, `[from, to]` inclusive (a
+    turn no board was written for does not break a run). `None` on a log
+    whose boards never carried the slots. `techs` is each tech we had, at
+    the first board that lists it: the opening board of the turn after it
+    was researched (a civ's starting tech reads as the run's first turn).
+    `first` and `last` are the turns of the run's first and last boards,
+    the span the cards could have been in play. `None` for a log with no
+    board that lists our techs.
+    """
+    techs: dict = {}
+    cards: dict = {}
+    carded = False
+    first = last = None
+    for event in events:
+        if not isinstance(event, dict) or event.get("kind") != "state":
+            continue
+        turn = event.get("turn")
+        if type(turn) is not int or not isinstance(event.get("techs"), list):
+            continue
+        before = last
+        first = turn if first is None else min(first, turn)
+        last = turn if last is None else max(last, turn)
+        for tech in event["techs"]:
+            if isinstance(tech, str) and tech not in techs:
+                techs[tech] = turn
+        slotted = event.get("policies")
+        if not isinstance(slotted, list):
+            continue
+        carded = True
+        for card in slotted:
+            if not isinstance(card, str):
+                continue
+            runs = cards.setdefault(card, [])
+            if runs and runs[-1][1] >= turn:
+                continue  # already in play this turn (or a reload replaying it)
+            if runs and before is not None and runs[-1][1] >= before:
+                runs[-1][1] = turn
+            else:
+                runs.append([turn, turn])
+    if first is None:
+        return None
+    return {
+        "first": first,
+        "last": last,
+        "techs": techs,
+        "policies": {card: cards[card] for card in sorted(cards)} if carded else None,
+    }
+
+
+def policy_tech_marks(events_path: Path) -> dict | None:
+    """One run's policy cards and techs, for its summary (see
+    `policy_tech_reading`)."""
+    return policy_tech_reading(events_of(events_path))
+
+
 def clock_margin_marks(events_path: Path) -> dict | None:
     """How far each victory lane was from winning when the run ended, and the
     rival's clock: `tools/clock_margin.py`, read over the shared parse."""
@@ -1768,6 +1840,9 @@ SUMMARY_MARKS = (
     ("build_order", build_order),
     ("founding_marks", founding_marks),
     ("first_invasion", first_invasion),
+    # The cards in our slots turn by turn and the turn each tech was ours
+    # (`beta/civs_page.py`'s charts of policy cards and techs).
+    ("policy_tech_marks", policy_tech_marks),
     # The graded live metric: lane shortfall, turns short and margin
     # (`tools/clock_margin.py`; a reader calls `clock_margin.lane_margin`).
     ("clock_margin", clock_margin_marks),

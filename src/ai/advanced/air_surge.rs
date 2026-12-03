@@ -1722,14 +1722,20 @@ impl AdvancedAi {
     /// supply fuel while at war or when its current catalogue offers none.
     /// Once the host has revealed the resource and explicitly read back no
     /// bank or income, an unfinished Bomber technology must not outrank useful
-    /// ground research unless there is a known non-enemy deposit. This does
-    /// not close the wing appointment or prevent ordinary research from
-    /// taking Advanced Flight.
+    /// ground research unless there is a known non-enemy deposit within
+    /// reach. A neutral deposit outside our Loyalty reach counts only if a
+    /// committed Settler is close to establishing access. This does not
+    /// close the wing appointment or forbid ordinary Advanced Flight research.
     ///
     /// France T9 t118: Radio was known, Aluminum bank and income were zero,
     /// all mapped plots lacked a revealed deposit, and the only rival was
     /// at war with us. The beeline vetoed the ground window and picked
     /// Advanced Flight. We never fielded a Bomber.
+    ///
+    /// Mongolia T9 20261203T004851Z, turn 128: the only neutral Aluminum
+    /// was 17 tiles from our nearest city with no Settler in the field.
+    /// The others belonged to our war opponent. The air goal still took
+    /// Advanced Flight over Ballistics, the standing army's path to Steel.
     fn native_duel_air_research_has_no_fuel(&self, g: &Game, pid: usize) -> bool {
         let v = &g.victory_conditions;
         if !self.air_surge_2
@@ -1771,10 +1777,35 @@ impl AdvancedAi {
         !g.map.tiles.iter().any(|(pos, tile)| {
             tile.resource == Some(metal)
                 && g.players[pid].explored.contains(pos)
-                && tile
-                    .owner_city
-                    .and_then(|id| g.cities.get(&id))
-                    .is_none_or(|city| !g.is_at_war(pid, city.owner))
+                && match tile.owner_city.and_then(|id| g.cities.get(&id)) {
+                    Some(city) => !g.is_at_war(pid, city.owner),
+                    None => {
+                        use super::FRONTIER_LOYALTY_RADIUS;
+                        !tile.flooded
+                            && !tile.submerged
+                            && !g.rules.is_water(tile)
+                            && g.rules.is_passable(tile)
+                            && (g.cities.values().any(|city| {
+                                city.owner == pid
+                                    && g.wdist_capped(city.pos, *pos, FRONTIER_LOYALTY_RADIUS)
+                                        <= FRONTIER_LOYALTY_RADIUS
+                            }) || self.settler_targets.iter().any(|(&uid, &site)| {
+                                g.wdist_capped(site, *pos, 3) <= 3
+                                    && g.units.get(&uid).is_some_and(|unit| {
+                                        unit.owner == pid
+                                            && unit.kind == "settler"
+                                            && g.wdist_capped(
+                                                unit.pos,
+                                                site,
+                                                FRONTIER_LOYALTY_RADIUS,
+                                            ) <= FRONTIER_LOYALTY_RADIUS
+                                    })
+                                    && g.route_distance(uid, site, 0).is_some_and(|steps| {
+                                        steps <= FRONTIER_LOYALTY_RADIUS as usize
+                                    })
+                            }))
+                    }
+                }
         })
     }
 
@@ -2564,8 +2595,16 @@ impl AdvancedAi {
         pid: usize,
         confirmed_defense_city: Option<u32>,
     ) -> bool {
+        if self.reserve_native_capital_fighter(g, pid, confirmed_defense_city) {
+            return true;
+        }
+        let fighter_queue = self.native_capital_fighter_queue(g, pid);
         let Some(plan) = self.air_surge_plan.clone() else {
-            return self.domination_air_readiness_production(g, pid, confirmed_defense_city);
+            return self.domination_air_readiness_production(
+                g,
+                pid,
+                confirmed_defense_city.or(fighter_queue),
+            );
         };
         let threatened = self.threatened_city(g, pid);
         // The pre-diplomacy defense selection owns its city even if a peace
@@ -2573,7 +2612,7 @@ impl AdvancedAi {
         // switched Bogotá from an outer-defense repair to an 18-turn Bomber
         // during a siege, then asked for the repair again. Do not issue the
         // intervening order. Rank the other cities without the held city.
-        let held = [confirmed_defense_city, threatened];
+        let held = [confirmed_defense_city, threatened, fighter_queue];
         // `surge-fields-the-bombers`: an airfield city buys a Bomber when the
         // treasury carries it, beside whatever the queues train.
         if self.surge_fields_the_bombers
@@ -2976,7 +3015,15 @@ impl AdvancedAi {
                 if let Some(action @ Action::Denounce { .. }) =
                     self.preferred_war_opening(g, pid, target)
                 {
-                    let _ = g.apply(pid, &action);
+                    if let Some((ours, theirs)) =
+                        self.native_unready_air_denouncement(g, pid, &plan)
+                    {
+                        think!(self.journal(), Military, Detail,
+                            "Holding the air surge's denouncement of {}", g.players[target].civ;
+                            "{ours:.0} power against {theirs:.0}; the launch wing is not funded and ready by the Formal War window");
+                    } else {
+                        let _ = g.apply(pid, &action);
+                    }
                 }
             }
             return true;
@@ -3069,6 +3116,7 @@ mod raids;
 
 mod heretic_hunt;
 
+mod denouncement;
 mod readiness;
 
 #[cfg(test)]

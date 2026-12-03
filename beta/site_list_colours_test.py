@@ -98,6 +98,21 @@ GOLD = (
 )
 #: The white it wore for that day, which no page's list is to carry now.
 WHITE = ("#cfd6dd", "#e3e8ee", "#12171d")
+#: The way to play the agents in Civilization VI itself: its name and its
+#: battle red, crimson running to a brighter red, edged in steel (operator,
+#: 2026-12-03: "Change button wording to: Battle CIVVIS AI in Civ 6 (swords
+#: emoji). Change the color on the button to whatever you think best").
+BATTLE_NAME = "Battle CIVVIS AI in Civ 6 ⚔️"
+BATTLE = (
+    '  .site-link[href$="#play-against-civvis-in-your-own-civ-6"] {\n'
+    "    text-transform: none; letter-spacing: normal;\n"
+    "    background: linear-gradient(135deg, #7c0d14 35%, #cf2f36); color: #fff3e8;\n"
+    "    box-shadow: inset 0 0 0 1px #c9d1d8, 0 0 6px rgba(225, 50, 55, 0.5);\n"
+    "  }\n"
+    '  .site-link[href$="#play-against-civvis-in-your-own-civ-6"]:hover,\n'
+    '  .site-link[href$="#play-against-civvis-in-your-own-civ-6"]:focus-visible '
+    "{ background: linear-gradient(135deg, #9a121b 35%, #e8454b); color: #fff; }\n"
+)
 #: AI Debugger's little green bug, drawn after the name (an SVG in the CSS,
 #: not a word in the link), the same green on the pages and the simulator.
 BUG_GREEN = "%2345d16a"
@@ -183,12 +198,14 @@ def ground(href: str, folder: bool = False, *, home: bool = False) -> str:
         return "tomorrow"
     if href.endswith("/moneyball"):
         return "moneyball"
+    if href.endswith("/three-fronts"):
+        return "fronts"
     if href.endswith("/doctor-strange"):
         return "strange"
     if href.startswith("https://store.steampowered.com/"):
         return "steam"
-    if home and href.endswith("#play-against-civvis-in-your-own-civ-6"):
-        return "lavender"
+    if href.endswith("#play-against-civvis-in-your-own-civ-6"):
+        return "battle"
     return "blue"
 
 
@@ -248,6 +265,7 @@ class Pages(unittest.TestCase):
                 # weight it is the one its link wears, and before the ring.
                 self.assertLess(page.index(STRANGE), page.index(FOLDER))
                 self.assertLess(page.index('  .site-link[href$="/moneyball"]:focus-visible {'), page.index(FOLDER))
+                self.assertLess(page.index('  .site-link[href$="/three-fronts"]:focus-visible {'), page.index(FOLDER))
                 self.assertLess(page.index(FOLDER), page.index(RING))
                 # Edge of Tomorrow no longer wears AI Debugger's black.
                 self.assertNotIn("#050607", TOMORROW)
@@ -266,16 +284,17 @@ class Pages(unittest.TestCase):
                 ring = page[page.index(RING):]
                 self.assertIn("{ box-shadow: inset 0 0 0 2px #fff; }\n", ring[:ring.index("}") + 2])
 
-    def test_home_beta_uses_a_lavender_network(self):
-        rule = re.compile(r'\.site-link\[href\$="#play-against-civvis-in-your-own-civ-6"\] \{([^}]+)\}')
+    def test_the_battle_link_wears_battle_red_on_every_page(self):
+        # Operator 2026-12-03: "Change button wording to: Battle CIVVIS AI
+        # in Civ 6 (swords emoji). Change the color on the button to
+        # whatever you think best". The same red on every page, Home's too:
+        # Home's lavender network went with its old name.
         for source in lists():
             page = (BETA / source).read_text(encoding="utf-8")
-            css = rule.search(page).group(1)
             with self.subTest(page=source):
-                self.assertEqual("data:image/svg+xml," in css, source == "landing.html")
-                if source == "landing.html":
-                    self.assertIn("color: #2c1748;", css)
-                    self.assertIn("#d4b9f6;", css)
+                self.assertEqual(page.count(BATTLE), 1)
+                self.assertNotIn("#d4b9f6", page)
+                self.assertNotIn("#2c1748", page)
 
     def test_a_button_wears_the_ground_of_what_it_opens(self):
         def under_names(source):
@@ -285,7 +304,7 @@ class Pages(unittest.TestCase):
         for source, links in lists().items():
             folders = set(FOLDER_LINK.findall(nav_of(source)))
             home = source == "landing.html"
-            beta_label = "Play CIVVIS in Civ 6 (beta)" if home else "Play against CIVVIS.ai Agents in Civ 6"
+            beta_label = BATTLE_NAME
             worn = {name: ground(href, name in folders, home=home) for name, href in links}
             with self.subTest(page=source):
                 self.assertEqual({name for name, kind in worn.items() if kind == "gold"}, {"CIVVIS"})
@@ -295,6 +314,7 @@ class Pages(unittest.TestCase):
                 self.assertEqual({name for name, kind in worn.items() if kind == "folder"}, {"Minigames/"})
                 self.assertEqual({name for name, kind in worn.items() if kind == "tomorrow"}, {"CIVVIS: Edge of Tomorrow"})
                 self.assertEqual({name for name, kind in worn.items() if kind == "moneyball"}, {"CIVVIS: Moneyball (concept)"})
+                self.assertEqual({name for name, kind in worn.items() if kind == "fronts"}, {"CIVVIS: Three Fronts"})
                 # The list in the operator's order: Tournaments before
                 # Charts/, and CIVVIS just above AI Debugger (2026-11-28:
                 # "move tournaments above charts in the ordering", "move
@@ -309,16 +329,17 @@ class Pages(unittest.TestCase):
                 # order in the minigames should be edge ..., doc....,
                 # moneyball...").
                 self.assertEqual(listed_under(source, '<div class="site-folder game-folder">'),
-                                 ["CIVVIS: Edge of Tomorrow", "Doctor Strange's CIVVIS", "CIVVIS: Moneyball (concept)"])
+                                 ["CIVVIS: Edge of Tomorrow", "Doctor Strange's CIVVIS", "CIVVIS: Moneyball (concept)",
+                                  "CIVVIS: Three Fronts"])
                 self.assertEqual({name for name, kind in worn.items() if kind == "strange"}, {"Doctor Strange's CIVVIS"})
                 self.assertEqual({name for name, kind in worn.items() if kind == "steam"}, {"Civ 6"})
                 # The list ends at the folder and its three games: Wizard
                 # Chess, which stood last, below Civ 6, is set aside.
-                self.assertEqual(list(worn)[-4:], ["Minigames/", "CIVVIS: Edge of Tomorrow",
-                                                   "Doctor Strange's CIVVIS", "CIVVIS: Moneyball (concept)"])
+                self.assertEqual(list(worn)[-5:], ["Minigames/", "CIVVIS: Edge of Tomorrow",
+                                                   "Doctor Strange's CIVVIS", "CIVVIS: Moneyball (concept)",
+                                                   "CIVVIS: Three Fronts"])
                 self.assertNotIn("Wizard Chess", worn)
-                self.assertEqual({name for name, kind in worn.items() if kind == "lavender"},
-                                 {beta_label} if home else set())
+                self.assertEqual({name for name, kind in worn.items() if kind == "battle"}, {beta_label})
                 blue = {name for name, kind in worn.items() if kind == "blue"}
                 self.assertLessEqual({"Home", "Charts/", "Tournaments"}, blue)
                 # Chaos Monkey stood between Experiments and CIVVIS on
@@ -329,9 +350,10 @@ class Pages(unittest.TestCase):
                 # its own colours: none of them is blue.
                 under = set(listed_under(source, '<div class="site-folder">'))
                 self.assertGreaterEqual(len(under), 6)
-                self.assertEqual(blue - {"Home", "Charts/", "Tournaments", beta_label}, under)
+                self.assertEqual(blue - {"Home", "Charts/", "Tournaments"}, under)
                 self.assertEqual(under_names(source) - under,
-                                 {"CIVVIS: Edge of Tomorrow", "Doctor Strange's CIVVIS", "CIVVIS: Moneyball (concept)"})
+                                 {"CIVVIS: Edge of Tomorrow", "Doctor Strange's CIVVIS", "CIVVIS: Moneyball (concept)",
+                              "CIVVIS: Three Fronts"})
 
     def test_the_simulator_is_never_the_page_on_screen_here(self):
         # The page on screen here is always one of the blue pages.
@@ -353,11 +375,12 @@ class Simulator(unittest.TestCase):
             ("watchlink", "CIVVIS"),
             ("playlink", "AI Debugger"),
             ("civ6link", "Civ 6"),
-            ("civ6betalink", 'Play against CIVVIS.ai\nAgents in Civ 6'),
+            ("civ6betalink", 'Battle CIVVIS AI\nin Civ 6 ⚔️'),
             ("gameslink", "Minigames/"),
             ("tomorrowlink", "CIVVIS: Edge of Tomorrow"),
             ("strangelink", "Doctor Strange's CIVVIS"),
             ("moneyballlink", "CIVVIS: Moneyball (concept)"),
+            ("frontslink", "CIVVIS: Three Fronts"),
         ):
             self.assertRegex(VIEWER, rf'<a class="home-link" id="{mark}" [^>]*>{re.escape(name)}</a>')
 
@@ -374,6 +397,16 @@ class Simulator(unittest.TestCase):
             VIEWER,
         )
 
+    def test_the_battle_link_is_the_pages_battle_red(self):
+        self.assertIn(
+            "  #civ6betalink {\n"
+            "    color: #fff3e8; border-color: #c9d1d8;\n"
+            "    background: linear-gradient(135deg, #7c0d14 35%, #cf2f36) border-box;\n",
+            VIEWER,
+        )
+        self.assertIn("  #civ6betalink:hover { color: #fff; border-color: #fff; "
+                      "background: linear-gradient(135deg, #9a121b 35%, #e8454b) border-box; }\n", VIEWER)
+
     def test_wizard_chess_is_set_aside(self):
         # The list is the names above and ends at Minigames/ and its three
         # games; nothing in the simulator names Wizard Chess or the link it
@@ -383,7 +416,7 @@ class Simulator(unittest.TestCase):
         self.assertEqual(
             re.findall(r'<a class="home-link" id="([a-z0-9]+)"', nav),
             ["homelink", "tourlink", "chartslink", "watchlink", "playlink", "civ6link", "civ6betalink",
-             "gameslink", "tomorrowlink", "strangelink", "moneyballlink"])
+             "gameslink", "tomorrowlink", "strangelink", "moneyballlink", "frontslink"])
         self.assertNotRegex(VIEWER, SET_ASIDE)
 
     def test_minigames_is_a_folder_that_drops_the_three_games_down(self):
@@ -400,6 +433,7 @@ class Simulator(unittest.TestCase):
             '            <a class="home-link" id="tomorrowlink" href="edge-of-tomorrow" target="_top">CIVVIS: Edge of Tomorrow</a>\n'
             '            <a class="home-link" id="strangelink" href="doctor-strange" target="_top">Doctor Strange\'s CIVVIS</a>\n'
             '            <a class="home-link" id="moneyballlink" href="moneyball" target="_top">CIVVIS: Moneyball (concept)</a>\n'
+            '            <a class="home-link" id="frontslink" href="three-fronts" target="_top">CIVVIS: Three Fronts</a>\n'
             '          </div>\n'
             '        </div>\n'
             '      </nav>\n',
@@ -548,11 +582,12 @@ class Simulator(unittest.TestCase):
         # played game is AI Debugger unless the page is marked as one of the
         # other two ways of showing it.
         self.assertIn(
-            "  body.watching-sim #watchlink,\n"
+            "  html:not(.fronts) body.watching-sim #watchlink,\n"
             "  html.seat-known:not(.strange):not(.tomorrow):not(.moneyball) body:not(.watching-sim) #playlink,\n"
             "  html.seat-known.strange body:not(.watching-sim) #strangelink,\n"
             "  html.seat-known.tomorrow body:not(.watching-sim) #tomorrowlink,\n"
-            "  html.seat-known.moneyball body:not(.watching-sim) #moneyballlink {\n"
+            "  html.seat-known.moneyball body:not(.watching-sim) #moneyballlink,\n"
+            "  html.seat-known.fronts #frontslink {\n"
             "    border-color: #fff; box-shadow: inset 0 0 0 1px #fff;\n"
             "  }\n",
             VIEWER,

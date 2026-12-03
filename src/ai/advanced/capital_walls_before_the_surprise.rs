@@ -61,6 +61,10 @@ pub(crate) const CAPITAL_DOOR_UNITS: usize = 2;
 pub(crate) const CAPITAL_GARRISON: usize = 2;
 pub(crate) const CAPITAL_GARRISON_TILES: i32 = 2;
 
+/// A denounced relationship with the only rival can precede a visible column.
+const NATIVE_DENOUNCED_RATIO: f64 = 2.5;
+const NATIVE_NEXT_WALL_MAX_TURNS: f64 = 4.0;
+
 #[derive(Clone, Copy)]
 struct CapitalWallWarning {
     rival: usize,
@@ -239,11 +243,62 @@ impl AdvancedAi {
                 || g.item_invested_production(capital, &walls) > 0.0)
     }
 
+    /// Bogotá had one wall tier and a legal four-turn Castle at t164 while
+    /// Germany's stronger column pressed home. Once the first bombing hit
+    /// the capital, the native Castle fell out of the production menu.
+    /// Use the existing home contact memory while the upgrade is still legal.
+    fn native_capital_next_wall(&self, g: &Game, pid: usize, capital: u32) -> Option<Item> {
+        let rules = &g.victory_conditions;
+        if !self.capital_walls_before_the_surprise
+            || pid != crate::game::MIRRORED_SEAT
+            || g.host_observed.is_empty()
+            || g.difficulty != "deity"
+            || g.game_speed != crate::setup::GameSpeed::Online
+            || g.map_script != crate::setup::MapScript::Pangaea
+            || !rules.domination
+            || !rules.score
+            || rules.religious
+            || rules.science
+            || rules.culture
+            || rules.diplomatic
+            || crate::mirror::modeled_major_player_count(g) != 2
+            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
+        {
+            return None;
+        }
+        let city = g.cities.get(&capital)?;
+        let max = *g.observed_city_max_wall_hp.get(&capital)?;
+        let family = match max {
+            100 => "medieval_walls",
+            200 => "renaissance_walls",
+            _ => return None,
+        };
+        if city.hp < CITY_MAX_HP || city.wall_hp < max {
+            return None;
+        }
+        let (rival, ratio) = self.capital_walls_threat(g, pid)?;
+        if !g.is_at_war(pid, rival) || ratio < CAPITAL_DOOR_RATIO {
+            return None;
+        }
+        let item = BasicAi::civ_building(g, pid, capital, family)?;
+        let turns = g.host_production_turns(capital, &item)?;
+        (turns > 0.0
+            && turns <= NATIVE_NEXT_WALL_MAX_TURNS
+            && turns <= f64::from(g.max_turns.saturating_sub(g.turn)))
+        .then_some(item)
+    }
+
     /// Whether the claim still wants `item` at the head of `cid`'s queue.
     pub(super) fn capital_walls_hold(&self, g: &Game, pid: usize, cid: u32, item: &Item) -> bool {
-        *item == Self::capital_walls_item()
+        if *item == Self::capital_walls_item() {
+            return Self::capital_watch_city(g, pid) == Some(cid)
+                && self.capital_walls_armed(g, pid, cid);
+        }
+        matches!(item, Item::Building { building }
+            if g.building_is_family(*building, crate::name!("medieval_walls"))
+                || g.building_is_family(*building, crate::name!("renaissance_walls")))
             && Self::capital_watch_city(g, pid) == Some(cid)
-            && self.capital_walls_armed(g, pid, cid)
+            && self.native_capital_next_wall(g, pid, cid).as_ref() == Some(item)
     }
 
     /// A watched major at [`CAPITAL_DOOR_RATIO`] our power with
@@ -286,10 +341,133 @@ impl AdvancedAi {
             .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
     }
 
+    /// The native T9 Suleiman seat could have bought a Janissary for 120
+    /// Faith in Istanbul at turn 152. Suleiman had denounced the Cree,
+    /// whose 2.8x stronger army wasn't yet at the door. The stronger Gold
+    /// unit in Istanbul became affordable on turn 155; the generic parity
+    /// buyer spent that turn's Gold on a Horseman in Ankara instead.
+    fn native_duel_denounced_capital_rival(&self, g: &Game, pid: usize) -> Option<(usize, f64)> {
+        let rules = &g.victory_conditions;
+        if pid != crate::game::MIRRORED_SEAT
+            || g.host_observed.is_empty()
+            || g.difficulty != "deity"
+            || g.game_speed != crate::setup::GameSpeed::Online
+            || g.map_script != crate::setup::MapScript::Pangaea
+            || !rules.domination
+            || !rules.score
+            || rules.religious
+            || rules.science
+            || rules.culture
+            || rules.diplomatic
+            || crate::mirror::modeled_major_player_count(g) != 2
+            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
+        {
+            return None;
+        }
+        let rival = g.players.iter().find(|other| {
+            Self::capital_watch_suspect(g, pid, other.id)
+                && !g.same_team(pid, other.id)
+                && !g.is_at_war(pid, other.id)
+                && !g.are_friends(pid, other.id)
+                && g.alliance_with(pid, other.id).is_none()
+                && other
+                    .observed_diplomatic_state
+                    .get(&pid)
+                    .map(String::as_str)
+                    == Some("DENOUNCED")
+        })?;
+        let ratio = g.military_power(rival.id) / g.military_power(pid).max(1.0);
+        (ratio >= NATIVE_DENOUNCED_RATIO).then_some((rival.id, ratio))
+    }
+
+    fn native_capital_line_strength(g: &Game, capital: u32, name: Name) -> Option<f64> {
+        let spec = g.rules.units.get(name)?;
+        let minimum = (g.city_strength(capital) - 25.0).max(45.0);
+        (spec.class == "military"
+            && spec.is_melee_capable()
+            && !spec.siege
+            && spec.promotion_class != "recon"
+            && matches!(spec.domain.as_deref(), None | Some("land"))
+            && spec.strength >= minimum)
+            .then_some(spec.strength)
+    }
+
+    fn native_capital_ready_guard(g: &Game, pid: usize, capital: u32) -> Option<u32> {
+        let at = g.cities[&capital].pos;
+        g.wdisk(at, CAPITAL_GARRISON_TILES)
+            .into_iter()
+            .flat_map(|pos| g.unit_ids_at(pos))
+            .filter_map(|id| g.units.get(id))
+            .filter(|unit| {
+                unit.owner == pid
+                    && unit.hp >= 65
+                    && unit.linked_to.is_none()
+                    && !g.is_embarked(unit)
+                    && Self::native_capital_line_strength(g, capital, unit.kind).is_some()
+            })
+            .min_by_key(|unit| (g.wdist(at, unit.pos), std::cmp::Reverse(unit.hp), unit.id))
+            .map(|unit| unit.id)
+    }
+
+    fn native_capital_faith_defender_purchase(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        capital: u32,
+    ) -> bool {
+        let Some((rival, ratio)) = self.native_duel_denounced_capital_rival(g, pid) else {
+            return false;
+        };
+        let Some(menu) = g.host_purchasable.get(&capital) else {
+            return false;
+        };
+        if Self::native_capital_ready_guard(g, pid, capital).is_some() {
+            return false;
+        }
+        let budget = g.players[pid].faith;
+        let choice = menu.iter().filter_map(|(key, offer)| {
+            let name = key.strip_prefix("unit:")?;
+            let (&unit, _) = g.rules.units.get_key_value(name)?;
+            let strength = Self::native_capital_line_strength(g, capital, unit)?;
+            let price = offer.faith?;
+            (price.is_finite()
+                && price > 0.0
+                && price <= budget + f64::EPSILON
+                && !g.purchase_is_blocked(capital, &Item::Unit { unit }))
+            .then_some((unit, strength, price))
+        });
+        let Some((unit, _, price)) = choice.max_by(|a, b| {
+            a.1.total_cmp(&b.1)
+                .then(b.2.total_cmp(&a.2))
+                .then(b.0.cmp(&a.0))
+        }) else {
+            return false;
+        };
+        if g.apply(
+            pid,
+            &Action::Buy {
+                city: capital,
+                unit,
+                formation: 0,
+                currency: "faith".into(),
+            },
+        )
+        .is_err()
+        {
+            return false;
+        }
+        think!(self.journal(), Military, Decision,
+            "{} buys a local defender ({}) with Faith", g.cities[&capital].name, plain(unit.as_str());
+            "native-denounced-capital-defense: relations with {} are denounced and they have {ratio:.1}x our power; no ready local line defender; the native menu offered {price:.0} Faith",
+            g.players[rival].civ);
+        true
+    }
+
     /// Staging consumes the same bodies that the capital watch tries to keep.
-    /// Retain its nearest two guards only while a stronger, uncommitted major
-    /// has a visible army at the door. At war the ordinary defense plan owns
-    /// their orders. The rest of the army can still stage.
+    /// Retain its nearest two guards while a stronger, uncommitted major
+    /// has a visible army at the door. The native denouncement can retain
+    /// one ready guard before that column arrives. At war the ordinary
+    /// defense plan owns their orders. The rest of the army can still stage.
     pub(super) fn capital_staging_garrison(&self, g: &Game, pid: usize, uid: u32) -> Option<u32> {
         if !self.capital_walls_before_the_surprise {
             return None;
@@ -306,23 +484,31 @@ impl AdvancedAi {
         let rank =
             |unit: &crate::game::Unit| (g.wdist(unit.pos, at), std::cmp::Reverse(unit.hp), unit.id);
         let rank_here = rank(unit);
-        if rank_here.0 > CAPITAL_GARRISON_TILES
-            || g.player_unit_ids(pid)
-                .into_iter()
-                .map(|id| &g.units[&id])
-                .filter(|other| eligible(other) && rank(other) < rank_here)
-                .take(CAPITAL_GARRISON)
-                .count()
-                >= CAPITAL_GARRISON
-        {
+        if rank_here.0 > CAPITAL_GARRISON_TILES {
             return None;
         }
-        self.capital_door_threat_matching(g, pid, capital, |other| {
-            !g.is_at_war(pid, other)
-                && !g.are_friends(pid, other)
-                && g.alliance_with(pid, other).is_none()
-        })
-        .map(|_| capital)
+        let has_seniority = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .map(|id| &g.units[&id])
+            .filter(|other| eligible(other) && rank(other) < rank_here)
+            .take(CAPITAL_GARRISON)
+            .count()
+            < CAPITAL_GARRISON;
+        if has_seniority
+            && self
+                .capital_door_threat_matching(g, pid, capital, |other| {
+                    !g.is_at_war(pid, other)
+                        && !g.are_friends(pid, other)
+                        && g.alliance_with(pid, other).is_none()
+                })
+                .is_some()
+        {
+            return Some(capital);
+        }
+        (self.native_duel_denounced_capital_rival(g, pid).is_some()
+            && Self::native_capital_ready_guard(g, pid, capital) == Some(uid))
+        .then_some(capital)
     }
 
     /// Our land soldiers within [`CAPITAL_GARRISON_TILES`] of the capital.
@@ -348,6 +534,9 @@ impl AdvancedAi {
         let Some(capital) = Self::capital_watch_city(g, pid) else {
             return false;
         };
+        if self.native_capital_faith_defender_purchase(g, pid, capital) {
+            return true;
+        }
         let Some((rival, ratio, soldiers)) = self.capital_door_threat(g, pid, capital) else {
             return false;
         };
@@ -465,6 +654,23 @@ impl AdvancedAi {
             {
                 return;
             }
+        }
+        if let Some(item) = self.native_capital_next_wall(g, pid, capital) {
+            if head.as_ref() != Some(&item)
+                && g.apply(
+                    pid,
+                    &Action::Produce {
+                        city: capital,
+                        item: item.clone(),
+                    },
+                )
+                .is_ok()
+            {
+                think!(self.journal(), Military, Decision,
+                    "{} raises {} while the walls can still be upgraded", g.cities[&capital].name, Self::plain_item(&item);
+                    "the stronger rival is at war and has been seen near the capital; native production still offers a short upgrade before damage");
+            }
+            return;
         }
         let walls = Self::capital_walls_item();
         if self.capital_walls_armed(g, pid, capital) {
