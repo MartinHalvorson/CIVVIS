@@ -40,8 +40,11 @@ Bootstrap installs two clone-wide safeguards:
 2. A per-user background service runs `civvis_collab.py refresh --scheduled`
    every five minutes through launchd, a systemd user timer, or Windows Task
    Scheduler. It fetches and prunes GitHub refs, force-updates the dedicated
-   `main` management worktree to exact `origin/main`, and writes an atomic
-   heartbeat under Git's common directory.
+   `main` management worktree to exact `origin/main`, reinstalls the pre-push
+   guard from `origin/main` (so a checkout that predates the current guard
+   cannot leave an older one installed), and writes an atomic heartbeat under
+   Git's common directory. Every installer takes the guard from `origin/main`,
+   never from the checkout it happens to run in.
 
 The task launcher refreshes both safeguards automatically before its first
 push, and `audit` reports a missing service, a stale heartbeat, or a heartbeat
