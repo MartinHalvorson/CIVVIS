@@ -145,8 +145,12 @@ The question a player asks first, so the answer with its evidence:
 The choices under the Play button, kept for next time (each is a harness
 option, named in brackets):
 
-- **CIVVIS plays as**: the all-rounder in every seat, or a mix of specialists
-  (`--agents jack,holy,tourist,moonshot,siege`, in row order).
+- **CIVVIS plays as**: the all-rounder in every seat; the highest rated agent
+  in every seat (`--agents strongest`, by the ELO Rankings page's ratings); a
+  mix of specialists (`--agents jack,holy,tourist,moonshot,siege`, in row
+  order); or **Choose each seat**, which opens a line for each of the five
+  rows: a click steps a row through the agents, highest rated first, and then
+  to Civ VI's own AI (#6273).
 - **While CIVVIS takes its turns**: hide the screen, or keep your own map on
   screen (`--see-through`).
 - **What you hear meanwhile**: music only, silence, or every sound
