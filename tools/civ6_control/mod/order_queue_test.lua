@@ -1752,6 +1752,139 @@ do
 	reset()
 end
 
+-- The Gilgamesh t57 War-Cart wanted to cross a tile held by a Slinger that
+-- was upgrading. The host refused the first walk and discarded its intended
+-- destination. Use that destination only with a complete alternate quote.
+do
+	local config
+	for i = 1, 100 do
+		local name, value = debug.getupvalue(applyOrders, i)
+		if name == "cfg" then config = value; break end
+	end
+	assert(config ~= nil, "fixture must configure the actual order application")
+	local profile = {
+		CivvisDecides = true, Difficulty = "DIFFICULTY_DEITY", MapScript = "Pangaea.lua",
+		MapSize = "MAPSIZE_DUEL", GameSpeed = "GAMESPEED_ONLINE", RunTag = "civvis-t9-20261203T181627Z",
+	}
+	local saved = {}
+	for k, v in pairs(profile) do saved[k] = { config[k] }; config[k] = v end
+	local oldVictory, oldMajors = Game.IsVictoryEnabled, PlayerManager.GetAliveMajorIDs
+	local oldUnits, oldPlotIndex, oldPlotByIndex = GameInfo.Units, Map.GetPlotIndex, Map.GetPlotByIndex
+	local oldPath, oldRival = UnitManager.GetMoveToPathEx, rawget(Players, 1)
+	local victories = { VICTORY_CONQUEST = true, VICTORY_SCORE = true }
+	Game.IsVictoryEnabled = function(tag) return victories[tag] == true end
+	PlayerManager.GetAliveMajorIDs = function() return { PID, 1 } end
+	Players[1] = { GetScore = function() return 0 end }
+	local CART, SLINGER = 1507338, 262146
+	GameInfo.Units = {
+		UNIT_SUMERIAN_WAR_CART = { UnitType = "UNIT_SUMERIAN_WAR_CART", Domain = "DOMAIN_LAND",
+			FormationClass = "FORMATION_CLASS_LAND_COMBAT", Combat = 30, RangedCombat = 0 },
+		UNIT_SLINGER = { UnitType = "UNIT_SLINGER", Domain = "DOMAIN_LAND",
+			FormationClass = "FORMATION_CLASS_LAND_COMBAT", Combat = 5, RangedCombat = 15 },
+	}
+	Map.GetPlotIndex = function(x, y) return y * 100 + x end
+	Map.GetPlotByIndex = function(index)
+		return { IsWater = function() return false end, IsImpassable = function() return false end,
+			GetX = function() return index % 100 end, GetY = function() return math.floor(index / 100) end }
+	end
+	local approach, blocked, waypoint = 1325, 1425, 1524
+	local arrivalTurn, firstBlocked, detourCrossesBlock, quoteChanges, waypointQuotes
+	UnitManager.GetMoveToPathEx = function(unit, target)
+		local from = Map.GetPlotIndex(unit:GetX(), unit:GetY())
+		if unit:GetID() == CART and target == blocked and firstBlocked then return { plots = { from }, turns = { 0 } } end
+		if unit:GetID() == CART and from == approach and target == waypoint then
+			waypointQuotes = waypointQuotes + 1
+			local last = quoteChanges and waypointQuotes > 1 and 2 or arrivalTurn
+			return { plots = { from, detourCrossesBlock and blocked or 1324, 1424, target },
+				turns = { 0, 1, 1, last } }
+		end
+		return { plots = { from, target }, turns = { 0, 1 } }
+	end
+	local function witness()
+		reset(); LOG = {}
+		host.units[CART] = { id = CART, kind = "UNIT_SUMERIAN_WAR_CART", x = 25, y = 13, moves = 4 }
+		host.units[SLINGER] = { id = SLINGER, kind = "UNIT_SLINGER", x = 25, y = 14, moves = 2 }
+		arrivalTurn, firstBlocked, detourCrossesBlock, quoteChanges, waypointQuotes = 1, true, false, false, 0
+	end
+	local function route()
+		return { row(CART, "MOVE_TO", 25, 14), row(CART, "MOVE_TO", 24, 15), row(SLINGER, "UPGRADE") }
+	end
+	local MOVE = "UNITOPERATION_MOVE_TO"
+
+	witness()
+	applyOrders(player, PID, 57, route())
+	check("stationary stack runs one native move in the actual recorded order list", ops(CART), MOVE)
+	check("stationary stack uses the intended later waypoint x", host.units[CART].pendingX, 24)
+	check("stationary stack uses the intended later waypoint y", host.units[CART].pendingY, 15)
+	check("stationary stack records only the native request, not arrival",
+		lastEvent("queue_stationary_route") ~= nil, true)
+	check("stationary stack logs the bypassed prefix separately",
+		field(lastEvent("queue_stationary_route"), "skipped"), 1)
+	host.arrive(CART)
+	queue.drain(player, PID, 57)
+	check("stationary stack waypoint settles normally", queue.pendingCount(), 0)
+
+	witness()
+	local sequence = route()
+	table.insert(sequence, 3, row(CART, "MOVE_TO", 24, 16))
+	applyOrders(player, PID, 57, sequence)
+	queue.drain(player, PID, 57)
+	check("stationary stack leaves the later walk behind its confirmed waypoint", ops(CART), MOVE)
+	host.arrive(CART)
+	queue.drain(player, PID, 57)
+	check("stationary stack later walk issues after native arrival", ops(CART), MOVE .. "," .. MOVE)
+	check("stationary stack later walk keeps the intended y", host.units[CART].pendingY, 16)
+
+	witness()
+	arrivalTurn = 2
+	applyOrders(player, PID, 57, route())
+	check("stationary stack refuses a waypoint that would carry movement to next turn", ops(CART), "")
+	check("stationary stack sends no partial host path", lastEvent("queue_stationary_route"), nil)
+
+	witness()
+	quoteChanges = true
+	applyOrders(player, PID, 57, route())
+	check("changed native quote never sends a partial waypoint", ops(CART), "")
+	check("changed native quote is named rather than blamed on the original route",
+		(lastEvent("orders") or ""):find("move_waypoint_quote_changed", 1, true) ~= nil, true)
+
+	witness()
+	detourCrossesBlock = true
+	applyOrders(player, PID, 57, route())
+	check("stationary stack rejects a quoted detour through the blocked tile", ops(CART), "")
+
+	witness()
+	local withOther = route()
+	table.insert(withOther, 2, row(SLINGER, "RANGE_ATTACK", 26, 15))
+	applyOrders(player, PID, 57, withOther)
+	check("stationary stack does not pick a waypoint across an intervening shot", ops(CART), "")
+
+	witness()
+	applyOrders(player, PID, 57, {row(CART, "MOVE_TO", 25, 14), row(CART, "MOVE_TO", 24, 15),
+		row(SLINGER, "MOVE_TO", 24, 14)})
+	check("departing stack keeps the ordinary column wait", ops(CART), "")
+	check("departing stack is not bypassed", lastEvent("queue_stationary_route"), nil)
+	check("departing stack was still asked to lead", ops(SLINGER), MOVE)
+
+	witness()
+	host.units[SLINGER].y = 12
+	firstBlocked = false
+	applyOrders(player, PID, 57, route())
+	check("clear normal route preserves both legs", host.units[CART].pendingY, 14)
+	check("clear normal route is not replaced", lastEvent("queue_stationary_route"), nil)
+
+	witness()
+	victories.VICTORY_TECHNOLOGY = true
+	applyOrders(player, PID, 57, route())
+	check("non-T9 victory setup does not get a reroute", ops(CART), "")
+
+	for k, prior in pairs(saved) do config[k] = prior[1] end
+	Game.IsVictoryEnabled, PlayerManager.GetAliveMajorIDs = oldVictory, oldMajors
+	GameInfo.Units, Map.GetPlotIndex, Map.GetPlotByIndex = oldUnits, oldPlotIndex, oldPlotByIndex
+	UnitManager.GetMoveToPathEx, Players[1] = oldPath, oldRival
+	reset()
+end
+
 -- 11. `StalledOperationRelease` (off everywhere above). With the switch on,
 -- a leg the probe marks as a stalled operation takes the early no-op answer at
 -- the probe tick instead of waiting out the grace. A walk not in an operation
