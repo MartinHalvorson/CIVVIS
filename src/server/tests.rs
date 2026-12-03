@@ -2593,9 +2593,8 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // game on a Mobius strip"), and marks the page the way the others do.
     assert!(include_str!("../../beta/shim.js")
         .contains("else if (mode === \"worldsend\") payload.spectate = false;"));
-    assert!(include_str!("../../web/assets/app_debugger.js").contains(
-        "if (WORLDSEND) document.documentElement.classList.add(\"worldsend\");"
-    ));
+    assert!(include_str!("../../web/assets/app_debugger.js")
+        .contains("if (WORLDSEND) document.documentElement.classList.add(\"worldsend\");"));
     // Each opens on a world of its own (operator, 2026-11-25: "lets use 4p
     // pangaea maps for doctor strange's civ 6. 2p Duel maps for edge of
     // tomorrow"), and a link's own players, map or shape still wins.
