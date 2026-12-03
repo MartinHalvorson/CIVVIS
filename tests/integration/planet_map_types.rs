@@ -122,19 +122,21 @@ fn every_world_type_generates_a_playable_world_on_either_shape_and_climate() {
                         );
                     }
                     MapTopology::Planet => {
+                        // Mirror Tennis Ball builds the next even lattice.
+                        let frequency = spec.script.frequency_built(size.globe_frequency);
                         assert_eq!(
                             world.topology,
-                            Topology::Globe(size.globe_frequency),
+                            Topology::Globe(frequency),
                             "{case} did not build the requested globe"
                         );
                         assert_eq!(
                             (world.width, world.height),
-                            (size.globe_width(), size.globe_height()),
+                            (5 * frequency, 2 * frequency + 2),
                             "{case} used flat-map storage dimensions"
                         );
                         assert_eq!(
                             world.tiles.len(),
-                            (10 * size.globe_frequency * size.globe_frequency + 2) as usize,
+                            (10 * frequency * frequency + 2) as usize,
                             "{case} did not cover the whole sphere"
                         );
                     }
@@ -318,7 +320,7 @@ fn every_world_type_starts_a_game_on_either_shape() {
                         size.dimensions(MapTopology::Tetrahedron).0 / 2,
                     )
                 } else if spec.script.is_planet_battlefield() || spec.script.is_mirror_world() {
-                    Topology::Globe(size.globe_frequency)
+                    Topology::Globe(spec.script.frequency_built(size.globe_frequency))
                 } else if spec.script.is_battlefield() {
                     Topology::Rectangle
                 } else if shape.is_globe() {

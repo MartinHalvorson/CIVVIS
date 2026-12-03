@@ -1855,6 +1855,22 @@ class ProtectedInstallTest(unittest.TestCase):
             rendered,
         )
 
+    def test_requested_majors_become_the_sizes_default_players(self) -> None:
+        """Create Game spawns the size's DefaultPlayers (MapSize_ValueChanged), so
+        three majors on a Duel map are that row's default; MaxPlayers bounds it."""
+        template = (install.MOD_SOURCE / "CivvisControlConfig.xml").read_text()
+        rendered = install._frontend_defaults_xml(
+            template, {"MaxTurns": 250, "MapSize": "MAPSIZE_DUEL", "MajorPlayers": 3})
+        self.assertIn('<MapSizes>\n\t\t<Update>\n\t\t\t<Where MapSizeType="MAPSIZE_DUEL"/>\n'
+                      '\t\t\t<Set DefaultPlayers="3"/>', rendered)
+        self.assertTrue(rendered.rstrip().endswith("</GameInfo>"))
+        plain = install._frontend_defaults_xml(template, {"MaxTurns": 250, "MapSize": "MAPSIZE_DUEL"})
+        self.assertNotIn("<MapSizes>", plain)
+        for bad in (1, 5, True, "3"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                install._frontend_defaults_xml(
+                    template, {"MaxTurns": 250, "MapSize": "MAPSIZE_DUEL", "MajorPlayers": bad})
+
     def test_frontend_defaults_leave_the_roster_unrestricted_without_a_leader(self) -> None:
         template = (install.MOD_SOURCE / "CivvisControlConfig.xml").read_text()
         rendered = install._frontend_defaults_xml(template, {"MaxTurns": 250})
