@@ -36,6 +36,57 @@ pub(super) struct ProductionFrame<'a> {
 }
 
 impl AdvancedAi {
+    /// Native Scythia vs Aztec (2026-12-03T192113Z): at t65 a fresh Theater
+    /// displaced other work in three cities, while a short first Campus still
+    /// fit. Culture victory was off. Removing `culture-defense-theater-2` was
+    /// an exact no-op over 152 archived requests. This guard is in generic
+    /// district pricing, independent of that reservation. Drop only the extra credit,
+    /// not the real civic value or already banked district production.
+    fn native_duel_theater_yields_to_first_campus(&self, frame: &ProductionFrame<'_>) -> bool {
+        let ProductionFrame {
+            g,
+            pid,
+            cid,
+            item,
+            threatened,
+            ..
+        } = *frame;
+        let victories = &g.victory_conditions;
+        if pid != crate::game::MIRRORED_SEAT
+            || g.host_observed.is_empty()
+            || g.difficulty != "deity"
+            || g.game_speed != crate::setup::GameSpeed::Online
+            || g.map_script != crate::setup::MapScript::Pangaea
+            || crate::mirror::modeled_major_player_count(g) != 2
+            || !victories.domination
+            || !victories.score
+            || victories.culture
+            || victories.science
+            || victories.religious
+            || victories.diplomatic
+            || !self.conquest_or_score_seat(g)
+            || threatened
+            || g.max_turns.saturating_sub(g.turn) < 32
+            || g.item_invested_production(cid, item) > 0.0
+        {
+            return false;
+        }
+        if g.player_city_ids(pid).into_iter().any(|city| {
+            g.city_has_district_family(&g.cities[&city], crate::name!("campus"))
+                || g.cities[&city].queue.first().is_some_and(|item| {
+                    matches!(item, Item::District { district, .. }
+                        if g.district_family(*district) == "campus")
+                })
+        }) {
+            return false;
+        }
+        let Some(campus) = BasicAi::first_campus_item_with_budget(g, pid, cid, 8.0) else {
+            return false;
+        };
+        g.host_production_turns(cid, &campus)
+            .is_some_and(|turns| turns.is_finite() && turns > 0.0 && turns <= 8.0)
+    }
+
     /// The `Item::District` arm: what `district` on the plot `pos` is worth.
     pub(super) fn district_production_value(
         &self,
@@ -217,7 +268,11 @@ impl AdvancedAi {
             && family == "campus"
             && city.pop >= CAMPUS_EVERY_CITY_POP_FLOOR;
 
-        let balanced_core = if self.first_district_first {
+        let balanced_core = if family == "theater_square"
+            && self.native_duel_theater_yields_to_first_campus(frame)
+        {
+            0.0
+        } else if self.first_district_first {
             // `first-district-first`: a slope in place of the cliff.
             // Coverage measured at t150 lands exactly on the cliff —
             // Campus 0.56 of cities, Commercial Hub 0.33, Theatre 0.27
@@ -1041,5 +1096,97 @@ impl AdvancedAi {
                 _ => 180.0,
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod first_campus_theater_credit_tests {
+    use super::*;
+    use crate::game::{HostMenuEntry, VictoryConditions};
+    use crate::setup::{GameSpeed, MapScript};
+    use std::sync::Arc;
+
+    #[test]
+    fn only_a_short_host_quoted_first_campus_in_a_safe_native_duel_discounts_theater() {
+        let mut g = Game::new_full(2, 24, 16, 18_420, 250, 0, false);
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.hills = false;
+        }
+        let cid = g.found_city_for(0, (5, 5), None);
+        let other = g.found_city_for(0, (15, 8), None);
+        g.found_city_for(1, (18, 13), None);
+        g.players[0].civ = "Scythia".into();
+        g.players[0].techs.insert(crate::name!("writing"));
+        g.game_speed = GameSpeed::Online;
+        g.map_script = MapScript::Pangaea;
+        g.difficulty = "deity".into();
+        g.turn = 65;
+        g.victory_conditions = VictoryConditions {
+            domination: true,
+            score: true,
+            science: false,
+            culture: false,
+            diplomatic: false,
+            religious: false,
+        };
+        g.host_observed = Arc::new(g.map.tiles.keys().copied().collect());
+        g.cities.get_mut(&cid).unwrap().pop = 4;
+        g.cities.get_mut(&cid).unwrap().production = 20.0;
+        let campus = BasicAi::first_campus_item(&g, 0, cid).unwrap();
+        Arc::make_mut(&mut g.host_buildable)
+            .entry(cid)
+            .or_default()
+            .insert(
+                Game::production_block_key(&campus),
+                HostMenuEntry {
+                    cost: Some(52.0),
+                    turns: Some(5.0),
+                },
+            );
+        let ai = AdvancedAi::targeting(VictoryTarget::Domination);
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Recovery,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 6,
+            assessed_turn: g.turn,
+            rush: false,
+        };
+        let item = Item::District {
+            district: crate::name!("theater_square"),
+            pos: (6, 5),
+        };
+        let counts = EmpireCounts::default();
+        let discount = |g: &Game, threatened| {
+            ai.native_duel_theater_yields_to_first_campus(&ProductionFrame {
+                g,
+                pid: 0,
+                cid,
+                item: &item,
+                plan: &plan,
+                counts: &counts,
+                city: &g.cities[&cid],
+                city_count: 2,
+                specialization_active: false,
+                turns: 5.0,
+                remaining_turns: 185.0,
+                threatened,
+                strategic_land_force_gap: false,
+            })
+        };
+        assert!(discount(&g, false));
+        assert!(!discount(&g, true));
+        g.victory_conditions.culture = true;
+        assert!(!discount(&g, false));
+        g.victory_conditions.culture = false;
+        g.cities
+            .get_mut(&other)
+            .unwrap()
+            .districts
+            .insert(crate::name!("campus"), (16, 8));
+        assert!(!discount(&g, false));
     }
 }
