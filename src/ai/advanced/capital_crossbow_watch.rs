@@ -84,6 +84,37 @@ impl AdvancedAi {
         self.native_capital_crossbow_bill(g, pid).unwrap_or(0.0)
     }
 
+    /// A routine modernization may spend above the held bill, or use the
+    /// bill on its own local Archer. The normal upgrade floor still applies.
+    pub(super) fn native_capital_crossbow_allows_upgrade(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        target: Name,
+        held: f64,
+        floor: f64,
+    ) -> bool {
+        if held <= 0.0 {
+            return true;
+        }
+        let Some((_, gold, _)) = g.unit_gold_upgrade_offer(pid, uid) else {
+            return false;
+        };
+        let unit = &g.units[&uid];
+        if target == g.player_unit_replacement(pid, crate::name!("crossbowman"))
+            && unit.kind == Self::native_duel_archer_kind(g, pid)
+            && unit.hp >= 60
+            && Self::capital_watch_city(g, pid).is_some_and(|cid| {
+                g.wdist_capped(g.cities[&cid].pos, unit.pos, CAPITAL_ARCHER_RESERVE_RANGE)
+                    <= CAPITAL_ARCHER_RESERVE_RANGE
+            })
+        {
+            return true;
+        }
+        g.players[pid].gold - gold >= floor + held
+    }
+
     fn native_capital_crossbow_bill(&self, g: &Game, pid: usize) -> Option<f64> {
         let income = g.players[pid].gold_per_turn;
         if !income.is_finite() || income <= 0.0 {
@@ -260,6 +291,46 @@ mod tests {
         assert_eq!(ai.native_capital_crossbow_reserve(&slow, 0), 0.0);
         g.players[0].gold = 500.0;
         assert_eq!(ai.production_tile_choice(&g, 0, &plan).unwrap().2, pos);
+    }
+
+    #[test]
+    fn blocking_the_tile_does_not_displace_the_spend_into_a_routine_upgrade() {
+        let (mut g, ai, _, _, second_taker, _) = board();
+        let warrior = g.spawn_test_unit("warrior", 0, (14, 11));
+        let iron = crate::name!("iron");
+        g.players[0].techs.insert(crate::name!("iron_working"));
+        g.players[0].strategic_resources.insert(iron, 20.0);
+        Arc::make_mut(&mut g.host_unit_facts)
+            .entry(warrior)
+            .or_default()
+            .upgrade = Some(crate::game::HostUnitUpgrade {
+            to: Some(crate::name!("swordsman")),
+            cost: Some(55.0),
+            blocked: None,
+            resources: Some(crate::game::HostUnitUpgradeResource {
+                resource: Some(iron),
+                cost: 10.0,
+            }),
+        });
+        assert_eq!(g.unit_gold_upgrade_offer(0, warrior).unwrap().1, 55.0);
+        assert_eq!(
+            ai.modernize_army_preserving_air_wing(&mut g, 0, 30.0, 0.0),
+            0
+        );
+        assert_eq!(g.players[0].gold, 90.0);
+        let mut quiet = g.clone();
+        quiet.remove_unit(second_taker);
+        assert_eq!(
+            ai.modernize_army_preserving_air_wing(&mut quiet, 0, 30.0, 0.0),
+            1
+        );
+        assert_eq!(quiet.players[0].gold, 35.0);
+        g.players[0].gold = 250.0;
+        assert_eq!(
+            ai.modernize_army_preserving_air_wing(&mut g, 0, 30.0, 0.0),
+            1
+        );
+        assert_eq!(g.players[0].gold, 195.0);
     }
 
     #[test]
