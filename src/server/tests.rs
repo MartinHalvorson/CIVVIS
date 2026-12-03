@@ -9566,9 +9566,9 @@ fn the_deck_menu_holds_its_place_while_a_section_scrolls() {
     // box, so the section scrolled through the slit that left — under the
     // card's rounded corners, and unmistakable once the labels below it
     // stopped moving. The card carries those pixels as its own margin.
-    assert!(
-        EMBEDDED_INDEX.contains("flex: 1; min-height: 0; padding: 0 11px 22px; overflow-y: auto;")
-    );
+    assert!(EMBEDDED_INDEX.contains(
+        "flex: 1; min-height: 0; padding: 0 11px max(10px, env(safe-area-inset-bottom));\n    overflow-y: auto;"
+    ));
     assert!(EMBEDDED_INDEX.contains("flex: 0 0 auto; margin: 12px 0 10px; padding: 7px;"));
 }
 
