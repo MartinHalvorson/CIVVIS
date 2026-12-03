@@ -111,7 +111,9 @@ impl AdvancedAi {
             return -10_000.0;
         }
         if family == "spaceport" {
-            if self.space_race_excluded() {
+            if self.space_race_excluded()
+                || Self::modeled_spaceport_avoids_lowland(g, pid, cid, *pos)
+            {
                 return -10_000.0;
             }
             // `first-pad-in-the-forge`: the empire's first pad only in a
