@@ -5607,7 +5607,9 @@ fn decide(
     let industrial_repairs =
         native_industrial_repair::prioritize(mirror_state, state, &mut orders, ours);
     if industrial_repairs > 0 {
-        note_bits.push(format!("short_native_industrial_repairs={industrial_repairs}"));
+        note_bits.push(format!(
+            "short_native_industrial_repairs={industrial_repairs}"
+        ));
     }
 
     let plan = ai.plan_report();

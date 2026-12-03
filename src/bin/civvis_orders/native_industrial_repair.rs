@@ -11,9 +11,10 @@
 
 use super::Order;
 use civvis::game::Item;
-use civvis::hex::{offset_to_axial, Pos};
+use civvis::hex::offset_to_axial;
 use civvis::mirror::{LiveMirror, StateCity, StateSnapshot};
 use civvis::name::Name;
+use civvis::Pos;
 use std::collections::BTreeMap;
 
 const WORKSHOP: &str = "BUILDING_WORKSHOP";
