@@ -843,6 +843,24 @@ impl Game {
             let mut cache = self.vision.borrow_mut();
             if let Some(seen) = cache.lookup(heights.stamp, uid, key) {
                 into.union_with(seen);
+                if Self::ray_cache_audit_enabled() {
+                    let kept = seen.clone();
+                    drop(cache);
+                    let fresh = self.visible_tiles_from(
+                        heights,
+                        origin,
+                        sight,
+                        viewer_height,
+                        see_through_woods,
+                        flying,
+                    );
+                    assert!(
+                        kept == fresh,
+                        "CIVVIS_RAY_CACHE_AUDIT: unit {uid}'s kept sight ray differs from a \
+                         fresh one on turn {}",
+                        self.turn
+                    );
+                }
                 return;
             }
         }
@@ -856,6 +874,15 @@ impl Game {
         );
         into.union_with(&seen);
         self.vision.borrow_mut().put(heights.stamp, uid, key, seen);
+    }
+
+    /// ⚠ DIAGNOSTIC ONLY. With `CIVVIS_RAY_CACHE_AUDIT` set, every unit ray
+    /// the cache answers is cast again and compared, and a difference panics
+    /// naming the unit: the way to find a sight input the ray cache's stamp
+    /// (`Game::height_field`) does not fold.
+    fn ray_cache_audit_enabled() -> bool {
+        static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ENABLED.get_or_init(|| std::env::var_os("CIVVIS_RAY_CACHE_AUDIT").is_some())
     }
 
     /// Reuse one pid's shared-vision viewer set until the diplomacy epoch
@@ -1131,7 +1158,17 @@ impl Game {
     /// Full team/all-player refreshes compute this once, then add the three
     /// seat-local collection lengths below. This avoids walking every city's
     /// defenses and religious pressures once per player in the same sweep.
-    fn memory_world_stamp(&self) -> u64 {
+    ///
+    /// ★★ EVERY CITY, AFTER EVERY ACTION. A sight refresh follows each action
+    /// and each step of a move, and every one of them walked the whole roster
+    /// here (the city half is most of this fold, defences and religious
+    /// pressures included), though a unit's step changes no city. The
+    /// roster now keeps its half (`Cities::memory_stamp`) until a city is
+    /// next exposed mutably. The value is only ever compared with another
+    /// value of this function, never saved (`remembered_under` is skipped by
+    /// serde), so folding the roster on its own and mixing the result in
+    /// last changes no answer.
+    pub(super) fn memory_world_stamp(&self) -> u64 {
         let mut key = vision_key(&[
             self.map.tiles.epoch(),
             self.turn as u64,
@@ -1142,7 +1179,15 @@ impl Game {
             // A city's outer defenses are read from the trees.
             key = vision_key(&[key, other.techs.len() as u64, other.civics.len() as u64]);
         }
-        for city in self.cities.values() {
+        vision_key(&[key, self.cities.memory_stamp(Self::city_memory_fold)])
+    }
+
+    /// The cities' half of [`Self::memory_world_stamp`]: what a remembered
+    /// city is drawn from, every city in id order. Reads the roster only, as
+    /// `Cities::memory_stamp` requires.
+    fn city_memory_fold(cities: &crate::idmap::IdMap<City>) -> u64 {
+        let mut key = vision_key(&[0x6d, cities.len() as u64]);
+        for city in cities.values() {
             key = vision_key(&[
                 key,
                 city.id as u64,
@@ -1908,7 +1953,7 @@ impl Game {
                 results
             });
 
-            let vision_stamp = self.world_stamp();
+            let vision_stamp = self.vision_geometry_stamp();
             for (_, cache) in &mut computed {
                 if let Some(cache) = cache.take() {
                     self.vision.borrow_mut().merge_current(cache, vision_stamp);
