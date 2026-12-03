@@ -8,7 +8,9 @@ use crate::game::TradeRoute;
 /// deck; neither Conscription nor Caravansaries is.
 fn fixture(gold_per_turn: f64) -> Game {
     let mut g = Game::new_full(2, 24, 16, 366_400, 250, 0, false);
-    g.units.clear();
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
     for tile in g.map.tiles.values_mut() {
         tile.terrain = crate::name!("grassland");
         tile.feature = None;
