@@ -122,13 +122,22 @@ The question a player asks first, so the answer with its evidence:
    the game directly; otherwise Steam is asked to, and if the game's launcher
    window appears you press PLAY in it. Starting the game yourself from Steam
    works as well: the window waits for it either way.
-3. The window now shows four steps, done in the game's own menus:
-   - Main menu -> **Multiplayer -> Hot Seat**.
+3. Civilization VI opens its Hot Seat setup page by itself (#6226; seen 23 to
+   45 seconds after the game started, the window saying "Opening the Hot Seat
+   setup page" meanwhile). The window then shows two steps:
    - Choose the map, speed and anything else you like, then **Confirm Settings**.
-   - In the staging room the **first row is you**. Add a player for each seat
-     CIVVIS should play and set it to **Human** (up to five). AI rows are
-     Civ VI's own AI.
-   - **Start Game.**
+   - In the staging room the **first row is you**, and the rows the game had
+     filled with its own AI (up to five) are already Human and named CIVVIS 1
+     to 5. To have Civ VI's own AI in a row, switch that row back to AI; a row
+     can be closed as well. **Start Game.**
+
+   If the game has not opened the page after about 75 seconds (a main menu
+   script CIVVIS does not recognise, or a start more than 20 minutes after
+   Play), the window shows the four steps of doing it by hand, which work as
+   they always did: main menu -> **Multiplayer -> Hot Seat**; the settings and
+   **Confirm Settings**; a player set to **Human** for each seat CIVVIS should
+   play (up to five), AI rows being Civ VI's own AI; **Start Game**. A download
+   older than 2026-12-03's rebuild shows only those four.
 4. The window reads the game you made back from the game itself and from then
    on says whose turn it is: "Your turn", or "CIVVIS is playing" with the turn
    and which opponent.
@@ -177,9 +186,10 @@ civvis-hotseat\civvis-hotseat.exe doctor                           # Windows (Co
   `--stop`, and last drives what the window's Play and Stop buttons do against
   a real harness, with a stand-in where the game would be started (about
   twenty seconds in all).
-- `--manual-lobby` is what Play runs: it installs the mod, prints the four
-  steps, and plays until Ctrl-C or `civvis-hotseat --stop` from another
-  terminal. `--status` says what is running, `uninstall` removes the mod, and
+- `--manual-lobby --front-lobby` is what Play runs: it installs the mod,
+  prints the steps, and plays until Ctrl-C or `civvis-hotseat --stop` from
+  another terminal. Without `--front-lobby` the game does not open its Hot
+  Seat page by itself and the steps are the four by hand. `--status` says what is running, `uninstall` removes the mod, and
   `--help` lists every option.
 - `app` opens the window; `app --smoke` draws every one of its screens once and
   closes.
@@ -442,6 +452,14 @@ by the unpacked download, not a checkout, opened as in section 1.
   App Management, macOS's Quit & Reopen, Play: installed in two seconds and
   the game started, with no terminal in between (`own-name-20261203T0412Z`).
 
+- **2026-12-03, the game opening its own Hot Seat page** (#6226; a frozen
+  build of that change started from a shell, with a stand-in that touched no
+  menu before Confirm Settings; run by the session that wrote it,
+  `app-front-20261203T0357Z` and `app-front-20261203T0532Z`): the setup page
+  was open without a click, the staging room's rows were CIVVIS 1 to 5, and in
+  the second run the window went opening, setup, starting and through the
+  turns to stopped; Civ VI quit, the mod removed, `codesign -v Civ6.app` valid.
+
 Left: Open Anyway pressed on a copy a browser really downloaded; a person
 playing a game through the window by hand; whether a newer build needs the
 App Management switch again.
@@ -539,8 +557,9 @@ Storm) runs each of these and writes the result into this section and
 - **The Windows measurements above.**
 - **The publishing** is run by hand ("Run workflow" on `hotseat-bundle.yml`
   with `release` set to `draft` or `publish`; first run 2026-12-01 as a
-  draft, and the build of `865e2de8` was published on 2026-12-03, sha256
-  `70bb2fcc...` for macOS and `2bae42b3...` for Windows). It builds the decider with the full release profile (a bundle check
+  draft, first published on 2026-12-03 from `865e2de8`, and rebuilt in place
+  from `main` since: `SHA256SUMS.txt` on the release lists the archives that
+  are there now, and the release's notes the revision). It builds the decider with the full release profile (a bundle check
   builds without LTO to stay fast) and puts both archives, under fixed names,
   on the GitHub Release tagged `hotseat`, so the download's address never
   changes:
