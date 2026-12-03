@@ -25331,8 +25331,14 @@ end;
 -- never clears its flag holds nothing past `HotseatWatchBusyMax` seconds.
 CivvisPace.busy = function(now)
 	local p = CivvisPace;
-	local busy = false;
-	pcall(function() busy = ExposedMembers.CivvisWatchBusy == true; end);
+	local busy, seen = false, nil;
+	pcall(function()
+		busy = ExposedMembers.CivvisWatchBusy == true;
+		seen = ExposedMembers.CivvisWatchSeen;
+	end);
+	-- A context whose frame clock stopped (hidden, or gone) says nothing.
+	local raw = CivvisClock.raw();
+	if busy and type(seen) == "number" and type(raw) == "number" and raw - seen > 2 then busy = false; end
 	if not busy then p.busySince = nil; return false; end
 	if p.busySince == nil or now < p.busySince then p.busySince = now; end
 	return now - p.busySince < (tonumber(cfg.HotseatWatchBusyMax) or 20);
@@ -25388,27 +25394,45 @@ CivvisPace.holds = function(pid, subject, row, ux, uy)
 		p.held = true;
 		return true;
 	end
+	local verb = tostring(row.verb or "");
+	local quiet = p.QUIET[verb] == true;
 	if p.aimed ~= subject then
 		p.aimed = subject;
-		p.nextAt = now + p.lead();
+		p.nextAt = now + (quiet and math.min(0.2, p.lead()) or p.lead());
 		pcall(function()
-			LuaEvents.CivvisWatchUnit(pid, subject, tostring(row.verb or ""), ux, uy,
+			LuaEvents.CivvisWatchUnit(pid, subject, verb, ux, uy,
 				tonumber(row.x) or -1, tonumber(row.y) or -1, tostring(row.kind or "unit"),
 				p.issued + 1, p.planned);
 		end);
 		p.held = true;
 		return true;
 	end
-	p.aimed, p.last, p.lastAt = nil, subject, now;
+	-- Only a walk (or a melee blow, which may advance) is waited for by the
+	-- host's own word; a strike or a stand-still action gets its dwell alone.
+	p.aimed, p.lastAt = nil, now;
+	p.last = p.WALKS[verb] == true and subject or nil;
 	p.settled[subject] = nil;
-	p.nextAt = now + math.max(0, p.step() - p.lead());
+	local floor = tonumber(cfg.HotseatWatchMinPace) or 0.35;
+	if quiet then
+		p.nextAt = now + floor * 0.5;
+	elseif verb == "RANGE_ATTACK" or verb == "AIR_ATTACK" or verb == "WMD_STRIKE" then
+		p.nextAt = now + math.max(p.step() - p.lead(), math.min(1.2, p.step()));
+	else
+		p.nextAt = now + math.max(0, p.step() - p.lead());
+	end
 	p.issued = p.issued + 1;
 	pcall(function()
-		LuaEvents.CivvisWatchGo(pid, subject, tostring(row.verb or ""),
-			tonumber(row.x) or -1, tonumber(row.y) or -1);
+		LuaEvents.CivvisWatchGo(pid, subject, verb, tonumber(row.x) or -1, tonumber(row.y) or -1);
 	end);
 	return false;
 end;
+-- Orders that move a unit and end with the host's UnitMoveComplete or
+-- UnitOperationDeactivated, and orders a person would barely look at: shown
+-- in passing, a short lead and half the floor's dwell.
+CivvisPace.WALKS = { MOVE_TO = true, SWAP = true, REBASE = true, PATROL = true, ATTACK = true,
+	CAPTURE = true };
+CivvisPace.QUIET = { FORTIFY = true, SKIP_TURN = true, SKIP = true, SLEEP = true, ALERT = true,
+	HEAL = true, WAKE = true };
 -- `settleTurn`: whether this tick is the watch's (not counted against the
 -- stall cap). Read once per tick.
 CivvisPace.spare = function()

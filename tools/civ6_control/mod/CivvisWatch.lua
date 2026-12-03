@@ -212,7 +212,7 @@ end
 -- (`civvis_orders`); an unknown one is read out as it is spelt.
 CivvisWatch.VERBS = {
 	FORTIFY = "fortifies", SKIP_TURN = "holds its ground", SKIP = "holds its ground",
-	SLEEP = "sleeps", ALERT = "stands guard", HEAL = "heals", FOUND_CITY = "founds a city",
+	SLEEP = "sleeps", ALERT = "stands guard", HEAL = "heals", WAKE = "wakes", FOUND_CITY = "founds a city",
 	PILLAGE = "pillages", EXPLORE = "explores", UPGRADE = "upgrades", DELETE = "is disbanded",
 	SWAP = "swaps places", CAPTURE = "captures", SPREAD_RELIGION = "spreads its religion",
 	TOURISM_BOMB = "plays a concert", REBASE = "rebases", PATROL = "patrols",
@@ -224,6 +224,10 @@ CivvisWatch.VERBS = {
 	CONDEMN = "condemns a heretic", PROMOTE = "is promoted", COASTAL_RAID = "raids the coast",
 	WMD_STRIKE = "launches a strike", AIR_ATTACK = "strikes", DEPLOY = "deploys",
 }
+
+-- The agent's `CivvisPace.QUIET`: shown in passing.
+CivvisWatch.QUIET = { FORTIFY = true, SKIP_TURN = true, SKIP = true, SLEEP = true, ALERT = true,
+	HEAL = true, WAKE = true };
 
 function CivvisWatch.say(pid, unitId, verb, ux, uy, tx, ty)
 	local unit = W.unitName(pid, unitId);
@@ -415,6 +419,8 @@ end
 function CivvisWatch.publishBusy()
 	local busy = W.current ~= nil or #W.queue > 0;
 	pcall(function() ExposedMembers.CivvisWatchBusy = busy; end);
+	-- The agent trusts the flag only while this frame clock moves (`CivvisPace.busy`).
+	pcall(function() ExposedMembers.CivvisWatchSeen = UI.GetElapsedTime(); end);
 	return busy;
 end
 
@@ -497,8 +503,12 @@ function CivvisWatch.onUnit(pid, unitId, verb, ux, uy, tx, ty, _, nth, planned)
 	if tonumber(nth) ~= nil and tonumber(planned) ~= nil and tonumber(planned) > 0 then
 		sub = sub .. string.format(" · action %d of %d", tonumber(nth), math.max(tonumber(nth), tonumber(planned)));
 	end
-	W.caption(line, sub);
-	W.look(ux, uy);
+	-- A unit that only stands (fortifies, holds, sleeps, heals) is listed,
+	-- not looked at: the camera stays on the action before it.
+	if not W.QUIET[tostring(verb)] then
+		W.caption(line, sub);
+		W.look(ux, uy);
+	end
 	W.addLine(line);
 	W.report("watch_action", { { "pid", pid }, { "unit", unitId }, { "verb", verb },
 		{ "at", { ux, uy } }, { "to", { tx, ty } }, { "text", line } });
