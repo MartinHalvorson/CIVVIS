@@ -10,6 +10,104 @@ fn open_land(g: &Game, pos: Pos) -> bool {
             .is_some_and(|tile| g.rules.is_passable(tile) && !g.rules.is_water(tile))
 }
 
+fn threatened_city_with_a_settler() -> (Game, u32, u32, [u32; 2]) {
+    let mut g = Game::new_full(2, 20, 14, 91_417, 60, 0, false);
+    g.current = 0;
+    let founder = g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|id| g.units[id].kind == "settler")
+        .unwrap();
+    g.apply(0, &Action::FoundCity { unit: founder }).unwrap();
+    let id = g.player_city_ids(0)[0];
+    let here = g.cities[&id].pos;
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    let first = g
+        .nbrs(here)
+        .into_iter()
+        .find(|p| open_land(&g, *p))
+        .unwrap();
+    let second = g
+        .nbrs(here)
+        .into_iter()
+        .find(|p| *p != first && open_land(&g, *p) && g.wdist(first, *p) == 1)
+        .unwrap();
+    let a = g.spawn_test_unit("swordsman", 1, first);
+    let b = g.spawn_test_unit("warrior", 1, second);
+    let s = g.spawn_test_unit("settler", 0, here);
+    g.at_war.insert((0, 1));
+    g.at_war.insert((1, 0));
+    g.cities.get_mut(&id).unwrap().hp = 60;
+    assert!(g.player_can_see(0, first) && g.player_can_see(0, second));
+    (g, id, s, [a, b])
+}
+
+#[test]
+fn settler_escapes_falling_city_to_land_outside_capture_reach() {
+    let (mut g, city, settler, _) = threatened_city_with_a_settler();
+    let from = g.cities[&city].pos;
+    let mut ai = AdvancedAi::new();
+    ai.enable_live_settler_capture_lessons();
+    let reach = ai.barbarian_reach(&g, 0, from, REACH_SCAN_RADIUS);
+    assert_eq!(ai.civilian_flee_step(&mut g, 0, settler), Some(true));
+    let to = g.units[&settler].pos;
+    assert_ne!(to, from);
+    assert!(!g.rules.is_water(&g.map.tiles[&to]) && !reach.covers(&g, to));
+}
+
+#[test]
+fn settler_escapes_falling_city_only_with_a_plausible_capture_and_a_route() {
+    let (g, city, settler, hostile) = threatened_city_with_a_settler();
+    let mut ai = AdvancedAi::new();
+    ai.enable_live_settler_capture_lessons();
+
+    let mut intact = g.clone();
+    intact.cities.get_mut(&city).unwrap().hp = 170;
+    assert_eq!(ai.civilian_flee_step(&mut intact, 0, settler), None);
+
+    let mut walled = g.clone();
+    let w = walled.cities.get_mut(&city).unwrap();
+    w.buildings.push(crate::name!("walls"));
+    w.wall_hp = 25;
+    assert_eq!(ai.civilian_flee_step(&mut walled, 0, settler), None);
+
+    let mut shots_only = g.clone();
+    for uid in hostile {
+        shots_only.units.get_mut(&uid).unwrap().kind = crate::name!("archer");
+    }
+    assert_eq!(ai.civilian_flee_step(&mut shots_only, 0, settler), None);
+
+    let mut stranded = g.clone();
+    stranded.units.get_mut(&settler).unwrap().moves_left = 0.0;
+    assert_eq!(ai.civilian_flee_step(&mut stranded, 0, settler), None);
+
+    let mut disabled = g;
+    ai.disable_live_settler_capture_lessons();
+    assert_eq!(ai.civilian_flee_step(&mut disabled, 0, settler), None);
+}
+
+#[test]
+fn settler_escapes_falling_city_above_half_health_if_a_coastal_taker_can_finish_it() {
+    let (mut g, city, settler, [ship, battery]) = threatened_city_with_a_settler();
+    let from = g.cities[&city].pos;
+    let coast = g.units[&ship].pos;
+    g.map.tiles.get_mut(&coast).unwrap().terrain = crate::name!("coast");
+    g.units.get_mut(&ship).unwrap().kind = crate::name!("ironclad");
+    g.units.get_mut(&battery).unwrap().kind = crate::name!("bombard");
+    g.cities.get_mut(&city).unwrap().hp = 105;
+    let mut ai = AdvancedAi::new();
+    ai.enable_live_settler_capture_lessons();
+    assert_eq!(ai.civilian_flee_step(&mut g, 0, settler), Some(true));
+    assert_ne!(g.units[&settler].pos, from);
+}
+
 /// The live game can hand a Settler to any hostile military owner, not only
 /// the Barbarian seat. Keep the native/evaluator envelope frozen, but make
 /// the host lessons model the same `resolve_entered_units` rule.
