@@ -160,11 +160,12 @@ impl AdvancedAi {
             && matches!(campus, Item::District { district, .. }
                 if g.district_family(*district) == "campus")
             && matches!(g.cities[&cid].queue.first(), Some(Item::Unit { unit }) if *unit == "settler")
-            && turns.is_finite()
-            && turns > 0.0
-            && turns <= Self::first_campus_before_the_settler_turns(g)
-            && !Self::empire_has_a_campus(g, pid)
-            && self.first_campus_site_is_the_best(g, pid, cid, plan, campus)
+            && (self.science_seat_resumes_the_first_campus(g, pid, cid, campus)
+                || (turns.is_finite()
+                    && turns > 0.0
+                    && turns <= Self::first_campus_before_the_settler_turns(g)
+                    && !Self::empire_has_a_campus(g, pid)
+                    && self.first_campus_site_is_the_best(g, pid, cid, plan, campus)))
     }
 
     /// Whether `cid`'s queue head is the first Campus this gene put ahead of
