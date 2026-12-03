@@ -204,7 +204,7 @@ impl AdvancedAi {
             building == "workshop"
                 || g.rules
                     .buildings
-                    .get(&building)
+                    .get(building)
                     .is_some_and(|spec| spec.replaces == Some(crate::name!("workshop")))
         };
         if city_ids
