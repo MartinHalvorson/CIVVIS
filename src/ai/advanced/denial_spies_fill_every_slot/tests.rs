@@ -107,6 +107,26 @@ fn spy() -> Item {
     }
 }
 
+fn research_campus(g: &mut Game, city: u32) -> Pos {
+    let campus = crate::name!("campus");
+    let center = g.cities[&city].pos;
+    let pos = g
+        .nbrs(center)
+        .into_iter()
+        .find(|&pos| g.map.get(pos).is_some_and(|tile| !g.rules.is_water(tile)))
+        .expect("first Campus fixture has a land neighbor");
+    g.cities
+        .get_mut(&city)
+        .unwrap()
+        .districts
+        .insert(campus, pos);
+    let tile = g.map.tiles.get_mut(&pos).unwrap();
+    tile.district = Some(campus);
+    tile.owner_city = Some(city);
+    tile.pillaged = false;
+    pos
+}
+
 fn training(g: &Game) -> BTreeSet<u32> {
     g.player_city_ids(0)
         .into_iter()
@@ -411,7 +431,8 @@ fn version_three_turns_the_older_versions_off() {
 
 #[test]
 fn version_three_fills_the_slots_on_every_aim() {
-    let (g, ours) = board(false);
+    let (mut g, ours) = board(false);
+    research_campus(&mut g, ours[0]);
     let ranked = by_production(&g, &ours);
     let two_best = ranked.iter().take(2).copied().collect::<BTreeSet<u32>>();
     for (target, strategy) in [
@@ -442,8 +463,48 @@ fn version_three_fills_the_slots_on_every_aim() {
 }
 
 #[test]
+fn a_speculative_spy_fleet_waits_for_one_working_science_campus() {
+    let (mut g, ours) = board(false);
+    let mut ai = version_three(VictoryTarget::Science);
+    ai.enable_space_denial_spies_from_rocketry();
+    let plan = plan(GrandStrategy::Science);
+    let pos = research_campus(&mut g, ours[0]);
+    g.map.tiles.get_mut(&pos).unwrap().pillaged = true;
+    let h = Item::District {
+        district: crate::name!("campus"),
+        pos: g.cities[&ours[1]].pos,
+    };
+    g.cities.get_mut(&ours[1]).unwrap().queue = vec![h.clone()];
+    assert!(ai.denial_training_racers(&g, 0).is_empty());
+    ai.claim_queues_for_denial_spies(&mut g, 0, &plan);
+    assert!(training(&g).is_empty());
+    assert_eq!(g.cities[&ours[1]].queue, vec![h]);
+
+    // The same pillaged foundation must never turn off real denial.
+    let mut ro = g.clone();
+    ro.players[1].techs.insert(crate::name!("rocketry"));
+    assert_eq!(ai.denial_training_racers(&ro, 0), BTreeSet::from([1]));
+    ai.claim_queues_for_denial_spies(&mut ro, 0, &plan);
+    assert_eq!(
+        training(&ro).len(),
+        2,
+        "real rivals still get the full response"
+    );
+
+    g.map.tiles.get_mut(&pos).unwrap().pillaged = false;
+    assert_eq!(ai.denial_training_racers(&g, 0), BTreeSet::from([1]));
+    ai.claim_queues_for_denial_spies(&mut g, 0, &plan);
+    assert_eq!(
+        training(&g).len(),
+        2,
+        "the repaired Campus releases the stand-in"
+    );
+}
+
+#[test]
 fn version_three_leaves_the_science_seat_its_launch() {
     let (mut g, ours) = board(false);
+    research_campus(&mut g, ours[0]);
     let ranked = by_production(&g, &ours);
     let pad = Item::District {
         district: crate::name!("spaceport"),

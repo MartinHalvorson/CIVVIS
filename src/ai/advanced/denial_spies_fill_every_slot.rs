@@ -158,13 +158,29 @@ impl AdvancedAi {
     /// The rivals the Spy claim trains against: the denial board
     /// ([`Self::denial_spy_racers`]), or under the gene, while that board is
     /// empty and we hold Spy capacity, the met living rival major making the
-    /// most Science a turn (the lowest seat on a tie).
+    /// most Science a turn (the lowest seat on a tie). On a Science aim,
+    /// that stand-in does not spend the queues needed for the first working
+    /// Campus. A real racer, even one just reaching Rocketry, still takes
+    /// priority under the existing rules.
     pub(super) fn denial_training_racers(&self, g: &Game, pid: usize) -> BTreeSet<usize> {
         let racers = self.denial_spy_racers(g, pid);
         if !racers.is_empty() || !self.denial_spies_fill_every_slot_on(g) {
             return racers;
         }
         if g.spy_capacity(pid) <= 0 {
+            return racers;
+        }
+        if self.active_victory_target(g) == Some(VictoryTarget::Science)
+            && !g.player_city_ids(pid).into_iter().any(|cid| {
+                g.cities[&cid].districts.iter().any(|(district, pos)| {
+                    g.district_family(*district) == "campus"
+                        && g.map.get(*pos).is_some_and(|tile| !tile.pillaged)
+                })
+            })
+        {
+            // Atomic-start Hanoi had not placed a Campus when the fallback
+            // trained three Spies against Greece. Greece lacked Rocketry,
+            // and the first Campus lost its queue on the day it was chosen.
             return racers;
         }
         g.players
