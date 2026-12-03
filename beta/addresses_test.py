@@ -43,6 +43,7 @@ own link opens its first game where that game always was.
       Doctor Strange's CIVVIS    /doctor-strange
       CIVVIS: Moneyball          /moneyball
       CIVVIS: Three Fronts       /three-fronts
+      CIVVIS: At World's End     /at-worlds-end
 
 A page states its own address (its `<link rel="canonical">`), `publish.sh`
 puts it there, and every link in it is relative to it. So this reads the
@@ -89,6 +90,8 @@ SIMULATOR = {
     # Operator 2026-12-02: "civ mode where we watch one civ in 4p tetrahedron
     # or whatever".
     "CIVVIS: Three Fronts": "three-fronts",
+    # Operator 2026-12-03: "add a minigame - CIVVIS: At World's End".
+    "CIVVIS: At World's End": "at-worlds-end",
 }
 
 #: The pages `publish.sh` publishes, found in the script rather than listed
@@ -233,7 +236,7 @@ class Addresses(unittest.TestCase):
         served = set(re.findall(r'"?([a-z][a-z-]*)"?\s*:', table))
         self.assertEqual(served, set(SIMULATOR.values()))
         # And the publish check knows no file stands at them.
-        self.assertIn('{"debugger", "doctor-strange", "edge-of-tomorrow", "moneyball", "three-fronts"}', PUBLISH)
+        self.assertIn('{"debugger", "doctor-strange", "edge-of-tomorrow", "moneyball", "three-fronts", "at-worlds-end"}', PUBLISH)
 
     def test_the_folder_opens_the_same_page_from_everywhere(self):
         opens = {}
@@ -259,7 +262,8 @@ class Addresses(unittest.TestCase):
                 continue
             names = [name for _, _, _, name in links]
             self.assertEqual(names[names.index("Minigames/") + 1:],
-                             ["CIVVIS: Edge of Tomorrow", "Doctor Strange's CIVVIS", "CIVVIS: Moneyball (concept)", "CIVVIS: Three Fronts"], source)
+                             ["CIVVIS: Edge of Tomorrow", "Doctor Strange's CIVVIS", "CIVVIS: Moneyball (concept)", "CIVVIS: Three Fronts",
+                              "CIVVIS: At World's End"], source)
             for classes, href, current, name in links[names.index("Minigames/") + 1:]:
                 self.assertEqual(classes, "site-link sub-link", source)
                 self.assertFalse(current, source)

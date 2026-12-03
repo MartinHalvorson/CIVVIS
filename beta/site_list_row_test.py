@@ -65,6 +65,7 @@ GAMES = [
     ("doctor-strange", "Doctor Strange's CIVVIS"),
     ("moneyball", "CIVVIS: Moneyball (concept)"),
     ("three-fronts", "CIVVIS: Three Fronts"),
+    ("at-worlds-end", "CIVVIS: At World's End"),
 ]
 LINK = re.compile(r'<a class="(site-link(?: sub-link)?)" href="([^"]*)"([^>]*)>([^<]+)</a>')
 

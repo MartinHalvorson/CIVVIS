@@ -18,7 +18,7 @@
     // the others can be civvis.ai/debugger and civvis.ai/doctor-strange"):
     // the address names it, or an old link's `?mode=` does. The same table
     // is in beta/shim.js and beta/_worker.js (`SIMULATOR_PAGES`).
-    const SIMULATOR_PAGES = {debugger: "play", "doctor-strange": "strange", "edge-of-tomorrow": "tomorrow", moneyball: "moneyball", "three-fronts": "fronts"};
+    const SIMULATOR_PAGES = {debugger: "play", "doctor-strange": "strange", "edge-of-tomorrow": "tomorrow", moneyball: "moneyball", "three-fronts": "fronts", "at-worlds-end": "worldsend"};
     const page = location.pathname.replace(/\/(?:index\.html)?$/, "").split("/").pop();
     window.CIVVIS_PAGE_MODE = (Object.hasOwn(SIMULATOR_PAGES, page) ? SIMULATOR_PAGES[page] : null) ||
       new URLSearchParams(location.search).get("mode");
@@ -540,6 +540,15 @@
     box-shadow: 0 0 6px rgba(240, 120, 70, 0.45);
   }
   #frontslink:hover { color: #fff; border-color: #e6cb8a; background: linear-gradient(135deg, #3c4a27 35%, #c03c24) border-box; box-shadow: 0 0 10px rgba(250, 140, 80, 0.75); }
+  /* CIVVIS: At World's End, which opens this page too, in a sea chart's
+     colours, the same on every page that lists it: deep water into the
+     shallows' teal, ringed in a compass's brass. */
+  #worldsendlink {
+    color: #eefaf4; border-color: #d8c27a;
+    background: linear-gradient(135deg, #0c2740 35%, #1c7f86) border-box;
+    box-shadow: 0 0 6px rgba(90, 210, 220, 0.45);
+  }
+  #worldsendlink:hover { color: #fff; border-color: #efe0a4; background: linear-gradient(135deg, #123452 35%, #25a0a6) border-box; box-shadow: 0 0 10px rgba(120, 230, 235, 0.75); }
   /* The page on screen keeps the colour of what it is and is ringed in
      white, as on the pages. It was gold until 2026-11-24, when gold
      became CIVVIS's own. This page is four of them:
@@ -551,16 +560,18 @@
      Which of them is known once the first observation arrives
      (`seat-known`); until then none is lit. */
   html:not(.fronts) body.watching-sim #watchlink,
-  html.seat-known:not(.strange):not(.tomorrow):not(.moneyball) body:not(.watching-sim) #playlink,
+  html.seat-known:not(.strange):not(.tomorrow):not(.moneyball):not(.worldsend) body:not(.watching-sim) #playlink,
   html.seat-known.strange body:not(.watching-sim) #strangelink,
   html.seat-known.tomorrow body:not(.watching-sim) #tomorrowlink,
   html.seat-known.moneyball body:not(.watching-sim) #moneyballlink,
+  html.seat-known.worldsend body:not(.watching-sim) #worldsendlink,
   html.seat-known.fronts #frontslink {
     border-color: #fff; box-shadow: inset 0 0 0 1px #fff;
   }
   html.seat-known.strange body:not(.watching-sim) #strangelink { box-shadow: inset 0 0 0 1px #fff, 0 0 6px rgba(255, 138, 30, 0.6); }
   html.seat-known.tomorrow body:not(.watching-sim) #tomorrowlink { box-shadow: inset 0 0 0 1px #fff, 0 0 6px rgba(255, 120, 40, 0.5); }
   html.seat-known.moneyball body:not(.watching-sim) #moneyballlink { box-shadow: inset 0 0 0 1px #fff, 0 0 6px rgba(150, 230, 140, 0.45); }
+  html.seat-known.worldsend body:not(.watching-sim) #worldsendlink { box-shadow: inset 0 0 0 1px #fff, 0 0 6px rgba(90, 210, 220, 0.45); }
   /* CIVVIS: Three Fronts is a simulation being watched, so it is its own
      link that is lit there, not CIVVIS's. */
   html.seat-known.fronts #frontslink { box-shadow: inset 0 0 0 1px #fff, 0 0 6px rgba(240, 120, 70, 0.45); }
@@ -595,7 +606,7 @@
   /* A game on screen rings its folder as well as itself, as a page of
      Charts/ rings Charts/ on the pages, so the list says where this page is
      with the folder shut. */
-  html.seat-known:is(.strange, .tomorrow, .moneyball) body:not(.watching-sim) #gameslink { border-color: #fff; box-shadow: inset 0 0 0 1px #fff; }
+  html.seat-known:is(.strange, .tomorrow, .moneyball, .worldsend) body:not(.watching-sim) #gameslink { border-color: #fff; box-shadow: inset 0 0 0 1px #fff; }
   html.seat-known.fronts #gameslink { border-color: #fff; box-shadow: inset 0 0 0 1px #fff; }
   /* With 233px or more across the band the links leave the lockup's foot and
      stand in a column on its left, at the box's left edge (operator,
@@ -7043,6 +7054,7 @@ in Civ 6 ⚔️</a>
             <a class="home-link" id="strangelink" href="doctor-strange" target="_top">Doctor Strange's CIVVIS</a>
             <a class="home-link" id="moneyballlink" href="moneyball" target="_top">CIVVIS: Moneyball (concept)</a>
             <a class="home-link" id="frontslink" href="three-fronts" target="_top">CIVVIS: Three Fronts</a>
+            <a class="home-link" id="worldsendlink" href="at-worlds-end" target="_top">CIVVIS: At World's End</a>
           </div>
         </div>
       </nav>

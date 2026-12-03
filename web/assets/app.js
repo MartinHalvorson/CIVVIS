@@ -27863,7 +27863,7 @@ function hudTurnPlate() {
     ? ["Single Player", `The world as ${identity.civ || "one civilization"} sees it, behind its own fog.`]
     : ["Global", "The whole world at once, with no civilization's fog."];
   const mapScript = state.map.script || "tenins_ball";
-  const mapName = mapScript === "tenins_ball" ? "Tennis Ball" : titleCase(mapScript);
+  const mapName = mapScript === "tenins_ball" ? "Tennis Ball" : mapScript === "mobius_strip" ? "Möbius Strip" : titleCase(mapScript);
   const speedName = titleCase(state.game_speed || "standard");
   // Beside a live Civilization VI game the plate also names the level the game
   // is played at (operator 2026-10-14: "Difficulty/Speed: Lv 6 / Online"),

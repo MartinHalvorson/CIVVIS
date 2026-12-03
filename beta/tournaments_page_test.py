@@ -697,6 +697,8 @@ class TournamentsPage(unittest.TestCase):
             'title="Only the numbers: pick a player strategy by its stats, ten turns at a time, and try to play the best game.">CIVVIS: Moneyball (concept)</a>\n'
             '          <a class="site-link sub-link" href="../three-fronts" '
             'title="Watch one civilization of four, with a war correspondent on its three fronts and the wire for every other war.">CIVVIS: Three Fronts</a>\n'
+            '          <a class="site-link sub-link" href="../at-worlds-end" '
+            'title="Four civilizations on a Möbius strip of islands: sail off the top of the map and arrive at the bottom of its other side.">CIVVIS: At World\'s End</a>\n'
             '        </div>\n'
             '      </div>\n'
             "    </nav>",
@@ -736,6 +738,7 @@ class TournamentsPage(unittest.TestCase):
                       r'\s*<a class="site-link sub-link" href="\.\./doctor-strange"[^>]*>[^<]*</a>'
                       r'\s*<a class="site-link sub-link" href="\.\./moneyball"[^>]*>CIVVIS: Moneyball \(concept\)</a>'
                       r'\s*<a class="site-link sub-link" href="\.\./three-fronts"[^>]*>CIVVIS: Three Fronts</a>'
+                      r'\s*<a class="site-link sub-link" href="\.\./at-worlds-end"[^>]*>CIVVIS: At World\'s End</a>'
                       r'\s*</div>\s*</div>\s*</nav>'),
             (VIEWER, r'id="homelink" href="/home" target="_top">Home</a>\s*'
                      r'<a class="home-link" id="tourlink" href="/tournaments" target="_top">Tournaments</a>\s*'
@@ -751,6 +754,7 @@ class TournamentsPage(unittest.TestCase):
                      r'<a class="home-link" id="strangelink" href="doctor-strange" target="_top">[^<]*</a>\s*'
                      r'<a class="home-link" id="moneyballlink" href="moneyball" target="_top">[^<]*</a>\s*'
                      r'<a class="home-link" id="frontslink" href="three-fronts" target="_top">[^<]*</a>\s*'
+                     r'<a class="home-link" id="worldsendlink" href="at-worlds-end" target="_top">[^<]*</a>\s*'
                      r'</div>\s*</div>\s*</nav>'),
         ):
             self.assertRegex(page, pattern)
