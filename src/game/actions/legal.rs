@@ -126,6 +126,382 @@ impl Game {
             .collect()
     }
 
+    /// Generate only the religious special orders (`TheologicalAttack`,
+    /// `HealReligious`, `RemoveHeresy`, `LaunchInquisition`, `EvangelizeBelief`)
+    /// that `uid` may legally take right now, in the exact order
+    /// [`Self::legal_actions_within`] emits them.
+    ///
+    /// Calling `legal_actions_within(UNITS)` inside every religious unit's step
+    /// computed team visibility and enumerated every move, strike, and builder
+    /// job across the entire empire only to inspect one unit's special orders
+    /// (3.8% of a site game, with plain Missionaries discarding the whole list).
+    pub(crate) fn legal_religious_unit_actions(&self, pid: usize, uid: u32) -> Vec<Action> {
+        if self.is_finished()
+            || self.current != pid
+            || !self.pending_city_capture_actions(pid).is_empty()
+        {
+            return Vec::new();
+        }
+        let Some(u) = self.units.get(&uid) else {
+            return Vec::new();
+        };
+        if u.owner != pid
+            || u.moves_left <= 0.0
+            || !matches!(u.kind.as_str(), "apostle" | "inquisitor" | "guru")
+            || self.rules.units[u.kind].domain.as_deref() == Some("air")
+            || self.noncombat_action_blocked_by_zoc(uid)
+        {
+            return Vec::new();
+        }
+        let mut acts = Vec::new();
+        self.push_religious_special_actions(pid, &self.players[pid], uid, u, &mut acts);
+        acts
+    }
+
+    /// The special religious orders for one unit, shared verbatim between
+    /// [`Self::push_unit_order_actions`] and [`Self::legal_religious_unit_actions`].
+    fn push_religious_special_actions(
+        &self,
+        pid: usize,
+        p: &Player,
+        uid: u32,
+        u: &Unit,
+        acts: &mut Vec<Action>,
+    ) {
+        if matches!(u.kind.as_str(), "apostle" | "inquisitor")
+            && u.moves_left > 0.0
+            && u.attacks_left > 0
+        {
+            for target in self.nbrs(u.pos) {
+                let rival = self.unit_ids_at(target).iter().any(|id| {
+                    let other = &self.units[id];
+                    self.rules.units[other.kind].class == "religious"
+                        && other.owner != pid
+                        && other.religion.is_some()
+                        && u.religion.is_some()
+                        && other.religion != u.religion
+                });
+                if rival && self.theological_target_open(uid, target) {
+                    acts.push(Action::TheologicalAttack { unit: uid, target });
+                }
+            }
+        }
+        if u.kind == "guru" && u.charges > 0 && u.moves_left > 0.0 {
+            let damaged = self
+                .wdisk(u.pos, 1)
+                .into_iter()
+                .flat_map(|pos| self.unit_ids_at(pos))
+                .any(|id| self.units[id].religion == u.religion && self.units[id].hp < 100);
+            if damaged {
+                acts.push(Action::HealReligious { unit: uid });
+            }
+        }
+        if u.kind == "inquisitor"
+            && u.charges > 0
+            && u.moves_left > 0.0
+            && self
+                .city_at(u.pos)
+                .is_some_and(|cid| self.cities[&cid].owner == pid)
+        {
+            acts.push(Action::RemoveHeresy { unit: uid });
+        }
+        if u.kind == "apostle"
+            && u.moves_left > 0.0
+            && p.counters.get("inquisition").copied().unwrap_or(0) == 0
+            && p.holy_city
+                .and_then(|cid| self.cities.get(&cid))
+                .is_some_and(|city| self.wdist(u.pos, city.pos) <= 1)
+        {
+            acts.push(Action::LaunchInquisition { unit: uid });
+        }
+        if u.kind == "apostle"
+            && u.moves_left > 0.0
+            && u.religion == p.religion
+            && self.religion_belief_count(pid) < 4
+        {
+            let taken = |belief: Name| {
+                self.players
+                    .iter()
+                    .any(|player| player.religion_beliefs.contains(&belief))
+            };
+            let has_enhancer = p
+                .religion_beliefs
+                .iter()
+                .any(|belief| self.rules.beliefs.enhancer.contains_key(belief));
+            let has_worship = p
+                .religion_beliefs
+                .iter()
+                .any(|belief| self.rules.beliefs.worship.contains_key(belief));
+            for &belief in self
+                .rules
+                .beliefs
+                .enhancer
+                .keys()
+                .chain(self.rules.beliefs.worship.keys())
+                .filter(|belief| {
+                    !taken(**belief)
+                        && ((!has_enhancer && self.rules.beliefs.enhancer.contains_key(*belief))
+                            || (!has_worship && self.rules.beliefs.worship.contains_key(*belief)))
+                })
+            {
+                acts.push(Action::EvangelizeBelief { unit: uid, belief });
+            }
+        }
+    }
+
+    /// Generate only the combat strike orders (`Attack`, `Ranged`, `AirStrike`,
+    /// `PriorityTarget`) for every unit of `pid`, in the exact order
+    /// [`Self::legal_actions_within`] emits them.
+    pub(crate) fn legal_unit_strike_actions(&self, pid: usize) -> Vec<Action> {
+        if self.is_finished()
+            || self.current != pid
+            || !self.pending_city_capture_actions(pid).is_empty()
+        {
+            return Vec::new();
+        }
+        let _memo = self.query_memo();
+        let mut visibility: Option<(Arc<TileBits>, BTreeSet<usize>)> = None;
+        let mut acts = Vec::new();
+        for uid in self.player_unit_ids(pid) {
+            self.push_unit_strike_actions_for_unit(pid, uid, true, &mut visibility, &mut acts);
+        }
+        acts
+    }
+
+    /// Generate only the `Attack`, `Ranged`, and `PriorityTarget` orders for
+    /// one unit `uid`, in the exact order [`Self::legal_actions_within`] emits
+    /// them, avoiding empire-wide unit enumeration and unnecessary vision scans.
+    pub(crate) fn legal_unit_combat_actions(&self, pid: usize, uid: u32) -> Vec<Action> {
+        if self.is_finished()
+            || self.current != pid
+            || !self.pending_city_capture_actions(pid).is_empty()
+        {
+            return Vec::new();
+        }
+        let Some(u) = self.units.get(&uid) else {
+            return Vec::new();
+        };
+        if u.owner != pid || u.moves_left <= 0.0 || u.attacks_left <= 0 {
+            return Vec::new();
+        }
+        let _memo = self.query_memo();
+        let mut visibility: Option<(Arc<TileBits>, BTreeSet<usize>)> = None;
+        let mut acts = Vec::new();
+        self.push_unit_strike_actions_for_unit(pid, uid, false, &mut visibility, &mut acts);
+        acts
+    }
+
+    fn push_unit_strike_actions_for_unit(
+        &self,
+        pid: usize,
+        uid: u32,
+        include_air_strike: bool,
+        visibility: &mut Option<(Arc<TileBits>, BTreeSet<usize>)>,
+        acts: &mut Vec<Action>,
+    ) {
+        let Some(u) = self.units.get(&uid) else {
+            return;
+        };
+        if u.owner != pid || u.moves_left <= 0.0 || u.attacks_left <= 0 {
+            return;
+        }
+        let spec = &self.rules.units[u.kind];
+        let is_air = spec.domain.as_deref() == Some("air");
+        if !is_air && spec.class != "military" {
+            return;
+        }
+        if self.noncombat_action_blocked_by_zoc(uid) {
+            return;
+        }
+        if is_air {
+            let priority_target = self.unit_has_priority_target(u);
+            if !include_air_strike && !priority_target {
+                return;
+            }
+            let (current_visibility, visibility_viewers) = visibility.get_or_insert_with(|| {
+                (self.player_vision_frame(pid), self.visibility_viewers(pid))
+            });
+            let range = self.unit_attack_range(uid);
+            let origin = self.air_operation_origin(uid);
+            for target in self.wdisk(origin, range) {
+                if target == origin {
+                    continue;
+                }
+                if include_air_strike
+                    && !self.strike_blocked(uid, target)
+                    && self.enemy_air_strike_target_at(pid, target)
+                    && self.combat_target_visible_at(
+                        pid,
+                        target,
+                        current_visibility,
+                        visibility_viewers,
+                    )
+                {
+                    acts.push(Action::AirStrike { unit: uid, target });
+                }
+                if priority_target
+                    && self.priority_support_target_at(pid, target).is_some()
+                    && self.combat_target_visible_at(
+                        pid,
+                        target,
+                        current_visibility,
+                        visibility_viewers,
+                    )
+                {
+                    acts.push(Action::PriorityTarget { unit: uid, target });
+                }
+            }
+            return;
+        }
+        if spec.has_ranged_attack()
+            && !self.is_embarked(u)
+            && (!spec.siege || !u.moved || self.siege_may_attack_after_moving(u))
+            && !self.shooter_stacked_in_city(uid)
+        {
+            let (current_visibility, visibility_viewers) = visibility.get_or_insert_with(|| {
+                (self.player_vision_frame(pid), self.visibility_viewers(pid))
+            });
+            let priority_target = self.unit_has_priority_target(u);
+            let range = self.unit_attack_range(uid);
+            for pos in self.wdisk(u.pos, range) {
+                if pos == u.pos || !self.map.tiles.contains_key(&pos) {
+                    continue;
+                }
+                if self.enemy_ranged_target_at(pid, pos)
+                    && self.combat_target_visible_at(
+                        pid,
+                        pos,
+                        current_visibility,
+                        visibility_viewers,
+                    )
+                    && self.unit_has_line_of_sight(uid, pos)
+                    && !self.strike_blocked(uid, pos)
+                {
+                    acts.push(Action::Ranged {
+                        unit: uid,
+                        target: pos,
+                    });
+                }
+                if priority_target
+                    && self.priority_support_target_at(pid, pos).is_some()
+                    && self.combat_target_visible_at(
+                        pid,
+                        pos,
+                        current_visibility,
+                        visibility_viewers,
+                    )
+                    && self.unit_has_line_of_sight(uid, pos)
+                {
+                    acts.push(Action::PriorityTarget {
+                        unit: uid,
+                        target: pos,
+                    });
+                }
+            }
+        }
+        if spec.is_melee_capable() {
+            for pos in self.nbrs(u.pos) {
+                if self.melee_order_is_legal(pid, uid, pos) {
+                    acts.push(Action::Attack {
+                        unit: uid,
+                        target: pos,
+                    });
+                }
+            }
+        }
+    }
+
+    /// Generate only the free `RecruitGreatPerson` actions `pid` may take right
+    /// now, matching [`Self::legal_actions_within`] without enumerating city
+    /// faith purchases, governors, policies, or envoys.
+    pub(crate) fn legal_great_person_recruit_actions(&self, pid: usize) -> Vec<Action> {
+        if self.is_finished()
+            || self.current != pid
+            || self.is_arena()
+            || self.players[pid].is_minor
+            || !self.pending_city_capture_actions(pid).is_empty()
+        {
+            return Vec::new();
+        }
+        let _memo = self.query_memo();
+        let p = &self.players[pid];
+        let mut acts = Vec::new();
+        for kind in self.rules.great_people_by_kind.keys() {
+            let kind_str = kind.as_str();
+            let points = p.gpp.get(kind_str).copied().unwrap_or(0.0);
+            if self.current_great_person(kind_str).is_none()
+                || !self.great_person_class_offered_now(pid, kind_str)
+            {
+                continue;
+            }
+            let missing = (self.gp_cost(pid, kind_str) - points).max(0.0);
+            if missing > 0.0 || !self.can_activate_current_great_person(pid, kind_str) {
+                continue;
+            }
+            acts.push(Action::RecruitGreatPerson {
+                kind: kind_str.to_string(),
+            });
+        }
+        acts
+    }
+
+    /// Generate only `ReassignGovernor` actions for `pid` (optionally narrowed
+    /// to a single destination city), matching [`Self::legal_actions_within`].
+    pub(crate) fn legal_governor_reassign_actions(
+        &self,
+        pid: usize,
+        target_city: Option<u32>,
+    ) -> Vec<Action> {
+        if self.is_finished()
+            || self.current != pid
+            || self.is_arena()
+            || self.players[pid].is_minor
+            || !self.pending_city_capture_actions(pid).is_empty()
+        {
+            return Vec::new();
+        }
+        let p = &self.players[pid];
+        if p.governor_roster.is_empty() {
+            return Vec::new();
+        }
+        let mut acts = Vec::new();
+        if let Some(city) = target_city {
+            if !self.cities.get(&city).is_some_and(|c| c.owner == pid)
+                || p.governor_roster
+                    .values()
+                    .any(|other| other.city == Some(city))
+            {
+                return acts;
+            }
+            for (governor, state) in &p.governor_roster {
+                if state.city != Some(city) {
+                    acts.push(Action::ReassignGovernor {
+                        governor: Name::new(governor),
+                        city,
+                    });
+                }
+            }
+            return acts;
+        }
+        let cities = self.player_city_ids(pid);
+        for (governor, state) in &p.governor_roster {
+            for &city in &cities {
+                if state.city != Some(city)
+                    && !p
+                        .governor_roster
+                        .values()
+                        .any(|other| other.city == Some(city))
+                {
+                    acts.push(Action::ReassignGovernor {
+                        governor: Name::new(governor),
+                        city,
+                    });
+                }
+            }
+        }
+        acts
+    }
+
     /// Cities whose purchase menus may be enumerated independently.
     ///
     /// A pending capture replaces the whole legal-action space, just as it
@@ -829,24 +1205,6 @@ impl Game {
                     acts.push(Action::Spread { unit: uid });
                 }
             }
-            if matches!(u.kind.as_str(), "apostle" | "inquisitor")
-                && u.moves_left > 0.0
-                && u.attacks_left > 0
-            {
-                for target in self.nbrs(u.pos) {
-                    let rival = self.unit_ids_at(target).iter().any(|id| {
-                        let other = &self.units[id];
-                        self.rules.units[other.kind].class == "religious"
-                            && other.owner != pid
-                            && other.religion.is_some()
-                            && u.religion.is_some()
-                            && other.religion != u.religion
-                    });
-                    if rival && self.theological_target_open(uid, target) {
-                        acts.push(Action::TheologicalAttack { unit: uid, target });
-                    }
-                }
-            }
             if spec.class == "military" && u.moves_left > 0.0 {
                 for target_unit in self.unit_ids_at(u.pos) {
                     let target = &self.units[target_unit];
@@ -864,74 +1222,7 @@ impl Game {
                     }
                 }
             }
-            if u.kind == "guru" && u.charges > 0 && u.moves_left > 0.0 {
-                let damaged = self
-                    .wdisk(u.pos, 1)
-                    .into_iter()
-                    .flat_map(|pos| self.unit_ids_at(pos))
-                    .any(|id| self.units[id].religion == u.religion && self.units[id].hp < 100);
-                if damaged {
-                    acts.push(Action::HealReligious { unit: uid });
-                }
-            }
-            if u.kind == "inquisitor"
-                && u.charges > 0
-                && u.moves_left > 0.0
-                && self
-                    .city_at(u.pos)
-                    .is_some_and(|cid| self.cities[&cid].owner == pid)
-            {
-                acts.push(Action::RemoveHeresy { unit: uid });
-            }
-            if u.kind == "apostle"
-                && u.moves_left > 0.0
-                && p.counters.get("inquisition").copied().unwrap_or(0) == 0
-                && p.holy_city
-                    .and_then(|cid| self.cities.get(&cid))
-                    .is_some_and(|city| self.wdist(u.pos, city.pos) <= 1)
-            {
-                acts.push(Action::LaunchInquisition { unit: uid });
-            }
-            if u.kind == "apostle"
-                && u.moves_left > 0.0
-                && u.religion == p.religion
-                && self.religion_belief_count(pid) < 4
-            {
-                let taken = |belief: &str| {
-                    self.players.iter().any(|player| {
-                        player
-                            .religion_beliefs
-                            .iter()
-                            .any(|chosen| chosen == belief)
-                    })
-                };
-                let has_enhancer = p
-                    .religion_beliefs
-                    .iter()
-                    .any(|belief| self.rules.beliefs.enhancer.contains_key(belief));
-                let has_worship = p
-                    .religion_beliefs
-                    .iter()
-                    .any(|belief| self.rules.beliefs.worship.contains_key(belief));
-                for belief in self
-                    .rules
-                    .beliefs
-                    .enhancer
-                    .keys()
-                    .chain(self.rules.beliefs.worship.keys())
-                    .filter(|belief| {
-                        !taken(belief)
-                            && ((!has_enhancer && self.rules.beliefs.enhancer.contains_key(belief))
-                                || (!has_worship
-                                    && self.rules.beliefs.worship.contains_key(belief)))
-                    })
-                {
-                    acts.push(Action::EvangelizeBelief {
-                        unit: uid,
-                        belief: *belief,
-                    });
-                }
-            }
+            self.push_religious_special_actions(pid, p, uid, &u, acts);
             if u.kind == "apostle"
                 && u.moves_left > 0.0
                 && u.charges > 0
@@ -1371,42 +1662,39 @@ impl Game {
                 }
             }
         }
-        let gp_kinds: BTreeSet<String> = self
-            .rules
-            .great_people
-            .values()
-            .map(|person| person.kind.clone())
-            .collect();
-        for kind in gp_kinds {
-            let Some(_) = self.current_great_person(&kind) else {
+        for kind in self.rules.great_people_by_kind.keys() {
+            let kind_str = kind.as_str();
+            let Some(_) = self.current_great_person(kind_str) else {
                 continue;
             };
-            if !self.great_person_class_offered_now(pid, &kind) {
+            if !self.great_person_class_offered_now(pid, kind_str) {
                 continue;
             }
-            if !self.can_activate_current_great_person(pid, &kind) {
+            if !self.can_activate_current_great_person(pid, kind_str) {
                 continue;
             }
-            let points = p.gpp.get(&kind).copied().unwrap_or(0.0);
-            let missing = (self.gp_cost(pid, &kind) - points).max(0.0);
+            let points = p.gpp.get(kind_str).copied().unwrap_or(0.0);
+            let missing = (self.gp_cost(pid, kind_str) - points).max(0.0);
             if missing <= 0.0 {
-                acts.push(Action::RecruitGreatPerson { kind });
+                acts.push(Action::RecruitGreatPerson {
+                    kind: kind_str.to_string(),
+                });
             } else {
                 if self
-                    .great_person_patronage_price(pid, &kind, "gold")
+                    .great_person_patronage_price(pid, kind_str, "gold")
                     .is_some_and(|price| p.gold + f64::EPSILON >= price)
                 {
                     acts.push(Action::PatronizeGreatPerson {
-                        kind: kind.clone(),
+                        kind: kind_str.to_string(),
                         currency: "gold".to_string(),
                     });
                 }
                 if self
-                    .great_person_patronage_price(pid, &kind, "faith")
+                    .great_person_patronage_price(pid, kind_str, "faith")
                     .is_some_and(|price| p.faith + f64::EPSILON >= price)
                 {
                     acts.push(Action::PatronizeGreatPerson {
-                        kind,
+                        kind: kind_str.to_string(),
                         currency: "faith".to_string(),
                     });
                 }

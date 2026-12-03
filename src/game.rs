@@ -1770,6 +1770,89 @@ impl<K: std::hash::Hash + Eq, V> MemoMap<K, V> for crate::fast_map::FastMap<K, V
 /// Kept trade-route walks by their two ends. See `Game::route_walk`.
 type RouteWalks = crate::fast_map::FastMap<(Pos, Pos), std::sync::Arc<[Pos]>>;
 
+/// The movement floods [`Game::threat_reach`] has already answered, and the
+/// board they were answered on.
+///
+/// ★★ THE SAME RIVAL FLOODED FOR EVERY UNIT THAT LOOKS AT IT. A spreader
+/// stepping on a Religion seat's turn asks where every visible rival Apostle
+/// and every visible raider could stand (`theological_threats`,
+/// `religious_raider_threats`), and asks again in each rule it tries before
+/// one acts — the evasion, the march, the charting goal. Nothing between
+/// those asks moves a unit, so on a Deity gene screen 78% of the floods
+/// repeated one already taken on the identical board; `threat_reach` was
+/// 8.2% of the game.
+///
+/// A flood reads the map, the units, the players, the cities, who is at war,
+/// the open-borders deals, the emergencies and the turn. The first four are
+/// wrappers whose every write route moves a counter, the same counters the
+/// sight frames and `Game::units_fold_kept` already trust; the rest are
+/// public fields with no counter, so they are kept by value and compared
+/// whole. Kept by value rather than hashed: a stamp that matches names the
+/// same board, not merely a probably-same one.
+///
+/// Lives in [`QueryCache`], so a clone (every speculative branch) starts with
+/// nothing kept and can never be answered from its parent's history.
+#[derive(Default)]
+pub(crate) struct ThreatReaches {
+    stamp: Option<ThreatReachStamp>,
+    reaches: crate::fast_map::FastMap<u32, Arc<[Pos]>>,
+}
+
+/// Everything [`Game::threat_reach`] reads, as [`ThreatReaches`] keeps it.
+struct ThreatReachStamp {
+    rules: Arc<Rules>,
+    turn: u32,
+    tiles: (u64, u64),
+    units: u64,
+    players: u64,
+    cities: u64,
+    map_script: MapScript,
+    game_speed: GameSpeed,
+    plays_to_the_last_civ: bool,
+    barb_pid: Option<usize>,
+    at_war: BTreeSet<(usize, usize)>,
+    active_trade_deals: Vec<ActiveTradeDeal>,
+    active_emergencies: Vec<Emergency>,
+}
+
+impl ThreatReachStamp {
+    fn of(g: &Game) -> Self {
+        Self {
+            rules: Arc::clone(&g.rules),
+            turn: g.turn,
+            tiles: (g.map.tiles.epoch(), g.map.tiles.write_chain()),
+            units: g.units.vision_epoch(),
+            players: g.players.epoch(),
+            cities: g.cities.generation(),
+            map_script: g.map_script,
+            game_speed: g.game_speed,
+            plays_to_the_last_civ: g.plays_to_the_last_civ(),
+            barb_pid: g.barb_pid,
+            at_war: g.at_war.clone(),
+            active_trade_deals: g.active_trade_deals.clone(),
+            active_emergencies: g.active_emergencies.clone(),
+        }
+    }
+
+    /// Whether `g` is still the board this stamp was taken on. The counters
+    /// are compared first: they are what moves between most asks.
+    fn holds_for(&self, g: &Game) -> bool {
+        self.units == g.units.vision_epoch()
+            && self.tiles == (g.map.tiles.epoch(), g.map.tiles.write_chain())
+            && self.players == g.players.epoch()
+            && self.cities == g.cities.generation()
+            && self.turn == g.turn
+            && Arc::ptr_eq(&self.rules, &g.rules)
+            && self.barb_pid == g.barb_pid
+            && self.game_speed == g.game_speed
+            && self.plays_to_the_last_civ == g.plays_to_the_last_civ()
+            && self.map_script == g.map_script
+            && self.at_war == g.at_war
+            && self.active_trade_deals == g.active_trade_deals
+            && self.active_emergencies == g.active_emergencies
+    }
+}
+
 #[derive(Default)]
 pub struct QueryCache {
     yields: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, Yields>>>,
@@ -1830,6 +1913,9 @@ pub struct QueryCache {
     /// over three hundred tiles asked the same questions three hundred times.
     /// The answers are computed once per unit per memo scope instead.
     movement: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, MovementProfile>>>,
+    /// `Game::threat_reach` per unit, kept across scopes while nothing it
+    /// reads has changed. See [`ThreatReaches`].
+    threat_reaches: std::cell::RefCell<ThreatReaches>,
     amenities: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, i64>>>,
     // `legal_purchase_actions_for_city` asks `unit_purchase_cost_for_formation`
     // for every unit kind in the ruleset, at all three formations and both
