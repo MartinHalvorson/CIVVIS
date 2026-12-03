@@ -3944,11 +3944,18 @@ def run_manual(args: argparse.Namespace) -> int:
         else:
             target = modinstall.install(config)
             installed = True
-            # A Workshop copy gone since an earlier run: nothing of it reads this run.
-            workshop.withdraw()
+            # A Workshop copy gone since an earlier run: leave it no run to name.
+            try:
+                workshop.withdraw()
+            except Exception as error:  # noqa: BLE001 - quiet anyway without this run's beat
+                log(f"could not clear an earlier run's Workshop settings: {error}")
         (run_dir / "config.json").write_text(json.dumps(config, indent=2, sort_keys=True))
-        log(f"{'CIVVIS Workshop mod ' + str(copy) + ' set' if published else 'installed the CIVVIS mod'}"
-            f" for a Hot Seat game you set up, at {target}; CIVVIS seats play with {binary}")
+        if published:
+            log(f"handed this run's settings to the CIVVIS Workshop mod at {target}, for a Hot "
+                f"Seat game you set up; CIVVIS seats play with {binary}")
+        else:
+            log(f"installed the CIVVIS mod for a Hot Seat game you set up, at {target}; "
+                f"CIVVIS seats play with {binary}")
         log(f"screen-free: {len(screen_free.SCREEN_MODULES)} screen modules are refusing "
             f"stand-ins, {len(screen_free.loaded_for_real())} loaded for real, Pillow absent")
         restart_wanted = bool(civ_at_install)
