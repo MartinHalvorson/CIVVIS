@@ -330,7 +330,10 @@ HOTSEAT_ORDER_QUEUE_MAX_TICKS = 45
 HOTSEAT_ANSWER_POLLS = {"CombatFramePolls": 40, "OrdersWaitPolls": 40, "OrdersFallbackPolls": 80}
 #: `--agents strongest`: the roster agent the ELO Rankings page rates highest.
 STRONGEST = "strongest"
-PUBLISHED_ELO = HERE.parent / "data" / "strategy_elo.json"
+#: In the bundle (`tools/package_hotseat.py`, "data" in its datas) the file is
+#: under the unpacked program, not beside a checkout's `tools/`.
+PUBLISHED_ELO = ((Path(getattr(sys, "_MEIPASS", HERE)) if FROZEN else HERE.parent)
+                 / "data" / "strategy_elo.json")
 #: A person's name as the game and the people's record take it (`--name`).
 PERSON_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.-]{0,23}")
 
@@ -393,6 +396,24 @@ def read_people_flags(args: argparse.Namespace) -> str | None:
         if bad:
             return f"--agents: {', '.join(bad)} not one of {', '.join(AGENT_LANES)}"
         args.agents = agents
+    return None
+
+
+def read_front_seats(args: argparse.Namespace) -> str | None:
+    """`--front-seats` checked and read into seat numbers; what is wrong, if anything."""
+    given = getattr(args, "front_seats", None)
+    if given is None or isinstance(given, list):
+        return None
+    if not getattr(args, "front_lobby", False):
+        return "--front-seats chooses the rows --front-lobby seats: give --front-lobby too"
+    try:
+        seats = sorted({int(seat) for seat in str(given).replace(" ", "").split(",") if seat})
+    except ValueError:
+        seats = []
+    if not seats or any(seat not in MANUAL_SEATS for seat in seats):
+        return (f"--front-seats: seat numbers from {MANUAL_SEATS[0]} to {MANUAL_SEATS[-1]}, "
+                "comma separated, at least one")
+    args.front_seats = seats
     return None
 
 
@@ -2941,11 +2962,22 @@ class Monitor:
             return
         self.seats_checked = True
         missing = [seat for seat in self.seats if seat not in whole]
-        if not missing:
-            self.say(f"seats verified: every CIVVIS seat ({_rows(self.seats)}) took turn {turn - 1} "
-                     "as a Hot Seat human")
-            return
         self.unseated += missing
+        # `--front-seats`: the rows the player gave to Civ VI's own AI take no
+        # turn here, as asked.
+        chosen = front_seats(self.args)
+        given = [seat for seat in missing if chosen is not None and seat not in chosen]
+        if given:
+            one = len(given) == 1
+            self.say(f"{_rows(given)}: Civ VI's own AI, as chosen, so "
+                     f"{'its decision worker is' if one else 'their decision workers are'} stopped")
+        missing = [seat for seat in missing if seat not in given]
+        if not missing:
+            played = [seat for seat in self.seats if seat not in given]
+            if played:
+                self.say(f"seats verified: every CIVVIS seat ({_rows(played)}) took turn "
+                         f"{turn - 1} as a Hot Seat human")
+            return
         # A seat this run saw eliminated takes no turn either: no fault of the setup.
         gone = [seat for seat in missing if seat in self.defeated]
         if gone:
@@ -3546,6 +3578,21 @@ CIVVIS plays its seats from the first turn. Keep this window open while you
 play: Ctrl-C here (or `tools/civ6_hotseat.py --stop`) stops CIVVIS and leaves
 Civ VI and your game alone.
 """
+#: The same with `--front-lobby` installed (`modinstall.front_menu`): the game
+#: opens on the Hot Seat setup page and CIVVIS's rows are already seated.
+FRONT_STEPS = """\
+CIVVIS is installed. Now set up the game in Civilization VI:
+  1. {start}
+  2. Civ VI opens on its Hot Seat setup page by itself. Choose the map, speed
+     and anything else you like, then Confirm Settings.
+  3. In the staging room the rows named CIVVIS are your opponents (up to
+     {most}); switch a row to AI for Civ VI's own AI there. Start Game.
+If Civ VI stays on its main menu, go to Multiplayer -> Hot Seat yourself, and
+set each row CIVVIS should play to Human.
+CIVVIS plays its seats from the first turn. Keep this window open while you
+play: Ctrl-C here (or `tools/civ6_hotseat.py --stop`) stops CIVVIS and leaves
+Civ VI and your game alone.
+"""
 
 
 def manual_lobby_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> dict:
@@ -3573,7 +3620,28 @@ def manual_lobby_config(args: argparse.Namespace, run_dir: Path, orders_db: Path
         "MapScript": None, "MapSize": None, "Leader": None, "HumanPlayers": None,
         "VictoriesOff": [],
     })
+    if getattr(args, "front_lobby", False):
+        # The installer decides whether this install can carry it
+        # (`modinstall.front_menu`); the stamp is what makes a later launch of
+        # a mod left behind the shipped menu again (CivvisFrontLobby.lua).
+        config.update({"FrontLobby": True, "FrontLobbyAt": int(time.time())})
+        seats = front_seats(args)
+        if seats is not None:
+            config["FrontLobbySeats"] = seats
     return config
+
+
+def front_seats(args: argparse.Namespace) -> list[int] | None:
+    """`--front-seats`: the rows the front lobby makes CIVVIS's, None for every
+    row the game filled with its AI (`MANUAL_SEATS`). The CIVVIS window's
+    seat picker passes it when the player gave some rows to Civ VI's own AI."""
+    given = getattr(args, "front_seats", None)
+    if not given:
+        return None
+    if isinstance(given, list):
+        return given
+    seats = sorted({int(seat) for seat in str(given).replace(" ", "").split(",") if seat})
+    return seats
 
 
 class HarnessBeat:
@@ -3911,8 +3979,15 @@ def run_manual(args: argparse.Namespace) -> int:
         log(f"screen-free: {len(screen_free.SCREEN_MODULES)} screen modules are refusing "
             f"stand-ins, {len(screen_free.loaded_for_real())} loaded for real, Pillow absent")
         restart_wanted = bool(civ_at_install)
-        print("\n" + MANUAL_STEPS.format(start=RESTART_CIV if restart_wanted else START_CIV,
-                                         most=len(MANUAL_SEATS)), flush=True)
+        front = (target / modinstall.FRONT_MENU).is_file()
+        if config.get("FrontLobby"):
+            log("front lobby: Civ VI will open on its Hot Seat setup page with CIVVIS's rows "
+                "seated" if front else
+                "front lobby: not installed (this Civ VI's main menu script was not found or "
+                "is not the one CIVVIS knows); the game is set up by hand")
+        steps = FRONT_STEPS if front else MANUAL_STEPS
+        print("\n" + steps.format(start=RESTART_CIV if restart_wanted else START_CIV,
+                                  most=len(MANUAL_SEATS)), flush=True)
         bridges = [watch.EventLogBridge(run_dir, tag=args.tag)]
         for seat in agents:
             bridges.append(watch.EventLogBridge(
@@ -4164,6 +4239,20 @@ def main(argv: list[str] | None = None) -> int:
                     help="with --fast-animations: also through the game's own turn "
                          "processing after the last CIVVIS seat (barbarians, city-states, "
                          "the autosave), until your turn begins")
+    ap.add_argument("--front-lobby", action="store_true",
+                    help="off by default, with --manual-lobby: Civ VI opens on its Hot Seat "
+                         "setup page by itself, and when you confirm the settings the rows the "
+                         "game filled with its own AI (up to five) are already Human and named "
+                         "CIVVIS. You still choose every setting and press Start Game. It rides "
+                         "on a copy of this install's own main menu script and acts only on a "
+                         f"launch within {modinstall.FRONT_LOBBY_WINDOW_S // 60} minutes of the "
+                         "install")
+    ap.add_argument("--front-seats", default=None, metavar="ROWS",
+                    help="with --front-lobby: the rows CIVVIS takes, as seat numbers 1-5 "
+                         "(the second row is 1), comma separated; the rows left out stay Civ "
+                         "VI's own AI. `--front-seats 1,2,4 --agents holy,siege,jack,tourist` "
+                         "seats HolyRoller, SiegeTheDay and TouristTrap and leaves row 4 to "
+                         "Civ VI (--agents names all five rows in order)")
     ap.add_argument("--see-through", action="store_true",
                     help="off by default: instead of the cover's dark screen you keep looking "
                          "at your own map, with your own fog, while the CIVVIS seats play; "
@@ -4317,7 +4406,7 @@ def main(argv: list[str] | None = None) -> int:
                   "nothing to do: load a save or switch victories off in Civ VI's own setup",
                   file=sys.stderr)
             return 2
-        wrong = read_people_flags(args)
+        wrong = read_people_flags(args) or read_front_seats(args)
         if wrong:
             print(wrong, file=sys.stderr)
             return 2
