@@ -1,0 +1,201 @@
+"""Native capture headroom against an actual detached prebuild and Cargo lock."""
+
+import importlib.util
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
+
+
+OPS = Path(__file__).resolve().parent / "ops"
+HELPER = OPS / "civvis-prebuild-capture-headroom.py"
+SUPERVISOR = OPS / "civvis-game-supervisor.sh"
+
+
+def load_helper():
+    spec = importlib.util.spec_from_file_location("prebuild_capture_headroom", HELPER)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@unittest.skipUnless(fcntl and shutil.which("git"), "requires a POSIX Cargo lock and Git worktrees")
+class CaptureHeadroomTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.repo = self.root / "repo"
+        self.tree = self.root / "prebuild"
+        self.clips = self.root / "capture storage"
+        self.clips.mkdir()
+        self.video = self.clips / "keeper-owned.mp4"
+        self.video.write_bytes(b"saved clip")
+        self.repo.mkdir()
+        self.git(self.repo, "init", "-q")
+        self.git(self.repo, "config", "user.name", "Fixture")
+        self.git(self.repo, "config", "user.email", "fixture@example.test")
+        (self.repo / ".gitignore").write_text("target/\n", encoding="utf-8")
+        self.git(self.repo, "add", ".gitignore")
+        self.git(self.repo, "commit", "-qm", "checkpoint")
+        self.git(self.repo, "worktree", "add", "-q", "--detach", str(self.tree))
+        self.release = self.tree / "target/release"
+        self.cache = self.release / "incremental"
+        self.cache.mkdir(parents=True)
+        (self.cache / "compiler database").write_text("can be rebuilt", encoding="utf-8")
+        self.stamp = self.release / ".civvis-built-revision"
+        self.lock = self.release / ".cargo-lock"
+        self.lock.touch()
+        self.helper = load_helper()
+        for binary in self.helper.BINARIES:
+            (self.release / binary).write_text(f"compiled {binary}", encoding="utf-8")
+        self.rev = self.git(self.tree, "rev-parse", "HEAD")
+        self.write_stamp()
+
+    def git(self, repo, *args):
+        return subprocess.check_output(["git", "-C", str(repo), *args], text=True).strip()
+
+    def write_stamp(self, revision=None):
+        hashes = [self.helper.digest(self.release / name) for name in self.helper.BINARIES]
+        self.stamp.write_text(" ".join([revision or self.rev] + hashes) + "\n", encoding="ascii")
+
+    def check(self, *free, **overrides):
+        with patch.object(self.helper.shutil, "disk_usage",
+                          side_effect=[SimpleNamespace(free=n * 10**9) for n in free]):
+            return self.helper.reclaim(overrides.get("repo", self.repo),
+                                       self.tree, self.clips)
+
+    def test_sufficient_room_never_checks_git_or_the_cache(self):
+        with patch.object(self.helper, "git", side_effect=AssertionError("fast path")):
+            self.assertEqual(self.check(40), "")
+        self.assertTrue(self.cache.is_dir())
+
+    def test_releases_only_incremental_and_keeps_the_verified_pair(self):
+        (self.release / "deps").mkdir()
+        stamp = self.stamp.read_bytes()
+        result = self.check(30, 30, 50)
+        self.assertIn("released 20.0 GB", result)
+        self.assertFalse(self.cache.exists())
+        self.assertTrue((self.release / "deps").exists())
+        self.assertEqual(self.video.read_bytes(), b"saved clip")
+        self.assertEqual(self.stamp.read_bytes(), stamp)
+        for binary in self.helper.BINARIES:
+            self.assertEqual((self.release / binary).read_text(), f"compiled {binary}")
+
+    def test_does_not_delete_if_room_appears_during_verification(self):
+        self.assertEqual(self.check(30, 42), "")
+        self.assertTrue(self.cache.exists())
+
+    def test_reports_remaining_pressure_if_not_enough_was_freed(self):
+        self.assertIn("still below the recorder threshold", self.check(30, 30, 33))
+
+    def test_cargo_lock_prevents_pruning(self):
+        with self.lock.open("rb") as owner:
+            fcntl.flock(owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.assertIn("Cargo owns", self.check(30))
+        self.assertTrue(self.cache.exists())
+
+    def test_supervisor_build_marker_prevents_pruning_before_or_after_cargo(self):
+        (self.tree / "target/.civvis-prebuilding").write_text(self.rev, encoding="ascii")
+        self.assertIn("marked in flight", self.check(30))
+        self.assertTrue(self.cache.exists())
+
+    def test_corrupt_pair_or_stamp_never_loses_cache(self):
+        self.write_stamp(revision="5" * 40)
+        self.assertIn("stamp does not match", self.check(30))
+        self.write_stamp()
+        (self.release / "civvis").write_text("different bytes", encoding="utf-8")
+        self.assertIn("stamp does not match", self.check(30))
+        self.assertTrue(self.cache.exists())
+
+    def test_a_dirty_checkout_or_a_named_branch_is_out_of_scope(self):
+        note = self.tree / "not mine.txt"
+        note.touch()
+        self.assertIn("not a clean detached", self.check(30))
+        note.unlink()
+        self.git(self.tree, "checkout", "-qb", "different-owner")
+        self.assertIn("not a clean detached", self.check(30))
+        self.assertTrue(self.cache.exists())
+
+    def test_symlinked_cache_is_never_followed(self):
+        protected = self.root / "outside cache"
+        self.cache.rename(protected)
+        self.cache.symlink_to(protected, target_is_directory=True)
+        self.assertIn("no eligible", self.check(30))
+        self.assertTrue((protected / "compiler database").is_file())
+
+    def test_does_not_spend_a_cache_on_the_wrong_volume(self):
+        stat = Path.stat
+
+        def other_volume(path, *args, **kwargs):
+            result = stat(path, *args, **kwargs)
+            if path == self.clips:
+                return SimpleNamespace(st_mode=result.st_mode, st_dev=result.st_dev + 1)
+            return result
+
+        with patch.object(Path, "stat", other_volume):
+            self.assertIn("on a different volume", self.check(30))
+        self.assertTrue(self.cache.exists())
+
+
+@unittest.skipUnless(shutil.which("zsh"), "requires the production zsh launcher")
+class HeadroomSupervisorTest(unittest.TestCase):
+    def test_launch_calls_headroom_before_the_ownership_rescan_and_start(self):
+        source = SUPERVISOR.read_text(encoding="utf-8")
+        launch = source[source.index('say "verification intent is not running; exiting before launch'):]
+        self.assertLess(launch.index("reserve_native_capture_headroom"),
+                        launch.index("LAUNCH_UNOWNED_PID="))
+        self.assertLess(launch.index("LAUNCH_UNOWNED_PID="), launch.index("prebuild_start "))
+
+    def test_only_visual_unpinned_capture_uses_the_configured_clip_directory(self):
+        text = SUPERVISOR.read_text(encoding="utf-8")
+        block = text.split("# >>> native capture headroom\n", 1)[1].split(
+            "# <<< native capture headroom", 1)[0]
+        with tempfile.TemporaryDirectory() as temp:
+            repo = Path(temp) / "repo with spaces"
+            path = repo / "tools/ops" / HELPER.name
+            path.parent.mkdir(parents=True)
+            path.touch()
+            off = Path(temp) / "recording off"
+            script = block + """
+                set -u
+                REPO=$1
+                PREBUILD_TREE=$2
+                RUNS_DIR=$3
+                PIN=$4
+                CAPTURE_FREE=$5
+                say() { print -r -- "$1"; }
+                python3() { print -r -- "clip directory is $4"; }
+                reserve_native_capture_headroom
+            """
+            configured = str(Path(temp) / "camera storage")
+            env = {**os.environ, "CIVVIS_CLIPS_DIR": configured,
+                   "CIVVIS_CLIPS_OFF_SWITCH": str(off)}
+
+            def run(pin="head", capture_free="0"):
+                return subprocess.check_output(
+                    ["zsh", "-c", script, "fixture", str(repo), str(repo / "prebuild"),
+                     str(repo / "control"), pin, capture_free],
+                    text=True, env=env,
+                ).strip()
+
+            self.assertEqual(run(), f"clip directory is {configured}")
+            env.pop("CIVVIS_CLIPS_DIR")
+            self.assertEqual(run(), f"clip directory is {repo / 'clips'}")
+            self.assertEqual(run(capture_free="1"), "")
+            self.assertEqual(run(pin="/operator/pinned"), "")
+            off.touch()
+            self.assertEqual(run(), "")
+
+
+if __name__ == "__main__":
+    unittest.main()
