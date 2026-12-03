@@ -386,6 +386,16 @@ class SessionTest(unittest.TestCase):
         while self.session.want.launched_how is None and time.monotonic() < deadline:
             time.sleep(0.01)
 
+    def test_before_the_first_reading_nothing_is_said_to_be_missing(self):
+        """Live 2026-12-01: every window opened on "Civilization VI was not
+        found" until its first reading came back, Play pressed or not."""
+        self.assertEqual(self.session.view().phase, "checking")
+        self.session.play()
+        self.assertEqual(self.session.view().phase, "checking")
+        self.assertEqual(self.started, [])
+        self.session.take(self.reading())
+        self.assertNotEqual(self.session.view().phase, "checking")
+
     def test_play_waits_for_the_game_to_close_installs_and_starts_it_once(self):
         self.assertEqual(self.take(), "ready")
         self.session.play()
