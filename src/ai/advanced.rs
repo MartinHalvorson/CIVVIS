@@ -12803,8 +12803,11 @@ mod industrial_zone_claims_the_factory;
 /// Industrial Zone or Workshop claims its city's queue. See
 /// `advanced/industrial_zone_claims_the_producer_queue.rs`.
 mod industrial_zone_claims_the_producer_queue;
-mod duel_keshig_pasture;
 mod native_duel_first_campus;
+
+/// The first working Horse pasture for a native Mongolia duel.
+mod duel_keshig_pasture;
+
 /// `nearly-built-keeps-its-queue`: see `advanced/nearly_built_keeps_its_queue.rs`.
 mod nearly_built_keeps_its_queue;
 /// `science-seat-campus-before-the-settler`: see
