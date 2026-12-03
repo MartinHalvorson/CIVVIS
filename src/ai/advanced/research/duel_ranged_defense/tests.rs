@@ -1,0 +1,170 @@
+use super::*;
+use crate::game::{HostResearchQuote, VictoryConditions};
+use crate::rules::Yields;
+use std::{collections::BTreeMap, sync::Arc};
+
+const HOME: crate::Pos = (14, 10);
+fn tech() -> Name {
+    crate::name!("machinery")
+}
+fn incumbent() -> Name {
+    crate::name!("military_tactics")
+}
+
+fn native_peacetime_column() -> (Game, AdvancedAi, StrategicPlan, u32, u32, u32) {
+    let mut g = Game::new(2, 38, 24, 104312, 250, 0);
+    for pid in [0, 1] {
+        for uid in g.player_unit_ids(pid) {
+            g.remove_unit(uid);
+        }
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+    }
+    g.found_city_for(0, HOME, None);
+    let city = g.player_city_ids(0)[0];
+    g.cities
+        .get_mut(&city)
+        .unwrap()
+        .buildings
+        .push(crate::name!("walls"));
+    g.observed_city_yield_adjustments = Arc::new(BTreeMap::from([(
+        city,
+        Yields {
+            science: 22.0,
+            ..Default::default()
+        },
+    )]));
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.victory_conditions = VictoryConditions::parse("domination,score").unwrap();
+    g.turn = 90;
+    g.host_observed = Arc::new(g.wdisk(HOME, WATCH_TILES).into_iter().collect());
+    let gun = g.spawn_test_unit("field_cannon", 1, (20, 10));
+    let taker = g.spawn_test_unit("musketman", 1, (19, 10));
+    let first = g.spawn_test_unit("archer", 0, (13, 10));
+    for tile in [(14, 10), (15, 10)] {
+        g.spawn_test_unit("archer", 0, tile);
+    }
+    let held: Vec<_> = g.rules.tech_ancestors[tech().as_str()]
+        .iter()
+        .map(|tech| Name::new(tech))
+        .collect();
+    g.players[0].techs.extend(held);
+    g.players[0].techs.insert(crate::name!("masonry"));
+    g.players[0].gold = 149.0;
+    g.players[0].research = Some(incumbent().to_string());
+    g.players[0].research_progress = 70.0;
+    g.host_research_eligibility = Arc::new(BTreeMap::from([(
+        0,
+        BTreeMap::from([(tech(), true), (incumbent(), true)]),
+    )]));
+    g.host_research_quotes = Arc::new(BTreeMap::from([(
+        0,
+        BTreeMap::from([
+            (
+                tech(),
+                HostResearchQuote {
+                    cost: Some(120.0),
+                    progress: Some(71.0),
+                },
+            ),
+            (
+                incumbent(),
+                HostResearchQuote {
+                    cost: Some(120.0),
+                    progress: Some(70.0),
+                },
+            ),
+        ]),
+    )]));
+    let ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Conquest,
+        target_player: Some(1),
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: g.turn,
+        rush: false,
+    };
+    (g, ai, plan, gun, taker, first)
+}
+
+#[test]
+fn a_visible_prewar_column_prompts_the_short_native_archer_upgrade() {
+    let (mut g, ai, plan, _, _, _) = native_peacetime_column();
+    assert!(!g.is_at_war(0, 1));
+    assert_eq!(ai.native_duel_ranged_defense_goal(&g, 0), Some(tech()));
+    ai.advanced_research(&mut g, 0, &plan);
+    assert_eq!(g.players[0].research.as_deref(), Some(tech().as_str()));
+    assert_eq!(g.players[0].research_progress, 71.0);
+    assert_eq!(g.host_remaining_research_cost(0, incumbent()), Some(50.0));
+    assert_eq!(ai.native_duel_ranged_defense_goal(&g, 0), None);
+}
+
+#[test]
+fn ordinary_or_unfunded_research_and_a_near_complete_incumbent_keep_the_slot() {
+    let (g, ai, _, _, _, _) = native_peacetime_column();
+    for variant in 0..7 {
+        let mut g = g.clone();
+        match variant {
+            0 => g.host_observed = Arc::default(),
+            1 => g.victory_conditions.science = true,
+            2 => g.players[0].gold = 20.0,
+            3 => {
+                Arc::make_mut(&mut g.host_research_quotes)
+                    .get_mut(&0)
+                    .unwrap()
+                    .get_mut(&incumbent())
+                    .unwrap()
+                    .progress = Some(109.0)
+            }
+            4 => {
+                Arc::make_mut(&mut g.host_research_quotes)
+                    .get_mut(&0)
+                    .unwrap()
+                    .get_mut(&tech())
+                    .unwrap()
+                    .progress = Some(0.0)
+            }
+            5 => {
+                *Arc::make_mut(&mut g.host_research_eligibility)
+                    .get_mut(&0)
+                    .unwrap()
+                    .get_mut(&tech())
+                    .unwrap() = false
+            }
+            _ => {
+                g.players[0].friends_until.insert(1, 111);
+            }
+        }
+        assert_eq!(
+            ai.native_duel_ranged_defense_goal(&g, 0),
+            None,
+            "variant {variant}"
+        );
+    }
+}
+
+#[test]
+fn faraway_hidden_unsupported_or_unanswerable_columns_do_not_interrupt() {
+    let (g, ai, _, gun, taker, first) = native_peacetime_column();
+    for variant in 0..4 {
+        let mut g = g.clone();
+        match variant {
+            0 => g.units.get_mut(&gun).unwrap().pos = (27, 12),
+            1 => {
+                let pos = g.units[&gun].pos;
+                Arc::make_mut(&mut g.host_observed).remove(&pos);
+            }
+            2 => g.remove_unit(taker),
+            _ => g.remove_unit(first),
+        }
+        assert_eq!(
+            ai.native_duel_ranged_defense_goal(&g, 0),
+            None,
+            "variant {variant}"
+        );
+    }
+}
