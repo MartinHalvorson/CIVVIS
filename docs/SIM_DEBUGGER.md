@@ -1012,6 +1012,42 @@ what the seat does and in what follows from it. A half that is kept (the
 other was dropped) is the game itself again, and keeps its agents from then
 on.
 
+### One gene flipped
+
+Operator, 2026-12-02: "Add gene editing to the AI debugger menu from point
+in time in a given strategy we can flip a single gene to be on or off and
+play the strategy out see what about the game changes".
+
+Under the Civ AIs, Branch's question offers **the timeline's own Civ AI with
+one gene flipped**. Pressed, the question lists every gene in the pool
+(`GENES`, over a thousand) with whether it is on or off in that Civ AI, the
+ranking's best first, sixty at a time: a field finds genes by a word of the
+tag or of the gene's own sentence, and All, On and Off narrow the list. The
+engine says which genes are on (`POST /debug {op: "genes", of: <name>}`,
+answered from `strategies::genes_on`, which reads each chassis as the
+registry and the ledger describe it, and which a test holds to the planner's
+own flags). A gene picked makes the branch at once: B is played by the same
+Civ AI with that gene switched the other way, named `jack!tag` for a gene
+switched off and `jack+tag` for one switched on (`strategies::build_named`),
+and shown as `JackOfAllTrades −tag` or `+tag`.
+
+Both halves sit fresh agents down on the turn of the split, and the engine
+is deterministic, so two halves played by one Civ AI play one game, print
+for print. With one gene flipped, whatever the two do differently, the gene
+did. For that to hold, A must start the same way: a turn A kept past the
+open one was played by agents that remembered the game, while B's have just
+sat down. So a branch with a gene flipped tells A to let go of the turns it
+held past the open turn as well (`branch`), and A plays them again; the
+question says so before anything is picked.
+
+Head to head then says which gene B has switched, and where the two games
+part: the last turn from the split on that both halves hold one world on
+(each half's `debug.worlds`), so the play of that turn is where the gene
+first changed a move. Its button puts both halves on that turn, to watch it
+played. Until then it says the two are one game so far, or asks for them to
+be played on. The numbers and the chart above it say what the gene did to
+the game after that.
+
 ### Identical halves are played once
 
 Two halves that are the same world do not both need playing. The engine

@@ -240,6 +240,13 @@ impl Game {
         have >= need
     }
 
+    /// The positive, observable gap for a boost planner. A completed trigger
+    /// is not a forecast. Neither is an empty maximum (no alliance, wonder
+    /// or qualifying tile), which `boost_progress` represents with `i64::MIN`.
+    pub(crate) fn boost_shortfall(have: i64, need: i64) -> Option<i64> {
+        need.max(1).checked_sub(have).filter(|&short| short > 0)
+    }
+
     /// How far `pid` stands toward a boost trigger, as `(have, need)`: the
     /// trigger is met exactly when `have >= need`, and `boost_met` is that
     /// one comparison. Every arm of the old boolean maps to a pair — a count

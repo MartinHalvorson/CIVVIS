@@ -36,6 +36,7 @@ import argparse
 import json
 import os
 import queue
+import re
 import signal
 import subprocess
 import sys
@@ -74,6 +75,14 @@ LAUNCH_LATE_S = 45.0
 #: A game process this old that has not finished loading: say what macOS may be
 #: showing (`civ6_control.launcher.gatekeeper_refusal`).
 LOAD_LATE_S = 240.0
+#: The harness option that has the game open its own Hot Seat setup page and
+#: seat CIVVIS's rows (`civ6_hotseat.py --front-lobby`), and the word the game
+#: writes in its Automation.log when it does (mod/CivvisFrontLobby.lua).
+FRONT_LOBBY = "--front-lobby"
+FRONT_MARK = "CIVVIS_FRONT_LOBBY"
+#: With that installed, how long after the game finished loading the window
+#: waits to hear the page was opened before it shows the by-hand steps.
+FRONT_LATE_S = 75.0
 
 
 # ------------------------------------------------------------------ options
@@ -83,9 +92,33 @@ LOAD_LATE_S = 240.0
 #: seats the install can play (`civ6_hotseat.MANUAL_SEATS`).
 OPPONENTS = (
     ("jack", "The all-rounder in every seat", None),
+    ("strongest", "The highest rated agent in every seat",
+     "strongest,strongest,strongest,strongest,strongest"),
     ("mix", "A mix of specialists (religion, culture, science, conquest)",
      "jack,holy,tourist,moonshot,siege"),
+    ("each", "Choose each seat", None),
 )
+#: The preset that hands the five seats to the seat picker (`Options.seats`).
+EACH = "each"
+#: A seat the player gave to Civ VI's own AI: the front lobby leaves its row
+#: the game's AI (`civ6_hotseat.py --front-seats`).
+FIRAXIS = "firaxis"
+#: What each agent plays for, as the player reads it (`civ6_hotseat.AGENT_LANES`).
+LANE_WORDS = {"civvis": "all-rounder", "religious": "religion", "culture": "culture",
+              "science": "science", "domination": "conquest", "diplomatic": "diplomacy"}
+#: Rows the picker sets: `civ6_hotseat.MANUAL_SEATS` (the test holds them together).
+SEATS = 5
+#: Every agent a seat can play: (handle, lane), as `civ6_hotseat.AGENT_HANDLES`
+#: and `AGENT_LANES` have them (the test holds them together). Spelled here so
+#: the window can start without importing the harness.
+AGENTS = {"jack": ("JackOfAllTrades", "civvis"), "holy": ("HolyRoller", "religious"),
+          "tourist": ("TouristTrap", "culture"), "moonshot": ("MoonshotMaven", "science"),
+          "siege": ("SiegeTheDay", "domination"), "swing": ("SwingVote", "diplomatic")}
+SEAT_KEYS = tuple(AGENTS)
+#: The ELO Rankings page's ratings (`civ6_hotseat.PUBLISHED_ELO`): beside a
+#: checkout's `tools/`, or under the unpacked program in the bundle.
+PUBLISHED_ELO = ((Path(getattr(sys, "_MEIPASS", HERE)) if FROZEN else HERE.parent)
+                 / "data" / "strategy_elo.json")
 #: (key, what the player reads). `map` is the harness's `--see-through`.
 WAITS = (
     ("cover", "Hide the screen"),
@@ -99,6 +132,31 @@ SOUNDS = (
 )
 
 
+def seat_choices(lanes: dict[str, str], handles: dict[str, str],
+                 ratings: dict[str, float]) -> list[tuple[str, str]]:
+    """(key, what the player reads) for one seat of the picker, in the order a
+    click steps through them: the agents by published Elo, highest first (the
+    ELO Rankings page's), then Civ VI's own AI."""
+    order = sorted(lanes, key=lambda agent: (-ratings.get(agent, float("-inf")), agent))
+    out = []
+    for agent in order:
+        words = [handles.get(agent, agent), LANE_WORDS.get(lanes[agent], lanes[agent])]
+        if agent in ratings:
+            words.append(f"Elo {ratings[agent]:.0f}")
+        out.append((agent, " · ".join(words)))
+    return out + [(FIRAXIS, "Civ VI's own AI")]
+
+
+def published_ratings(path: Path) -> dict[str, float]:
+    """The roster's published Elo (`data/strategy_elo.json`), or none."""
+    try:
+        ratings = json.loads(path.read_text(encoding="utf-8"))["ratings"]
+        return {agent: float(row["elo"]) for agent, row in ratings.items()
+                if isinstance(row, dict) and "elo" in row}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
 @dataclass
 class Options:
     """What the player chose, as the harness is told it."""
@@ -107,13 +165,29 @@ class Options:
     wait: str = WAITS[0][0]
     sound: str = SOUNDS[0][0]
     fast: bool = True
+    #: With `opponents` EACH: each of the five seats' agent, or FIRAXIS.
+    seats: list[str] = field(default_factory=lambda: ["jack"] * SEATS)
+
+    def seat_plan(self) -> list[str]:
+        """Each of the five rows after the player's: an agent, "strongest", or
+        FIRAXIS."""
+        if self.opponents == EACH:
+            return list(self.seats)
+        named = {key: agents for key, _label, agents in OPPONENTS}.get(self.opponents)
+        return named.split(",") if named else ["jack"] * SEATS
 
     def flags(self) -> list[str]:
         """The harness options after `--manual-lobby`."""
-        flags: list[str] = []
-        agents = {key: named for key, _label, named in OPPONENTS}.get(self.opponents)
-        if agents:
-            flags += ["--agents", agents]
+        flags: list[str] = [FRONT_LOBBY]
+        plan = self.seat_plan()
+        # A row left to Civ VI still holds a place in `--agents`, which names
+        # the five rows in order (`manual_seat_agents`): jack, never played.
+        agents = ["jack" if seat == FIRAXIS else seat for seat in plan]
+        if any(agent != "jack" for agent in agents):
+            flags += ["--agents", ",".join(agents)]
+        civvis = [row for row, seat in enumerate(plan, start=1) if seat != FIRAXIS]
+        if len(civvis) < len(plan):
+            flags += ["--front-seats", ",".join(str(row) for row in civvis)]
         if self.wait == "map":
             flags.append("--see-through")
         if self.sound in {key for key, _label in SOUNDS} and self.sound != SOUNDS[0][0]:
@@ -140,6 +214,11 @@ class Options:
                 setattr(options, name, saved[name])
         if isinstance(saved.get("fast"), bool):
             options.fast = saved["fast"]
+        seats = saved.get("seats")
+        known = set(SEAT_KEYS) | {FIRAXIS}
+        if (isinstance(seats, list) and len(seats) == SEATS and all(s in known for s in seats)
+                and any(s != FIRAXIS for s in seats)):
+            options.seats = list(seats)
         return options
 
     def save(self, path: Path) -> None:
@@ -188,6 +267,16 @@ class Snapshot:
     ended_reason: str | None = None
     #: No reading has been taken yet: the window has only just opened.
     unread: bool = False
+    #: The front lobby: this install carries it (the game's folder holds the
+    #: menu script), and what the game has said of it since it started
+    #: (`front_lobby`): "opened" (it is on the Hot Seat setup page), "declined"
+    #: (it left the menu alone) or None; and how many rows it seated as CIVVIS
+    #: once the settings were confirmed (None: not yet).
+    front_installed: bool = False
+    front: str | None = None
+    front_seated: int | None = None
+    #: Seconds since this window first saw the game finished loading.
+    menu_ready_s: float | None = None
 
 
 @dataclass
@@ -234,6 +323,67 @@ LOBBY_STEPS = (
     "set it to Human (up to five). Rows left as AI are Civ VI's own AI.",
     "Press Start Game.",
 )
+
+
+#: The last step once CIVVIS's rows are seated by the game itself.
+FRONT_START = ("Press Start Game. The rows named CIVVIS are your opponents; to have "
+               "Civ VI's own AI in a row instead, switch that row to AI.")
+
+
+def lobby_steps(opened: bool, seated: int | None) -> tuple[str, ...]:
+    """What is left for the player to do in the game: `LOBBY_STEPS` less what
+    the front lobby did. `opened`: the game is on the Hot Seat setup page;
+    `seated`: how many rows it made CIVVIS's (None: the settings are not
+    confirmed yet, and with the page opened they will be)."""
+    steps = [] if opened else [LOBBY_STEPS[0]]
+    steps.append(LOBBY_STEPS[1])
+    if seated or (opened and seated is None):
+        steps.append(FRONT_START)
+    else:
+        steps += LOBBY_STEPS[2:]
+    return tuple(steps)
+
+
+def front_lobby(lines, state: tuple[str | None, int | None] = (None, None),
+                ) -> tuple[str | None, int | None]:
+    """`Snapshot.front` and `front_seated` after these lines of the game's
+    Automation.log, from what they were. The words are CivvisFrontLobby.lua's."""
+    front, seated = state
+    for line in lines:
+        at = line.find(FRONT_MARK)
+        if at < 0:
+            continue
+        said = line[at + len(FRONT_MARK):].strip()
+        if said.startswith("loaded ok=true"):
+            front, seated = None, None  # a front end that has just loaded
+        elif said.startswith(("loaded", "first show", "page ok=false")):
+            front = "declined"
+        elif said.startswith("page ok=true"):
+            front = "opened"
+        elif said.startswith("seats"):
+            count = re.match(r"seats ok=true seated=(\d+)", said)
+            seated = int(count.group(1)) if count else 0
+    return front, seated
+
+
+def own_front_lines(lines, armed: int | None, mine: bool = False) -> tuple[list[str], bool]:
+    """The front lobby's lines that THIS install wrote, and whether the last
+    "loaded" line read was its own. Automation.log is not this launch's until
+    the game writes to it again: the last session's lines, megabytes of them,
+    can still be there when the window first looks. Each "loaded" line names
+    its install (`armed=`, the install's `FrontLobbyAt`), so what follows
+    another install's is left out. `armed` None: every line counts."""
+    kept = []
+    for line in lines:
+        at = line.find(FRONT_MARK)
+        if at < 0:
+            continue
+        said = line[at + len(FRONT_MARK):].split()
+        if said[:1] == ["loaded"]:
+            mine = armed is None or f"armed={armed}" in said
+        if mine or armed is None:
+            kept.append(line)
+    return kept, mine
 
 
 def game_verdict(line: str) -> str | None:
@@ -312,8 +462,9 @@ def derive(snapshot: Snapshot, want: Want) -> View:
             return View("permission", "macOS needs your permission",
                         "CIVVIS adds its mod inside the Civilization VI app, and macOS asks "
                         "before one app changes another. Open System Settings, go to "
-                        "Privacy & Security, then App Management, switch CIVVIS on, and "
-                        "try again.", primary=("Try again", "play"),
+                        "Privacy & Security, then App Management, and switch CIVVIS on. "
+                        "macOS then offers Quit & Reopen: choose it, and press Play when "
+                        "CIVVIS comes back.", primary=("Try again", "play"),
                         secondary=("Open System Settings", "settings"), tone="warn")
         if kind == "permission":
             return View("permission", "CIVVIS could not write into the game's folder",
@@ -395,8 +546,24 @@ def derive(snapshot: Snapshot, want: Want) -> View:
             return View("wrong_mode", "That was not a Hot Seat game",
                         "CIVVIS plays only Hot Seat games. Go back to the main menu, then:",
                         steps=LOBBY_STEPS, secondary=stop, tone="warn")
-        return View("lobby", "Set up your game", "In Civilization VI:", steps=LOBBY_STEPS,
-                    secondary=stop)
+        if (snapshot.front_installed and snapshot.front is None
+                and snapshot.front_seated is None
+                and (snapshot.menu_ready_s or 0.0) < FRONT_LATE_S):
+            # The game's menu is not usable the moment its content is loaded
+            # (live trace, 2026-12-01: the steps came 40 s early). With the
+            # front lobby it says when it is: it opens the page.
+            return View("opening", "Opening the Hot Seat setup page",
+                        "Civilization VI goes there by itself. One moment.",
+                        secondary=stop, busy=True)
+        opened = snapshot.front == "opened"
+        steps = lobby_steps(opened, snapshot.front_seated)
+        if steps == LOBBY_STEPS:
+            return View("lobby", "Set up your game", "In Civilization VI:", steps=steps,
+                        secondary=stop)
+        return View("setup", "Set up your game",
+                    "Civilization VI is on its Hot Seat setup page:"
+                    if opened and snapshot.front_seated is None else "In Civilization VI:",
+                    steps=steps, secondary=stop)
     if not snapshot.civvis:
         return View("problem", "CIVVIS has no seat in this game",
                     " ".join(snapshot.problems) or
@@ -487,6 +654,11 @@ class Reader:
         self._turn: dict | None = None
         self._log_at = 0
         self._verdict: str | None = None
+        self._menu_ready_at: float | None = None
+        self._said = Follower()
+        self._front: tuple[str | None, int | None] = (None, None)
+        self._front_mine = False
+        self._armed: tuple[float, int | None] | None = None
 
     def read(self) -> Snapshot:
         env, hotseat, launcher, modinstall = backend()
@@ -501,13 +673,28 @@ class Reader:
         if sys.platform == "darwin":
             snapshot.steam = launcher.steam_running()
         try:
-            snapshot.mod_installed = modinstall.mod_present()
+            from civ6_control import workshop  # noqa: PLC0415
+            # The DLC install, or a Workshop copy (subscribed or sideloaded),
+            # which the harness hands its settings to instead of installing.
+            snapshot.mod_installed = (modinstall.mod_present()
+                                      or workshop.copy_in_use() is not None)
+            snapshot.front_installed = (snapshot.mod_installed and (
+                modinstall.install_dir() / modinstall.FRONT_MENU).is_file())
         except SystemExit:
             snapshot.mod_installed = False
         if snapshot.civ_running:
             snapshot.menu_ready = menu_ready(env.logs_dir() / "Modding.log",
                                              launcher.MAIN_MENU_READY_MARKERS,
                                              self.launched_wall)
+        if snapshot.menu_ready:
+            now = time.monotonic()
+            if self._menu_ready_at is None:
+                self._menu_ready_at = now
+            snapshot.menu_ready_s = now - self._menu_ready_at
+        else:
+            # A game that is closed or still loading has said nothing yet.
+            self._menu_ready_at, self._front, self._front_mine = None, (None, None), False
+            self._said = Follower()
         child = self.child
         if child is not None:
             snapshot.child_exit = child.poll()
@@ -534,6 +721,13 @@ class Reader:
         snapshot.lobby, snapshot.turn = self._lobby, self._turn
         if snapshot.lobby is not None:
             snapshot.civvis, snapshot.problems = hotseat.lobby_seats(snapshot.lobby)
+        elif snapshot.menu_ready and snapshot.front_installed:
+            # Only until the game starts: in a game the log grows by megabytes.
+            lines, self._front_mine = own_front_lines(
+                self._said.new(env.logs_dir() / "Automation.log"),
+                self.front_armed(modinstall), self._front_mine)
+            self._front = front_lobby(lines, self._front)
+        snapshot.front, snapshot.front_seated = self._front
         snapshot.log_tail = tail(run_dir / "hotseat.log")
         for line in self.new_log_lines(run_dir / "hotseat.log"):
             self._verdict = game_verdict(line) or self._verdict
@@ -548,6 +742,18 @@ class Reader:
                 pass
         return snapshot
 
+    def front_armed(self, modinstall) -> int | None:
+        """The installed front lobby's `FrontLobbyAt`, read once per install."""
+        try:
+            path = modinstall.install_dir() / "config.json"
+            stamp = path.stat().st_mtime
+            if self._armed is None or self._armed[0] != stamp:
+                at = json.loads(path.read_text(encoding="utf-8")).get("FrontLobbyAt")
+                self._armed = (stamp, at if isinstance(at, int) else None)
+        except (OSError, ValueError, SystemExit):
+            return None
+        return self._armed[1]
+
     def new_log_lines(self, path: Path) -> list[str]:
         """The complete lines the harness's log gained since the last reading."""
         try:
@@ -560,6 +766,29 @@ class Reader:
         if end < 0:
             return []
         self._log_at += end + 1
+        return chunk[:end].decode("utf-8", errors="replace").splitlines()
+
+
+class Follower:
+    """The complete lines a growing text file gained since the last look. A
+    file that got shorter is a new file and is read from its start."""
+
+    def __init__(self) -> None:
+        self.at = 0
+
+    def new(self, path: Path) -> list[str]:
+        try:
+            with path.open("rb") as handle:
+                if handle.seek(0, os.SEEK_END) < self.at:
+                    self.at = 0
+                handle.seek(self.at)
+                chunk = handle.read()
+        except OSError:
+            return []
+        end = chunk.rfind(b"\n")
+        if end < 0:
+            return []
+        self.at += end + 1
         return chunk[:end].decode("utf-8", errors="replace").splitlines()
 
 
@@ -931,6 +1160,7 @@ class App:
         heading("CIVVIS PLAYS AS")
         for key, label, _agents in OPPONENTS:
             choice("opponents", key, label)
+        self.build_seats(parent)
         for title, name, pairs in (("WHILE CIVVIS TAKES ITS TURNS", "wait", WAITS),
                                    ("WHAT YOU HEAR MEANWHILE", "sound", SOUNDS)):
             heading(title)
@@ -941,6 +1171,66 @@ class App:
         heading("SPEED")
         choice("fast", None, "Shorter waits: CIVVIS's turns run faster")
         self.paint_marks()
+        self.paint_seats()
+
+    def build_seats(self, parent) -> None:
+        """The seat picker, under "Choose each seat": one line per row of the
+        Hot Seat table after the player's. A click steps a seat to the next
+        choice (`seat_choices`), a right click back. Shown only while that
+        preset is chosen; `pack_forget` while not, or the frame keeps its
+        height."""
+        tk = self.tk
+        ratings = published_ratings(PUBLISHED_ELO)
+        self.seat_options = seat_choices({k: lane for k, (_h, lane) in AGENTS.items()},
+                                         {k: handle for k, (handle, _l) in AGENTS.items()},
+                                         ratings)
+        self.seat_frame = tk.Frame(parent, bg=INK)
+        self.seat_labels = []
+        for row in range(SEATS):
+            line = tk.Frame(self.seat_frame, bg=INK, cursor="hand2")
+            line.pack(anchor="w", pady=1, padx=(25, 0))
+            tk.Label(line, text=f"Player {row + 2}", width=9, anchor="w", bg=INK, fg=MUTED,
+                     font=self.fonts["small"]).pack(side="left")
+            shown = tk.Label(line, text="", anchor="w", bg=INK, fg=GOLD, font=self.fonts["body"])
+            shown.pack(side="left")
+            self.seat_labels.append(shown)
+
+            for widget in (line, shown):
+                widget.bind("<Button-1>", lambda e, row=row: self.step_seat(row, 1))
+                widget.bind("<Button-2>", lambda e, row=row: self.step_seat(row, -1))
+                widget.bind("<Button-3>", lambda e, row=row: self.step_seat(row, -1))
+        tk.Label(self.seat_frame, text="Click a seat to change it. Rows past your map's player "
+                 "count are left out.", anchor="w", bg=INK, fg=MUTED,
+                 font=self.fonts["small"]).pack(anchor="w", padx=(25, 0), pady=(2, 0))
+
+    def step_seat(self, row: int, by: int) -> None:
+        keys = [key for key, _label in self.seat_options]
+        seats = list(self.options.seats)
+        at = keys.index(seats[row]) if seats[row] in keys else 0
+        seats[row] = keys[(at + by) % len(keys)]
+        if all(seat == FIRAXIS for seat in seats):
+            seats[row] = keys[(at + 2 * by) % len(keys)]  # one seat stays CIVVIS's
+        self.options.seats = seats
+        self.chose()
+
+    def paint_seats(self) -> None:
+        names = dict(self.seat_options)
+        for label, seat in zip(self.seat_labels, self.options.seats):
+            label.configure(text=names.get(seat, seat),
+                            fg=MUTED if seat == FIRAXIS else GOLD)
+        showing = self.seat_frame.winfo_ismapped()
+        if self.vars["opponents"].get() == EACH and not showing:
+            # Right under the preset that opened it.
+            self.seat_frame.pack(after=self.marks_holder(EACH), anchor="w", fill="x")
+        elif self.vars["opponents"].get() != EACH and showing:
+            self.seat_frame.pack_forget()
+
+    def marks_holder(self, key: str):
+        """The line of the opponents choice `key`."""
+        for mark, name, choice_key in self.marks:
+            if name == "opponents" and choice_key == key:
+                return mark.master
+        raise KeyError(key)
 
     def paint_marks(self) -> None:
         for mark, name, key in self.marks:
@@ -959,10 +1249,12 @@ class App:
 
     def chose(self) -> None:
         self.options = Options(self.vars["opponents"].get(), self.vars["wait"].get(),
-                               self.vars["sound"].get(), bool(self.vars["fast"].get()))
+                               self.vars["sound"].get(), bool(self.vars["fast"].get()),
+                               list(self.options.seats))
         self.session.options = self.options
         self.options.save(self.options_path)
         self.paint_marks()
+        self.paint_seats()
 
     # ---- drawing
 
@@ -1139,6 +1431,11 @@ class App:
 
 #: One fabricated reading per screen, for `--smoke` and the tests: every phase
 #: `derive` can return, each reachable from the pair beside its name.
+#: The sample screen `--smoke` opens the seat picker on: the first screen a
+#: player meets that shows the choices.
+PICKER_SCREEN = "ready"
+
+
 def sample_screens() -> list[tuple[str, Snapshot, Want]]:
     here = "/Applications/Civ VI"
     lobby = {"hotseat": True, "players": [{"id": 0, "slot": "human"}, {"id": 1, "slot": "human"},
@@ -1163,6 +1460,9 @@ def sample_screens() -> list[tuple[str, Snapshot, Want]]:
          Want(playing=True, started=True, launched_at=0.0, now=LAUNCH_LATE_S + 1)),
         ("loading", Snapshot(**{**game, "menu_ready": False}), Want(**playing)),
         ("lobby", Snapshot(**game), Want(**playing)),
+        ("opening", Snapshot(**game, front_installed=True, menu_ready_s=5.0), Want(**playing)),
+        ("setup", Snapshot(**game, front_installed=True, front="opened", menu_ready_s=20.0),
+         Want(**playing)),
         ("problem", Snapshot(**game, lobby={"players": [{"id": 0, "slot": "human"}]},
                              problems=["Only your row is Human, so CIVVIS has no seat to play."]),
          Want(**playing)),
@@ -1248,6 +1548,26 @@ def smoke(report: Path | None, shots: Path | None = None) -> int:
             drawn.append(name)
             if shots:
                 pictures += shoot(root, shots / f"{len(drawn):02d}-{name}.png")
+        # The seat picker open, with a row left to Civ VI and one stepped by a click,
+        # on a screen that shows the choices (the first sample, "checking", does not).
+        name, snapshot, want = next(s for s in sample_screens() if s[0] == PICKER_SCREEN)
+        app.options.seats = ["holy", "siege", FIRAXIS, "jack", "tourist"]
+        app.vars["opponents"].set(EACH)
+        app.chose()
+        app.step_seat(4, 1)
+        app.session.snapshot = snapshot
+        app.draw(derive(snapshot, want))
+        root.update()
+        if not app.seat_frame.winfo_ismapped():
+            raise SystemExit("app smoke: the seat picker is not on screen")
+        drawn.append("seat-picker")
+        if shots:
+            pictures += shoot(root, shots / f"{len(drawn):02d}-seat-picker.png")
+        app.vars["opponents"].set(OPPONENTS[0][0])
+        app.chose()
+        root.update()
+        if app.seat_frame.winfo_ismapped():
+            raise SystemExit("app smoke: the seat picker stayed after another choice")
         app.act("details")
         root.update()
         patch = root.tk.call("info", "patchlevel")

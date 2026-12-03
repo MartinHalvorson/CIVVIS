@@ -57,10 +57,12 @@ You need Civ 6 from Steam with Gathering Storm. A Mac with Apple silicon is what
 
    Or [download the zip](https://github.com/MartinHalvorson/CIVVIS/releases/download/hotseat/civvis-hotseat-macos-arm64.zip), unzip it, move `CIVVIS.app` to Applications and open it. The app isn't signed with Apple yet, so a copy downloaded in a browser is stopped the first time ("Apple could not verify..."): press **Done**, then **Open Anyway** under System Settings → Privacy & Security.
 2. Press **Play**. The first time, the window says macOS needs your permission, because CIVVIS adds its mod inside the Civ 6 app: press **Open System Settings**, switch **CIVVIS** on under App Management, choose **Quit & Reopen**, and press **Play** again.
-3. Civ 6 starts. Go to **Multiplayer → Hot Seat**, pick any map and settings, then **Confirm Settings**.
-4. The first row is you. Add a player for each seat CIVVIS should play (up to five), set each to **Human**, then **Start Game**. Rows left as AI are the game's own AI.
+3. Civ 6 starts and, within a minute, opens its Hot Seat setup page by itself. Pick any map and settings, then **Confirm Settings**.
+4. The first row is you. The rows under it are already CIVVIS's, named CIVVIS 1 and up (one for each opponent the map has, up to five). To have the game's own AI in a row instead, switch that row to AI. Then **Start Game**.
 
-Your turns play like single player. A cover hides the screen while CIVVIS takes its turns, and the CIVVIS window says whose turn it is. **Stop CIVVIS**, or closing the window, stops the agents and leaves your game alone. **Remove CIVVIS from Civ VI** takes the mod out again once Civ 6 is closed.
+If the setup page doesn't open by itself, the CIVVIS window lists the way to do it by hand: **Multiplayer → Hot Seat**, and a player set to **Human** for each seat CIVVIS should play.
+
+Your turns play like single player. A cover hides the screen while CIVVIS takes its turns, and the CIVVIS window says whose turn it is. Under the Play button you pick your opponents: the all-rounder in every seat, or a mix of specialists. **Stop CIVVIS**, or closing the window, stops the agents and leaves your game alone. **Remove CIVVIS from Civ VI** takes the mod out again once Civ 6 is closed.
 
 ### Windows (not tested with the game yet)
 
@@ -70,7 +72,7 @@ Your turns play like single player. A cover hides the screen while CIVVIS takes 
 
 - Steam only, on an Apple silicon Mac or 64-bit Windows. Not Epic, Linux or Intel Macs.
 - While the mod is installed, your Civ 6 mod groups are back at their defaults, and a UI mod of yours that replaces one of the same screens won't load.
-- From source instead of the download (needs Apple's Command Line Tools and [Rust](https://rustup.rs)): `git clone --depth 1 https://github.com/MartinHalvorson/CIVVIS`, then in that folder `cargo build --release --locked --bin civvis_orders` and `python3 tools/civ6_hotseat.py --manual-lobby`. Start Civ 6 and follow steps 3 and 4. Ctrl-C stops CIVVIS.
+- From source instead of the download (needs Apple's Command Line Tools and [Rust](https://rustup.rs)): `git clone --depth 1 https://github.com/MartinHalvorson/CIVVIS`, then in that folder `cargo build --release --locked --bin civvis_orders` and `python3 tools/civ6_hotseat.py --manual-lobby --front-lobby`. Start Civ 6 and follow steps 3 and 4. Ctrl-C stops CIVVIS.
 - What has and hasn't been tested, and everything else: [the full guide](docs/CIV6_HOTSEAT_RELEASE.md).
 
 ## Watch
