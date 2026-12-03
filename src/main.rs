@@ -197,7 +197,13 @@ fn auto_dimension(args: &[String], key: &str, players: i64, width: bool) -> i32 
     } else {
         // A globe stores itself in a rectangle of its own shape, so the size's
         // default dimensions depend on which world shape was asked for.
-        MapSize::for_players(players.max(1) as usize).dimensions(map_topology(args))
+        // A world type that is always one shape is sized as that shape.
+        MapSize::for_players(players.max(1) as usize)
+            .dimensions(
+                map_script(args)
+                    .fixed_topology()
+                    .unwrap_or(map_topology(args)),
+            )
     };
     arg(
         args,

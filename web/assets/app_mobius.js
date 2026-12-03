@@ -146,6 +146,49 @@ function mobiusWithGhosts(things) {
   return out;
 }
 
+// The ghost rows are the map, drawn again, and without a mark nobody could
+// tell where the sheet ends: a veil over each band, a dashed line on the seam
+// and a few words say that what is past the line is the far end's rows turned
+// over, and that anything standing there is standing here too.
+function mobiusVeilSeams() {
+  if (!MOBIUS_H || mobiusMainIsStrip() || !state) return;
+  const scale = DPR * cam.scale;
+  const view = (x, y) => mapPointToView({x, y, lift:0});
+  const left = -S * SQ3, right = mobiusMirrorX() + S * SQ3;
+  const last = (MOBIUS_H - 1) * 1.5 * S, deep = MOBIUS_GHOST_ROWS * 1.5 * S + 0.6 * S;
+  cx.save();
+  cx.setTransform(scale, 0, 0, scale * cameraTiltProjection(), DPR * MAPW / 2, DPR * MAPH / 2);
+  for (const [seam, far, words] of [
+    [-0.75 * S, -0.75 * S - deep, "ACROSS THE SEAM \u00b7 the bottom rows again, turned over"],
+    [last + 0.75 * S, last + 0.75 * S + deep, "ACROSS THE SEAM \u00b7 the top rows again, turned over"]]) {
+    const [ax, ay] = view(left, seam), [bx, by] = view(right, seam);
+    const [cx2, cy2] = view(right, far), [dx, dy] = view(left, far);
+    cx.beginPath();
+    cx.moveTo(ax, ay); cx.lineTo(bx, by); cx.lineTo(cx2, cy2); cx.lineTo(dx, dy); cx.closePath();
+    cx.fillStyle = "rgba(5,9,15,.34)";
+    cx.fill();
+    cx.beginPath(); cx.moveTo(ax, ay); cx.lineTo(bx, by);
+    cx.setLineDash([9 / cam.scale, 6 / cam.scale]);
+    cx.lineWidth = 2.2 / cam.scale;
+    cx.strokeStyle = "rgba(8,12,18,.8)"; cx.stroke();
+    cx.lineWidth = 1.2 / cam.scale;
+    cx.strokeStyle = "rgba(255,226,150,.92)"; cx.stroke();
+    cx.setLineDash([]);
+    if (cam.scale < 0.42 || Math.abs(SINR) > 0.02) continue;
+    // Inside the band, just past the line, under the middle of the stage.
+    const focus = mapFocusPoint();
+    const over = Math.max(left + S * 6, Math.min(right - S * 6, screenToWorld(focus.x, focus.y)[0]));
+    const [tx, ty] = view(over, seam + (far - seam) * 0.16);
+    cx.font = `600 ${11 / cam.scale}px system-ui, sans-serif`;
+    cx.textAlign = "center"; cx.textBaseline = "middle";
+    cx.lineWidth = 3 / cam.scale; cx.strokeStyle = "rgba(6,10,16,.85)";
+    cx.strokeText(words, tx, ty);
+    cx.fillStyle = "rgba(255,232,170,.95)";
+    cx.fillText(words, tx, ty);
+  }
+  cx.restore();
+}
+
 // ------------------------------------------------------------ units in motion
 // A map point for a tile. Chained from a nearby point, the copy of the tile
 // nearest that point: a route over the seam is then drawn straight on into
@@ -198,6 +241,16 @@ function mobiusCameraCut(pos) {
   cam.x = mobiusMirrorX() - cam.x;
   cam.y -= turns * period;
   if (!mobiusMainIsStrip()) cam.y = clampCameraY(cam.y);
+}
+// A camera following a unit goes with it into the ghost rows, and when the
+// unit is then at the far end of the sheet the camera is too: the same view,
+// turned over, and not a flight the length of the world.
+function mobiusFollowCut(subject) {
+  if (!MOBIUS_H || !subject) return;
+  const turns = Math.round((subject.y - cam.y) / mobiusPeriod());
+  if (!turns) return;
+  cam.y += turns * mobiusPeriod();
+  if (turns & 1) cam.x = mobiusMirrorX() - cam.x;
 }
 // The subjects of an automatic frame, each as the copy nearest the first: an
 // empire with ground either side of the seam is framed across it.

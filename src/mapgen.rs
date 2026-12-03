@@ -3936,6 +3936,9 @@ mod river_tests;
 mod stock_tests;
 
 #[cfg(test)]
+mod mobius_tests;
+
+#[cfg(test)]
 mod start_bias_tests {
     use crate::rules::{Rules, StartBias};
 

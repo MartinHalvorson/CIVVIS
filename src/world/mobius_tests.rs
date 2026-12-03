@@ -22,7 +22,10 @@ fn steps_from(world: &WorldMap, from: Pos) -> BTreeMap<Pos, i32> {
 
 fn offset(world: &WorldMap, col: i32, row: i32) -> Pos {
     let pos = hex::offset_to_axial(col, row);
-    assert!(world.tiles.contains_key(&pos), "({col}, {row}) is on the map");
+    assert!(
+        world.tiles.contains_key(&pos),
+        "({col}, {row}) is on the map"
+    );
     pos
 }
 
@@ -39,7 +42,11 @@ fn a_strip_is_a_hex_grid_all_the_way_round() {
             let (col, _) = hex::axial_to_offset(pos.0, pos.1);
             let neighbors = world.neighbors(pos);
             let distinct: BTreeSet<Pos> = neighbors.into_iter().collect();
-            assert_eq!(distinct.len(), neighbors.len(), "{pos:?} of {width}x{height}");
+            assert_eq!(
+                distinct.len(),
+                neighbors.len(),
+                "{pos:?} of {width}x{height}"
+            );
             assert!(!distinct.contains(&pos));
             if col > 0 && col < width - 1 {
                 assert_eq!(neighbors.len(), 6, "{pos:?} of {width}x{height}");
@@ -88,7 +95,10 @@ fn north_of_the_top_row_is_the_bottom_row_of_the_other_side() {
         let mut at = start;
         for rows in 1..=2 * height {
             let next = world.folded(hex::offset_to_axial(col, 3 - rows));
-            assert!(world.neighbors(at).contains(&next), "row {rows} from {start:?}");
+            assert!(
+                world.neighbors(at).contains(&next),
+                "row {rows} from {start:?}"
+            );
             at = next;
             assert_eq!(at == start, rows == 2 * height, "row {rows} from {start:?}");
         }
@@ -199,7 +209,10 @@ fn the_short_way_to_a_tile_may_be_over_the_top() {
     assert!(copy.1 < 0, "the copy above the top row, not {copy:?}");
     assert_eq!(world.folded(copy), to);
     let near = offset(&world, 2, 3);
-    assert_eq!(world.mobius_toward(from, near), (near, hex::distance(from, near)));
+    assert_eq!(
+        world.mobius_toward(from, near),
+        (near, hex::distance(from, near))
+    );
 }
 
 /// A strip needs an odd number of rows to be the same grid turned over, so

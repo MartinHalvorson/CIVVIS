@@ -26268,6 +26268,7 @@ function draw() {
   if (!state) return;
   const started = performance.now();
   drawScene();
+  mobiusVeilSeams();
   recordPerformanceRender(performance.now() - started);
   paintLiveClockWithFrame();
 }
@@ -36617,6 +36618,7 @@ function advanceCameraFollow(now = performance.now()) {
   const unit = state?.units?.find(candidate => candidate.id === cameraFollowUnitId);
   if (!unit) { stopCameraFollow(); return false; }
   const subject = animatedUnitMapPoint(unit, now);
+  mobiusFollowCut(subject);
   let gx = subject.x, gy = subject.y;
   const dt = Math.max(1, Math.min(80, now - cameraFollowMotionLast));
   cameraFollowMotionLast = now;
