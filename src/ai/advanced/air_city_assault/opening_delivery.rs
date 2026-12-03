@@ -87,7 +87,7 @@ impl AdvancedAi {
                     && g.wdist(unit.pos, target) <= g.unit_attack_range(*uid)
             })
             .collect();
-        wing.sort_by_key(|uid| (g.wdist(g.units[uid].pos, target), *uid));
+        wing.sort_by_key_shared(|uid| (g.wdist(g.units[uid].pos, target), *uid));
         // Rank spent bombers too. A second frame must not claim the other
         // half just because the first half has already flown this turn.
         let cap = (wing.len() / 2).min(OPENING_BOMBER_CAP);
