@@ -178,7 +178,7 @@ impl AdvancedAi {
         g.units.values().any(|u| {
             g.players[u.owner].is_barbarian
                 && u.hp > 0
-                && !u.embarked
+                && !g.is_embarked(u)
                 && g.wdist_capped(city.pos, u.pos, 2) <= 2
                 && g.sees(&visible, u.pos)
                 && g.unit_visible_to(u.id, pid)
