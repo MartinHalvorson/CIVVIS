@@ -1440,6 +1440,112 @@ do
 	applyOrders(player, PID, 7, {follow(), row(AHEAD, "MOVE_TO", 4, 5)})
 	check("trade: units ordered onto each other's plots do not wait", waited(), false)
 
+	-- T9 Suleiman t49 as recorded: both opening moves were refused. Both
+	-- have another MOVE_TO after their reciprocal first step. Mock native
+	-- legality rather than inferring that the real host would allow a swap.
+	do
+		local config;
+		for i = 1, 100 do
+			local name, value = debug.getupvalue(queue.reciprocalFirsts, i)
+			if name == "cfg" then config = value; break end
+		end
+		assert(config ~= nil, "order queue fixture must reach the agent config")
+		local profile = {
+			CivvisDecides = true, Difficulty = "DIFFICULTY_DEITY", MapScript = "Pangaea.lua",
+			MapSize = "MAPSIZE_DUEL", GameSpeed = "GAMESPEED_ONLINE", RunTag = "civvis-t9-20261203T201204Z",
+			OrderQueueGraceTicks = 3,
+		}
+		local saved = {}
+		for k, v in pairs(profile) do saved[k] = { config[k] }; config[k] = v end
+		local oldVictory, oldMajors = Game.IsVictoryEnabled, PlayerManager.GetAliveMajorIDs
+		local oldRival = rawget(Players, 1)
+		Players[1] = { GetScore = function() return 0 end }
+		local victories = { VICTORY_CONQUEST = true, VICTORY_SCORE = true }
+		Game.IsVictoryEnabled = function(tag) return victories[tag] == true end
+		PlayerManager.GetAliveMajorIDs = function() return { PID, 1 } end
+		local WARRIOR, ARCHER = 786437, 393220
+		local function witness()
+			reset(); LOG = {}
+			host.units[WARRIOR] = { id = WARRIOR, kind = "UNIT_WARRIOR", x = 22, y = 21, moves = 2 }
+			host.units[ARCHER] = { id = ARCHER, kind = "UNIT_ARCHER", x = 22, y = 20, moves = 2 }
+		end
+		local function exchange()
+			return { row(WARRIOR, "MOVE_TO", 22, 20), row(WARRIOR, "MOVE_TO", 21, 19),
+				row(ARCHER, "MOVE_TO", 22, 21), row(ARCHER, "MOVE_TO", 22, 22) }
+		end
+		local SWAP, MOVE = "UNITOPERATION_SWAP_UNITS", "UNITOPERATION_MOVE_TO"
+
+		witness()
+		applyOrders(player, PID, 49, exchange())
+		check("T9 exchange requests one native swap, not two walks", ops(), SWAP)
+		check("T9 exchange asks for the partner's current plot", host.ops[1] and host.ops[1].y, 20)
+		check("T9 exchange retains both follow-ups", queue.pendingCount(), 2)
+		check("T9 exchange distinguishes requested from settled", lastEvent("queue_reciprocal_swap_landed"), nil)
+		queue.noteUnitEvent(PID, PID, WARRIOR)
+		host.units[WARRIOR].y = 20
+		queue.drain(player, PID, 49)
+		check("T9 exchange holds both tails while only one position has landed", ops(), SWAP)
+		host.units[ARCHER].y = 21
+		queue.drain(player, PID, 49)
+		check("T9 exchange warrior keeps its retreat leg", ops(WARRIOR), SWAP .. "," .. MOVE)
+		check("T9 exchange archer keeps its advance leg", ops(ARCHER), MOVE)
+		check("T9 exchange emits a bilateral landing receipt", lastEvent("queue_reciprocal_swap_landed") ~= nil, true)
+		check("T9 exchange warrior retreat is still aimed at the recorded tile",
+			host.units[WARRIOR].pendingX, 21)
+		check("T9 exchange archer advance is still aimed at the recorded tile",
+			host.units[ARCHER].pendingY, 22)
+		host.arrive(WARRIOR); host.arrive(ARCHER)
+		queue.drain(player, PID, 49)
+		check("T9 exchange later walks complete in the ordinary queue", queue.pendingCount(), 0)
+
+		witness()
+		host.refuse[WARRIOR] = { [SWAP] = true }
+		applyOrders(player, PID, 49, exchange())
+		check("native swap refusal preserves stock blocked-leg behavior", ops(), "")
+		check("native swap refusal does not fabricate a request receipt", lastEvent("queue_reciprocal_swap_sent"), nil)
+		check("native swap refusal does not leave either bad tail queued", queue.pendingCount(), 0)
+		check("native swap refusal still reports the stock path refusal",
+			(lastEvent("orders") or ""):find("move_no_path", 1, true) ~= nil, true)
+
+		witness()
+		applyOrders(player, PID, 49, exchange())
+		host.units[WARRIOR].y = 20
+		for _ = 1, 3 do queue.drain(player, PID, 49) end
+		check("one-sided exchange is bounded by the existing grace", queue.pendingCount(), 0)
+		check("one-sided exchange sends no follow-up", ops(), SWAP)
+		check("one-sided exchange has a named unconfirmed verdict",
+			lastEvent("queue_reciprocal_swap_unconfirmed") ~= nil, true)
+		check("one-sided exchange did not report success", lastEvent("queue_reciprocal_swap_landed"), nil)
+
+		witness()
+		applyOrders(player, PID, 49, exchange())
+		host.units[WARRIOR].y, host.units[ARCHER].y = 20, 21
+		host.units[ARCHER].moves = 0
+		queue.drain(player, PID, 49)
+		check("landed swap never issues a tail after its actor spent movement", ops(ARCHER), "")
+		check("landed swap preserves the other actor's legal tail",
+			ops(WARRIOR), SWAP .. "," .. MOVE)
+
+		witness()
+		victories.VICTORY_TECHNOLOGY = true
+		applyOrders(player, PID, 49, exchange())
+		check("off-profile victory settings leave both orders on stock dispatch", ops(), "")
+		check("off-profile victory settings cannot start an exchange", lastEvent("queue_reciprocal_swap_sent"), nil)
+		victories.VICTORY_TECHNOLOGY = nil
+
+		witness()
+		local actions = exchange()
+		table.insert(actions, 1, row(ARCHER, "RANGE_ATTACK", 21, 19))
+		applyOrders(player, PID, 49, actions)
+		check("a prior attack is not reordered into a first-step swap", ops(ARCHER), "UNITOPERATION_RANGE_ATTACK")
+		check("a prior attack prevents duplicate movement", lastEvent("queue_reciprocal_swap_sent"), nil)
+
+		for k, prior in pairs(saved) do config[k] = prior[1] end
+		Game.IsVictoryEnabled, PlayerManager.GetAliveMajorIDs = oldVictory, oldMajors
+		Players[1] = oldRival
+		reset()
+	end
+
 	-- A civilian shares a plot with a soldier: the host has a path and nothing waits.
 	column("UNIT_SETTLER")
 	applyOrders(player, PID, 7, {follow(), lead()})
