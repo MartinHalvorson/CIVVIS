@@ -193,9 +193,15 @@ impl AdvancedAi {
         let Some(defender) = retakers.next() else {
             return none;
         };
-        if retakers.next().is_some() || defender.hp <= RECOVERY_RETAKER_WOUNDED_HP {
+        if retakers.next().is_some() {
             return none;
         }
+        // Once wounded, only a finishing shot earns another sortie.
+        let remaining_hp_limit = if defender.hp <= RECOVERY_RETAKER_WOUNDED_HP {
+            0
+        } else {
+            RECOVERY_RETAKER_WOUNDED_HP
+        };
         let (defender_id, at) = (defender.id, defender.pos);
         let mut unguarded = g.speculative_clone();
         unguarded.remove_unit(defender_id);
@@ -245,13 +251,13 @@ impl AdvancedAi {
             }
             board = after;
             sorties.push((uid, action));
-            if defender_hp(&board) <= RECOVERY_RETAKER_WOUNDED_HP
+            if defender_hp(&board) <= remaining_hp_limit
                 || sorties.len() == RECOVERY_RETAKER_MAX_SORTIES
             {
                 break;
             }
         }
-        if sorties.is_empty() || defender_hp(&board) > RECOVERY_RETAKER_WOUNDED_HP {
+        if sorties.is_empty() || defender_hp(&board) > remaining_hp_limit {
             return none;
         }
         let aircraft: Vec<u32> = sorties
@@ -381,14 +387,18 @@ mod tests {
     }
 
     #[test]
+    fn a_wounded_retaker_uses_only_a_finishing_sortie() {
+        let (mut g, mut ai, plan, _, defender) = guarded_palenque();
+        g.units.get_mut(&defender).unwrap().hp = 10;
+        let cid = plan.target_city.unwrap();
+        assert_eq!(ai.plan_air_city_assault(&mut g, 0, &plan).len(), 1);
+        assert!(!g.units.contains_key(&defender));
+        assert_eq!(g.cities[&cid].owner, 1);
+    }
+
+    #[test]
     fn recovery_needs_one_visible_retake_threat_and_a_meaningful_safe_volley() {
-        for case in [
-            "no observation",
-            "no sight",
-            "multiple",
-            "too healthy",
-            "already wounded",
-        ] {
+        for case in ["no observation", "no sight", "multiple", "too healthy"] {
             let (mut g, mut ai, plan, _, defender) = guarded_palenque();
             let retaker = g.units[&defender].pos;
             match case {
@@ -400,7 +410,6 @@ mod tests {
                     ai.observe_air_assault_frame([TARGET, retaker, other].into(), 2);
                 }
                 "too healthy" => g.units.get_mut(&defender).unwrap().hp = 100,
-                "already wounded" => g.units.get_mut(&defender).unwrap().hp = 20,
                 _ => unreachable!(),
             }
             let log_len = g.log.len();
