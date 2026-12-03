@@ -1313,11 +1313,16 @@ impl AdvancedAi {
             (g.wdist(current, target) + SETTLER_DETOUR_NEAR_SLACK)
                 .clamp(SETTLER_DETOUR_NEAR_FLOOR, SETTLER_DETOUR_NEAR_CEILING)
         });
-        // A native safety detour is not scouting. In Scythia's t58 replay
-        // the supposed safe alternate was unrevealed coast. The resulting
-        // naval hold ran until t61, when revelation finally dropped the
-        // destination. Keep speculative sites in ordinary exploration only.
-        let surveyed_detour = self.settler_routing_recovery_on();
+        // An embarked native Settler needs a surveyed destination for its
+        // safety detour. Scythia's t58 alternate was unrevealed coast; the
+        // Settler waited for a naval guard until the site was dropped as
+        // water. A guard can still lead the Settler ashore with the usual
+        // safe-step rules. Keep land detours in the ordinary ranking: a
+        // broader filter also displaced a valid t50 founding in that replay.
+        let surveyed_detour = self.settler_routing_recovery_on()
+            && g.map
+                .get(g.units[&uid].pos)
+                .is_some_and(|tile| g.rules.is_water(tile));
         let mut near_scores = BTreeMap::new();
         for _ in 0..SETTLER_THREAT_DETOUR_RETRIES {
             let ranked = match near_limit {
