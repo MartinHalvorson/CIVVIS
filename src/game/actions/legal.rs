@@ -806,15 +806,7 @@ impl Game {
             if self.rock_concert_tourism(pid, uid).is_some() {
                 acts.push(Action::PerformConcert { unit: uid });
             }
-            if u.kind == "builder"
-                && u.moves_left > 0.0
-                && self.map.tiles[&u.pos].pillaged
-                && self.map.tiles[&u.pos].improvement.is_some()
-                && self.map.tiles[&u.pos]
-                    .owner_city
-                    .and_then(|cid| self.cities.get(&cid))
-                    .is_some_and(|city| self.builder_may_improve_territory(pid, city.owner))
-            {
+            if self.can_repair_improvement(pid, uid) {
                 acts.push(Action::RepairImprovement { unit: uid });
             }
             if self.can_unit_pillage(pid, &u) {
