@@ -26069,6 +26069,7 @@ impl AdvancedAi {
             value += self.international_gold_route_premium(g, pid, city.owner, yields);
         }
         value += self.early_route_production_premium(g, yields);
+        value += self.wartime_cash_route_premium(g, pid, city.owner, observed, yields);
 
         value
     }

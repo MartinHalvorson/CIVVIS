@@ -614,3 +614,64 @@ fn version_two_spares_the_unit_holding_the_front() {
     one.enable_bankruptcy_exits_the_drain();
     assert!(!one.drain_spares_the_front(&g, 0, front_knight));
 }
+
+#[test]
+fn a_free_wartime_policy_rebuilds_trade_income_before_disbanding() {
+    let (mut g, _, _) = fixture();
+    let origin = g.player_city_ids(0)[0];
+    let rival = g.player_city_ids(1)[0];
+    let home = [
+        g.found_city_for(0, (8, 4), None),
+        g.found_city_for(0, (8, 9), None),
+    ];
+    let turn = g.turn;
+    for dest in [home[0], home[1], rival] {
+        g.routes.push(TradeRoute {
+            owner: 0,
+            origin,
+            dest,
+            ends: turn + 10,
+        });
+    }
+    g.at_war.insert((0, 1));
+    g.players[0].government = Some("monarchy".to_owned());
+    g.players[0].gold = 38.0;
+    g.players[0].gold_per_turn = -22.0;
+    g.players[0].civics.extend([
+        crate::name!("mercantilism"),
+        crate::name!("medieval_faires"),
+        crate::name!("divine_right"),
+        crate::name!("state_workforce"),
+    ]);
+    g.players[0].envoys.push((2, 5));
+    let relief = crate::name!("conscription");
+    let merchant = crate::name!("merchant_confederation");
+    g.players[0].policies = BTreeSet::from([relief, merchant]);
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.enable_solvent_or_hold();
+    ai.enable_bankruptcy_exits_the_drain();
+    let cards = ai.drain_gold_cards(&g, 0);
+    assert_eq!(
+        cards,
+        vec![("triangular_trade", 8.0), ("merchant_confederation", 5.0)]
+    );
+    assert!(!ai.drained(&g, 0), "it is too early to liquidate units");
+    assert!(g
+        .available_policies(0)
+        .contains(&crate::name!("triangular_trade")));
+    ai.strategic_policies(&mut g, 0, GrandStrategy::Conquest);
+    assert!(g.players[0].policies.contains(&relief));
+    assert!(g.players[0].policies.contains(&merchant));
+    assert!(g.players[0]
+        .policies
+        .contains(&crate::name!("triangular_trade")));
+    let army = g.player_unit_ids(0);
+    ai.exit_the_drain(&mut g, 0);
+    assert_eq!(g.player_unit_ids(0), army);
+
+    g.routes.retain(|route| route.dest != home[0]);
+    assert!(
+        ai.drain_gold_cards(&g, 0).is_empty(),
+        "enemy route doesn't fund the early claim"
+    );
+}

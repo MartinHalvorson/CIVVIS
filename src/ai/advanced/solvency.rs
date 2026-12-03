@@ -1,4 +1,10 @@
-//! Two opt-in genes against the bankruptcy spiral.
+//! Keep the army funded before bankruptcy, then leave the drain if needed.
+//!
+//! A Domination seat can use a free policy window to fund safe routes before
+//! the liquidation rules activate. Aztec t131 could earn 12 Gold from three
+//! domestic routes, but its new deck omitted Triangular Trade with only 38
+//! Gold and a 22-per-turn deficit. The host began verifying deletes next turn.
+//! Trying broad early liquidation instead also requested earlier deletions.
 //!
 //! `solvent-or-hold`: while income is not positive nothing may raise the
 //! army's upkeep or trade a protection away. The Domination modernizer keeps
@@ -61,6 +67,101 @@ pub(crate) const DRAIN_RUNWAY_TURNS: f64 = 5.0;
 pub(crate) const DRAIN_FRONT_RADIUS: i32 = 6;
 
 impl AdvancedAi {
+    /// The deficit for a Domination campaign that is already fighting a major
+    /// and cannot fund `turns` more turns. A route or a free card can start to
+    /// close it without treating the higher production of a domestic route as
+    /// worthless in an otherwise solvent war.
+    pub(super) fn domination_war_cash_runway(
+        &self,
+        g: &Game,
+        pid: usize,
+        turns: f64,
+    ) -> Option<f64> {
+        if self.active_victory_target(g) != Some(VictoryTarget::Domination) || g.is_arena() {
+            return None;
+        }
+        let player = &g.players[pid];
+        let deficit = -player.gold_per_turn;
+        if !deficit.is_finite()
+            || deficit < 4.0
+            || !player.gold.is_finite()
+            || player.gold > deficit * turns
+            || !g.players.iter().any(|other| {
+                other.id != pid
+                    && other.alive
+                    && !other.is_minor
+                    && !other.is_barbarian
+                    && !other.is_free_city
+                    && g.is_at_war(pid, other.id)
+            })
+        {
+            return None;
+        }
+        Some(deficit)
+    }
+
+    /// An extra, early use of the policy pass, not of exits or disbands.
+    /// Count domestic and directly allied trade, which does not disappear
+    /// when the army fights a major. Held income remains in the guarded set.
+    fn wartime_route_income_cards(&self, g: &Game, pid: usize) -> Vec<(&'static str, f64)> {
+        if self.domination_war_cash_runway(g, pid, 3.0).is_none()
+            || (g.host_policy_change_window(pid) != Some(true) && !g.host_observed.is_empty())
+            || g.host_policy_change_blocked(pid)
+        {
+            return Vec::new();
+        }
+        let card = crate::name!("triangular_trade");
+        let player = &g.players[pid];
+        let available = g.available_policies(pid);
+        if !player.policies.contains(&card) && !available.contains(&card) {
+            return Vec::new();
+        }
+        let safe_routes = g
+            .routes
+            .iter()
+            .filter(|route| {
+                route.owner == pid
+                    && route.ends > g.turn
+                    && g.cities.get(&route.dest).is_some_and(|city| {
+                        city.owner == pid
+                            || (g
+                                .players
+                                .get(city.owner)
+                                .is_some_and(|p| p.alive && p.is_minor && !p.is_barbarian)
+                                && !g.is_at_war(pid, city.owner)
+                                && g.suzerain_of(city.owner) == Some(pid))
+                    })
+            })
+            .count();
+        let gold = g
+            .rules
+            .policies
+            .get(card)
+            .and_then(|spec| spec.effects.get("trade_gold"))
+            .copied()
+            .unwrap_or(0.0)
+            * safe_routes as f64;
+        if !gold.is_finite() || gold < 8.0 {
+            return Vec::new();
+        }
+
+        let mut cards = vec![(card.as_str(), gold)];
+        let held: BTreeSet<Name> = player
+            .policies
+            .union(&self.turn_start_policies)
+            .copied()
+            .collect();
+        cards.extend(held.into_iter().filter_map(|held| {
+            if held == card || !(player.policies.contains(&held) || available.contains(&held)) {
+                return None;
+            }
+            let gold = Self::card_gold_estimate(g, pid, held.as_str());
+            (gold >= DRAIN_CARD_MIN_GOLD).then_some((held.as_str(), gold))
+        }));
+        cards.sort_by_shared(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(b.0)));
+        cards
+    }
+
     /// `solvent-or-hold`: income is not positive.
     pub(super) fn solvency_guard(&self, g: &Game, pid: usize) -> bool {
         self.solvent_or_hold && g.players[pid].gold_per_turn <= 0.0
@@ -254,7 +355,7 @@ impl AdvancedAi {
     /// are left to the ordinary portfolio.
     pub(super) fn drain_gold_cards(&self, g: &Game, pid: usize) -> Vec<(&'static str, f64)> {
         if !self.drained(g, pid) {
-            return Vec::new();
+            return self.wartime_route_income_cards(g, pid);
         }
         let available: HashSet<Name> = g.available_policies(pid).into_iter().collect();
         let mut cards: Vec<(&'static str, f64)> = g

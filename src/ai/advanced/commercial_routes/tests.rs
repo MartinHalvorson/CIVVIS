@@ -222,3 +222,61 @@ fn at_peace_the_trader_runs_the_international_gold_route() {
     assert_eq!(run(&AdvancedAi::new()), Some(domestic));
     assert_eq!(run(&gene()), Some(rival), "the Trader runs the Gold route");
 }
+
+#[test]
+fn short_domination_war_runway_uses_a_paying_route_to_our_city_state() {
+    let (mut game, origin, domestic, rival, friendly) = route_board(92_041);
+    game.players[2].is_minor = true;
+    game.players[0].envoys.push((2, 5));
+    game.players[0].gold = 83.0;
+    game.players[0].gold_per_turn = -27.0;
+    game.at_war.insert((0, 1));
+    let own_minor_quote = Yields {
+        gold: 4.0,
+        ..Default::default()
+    };
+    Arc::make_mut(&mut game.observed_route_options).insert((origin, friendly), own_minor_quote);
+    let domination = AdvancedAi::targeting(VictoryTarget::Domination);
+    let best = |ai: &AdvancedAi, g: &Game| {
+        ai.best_trade_route_destination(g, 0, origin, GrandStrategy::Conquest)
+            .map(|(_, city)| city)
+    };
+    assert!(game.can_establish_trade_route(0, origin, friendly));
+    assert!(!game.can_establish_trade_route(0, origin, rival));
+    assert_eq!(best(&AdvancedAi::new(), &game), Some(domestic));
+    assert_eq!(best(&domination, &game), Some(friendly));
+
+    let mut funded = game.clone();
+    funded.players[0].gold = 150.0;
+    assert_eq!(best(&domination, &funded), Some(domestic));
+    let mut no_suzerainty = game.clone();
+    no_suzerainty.players[1].envoys.push((2, 6));
+    assert_eq!(best(&domination, &no_suzerainty), Some(domestic));
+    let mut native = game.clone();
+    native.host_observed = Arc::new(native.map.tiles.keys().copied().collect());
+    assert_eq!(
+        domination.wartime_cash_route_premium(&native, 0, 2, None, own_minor_quote),
+        0.0
+    );
+    assert_eq!(
+        domination.wartime_cash_route_premium(
+            &native,
+            0,
+            2,
+            Some(own_minor_quote),
+            own_minor_quote
+        ),
+        8.0
+    );
+    native.at_war.insert((0, 2));
+    assert_eq!(
+        domination.wartime_cash_route_premium(
+            &native,
+            0,
+            2,
+            Some(own_minor_quote),
+            own_minor_quote
+        ),
+        0.0
+    );
+}
