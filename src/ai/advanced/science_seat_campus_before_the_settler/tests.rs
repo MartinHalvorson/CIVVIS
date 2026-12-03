@@ -189,7 +189,7 @@ fn paid_campus_board() -> (Game, AdvancedAi, u32, StrategicPlan, Item) {
     let Item::District { district, pos } = campus else {
         unreachable!("fixture is a Campus");
     };
-    let tile = g.map.get_mut(pos).unwrap();
+    let tile = g.map.tiles.get_mut(&pos).unwrap();
     assert_eq!(tile.owner_city, Some(cid));
     tile.district_foundation = Some(crate::world::DistrictFoundation {
         district,
