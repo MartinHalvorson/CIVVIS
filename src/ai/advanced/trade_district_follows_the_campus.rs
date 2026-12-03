@@ -156,6 +156,10 @@
 //! capacity was still 1-2 at turn 100 (`T143044Z`: Hubs in Rome and
 //! Aquileia stood at turn 100 without their Markets).
 
+//! A native Deity duel with healthy trade income can spend the trade floor's
+//! vacant rear-city queue on a short first Campus instead of an unstarted Hub.
+//! Already-paid trade districts, Markets and Lighthouses are not changed.
+
 use super::*;
 
 /// The district and building that must stand before a city claims its
@@ -535,6 +539,81 @@ impl AdvancedAi {
         }
     }
 
+    /// Guayaquil on t58 and Nuri on t70 each had a trader earning income and
+    /// a host-quoted seven-turn first Campus. The trade floor used the same
+    /// city's idle queue on a fresh seven-turn Commercial Hub instead. Let
+    /// that one chosen rear city catch up while its trade is already earning.
+    fn native_first_campus_ahead_of_trade_floor(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        plan: &StrategicPlan,
+        trade: &Item,
+        trade_turns: f64,
+    ) -> Option<(Item, f64)> {
+        let v = &g.victory_conditions;
+        let city = &g.cities[&cid];
+        if pid != crate::game::MIRRORED_SEAT
+            || g.host_observed.is_empty()
+            || g.difficulty != "deity"
+            || g.game_speed != crate::setup::GameSpeed::Online
+            || g.map_script != crate::setup::MapScript::Pangaea
+            || crate::mirror::modeled_major_player_count(g) != 2
+            || !(v.domination && v.score)
+            || v.science
+            || v.culture
+            || v.religious
+            || v.diplomatic
+            || !self.conquest_or_score_seat(g)
+            || city.is_capital
+            || city.original_owner != pid
+            || city.pop < 4
+            || !city.queue.is_empty()
+            || g.item_invested_production(cid, trade) > 0.0
+            || !(g.players[pid].gold_per_turn >= 1.0)
+            || g.active_routes(pid) < 1
+            || plan.rush
+            || g.max_turns.saturating_sub(g.turn) < 36
+            || Self::empire_has_a_campus(g, pid)
+        {
+            return None;
+        }
+        let rival = g
+            .players
+            .iter()
+            .find(|other| {
+                other.id != pid
+                    && other.alive
+                    && !other.is_barbarian
+                    && !other.is_minor
+                    && !other.is_free_city
+                    && g.has_met(pid, other.id)
+            })?
+            .id;
+        if !g.observed_yield_adjustments.contains_key(&rival) {
+            return None;
+        }
+        let ours = Self::seat_science_per_turn(g, pid);
+        let theirs = Self::seat_science_per_turn(g, rival);
+        if !ours.is_finite()
+            || !theirs.is_finite()
+            || theirs < 2.0 * ours.max(1.0)
+            || theirs - ours < 12.0
+        {
+            return None;
+        }
+        let limit = trade_turns.min(8.0);
+        let campus = BasicAi::first_campus_item_with_budget(g, pid, cid, limit)?;
+        let turns = g.host_production_turns(cid, &campus)?;
+        (turns > 0.0
+            && turns <= limit
+            && self
+                .rear_cities_under_the_war_hold(g, pid, plan)
+                .contains(&cid))
+        .then_some((campus, turns))
+    }
+
     /// See the module: every calm city's Market or Lighthouse, and one
     /// Commercial Hub or Harbor a turn, go to the head of a queue that may
     /// wait. Exact no-op with the gene off.
@@ -615,6 +694,27 @@ impl AdvancedAi {
             let name = g.cities[&cid].name.clone();
             let label = Self::plain_item(&item);
             let is_district = matches!(item, Item::District { .. });
+            if is_district && floor && after.is_empty() {
+                if let Some((campus, campus_turns)) =
+                    self.native_first_campus_ahead_of_trade_floor(g, pid, cid, plan, &item, turns)
+                {
+                    if g.apply(
+                        pid,
+                        &Action::Produce {
+                            city: cid,
+                            item: campus,
+                        },
+                    )
+                    .is_ok()
+                    {
+                        think!(self.journal(), Cities, Decision,
+                            "{name} starts the first Campus ahead of {label}";
+                            "native T9 trade floor: an active route and positive income already stand; \
+                             this protected rear queue has a {campus_turns:.0}-turn host quote");
+                        continue;
+                    }
+                }
+            }
             if g.apply(pid, &Action::Produce { city: cid, item }).is_err() {
                 continue;
             }
