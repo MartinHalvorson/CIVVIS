@@ -19713,6 +19713,11 @@ local function applyOrder(player, pid, row, turn)
 		-- `GROUP BY` apart.
 		local unit = liveUnit(pid, subject);
 		if unit == nil then return false, "unit_gone:" .. tostring(subject); end
+		if x ~= nil and y ~= nil and (verb == "REPAIR" or verb == "REMOVE_FEATURE"
+				or verb == "HARVEST_RESOURCE" or verb == "PLANT_FOREST")
+				and (unit:GetX() ~= x or unit:GetY() ~= y) then
+			return false, "builder_work_position_changed";
+		end
 		-- `generals-lead-the-army`: CIVVIS keeps this General where it stands.
 		-- No command; the Great Person pass reads the row and does not retire it.
 		if verb == "KEEP_GREAT_PERSON" then return true, verb; end
@@ -20370,6 +20375,13 @@ local function applyOrder(player, pid, row, turn)
 				return extra ~= nil and (extra.BuildOnAdjacentPlot == true
 					or extra.BuildOnAdjacentPlot == 1);
 			end, false);
+			-- An adjacent build intentionally names a different tile. An
+			-- ordinary bound order must never substitute the tile where a
+			-- short or blocked walk happened to leave its Builder.
+			if not adjacent and x ~= nil and y ~= nil
+					and (unit:GetX() ~= x or unit:GetY() ~= y) then
+				return false, "builder_work_position_changed";
+			end
 			local buildOperation = OP[adjacent and "UNITOPERATION_BUILD_IMPROVEMENT_ADJACENT"
 				or "UNITOPERATION_BUILD_IMPROVEMENT"];
 			local params = {};

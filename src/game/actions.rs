@@ -715,6 +715,20 @@ impl Game {
         if blocked_unit {
             return Err("non-combat unit cannot act after entering zone of control".into());
         }
+        // Take the position before executing: spending the last charge can
+        // remove the Builder, and the live queue may not follow the plan's walk.
+        let builder_work_site = if self.log.tracks_builder_work_sites() {
+            match action {
+                Action::Improve { unit, .. } | Action::RepairImprovement { unit } => self
+                    .units
+                    .get(unit)
+                    .filter(|unit| unit.kind == "builder")
+                    .map(|unit| unit.pos),
+                _ => None,
+            }
+        } else {
+            None
+        };
         let r = match action {
             Action::Move { unit, to } => self.do_move(pid, *unit, *to),
             Action::MoveTo { unit, to } => self.do_move_to(pid, *unit, *to),
@@ -973,6 +987,9 @@ impl Game {
             }
             if !discarded_close {
                 self.defer_or_refresh_visibility(pid, matches!(action, Action::EndTurn));
+            }
+            if let Some(position) = builder_work_site {
+                self.log.record_builder_work_site(position);
             }
             self.log.push(pid, action.clone());
         }
