@@ -37,7 +37,7 @@
 use super::civilian_safety::{BarbarianReach, HOSTILE_MEMORY_TURNS, REACH_SCAN_RADIUS};
 use super::{AdvancedAi, StrategicPlan};
 use crate::ai::{AttackEnvelopes, BasicAi, COMBAT_ROLL_MAX};
-use crate::game::{Action, Game};
+use crate::game::Game;
 use crate::reasoning::plain;
 use crate::think;
 use crate::Pos;
