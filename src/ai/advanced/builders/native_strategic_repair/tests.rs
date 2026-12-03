@@ -18,9 +18,15 @@ fn fixture() -> (Game, AdvancedAi, u32, u32, Pos) {
         tile.terrain = crate::name!("grassland");
         tile.feature = None;
         tile.hills = false;
+        tile.resource = None;
+        tile.improvement = None;
+        tile.pillaged = false;
+        tile.flooded = false;
+        tile.submerged = false;
     }
     let home = (8, 8);
     g.found_city_for(0, home, None);
+    g.found_city_for(1, (18, 12), None);
     let cid = g.player_city_ids(0)[0];
     let mine = (10, 8);
     {
@@ -42,6 +48,7 @@ fn fixture() -> (Game, AdvancedAi, u32, u32, Pos) {
     g.host_observed = Arc::new(g.wdisk(home, 9).into_iter().collect());
     g.players[0].techs.extend([
         crate::name!("bronze_working"),
+        crate::name!("iron_working"),
         crate::name!("apprenticeship"),
     ]);
     g.players[0].strategic_resources.insert(iron(), 10.0);
@@ -49,7 +56,12 @@ fn fixture() -> (Game, AdvancedAi, u32, u32, Pos) {
         .insert(0, BTreeMap::from([(iron(), 0.0)]));
     g.replace_host_unit_resource_prices(BTreeMap::from([(
         cid,
-        BTreeMap::from([("unit:man_at_arms".to_owned(), 10.0)]),
+        BTreeMap::from([(
+            Game::production_block_key(&Item::Unit {
+                unit: crate::name!("man_at_arms"),
+            }),
+            10.0,
+        )]),
     )]));
     let army = g.spawn_test_unit("man_at_arms", 0, (9, 7));
     let worker = g.spawn_test_unit("builder", 0, home);
@@ -67,6 +79,16 @@ fn fixture() -> (Game, AdvancedAi, u32, u32, Pos) {
 fn one_nearby_builder_repairs_the_mine_without_spending_its_last_charge() {
     let (mut g, mut ai, worker, _, mine) = fixture();
     let distant = g.spawn_test_unit("builder", 0, (7, 8));
+    assert!(g.is_at_war(0, 1));
+    assert_eq!(crate::mirror::modeled_major_player_count(&g), 2);
+    assert_eq!(g.strategic_resource_rate(0, iron().as_str()), 0.0);
+    assert_eq!(g.repairable_improvement_owner(mine), Some(0));
+    assert!(AdvancedAi::native_war_has_low_army_supply(&g, 0, iron()));
+    assert_eq!(
+        ai.native_war_repair_delegate(&g, 0, mine)
+            .map(|(_, _, id)| id),
+        Some(worker)
+    );
     assert_eq!(
         ai.native_war_strategic_repair_step(&mut g, 0, distant),
         None
@@ -139,7 +161,6 @@ fn nearby_hostiles_and_unknown_or_adequate_supply_do_not_redirect_the_builder() 
                 g.spawn_test_unit("warrior", 1, (10, 7));
             }
             "foreign mine" => {
-                g.found_city_for(1, (14, 8), None);
                 let rival = g.player_city_ids(1)[0];
                 g.map.tiles.get_mut(&mine).unwrap().owner_city = Some(rival);
             }
@@ -163,7 +184,7 @@ fn nearby_hostiles_and_unknown_or_adequate_supply_do_not_redirect_the_builder() 
 fn a_funded_native_upgrade_is_also_current_military_demand() {
     let (mut g, mut ai, worker, army, _) = fixture();
     g.remove_unit(army);
-    let old = g.spawn_test_unit("warrior", 0, (9, 7));
+    let old = g.spawn_test_unit("warrior", 0, (8, 8));
     g.players[0].gold = 150.0;
     Arc::make_mut(&mut g.host_unit_facts).insert(
         old,
@@ -180,6 +201,7 @@ fn a_funded_native_upgrade_is_also_current_military_demand() {
             ..Default::default()
         },
     );
+    assert!(AdvancedAi::native_war_has_low_army_supply(&g, 0, iron()));
     assert_eq!(
         ai.native_war_strategic_repair_step(&mut g, 0, worker),
         Some(true)
