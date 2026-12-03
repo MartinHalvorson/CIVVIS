@@ -211,6 +211,11 @@ fn close_host_duel() -> (Game, u32, Item, StrategicPlan) {
     g.units.clear();
     let capital = g.found_city_for(0, (5, 5), None);
     g.found_city_for(1, (17, 8), None);
+    // This late synthetic city must not depend on whether the drawn leader
+    // received a free Monument upon founding.
+    let home = g.cities.get_mut(&capital).unwrap();
+    home.buildings.clear();
+    home.building_eras.clear();
     g.players[0].met.insert(1);
     g.players[1].met.insert(0);
     g.game_speed = crate::setup::GameSpeed::Online;
@@ -242,16 +247,16 @@ fn close_host_duel() -> (Game, u32, Item, StrategicPlan) {
 }
 
 fn native_quote(g: &mut Game, city: u32, item: &Item, turns: f64) {
-    std::sync::Arc::make_mut(&mut g.host_buildable)
-        .entry(city)
-        .or_default()
-        .insert(
-            Game::production_block_key(item),
-            crate::game::HostMenuEntry {
-                cost: Some(56.0),
-                turns: Some(turns),
-            },
-        );
+    let mut quotes = (*g.host_buildable).clone();
+    quotes.entry(city).or_default().insert(
+        Game::production_block_key(item),
+        crate::game::HostMenuEntry {
+            cost: Some(56.0),
+            turns: Some(turns),
+        },
+    );
+    // A new host export invalidates the previous menu, just as in the live mirror.
+    g.replace_host_menus(quotes, Default::default(), Default::default());
 }
 
 #[test]
@@ -267,6 +272,8 @@ fn close_native_domination_seat_uses_an_actual_one_turn_score_quote() {
     ai.claim_score_sprint_queues(&mut g, 0, &plan);
     assert!(g.cities[&city].queue.is_empty());
     native_quote(&mut g, city, &monument, 1.0);
+    assert!(g.can_produce(0, city, &monument));
+    assert!(g.producible_items(0, city).contains(&monument));
     ai.claim_score_sprint_queues(&mut g, 0, &plan);
     assert_eq!(g.cities[&city].queue, vec![monument]);
     assert_eq!(ai.victory_target, Some(VictoryTarget::Domination));
