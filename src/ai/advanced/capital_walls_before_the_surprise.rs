@@ -329,7 +329,7 @@ impl AdvancedAi {
     }
 
     fn native_capital_line_strength(g: &Game, capital: u32, name: Name) -> Option<f64> {
-        let spec = g.rules.units.get(&name)?;
+        let spec = g.rules.units.get(name)?;
         let minimum = (g.city_strength(capital) - 25.0).max(45.0);
         (spec.class == "military"
             && spec.is_melee_capable()
