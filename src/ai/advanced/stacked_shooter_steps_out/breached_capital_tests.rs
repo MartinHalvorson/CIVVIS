@@ -54,7 +54,8 @@ fn a_breached_capital_keeps_the_eagle_and_unstacks_the_archer() {
 
 #[test]
 fn the_prepass_holds_the_stronger_garrison_through_the_unit_turn() {
-    let (mut g, mut ai, city, eagle, _, _) = breach();
+    let (mut g, mut ai, city, eagle, _, taker) = breach();
+    g.units.get_mut(&taker).unwrap().hp = 45;
     let plan = StrategicPlan {
         strategy: GrandStrategy::Recovery,
         target_player: None,
@@ -66,6 +67,9 @@ fn the_prepass_holds_the_stronger_garrison_through_the_unit_turn() {
     };
     ai.advanced_units(&mut g, 0, &plan);
     assert_eq!(g.units[&eagle].pos, HOME);
+    assert!(!g.log.iter().any(|(_, action)| {
+        matches!(action, Action::Attack { unit, .. } | Action::Move { unit, .. } if *unit == eagle)
+    }));
 }
 
 #[test]

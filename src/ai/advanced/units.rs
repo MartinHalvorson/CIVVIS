@@ -2823,7 +2823,7 @@ impl AdvancedAi {
         let (_, breached_keepers) = self.owned_pass(g, pid, OrderStep::CentreGarrison, |ai, g| {
             ai.unstack_city_centres(g, pid)
         });
-        for uid in breached_keepers {
+        for &uid in &breached_keepers {
             if let Some(unit) = g.units.get_mut(&uid) {
                 held_readiness.push((uid, unit.moves_left, unit.attacks_left));
                 unit.moves_left = 0.0;
@@ -2894,6 +2894,10 @@ impl AdvancedAi {
             ai.plan_air_city_assault(g, pid, plan)
         });
         air_assault_units.extend(manning.iter().copied());
+        // The early pass zeros readiness only until it is restored below.
+        // A keeper must also skip the later tactical claims and unit loop:
+        // even a melee attack can empty the centre if it kills its target.
+        air_assault_units.extend(breached_keepers);
         for (uid, moves, attacks) in held_readiness {
             if let Some(unit) = g.units.get_mut(&uid) {
                 unit.moves_left = moves;
