@@ -728,7 +728,10 @@ fn flat_land(
         MapScript::GrandCanalsTwo => canal_blocks(wm, poles, rng).land,
         // Rolled as its base script on a globe (`mapgen/mirror_world.rs`), so its
         // own name is never asked for flat land.
-        MapScript::DuelPangaea | MapScript::MirrorPlanet | MapScript::Tetrahedron => {
+        MapScript::DuelPangaea
+        | MapScript::MirrorPlanet
+        | MapScript::MirrorTennisBall
+        | MapScript::Tetrahedron => {
             unreachable!("a mirror world is drawn on a globe by its base script")
         }
     }
@@ -2025,6 +2028,7 @@ pub fn generate_with_script_and_leader_starts(
     // world is the same thing on its own solid: one face rolled, and the
     // other three made from it.
     let mirror_kind = mirror_world::kind(script);
+    let asked_script = script;
     let (script, topology, poles, num_natural_wonders) = match mirror_kind {
         Some(kind) => (
             kind.base_script(),
@@ -2052,7 +2056,10 @@ pub fn generate_with_script_and_leader_starts(
         num_natural_wonders
     };
     let mut wm = if let Some(solid) = topology.solid() {
-        WorldMap::solid(solid, lattice_frequency(solid, width, height))
+        WorldMap::solid(
+            solid,
+            asked_script.frequency_built(lattice_frequency(solid, width, height)),
+        )
     } else if script.is_battlefield()
         || draws_by_stock_script(script, width, height).is_some_and(stock_world_is_bounded)
     {

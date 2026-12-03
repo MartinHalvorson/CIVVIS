@@ -355,12 +355,16 @@ impl Game {
             ("spaceport", "disrupt_rocketry"),
             ("dam", "breach_dam"),
         ] {
-            // The board's own district, else (under `spy_targets_read_the_host`)
-            // the plot the host aims this mission at.
+            // The board's own district, else the named plot in the host's
+            // legal menu. Heist permission must not depend on a different
+            // treatment for stealing research, or on seeing the whole district.
+            let host_lists_heist = mission == "great_work_heist"
+                && self.heist_reads_the_host_menu
+                && host_menu.is_some_and(|menu| menu.contains(mission));
             let Some(target) = self
                 .active_spy_target_position(city, Name::new(family))
                 .or_else(|| {
-                    self.spy_targets_read_the_host
+                    (self.spy_targets_read_the_host || host_lists_heist)
                         .then(|| {
                             self.host_unit_facts
                                 .get(&spy.id)
@@ -378,8 +382,7 @@ impl Game {
                 "great_work_heist" => {
                     self.spy_city_has_stealable_work(spy.owner, city.id)
                         // See `heist_reads_the_host_menu`.
-                        || (self.heist_reads_the_host_menu
-                            && host_menu.is_some_and(|menu| menu.contains("great_work_heist")))
+                        || host_lists_heist
                 }
                 "recruit_partisans" => self.barb_pid.is_some(),
                 _ => true,
@@ -642,6 +645,20 @@ impl Game {
         Ok(())
     }
 
+    /// Modeled duration for the exact spy and mission, including Policy,
+    /// Linguist and game speed. A planner comparing two operations uses the
+    /// same duration as the engine that starts them.
+    pub(crate) fn spy_mission_duration(&self, spy: &Spy, kind: &str) -> Option<u32> {
+        let (base_duration, _) = Self::spy_mission_spec(kind)?;
+        let linguist = 1.0 + self.spy_promotion_effect(spy, "mission_time_pct") / 100.0;
+        Some(
+            self.standard_duration(
+                ((base_duration as f64 * self.spy_modifiers(spy.owner).1 * linguist).ceil() as u32)
+                    .max(1),
+            ),
+        )
+    }
+
     pub(super) fn do_spy_mission(
         &mut self,
         pid: usize,
@@ -657,13 +674,10 @@ impl Game {
         if !self.legal_spy_actions(pid, spy_id).contains(&action) {
             return Err("Spy mission is unavailable at that target".into());
         }
-        let (base_duration, _) =
-            Self::spy_mission_spec(kind).ok_or_else(|| "unknown Spy mission".to_string())?;
-        let spy = self.spies[&spy_id].clone();
-        let linguist = 1.0 + self.spy_promotion_effect(&spy, "mission_time_pct") / 100.0;
-        let duration = self.standard_duration(
-            ((base_duration as f64 * self.spy_modifiers(pid).1 * linguist).ceil() as u32).max(1),
-        );
+        let spy = &self.spies[&spy_id];
+        let duration = self
+            .spy_mission_duration(spy, kind)
+            .ok_or_else(|| "unknown Spy mission".to_string())?;
         let city = spy.city.ok_or_else(|| "Spy is not in a city".to_string())?;
         let city_owner = self.cities[&city].owner;
         self.break_promises_on_spying(pid, city_owner);

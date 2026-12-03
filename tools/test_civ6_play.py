@@ -14,6 +14,7 @@ import subprocess
 import tempfile
 import time
 import threading
+import contextlib
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -2284,6 +2285,23 @@ class Civ6PlayTest(unittest.TestCase):
             (False, True, True))
         self.assertEqual(civ6_play.setup_drift({**event, "city_states": 12}, args()),
                          ["city_states 12 != 9"])
+
+    def test_requested_majors_replace_the_size_default(self) -> None:
+        """`--players 3` on a Duel map (operator 2026-12-03: "start playing 3 civ
+        battles on duel maps"): three majors are configured, two are drift; the
+        city-states stay the size's own."""
+        duel = {"size": "MAPSIZE_DUEL", "players": 3, "city_states": 3}
+        self.assertEqual(civ6_play.setup_drift(duel, args(map_size="MAPSIZE_DUEL", players=3)), [])
+        self.assertEqual(civ6_play.setup_drift({**duel, "players": 2}, args(map_size="MAPSIZE_DUEL", players=3)),
+                         ["players 2 != 3"])
+        self.assertEqual(civ6_play.setup_drift({**duel, "players": 2}, args(map_size="MAPSIZE_DUEL")), [])
+        self.assertEqual(civ6_play.requested_players(args(map_size="MAPSIZE_DUEL", players=3)), 3)
+        self.assertEqual(civ6_play.requested_players(args(map_size="MAPSIZE_DUEL")), 2)
+
+    def test_a_player_count_past_the_size_limit_is_refused_at_the_command_line(self) -> None:
+        with self.assertRaises(SystemExit):
+            with contextlib.redirect_stderr(io.StringIO()):
+                civ6_play.main(["--map-size", "MAPSIZE_DUEL", "--players", "5", "--status"])
 
     def test_unreported_counts_are_unverified_not_wrong(self) -> None:
         event = {"size": "MAPSIZE_TINY"}

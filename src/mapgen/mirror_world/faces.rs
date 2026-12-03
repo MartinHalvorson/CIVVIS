@@ -28,15 +28,74 @@
 //! This is the part of [`Symmetry`] that a face world does differently. The
 //! copying, the seating and the borders' effect on the ground are the mirror
 //! worlds' own.
+//!
+//! A Tennis Ball's lobes are made one board the same way, by half-turns of a
+//! globe, and are held in the same struct: see [`super::lobes`].
 
 use super::*;
 
 /// One symmetry of the solid, as the matrix that moves a point.
-type Turn = [[f64; 3]; 3];
+pub(super) type Turn = [[f64; 3]; 3];
 
-fn turned(turn: &Turn, p: [f64; 3]) -> [f64; 3] {
+pub(super) fn turned(turn: &Turn, p: [f64; 3]) -> [f64; 3] {
     [dot(turn[0], p), dot(turn[1], p), dot(turn[2], p)]
 }
+
+/// Which tile stands at a point of the world, for points that are tile
+/// centres: a turned centre is asked which tile it is. The grid is much finer
+/// than the spacing between tiles and coarser than the error in a centre, and
+/// a point is looked for in its own bucket and the 26 around it.
+pub(super) fn tile_finder(
+    sphere: &crate::sphere::Sphere,
+) -> impl Fn([f64; 3]) -> Option<Pos> + use<> {
+    const GRID: f64 = 1.0e5;
+    let key = |p: [f64; 3]| {
+        (
+            (p[0] * GRID).round() as i64,
+            (p[1] * GRID).round() as i64,
+            (p[2] * GRID).round() as i64,
+        )
+    };
+    let mut by_place: BTreeMap<(i64, i64, i64), Pos> = BTreeMap::new();
+    for cell in sphere.cells() {
+        by_place.insert(key(cell.center), cell.pos);
+    }
+    move |p: [f64; 3]| -> Option<Pos> {
+        let (x, y, z) = key(p);
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                for dz in -1..=1 {
+                    if let Some(found) = by_place.get(&(x + dx, y + dy, z + dz)) {
+                        return Some(*found);
+                    }
+                }
+            }
+        }
+        None
+    }
+}
+
+/// Where each symmetry sends each tile. `None` when one of them does not
+/// carry the lattice onto itself.
+pub(super) fn images_of(
+    sphere: &crate::sphere::Sphere,
+    turns: &[Turn],
+    tile_at: &impl Fn([f64; 3]) -> Option<Pos>,
+) -> Option<Vec<BTreeMap<Pos, Pos>>> {
+    let mut images = Vec::with_capacity(turns.len());
+    for turn in turns {
+        let mut image = BTreeMap::new();
+        for cell in sphere.cells() {
+            image.insert(cell.pos, tile_at(turned(turn, cell.center))?);
+        }
+        images.push(image);
+    }
+    Some(images)
+}
+
+/// How much nearer the seed a tile of [`Faces::home`] counts as being: more
+/// than any two points of a unit sphere can differ by.
+const AT_HOME: f64 = 4.0;
 
 /// How alike the faces are, beyond being the same board.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -86,7 +145,7 @@ fn group(likeness: Likeness) -> Vec<Turn> {
 }
 
 /// One stretch of an edge's border, read outward from the middle of the edge.
-struct EdgePlan {
+pub(super) struct EdgePlan {
     /// The passes, as how far from the middle of the edge each is centred and
     /// half its width, in tiles.
     passes: Vec<(f64, f64)>,
@@ -114,22 +173,66 @@ impl EdgePlan {
 pub(in crate::mapgen) struct Faces {
     pub(in crate::mapgen) likeness: Likeness,
     /// Every symmetry but the identity.
-    turns: Vec<Turn>,
+    pub(super) turns: Vec<Turn>,
     /// Where each of those sends each tile.
-    images: Vec<BTreeMap<Pos, Pos>>,
+    pub(super) images: Vec<BTreeMap<Pos, Pos>>,
     /// The kept board is the ground nearer this point than any copy of it.
-    seed: [f64; 3],
-    /// The tiles along the solid's edges: which edge each is on and how far
-    /// from the middle of it, in tiles. A corner of the solid is on three.
-    on_edge: BTreeMap<Pos, Vec<(usize, f64)>>,
-    /// Steps from each tile to the nearest edge.
-    off_edge: BTreeMap<Pos, i32>,
-    /// The deepest any tile stands inside a face.
-    depth: i32,
-    /// Which edges are the same edge to this world's symmetries.
-    edge_class: Vec<usize>,
+    pub(super) seed: [f64; 3],
+    /// Tiles that are the kept board wherever the seed is. A tetrahedron
+    /// names none: its boards are its faces, which nearness to the seed
+    /// already tells apart. A lobe is not the ground nearest any one point,
+    /// so a lobe world names the half-lobe it keeps.
+    pub(super) home: BTreeSet<Pos>,
+    /// The tiles along the borders: which border each is on and how far from
+    /// the middle of it, in tiles. On a tetrahedron the borders are the
+    /// solid's edges, and a corner of the solid is on three.
+    pub(super) on_edge: BTreeMap<Pos, Vec<(usize, f64)>>,
+    /// Steps from each tile to the nearest border, or to the sea a lobe
+    /// world's boards are also bounded by.
+    pub(super) off_edge: BTreeMap<Pos, i32>,
+    /// The deepest any tile stands inside a board.
+    pub(super) depth: i32,
+    /// Which borders are the same border to this world's symmetries.
+    pub(super) edge_class: Vec<usize>,
     /// The tile at the very middle of each face, where the lattice has one.
-    middles: Vec<Pos>,
+    pub(super) middles: Vec<Pos>,
+    /// How far a border runs from its middle to its end, in tiles.
+    pub(super) reach: f64,
+    /// Water that is part of the world's design and not its border: the seam
+    /// between a Tennis Ball's lobes. A tetrahedron has none.
+    pub(super) sea: BTreeSet<Pos>,
+}
+
+/// Steps from a set of tiles to every tile, by a flood from all of them at
+/// once, and the furthest it reached.
+pub(super) fn steps_from(
+    wm: &WorldMap,
+    from: impl Iterator<Item = Pos>,
+) -> (BTreeMap<Pos, i32>, i32) {
+    let mut off: BTreeMap<Pos, i32> = BTreeMap::new();
+    let mut frontier: Vec<Pos> = Vec::new();
+    for pos in from {
+        if off.insert(pos, 0).is_none() {
+            frontier.push(pos);
+        }
+    }
+    let mut depth = 0;
+    while !frontier.is_empty() {
+        let mut next = Vec::new();
+        for pos in frontier {
+            for neighbor in wm.neighbors(pos) {
+                if let std::collections::btree_map::Entry::Vacant(slot) = off.entry(neighbor) {
+                    slot.insert(depth + 1);
+                    next.push(neighbor);
+                }
+            }
+        }
+        if !next.is_empty() {
+            depth += 1;
+        }
+        frontier = next;
+    }
+    (off, depth)
 }
 
 impl Faces {
@@ -156,40 +259,9 @@ impl Faces {
         }
         let n = sphere.frequency();
 
-        const GRID: f64 = 1.0e5;
-        let key = |p: [f64; 3]| {
-            (
-                (p[0] * GRID).round() as i64,
-                (p[1] * GRID).round() as i64,
-                (p[2] * GRID).round() as i64,
-            )
-        };
-        let mut by_place: BTreeMap<(i64, i64, i64), Pos> = BTreeMap::new();
-        for cell in sphere.cells() {
-            by_place.insert(key(cell.center), cell.pos);
-        }
-        let tile_at = |p: [f64; 3]| -> Option<Pos> {
-            let (x, y, z) = key(p);
-            for dx in -1..=1 {
-                for dy in -1..=1 {
-                    for dz in -1..=1 {
-                        if let Some(found) = by_place.get(&(x + dx, y + dy, z + dz)) {
-                            return Some(*found);
-                        }
-                    }
-                }
-            }
-            None
-        };
+        let tile_at = tile_finder(sphere);
         let turns: Vec<Turn> = group(likeness).into_iter().skip(1).collect();
-        let mut images = Vec::with_capacity(turns.len());
-        for turn in &turns {
-            let mut image = BTreeMap::new();
-            for cell in sphere.cells() {
-                image.insert(cell.pos, tile_at(turned(turn, cell.center))?);
-            }
-            images.push(image);
-        }
+        let images = images_of(sphere, &turns, &tile_at)?;
 
         let corners = crate::sphere::Solid::Tetrahedron.vertices();
         let normals = crate::sphere::Solid::Tetrahedron.faces();
@@ -256,30 +328,7 @@ impl Faces {
             }
         }
 
-        // Steps from the edges, by a flood from all of them at once.
-        let mut off_edge: BTreeMap<Pos, i32> = BTreeMap::new();
-        let mut frontier: Vec<Pos> = on_edge.keys().copied().collect();
-        for pos in &frontier {
-            off_edge.insert(*pos, 0);
-        }
-        let mut depth = 0;
-        while !frontier.is_empty() {
-            let mut next = Vec::new();
-            for pos in frontier {
-                for neighbor in wm.neighbors(pos) {
-                    if let std::collections::btree_map::Entry::Vacant(slot) =
-                        off_edge.entry(neighbor)
-                    {
-                        slot.insert(depth + 1);
-                        next.push(neighbor);
-                    }
-                }
-            }
-            if !next.is_empty() {
-                depth += 1;
-            }
-            frontier = next;
-        }
+        let (off_edge, depth) = steps_from(wm, on_edge.keys().copied());
 
         let middles = normals
             .iter()
@@ -290,11 +339,14 @@ impl Faces {
             turns,
             images,
             seed,
+            home: BTreeSet::new(),
             on_edge,
             off_edge,
             depth,
             edge_class,
             middles,
+            reach: n as f64 / 2.0,
+            sea: BTreeSet::new(),
         })
     }
 
@@ -314,12 +366,33 @@ impl Faces {
                 Some(index) => turned(&self.turns[index], self.seed),
                 None => self.seed,
             },
+            home: match board.checked_sub(1) {
+                Some(index) => self
+                    .home
+                    .iter()
+                    .map(|pos| self.images[index][pos])
+                    .collect(),
+                None => self.home.clone(),
+            },
             on_edge: self.on_edge.clone(),
             off_edge: self.off_edge.clone(),
             depth: self.depth,
             edge_class: self.edge_class.clone(),
             middles: self.middles.clone(),
+            reach: self.reach,
+            sea: self.sea.clone(),
         }
+    }
+
+    /// How near the seed a tile counts as being: how near it is, and nearer
+    /// than anything else if it is one of the tiles the board is named by.
+    fn near(&self, center: [f64; 3], pos: Pos) -> f64 {
+        dot(center, self.seed)
+            + if self.home.contains(&pos) {
+                AT_HOME
+            } else {
+                0.0
+            }
     }
 
     /// Every tile a tile is copied onto, itself first, each once.
@@ -346,10 +419,10 @@ impl Faces {
     pub(super) fn sources(&self, sphere: &crate::sphere::Sphere) -> Option<BTreeMap<Pos, Pos>> {
         let mut source = BTreeMap::new();
         for cell in sphere.cells() {
-            let mut best = (dot(cell.center, self.seed), cell.pos);
+            let mut best = (self.near(cell.center, cell.pos), cell.pos);
             for image in &self.images {
                 let copy = image[&cell.pos];
-                let near = dot(sphere.center(copy)?, self.seed);
+                let near = self.near(sphere.center(copy)?, copy);
                 if near > best.0 + 1.0e-12 || ((near - best.0).abs() <= 1.0e-12 && copy < best.1) {
                     best = (near, copy);
                 }
@@ -364,7 +437,7 @@ impl Faces {
     pub(super) fn keeps_edge(&self, sphere: &crate::sphere::Sphere, a: Pos, b: Pos) -> bool {
         let near = |a: Pos, b: Pos| -> f64 {
             match (sphere.center(a), sphere.center(b)) {
-                (Some(here), Some(there)) => dot(here, self.seed) + dot(there, self.seed),
+                (Some(here), Some(there)) => self.near(here, a) + self.near(there, b),
                 _ => f64::MIN,
             }
         };
@@ -407,7 +480,7 @@ impl Faces {
         let Some(sphere) = wm.sphere() else {
             return barrier;
         };
-        let half = sphere.frequency() as f64 / 2.0;
+        let half = self.reach;
         // One world in four is a world of channels: every border is sea and
         // the passes are the land bridges across it.
         let channels = rng.below(4) == 0;
@@ -493,6 +566,8 @@ impl Faces {
         }
         // A pass is a pass only if it is ground.
         barrier.ground = barrier.open.clone();
+        // A lobe world's seam is sea whatever was rolled there.
+        barrier.water.extend(self.sea.iter().copied());
         barrier
     }
 }

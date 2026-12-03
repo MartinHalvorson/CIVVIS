@@ -280,6 +280,7 @@ fn the_world_types_follow_the_requested_menu_order() {
             MapScript::WaterWorld,
             MapScript::DuelPangaea,
             MapScript::MirrorPlanet,
+            MapScript::MirrorTennisBall,
             MapScript::Tetrahedron,
             MapScript::Battlefield,
             MapScript::TacticsPlanet,

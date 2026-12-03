@@ -33,11 +33,15 @@
 //! A tetrahedron's four faces are made the same board the same way
 //! ([`MapScript::Tetrahedron`]), by the solid's own symmetries, which are not
 //! all mirrors. What that world does differently is in [`faces`].
+//!
+//! [`MapScript::MirrorTennisBall`] is a Tennis Ball whose four half-lobes are
+//! one board, carried onto each other by half-turns of the globe: [`lobes`].
 
 use super::*;
 use crate::shared_sort::SharedSort;
 
 mod faces;
+mod lobes;
 
 /// How close to zero a tile centre's distance from a mirror plane has to be
 /// for the tile to be standing on the mirror. Centres are unit vectors built
@@ -56,6 +60,9 @@ pub(super) enum Kind {
     /// No mirrors of this module's own: the four faces of a tetrahedron, made
     /// one board by the solid's symmetries ([`faces`]).
     Faces,
+    /// No mirrors either: the two lobes of a Tennis Ball, and the two halves
+    /// of each, made one board by half-turns of the globe ([`lobes`]).
+    Lobes,
 }
 
 /// The mirror world a script draws, if it draws one.
@@ -63,6 +70,7 @@ pub(super) fn kind(script: MapScript) -> Option<Kind> {
     match script {
         MapScript::DuelPangaea => Some(Kind::Duel),
         MapScript::MirrorPlanet => Some(Kind::Quarters),
+        MapScript::MirrorTennisBall => Some(Kind::Lobes),
         MapScript::Tetrahedron => Some(Kind::Faces),
         _ => None,
     }
@@ -79,7 +87,7 @@ impl Kind {
     /// The shape the world is built on, whatever shape was asked for.
     pub(super) const fn topology(self) -> MapTopology {
         match self {
-            Kind::Duel | Kind::Quarters => MapTopology::Planet,
+            Kind::Duel | Kind::Quarters | Kind::Lobes => MapTopology::Planet,
             Kind::Faces => MapTopology::Tetrahedron,
         }
     }
@@ -98,7 +106,7 @@ impl Kind {
         match self {
             Kind::Duel => vec![[0.0, 1.0, 0.0]],
             Kind::Quarters => vec![[0.0, 1.0, 0.0], across],
-            Kind::Faces => Vec::new(),
+            Kind::Faces | Kind::Lobes => Vec::new(),
         }
     }
 }
@@ -167,8 +175,11 @@ impl Symmetry {
     /// draws nothing.
     pub(super) fn of(wm: &WorldMap, kind: Kind, rng: &mut Rng) -> Option<Symmetry> {
         let sphere = wm.sphere()?;
-        if kind == Kind::Faces {
-            let faces = faces::Faces::of(wm, rng)?;
+        if matches!(kind, Kind::Faces | Kind::Lobes) {
+            let faces = match kind {
+                Kind::Lobes => faces::Faces::lobes(wm)?,
+                _ => faces::Faces::of(wm, rng)?,
+            };
             return Some(Symmetry {
                 kind,
                 mirrors: Vec::new(),
@@ -450,7 +461,7 @@ impl Barrier {
         let channels = kind == Kind::Quarters && rng.below(4) == 0;
         let water_share = match kind {
             Kind::Duel => 0.2,
-            Kind::Quarters | Kind::Faces => 0.4,
+            Kind::Quarters | Kind::Faces | Kind::Lobes => 0.4,
         };
         let mut borders = Vec::new();
         for mirror in 0..symmetry.mirrors.len() {
@@ -461,7 +472,7 @@ impl Barrier {
                 // From one end of the axis the two mirrors share to the
                 // other, through the half of the circle the sector touches,
                 // which is the half on the positive side of the other mirror.
-                Kind::Quarters | Kind::Faces => {
+                Kind::Quarters | Kind::Faces | Kind::Lobes => {
                     let other = symmetry.mirrors[1 - mirror];
                     (normalize(cross(normal, other)), other, false)
                 }
@@ -788,7 +799,7 @@ fn first_seat_fits(wm: &WorldMap, symmetry: &Symmetry, pos: Pos) -> bool {
             }) && angle(center, middle) / tile_arc(wm) <= (0.3 * frequency).max(3.0)
         }
         // Answered above.
-        Kind::Faces => false,
+        Kind::Faces | Kind::Lobes => false,
     }
 }
 
@@ -941,9 +952,16 @@ pub(super) fn seat(
     // --- the city-states, a reflection's worth at a time while that many are
     // still owed, then on a mirror, where a tile has half as many copies, and
     // last on the axis two mirrors share, where it has one.
+    //
+    // A lobe world has one tile to a lobe that has fewer copies than four,
+    // the middle of its waist, so there the odd ones are seated first: a
+    // reflection's worth seated earlier is drawn to the same quiet ground and
+    // would leave that tile too near a neighbour to use.
+    let odd_first = symmetry.kind == Kind::Lobes;
     let mut minors: Vec<Pos> = Vec::new();
     while minors.len() < num_minor_spawns {
         let owed = num_minor_spawns - minors.len();
+        let odd = owed % symmetry.sectors();
         let spaced = |pos: Pos, copies: &[Pos]| {
             copies.iter().enumerate().all(|(index, copy)| {
                 majors
@@ -965,28 +983,38 @@ pub(super) fn seat(
         // ground it can be put on: far from everyone already seated first,
         // because a city-state is there to be reached by more than one side.
         let mut best: Option<(usize, i32, i32, Pos)> = None;
-        for pos in &sector {
-            let copies = symmetry.copies(*pos);
-            if copies.len() > owed || !spaced(*pos, &copies) {
-                continue;
+        let limits = if odd_first && odd != 0 {
+            vec![odd, owed]
+        } else {
+            vec![owed]
+        };
+        for limit in limits {
+            if best.is_some() {
+                break;
             }
-            let room = majors
-                .iter()
-                .chain(minors.iter())
-                .map(|other| wm.distance(*pos, *other))
-                .min()
-                .unwrap_or(i32::MAX)
-                .min(MAJOR_START_BUFFER);
-            let score = *quality
-                .entry(*pos)
-                .or_insert_with(|| start_quality(rules, wm, *pos));
-            let open = i32::from(open_ground(*pos));
-            let candidate = (copies.len(), room * 12 + open * 40 + score, 0, *pos);
-            if best.is_none_or(|held| {
-                (candidate.0, candidate.1) > (held.0, held.1)
-                    || ((candidate.0, candidate.1) == (held.0, held.1) && candidate.3 < held.3)
-            }) {
-                best = Some(candidate);
+            for pos in &sector {
+                let copies = symmetry.copies(*pos);
+                if copies.len() > limit || !spaced(*pos, &copies) {
+                    continue;
+                }
+                let room = majors
+                    .iter()
+                    .chain(minors.iter())
+                    .map(|other| wm.distance(*pos, *other))
+                    .min()
+                    .unwrap_or(i32::MAX)
+                    .min(MAJOR_START_BUFFER);
+                let score = *quality
+                    .entry(*pos)
+                    .or_insert_with(|| start_quality(rules, wm, *pos));
+                let open = i32::from(open_ground(*pos));
+                let candidate = (copies.len(), room * 12 + open * 40 + score, 0, *pos);
+                if best.is_none_or(|held| {
+                    (candidate.0, candidate.1) > (held.0, held.1)
+                        || ((candidate.0, candidate.1) == (held.0, held.1) && candidate.3 < held.3)
+                }) {
+                    best = Some(candidate);
+                }
             }
         }
         let Some((_, _, _, head)) = best else {

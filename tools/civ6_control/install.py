@@ -198,10 +198,33 @@ def _frontend_defaults_xml(source: str, config: dict) -> str:
             f"\t<Queries>\n\t\t<Update>\n\t\t\t<Where QueryId=\"Victories\"/>\n"
             f"\t\t\t<Set SQL=\"{xml_escape(query)}\"/>\n\t\t</Update>\n\t</Queries>\n</GameInfo>", 1)
 
+    # `--players` (operator 2026-12-03: "start playing 3 civ battles on duel
+    # maps"): Create Game spawns the chosen size's `DefaultPlayers`
+    # (GameSetupLogic.lua `MapSize_ValueChanged` ->
+    # `SetParticipatingPlayerCount`), so the requested majors are that row's
+    # default. The shipped MinPlayers..MaxPlayers bound it (Duel 2..4).
+    majors = config.get("MajorPlayers")
+    if majors is not None:
+        size = defaults["CIVVIS_DEFAULT_MAP_SIZE"]
+        if (not isinstance(majors, int) or isinstance(majors, bool)
+                or not 2 <= majors <= MAP_SIZE_MAX_PLAYERS.get(size, 0)):
+            raise ValueError(f"MajorPlayers {majors!r} is outside 2..MaxPlayers for {size}")
+        rendered = rendered.replace(
+            "</GameInfo>",
+            f"\t<MapSizes>\n\t\t<Update>\n\t\t\t<Where MapSizeType=\"{xml_escape(size)}\"/>\n"
+            f"\t\t\t<Set DefaultPlayers=\"{majors}\"/>\n\t\t</Update>\n\t</MapSizes>\n</GameInfo>", 1)
+
     unresolved = re.findall(r"CIVVIS_DEFAULT_[A-Z_]+", rendered)
     if unresolved:
         raise ValueError(f"unresolved FrontEnd defaults: {sorted(set(unresolved))}")
     return rendered
+
+
+#: `MapSizes.xml` `MaxPlayers` per size: the most majors `MajorPlayers` may ask for.
+MAP_SIZE_MAX_PLAYERS = {
+    "MAPSIZE_DUEL": 4, "MAPSIZE_TINY": 6, "MAPSIZE_SMALL": 10,
+    "MAPSIZE_STANDARD": 14, "MAPSIZE_LARGE": 16, "MAPSIZE_HUGE": 20,
+}
 
 
 #: The shipped `Victories` setup query (Base/Assets/Configuration/Data/
