@@ -160,11 +160,21 @@ pub(super) fn prioritize(
         orders,
         ours,
         |a, b| mirror.game.wdist(a, b),
-        |cid, item| {
-            mirror
-                .cid_of
+        |host_city, item| {
+            let Some(&cid) = mirror.cid_of.get(&host_city) else {
+                return false;
+            };
+            let Item::Repair { repair, .. } = item else {
+                return false;
+            };
+            // The native refusal logs BUILDING_WORKSHOP, not Repair, so the
+            // bridge's cooldown carries building:workshop, not repair:workshop.
+            !mirror
+                .game
+                .blocked_production
                 .get(&cid)
-                .is_some_and(|&cid| mirror.game.can_produce(0, cid, item))
+                .is_some_and(|items| items.contains(&format!("building:{repair}")))
+                && mirror.game.can_produce(0, cid, item)
         },
     )
 }
@@ -281,5 +291,48 @@ mod tests {
         state.cities[0].buildable.as_mut().unwrap()[0].p = 1.0;
         state.cities[0].pillaged_buildings = Some(vec![WORKSHOP.to_owned()]);
         assert_eq!(rewrite(&state, &mut orders).0, 0);
+    }
+
+    #[test]
+    fn native_industrial_repair_obeys_the_native_building_refusal_cooldown() {
+        use civvis::mirror::{Snapshot, TilesChunk};
+
+        let mut state = snapshot(true);
+        let c = &mut state.cities[0];
+        c.pop = 4;
+        c.capital = true;
+        let snapshot = Snapshot::from_chunks(&[TilesChunk {
+            turn: state.turn,
+            width: 22,
+            height: 18,
+            chunk: 1,
+            plots: [(16, 10), (14, 9)]
+                .into_iter()
+                .map(|(x, y)| {
+                    serde_json::from_value(json!({
+                        "x": x, "y": y, "t": "TERRAIN_GRASS", "o": 0, "oc": 327684
+                    }))
+                    .unwrap()
+                })
+                .collect(),
+        }]);
+        let mirror = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+        let mut orders = [order("BUILDING_RESEARCH_LAB")];
+        assert_eq!(
+            prioritize(&mirror, &state, &mut orders, &mut BTreeMap::new()),
+            1
+        );
+        state
+            .refused_production
+            .entry(327684)
+            .or_default()
+            .insert(WORKSHOP.to_owned());
+        let mirror = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+        let mut orders = [order("BUILDING_RESEARCH_LAB")];
+        assert_eq!(
+            prioritize(&mirror, &state, &mut orders, &mut BTreeMap::new()),
+            0
+        );
+        assert_eq!(orders[0].verb.as_deref(), Some("BUILDING_RESEARCH_LAB"));
     }
 }
