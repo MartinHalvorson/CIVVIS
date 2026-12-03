@@ -110,7 +110,7 @@ impl Game {
         }
         Some((
             effective_strength(att_base, shooter.hp),
-            self.ranged_defender_strength(defender, target, shooter.owner),
+            self.ranged_defender_strength(defender, target, shooter.owner, shooter.kind),
         ))
     }
 
@@ -138,7 +138,7 @@ impl Game {
         let u = &self.units[&uid];
         let spec = &self.rules.units[u.kind];
         let other = &self.rules.units[opponent.kind];
-        let mut bonus = 0.0;
+        let mut bonus = self.gaesatae_unit_bonus(u, opponent.kind);
         if self.active_emergencies.iter().any(|emergency| {
             emergency.ends > self.turn
                 && emergency.target == opponent.owner
@@ -507,8 +507,7 @@ impl Game {
         }
         let attacker = self.units[&uid].clone();
         let spec = self.rules.units[attacker.kind].clone();
-        let mut attack_base =
-            self.unit_unembarked_strength(&attacker) + self.vs_bonus(pid, self.cities[&cid].owner);
+        let mut attack_base = self.melee_strength_against_district(&attacker, defender);
         if embarked && self.promotion_effect(&attacker, crate::name!("amphibious")) == 0.0 {
             attack_base -= 10.0;
         }
@@ -2194,8 +2193,7 @@ impl Game {
         let attacker = self.units.get(&uid)?;
         let city = self.cities.get(&cid)?;
         let unamphibious = self.promotion_effect(attacker, crate::name!("amphibious")) == 0.0;
-        let mut attack =
-            self.unit_unembarked_strength(attacker) + self.vs_bonus(attacker.owner, city.owner);
+        let mut attack = self.melee_strength_against_district(attacker, city.owner);
         if self.is_embarked(attacker) && unamphibious {
             attack -= 10.0;
         }
