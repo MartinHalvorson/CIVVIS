@@ -734,6 +734,8 @@ fn flat_land(
         | MapScript::Tetrahedron => {
             unreachable!("a mirror world is drawn on a globe by its base script")
         }
+        // Small Continents' ground, which is what the generator is handed.
+        MapScript::MobiusStrip => unreachable!("a strip is drawn by its base script"),
     }
 }
 
@@ -2027,6 +2029,20 @@ pub fn generate_with_script_and_leader_starts(
     // scatters its climates. See `mapgen/mirror_world.rs`. The Tetrahedron
     // world is the same thing on its own solid: one face rolled, and the
     // other three made from it.
+    // A Möbius Strip world is the strip, with Small Continents' ground laid
+    // along it and its climates scattered: "small continents / islands type
+    // map where players sail around" (operator, 2026-12-03). A strip has no
+    // poles to band by. Any other world type asked for on a strip is drawn
+    // by its own generator on the strip's sheet.
+    let (script, topology, poles) = if script == MapScript::MobiusStrip {
+        (
+            MapScript::SmallContinents,
+            MapTopology::Mobius,
+            MapPoles::Randomized,
+        )
+    } else {
+        (script, topology, poles)
+    };
     let mirror_kind = mirror_world::kind(script);
     let asked_script = script;
     let (script, topology, poles, num_natural_wonders) = match mirror_kind {
@@ -2055,7 +2071,10 @@ pub fn generate_with_script_and_leader_starts(
     } else {
         num_natural_wonders
     };
-    let mut wm = if let Some(solid) = topology.solid() {
+    let mut wm = if topology == MapTopology::Mobius {
+        // Walled east and west, and closed north to south with a half turn.
+        WorldMap::mobius(width, height)
+    } else if let Some(solid) = topology.solid() {
         WorldMap::solid(
             solid,
             asked_script.frequency_built(lattice_frequency(solid, width, height)),

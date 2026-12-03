@@ -657,10 +657,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
             // The world's shape, which the browser needs in order to know
             // whether it is drawing a rectangle or a globe. It is read off the
             // map rather than off the setup, so a loaded save answers too.
-            "shape": crate::setup::MapTopology::of_solid(
-                g.map.sphere().map(|sphere| sphere.solid()),
-            )
-            .id(),
+            "shape": crate::setup::MapTopology::of_world(&g.map).id(),
             // Whether east and west are the same edge. A Tactics arena is the
             // one shape where they are not, and the browser cannot infer that
             // from `shape`: an arena is flat like every stock script and only

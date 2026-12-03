@@ -66,7 +66,8 @@ pub(super) fn large_lake_budget(script: MapScript, num_continents: usize) -> usi
         MapScript::DuelPangaea
         | MapScript::MirrorPlanet
         | MapScript::MirrorTennisBall
-        | MapScript::Tetrahedron => 0,
+        | MapScript::Tetrahedron
+        | MapScript::MobiusStrip => 0,
         // The battlefield carves its own ponds when its land is laid; a
         // spread lake on a ten-tile-wide arena would be most of the arena.
         MapScript::Battlefield => 0,

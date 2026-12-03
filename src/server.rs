@@ -2432,10 +2432,10 @@ impl Session {
         params.future_era = game.future_era;
         params.turn_structure = game.turn_structure;
         params.map_script = game.map_script;
-        params.map_topology = if game.map.topology == crate::world::Topology::Cylinder {
-            MapTopology::Flat
-        } else {
-            MapTopology::Planet
+        params.map_topology = match game.map.topology {
+            crate::world::Topology::Cylinder => MapTopology::Flat,
+            crate::world::Topology::Mobius => MapTopology::Mobius,
+            _ => MapTopology::Planet,
         };
         params.map_poles = game.map_poles;
         params.game_speed = game.game_speed;
@@ -4504,8 +4504,9 @@ fn new_game_params(current: &Params, request: &Value) -> Params {
         p.width = solid.width_for(frequency);
         p.height = solid.height_for(frequency);
     } else if let Some(size) = MapSize::from_dimensions(p.width, p.height) {
-        p.width = size.width;
-        p.height = size.height;
+        // A strip is its own sheet, longer than it is wide; every other flat
+        // world is the size's rectangle.
+        (p.width, p.height) = size.dimensions(p.map_topology);
     }
     if let Some(v) = request["game_speed"].as_str().and_then(GameSpeed::from_id) {
         p.game_speed = v;
