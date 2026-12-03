@@ -101,7 +101,7 @@ fn researching_steel_adds_urban_defenses_without_repairing_damage() {
     let unwalled = g.found_city_for(0, crate::hex::offset_to_axial(3, 4), None);
     let rival = g.found_city_for(1, crate::hex::offset_to_axial(20, 4), None);
     let observed = g.found_city_for(0, crate::hex::offset_to_axial(3, 14), None);
-    g.observed_city_max_wall_hp.insert(observed, 400);
+    std::sync::Arc::make_mut(&mut g.observed_city_max_wall_hp).insert(observed, 400);
     g.cities.get_mut(&observed).unwrap().wall_hp = 320;
 
     g.cities.get_mut(&city).unwrap().wall_hp = 66;
