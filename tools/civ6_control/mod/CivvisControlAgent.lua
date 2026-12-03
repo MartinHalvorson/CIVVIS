@@ -3830,22 +3830,33 @@ end
 -- alone would park one unit, leave the rest ready, and the blocker would come
 -- straight back -- which is the "nineteen units, three orders given" failure
 -- already recorded above.
-local function parkReadyUnits(player)
+local function parkReadyUnits(player, mayDeferSubmittedHead)
 	local parked = 0;
 	local tries = {};
+	local submitted = cfg.CivvisDecides and mayDeferSubmittedHead and {} or nil;
+	local function submitParking(unit, id)
+		if orderIdle(unit) == nil then return; end
+		parked = parked + 1;
+		if submitted ~= nil and type(id) == "number" and id >= 0 then
+			submitted[id] = true;
+		end
+	end
 	for _ = 1, (cfg.MaxUnitOrders or 40) do
 		local unit = try(function() return player:GetUnits():GetFirstReadyUnit(); end);
 		if unit == nil then break; end
 		local id = try(function() return unit:GetID(); end, -1);
 		tries[id] = (tries[id] or 0) + 1;
 		if tries[id] > 2 then break; end
-		if orderIdle(unit) ~= nil then parked = parked + 1; end
+		submitParking(unit, id);
 	end
 	-- Movement points do not establish readiness. The native UnitPanel.lua
 	-- uses IsReadyToMove for the unit's actionable state. Defer those the
-	-- host positively says are not ready, but only skip them if its original
-	-- ready query is clear after the rest of the roster has been parked. A
-	-- stuck or unreadable query still gets the old whole-roster recovery.
+	-- host positively says are not ready. In civvis-t9-20261203T031358Z
+	-- through t208, the post-pass query did not report a drained list on
+	-- any of the 37 sightings, so all 466 deferred entries used fallback.
+	-- The query can still name a unit we just submitted parking for.
+	-- Do not treat that as proof of refusal or park unrelated settled units
+	-- again on the first forced request. The caller can do this only once.
 	-- The independent exception below is a Trader the host says
 	-- has an active route and did NOT offer in the ready query above. T9
 	-- civvis-t9-20261201T064039Z logged over 250 refusals of all four idle
@@ -3885,21 +3896,32 @@ local function parkReadyUnits(player)
 				return;
 			end
 		end
-		if orderIdle(unit) ~= nil then parked = parked + 1; end
+		submitParking(unit, id);
 	end);
+	local deferToEndTurn = false;
 	if #deferred > 0 then
-		local pending = try(function() return player:GetUnits():GetFirstReadyUnit() ~= nil; end, true);
-		if pending then
+		local ok, head = pcall(function() return player:GetUnits():GetFirstReadyUnit(); end);
+		local headId = nil;
+		if ok and head ~= nil then
+			headId = try(function() return head:GetID(); end);
+		end
+		deferToEndTurn = submitted ~= nil and type(headId) == "number"
+			and submitted[headId] == true;
+		local fallback = not ok or (head ~= nil and not deferToEndTurn);
+		if fallback then
 			for _, unit in ipairs(deferred) do
 				if orderIdle(unit) ~= nil then parked = parked + 1; end
 			end
 		end
+		local headState = not ok and "unavailable" or head == nil and "drained"
+			or deferToEndTurn and "submitted" or "fallback_pending";
 		emit("parking_readiness", {
 			turn = try(function() return Game.GetCurrentGameTurn(); end, -1),
-			deferred = #deferred, skipped = pending and 0 or #deferred, fallback = pending, parked = parked,
+			deferred = #deferred, skipped = fallback and 0 or #deferred, fallback = fallback,
+			parked = parked, head = headId, head_state = headState,
 		});
 	end
-	return parked;
+	return parked, deferToEndTurn;
 end
 
 -- --------------------------------------------------------- city production
@@ -31222,7 +31244,14 @@ local function tick()
 					-- assigned first and the park only appends to it.
 					answered = "civvis_complete";
 					if UNIT_BLOCKERS[name] then
-						local parked = parkReadyUnits(player);
+						local parked;
+						if softSeen.parking_deferred_submitted_head then
+							-- The same-turn retry gets unrestricted recovery if the
+							-- first forced request did not clear the pending head.
+							parked = parkReadyUnits(player);
+						else
+							parked, softSeen.parking_deferred_submitted_head = parkReadyUnits(player, true);
+						end
 						if parked > 0 then
 							answered = answered .. "+parked:" .. parked;
 						end
