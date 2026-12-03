@@ -15,7 +15,8 @@ reads its settings when it loads, from a small database at a fixed path
 (`shared_db`) that the harness writes before the game starts (`publish`): one
 set of rows per seat, each exactly what `install.py` would have baked into that
 seat's script. Everything else is the person-facing install as it stands
-(`civ6_hotseat.py --manual-lobby`): an agent context for each of seats 1-5, the
+(`civ6_hotseat.py --manual-lobby`): an agent context for each of seats 1-5 (and
+seat 0 for check games' stand-in), the
 cover, the hand-over screen, no FrontEnd block, every script dormant outside a
 hot seat game and quiet unless its harness is live.
 
@@ -26,6 +27,7 @@ the front-lobby hook (#6226). A run that asks for those still installs to DLC.
     python3 tools/civ6_control/workshop.py build OUT_DIR
     python3 tools/civ6_control/workshop.py publish RUN_DIR/config.json
     python3 tools/civ6_control/workshop.py vdf OUT_DIR [--item ID]   # for steamcmd
+    python3 tools/civ6_control/workshop.py sideload | unsideload     # no Workshop
 """
 
 from __future__ import annotations
@@ -57,6 +59,11 @@ MOD_DESCRIPTION = (
 #: Seats with an agent context: the person-facing install's (`MANUAL_SEATS` in
 #: tools/civ6_hotseat.py; test_civ6_workshop.py holds the two together).
 SEATS = (1, 2, 3, 4, 5)
+#: Every seat with an agent context: SEATS, and the person's seat 0 for the
+#: project's check games, whose stand-in plays it (`--auto-human gated`,
+#: `HotseatStubSeats`). In a person's game no rows are written for seat 0, so
+#: that context has no run and stays quiet.
+CONTEXT_SEATS = (0,) + SEATS
 #: Where the harness leaves the settings, one path per system; the loader tries
 #: each in turn and reads the first that has rows. Forward slashes on Windows
 #: too: the mod's SQL strips backslashes (`sqlSafe`). The Windows path is
@@ -131,7 +138,7 @@ def seat_configs(config: dict) -> dict[int, dict]:
     (`install.hotseat_seat_config`), as the DLC install bakes them."""
     sets = {BASE_SEAT: dict(config)}
     for seat in install.hotseat_agent_seats(config):
-        if seat in SEATS:
+        if seat in CONTEXT_SEATS:
             sets[seat] = install.hotseat_seat_config(config, seat)
     return sets
 
@@ -141,9 +148,9 @@ def unsupported(config: dict) -> list[str]:
     why = []
     if not config.get("RequireHarness"):
         why.append("it plays only a harness's person-facing table (RequireHarness)")
-    extra = [s for s in install.hotseat_agent_seats(config) if s not in SEATS]
+    extra = [s for s in install.hotseat_agent_seats(config) if s not in CONTEXT_SEATS]
     if extra:
-        why.append(f"it has agent contexts for seats {list(SEATS)} only, not {extra}")
+        why.append(f"it has agent contexts for seats {list(CONTEXT_SEATS)} only, not {extra}")
     if install.hotseat_see_through_wanted(config):
         why.append("it has no see-through wait")
     return why
@@ -206,7 +213,7 @@ def loader(seat: int | None) -> str:
 def workshop_modinfo(text: str) -> str:
     """The person-facing modinfo (`install.person_facing_modinfo`), seat agents
     1-5 and the cover, under this build's own id and a player's description."""
-    text = install.hotseat_modinfo(text, list(SEATS), cover=True, see_through=False)
+    text = install.hotseat_modinfo(text, list(CONTEXT_SEATS), cover=True, see_through=False)
     text = install.person_facing_modinfo(text)
     # The single-seat agent is listed (unreferenced) in the DLC install; here it
     # would be a script with no seat, so it is not shipped at all.
@@ -232,7 +239,9 @@ def build(target: Path) -> Path:
     if target.exists():
         shutil.rmtree(target)
     target.mkdir(parents=True)
-    skip = {install.QUICK_DEALS_COMPAT, install.QUICK_DEALS_TERMS, install.HOTSEAT_OBSERVER}
+    # The watch (`--watch`) is a harness game's only, never this person-facing build's.
+    skip = {install.QUICK_DEALS_COMPAT, install.QUICK_DEALS_TERMS, install.HOTSEAT_OBSERVER,
+            install.HOTSEAT_WATCH}
     base = loader(None)
     for src in sorted(install.MOD_SOURCE.iterdir()):
         if (src.name.endswith("_test.lua") or src.stem in skip or src.name in UNSHIPPED
@@ -245,7 +254,7 @@ def build(target: Path) -> Path:
             shutil.copy2(src, target / src.name)
     agent = install.installed_lua((install.MOD_SOURCE / "CivvisControlAgent.lua").read_text(encoding="utf-8"))
     context = (install.MOD_SOURCE / "CivvisControlAgent.xml").read_text(encoding="utf-8")
-    for seat in SEATS:
+    for seat in CONTEXT_SEATS:
         name = install.HOTSEAT_AGENT.format(seat=seat)
         install._write_script(target / f"{name}.lua", loader(seat) + agent)
         (target / f"{name}.xml").write_text(context, encoding="utf-8")
@@ -267,6 +276,70 @@ def subscribed() -> Path | None:
         except OSError:
             continue
     return None
+
+
+#: The build copied into the game's DLC folder (`sideload`): for a copy of the
+#: game that has no Steam Workshop (Epic), and for the project's own check
+#: games before an item exists. Its own folder, never the DLC install's.
+SIDELOAD_NAME = "CivvisWorkshop"
+
+
+def sideload_dir() -> Path:
+    return env.assets_dir() / "DLC" / SIDELOAD_NAME
+
+
+def _is_ours(folder: Path) -> bool:
+    try:
+        text = (folder / f"{install.MOD_NAME}.modinfo").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return MOD_ID in text[:4000]
+
+
+def copy_in_use() -> Path | None:
+    """The Workshop build the game will load, if it has one: subscribed, or
+    sideloaded into DLC. With one, a person-facing run publishes its settings
+    (`publish`) and installs nothing."""
+    found = subscribed()
+    if found is not None:
+        return found
+    try:
+        folder = sideload_dir()
+    except SystemExit:
+        return None
+    return folder if _is_ours(folder) else None
+
+
+def sideload() -> Path:
+    """Copy the build into the game's DLC folder (macOS's App Management, as
+    for the DLC install), and drop the modding index so the next launch sees it."""
+    import tempfile  # noqa: PLC0415
+    target = sideload_dir()
+    staging = Path(tempfile.mkdtemp(prefix="civvis-workshop-"))
+    try:
+        build(staging / SIDELOAD_NAME)
+        try:
+            if target.exists():
+                shutil.rmtree(target)
+            shutil.copytree(staging / SIDELOAD_NAME, target)
+        except PermissionError:
+            install._finder_replace(staging / SIDELOAD_NAME, target)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+    install._drop_mod_index()
+    return target
+
+
+def unsideload() -> bool:
+    target = sideload_dir()
+    if not target.is_dir():
+        return False
+    try:
+        shutil.rmtree(target)
+    except PermissionError:
+        install._finder_delete(target)
+    install._drop_mod_index()
+    return True
 
 
 # ------------------------------------------------------------------ publishing
@@ -307,7 +380,9 @@ def main(argv: list[str] | None = None) -> int:
     v.add_argument("--item", default="0", help="the Workshop item id to update (0: a new item)")
     v.add_argument("--preview", type=Path, default=None)
     v.add_argument("--note", default="")
-    sub.add_parser("where", help="the settings file and any subscribed copy")
+    sub.add_parser("where", help="the settings file and any copy the game will load")
+    sub.add_parser("sideload", help="copy the build into the game's DLC folder (no Workshop)")
+    sub.add_parser("unsideload", help="remove a sideloaded copy")
     args = ap.parse_args(argv)
     if args.cmd == "build":
         print(build(args.out))
@@ -319,8 +394,13 @@ def main(argv: list[str] | None = None) -> int:
         item.write_text(vdf(content, args.item, args.preview, args.note), encoding="utf-8")
         print(item)
         print(f"upload: steamcmd +login <steam account> +workshop_build_item {item.resolve()} +quit")
+    elif args.cmd == "sideload":
+        print(sideload())
+    elif args.cmd == "unsideload":
+        print("removed" if unsideload() else "none was there")
     else:
-        print(json.dumps({"settings": str(shared_db()), "subscribed": str(subscribed() or "")}))
+        print(json.dumps({"settings": str(shared_db()), "subscribed": str(subscribed() or ""),
+                          "in_use": str(copy_in_use() or "")}))
     return 0
 
 

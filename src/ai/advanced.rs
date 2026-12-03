@@ -12806,6 +12806,8 @@ mod industrial_zone_claims_the_factory;
 /// `advanced/industrial_zone_claims_the_producer_queue.rs`.
 mod industrial_zone_claims_the_producer_queue;
 mod native_duel_first_campus;
+/// Mongolia starts one affordable short Keshig before routine development.
+mod native_duel_first_keshig;
 
 /// The first working Horse pasture for a native Mongolia duel.
 mod duel_keshig_pasture;
@@ -16015,6 +16017,7 @@ impl AdvancedAi {
         culture_pressure: Option<i32>,
     ) -> VictoryFocus {
         let player = &g.players[pid];
+        let enabled = &g.victory_conditions;
         let starting_majors: Vec<usize> = g
             .players
             .iter()
@@ -16027,36 +16030,46 @@ impl AdvancedAi {
             .filter(|candidate| g.players[*candidate].alive)
             .collect();
 
-        let science = self
-            .science_race_pressure(g, pid)
-            // `science_chain_alarm`: the prerequisite chain a rival has already
-            // climbed, which the launch ladder above scores as nothing. The
-            // unearned 25 base of `rocketry_readiness` is dropped so a rival
-            // racing nothing still reads nothing.
-            .max(if self.science_chain_alarm {
-                (self.rocketry_readiness(g, pid) - 25).max(0)
-            } else {
-                0
-            });
+        // Disabled clocks never reach the maximum below. Do not look up
+        // tourists, converted cities, Space Race work or Congress Favor for
+        // clocks the native lobby has removed from this game.
+        let science = if enabled.science {
+            self.science_race_pressure(g, pid)
+                // `science_chain_alarm`: the prerequisite chain a rival has already
+                // climbed, which the launch ladder above scores as nothing. The
+                // unearned 25 base of `rocketry_readiness` is dropped so a rival
+                // racing nothing still reads nothing.
+                .max(if self.science_chain_alarm {
+                    (self.rocketry_readiness(g, pid) - 25).max(0)
+                } else {
+                    0
+                })
+        } else {
+            0
+        };
 
-        let culture = culture_pressure.unwrap_or_else(|| {
-            let culture_target = living_majors
-                .iter()
-                .filter(|other| **other != pid)
-                .map(|other| g.domestic_tourists(*other))
-                .max()
-                .unwrap_or(1)
-                .max(1);
-            // See `engine_culture_pressure`.
-            self.engine_culture_pressure(
-                g,
-                pid,
-                (100 * g.foreign_tourists(pid) / culture_target).clamp(0, 100) as i32,
-            )
-        });
+        let culture = if enabled.culture {
+            culture_pressure.unwrap_or_else(|| {
+                let culture_target = living_majors
+                    .iter()
+                    .filter(|other| **other != pid)
+                    .map(|other| g.domestic_tourists(*other))
+                    .max()
+                    .unwrap_or(1)
+                    .max(1);
+                // See `engine_culture_pressure`.
+                self.engine_culture_pressure(
+                    g,
+                    pid,
+                    (100 * g.foreign_tourists(pid) / culture_target).clamp(0, 100) as i32,
+                )
+            })
+        } else {
+            0
+        };
 
-        let (converted, living_religious_rivals) = self.religious_conversion_tally(g, pid);
-        let religion = if player.religion.is_some() {
+        let religion = if enabled.religious && player.religion.is_some() {
+            let (converted, living_religious_rivals) = self.religious_conversion_tally(g, pid);
             // `conversion_majority_alarm` reads the same condition without the
             // five-step staircase, and can only raise the number.
             ((100 * converted / living_religious_rivals.max(1)) as i32)
@@ -16067,7 +16080,7 @@ impl AdvancedAi {
         // `rival_suzerainty_alarm`: the Favor engine behind the points, which
         // `lane_progress_table` already reads when the empire is our own. The
         // weight is that function's, copied rather than chosen.
-        let suzerainties = if self.rival_suzerainty_alarm {
+        let suzerainties = if enabled.diplomatic && self.rival_suzerainty_alarm {
             g.players
                 .iter()
                 .filter(|minor| minor.alive && minor.is_minor && !minor.is_barbarian)
@@ -16205,6 +16218,9 @@ impl AdvancedAi {
     /// civilization count. Domestic and foreign tourist totals are public
     /// table state, so calculate each once and reuse them across the pass.
     fn rival_culture_pressures(&self, g: &Game) -> BTreeMap<usize, i32> {
+        if !g.victory_conditions.culture {
+            return BTreeMap::new();
+        }
         let living_majors: Vec<usize> = g
             .players
             .iter()
@@ -28425,6 +28441,7 @@ impl AdvancedAi {
         // writer runs. Empty while the gene is off.
         let near_done_heads = self.near_done_heads(g, pid);
         let first_campus_queues = self.native_duel_first_campus_queues(g, pid, &plan);
+        let first_keshig_queues = self.native_duel_first_keshig_queues(g, pid, &plan);
         // `religion-seat-guards-the-race`: Prayers heads before any writer.
         let race_guard_heads = self.race_guard_heads(g, pid);
 
@@ -28995,6 +29012,10 @@ impl AdvancedAi {
         // `districts-price-the-improvement`: a fresh District on a Farm,
         // Mine or bonus resource moves to a clean site before the turn ends.
         self.resite_bulldozing_districts(g, pid);
+        // All cities share the Horse stockpile. Let a threatened city's
+        // confirmed defender and the live upgrades commit theirs before
+        // diverting a quiet city's routine development to the first Keshig.
+        self.claim_native_duel_first_keshig(g, pid, &plan, &first_keshig_queues);
         // `fresh-war-holds-the-home`: the majors at peace with us once our
         // own declarations are made. Exact no-op with the gene off.
         self.note_fresh_war_peace(g, pid);

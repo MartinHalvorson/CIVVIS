@@ -109,6 +109,62 @@ fn inquisitor_keeps_the_last_threatened_purchase_source_covered() {
 }
 
 #[test]
+fn an_adaptive_inquisitor_uses_the_existing_last_recruiter_guard() {
+    let (mut g, _, inquisitor, source, invader) = source_guard_fixture();
+    g.victory_conditions.religious = true;
+    let mut adaptive = AdvancedAi::new();
+    let legal = g.legal_actions(0);
+    assert!(adaptive.victory_target.is_none());
+    assert_eq!(
+        adaptive.inquisitor_veto_step(&mut g, 0, inquisitor, &legal),
+        None
+    );
+    adaptive.enable_religious_veto_defence();
+    let source_pos = g.cities[&source].pos;
+    assert_eq!(
+        adaptive.inquisitor_purchase_source_guard(&g, 0, inquisitor, "Home Faith"),
+        Some(source_pos)
+    );
+    assert_eq!(
+        adaptive.inquisitor_veto_step(&mut g, 0, inquisitor, &legal),
+        Some(false)
+    );
+    assert_eq!(g.units[&inquisitor].pos, source_pos);
+
+    // The same defender is free to reclaim other cities if Religious victory
+    // is disabled or the threat cannot spend another spread charge.
+    g.victory_conditions.religious = false;
+    assert!(adaptive
+        .inquisitor_purchase_source_guard(&g, 0, inquisitor, "Home Faith")
+        .is_none());
+    g.victory_conditions.religious = true;
+    g.units.get_mut(&invader).unwrap().charges = 0;
+    assert!(adaptive
+        .inquisitor_purchase_source_guard(&g, 0, inquisitor, "Home Faith")
+        .is_none());
+}
+
+#[test]
+fn an_adaptive_source_guard_does_not_change_the_other_fixed_victory_lanes() {
+    use super::super::VictoryTarget;
+
+    let (mut g, _, inquisitor, _, _) = source_guard_fixture();
+    g.victory_conditions.religious = true;
+    for target in VictoryTarget::ALL
+        .into_iter()
+        .filter(|target| *target != VictoryTarget::Domination)
+    {
+        let mut ai = AdvancedAi::targeting(target);
+        ai.enable_religious_veto_defence();
+        assert!(
+            ai.inquisitor_purchase_source_guard(&g, 0, inquisitor, "Home Faith")
+                .is_none(),
+            "the fixed {target:?} lane keeps its normal spread assignments"
+        );
+    }
+}
+
+#[test]
 fn source_guard_releases_when_the_spreader_is_exhausted_or_another_source_exists() {
     let (mut g, ai, inquisitor, source, invader) = source_guard_fixture();
     g.units.get_mut(&invader).unwrap().charges = 0;

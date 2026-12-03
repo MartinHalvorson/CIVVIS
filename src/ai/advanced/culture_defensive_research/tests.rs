@@ -168,6 +168,87 @@ fn a_near_parity_duel_needs_the_gun_close_to_range() {
 }
 
 #[test]
+fn a_close_siege_interrupts_only_banked_research_with_time_left() {
+    let (mut g, ai, plan, _, gun, _) = native_walled_duel();
+    let castles = crate::name!("castles");
+    let radio = crate::name!("radio");
+    g.players[0].research = Some(radio.to_string());
+    g.players[0].research_progress = 140.0;
+    Arc::make_mut(&mut g.host_research_quotes)
+        .get_mut(&0)
+        .unwrap()
+        .insert(
+            radio,
+            HostResearchQuote {
+                cost: Some(340.0),
+                progress: Some(140.0),
+            },
+        );
+    assert_eq!(
+        ai.native_duel_capital_wall_research(&g, 0),
+        None,
+        "the farther watch only fills an idle research slot"
+    );
+    g.remove_unit(gun);
+    g.spawn_test_unit("artillery", 1, (13, 10));
+    let mut near_completion = g.clone();
+    near_completion.players[0].research_progress = 310.0;
+    Arc::make_mut(&mut near_completion.host_research_quotes)
+        .get_mut(&0)
+        .unwrap()
+        .get_mut(&radio)
+        .unwrap()
+        .progress = Some(310.0);
+    ai.advanced_research(&mut near_completion, 0, &plan);
+    assert_eq!(
+        near_completion.players[0].research.as_deref(),
+        Some("radio")
+    );
+    assert_eq!(ai.native_duel_capital_wall_research(&g, 0), Some(castles));
+    ai.advanced_research(&mut g, 0, &plan);
+    assert_eq!(g.players[0].research.as_deref(), Some("castles"));
+    assert_eq!(g.host_research_quotes[&0][&radio].progress, Some(140.0));
+    assert_eq!(g.players[0].research_progress, 61.0);
+}
+
+#[test]
+fn closing_battery_and_mobile_escort_give_the_wall_a_head_start() {
+    let (mut g, ai, plan, city, gun, taker) = native_walled_duel();
+    g.remove_unit(gun);
+    g.remove_unit(taker);
+    let center = g.cities[&city].pos;
+    g.host_observed = Arc::new(g.wdisk(center, 10).into_iter().collect());
+    Arc::make_mut(&mut g.observed_military_power).extend([(0, 900.0), (1, 1300.0)]);
+    g.players[0].research = Some("radio".into());
+    g.players[0].research_progress = 140.0;
+    Arc::make_mut(&mut g.host_research_quotes)
+        .get_mut(&0)
+        .unwrap()
+        .insert(
+            crate::name!("radio"),
+            HostResearchQuote {
+                cost: Some(340.0),
+                progress: Some(140.0),
+            },
+        );
+    g.spawn_test_unit("artillery", 1, (16, 10));
+    assert_eq!(ai.native_duel_capital_wall_research(&g, 0), None);
+    g.spawn_test_unit("artillery", 1, (16, 11));
+    assert_eq!(
+        ai.native_duel_capital_wall_research(&g, 0),
+        None,
+        "even a battery needs a credible city taker"
+    );
+    g.spawn_test_unit("tank", 1, (20, 9));
+    assert_eq!(
+        ai.native_duel_capital_wall_research(&g, 0),
+        Some(crate::name!("castles"))
+    );
+    ai.advanced_research(&mut g, 0, &plan);
+    assert_eq!(g.players[0].research.as_deref(), Some("castles"));
+}
+
+#[test]
 fn native_duel_builds_only_a_quick_quoted_wall_and_keeps_started_work() {
     let (mut g, ai, _, cid, gun, _) = native_walled_duel();
     assert!(ai.claim_native_duel_capital_wall(&mut g, 0).is_none());

@@ -695,6 +695,8 @@ class TournamentsPage(unittest.TestCase):
             'title="One world, two timelines: the same game played two ways, side by side, on a timeline that branches.">Doctor Strange\'s CIVVIS</a>\n'
             '          <a class="site-link sub-link" href="../moneyball" '
             'title="Only the numbers: pick a player strategy by its stats, ten turns at a time, and try to play the best game.">CIVVIS: Moneyball (concept)</a>\n'
+            '          <a class="site-link sub-link" href="../three-fronts" '
+            'title="Watch one civilization of four, with a war correspondent on its three fronts and the wire for every other war.">CIVVIS: Three Fronts</a>\n'
             '        </div>\n'
             '      </div>\n'
             "    </nav>",
@@ -728,11 +730,12 @@ class TournamentsPage(unittest.TestCase):
                       r'[\s\S]*?</div>\s*</div>\s*<a class="site-link" href="\.\./"[^>]*>CIVVIS</a>'
                       r'\s*<a class="site-link" href="\.\./debugger"[^>]*>AI Debugger</a>'
                       r'\s*<a class="site-link" href="https://store\.steampowered\.com/[^>]*>Civ 6</a>'
-                      r'\s*<a class="site-link" [^>]*>Play against CIVVIS\.ai Agents in Civ 6</a>'
+                      r'\s*<a class="site-link" [^>]*>Play CIVVIS in Civ 6 \(beta\)</a>'
                       r'\s*<div class="site-folder game-folder">\s*<a class="site-link" href="\.\./edge-of-tomorrow"[^>]*>Minigames/</a>'
                       r'\s*<div class="site-menu">\s*<a class="site-link sub-link" href="\.\./edge-of-tomorrow"[^>]*>CIVVIS: Edge of Tomorrow</a>'
                       r'\s*<a class="site-link sub-link" href="\.\./doctor-strange"[^>]*>[^<]*</a>'
                       r'\s*<a class="site-link sub-link" href="\.\./moneyball"[^>]*>CIVVIS: Moneyball \(concept\)</a>'
+                      r'\s*<a class="site-link sub-link" href="\.\./three-fronts"[^>]*>CIVVIS: Three Fronts</a>'
                       r'\s*</div>\s*</div>\s*</nav>'),
             (VIEWER, r'id="homelink" href="/home" target="_top">Home</a>\s*'
                      r'<a class="home-link" id="tourlink" href="/tournaments" target="_top">Tournaments</a>\s*'
@@ -747,6 +750,7 @@ class TournamentsPage(unittest.TestCase):
                      r'<a class="home-link" id="tomorrowlink" href="edge-of-tomorrow" target="_top">[^<]*</a>\s*'
                      r'<a class="home-link" id="strangelink" href="doctor-strange" target="_top">[^<]*</a>\s*'
                      r'<a class="home-link" id="moneyballlink" href="moneyball" target="_top">[^<]*</a>\s*'
+                     r'<a class="home-link" id="frontslink" href="three-fronts" target="_top">[^<]*</a>\s*'
                      r'</div>\s*</div>\s*</nav>'),
         ):
             self.assertRegex(page, pattern)

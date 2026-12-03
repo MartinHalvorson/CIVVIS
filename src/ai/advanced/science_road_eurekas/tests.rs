@@ -68,6 +68,32 @@ fn science_ai(on: bool) -> AdvancedAi {
     ai
 }
 
+#[test]
+fn a_missing_wonder_is_not_an_eta_and_does_not_overflow() {
+    let g = road_seat(&["industrialization", "scientific_theory"], &[], 60.0, 15.0);
+    let boost = g.rules.techs["flight"]
+        .boost
+        .as_ref()
+        .expect("Flight boost");
+    assert_eq!(boost.trigger, "wonder_era");
+    assert!(!g.boost_met(0, boost));
+    assert_eq!(g.boost_progress(0, boost), (i64::MIN, 5));
+    assert_eq!(
+        science_ai(true).science_road_eureka_eta(&g, 0, "flight"),
+        None
+    );
+}
+
+#[test]
+fn boost_forecast_keeps_real_gaps_and_drops_already_met_triggers() {
+    assert_eq!(Game::boost_shortfall(2, 3), Some(1));
+    assert_eq!(Game::boost_shortfall(-2, 4), Some(6));
+    assert_eq!(Game::boost_shortfall(0, 0), Some(1));
+    assert_eq!(Game::boost_shortfall(3, 3), None);
+    assert_eq!(Game::boost_shortfall(4, 3), None);
+    assert_eq!(Game::boost_shortfall(i64::MIN, 5), None);
+}
+
 fn lines(ai: &AdvancedAi) -> Vec<String> {
     ai.base
         .journal

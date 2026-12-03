@@ -196,6 +196,22 @@ class InputsTest(unittest.TestCase):
                               version="2026.12.03", system="darwin")
         self.assertIn(repr((str(pack.ELO), "data")), spec)
 
+    def test_the_bundle_ships_the_workshop_loader_beside_the_module_that_reads_it(self):
+        # `civ6_control/workshop.py` reads it beside itself (`LOADER`), and the
+        # frozen harness imports that module as `civ6_control.workshop`: without
+        # the file a bundle played but could not build or side-load a Workshop
+        # copy of the mod (asked for 2026-12-02 by the session that wrote it).
+        sys.path.insert(0, str(HERE / "civ6_control"))
+        from civ6_control import workshop  # noqa: PLC0415
+        self.assertEqual(workshop.LOADER, pack.WORKSHOP_LOADER)
+        self.assertTrue(pack.WORKSHOP_LOADER.is_file())
+        for system in ("darwin", "win32"):
+            spec = pack.spec_text(pinned=Path("/stage") / pack.ORDERS_NAME,
+                                  manifest_file=Path("/stage/bundle.json"), mod=pack.mod_files(),
+                                  deploy=pack.deploy_files(), lanes=pack.lane_files(),
+                                  version="2026.12.03", system=system)
+            self.assertIn(repr((str(pack.WORKSHOP_LOADER), "civ6_control")), spec)
+
     def test_signing_is_off_unless_asked_for(self):
         saved = {name: os.environ.pop(name, None)
                  for name in ("CIVVIS_SIGN_IDENTITY", "CIVVIS_SIGN_COMMAND")}

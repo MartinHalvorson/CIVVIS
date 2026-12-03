@@ -347,6 +347,40 @@ class PersonFacingInstallTest(unittest.TestCase):
                                   self.STOCK_MENU).decode("utf-8")
         self.assertIn("Seats = { 1, 2, 3, 4, 5 } };", menu, "no agents named: the hook's own names")
 
+    def test_a_workshop_copy_is_handed_the_settings_and_nothing_is_installed(self) -> None:
+        config = hotseat.manual_lobby_config(manual_args(front_lobby=True, see_through=True),
+                                             Path("/r"), Path("/r/o.sqlite"))
+        config["HotseatSeeThrough"] = True
+        lines: list[str] = []
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "c.sqlite"
+            with patch.object(hotseat.workshop, "shared_db", return_value=db), \
+                    patch.object(hotseat.modinstall, "mod_present", return_value=True), \
+                    patch.object(hotseat.modinstall, "uninstall", return_value=True) as removed, \
+                    patch.object(hotseat.modinstall, "install",
+                                 side_effect=AssertionError("installed")):
+                target = hotseat.publish_to_workshop(config, Path("/ws/123"), lines.append)
+            self.assertEqual(target, Path("/ws/123"))
+            removed.assert_called_once()
+            with closing(sqlite3.connect(db)) as con:
+                tags = dict(con.execute("SELECT seat, value FROM config WHERE key = 'RunTag'"))
+        self.assertEqual(tags[-1], config["RunTag"])
+        self.assertEqual(tags[3], f"{config['RunTag']}-p3")
+        self.assertIs(config["FrontLobby"], False)
+        self.assertIs(config["HotseatSeeThrough"], False)
+        self.assertNotIn("FrontLobbyAt", config)
+        said = "\n".join(lines)
+        self.assertIn("has no front lobby", said)
+        self.assertIn("has no see-through wait", said)
+        self.assertIn("removed an older CIVVIS install", said)
+
+    def test_run_manual_asks_for_a_workshop_copy_before_installing(self) -> None:
+        source = Path(hotseat.__file__).read_text(encoding="utf-8")
+        body = source[source.index("def run_manual("):]
+        body = body[:body.index("\ndef ")]
+        self.assertLess(body.index("workshop.copy_in_use()"), body.index("modinstall.install(config)"))
+        self.assertIn("workshop.withdraw()", body)
+
     def test_the_operator_install_never_carries_the_front_lobby(self) -> None:
         from test_civ6_hotseat import game_args
         config = hotseat.hotseat_config(game_args(), Path("/r"), Path("/r/o"))
