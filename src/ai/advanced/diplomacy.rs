@@ -2988,9 +2988,10 @@ impl AdvancedAi {
             let blocker = if !close_enough {
                 "no city of theirs is within 18 tiles of one of mine".to_string()
             } else if below_counter_floor {
+                let floor = self.counter_war_power_floor(g, pid, target);
                 format!(
-                    "their faith is close to winning, but a war at under {:.0}% of their power cannot stop it",
-                    one_war::COUNTER_WAR_POWER_FLOOR * 100.0
+                    "the counter-war floor requires {:.0}% of the leader's power",
+                    floor.unwrap_or(one_war::COUNTER_WAR_PARITY) * 100.0
                 )
             } else if !ready {
                 match &policy {

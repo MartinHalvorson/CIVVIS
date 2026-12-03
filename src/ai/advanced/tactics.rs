@@ -181,7 +181,7 @@ impl AdvancedAi {
             let city = &g.cities[&capital];
             think!(self.journal(), Military, Decision,
                 "{} holds the watched capital {}", plain(g.units[&uid].kind.as_str()), city.name;
-                "a stronger rival has visible soldiers nearby, so peacetime staging keeps its local guard";
+                "a nearby column or denounced relations with a stronger rival keep the local guard out of the peacetime march";
                 city.pos);
             return Some(self.base.fortify_or_stop(g, pid, uid));
         }

@@ -1420,6 +1420,15 @@ impl AdvancedAi {
                 _ if self.domination_upgrade_civic_goal(g, pid).is_some() => {
                     self.domination_upgrade_civic_goal(g, pid)
                 }
+                // The first Rock Band is already funded and Cold War is
+                // available now. No reason to finish a later government
+                // before opening the tour; keep the window goals above it.
+                _ if self
+                    .funded_cold_war_goal(g, pid, plan, &available)
+                    .is_some() =>
+                {
+                    Some("cold_war")
+                }
                 // `cold-war-then-heritage`: after Cold War, Conservation and
                 // then Cultural Heritage, below the emergency and window goals
                 // above and ahead of the government ladder and the culture
