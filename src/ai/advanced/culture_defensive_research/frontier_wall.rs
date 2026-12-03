@@ -105,6 +105,36 @@ impl AdvancedAi {
             .then(|| (g.turn, self.frontier_wall_production_observation(g, pid)));
     }
 
+    /// Only reconcile a discrepant wall request in a city that meets the
+    /// armored frontier rule and still has host-quoted faster paid work.
+    pub fn native_frontier_wall_should_keep_host_queue(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+    ) -> bool {
+        let Some((_, holds)) = self
+            .native_frontier_production_observation
+            .as_ref()
+            .filter(|(turn, _)| *turn == g.turn)
+        else {
+            return false;
+        };
+        let Some((held, city)) = holds.get(&cid).zip(g.cities.get(&cid)) else {
+            return false;
+        };
+        city.owner == pid
+            && !city.is_capital
+            && city.original_owner == pid
+            && city.hp == CITY_MAX_HP
+            && g.observed_city_max_wall_hp.get(&cid).copied() == Some(city.wall_hp)
+            && Self::native_duel_next_wall(g, cid).is_some_and(|(_, wall, _)| {
+                g.host_production_turns(cid, &wall)
+                    .is_some_and(|eta| 0.0 < eta && eta <= MAX_BUILD_TURNS && *held <= eta)
+            })
+            && Self::frontier_armor_contact(g, pid, cid)
+    }
+
     pub(in crate::ai::advanced) fn take_frontier_wall_production(
         &mut self,
         g: &Game,

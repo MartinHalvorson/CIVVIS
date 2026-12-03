@@ -198,6 +198,8 @@ fn a_faster_paid_gun_still_vetoes_the_new_wall_after_the_adapter_pauses_it() {
     // This is the exact adapter sequence: observe the host, pause foreign
     // production on the clone, then start the planner on that clone.
     ai.observe_native_frontier_wall_production(&g, 0);
+    assert!(ai.native_frontier_wall_should_keep_host_queue(&g, 0, frontier));
+    assert!(!ai.native_frontier_wall_should_keep_host_queue(&g, 0, frontier + 100));
     assert!(g.pause_city_production(frontier));
     let observed = ai.take_frontier_wall_production(&g, 0);
     assert_eq!(observed.get(&frontier), Some(&2.0));
