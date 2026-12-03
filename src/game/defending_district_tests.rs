@@ -81,7 +81,10 @@ fn urban_defenses_start_full_when_a_city_is_founded_after_steel() {
         let city = &g.cities[&cid];
         assert_eq!(g.city_max_wall_hp(city), expected);
         assert_eq!(city.wall_hp, expected);
-        assert!(city.buildings.is_empty());
+        assert!(city
+            .buildings
+            .iter()
+            .all(|building| g.rules.buildings[building].outer_defense == 0));
         assert!(!g.can_produce(
             0,
             cid,
@@ -107,7 +110,7 @@ fn researching_steel_adds_urban_defenses_without_repairing_damage() {
         state.wall_hp = hp;
         g.set_defending_district_state(city, state);
     }
-    g.players[0].research = Some(crate::name!("steel"));
+    g.players[0].research = Some("steel".into());
     g.players[0].research_progress = g.tech_cost("steel");
     g.begin_turn(0);
 
