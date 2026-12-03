@@ -221,9 +221,8 @@ impl AdvancedAi {
     /// The racer the Spies go to: the most space projects landed, a racer
     /// one project short of the most counting level when its Science a turn
     /// is [`RACER_SCIENCE_EDGE`] times the best of those ahead of it; then,
-    /// between two that have both launched the Exoplanet Expedition, the
-    /// fewer turns it still needs; then Production a turn (the projects are
-    /// built with it), Science a turn, technologies and the lowest seat.
+    /// the earliest known Exoplanet Expedition finish in that tier, then
+    /// Production a turn, Science a turn, technologies and the lowest seat.
     pub(crate) fn racer_spy_leader(g: &Game, racers: &BTreeSet<usize>) -> Option<usize> {
         let stages = |rival: usize| Self::science_denial_stages(g, rival);
         let science = |rival: usize| Self::seat_science_per_turn(g, rival);
@@ -245,19 +244,14 @@ impl AdvancedAi {
                 landed
             }
         };
-        let finish = |rival: usize| {
-            let speed = g.exoplanet_speed(rival);
-            (speed > 0.0).then(|| {
-                (g.science_victory_points_needed(rival) - g.science_victory_points(rival)).max(0.0)
-                    / speed
-            })
-        };
         racers.iter().copied().max_by(|left, right| {
             level(*left)
                 .cmp(&level(*right))
-                .then_with(|| match (finish(*left), finish(*right)) {
-                    (Some(left), Some(right)) => right.total_cmp(&left),
-                    _ => std::cmp::Ordering::Equal,
+                .then_with(|| {
+                    Self::compare_expedition_clocks(
+                        Self::science_expedition_clock(g, *right),
+                        Self::science_expedition_clock(g, *left),
+                    )
                 })
                 .then_with(|| production(*left).total_cmp(&production(*right)))
                 .then_with(|| science(*left).total_cmp(&science(*right)))

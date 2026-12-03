@@ -6,7 +6,7 @@
 //! displaced other work. Apply that same, expiring guard before planning.
 
 use super::{HostOrderRefusals, Order};
-use civvis::{game::Game, name::Name};
+use civvis::{game::Game, hex::axial_to_offset, name::Name};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// These names are the reverse of `translate(Action::Improve)`. REMOVE_FEATURE
@@ -19,7 +19,7 @@ pub(super) fn refused_operations(
 ) -> BTreeMap<u32, BTreeSet<Name>> {
     let mut blocked: BTreeMap<u32, BTreeSet<Name>> = BTreeMap::new();
     for (uid, host) in mapped {
-        let Some(_unit) = game
+        let Some(unit) = game
             .units
             .get(uid)
             .filter(|unit| unit.owner == 0 && unit.kind == "builder" && unit.charges > 0)
@@ -34,13 +34,15 @@ pub(super) fn refused_operations(
             ),
             ("PLANT_FOREST", &["plant_woods"][..]),
         ] {
-            let order = Order {
+            let mut order = Order {
                 kind: "unit",
                 subject: Some(*host),
                 verb: Some(verb.into()),
                 pos: None,
             };
-            if refusals.withheld(&order, turn).is_some() {
+            let legacy_hold = refusals.withheld(&order, turn).is_some();
+            order.pos = Some(axial_to_offset(unit.pos.0, unit.pos.1));
+            if legacy_hold || refusals.withheld(&order, turn).is_some() {
                 blocked
                     .entry(*uid)
                     .or_default()

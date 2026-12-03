@@ -3841,9 +3841,12 @@ local function parkReadyUnits(player)
 		if tries[id] > 2 then break; end
 		if orderIdle(unit) ~= nil then parked = parked + 1; end
 	end
-	-- No "is it ready?" guard. `GetMovesRemaining` is not trusted anywhere in
-	-- this mod (see `orderUnits` pass 2) and an order that cannot be given
-	-- fails harmlessly. The narrow exception below is a Trader the host says
+	-- Movement points do not establish readiness. The native UnitPanel.lua
+	-- uses IsReadyToMove for the unit's actionable state. Defer those the
+	-- host positively says are not ready, but only skip them if its original
+	-- ready query is clear after the rest of the roster has been parked. A
+	-- stuck or unreadable query still gets the old whole-roster recovery.
+	-- The independent exception below is a Trader the host says
 	-- has an active route and did NOT offer in the ready query above. T9
 	-- civvis-t9-20261201T064039Z logged over 250 refusals of all four idle
 	-- operations for IDs its same-turn export showed on active routes.
@@ -3852,9 +3855,10 @@ local function parkReadyUnits(player)
 		return GameInfo.Units["UNIT_TRADER"].Index;
 	end, nil) or nil;
 	local activeTraders = nil;
+	local deferred = {};
 	eachUnit(player, function(unit)
+		local id = cfg.CivvisDecides and try(function() return unit:GetID(); end, -1) or -1;
 		if traderType ~= nil and try(function() return unit:GetUnitType(); end, -1) == traderType then
-			local id = try(function() return unit:GetID(); end, -1);
 			if type(id) == "number" and id >= 0 and tries[id] == nil then
 				if activeTraders == nil then
 					activeTraders = {};
@@ -3870,8 +3874,31 @@ local function parkReadyUnits(player)
 				if activeTraders[id] then return; end
 			end
 		end
+		-- A unit returned by the ready queue wins over any conflicting unit
+		-- flag. Missing, non-Boolean or failed reads give no permission to skip.
+		if type(id) == "number" and id >= 0 and tries[id] == nil then
+			-- Optional query: a missing method should not generate one engine
+			-- error event for every roster entry on an older build.
+			local ok, ready = pcall(function() return unit:IsReadyToMove(); end);
+			if ok and ready == false then
+				deferred[#deferred + 1] = unit;
+				return;
+			end
+		end
 		if orderIdle(unit) ~= nil then parked = parked + 1; end
 	end);
+	if #deferred > 0 then
+		local pending = try(function() return player:GetUnits():GetFirstReadyUnit() ~= nil; end, true);
+		if pending then
+			for _, unit in ipairs(deferred) do
+				if orderIdle(unit) ~= nil then parked = parked + 1; end
+			end
+		end
+		emit("parking_readiness", {
+			turn = try(function() return Game.GetCurrentGameTurn(); end, -1),
+			deferred = #deferred, skipped = pending and 0 or #deferred, fallback = pending, parked = parked,
+		});
+	end
 	return parked;
 end
 
@@ -19713,6 +19740,11 @@ local function applyOrder(player, pid, row, turn)
 		-- `GROUP BY` apart.
 		local unit = liveUnit(pid, subject);
 		if unit == nil then return false, "unit_gone:" .. tostring(subject); end
+		if x ~= nil and y ~= nil and (verb == "REPAIR" or verb == "REMOVE_FEATURE"
+				or verb == "HARVEST_RESOURCE" or verb == "PLANT_FOREST")
+				and (unit:GetX() ~= x or unit:GetY() ~= y) then
+			return false, "builder_work_position_changed";
+		end
 		-- `generals-lead-the-army`: CIVVIS keeps this General where it stands.
 		-- No command; the Great Person pass reads the row and does not retire it.
 		if verb == "KEEP_GREAT_PERSON" then return true, verb; end
@@ -20370,6 +20402,13 @@ local function applyOrder(player, pid, row, turn)
 				return extra ~= nil and (extra.BuildOnAdjacentPlot == true
 					or extra.BuildOnAdjacentPlot == 1);
 			end, false);
+			-- An adjacent build intentionally names a different tile. An
+			-- ordinary bound order must never substitute the tile where a
+			-- short or blocked walk happened to leave its Builder.
+			if not adjacent and x ~= nil and y ~= nil
+					and (unit:GetX() ~= x or unit:GetY() ~= y) then
+				return false, "builder_work_position_changed";
+			end
 			local buildOperation = OP[adjacent and "UNITOPERATION_BUILD_IMPROVEMENT_ADJACENT"
 				or "UNITOPERATION_BUILD_IMPROVEMENT"];
 			local params = {};
@@ -20996,6 +21035,30 @@ local function applyOrder(player, pid, row, turn)
 		end
 		local hash = OP["UNITOPERATION_" .. verb];
 		if hash == nil then return false, "unknown_op_" .. verb; end
+		if verb == "REPAIR" then
+			-- The queue can walk before repairing. Only the native spot at
+			-- request time owns the pillage bit. Repair is charge-free, so a
+			-- lost Builder cannot be used as a success witness.
+			local ux, uy = unit:GetX(), unit:GetY();
+			local plot = try(function() return Map.GetPlot(ux, uy); end, nil);
+			local old = plot and try(function() return plot:GetImprovementType(); end, -1) or -1;
+			local improvement = typeName("Improvements", "ImprovementType", old);
+			local pillaged = improvement ~= nil and try(function()
+				return plot:IsImprovementPillaged();
+			end, false) == true;
+			local allowed = canOperate(unit, hash, {});
+			local submitted = allowed and operate(unit, hash, {});
+			local repaired = submitted and pillaged and try(function()
+				return plot:GetImprovementType() == old and plot:IsImprovementPillaged() == false;
+			end, false) == true;
+			local why = submitted and verb or (allowed and "repair_request_failed" or "cannot_REPAIR");
+			emit("repair_result", {
+				turn = turn, frame = tonumber(row.frame) or 0, unit = subject, x = ux, y = uy,
+				improvement = improvement, pillaged_before = pillaged, submitted = submitted,
+				repaired = repaired, why = why,
+			});
+			return submitted, why;
+		end
 		-- ⚠ NAME THE REFUSAL, NOT THE VERB. This tail returned `verb` for BOTH
 		-- outcomes, so a REMOVE_HERESY the engine declined and a REMOVE_HERESY
 		-- it accepted reached the queue's `refusals` table under the same key --
@@ -23908,10 +23971,16 @@ end;
 -- order's plot belongs to that player or one of its units stands on it.
 -- Anything else runs at once, as before. A war that never comes on refuses
 -- the order by name at the grace, where it used to be refused at once.
-CivvisQueue.WAR_ACK_VERBS = { MOVE_TO = true, ATTACK = true, CAPTURE = true, RANGE_ATTACK = true };
+-- The air gate knows whom the sortie actually affects: in Montezuma T9 at
+-- t226 it named Scythia for two strikes over someone else's ground, and a
+-- different, undeclared party on the fourth sortie. Wait on the former,
+-- keep the latter's immediate refusal, and recheck the same native gate
+-- used at issue time (`WorldInput.lua:2067`) even if diplomacy reads ahead.
+CivvisQueue.WAR_ACK_VERBS = { MOVE_TO = true, ATTACK = true, CAPTURE = true, RANGE_ATTACK = true,
+	AIR_ATTACK = true };
 CivvisQueue.strikeWarPending = function(player, pid, row, turn)
-	if tostring(row.kind or "") ~= "unit"
-			or not CivvisQueue.WAR_ACK_VERBS[tostring(row.verb or "")] then return nil; end
+	local verb = tostring(row.verb or "");
+	if tostring(row.kind or "") ~= "unit" or not CivvisQueue.WAR_ACK_VERBS[verb] then return nil; end
 	local x, y = tonumber(row.x), tonumber(row.y);
 	if x == nil or y == nil then return nil; end
 	local requested = false;
@@ -23919,6 +23988,15 @@ CivvisQueue.strikeWarPending = function(player, pid, row, turn)
 		if requestTurn == turn then requested = true; break; end
 	end
 	if not requested then return nil; end
+	if verb == "AIR_ATTACK" then
+		local actor = liveUnit(pid, tonumber(row.subject) or -1);
+		local players = CivvisLedger.warStarters(actor, x, y);
+		if players == nil then return nil; end
+		for i = 1, #players do
+			if CivvisQueue.warRequests[players[i]] ~= turn then return nil; end
+		end
+		return players[1];
+	end
 	return try(function()
 		local diplomacy = player:GetDiplomacy();
 		local plot = Map.GetPlot(x, y);

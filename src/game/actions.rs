@@ -715,6 +715,20 @@ impl Game {
         if blocked_unit {
             return Err("non-combat unit cannot act after entering zone of control".into());
         }
+        // Take the position before executing: spending the last charge can
+        // remove the Builder, and the live queue may not follow the plan's walk.
+        let builder_work_site = if self.log.tracks_builder_work_sites() {
+            match action {
+                Action::Improve { unit, .. } | Action::RepairImprovement { unit } => self
+                    .units
+                    .get(unit)
+                    .filter(|unit| unit.kind == "builder")
+                    .map(|unit| unit.pos),
+                _ => None,
+            }
+        } else {
+            None
+        };
         let r = match action {
             Action::Move { unit, to } => self.do_move(pid, *unit, *to),
             Action::MoveTo { unit, to } => self.do_move_to(pid, *unit, *to),
@@ -973,6 +987,9 @@ impl Game {
             }
             if !discarded_close {
                 self.defer_or_refresh_visibility(pid, matches!(action, Action::EndTurn));
+            }
+            if let Some(position) = builder_work_site {
+                self.log.record_builder_work_site(position);
             }
             self.log.push(pid, action.clone());
         }
@@ -3079,24 +3096,34 @@ impl Game {
         Ok(())
     }
 
+    pub(crate) fn repairable_improvement_owner(&self, position: Pos) -> Option<usize> {
+        let tile = self.map.get(position)?;
+        // Coastal inundation is separate from ordinary pillage. A Builder
+        // cannot repair the improvement while the lowland is still flooded.
+        // A later fishery on submerged coast is not itself flooded.
+        if !tile.pillaged || tile.improvement.is_none() || tile.flooded {
+            return None;
+        }
+        self.cities.get(&tile.owner_city?).map(|city| city.owner)
+    }
+
+    pub(super) fn can_repair_improvement(&self, pid: usize, uid: u32) -> bool {
+        self.units.get(&uid).is_some_and(|builder| {
+            builder.owner == pid
+                && builder.kind == "builder"
+                && builder.moves_left > 0.0
+                && self
+                    .repairable_improvement_owner(builder.pos)
+                    .is_some_and(|owner| self.builder_may_improve_territory(pid, owner))
+        })
+    }
+
     pub(super) fn do_repair_improvement(&mut self, pid: usize, uid: u32) -> Result<(), String> {
-        let builder = self.own_unit(pid, uid)?;
-        let tile = self
-            .map
-            .get(builder.pos)
-            .ok_or_else(|| "unit is off map".to_string())?;
-        if builder.kind != "builder"
-            || builder.moves_left <= 0.0
-            || !tile.pillaged
-            || tile.improvement.is_none()
-            || tile
-                .owner_city
-                .and_then(|cid| self.cities.get(&cid))
-                .is_none_or(|city| !self.builder_may_improve_territory(pid, city.owner))
-        {
+        if !self.can_repair_improvement(pid, uid) {
             return Err("builder cannot repair this improvement".into());
         }
-        self.map.tiles.get_mut(&builder.pos).unwrap().pillaged = false;
+        let position = self.units[&uid].pos;
+        self.map.tiles.get_mut(&position).unwrap().pillaged = false;
         let builder = self.units.get_mut(&uid).unwrap();
         builder.moves_left = 0.0;
         builder.acted = true;
@@ -4654,8 +4681,14 @@ impl Game {
     }
 
     /// Return the resulting formation size if these two units may combine.
-    pub(super) fn can_combine_units(&self, pid: usize, a: u32, b: u32) -> Option<u8> {
+    pub(crate) fn can_combine_units(&self, pid: usize, a: u32, b: u32) -> Option<u8> {
         let (a, b) = (self.units.get(&a)?, self.units.get(&b)?);
+        // Firaxis treats two combat units stacked on one host plot as
+        // separate units that must unstack before consolidating. The native
+        // archive contains 112 same-plot refusals and no verified combines
+        // there. The standalone simulation keeps its existing rule.
+        let native_stack =
+            a.pos == b.pos && pid == super::MIRRORED_SEAT && !self.host_observed.is_empty();
         if a.owner != pid
             || b.owner != pid
             || a.id == b.id
@@ -4667,6 +4700,7 @@ impl Game {
             || b.linked_to.is_some()
             || a.moves_left <= 0.0
             || b.moves_left <= 0.0
+            || native_stack
             || self.wdist(a.pos, b.pos) > 1
             || self.rules.units[a.kind].class != "military"
             || self.rules.units[a.kind].domain.as_deref() == Some("air")

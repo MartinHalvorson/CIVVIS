@@ -167,6 +167,73 @@ fn alternate_water_resources_connect_and_repair_without_builder_charges() {
 }
 
 #[test]
+fn builder_repair_respects_coastal_flooding_without_blocking_submerged_coast() {
+    let mut game = strategic_game();
+    let position = resource_tile(&game, 0);
+    let city = game.map.tiles[&position].owner_city.unwrap();
+    let coast = game.nbrs(position)[0];
+    game.map.tiles.get_mut(&coast).unwrap().terrain = crate::name!("coast");
+    let tile = game.map.tiles.get_mut(&position).unwrap();
+    tile.terrain = crate::name!("plains");
+    tile.coastal_lowland = 1;
+    tile.hills = true;
+    tile.feature = None;
+    tile.flooded = true;
+    tile.pillaged = true;
+    tile.improvement = Some(crate::name!("mine"));
+    tile.resource = Some(crate::name!("niter"));
+
+    let builder = game.spawn_test_unit("builder", 0, position);
+    let moves = game.units[&builder].moves_left;
+    let charges = game.units[&builder].charges;
+    let repair = Action::RepairImprovement { unit: builder };
+    let offers_repair = |game: &Game| {
+        game.legal_actions(0)
+            .iter()
+            .any(|action| matches!(action, Action::RepairImprovement { unit } if *unit == builder))
+    };
+    assert!(!offers_repair(&game));
+    assert!(game.apply(0, &repair).is_err());
+    assert!(game.map.tiles[&position].pillaged);
+    assert_eq!(game.units[&builder].moves_left, moves);
+    assert_eq!(game.units[&builder].charges, charges);
+
+    // Flood Barriers clear both flooding and the old damage. A subsequent
+    // ordinary pillage of that same improvement can be repaired as before.
+    assert!(game.complete_item(
+        0,
+        city,
+        &Item::Building {
+            building: crate::name!("flood_barrier"),
+        },
+    ));
+    let tile = game.map.tiles.get_mut(&position).unwrap();
+    assert!(!tile.flooded);
+    assert!(!tile.pillaged);
+    tile.pillaged = true;
+    assert!(offers_repair(&game));
+    game.apply(0, &repair).unwrap();
+    assert!(!game.map.tiles[&position].pillaged);
+    assert_eq!(game.units[&builder].charges, charges);
+
+    // Native Civ VI also permits repairing a Fishery built on new coast
+    // after land submerges. Submerged alone must not veto the action.
+    let tile = game.map.tiles.get_mut(&position).unwrap();
+    tile.terrain = crate::name!("coast");
+    tile.hills = false;
+    tile.coastal_lowland = 0;
+    tile.submerged = true;
+    tile.resource = None;
+    tile.improvement = Some(crate::name!("fishery"));
+    tile.pillaged = true;
+    game.units.get_mut(&builder).unwrap().moves_left = moves;
+    assert!(offers_repair(&game));
+    game.apply(0, &repair).unwrap();
+    assert!(!game.map.tiles[&position].pillaged);
+    assert_eq!(game.units[&builder].charges, charges);
+}
+
+#[test]
 fn shared_resource_connection_contract_preserves_defaults_and_rejects_mismatches() {
     let mut game = strategic_game();
     let position = resource_tile(&game, 0);
