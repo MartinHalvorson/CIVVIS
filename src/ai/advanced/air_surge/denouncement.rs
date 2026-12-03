@@ -74,7 +74,7 @@ impl AdvancedAi {
                 && g.host_production_turns(**cid, head)
                     .is_some_and(|t| t.is_finite() && t > 0.0 && t <= window)
                 && std::iter::once(city.pos)
-                    .chain(city.districts.values().copied())
+                    .chain(city.districts.iter().map(|(_, pos)| *pos))
                     .any(|pos| g.air_capacity_at(pid, pos) > 0 && reaches(pos, *unit))
         });
         fielded.count() + in_time.count() >= AIR_SURGE_LAUNCH_BOMBERS
