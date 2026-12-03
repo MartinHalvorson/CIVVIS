@@ -563,7 +563,7 @@ impl AdvancedAi {
                     (*cid, turns)
                 })
                 .collect();
-            priority.sort_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+            priority.sort_by_shared(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
             cities = priority.into_iter().map(|(cid, _)| cid).collect();
         }
         for cid in cities {
