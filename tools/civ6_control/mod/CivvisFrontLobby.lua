@@ -27,8 +27,9 @@
 --          `OnReadyButton`).
 -- Each press is made only if a person could make it (the button is there and
 -- enabled), once, and only in the chain this launch began: a page the player
--- opens by hand later is theirs. Whatever is not done is said, and the window
--- shows that step to the player.
+-- opens by hand later is theirs. A player who presses a key or a mouse button
+-- on the screen while a press is waiting is not raced: the chain ends there.
+-- Whatever is not done is said, and the window shows that step to the player.
 --
 -- ★ IT ACTS ONLY ON A LAUNCH THAT FOLLOWS THE INSTALL. The mod is removed when
 -- CIVVIS stops, but a crash can leave it behind, and the person plays other
@@ -146,7 +147,27 @@
 				say(word .. " declined: no update handler");
 				pass("yours");
 			end
+		end, function()
+			-- The player is at this screen: it is theirs from here.
+			if not waiting then return; end
+			stop();
+			say(word .. " declined: the player is at the screen");
+			pass("yours");
 		end
+	end
+	-- Whether an input message is a person pressing something (not the mouse
+	-- moving over the window, which a game that has just come forward sees).
+	local function pressed(kind)
+		for _, family in ipairs({ { KeyEvents, { "KeyDown", "KeyUp" } },
+				{ MouseEvents, { "LButtonDown", "LButtonUp", "RButtonDown", "RButtonUp",
+					"MButtonDown", "MButtonUp", "LButtonDoubleClick", "PointerDown", "PointerUp" } } }) do
+			if type(family[1]) == "table" then
+				for _, name in ipairs(family[2]) do
+					if kind ~= nil and family[1][name] == kind then return true; end
+				end
+			end
+		end
+		return false;
 	end
 	local ok, problem = pcall(function()
 		if role == "setup" or role == "room" then
@@ -158,9 +179,29 @@
 			if type(OnShow) ~= "function" or stock == nil then
 				error("this script has no OnShow or no handler to press");
 			end
-			local begin = role == "setup"
-				and presser("confirm", "ConfirmButton", stock, 1.0, 8.0)
-				or presser("start", "ReadyButton", stock, 1.5, 12.0);
+			local begin, touched;
+			if role == "setup" then
+				begin, touched = presser("confirm", "ConfirmButton", stock, 1.0, 8.0);
+			else
+				begin, touched = presser("start", "ReadyButton", stock, 1.5, 12.0);
+			end
+			-- The shipped input handler, registered as each script registers
+			-- its own (install.py holds them to these two shapes): the setup
+			-- page's takes the message, the staging room's a struct.
+			if type(OnInputHandler) == "function" then
+				local stockInput = OnInputHandler;
+				if role == "setup" then
+					ContextPtr:SetInputHandler(function(message, a, b)
+						pcall(function() if pressed(message) then touched(); end end);
+						return stockInput(message, a, b);
+					end);
+				else
+					ContextPtr:SetInputHandler(function(input)
+						pcall(function() if pressed(input:GetMessageType()) then touched(); end end);
+						return stockInput(input);
+					end, true);
+				end
+			end
 			local due, stockShow = false, OnShow;
 			-- The word comes before or after this screen is up: wait from
 			-- whichever is later. `ContextPtr:IsHidden` is asked, not remembered.

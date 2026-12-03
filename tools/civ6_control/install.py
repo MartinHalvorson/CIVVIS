@@ -500,10 +500,12 @@ _FRONT_QUICK_NEEDS = {
     FRONT_SETUP: ("setup", (re.compile(rb"\bfunction\s+OnConfirmClick\s*\("),
                             re.compile(rb"\bfunction\s+OnShow\s*\("),
                             re.compile(rb"ContextPtr:SetShowHandler\(\s*OnShow\s*\)"),
+                            re.compile(rb"ContextPtr:SetInputHandler\(\s*OnInputHandler\s*\)"),
                             re.compile(rb"\bNetwork\.HostGame\s*\("))),
     FRONT_ROOM: ("room", (re.compile(rb"\bfunction\s+OnReadyButton\s*\("),
                           re.compile(rb"\bfunction\s+OnShow\s*\("),
                           re.compile(rb"ContextPtr:SetShowHandler\(\s*OnShow\s*\)"),
+                          re.compile(rb"ContextPtr:SetInputHandler\(\s*OnInputHandler\s*,\s*true\s*\)"),
                           re.compile(rb"\bNetwork\.LaunchGame\s*\("))),
 }
 #: Every file a front-lobby install can carry (`front_scripts`).

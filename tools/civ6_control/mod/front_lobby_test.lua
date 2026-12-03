@@ -61,6 +61,7 @@ local function world(opts)
 				w.update = fn
 			end,
 			ClearUpdate = function() w.update = nil end,
+			SetInputHandler = function(_, fn, all) w.input, w.input_all = fn, all end,
 			IsHidden = function() return w.hidden end,
 		},
 		-- One front end's events: every script's copy of the hook hears them
@@ -77,6 +78,8 @@ local function world(opts)
 			end })
 		end }),
 		Controls = opts.controls or {},
+		KeyEvents = { KeyDown = 256, KeyUp = 257 },
+		MouseEvents = { MouseMove = 512, LButtonDown = 513, LButtonUp = 514, RButtonDown = 516 },
 		-- The one channel that reaches a file on this build: each record is held
 		-- until the next is logged, so `written` is what a reader could see.
 		Automation = { Log = function(text)
@@ -104,6 +107,19 @@ local function world(opts)
 	if role == "room" and not opts.no_handler then
 		env.OnReadyButton = function() note("OnReadyButton") end
 	end
+	-- The shipped input handlers, each in its own script's shape.
+	if role == "setup" then
+		env.OnInputHandler = function(message, a, b)
+			note("input:" .. tostring(message) .. ":" .. tostring(a) .. ":" .. tostring(b))
+			return true
+		end
+	elseif role == "room" then
+		env.OnInputHandler = function(input)
+			note("input:" .. tostring(input:GetMessageType()))
+			return false
+		end
+	end
+	if opts.no_input_handler then env.OnInputHandler = nil end
 	if opts.no_automation then env.Automation = nil end
 	w.env = env
 	local chunk = assert(loadstring((opts.above or "") .. source, "CivvisFrontLobby.lua"))
@@ -447,6 +463,55 @@ do
 	raise(l.menu)
 	check(pcall(raise, l.setup) and said(l.setup, "confirm declined"), "no update handler: declined, not raised")
 end
+-- A player at the screen is not raced: a key or a mouse button while a press
+-- is waiting ends the chain, and the shipped handler still gets the message.
+local function struct(kind) return { GetMessageType = function() return kind end } end
+do
+	local l = launch()
+	check(l.setup.input_all == nil and l.room.input_all == true,
+		"each input handler is registered the way its own script registers it")
+	raise(l.menu)
+	check(l.setup.input(257, 27, 0) == true and count(l.setup, "input:257:27:0") == 1
+		and not said(l.setup, "declined"), "a key before the wait: the shipped handler's, and nothing ends")
+	raise(l.setup)
+	ticks(l.setup, 2)
+	l.menu.staging()
+	raise(l.room)
+	ticks(l.room, 0.5)
+	check(l.room.input(struct(512)) == false and l.room.update ~= nil,
+		"the mouse moving over the room ends nothing")
+	check(l.room.input(struct(513)) == false and count(l.room, "input:513") == 1,
+		"a mouse button reaches the shipped handler, and its answer is returned")
+	check(l.room.update == nil and said(l.room, "start declined: the player is at the screen"),
+		"and the wait ends: Start Game is the player's")
+	ticks(l.room, 5)
+	check(count(l.room, "OnReadyButton") == 0, "it is not pressed afterwards")
+	l.room.input(struct(513))
+	check(count(l.room, "input:513") == 2, "later input is the shipped handler's alone")
+end
+do
+	local l = launch()
+	raise(l.menu)
+	raise(l.setup)
+	ticks(l.setup, 0.5)
+	l.setup.input(256, 13, 0)
+	check(l.setup.update == nil and said(l.setup, "confirm declined: the player is at the screen"),
+		"a key on the setup page during the wait: Confirm Settings is the player's")
+	ticks(l.setup, 5)
+	l.menu.staging()
+	raise(l.room)
+	ticks(l.room, 5)
+	check(count(l.setup, "OnConfirmClick") == 0 and count(l.room, "OnReadyButton") == 0,
+		"and nothing is pressed after it")
+end
+-- A script with no input handler of that name: the chain still runs.
+do
+	local w = world({ config = { ArmedAt = 1000, WindowSeconds = 1200, Seats = { 1 }, Quick = true,
+		Role = "setup" }, now = 1000, no_input_handler = true })
+	check(w.loaded and said(w, "loaded ok=true") and w.input == nil and w.show ~= nil,
+		"without a shipped input handler nothing is registered, and the page is still hooked")
+end
+
 -- A mod left behind: nothing is pressed, whatever word is on the bus.
 do
 	local l = launch({ now = 1000 + 1201 })

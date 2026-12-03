@@ -86,8 +86,12 @@ QUICK_GAME = "--quick-game"
 #: (key, what the player reads): who sets the game up.
 SETUPS = (
     ("quick", "Quick game: it starts by itself"),
-    ("mine", "I set it up in Civ VI"),
+    ("mine", "I choose the map and my leader in Civ VI"),
 )
+#: What a quick game is, said before Play: Civ VI's own Hot Seat defaults
+#: (live 2026-12-03: `test_the_quick_game_says_what_game_it_is` holds the words).
+QUICK_NOTE = ("A quick game is Civ VI's standard Hot Seat game: 6 players on a Small "
+              "Pangaea map at Online speed, with a random leader for you.")
 #: How long after the game opened its setup page a quick game may take to say
 #: what it did (it says within 13 s) before the steps are shown instead.
 QUICK_LATE_S = 40.0
@@ -1317,12 +1321,16 @@ class App:
                 widget.bind("<Button-1>", pressed)
             self.marks.append((mark, name, key))
 
+        heading("THE GAME")
+        for key, label in SETUPS:
+            choice("setup", key, label)
+        tk.Label(parent, text=QUICK_NOTE, bg=INK, fg=MUTED, font=self.fonts["small"],
+                 anchor="w", justify="left", wraplength=WIDTH - 80).pack(fill="x", padx=(25, 0))
         heading("CIVVIS PLAYS AS")
         for key, label, _agents in OPPONENTS:
             choice("opponents", key, label)
         self.build_seats(parent)
-        for title, name, pairs in (("THE GAME", "setup", SETUPS),
-                                   ("WHILE CIVVIS TAKES ITS TURNS", "wait", WAITS),
+        for title, name, pairs in (("WHILE CIVVIS TAKES ITS TURNS", "wait", WAITS),
                                    ("WHAT YOU HEAR MEANWHILE", "sound", SOUNDS)):
             heading(title)
             row = tk.Frame(parent, bg=INK)

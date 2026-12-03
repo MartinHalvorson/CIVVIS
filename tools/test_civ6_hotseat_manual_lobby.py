@@ -382,9 +382,11 @@ class PersonFacingInstallTest(unittest.TestCase):
         self.assertIn("workshop.withdraw()", body)
 
     STOCK_SETUP = (b"-- shipped\r\nfunction OnConfirmClick()\r\n\tNetwork.HostGame(1);\r\nend\r\n"
-                   b"function OnShow()\r\nend\r\nContextPtr:SetShowHandler(OnShow);\r\n")
+                   b"function OnShow()\r\nend\r\nContextPtr:SetShowHandler(OnShow);\r\n"
+                   b"ContextPtr:SetInputHandler(OnInputHandler);\r\n")
     STOCK_ROOM = (b"-- shipped\r\nfunction OnReadyButton()\r\n\tNetwork.LaunchGame();\r\nend\r\n"
-                  b"function OnShow()\r\nend\r\nContextPtr:SetShowHandler(OnShow);\r\n")
+                  b"function OnShow()\r\nend\r\nContextPtr:SetShowHandler(OnShow);\r\n"
+                  b"ContextPtr:SetInputHandler( OnInputHandler, true );\r\n")
 
     def quick_install(self, setup: bytes | None, room: bytes | None,
                       **overrides) -> tuple[Path, dict]:
@@ -437,7 +439,11 @@ class PersonFacingInstallTest(unittest.TestCase):
                             (self.STOCK_SETUP.replace(b"OnConfirmClick", b"OnConfirm"), self.STOCK_ROOM),
                             (self.STOCK_SETUP, self.STOCK_ROOM.replace(b"Network.LaunchGame", b"Launch")),
                             (self.STOCK_SETUP.replace(b"ContextPtr:SetShowHandler(OnShow)", b""),
-                             self.STOCK_ROOM)):
+                             self.STOCK_ROOM),
+                            # An input handler registered another way than the hook re-registers it.
+                            (self.STOCK_SETUP.replace(b"(OnInputHandler)", b"(OnInputHandler, true)"),
+                             self.STOCK_ROOM),
+                            (self.STOCK_SETUP, self.STOCK_ROOM.replace(b", true )", b" )"))):
             out, config = self.quick_install(setup, room)
             self.assertIs(config["FrontLobbyQuick"], True)
             self.assertFalse((out / install.FRONT_SETUP).exists())

@@ -243,6 +243,12 @@ class HarnessWordsTest(unittest.TestCase):
         self.assertNotIn(window.QUICK_GAME, mine)
         self.assertIn(f'ap.add_argument("{window.QUICK_GAME}"', HARNESS_SOURCE)
         self.assertEqual([key for key, _ in window.SETUPS], ["quick", "mine"])
+        labels = dict(window.SETUPS)
+        self.assertIn("starts by itself", labels["quick"])
+        for word in ("map", "leader", "Civ VI"):
+            self.assertIn(word, labels["mine"], "the other line reads as the way to choose")
+        for word in ("6 players", "Small", "Pangaea", "Online", "random leader"):
+            self.assertIn(word, window.QUICK_NOTE, "the game a quick game is, said before Play")
         with tempfile.TemporaryDirectory() as temporary:
             saved = Path(temporary) / "options.json"
             window.Options(setup="mine").save(saved)
