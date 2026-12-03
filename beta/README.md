@@ -315,7 +315,7 @@ address in a lane that has it, and a lane built before (its `build.json` has
 no `simulator_pages`) forwards the new address to the old. A new page of the
 simulator gets an address of this form, not a `?mode=`.
 
-Three of them are games, and since 2026-11-28 the site list keeps those in a
+Four of them are games, and since 2026-11-28 the site list keeps those in a
 folder of its own, Minigames/, the last name in the list, after Civ 6
 (operator: "move our minigames into a new folder: minigames/ that can sit
 below civ 6 in the list. the order in the minigames should be edge ...,
@@ -340,6 +340,14 @@ and tries to play the best game"), listed right below Charts/ on
 Minigames/ since later that day: the seat is played by the player strategy the person picks off a
 board of their futures, a stretch of turns at a time, on Doctor Strange's
 four-civilization Pangaea (`docs/SIM_DEBUGGER.md`, "CIVVIS: Moneyball").
+
+`/three-fronts` is CIVVIS: Three Fronts, since 2026-12-02 (operator: "civ
+mode where we watch one civ in 4p tetrahedron or whatever. game
+commentary on the 3 separate battles, and any news between the others of a
+battle"), the last game under Minigames/: a watched game of four,
+followed from one civilization, with a card for each of its three rivals,
+the shape of the fighting (3 v 1, 2 v 2, 1 v 1 v 1 v 1) and the wire for
+every other war (`docs/SIM_DEBUGGER.md`, "CIVVIS: Three Fronts").
 
 `/edge-of-tomorrow` is Edge of Tomorrow, the first game under Minigames/
 since 2026-11-28, listed just above AI Debugger from

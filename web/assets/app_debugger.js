@@ -10982,8 +10982,9 @@ function frontsSay(line) {
 // Each front of every war the frame carries, as {id, conflict, a, b, started,
 // ended, lost: {player: {units, kinds, cities: [...]}}, last, at}. A frame
 // from an engine that does not send `fronts` gives a conflict's parties
-// instead: a side's losses belong to a front only where the other side is
-// one civilization, so a war of two against two leaves its losses unsplit.
+// instead: a side's losses belong to a front only where the other side has
+// one major civilization (its city-states are counted with it), so a war of
+// two against two leaves its losses unsplit.
 function frontsRecords(st) {
   const majors = new Set(frontsMajors(st).map(player => player.id));
   // A city-state's war with a major is told on the wire. Barbarians keep no
@@ -11007,11 +11008,12 @@ function frontsRecords(st) {
     }
     const parties = (war.parties || []).filter(party => sides.has(party.player));
     const left = parties.filter(party => party.declarer_side), right = parties.filter(party => !party.declarer_side);
+    const lone = side => side.filter(party => majors.has(party.player)).length <= 1;
     for (const one of left) for (const other of right) {
       if (!counted(one.player, other.player)) continue;
       const lost = {};
-      if (right.length === 1) lost[one.player] = read(one);
-      if (left.length === 1) lost[other.player] = read(other);
+      if (lone(right)) lost[one.player] = read(one);
+      if (lone(left)) lost[other.player] = read(other);
       const ended = one.exited ?? other.exited ?? war.ended ?? null;
       out.push({id: `${war.conflict}:${one.player}:${other.player}`, conflict: war, a: one.player, b: other.player,
         minor: !majors.has(one.player) || !majors.has(other.player), started: Math.max(one.entered ?? war.started, other.entered ?? war.started), ended, lost, last: null, at: null});
@@ -11084,9 +11086,9 @@ function frontsShape(alive, atWar, allied) {
   return {label: ordered.map(side => side.length).join(" v "), sides: ordered, idle};
 }
 function frontsShapeWords(shape, seat) {
+  if (!shape.sides.length) return shape.label === "No wars" ? "Every civilization is at peace, for now." : "";
   const names = side => frontsList(side.map(frontsName));
   const idle = shape.idle.length ? ` ${frontsList(shape.idle.map(frontsName))} ${shape.idle.length === 1 ? "stays" : "stay"} out of it.` : "";
-  if (!shape.sides.length) return shape.label === "No wars" ? "Every civilization is at peace, for now." : "";
   const sides = shape.sides;
   if (sides.length === 2) {
     const [big, small] = sides;
@@ -11190,10 +11192,16 @@ function frontsRead() {
     }
     if (known.ended === null && record.ended !== null) {
       const turns = Math.max(0, record.ended - record.started);
+      // A war that ends because one side is gone is not a peace.
+      const gone = [a, b].find(side => (state.players[side] || {}).alive === false);
+      if (gone !== undefined) {
+        frontsSay({turn, a, b, kind: "peace", big: true, text: `The war between ${A} and ${B} is over after ${frontsCount(turns, "turn")}: ${frontsName(gone)} is no more.`});
+        continue;
+      }
       const tally = side => `${frontsName(side)} lost ${frontsCount(record.lost[side].units, "unit")}` +
         (record.lost[side].cities.length ? ` and ${frontsCount(record.lost[side].cities.length, "city", "cities")}` : "");
       frontsSay({turn, a, b, kind: "peace", big: true, text: `Peace between ${A} and ${B} after ${turns} ${turns === 1 ? "turn" : "turns"}. ` +
-        (record.lost[a] && record.lost[b] ? `${tally(a)}, ${tally(b)}.` : "")});
+        [a, b].filter(side => record.lost[side]).map(tally).join(", ") + ([a, b].some(side => record.lost[side]) ? "." : "")});
       continue;
     }
     // A war in which nothing has been fought for a while.
@@ -11345,9 +11353,11 @@ function frontsDraw() {
       : pair?.bond ? titleCase(pair.bond) : pair && !pair.met ? "Not met" : FRONTS_MOODS[moodOf] ? `Peace · ${FRONTS_MOODS[moodOf]}` : "Peace";
     let tally = "";
     if (record) {
-      const lost = side => record.lost[side] ? `<strong>${record.lost[side].units}</strong>${record.lost[side].cities.length ? ` + ${record.lost[side].cities.length} ${record.lost[side].cities.length === 1 ? "city" : "cities"}` : ""}` : "?";
+      const lost = side => `${esc(frontsName(side))} lost <strong>${record.lost[side].units}</strong>` +
+        (record.lost[side].cities.length ? ` + ${frontsCount(record.lost[side].cities.length, "city", "cities")}` : "");
       const when = record.ended === null ? `This war (since turn ${record.started})` : `Last war (turns ${record.started}–${record.ended})`;
-      tally = `<div class="fr-tally">${when}: ${esc(me?.civ || "")} lost ${lost(seat)}, ${esc(rival.civ)} ${lost(id)}</div>`;
+      const sides = [seat, id].filter(side => record.lost[side]).map(lost);
+      tally = `<div class="fr-tally">${when}${sides.length ? `: ${sides.join(", ")}` : ""}</div>`;
     }
     const mine = typeof me?.military === "number" ? me.military : null, theirs = typeof rival.military === "number" ? rival.military : null;
     const arms = mine !== null && theirs !== null && mine + theirs > 0 && !gone
@@ -11366,7 +11376,7 @@ function frontsDraw() {
     const a = others[i], b = others[j], pair = fronts.politics?.get(frontsPair(a.id, b.id));
     const gone = a.alive === false || b.alive === false;
     const record = frontsRecords(state).filter(each => frontsPair(each.a, each.b) === frontsPair(a.id, b.id) && each.ended === null).pop();
-    const lost = record ? ` · lost ${record.lost[a.id]?.units ?? "?"}–${record.lost[b.id]?.units ?? "?"}` : "";
+    const lost = record && record.lost[a.id] && record.lost[b.id] ? ` · lost ${record.lost[a.id].units}–${record.lost[b.id].units}` : "";
     const status = gone ? "—" : pair?.war ? `At war${record ? ` since T${record.started}` : ""}${lost}` : pair?.bond ? titleCase(pair.bond) : pair && !pair.met ? "Not known to have met" : "Peace";
     pairs.push(`<div class="fr-pair${pair?.war && !gone ? " is-war" : ""}"><span>${esc(a.civ)} – ${esc(b.civ)}</span><span>${esc(status)}</span></div>`);
   }
