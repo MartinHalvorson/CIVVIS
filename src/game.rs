@@ -1525,7 +1525,13 @@ struct VisionFrameCache {
     /// diplomacy epoch asks for it. `visibility_viewers` used to allocate a
     /// fresh `BTreeSet` on every ask even when nothing diplomatic had moved.
     viewers: ViewersCache,
+    /// Per seat: the sight it has from everything but its units, under the
+    /// key of what that reads (`Game::standing_sight`).
+    standing: std::cell::RefCell<Vec<Option<StandingSight>>>,
 }
+
+/// One seat's kept standing sight: the key it was drawn under, and the bits.
+type StandingSight = (u64, Arc<TileBits>);
 
 /// What `Game::map_vision_geometry_stamp` folded, kept tile by tile so a
 /// write is folded again only where it landed.
@@ -1576,6 +1582,9 @@ impl Clone for VisionFrameCache {
             unit_stamps: std::cell::RefCell::new(self.unit_stamps.borrow().clone()),
             suzerain_map: std::cell::RefCell::new(self.suzerain_map.borrow().clone()),
             viewers: std::cell::RefCell::new(self.viewers.borrow().clone()),
+            // Keyed by the content it was drawn from, so a branch may read
+            // its parent's until something it reads moves.
+            standing: std::cell::RefCell::new(self.standing.borrow().clone()),
         }
     }
 }
@@ -2801,7 +2810,11 @@ struct ZocTest {
     peer: Option<u32>,
 }
 
-type AStarEntry = Reverse<(i32, Reverse<i32>, Pos, usize)>;
+/// One `route_step` frontier entry: `(estimate, Reverse(traveled), pos,
+/// index)` packed into one integer that orders the same way, so the heap
+/// compares one number rather than a four-field tuple (the pops and pushes
+/// were 2.6% of a gene-screen game). See [`Game::astar_key`].
+type AStarEntry = Reverse<u128>;
 
 #[derive(Default)]
 struct RouteScratch {
