@@ -6974,6 +6974,8 @@ pub(crate) struct HostStepCtx<'a> {
     /// Civ 6 city id → board city id for every RETAINED city, ours and theirs.
     /// Empty until the board phase; no earlier step reads it.
     known_city_ids: &'a std::collections::BTreeMap<i64, u32>,
+    /// Civ 6 unit id → board unit id for our units. Empty before Board.
+    own_unit_ids: &'a std::collections::BTreeMap<i64, u32>,
     /// Empty until the board phase, as `known_city_ids`.
     minor_assignments: &'a [(&'a StateMinor, usize)],
     /// Civ 6 player id → board seat. Empty until the board phase.
@@ -6993,6 +6995,7 @@ pub(crate) struct HostStepCtx<'a> {
 /// Empty stand-ins for the board-phase lookups, which do not exist yet when the
 /// empire, economy and refresh phases run.
 static NO_CITY_IDS: std::collections::BTreeMap<i64, u32> = std::collections::BTreeMap::new();
+static NO_UNIT_IDS: std::collections::BTreeMap<i64, u32> = std::collections::BTreeMap::new();
 static NO_HOST_SEATS: std::collections::BTreeMap<usize, usize> = std::collections::BTreeMap::new();
 
 /// The constants of one host-state pass, fixed before the first step runs.
@@ -7026,6 +7029,7 @@ impl<'a> HostStepCtx<'a> {
             state,
             unmapped,
             known_city_ids: &NO_CITY_IDS,
+            own_unit_ids: &NO_UNIT_IDS,
             minor_assignments: &[],
             seat_of_host: &NO_HOST_SEATS,
             max_turns: pass.max_turns,
@@ -7040,10 +7044,12 @@ impl<'a> HostStepCtx<'a> {
     fn with_board(
         mut self,
         known_city_ids: &'a std::collections::BTreeMap<i64, u32>,
+        own_unit_ids: &'a std::collections::BTreeMap<i64, u32>,
         minor_assignments: &'a [(&'a StateMinor, usize)],
         seat_of_host: &'a std::collections::BTreeMap<usize, usize>,
     ) -> Self {
         self.known_city_ids = known_city_ids;
+        self.own_unit_ids = own_unit_ids;
         self.minor_assignments = minor_assignments;
         self.seat_of_host = seat_of_host;
         self
@@ -7142,6 +7148,7 @@ const HOST_STATE_STEPS: &[(HostPhase, &[HostStep])] = &[
             ("religion_identity", BOTH, religion_state::apply),
             ("governor_state", BOTH, step_governor_state),
             ("host_envoys", BOTH, step_host_envoys),
+            ("host_levies", BOTH, step_host_levies),
             ("host_war_types", BOTH, step_host_war_types),
             ("rival_wars", BOTH, step_rival_wars),
             ("great_person_points", BOTH, step_great_person_points),
@@ -7526,23 +7533,18 @@ fn step_governor_state(ctx: &mut HostStepCtx<'_>) {
     apply_governor_state(ctx.game, ctx.state, ctx.unmapped);
 }
 
-fn apply_host_levies(
-    game: &mut crate::game::Game,
-    state: &StateSnapshot,
-    own_uid_of: &std::collections::BTreeMap<i64, u32>,
-    minor_assignments: &[(&StateMinor, usize)],
-) {
-    for observed in &state.units {
-        let Some(id) = own_uid_of.get(&observed.id) else {
+fn step_host_levies(ctx: &mut HostStepCtx<'_>) {
+    for observed in &ctx.state.units {
+        let Some(id) = ctx.own_unit_ids.get(&observed.id) else {
             continue;
         };
         let lease = observed.levy.and_then(|lease| {
-            minor_assignments
+            ctx.minor_assignments
                 .iter()
                 .find(|(minor, _)| minor.is_city_state() && minor.player as i64 == lease.from)
-                .map(|(_, owner)| (*owner, state.turn.saturating_add(lease.turns_left)))
+                .map(|(_, owner)| (*owner, ctx.state.turn.saturating_add(lease.turns_left)))
         });
-        if let Some(unit) = game.units.get_mut(id).filter(|unit| unit.owner == 0) {
+        if let Some(unit) = ctx.game.units.get_mut(id).filter(|unit| unit.owner == 0) {
             unit.levied_from = lease.map(|(owner, _)| owner);
             unit.levied_until = lease.map_or(0, |(_, until)| until);
         }
@@ -8574,8 +8576,6 @@ pub fn rebuild_from_state(
         }
     }
 
-    apply_host_levies(&mut game, state, &uid_of_host, &minor_assignments);
-
     // Every whole-board pass, now that every city and unit — ours, the rivals'
     // and the minors' — is planted. See `HOST_STATE_STEPS`.
     run_host_steps(
@@ -8587,7 +8587,12 @@ pub fn rebuild_from_state(
             &mut no_treasury,
             pass,
         )
-        .with_board(&known_city_ids, &minor_assignments, &seat_of_host),
+        .with_board(
+            &known_city_ids,
+            &uid_of_host,
+            &minor_assignments,
+            &seat_of_host,
+        ),
         HostPhase::Board,
     );
 
@@ -8666,7 +8671,12 @@ pub fn rebuild_from_state(
             &mut no_treasury,
             pass,
         )
-        .with_board(&known_city_ids, &minor_assignments, &seat_of_host),
+        .with_board(
+            &known_city_ids,
+            &uid_of_host,
+            &minor_assignments,
+            &seat_of_host,
+        ),
         HostPhase::Finish,
     );
     Reconstruction {
@@ -10224,7 +10234,6 @@ impl LiveMirror {
             seed_mirrored_suzerainty(&mut self.game, minor, owner, &seat_of_host, amani);
         }
 
-        apply_host_levies(&mut self.game, state, &self.uid_of, &minor_assignments);
         self.active_trade_route_traders = active_trade_route_traders(state);
         // Every whole-board pass, now that every city and unit — ours, the
         // rivals' and the minors' — has been reconciled against its Civ 6 id.
@@ -10237,7 +10246,12 @@ impl LiveMirror {
             &mut self.last_treasury,
             pass,
         )
-        .with_board(&self.known_city_ids, &minor_assignments, &seat_of_host);
+        .with_board(
+            &self.known_city_ids,
+            &self.uid_of,
+            &minor_assignments,
+            &seat_of_host,
+        );
         run_host_steps(&mut ctx, HostPhase::Board);
         run_host_steps(&mut ctx, HostPhase::Finish);
         // The posting can name a newly observed foreign city. Resolve it
