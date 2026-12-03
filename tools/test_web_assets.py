@@ -534,6 +534,108 @@ expect(column[0].dataset.fitClipped === "true" && !column[1].dataset.fitClipped,
                              r'\{selector:"' + re.escape(column) + r'",[^}]*\btogether:true\}')
 
 
+
+MOBIUS_SCENARIOS = r"""
+const S = 36, SQ3 = Math.sqrt(3);
+const localStorage = {getItem() { return null; }, setItem() {}};
+__SOURCE__
+function expect(condition, message) { if (!condition) throw Error(message); }
+const same = (a, b) => a[0] === b[0] && a[1] === b[1];
+const axial = (col, row) => [col - Math.floor(row / 2), row];
+const DIRS = [[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]];
+mobiusSync({map: {shape: "mobius", width: 8, height: 11}});
+expect(MOBIUS_H === 11 && MOBIUS_W === 8, "a strip is taken up");
+// On the sheet a position is itself, and its key is the plain one.
+expect(same(mobiusFold(axial(3, 4)), axial(3, 4)), "on the sheet");
+expect(mobiusKey(axial(3, 4)) === axial(3, 4).join(","), "plain key");
+// Up past the top row is the bottom row of the opposite side.
+for (let col = 0; col < 8; col++) {
+  expect(same(mobiusFold(axial(col, -1)), axial(7 - col, 10)), "north of the top, column " + col);
+  expect(same(mobiusFold(axial(col, 11)), axial(7 - col, 0)), "south of the bottom, column " + col);
+  expect(same(mobiusFold(axial(col, 3 - 22)), axial(col, 3)), "twice round is home");
+  for (const turns of [-2, -1, 1, 2])
+    expect(same(mobiusFold(mobiusImage(axial(col, 3), turns)), axial(col, 3)), "a copy folds back");
+}
+// The north-west corner touches the south-east one, and every tile off the
+// two walls has six different neighbours, each of which has it back.
+expect(mobiusDist(axial(0, 0), axial(7, 10)) === 1, "corner to corner");
+expect(mobiusDist(axial(0, 0), axial(0, 10)) > 1, "not the corner below");
+for (let row = 0; row < 11; row++) for (let col = 1; col < 7; col++) {
+  const at = axial(col, row);
+  const around = DIRS.map(d => mobiusFold([at[0] + d[0], at[1] + d[1]]));
+  expect(new Set(around.map(p => p.join(","))).size === 6, "six neighbours at " + at);
+  for (const other of around) {
+    expect(mobiusDist(at, other) === 1 && mobiusDist(other, at) === 1, "a step is one apart");
+    expect(DIRS.some(d => same(mobiusFold([other[0] + d[0], other[1] + d[1]]), at)), "and back");
+  }
+}
+// The map-space glide puts a copy where its position says it is.
+for (const turns of [-1, 1, 2]) {
+  const at = axial(2, 5), copy = mobiusImage(at, turns);
+  const point = mobiusGlide({x: S * SQ3 * (at[0] + at[1] / 2), y: S * 1.5 * at[1]}, turns);
+  expect(Math.abs(point.x - S * SQ3 * (copy[0] + copy[1] / 2)) < 1e-6
+      && Math.abs(point.y - S * 1.5 * copy[1]) < 1e-6, "glide " + turns);
+}
+// Ghost rows: the top four rows again below the bottom, the bottom four
+// above the top, each with its edges read east for west.
+const tiles = [];
+for (let row = 0; row < 11; row++) for (let col = 0; col < 8; col++)
+  tiles.push({pos: axial(col, row), river_edges: [true, false, false, false, false, false],
+              cliff_edges: [false, true, false, false, false, false]});
+const sheet = mobiusSheetTiles(tiles);
+expect(sheet.length === tiles.length + 2 * 4 * 8, "eight rows of ghosts");
+expect(mobiusSheetTiles(tiles) === sheet, "kept while the tiles are the same");
+for (const ghost of sheet.slice(tiles.length)) {
+  expect(ghost.pos[1] < 0 || ghost.pos[1] >= 11, "a ghost is off the sheet");
+  expect(mobiusRowIsDrawn(ghost.pos[1]), "and in a row that is drawn");
+  expect(ghost.river_edges[3] && !ghost.river_edges[0], "east is west");
+  expect(ghost.cliff_edges[2] && !ghost.cliff_edges[1], "north-east is north-west");
+}
+expect(!mobiusRowIsDrawn(-5) && !mobiusRowIsDrawn(15), "no further than four rows");
+// A unit in those rows is drawn twice and is one unit.
+const units = [{id: 1, pos: axial(2, 1)}, {id: 2, pos: axial(2, 5)}, {id: 3, pos: axial(6, 9)}];
+const drawn = mobiusWithGhosts(units);
+expect(drawn.length === 5, "two of three stand in rows drawn twice");
+expect(drawn[3].id === 1 && same(drawn[3].pos, axial(5, 12)) && drawn[3].mobiusGhost === 1, "below");
+expect(drawn[4].id === 3 && same(drawn[4].pos, axial(1, -2)) && drawn[4].mobiusGhost === -1, "above");
+// A route over the seam is chained straight on into the ghost rows.
+const from = mobiusUnitMapPoint(axial(3, 0), null, null, 0);
+const over = mobiusUnitMapPoint(mobiusFold(axial(3, -1)), from.x, from.y, 0);
+expect(over.turn === -1 && Math.abs(over.y + S * 1.5) < 1e-6, "one row up, not ten down");
+// Any other world is left alone.
+mobiusSync({map: {shape: "flat", width: 8, height: 11}});
+expect(MOBIUS_H === 0 && mobiusSheetTiles(tiles) === tiles && mobiusWithGhosts(units) === units,
+       "a flat world has no ghosts");
+console.log("mobius checks passed");
+"""
+
+
+@unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+class AMobiusStripIsDrawnThroughItsSeam(unittest.TestCase):
+    """Operator, 2026-12-03: "going up past the 'north pole' introduces the
+    character to the bottom of the opposite side of the world map ... for say
+    the top 4 and bottom 4 rows, these can be a copy of each other. so a unit
+    can appear twice on the map". The page's seam arithmetic is the engine's
+    (`hex::mobius_canon`), checked here on its own."""
+
+    def test_the_seam_the_ghost_rows_and_the_second_copy(self):
+        source = (ASSETS / "app_mobius.js").read_text(encoding="utf-8")
+        done = subprocess.run(
+            [NODE, "-e", MOBIUS_SCENARIOS.replace("__SOURCE__", source)],
+            capture_output=True, text=True, timeout=60,
+        )
+        self.assertEqual(done.returncode, 0, done.stderr.strip()[-3000:])
+        self.assertIn("mobius checks passed", done.stdout)
+
+    def test_the_renderer_asks_the_strip(self):
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        for call in ("mobiusSheetTiles(state.map.tiles)", "mobiusWithGhosts(state.cities)",
+                     "mobiusWithGhosts(drawnUnits)", "if (mobiusDrawMain()) return;", "mobiusDrawMini()",
+                     "mobiusVeilSeams();", "mobiusCameraCut(pos);", "mobiusFollowCut(subject);",
+                     "mobiusSwap() ||"):
+            self.assertIn(call, app)
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -933,6 +1035,8 @@ const mapWrapsX = () => state.map.wrap_x;
 const mapWrapsY = () => false;
 const planetMap = () => globe;
 const planetReady = () => geometry;
+// No scene here is a Möbius strip (web/assets/app_mobius.js has those).
+const MOBIUS_H = 0;
 const planetCameraTargetFor = ([q, r]) => [S * SQ3 * (q + r / 2), S * 1.5 * r];
 const planetScaleClamp = n => n;
 const mapProjectionY = () => .8;

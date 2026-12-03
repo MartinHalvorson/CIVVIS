@@ -349,6 +349,7 @@ impl AdvancedAi {
         let distance = match g.map.topology {
             crate::world::Topology::Cylinder => CityDistance::Cylinder(g.map.width),
             crate::world::Topology::Rectangle => CityDistance::Bounded,
+            crate::world::Topology::Mobius => CityDistance::Strip(g.map.width, g.map.height),
             crate::world::Topology::Globe(frequency) => {
                 CityDistance::Globe(crate::sphere::sphere(frequency))
             }

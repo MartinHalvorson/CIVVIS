@@ -159,6 +159,19 @@ fn every_world_type_generates_a_playable_world_on_either_shape_and_climate() {
                             "{case} did not cover the whole solid"
                         );
                     }
+                    MapTopology::Mobius => {
+                        // The Möbius Strip world is a strip whatever shape
+                        // was asked for, on the sheet it was handed with the
+                        // odd number of rows a strip has.
+                        assert_eq!(world.topology, Topology::Mobius, "{case} shape");
+                        let rows = height + (height + 1) % 2;
+                        assert_eq!((world.width, world.height), (width, rows), "{case}");
+                        assert_eq!(
+                            world.tiles.len(),
+                            (width * rows) as usize,
+                            "{case} did not cover the whole sheet"
+                        );
+                    }
                 }
 
                 let mut pentagons = 0;
@@ -319,6 +332,9 @@ fn every_world_type_starts_a_game_on_either_shape() {
                         Solid::Tetrahedron,
                         size.dimensions(MapTopology::Tetrahedron).0 / 2,
                     )
+                } else if spec.script.fixed_topology() == Some(MapTopology::Mobius) {
+                    // And the Möbius Strip is a strip.
+                    Topology::Mobius
                 } else if spec.script.is_planet_battlefield() || spec.script.is_mirror_world() {
                     Topology::Globe(spec.script.frequency_built(size.globe_frequency))
                 } else if spec.script.is_battlefield() {
