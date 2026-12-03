@@ -38,15 +38,23 @@ def agrees(actual, expected) -> bool:
     return actual == expected
 
 
-def verify(row: dict, summary: dict) -> str | None:
-    seat = summary.get("seat")
+def verify_seat(row: dict, seat, *, root=False) -> str | None:
+    prefix = "native_root" if root else "native"
     if not isinstance(seat, dict) or any(not agrees(seat.get(k), v) for k, v in PROFILE.items()):
-        return "native_profile_mismatch"
+        return f"{prefix}_profile_mismatch"
     tag = row["tag"]
     leader = row.get("leader")
     if (seat.get("kind") != "seat" or seat.get("ctx") != "agent" or seat.get("run") != tag
             or not isinstance(leader, str) or not leader or seat.get("leader") != leader):
-        return "native_seat_identity_mismatch"
+        return f"{prefix}_seat_identity_mismatch"
+    return None
+
+
+def verify(row: dict, summary: dict) -> str | None:
+    problem = verify_seat(row, summary.get("seat"))
+    if problem:
+        return problem
+    tag = row["tag"]
     event = summary.get("outcome")
     if not isinstance(event, dict) or event.get("ctx") != "agent" or event.get("run") != tag:
         return "no_native_terminal_event"
@@ -84,6 +92,30 @@ def summary_blob(published: dict[str, bytes], path: str, runs: Path | None) -> t
     return None, None
 
 
+def document(published: dict[str, bytes], tag: str, runs: Path | None) -> tuple[dict | None, str | None]:
+    blob, evidence = summary_blob(published, f"runs/{tag}/summary.json", runs)
+    if blob is not None:
+        try:
+            content = json.loads(blob)
+            if isinstance(content, dict):
+                return content, evidence
+        except (ValueError, UnicodeError):
+            pass
+    return None, evidence
+
+
+def verify_root(row: dict, game: str, resumed: dict, opening: dict) -> str | None:
+    """The alive-major count can fall during a game. Prove the original board."""
+    seat = opening.get("seat")
+    problem = verify_seat({**row, "tag": game}, seat, root=True)
+    if problem:
+        return problem
+    for key in ("map_seed", "game_seed"):
+        if type(seat.get(key)) is not int or not agrees(resumed["seat"].get(key), seat[key]):
+            return "native_root_seed_mismatch"
+    return None
+
+
 def audit(rows: list[dict], origin: dict, repo: Path, runs: Path | None = None) -> dict:
     grouped = defaultdict(list)
     for row in rows:
@@ -94,7 +126,8 @@ def audit(rows: list[dict], origin: dict, repo: Path, runs: Path | None = None) 
 
     by_game = {game: [row for row in entries if str(row.get("outcome")) in TERMINAL]
                for game, entries in sorted(grouped.items())}
-    paths = {f"runs/{row['tag']}/summary.json" for entries in by_game.values() for row in entries}
+    paths = {f"runs/{tag}/summary.json" for game, entries in by_game.items()
+             for row in entries for tag in (row["tag"], game)}
     published = dict(live_status.tree_blobs(repo, origin["ref"], sorted(paths))) if origin["ref"] else {}
     verified, deferred, excluded, rejected = [], {}, {}, {}
     for game, entries in by_game.items():
@@ -102,20 +135,23 @@ def audit(rows: list[dict], origin: dict, repo: Path, runs: Path | None = None) 
             deferred[game] = sorted({str(row["outcome"]) for row in grouped[game] if row.get("outcome")})
             continue
         good, bad = [], {}
+        opening, root_evidence = document(published, game, runs)
         for row in entries:
-            blob, evidence = summary_blob(published, f"runs/{row['tag']}/summary.json", runs)
-            if blob is None:
-                reason = "no_native_summary"
+            continued = row["tag"] != game
+            summary, evidence = document(published, row["tag"], runs) if continued else (opening, root_evidence)
+            if summary is None:
+                reason = "invalid_native_summary" if evidence else "no_native_summary"
             else:
-                try:
-                    summary = json.loads(blob)
-                except ValueError:
-                    summary = None
-                reason = verify(row, summary) if isinstance(summary, dict) else "invalid_native_summary"
+                reason = verify(row, summary)
+                if continued and not reason:
+                    if opening is None:
+                        reason = "invalid_native_root_summary" if root_evidence else "no_native_root_summary"
+                    else:
+                        reason = verify_root(row, game, summary, opening)
             if reason:
                 bad.setdefault(row["tag"], set()).add(reason)
             else:
-                good.append((row, evidence))
+                good.append((row, evidence, {"root_evidence": root_evidence} if continued else {}))
         if bad:
             rejected[game] = {tag: sorted(reasons) for tag, reasons in sorted(bad.items())}
         if not good:
@@ -123,10 +159,10 @@ def audit(rows: list[dict], origin: dict, repo: Path, runs: Path | None = None) 
             continue
         # A game may resume more than once. Apply the ledger's best-result rule
         # only after each candidate segment independently passed verification.
-        row, evidence = min(good, key=lambda entry: (live_status.OUTCOMES.index(entry[0]["outcome"]),
-                                                     entry[0]["tag"]))
+        row, evidence, starting_evidence = min(good, key=lambda entry: (live_status.OUTCOMES.index(entry[0]["outcome"]),
+                                                                        entry[0]["tag"]))
         record = {k: row[k] for k in ("tag", "outcome", "victory", "turns", "leader", "utc") if k in row}
-        verified.append({**record, "game": game, "evidence": evidence})
+        verified.append({**record, "game": game, "evidence": evidence, **starting_evidence})
 
     wins = Counter()
     losses = Counter()

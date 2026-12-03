@@ -2441,6 +2441,37 @@ class PublishRunTests(unittest.TestCase):
             "victory": "VICTORY_CULTURE", "turns": 100, "score": 200, "rival_best": 150})
         self.assertEqual((rows[0]["outcome"], rows[0]["civ"]), ("unfinished", None))
 
+    def test_publish_keeps_a_resumed_three_major_t9_out_of_the_duel_cohort(self):
+        root = "civvis-t9-20261203T214704Z"
+        child = root + "-cont1"
+        seat = {"leader": "LEADER_MATTHIAS_CORVINUS", "map": "Pangaea.lua"}
+        self.add_run(child, won=True, difficulty="DIFFICULTY_DEITY", seat={**seat, "players": 2})
+        self.assertEqual(self.publish(child), "published")
+        self.assertIsNone(self.results()[0]["players"])
+        self.add_run(root, difficulty="DIFFICULTY_DEITY", seat={**seat, "players": 3})
+        self.assertEqual(self.publish(root), "published")
+        resumed = next(row for row in self.results() if row["tag"] == child)
+        self.assertEqual((resumed["game"], resumed["players"], resumed["alive_players"]), (root, 3, 2))
+        raw = json.loads(_git(self.origin, "show", f"refs/heads/ledger:runs/{child}/summary.json"))
+        self.assertEqual(raw["seat"]["players"], 2)
+
+    def test_backfill_repairs_a_continuation_already_published_as_a_two_major_game(self):
+        root = "civvis-t9-20261203T214704Z"
+        child = root + "-cont1"
+        seat = {"leader": "LEADER_MATTHIAS_CORVINUS", "map": "Pangaea.lua"}
+        self.add_run(root, difficulty="DIFFICULTY_DEITY", seat={**seat, "players": 3})
+        self.add_run(child, won=True, difficulty="DIFFICULTY_DEITY", seat={**seat, "players": 2})
+        with patch.object(civ6_ladder, "preserve_t9_player_counts", lambda rows: None):
+            self.publish(root)
+            self.publish(child)
+        self.assertEqual(next(row for row in self.results() if row["tag"] == child)["players"], 2)
+        empty = self.runs / "empty_ledger.json"
+        empty.write_text('{"attempts": []}', encoding="utf-8")
+        self.assertEqual(civ6_ladder.publish_results(empty, repo=self.work, env=PROBE), "published")
+        resumed = next(row for row in self.results() if row["tag"] == child)
+        self.assertEqual((resumed["players"], resumed["alive_players"]), (3, 2))
+        self.assertEqual(civ6_ladder.publish_results(empty, repo=self.work, env=PROBE), "already")
+
     def test_a_run_published_without_a_line_gets_it_at_the_next_publish(self):
         # A seat on an older checkout publishes the run and writes no line.
         self.add_run("civvis-3", won=True, finished="2026-08-22T10:00:00Z",
@@ -2602,6 +2633,35 @@ class ResultRowTests(unittest.TestCase):
         named = civ6_ladder.result_row(civ6_ladder.entry_from(
             summary("civvis-9-cont-timeout1", game_id="civvis-9")))
         self.assertEqual(named["game"], "civvis-9")
+
+    def test_a_t9_continuation_uses_the_original_major_count_for_benchmarks(self):
+        root = "civvis-t9-20261203T214704Z"
+        child = root + "-cont1"
+        setup = {"leader": "LEADER_MATTHIAS_CORVINUS", "map": "Pangaea.lua", "difficulty": "DIFFICULTY_DEITY"}
+        initial = {"tag": root, "game": root, "players": 3, **setup}
+        cont = {"tag": child, "game": root, "players": 2, **setup}
+        rows = {child: cont}
+        civ6_ladder.preserve_t9_player_counts(rows)
+        self.assertIsNone(rows[child]["players"])
+        self.assertEqual(rows[child]["alive_players"], 2)
+        rows[root] = initial
+        civ6_ladder.preserve_t9_player_counts(rows)
+        self.assertEqual(rows[child]["players"], 3)
+        self.assertEqual(rows[child]["alive_players"], 2)
+        encoded = civ6_ladder.results_text(rows)
+        rows = civ6_ladder.parse_results(encoded)
+        civ6_ladder.preserve_t9_player_counts(rows)
+        self.assertEqual(civ6_ladder.results_text(rows), encoded)
+        for drift in ({"leader": "LEADER_GILGAMESH"}, {"players": "2"}, {"players": 2.0},
+                      {"game": child}, {"map": "Continents.lua"}):
+            with self.subTest(drift=drift):
+                rows = {root: {**initial, **drift}, child: cont}
+                civ6_ladder.preserve_t9_player_counts(rows)
+                self.assertIsNone(rows[child]["players"])
+        for players in (2, 4):
+            rows = {root: {**initial, "players": players}, child: cont}
+            civ6_ladder.preserve_t9_player_counts(rows)
+            self.assertEqual(rows[child]["players"], players)
 
     def test_the_short_projection_reads_a_summary_as_the_ledger_does(self):
         # `result_entry` exists so one odd measurement column cannot cost a
