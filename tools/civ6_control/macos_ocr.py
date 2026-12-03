@@ -71,6 +71,7 @@ do {
 
 _NATIVE_BINARY: Path | None = None
 _PREFER_FAST_CPU = False
+_PREFER_PORTABLE: Path | None = None
 # Healthy calls on the verification Mac normally take under two seconds.
 # Give each backend a bounded attempt so a blocked accelerator cannot consume
 # the caller's entire screen polling budget on each of two crops.
@@ -126,6 +127,10 @@ def _recognize_backend(binary: Path, path: Path, *, fast_cpu: bool) -> list[dict
     args = [str(binary), str(path)]
     if fast_cpu:
         args.append("--fast-cpu")
+    return _observations(args)
+
+
+def _observations(args: list[str]) -> list[dict]:
     try:
         result = subprocess.run(
             args,
@@ -150,19 +155,50 @@ def _recognize_backend(binary: Path, path: Path, *, fast_cpu: bool) -> list[dict
     return [item for item in observations if isinstance(item, dict)]
 
 
+def _portable_python() -> Path | None:
+    python = Path.home() / ".local/share/civvis/setup-ocr/bin/python"
+    return python if python.is_file() and os.access(python, os.X_OK) else None
+
+
+def _recognize_portable(python: Path, path: Path) -> list[dict]:
+    helper = Path(__file__).with_name("portable_ocr.py").resolve()
+    try:
+        return _observations([str(python), str(helper), str(path)])
+    except OSError as error:
+        raise OCRUnavailable(f"could not start the alternate OCR reader: {error}") from error
+
+
 def recognize(path: Path) -> list[dict]:
     """Return text observations in top-left normalized image coordinates."""
-    global _PREFER_FAST_CPU
+    global _PREFER_FAST_CPU, _PREFER_PORTABLE
+    if _PREFER_PORTABLE is not None:
+        try:
+            return _recognize_portable(_PREFER_PORTABLE, path)
+        except OCRUnavailable as error:
+            print(f"[ocr] alternate CPU reader failed; trying fast Vision: {error}",
+                  file=sys.stderr, flush=True)
+            _PREFER_PORTABLE = None
+            _PREFER_FAST_CPU = True
     binary = _native_binary()
     if _PREFER_FAST_CPU:
         return _recognize_backend(binary, path, fast_cpu=True)
     try:
         return _recognize_backend(binary, path, fast_cpu=False)
     except _RetryOnFastCPU as failed:
-        # T9 Shaka 20261203T131305Z lost over three minutes to successive
-        # accurate Vision failures. Accurate mode on CPU hit the same wall;
-        # the fast CPU mode read those saved screens. When it works, don't
-        # pay for the broken accelerator again on every crop in this process.
+        # Fast Vision could navigate the menus but kept reading Prince as
+        # Prlnce on T9 20261203T143223Z. An independent CPU reader preserves
+        # exact setup labels without guessing from fuzzy matches.
+        python = _portable_python()
+        if python is not None:
+            try:
+                observations = _recognize_portable(python, path)
+            except OCRUnavailable as error:
+                print(f"[ocr] alternate CPU reader unavailable: {error}", file=sys.stderr, flush=True)
+            else:
+                _PREFER_PORTABLE = python
+                print(f"[ocr] switched to alternate CPU OCR after accurate Vision failed: {failed}",
+                      file=sys.stderr, flush=True)
+                return observations
         observations = _recognize_backend(binary, path, fast_cpu=True)
         _PREFER_FAST_CPU = True
         print(f"[ocr] switched to fast CPU Vision after accurate Vision failed: {failed}",
