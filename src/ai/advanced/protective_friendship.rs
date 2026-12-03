@@ -112,6 +112,9 @@ pub(super) const FRIENDSHIP_PREY_RATIO: f64 = 0.5;
 // `friendship-ends-at-the-race` could not see it: the religion race reads
 // 50% only once our own majority has turned.
 
+#[path = "protective_friendship/faith_defense.rs"]
+mod faith_defense;
+
 impl AdvancedAi {
     /// `friendship-spares-the-converter`: whether befriending `rival` would
     /// shield the faith we must fight: Religious Victory is on, `rival`
@@ -324,6 +327,9 @@ impl AdvancedAi {
         // `score-seat-keeps-friends`: on a Score seat only at match point.
         if self.score_friends_spare_the_converter(g, pid, other) {
             return Some("friendship-spares-the-converter: their faith is the one we must fight");
+        }
+        if self.home_faith_defense_window(g, pid, other).is_some() {
+            return Some("their spreaders are close to taking our majority, and a home defense is available");
         }
         if g.pending_deals.iter().any(|deal| {
             ((deal.from == pid && deal.to == other) || (deal.from == other && deal.to == pid))

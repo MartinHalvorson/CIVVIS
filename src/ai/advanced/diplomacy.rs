@@ -155,6 +155,11 @@ impl AdvancedAi {
         {
             return -1_000.0;
         }
+        if (deal.friendship || deal.alliance.is_some())
+            && self.home_faith_defense_window(g, pid, partner).is_some()
+        {
+            return -1_000.0;
+        }
         if deal.friendship {
             value += if plan.strategy == GrandStrategy::Diplomacy {
                 80.0
@@ -2277,6 +2282,9 @@ impl AdvancedAi {
         // A visible spreader can supply an immediate religious counter even
         // when the founder's cities have not yet been discovered.
         if self.religious_interception_opening(g, pid) {
+            return;
+        }
+        if self.open_home_faith_defense_window(g, pid) {
             return;
         }
         // `faith-strike-wipes-the-spreaders`: the war on a rival faith on the
