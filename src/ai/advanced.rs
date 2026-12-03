@@ -19016,7 +19016,10 @@ impl AdvancedAi {
         // Use the ordinary Gold quote (native menu, refusal cooldown and
         // simulated legality) directly; no empire-wide shop is needed.
         let bank = g.players[pid].gold;
-        if bank <= BORDER_PARITY_RESERVE || !g.purchase_action_city_ids(pid).contains(&contact) {
+        // A standing capital's imminent Crossbow is a better defense than
+        // a discretionary parity Warrior bought in a different city.
+        let reserve = BORDER_PARITY_RESERVE.max(self.native_capital_crossbow_reserve(g, pid));
+        if bank <= reserve || !g.purchase_action_city_ids(pid).contains(&contact) {
             return false;
         }
         let next_income = g.players[pid].gold_per_turn.max(0.0);
@@ -19048,7 +19051,7 @@ impl AdvancedAi {
             let Some(cost) = g.unit_purchase_cost(pid, contact, &unit, "gold") else {
                 continue;
             };
-            let needed = BORDER_PARITY_RESERVE + cost;
+            let needed = reserve + cost;
             // A host quote does not bypass the placement world's own
             // can-produce check at apply. Do not let an unusable quote
             // hide a lower-ranked defender we can actually dispatch.
