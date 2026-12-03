@@ -8,7 +8,8 @@ fn iron() -> Name {
 }
 
 fn fixture() -> (Game, AdvancedAi, u32, u32, Pos) {
-    let mut g = Game::new(2, 25, 20, 220716, 250, 0);
+    // No generated camps or their armed escorts on this otherwise safe board.
+    let mut g = Game::new_full(2, 25, 20, 220716, 250, 0, false);
     for owner in [0, 1] {
         for uid in g.player_unit_ids(owner) {
             g.remove_unit(uid);
@@ -23,6 +24,8 @@ fn fixture() -> (Game, AdvancedAi, u32, u32, Pos) {
         tile.pillaged = false;
         tile.flooded = false;
         tile.submerged = false;
+        tile.river_edges = [false; 6];
+        tile.cliff_edges = [false; 6];
     }
     let home = (8, 8);
     g.found_city_for(0, home, None);
@@ -84,6 +87,14 @@ fn one_nearby_builder_repairs_the_mine_without_spending_its_last_charge() {
     assert_eq!(g.strategic_resource_rate(0, iron().as_str()), 0.0);
     assert_eq!(g.repairable_improvement_owner(mine), Some(0));
     assert!(AdvancedAi::native_war_has_low_army_supply(&g, 0, iron()));
+    assert_eq!(
+        g.units.len(),
+        3,
+        "no generated threats or civilian blockers"
+    );
+    assert!(g.host_observed.contains(&g.units[&worker].pos));
+    assert!(g.host_observed.contains(&mine));
+    assert_eq!(g.route_preview(worker, mine).unwrap().len(), 2);
     assert_eq!(
         ai.native_war_repair_delegate(&g, 0, mine)
             .map(|(_, _, id)| id),
