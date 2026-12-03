@@ -11,8 +11,8 @@ fn steps_from(world: &WorldMap, from: Pos) -> BTreeMap<Pos, i32> {
     while let Some(at) = queue.pop_front() {
         let next = steps[&at] + 1;
         for neighbor in world.neighbors(at) {
-            if !steps.contains_key(&neighbor) {
-                steps.insert(neighbor, next);
+            if let std::collections::btree_map::Entry::Vacant(unseen) = steps.entry(neighbor) {
+                unseen.insert(next);
                 queue.push_back(neighbor);
             }
         }
