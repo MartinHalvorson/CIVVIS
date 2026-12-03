@@ -14,6 +14,23 @@
 --     the player had to do by hand, row by row. A row can still be switched
 --     back to AI, or closed, before Start Game.
 --
+-- QUICK GAME (`Quick`, `civ6_hotseat.py --quick-game`): the player presses
+-- nothing in the game. The same file is then also appended to this install's
+-- HostGame.lua and StagingRoom.lua (`Role` "setup" and "room"; none: "menu"),
+-- each in its own Lua state, and they pass the game along by `LuaEvents`:
+--   menu   opens the page and says "confirm";
+--   setup  a second after its page shows, presses Confirm Settings (the
+--          shipped `OnConfirmClick`, with the game's own defaults) and says
+--          "confirmed";
+--   menu   seats the rows; if every one of `Seats` was seated, says "start";
+--   room   once Start Game is enabled, presses it (the shipped
+--          `OnReadyButton`).
+-- Each press is made only if a person could make it (the button is there and
+-- enabled), once, and only in the chain this launch began: a page the player
+-- opens by hand later is theirs. A player who presses a key or a mouse button
+-- on the screen while a press is waiting is not raced: the chain ends there.
+-- Whatever is not done is said, and the window shows that step to the player.
+--
 -- ★ IT ACTS ONLY ON A LAUNCH THAT FOLLOWS THE INSTALL. The mod is removed when
 -- CIVVIS stops, but a crash can leave it behind, and the person plays other
 -- games with this install. `ArmedAt` is the Unix second the install was
@@ -24,6 +41,9 @@
 	local cfg = {};
 	if type(CivvisFrontLobbyConfig) == "table" then cfg = CivvisFrontLobbyConfig; end
 	local armed = nil;	-- decided at the first show
+	local role = type(cfg.Role) == "string" and cfg.Role or "menu";
+	local quick = cfg.Quick == true;
+	local confirmed, asked = false, false;	-- menu: the chain so far
 	-- ★ `Automation.Log` IS THE ONLY WAY OUT. This build writes no Lua.log
 	-- (live 2026-12-02: the page opened and five rows were seated, and no line
 	-- of this reached a file), and the game holds its latest Automation record
@@ -45,8 +65,13 @@
 		local age = now - at;
 		return age >= -120 and age <= window;
 	end
+	-- One word down the chain, to the other two scripts' copies of this file.
+	local function pass(word)
+		pcall(function() LuaEvents.CivvisFrontLobby_Quick(word, cfg.ArmedAt); end);
+	end
 	local function seat()
 		if armed ~= true then return; end
+		local all = false;
 		local ok, told = pcall(function()
 			if GameConfiguration.IsHotseat() ~= true then return "not a hot seat game"; end
 			local mine, seen = {}, {};
@@ -69,11 +94,140 @@
 				config:SetHotseatName(named);
 				Network.BroadcastPlayerInfo(id);
 			end
+			all = #mine > 0 and #mine == #(cfg.Seats or {});
 			return "seated=" .. #mine .. " rows " .. table.concat(seen, ",");
 		end);
 		say("seats ok=" .. tostring(ok) .. " " .. tostring(told));
+		if not quick or asked then return; end
+		if not confirmed then return; end	-- the player confirmed: Start Game is theirs
+		asked = true;
+		if ok and all then
+			pass("start");
+		else
+			say("start declined: not every CIVVIS row could be seated");
+		end
+	end
+	-- Quick game, in the setup page's and the staging room's own scripts: press
+	-- `press` (a shipped handler) once `button` can be pressed, `after` seconds
+	-- of the screen being up at the earliest, giving up `within` seconds on.
+	local function presser(word, button, press, after, within)
+		local waiting, shown = false, 0;
+		local function stop()
+			waiting = false;
+			pcall(function() ContextPtr:ClearUpdate(); end);
+		end
+		local function tick(delta)
+			if not waiting then return; end
+			shown = shown + (type(delta) == "number" and delta > 0 and delta or 0.05);
+			if shown < after then return; end
+			local ok, can = pcall(function()
+				if GameConfiguration.IsHotseat() ~= true then return "not a hot seat game"; end
+				local control = Controls[button];
+				if control == nil or control:IsHidden() or control:IsDisabled() then return false; end
+				return true;
+			end);
+			if ok and can == false and shown < within then return; end
+			stop();
+			if not ok or can ~= true then
+				say(word .. " declined: " .. tostring(can == false and "the button is not available" or can));
+				pass("yours");
+				return;
+			end
+			if word == "confirm" then pass("confirmed"); end
+			local done, why = pcall(press);
+			say(word .. " ok=" .. tostring(done) .. " " .. tostring(why));
+			if not done then pass("yours"); end
+		end
+		return function()
+			if waiting then return; end
+			waiting, shown = true, 0;
+			local set = pcall(function() ContextPtr:SetUpdate(tick); end);
+			if not set then
+				waiting = false;
+				say(word .. " declined: no update handler");
+				pass("yours");
+			end
+		end, function()
+			-- The player is at this screen: it is theirs from here.
+			if not waiting then return; end
+			stop();
+			say(word .. " declined: the player is at the screen");
+			pass("yours");
+		end
+	end
+	-- Whether an input message is a person pressing something (not the mouse
+	-- moving over the window, which a game that has just come forward sees).
+	local function pressed(kind)
+		for _, family in ipairs({ { KeyEvents, { "KeyDown", "KeyUp" } },
+				{ MouseEvents, { "LButtonDown", "LButtonUp", "RButtonDown", "RButtonUp",
+					"MButtonDown", "MButtonUp", "LButtonDoubleClick", "PointerDown", "PointerUp" } } }) do
+			if type(family[1]) == "table" then
+				for _, name in ipairs(family[2]) do
+					if kind ~= nil and family[1][name] == kind then return true; end
+				end
+			end
+		end
+		return false;
 	end
 	local ok, problem = pcall(function()
+		if role == "setup" or role == "room" then
+			-- Nothing but the quick game lives in these two scripts.
+			if not quick then return; end
+			local stock = nil;
+			if role == "setup" and type(OnConfirmClick) == "function" then stock = OnConfirmClick; end
+			if role == "room" and type(OnReadyButton) == "function" then stock = OnReadyButton; end
+			if type(OnShow) ~= "function" or stock == nil then
+				error("this script has no OnShow or no handler to press");
+			end
+			local begin, touched;
+			if role == "setup" then
+				begin, touched = presser("confirm", "ConfirmButton", stock, 1.0, 8.0);
+			else
+				begin, touched = presser("start", "ReadyButton", stock, 1.5, 12.0);
+			end
+			-- The shipped input handler, registered as each script registers
+			-- its own (install.py holds them to these two shapes): the setup
+			-- page's takes the message, the staging room's a struct.
+			if type(OnInputHandler) == "function" then
+				local stockInput = OnInputHandler;
+				if role == "setup" then
+					ContextPtr:SetInputHandler(function(message, a, b)
+						pcall(function() if pressed(message) then touched(); end end);
+						return stockInput(message, a, b);
+					end);
+				else
+					ContextPtr:SetInputHandler(function(input)
+						pcall(function() if pressed(input:GetMessageType()) then touched(); end end);
+						return stockInput(input);
+					end, true);
+				end
+			end
+			local due, stockShow = false, OnShow;
+			-- The word comes before or after this screen is up: wait from
+			-- whichever is later. `ContextPtr:IsHidden` is asked, not remembered.
+			local function go()
+				local hidden = true;
+				pcall(function() hidden = ContextPtr:IsHidden(); end);
+				if due and not hidden and fresh() then
+					due = false;
+					begin();
+				end
+			end
+			LuaEvents.CivvisFrontLobby_Quick.Add(function(word, at)
+				if at ~= cfg.ArmedAt then return; end
+				if word == (role == "setup" and "confirm" or "start") then
+					due = true;
+					go();
+				elseif word == "yours" then
+					due = false;
+				end
+			end);
+			ContextPtr:SetShowHandler(function()
+				stockShow();
+				go();
+			end);
+			return;
+		end
 		if type(OnShow) ~= "function" or type(OnHotSeat) ~= "function" then
 			error("this MainMenu.lua has no OnShow or OnHotSeat");
 		end
@@ -86,13 +240,23 @@
 				say("first show: not a launch CIVVIS started, left alone");
 				return;
 			end
+			if quick then pass("confirm"); end
 			local done, why = pcall(stockHotSeat);
 			say("page ok=" .. tostring(done) .. " " .. tostring(why));
+			if quick and not done then pass("yours"); end
 		end);
 		LuaEvents.JoiningRoom_ShowStagingRoom.Add(seat);
+		if quick then
+			LuaEvents.CivvisFrontLobby_Quick.Add(function(word, at)
+				if at ~= cfg.ArmedAt then return; end
+				if word == "confirmed" then confirmed = true; end
+				if word == "yours" then confirmed = false; end
+			end);
+		end
 	end);
 	-- `armed=` names the install that wrote this: Automation.log can still hold
 	-- the last session's lines when the window starts reading it.
 	say("loaded ok=" .. tostring(ok) .. " fresh=" .. tostring(fresh())
-		.. " armed=" .. tostring(cfg.ArmedAt) .. " " .. tostring(problem));
+		.. " armed=" .. tostring(cfg.ArmedAt) .. " " .. tostring(problem)
+		.. (role ~= "menu" and (" role=" .. role) or "") .. (quick and " quick" or ""));
 end)();
