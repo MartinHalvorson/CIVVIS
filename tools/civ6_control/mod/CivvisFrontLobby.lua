@@ -9,7 +9,8 @@
 --     for them (the shipped `OnHotSeat`), so the game opens on the Hot Seat
 --     setup page;
 --   * when they confirm the settings, every row the game filled with its own
---     AI among `Seats` becomes a hot seat Human named CIVVIS, which is what
+--     AI among `Seats` becomes a hot seat Human named for its agent (`Names`,
+--     "CIVVIS HolyRoller"; plain CIVVIS without one), which is what
 --     the player had to do by hand, row by row. A row can still be switched
 --     back to AI, or closed, before Start Game.
 --
@@ -61,7 +62,11 @@
 				local config = PlayerConfigurations[id];
 				config:SetSlotStatus(SlotStatus.SS_TAKEN);
 				config:SetMajorCiv();
-				config:SetHotseatName(#mine == 1 and "CIVVIS" or ("CIVVIS " .. n));
+				local named = type(cfg.Names) == "table" and cfg.Names[id] or nil;
+				if type(named) ~= "string" or named == "" then
+					named = #mine == 1 and "CIVVIS" or ("CIVVIS " .. n);
+				end
+				config:SetHotseatName(named);
 				Network.BroadcastPlayerInfo(id);
 			end
 			return "seated=" .. #mine .. " rows " .. table.concat(seen, ",");

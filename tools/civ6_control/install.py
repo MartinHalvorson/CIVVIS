@@ -487,6 +487,28 @@ def stock_front_menu() -> Path:
     return env.assets_dir() / "Base" / "Assets" / "UI" / "FrontEnd" / FRONT_MENU
 
 
+def front_names(config: dict, seats: list[int]) -> dict[int, str]:
+    """Each front-lobby row's name in the staging room: its agent's
+    (`HotseatNames`, "CIVVIS HolyRoller"), numbered where two rows would share
+    one. A row with no agent named (`--agents` not given: `HotseatSeatAgents`
+    empty) keeps the hook's own ("CIVVIS n")."""
+    named = config.get("HotseatNames") or {}
+    agents = config.get("HotseatSeatAgents") or {}
+    names = {seat: named.get(str(seat)) or named.get(seat) for seat in seats
+             if agents.get(str(seat)) or agents.get(seat)}
+    names = {seat: str(name)[:32] for seat, name in names.items() if name}
+    count: dict[str, int] = {}
+    for name in names.values():
+        count[name] = count.get(name, 0) + 1
+    seen: dict[str, int] = {}
+    for seat in sorted(names):
+        name = names[seat]
+        if count[name] > 1:
+            seen[name] = seen.get(name, 0) + 1
+            names[seat] = f"{name} {seen[name]}"
+    return names
+
+
 def front_menu(config: dict, stock: bytes | None = None) -> bytes | None:
     """The main menu script a front-lobby install carries, or None for none.
 
@@ -505,6 +527,10 @@ def front_menu(config: dict, stock: bytes | None = None) -> bytes | None:
         return None
     # CIVVIS's own seats: never row 0, the player's, and never a test stub's.
     seats = sorted({int(s) for s in config.get("HotseatSeats") or [] if int(s) > 0})
+    # The rows the player gave CIVVIS (`--front-seats`); the others stay Civ VI's AI.
+    chosen = config.get("FrontLobbySeats")
+    if chosen:
+        seats = [seat for seat in seats if seat in {int(s) for s in chosen}]
     if armed <= 0 or not seats or not config.get("Hotseat"):
         return None
     if stock is None:
@@ -514,9 +540,11 @@ def front_menu(config: dict, stock: bytes | None = None) -> bytes | None:
             return None
     if not all(need.search(stock) for need in _FRONT_MENU_NEEDS):
         return None
+    names = front_names(config, seats)
     settings = ("CivvisFrontLobbyConfig = { "
                 f"ArmedAt = {armed}, WindowSeconds = {FRONT_LOBBY_WINDOW_S}, "
-                f"Seats = {{ {', '.join(str(int(seat)) for seat in seats)} }} }};\n")
+                f"Seats = {{ {', '.join(str(int(seat)) for seat in seats)} }}"
+                + (f", Names = {lua_value(names)}" if names else "") + " };\n")
     hook = (MOD_SOURCE / f"{FRONT_LOBBY}.lua").read_text(encoding="utf-8")
     return stock + b"\n\n" + (settings + hook).encode("utf-8")
 

@@ -240,6 +240,20 @@ for _, opts in ipairs({
 	check(pcall(w.staging) and w.rows[1].name == "CIVVIS", "still seats the row")
 end
 
+-- The seat picker's rows (`Seats`) named for their agents (`Names`); a row it
+-- left to Civ VI's AI stays the game's, and a row with no name gets the hook's.
+do
+	local w = world({ config = { ArmedAt = 1000, WindowSeconds = 1200, Seats = { 1, 2, 4 },
+			Names = { [1] = "CIVVIS HolyRoller 1", [4] = "CIVVIS HolyRoller 2" } },
+		now = 1000, rows = { [0] = HUMAN, [1] = AI, [2] = AI, [3] = AI, [4] = AI } })
+	w.show()
+	w.staging()
+	check(w.rows[1].name == "CIVVIS HolyRoller 1" and w.rows[4].name == "CIVVIS HolyRoller 2",
+		"each picked row is named for its agent")
+	check(w.rows[2].status ~= AI and w.rows[2].name == "CIVVIS 2", "a picked row with no name: the hook's own")
+	check(w.rows[3].status == AI and w.rows[3].name == "", "a row left to Civ VI stays its AI")
+end
+
 if failures > 0 then
 	print(failures .. " front lobby check(s) failed")
 	os.exit(1)

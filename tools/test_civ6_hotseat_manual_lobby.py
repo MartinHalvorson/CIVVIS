@@ -295,6 +295,33 @@ class PersonFacingInstallTest(unittest.TestCase):
                        {"HotseatSeats": []}):
             self.assertIsNone(install.front_menu({**config, **broken}, self.STOCK_MENU), broken)
 
+    def test_the_rows_the_player_picked_named_for_their_agents(self) -> None:
+        """The CIVVIS window's seat picker: rows 1, 2 and 4 CIVVIS's (row 2 and
+        row 4 the same agent), row 3 and 5 Civ VI's own AI."""
+        args = manual_args(front_lobby=True, agents="holy,siege,jack,holy,tourist",
+                           front_seats="4,1,2")
+        self.assertIsNone(hotseat.read_people_flags(args))
+        self.assertIsNone(hotseat.read_front_seats(args))
+        self.assertEqual(args.front_seats, [1, 2, 4])
+        config = hotseat.manual_lobby_config(args, Path("/r"), Path("/r/o"))
+        self.assertEqual(config["FrontLobbySeats"], [1, 2, 4])
+        self.assertEqual(config["HotseatSeats"], [1, 2, 3, 4, 5], "every seat keeps its context")
+        menu = install.front_menu(config, self.STOCK_MENU).decode("utf-8")
+        self.assertIn('Seats = { 1, 2, 4 }, Names = { [1] = "CIVVIS HolyRoller 1", '
+                      '[2] = "CIVVIS SiegeTheDay", [4] = "CIVVIS HolyRoller 2" } };', menu)
+
+    def test_front_seats_are_checked(self) -> None:
+        for given, front in (("0,1", True), ("6", True), ("", True), ("x", True), ("1,2", False)):
+            args = manual_args(front_lobby=front, front_seats=given or None)
+            if given:
+                self.assertIsNotNone(hotseat.read_front_seats(args), given)
+        args = manual_args(front_lobby=True)
+        self.assertIsNone(hotseat.read_front_seats(args))
+        self.assertNotIn("FrontLobbySeats", hotseat.manual_lobby_config(args, Path("/r"), Path("/o")))
+        menu = install.front_menu(hotseat.manual_lobby_config(args, Path("/r"), Path("/o")),
+                                  self.STOCK_MENU).decode("utf-8")
+        self.assertIn("Seats = { 1, 2, 3, 4, 5 } };", menu, "no agents named: the hook's own names")
+
     def test_the_operator_install_never_carries_the_front_lobby(self) -> None:
         from test_civ6_hotseat import game_args
         config = hotseat.hotseat_config(game_args(), Path("/r"), Path("/r/o"))

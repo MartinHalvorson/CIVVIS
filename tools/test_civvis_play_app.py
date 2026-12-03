@@ -223,7 +223,7 @@ class HarnessWordsTest(unittest.TestCase):
                             self.assertNotIn("--cover-sound", flags)
             if agents:
                 listed = agents.split(",")
-                self.assertLessEqual(set(listed), set(hotseat.AGENT_LANES))
+                self.assertLessEqual(set(listed), set(hotseat.AGENT_LANES) | {hotseat.STRONGEST})
                 self.assertEqual(len(listed), len(hotseat.MANUAL_SEATS),
                                  "one agent for each seat the install can play")
         self.assertEqual(tuple(key for key, _ in window.SOUNDS), hotseat.COVER_SOUNDS)
@@ -308,6 +308,69 @@ class StopOtherTest(unittest.TestCase):
         self.assertIn('print("no hotseat harness is running")', HARNESS_SOURCE)
         view = window.derive(window.Snapshot(install="x", other_harness="hotseat-9"), window.Want())
         self.assertEqual(view.secondary, ("Stop that CIVVIS", "stop_other"))
+
+
+class SeatPickerTest(unittest.TestCase):
+    """Each of the five rows after the player's: an agent, or Civ VI's own AI."""
+
+    def test_the_window_knows_the_harness_roster(self):
+        self.assertEqual({k: handle for k, (handle, _) in window.AGENTS.items()},
+                         hotseat.AGENT_HANDLES)
+        self.assertEqual({k: lane for k, (_, lane) in window.AGENTS.items()}, hotseat.AGENT_LANES)
+        self.assertEqual(window.SEATS, len(hotseat.MANUAL_SEATS))
+        self.assertEqual(window.PUBLISHED_ELO, hotseat.PUBLISHED_ELO)
+        self.assertLessEqual(set(hotseat.AGENT_LANES.values()), set(window.LANE_WORDS))
+        self.assertIn((window.EACH, "Choose each seat", None), window.OPPONENTS)
+
+    def test_a_click_steps_by_rating_and_ends_on_civ_vi(self):
+        lanes = {k: lane for k, (_, lane) in window.AGENTS.items()}
+        handles = {k: handle for k, (handle, _) in window.AGENTS.items()}
+        choices = window.seat_choices(lanes, handles, {"holy": 1559.4, "jack": 1153.3})
+        self.assertEqual([key for key, _ in choices][:2], ["holy", "jack"])
+        self.assertEqual(choices[0][1], "HolyRoller · religion · Elo 1559")
+        self.assertEqual(choices[-1], (window.FIRAXIS, "Civ VI's own AI"))
+        self.assertEqual(len(choices), len(window.AGENTS) + 1)
+        unrated = window.seat_choices(lanes, handles, {})
+        self.assertEqual(unrated[0][1], "HolyRoller · religion", "no rating, no number")
+        published = window.published_ratings(window.PUBLISHED_ELO)
+        self.assertLessEqual(set(window.AGENTS), set(published), "the roster is rated")
+
+    def test_a_table_with_civ_vi_rows_is_flags_the_harness_takes(self):
+        options = window.Options(window.EACH, seats=["holy", "siege", window.FIRAXIS, "jack",
+                                                     "tourist"])
+        flags = options.flags()
+        self.assertEqual(flags[flags.index("--agents") + 1], "holy,siege,jack,jack,tourist")
+        self.assertEqual(flags[flags.index("--front-seats") + 1], "1,2,4,5")
+        argv = [hotseat.SCREEN_FREE_FLAG, "--tag", "t", *flags]
+        with mock.patch.object(hotseat, "run_manual", side_effect=lambda a: a), \
+                mock.patch.object(hotseat.screen_free, "engaged", return_value=True), \
+                mock.patch.object(hotseat, "read_current", return_value=None):
+            args = hotseat.main(argv)
+        self.assertNotIsInstance(args, int, "the harness accepted it")
+        self.assertEqual(args.front_seats, [1, 2, 4, 5])
+        self.assertEqual(hotseat.manual_seat_agents(args, [1, 2, 4, 5]),
+                         {1: "holy", 2: "siege", 4: "jack", 5: "tourist"})
+
+    def test_every_seat_civvis_needs_no_front_seats(self):
+        for opponents in (window.OPPONENTS[0][0], "mix", "strongest", window.EACH):
+            flags = window.Options(opponents).flags()
+            self.assertNotIn("--front-seats", flags, opponents)
+        self.assertNotIn("--agents", window.Options(window.EACH).flags(), "jack everywhere")
+        self.assertEqual(window.Options("mix", seats=["siege"] * 5).seat_plan(),
+                         ["jack", "holy", "tourist", "moonshot", "siege"],
+                         "a preset, not the picker, while a preset is chosen")
+
+    def test_the_picked_seats_are_kept(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "player-app.json"
+            chosen = window.Options(window.EACH, seats=["moonshot", window.FIRAXIS, "swing",
+                                                        "jack", "holy"])
+            chosen.save(path)
+            self.assertEqual(window.Options.load(path), chosen)
+            for bad in ([window.FIRAXIS] * 5, ["holy"] * 4, ["holy", "nobody", "jack", "jack",
+                                                             "jack"], "holy"):
+                path.write_text(json.dumps({"opponents": window.EACH, "seats": bad}))
+                self.assertEqual(window.Options.load(path).seats, ["jack"] * 5, bad)
 
 
 class OptionsFileTest(unittest.TestCase):

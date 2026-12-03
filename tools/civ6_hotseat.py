@@ -383,6 +383,24 @@ def read_people_flags(args: argparse.Namespace) -> str | None:
     return None
 
 
+def read_front_seats(args: argparse.Namespace) -> str | None:
+    """`--front-seats` checked and read into seat numbers; what is wrong, if anything."""
+    given = getattr(args, "front_seats", None)
+    if given is None or isinstance(given, list):
+        return None
+    if not getattr(args, "front_lobby", False):
+        return "--front-seats chooses the rows --front-lobby seats: give --front-lobby too"
+    try:
+        seats = sorted({int(seat) for seat in str(given).replace(" ", "").split(",") if seat})
+    except ValueError:
+        seats = []
+    if not seats or any(seat not in MANUAL_SEATS for seat in seats):
+        return (f"--front-seats: seat numbers from {MANUAL_SEATS[0]} to {MANUAL_SEATS[-1]}, "
+                "comma separated, at least one")
+    args.front_seats = seats
+    return None
+
+
 def person_name(args: argparse.Namespace) -> str | None:
     """The person at seat 0, when the table has one and `--name` named them."""
     if getattr(args, "civvis_seats", None) or getattr(args, "auto_human", None):
@@ -3530,7 +3548,23 @@ def manual_lobby_config(args: argparse.Namespace, run_dir: Path, orders_db: Path
         # (`modinstall.front_menu`); the stamp is what makes a later launch of
         # a mod left behind the shipped menu again (CivvisFrontLobby.lua).
         config.update({"FrontLobby": True, "FrontLobbyAt": int(time.time())})
+        seats = front_seats(args)
+        if seats is not None:
+            config["FrontLobbySeats"] = seats
     return config
+
+
+def front_seats(args: argparse.Namespace) -> list[int] | None:
+    """`--front-seats`: the rows the front lobby makes CIVVIS's, None for every
+    row the game filled with its AI (`MANUAL_SEATS`). The CIVVIS window's
+    seat picker passes it when the player gave some rows to Civ VI's own AI."""
+    given = getattr(args, "front_seats", None)
+    if not given:
+        return None
+    if isinstance(given, list):
+        return given
+    seats = sorted({int(seat) for seat in str(given).replace(" ", "").split(",") if seat})
+    return seats
 
 
 class HarnessBeat:
@@ -4135,6 +4169,12 @@ def main(argv: list[str] | None = None) -> int:
                          "on a copy of this install's own main menu script and acts only on a "
                          f"launch within {modinstall.FRONT_LOBBY_WINDOW_S // 60} minutes of the "
                          "install")
+    ap.add_argument("--front-seats", default=None, metavar="ROWS",
+                    help="with --front-lobby: the rows CIVVIS takes, as seat numbers 1-5 "
+                         "(the second row is 1), comma separated; the rows left out stay Civ "
+                         "VI's own AI. `--front-seats 1,2,4 --agents holy,siege,jack,tourist` "
+                         "seats HolyRoller, SiegeTheDay and TouristTrap and leaves row 4 to "
+                         "Civ VI (--agents names all five rows in order)")
     ap.add_argument("--see-through", action="store_true",
                     help="off by default: instead of the cover's dark screen you keep looking "
                          "at your own map, with your own fog, while the CIVVIS seats play; "
@@ -4274,7 +4314,7 @@ def main(argv: list[str] | None = None) -> int:
                   "nothing to do: load a save or switch victories off in Civ VI's own setup",
                   file=sys.stderr)
             return 2
-        wrong = read_people_flags(args)
+        wrong = read_people_flags(args) or read_front_seats(args)
         if wrong:
             print(wrong, file=sys.stderr)
             return 2
