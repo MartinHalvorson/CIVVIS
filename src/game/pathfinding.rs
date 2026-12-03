@@ -1247,11 +1247,57 @@ impl Game {
         let Some(start) = self.units.get(&uid).map(|u| u.pos) else {
             return vec![];
         };
+        {
+            let mut kept = self.query_memo.threat_reaches.borrow_mut();
+            if kept
+                .stamp
+                .as_ref()
+                .is_some_and(|stamp| stamp.holds_for(self))
+            {
+                if let Some(reach) = kept.reaches.get(&uid) {
+                    let reach = reach.to_vec();
+                    drop(kept);
+                    if Self::threat_reach_audit_enabled() {
+                        let fresh = self.threat_reach_flood(uid, start);
+                        assert_eq!(
+                            reach, fresh,
+                            "CIVVIS_THREAT_REACH_AUDIT: unit {uid}'s kept threat reach \
+                             differs from a fresh flood on turn {}",
+                            self.turn
+                        );
+                    }
+                    return reach;
+                }
+            } else {
+                kept.stamp = None;
+                kept.reaches.clear();
+            }
+        }
+        let reach = self.threat_reach_flood(uid, start);
+        let mut kept = self.query_memo.threat_reaches.borrow_mut();
+        if kept.stamp.is_none() {
+            kept.stamp = Some(ThreatReachStamp::of(self));
+        }
+        kept.reaches.insert(uid, Arc::from(reach.as_slice()));
+        reach
+    }
+
+    /// [`Self::threat_reach`] without what was kept: the flood itself.
+    fn threat_reach_flood(&self, uid: u32, start: Pos) -> Vec<Pos> {
         let best = self.flow_past(uid, start, self.unit_max_moves(uid), true);
         best.into_iter()
             .map(|(pos, _)| pos)
             .filter(|p| *p != start)
             .collect()
+    }
+
+    /// ⚠ DIAGNOSTIC ONLY. With `CIVVIS_THREAT_REACH_AUDIT` set, every kept
+    /// threat reach is flooded again and compared, and a difference panics
+    /// naming the unit: the way to find an input [`ThreatReachStamp`] does
+    /// not hold.
+    fn threat_reach_audit_enabled() -> bool {
+        static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ENABLED.get_or_init(|| std::env::var_os("CIVVIS_THREAT_REACH_AUDIT").is_some())
     }
 
     /// Every legal single step inside this turn's remaining movement, as
