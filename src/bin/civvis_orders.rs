@@ -107,6 +107,8 @@ mod host_refusals;
 mod hotseat_deals;
 #[path = "civvis_orders/kristina_fills_to_theme.rs"]
 mod kristina_fills_to_theme;
+#[path = "civvis_orders/native_industrial_repair.rs"]
+mod native_industrial_repair;
 #[path = "civvis_orders/palace_makes_room_for_the_music.rs"]
 mod palace_makes_room_for_the_music;
 /// `purchases-and-founds-go-once-a-turn`: Gold purchases wait for a board that
@@ -5614,6 +5616,14 @@ fn decide(
         ));
     }
 
+    let industrial_repairs =
+        native_industrial_repair::prioritize(mirror_state, state, &mut orders, ours);
+    if industrial_repairs > 0 {
+        note_bits.push(format!(
+            "short_native_industrial_repairs={industrial_repairs}"
+        ));
+    }
+
     let plan = ai.plan_report();
     let plan_facts = plan
         .as_ref()
@@ -10412,6 +10422,7 @@ fn main() {
                         Some(old) => {
                             let carried =
                                 unit_identity::carried_units(&old, &board.uid_of, &upgraded_units);
+                            ai.reconcile_native_last_orders(&old, &carried, &state);
                             if let Some(previous_board) = live.as_ref() {
                                 ai.remap_campaign_city_memory(&previous_board.game, &board.game);
                                 ai.remap_siege_memory(&previous_board.game, &board.game, &carried);
@@ -10429,7 +10440,14 @@ fn main() {
                             }
                             ai.remap_unit_memory(&carried);
                         }
-                        None => ai.forget_unit_memory(),
+                        None => {
+                            ai.forget_unit_memory();
+                            ai.reconcile_native_last_orders(
+                                &Default::default(),
+                                &Default::default(),
+                                &state,
+                            );
+                        }
                     }
                     board.carry_treasury_baseline(carried_treasury);
                     host_ranged_history.observe_and_apply(&mut board, &state);

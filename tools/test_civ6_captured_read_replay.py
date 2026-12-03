@@ -2,6 +2,8 @@
 import json
 import os
 from pathlib import Path
+import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -9,6 +11,87 @@ import unittest
 from unittest import mock
 
 import civ6_captured_read_replay as replay
+
+
+class ReplayStorageTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        self.sealed = root / "source-capture-0"
+        self.sealed.mkdir()
+        self.directory = root / "control-0"
+        (self.directory / "recaptured").mkdir(parents=True)
+        self.source = self.sealed / "bytes.bin"
+        self.events = self.directory / "events.jsonl"
+        self.reads = self.directory / "recaptured" / "bytes.bin"
+        self.payload = b"native\n" * (160 * 1024)
+        self.source.write_bytes(self.payload)
+
+    def share(self):
+        return replay.share_verified_capture_extents(self.directory, [self.sealed])
+
+    def test_only_exact_matches_are_replaced_and_remain_separate_files(self):
+        self.events.write_bytes(self.payload)
+        self.events.chmod(0o600)
+        self.reads.write_bytes(b"different\n"[:7] * (160 * 1024))
+        before = self.events.stat()
+        other = self.reads.read_bytes()
+        self.assertEqual(len(other), len(self.payload))
+
+        def clone(source, destination):
+            shutil.copyfile(source, destination)
+            return True
+
+        with mock.patch.object(replay.sys, "platform", "darwin"), mock.patch.object(
+                replay, "_clonefile", side_effect=clone) as calls:
+            self.assertEqual(self.share(), len(self.payload))
+        self.assertEqual(calls.call_count, 1)
+        self.assertEqual(self.events.read_bytes(), self.payload)
+        self.assertEqual(self.reads.read_bytes(), other)
+        self.assertEqual(stat.S_IMODE(self.events.stat().st_mode), stat.S_IMODE(before.st_mode))
+        self.assertEqual(self.events.stat().st_mtime_ns, before.st_mtime_ns)
+        self.assertFalse(self.events.samefile(self.source))
+
+    def test_unsupported_or_bad_clone_does_not_replace_the_verified_archive(self):
+        self.reads.write_bytes(self.payload)
+        inode = self.reads.stat().st_ino
+
+        def corrupt_clone(source, destination):
+            destination.write_bytes(b"wrong bytes")
+            return True
+
+        with mock.patch.object(replay.sys, "platform", "darwin"):
+            for outcome in (lambda *_: False, corrupt_clone):
+                with self.subTest(outcome=outcome), mock.patch.object(
+                        replay, "_clonefile", side_effect=outcome):
+                    self.assertEqual(self.share(), 0)
+                    self.assertEqual(self.reads.stat().st_ino, inode)
+                    self.assertEqual(self.reads.read_bytes(), self.payload)
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "FIFO test needs POSIX")
+    def test_a_fifo_is_never_opened_for_compaction(self):
+        os.mkfifo(self.events)
+        self.reads.write_bytes(self.payload)
+        with mock.patch.object(replay.sys, "platform", "darwin"), mock.patch.object(
+                replay, "_file_sha", wraps=replay._file_sha) as hashed:
+            self.share()
+        self.assertNotIn(mock.call(self.events), hashed.call_args_list)
+        self.assertTrue(stat.S_ISFIFO(self.events.stat().st_mode))
+
+    @unittest.skipUnless(sys.platform == "darwin", "copy-on-write is macOS-only")
+    def test_real_copy_on_write_replacements_preserve_independent_writes(self):
+        self.events.write_bytes(self.payload)
+        self.reads.write_bytes(self.payload)
+        saved = self.share()
+        if not saved:
+            self.skipTest("this temporary filesystem does not support clonefile")
+        self.assertEqual(saved, 2 * len(self.payload))
+        self.assertFalse(self.events.samefile(self.source))
+        self.assertFalse(self.reads.samefile(self.source))
+        self.events.write_bytes(b"changed in one name only")
+        self.assertEqual(self.source.read_bytes(), self.payload)
+        self.assertEqual(self.reads.read_bytes(), self.payload)
 
 
 class ReadHashTests(unittest.TestCase):

@@ -339,6 +339,9 @@ pub enum ObjectiveKey {
     /// `find-the-capital`: the hunt for a rival's unseen original capital,
     /// by the rival's seat.
     FindCapital(usize),
+    /// A known fogged native capital, by rival seat and the exact land
+    /// spotter chosen for the reachable lookout.
+    SpotCapital(usize, u32),
     /// The leftovers.
     Reserve,
 }
@@ -753,6 +756,10 @@ impl AdvancedAi {
             ObjectiveKey::Deter(id) => cities.get(&id).copied().map(ObjectiveKey::Deter),
             ObjectiveKey::Destroy(id) => hostile(id).map(ObjectiveKey::Destroy),
             ObjectiveKey::Escort(id) => units.get(&id).copied().map(ObjectiveKey::Escort),
+            ObjectiveKey::SpotCapital(seat, id) => units
+                .get(&id)
+                .copied()
+                .map(|id| ObjectiveKey::SpotCapital(seat, id)),
             other => Some(other),
         };
         let board = &mut self.objective_board_state;
@@ -845,13 +852,15 @@ impl AdvancedAi {
         // Recon with fog to explore left this row to combat units while the
         // scouts kept unrelated frontier commitments. Admit one healthy eye;
         // ordinary exploration and civilian protection keep every other eye.
-        let capital_scout = self.find_capital_row(g, pid).and_then(|row| {
-            g.player_unit_ids(pid)
+        let capital_scout = self.find_capital_row(g, pid).and_then(|row| match row.key {
+            ObjectiveKey::SpotCapital(_, spotter) => Some(spotter),
+            _ => g
+                .player_unit_ids(pid)
                 .into_iter()
                 .filter(|uid| self.distance_scout_available(g, pid, *uid))
                 .filter(|uid| !self.amphibious_locked(*uid))
                 .filter(|uid| f64::from(g.units[uid].hp) > self.base.w.withdraw_hp + 10.0)
-                .min_by_key(|uid| (g.wdist(g.units[uid].pos, row.at), *uid))
+                .min_by_key(|uid| (g.wdist(g.units[uid].pos, row.at), *uid)),
         });
         // `religion-seat-charts-the-rivals`: the founder's one charting ship
         // is an eye, not a soldier. `None` with the gene off.
@@ -1899,9 +1908,15 @@ impl AdvancedAi {
         // rival's ground for its unseen cities.
         if (self.find_the_capital || self.denial_charts_the_racer) && !arena {
             if let Some(row) = self.find_capital_row(g, pid) {
-                think!(self.journal(), Military, Detail,
-                    "Hunting {}", row.label;
-                    "Domination needs that original capital, or the Science racer's cities, and they have never been seen; the nearest fog in the middle of their known ground is at {:?}", row.at; row.at);
+                if let ObjectiveKey::SpotCapital(_, spotter) = row.key {
+                    think!(self.journal(), Military, Detail,
+                        "Regaining {}", row.label;
+                        "the last known capital is in fog; unit #{spotter} can reach a lookout at {:?}", row.at; row.at);
+                } else {
+                    think!(self.journal(), Military, Detail,
+                        "Hunting {}", row.label;
+                        "Domination needs that original capital, or the Science racer's cities, and they have never been seen; the nearest fog in the middle of their known ground is at {:?}", row.at; row.at);
+                }
                 rows.push(row);
             }
         }
@@ -2367,8 +2382,14 @@ impl AdvancedAi {
                         if unit.domain != domain {
                             continue;
                         }
+                        let named_spotter = match row.key {
+                            ObjectiveKey::SpotCapital(_, spotter) if spotter != *uid => continue,
+                            ObjectiveKey::SpotCapital(_, _) => true,
+                            _ => false,
+                        };
                         if row.kind == ObjectiveKind::Recon
                             && !unit.recon
+                            && !named_spotter
                             // `find-the-capital`: a fast body may hunt it too.
                             && !(unit.mobile && matches!(row.key, ObjectiveKey::FindCapital(_)))
                             // `unseen-capital-is-unseen`: so may any land body
