@@ -40,6 +40,8 @@ class CaptureHeadroomTest(unittest.TestCase):
         self.clips.mkdir()
         self.video = self.clips / "keeper-owned.mp4"
         self.video.write_bytes(b"saved clip")
+        self.keeper = self.root / "keeper.py"
+        self.keeper.write_text("MIN_FREE_GB = 20.0\n", encoding="utf-8")
         self.repo.mkdir()
         self.git(self.repo, "init", "-q")
         self.git(self.repo, "config", "user.name", "Fixture")
@@ -119,7 +121,7 @@ class CaptureHeadroomTest(unittest.TestCase):
         with patch.object(self.helper.shutil, "disk_usage", side_effect=[
                 SimpleNamespace(free=n * 10**9) for n in (19, 19, 19, 21)]):
             result = self.helper.reclaim_candidates(
-                self.tree, empty, self.clips, runtime_fallback=True)
+                self.tree, empty, self.clips, runtime_keeper=self.keeper)
         self.assertIn("no eligible prebuild incremental cache", result)
         self.assertIn("released 2.0 GB of runtime incremental cache", result)
         self.assertFalse(self.cache.exists())
@@ -134,10 +136,34 @@ class CaptureHeadroomTest(unittest.TestCase):
         with patch.object(self.helper.shutil, "disk_usage", side_effect=[
                 SimpleNamespace(free=n * 10**9) for n in (19, 19, 41, 41)]):
             result = self.helper.reclaim_candidates(runtime, self.tree, self.clips,
-                                                    runtime_fallback=True)
+                                                    runtime_keeper=self.keeper)
         self.assertIn("released 22.0 GB of prebuild incremental cache", result)
         self.assertNotIn("runtime", result)
         self.assertFalse(self.cache.exists())
+
+    def test_runtime_respects_the_installed_floors_without_executing_the_keeper(self):
+        empty = self.root / "missing prebuild"
+        self.keeper.write_text("MIN_FREE_GB = 14.0\nraise RuntimeError('not a module import')\n",
+                               encoding="utf-8")
+        with patch.object(self.helper.shutil, "disk_usage",
+                          return_value=SimpleNamespace(free=19 * 10**9)):
+            result = self.helper.reclaim_candidates(self.tree, empty, self.clips,
+                                                    runtime_keeper=self.keeper)
+        self.assertIn("no eligible prebuild incremental cache", result)
+        self.assertNotIn("runtime", result)
+        self.assertTrue(self.cache.exists())
+        self.assertEqual(self.helper.recorder_start_bytes(self.keeper), 14_000_000_000)
+
+    def test_unknown_keeper_floor_does_not_guess_or_reclaim_runtime(self):
+        empty = self.root / "missing prebuild"
+        for source in ("MIN_FREE_GB = settings()\n", "MIN_FREE_GB = 14\nMIN_FREE_GB = 20\n"):
+            self.keeper.write_text(source, encoding="utf-8")
+            with patch.object(self.helper.shutil, "disk_usage",
+                              return_value=SimpleNamespace(free=19 * 10**9)):
+                result = self.helper.reclaim_candidates(self.tree, empty, self.clips,
+                                                        runtime_keeper=self.keeper)
+            self.assertNotIn("runtime", result)
+            self.assertTrue(self.cache.exists())
 
     def test_primary_checkout_is_not_an_eligible_runtime_even_when_explicit(self):
         release = self.repo / "target/release"
@@ -232,9 +258,9 @@ class HeadroomSupervisorTest(unittest.TestCase):
                     text=True, env=env,
                 ).strip()
 
-            self.assertEqual(run(), f"clip directory is {configured}, option is --runtime-fallback")
+            self.assertEqual(run(), f"clip directory is {configured}, option is --runtime-keeper")
             env.pop("CIVVIS_CLIPS_DIR")
-            self.assertEqual(run(), f"clip directory is {repo / 'clips'}, option is --runtime-fallback")
+            self.assertEqual(run(), f"clip directory is {repo / 'clips'}, option is --runtime-keeper")
             self.assertEqual(run(capture_free="1"), "")
             self.assertEqual(run(pin="/operator/pinned"), "")
             off.touch()

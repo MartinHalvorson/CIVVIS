@@ -946,7 +946,8 @@ finish_interrupted_prebuild() {
 # next seat, never by lowering the recorder's threshold or deleting media.
 # If the prebuild is already empty, the installed detached runtime may still
 # have compiler intermediates. The helper checks the live volume and locks
-# both caches independently, and does not remove either verified executable.
+# both caches independently, and checks the installed keeper's own threshold
+# before reclaiming runtime intermediates. Neither executable is removed.
 reserve_native_capture_headroom() {
   local report=""
   if (( ! CAPTURE_FREE )) && [[ "$PIN" == "head" &&
@@ -954,7 +955,7 @@ reserve_native_capture_headroom() {
         -f "$REPO/tools/ops/civvis-prebuild-capture-headroom.py" ]]; then
     report=$(python3 "$REPO/tools/ops/civvis-prebuild-capture-headroom.py" \
       "$REPO" "$PREBUILD_TREE" "${CIVVIS_CLIPS_DIR:-${RUNS_DIR:h}/clips}" \
-      --runtime-fallback 2>&1) || true
+      --runtime-keeper "$HOME/.local/share/civvis-clip-recorder/civvis_clip_keeper.py" 2>&1) || true
     [[ -z "$report" ]] || say "$report"
   fi
 }
