@@ -105,6 +105,12 @@
 //! class more than half short cost 1,820-7,790 Faith or 2,705-11,660 Gold
 //! there (230-970 Faith a point with the moment), and neither arm ever chose
 //! one.
+//!
+//! A close mirrored Conquest/Score duel also gets the ordinary closing
+//! window without changing its assigned Domination plan. The fallback trusts
+//! public scores and native production quotes. In `civvis-t9-20261203T104925Z`,
+//! the Aztec seat lost the tally by 27 while its distant assault still lacked
+//! a working breach and several safe city menus had finishable alternatives.
 
 use super::*;
 use crate::shared_sort::SharedSort;
@@ -154,6 +160,9 @@ pub(crate) const TALLY_SPRINT_GREAT_PERSON_POINTS: f64 = 5.0;
 
 /// A city attacked this many turns ago or fewer belongs to the defence.
 pub(crate) const TALLY_SPRINT_ATTACK_MEMORY: u32 = 3;
+
+/// Outside a competitive margin, a short sprint is not a credible second route.
+const CLOSE_NATIVE_SCORE_GAP: u64 = 60;
 
 /// At most this many purchases per currency a turn.
 const TALLY_SPRINT_MAX_BUYS: usize = 16;
@@ -235,6 +244,25 @@ impl AdvancedAi {
     /// window.
     pub(super) fn score_sprint_left(&self, g: &Game) -> Option<u32> {
         self.score_sprint_window(g, TALLY_SPRINT_STANDARD_TURNS)
+    }
+
+    fn native_close_score_left(&self, g: &Game, pid: usize) -> Option<u32> {
+        if self.victory_target != Some(VictoryTarget::Domination)
+            || !super::battle_planner::DangerField::native_duel_city_trade(g, pid)
+            || g.max_turns == 0
+        {
+            return None;
+        }
+        let left = g.max_turns.checked_sub(g.turn)?.saturating_add(1);
+        if left > g.standard_duration(TALLY_SPRINT_STANDARD_TURNS) + 1 {
+            return None;
+        }
+        let rival = g.players.iter().find(|other| {
+            other.id != pid && other.alive && !other.is_minor && !other.is_barbarian
+        })?;
+        let own = *g.observed_score.get(&pid)?;
+        let other = *g.observed_score.get(&rival.id)?;
+        (own > 0 && other > 0 && own.abs_diff(other) <= CLOSE_NATIVE_SCORE_GAP).then_some(left)
     }
 
     /// Turns left before the tally while the bank may patronize Great People:
@@ -441,9 +469,21 @@ impl AdvancedAi {
         pid: usize,
         cid: u32,
         left: u32,
+        native: bool,
     ) -> Option<SprintOffer> {
         g.producible_items(pid, cid)
             .iter()
+            // A Settler cannot prove arrival and founding by the host tally.
+            // Nor can a missing native quote prove construction will finish.
+            .filter(|item| {
+                !native
+                    || (matches!(
+                        item,
+                        Item::Building { .. } | Item::District { .. } | Item::Wonder { .. }
+                    ) && g.host_production_turns(cid, item).is_some_and(|turns| {
+                        turns.is_finite() && turns > 0.0 && turns.ceil() <= f64::from(left)
+                    }))
+            })
             .filter_map(|item| self.score_sprint_offer(g, pid, cid, item, left))
             .fold(None, |best: Option<SprintOffer>, offer| match best {
                 Some(best)
@@ -477,7 +517,8 @@ impl AdvancedAi {
     /// offer unless the head scores nearly as well. Exact no-op off and
     /// outside the window.
     pub(super) fn claim_score_sprint_queues(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        let Some(left) = self.score_sprint_left(g) else {
+        let native = self.native_close_score_left(g, pid);
+        let Some(left) = self.score_sprint_left(g).or(native) else {
             return;
         };
         let at_war = Self::score_sprint_at_war(g, pid);
@@ -486,10 +527,17 @@ impl AdvancedAi {
                 continue;
             }
             let head = g.cities[&cid].queue.first().cloned();
+            if native.is_some() && head.as_ref().is_some_and(|item| {
+                matches!(item, Item::Building { building } if building.as_str() == "flood_barrier")
+                    || g.host_production_turns(cid, item)
+                        .is_none_or(|turns| !turns.is_finite() || turns <= 1.0)
+            }) {
+                continue;
+            }
             let held = head
                 .as_ref()
                 .and_then(|item| self.score_sprint_offer(g, pid, cid, item, left));
-            let Some(best) = self.score_sprint_best(g, pid, cid, left) else {
+            let Some(best) = self.score_sprint_best(g, pid, cid, left, native.is_some()) else {
                 continue;
             };
             if held
@@ -520,7 +568,11 @@ impl AdvancedAi {
                         100.0 * held.rate()
                     ),
                 };
-                let tag = self.score_sprint_tag();
+                let tag = if native.is_some() {
+                    "native-close-score-tally"
+                } else {
+                    self.score_sprint_tag()
+                };
                 let era = self.score_sprint_era_note(best.era);
                 think!(self.journal(), Economy, Decision,
                     "{name} sprints to the tally with {label}";
@@ -769,13 +821,18 @@ impl AdvancedAi {
     /// See the module, point 2: Gold and Faith above their reserves buy the
     /// fewest coins a point. Exact no-op off and outside the window.
     pub(super) fn score_sprint_purchases(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        let Some(left) = self.score_sprint_great_person_left(g) else {
+        let native = self.native_close_score_left(g, pid);
+        let Some(left) = self.score_sprint_great_person_left(g).or(native) else {
             return;
         };
         // Version 2 opens for Great People only before version 1's window.
-        let full = self.score_sprint_left(g).is_some();
+        let full = native.is_some() || self.score_sprint_left(g).is_some();
         let patrons = self.score_sprint_patrons(g, pid, plan, left, full);
-        let tag = self.score_sprint_tag();
+        let tag = if native.is_some() {
+            "native-close-score-tally"
+        } else {
+            self.score_sprint_tag()
+        };
         // Faith first: it buys only Great People and a few buildings, while
         // Gold also buys every building. At turn 180 of the 2026-11-16 game
         // an Admiral cost 630 Faith or 1,025 Gold, and Gold's next best was

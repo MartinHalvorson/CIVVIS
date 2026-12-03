@@ -135,7 +135,7 @@ fn a_project_head_gives_way_to_the_best_offer() {
     let plan = ai.assess(&game, 0);
     let rest = left(&game);
     let best = ai
-        .score_sprint_best(&game, 0, city, rest)
+        .score_sprint_best(&game, 0, city, rest, false)
         .expect("fixture: something on the menu finishes in twenty turns");
     for item in game.producible_items(0, city) {
         if let Item::Building { building } = &item {
@@ -164,7 +164,7 @@ fn a_scoring_head_keeps_its_place() {
     let ai = seat(true);
     let rest = left(&game);
     let best = ai
-        .score_sprint_best(&game, 0, city, rest)
+        .score_sprint_best(&game, 0, city, rest, false)
         .expect("fixture: something on the menu finishes in twenty turns");
     head(&mut game, city, best.item.clone());
     let plan = ai.assess(&game, 0);
@@ -204,6 +204,109 @@ fn nothing_starts_that_cannot_finish() {
             "{started:?} cannot finish on the last turn"
         );
     }
+}
+
+fn close_host_duel() -> (Game, u32, Item, StrategicPlan) {
+    let mut g = Game::new_full(2, 32, 20, 936_221, 250, 0, false);
+    g.units.clear();
+    let capital = g.found_city_for(0, (5, 5), None);
+    g.found_city_for(1, (17, 8), None);
+    g.players[0].met.insert(1);
+    g.players[1].met.insert(0);
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.turn = 250;
+    g.victory_conditions = crate::game::VictoryConditions {
+        score: true,
+        domination: true,
+        science: false,
+        culture: false,
+        religious: false,
+        diplomatic: false,
+    };
+    g.host_observed = std::sync::Arc::new(g.map.tiles.keys().copied().collect());
+    g.observed_score =
+        std::sync::Arc::new(std::collections::BTreeMap::from([(0, 1_025), (1, 1_053)]));
+    let monument = Item::Building {
+        building: crate::name!("monument"),
+    };
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Conquest,
+        target_player: Some(1),
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: g.turn,
+        rush: false,
+    };
+    (g, capital, monument, plan)
+}
+
+fn native_quote(g: &mut Game, city: u32, item: &Item, turns: f64) {
+    std::sync::Arc::make_mut(&mut g.host_buildable)
+        .entry(city)
+        .or_default()
+        .insert(
+            Game::production_block_key(item),
+            crate::game::HostMenuEntry {
+                cost: Some(56.0),
+                turns: Some(turns),
+            },
+        );
+}
+
+#[test]
+fn close_native_domination_seat_uses_an_actual_one_turn_score_quote() {
+    let (mut g, city, monument, plan) = close_host_duel();
+    let ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    assert!(!ai.score_sprint_on(), "no opt-in or retarget");
+    assert_eq!(ai.native_close_score_left(&g, 0), Some(1));
+    // The mirror's own cost estimate cannot replace an absent host quote.
+    ai.claim_score_sprint_queues(&mut g, 0, &plan);
+    assert!(g.cities[&city].queue.is_empty());
+    native_quote(&mut g, city, &monument, 2.0);
+    ai.claim_score_sprint_queues(&mut g, 0, &plan);
+    assert!(g.cities[&city].queue.is_empty());
+    native_quote(&mut g, city, &monument, 1.0);
+    ai.claim_score_sprint_queues(&mut g, 0, &plan);
+    assert_eq!(g.cities[&city].queue, vec![monument]);
+    assert_eq!(ai.victory_target, Some(VictoryTarget::Domination));
+}
+
+#[test]
+fn native_tally_keeps_finishers_and_defenders_and_requires_a_real_race() {
+    let (mut g, city, monument, plan) = close_host_duel();
+    let ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    native_quote(&mut g, city, &monument, 1.0);
+    let current = project();
+    head(&mut g, city, current.clone());
+    native_quote(&mut g, city, &current, 1.0);
+    ai.claim_score_sprint_queues(&mut g, 0, &plan);
+    assert_eq!(g.cities[&city].queue, vec![current]);
+
+    let warrior = Item::Unit {
+        unit: crate::name!("warrior"),
+    };
+    head(&mut g, city, warrior.clone());
+    native_quote(&mut g, city, &warrior, 3.0);
+    g.at_war.insert((0, 1));
+    ai.claim_score_sprint_queues(&mut g, 0, &plan);
+    assert_eq!(g.cities[&city].queue, vec![warrior]);
+
+    let mut no_host = g.clone();
+    no_host.host_observed = Default::default();
+    assert_eq!(ai.native_close_score_left(&no_host, 0), None);
+    let mut one_score = g.clone();
+    std::sync::Arc::make_mut(&mut one_score.observed_score).remove(&1);
+    assert_eq!(ai.native_close_score_left(&one_score, 0), None);
+    let mut science = g.clone();
+    science.victory_conditions.science = true;
+    assert_eq!(ai.native_close_score_left(&science, 0), None);
+    g.turn = 229;
+    assert_eq!(ai.native_close_score_left(&g, 0), None);
+    g.turn = 230;
+    assert_eq!(ai.native_close_score_left(&g, 0), Some(21));
+    std::sync::Arc::make_mut(&mut g.observed_score).insert(1, 1_625);
+    assert_eq!(ai.native_close_score_left(&g, 0), None);
 }
 
 /// The cheapest building the city sells for Gold and its price, read with a
