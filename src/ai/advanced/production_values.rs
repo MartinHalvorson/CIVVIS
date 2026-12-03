@@ -1275,7 +1275,11 @@ impl AdvancedAi {
     ) -> Option<(u32, Item)> {
         // In a duel, losing the original capital ends the game. Give its
         // short, host-quoted wall tier the existing one-queue defense lease.
+        let paid_capital_wall = self.native_duel_paid_capital_wall(g, pid);
         if let Some(claim) = self.claim_native_duel_capital_wall(g, pid) {
+            if paid_capital_wall.as_ref() == Some(&claim) {
+                self.claim_native_duel_frontier_wall(g, pid);
+            }
             return Some(claim);
         }
         let active_major_war = g.players.iter().any(|player| {
@@ -1300,7 +1304,7 @@ impl AdvancedAi {
             && !self.native_emergency_purchase_on()
             && !armed_major_war_threat
         {
-            return None;
+            return self.claim_native_duel_frontier_wall(g, pid);
         }
         let visible = armed_major_war_threat.then(|| self.battlefront_visibility(g, pid));
         // The plan names only one threatened city. A second exposed city
@@ -1466,7 +1470,11 @@ impl AdvancedAi {
             })
         });
         let Some((damage, city, committed, defence)) = rescue else {
-            return retained.map(|(_, city, item)| (city, item));
+            let retained = retained.map(|(_, city, item)| (city, item));
+            if retained.is_some() && retained == paid_capital_wall {
+                self.claim_native_duel_frontier_wall(g, pid);
+            }
+            return retained.or_else(|| self.claim_native_duel_frontier_wall(g, pid));
         };
         let city_name = g.cities[&city].name.clone();
         if g.apply(
