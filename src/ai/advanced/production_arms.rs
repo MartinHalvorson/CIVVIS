@@ -43,8 +43,9 @@ impl AdvancedAi {
     /// district pricing, independent of that reservation. Native three-seat
     /// Hungary (2026-12-03T214704Z) still took Theaters in Debrecen and
     /// Eger with a short legal Campus in each and only Buda supplying
-    /// Campus science. In these small Pangaea games, drop only the fresh
-    /// Theater's extra balance credit, not its real civic value or banked work.
+    /// Campus science. In duels drop only the extra balance credit. The
+    /// three-seat case defers an unstarted Theater while the equal-price
+    /// alternative is available. Existing Theater work is never refused.
     fn native_small_pangaea_theater_yields_to_first_campus(
         &self,
         frame: &ProductionFrame<'_>,
@@ -310,9 +311,15 @@ impl AdvancedAi {
             && family == "campus"
             && city.pop >= CAMPUS_EVERY_CITY_POP_FLOOR;
 
-        let balanced_core = if family == "theater_square"
-            && self.native_small_pangaea_theater_yields_to_first_campus(frame)
-        {
+        let theater_yields = family == "theater_square"
+            && self.native_small_pangaea_theater_yields_to_first_campus(frame);
+        if theater_yields && crate::mirror::modeled_major_player_count(g) == 3 {
+            // Removing only the balance credit left both observed Hungarian
+            // choices unchanged. In this narrowly qualified direct tradeoff
+            // defer the fresh Theater, not the other civilian or army options.
+            return -10_000.0;
+        }
+        let balanced_core = if theater_yields {
             0.0
         } else if self.first_district_first {
             // `first-district-first`: a slope in place of the cliff.
