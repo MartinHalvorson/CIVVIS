@@ -140,6 +140,7 @@ impl AdvancedAi {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ai::advanced::{GrandStrategy, StrategicPlan};
     use crate::ai::VictoryTarget;
     use crate::game::{Action, HostMenuEntry, VictoryConditions};
     use std::sync::Arc;
@@ -212,7 +213,7 @@ mod tests {
 
     #[test]
     fn an_exposed_native_town_takes_the_seven_turn_wall_before_the_new_gun() {
-        let (mut g, ai, _, city, _) = board(true);
+        let (mut g, mut ai, _, city, _) = board(true);
         let scout = Item::Unit {
             unit: crate::name!("scout"),
         };
@@ -233,6 +234,23 @@ mod tests {
         )
         .unwrap();
         assert_eq!(g.item_invested_production(city, &scout), 9.0);
+        // On the next revealed turn a paid wall is ordinary useful work.
+        // The general strategic governor must not replace it.
+        g.turn += 1;
+        g.cities.get_mut(&city).unwrap().production = 6.0;
+        quote(&mut g, city, &walls(), 6.0);
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Conquest,
+            target_player: Some(1),
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 2,
+            assessed_turn: g.turn,
+            rush: false,
+        };
+        ai.advanced_production(&mut g, 0, &plan, false);
+        assert_eq!(g.cities[&city].queue.first(), Some(&walls()));
+        assert_eq!(g.item_invested_production(city, &walls()), 6.0);
     }
 
     #[test]
@@ -281,12 +299,11 @@ mod tests {
     #[test]
     fn the_same_choice_uses_a_modeled_build_time_in_self_play() {
         let (mut g, ai, _, city, raider) = board(false);
-        g.cities.get_mut(&city).unwrap().pop = 4;
+        g.cities.get_mut(&city).unwrap().pop = 3;
         let owned = g.cities[&city].owned_tiles.clone();
-        for pos in owned {
-            if pos != g.cities[&city].pos {
-                g.map.tiles.get_mut(&pos).unwrap().improvement = Some(crate::name!("mine"));
-            }
+        let center = g.cities[&city].pos;
+        for pos in owned.into_iter().filter(|&pos| pos != center).take(2) {
+            g.map.tiles.get_mut(&pos).unwrap().improvement = Some(crate::name!("mine"));
         }
         assert!(g.player_can_see(0, g.units[&raider].pos));
         let wall_turns = ai.production_build_turns(&g, 0, city, &walls());
