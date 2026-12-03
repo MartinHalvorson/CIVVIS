@@ -62,6 +62,119 @@ fn on() -> AdvancedAi {
     ai
 }
 
+fn native_capital_out_of_sight() -> (Game, u32, u32, u32) {
+    use std::sync::Arc;
+    let (mut g, last_seen) = board();
+    let capital = g.found_city_for(1, last_seen, None);
+    g.cities.get_mut(&capital).unwrap().is_capital = true;
+    g.players[0].explored = g.map.tiles.keys().copied().collect();
+    g.host_observed = Arc::new(g.wdisk(at(20, 11), 3).into_iter().collect());
+    g.at_war.insert((0, 1));
+    g.difficulty = "deity".into();
+    g.map_script = crate::setup::MapScript::Pangaea;
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.victory_conditions = crate::game::VictoryConditions::parse("domination,score").unwrap();
+    g.max_turns = 250;
+    g.turn = 237;
+    let spotter = g.spawn_test_unit("helicopter", 0, at(20, 11));
+    let bomber = g.spawn_test_unit("jet_bomber", 0, at(17, 11));
+    (g, capital, spotter, bomber)
+}
+
+#[test]
+fn a_known_fogged_finishing_capital_draws_one_spotter_for_in_range_aircraft() {
+    let (mut g, capital, spotter, _) = native_capital_out_of_sight();
+    let target = g.cities[&capital].pos;
+    let mut ai = on();
+    ai.enable_objective_board();
+    assert!(AdvancedAi::original_capital_known(&g, 0, 1));
+    assert!(ai.unfound_capital_rivals(&g, 0).is_empty());
+    let row = ai
+        .find_capital_row(&g, 0)
+        .expect("reacquire the known capital");
+    assert_eq!(row.key, ObjectiveKey::SpotCapital(1, spotter));
+    assert_eq!(row.requirement.bodies, 1);
+    assert!(g.players[0].explored.contains(&row.at));
+    assert_ne!(row.at, target);
+    assert!(g.unit_would_see_from(spotter, row.at, target));
+
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Conquest,
+        target_player: Some(1),
+        target_city: Some(capital),
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: g.turn,
+        rush: false,
+    };
+    // Shaka t237: an old discovery force already held one body, but that
+    // body could not scout the post the healthy helicopter had selected.
+    use super::super::objective_board::TaskForce;
+    use super::super::{ForceDomain, ForcePosture};
+    let old = g.spawn_test_unit("scout", 0, at(19, 11));
+    g.units.get_mut(&old).unwrap().hp = 20;
+    ai.objective_board_state.forces.push(TaskForce {
+        id: 230,
+        objective_key: ObjectiveKey::FindCapital(1),
+        domain: ForceDomain::Land,
+        units: vec![old],
+        rally: g.units[&old].pos,
+        doctrine_state: ForcePosture::Recover,
+        aimed_at: row.at,
+        formed: g.turn - 1,
+    });
+    ai.board_rebuild_force_groups(&g, 0, &plan);
+    let forces = &ai.objective_board().forces;
+    assert!(!forces.iter().any(|force| force.id == 230));
+    assert_eq!(
+        forces
+            .iter()
+            .find(|force| force.objective_key == row.key)
+            .map(|force| force.units.as_slice()),
+        Some([spotter].as_slice()),
+    );
+    assert_eq!(ai.native_capital_observer_step(&mut g, 0, old), None);
+    let before = g.units[&spotter].pos;
+    assert_eq!(
+        ai.native_capital_observer_step(&mut g, 0, spotter),
+        Some(true)
+    );
+    assert_ne!(g.units[&spotter].pos, before);
+    assert!(!g.host_observed.contains(&target));
+}
+
+#[test]
+fn a_native_spotter_is_only_needed_with_a_fogged_capital_time_and_air_reach() {
+    use std::sync::Arc;
+    for control in [
+        "visible",
+        "no bomber",
+        "wrong difficulty",
+        "peace",
+        "too late",
+        "too early",
+        "no spotter",
+    ] {
+        let (mut g, capital, spotter, bomber) = native_capital_out_of_sight();
+        match control {
+            "visible" => {
+                let target = g.cities[&capital].pos;
+                Arc::make_mut(&mut g.host_observed).insert(target);
+            }
+            "no bomber" => g.remove_unit(bomber),
+            "wrong difficulty" => g.difficulty = "immortal".into(),
+            "peace" => g.at_war.clear(),
+            "too late" => g.turn = 248,
+            "too early" => g.turn = 190,
+            "no spotter" => g.remove_unit(spotter),
+            _ => unreachable!(),
+        }
+        assert!(on().find_capital_row(&g, 0).is_none(), "{control}");
+    }
+    let (g, _, _, _) = native_capital_out_of_sight();
+    assert!(domination().find_capital_row(&g, 0).is_none());
+}
+
 #[test]
 fn the_gene_ships_off_and_is_registered() {
     assert!(!AdvancedAi::new().find_the_capital);

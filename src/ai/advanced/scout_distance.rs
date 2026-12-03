@@ -125,12 +125,74 @@ impl AdvancedAi {
             })
     }
 
+    /// A known vantage is not a frontier to explore, so use the host-aware
+    /// move path directly for the board's one assigned spotter. This also
+    /// lets a healthy helicopter or cavalry body take the job.
+    pub(super) fn native_capital_observer_step(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+    ) -> Option<bool> {
+        if !self.find_the_capital
+            || !self.objective_board
+            || g.host_observed.is_empty()
+            || !super::find_the_capital::NATIVE_FINISH_SIGHT_WINDOW
+                .contains(&g.max_turns.saturating_sub(g.turn))
+        {
+            return None;
+        }
+        let force = self.objective_board_state.forces.iter().find(|force| {
+            matches!(
+                force.objective_key,
+                super::objective_board::ObjectiveKey::SpotCapital(_, spotter) if spotter == uid
+            ) && force.units.contains(&uid)
+        })?;
+        let super::objective_board::ObjectiveKey::SpotCapital(rival, _) = force.objective_key
+        else {
+            return None;
+        };
+        let cid = self.native_fogged_finishing_capital(g, pid)?;
+        let city = &g.cities[&cid];
+        let goal = force.aimed_at;
+        if city.owner != rival
+            || !self.native_spotter_available(g, pid, uid)
+            || !g.unit_would_see_from(uid, goal, city.pos)
+        {
+            return None;
+        }
+        let origin = g.units[&uid].pos;
+        let step = g.route_step(uid, goal, 0)?;
+        if !g.can_move(uid, step)
+            || self.base.priced_risk_refuses(g, uid, origin, step)
+            || g.city_at(step)
+                .is_some_and(|cid| g.cities[&cid].owner != pid)
+            || g.unit_ids_at(step).iter().any(|other| {
+                let unit = &g.units[other];
+                unit.owner != pid && g.is_at_war(pid, unit.owner)
+            })
+        {
+            return None;
+        }
+        let name = city.name.clone();
+        if !self.base.tactical_apply_move(g, pid, uid, step) {
+            return None;
+        }
+        think!(self.journal(), Military, Decision,
+            "{} {uid} moves to spot {}", g.units[&uid].kind, name;
+            "the last capital is known but in fog, and an in-range bomber still needs native sight; observation post {goal:?}"; step);
+        Some(true)
+    }
+
     pub(super) fn distance_scout_step(
         &mut self,
         g: &mut Game,
         pid: usize,
         uid: u32,
     ) -> Option<bool> {
+        if let Some(acted) = self.native_capital_observer_step(g, pid, uid) {
+            return Some(acted);
+        }
         if !self.distance_scout_available(g, pid, uid) {
             return None;
         }
