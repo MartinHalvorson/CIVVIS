@@ -588,7 +588,9 @@ impl AdvancedAi {
                 let Item::District { district, pos } = item else {
                     continue;
                 };
-                if g.district_family(district) != "spaceport" {
+                if g.district_family(district) != "spaceport"
+                    || Self::modeled_spaceport_avoids_lowland(g, pid, cid, pos)
+                {
                     continue;
                 }
                 let production = g.city_yields(cid).production;
