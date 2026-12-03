@@ -107,6 +107,8 @@ mod host_refusals;
 mod hotseat_deals;
 #[path = "civvis_orders/kristina_fills_to_theme.rs"]
 mod kristina_fills_to_theme;
+#[path = "civvis_orders/native_industrial_repair.rs"]
+mod native_industrial_repair;
 #[path = "civvis_orders/palace_makes_room_for_the_music.rs"]
 mod palace_makes_room_for_the_music;
 /// `purchases-and-founds-go-once-a-turn`: Gold purchases wait for a board that
@@ -5600,6 +5602,12 @@ fn decide(
         note_bits.push(format!(
             "production_next_expired={production_hints_expired}"
         ));
+    }
+
+    let industrial_repairs =
+        native_industrial_repair::prioritize(mirror_state, state, &mut orders, ours);
+    if industrial_repairs > 0 {
+        note_bits.push(format!("short_native_industrial_repairs={industrial_repairs}"));
     }
 
     let plan = ai.plan_report();
