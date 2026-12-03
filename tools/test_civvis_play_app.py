@@ -585,6 +585,8 @@ class SessionTest(unittest.TestCase):
         self.child = FakeChild()
         self.started: list[list[str]] = []
         self.launched: list[Path] = []
+        self.forwarded: list[int] = []
+        self.forward_says = "asked"
 
         def start(options, runs, extra_flags=None):
             self.started.append([*options.flags(), *(extra_flags or [])])
@@ -600,7 +602,9 @@ class SessionTest(unittest.TestCase):
         self.addCleanup(self.scratch.cleanup)
         self.session = window.Session(self.runs, window.Options(sound="silent"),
                                       start_game=lambda run_dir: self.launched.append(run_dir)
-                                      or "stand-in")
+                                      or "stand-in",
+                                      bring_forward=lambda pid: self.forwarded.append(pid)
+                                      or self.forward_says)
 
     def reading(self, **facts) -> window.Snapshot:
         facts.setdefault("install", "/games/civ6")
@@ -652,8 +656,63 @@ class SessionTest(unittest.TestCase):
     def test_a_game_the_person_started_themselves_is_not_started_again(self):
         self.session.play()
         self.take()
-        self.assertEqual(self.take(harness_installed=True, civ_running=True), "loading")
+        self.assertEqual(self.take(harness_installed=True, civ_running=True, civ_pid=41),
+                         "loading")
         self.assertEqual(self.launched, [])
+        self.assertEqual(self.forwarded, [], "and it is not pulled in front of anything")
+
+    def start_the_game(self) -> None:
+        self.session.play()
+        self.take()
+        self.take(harness_installed=True, mod_installed=True)
+        self.wait_for_launch()
+
+    def test_the_game_this_play_started_is_put_in_front_until_it_is(self):
+        """Live 2026-12-02, twice, from a copy started in its own name: 30 s
+        after Play the window was still the program in front and Civilization
+        VI was behind it."""
+        self.start_the_game()
+        self.assertEqual(self.forwarded, [], "there is no game to ask for yet")
+        self.take(harness_installed=True)
+        self.assertEqual(self.forwarded, [])
+        self.take(harness_installed=True, civ_running=True, civ_pid=41)
+        self.take(harness_installed=True, civ_running=True, civ_pid=41)
+        self.assertEqual(self.forwarded, [41, 41], "asked again while it is not in front")
+        self.forward_says = "front"
+        self.take(harness_installed=True, civ_running=True, civ_pid=41)
+        self.assertEqual(len(self.forwarded), 3)
+        self.forward_says = "asked"
+        for _ in range(3):
+            self.take(harness_installed=True, civ_running=True, civ_pid=41, menu_ready=True)
+        self.assertEqual(len(self.forwarded), 3,
+                         "once it has been in front, the person's choice of window stands")
+
+    def test_a_game_that_never_comes_forward_is_let_be_after_a_while(self):
+        self.start_the_game()
+        self.take(harness_installed=True, civ_running=True, civ_pid=41)
+        self.assertEqual(self.forwarded, [41])
+        self.session.want.game_seen_at -= window.FORWARD_FOR_S + 1
+        self.take(harness_installed=True, civ_running=True, civ_pid=41)
+        self.assertEqual(self.forwarded, [41])
+
+    def test_a_game_with_no_known_process_is_not_asked_for(self):
+        """`selfcheck` passes beside somebody's running game: it answers
+        "is the game running" itself and no process is named."""
+        self.start_the_game()
+        self.take(harness_installed=True, civ_running=True)
+        self.assertEqual(self.forwarded, [])
+
+    def test_stopping_asks_for_nothing(self):
+        self.start_the_game()
+        self.session.stop()
+        self.take(harness_installed=True, civ_running=True, civ_pid=41)
+        self.assertEqual(self.forwarded, [])
+
+    def test_bringing_forward_never_raises_and_says_what_it_did(self):
+        self.assertIn(window.bring_forward(2 ** 22 + 12345), ("none", "off"),
+                      "no such program: nothing is asked of macOS")
+        with mock.patch.object(window.sys, "platform", "win32"):
+            self.assertEqual(window.bring_forward(1), "off")
 
     def test_stop_asks_the_harness_and_says_stopped_when_it_has_ended(self):
         self.session.play()
