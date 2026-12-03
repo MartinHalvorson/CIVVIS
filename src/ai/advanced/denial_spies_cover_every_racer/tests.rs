@@ -339,6 +339,52 @@ fn the_trip_counts_once_every_expedition_is_under_way() {
 }
 
 #[test]
+fn simulated_laser_stations_can_make_the_ship_behind_the_closer_deadline() {
+    let mut g = board();
+    race(
+        &mut g,
+        [(INDIA, 4, 400.0), (PERSIA, 4, 250.0), (SCYTHIA, 3, 600.0)],
+    );
+    let destination = g.exoplanet_destination();
+    g.players[INDIA].exoplanet_distance = 0.6 * destination;
+    g.players[PERSIA].exoplanet_distance = 0.2 * destination;
+    g.players[PERSIA]
+        .counters
+        .insert("project:lagrange_laser_station".into(), 2);
+    assert!(
+        AdvancedAi::racer_space_progress(&g, INDIA) > AdvancedAi::racer_space_progress(&g, PERSIA)
+    );
+    assert_eq!(
+        covers().racer_cover_co_leaders(&g, &racers()),
+        vec![PERSIA, INDIA]
+    );
+    assert_eq!(AdvancedAi::racer_spy_leader(&g, &racers()), Some(PERSIA));
+    let seat_view = g.player_decision_view(0);
+    assert_eq!(
+        covers().racer_cover_co_leaders(&seat_view, &racers()),
+        vec![PERSIA, INDIA],
+        "the tournament's fog-limited player view carries the public clock"
+    );
+
+    let india_city = g.player_city_ids(INDIA)[0];
+    let spy = idle_spy(&mut g, india_city);
+    assert_eq!(
+        AdvancedAi::racer_cover_target(
+            &g,
+            spy,
+            Some(INDIA),
+            &[PERSIA, INDIA],
+            &[],
+            &BTreeSet::new()
+        ),
+        Some(PERSIA),
+        "an uncommitted spy covers the earlier clock, even behind on distance"
+    );
+    g.spies.remove(&spy);
+    assert_eq!(posts(covers(), &mut g, 1), vec![Some(PERSIA)]);
+}
+
+#[test]
 fn a_spy_sharing_a_co_leader_moves_to_the_uncovered_one() {
     // Two Spies stand in Persia's two cities (posted while Persia led
     // alone); India is now level and no Spy of ours covers it.
