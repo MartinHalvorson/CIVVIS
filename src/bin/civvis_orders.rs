@@ -83,6 +83,8 @@ mod closed_ground;
 mod culture_ski_resorts;
 #[path = "civvis_orders/diagnostics.rs"]
 mod diagnostics;
+#[path = "civvis_orders/formation_cancellation.rs"]
+mod formation_cancellation;
 #[path = "civvis_orders/formation_refusals.rs"]
 mod formation_refusals;
 #[path = "civvis_orders/friendship_refusals.rs"]
@@ -6392,6 +6394,11 @@ fn decide(
         note_bits.push(format!(
             "trader_routes_wait_for_movement={held_trader_routes}"
         ));
+    }
+
+    let cancelled_escorts = formation_cancellation::cancel(&mut orders, state);
+    if cancelled_escorts > 0 {
+        note_bits.push(format!("cancelled_escort_pairs={cancelled_escorts}"));
     }
 
     // Keep the first speculative local step before a whole walk is compressed
