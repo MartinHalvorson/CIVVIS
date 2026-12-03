@@ -1671,10 +1671,13 @@
           return;
         }
         const T = t.techs;
-        const rows = T.rows.map(([place, g, w, turn, o25, o50, o75, before, ge, we, gl, wl]) => ({
-          name: String(PT.techs[place] ?? "?"), g, w, turn, o25, o50, o75, before: before / 1000, tree: Number((PT.tree_places || [])[place]) || 0,
-          ahead: tree ? tree - o50 : null, early: ge ? we / ge : null, late: gl ? wl / gl : null, ge, gl,
-        }));
+        const rows = T.rows.map(([place, g, w, turn, o25, o50, o75, before, ge, we, gl, wl]) => {
+          const tree = Number((PT.tree_places || [])[place]) || 0;
+          return {
+            name: String(PT.techs[place] ?? "?"), g, w, turn, o25, o50, o75, before: before / 1000, tree,
+            ahead: tree ? tree - o50 : null, early: ge ? we / ge : null, late: gl ? wl / gl : null, ge, gl,
+          };
+        });
         const most = Math.max(PT.tree || 0, ...rows.map((r) => r.o75), 1);
         const key = sorts.techs;
         const valueOf = {
@@ -1683,7 +1686,7 @@
           ahead: (r) => (r.ahead == null ? -Infinity : r.ahead),
           early: (r) => (r.early == null || r.late == null ? -Infinity : r.early - r.late),
         }[key];
-        rows.sort((a, b) => (a.g < FEW) - (b.g < FEW) || valueOf(b) - valueOf(a) || a.o50 - b.o50 || a.name.localeCompare(b.name));
+        rows.sort((a, b) => (a.g < FEW) - (b.g < FEW) || valueOf(b) - valueOf(a) || a.o50 - b.o50 || a.turn - b.turn || a.name.localeCompare(b.name));
         const listed = everything.techs ? rows : rows.slice(0, TOP_TECHS);
         sub.textContent = plural(T.games, "game", "games") + " · "
           + { order: "first researched first", before: "the techs most often ahead of the others first", ahead: "the techs taken furthest ahead of their place in the tree first", early: "the techs whose early games won most over their later ones first" }[key]
