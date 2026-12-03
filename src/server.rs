@@ -3973,6 +3973,7 @@ fn viewer_path(path: &str) -> bool {
             | "/doctor-strange"
             | "/edge-of-tomorrow"
             | "/moneyball"
+            | "/three-fronts"
     )
 }
 

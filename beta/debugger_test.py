@@ -88,8 +88,8 @@ body { display: flex; }
 // ---- what the viewer gives the bar
 // Which of the simulator's pages this is, as the viewer's head script says
 // it: the address names it (/debugger, /doctor-strange, /edge-of-tomorrow,
-// /moneyball), or an old link's `?mode=` does, which is how this page is asked.
-window.CIVVIS_PAGE_MODE = ({debugger: "play", "doctor-strange": "strange", "edge-of-tomorrow": "tomorrow", moneyball: "moneyball"})[
+// /moneyball, /three-fronts), or an old link's `?mode=` does, which is how this page is asked.
+window.CIVVIS_PAGE_MODE = ({debugger: "play", "doctor-strange": "strange", "edge-of-tomorrow": "tomorrow", moneyball: "moneyball", "three-fronts": "fronts"})[
   location.pathname.replace(/\/(?:index\.html)?$/, "").split("/").pop()] || new URLSearchParams(location.search).get("mode");
 let state = null, sel = null, selCity = null;
 let SPEC = false, autoplaying = false, turnAdvancePending = false;
@@ -176,6 +176,19 @@ function escapeAttr(text) {
   return String(text).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 }
 function titleCase(text) { return String(text).replace(/\b\w/g, c => c.toUpperCase()); }
+// ---- what CIVVIS: Three Fronts reads off the viewer: a civilization's name
+// and colours, the map's tiles by place, whether a view is being changed,
+// and the camera, which the stand-in has no use for.
+const TMAP = new Map();
+function key(p) { return p[0] + "," + p[1]; }
+function civName(id) { return (state.players.find(player => player.id === id) || {}).civ || `Player ${id}`; }
+function civPossessive(civ) { return civ.toLowerCase().endsWith("s") ? civ + "'" : civ + "'s"; }
+function pcol(id) { return ["#7b3fa0", "#2f6fd6", "#d6a12f", "#c0392b"][id % 4]; }
+function hudJerseyInk() { return "#fcfbf6"; }
+let viewChanging = false;
+function spectatePlayer() {}
+function stopCameraFollow() {}
+function centerWorld() {}
 async function send() { return state; }
 // A run waits a frame between turns, and a page nobody is looking at has none.
 window.requestAnimationFrame = drawn => setTimeout(drawn, 0);
@@ -5474,6 +5487,104 @@ def check_edge_of_tomorrow(bar: Bar, address: str) -> None:
     assert ground == [[0, 940, 110, 800], [0, 900, 110, 800], True], ground
 
 
+def check_three_fronts(bar: Bar, address: str) -> None:
+    """CIVVIS: Three Fronts: one civilization of four watched, a card for each
+    of its three rivals, the shape of the fighting, and the wire.
+
+    Operator, 2026-12-02: "civ mode where we watch one civ in 4p tetrahedron
+    or whatever. game commentary on the 3 separate battles, and any news
+    between the others of a battle", and "3 v 1 and 2 v 2 and 1 v 1 v 1 v 1
+    are al lvery common".
+
+    The stand-in's frames carry no wars between four, so the frames here are
+    made by hand, each one turn on from the last, and read as the page reads
+    a frame.
+    """
+    ready = "typeof drawDebugBar === 'function' && typeof engineState === 'function'"
+    bar.dev.call("Page.navigate", {"url": f"{address}?mode=fronts"})
+    bar.until(f"{ready} && location.search === '?mode=fronts' && state === null", "the page, asked for as CIVVIS: Three Fronts")
+    assert bar.ev("[FRONTS, MONEYBALL, TOMORROW, document.documentElement.classList.contains('fronts'),"
+                  " !!document.getElementById('fronts')]") == [True, False, False, True, True]
+    bar.ev("render(engineState()), true")
+    # The shape of the fighting, from who is at war with whom.
+    shape = """((pairs, allied = []) => {
+      const war = (a, b) => pairs.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
+      const ally = (a, b) => allied.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
+      const made = frontsShape([0, 1, 2, 3], war, ally);
+      return [made.label, made.idle, frontsShapeWords(made, 0)];
+    })"""
+    assert bar.ev(f"{shape}([])") == ["No wars", [0, 1, 2, 3], "Every civilization is at peace, for now."]
+    assert bar.ev(f"{shape}([[1, 0], [2, 0], [3, 0]])")[:2] == ["3 v 1", []]
+    assert bar.ev(f"{shape}([[0, 2], [0, 3], [1, 2], [1, 3]])")[:2] == ["2 v 2", []]
+    assert bar.ev(f"{shape}([[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]])")[0] == "1 v 1 v 1 v 1"
+    assert bar.ev(f"{shape}([[1, 2]])")[:2] == ["1 v 1", [0, 3]]
+    # Two at war across, each pair allied: 2 v 2 with the allies together.
+    assert bar.ev(f"{shape}([[0, 2], [1, 3]], [[0, 1], [2, 3]])")[0] == "2 v 2"
+    # A world of four played turn by turn: Rome watched, Greece declares,
+    # Egypt and China join in against Rome, Antium falls, Egypt and China
+    # fall out, and Greece makes peace.
+    frames = """(() => {
+      const players = [["Rome", 300], ["Greece", 320], ["Egypt", 280], ["China", 260]].map(([civ, military], id) =>
+        ({id, civ, alive: true, met: true, military}));
+      const row = () => ({units_lost: 0, cities_lost: 0, unit_kinds: {}, city_losses: []});
+      const front = (aggressor, defender, started, ended, lost = {}) => ({aggressor, defender, started, ended,
+        losses: [aggressor, defender].map(player => ({player, ...row(), ...(lost[player] || {})})), last_action: null, last_action_at: null});
+      const war = (conflict, front) => ({conflict, aggressor: front.aggressor, defender: front.defender, started: front.started,
+        ended: front.ended, casus_belli: conflict === 1 ? "formal_war" : null, parties: [], fronts: [front]});
+      const politics = wars => ({bonds: wars.length ? [] : [{first: 0, second: 1, kind: "friendship"}],
+        wars: wars.filter(w => w.ended === null).map(w => ({first: Math.min(w.aggressor, w.defender), second: Math.max(w.aggressor, w.defender)})),
+        attitudes: {civs: [0, 1, 2, 3], rows: ["-NNN", "N-NN", "NN-N", "NNN-"]}});
+      const frame = (turn, wars) => ({...state, seed: "fronts-test", turn, view_player: 0, players, wars, world_politics: politics(wars)});
+      const greece = front(1, 0, 11, null), lostAntium = {0: {units_lost: 2, unit_kinds: {archer: 2}, city_losses: [{name: "Antium", turn: 12, pop: 5, capital: false}]},
+        1: {units_lost: 1, unit_kinds: {warrior: 1}}};
+      return [
+        frame(10, []),
+        frame(11, [war(1, greece)]),
+        frame(12, [war(1, front(1, 0, 11, null, lostAntium)), war(2, front(2, 0, 12, null)), war(3, front(3, 0, 12, null))]),
+        frame(13, [war(1, front(1, 0, 11, null, lostAntium)), war(2, front(2, 0, 12, null)), war(3, front(3, 0, 12, null)), war(4, front(3, 2, 13, null))]),
+        frame(14, [war(1, front(1, 0, 11, 14, lostAntium)), war(2, front(2, 0, 12, null)), war(3, front(3, 0, 12, null)), war(4, front(3, 2, 13, null))]),
+      ];
+    })()"""
+    read = """(frame => { state = frame; frontsRead(); frontsDraw();
+      return {shape: fronts.shape.label, words: fronts.shape.words, lines: fronts.lines.map(line => [line.turn, line.kind, line.text]),
+        cards: [...document.querySelectorAll('#fronts .fr-card')].map(card => [card.querySelector('b').textContent,
+          card.classList.contains('is-war'), card.querySelector('.fr-state').textContent,
+          [...card.querySelectorAll('.fr-lines li')].map(li => li.children[1].textContent)]),
+        wire: [...document.querySelectorAll('#fronts .fr-wire .fr-lines li')].map(li => li.children[1].textContent)}; })"""
+    bar.ev(f"window.__frontsFrames = {frames}, true")
+    seen = [bar.ev(f"{read}(window.__frontsFrames[{at}])") for at in range(5)]
+    # The first frame is the world as found: nothing in it is news.
+    assert seen[0]["lines"] == [] and seen[0]["shape"] == "No wars", seen[0]
+    assert [card[0] for card in seen[0]["cards"]] == ["Greece", "Egypt", "China"], seen[0]["cards"]
+    # Greece declares: a 1 v 1, told on Greece's card.
+    assert seen[1]["shape"] == "1 v 1", seen[1]
+    assert seen[1]["cards"][0][:2] == ["Greece", True], seen[1]["cards"]
+    # (The stand-in's titleCase leaves an id's underscore where the viewer's
+    # makes it a space.)
+    assert any(line.startswith("War! Greece declares war on Rome (Formal") for line in seen[1]["cards"][0][3]), seen[1]["cards"]
+    # Egypt and China join in: 3 v 1, Rome alone against the three. Antium
+    # falls, and the battle is told with what each side lost.
+    assert seen[2]["shape"] == "3 v 1", seen[2]
+    assert seen[2]["words"] == "Rome stands alone against Greece, Egypt and China.", seen[2]["words"]
+    greece = seen[2]["cards"][0][3]
+    assert any("Antium" in line and "Greece" in line and "population 5" in line for line in greece), greece
+    assert any("Greece loses a Warrior" in line and "Rome loses 2 Archers" in line for line in greece), greece
+    assert all(card[1] for card in seen[2]["cards"]), seen[2]["cards"]
+    assert any(line.startswith("War! Egypt declares war on Rome") or line.startswith("Egypt declares war on Rome")
+               for line in seen[2]["cards"][1][3]), seen[2]["cards"]
+    # Egypt and China fall out: that war is the wire's, not a card's.
+    assert seen[3]["shape"] == "2 v 1 v 1", seen[3]
+    assert any("China declares war on Egypt" in line for line in seen[3]["wire"]), seen[3]["wire"]
+    assert not any("China declares war on Egypt" in line for card in seen[3]["cards"] for line in card[3]), seen[3]["cards"]
+    # Peace with Greece, with the tally.
+    assert seen[4]["cards"][0][1] is False, seen[4]["cards"]
+    assert "Peace between Greece and Rome after 3 turns. Greece lost 1 unit, Rome lost 2 units and 1 city." in seen[4]["cards"][0][3], seen[4]["cards"]
+    # Every line is told once.
+    told = [tuple(line) for line in seen[4]["lines"]]
+    assert len(told) == len(set(told)), told
+    bar.ev("delete window.__frontsFrames, true")
+
+
 def check_moneyball(bar: Bar, address: str) -> None:
     """CIVVIS: Moneyball: the seat played by the strategy picked off a board
     of its futures, by their numbers alone.
@@ -5789,6 +5900,10 @@ def main() -> int:
               "makes as many as fit in the twelve.")
         check_edge_of_tomorrow(bar, f"http://127.0.0.1:{port}/")
         check_moneyball(bar, f"http://127.0.0.1:{port}/")
+        check_three_fronts(bar, f"http://127.0.0.1:{port}/")
+        print("CIVVIS: Three Fronts watches one civilization of four: a card for each of its three rivals with the war, "
+              "the losses on each side and the dispatches, the shape of the fighting (3 v 1, 2 v 2, 1 v 1 v 1 v 1) "
+              "with the turn it took it, and the wire for every war the others fight among themselves.")
         print("CIVVIS: Moneyball is a board over the map: a column for each of the top six player strategies, named by "
               "a letter in an order drawn afresh, each played ten turns on a copy of the world and on to the end of the "
               "game, a row for each stat with the best lit, a row's name sorting the columns by it, where each game ends "
