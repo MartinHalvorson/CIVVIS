@@ -16,6 +16,8 @@
 
 use super::last_orders::OrderStep;
 use super::*;
+
+mod native_prewar_capital_posts;
 use crate::shared_sort::SharedSort;
 
 impl AdvancedAi {
@@ -1639,6 +1641,10 @@ impl AdvancedAi {
                 self.ordering(OrderStep::Garrison);
                 return acted;
             }
+            if let Some(acted) = self.native_prewar_capital_post(g, pid, uid) {
+                self.ordering(OrderStep::DefendHold);
+                return acted;
+            }
             if let Some(acted) = self.campaign_staging_step(g, pid, uid, plan) {
                 self.ordering(OrderStep::Staging);
                 return acted;
@@ -2320,6 +2326,13 @@ impl AdvancedAi {
         // pulls correctly staged units out of position. Major wars continue to
         // use their existing group and reinforcement path unchanged.
         if barbarian_only.is_some() {
+            // Adjacent threats and real combat responses already had first
+            // claim. A distant raider does not pull every capital shooter
+            // away from a major siege column that has not yet declared.
+            if let Some(acted) = self.native_prewar_capital_post(g, pid, uid) {
+                self.ordering(OrderStep::DefendHold);
+                return acted;
+            }
             if let Some(acted) = self.campaign_staging_step(g, pid, uid, plan) {
                 self.ordering(OrderStep::Staging);
                 return acted;
@@ -2820,9 +2833,16 @@ impl AdvancedAi {
         // nearby, keeps one shooter and steps the others beside it, before
         // the capital's shooters are called and the battle is planned.
         // Nothing with the gene off. See `advanced/stacked_shooter_steps_out.rs`.
-        self.owned_pass(g, pid, OrderStep::CentreGarrison, |ai, g| {
-            ai.step_stacked_soldiers_out(g, pid)
+        let (_, breached_keepers) = self.owned_pass(g, pid, OrderStep::CentreGarrison, |ai, g| {
+            ai.unstack_city_centres(g, pid)
         });
+        for &uid in &breached_keepers {
+            if let Some(unit) = g.units.get_mut(&uid) {
+                held_readiness.push((uid, unit.moves_left, unit.attacks_left));
+                unit.moves_left = 0.0;
+                unit.attacks_left = 0;
+            }
+        }
         // `shooters-man-the-capital`: with a war party or a siege engine in
         // sight of the original capital, the called shooters take their
         // orders before the battle is planned and are held for the turn (the
@@ -2887,6 +2907,10 @@ impl AdvancedAi {
             ai.plan_air_city_assault(g, pid, plan)
         });
         air_assault_units.extend(manning.iter().copied());
+        // The early pass zeros readiness only until it is restored below.
+        // A keeper must also skip the later tactical claims and unit loop:
+        // even a melee attack can empty the centre if it kills its target.
+        air_assault_units.extend(breached_keepers);
         for (uid, moves, attacks) in held_readiness {
             if let Some(unit) = g.units.get_mut(&uid) {
                 unit.moves_left = moves;

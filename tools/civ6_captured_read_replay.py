@@ -19,7 +19,11 @@ import os
 from pathlib import Path
 import selectors
 import select
+import shutil
+import stat
 import subprocess
+import sys
+import tempfile
 import threading
 import termios
 import time
@@ -30,6 +34,76 @@ from native_city_route_replay import control_payload, frame_key, request_identit
 
 def sha(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def _file_sha(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _clonefile(source, destination):
+    import ctypes
+
+    try:
+        clone = ctypes.CDLL(None).clonefile
+    except (AttributeError, OSError):
+        return False
+    clone.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int)
+    clone.restype = ctypes.c_int
+    return clone(os.fsencode(source), os.fsencode(destination), 0) == 0
+
+
+def share_verified_capture_extents(directory, sealed_directories):
+    """Make equal, finished read buffers share storage without sharing an inode.
+
+    The original bytes, regular-file behavior, and proof paths still exist.
+    Run only after the decider exits and ordered input qualification passes.
+    A different buffer, unsupported filesystem, or any failed clone leaves
+    the proof untouched. An early FIFO is never opened by this optimizer.
+    """
+    if sys.platform != "darwin":
+        return 0
+
+    def regular(path):
+        info = path.lstat()
+        return info if stat.S_ISREG(info.st_mode) and info.st_size >= 1024 * 1024 else None
+
+    def fingerprint(info):
+        return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+    sources = {}
+    for root in sorted({Path(path) for path in sealed_directories}):
+        source = root / "bytes.bin"
+        try:
+            info = regular(source)
+        except OSError:
+            continue
+        if info is not None:
+            sources.setdefault((info.st_dev, info.st_size), []).append(source)
+    shared = 0
+    for path in (directory / "events.jsonl", directory / "recaptured" / "bytes.bin"):
+        try:
+            info = regular(path)
+            if info is None or not (matches := sources.get((info.st_dev, info.st_size))):
+                continue
+            original = _file_sha(path)
+            source = next((p for p in matches if p != path and _file_sha(p) == original), None)
+            if source is None:
+                continue
+            with tempfile.TemporaryDirectory(prefix=".replay-clone-", dir=path.parent) as tmp:
+                replacement = Path(tmp) / path.name
+                if (not _clonefile(source, replacement) or _file_sha(replacement) != original
+                        or fingerprint(path.lstat()) != fingerprint(info)):
+                    continue
+                shutil.copystat(path, replacement)
+                os.replace(replacement, path)
+            shared += info.st_size
+        except OSError:
+            continue
+    return shared
 
 
 def read_sha256(reads):
@@ -364,7 +438,9 @@ def run_control(context, records, mapping, directory, timeout, delivery="fifo"):
             process.stdin.close()
             if process.wait(timeout=5) != 0:
                 raise RuntimeError("original decider exited unsuccessfully")
-            return {"passed": True, "command": command, "cwd": cwd, "requests": results}
+            shared = share_verified_capture_extents(directory, mapping.values())
+            return {"passed": True, "command": command, "cwd": cwd, "requests": results,
+                    "shared_archive_bytes": shared}
         except Exception as error:
             return {"passed": False, "command": command, "cwd": cwd, "requests": results,
                     "failed_request": key,
