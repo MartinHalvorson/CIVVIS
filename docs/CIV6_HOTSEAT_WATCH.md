@@ -36,6 +36,11 @@ camera on the city where there is one. Then the units, one at a time: the
 camera goes to the unit and the caption names the action. The order goes out
 a moment later, and the next unit waits until this one has finished moving.
 
+During your own turn the list on the left fills in the same words: what you
+researched, built, slotted and spent, and each unit you moved. The board is
+read once a second (`HotseatWatchMine`). So a turn reads the same for you and
+for every CIVVIS seat, on screen and in the log.
+
 The side-by-side panel ("sync") reads your turn and each CIVVIS seat's turn
 the same way, from the board at the turn's start and end. It appears when your
 next turn begins, or, with nobody at the Mac, when the first seat of the next

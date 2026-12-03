@@ -45,6 +45,7 @@ CivvisWatch = {
 	roundLeft = 0,     -- seconds the Round panel has left
 	clock = 0,
 	seat = nil,        -- the CIVVIS seat whose turn is on screen
+	mine = nil,        -- the person's turn: { pid, last board, seconds since read }
 	MAX_LINES = 12,
 };
 local W = CivvisWatch;
@@ -415,6 +416,40 @@ function CivvisWatch.changes(pid, a, b)
 	return beats;
 end
 
+function CivvisWatch.spends(kind)
+	local row = W.info("Units", kind);
+	local name = tostring(row ~= nil and row.UnitType or "");
+	return name == "UNIT_SETTLER" or name == "UNIT_BUILDER" or name == "UNIT_MILITARY_ENGINEER"
+		or name == "UNIT_MISSIONARY" or name == "UNIT_APOSTLE" or name == "UNIT_TRADER";
+end
+
+-- Units that moved or were lost between two boards: the person's own moves,
+-- which no agent announces, said the way a CIVVIS unit's are.
+function CivvisWatch.moves(pid, a, b)
+	local said = {};
+	if a == nil or b == nil then return said; end
+	local ids = {};
+	for id in pairs(a.units) do ids[#ids + 1] = id; end
+	table.sort(ids);
+	for _, id in ipairs(ids) do
+		local was, now = a.units[id], b.units[id];
+		local name = W.infoName("Units", was.kind) or "Unit";
+		if now == nil then
+			-- A Settler that founds and a Builder that spends its last charge go
+			-- by design; the city and the improvement are said elsewhere.
+			if not W.spends(was.kind) then
+				said[#said + 1] = { text = name .. " is gone", x = was.x, y = was.y };
+			end
+		elseif now.x ~= was.x or now.y ~= was.y then
+			local target = W.targetName(pid, now.x, now.y);
+			local far = W.distance(was.x, was.y, now.x, now.y);
+			said[#said + 1] = { text = target ~= nil and (name .. " reaches " .. target)
+				or (name .. " moves " .. far .. (far == 1 and " tile" or " tiles")), x = now.x, y = now.y };
+		end
+	end
+	return said;
+end
+
 -- One seat's whole turn, summed up the same way for a person and for CIVVIS.
 function CivvisWatch.summary(pid, turn, a, b)
 	local s = { pid = pid, turn = turn, name = W.shortName(pid), person = W.isPerson(pid),
@@ -524,9 +559,31 @@ function CivvisWatch.startBeat(beat)
 		beat.card ~= nil and { "card", beat.card.title } or nil });
 end
 
+-- The person's turn, read once a second (`HotseatWatchMine`, on unless false):
+-- what they did, listed in the Ticker in the words a CIVVIS seat's turn gets,
+-- and logged as `watch_beat` with `mine`, so a turn reads the same for both.
+function CivvisWatch.readMine(dt)
+	local m = W.mine;
+	if m == nil then return; end
+	m.since = m.since + dt;
+	if m.since < 1 then return; end
+	m.since = 0;
+	local now = W.snapshot(m.pid);
+	if now == nil then return; end
+	local lines = {};
+	for _, beat in ipairs(W.changes(m.pid, m.last, now)) do lines[#lines + 1] = beat.text; end
+	for _, move in ipairs(W.moves(m.pid, m.last, now)) do lines[#lines + 1] = move.text; end
+	m.last = now;
+	for _, line in ipairs(lines) do
+		W.addLine(line);
+		W.report("watch_beat", { { "pid", m.pid }, { "turn", W.turn() }, { "text", line }, { "mine", true } });
+	end
+end
+
 function CivvisWatch.tick(dt)
 	dt = math.max(0, math.min(tonumber(dt) or 0, 0.5));
 	W.clock = W.clock + dt;
+	pcall(W.readMine, dt);
 	if W.roundLeft > 0 then
 		W.roundLeft = W.roundLeft - dt;
 		if W.roundLeft <= 0 then show("Round", false); end
@@ -635,6 +692,7 @@ end
 
 function CivvisWatch.onTurnBegin()
 	local pid, turn = W.localPlayer(), W.turn();
+	W.mine = nil;
 	W.turnStart[pid] = W.snapshot(pid);
 	W.queue, W.current, W.lines = {}, nil, {};
 	W.publishBusy();
@@ -666,6 +724,11 @@ function CivvisWatch.onTurnBegin()
 		W.seat = nil;
 		show("Banner", false);
 		show("Ticker", false);
+		if W.isPerson(pid) and cfg.HotseatWatchMine ~= false then
+			W.mine = { pid = pid, last = W.turnStart[pid], since = 0 };
+			text("TickerHead", "Turn " .. tostring(turn) .. " · " .. W.shortName(pid));
+			text("TickerText", "");
+		end
 		-- The person's turn: what everyone did in the last one, theirs included.
 		-- In seat order the CIVVIS seats after them finished the same turn last.
 		if W.isPerson(pid) then
@@ -676,6 +739,12 @@ end
 
 function CivvisWatch.onTurnEnd()
 	local pid, turn = W.localPlayer(), W.turn();
+	-- The person's last second, then no more reading.
+	if W.mine ~= nil and W.mine.pid == pid then
+		W.mine.since = 1;
+		pcall(W.readMine, 0);
+		W.mine = nil;
+	end
 	local start = W.turnStart[pid];
 	if start ~= nil then
 		local s = W.summary(pid, turn, start, W.snapshot(pid));
