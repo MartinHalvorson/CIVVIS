@@ -1,5 +1,11 @@
 # Civilization VI hotseat against CIVVIS: the download
 
+The steps a player follows are on the site, at
+[civvis.ai/battle-civvis-ai-in-civ-6](https://civvis.ai/battle-civvis-ai-in-civ-6/)
+(`beta/battle.html`): Windows, Mac and Linux, three steps each. That page is
+the canonical setup; this guide is the reference behind it. A change to what
+a player does is made there.
+
 One thing you download and open, and a Hot Seat game of the real Sid Meier's
 Civilization VI in which you play the first seat and CIVVIS plays every other
 human seat. No checkout, no Rust, no Python install, and no terminal: it opens
@@ -94,7 +100,8 @@ The question a player asks first, so the answer with its evidence:
    **macOS, without that stop.** A copy fetched from a terminal carries no such
    mark and opens at once (measured the same day: `open` on the unpacked
    application with no mark started the window with no question asked; `unzip`
-   leaves the application's signature valid). This is the README's one line:
+   leaves the application's signature valid). This is the setup page's one
+   line (civvis.ai/battle-civvis-ai-in-civ-6/, `beta/battle.html`):
 
    ```
    curl -L https://github.com/MartinHalvorson/CIVVIS/releases/download/hotseat/civvis-hotseat-macos-arm64.zip -o /tmp/civvis.zip && unzip -oq /tmp/civvis.zip -d /Applications && open /Applications/CIVVIS.app
