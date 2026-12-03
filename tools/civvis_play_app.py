@@ -1311,7 +1311,17 @@ class App:
         self.message = tk.Label(inner, bg=PANEL, fg=MUTED, font=self.fonts["small"],
                                 anchor="w", justify="left", wraplength=wrap)
 
-        self.choices = tk.Frame(root, bg=INK)
+        # The choices scroll where the screen is too short for them all (a
+        # 768-point display with the seat picker or the lesser options open):
+        # a frame inside a canvas, as wide as the canvas and as tall as it asks.
+        self.choices_view = tk.Canvas(root, bg=INK, highlightthickness=0, height=10)
+        self.choices = tk.Frame(self.choices_view, bg=INK)
+        held = self.choices_view.create_window(0, 0, anchor="nw", window=self.choices)
+        self.choices.bind("<Configure>", lambda _event: self.choices_view.configure(
+            scrollregion=self.choices_view.bbox("all")))
+        self.choices_view.bind("<Configure>", lambda event: self.choices_view.itemconfigure(
+            held, width=event.width))
+        root.bind_all("<MouseWheel>", self.wheel)
         self.build_choices(self.choices)
 
         foot = tk.Frame(root, bg=INK)
@@ -1398,6 +1408,10 @@ class App:
         self.more_open = not self.more_open
         self.paint_more()
         self.fit()
+        if self.more_open:
+            # What was opened is the last thing on the screen: show it.
+            self.root.update_idletasks()
+            self.choices_view.yview_moveto(1.0)
 
     def paint_more(self) -> None:
         """The line that opens the lesser options says what they are set to,
@@ -1413,11 +1427,23 @@ class App:
             self.more_toggle.configure(text=f"▸  MORE OPTIONS   ({now})")
             self.more.pack_forget()
 
+    def wheel(self, event) -> None:
+        """The mouse wheel moves the choices when they do not all fit."""
+        try:
+            first, last = self.choices_view.yview()
+            if (first, last) != (0.0, 1.0) and self.choices_view.winfo_ismapped():
+                self.choices_view.yview_scroll(-1 if event.delta > 0 else 1, "units")
+        except Exception:  # noqa: BLE001 - a wheel is never worth an error
+            pass
+
     def fit(self) -> None:
         """Make the window as tall as what it shows, within the screen: the
-        seat picker and the lesser options each add rows."""
+        seat picker and the lesser options each add rows. What still does not
+        fit scrolls (`choices_view`)."""
         root = self.root
         try:
+            root.update_idletasks()
+            self.choices_view.configure(height=self.choices.winfo_reqheight())
             root.update_idletasks()
             room = root.winfo_screenheight() - 96
             height = max(560, min(max(HEIGHT, root.winfo_reqheight()), room))
@@ -1557,9 +1583,9 @@ class App:
             else:
                 self.bar.pack_forget()
             if view.options:
-                self.choices.pack(fill="x", padx=24, pady=(6, 0))
+                self.choices_view.pack(fill="both", expand=True, padx=24, pady=(6, 0))
             else:
-                self.choices.pack_forget()
+                self.choices_view.pack_forget()
             self.fit()
         snapshot = self.session.snapshot
         marks = []
@@ -1858,8 +1884,11 @@ def smoke(report: Path | None, shots: Path | None = None) -> int:
             raise SystemExit("app smoke: the lesser options are open before anyone opened them")
         app.toggle_more()
         root.update()
-        if not app.more.winfo_ismapped():
-            raise SystemExit("app smoke: More options opened nothing")
+        root.update()
+        top, bottom = app.choices_view.yview()
+        if not app.more.winfo_ismapped() or bottom < 0.999:
+            raise SystemExit(f"app smoke: More options opened nothing in sight "
+                             f"(mapped {app.more.winfo_ismapped()}, showing {top:.2f}-{bottom:.2f})")
         drawn.append("more-options")
         if shots:
             pictures += shoot(root, shots / f"{len(drawn):02d}-more-options.png")
