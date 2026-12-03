@@ -1275,6 +1275,15 @@ script is missing or is not the one the lines were written against.
 `mod/front_lobby_test.lua` holds each of these, and that nothing in it raises
 (an error at load would take the main menu with it).
 
+`--front-seats 1,2,4` (the window's "Choose each seat" passes it when a row is
+given to Civ VI's own AI) limits the rows it turns Human to those seats; the
+rest stay the game's AI. With `--agents`, each row it seats is named for its
+agent (`CIVVIS HolyRoller`, numbered when two rows share one, at most 32
+characters; `install.front_names`). Every seat keeps its context and worker:
+the first whole round finds the rows left to Civ VI's AI, stops their workers
+and says so, without the setup warning a row the person set to Computer by
+hand gets.
+
 It cannot ask the harness whether it is alive (the front end has no orders
 database), so it is bounded by time instead: the install stamps `FrontLobbyAt`,
 and at a first show more than `FRONT_LOBBY_WINDOW_S` (20 minutes) later, or
