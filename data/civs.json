@@ -531,9 +531,11 @@
     "ability": "pearl_of_the_danube",
     "agenda": "raven_king",
     "effects": {
-      "building_production_pct": 15
+      "building_production_pct": 15,
+      "levied_unit_combat_strength": 5,
+      "levied_unit_movement": 2
     },
-    "note": "Pearl of the Danube: +15% production toward buildings",
+    "note": "Pearl of the Danube: +15% production toward buildings. Raven King: levied units gain +2 movement and +5 combat strength.",
     "traits": [
       "aggressive_military"
     ]
