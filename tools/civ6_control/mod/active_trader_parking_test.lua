@@ -41,7 +41,7 @@ local env = {
         if u == onRoute then return nil; end
         return "UNITOPERATION_SKIP_TURN";
     end,
-    ipairs = ipairs, type = type, tonumber = tonumber,
+    ipairs = ipairs, type = type, tonumber = tonumber, pcall = pcall,
 };
 local chunk = assert(loadstring(source:sub(first, last-1) .. "\nreturn parkReadyUnits"));
 setfenv(chunk, env);

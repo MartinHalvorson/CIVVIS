@@ -10,7 +10,7 @@ setmetatable(_G, { __index = function() return stub() end })
 local logs = {}
 Automation = { Log = function(line) logs[#logs + 1] = line end }
 CivvisControlConfig = { Play = false, GreatPeopleUse = false,
-	OrderQueueGraceTicks = 3, OrderQueueMaxTicks = 8 }
+	OrderQueueGraceTicks = 3, OrderQueueMaxTicks = 8, StrikePreview = false }
 local host = {}
 local turn = 77
 local PID, ACTOR, TARGET = 0, 1310733, 1835023
@@ -19,6 +19,7 @@ local function key(pid, id) return tostring(pid) .. ":" .. tostring(id) end
 local function unitObject(u)
 	return {
 		GetID = function() return u.id end,
+		GetComponentID = function() return u.id end,
 		GetX = function() return u.x end, GetY = function() return u.y end,
 		GetUnitType = function() return u.kind end, GetType = function() return u.kind end,
 		GetMovesRemaining = function() return u.moves end,
@@ -76,7 +77,7 @@ Game = { GetLocalPlayer = function() return PID end,
 Map = { GetPlot = function(x, y)
 		local owner = host.owners ~= nil and host.owners[tostring(x) .. "," .. tostring(y)] or nil
 		if owner == nil then return nil end
-		return { GetOwner = function() return owner end }
+		return { GetOwner = function() return owner end, IsCity = function() return false end }
 	end,
 	GetPlotDistance = function(x1, y1, x2, y2)
 		return math.max(math.abs(x1 - x2), math.abs(y1 - y2))
@@ -84,6 +85,16 @@ Map = { GetPlot = function(x, y)
 UnitOperationTypes = { PARAM_X = "x", PARAM_Y = "y" }
 UnitCommandTypes = {}
 ActivityTypes = { ACTIVITY_OPERATION = "operation" }
+CombatManager = { IsAttackChangeWarState = function(actor, x, y)
+	local players = host.air_targets[tostring(x) .. "," .. tostring(y)];
+	if players == nil then return {}; end
+	assert(host.units[key(PID, actor)].kind == "UNIT_BOMBER", "read the assigned aircraft");
+	local blocked = {};
+	for _, rival in ipairs(players) do
+		if not host.wars[rival] or host.stale_air[rival] then blocked[#blocked + 1] = rival; end
+	end
+	return blocked;
+end }
 GameInfo = setmetatable({}, { __index = function(_, name)
 	if name == "UnitOperations" or name == "UnitCommands" then
 		return setmetatable({}, { __index = function(_, action) return { Hash = action } end })
@@ -152,6 +163,7 @@ end
 local function reset()
 	host.units, host.wars, host.requests, host.ops, host.commands = {}, {}, {}, {}, {}
 	host.owners = {}
+	host.air_targets, host.stale_air = {}, {}
 	host.allowed, host.visible = true, true
 	host.request_throws, host.synchronous, host.force_refusal, host.unknown = false, false, false, false
 	host.condemn_gates, host.enemy_reads = 0, 0
@@ -395,5 +407,67 @@ for _ = 1, 3 do drain() end
 check("an unacknowledged war releases the queue", queue.pendingCount(), 0)
 check("by name", queue.stats.refusals.queue_war_not_acknowledged, 1)
 check("and the move is never asked of the host", #host.ops, 0)
+
+-- Montezuma T9 t226: three Bombers were held by the requested war, two of
+-- them on a third party's plots; a fourth really would draw in that party.
+local a, b, c, d = 8650770, 8912924, 8978463, 8585252
+local function sorties()
+	local count = 0;
+	for _, op in ipairs(host.ops) do
+		if op.verb == "UNITOPERATION_AIR_ATTACK" then count = count + 1; end
+	end
+	return count;
+end
+reset()
+for _, id in ipairs({ a, b, c, d }) do put(PID, id, "UNIT_BOMBER", 16, 20, 10); end
+host.owners["13,12"], host.owners["17,15"], host.owners["9,9"], host.owners["13,10"] = 1, 3, 1, 1
+host.air_targets["13,12"], host.air_targets["17,15"], host.air_targets["9,9"] = { 3 }, { 3 }, { 3 }
+host.air_targets["13,10"] = { 1 }
+apply(player, PID, turn, { war, row(a, "AIR_ATTACK", 13, 12), row(b, "AIR_ATTACK", 17, 15),
+	row(c, "AIR_ATTACK", 9, 9), row(d, "AIR_ATTACK", 13, 10), row(ACTOR, "FORTIFY") })
+check("three independent aircraft wait for the requested war", queue.pendingCount(), 3)
+check("a third-party sortie is still refused", eventCount("war_refused"), 1)
+check("only unrelated fortification issues", #host.ops, 1)
+drain()
+check("one wait per dependent aircraft", eventCount("queue_war_wait"), 3)
+host.wars[3], host.stale_air[3] = true, true
+drain()
+check("an air gate that still names the rival is not ready", #host.ops, 1)
+host.stale_air[3] = nil
+drain()
+check("all three legal sorties issue on the same turn", #host.ops, 4)
+check("all three orders release", eventCount("queue_war_wait_released"), 3)
+check("the queue drains", queue.pendingCount(), 0)
+for i = 2, 4 do check("released operation is a sortie", host.ops[i].verb, "UNITOPERATION_AIR_ATTACK"); end
+drain()
+check("no duplicate sortie", #host.ops, 4)
+
+reset()
+put(PID, a, "UNIT_BOMBER", 16, 20, 10)
+host.air_targets["13,12"] = { 3, 1 }
+apply(player, PID, turn, { war, row(a, "AIR_ATTACK", 13, 12) })
+check("a mixed dependency still cannot start the unrelated war", eventCount("war_refused"), 1)
+check("no wait on a sortie that would independently start another war", queue.pendingCount(), 0)
+check("no mixed-party sortie issued", sorties(), 0)
+
+for _, mode in ipairs({ "timeout", "synchronous", "no_request" }) do
+	reset()
+	put(PID, a, "UNIT_BOMBER", 16, 20, 10)
+	host.owners["13,12"] = 3
+	host.air_targets["13,12"] = { 3 }
+	host.synchronous = mode == "synchronous"
+	local rows = { row(a, "AIR_ATTACK", 13, 12) }
+	if mode ~= "no_request" then table.insert(rows, 1, war); end
+	apply(player, PID, turn, rows)
+	check(mode .. " air queue", queue.pendingCount(), mode == "timeout" and 1 or 0)
+	check(mode .. " native sortie", sorties(), mode == "synchronous" and 1 or 0)
+	check(mode .. " accidental-war guard", eventCount("war_refused"), mode == "no_request" and 1 or 0)
+	for _ = 1, 3 do drain(); end
+	check(mode .. " queue eventually drains", queue.pendingCount(), 0)
+	if mode == "timeout" then
+		check("missing air acknowledgement is named", queue.stats.refusals.queue_war_not_acknowledged, 1)
+		check("an unacknowledged sortie never issues", sorties(), 0)
+	end
+end
 
 print("war/condemn acknowledgement: " .. checks .. " assertions passed against real agent/queue/ledger")
