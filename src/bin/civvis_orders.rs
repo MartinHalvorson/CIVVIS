@@ -5259,6 +5259,9 @@ fn decide(
     ai.observe_air_surge_city_owners(&mirror_state.game);
     // `phantom-capture-keeps-the-siege`: the host's cities as this frame opens.
     ai.observe_frame_cities(&mirror_state.game);
+    // The clone can release a queue the last reply did not ask for. A short
+    // frontier wall still yields to faster paid work confirmed by the host.
+    ai.observe_native_frontier_wall_production(&mirror_state.game, 0);
     // Firaxis keeps a Trader visible while it is travelling an active route;
     // CIVVIS's native model consumes it into `game.routes`.  The authoritative
     // mirror carries both so the map remains faithful.  Remove only the busy

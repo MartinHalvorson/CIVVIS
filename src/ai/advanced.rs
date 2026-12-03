@@ -8478,6 +8478,9 @@ pub struct AdvancedAi {
     /// A stronger visible column near the main native duel science city.
     /// Tile, rival and last sighting; a mirror re-plan may reassign city IDs.
     native_frontier_wall_warning: Option<(Pos, usize, u32)>,
+    /// Paid native queues before the adapter releases foreign production.
+    /// City IDs are valid only on this frame's planning clone.
+    native_frontier_production_observation: Option<(u32, BTreeMap<u32, f64>)>,
     /// `lane-once-taken-holds`: an assigned lane that has once followed its
     /// lane does not hand the plan back to Expansion when the city target
     /// rises or a new site opens. See `advanced/lane_once_taken_holds.rs`.
@@ -27907,7 +27910,7 @@ impl AdvancedAi {
     fn take_turn_inner(&mut self, g: &mut Game, pid: usize) {
         // An earlier planning pass may write a different local queue. Read
         // the paid native commitment before pricing a secondary wall.
-        let observed_frontier_queues = self.observe_frontier_wall_production(g, pid);
+        let observed_frontier_queues = self.take_frontier_wall_production(g, pid);
         // See `last_civ_standing`: "one more turn" leaves one lane.
         self.plays_for_the_last_civ(g, pid);
         // `culture-keeps-pingala-home`: both Loyalty passes read the runway.

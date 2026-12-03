@@ -186,8 +186,8 @@ fn a_paid_one_turn_civilian_or_a_faster_defender_finishes_first() {
 }
 
 #[test]
-fn a_faster_paid_gun_still_vetoes_the_new_wall_after_another_writer_changes_its_queue() {
-    let (mut g, ai, _, frontier, _, _) = frontier_duel();
+fn a_faster_paid_gun_still_vetoes_the_new_wall_after_the_adapter_pauses_it() {
+    let (mut g, mut ai, _, frontier, _, _) = frontier_duel();
     let gun = Item::Unit {
         unit: crate::name!("bombard"),
     };
@@ -195,11 +195,13 @@ fn a_faster_paid_gun_still_vetoes_the_new_wall_after_another_writer_changes_its_
     let city = g.cities.get_mut(&frontier).unwrap();
     city.queue.push(gun);
     city.production = 65.0;
-    let observed = ai.observe_frontier_wall_production(&g, 0);
+    // This is the exact adapter sequence: observe the host, pause foreign
+    // production on the clone, then start the planner on that clone.
+    ai.observe_native_frontier_wall_production(&g, 0);
+    assert!(g.pause_city_production(frontier));
+    let observed = ai.take_frontier_wall_production(&g, 0);
     assert_eq!(observed.get(&frontier), Some(&2.0));
-    let city = g.cities.get_mut(&frontier).unwrap();
-    city.queue.clear();
-    city.production = 0.0;
+    assert!(ai.take_frontier_wall_production(&g, 0).is_empty());
     assert_eq!(
         ai.claim_native_duel_frontier_wall(&mut g.clone(), 0, None, &BTreeMap::new()),
         Some((frontier, wall()))

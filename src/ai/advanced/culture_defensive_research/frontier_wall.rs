@@ -83,11 +83,7 @@ impl AdvancedAi {
         eta.filter(|eta| *eta <= 1.0)
     }
 
-    pub(in crate::ai::advanced) fn observe_frontier_wall_production(
-        &self,
-        g: &Game,
-        pid: usize,
-    ) -> BTreeMap<u32, f64> {
+    fn frontier_wall_production_observation(&self, g: &Game, pid: usize) -> BTreeMap<u32, f64> {
         if !self.frontier_wall_profile(g, pid) {
             return BTreeMap::new();
         }
@@ -97,6 +93,30 @@ impl AdvancedAi {
                 Self::frontier_wall_production_hold(g, pid, cid).map(|eta| (cid, eta))
             })
             .collect()
+    }
+
+    /// Pin paid queues on the authoritative host frame. The live adapter may
+    /// pause a different queue on the clone when its last requested item is
+    /// not the host's actual item. Aksu's 2-turn Keshig and 3-turn Bombard
+    /// then looked idle despite their paid work on the native board.
+    pub fn observe_native_frontier_wall_production(&mut self, g: &Game, pid: usize) {
+        self.native_frontier_production_observation = self
+            .frontier_wall_profile(g, pid)
+            .then(|| (g.turn, self.frontier_wall_production_observation(g, pid)));
+    }
+
+    pub(in crate::ai::advanced) fn take_frontier_wall_production(
+        &mut self,
+        g: &Game,
+        pid: usize,
+    ) -> BTreeMap<u32, f64> {
+        self.native_frontier_production_observation
+            .take()
+            .filter(|(turn, _)| *turn == g.turn)
+            .map_or_else(
+                || self.frontier_wall_production_observation(g, pid),
+                |(_, queues)| queues,
+            )
     }
 
     /// Native Spain first hit fully intact Teotihuacán after t136. Its
