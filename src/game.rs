@@ -1658,11 +1658,13 @@ impl Clone for VisionCache {
 /// game state: `QueryCache` drops it before a mutation that can change a
 /// resource's world count, connected ownership, or city-state patronage.
 #[derive(Clone)]
+type WorldResourceCounts = Arc<crate::fast_map::FastMap<Name, i32>>;
+
 struct MonopolyContext {
     /// Every resource's count on the map. Only ever asked by resource, so
     /// hashed (as `connected` is), and shared across rebuilds while the tile
     /// grid epoch is unchanged.
-    world_counts: Arc<crate::fast_map::FastMap<Name, i32>>,
+    world_counts: WorldResourceCounts,
     /// Each player's suzerained city-states, whose holdings count as theirs.
     minors: Vec<Vec<usize>>,
     /// Each player's connected holdings, by resource.
@@ -1929,8 +1931,7 @@ pub struct QueryCache {
     /// Map-wide non-submerged resource counts at a given `TileGrid::epoch`.
     /// Rebuilding `monopoly_context` after an envoy or suzerain change does
     /// not touch any map tile, so it reuses the world census in O(1).
-    world_resource_counts:
-        std::cell::RefCell<Option<(u64, Arc<crate::fast_map::FastMap<Name, i32>>)>>,
+    world_resource_counts: std::cell::RefCell<Option<(u64, WorldResourceCounts)>>,
     // A city production menu walks every unit, building, wonder, project and
     // district in the ruleset. Several city governors ask for that same menu
     // more than once before they commit an action (repairs, products, and
