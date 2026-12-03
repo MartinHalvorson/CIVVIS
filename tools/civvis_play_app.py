@@ -673,7 +673,11 @@ class Reader:
         if sys.platform == "darwin":
             snapshot.steam = launcher.steam_running()
         try:
-            snapshot.mod_installed = modinstall.mod_present()
+            from civ6_control import workshop  # noqa: PLC0415
+            # The DLC install, or a Workshop copy (subscribed or sideloaded),
+            # which the harness hands its settings to instead of installing.
+            snapshot.mod_installed = (modinstall.mod_present()
+                                      or workshop.copy_in_use() is not None)
             snapshot.front_installed = (snapshot.mod_installed and (
                 modinstall.install_dir() / modinstall.FRONT_MENU).is_file())
         except SystemExit:

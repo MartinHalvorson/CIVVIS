@@ -148,6 +148,7 @@ import lane_force  # noqa: E402
 from civ6_control import gamelock, launcher, operator_presence, popup_clear, watch  # noqa: E402
 from civ6_control import install as modinstall  # noqa: E402
 from civ6_control import screen_free  # noqa: E402
+from civ6_control import workshop  # noqa: E402
 from civ6_control.orders import reset_orders_db  # noqa: E402
 
 RUN_ROOT = Path(os.environ.get("CIVVIS_HOTSEAT_RUNS", "")
@@ -3833,6 +3834,33 @@ def manual_table_record(monitor: Monitor, args: argparse.Namespace, civvis: list
     return table_record(monitor, table, civvis, began)
 
 
+def publish_to_workshop(config: dict, copy: Path, log: Log) -> Path:
+    """Hand a person-facing run's settings to the Workshop copy of the mod
+    (`civ6_control/workshop.py`): nothing is installed, so neither macOS's App
+    Management permission nor `Civ6.app`'s seal is touched. What that build
+    does not carry is switched off here, with a line saying so. A DLC install
+    left by an earlier run would replace the same screens: it is removed."""
+    for key, what in (("HotseatSeeThrough", "see-through wait (--see-through); it is off for "
+                                            "this game"),
+                      ("FrontLobby", "front lobby (--front-lobby): set the game up in Civ VI by "
+                                     "hand")):
+        if config.get(key):
+            config[key] = False
+            log(f"the Workshop copy of the mod has no {what}")
+    config.pop("FrontLobbyAt", None)
+    workshop.publish(config)
+    if modinstall.mod_present():
+        try:
+            modinstall.uninstall()
+            log("removed an older CIVVIS install from the game's DLC folder: the Workshop copy "
+                "plays in its place")
+        except Exception as error:  # noqa: BLE001 - it is quiet without its own run's beat
+            log(f"an older CIVVIS install is still in the game's DLC folder ({error}); it does "
+                "nothing without its own run, but remove it when you can: "
+                "python3 tools/civ6_control/install.py --uninstall")
+    return copy
+
+
 def run_manual(args: argparse.Namespace) -> int:
     """`--manual-lobby`: install, say what to do, read the person's game back,
     and play its CIVVIS seats until Civ VI closes or the harness is stopped.
@@ -3870,6 +3898,8 @@ def run_manual(args: argparse.Namespace) -> int:
     civvis: list[int] = []
     lobby: dict | None = None
     installed = False
+    # The Workshop copy reads this run's settings (`publish_to_workshop`).
+    published = False
     # When the game began (the HUD's clock as it read the game back) and the
     # revision that played it, for the people's record.
     began: dict = {"started": None, "revision": checkout_revision()}
@@ -3907,11 +3937,25 @@ def run_manual(args: argparse.Namespace) -> int:
                 f"(age {age}); the game could not tell that CIVVIS is running")
             stop_reason = "beat unreadable"
             return 4
-        target = modinstall.install(config)
-        installed = True
+        copy = workshop.copy_in_use()
+        if copy is not None:
+            target = publish_to_workshop(config, copy, log)
+            published = True
+        else:
+            target = modinstall.install(config)
+            installed = True
+            # A Workshop copy gone since an earlier run: leave it no run to name.
+            try:
+                workshop.withdraw()
+            except Exception as error:  # noqa: BLE001 - quiet anyway without this run's beat
+                log(f"could not clear an earlier run's Workshop settings: {error}")
         (run_dir / "config.json").write_text(json.dumps(config, indent=2, sort_keys=True))
-        log(f"installed the CIVVIS mod for a Hot Seat game you set up, at {target}; "
-            f"CIVVIS seats play with {binary}")
+        if published:
+            log(f"handed this run's settings to the CIVVIS Workshop mod at {target}, for a Hot "
+                f"Seat game you set up; CIVVIS seats play with {binary}")
+        else:
+            log(f"installed the CIVVIS mod for a Hot Seat game you set up, at {target}; "
+                f"CIVVIS seats play with {binary}")
         log(f"screen-free: {len(screen_free.SCREEN_MODULES)} screen modules are refusing "
             f"stand-ins, {len(screen_free.loaded_for_real())} loaded for real, Pillow absent")
         restart_wanted = bool(civ_at_install)
@@ -4084,6 +4128,12 @@ def run_manual(args: argparse.Namespace) -> int:
                     log("removed the CIVVIS mod")
             except Exception as error:  # noqa: BLE001 - cleanup must finish
                 log(f"could not remove the CIVVIS mod: {error}")
+        if published:
+            # Quiet already without the beat; this makes it quiet with no run to name.
+            try:
+                workshop.withdraw()
+            except Exception as error:  # noqa: BLE001 - cleanup must finish
+                log(f"could not clear the Workshop mod's settings: {error}")
         gamelock.release()
         current = read_current()
         if current and current.get("pid") == os.getpid():
