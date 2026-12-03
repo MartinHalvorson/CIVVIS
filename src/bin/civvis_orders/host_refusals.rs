@@ -691,6 +691,15 @@ impl HostOrderRefusals {
     /// Read one turn's checks. `turn` is the turn the orders were sent on.
     pub(super) fn observe(&mut self, checks: &[OrderCheck], turn: u32) {
         for check in checks {
+            // A Builder repairs the tile under it when the host runs the
+            // order. Refusing one such tile must not block a later legal
+            // repair by this Builder somewhere else.
+            if check.order.kind == "unit"
+                && check.order.verb.as_deref() == Some("REPAIR")
+                && check.order.pos.is_none()
+            {
+                continue;
+            }
             let identity = order_identity(&check.order);
             match &check.verdict {
                 // The host did what was asked, so whatever went before is

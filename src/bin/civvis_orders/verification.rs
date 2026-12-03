@@ -724,7 +724,14 @@ pub(super) fn settle_pending_orders(
         return Vec::new();
     }
     let turns: Vec<u32> = answered.iter().flat_map(|p| [p.turn, p.turn + 1]).collect();
-    let (evidence, states, arrivals) = ledger_evidence_and_states(events, &turns);
+    let verifying_builder_repairs = answered.iter().any(|frame| {
+        frame
+            .orders
+            .iter()
+            .any(|order| order.kind == "unit" && order.verb.as_deref() == Some("REPAIR"))
+    });
+    let (evidence, states, arrivals) =
+        ledger_evidence_and_states(events, &turns, verifying_builder_repairs);
     let mut rows = Vec::new();
     let mut same_turn_orders: std::collections::BTreeMap<u32, Vec<IssuedOrder>> =
         Default::default();

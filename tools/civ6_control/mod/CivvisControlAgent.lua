@@ -20983,6 +20983,30 @@ local function applyOrder(player, pid, row, turn)
 		end
 		local hash = OP["UNITOPERATION_" .. verb];
 		if hash == nil then return false, "unknown_op_" .. verb; end
+		if verb == "REPAIR" then
+			-- The queue can walk before repairing. Only the native spot at
+			-- request time owns the pillage bit. Repair is charge-free, so a
+			-- lost Builder cannot be used as a success witness.
+			local ux, uy = unit:GetX(), unit:GetY();
+			local plot = try(function() return Map.GetPlot(ux, uy); end, nil);
+			local old = plot and try(function() return plot:GetImprovementType(); end, -1) or -1;
+			local improvement = typeName("Improvements", "ImprovementType", old);
+			local pillaged = improvement ~= nil and try(function()
+				return plot:IsImprovementPillaged();
+			end, false) == true;
+			local allowed = canOperate(unit, hash, {});
+			local submitted = allowed and operate(unit, hash, {});
+			local repaired = submitted and pillaged and try(function()
+				return plot:GetImprovementType() == old and plot:IsImprovementPillaged() == false;
+			end, false) == true;
+			local why = submitted and verb or (allowed and "repair_request_failed" or "cannot_REPAIR");
+			emit("repair_result", {
+				turn = turn, frame = tonumber(row.frame) or 0, unit = subject, x = ux, y = uy,
+				improvement = improvement, pillaged_before = pillaged, submitted = submitted,
+				repaired = repaired, why = why,
+			});
+			return submitted, why;
+		end
 		-- ⚠ NAME THE REFUSAL, NOT THE VERB. This tail returned `verb` for BOTH
 		-- outcomes, so a REMOVE_HERESY the engine declined and a REMOVE_HERESY
 		-- it accepted reached the queue's `refusals` table under the same key --
