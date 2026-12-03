@@ -37,12 +37,12 @@ mod builder_operation_refusals;
 /// steps. See `advanced/builders.rs`.
 mod builders;
 mod capital_crossbow_watch;
-mod native_capital_air_cover;
 mod counterfaith_condemnation;
 mod counterfaith_source;
 mod defensive_apostle;
 /// `fortify-waits-a-turn`: see `advanced/fortify_waits_a_turn.rs`.
 mod fortify_waits_a_turn;
+mod native_capital_air_cover;
 /// `purchases-and-founds-go-once-a-turn`: see
 /// `advanced/purchases_and_founds_go_once_a_turn.rs`.
 mod purchases_and_founds_go_once_a_turn;
