@@ -37,6 +37,7 @@ mod builder_operation_refusals;
 /// steps. See `advanced/builders.rs`.
 mod builders;
 mod capital_crossbow_watch;
+mod native_capital_air_cover;
 mod counterfaith_condemnation;
 mod counterfaith_source;
 mod defensive_apostle;
@@ -22077,7 +22078,8 @@ impl AdvancedAi {
                 *value > -1_000.0
                     && Self::production_commitment_is_legal(g, pid, cid, item)
                     && (matches!(item, Item::Wonder { .. })
-                        || g.item_invested_production(cid, item) > 0.0)
+                        || g.item_invested_production(cid, item) > 0.0
+                        || self.native_capital_fighter_queue_holds(g, pid, cid, item))
             });
             let science_endgame_commitment = committed.as_ref().is_some_and(|(_, item)| {
                 Self::production_commitment_is_legal(g, pid, cid, item)

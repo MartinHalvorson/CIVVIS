@@ -2595,8 +2595,16 @@ impl AdvancedAi {
         pid: usize,
         confirmed_defense_city: Option<u32>,
     ) -> bool {
+        if self.reserve_native_capital_fighter(g, pid, confirmed_defense_city) {
+            return true;
+        }
+        let fighter_queue = self.native_capital_fighter_queue(g, pid);
         let Some(plan) = self.air_surge_plan.clone() else {
-            return self.domination_air_readiness_production(g, pid, confirmed_defense_city);
+            return self.domination_air_readiness_production(
+                g,
+                pid,
+                confirmed_defense_city.or(fighter_queue),
+            );
         };
         let threatened = self.threatened_city(g, pid);
         // The pre-diplomacy defense selection owns its city even if a peace
@@ -2604,7 +2612,7 @@ impl AdvancedAi {
         // switched Bogotá from an outer-defense repair to an 18-turn Bomber
         // during a siege, then asked for the repair again. Do not issue the
         // intervening order. Rank the other cities without the held city.
-        let held = [confirmed_defense_city, threatened];
+        let held = [confirmed_defense_city, threatened, fighter_queue];
         // `surge-fields-the-bombers`: an airfield city buys a Bomber when the
         // treasury carries it, beside whatever the queues train.
         if self.surge_fields_the_bombers
