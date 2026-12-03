@@ -491,27 +491,60 @@ FRONT_LOBBY_WINDOW_S = 1200
 _FRONT_MENU_NEEDS = (re.compile(rb"\bfunction\s+OnHotSeat\s*\("),
                      re.compile(rb"\bfunction\s+OnShow\s*\("),
                      re.compile(rb"ContextPtr:SetShowHandler\(\s*OnShow\s*\)"))
+#: The quick game (`FrontLobbyQuick`, `civ6_hotseat.py --quick-game`): the same
+#: hook rides on two more of this install's scripts, the Hot Seat setup page's
+#: and the staging room's, and presses Confirm Settings and Start Game for the
+#: player. {file name: (the hook's `Role`, what the script must hold)}.
+FRONT_SETUP, FRONT_ROOM = "HostGame.lua", "StagingRoom.lua"
+_FRONT_QUICK_NEEDS = {
+    FRONT_SETUP: ("setup", (re.compile(rb"\bfunction\s+OnConfirmClick\s*\("),
+                            re.compile(rb"\bfunction\s+OnShow\s*\("),
+                            re.compile(rb"ContextPtr:SetShowHandler\(\s*OnShow\s*\)"),
+                            re.compile(rb"ContextPtr:SetInputHandler\(\s*OnInputHandler\s*\)"),
+                            re.compile(rb"\bNetwork\.HostGame\s*\("))),
+    FRONT_ROOM: ("room", (re.compile(rb"\bfunction\s+OnReadyButton\s*\("),
+                          re.compile(rb"\bfunction\s+OnShow\s*\("),
+                          re.compile(rb"ContextPtr:SetShowHandler\(\s*OnShow\s*\)"),
+                          re.compile(rb"ContextPtr:SetInputHandler\(\s*OnInputHandler\s*,\s*true\s*\)"),
+                          re.compile(rb"\bNetwork\.LaunchGame\s*\("))),
+}
+#: Every file a front-lobby install can carry (`front_scripts`).
+FRONT_FILES = (FRONT_MENU, FRONT_SETUP, FRONT_ROOM)
+
+
 #: ⚠ `AddUserInterfaces` and `ReplaceUIScript` never load in FrontEndActions on
 #: this build (the note in CivvisControl.modinfo). `ImportFiles` does: it is how
 #: Workshop mods replace a front-end script, with a LoadOrder above the shipped
 #: content's so the copy wins.
-FRONT_LOBBY_ACTIONS = f"""\t<FrontEndActions>
-\t\t<!-- The front lobby (install.py `front_menu`): this install's own
-\t\t     {FRONT_MENU} with {FRONT_LOBBY}.lua appended. Nothing here touches
-\t\t     the Create Game defaults. -->
+def front_lobby_actions(files: tuple[str, ...] = (FRONT_MENU,)) -> str:
+    listed = "".join(f"\t\t\t<File>{name}</File>\n" for name in files)
+    return f"""\t<FrontEndActions>
+\t\t<!-- The front lobby (install.py `front_scripts`): this install's own
+\t\t     {FRONT_MENU} with {FRONT_LOBBY}.lua appended (and, for a quick game,
+\t\t     its setup page's and staging room's scripts the same way). Nothing
+\t\t     here touches the Create Game defaults. -->
 \t\t<ImportFiles id="CivvisControlFrontLobby">
 \t\t\t<Properties>
 \t\t\t\t<LoadOrder>9999</LoadOrder>
 \t\t\t</Properties>
-\t\t\t<File>{FRONT_MENU}</File>
-\t\t</ImportFiles>
+{listed}\t\t</ImportFiles>
 \t</FrontEndActions>
 """
+
+
+FRONT_LOBBY_ACTIONS = front_lobby_actions()
 
 
 def stock_front_menu() -> Path:
     """The main menu script this install ships."""
     return env.assets_dir() / "Base" / "Assets" / "UI" / "FrontEnd" / FRONT_MENU
+
+
+def stock_front_script(name: str) -> Path:
+    """One of `FRONT_FILES` as this install ships it."""
+    if name == FRONT_MENU:
+        return stock_front_menu()
+    return stock_front_menu().parent / "Multiplayer" / name
 
 
 def front_names(config: dict, seats: list[int]) -> dict[int, str]:
@@ -536,7 +569,43 @@ def front_names(config: dict, seats: list[int]) -> dict[int, str]:
     return names
 
 
-def front_menu(config: dict, stock: bytes | None = None) -> bytes | None:
+def front_scripts(config: dict, stock: dict[str, bytes] | None = None) -> dict[str, bytes]:
+    """Every script a front-lobby install carries, by file name; {} for none.
+
+    `FRONT_MENU` alone, as `front_menu` makes it; for a quick game
+    (`FrontLobbyQuick`) also the setup page's and the staging room's, each
+    this install's own with the same hook appended under its `Role`. The quick
+    game is all three or none: when either of the two cannot be read or is not
+    the script the lines were written against, the menu is the plain front
+    lobby's and the player confirms and starts by hand. `stock`: the shipped
+    scripts, for tests (a name left out is read from the install)."""
+    stock = dict(stock or {})
+    extra: dict[str, bytes] = {}
+    if config.get("FrontLobbyQuick"):
+        for name, (_role, needs) in _FRONT_QUICK_NEEDS.items():
+            shipped = stock.get(name)
+            if shipped is None:
+                try:
+                    shipped = stock_front_script(name).read_bytes()
+                except (OSError, SystemExit):
+                    break
+            if not all(need.search(shipped) for need in needs):
+                break
+            extra[name] = shipped
+    quick = len(extra) == len(_FRONT_QUICK_NEEDS)
+    menu = front_menu(config, stock.get(FRONT_MENU), quick=quick)
+    if menu is None:
+        return {}
+    scripts = {FRONT_MENU: menu}
+    if quick:
+        for name, shipped in extra.items():
+            role = _FRONT_QUICK_NEEDS[name][0]
+            scripts[name] = front_menu(config, shipped, quick=True, role=role)
+    return scripts
+
+
+def front_menu(config: dict, stock: bytes | None = None, *, quick: bool = False,
+               role: str | None = None) -> bytes | None:
     """The main menu script a front-lobby install carries, or None for none.
 
     It is THIS install's own script, byte for byte, with the front lobby
@@ -565,18 +634,22 @@ def front_menu(config: dict, stock: bytes | None = None) -> bytes | None:
             stock = stock_front_menu().read_bytes()
         except (OSError, SystemExit):
             return None
-    if not all(need.search(stock) for need in _FRONT_MENU_NEEDS):
+    if role is None and not all(need.search(stock) for need in _FRONT_MENU_NEEDS):
         return None
     names = front_names(config, seats)
+    # `quick` and `role` are `front_scripts`'s: the quick game's three copies.
     settings = ("CivvisFrontLobbyConfig = { "
                 f"ArmedAt = {armed}, WindowSeconds = {FRONT_LOBBY_WINDOW_S}, "
                 f"Seats = {{ {', '.join(str(int(seat)) for seat in seats)} }}"
-                + (f", Names = {lua_value(names)}" if names else "") + " };\n")
+                + (f", Names = {lua_value(names)}" if names else "")
+                + (", Quick = true" if quick else "")
+                + (f', Role = "{role}"' if role else "") + " };\n")
     hook = (MOD_SOURCE / f"{FRONT_LOBBY}.lua").read_text(encoding="utf-8")
     return stock + b"\n\n" + (settings + hook).encode("utf-8")
 
 
-def person_facing_modinfo(text: str, front_lobby: bool = False) -> str:
+def person_facing_modinfo(text: str, front_lobby: bool = False,
+                          files: tuple[str, ...] = (FRONT_MENU,)) -> str:
     """The modinfo for `RequireHarness` (`civ6_hotseat.py --manual-lobby`).
 
     That install is left in place by a person who plays other games with it,
@@ -584,17 +657,19 @@ def person_facing_modinfo(text: str, front_lobby: bool = False) -> str:
     `UpdateDatabase` goes. Without `front_lobby` only InGameActions remain,
     the shape shipped DLC already has (`DLC/ScoutCat/ScoutCat.modinfo`:
     InGameActions only); with it the block holds the one file import of
-    `front_menu`. The settings file stays listed under <Files>, unreferenced,
-    like CivvisControlSetup.lua.
+    `front_menu` (a quick game: `files`, the three of `front_scripts`). The
+    settings file stays listed under <Files>, unreferenced, like
+    CivvisControlSetup.lua.
     """
-    text, removed = _FRONTEND_ACTIONS.subn(lambda _: FRONT_LOBBY_ACTIONS if front_lobby else "",
-                                           text, count=1)
+    text, removed = _FRONTEND_ACTIONS.subn(
+        lambda _: front_lobby_actions(files) if front_lobby else "", text, count=1)
     if removed != 1 or "CivvisControlSetupDefaults" in text:
         raise SystemExit("CivvisControl.modinfo has no single FrontEndActions block to drop")
     if front_lobby:
         if "\t</Files>" not in text:
             raise SystemExit("CivvisControl.modinfo has no <Files> list")
-        text = text.replace("\t</Files>", f"\t\t<File>{FRONT_MENU}</File>\n\t</Files>", 1)
+        listed = "".join(f"\t\t<File>{name}</File>\n" for name in files)
+        text = text.replace("\t</Files>", f"{listed}\t</Files>", 1)
     elif "<FrontEndActions>" in text:
         raise SystemExit("CivvisControl.modinfo has no single FrontEndActions block to drop")
     return text
@@ -676,10 +751,11 @@ def _write_mod(target: Path, config: dict) -> None:
         if quick_deals:
             text = hotseat_quick_deals_modinfo(text)
         if config.get("RequireHarness"):
-            menu = front_menu(config)
-            text = person_facing_modinfo(text, front_lobby=menu is not None)
-            if menu is not None:
-                (target / FRONT_MENU).write_bytes(menu)
+            scripts = front_scripts(config)
+            text = person_facing_modinfo(text, front_lobby=bool(scripts),
+                                         files=tuple(scripts) or (FRONT_MENU,))
+            for name, script in scripts.items():
+                (target / name).write_bytes(script)
         modinfo.write_text(text)
     # Kept beside the scripts so the active settings are readable in the
     # install without reading a whole script.

@@ -8478,6 +8478,9 @@ pub struct AdvancedAi {
     /// A stronger visible column near the main native duel science city.
     /// Tile, rival and last sighting; a mirror re-plan may reassign city IDs.
     native_frontier_wall_warning: Option<(Pos, usize, u32)>,
+    /// Paid native queues before the adapter releases foreign production.
+    /// City IDs are valid only on this frame's planning clone.
+    native_frontier_production_observation: Option<(u32, BTreeMap<u32, f64>)>,
     /// `lane-once-taken-holds`: an assigned lane that has once followed its
     /// lane does not hand the plan back to Expansion when the city target
     /// rises or a new site opens. See `advanced/lane_once_taken_holds.rs`.
@@ -27905,6 +27908,9 @@ impl AdvancedAi {
     }
 
     fn take_turn_inner(&mut self, g: &mut Game, pid: usize) {
+        // An earlier planning pass may write a different local queue. Read
+        // the paid native commitment before pricing a secondary wall.
+        let observed_frontier_queues = self.take_frontier_wall_production(g, pid);
         // See `last_civ_standing`: "one more turn" leaves one lane.
         self.plays_for_the_last_civ(g, pid);
         // `culture-keeps-pingala-home`: both Loyalty passes read the runway.
@@ -28451,6 +28457,15 @@ impl AdvancedAi {
         // below, once every ordinary queue writer has had its turn.
         let confirmed_defense_queue =
             self.redirect_unsafe_city_queue_for_defense(g, pid, plan.threatened_city);
+        // One approaching armored force can menace several cities at once.
+        // Keep the confirmed defense intact and reserve one different, still
+        // undamaged frontier queue with a short native wall quote.
+        let frontier_wall_queue = self.claim_native_duel_frontier_wall(
+            g,
+            pid,
+            confirmed_defense_queue.as_ref().map(|(city, _)| *city),
+            &observed_frontier_queues,
+        );
         let mut wall_breaker_claims = self.invested_wall_breaker_queues(g, pid, &plan);
         self.advanced_diplomacy(g, pid, &plan);
         // `bankruptcy-exits-the-drain`: after diplomacy's ordinary trade,
@@ -28962,6 +28977,7 @@ impl AdvancedAi {
         // while the gene is off. See
         // `advanced/threatened_capital_trains_its_shooters.rs`.
         self.claim_threatened_capital_shooters(g, pid);
+        self.reapply_confirmed_defense_queue(g, pid, frontier_wall_queue.as_ref());
         // `score-seat-plays-for-points`: observes the queues every writer
         // above has settled and journals what the gene changed. Exact no-op
         // off. See `advanced/score_seat.rs`.
