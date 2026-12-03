@@ -662,6 +662,7 @@ class TheSiteList(unittest.TestCase):
                 ("site-link sub-link", "../../edge-of-tomorrow", "CIVVIS: Edge of Tomorrow"),
                 ("site-link sub-link", "../../doctor-strange", "Doctor Strange's CIVVIS"),
                 ("site-link sub-link", "../../moneyball", "CIVVIS: Moneyball (concept)"),
+                ("site-link sub-link", "../../three-fronts", "CIVVIS: Three Fronts"),
             ],
         )
         self.assertEqual(nav.count('aria-current="page"'), 1)

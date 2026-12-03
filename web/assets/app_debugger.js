@@ -10818,3 +10818,625 @@ if (MONEYBALL) {
   setInterval(() => { try { if (!moneyball.dealt && state) moneyballWatch(); } catch (error) { console.error("moneyball", error); } }, 1000);
   if (state) moneyballWatch();
 }
+
+// ------------------------------------------------------------ Three Fronts
+// Three Fronts (`/three-fronts`). Operator, 2026-12-02: "civ mode where we
+// watch one civ in 4p tetrahedron or whatever. game commentary on the 3
+// separate battles, and any news between the others of a battle", and "3 v 1
+// and 2 v 2 and 1 v 1 v 1 v 1 are all very common".
+//
+// Four civilizations play themselves. The page watches through one of them,
+// in that civilization's own fog (`spectatePlayer`), and a correspondent
+// beside the map files on it: a card for each of its three rivals (the war
+// with it, what each side has lost, the armies, the latest dispatches), the
+// shape the fighting has taken (3 v 1, 2 v 2, everyone against everyone), and
+// the wire, which carries news of the wars the other three fight among
+// themselves.
+//
+// It is all read off the frames the page is sent. Wars are public (`wars`,
+// whose `fronts` give each pair's own losses; an older engine without them
+// is read off the parties, as far as they go), and so is who stands with
+// whom (`world_politics`, as far as the seat has met them). Where a front
+// was fought is named only on ground the seat has explored. Nothing is sent
+// to the engine but which civilization to watch.
+const FRONTS = (() => {
+  try { return DEBUG_PANE === null && window.CIVVIS_PAGE_MODE === "fronts"; }
+  catch (_) { return false; }
+})();
+if (FRONTS) document.documentElement.classList.add("fronts");
+// What a card shows of its front's dispatches, what the wire shows, and the
+// most the page keeps (a long game says a few hundred things).
+const FRONTS_CARD_LINES = 4, FRONTS_WIRE_LINES = 6, FRONTS_KEPT = 400;
+// A front at war with no fighting this many turns is said to be quiet; an
+// army that grew this much in ten turns is said to be gathering.
+const FRONTS_QUIET_TURNS = 6, FRONTS_ARMS_GROWTH = .5, FRONTS_ARMS_LEAST = 60, FRONTS_ARMS_EVERY = 15;
+// A friendship runs out and is signed again a turn later, over and over: a
+// lapse is told only when the bond is still gone this many turns on.
+const FRONTS_LAPSE_TURNS = 3;
+const FRONTS_MOODS = {F: "Friendly", N: "Neutral", U: "Unfriendly", D: "Denounced"};
+const FRONTS_STYLE = `
+  html.fronts #victoryhud { display: none !important; }
+  #fronts {
+    position: fixed; z-index: 30; top: var(--fr-top, 240px); right: var(--fr-right, 16px);
+    bottom: var(--fr-bottom, 16px); width: min(350px, calc(100vw - 32px));
+    display: flex; flex-direction: column; overflow: hidden;
+    color: var(--text, #edf2e9); font: 12px/1.4 var(--font-ui, system-ui, sans-serif);
+    background: rgba(9, 18, 17, .94); border: 1px solid var(--line, #29413b); border-radius: 10px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, .45);
+  }
+  #fronts[hidden] { display: none; }
+  #fronts.is-folded { bottom: auto; }
+  #fronts.is-folded > :not(.fr-head) { display: none; }
+  #fronts .fr-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px 7px; border-bottom: 1px solid var(--line-soft, #1d302c); }
+  #fronts .fr-title { margin: 0; font: 700 15px/1 var(--font-display, Georgia, serif); color: var(--gold-bright, #f0d28c); letter-spacing: .02em; white-space: nowrap; }
+  #fronts .fr-turn { color: var(--muted, #a9bbb4); font-size: 11px; white-space: nowrap; }
+  #fronts .fr-fold { margin-left: auto; }
+  #fronts button { font: inherit; color: inherit; cursor: pointer; }
+  #fronts .fr-fold { background: none; border: 1px solid var(--line, #29413b); border-radius: 6px; padding: 1px 7px; color: var(--muted, #a9bbb4); }
+  #fronts .fr-body { overflow-y: auto; padding: 8px 10px 10px; display: grid; gap: 8px; align-content: start; }
+  #fronts .fr-civs { display: flex; flex-wrap: wrap; gap: 4px; }
+  #fronts .fr-civs-label { color: var(--faint, #82958e); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; align-self: center; margin-right: 2px; }
+  #fronts .fr-civ { border: 1px solid rgba(255, 255, 255, .18); border-radius: 999px; padding: 2px 9px; font-size: 11px; font-weight: 700; opacity: .7; }
+  #fronts .fr-civ[aria-pressed="true"] { opacity: 1; outline: 2px solid var(--gold-bright, #f0d28c); outline-offset: 1px; }
+  #fronts .fr-civ.is-out { text-decoration: line-through; opacity: .4; }
+  #fronts .fr-shape { padding: 7px 9px; border-radius: 8px; background: rgba(215, 182, 106, .08); border: 1px solid rgba(215, 182, 106, .28); }
+  #fronts .fr-shape b { display: block; font: 700 20px/1.1 var(--font-display, Georgia, serif); color: var(--gold-bright, #f0d28c); }
+  #fronts .fr-shape span { display: block; margin-top: 2px; }
+  #fronts .fr-shape small { display: block; margin-top: 3px; color: var(--muted, #a9bbb4); font-size: 10.5px; }
+  #fronts .fr-card { border-radius: 8px; border: 1px solid var(--line, #29413b); border-left: 4px solid var(--fr-civ, #888); background: rgba(255, 255, 255, .025); padding: 6px 8px 6px 9px; }
+  #fronts .fr-card.is-war { background: rgba(226, 87, 76, .07); border-color: rgba(226, 87, 76, .45); border-left-color: var(--fr-civ, #888); }
+  #fronts .fr-card.is-gone { opacity: .55; }
+  #fronts .fr-card-head { display: flex; align-items: baseline; gap: 6px; }
+  #fronts .fr-card-head b { font-size: 13px; }
+  #fronts .fr-state { margin-left: auto; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted, #a9bbb4); white-space: nowrap; }
+  #fronts .is-war .fr-state { color: #ff8f84; }
+  #fronts .fr-tally { margin-top: 3px; color: var(--muted, #a9bbb4); font-size: 11px; }
+  #fronts .fr-tally strong { color: var(--text, #edf2e9); }
+  #fronts .fr-arms { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 10.5px; color: var(--muted, #a9bbb4); }
+  #fronts .fr-bar { flex: 1; height: 6px; border-radius: 3px; overflow: hidden; display: flex; background: rgba(255, 255, 255, .08); }
+  #fronts .fr-bar i { display: block; height: 100%; }
+  #fronts .fr-lines { list-style: none; margin: 5px 0 0; padding: 0; display: grid; gap: 3px; }
+  #fronts .fr-lines li { display: grid; grid-template-columns: 30px 1fr auto; gap: 5px; align-items: start; font-size: 11.5px; }
+  #fronts .fr-lines .fr-t { color: var(--faint, #82958e); font-variant-numeric: tabular-nums; font-size: 10.5px; padding-top: 1px; }
+  #fronts .fr-lines .is-big { color: #ffd38a; font-weight: 700; }
+  #fronts .fr-lines .fr-at { border: 0; background: none; padding: 0 2px; color: var(--gold, #d7b66a); font-size: 12px; line-height: 1.2; }
+  #fronts .fr-none { color: var(--faint, #82958e); font-style: italic; font-size: 11px; margin-top: 4px; }
+  #fronts .fr-wire h3 { margin: 2px 0 4px; font: 700 10px/1.2 var(--font-ui, system-ui, sans-serif); letter-spacing: .12em; text-transform: uppercase; color: var(--gold, #d7b66a); }
+  #fronts .fr-pairs { display: grid; gap: 2px; font-size: 11px; }
+  #fronts .fr-pair { display: flex; gap: 6px; }
+  #fronts .fr-pair span:last-child { margin-left: auto; color: var(--muted, #a9bbb4); white-space: nowrap; }
+  #fronts .fr-pair.is-war span:last-child { color: #ff8f84; font-weight: 700; }
+  @media (max-width: 900px) {
+    #fronts { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; max-height: 46vh; }
+  }
+`;
+
+const fronts = {
+  seat: null,        // the civilization watched
+  world: null,       // the world (seed) everything below was read from
+  turn: null,        // the turn last read
+  viewed: undefined, // the view the politics were last read through
+  asked: null,       // the world the page has asked to watch the seat in
+  folded: false,
+  records: new Map(),  // front -> what it had lost when last read
+  politics: null,      // pair -> {war, bond, mood: [a of b, b of a], met}
+  alive: new Map(),    // player -> alive
+  armies: new Map(),   // player -> [[turn, military], ...] the last dozen turns
+  armsSaid: new Map(), // player -> turn its army was last said to be growing
+  quiet: new Map(),    // front -> turn it was last said to be quiet
+  fought: new Map(),   // front -> turn the page last saw it fought
+  lapses: new Map(),   // pair -> {turn, bond}: a bond that ran out, not yet told
+  lines: [],           // {turn, a, b, kind, text, at, big}
+  shape: null,         // {label, words, since, was}
+};
+let frontsPanel = null;
+
+function frontsMajors(st = state) {
+  return (st?.players || []).filter(player => !player.is_minor && !player.is_barbarian && !player.is_free_city);
+}
+function frontsPair(a, b) { return a < b ? `${a}-${b}` : `${b}-${a}`; }
+function frontsName(id) { return civName(id); }
+function frontsCount(count, word, words = `${word}s`) { return `${count} ${count === 1 ? word : words}`; }
+function frontsList(words) {
+  if (words.length < 2) return words.join("");
+  return `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
+}
+// "2 Archers and a Knight Corps": a side's losses by kind.
+function frontsUnitWord(kind, count) {
+  const name = titleCase(String(kind)).replace(/ (And|Of|The) /g, word => word.toLowerCase());
+  if (count === 1) return `${/^[AEIOU]/.test(name) ? "an" : "a"} ${name}`;
+  const plural = / Corps$/.test(name) ? name
+    : /man$/.test(name) ? name.replace(/man$/, "men")
+    : /[^aeiou]y$/.test(name) ? name.replace(/y$/, "ies")
+    : /(s|x|ch|sh)$/.test(name) ? `${name}es` : `${name}s`;
+  return `${count} ${plural}`;
+}
+function frontsUnits(kinds, count) {
+  const words = Object.entries(kinds || {}).filter(([, n]) => n > 0).sort((one, other) => other[1] - one[1])
+    .map(([kind, n]) => frontsUnitWord(kind, n));
+  const named = Object.values(kinds || {}).reduce((sum, n) => sum + Math.max(0, n), 0);
+  if (named < count) words.push(`${count - named} more`);
+  return words.length ? frontsList(words) : `${count} ${count === 1 ? "unit" : "units"}`;
+}
+// Where a front was fought, by the city whose ground it is: only ground the
+// seat has explored is named (the engine sends no place otherwise).
+function frontsPlace(at) {
+  if (!Array.isArray(at)) return "";
+  const tile = TMAP.get(key(at));
+  if (!tile) return "";
+  const city = (state.cities || []).find(each => each.pos && each.pos[0] === at[0] && each.pos[1] === at[1]);
+  if (city) return ` at the walls of ${city.name}`;
+  if (tile.owner_city_name) return ` near ${tile.owner_city_name}`;
+  return " in open country";
+}
+// One pick of several ways to say the same thing, the same pick every time
+// the same moment is told.
+function frontsPick(options, turn, a, b) {
+  return options[Math.abs((turn * 31 + a * 7 + (b ?? 3) * 13) | 0) % options.length];
+}
+function frontsSay(line) {
+  fronts.lines.push(line);
+  if (fronts.lines.length > FRONTS_KEPT) fronts.lines.splice(0, fronts.lines.length - FRONTS_KEPT);
+}
+
+// Each front of every war the frame carries, as {id, conflict, a, b, started,
+// ended, lost: {player: {units, kinds, cities: [...]}}, last, at}. A frame
+// from an engine that does not send `fronts` gives a conflict's parties
+// instead: a side's losses belong to a front only where the other side has
+// one major civilization (its city-states are counted with it), so a war of
+// two against two leaves its losses unsplit.
+function frontsRecords(st) {
+  const majors = new Set(frontsMajors(st).map(player => player.id));
+  // A city-state's war with a major is told on the wire. Barbarians keep no
+  // ledger, and a Free City's war is everybody's.
+  const sides = new Set((st.players || []).filter(player => !player.is_barbarian && !player.is_free_city).map(player => player.id));
+  const counted = (a, b) => sides.has(a) && sides.has(b) && (majors.has(a) || majors.has(b));
+  const out = [];
+  const read = row => ({units: row.units_lost || 0, kinds: row.unit_kinds || {}, cities: row.city_losses ||
+    (row.city_names || []).map(name => ({name, turn: null, pop: null, capital: false}))});
+  for (const war of st.wars || []) {
+    if (Array.isArray(war.fronts)) {
+      for (const front of war.fronts) {
+        if (!counted(front.aggressor, front.defender)) continue;
+        const lost = {};
+        for (const row of front.losses || []) if (row.player === front.aggressor || row.player === front.defender) lost[row.player] = read(row);
+        out.push({id: `${war.conflict}:${front.aggressor}:${front.defender}`, conflict: war, a: front.aggressor, b: front.defender,
+          minor: !majors.has(front.aggressor) || !majors.has(front.defender),
+          started: front.started, ended: front.ended ?? null, lost, last: front.last_action ?? null, at: front.last_action_at ?? null});
+      }
+      continue;
+    }
+    const parties = (war.parties || []).filter(party => sides.has(party.player));
+    const left = parties.filter(party => party.declarer_side), right = parties.filter(party => !party.declarer_side);
+    const lone = side => side.filter(party => majors.has(party.player)).length <= 1;
+    for (const one of left) for (const other of right) {
+      if (!counted(one.player, other.player)) continue;
+      const lost = {};
+      if (lone(right)) lost[one.player] = read(one);
+      if (lone(left)) lost[other.player] = read(other);
+      const ended = one.exited ?? other.exited ?? war.ended ?? null;
+      out.push({id: `${war.conflict}:${one.player}:${other.player}`, conflict: war, a: one.player, b: other.player,
+        minor: !majors.has(one.player) || !majors.has(other.player), started: Math.max(one.entered ?? war.started, other.entered ?? war.started), ended, lost, last: null, at: null});
+    }
+  }
+  return out;
+}
+
+// Who stands with whom, pair by pair, among the majors this seat can speak of.
+function frontsPolitics(st, records) {
+  const out = new Map();
+  const majors = frontsMajors(st).map(player => player.id);
+  const politics = st.world_politics || {};
+  const civs = politics.attitudes?.civs || [], rows = politics.attitudes?.rows || [];
+  for (let i = 0; i < majors.length; i++) for (let j = i + 1; j < majors.length; j++) {
+    const a = majors[i], b = majors[j], ai = civs.indexOf(a), bi = civs.indexOf(b);
+    const mood = [ai >= 0 && bi >= 0 ? rows[ai]?.[bi] : undefined, ai >= 0 && bi >= 0 ? rows[bi]?.[ai] : undefined];
+    out.set(frontsPair(a, b), {a, b, war: false, bond: null, mood, met: mood[0] !== undefined && mood[0] !== "?" && mood[1] !== "?"});
+  }
+  const pairOf = (a, b) => out.get(frontsPair(a, b));
+  for (const war of politics.wars || []) { const pair = pairOf(war.first, war.second); if (pair) pair.war = true; }
+  for (const record of records) { const pair = pairOf(record.a, record.b); if (pair && record.ended === null) pair.war = true; }
+  for (const bond of politics.bonds || []) {
+    const pair = pairOf(bond.first, bond.second);
+    if (pair && !pair.war) pair.bond = bond.kind === "alliance" ? `${titleCase(bond.alliance || "")} alliance`.trim() : bond.kind;
+  }
+  // The seat's own rivals it has met, whatever the attitudes table says.
+  const seat = Number.isInteger(st.view_player) ? st.view_player : null;
+  if (seat !== null) for (const player of st.players || []) {
+    const pair = pairOf(seat, player.id);
+    if (!pair) continue;
+    if (player.met) pair.met = true;
+    if (player.at_war_with_me) pair.war = true;
+  }
+  return out;
+}
+
+// The shape the fighting has taken: the fewest sides the fighting
+// civilizations can be put on with no war inside a side, allies kept
+// together where they can be. Four at war with every other is four sides,
+// one at war with the other three is 3 v 1, two pairs at war across is 2 v 2.
+function frontsShape(alive, atWar, allied) {
+  const fighting = alive.filter(id => alive.some(other => other !== id && atWar(id, other)));
+  const idle = alive.filter(id => !fighting.includes(id));
+  if (!fighting.length) return {label: alive.length > 1 ? "No wars" : "Alone", sides: [], idle};
+  if (fighting.length > 8) return {label: "World war", sides: [fighting], idle};
+  let best = null;
+  const sides = [];
+  const score = () => {
+    let together = 0;
+    for (const side of sides) for (let i = 0; i < side.length; i++) for (let j = i + 1; j < side.length; j++) if (allied(side[i], side[j])) together++;
+    return sides.length * 100 - together;
+  };
+  const place = at => {
+    if (best && sides.length * 100 - 99 > best.score) return;
+    if (at === fighting.length) {
+      const value = score();
+      if (!best || value < best.score) best = {score: value, sides: sides.map(side => [...side])};
+      return;
+    }
+    const id = fighting[at];
+    for (const side of sides) {
+      if (side.some(other => atWar(id, other))) continue;
+      side.push(id); place(at + 1); side.pop();
+    }
+    sides.push([id]); place(at + 1); sides.pop();
+  };
+  place(0);
+  const ordered = best.sides.sort((one, other) => other.length - one.length || one[0] - other[0]);
+  return {label: ordered.map(side => side.length).join(" v "), sides: ordered, idle};
+}
+function frontsShapeWords(shape, seat) {
+  if (!shape.sides.length) return shape.label === "No wars" ? "Every civilization is at peace, for now." : "";
+  const names = side => frontsList(side.map(frontsName));
+  const idle = shape.idle.length ? ` ${frontsList(shape.idle.map(frontsName))} ${shape.idle.length === 1 ? "stays" : "stay"} out of it.` : "";
+  const sides = shape.sides;
+  if (sides.length === 2) {
+    const [big, small] = sides;
+    if (small.length === 1 && big.length >= 2) {
+      const alone = small[0] === seat ? `${frontsName(seat)} stands alone against ${names(big)}.` : `${names(big)} against ${frontsName(small[0])}.`;
+      return alone + idle;
+    }
+    return `${names(big)} against ${names(small)}.${idle}`;
+  }
+  if (sides.every(side => side.length === 1)) {
+    const all = sides.flat();
+    const everyone = shape.idle.length === 0 && all.length >= 3;
+    return `${everyone ? "Every civilization at war with every other" : `${names(all)}, each at war with the others`}.${idle}`;
+  }
+  return `${sides.map(names).join(" v ")}.${idle}`;
+}
+
+// What happened between this frame and the last, said.
+function frontsRead() {
+  if (!state) return;
+  const world = String(state.seed ?? "");
+  const majors = frontsMajors();
+  if (!majors.length) return;
+  const fresh = fronts.world !== world;
+  if (fresh) {
+    Object.assign(fronts, {world, turn: null, viewed: undefined, politics: null, shape: null, lines: []});
+    fronts.records.clear(); fronts.alive.clear(); fronts.armies.clear(); fronts.armsSaid.clear(); fronts.quiet.clear(); fronts.lapses.clear(); fronts.fought.clear();
+  }
+  const ids = majors.map(player => player.id);
+  const viewing = Number.isInteger(state.view_player) && ids.includes(state.view_player) ? state.view_player : null;
+  if (viewing !== null) fronts.seat = viewing;
+  if (!ids.includes(fronts.seat)) fronts.seat = ids[0];
+  // The first world the page is on is watched through the seat's own eyes.
+  if (fronts.asked !== world && SPEC && viewing !== fronts.seat && !viewChanging) {
+    fronts.asked = world;
+    const seat = fronts.seat;
+    setTimeout(() => { if (fronts.world === world && !viewChanging) spectatePlayer(seat); }, 0);
+  }
+  const turn = state.turn;
+  const newTurn = fronts.turn !== turn;
+  // A page that opens on a world already under way, or a frame read through
+  // other eyes than the last, takes the world as it stands without telling
+  // it as news: none of it happened since the last frame.
+  const telling = !fresh && fronts.turn !== null;
+  const records = frontsRecords(state);
+  for (const record of records) {
+    const known = fronts.records.get(record.id);
+    const now = {ended: record.ended, lost: record.lost, last: record.last};
+    fronts.records.set(record.id, now);
+    if (!telling) continue;
+    const {a, b} = record, A = frontsName(a), B = frontsName(b);
+    if (!known) {
+      if (record.ended !== null) continue;
+      const principal = record.conflict.aggressor === a && record.conflict.defender === b;
+      const cause = record.conflict.casus_belli ? ` (${titleCase(String(record.conflict.casus_belli))})` : "";
+      if (record.minor) {
+        const [major, minor] = frontsMajors().some(player => player.id === a) ? [a, b] : [b, a];
+        frontsSay({turn, a, b, kind: "war", text: `${frontsName(major)} is at war with the city-state of ${frontsName(minor)}${cause}.`});
+        continue;
+      }
+      frontsSay({turn, a, b, kind: "war", big: !record.minor, text: principal
+        ? frontsPick([`War! ${A} declares war on ${B}${cause}.`, `${A} declares war on ${B}${cause}. The border is a front now.`], turn, a, b)
+        : `${A} and ${B} are at war too, drawn into ${civPossessive(frontsName(record.conflict.aggressor))} war on ${frontsName(record.conflict.defender)}.`});
+      continue;
+    }
+    // Units and cities lost since the last frame, each side.
+    const lostNow = {};
+    for (const side of [a, b]) {
+      const was = known.lost[side], is = record.lost[side];
+      if (!was || !is) continue;
+      const kinds = {};
+      for (const [kind, n] of Object.entries(is.kinds)) if (n > (was.kinds[kind] || 0)) kinds[kind] = n - (was.kinds[kind] || 0);
+      lostNow[side] = {units: Math.max(0, is.units - was.units), kinds, cities: is.cities.slice(was.cities.length)};
+    }
+    for (const side of [a, b]) {
+      const taker = side === a ? b : a;
+      for (const city of lostNow[side]?.cities || []) {
+        const size = city.pop ? ` (population ${city.pop})` : "";
+        frontsSay({turn, a, b, kind: "city", big: true, at: record.at, text: city.capital
+          ? `${city.name} has fallen! ${frontsName(taker)} takes ${civPossessive(frontsName(side))} capital${size}.`
+          : frontsPick([`${city.name} falls to ${frontsName(taker)}${size}.`, `${frontsName(taker)} takes ${city.name} from ${frontsName(side)}${size}.`], turn, a, b)});
+      }
+    }
+    const lostA = lostNow[a]?.units || 0, lostB = lostNow[b]?.units || 0;
+    if (lostA || lostB) {
+      const place = record.last !== null && record.last >= (fronts.turn ?? turn) ? frontsPlace(record.at) : "";
+      const before = (known.lost[a]?.units || 0) + (known.lost[b]?.units || 0);
+      const unitsOf = side => frontsUnits(lostNow[side].kinds, lostNow[side].units);
+      let text;
+      if (lostA && lostB) text = frontsPick([`Pitched battle${place}: ${A} loses ${unitsOf(a)}, ${B} loses ${unitsOf(b)}.`,
+        `Heavy fighting${place}. ${A} loses ${unitsOf(a)}; ${B} loses ${unitsOf(b)}.`], turn, a, b);
+      else {
+        const [winner, loser] = lostB ? [a, b] : [b, a];
+        text = before === 0 ? `First blood to ${frontsName(winner)}${place}: ${frontsName(loser)} loses ${unitsOf(loser)}.`
+          : frontsPick([`${frontsName(winner)} cuts down ${unitsOf(loser)}${place}.`,
+            `${frontsName(loser)} loses ${unitsOf(loser)} to ${frontsName(winner)}${place}.`,
+            `${frontsName(winner)} wins the exchange${place}: ${frontsName(loser)} loses ${unitsOf(loser)}.`], turn, a, b);
+      }
+      frontsSay({turn, a, b, kind: "battle", at: place ? record.at : null, text});
+      fronts.fought.set(record.id, turn);
+    }
+    if (known.ended === null && record.ended !== null) {
+      const turns = Math.max(0, record.ended - record.started);
+      // A war that ends because one side is gone is not a peace.
+      const gone = [a, b].find(side => (state.players[side] || {}).alive === false);
+      if (gone !== undefined) {
+        frontsSay({turn, a, b, kind: "peace", big: true, text: `The war between ${A} and ${B} is over after ${frontsCount(turns, "turn")}: ${frontsName(gone)} is no more.`});
+        continue;
+      }
+      const tally = side => `${frontsName(side)} lost ${frontsCount(record.lost[side].units, "unit")}` +
+        (record.lost[side].cities.length ? ` and ${frontsCount(record.lost[side].cities.length, "city", "cities")}` : "");
+      frontsSay({turn, a, b, kind: "peace", big: true, text: `Peace between ${A} and ${B} after ${turns} ${turns === 1 ? "turn" : "turns"}. ` +
+        [a, b].filter(side => record.lost[side]).map(tally).join(", ") + ([a, b].some(side => record.lost[side]) ? "." : "")});
+      continue;
+    }
+    // A war in which nothing has been fought for a while.
+    // An engine without `fronts` gives no turn of the last action, so the
+    // page's own sightings stand in for it.
+    if (newTurn && record.ended === null && !record.minor) {
+      const struck = [a, b].some(side => (record.lost[side]?.units || 0) + (record.lost[side]?.cities.length || 0) > 0);
+      const since = Math.max(record.last ?? -1, fronts.fought.get(record.id) ?? -1, record.started);
+      const idle = turn - since;
+      const said = fronts.quiet.get(record.id);
+      if (idle >= FRONTS_QUIET_TURNS && (said === undefined || said < since)) {
+        fronts.quiet.set(record.id, turn);
+        frontsSay({turn, a, b, kind: "quiet", text: !struck && record.last === null
+          ? `${A} and ${B} are at war, but no blow has been struck yet.`
+          : `Quiet between ${A} and ${B}: no fighting for ${idle} turns.`});
+      }
+    }
+  }
+
+  // Who stands with whom, and what each thinks of the other.
+  const politics = frontsPolitics(state, records);
+  const sameEyes = fronts.viewed === viewing;
+  if (telling && sameEyes && fronts.politics) {
+    for (const [pair, now] of politics) {
+      const was = fronts.politics.get(pair);
+      if (!was) continue;
+      const {a, b} = now, A = frontsName(a), B = frontsName(b);
+      // A pair the seat could not speak of before (it had not met one of
+      // them) arrives with its friendships and moods already in place:
+      // none of that is news.
+      const known = was.mood[0] !== undefined || a === viewing || b === viewing;
+      if (!known) continue;
+      if (!was.met && now.met) frontsSay({turn, a, b, kind: "contact", text: `First contact: ${A} and ${B} have met.`});
+      const lapsed = fronts.lapses.get(pair);
+      if (now.bond && now.bond !== was.bond && !now.war) {
+        // The same bond signed again is no news.
+        if (lapsed && lapsed.bond === now.bond) fronts.lapses.delete(pair);
+        else frontsSay({turn, a, b, kind: "bond", big: /alliance|team/.test(now.bond),
+          text: now.bond === "friendship" ? `${A} and ${B} declare their friendship.` : `${A} and ${B} sign a ${now.bond.toLowerCase()}.`});
+      }
+      if (was.bond && !now.bond && !now.war) fronts.lapses.set(pair, {turn, bond: was.bond});
+      if (now.war) fronts.lapses.delete(pair);
+      // A war that the frame's records do not carry (a mirrored game's).
+      if (!was.war && now.war && !records.some(record => frontsPair(record.a, record.b) === pair && record.ended === null))
+        frontsSay({turn, a, b, kind: "war", big: true, text: `War between ${A} and ${B}.`});
+      for (const [index, [from, to]] of [[a, b], [b, a]].entries()) {
+        const before = was.mood[index], after = now.mood[index];
+        if (!before || !after || before === after || before === "?" || after === "?" || !FRONTS_MOODS[after] || !FRONTS_MOODS[before]) continue;
+        if (now.war) continue;
+        frontsSay({turn, a, b, kind: after === "D" ? "denounce" : "mood", text: after === "D"
+          ? `${frontsName(from)} denounces ${frontsName(to)}.`
+          : `${frontsName(from)} now regards ${frontsName(to)} as ${FRONTS_MOODS[after].toLowerCase()}${before === "D" ? ", the denunciation over" : ""}.`});
+      }
+    }
+  }
+  fronts.politics = politics;
+  fronts.viewed = viewing;
+  for (const [pair, lapse] of fronts.lapses) {
+    if (turn - lapse.turn < FRONTS_LAPSE_TURNS) continue;
+    fronts.lapses.delete(pair);
+    const now = politics.get(pair);
+    if (!now || now.bond || now.war) continue;
+    frontsSay({turn: lapse.turn, a: now.a, b: now.b, kind: "bond",
+      text: `${lapse.bond === "friendship" ? "The friendship" : `The ${lapse.bond.toLowerCase()}`} between ${frontsName(now.a)} and ${frontsName(now.b)} has run out.`});
+  }
+
+  // Who has fallen, and whose army is gathering.
+  for (const player of majors) {
+    const was = fronts.alive.get(player.id);
+    if (telling && was === true && player.alive === false) frontsSay({turn, a: player.id, b: null, kind: "fallen", big: true, text: `${player.civ} has been wiped off the map.`});
+    fronts.alive.set(player.id, player.alive !== false);
+    if (!newTurn || typeof player.military !== "number") continue;
+    const army = fronts.armies.get(player.id) || [];
+    army.push([turn, player.military]);
+    while (army.length > 12) army.shift();
+    fronts.armies.set(player.id, army);
+    const then = army.find(([at]) => at >= turn - 10);
+    const said = fronts.armsSaid.get(player.id);
+    if (telling && then && turn - then[0] >= 8 && then[1] >= FRONTS_ARMS_LEAST && player.military - then[1] >= FRONTS_ARMS_LEAST &&
+        player.military / then[1] - 1 >= FRONTS_ARMS_GROWTH && (said === undefined || turn - said >= FRONTS_ARMS_EVERY)) {
+      fronts.armsSaid.set(player.id, turn);
+      frontsSay({turn, a: player.id, b: null, kind: "arms", text: `${civPossessive(player.civ)} army has grown ${Math.round((player.military / then[1] - 1) * 100)}% in ${turn - then[0]} turns.`});
+    }
+  }
+
+  // The shape of the fighting, and when it last changed.
+  const alive = majors.filter(player => player.alive !== false).map(player => player.id);
+  const pairOf = (a, b) => politics.get(frontsPair(a, b));
+  const shape = frontsShape(alive, (a, b) => !!pairOf(a, b)?.war, (a, b) => /alliance|team/.test(pairOf(a, b)?.bond || ""));
+  const words = frontsShapeWords(shape, fronts.seat);
+  const said = shape.sides.map(side => [...side].sort().join(",")).sort().join(" | ");
+  if (!fronts.shape || fronts.shape.key !== said) {
+    const was = fronts.shape;
+    fronts.shape = {key: said, label: shape.label, sides: shape.sides, since: telling ? turn : null, was: was ? was.label : null};
+    if (telling && was && shape.label !== "No wars") frontsSay({turn, a: null, b: null, kind: "shape", big: true, text: `It is ${shape.label} now. ${words}`});
+  }
+  fronts.shape.words = frontsShapeWords(shape, fronts.seat);
+  fronts.turn = turn;
+}
+
+// Which of the seat's cards a line belongs on: the rival it is between the
+// seat and, or the rival it is about alone. Anything else is the wire's.
+function frontsOnCard(line, seat) {
+  const rivals = frontsMajors().map(player => player.id).filter(id => id !== seat);
+  if (line.a === seat && rivals.includes(line.b)) return line.b;
+  if (line.b === seat && rivals.includes(line.a)) return line.a;
+  if (line.b === null && rivals.includes(line.a)) return line.a;
+  return null;
+}
+
+// The cards, the shape and the wire, as they stand.
+function frontsDraw() {
+  const panel = frontsPanel;
+  if (!panel) return;
+  panel.hidden = !state;
+  if (!state) return;
+  const hud = document.getElementById("playerhud")?.getBoundingClientRect();
+  const mini = document.getElementById("mini")?.getBoundingClientRect();
+  const top = hud && hud.height ? Math.round(hud.bottom + 10) : 64;
+  panel.style.setProperty("--fr-top", `${top}px`);
+  panel.style.setProperty("--fr-right", `${mini && mini.width ? Math.max(8, Math.round(innerWidth - mini.right)) : 16}px`);
+  panel.style.setProperty("--fr-bottom", `${mini && mini.height && mini.top > top + 240 ? Math.round(innerHeight - mini.top + 10) : 12}px`);
+  panel.classList.toggle("is-folded", fronts.folded);
+  panel.querySelector(".fr-fold").textContent = fronts.folded ? "Show" : "Hide";
+  panel.querySelector(".fr-fold").setAttribute("aria-expanded", String(!fronts.folded));
+  const seat = fronts.seat, majors = frontsMajors();
+  panel.querySelector(".fr-turn").textContent = `Turn ${state.turn}`;
+  const esc = escapeAttr;
+  const chip = id => `--fr-civ:${esc(pcol(id))}`;
+  panel.querySelector(".fr-civs").innerHTML = `<span class="fr-civs-label">Watching</span>` + majors.map(player =>
+    `<button type="button" class="fr-civ${player.alive === false ? " is-out" : ""}" data-fr-seat="${player.id}" aria-pressed="${player.id === seat}" ` +
+    `style="background:${esc(pcol(player.id))};color:${esc(hudJerseyInk(player.id))}" title="Watch through ${esc(player.civ)}'s eyes">${esc(player.civ)}</button>`).join("");
+  const shape = fronts.shape;
+  panel.querySelector(".fr-shape").innerHTML = shape ? `<b>${esc(shape.label)}</b><span>${esc(shape.words || "")}</span>` +
+    (shape.since !== null || shape.was ? `<small>${shape.since !== null ? `Since turn ${shape.since}` : ""}${shape.was ? `${shape.since !== null ? " · " : ""}was ${esc(shape.was)}` : ""}</small>` : "") : "";
+  const lineList = (lines, most) => lines.length ? `<ol class="fr-lines">${lines.slice(-most).reverse().map(line =>
+    `<li><span class="fr-t">T${line.turn}</span><span class="${line.big ? "is-big" : ""}">${esc(line.text)}</span>` +
+    (Array.isArray(line.at) ? `<button type="button" class="fr-at" data-fr-at="${line.at[0]},${line.at[1]}" title="Show this place on the map">⌖</button>` : "<span></span>") +
+    `</li>`).join("")}</ol>` : "";
+  const me = majors.find(player => player.id === seat);
+  const cards = majors.filter(player => player.id !== seat).map(rival => {
+    const id = rival.id, pair = fronts.politics?.get(frontsPair(seat, id));
+    const record = frontsRecords(state).filter(each => frontsPair(each.a, each.b) === frontsPair(seat, id))
+      .sort((one, other) => one.started - other.started).pop();
+    const gone = rival.alive === false;
+    const war = !gone && !!pair?.war;
+    const moodOf = pair ? pair.mood[pair.a === id ? 0 : 1] : undefined;
+    const status = gone ? "Wiped out" : war ? `At war · ${record ? `${Math.max(0, state.turn - record.started)} turns` : "now"}`
+      : pair?.bond ? titleCase(pair.bond) : pair && !pair.met ? "Not met" : FRONTS_MOODS[moodOf] ? `Peace · ${FRONTS_MOODS[moodOf]}` : "Peace";
+    let tally = "";
+    if (record) {
+      const lost = side => `${esc(frontsName(side))} lost <strong>${record.lost[side].units}</strong>` +
+        (record.lost[side].cities.length ? ` + ${frontsCount(record.lost[side].cities.length, "city", "cities")}` : "");
+      const when = record.ended === null ? `This war (since turn ${record.started})` : `Last war (turns ${record.started}–${record.ended})`;
+      const sides = [seat, id].filter(side => record.lost[side]).map(lost);
+      tally = `<div class="fr-tally">${when}${sides.length ? `: ${sides.join(", ")}` : ""}</div>`;
+    }
+    const mine = typeof me?.military === "number" ? me.military : null, theirs = typeof rival.military === "number" ? rival.military : null;
+    const arms = mine !== null && theirs !== null && mine + theirs > 0 && !gone
+      ? `<div class="fr-arms"><span>Army ${Math.round(mine)}</span><span class="fr-bar"><i style="width:${(mine / (mine + theirs) * 100).toFixed(1)}%;background:${esc(pcol(seat))}"></i>` +
+        `<i style="flex:1;background:${esc(pcol(id))}"></i></span><span>${Math.round(theirs)}</span></div>` : "";
+    const lines = fronts.lines.filter(line => frontsOnCard(line, seat) === id);
+    return `<article class="fr-card${war ? " is-war" : ""}${gone ? " is-gone" : ""}" style="${chip(id)}" data-fr-rival="${id}">` +
+      `<div class="fr-card-head"><b>${esc(rival.civ)}</b><span class="fr-state">${esc(status)}</span></div>${tally}${arms}` +
+      (lines.length ? lineList(lines, FRONTS_CARD_LINES) : `<div class="fr-none">${war ? "No fighting yet." : "Nothing to report."}</div>`) + `</article>`;
+  });
+  panel.querySelector(".fr-cards").innerHTML = cards.join("");
+  // The wire: the wars the other three fight among themselves.
+  const others = majors.filter(player => player.id !== seat);
+  const pairs = [];
+  for (let i = 0; i < others.length; i++) for (let j = i + 1; j < others.length; j++) {
+    const a = others[i], b = others[j], pair = fronts.politics?.get(frontsPair(a.id, b.id));
+    const gone = a.alive === false || b.alive === false;
+    const record = frontsRecords(state).filter(each => frontsPair(each.a, each.b) === frontsPair(a.id, b.id) && each.ended === null).pop();
+    const lost = record && record.lost[a.id] && record.lost[b.id] ? ` · lost ${record.lost[a.id].units}–${record.lost[b.id].units}` : "";
+    const status = gone ? "—" : pair?.war ? `At war${record ? ` since T${record.started}` : ""}${lost}` : pair?.bond ? titleCase(pair.bond) : pair && !pair.met ? "Not known to have met" : "Peace";
+    pairs.push(`<div class="fr-pair${pair?.war && !gone ? " is-war" : ""}"><span>${esc(a.civ)} – ${esc(b.civ)}</span><span>${esc(status)}</span></div>`);
+  }
+  // Ongoing wars with city-states, anybody's.
+  for (const record of frontsRecords(state)) {
+    if (!record.minor || record.ended !== null) continue;
+    pairs.push(`<div class="fr-pair is-war"><span>${esc(frontsName(record.a))} – ${esc(frontsName(record.b))} <small>(city-state)</small></span>` +
+      `<span>At war since T${record.started}</span></div>`);
+  }
+  const wire = fronts.lines.filter(line => line.kind !== "mood" && line.kind !== "arms" &&
+    frontsOnCard(line, seat) === null && !(line.a === seat && line.b === null));
+  panel.querySelector(".fr-wire").innerHTML = `<h3>The wire · every other war</h3><div class="fr-pairs">${pairs.join("")}</div>` +
+    (wire.length ? lineList(wire, FRONTS_WIRE_LINES) : `<div class="fr-none">No news from the other fronts yet.</div>`);
+}
+
+function frontsMount() {
+  const style = document.createElement("style");
+  style.id = "fronts-style";
+  style.textContent = FRONTS_STYLE;
+  document.head.appendChild(style);
+  const panel = document.createElement("section");
+  panel.id = "fronts";
+  panel.hidden = true;
+  panel.setAttribute("aria-label", "Three Fronts");
+  panel.innerHTML = `
+    <div class="fr-head"><h2 class="fr-title">Three Fronts</h2><span class="fr-turn"></span>
+      <button type="button" class="fr-fold" aria-controls="fronts-body">Hide</button></div>
+    <div class="fr-body" id="fronts-body">
+      <div class="fr-civs" role="group" aria-label="Civilization watched"></div>
+      <div class="fr-shape" aria-live="polite"></div>
+      <div class="fr-cards"></div>
+      <div class="fr-wire"></div>
+    </div>`;
+  document.body.appendChild(panel);
+  panel.addEventListener("click", event => {
+    if (event.target.closest(".fr-fold")) { fronts.folded = !fronts.folded; frontsDraw(); return; }
+    const seat = event.target.closest("[data-fr-seat]");
+    if (seat) {
+      fronts.seat = Number(seat.dataset.frSeat);
+      if (SPEC) spectatePlayer(fronts.seat);
+      frontsDraw();
+      return;
+    }
+    const at = event.target.closest("[data-fr-at]");
+    if (at) {
+      const [x, y] = at.dataset.frAt.split(",").map(Number);
+      try { stopCameraFollow(); centerWorld([x, y]); } catch (error) { console.error("fronts", error); }
+    }
+  });
+  frontsPanel = panel;
+}
+
+if (FRONTS) {
+  frontsMount();
+  const drawState = render;
+  render = function (st, ...rest) {
+    const drawn = drawState(st, ...rest);
+    try { frontsRead(); frontsDraw(); } catch (error) { console.error("fronts", error); }
+    return drawn;
+  };
+  window.addEventListener("resize", () => frontsDraw());
+  if (state) { frontsRead(); frontsDraw(); }
+}
