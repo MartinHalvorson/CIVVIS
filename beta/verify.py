@@ -496,7 +496,13 @@ class WebSocket:
 
     def _need(self, count: int) -> bytes:
         while len(self.buffer) < count:
-            chunk = self.sock.recv(1 << 20)
+            try:
+                chunk = self.sock.recv(1 << 20)
+            except socket.timeout:
+                # The connection/handshake has a deadline, not an otherwise
+                # healthy idle reader. Keep even a partial frame. Each CDP
+                # command still has its own separate response deadline.
+                continue
             if not chunk:
                 raise RuntimeError("the browser closed the debugging socket")
             self.buffer += chunk
@@ -550,15 +556,28 @@ class Devtools:
         self.console: list[str] = []
         self.lock = threading.Lock()
         self.alive = True
+        self.read_error: Exception | None = None
         threading.Thread(target=self._read, daemon=True).start()
 
-    def _read(self) -> None:
-        while self.alive:
-            try:
-                message = json.loads(self.ws.recv())
-            except Exception:
-                self.alive = False
+    def _disconnect(self, error: Exception) -> None:
+        with self.lock:
+            if not self.alive:
                 return
+            self.alive = False
+            self.read_error = error
+            pending, self.answers = self.answers, {}
+        for waiting in pending.values():
+            waiting.put(error)
+
+    def _read(self) -> None:
+        try:
+            self._listen()
+        except Exception as error:
+            self._disconnect(error)
+
+    def _listen(self) -> None:
+        while self.alive:
+            message = json.loads(self.ws.recv())
             if "id" in message:
                 with self.lock:
                     waiting = self.answers.pop(message["id"], None)
@@ -585,19 +604,30 @@ class Devtools:
                 )
 
     def call(self, method: str, params: dict | None = None, wait: bool = True):
+        box = queue.Queue() if wait else None
         with self.lock:
+            if not self.alive:
+                raise RuntimeError(f"{method}: debugging connection closed") from self.read_error
             ident = self.next_id
             self.next_id += 1
-            box: queue.Queue = queue.Queue()
-            if wait:
+            if box is not None:
                 self.answers[ident] = box
-        self.ws.send(json.dumps({"id": ident, "method": method, "params": params or {}}))
-        if not wait:
+        try:
+            self.ws.send(json.dumps({"id": ident, "method": method, "params": params or {}}))
+        except OSError as error:
+            self._disconnect(error)
+            raise RuntimeError(f"{method}: debugging connection closed") from error
+        if box is None:
             return None
         try:
             answer = box.get(timeout=60)
         except queue.Empty:
             raise RuntimeError(f"{method} never answered")
+        finally:
+            with self.lock:
+                self.answers.pop(ident, None)
+        if isinstance(answer, Exception):
+            raise RuntimeError(f"{method}: debugging connection closed") from answer
         if "error" in answer:
             raise RuntimeError(f"{method} failed: {answer['error']}")
         return answer.get("result", {})

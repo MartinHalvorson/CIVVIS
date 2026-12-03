@@ -248,6 +248,142 @@ fn closing_battery_and_mobile_escort_give_the_wall_a_head_start() {
     assert_eq!(g.players[0].research.as_deref(), Some("castles"));
 }
 
+fn native_armored_approach() -> (Game, AdvancedAi, u32, [u32; 2]) {
+    let (mut g, ai, _, city, gun, taker) = native_walled_duel();
+    g.remove_unit(gun);
+    g.remove_unit(taker);
+    g.difficulty = "deity".into();
+    g.map_script = crate::setup::MapScript::Pangaea;
+    g.observed_military_power = Arc::new(BTreeMap::from([(0, 953.0), (1, 1551.0)]));
+    g.observed_city_strength = Arc::new(BTreeMap::from([(city, 76.0)]));
+    let armor = [
+        g.spawn_test_unit("tank", 1, (14, 10)),
+        g.spawn_test_unit("tank", 1, (15, 10)),
+    ];
+    (g, ai, city, armor)
+}
+
+#[test]
+fn a_native_armor_column_can_unlock_and_claim_the_quick_wall_without_a_gun() {
+    let (mut g, ai, city, armor) = native_armored_approach();
+    assert!(!AdvancedAi::native_duel_capital_column(&g, city, false));
+    assert_eq!(
+        ai.native_duel_capital_wall_research(&g, 0),
+        Some(crate::name!("castles"))
+    );
+    assert_eq!(ai.claim_native_duel_capital_wall(&mut g, 0), None);
+    quote_duel_wall(&mut g, city, 2.0);
+    assert_eq!(
+        ai.redirect_unsafe_city_queue_for_defense(&mut g, 0, None),
+        Some((city, duel_wall()))
+    );
+    assert_eq!(g.cities[&city].queue.first(), Some(&duel_wall()));
+
+    // The confirmed wall's investment remains protected even once the column
+    // is out of the export. No need to re-discover the same threat every turn.
+    g.cities.get_mut(&city).unwrap().production = 52.0;
+    for unit in armor {
+        g.remove_unit(unit);
+    }
+    assert_eq!(
+        ai.claim_native_duel_capital_wall(&mut g, 0),
+        Some((city, duel_wall()))
+    );
+}
+
+#[test]
+fn an_armor_warning_needs_real_reachable_local_superiority_and_a_legal_quote() {
+    let (mut g, ai, city, armor) = native_armored_approach();
+    quote_duel_wall(&mut g, city, 2.0);
+    for case in [
+        "one tank",
+        "hidden tank",
+        "wounded tank",
+        "further tank",
+        "water gap",
+        "strong capital",
+        "parity",
+        "missing native power",
+        "peace",
+        "other difficulty",
+        "other map",
+        "without a quote",
+        "slow wall",
+    ] {
+        let mut board = g.clone();
+        match case {
+            "one tank" => board.remove_unit(armor[1]),
+            "hidden tank" => {
+                let tile = board.units[&armor[1]].pos;
+                Arc::make_mut(&mut board.host_observed).remove(&tile);
+            }
+            "wounded tank" => board.units.get_mut(&armor[1]).unwrap().hp = 69,
+            "further tank" => {
+                board.remove_unit(armor[1]);
+                board.spawn_test_unit("tank", 1, (16, 10));
+            }
+            "water gap" => {
+                let center = board.cities[&city].pos;
+                for tile in board.wdisk(center, 1).into_iter().filter(|p| *p != center) {
+                    board.map.tiles.get_mut(&tile).unwrap().terrain = crate::name!("coast");
+                }
+            }
+            "strong capital" => {
+                Arc::make_mut(&mut board.observed_city_strength).insert(city, 105.0);
+            }
+            "parity" => {
+                Arc::make_mut(&mut board.observed_military_power).insert(1, 1050.0);
+            }
+            "missing native power" => Arc::make_mut(&mut board.observed_military_power).clear(),
+            "peace" => board.at_war.clear(),
+            "other difficulty" => board.difficulty = "immortal".into(),
+            "other map" => board.map_script = crate::setup::MapScript::Continents,
+            "without a quote" => Arc::make_mut(&mut board.host_buildable).clear(),
+            "slow wall" => quote_duel_wall(&mut board, city, 5.0),
+            _ => unreachable!(),
+        }
+        assert_eq!(
+            ai.claim_native_duel_capital_wall(&mut board, 0),
+            None,
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn the_armored_opening_does_not_throw_away_a_paid_faster_defender() {
+    let (mut g, ai, city, _) = native_armored_approach();
+    quote_duel_wall(&mut g, city, 2.0);
+    let counter = Item::Unit {
+        unit: crate::name!("pike_and_shot"),
+    };
+    g.players[0].techs.insert(crate::name!("metal_casting"));
+    {
+        let c = g.cities.get_mut(&city).unwrap();
+        c.queue = vec![counter.clone()];
+        c.production = 80.0;
+    }
+    Arc::make_mut(&mut g.host_buildable)
+        .get_mut(&city)
+        .unwrap()
+        .insert(
+            Game::production_block_key(&counter),
+            HostMenuEntry {
+                cost: Some(125.0),
+                turns: Some(2.0),
+            },
+        );
+    assert_eq!(
+        ai.claim_native_duel_capital_wall(&mut g, 0),
+        Some((city, counter.clone()))
+    );
+    assert_eq!(
+        g.cities[&city].queue.first(),
+        Some(&counter),
+        "the paid unit takes no longer than the quoted wall"
+    );
+}
+
 #[test]
 fn native_duel_builds_only_a_quick_quoted_wall_and_keeps_started_work() {
     let (mut g, ai, _, cid, gun, _) = native_walled_duel();
