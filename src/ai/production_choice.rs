@@ -2543,7 +2543,18 @@ impl BasicAi {
         cid: u32,
         n_cities: usize,
     ) -> Option<Item> {
-        if g.city_has_district_family(&g.cities[&cid], crate::name!("theater_square")) {
+        let city = &g.cities[&cid];
+        if g.city_has_district_family(city, crate::name!("theater_square")) {
+            return None;
+        }
+        // A ruined Campus is not a functioning research base. Qaraqorum's
+        // Campus was pillaged t69 while this reservation chose a Theater
+        // Square. The Theater stayed in front until t76. Let the normal
+        // defense and repair writers choose before adding another district.
+        if city.districts.iter().any(|(district, pos)| {
+            g.district_family(*district) == crate::name!("campus")
+                && g.map.get(*pos).is_some_and(|tile| tile.pillaged)
+        }) {
             return None;
         }
         let held = g
