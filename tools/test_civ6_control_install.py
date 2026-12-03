@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import sys
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -1860,6 +1861,53 @@ class ProtectedInstallTest(unittest.TestCase):
 
         self.assertNotIn("CIVVIS_DEFAULT_", rendered)
         self.assertNotIn("RulesetSupportedValues", rendered)
+
+    def test_a_refused_install_leaves_no_empty_mod_folder_behind(self) -> None:
+        """Live 2026-12-01 (CIVVIS.app opened from Finder, App Management off):
+        macOS let the folder be made and refused its first file; the empty
+        folder stayed, read as an installed mod, and broke the Finder path."""
+        scratch = Path(tempfile.mkdtemp(prefix="civvis-install-test-"))
+        target = scratch / "DLC" / "CivvisControl"
+        target.parent.mkdir()
+
+        def refused(folder: Path, config: dict) -> None:
+            folder.mkdir(parents=True, exist_ok=True)
+            if folder == target:
+                raise PermissionError(1, "Operation not permitted", str(folder))
+
+        seen: list[bool] = []
+
+        def finder(staging: Path, destination: Path) -> None:
+            seen.append(destination.exists())
+            destination.mkdir()  # Finder made its folder, then failed
+            raise PermissionError("Finder could not install")
+
+        try:
+            with patch.object(install, "install_dir", return_value=target), \
+                 patch.object(install, "_write_mod", side_effect=refused), \
+                 patch.object(install, "_finder_replace", side_effect=finder), \
+                 patch.object(install, "_drop_mod_index"):
+                with self.assertRaises(PermissionError):
+                    install.install({"RunTag": "live-test"})
+            self.assertEqual(seen, [False], "Finder met the empty folder the direct write left")
+            self.assertFalse(target.exists())
+            self.assertFalse(install.mod_present(target))
+            target.mkdir()
+            self.assertFalse(install.mod_present(target), "a bare folder is not the mod")
+            (target / "CivvisControl.modinfo").write_text("<Mod/>")
+            self.assertTrue(install.mod_present(target))
+            install._drop_empty(target)
+            self.assertTrue(target.exists(), "a folder with files in it is never taken away")
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
+
+    def test_finder_takes_over_a_folder_it_had_not_noticed(self) -> None:
+        with patch.object(install.subprocess, "run") as run:
+            run.return_value.returncode = 0
+            install._finder_replace(Path("/tmp/staged"), Path("/game/DLC/CivvisControl"))
+        script = run.call_args[0][0][2]
+        self.assertIn("on error number -15267", script)
+        self.assertIn('set targetFolder to folder "CivvisControl" of dlcFolder', script)
 
     def test_permission_denied_deploys_a_staged_copy_through_finder(self) -> None:
         target = Path("/protected/DLC/CivvisControl")
