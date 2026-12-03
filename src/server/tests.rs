@@ -458,6 +458,87 @@ fn a_played_game_offers_the_set_worlds_over_start_new_game() {
     assert!(body.trim_end().ends_with("startNewSimulation();"));
 }
 
+/// The Map menu is read in four parts: the worlds Civilization VI ships, the
+/// ones added here, the ones every seat shares a board on, and the ones that
+/// are a shape of their own (operator, 2026-12-03: "original (ones in the
+/// original civ 6 game), expanded (stuff like tennis ball), Comp (balanced
+/// maps ...), geometric"). Every world is under exactly one heading, the
+/// page's own markup and `/rules` agree on which, and a mirror world, where
+/// "every player [is] playing the exact same map", is always under Comp.
+#[test]
+fn the_map_menu_lists_every_world_under_one_of_four_headings() {
+    use crate::setup::{MapMenuGroup, MAP_MENU_GROUPS};
+    let menu = EMBEDDED_INDEX
+        .split("<select id=\"maptype\"")
+        .nth(1)
+        .and_then(|rest| rest.split("</select>").next())
+        .expect("the lobby has a Map menu");
+    let headings: Vec<&str> = menu
+        .split("<optgroup label=\"")
+        .skip(1)
+        .filter_map(|rest| rest.split('"').next())
+        .collect();
+    assert_eq!(headings, ["Original", "Expanded", "Comp", "Geometric"]);
+    assert_eq!(
+        MAP_MENU_GROUPS.map(|group| group.name),
+        ["Original", "Expanded", "Comp", "Geometric"]
+    );
+    let mut listed = 0;
+    for group in MAP_MENU_GROUPS {
+        let part = menu
+            .split(&format!(
+                "<optgroup label=\"{}\" data-group=\"{}\">",
+                group.name, group.id
+            ))
+            .nth(1)
+            .and_then(|rest| rest.split("</optgroup>").next())
+            .unwrap_or_else(|| panic!("no {} heading", group.name));
+        assert_eq!(group.group.id(), group.id);
+        for spec in world_map_scripts() {
+            let here = part.contains(&format!("<option value=\"{}\"", spec.id));
+            assert_eq!(
+                here,
+                spec.script.menu_group() == group.group,
+                "{} under {}",
+                spec.id,
+                group.name
+            );
+            listed += usize::from(here);
+        }
+    }
+    assert_eq!(listed, world_map_scripts().len());
+    let published = serde_json::to_value(world_map_scripts()).unwrap();
+    for (spec, sent) in world_map_scripts()
+        .iter()
+        .zip(published.as_array().unwrap())
+    {
+        assert_eq!(sent["id"], spec.id);
+        assert_eq!(sent["name"], spec.name);
+        assert_eq!(sent["description"], spec.description);
+        assert_eq!(sent["group"], spec.script.menu_group().id());
+        if spec.script.is_mirror_world() {
+            assert_eq!(spec.script.menu_group(), MapMenuGroup::Comp, "{}", spec.id);
+        }
+    }
+    for (script, group) in [
+        (MapScript::Continents, MapMenuGroup::Original),
+        (MapScript::TrueStartEarth, MapMenuGroup::Original),
+        (MapScript::TeninsBall, MapMenuGroup::Expanded),
+        (MapScript::DuelPangaea, MapMenuGroup::Comp),
+        (MapScript::MirrorPlanet, MapMenuGroup::Comp),
+        (MapScript::MirrorTennisBall, MapMenuGroup::Comp),
+        (MapScript::Tetrahedron, MapMenuGroup::Geometric),
+    ] {
+        assert_eq!(script.menu_group(), group, "{script:?}");
+    }
+    // `/rules` refills the menu the same way, and the front door's copy of
+    // it keeps the headings.
+    assert!(EMBEDDED_INDEX.contains("groupedMapOptions(RULES.map_scripts.map(script =>"));
+    assert!(EMBEDDED_INDEX.contains("), RULES.map_groups);"));
+    assert!(EMBEDDED_APP_SETUP_JS.contains("function groupedMapOptions(entries, groups) {"));
+    assert!(EMBEDDED_APP_FRONTDOOR_JS.contains("select.innerHTML = fdMirrorMarkup(source);"));
+}
+
 #[test]
 fn setup_asset_is_embedded_and_keeps_the_global_script_contract() {
     assert!(EMBEDDED_APP_SETUP_JS.starts_with("\"use strict\";"));
@@ -2407,9 +2488,9 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "href=\"https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/\" ",
         "target=\"_blank\" rel=\"noopener\" title=\"Buy Civilization VI on Steam\">Civ 6</a>\n",
         "        <a class=\"home-link\" id=\"civ6betalink\" ",
-        "href=\"https://github.com/MartinHalvorson/CIVVIS#play-against-civvis-in-your-own-civ-6\" ",
-        "target=\"_blank\" rel=\"noopener\" title=\"Play a Hot Seat game in your own copy of Civilization VI ",
-        "against CIVVIS AI agents: the setup steps, on GitHub.\">Battle CIVVIS AI\nin Civ 6 ⚔️</a>\n",
+        "href=\"/battle-civvis-ai-in-civ-6\" ",
+        "target=\"_top\" title=\"Play a Hot Seat game in your own copy of Civilization VI ",
+        "against CIVVIS AI agents: the setup steps for Windows, Mac and Linux.\">Battle CIVVIS AI\nin Civ 6 ⚔️</a>\n",
         "        <div class=\"home-folder\" id=\"gamesfolder\">\n",
         "          <a class=\"home-link\" id=\"gameslink\" href=\"edge-of-tomorrow\" target=\"_top\" ",
         "title=\"Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.\">Minigames/</a>\n",
@@ -3032,14 +3113,15 @@ fn the_home_page_lists_the_sites_with_itself_ringed() {
             // with Civ 6, on two lines under it, it lifted Civ 6 out of
             // the row. Its name is a call to battle since 2026-12-03
             // ("Change button wording to: Battle CIVVIS AI in Civ 6
-            // (swords emoji)").
+            // (swords emoji)"), and it opens the site's own setup page the
+            // same day ("this will be our canonical setup instructions").
             "      <a class=\"site-link\" ",
             "href=\"https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/\" ",
             "target=\"_blank\" rel=\"noopener\" title=\"Buy Civilization VI on Steam\">Civ 6</a>\n",
             "      <a class=\"site-link\" ",
-            "href=\"https://github.com/MartinHalvorson/CIVVIS#play-against-civvis-in-your-own-civ-6\" ",
-            "target=\"_blank\" rel=\"noopener\" title=\"Play a Hot Seat game in your own copy of Civilization VI ",
-            "against CIVVIS AI agents: the setup steps, on GitHub.\">Battle CIVVIS AI in Civ 6 ⚔️</a>\n",
+            "href=\"../battle-civvis-ai-in-civ-6/\" ",
+            "title=\"Play a Hot Seat game in your own copy of Civilization VI ",
+            "against CIVVIS AI agents: the setup steps for Windows, Mac and Linux.\">Battle CIVVIS AI in Civ 6 ⚔️</a>\n",
             // The three games, in a folder that ends the row and drops them
             // down (operator, 2026-11-28: "move our minigames into a new
             // folder: minigames/ that can sit below civ 6 in the list. the
@@ -4805,7 +4887,11 @@ fn a_globe_draws_and_drains_everything_the_map_animates() {
 /// next game on some other map, which nobody asked for.
 #[test]
 fn a_mirror_world_request_is_answered_with_the_globe_it_will_be() {
-    for (script, players) in [("duel_pangaea", 2), ("mirror_planet", 4)] {
+    for (script, players) in [
+        ("duel_pangaea", 2),
+        ("mirror_planet", 4),
+        ("mirror_tennis_ball", 4),
+    ] {
         let asked = new_game_params(
             &current(),
             &json!({"num_players": players, "map_script": script,

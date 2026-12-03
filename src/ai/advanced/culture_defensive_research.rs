@@ -17,6 +17,10 @@ const DUEL_CAPITAL_ARMOR_TILES: i32 = 4;
 const DUEL_CAPITAL_ARMOR_DRY_STEPS: usize = 4;
 const DUEL_CAPITAL_ARMOR_POWER_RATIO: f64 = 1.4;
 const DUEL_CAPITAL_ARMOR_MARGIN: f64 = 5.0;
+const DUEL_PEACE_ARMOR_TILES: i32 = 7;
+const DUEL_PEACE_ARMOR_STEPS: usize = 8;
+const DUEL_PEACE_ARMOR_COUNT: usize = 4;
+const DUEL_PEACE_ARMOR_MARGIN: f64 = 12.0;
 const DUEL_CAPITAL_WALL_RESEARCH_TURNS: f64 = 3.0;
 const DUEL_CAPITAL_WALL_BUILD_TURNS: f64 = 4.0;
 const TRUCE_FRONTIER_TILES: i32 = 6;
@@ -270,6 +274,90 @@ impl AdvancedAi {
             == 2
     }
 
+    /// Bogotá already knew Castles, but waited until the declaration to use
+    /// its four-turn wall quote. Four healthy Cuirassiers had been seen
+    /// six to seven tiles out in Ayutthaya, which Germany could cross as
+    /// suzerain. Check local strength and a dry route from the actual
+    /// staging plots. Their army's empire-wide score was lower than ours.
+    fn native_duel_peace_armor_approach(g: &Game, pid: usize, cid: u32) -> bool {
+        use std::collections::{BTreeSet, VecDeque};
+
+        let Some(&defense) = g.observed_city_strength.get(&cid) else {
+            return false;
+        };
+        if !defense.is_finite() || defense <= 0.0 {
+            return false;
+        }
+        let center = g.cities[&cid].pos;
+        let mut cavalry: BTreeSet<_> = g
+            .units
+            .values()
+            .filter(|unit| {
+                unit.owner == 1
+                    && unit.hp >= 70
+                    && g.host_observed.contains(&unit.pos)
+                    && g.wdist_capped(unit.pos, center, DUEL_PEACE_ARMOR_TILES)
+                        <= DUEL_PEACE_ARMOR_TILES
+            })
+            .filter(|unit| {
+                let spec = &g.rules.units[unit.kind];
+                spec.promotion_class == "heavy_cavalry"
+                    && spec.is_melee_capable()
+                    && matches!(spec.domain.as_deref(), None | Some("land"))
+                    && spec.moves >= 4.0
+                    && !g.is_embarked(unit)
+                    && g.unit_strength(unit, false) >= defense + DUEL_PEACE_ARMOR_MARGIN
+            })
+            .map(|unit| unit.pos)
+            .collect();
+        if cavalry.len() < DUEL_PEACE_ARMOR_COUNT {
+            return false;
+        }
+        // Walk the hypothetical wartime road without pretending that
+        // third-party borders open. A rival's observed suzerainty already
+        // gives it access, while a city center is not part of the route.
+        let mut visited = BTreeSet::from([center]);
+        let mut road = VecDeque::from([(center, 0)]);
+        let mut reached = 0;
+        while let Some((at, steps)) = road.pop_front() {
+            if cavalry.remove(&at) {
+                reached += 1;
+                if reached >= DUEL_PEACE_ARMOR_COUNT {
+                    return true;
+                }
+            }
+            if steps == DUEL_PEACE_ARMOR_STEPS {
+                continue;
+            }
+            for next in g.nbrs(at) {
+                if !visited.insert(next)
+                    || (!g.players[pid].explored.contains(&next)
+                        && !g.host_observed.contains(&next))
+                    || g.city_at(next).is_some()
+                    || g.unseen_major_borders.contains(&next)
+                {
+                    continue;
+                }
+                if g.map.get(next).is_some_and(|tile| {
+                    g.rules.is_passable(tile)
+                        && !g.rules.is_water(tile)
+                        && tile.owner_city.is_none_or(|owner_city| {
+                            g.cities.get(&owner_city).is_some_and(|city| {
+                                let owner = city.owner;
+                                owner == pid
+                                    || owner == 1
+                                    || (g.players.get(owner).is_some_and(|player| player.is_minor)
+                                        && g.suzerain_of(owner) == Some(1))
+                            })
+                        })
+                }) {
+                    road.push_back((next, steps + 1));
+                }
+            }
+        }
+        false
+    }
+
     /// When a Bombard appeared in the Khmer duel, the capital had Ancient
     /// Walls and 40 Gold. The host later priced the local Archer upgrade at
     /// 125 Gold. Native Castles had 95 science left. Prefer a legal,
@@ -344,7 +432,21 @@ impl AdvancedAi {
     ) -> Option<(u32, Item)> {
         let (cid, wall, tech) = self.native_duel_next_capital_wall(g, pid)?;
         let truce_warning = Self::native_duel_truce_frontier_warning(g, pid, cid, tech);
-        if !g.is_at_war(pid, 1) && !truce_warning {
+        let at_war = g.is_at_war(pid, 1);
+        let peace_armor = !at_war
+            && !truce_warning
+            && tech == crate::name!("castles")
+            && g.difficulty == "deity"
+            && g.map_script == crate::setup::MapScript::Pangaea
+            && g.peace_treaty_until(pid, 1).is_none()
+            && matches!(
+                g.players[1]
+                    .observed_diplomatic_state
+                    .get(&pid)
+                    .map(String::as_str),
+                Some("UNFRIENDLY" | "DENOUNCED")
+            );
+        if !at_war && !truce_warning && !peace_armor {
             return None;
         }
         if !g.players[pid].techs.contains(&tech) {
@@ -356,6 +458,11 @@ impl AdvancedAi {
             && Self::production_commitment_is_legal(g, pid, cid, &wall)
         {
             return Some((cid, wall));
+        }
+        // The prewar opportunity is an empty queue. Leave standing civilian
+        // and military production alone, even against the verified column.
+        if peace_armor && committed.is_some() {
+            return None;
         }
         let turns = g.host_production_turns(cid, &wall)?;
         let build_limit = if truce_warning {
@@ -369,7 +476,12 @@ impl AdvancedAi {
         {
             return None;
         }
-        let warning = if truce_warning {
+        let warning = if peace_armor {
+            if !Self::native_duel_peace_armor_approach(g, pid, cid) {
+                return None;
+            }
+            "four stronger armoured units can reach the capital by dry land"
+        } else if truce_warning {
             "a stronger hostile rival holds one of our original cities near the capital"
         } else if Self::native_duel_capital_column(g, cid, false) {
             "a visible gun and escort approach"

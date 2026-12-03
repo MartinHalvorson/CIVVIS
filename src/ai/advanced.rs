@@ -12445,6 +12445,7 @@ pub(super) use battle_planner::strike_reach_of as movement_strike_reach;
 mod close_as_a_body;
 
 mod siege_production;
+mod slow_siege_yields_to_frontier_wall;
 
 /// `siege-at-the-walls-dies-first`: a gun at our walls is the first target.
 /// See `advanced/siege_at_the_walls_dies_first.rs`.
@@ -22887,6 +22888,25 @@ impl AdvancedAi {
                     // candidate under it as well.
                     if !(displaces_commitment && score > -1_000.0) {
                         break;
+                    }
+                    let wall_first = self.wall_in_place_of_slow_siege(g, pid, cid, &item);
+                    if let Some((wall, wall_turns, siege_turns)) = wall_first {
+                        if g.apply(
+                            pid,
+                            &Action::Produce {
+                                city: cid,
+                                item: wall.clone(),
+                            },
+                        )
+                        .is_ok()
+                        {
+                            think!(self.journal(), Military, Decision,
+                                "{} puts walls before a distant siege gun", g.cities[&cid].name;
+                                "the first wall takes {wall_turns:.0} turns, {} takes {siege_turns:.0}, and a stronger wartime raider already has a dry approach",
+                                Self::plain_item(&item));
+                            chosen = Some((score, wall));
+                            break;
+                        }
                     }
                     if g.apply(
                         pid,

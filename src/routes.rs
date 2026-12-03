@@ -74,6 +74,7 @@ pub fn rules(session: &Session, include_civ6: bool) -> Value {
         "start_eras": START_ERAS,
         "future_eras": FUTURE_ERAS,
         "map_scripts": world_map_scripts(),
+        "map_groups": crate::setup::MAP_MENU_GROUPS,
         "battlefield_scripts": battlefield_map_scripts(),
         "battlefield_sizes": battlefield_sizes(),
         "historical_scenarios": crate::historical_scenarios::all(),
