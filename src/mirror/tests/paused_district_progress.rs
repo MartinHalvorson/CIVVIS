@@ -491,3 +491,39 @@ fn duplicate_settler_terms_are_not_a_saved_work_read() {
         0.0
     );
 }
+
+#[test]
+fn paused_unformable_bomber_uses_the_capitals_unique_native_quote() {
+    let (snapshot, mut state) = fixture();
+    let mut mirror = LiveMirror::new(&snapshot, &state, 2, 1, 500, 0);
+    let cid = mirror.cid_of[&7];
+    let g = &mut mirror.game;
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.victory_conditions = crate::game::VictoryConditions::parse("domination,score").unwrap();
+    assert_eq!(modeled_major_player_count(g), 2);
+    g.cities.get_mut(&cid).unwrap().is_capital = true;
+    let ids = BTreeMap::from([(cid, 7)]);
+    let bomber = Item::Unit {
+        unit: crate::name!("bomber"),
+    };
+    let menu = state.cities[0].buildable.as_mut().unwrap();
+    let mut quote = menu[0].clone();
+    quote.t = "UNIT_BOMBER".to_string();
+    quote.c = 280.0;
+    quote.p = 4.0;
+    quote.pr = Some(58.0);
+    menu.push(quote.clone());
+    // Duplicate progress, even for the right unit, is not an exact identity.
+    menu.push(quote);
+    apply_host_capital_bomber_progress(g, &state.cities, &ids);
+    assert_eq!(g.item_invested_production(cid, &bomber), 0.0);
+    state.cities[0].buildable.as_mut().unwrap().pop();
+    apply_host_capital_bomber_progress(g, &state.cities, &ids);
+    assert_eq!(g.item_invested_production(cid, &bomber), 58.0);
+    assert_eq!(g.cities[&cid].production, 16.0);
+    let city = g.cities.get_mut(&cid).unwrap();
+    city.queue = vec![bomber.clone()];
+    city.production = 72.0;
+    apply_host_capital_bomber_progress(g, &state.cities, &ids);
+    assert_eq!(g.item_invested_production(cid, &bomber), 72.0);
+}

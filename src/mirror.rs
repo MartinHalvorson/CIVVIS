@@ -7235,6 +7235,7 @@ fn step_district_progress(ctx: &mut HostStepCtx<'_>) {
         .collect();
     apply_host_district_progress(ctx.game, &ctx.state.cities, &city_ids);
     apply_host_settler_progress(ctx.game, &ctx.state.cities, &city_ids);
+    apply_host_capital_bomber_progress(ctx.game, &ctx.state.cities, &city_ids);
 }
 
 fn step_game_speed(ctx: &mut HostStepCtx<'_>) {
