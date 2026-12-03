@@ -159,8 +159,10 @@ class Row(unittest.TestCase):
                 self.assertEqual(steam[3], "Civ 6")
                 self.assertEqual(beta[1],
                                  "https://github.com/MartinHalvorson/CIVVIS#play-against-civvis-in-your-own-civ-6")
-                label = 'Play CIVVIS in Civ 6 (beta)' if here == 'home/' else 'Play against CIVVIS.ai Agents in Civ 6'
-                self.assertEqual(beta[3], label)
+                # The same name on every page, Home's too (operator,
+                # 2026-12-03: "Change button wording to: Battle CIVVIS AI
+                # in Civ 6 (swords emoji)").
+                self.assertEqual(beta[3], 'Battle CIVVIS AI in Civ 6 ⚔️')
                 self.assertRegex(before, r'>Civ 6</a>\n      <a class="site-link" href="https://github\.com/[^>]*>[^<\n]+</a>\s*$')
                 # The label keeps its own case and stays on one line.
                 self.assertRegex(page, r'\.site-link\[href\$="#play-against-civvis-in-your-own-civ-6"\] \{'
