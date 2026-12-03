@@ -12805,6 +12805,8 @@ mod industrial_zone_claims_the_factory;
 /// `advanced/industrial_zone_claims_the_producer_queue.rs`.
 mod industrial_zone_claims_the_producer_queue;
 mod native_duel_first_campus;
+/// Mongolia starts one affordable short Keshig before routine development.
+mod native_duel_first_keshig;
 /// `nearly-built-keeps-its-queue`: see `advanced/nearly_built_keeps_its_queue.rs`.
 mod nearly_built_keeps_its_queue;
 /// `science-seat-campus-before-the-settler`: see
@@ -28416,6 +28418,7 @@ impl AdvancedAi {
         // writer runs. Empty while the gene is off.
         let near_done_heads = self.near_done_heads(g, pid);
         let first_campus_queues = self.native_duel_first_campus_queues(g, pid, &plan);
+        let first_keshig_queues = self.native_duel_first_keshig_queues(g, pid, &plan);
         // `religion-seat-guards-the-race`: Prayers heads before any writer.
         let race_guard_heads = self.race_guard_heads(g, pid);
 
@@ -28779,6 +28782,7 @@ impl AdvancedAi {
         // Campus active through a routine Monument or extra Trader claim.
         // Defence wins.
         self.claim_native_duel_first_campus(g, pid, &plan, &first_campus_queues);
+        self.claim_native_duel_first_keshig(g, pid, &plan, &first_keshig_queues);
         // `religion-seat-first-shrine`: the founder's first Shrine, after every
         // ordinary writer so none of them takes the head back, and before the
         // defence handoffs below, which may. An earlier claim here was
