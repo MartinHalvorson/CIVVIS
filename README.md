@@ -62,7 +62,7 @@ You need Civ 6 from Steam with Gathering Storm. A Mac with Apple silicon is what
 
 If the setup page doesn't open by itself, the CIVVIS window lists the way to do it by hand: **Multiplayer → Hot Seat**, and a player set to **Human** for each seat CIVVIS should play.
 
-Your turns play like single player. A cover hides the screen while CIVVIS takes its turns, and the CIVVIS window says whose turn it is. **Stop CIVVIS**, or closing the window, stops the agents and leaves your game alone. **Remove CIVVIS from Civ VI** takes the mod out again once Civ 6 is closed.
+Your turns play like single player. A cover hides the screen while CIVVIS takes its turns, and the CIVVIS window says whose turn it is. Under the Play button you pick your opponents: the all-rounder in every seat, or a mix of specialists. **Stop CIVVIS**, or closing the window, stops the agents and leaves your game alone. **Remove CIVVIS from Civ VI** takes the mod out again once Civ 6 is closed.
 
 ### Windows (not tested with the game yet)
 

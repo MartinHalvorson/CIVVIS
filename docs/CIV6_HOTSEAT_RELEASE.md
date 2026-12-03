@@ -146,7 +146,14 @@ The choices under the Play button, kept for next time (each is a harness
 option, named in brackets):
 
 - **CIVVIS plays as**: the all-rounder in every seat, or a mix of specialists
-  (`--agents jack,holy,tourist,moonshot,siege`, in row order).
+  (`--agents jack,holy,tourist,moonshot,siege`, in row order). Two more are in
+  `main` since #6273 and **not in the published download yet**: the highest
+  rated agent in every seat (`--agents strongest`, by the ELO Rankings page's
+  ratings), and **Choose each seat**, which opens a line for each of the five
+  rows, a click stepping a row through the agents, highest rated first, and
+  then to Civ VI's own AI. Neither has been through a real game (2026-12-03:
+  tests and a drawn window only), so the download is rebuilt with them once
+  one has.
 - **While CIVVIS takes its turns**: hide the screen, or keep your own map on
   screen (`--see-through`).
 - **What you hear meanwhile**: music only, silence, or every sound
