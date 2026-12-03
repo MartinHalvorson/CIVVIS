@@ -1,4 +1,4 @@
-//! A short first Campus can take a fresh Monument queue in a safe native duel.
+//! Start one short first Campus and keep its confirmed queue ahead of a Monument.
 
 use super::*;
 
@@ -7,19 +7,26 @@ const CAMPUS_DEBT_RATIO: f64 = 1.5;
 const MAX_NATIVE_CAMPUS_TURNS: f64 = 8.0;
 const RESEARCH_PAYBACK_TURNS: i64 = 32;
 
+#[derive(Default)]
+pub(super) struct NativeDuelFirstCampusQueues {
+    idle: Vec<u32>,
+    active: Option<(u32, Item)>,
+}
+
 impl AdvancedAi {
     /// Expanding native Deity and Immortal seats repeatedly started a new
     /// Monument despite being able to finish a first Campus in 5–8 turns.
     /// Cree t40, England t46 and Khmer t40 are examples. Broader Campus
     /// claims also displaced Settlers, Walls and siege on the same cohort.
-    /// Remember only queues that were idle before ordinary production chose
-    /// anything. A host Monument already underway is never the trade here.
-    pub(super) fn native_duel_first_campus_idle(
+    /// Read the board before the ordinary writers. A first start can trade
+    /// only a fresh Monument in an idle queue. Once a short Campus is the
+    /// observed head, a Monument claim should not undo that choice next turn.
+    pub(super) fn native_duel_first_campus_queues(
         &self,
         g: &Game,
         pid: usize,
         plan: &StrategicPlan,
-    ) -> Vec<u32> {
+    ) -> NativeDuelFirstCampusQueues {
         let v = &g.victory_conditions;
         if pid != crate::game::MIRRORED_SEAT
             || g.host_observed.is_empty()
@@ -38,14 +45,14 @@ impl AdvancedAi {
             || g.max_turns as i64 - i64::from(g.turn) < RESEARCH_PAYBACK_TURNS
             || g.players[pid].gold_per_turn < 1.0
         {
-            return Vec::new();
+            return NativeDuelFirstCampusQueues::default();
         }
         let Some(rival) = g
             .players
             .iter()
             .find(|p| p.id != pid && p.alive && !p.is_barbarian && !p.is_minor && !p.is_free_city)
         else {
-            return Vec::new();
+            return NativeDuelFirstCampusQueues::default();
         };
         let cities = g.player_city_ids(pid);
         if cities.len() < FIRST_CAMPUS_CITIES
@@ -58,9 +65,11 @@ impl AdvancedAi {
                     .iter()
                     .any(|b| g.building_is_family(*b, crate::name!("monument")))
             })
-            || Self::native_duel_has_campus(g, &cities)
+            || cities
+                .iter()
+                .any(|cid| g.city_has_district_family(&g.cities[cid], crate::name!("campus")))
         {
-            return Vec::new();
+            return NativeDuelFirstCampusQueues::default();
         }
         // Match the public empire totals, including the host correction for
         // income the modeled cities do not know about.
@@ -82,12 +91,62 @@ impl AdvancedAi {
             || !theirs.is_finite()
             || theirs < ours * CAMPUS_DEBT_RATIO
         {
-            return Vec::new();
+            return NativeDuelFirstCampusQueues::default();
         }
-        cities
-            .into_iter()
-            .filter(|cid| g.cities[cid].queue.is_empty())
-            .collect()
+        let active =
+            cities
+                .iter()
+                .filter_map(|&cid| {
+                    let city = &g.cities[&cid];
+                    let item @ Item::District { district, .. } = city.queue.first()? else {
+                        return None;
+                    };
+                    if g.district_family(*district) != "campus" {
+                        return None;
+                    }
+                    if !self.native_duel_first_campus_city_safe(g, pid, cid, plan) {
+                        return None;
+                    }
+                    let turns = g.host_production_turns(cid, item)?;
+                    (turns.is_finite() && turns > 0.0 && turns <= MAX_NATIVE_CAMPUS_TURNS)
+                        .then_some((turns, cid, item.clone()))
+                })
+                .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)))
+                .map(|(_, cid, item)| (cid, item));
+        let idle = if Self::native_duel_has_campus(g, &cities) {
+            Vec::new()
+        } else {
+            cities
+                .into_iter()
+                .filter(|cid| g.cities[cid].queue.is_empty())
+                .collect()
+        };
+        NativeDuelFirstCampusQueues { idle, active }
+    }
+
+    fn native_duel_first_campus_city_safe(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        plan: &StrategicPlan,
+    ) -> bool {
+        let Some(city) = g.cities.get(&cid) else {
+            return false;
+        };
+        city.owner == pid
+            && city.pop >= 3
+            && plan.threatened_city != Some(cid)
+            && !self.hint_city_in_reach_of_war(g, pid, cid)
+            && !Self::early_settler_raider_near(g, city.pos)
+            && Self::capital_watch_seen(
+                g,
+                pid,
+                city.pos,
+                capital_walls_before_the_surprise::CAPITAL_DOOR_TILES,
+            )
+            .next()
+            .is_none()
     }
 
     fn native_duel_has_campus(g: &Game, cities: &[u32]) -> bool {
@@ -105,23 +164,54 @@ impl AdvancedAi {
         g: &mut Game,
         pid: usize,
         plan: &StrategicPlan,
-        previously_idle: &[u32],
+        queues: &NativeDuelFirstCampusQueues,
     ) {
-        if previously_idle.is_empty() || Self::native_duel_has_campus(g, &g.player_city_ids(pid)) {
+        if let Some((cid, campus)) = &queues.active {
+            // Keep the original head, not a paused foundation or a new site.
+            // A Monument's banked hammers remain available afterward. A new
+            // Trader may wait for the Campus only if another route is already
+            // earning. The first route and paid Traders retain their priority.
+            let routine_replacement =
+                g.cities
+                    .get(cid)
+                    .and_then(|c| c.queue.first())
+                    .is_some_and(|item| match item {
+                        Item::Building { building } => {
+                            g.building_is_family(*building, crate::name!("monument"))
+                        }
+                        Item::Unit { unit } if *unit == "trader" => {
+                            g.active_routes(pid) > 0
+                                && g.item_invested_production(*cid, item) <= 0.0
+                        }
+                        _ => false,
+                    });
+            if routine_replacement
+                && self.native_duel_first_campus_city_safe(g, pid, *cid, plan)
+                && g.apply(
+                    pid,
+                    &Action::Produce {
+                        city: *cid,
+                        item: campus.clone(),
+                    },
+                )
+                .is_ok()
+            {
+                think!(self.journal(), Economy, Decision,
+                    "{} keeps the first Campus ahead of a routine queue change", g.cities[cid].name;
+                    "native production already confirmed this short Campus; the displaced item can follow afterward");
+            }
+            return;
+        }
+        if queues.idle.is_empty() || Self::native_duel_has_campus(g, &g.player_city_ids(pid)) {
             return;
         }
         let memo = g.query_memo();
-        let best = previously_idle.iter().filter_map(|&cid| {
+        let best = queues.idle.iter().filter_map(|&cid| {
             let city = g.cities.get(&cid)?;
             let head = city.queue.first()?;
-            if city.owner != pid
-                || city.pop < 3
-                || !matches!(head, Item::Building { building } if g.building_is_family(*building, crate::name!("monument")))
+            if !matches!(head, Item::Building { building } if g.building_is_family(*building, crate::name!("monument")))
                 || g.item_invested_production(cid, head) > 0.0
-                || plan.threatened_city == Some(cid)
-                || self.hint_city_in_reach_of_war(g, pid, cid)
-                || Self::early_settler_raider_near(g, city.pos)
-                || Self::capital_watch_seen(g, pid, city.pos, capital_walls_before_the_surprise::CAPITAL_DOOR_TILES).next().is_some()
+                || !self.native_duel_first_campus_city_safe(g, pid, cid, plan)
             {
                 return None;
             }

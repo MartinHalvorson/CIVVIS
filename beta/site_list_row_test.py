@@ -144,15 +144,28 @@ class Row(unittest.TestCase):
             with self.subTest(page=source):
                 self.assertEqual(nav.count('<div class="site-folder game-folder">'), 1)
                 before, folder = nav.split('<div class="site-folder game-folder">')
-                # The beta link follows Civ 6 and keeps its two-line label.
-                civ6_links = re.search(r'<div class="civ6-links">(.*?)</div>\s*$', before, re.S)
-                self.assertIsNotNone(civ6_links)
-                steam, beta = LINK.findall(civ6_links.group(1))
+                # The way to play the agents in Civilization VI itself follows
+                # Civ 6 as a name of the row like the others, on one line
+                # (operator, 2026-12-01: "fix the positioning of the new
+                # 'Play against CIVVIS.ai Agents in Civ 6' (and update
+                # wording)"). From 2026-12-01 until then the two stood in a
+                # box of their own, the link on two lines under Civ 6: the
+                # row centres what is in it, so the box lifted Civ 6 above
+                # the other names and hung the link under them, and on a
+                # phone it ran Minigames/ off the screen.
+                self.assertNotIn("civ6-links", page)
+                steam, beta = LINK.findall(before)[-2:]
                 self.assertEqual(steam[3], "Civ 6")
                 self.assertEqual(beta[1],
                                  "https://github.com/MartinHalvorson/CIVVIS#play-against-civvis-in-your-own-civ-6")
-                self.assertEqual(beta[3], 'Play CIVVIS AI in the\nclassic Civ 6 game (beta)')
-                self.assertIn('.site-link[href$="#play-against-civvis-in-your-own-civ-6"] { white-space: pre;', page)
+                self.assertEqual(beta[3], 'Play against CIVVIS.ai Agents in Civ 6')
+                self.assertRegex(before, r'>Civ 6</a>\n      <a class="site-link" href="https://github\.com/[^>]*>[^<\n]+</a>\s*$')
+                # It keeps its own capitals (CIVVIS.ai as the site writes
+                # it) and, like every name, one line: nothing of it asks
+                # for the line break the box had.
+                self.assertIn('  .site-link[href$="#play-against-civvis-in-your-own-civ-6"] '
+                              '{ text-transform: none; letter-spacing: normal; }\n', page)
+                self.assertNotIn("white-space: pre", page[page.index(".site-link {"):page.index(".site-folder {")])
                 self.assertRegex(folder, r'^\s*<a class="site-link" [^>]*>Minigames/</a>\s*<div class="site-menu">'
                                          r'(\s*<a class="site-link sub-link" [^>]*>[^<]+</a>){3}\s*</div>\s*</div>\s*$')
                 top, *listed = LINK.findall(folder)

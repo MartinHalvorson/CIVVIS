@@ -112,6 +112,7 @@ fn recipe(score: bool, journal_base: &str, seed: u64) -> Profile {
         difficulty_rotate: None,
         rivals: true,
         faithful: true,
+        oldguard: false,
         trace: false,
         rival_rung: Some(RivalRung::Below(2)),
         rival_pace: true,

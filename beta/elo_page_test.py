@@ -511,7 +511,7 @@ class People(unittest.TestCase):
         self.assertIn('entry("person:" + p.name, { kind: "person", name: p.name, tilt: "Person", cheating: 0 }).at.control[key] = reading(p);',
                       table)
         self.assertIn('row.append(el("td", "is-n", r.kind !== "mods" && rated(r) ? String(++place) : ""));', table)
-        self.assertIn(".elo-table tbody tr.is-person { --elo-ink: color-mix(in srgb, var(--accent) 11%, transparent); }", PAGE)
+        self.assertIn(".elo-table tbody tr.is-person { --elo-ink: color-mix(in srgb, var(--accent) 16%, transparent); }", PAGE)
         # What their figure counts is said on the row and under the table.
         self.assertIn('" against the Civ AI Agents in Civilization VI"', table)
         self.assertIn('" against the agents in Civilization VI itself, each agent at its Elo when the game began."', table)
