@@ -3831,10 +3831,23 @@ end
 -- straight back -- which is the "nineteen units, three orders given" failure
 -- already recorded above.
 local function parkReadyUnits(player, mayDeferSubmittedHead)
+	-- The publish callback can enter while the seat is active, then see
+	-- LocalPlayerTurnEnd during a hold or a forced request. Firaxis still
+	-- reports the same game turn while the rival plays: T9 Montezuma t107
+	-- ran five more full parking sweeps after that host end event.
+	local turn = cfg.CivvisDecides and try(function() return Game.GetCurrentGameTurn(); end, -1) or -1;
+	local function phaseClosed()
+		return turn >= 0 and CivvisQueue ~= nil and CivvisQueue.parkingClosedTurn == turn;
+	end
+	if cfg.CivvisDecides
+		and (phaseClosed() or try(function() return player:IsTurnActive(); end, nil) == false) then
+		return 0, false;
+	end
 	local parked = 0;
 	local tries = {};
 	local submitted = cfg.CivvisDecides and mayDeferSubmittedHead and {} or nil;
 	local function submitParking(unit, id)
+		if phaseClosed() then return; end
 		if orderIdle(unit) == nil then return; end
 		parked = parked + 1;
 		if submitted ~= nil and type(id) == "number" and id >= 0 then
@@ -3842,6 +3855,7 @@ local function parkReadyUnits(player, mayDeferSubmittedHead)
 		end
 	end
 	for _ = 1, (cfg.MaxUnitOrders or 40) do
+		if phaseClosed() then return parked, false; end
 		local unit = try(function() return player:GetUnits():GetFirstReadyUnit(); end);
 		if unit == nil then break; end
 		local id = try(function() return unit:GetID(); end, -1);
@@ -3868,6 +3882,7 @@ local function parkReadyUnits(player, mayDeferSubmittedHead)
 	local activeTraders = nil;
 	local deferred = {};
 	eachUnit(player, function(unit)
+		if phaseClosed() then return; end
 		local id = cfg.CivvisDecides and try(function() return unit:GetID(); end, -1) or -1;
 		if traderType ~= nil and try(function() return unit:GetUnitType(); end, -1) == traderType then
 			if type(id) == "number" and id >= 0 and tries[id] == nil then
@@ -3898,6 +3913,7 @@ local function parkReadyUnits(player, mayDeferSubmittedHead)
 		end
 		submitParking(unit, id);
 	end);
+	if phaseClosed() then return parked, false; end
 	local deferToEndTurn = false;
 	if #deferred > 0 then
 		local ok, head = pcall(function() return player:GetUnits():GetFirstReadyUnit(); end);
@@ -3910,6 +3926,7 @@ local function parkReadyUnits(player, mayDeferSubmittedHead)
 		local fallback = not ok or (head ~= nil and not deferToEndTurn);
 		if fallback then
 			for _, unit in ipairs(deferred) do
+				if phaseClosed() then return parked, false; end
 				if orderIdle(unit) ~= nil then parked = parked + 1; end
 			end
 		end
@@ -29396,6 +29413,7 @@ end;
 CivvisQueue.onLocalTurnEnd = function()
 	local w = CivvisQueue.endTurnWait;
 	local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
+	CivvisQueue.parkingClosedTurn = turn;
 	if w == nil or w.turn ~= turn or w.emitted then return; end
 	w.emitted = true;
 	local now = CivvisClock.now();
@@ -32128,6 +32146,8 @@ local function onGameCoreTick()
 end
 
 local function onLocalPlayerTurnBegin()
+	-- The host can unready and hand back the same numbered turn.
+	CivvisQueue.parkingClosedTurn = nil;
 	ensureStarted();
 	pcall(CivvisQueue.startPendingTimescale);
 	pcall(CivvisQueue.timescaleBlock, try(function() return Game.GetCurrentGameTurn(); end, nil));
