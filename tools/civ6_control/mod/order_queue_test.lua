@@ -985,6 +985,50 @@ local retried = applyOrder(player, PID, governorRow, 8)
 check("unassigned governor retries next turn", retried, true)
 check("next-turn governor request is submitted", #host.governor_requests, 2)
 
+-- A queued repair belongs to the plot and frame at native actuation, not to
+-- the Builder's initial plot or the current frame when a later tick wakes it.
+do
+	reset()
+	LOG = {}
+	local oldPlot, oldRequest, oldImprovements = Map.GetPlot, UnitManager.RequestOperation, GameInfo.Improvements
+	local pillaged = true
+	GameInfo.Improvements = { [17] = { ImprovementType = "IMPROVEMENT_MINE" } }
+	Map.GetPlot = function(x, y)
+		if x ~= 12 or y ~= 8 then return nil end
+		return {
+			GetImprovementType = function() return 17 end,
+			IsImprovementPillaged = function() return pillaged end,
+		}
+	end
+	UnitManager.RequestOperation = function(unit, hash, ...)
+		if hash == "UNITOPERATION_REPAIR" then
+			assert(select("#", ...) == 0, "repair uses the two-argument host call")
+			pillaged = false
+		end
+		return oldRequest(unit, hash, ...)
+	end
+	host.units[44] = { id = 44, kind = "UNIT_BUILDER", x = 11, y = 8, moves = 2 }
+	local repair = row(44, "REPAIR")
+	repair.frame = 3
+	applyOrders(player, PID, 7, { row(44, "MOVE_TO", 12, 8), repair })
+	check("no repair witness while the walk is still pending", lastEvent("repair_result"), nil)
+	host.arrive(44)
+	queue.drain(player, PID, 7)
+	local result = lastEvent("repair_result") or ""
+	check("repair witnesses the reached plot", field(result, "x"), 12)
+	check("repair retains the issued frame", field(result, "frame"), 3)
+	check("repair witnesses the original improvement", field(result, "improvement"), "IMPROVEMENT_MINE")
+	check("successful repair witnesses damage clearing", result:find('"repaired":true', 1, true) ~= nil, true)
+	pillaged = true
+	host.refuse[44] = { UNITOPERATION_REPAIR = true }
+	local refused = applyOrder(player, PID, repair, 7)
+	local failedResult = lastEvent("repair_result") or ""
+	check("repair refusal does not submit", refused, false)
+	check("repair receipt records a named host refusal", field(failedResult, "why"), "cannot_REPAIR")
+	check("repair refusal cannot witness a repair", failedResult:find('"repaired":false', 1, true) ~= nil, true)
+	Map.GetPlot, UnitManager.RequestOperation, GameInfo.Improvements = oldPlot, oldRequest, oldImprovements
+end
+
 -- A completed final move must wake a previously requested end turn even
 -- after all queued follow-ups were drained. No game-core publish is required.
 local settledTickCalls = 0
@@ -1649,6 +1693,22 @@ local ladder = awakeRun({ StalledOperationRelease = true })
 check("awake, outside hotseat (the ladder): still waits for the grace", ladder.after, true)
 local stock = awakeRun({ Hotseat = true })
 check("awake, hotseat without the switch: still waits for the grace", stock.after, true)
+
+do
+	local apply = rawget(_G, "CivvisApplyOrder")
+	host.units[176] = { id = 176, kind = "UNIT_BUILDER", x = 15, y = 9, moves = 2 }
+	host.ops = {}
+	local planned = row(176, "IMPROVE:IMPROVEMENT_FISHING_BOATS", 17, 4)
+	local ok, why = apply(player, PID, planned, 7)
+	check("stranded Builder does not improve its old plot", ok, false)
+	check("work position refusal has its own reason", why, "builder_work_position_changed")
+	check("work position refusal makes no native operation request", ops(176), "")
+	local repair = row(176, "REPAIR", 17, 4)
+	check("stranded Builder does not repair its old plot", apply(player, PID, repair, 7), false)
+	host.units[176].x, host.units[176].y = 17, 4
+	check("Builder can repair its intended plot once it arrives", apply(player, PID, repair, 7), true)
+	check("the intended repair crosses with a parameterless native call", ops(176), "UNITOPERATION_REPAIR")
+end
 
 if failures > 0 then
 	print(string.format("\n%d check(s) failed", failures))
