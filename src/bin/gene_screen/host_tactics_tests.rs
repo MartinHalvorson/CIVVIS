@@ -40,6 +40,7 @@ fn lane_profile(host: bool) -> Profile {
         difficulty_rotate: None,
         rivals: true,
         faithful: true,
+        oldguard: false,
         trace: false,
         rival_rung: Some(RivalRung::Below(2)),
         rival_pace: true,
