@@ -73,6 +73,7 @@ fn native_opening_with_a_finishing_near_queue() -> (Game, AdvancedAi, StrategicP
     Arc::make_mut(&mut g.observed_city_max_wall_hp).insert(target, 400);
     // A setup civilization can receive a free Monument on founding. Use a
     // Granary so both real production legality and the mock quotes agree.
+    g.players[0].techs.insert(crate::name!("pottery"));
     let paid = Item::Building {
         building: crate::name!("granary"),
     };
