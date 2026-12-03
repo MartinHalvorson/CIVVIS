@@ -498,12 +498,44 @@ Storm) runs each of these and writes the result into this section and
 
 ## 3. What a public release still needs
 
-- **Apple notarization**: a Developer ID Application certificate and notary
-  credentials (`notarytool`) to sign every binary in the folder and notarize
-  it. This repository has neither, so the macOS download is unsigned beyond
-  PyInstaller's ad-hoc signature and Gatekeeper quarantines it.
-- **Windows code signing**: an Authenticode certificate (OV or EV) to sign the
-  program and the decider. Without it SmartScreen warns on every new download.
+- **The publisher's certificates**, so that neither system's first-open
+  warning appears (owner, 2026-12-01: "we should make sure civvis clears the
+  'free of malware' check on macs and windows too"). No build can pass those
+  checks for itself: each asks whose program this is, and only a certificate
+  issued to the publisher answers. The build is ready for them
+  (`tools/package_hotseat.py`, and the release run of
+  `.github/workflows/hotseat-bundle.yml`, which signs with whatever the
+  repository's secrets hold and is unsigned while they hold nothing, which is
+  the state on 2026-12-03: no signing identity on the build Mac, no signing
+  secret in the repository).
+  - **macOS: an Apple Developer Program membership** (the owner's own, 99 USD
+    a year). From it: a *Developer ID Application* certificate, exported with
+    its key as a `.p12` (secrets `APPLE_DEVELOPER_ID_P12`, the file in base64,
+    and `APPLE_DEVELOPER_ID_P12_PASSWORD`), and an App Store Connect API key
+    for the notary service (secrets `APPLE_NOTARY_KEY_P8`, the key file's
+    text, `APPLE_NOTARY_KEY_ID` and `APPLE_NOTARY_ISSUER_ID`). With them a
+    release run signs every one of the application's 57 Mach-O files with the
+    hardened runtime and Apple's timestamp, sends the archive to the notary
+    service, staples the ticket and has Gatekeeper judge the result
+    (`spctl --assess`) before anything is uploaded. Tried here as far as it
+    goes without a certificate (2026-12-03, `--sign-identity -`): the
+    application signed ad hoc **with the hardened runtime** passed its whole
+    self-check, 11 of 11, with no allowance but the one an ad hoc signature
+    itself needs. Sending it to Apple and the certificate's own signature are
+    **not tried**: they cannot be without the certificate. A Developer ID has
+    a second gain: macOS knows a signed application by its publisher, so the
+    App Management switch (section 1) should survive a newer download.
+  - **Windows: a code-signing certificate or signing service** in the owner's
+    name, which is theirs to choose (a certificate from a certificate
+    authority, which today lives on a hardware key or in the authority's cloud;
+    Microsoft's own signing service; a free service for open source projects
+    that signs from the build). Whichever it is, the build takes it as one
+    command, the secret `WINDOWS_SIGN_COMMAND`, run for `CIVVIS.exe`,
+    `civvis-hotseat.exe` and `civvis_orders.exe` with `{file}` where the path
+    goes (for example `signtool sign /fd SHA256 /tr <timestamp address> /td
+    SHA256 ... {file}`). **Not tried**: the command runs on the Windows runner
+    only when the secret exists. SmartScreen also weighs how many people have
+    run a file, so a newly signed program may still be questioned for a while.
 - **The Windows measurements above.**
 - **The publishing** is run by hand ("Run workflow" on `hotseat-bundle.yml`
   with `release` set to `draft` or `publish`; first run 2026-12-01 as a
