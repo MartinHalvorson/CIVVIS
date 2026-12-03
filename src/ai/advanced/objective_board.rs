@@ -91,6 +91,7 @@ use crate::game::{effective_strength, Game};
 use crate::think;
 use crate::Pos;
 
+mod native_duel_robot_pressure;
 mod recovery_capital_contact;
 
 /// A Defend row's requirement is the hostile strength within
@@ -1161,6 +1162,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         visible: &crate::world::TileBits,
         pool: &[u32],
+        robot_threatened_capital: Option<u32>,
     ) -> Vec<Objective> {
         let mut rows: Vec<Objective> = Vec::new();
         let lane = lane_district(plan.strategy);
@@ -1229,7 +1231,13 @@ impl AdvancedAi {
                 (0.0, 0.0)
             };
             let early_threat = early_threat || surprise.0 > 0.0;
-            if danger < BASTION_PRESSURE && !(contact && damaged) && !under_fire && !early_threat {
+            let robot_screen = robot_threatened_capital == Some(*cid);
+            if danger < BASTION_PRESSURE
+                && !(contact && damaged)
+                && !under_fire
+                && !early_threat
+                && !robot_screen
+            {
                 continue;
             }
             let capital_under_attack =
@@ -1282,6 +1290,11 @@ impl AdvancedAi {
                         .unwrap_or(THREAT_RELIEF_RADIUS as u32)
                 }
             };
+            let deadline = if robot_screen {
+                deadline.min(2)
+            } else {
+                deadline
+            };
             let value = city_value(g, *cid, lane).max(POP_VALUE);
             rows.push(Objective {
                 kind: ObjectiveKind::Defend,
@@ -1297,6 +1310,7 @@ impl AdvancedAi {
                 label: city.name.clone(),
                 urgent: capital_under_attack
                     || under_fire
+                    || robot_screen
                     || self.first_capital_defense_is_urgent(g, pid, *cid, plan),
             });
             // Relieve: what the units within reach cannot supply.
@@ -2239,7 +2253,8 @@ impl AdvancedAi {
                 }
             }
         }
-        let mut rows = self.board_rows(g, pid, plan, &visible, &pool);
+        let robot_threatened_capital = self.native_duel_robot_pressure(g, pid, &visible);
+        let mut rows = self.board_rows(g, pid, plan, &visible, &pool, robot_threatened_capital);
         Self::rank_rows(g, &mut rows, &pool, &facts);
         if self.city_under_fire_ranks_first {
             self.city_under_fire_first(g, pid, &visible, &mut rows);
@@ -2253,6 +2268,7 @@ impl AdvancedAi {
         if self.capital_keeps_its_defender_2 || self.capital_keeps_its_defender_3 {
             self.early_cities_defend_first(g, pid, &visible, &mut rows);
         }
+        self.native_duel_robot_screen_first(robot_threatened_capital, &mut rows);
 
         // Last turn's forces, less the dead and the departed.
         let pool_set: BTreeSet<u32> = pool.iter().copied().collect();
