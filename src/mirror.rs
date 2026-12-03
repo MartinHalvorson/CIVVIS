@@ -2845,6 +2845,7 @@ const UNIT_KEYS: &[&str] = &[
     "hp",
     "combat",
     "ranged",
+    "levy",
     "player",
     "moves",
     "xp",
@@ -7525,6 +7526,29 @@ fn step_governor_state(ctx: &mut HostStepCtx<'_>) {
     apply_governor_state(ctx.game, ctx.state, ctx.unmapped);
 }
 
+fn apply_host_levies(
+    game: &mut crate::game::Game,
+    state: &StateSnapshot,
+    own_uid_of: &std::collections::BTreeMap<i64, u32>,
+    minor_assignments: &[(&StateMinor, usize)],
+) {
+    for observed in &state.units {
+        let Some(id) = own_uid_of.get(&observed.id) else {
+            continue;
+        };
+        let lease = observed.levy.and_then(|lease| {
+            minor_assignments
+                .iter()
+                .find(|(minor, _)| minor.is_city_state() && minor.player as i64 == lease.from)
+                .map(|(_, owner)| (*owner, state.turn.saturating_add(lease.turns_left)))
+        });
+        if let Some(unit) = game.units.get_mut(id).filter(|unit| unit.owner == 0) {
+            unit.levied_from = lease.map(|(owner, _)| owner);
+            unit.levied_until = lease.map_or(0, |(_, until)| until);
+        }
+    }
+}
+
 fn step_host_envoys(ctx: &mut HostStepCtx<'_>) {
     reconcile_host_envoys(ctx.game, ctx.minor_assignments, ctx.seat_of_host);
     // Refresh on BOTH reconstruction paths, including same-turn frames.
@@ -8549,6 +8573,8 @@ pub fn rebuild_from_state(
             }
         }
     }
+
+    apply_host_levies(&mut game, state, &uid_of_host, &minor_assignments);
 
     // Every whole-board pass, now that every city and unit — ours, the rivals'
     // and the minors' — is planted. See `HOST_STATE_STEPS`.
@@ -10198,6 +10224,7 @@ impl LiveMirror {
             seed_mirrored_suzerainty(&mut self.game, minor, owner, &seat_of_host, amani);
         }
 
+        apply_host_levies(&mut self.game, state, &self.uid_of, &minor_assignments);
         self.active_trade_route_traders = active_trade_route_traders(state);
         // Every whole-board pass, now that every city and unit — ours, the
         // rivals' and the minors' — has been reconciled against its Civ 6 id.
@@ -10244,6 +10271,9 @@ mod city_ranged_strength_tests;
 
 #[cfg(test)]
 mod envoy_permission_tests;
+
+#[cfg(test)]
+mod native_levy_tests;
 
 #[cfg(test)]
 mod flood_state_tests;

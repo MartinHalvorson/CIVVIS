@@ -8442,9 +8442,9 @@ const UNVERIFIABLE_ORDER_KINDS: &[(&str, &str)] = &[
         "favor_market",
         "quote scan may validly make no trade; native quotes and acceptance requests are logged separately",
     ),
-    // Levied units keep the city-state's ids and the frame does not mark them
-    // as levied, so a levy cannot be told from the minor's own army.
-    ("levy", "levied units are not marked in the frame"),
+    // A disappearing or omitted unit doesn't prove the purchase was refused.
+    // verification.rs can confirm positive transfers on a newer host export.
+    ("levy", "no attributable transfer in the available frames"),
     // A question, not an act: the mod answers it at issue time with a
     // `preview` event (the host's `SimulateAttackInto` reading, filed on the
     // board as `Game::host_previews`) and changes nothing the next frame
@@ -8525,6 +8525,7 @@ const EVIDENCE_KINDS: &[&str] = &[
     "peace_response",
     "peace_result",
     "improved",
+    "levy",
     "repair_result",
     // The host safety pass may replace the planner's Settler destination. Its
     // `sent` plot is the postcondition the ordinary distance check cannot see.
@@ -8587,6 +8588,7 @@ fn ledger_evidence_and_states(
     path: &Path,
     turns: &[u32],
     verifying_builder_repairs: bool,
+    verifying_levies: bool,
 ) -> (
     Vec<serde_json::Value>,
     Vec<civvis::mirror::StateSnapshot>,
@@ -8617,7 +8619,9 @@ fn ledger_evidence_and_states(
     {
         // Most turns have no repair request. Do not search the growing log
         // for another event kind unless this settlement can use it.
-        if *kind == "repair_result" && !verifying_builder_repairs {
+        if (*kind == "repair_result" && !verifying_builder_repairs)
+            || (*kind == "levy" && !verifying_levies)
+        {
             continue;
         }
         lines.extend(civvis::mirror::line_ranges_containing(
