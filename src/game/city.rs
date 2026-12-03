@@ -300,21 +300,23 @@ impl Game {
         // trade, not a pure loss: the ground they wreck comes back richer.
         yields.food += tile.disaster_food;
         yields.production += tile.disaster_production;
-        let drought_food_protected = tile
-            .owner_city
-            .and_then(|city| self.cities.get(&city))
-            .is_some_and(|city| self.city_disaster_protected(city, "drought_protection"))
-            || (!tile.pillaged
-                && tile.improvement.as_ref().is_some_and(|improvement| {
-                    self.rules.improvements[improvement]
-                        .effects
-                        .get("drought_food_protection")
-                        .copied()
-                        .unwrap_or(0.0)
-                        > 0.0
-                }));
-        if tile.drought && !drought_food_protected {
-            yields.food = (yields.food - 1.0).max(0.0);
+        if tile.drought {
+            let drought_food_protected = tile
+                .owner_city
+                .and_then(|city| self.cities.get(&city))
+                .is_some_and(|city| self.city_disaster_protected(city, "drought_protection"))
+                || (!tile.pillaged
+                    && tile.improvement.is_some_and(|improvement| {
+                        self.rules.improvements[improvement]
+                            .effects
+                            .get("drought_food_protection")
+                            .copied()
+                            .unwrap_or(0.0)
+                            > 0.0
+                    }));
+            if !drought_food_protected {
+                yields.food = (yields.food - 1.0).max(0.0);
+            }
         }
         yields
     }
@@ -341,31 +343,34 @@ impl Game {
             Some("plantation") => {
                 yields.food += self.tree_effect(pid, "plantation_food");
                 yields.gold += self.tree_effect(pid, "plantation_gold");
-                let hacienda = &self.rules.improvements["hacienda"].effects;
+                let hacienda_name = crate::name!("hacienda");
                 let adjacent_haciendas = self
                     .nbrs(pos)
                     .iter()
                     .filter(|neighbor| {
-                        self.map.tiles[neighbor].improvement.as_deref() == Some("hacienda")
-                            && !self.map.tiles[neighbor].pillaged
+                        let candidate = &self.map.tiles[neighbor];
+                        candidate.improvement == Some(hacienda_name) && !candidate.pillaged
                     })
                     .count() as f64;
-                yields.production += if self.players[pid]
-                    .civics
-                    .contains(&crate::name!("rapid_deployment"))
-                {
-                    adjacent_haciendas
-                        * hacienda
-                            .get("adjacent_hacienda_production_after_rapid_deployment")
-                            .copied()
-                            .unwrap_or(0.0)
-                } else {
-                    (adjacent_haciendas / 2.0).floor()
-                        * hacienda
-                            .get("adjacent_hacienda_pair_production")
-                            .copied()
-                            .unwrap_or(0.0)
-                };
+                if adjacent_haciendas > 0.0 {
+                    let hacienda = &self.rules.improvements[hacienda_name].effects;
+                    yields.production += if self.players[pid]
+                        .civics
+                        .contains(&crate::name!("rapid_deployment"))
+                    {
+                        adjacent_haciendas
+                            * hacienda
+                                .get("adjacent_hacienda_production_after_rapid_deployment")
+                                .copied()
+                                .unwrap_or(0.0)
+                    } else {
+                        (adjacent_haciendas / 2.0).floor()
+                            * hacienda
+                                .get("adjacent_hacienda_pair_production")
+                                .copied()
+                                .unwrap_or(0.0)
+                    };
+                }
             }
             Some("camp") => {
                 yields.food += self.tree_effect(pid, "camp_food");
@@ -380,19 +385,23 @@ impl Game {
                 // civ6_fidelity.py TABLE_KEYS).
                 yields.production += self.tree_effect(pid, "fishing_boats_production");
                 // Each adjacent Seastead lifts its neighbouring Fishing Boats.
-                yields.production += self
+                let seastead_name = crate::name!("seastead");
+                let adjacent_seasteads = self
                     .nbrs(pos)
                     .iter()
                     .filter(|neighbor| {
-                        self.map.tiles[neighbor].improvement.as_deref() == Some("seastead")
-                            && !self.map.tiles[neighbor].pillaged
+                        let candidate = &self.map.tiles[neighbor];
+                        candidate.improvement == Some(seastead_name) && !candidate.pillaged
                     })
-                    .count() as f64
-                    * self.rules.improvements["seastead"]
-                        .effects
-                        .get("adjacent_fishing_boats_production")
-                        .copied()
-                        .unwrap_or(0.0);
+                    .count() as f64;
+                if adjacent_seasteads > 0.0 {
+                    yields.production += adjacent_seasteads
+                        * self.rules.improvements[seastead_name]
+                            .effects
+                            .get("adjacent_fishing_boats_production")
+                            .copied()
+                            .unwrap_or(0.0);
+                }
             }
             Some("seastead") => {
                 let effects = &self.rules.improvements["seastead"].effects;
@@ -1232,9 +1241,10 @@ impl Game {
         // neighbouring line to this tile rather than teaching the governor to
         // work an unworkable geoglyph.
         if !tile.pillaged {
+            let nazca_line = crate::name!("nazca_line");
             for neighbor in self.nbrs(pos) {
                 let adjacent = &self.map.tiles[&neighbor];
-                if adjacent.improvement.as_deref() != Some("nazca_line")
+                if adjacent.improvement != Some(nazca_line)
                     || adjacent.pillaged
                     || !adjacent
                         .owner_city
@@ -1243,7 +1253,7 @@ impl Game {
                 {
                     continue;
                 }
-                let effects = &self.rules.improvements["nazca_line"].effects;
+                let effects = &self.rules.improvements[nazca_line].effects;
                 yields.faith += effects.get("adjacent_tile_faith").copied().unwrap_or(0.0);
                 if tile.resource.is_some() {
                     yields.faith += effects
@@ -1251,7 +1261,7 @@ impl Game {
                         .copied()
                         .unwrap_or(0.0);
                 }
-                if tile.terrain == "desert"
+                if tile.terrain == crate::name!("desert")
                     && self.players[pid]
                         .civics
                         .contains(&crate::name!("civil_service"))
@@ -1275,7 +1285,7 @@ impl Game {
             }
         }
         if !tile.pillaged {
-            if let Some(improvement) = tile.improvement.as_deref() {
+            if let Some(improvement) = tile.improvement {
                 let effects = &self.rules.improvements[improvement].effects;
                 // Fetch appeal only for a nonzero bonus, then share it with
                 // later bonuses without keeping every coefficient live.
@@ -1311,75 +1321,43 @@ impl Game {
         else {
             return yields;
         };
-        // ★ Lady of the Reeds and Marshes, Goddess of Fire and Earth Goddess
-        // are ONE modifier over three plot tests — every one of them is
-        // `MODIFIER_CITY_PLOT_YIELDS_ADJUST_PLOT_YIELD` with a
-        // `REQUIREMENTSET_TEST_ANY` subject and a `CITY_FOLLOWS_PANTHEON`
-        // owner — so the engine asks the plot once and the belief supplies
-        // the amount. Read from the Gathering Storm install
-        // (`DLC/Expansion2/Data/Expansion2_Beliefs.xml`) with every id checked
-        // against `Expansion2_RemoveData.xml`, because two of these three are
-        // rows the expansion deletes and replaces.
-        let pantheon_plot = |effect: &str, matched: bool| -> f64 {
-            if matched {
-                self.pantheon_effect(pid, effect)
-            } else {
-                0.0
-            }
-        };
-        // ⚠ `LADY_OF_THE_REEDS_PRODUCTION` (+1) is deleted by the expansion and
-        // replaced by `LADY_OF_THE_REEDS_PRODUCTION2` (+2) over the same
-        // `PLOT_HAS_REEDS_REQUIREMENTS`. That set names `FEATURE_FLOODPLAINS`
-        // and NOT the expansion's own `FEATURE_FLOODPLAINS_GRASSLAND` or
-        // `..._PLAINS`, and the shipped text agrees: "Marsh, Oasis, and DESERT
-        // Floodplains". A grassland floodplain pays nothing.
-        yields.production += pantheon_plot(
-            "reeds_production",
-            matches!(
+        if self.players[pid].pantheon.is_some() {
+            // ★ Lady of the Reeds and Marshes, Goddess of Fire and Earth Goddess
+            // are ONE modifier over three plot tests — every one of them is
+            // `MODIFIER_CITY_PLOT_YIELDS_ADJUST_PLOT_YIELD` with a
+            // `REQUIREMENTSET_TEST_ANY` subject and a `CITY_FOLLOWS_PANTHEON`
+            // owner — so the engine asks the plot once and the belief supplies
+            // the amount.
+            if matches!(
                 tile.feature.as_deref(),
                 Some("marsh" | "oasis" | "floodplains")
-            ),
-        );
-        // Goddess of Fire is a Gathering Storm belief with no base-game row at
-        // all: `GODDESS_OF_FIRE_FEATURES_FAITH_MODIFIER`, +2 Faith over
-        // `FEATURE_GEOTHERMAL_FISSURE` or `FEATURE_VOLCANIC_SOIL`.
-        yields.faith += pantheon_plot(
-            "volcanic_geothermal_faith",
-            matches!(
+            ) {
+                yields.production += self.pantheon_effect(pid, crate::name!("reeds_production"));
+            }
+            if matches!(
                 tile.feature.as_deref(),
                 Some("geothermal_fissure" | "volcanic_soil")
-            ),
-        );
-        // ⚠⚠ Earth Goddess is the third case where a base-game row states the
-        // OPPOSITE of the shipped rule. `Expansion2_RemoveData.xml` deletes
-        // `EARTH_GODDESS_APPEAL_FAITH{,_MODIFIER}` and Gathering Storm re-adds
-        // them against `PLOT_BREATHTAKING_APPEAL` (`MinimumAppeal 4`) where the
-        // base game used `PLOT_CHARMING_APPEAL` (`MinimumAppeal 2`) — the
-        // shipped text moves from "Charming or better" to "Breathtaking" with
-        // it. Modelling the cache's requirement set alone would have paid this
-        // on twice the map.
-        let breathtaking_faith =
-            self.pantheon_effect(pid, crate::name!("breathtaking_appeal_faith"));
-        // A positive-zero bonus pays nothing at any appeal. Keep -0.0 on
-        // the original conditional path so its floating-point sign is retained.
-        yields.faith += if breathtaking_faith.to_bits() != 0 && self.tile_appeal(pos) >= 4 {
-            breathtaking_faith
-        } else {
-            0.0
-        };
+            ) {
+                yields.faith +=
+                    self.pantheon_effect(pid, crate::name!("volcanic_geothermal_faith"));
+            }
+            let breathtaking_faith =
+                self.pantheon_effect(pid, crate::name!("breathtaking_appeal_faith"));
+            // A positive-zero bonus pays nothing at any appeal. Keep -0.0 on
+            // the original conditional path so its floating-point sign is retained.
+            yields.faith += if breathtaking_faith.to_bits() != 0 && self.tile_appeal(pos) >= 4 {
+                breathtaking_faith
+            } else {
+                0.0
+            };
+        }
 
-        let building_effect = |effect: &str| self.city_building_effect(city, effect);
-        let is_coast_or_lake = matches!(tile.terrain.as_str(), "coast" | "lake");
+        let is_coast_or_lake =
+            tile.terrain == crate::name!("coast") || tile.terrain == crate::name!("lake");
         let is_floodplain = matches!(
             tile.feature.as_deref(),
             Some("floodplains" | "grassland_floodplains" | "plains_floodplains")
         );
-        let fresh_water = tile.has_river()
-            || self.nbrs(pos).iter().any(|neighbor| {
-                self.map.get(*neighbor).is_some_and(|candidate| {
-                    candidate.terrain == "lake" || candidate.feature.as_deref() == Some("oasis")
-                })
-            });
 
         if is_coast_or_lake && self.grants_city_state_unique_bonus(pid, "Auckland") {
             // `REQUIRES_PLAYER_IS_INDUSTRIAL_ERA` is
@@ -1387,23 +1365,23 @@ impl Game {
             yields.production += if self.player_era(pid) >= 4 { 2.0 } else { 1.0 };
         }
 
-        if !tile.pillaged && tile.improvement.is_none() && tile.feature.is_some() {
-            yields.gold +=
-                self.governor_effect(pid, city.id, crate::name!("unimproved_feature_gold"));
-        }
-        if !tile.pillaged
-            && matches!(
+        if !tile.pillaged && !self.players[pid].governor_roster.is_empty() {
+            if tile.improvement.is_none() && tile.feature.is_some() {
+                yields.gold +=
+                    self.governor_effect(pid, city.id, crate::name!("unimproved_feature_gold"));
+            }
+            if matches!(
                 tile.improvement.as_deref(),
                 Some("wind_farm" | "solar_farm" | "offshore_wind_farm" | "geothermal_plant")
-            )
-        {
-            yields.gold += self.governor_effect(pid, city.id, crate::name!("renewable_gold"));
+            ) {
+                yields.gold += self.governor_effect(pid, city.id, crate::name!("renewable_gold"));
+            }
         }
 
         if !tile.pillaged {
-            match tile.improvement.as_deref() {
-                Some("fishery") => {
-                    let effects = &self.rules.improvements["fishery"].effects;
+            if let Some(imp) = tile.improvement {
+                if imp == crate::name!("fishery") {
+                    let effects = &self.rules.improvements[imp].effects;
                     let sea_resources = self
                         .nbrs(pos)
                         .iter()
@@ -1421,11 +1399,10 @@ impl Game {
                         yields.production +=
                             effects.get("liang_production").copied().unwrap_or(0.0);
                     }
-                }
-                Some("city_park")
-                    if self.governor_effect(pid, city.id, crate::name!("city_park")) > 0.0 =>
+                } else if imp == crate::name!("city_park")
+                    && self.governor_effect(pid, city.id, crate::name!("city_park")) > 0.0
                 {
-                    let spec = &self.rules.improvements["city_park"];
+                    let spec = &self.rules.improvements[imp];
                     let total = spec
                         .effects
                         .get("liang_total_culture")
@@ -1433,130 +1410,172 @@ impl Game {
                         .unwrap_or(spec.yields.culture);
                     yields.culture += (total - spec.yields.culture).max(0.0);
                 }
-                _ => {}
             }
         }
 
-        // The Water Mill names three resources and asks nothing of the tile
-        // beyond carrying one: WATERMILL_* ship a RESOURCE_TYPE_MATCHES each
-        // for Maize, Rice and Wheat, with no improvement requirement. CIVVIS
-        // demanded a Farm and then paid *any* Bonus resource, which is both
-        // too strict and too broad at once.
-        if matches!(tile.resource.as_deref(), Some("maize" | "rice" | "wheat")) {
-            yields.food += building_effect("cereal_resource_food");
-        }
-        if fresh_water {
-            yields.food += building_effect("fresh_water_tile_food");
-        }
-        if is_coast_or_lake {
-            yields.food += building_effect("coast_tile_food");
-            yields.gold += building_effect("coast_tile_gold");
-            if tile.improvement.is_none() {
-                yields.production += building_effect("unimproved_coast_production");
+        if !city.buildings.is_empty() {
+            // The Water Mill names three resources and asks nothing of the tile
+            // beyond carrying one: WATERMILL_* ship a RESOURCE_TYPE_MATCHES each
+            // for Maize, Rice and Wheat, with no improvement requirement.
+            if matches!(tile.resource.as_deref(), Some("maize" | "rice" | "wheat")) {
+                yields.food +=
+                    self.city_building_effect(city, crate::name!("cereal_resource_food"));
             }
-        }
-        if self.rules.is_water(tile) && tile.resource.is_some() {
-            yields.production += building_effect("coastal_resource_production");
-        }
-        if matches!(tile.feature.as_deref(), Some("jungle" | "marsh")) {
-            yields.science += building_effect("rainforest_marsh_science");
-        }
-        // The Aquarium pays a Reef, and separately a Coast tile that has a
-        // visible resource - AQUARIUM_REEF_SCIENCE against
-        // AQUARIUM_SEARESOURCE_SCIENCE, whose requirement set is
-        // PLOT_RESOURCE_VISIBLE and TERRAIN_COAST together. CIVVIS paid every
-        // coast tile whether or not anything was on it.
-        if matches!(tile.feature.as_deref(), Some("reef" | "great_barrier_reef")) {
-            yields.science += building_effect("reef_science");
-        }
-        if is_coast_or_lake && tile.resource.is_some() {
-            yields.science += building_effect("coast_resource_science");
-        }
-        if tile.feature.is_some() && self.rules.is_passable(tile) {
-            yields.culture += building_effect("passable_feature_culture");
-            yields.faith += building_effect("passable_feature_faith");
-        }
+            let fresh_water_food =
+                self.city_building_effect(city, crate::name!("fresh_water_tile_food"));
+            if fresh_water_food != 0.0 {
+                let fresh_water = tile.has_river()
+                    || self.nbrs(pos).iter().any(|neighbor| {
+                        self.map.get(*neighbor).is_some_and(|candidate| {
+                            candidate.terrain == crate::name!("lake")
+                                || candidate.feature == Some(crate::name!("oasis"))
+                        })
+                    });
+                if fresh_water {
+                    yields.food += fresh_water_food;
+                }
+            }
+            if is_coast_or_lake {
+                yields.food += self.city_building_effect(city, crate::name!("coast_tile_food"));
+                yields.gold += self.city_building_effect(city, crate::name!("coast_tile_gold"));
+                if tile.improvement.is_none() {
+                    yields.production += self
+                        .city_building_effect(city, crate::name!("unimproved_coast_production"));
+                }
+            }
+            if self.rules.is_water(tile) && tile.resource.is_some() {
+                yields.production +=
+                    self.city_building_effect(city, crate::name!("coastal_resource_production"));
+            }
+            if matches!(tile.feature.as_deref(), Some("jungle" | "marsh")) {
+                yields.science +=
+                    self.city_building_effect(city, crate::name!("rainforest_marsh_science"));
+            }
+            if matches!(tile.feature.as_deref(), Some("reef" | "great_barrier_reef")) {
+                yields.science += self.city_building_effect(city, crate::name!("reef_science"));
+            }
+            if is_coast_or_lake && tile.resource.is_some() {
+                yields.science +=
+                    self.city_building_effect(city, crate::name!("coast_resource_science"));
+            }
+            if tile.feature.is_some() && self.rules.is_passable(tile) {
+                yields.culture +=
+                    self.city_building_effect(city, crate::name!("passable_feature_culture"));
+                yields.faith +=
+                    self.city_building_effect(city, crate::name!("passable_feature_faith"));
+            }
 
-        let adjacent_preserve = self.nbrs(pos).iter().any(|neighbor| {
-            self.map.get(*neighbor).is_some_and(|candidate| {
-                candidate.district.is_some_and(|district| {
-                    self.district_is_family(district, crate::name!("preserve"))
-                        && candidate.owner_city == tile.owner_city
-                        && !candidate.pillaged
-                })
-            })
-        });
-        if adjacent_preserve
-            && tile.improvement.is_none()
-            && tile.district.is_none()
-            && tile.wonder.is_none()
-        {
-            let prefix = if self.tile_appeal(pos) >= 4 {
-                Some("breathtaking_adjacent_")
-            } else if self.tile_appeal(pos) >= 2 {
-                Some("charming_adjacent_")
-            } else {
-                None
-            };
-            if let Some(prefix) = prefix {
-                yields.food += building_effect(&format!("{prefix}food"));
-                yields.production += building_effect(&format!("{prefix}production"));
-                yields.gold += building_effect(&format!("{prefix}gold"));
-                yields.science += building_effect(&format!("{prefix}science"));
-                yields.culture += building_effect(&format!("{prefix}culture"));
-                yields.faith += building_effect(&format!("{prefix}faith"));
+            if tile.improvement.is_none()
+                && tile.district.is_none()
+                && tile.wonder.is_none()
+                && self.city_has_active_district_family(city, crate::name!("preserve"))
+            {
+                let adjacent_preserve = self.nbrs(pos).iter().any(|neighbor| {
+                    self.map.get(*neighbor).is_some_and(|candidate| {
+                        candidate.district.is_some_and(|district| {
+                            self.district_is_family(district, crate::name!("preserve"))
+                                && candidate.owner_city == tile.owner_city
+                                && !candidate.pillaged
+                        })
+                    })
+                });
+                if adjacent_preserve {
+                    let appeal = self.tile_appeal(pos);
+                    if appeal >= 4 {
+                        yields.food += self
+                            .city_building_effect(city, crate::name!("breathtaking_adjacent_food"));
+                        yields.production += self.city_building_effect(
+                            city,
+                            crate::name!("breathtaking_adjacent_production"),
+                        );
+                        yields.gold += self
+                            .city_building_effect(city, crate::name!("breathtaking_adjacent_gold"));
+                        yields.science += self.city_building_effect(
+                            city,
+                            crate::name!("breathtaking_adjacent_science"),
+                        );
+                        yields.culture += self.city_building_effect(
+                            city,
+                            crate::name!("breathtaking_adjacent_culture"),
+                        );
+                        yields.faith += self.city_building_effect(
+                            city,
+                            crate::name!("breathtaking_adjacent_faith"),
+                        );
+                    } else if appeal >= 2 {
+                        yields.food +=
+                            self.city_building_effect(city, crate::name!("charming_adjacent_food"));
+                        yields.production += self.city_building_effect(
+                            city,
+                            crate::name!("charming_adjacent_production"),
+                        );
+                        yields.gold +=
+                            self.city_building_effect(city, crate::name!("charming_adjacent_gold"));
+                        yields.science += self
+                            .city_building_effect(city, crate::name!("charming_adjacent_science"));
+                        yields.culture += self
+                            .city_building_effect(city, crate::name!("charming_adjacent_culture"));
+                        yields.faith += self
+                            .city_building_effect(city, crate::name!("charming_adjacent_faith"));
+                    }
+                }
             }
         }
 
         // Tile-changing wonder effects. City-scoped keys apply only in the
         // constructing city; empire keys apply to every owned worked tile.
-        if matches!(tile.feature.as_deref(), Some("marsh")) {
+        if tile.feature == Some(crate::name!("marsh")) {
             yields.science += self.empire_wonder_effect(pid, crate::name!("empire_marsh_science"));
             yields.production +=
                 self.empire_wonder_effect(pid, crate::name!("empire_marsh_production"));
         }
-        if tile.terrain == "lake" {
+        if tile.terrain == crate::name!("lake") {
             yields.food += self.empire_wonder_effect(pid, crate::name!("empire_lake_food"));
             yields.production +=
                 self.empire_wonder_effect(pid, crate::name!("empire_lake_production"));
         }
-        let city_wonder_effect = |effect: &str| {
-            city.wonders
-                .keys()
-                .map(|wonder| {
-                    self.rules.wonders[wonder]
-                        .effects
-                        .get(effect)
-                        .copied()
-                        .unwrap_or(0.0)
-                })
-                .sum::<f64>()
-        };
-        if is_floodplain {
-            yields.science += city_wonder_effect("city_floodplain_science");
-            yields.production += city_wonder_effect("city_floodplain_production");
-        }
-        if is_coast_or_lake {
-            yields.science += city_wonder_effect("city_coast_science");
-            yields.culture += city_wonder_effect("city_coast_culture");
-            yields.faith += city_wonder_effect("city_coast_faith");
-        }
-        if tile.terrain == "desert" && !is_floodplain {
-            yields.food += city_wonder_effect("city_desert_food");
-            yields.production += city_wonder_effect("city_desert_production");
-            yields.gold += city_wonder_effect("city_desert_gold");
-        }
-        if tile.feature.as_deref() == Some("jungle") {
-            yields.culture += city_wonder_effect("city_rainforest_culture");
-            yields.production += city_wonder_effect("city_rainforest_production");
-        }
-        if tile.terrain == "tundra" {
-            yields.food += city_wonder_effect("city_tundra_food");
-            yields.production += city_wonder_effect("city_tundra_production");
-            yields.culture += city_wonder_effect("city_tundra_culture");
-        }
-        if matches!(tile.improvement.as_deref(), Some("mine" | "quarry")) {
-            yields.production += city_wonder_effect("city_mine_quarry_production");
+        if !city.wonders.is_empty() {
+            let city_wonder_effect = |effect: Name| {
+                city.wonders
+                    .keys()
+                    .map(|wonder| {
+                        self.rules.wonders[wonder]
+                            .effects
+                            .get_name(effect)
+                            .unwrap_or(0.0)
+                    })
+                    .sum::<f64>()
+            };
+            if is_floodplain {
+                yields.science += city_wonder_effect(crate::name!("city_floodplain_science"));
+                yields.production += city_wonder_effect(crate::name!("city_floodplain_production"));
+            }
+            if is_coast_or_lake {
+                yields.science += city_wonder_effect(crate::name!("city_coast_science"));
+                yields.culture += city_wonder_effect(crate::name!("city_coast_culture"));
+                yields.faith += city_wonder_effect(crate::name!("city_coast_faith"));
+            }
+            if tile.terrain == crate::name!("desert") && !is_floodplain {
+                yields.food += city_wonder_effect(crate::name!("city_desert_food"));
+                yields.production += city_wonder_effect(crate::name!("city_desert_production"));
+                yields.gold += city_wonder_effect(crate::name!("city_desert_gold"));
+            }
+            if tile.feature == Some(crate::name!("jungle")) {
+                yields.culture += city_wonder_effect(crate::name!("city_rainforest_culture"));
+                yields.production += city_wonder_effect(crate::name!("city_rainforest_production"));
+            }
+            if tile.terrain == crate::name!("tundra") {
+                yields.food += city_wonder_effect(crate::name!("city_tundra_food"));
+                yields.production += city_wonder_effect(crate::name!("city_tundra_production"));
+                yields.culture += city_wonder_effect(crate::name!("city_tundra_culture"));
+            }
+            if matches!(
+                tile.improvement,
+                Some(imp) if imp == crate::name!("mine") || imp == crate::name!("quarry")
+            ) {
+                yields.production +=
+                    city_wonder_effect(crate::name!("city_mine_quarry_production"));
+            }
         }
         yields
     }
@@ -2143,13 +2162,15 @@ impl Game {
                 }
             }
         }
-        let specialist_jobs = self.city_specialist_jobs(city);
-        for family in citizen_plan.specialists {
-            if let Some((_, specialist_yields)) = specialist_jobs
-                .iter()
-                .find(|(district, _)| district == &family)
-            {
-                ys.add(*specialist_yields);
+        if !citizen_plan.specialists.is_empty() {
+            let specialist_jobs = self.city_specialist_jobs(city);
+            for family in citizen_plan.specialists {
+                if let Some((_, specialist_yields)) = specialist_jobs
+                    .iter()
+                    .find(|(district, _)| district == &family)
+                {
+                    ys.add(*specialist_yields);
+                }
             }
         }
         // A citizen with no tile and no slot still pays half a Gold. Measured
@@ -2203,27 +2224,35 @@ impl Game {
         // Products are economic Great Works: only Products backed by active
         // Stock Exchange/Seaport slots yield or confer their Industry effect.
         ys.add(self.city_product_yields(city));
-        let relic_faith = if self.grants_city_state_unique_bonus(city.owner, "Kandy") {
-            6.0
-        } else {
-            4.0
-        };
-        // Reliquaries: `MODIFIER_SINGLE_CITY_ADJUST_GREATWORK_YIELD` on Relics,
-        // ScalingFactor 300 — triple Faith in a city following the religion.
-        let relic_faith = relic_faith
-            * (1.0
-                + self.city_religion_belief_effect(city, crate::name!("relic_faith_pct")) / 100.0);
         if let Some(works) = self.housed_great_works(city.owner).get(&cid) {
+            let mut relic_faith: Option<f64> = None;
+            let anshan = self.grants_city_state_unique_bonus(city.owner, "Anshan");
             for (kind, count) in works {
                 let count = *count as f64;
                 match kind.as_str() {
                     "writing" => ys.culture += 2.0 * count,
                     "art" | "religious_art" | "artifact" => ys.culture += 3.0 * count,
                     "music" | "any" => ys.culture += 4.0 * count,
-                    "relic" => ys.faith += relic_faith * count,
+                    "relic" => {
+                        let per_relic = *relic_faith.get_or_insert_with(|| {
+                            let base = if self.grants_city_state_unique_bonus(city.owner, "Kandy") {
+                                6.0
+                            } else {
+                                4.0
+                            };
+                            // Reliquaries: `MODIFIER_SINGLE_CITY_ADJUST_GREATWORK_YIELD` on Relics,
+                            // ScalingFactor 300 — triple Faith in a city following the religion.
+                            base * (1.0
+                                + self.city_religion_belief_effect(
+                                    city,
+                                    crate::name!("relic_faith_pct"),
+                                ) / 100.0)
+                        });
+                        ys.faith += per_relic * count;
+                    }
                     _ => {}
                 }
-                if self.grants_city_state_unique_bonus(city.owner, "Anshan") {
+                if anshan {
                     match kind.as_str() {
                         "writing" => ys.science += 2.0 * count,
                         "artifact" | "relic" => ys.science += count,
@@ -2333,32 +2362,15 @@ impl Game {
         // `player_policy_yields`, read by every consumer of the per-turn
         // figure alongside founder-belief income.
         self.add_trade_route_yields(cid, city, &mut ys);
-        let derived_incoming_routes =
-            self.routes.iter().filter(|route| route.dest == cid).count() as f64;
-        let derived_incoming_foreign_routes = self
-            .routes
-            .iter()
-            .filter(|route| route.dest == cid && route.owner != city.owner)
-            .count() as f64;
-        // A mirrored host can report that a foreign route enters this city
-        // while its origin city remains outside our visibility. Such a route
-        // cannot be materialized in `self.routes`, so prefer the host's
-        // aggregate `(foreign, domestic)` count whenever one is available.
-        // Native games leave the observation empty and keep the derived path.
-        let (incoming_routes, incoming_foreign_routes) = self
-            .observed_incoming_route_deltas
-            .get(&cid)
-            .map(|(foreign_delta, domestic_delta)| {
-                let foreign = (derived_incoming_foreign_routes + *foreign_delta as f64).max(0.0);
-                let domestic = (derived_incoming_routes - derived_incoming_foreign_routes
-                    + *domestic_delta as f64)
-                    .max(0.0);
-                (foreign + domestic, foreign)
-            })
-            .unwrap_or((derived_incoming_routes, derived_incoming_foreign_routes));
+        let mut derived_incoming_routes = 0.0;
+        let mut derived_incoming_foreign_routes = 0.0;
         // What this city earns as a destination from incoming routes.
         let mut iys = Yields::default();
         for route in self.routes.iter().filter(|route| route.dest == cid) {
+            derived_incoming_routes += 1.0;
+            if route.owner != city.owner {
+                derived_incoming_foreign_routes += 1.0;
+            }
             let government = self.gov_effects(route.owner);
             if self.government_trade_partner(route.owner, city.owner) {
                 iys.food += government.allied_suzerain_trade_food;
@@ -2384,22 +2396,32 @@ impl Game {
                 iys.gold += city.great_person_foreign_route_gold;
             }
         }
-        iys.gold += incoming_foreign_routes
-            * self.governor_effect(
-                city.owner,
-                city.id,
-                crate::name!("incoming_foreign_trade_gold"),
-            );
-        // World Congress Trade Policy A. The resolution's text says the SENDER
-        // earns +4 Gold; what Firaxis ships is `INCREASES_TRADE_TO_GOLD`, an
-        // `EFFECT_ADJUST_TRADE_ROUTE_YIELD_FROM_OTHERS` (Amount 4) attached to
-        // the chosen player — the same destination-side effect Zhang Qian's
-        // "+2 Gold from incoming foreign routes" and Cleopatra's Egypt use —
-        // and the host's own ledger agrees: the chosen player's city reads
-        // "+4 from Incoming Trade Routes" per foreign route (Cumae, run
-        // civvis-20260816T200454Z t87-101) while a domestic incoming route
-        // pays nothing and the sender's origin nothing extra. The +1 route
-        // capacity half of the resolution is in `trade_capacity`.
+        // A mirrored host can report that a foreign route enters this city
+        // while its origin city remains outside our visibility. Such a route
+        // cannot be materialized in `self.routes`, so prefer the host's
+        // aggregate `(foreign, domestic)` count whenever one is available.
+        // Native games leave the observation empty and keep the derived path.
+        let (incoming_routes, incoming_foreign_routes) = self
+            .observed_incoming_route_deltas
+            .get(&cid)
+            .map(|(foreign_delta, domestic_delta)| {
+                let foreign = (derived_incoming_foreign_routes + *foreign_delta as f64).max(0.0);
+                let domestic = (derived_incoming_routes - derived_incoming_foreign_routes
+                    + *domestic_delta as f64)
+                    .max(0.0);
+                (foreign + domestic, foreign)
+            })
+            .unwrap_or((derived_incoming_routes, derived_incoming_foreign_routes));
+        let has_established_governor = self.city_has_established_governor(city.owner, city.id);
+        if incoming_foreign_routes > 0.0 && has_established_governor {
+            iys.gold += incoming_foreign_routes
+                * self.governor_effect(
+                    city.owner,
+                    city.id,
+                    crate::name!("incoming_foreign_trade_gold"),
+                );
+        }
+        // World Congress Trade Policy A.
         if incoming_foreign_routes > 0.0
             && self.congress_effect_active("trade_policy", "A", &city.owner.to_string())
         {
@@ -2412,10 +2434,9 @@ impl Game {
                 .contains_key(&crate::name!("university_of_sankore"))
         {
             ys.science += incoming_routes
-                * self.rules.wonders["university_of_sankore"]
+                * self.rules.wonders[crate::name!("university_of_sankore")]
                     .effects
-                    .get("incoming_route_city_science")
-                    .copied()
+                    .get_name(crate::name!("incoming_route_city_science"))
                     .unwrap_or(0.0);
         }
         if !self.players[city.owner].is_minor {
@@ -2426,27 +2447,32 @@ impl Game {
                 self.city_religion_belief_effect(city, crate::name!("holy_building_culture"));
             let shrine_food = self.city_religion_belief_effect(city, crate::name!("shrine_food"));
             let temple_food = self.city_religion_belief_effect(city, crate::name!("temple_food"));
-            for building in city.buildings.iter().filter(|building| {
-                !city.pillaged_buildings.contains(*building)
-                    && self.building_district_is_active(city, building)
-            }) {
-                if self.building_is_family(building, crate::name!("shrine")) {
-                    ys.culture += self.rules.buildings[building].yields.faith * choral_music;
-                    ys.food += shrine_food;
-                } else if self.building_is_family(building, crate::name!("temple")) {
-                    ys.culture += self.rules.buildings[building].yields.faith * choral_music;
-                    ys.food += temple_food;
+            if choral_music != 0.0 || shrine_food != 0.0 || temple_food != 0.0 {
+                for building in &city.buildings {
+                    let is_shrine = self.building_is_family(building, crate::name!("shrine"));
+                    let is_temple =
+                        !is_shrine && self.building_is_family(building, crate::name!("temple"));
+                    if (!is_shrine && !is_temple)
+                        || city.pillaged_buildings.contains(building)
+                        || !self.building_district_is_active(city, building)
+                    {
+                        continue;
+                    }
+                    if is_shrine {
+                        ys.culture += self.rules.buildings[building].yields.faith * choral_music;
+                        ys.food += shrine_food;
+                    } else {
+                        ys.culture += self.rules.buildings[building].yields.faith * choral_music;
+                        ys.food += temple_food;
+                    }
                 }
             }
-            // Divine Inspiration: `MODIFIER_SINGLE_CITY_ADJUST_WONDER_YIELD_CHANGE`
-            // +4 Faith per Wonder standing in a city that follows the religion —
-            // whoever founded it. Rome under Catholicism read 35 Faith in the
-            // host and 23 in the model until this line: three Wonders, twelve
-            // Faith (run civvis-20260816T123936Z t231-239), and Ostia's
-            // Mausoleum the same four more.
-            let wonder_faith = self.city_religion_belief_effect(city, crate::name!("wonder_faith"));
-            if wonder_faith > 0.0 {
-                ys.faith += wonder_faith * city.wonders.len() as f64;
+            if !city.wonders.is_empty() {
+                let wonder_faith =
+                    self.city_religion_belief_effect(city, crate::name!("wonder_faith"));
+                if wonder_faith > 0.0 {
+                    ys.faith += wonder_faith * city.wonders.len() as f64;
+                }
             }
             let work_ethic = self.city_religion_belief_effect(
                 city,
@@ -2479,32 +2505,12 @@ impl Game {
                 .count() as f64;
             ys.culture *= 1.0 + 0.05 * suz; // Surrounded by Glory
         }
-        let active_improvements = |improvement: &str, coefficient: f64| {
-            // Counts are finite and nonnegative. Substituting +0 for an
-            // unused count preserves the multiplication's signed zero; the
-            // caller still performs its original multiplication and addition.
-            if coefficient == 0.0 {
-                return 0.0;
-            }
-            #[cfg(test)]
-            PANTHEON_TILE_CENSUSES.with(|count| count.set(count.get() + 1));
-            city.owned_tiles
-                .iter()
-                .filter(|position| {
-                    let tile = &self.map.tiles[position];
-                    !tile.pillaged && tile.improvement.as_deref() == Some(improvement)
-                })
-                .count() as f64
-        };
-        // Pantheons that pay per improved tile. Every amount and predicate here
-        // is read from the Gathering Storm install's own modifier rows
-        // (`Expansion*/Data/*.xml`, checked against `Expansion2_RemoveData.xml`
-        // so a base-game row the expansion deletes is never modelled) rather
-        // than from the compiled cache, which holds whatever ruleset the game
-        // last ran — see `docs/FIDELITY.md`.
-        let improved_resource_tiles =
-            |improvement: Option<&str>, classes: &[&str], needed: bool| {
-                if !needed {
+        if self.players[city.owner].pantheon.is_some() {
+            let active_improvements = |improvement: Name, coefficient: f64| {
+                // Counts are finite and nonnegative. Substituting +0 for an
+                // unused count preserves the multiplication's signed zero; the
+                // caller still performs its original multiplication and addition.
+                if coefficient == 0.0 {
                     return 0.0;
                 }
                 #[cfg(test)]
@@ -2513,65 +2519,75 @@ impl Game {
                     .iter()
                     .filter(|position| {
                         let tile = &self.map.tiles[position];
-                        if tile.pillaged {
-                            return false;
-                        }
-                        match improvement {
-                            Some(wanted) => tile.improvement.as_deref() == Some(wanted),
-                            // God of Craftsmen asks only that the resource be
-                            // worked, whichever improvement works it.
-                            None => tile.improvement.is_some(),
-                        }
-                        .then_some(tile.resource.as_deref())
-                        .flatten()
-                        .and_then(|resource| self.rules.resources.get(resource))
-                        .is_some_and(|spec| classes.contains(&spec.class.as_str()))
+                        !tile.pillaged && tile.improvement == Some(improvement)
                     })
                     .count() as f64
             };
-        let pasture_culture = self.pantheon_effect(city.owner, crate::name!("pasture_culture"));
-        ys.culture += pasture_culture * active_improvements("pasture", pasture_culture);
-        let fishing_boats_production =
-            self.pantheon_effect(city.owner, crate::name!("fishing_boats_production"));
-        ys.production += fishing_boats_production
-            * active_improvements("fishing_boats", fishing_boats_production);
-        // Goddess of the Hunt: GODDESS_OF_THE_HUNT_CAMP_{FOOD,PRODUCTION}_MODIFIER,
-        // +1 each on PLOT_HAS_CAMP_REQUIREMENTS.
-        let camp_food = self.pantheon_effect(city.owner, crate::name!("camp_food"));
-        ys.food += camp_food * active_improvements("camp", camp_food);
-        let camp_production = self.pantheon_effect(city.owner, crate::name!("camp_production"));
-        ys.production += camp_production * active_improvements("camp", camp_production);
-        // Stone Circles: STONE_CIRCLES_QUARRY_FAITH_MODIFIER, +2 on a Quarry.
-        let quarry_faith = self.pantheon_effect(city.owner, crate::name!("quarry_faith"));
-        ys.faith += quarry_faith * active_improvements("quarry", quarry_faith);
-        // Goddess of Festivals: the expansion deletes the base game's
-        // PLANTATION_TAG_FOOD row and grants Culture instead.
-        let plantation_culture =
-            self.pantheon_effect(city.owner, crate::name!("plantation_culture"));
-        ys.culture += plantation_culture * active_improvements("plantation", plantation_culture);
-        // Religious Idols: two modifiers, BONUS_MINE and LUXURY_MINE, +2 Faith
-        // each — one effect here because a plot carries one resource.
-        let resource_mine_faith =
-            self.pantheon_effect(city.owner, crate::name!("resource_mine_faith"));
-        ys.faith += resource_mine_faith
-            * improved_resource_tiles(
-                Some("mine"),
-                &["bonus", "luxury"],
-                resource_mine_faith != 0.0,
+            let improved_resource_tiles =
+                |improvement: Option<Name>, classes: &[&str], needed: bool| {
+                    if !needed {
+                        return 0.0;
+                    }
+                    #[cfg(test)]
+                    PANTHEON_TILE_CENSUSES.with(|count| count.set(count.get() + 1));
+                    city.owned_tiles
+                        .iter()
+                        .filter(|position| {
+                            let tile = &self.map.tiles[position];
+                            if tile.pillaged {
+                                return false;
+                            }
+                            match improvement {
+                                Some(wanted) => tile.improvement == Some(wanted),
+                                // God of Craftsmen asks only that the resource be
+                                // worked, whichever improvement works it.
+                                None => tile.improvement.is_some(),
+                            }
+                            .then_some(tile.resource)
+                            .flatten()
+                            .and_then(|resource| self.rules.resources.get_interned(resource))
+                            .is_some_and(|spec| classes.contains(&spec.class.as_str()))
+                        })
+                        .count() as f64
+                };
+            let pasture_culture = self.pantheon_effect(city.owner, crate::name!("pasture_culture"));
+            ys.culture +=
+                pasture_culture * active_improvements(crate::name!("pasture"), pasture_culture);
+            let fishing_boats_production =
+                self.pantheon_effect(city.owner, crate::name!("fishing_boats_production"));
+            ys.production += fishing_boats_production
+                * active_improvements(crate::name!("fishing_boats"), fishing_boats_production);
+            let camp_food = self.pantheon_effect(city.owner, crate::name!("camp_food"));
+            ys.food += camp_food * active_improvements(crate::name!("camp"), camp_food);
+            let camp_production = self.pantheon_effect(city.owner, crate::name!("camp_production"));
+            ys.production +=
+                camp_production * active_improvements(crate::name!("camp"), camp_production);
+            let quarry_faith = self.pantheon_effect(city.owner, crate::name!("quarry_faith"));
+            ys.faith += quarry_faith * active_improvements(crate::name!("quarry"), quarry_faith);
+            let plantation_culture =
+                self.pantheon_effect(city.owner, crate::name!("plantation_culture"));
+            ys.culture += plantation_culture
+                * active_improvements(crate::name!("plantation"), plantation_culture);
+            let resource_mine_faith =
+                self.pantheon_effect(city.owner, crate::name!("resource_mine_faith"));
+            ys.faith += resource_mine_faith
+                * improved_resource_tiles(
+                    Some(crate::name!("mine")),
+                    &["bonus", "luxury"],
+                    resource_mine_faith != 0.0,
+                );
+            let strategic_production =
+                self.pantheon_effect(city.owner, crate::name!("strategic_improved_production"));
+            let strategic_faith =
+                self.pantheon_effect(city.owner, crate::name!("strategic_improved_faith"));
+            let improved_strategics = improved_resource_tiles(
+                None,
+                &["strategic"],
+                strategic_production != 0.0 || strategic_faith != 0.0,
             );
-        // God of Craftsmen: the expansion deletes STRATEGIC_MINE_PRODUCTION and
-        // pays on any improved Strategic resource, Production and Faith alike.
-        let strategic_production =
-            self.pantheon_effect(city.owner, crate::name!("strategic_improved_production"));
-        let strategic_faith =
-            self.pantheon_effect(city.owner, crate::name!("strategic_improved_faith"));
-        let improved_strategics = improved_resource_tiles(
-            None,
-            &["strategic"],
-            strategic_production != 0.0 || strategic_faith != 0.0,
-        );
-        ys.production += strategic_production * improved_strategics;
-        ys.faith += strategic_faith * improved_strategics;
+            ys.production += strategic_production * improved_strategics;
+            ys.faith += strategic_faith * improved_strategics;
+        }
         if self.dedication_active(city.owner, "pen_brush_and_voice") {
             ys.culture += city
                 .districts
@@ -2616,112 +2632,119 @@ impl Game {
         }
         let eff = self.gov_effects(city.owner);
         ys.production += eff.production_per_pop * city.pop as f64;
-        if self.city_governor_active(city.owner, city.id) {
-            ys.production += eff.governor_production_per_pop * city.pop as f64;
-        }
         ys.faith += eff.faith_per_pop * city.pop as f64;
-        if self.city_governor_active(city.owner, city.id) {
+        let governor_active =
+            if eff.governor_production_per_pop != 0.0 || eff.governor_faith_per_pop != 0.0 {
+                self.city_governor_active(city.owner, city.id)
+            } else {
+                false
+            };
+        if governor_active {
+            ys.production += eff.governor_production_per_pop * city.pop as f64;
             ys.faith += eff.governor_faith_per_pop * city.pop as f64;
         }
-        ys.culture += eff.culture_per_district * self.city_specialty_district_count(city) as f64;
-        ys.science += self.governor_effect(city.owner, city.id, crate::name!("science_per_pop"))
-            * city.pop as f64;
-        ys.culture += self.governor_effect(city.owner, city.id, crate::name!("culture_per_pop"))
-            * city.pop as f64;
-        ys.gold += self.governor_effect(city.owner, city.id, crate::name!("gold_per_pop"))
-            * city.pop as f64;
-        let active_specialty_districts = city
-            .districts
-            .iter()
-            .filter(|(district, position)| {
-                self.rules.districts[district].specialty
-                    && self.district_is_active(city, district, **position)
-            })
-            .count() as f64;
-        ys.faith += self.governor_effect(
-            city.owner,
-            city.id,
-            crate::name!("specialty_district_faith"),
-        ) * active_specialty_districts;
-        if city.buildings.iter().any(|building| {
-            matches!(
-                building.as_str(),
-                "coal_power_plant" | "oil_power_plant" | "nuclear_power_plant"
-            ) && !city.pillaged_buildings.contains(building)
-                && self.building_district_is_active(city, building)
-        }) {
-            ys.production +=
-                self.governor_effect(city.owner, city.id, crate::name!("power_plant_production"));
+        if eff.culture_per_district != 0.0 {
+            ys.culture +=
+                eff.culture_per_district * self.city_specialty_district_count(city) as f64;
         }
-        if self.city_has_active_building_family(city, crate::name!("hydroelectric_dam")) {
-            ys.gold += self.governor_effect(city.owner, city.id, crate::name!("renewable_gold"));
+        if has_established_governor {
+            ys.science +=
+                self.governor_effect(city.owner, city.id, crate::name!("science_per_pop"))
+                    * city.pop as f64;
+            ys.culture +=
+                self.governor_effect(city.owner, city.id, crate::name!("culture_per_pop"))
+                    * city.pop as f64;
+            ys.gold += self.governor_effect(city.owner, city.id, crate::name!("gold_per_pop"))
+                * city.pop as f64;
+            let specialty_faith = self.governor_effect(
+                city.owner,
+                city.id,
+                crate::name!("specialty_district_faith"),
+            );
+            if specialty_faith != 0.0 {
+                let active_specialty_districts = city
+                    .districts
+                    .iter()
+                    .filter(|(district, position)| {
+                        self.rules.districts[district].specialty
+                            && self.district_is_active(city, district, **position)
+                    })
+                    .count() as f64;
+                ys.faith += specialty_faith * active_specialty_districts;
+            }
+            let power_plant_prod =
+                self.governor_effect(city.owner, city.id, crate::name!("power_plant_production"));
+            if power_plant_prod != 0.0
+                && city.buildings.iter().any(|building| {
+                    matches!(
+                        building.as_str(),
+                        "coal_power_plant" | "oil_power_plant" | "nuclear_power_plant"
+                    ) && !city.pillaged_buildings.contains(building)
+                        && self.building_district_is_active(city, building)
+                })
+            {
+                ys.production += power_plant_prod;
+            }
+            let renewable_gold =
+                self.governor_effect(city.owner, city.id, crate::name!("renewable_gold"));
+            if renewable_gold != 0.0
+                && self.city_has_active_building_family(city, crate::name!("hydroelectric_dam"))
+            {
+                ys.gold += renewable_gold;
+            }
         }
         if self.city_has_palace(city) {
             ys.add(eff.capital_yields);
         }
-        let government_buildings = city
-            .buildings
-            .iter()
-            .filter(|building| {
-                !city.pillaged_buildings.contains(*building)
-                    && self.building_district_is_active(city, building)
-                    && self.rules.buildings[building]
+        if eff.government_building_yields != Yields::default() {
+            let gov_plaza = crate::name!("government_plaza");
+            let dip_quarter = crate::name!("diplomatic_quarter");
+            let government_buildings = city
+                .buildings
+                .iter()
+                .filter(|building| {
+                    self.rules.buildings[building]
                         .district
                         .is_some_and(|district| {
-                            matches!(
-                                self.district_family(district).as_str(),
-                                "government_plaza" | "diplomatic_quarter"
-                            )
+                            let family = self.district_family(district);
+                            family == gov_plaza || family == dip_quarter
                         })
-            })
-            .count()
-            + usize::from(self.city_has_palace(city));
-        for _ in 0..government_buildings {
-            ys.add(eff.government_building_yields);
+                        && !city.pillaged_buildings.contains(*building)
+                        && self.building_district_is_active(city, building)
+                })
+                .count()
+                + usize::from(self.city_has_palace(city));
+            for _ in 0..government_buildings {
+                ys.add(eff.government_building_yields);
+            }
         }
-        let district_production_pct = if self
-            .city_has_active_district_family(city, crate::name!("commercial_hub"))
-            || self.city_has_active_district_family(city, crate::name!("encampment"))
+        let district_production_pct = if eff.commercial_encampment_production_pct != 0.0
+            && (self.city_has_active_district_family(city, crate::name!("commercial_hub"))
+                || self.city_has_active_district_family(city, crate::name!("encampment")))
         {
             eff.commercial_encampment_production_pct
         } else {
             0.0
         };
-        // ★★★★ PERCENTAGE MODIFIERS SUM; THEY DO NOT CHAIN. Every
-        // `EFFECT_ADJUST_CITY_YIELD_MODIFIER` on a city — government, policy,
-        // wonder, Governor, suzerain bonus, the Amenity band, Loyalty — is one
-        // term of a single sum applied once to the base. Live Rome (run
-        // civvis-20260816T200454Z, t146) read "+25 (+4.5) from Modifiers" on
-        // a base of 18: Merchant Republic's 10 (`CITY_HAS_GOVERNOR`) plus
-        // Kilwa's 15 = 25 → 22.5, where the model's ×1.10 × ×1.15 read 22.77;
-        // and at t150 "-10 (-2) from Amenities | +10 (+2) from Modifiers" on
-        // 21 read exactly 21.0, which ×0.9 × ×1.1 would have made 20.79.
-        // `pct` collects them; they land at the end of this function.
+        // ★★★★ PERCENTAGE MODIFIERS SUM; THEY DO NOT CHAIN.
         let mut pct = Yields::default();
         pct.production += eff.production_pct + district_production_pct;
         pct.science += eff.science_pct;
         pct.gold += eff.gold_pct;
-        if self.city_has_established_governor(city.owner, city.id) {
+        if has_established_governor {
             pct.gold += eff.governor_gold_pct;
+            pct.science += self.governor_effect(city.owner, city.id, crate::name!("science_pct"));
+            pct.culture += self.governor_effect(city.owner, city.id, crate::name!("culture_pct"));
         }
-        pct.science += self.governor_effect(city.owner, city.id, crate::name!("science_pct"));
-        pct.culture += self.governor_effect(city.owner, city.id, crate::name!("culture_pct"));
         // Dark Age cards buy their strength with an empire-wide penalty.
         pct.science += self.policy_effect(city.owner, crate::name!("city_science_pct"));
         pct.culture += self.policy_effect(city.owner, crate::name!("city_culture_pct"));
-        // Monasticism (shipped GS `PolicyModifiers`): MONASTICISM_HOLYSITE_SCIENCE
-        // is +75% Science under CITY_HAS_HOLY_SITE; MONASTICISM_CULTURE_MODIFIER
-        // is -25% Culture with NO requirement set — every city, Holy Site or
-        // not — and so rides the plain `city_culture_pct` term above.
+        // Monasticism
         if self.city_has_active_district_family(city, crate::name!("holy_site")) {
             pct.science +=
                 self.policy_effect(city.owner, crate::name!("holy_site_city_science_pct"));
         }
-        // Robber Barons, as the shipped rows read: ROBBERBARONS_STOCKEXCHANGE_GOLD
-        // (+50% Gold) requires BUILDING_IS_STOCK_EXCHANGE and
-        // ROBBERBARONS_FACTORY_PRODUCTION (+25% Production) requires
-        // BUILDING_IS_FACTORY. There is no Bank-or-Shipyard set anywhere in
-        // the Expansion data; the note this code used to carry was wrong.
+        // Robber Barons
         if self.city_has_active_building_family(city, crate::name!("stock_exchange")) {
             pct.gold +=
                 self.policy_effect(city.owner, crate::name!("stock_exchange_city_gold_pct"));
@@ -2730,29 +2753,31 @@ impl Game {
             pct.production +=
                 self.policy_effect(city.owner, crate::name!("factory_city_production_pct"));
         }
-        let local_wonder_effect = |effect: &str| {
-            city.wonders
-                .keys()
-                .map(|wonder| {
-                    self.rules.wonders[wonder]
-                        .effects
-                        .get(effect)
-                        .copied()
-                        .unwrap_or(0.0)
-                })
-                .sum::<f64>()
-        };
-        pct.production += local_wonder_effect("city_production_pct");
-        pct.science += local_wonder_effect("city_science_pct");
-        pct.culture += local_wonder_effect("city_culture_pct");
-        pct.faith += local_wonder_effect("city_faith_pct");
-        if self.city_governor_active(city.owner, city.id)
+        if !city.wonders.is_empty() {
+            let local_wonder_effect = |effect: Name| {
+                city.wonders
+                    .keys()
+                    .map(|wonder| {
+                        self.rules.wonders[wonder]
+                            .effects
+                            .get_name(effect)
+                            .unwrap_or(0.0)
+                    })
+                    .sum::<f64>()
+            };
+            pct.production += local_wonder_effect(crate::name!("city_production_pct"));
+            pct.science += local_wonder_effect(crate::name!("city_science_pct"));
+            pct.culture += local_wonder_effect(crate::name!("city_culture_pct"));
+            pct.faith += local_wonder_effect(crate::name!("city_faith_pct"));
+        }
+        let abroad = self.empire_wonder_effect(
+            city.owner,
+            crate::name!("governor_foreign_continent_yields_pct"),
+        );
+        if abroad != 0.0
+            && self.city_governor_active(city.owner, city.id)
             && self.on_foreign_continent(city.owner, city.pos)
         {
-            let abroad = self.empire_wonder_effect(
-                city.owner,
-                crate::name!("governor_foreign_continent_yields_pct"),
-            );
             pct.production += abroad;
             pct.gold += abroad;
             pct.faith += abroad;
@@ -2761,37 +2786,38 @@ impl Game {
             self.empire_wonder_effect(city.owner, crate::name!("empire_science_pct"));
         let mut production_pct =
             self.empire_wonder_effect(city.owner, crate::name!("empire_production_pct"));
-        if let Some(source) = self
-            .cities
-            .values()
-            .filter(|source| source.owner == city.owner)
-            .find(|source| {
-                source
-                    .wonders
-                    .contains_key(&crate::name!("amundsen_scott_research_station"))
-            })
-        {
-            let required = self.rules.wonders["amundsen_scott_research_station"]
-                .effects
-                .get("snow_condition_double")
-                .copied()
-                .unwrap_or(0.0) as usize;
-            let snow = self
-                .wdisk(source.pos, 3)
-                .into_iter()
-                .filter(|position| {
-                    self.map.get(*position).is_some_and(|tile| {
-                        tile.terrain == "snow"
-                            && tile
-                                .owner_city
-                                .and_then(|owner_city| self.cities.get(&owner_city))
-                                .is_some_and(|owner_city| owner_city.owner == city.owner)
-                    })
+        if science_pct != 0.0 || production_pct != 0.0 {
+            if let Some(source) = self
+                .cities
+                .values()
+                .filter(|source| source.owner == city.owner)
+                .find(|source| {
+                    source
+                        .wonders
+                        .contains_key(&crate::name!("amundsen_scott_research_station"))
                 })
-                .count();
-            if required > 0 && snow >= required {
-                science_pct *= 2.0;
-                production_pct *= 2.0;
+            {
+                let required = self.rules.wonders[crate::name!("amundsen_scott_research_station")]
+                    .effects
+                    .get_name(crate::name!("snow_condition_double"))
+                    .unwrap_or(0.0) as usize;
+                let snow = self
+                    .wdisk(source.pos, 3)
+                    .into_iter()
+                    .filter(|position| {
+                        self.map.get(*position).is_some_and(|tile| {
+                            tile.terrain == crate::name!("snow")
+                                && tile
+                                    .owner_city
+                                    .and_then(|owner_city| self.cities.get(&owner_city))
+                                    .is_some_and(|owner_city| owner_city.owner == city.owner)
+                        })
+                    })
+                    .count();
+                if required > 0 && snow >= required {
+                    science_pct *= 2.0;
+                    production_pct *= 2.0;
+                }
             }
         }
         pct.science += science_pct;
@@ -2816,19 +2842,23 @@ impl Game {
             pct.production +=
                 self.policy_effect(city.owner, crate::name!("foreign_continent_production_pct"));
         }
-        let suzerains = self
-            .players
-            .iter()
-            .filter(|minor| {
-                minor.is_minor
-                    && !minor.is_barbarian
-                    && self.suzerain_of(minor.id) == Some(city.owner)
-            })
-            .count() as f64;
-        pct.science +=
-            suzerains * self.policy_effect(city.owner, crate::name!("science_pct_per_suzerain"));
-        pct.culture +=
-            suzerains * self.policy_effect(city.owner, crate::name!("culture_pct_per_suzerain"));
+        let science_pct_per_suzerain =
+            self.policy_effect(city.owner, crate::name!("science_pct_per_suzerain"));
+        let culture_pct_per_suzerain =
+            self.policy_effect(city.owner, crate::name!("culture_pct_per_suzerain"));
+        if science_pct_per_suzerain != 0.0 || culture_pct_per_suzerain != 0.0 {
+            let suzerains = self
+                .players
+                .iter()
+                .filter(|minor| {
+                    minor.is_minor
+                        && !minor.is_barbarian
+                        && self.suzerain_of(minor.id) == Some(city.owner)
+                })
+                .count() as f64;
+            pct.science += suzerains * science_pct_per_suzerain;
+            pct.culture += suzerains * culture_pct_per_suzerain;
+        }
         let economic_yields = self.city_resource_industry_effects(city).city_yield_pct;
         pct.add(economic_yields);
         // No age multiplies yields. Gathering Storm's `Modifiers` carry no
