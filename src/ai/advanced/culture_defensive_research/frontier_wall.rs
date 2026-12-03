@@ -2,6 +2,7 @@
 
 use super::super::CITY_MAX_HP;
 use super::{Action, AdvancedAi, Game, Item};
+use std::collections::BTreeMap;
 
 const APPROACH: i32 = 5;
 const DRY_STEPS: usize = 4;
@@ -56,6 +57,48 @@ impl AdvancedAi {
         false
     }
 
+    fn frontier_wall_production_hold(g: &Game, pid: usize, cid: u32) -> Option<f64> {
+        let item = g.cities[&cid].queue.first()?;
+        if g.item_invested_production(cid, item) <= 0.0
+            || !Self::production_commitment_is_legal(g, pid, cid, item)
+        {
+            return None;
+        }
+        let eta = g
+            .host_production_turns(cid, item)
+            .filter(|eta| eta.is_finite() && *eta > 0.0);
+        // This city is still undamaged, unlike the emergency siege handoff.
+        // Its two-turn Trebuchet or three-turn Bombard can finish before a
+        // new wall. Protect paid land guns here as well as local defenders.
+        let field_gun = match item {
+            Item::Unit { unit } | Item::Formation { unit, .. } => {
+                let spec = &g.rules.units[unit];
+                spec.siege && matches!(spec.domain.as_deref(), None | Some("land"))
+            }
+            _ => false,
+        };
+        if field_gun || Self::active_queue_answers_siege(g, item) {
+            return Some(eta.unwrap_or(0.0));
+        }
+        eta.filter(|eta| *eta <= 1.0)
+    }
+
+    pub(in crate::ai::advanced) fn observe_frontier_wall_production(
+        &self,
+        g: &Game,
+        pid: usize,
+    ) -> BTreeMap<u32, f64> {
+        if !self.frontier_wall_profile(g, pid) {
+            return BTreeMap::new();
+        }
+        g.player_city_ids(pid)
+            .into_iter()
+            .filter_map(|cid| {
+                Self::frontier_wall_production_hold(g, pid, cid).map(|eta| (cid, eta))
+            })
+            .collect()
+    }
+
     /// Native Spain first hit fully intact Teotihuacán after t136. Its
     /// three-turn Medieval Walls started that turn but disappeared from the
     /// legal menu after the hit. The visible Tanks and Infantry approached
@@ -65,6 +108,7 @@ impl AdvancedAi {
         g: &mut Game,
         pid: usize,
         confirmed_city: Option<u32>,
+        observed_holds: &BTreeMap<u32, f64>,
     ) -> Option<(u32, Item)> {
         if !self.frontier_wall_profile(g, pid) {
             return None;
@@ -97,16 +141,8 @@ impl AdvancedAi {
                 || turns >= f64::from(g.max_turns.saturating_sub(g.turn))
                 || !g.players[pid].techs.contains(&tech)
                 || !g.can_produce(pid, cid, &wall)
-                || held.is_some_and(|item| {
-                    let remaining = g.host_production_turns(cid, item);
-                    g.item_invested_production(cid, item) > 0.0
-                        && Self::production_commitment_is_legal(g, pid, cid, item)
-                        && (remaining.is_some_and(|eta| 0.0 < eta && eta <= 1.0)
-                            || (Self::active_queue_answers_siege(g, item)
-                                && remaining.is_none_or(|eta| {
-                                    !eta.is_finite() || eta <= 0.0 || eta <= turns
-                                })))
-                })
+                || observed_holds.get(&cid).is_some_and(|eta| *eta <= turns)
+                || Self::frontier_wall_production_hold(g, pid, cid).is_some_and(|eta| eta <= turns)
                 || !Self::frontier_armor_contact(g, pid, cid)
             {
                 continue;

@@ -80,9 +80,9 @@ fn a_new_frontier_wall_survives_later_queue_writers_without_replacing_paid_walls
     let primary = ai.redirect_unsafe_city_queue_for_defense(&mut g, 0, None);
     assert_eq!(primary, Some((capital, wall())));
     assert!(ai
-        .claim_native_duel_frontier_wall(&mut g.clone(), 0, Some(frontier))
+        .claim_native_duel_frontier_wall(&mut g.clone(), 0, Some(frontier), &BTreeMap::new())
         .is_none());
-    let secondary = ai.claim_native_duel_frontier_wall(&mut g, 0, Some(capital));
+    let secondary = ai.claim_native_duel_frontier_wall(&mut g, 0, Some(capital), &BTreeMap::new());
     assert_eq!(secondary, Some((frontier, wall())));
 
     // A later governor writes a routine queue on the planning board. At
@@ -104,7 +104,7 @@ fn frontier_wall_requires_visible_credible_armored_pair_and_dry_reach() {
     let (g, ai, _, frontier, tank, infantry) = frontier_duel();
     let mut control = g.clone();
     assert_eq!(
-        ai.claim_native_duel_frontier_wall(&mut control, 0, None),
+        ai.claim_native_duel_frontier_wall(&mut control, 0, None, &BTreeMap::new()),
         Some((frontier, wall()))
     );
     let infantry_pos = g.units[&infantry].pos;
@@ -142,7 +142,7 @@ fn frontier_wall_requires_visible_credible_armored_pair_and_dry_reach() {
             _ => unreachable!(),
         }
         assert_eq!(
-            ai.claim_native_duel_frontier_wall(&mut control, 0, None),
+            ai.claim_native_duel_frontier_wall(&mut control, 0, None, &BTreeMap::new()),
             None,
             "{case}"
         );
@@ -165,6 +165,12 @@ fn a_paid_one_turn_civilian_or_a_faster_defender_finishes_first() {
             },
             2.0,
         ),
+        (
+            Item::Unit {
+                unit: crate::name!("trebuchet"),
+            },
+            2.0,
+        ),
     ] {
         let mut control = g.clone();
         quote(&mut control, frontier, &item, eta);
@@ -172,9 +178,34 @@ fn a_paid_one_turn_civilian_or_a_faster_defender_finishes_first() {
         city.queue.push(item.clone());
         city.production = 20.0;
         assert_eq!(
-            ai.claim_native_duel_frontier_wall(&mut control, 0, None),
+            ai.claim_native_duel_frontier_wall(&mut control, 0, None, &BTreeMap::new()),
             None
         );
         assert_eq!(control.cities[&frontier].queue.first(), Some(&item));
     }
+}
+
+#[test]
+fn a_faster_paid_gun_still_vetoes_the_new_wall_after_another_writer_changes_its_queue() {
+    let (mut g, ai, _, frontier, _, _) = frontier_duel();
+    let gun = Item::Unit {
+        unit: crate::name!("bombard"),
+    };
+    quote(&mut g, frontier, &gun, 2.0);
+    let city = g.cities.get_mut(&frontier).unwrap();
+    city.queue.push(gun);
+    city.production = 65.0;
+    let observed = ai.observe_frontier_wall_production(&g, 0);
+    assert_eq!(observed.get(&frontier), Some(&2.0));
+    let city = g.cities.get_mut(&frontier).unwrap();
+    city.queue.clear();
+    city.production = 0.0;
+    assert_eq!(
+        ai.claim_native_duel_frontier_wall(&mut g.clone(), 0, None, &BTreeMap::new()),
+        Some((frontier, wall()))
+    );
+    assert_eq!(
+        ai.claim_native_duel_frontier_wall(&mut g, 0, None, &observed),
+        None
+    );
 }

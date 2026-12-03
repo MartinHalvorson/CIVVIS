@@ -27905,6 +27905,9 @@ impl AdvancedAi {
     }
 
     fn take_turn_inner(&mut self, g: &mut Game, pid: usize) {
+        // An earlier planning pass may write a different local queue. Read
+        // the paid native commitment before pricing a secondary wall.
+        let observed_frontier_queues = self.observe_frontier_wall_production(g, pid);
         // See `last_civ_standing`: "one more turn" leaves one lane.
         self.plays_for_the_last_civ(g, pid);
         // `culture-keeps-pingala-home`: both Loyalty passes read the runway.
@@ -28458,6 +28461,7 @@ impl AdvancedAi {
             g,
             pid,
             confirmed_defense_queue.as_ref().map(|(city, _)| *city),
+            &observed_frontier_queues,
         );
         let mut wall_breaker_claims = self.invested_wall_breaker_queues(g, pid, &plan);
         self.advanced_diplomacy(g, pid, &plan);
