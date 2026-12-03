@@ -39,7 +39,7 @@ impl BasicAi {
             let city = &g.cities[&cid];
             city.buildings.contains(&chapel)
                 && !city.pillaged_buildings.contains(&chapel)
-                && g.city_district_family_position(city, "government_plaza")
+                && g.city_district_family_position(city, crate::name!("government_plaza"))
                     .and_then(|pos| g.map.tiles.get(&pos))
                     .is_some_and(|tile| !tile.pillaged)
         })
