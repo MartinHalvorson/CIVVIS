@@ -317,7 +317,10 @@ HOTSEAT_ORDER_QUEUE_MAX_TICKS = 45
 HOTSEAT_ANSWER_POLLS = {"CombatFramePolls": 40, "OrdersWaitPolls": 40, "OrdersFallbackPolls": 80}
 #: `--agents strongest`: the roster agent the ELO Rankings page rates highest.
 STRONGEST = "strongest"
-PUBLISHED_ELO = HERE.parent / "data" / "strategy_elo.json"
+#: In the bundle (`tools/package_hotseat.py`, "data" in its datas) the file is
+#: under the unpacked program, not beside a checkout's `tools/`.
+PUBLISHED_ELO = ((Path(getattr(sys, "_MEIPASS", HERE)) if FROZEN else HERE.parent)
+                 / "data" / "strategy_elo.json")
 #: A person's name as the game and the people's record take it (`--name`).
 PERSON_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.-]{0,23}")
 

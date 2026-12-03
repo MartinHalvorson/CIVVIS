@@ -115,8 +115,10 @@ AGENTS = {"jack": ("JackOfAllTrades", "civvis"), "holy": ("HolyRoller", "religio
           "tourist": ("TouristTrap", "culture"), "moonshot": ("MoonshotMaven", "science"),
           "siege": ("SiegeTheDay", "domination"), "swing": ("SwingVote", "diplomatic")}
 SEAT_KEYS = tuple(AGENTS)
-#: The ELO Rankings page's ratings (`civ6_hotseat.PUBLISHED_ELO`).
-PUBLISHED_ELO = HERE.parent / "data" / "strategy_elo.json"
+#: The ELO Rankings page's ratings (`civ6_hotseat.PUBLISHED_ELO`): beside a
+#: checkout's `tools/`, or under the unpacked program in the bundle.
+PUBLISHED_ELO = ((Path(getattr(sys, "_MEIPASS", HERE)) if FROZEN else HERE.parent)
+                 / "data" / "strategy_elo.json")
 #: (key, what the player reads). `map` is the harness's `--see-through`.
 WAITS = (
     ("cover", "Hide the screen"),

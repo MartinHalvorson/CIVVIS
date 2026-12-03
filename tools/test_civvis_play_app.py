@@ -322,6 +322,18 @@ class SeatPickerTest(unittest.TestCase):
         self.assertLessEqual(set(hotseat.AGENT_LANES.values()), set(window.LANE_WORDS))
         self.assertIn((window.EACH, "Choose each seat", None), window.OPPONENTS)
 
+    def test_the_ratings_are_found_in_the_bundle(self):
+        """Frozen, the file is under the unpacked program (`sys._MEIPASS`), where
+        tools/package_hotseat.py puts "data"; beside `tools/` it is not."""
+        probe = ("import sys; sys.frozen = True; sys._MEIPASS = '/bundle'; "
+                 f"sys.path.insert(0, {str(HERE)!r}); import civvis_play_app as w; "
+                 "print(w.PUBLISHED_ELO)")
+        shown = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True,
+                               check=True)
+        self.assertEqual(shown.stdout.strip(), "/bundle/data/strategy_elo.json")
+        self.assertIn('Path(getattr(sys, "_MEIPASS", HERE)) if FROZEN else HERE.parent',
+                      HARNESS_SOURCE, "and the harness's `--agents strongest` reads the same")
+
     def test_a_click_steps_by_rating_and_ends_on_civ_vi(self):
         lanes = {k: lane for k, (_, lane) in window.AGENTS.items()}
         handles = {k: handle for k, (handle, _) in window.AGENTS.items()}
