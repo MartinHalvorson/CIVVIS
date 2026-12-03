@@ -83,6 +83,12 @@ FRONT_MARK = "CIVVIS_FRONT_LOBBY"
 #: With that installed, how long after the game finished loading the window
 #: waits to hear the page was opened before it shows the by-hand steps.
 FRONT_LATE_S = 75.0
+#: How long after the game's process appears this window keeps asking macOS to
+#: put it in front (`bring_forward`). Live 2026-12-02, twice: started by this
+#: window, Civilization VI was still behind it 30 s on, and a hidden game loads
+#: at a crawl. A started program is expected in front; after this the person
+#: has chosen another window and it is left alone.
+FORWARD_FOR_S = 45.0
 
 
 # ------------------------------------------------------------------ options
@@ -241,6 +247,8 @@ class Snapshot:
     #: Whether the Steam client runs (macOS; None where it is not asked).
     steam: bool | None = None
     civ_running: bool = False
+    #: The game's process, when the process table was asked (not in `selfcheck`).
+    civ_pid: int | None = None
     #: The game finished loading its content since it started (Modding.log).
     menu_ready: bool = False
     #: The control mod is in the game's folder.
@@ -289,6 +297,10 @@ class Want:
     #: When this window started the game, and how ("direct", "steam", None).
     launched_at: float | None = None
     launched_how: str | None = None
+    #: When the process of the game this Play started was first seen, and
+    #: whether it has been in front since (`Session.forward`).
+    game_seen_at: float | None = None
+    game_front: bool = False
     #: Stop was pressed and the harness has not ended yet.
     stopping: bool = False
     #: A finished Play: how it ended, in the harness's words, or a failure.
@@ -668,8 +680,12 @@ class Reader:
         except SystemExit as missing:
             snapshot.install_error = str(missing)
             return snapshot
-        snapshot.civ_running = bool(self.game_running() if self.game_running
-                                    else env.game_pids())
+        if self.game_running:
+            snapshot.civ_running = bool(self.game_running())
+        else:
+            pids = env.game_pids()
+            snapshot.civ_running = bool(pids)
+            snapshot.civ_pid = pids[0] if pids else None
         if sys.platform == "darwin":
             snapshot.steam = launcher.steam_running()
         try:
@@ -862,6 +878,56 @@ def start_game(run_dir: Path | None = None) -> str:
     return "steam"
 
 
+def bring_forward(pid: int) -> str:
+    """macOS: make the program `pid` the one in front, as a program started
+    from the Dock is. "front": it already is; "asked": macOS was asked; "none":
+    it is not on the screen yet; "off": not macOS, or it could not be asked.
+
+    The game is started as this window's own child (no launcher to click
+    through), and macOS puts a child in front of nobody. No permission is
+    involved: an application may hand its place to another (`AppKit`, through
+    the Objective-C runtime, so the frozen program needs no extra package).
+    Call it on the window's own thread."""
+    if sys.platform != "darwin":
+        return "off"
+    try:
+        import ctypes  # noqa: PLC0415
+
+        objc = ctypes.CDLL("/usr/lib/libobjc.A.dylib")
+        ctypes.CDLL("/System/Library/Frameworks/AppKit.framework/AppKit")
+        objc.objc_getClass.restype = ctypes.c_void_p
+        objc.objc_getClass.argtypes = [ctypes.c_char_p]
+        objc.sel_registerName.restype = ctypes.c_void_p
+        objc.sel_registerName.argtypes = [ctypes.c_char_p]
+        ident, flags, yes = ctypes.c_void_p, ctypes.c_ulong, ctypes.c_bool
+
+        def send(result, target, name: bytes, *arguments):
+            call = ctypes.CFUNCTYPE(result, ident, ident, *[kind for kind, _ in arguments])(
+                ("objc_msgSend", objc))
+            return call(target, objc.sel_registerName(name),
+                        *[value for _, value in arguments])
+
+        running = objc.objc_getClass(b"NSRunningApplication")
+        game = send(ident, running, b"runningApplicationWithProcessIdentifier:",
+                    (ctypes.c_int, pid))
+        if not game:
+            return "none"
+        if send(yes, game, b"isActive"):
+            return "front"
+        handover = b"activateFromApplication:options:"
+        if send(yes, game, b"respondsToSelector:", (ident, objc.sel_registerName(handover))):
+            # macOS 14 on: the program in front gives its place away.
+            shared = send(ident, objc.objc_getClass(b"NSApplication"), b"sharedApplication")
+            send(None, shared, b"yieldActivationToApplication:", (ident, game))
+            send(yes, game, handover,
+                 (ident, send(ident, running, b"currentApplication")), (flags, 1))
+        # All windows, over other programs (the second is ignored from macOS 14).
+        send(yes, game, b"activateWithOptions:", (flags, 3))
+        return "asked"
+    except Exception:  # noqa: BLE001 - a courtesy: never the reason a Play fails
+        return "off"
+
+
 def open_url(url: str) -> None:
     try:
         if sys.platform == "darwin":
@@ -909,10 +975,12 @@ class Session:
     `civvis-hotseat selfcheck` drives one with no display and no game."""
 
     def __init__(self, runs: Path, options: Options | None = None, *,
-                 start_game=start_game, extra_flags: list[str] | None = None) -> None:
+                 start_game=start_game, extra_flags: list[str] | None = None,
+                 bring_forward=bring_forward) -> None:
         self.runs = runs
         self.options = options or Options()
         self.start_game = start_game
+        self.bring_forward = bring_forward
         #: Harness options beyond the player's (`--orders-bin` from a checkout).
         self.extra_flags = list(extra_flags or [])
         self.want = Want()
@@ -955,6 +1023,8 @@ class Session:
             self.installed_here = True
             if want.launched_at is None and not snapshot.civ_running:
                 self.launch()
+            elif want.launched_at is not None:
+                self.forward(snapshot)
 
     def launch(self) -> None:
         """Start Civilization VI, off the caller's thread."""
@@ -967,6 +1037,21 @@ class Session:
             want.launched_how = self.start_game(run_dir)
 
         threading.Thread(target=work, daemon=True).start()
+
+    def forward(self, snapshot: Snapshot) -> None:
+        """Put the game this Play started in front, until it has been there
+        once or `FORWARD_FOR_S` have passed since its process appeared. A game
+        the person started themselves is never touched (`launched_at`)."""
+        want = self.want
+        if snapshot.civ_pid is None or want.game_front:
+            return
+        now = time.monotonic()
+        if want.game_seen_at is None:
+            want.game_seen_at = now
+        if now - want.game_seen_at > FORWARD_FOR_S:
+            return
+        if self.bring_forward(snapshot.civ_pid) == "front":
+            want.game_front = True
 
     def finished(self, snapshot: Snapshot) -> None:
         """The harness child ended: by request, with the game, or in failure."""
