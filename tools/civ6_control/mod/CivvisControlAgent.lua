@@ -3841,9 +3841,12 @@ local function parkReadyUnits(player)
 		if tries[id] > 2 then break; end
 		if orderIdle(unit) ~= nil then parked = parked + 1; end
 	end
-	-- No "is it ready?" guard. `GetMovesRemaining` is not trusted anywhere in
-	-- this mod (see `orderUnits` pass 2) and an order that cannot be given
-	-- fails harmlessly. The narrow exception below is a Trader the host says
+	-- Movement points do not establish readiness. The native UnitPanel.lua
+	-- uses IsReadyToMove for the unit's actionable state. Defer those the
+	-- host positively says are not ready, but only skip them if its original
+	-- ready query is clear after the rest of the roster has been parked. A
+	-- stuck or unreadable query still gets the old whole-roster recovery.
+	-- The independent exception below is a Trader the host says
 	-- has an active route and did NOT offer in the ready query above. T9
 	-- civvis-t9-20261201T064039Z logged over 250 refusals of all four idle
 	-- operations for IDs its same-turn export showed on active routes.
@@ -3852,9 +3855,10 @@ local function parkReadyUnits(player)
 		return GameInfo.Units["UNIT_TRADER"].Index;
 	end, nil) or nil;
 	local activeTraders = nil;
+	local deferred = {};
 	eachUnit(player, function(unit)
+		local id = cfg.CivvisDecides and try(function() return unit:GetID(); end, -1) or -1;
 		if traderType ~= nil and try(function() return unit:GetUnitType(); end, -1) == traderType then
-			local id = try(function() return unit:GetID(); end, -1);
 			if type(id) == "number" and id >= 0 and tries[id] == nil then
 				if activeTraders == nil then
 					activeTraders = {};
@@ -3870,8 +3874,31 @@ local function parkReadyUnits(player)
 				if activeTraders[id] then return; end
 			end
 		end
+		-- A unit returned by the ready queue wins over any conflicting unit
+		-- flag. Missing, non-Boolean or failed reads give no permission to skip.
+		if type(id) == "number" and id >= 0 and tries[id] == nil then
+			-- Optional query: a missing method should not generate one engine
+			-- error event for every roster entry on an older build.
+			local ok, ready = pcall(function() return unit:IsReadyToMove(); end);
+			if ok and ready == false then
+				deferred[#deferred + 1] = unit;
+				return;
+			end
+		end
 		if orderIdle(unit) ~= nil then parked = parked + 1; end
 	end);
+	if #deferred > 0 then
+		local pending = try(function() return player:GetUnits():GetFirstReadyUnit() ~= nil; end, true);
+		if pending then
+			for _, unit in ipairs(deferred) do
+				if orderIdle(unit) ~= nil then parked = parked + 1; end
+			end
+		end
+		emit("parking_readiness", {
+			turn = try(function() return Game.GetCurrentGameTurn(); end, -1),
+			deferred = #deferred, skipped = pending and 0 or #deferred, fallback = pending, parked = parked,
+		});
+	end
 	return parked;
 end
 
