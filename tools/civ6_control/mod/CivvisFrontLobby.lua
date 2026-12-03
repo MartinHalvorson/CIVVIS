@@ -23,8 +23,18 @@
 	local cfg = {};
 	if type(CivvisFrontLobbyConfig) == "table" then cfg = CivvisFrontLobbyConfig; end
 	local armed = nil;	-- decided at the first show
+	-- ★ `Automation.Log` IS THE ONLY WAY OUT. This build writes no Lua.log
+	-- (live 2026-12-02: the page opened and five rows were seated, and no line
+	-- of this reached a file), and the game holds its latest Automation record
+	-- in memory until the next one is logged: the second record releases the
+	-- first, and the newline ends it (see `CivvisControlAgent.lua`, emit).
 	local function say(text)
-		pcall(function() print("CIVVIS_FRONT_LOBBY " .. text); end);
+		local line = "CIVVIS_FRONT_LOBBY " .. text;
+		pcall(function() print(line); end);
+		pcall(function()
+			Automation.Log(line .. "\n");
+			Automation.Log("CIVVIS_FRONT_LOBBY .\n");
+		end);
 	end
 	local function fresh()
 		local at, window = tonumber(cfg.ArmedAt), tonumber(cfg.WindowSeconds);
@@ -76,5 +86,8 @@
 		end);
 		LuaEvents.JoiningRoom_ShowStagingRoom.Add(seat);
 	end);
-	say("loaded ok=" .. tostring(ok) .. " fresh=" .. tostring(fresh()) .. " " .. tostring(problem));
+	-- `armed=` names the install that wrote this: Automation.log can still hold
+	-- the last session's lines when the window starts reading it.
+	say("loaded ok=" .. tostring(ok) .. " fresh=" .. tostring(fresh())
+		.. " armed=" .. tostring(cfg.ArmedAt) .. " " .. tostring(problem));
 end)();

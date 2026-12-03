@@ -1266,8 +1266,11 @@ filled with its own AI among seats 1-5 into Human rows named CIVVIS (the
 shipped `OnSlotType` calls: `SetSlotStatus`, `SetMajorCiv`,
 `Network.BroadcastPlayerInfo`). The person still chooses every setting and
 presses Start Game, and may switch a row back. It writes what it did to
-`Lua.log` (`CIVVIS_FRONT_LOBBY ...`), which the window reads to show only the
-steps that are left. It is left out, and the by-hand steps shown, when the menu
+`Automation.log` (`CIVVIS_FRONT_LOBBY ...`, each line followed by a second
+record that releases it: this build writes no `Lua.log`, and the game holds its
+latest Automation record until the next), which the window reads to show only
+the steps that are left. The first line names its install (`armed=`), so the
+last session's lines still in that file are not taken for this launch's. It is left out, and the by-hand steps shown, when the menu
 script is missing or is not the one the lines were written against.
 `mod/front_lobby_test.lua` holds each of these, and that nothing in it raises
 (an error at load would take the main menu with it).

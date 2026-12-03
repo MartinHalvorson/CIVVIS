@@ -144,8 +144,10 @@ class ScreensTest(unittest.TestCase):
                       '"seats ok="', '"seated="'):
             self.assertIn(words, lua)
         self.assertIn(window.FRONT_MARK + " ", lua)
+        self.assertIn("Automation.Log(line", lua, "this build writes no Lua.log")
+        self.assertIn('" armed=" .. tostring(cfg.ArmedAt)', lua)
         read = window.front_lobby
-        loaded = "MainMenu: CIVVIS_FRONT_LOBBY loaded ok=true fresh=true nil"
+        loaded = "CIVVIS_FRONT_LOBBY loaded ok=true fresh=true armed=1000 nil"
         self.assertEqual(read(["Shell: something else", loaded]), (None, None))
         self.assertEqual(read([loaded, "MainMenu: CIVVIS_FRONT_LOBBY page ok=true nil"]),
                          ("opened", None))
@@ -162,6 +164,26 @@ class ScreensTest(unittest.TestCase):
                              "declined", refusal)
         self.assertEqual(read([loaded], ("opened", 5)), (None, None),
                          "the game came back to its menu: a new front end has said nothing yet")
+        self.assertEqual(read(["CIVVIS_FRONT_LOBBY ."], ("opened", 5)), ("opened", 5),
+                         "the record that only releases the one before it says nothing")
+
+    def test_only_this_installs_lines_count(self):
+        """Automation.log can still be the last session's when the window looks."""
+        own = window.own_front_lines
+        old = ["CIVVIS_FRONT_LOBBY loaded ok=true fresh=true armed=900 nil",
+               "CIVVIS_FRONT_LOBBY page ok=true nil",
+               'CIVVISJSON {"kind":"state"}',
+               "CIVVIS_FRONT_LOBBY seats ok=true seated=5 rows 1:3"]
+        new = ["CIVVIS_FRONT_LOBBY loaded ok=true fresh=true armed=1000 nil",
+               "CIVVIS_FRONT_LOBBY page ok=true nil"]
+        self.assertEqual(own(old, 1000), ([], False), "another install's lines are not ours")
+        self.assertEqual(own(old + new, 1000), (new, True))
+        self.assertEqual(own(new[1:], 1000, True), (new[1:], True), "carried across reads")
+        self.assertEqual(own(new[1:], 1000, False), ([], False), "nothing before our loaded line")
+        self.assertEqual(own(["CIVVIS_FRONT_LOBBY loaded ok=true fresh=true armed=10001 nil"], 1000),
+                         ([], False), "a longer number is another install")
+        self.assertEqual(own(old, None)[0], [old[0], old[1], old[3]],
+                         "an install that cannot be read: every front lobby line counts")
 
     def test_a_game_that_is_starting_late_says_how_to_start_it_by_hand(self):
         snapshot = window.Snapshot(install="x", harness_installed=True, child_running=True)
@@ -388,15 +410,21 @@ class ReaderTest(unittest.TestCase):
         self.assertEqual((ended.child_running, ended.child_exit, ended.ended_reason),
                          (False, 0, "Civ VI closed"))
 
-    def test_the_front_lobby_is_read_from_this_launchs_lua_log_until_the_game_starts(self):
+    def test_the_front_lobby_is_read_from_the_automation_log_until_the_game_starts(self):
         run_dir = self.root / "runs" / "hotseat-2"
         run_dir.mkdir(parents=True)
         (run_dir / "config.json").write_text("{}")
         logs = self.root / "user" / "Logs"
         logs.mkdir()
-        lua = logs / "Lua.log"
-        lua.write_text("MainMenu: CIVVIS_FRONT_LOBBY loaded ok=true fresh=true nil\n"
-                       "MainMenu: CIVVIS_FRONT_LOBBY page ok=true nil\n")
+        (logs / "Lua.log").write_text("CIVVIS_FRONT_LOBBY loaded ok=true fresh=true armed=1000 nil\n"
+                                      "CIVVIS_FRONT_LOBBY seats ok=true seated=9\n")
+        lua = logs / "Automation.log"
+        lua.write_text("CIVVIS_FRONT_LOBBY loaded ok=true fresh=true armed=900 nil\n"
+                       "CIVVIS_FRONT_LOBBY seats ok=true seated=4 rows 1:3\n"
+                       "CIVVIS_FRONT_LOBBY loaded ok=true fresh=true armed=1000 nil\n"
+                       "CIVVIS_FRONT_LOBBY .\n"
+                       "CIVVIS_FRONT_LOBBY page ok=true nil\n"
+                       "CIVVIS_FRONT_LOBBY .\n")
         reader = window.Reader()
         running = [True]
         reader.game_running = lambda: running[0]
@@ -405,7 +433,7 @@ class ReaderTest(unittest.TestCase):
 
         loading = reader.read()
         self.assertEqual((loading.menu_ready, loading.front_installed, loading.front),
-                         (False, False, None), "last launch's Lua.log is not this game's word")
+                         (False, False, None), "a game still loading has said nothing")
         (logs / "Modding.log").write_text(launcher.MAIN_MENU_READY_MARKER + "\n")
         plain = reader.read()
         self.assertEqual((plain.menu_ready, plain.front_installed, plain.front), (True, False, None))
@@ -416,20 +444,22 @@ class ReaderTest(unittest.TestCase):
         mod.mkdir(parents=True)
         (mod / "CivvisControl.modinfo").write_text("<Mod/>")
         (mod / modinstall.FRONT_MENU).write_text("-- menu")
+        (mod / "config.json").write_text(json.dumps({"FrontLobby": True, "FrontLobbyAt": 1000}))
         opened = reader.read()
         self.assertEqual((opened.front_installed, opened.front, opened.front_seated),
-                         (True, "opened", None))
+                         (True, "opened", None),
+                         "this install's lines, not the last session's (seated=4) and not Lua.log")
         self.assertIsNotNone(opened.menu_ready_s)
         self.assertEqual(window.derive(opened, want).phase, "setup")
         with lua.open("a") as handle:
-            handle.write("MainMenu: CIVVIS_FRONT_LOBBY seats ok=true seated=3 rows 1:3,2:3\nhalf a li")
+            handle.write("CIVVIS_FRONT_LOBBY seats ok=true seated=3 rows 1:3,2:3\nhalf a li")
         self.assertEqual(reader.read().front_seated, 3)
 
         # Once the game has started its log is no longer read (it grows fast).
         self.write(run_dir, [{"kind": "hotseat_lobby", "hotseat": True, "players": [
             {"id": 0, "slot": "human"}, {"id": 1, "slot": "human"}]}], [])
         with lua.open("a") as handle:
-            handle.write("ne\nMainMenu: CIVVIS_FRONT_LOBBY seats ok=true seated=9\n")
+            handle.write("ne\nCIVVIS_FRONT_LOBBY seats ok=true seated=9\n")
         self.assertEqual(reader.read().front_seated, 3)
 
         # The game closed: what it said is forgotten, and the next launch's log

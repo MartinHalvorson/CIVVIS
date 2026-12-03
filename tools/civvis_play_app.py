@@ -77,7 +77,7 @@ LAUNCH_LATE_S = 45.0
 LOAD_LATE_S = 240.0
 #: The harness option that has the game open its own Hot Seat setup page and
 #: seat CIVVIS's rows (`civ6_hotseat.py --front-lobby`), and the word the game
-#: writes in its Lua.log when it does (mod/CivvisFrontLobby.lua).
+#: writes in its Automation.log when it does (mod/CivvisFrontLobby.lua).
 FRONT_LOBBY = "--front-lobby"
 FRONT_MARK = "CIVVIS_FRONT_LOBBY"
 #: With that installed, how long after the game finished loading the window
@@ -277,7 +277,7 @@ def lobby_steps(opened: bool, seated: int | None) -> tuple[str, ...]:
 def front_lobby(lines, state: tuple[str | None, int | None] = (None, None),
                 ) -> tuple[str | None, int | None]:
     """`Snapshot.front` and `front_seated` after these lines of the game's
-    Lua.log, from what they were. The words are CivvisFrontLobby.lua's."""
+    Automation.log, from what they were. The words are CivvisFrontLobby.lua's."""
     front, seated = state
     for line in lines:
         at = line.find(FRONT_MARK)
@@ -294,6 +294,26 @@ def front_lobby(lines, state: tuple[str | None, int | None] = (None, None),
             count = re.match(r"seats ok=true seated=(\d+)", said)
             seated = int(count.group(1)) if count else 0
     return front, seated
+
+
+def own_front_lines(lines, armed: int | None, mine: bool = False) -> tuple[list[str], bool]:
+    """The front lobby's lines that THIS install wrote, and whether the last
+    "loaded" line read was its own. Automation.log is not this launch's until
+    the game writes to it again: the last session's lines, megabytes of them,
+    can still be there when the window first looks. Each "loaded" line names
+    its install (`armed=`, the install's `FrontLobbyAt`), so what follows
+    another install's is left out. `armed` None: every line counts."""
+    kept = []
+    for line in lines:
+        at = line.find(FRONT_MARK)
+        if at < 0:
+            continue
+        said = line[at + len(FRONT_MARK):].split()
+        if said[:1] == ["loaded"]:
+            mine = armed is None or f"armed={armed}" in said
+        if mine or armed is None:
+            kept.append(line)
+    return kept, mine
 
 
 def game_verdict(line: str) -> str | None:
@@ -564,8 +584,10 @@ class Reader:
         self._log_at = 0
         self._verdict: str | None = None
         self._menu_ready_at: float | None = None
-        self._lua = Follower()
+        self._said = Follower()
         self._front: tuple[str | None, int | None] = (None, None)
+        self._front_mine = False
+        self._armed: tuple[float, int | None] | None = None
 
     def read(self) -> Snapshot:
         env, hotseat, launcher, modinstall = backend()
@@ -595,10 +617,9 @@ class Reader:
                 self._menu_ready_at = now
             snapshot.menu_ready_s = now - self._menu_ready_at
         else:
-            # A game that is closed or still loading has said nothing yet, and
-            # its Lua.log may still be the last game's.
-            self._menu_ready_at, self._front = None, (None, None)
-            self._lua = Follower()
+            # A game that is closed or still loading has said nothing yet.
+            self._menu_ready_at, self._front, self._front_mine = None, (None, None), False
+            self._said = Follower()
         child = self.child
         if child is not None:
             snapshot.child_exit = child.poll()
@@ -626,8 +647,11 @@ class Reader:
         if snapshot.lobby is not None:
             snapshot.civvis, snapshot.problems = hotseat.lobby_seats(snapshot.lobby)
         elif snapshot.menu_ready and snapshot.front_installed:
-            # Only until the game starts: in a game Lua.log grows by megabytes.
-            self._front = front_lobby(self._lua.new(env.logs_dir() / "Lua.log"), self._front)
+            # Only until the game starts: in a game the log grows by megabytes.
+            lines, self._front_mine = own_front_lines(
+                self._said.new(env.logs_dir() / "Automation.log"),
+                self.front_armed(modinstall), self._front_mine)
+            self._front = front_lobby(lines, self._front)
         snapshot.front, snapshot.front_seated = self._front
         snapshot.log_tail = tail(run_dir / "hotseat.log")
         for line in self.new_log_lines(run_dir / "hotseat.log"):
@@ -642,6 +666,18 @@ class Reader:
             except (OSError, ValueError):
                 pass
         return snapshot
+
+    def front_armed(self, modinstall) -> int | None:
+        """The installed front lobby's `FrontLobbyAt`, read once per install."""
+        try:
+            path = modinstall.install_dir() / "config.json"
+            stamp = path.stat().st_mtime
+            if self._armed is None or self._armed[0] != stamp:
+                at = json.loads(path.read_text(encoding="utf-8")).get("FrontLobbyAt")
+                self._armed = (stamp, at if isinstance(at, int) else None)
+        except (OSError, ValueError, SystemExit):
+            return None
+        return self._armed[1]
 
     def new_log_lines(self, path: Path) -> list[str]:
         """The complete lines the harness's log gained since the last reading."""

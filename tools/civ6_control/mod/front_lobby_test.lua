@@ -26,7 +26,7 @@ local AI, HUMAN, CLOSED = 3, 2, 1
 
 -- One front end: the globals the shipped menu script and the engine give.
 local function world(opts)
-	local w = { calls = {}, lines = {}, rows = {}, raised = {} }
+	local w = { calls = {}, lines = {}, rows = {}, raised = {}, records = {} }
 	local function note(name) w.calls[#w.calls + 1] = name end
 	for id, status in pairs(opts.rows or {}) do
 		local row = { status = status, name = "" }
@@ -52,6 +52,12 @@ local function world(opts)
 		Network = { BroadcastPlayerInfo = function(id) w.raised[#w.raised + 1] = id end },
 		ContextPtr = { SetShowHandler = function(_, fn) w.show = fn end },
 		LuaEvents = { JoiningRoom_ShowStagingRoom = { Add = function(fn) w.staging = fn end } },
+		-- The one channel that reaches a file on this build: each record is held
+		-- until the next is logged, so `written` is what a reader could see.
+		Automation = { Log = function(text)
+			if opts.automation_raises then error("no automation") end
+			w.records[#w.records + 1] = text
+		end },
 		OnShow = function() note("OnShow") end,
 		OnHotSeat = function()
 			note("OnHotSeat")
@@ -62,6 +68,7 @@ local function world(opts)
 		env.os = { time = function() return opts.now end }
 	end
 	if opts.no_hotseat_function then env.OnHotSeat = nil end
+	if opts.no_automation then env.Automation = nil end
 	w.env = env
 	local chunk = assert(loadstring((opts.above or "") .. source, "CivvisFrontLobby.lua"))
 	setfenv(chunk, env)
@@ -81,6 +88,15 @@ local function count(w, name)
 	return n
 end
 
+-- What has reached the file: every Automation record but the last, which the
+-- game still holds.
+local function written(w, text)
+	for i = 1, #w.records - 1 do
+		if w.records[i]:find(text, 1, true) then return true end
+	end
+	return false
+end
+
 local CONFIG = { ArmedAt = 1000, WindowSeconds = 1200, Seats = { 1, 2, 3, 4, 5 } }
 
 -- 1 and 2: a launch that follows the install.
@@ -88,13 +104,16 @@ do
 	local w = world({ config = CONFIG, now = 1090,
 		rows = { [0] = HUMAN, [1] = AI, [2] = AI, [3] = CLOSED, [4] = HUMAN, [6] = AI } })
 	check(w.loaded, "loads without raising: " .. tostring(w.load_error))
-	check(said(w, "loaded ok=true fresh=true"), "says it loaded on a fresh install")
+	check(said(w, "loaded ok=true fresh=true armed=1000 "), "says it loaded on a fresh install, and which")
+	check(written(w, "CIVVIS_FRONT_LOBBY loaded ok=true fresh=true armed=1000 "),
+		"and that line is in the file at once, not held for the next one")
 	check(type(w.show) == "function" and type(w.staging) == "function", "installs both handlers")
 	check(#w.calls == 0, "does nothing before the menu shows")
 	w.show()
 	check(w.calls[1] == "OnShow" and w.calls[2] == "OnHotSeat" and #w.calls == 2,
 		"first show: the shipped OnShow, then Hot Seat")
 	check(said(w, "page ok=true"), "says the page was opened")
+	check(written(w, "CIVVIS_FRONT_LOBBY page ok=true"), "in the file the window reads, at once")
 	w.show()
 	w.show()
 	check(count(w, "OnShow") == 3 and count(w, "OnHotSeat") == 1,
@@ -109,6 +128,10 @@ do
 	check(w.rows[4].name == "", "a row that is already Human keeps its name")
 	check(w.rows[6].status == AI, "a row outside Seats stays the game's AI")
 	check(said(w, "seats ok=true seated=2"), "says how many it seated")
+	check(written(w, "CIVVIS_FRONT_LOBBY seats ok=true seated=2"), "in the file, at once")
+	for _, record in ipairs(w.records) do
+		check(record:sub(-1) == "\n", "every record ends its line: " .. record)
+	end
 	-- A row the player switched back to AI is taken again only if the room is
 	-- raised again (a new Confirm Settings), never behind their back.
 	w.rows[2].status = AI
@@ -204,6 +227,17 @@ do
 	w.rows[1].config.SetSlotStatus = function() error("engine said no") end
 	w.show()
 	check(pcall(w.staging) and said(w, "seats ok=false"), "a failing seat change is reported, not raised")
+end
+
+-- No Automation, or one that raises: everything still happens, silently.
+for _, opts in ipairs({
+	{ config = CONFIG, now = 1000, no_automation = true, rows = { [0] = HUMAN, [1] = AI } },
+	{ config = CONFIG, now = 1000, automation_raises = true, rows = { [0] = HUMAN, [1] = AI } },
+}) do
+	local w = world(opts)
+	check(w.loaded, "loads with no way to report: " .. tostring(w.load_error))
+	check(pcall(w.show) and count(w, "OnHotSeat") == 1, "still opens the page")
+	check(pcall(w.staging) and w.rows[1].name == "CIVVIS", "still seats the row")
 end
 
 if failures > 0 then
