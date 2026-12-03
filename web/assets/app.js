@@ -7124,9 +7124,9 @@ async function boot() {
     if (Array.isArray(RULES.map_scripts)) {
       const maps = document.getElementById("maptype");
       const chosen = maps.value;
-      maps.innerHTML = RULES.map_scripts.map(script =>
-        `<option value="${script.id}" title="${escapeAttr(script.description)}">${script.name}</option>`
-      ).join("");
+      maps.innerHTML = groupedMapOptions(RULES.map_scripts.map(script =>
+        ({group: script.group, html: `<option value="${script.id}" title="${escapeAttr(script.description)}">${script.name}</option>`})
+      ), RULES.map_groups);
       const offered = value => [...maps.options].some(option => option.value === value);
       if (offered(chosen)) maps.value = chosen;
       else if (offered(stockSetup.map)) maps.value = stockSetup.map;
