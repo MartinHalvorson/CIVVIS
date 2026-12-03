@@ -1431,6 +1431,11 @@ class App:
 
 #: One fabricated reading per screen, for `--smoke` and the tests: every phase
 #: `derive` can return, each reachable from the pair beside its name.
+#: The sample screen `--smoke` opens the seat picker on: the first screen a
+#: player meets that shows the choices.
+PICKER_SCREEN = "ready"
+
+
 def sample_screens() -> list[tuple[str, Snapshot, Want]]:
     here = "/Applications/Civ VI"
     lobby = {"hotseat": True, "players": [{"id": 0, "slot": "human"}, {"id": 1, "slot": "human"},
@@ -1543,8 +1548,9 @@ def smoke(report: Path | None, shots: Path | None = None) -> int:
             drawn.append(name)
             if shots:
                 pictures += shoot(root, shots / f"{len(drawn):02d}-{name}.png")
-        # The seat picker open, with a row left to Civ VI and one stepped by a click.
-        name, snapshot, want = sample_screens()[0]
+        # The seat picker open, with a row left to Civ VI and one stepped by a click,
+        # on a screen that shows the choices (the first sample, "checking", does not).
+        name, snapshot, want = next(s for s in sample_screens() if s[0] == PICKER_SCREEN)
         app.options.seats = ["holy", "siege", FIRAXIS, "jack", "tourist"]
         app.vars["opponents"].set(EACH)
         app.chose()
