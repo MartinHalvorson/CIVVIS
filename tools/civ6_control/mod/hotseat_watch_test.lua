@@ -870,6 +870,14 @@ local function loadWatch(config, world, shared)
 			SetText = function(_, value) ui.text[name] = value end,
 			SetHide = function(_, hide) ui.hidden[name] = hide end,
 			SetColor = function(_, color) ui.color = color end,
+			-- A label is 18 high a line ([NEWLINE] separated).
+			GetSizeY = function()
+				local value = ui.text[name] or ""
+				local lines = 1
+				for _ in value:gmatch("%[NEWLINE%]") do lines = lines + 1 end
+				return 18 * lines
+			end,
+			SetSizeY = function(_, h) ui.size = ui.size or {}; ui.size[name] = h end,
 		}
 		rawset(t, name, control)
 		return control
@@ -1120,6 +1128,8 @@ do
 	check("B3 the flag is down after it", w.env.ExposedMembers.CivvisWatchBusy, false)
 	check("B3 the frame clock is still published", w.env.ExposedMembers.CivvisWatchSeen, world.clock)
 	check("B3 the camera went to the new unit", world.looks[#world.looks], "3,4")
+	check("B3 the Ticker is as tall as its three lines (34 + 3 x 18 + 12)", ui.size and ui.size.Ticker, 100)
+	check("B3 …its back with it", ui.size and ui.size.TickerBack, 100)
 	check("B3 each beat is in the Ticker", ui.text.TickerText,
 		"- Research: Archery[NEWLINE]- Policies: out Agoge; in God King[NEWLINE]- New Archer")
 	local beats = records(w.logs, "watch_beat")
@@ -1268,6 +1278,8 @@ do
 		"Babylon: researching Pottery · policies in: God King; out: Agoge · founded Babylon"
 		.. " · builds Babylon: Monument · declares war on Arabia · units: 1 moved, 0 new, 0 lost, 1 used")
 	check("B5 …and the seat that did nothing", lines[3], "Arabia: researching Pottery · units: 0 moved, 0 new, 0 lost")
+	-- Three seats, a blank line between: 5 lines, 48 + 90 + 16 high.
+	check("B5 the round panel is as tall as its lines", w.ui.size and w.ui.size.Round, 154)
 	local round = records(w.logs, "watch_round")
 	check("B5 the round is logged", #round, 1)
 	check("B5 …its turn", round[1] and round[1].turn, 5)
@@ -1444,6 +1456,9 @@ do
 	for name in source:gmatch('show%("([%w_]+)"') do used[name] = true end
 	for name in source:gmatch('text%("([%w_]+)"') do used[name] = true end
 	for name in source:gmatch("Controls%.([%w_]+)") do used[name] = true end
+	for call in source:gmatch('fit%(([^)]*)%)') do
+		for name in call:gmatch('"([%w_]+)"') do used[name] = true end
+	end
 	local count = 0
 	for name in pairs(used) do
 		count = count + 1

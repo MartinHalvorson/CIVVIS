@@ -521,6 +521,18 @@ local function text(name, value)
 	pcall(function() Controls[name]:SetText(value or ""); end);
 end
 
+-- A box sized to its text, so a short round or a short turn so far covers no
+-- more of the map than it needs (the first live table's round panel was a
+-- fixed 300 high for three lines).
+local function fit(box, back, label, top, bottom, low, high)
+	pcall(function()
+		local h = top + Controls[label]:GetSizeY() + bottom;
+		h = math.max(low, math.min(high, h));
+		Controls[box]:SetSizeY(h);
+		Controls[back]:SetSizeY(h);
+	end);
+end
+
 function CivvisWatch.look(x, y)
 	if x == nil or y == nil or x < 0 or y < 0 then return false; end
 	return pcall(function() UI.LookAtPlot(x, y); end);
@@ -538,6 +550,7 @@ function CivvisWatch.addLine(line)
 	W.lines[#W.lines + 1] = "- " .. line;
 	while #W.lines > W.MAX_LINES do table.remove(W.lines, 1); end
 	text("TickerText", table.concat(W.lines, "[NEWLINE]"));
+	fit("Ticker", "TickerBack", "TickerText", 34, 12, 60, 420);
 	show("Ticker", true);
 end
 
@@ -720,6 +733,7 @@ function CivvisWatch.showRound(turn)
 	W.shownRound = turn;
 	text("RoundTitle", "Turn " .. tostring(turn) .. " · every seat side by side");
 	text("RoundText", table.concat(lines, "[NEWLINE][NEWLINE]"));
+	fit("Round", "RoundBack", "RoundText", 48, 16, 90, 460);
 	show("Round", true);
 	W.roundLeft = tonumber(cfg.HotseatWatchRoundSeconds)
 		or ((cfg.HotseatHumanSeats ~= nil and #cfg.HotseatHumanSeats > 0) and 12 or 8);

@@ -10,7 +10,8 @@
 
        Banner   whose turn it is (top, under the game's own bar)
        Caption  the action on screen now (bottom centre)
-       Ticker   this seat's turn so far (left, under the launch bar)
+       Ticker   this seat's turn so far (right, under the score panel: on the
+                left it covered the game's World Tracker)
        Card     a change of policies or government: what went out, what came in
        Round    the last round side by side, every seat and the person's own
                 turn read the same way (at the person's turn, or at the first
@@ -26,10 +27,10 @@
 		<Label ID="CaptionText" Anchor="C,T" Offset="0,10" Style="FontNormal22" FontStyle="Shadow" WrapWidth="880" String=""/>
 		<Label ID="CaptionSub" Anchor="C,B" Offset="0,9" Style="FontNormal16" FontStyle="Shadow" Color="214,190,128,255" String=""/>
 	</Container>
-	<Container ID="Ticker" Anchor="L,T" Offset="8,110" Size="390,350" Hidden="1">
+	<Container ID="Ticker" Anchor="R,T" Offset="12,200" Size="380,60" Hidden="1">
 		<Box ID="TickerBack" Size="parent,parent" Color="10,14,22,170"/>
 		<Label ID="TickerHead" Anchor="L,T" Offset="12,8" Style="FontFlair16" FontStyle="Shadow" Color="214,190,128,255" String=""/>
-		<Label ID="TickerText" Anchor="L,T" Offset="12,34" Style="FontNormal14" FontStyle="Shadow" WrapWidth="366" String=""/>
+		<Label ID="TickerText" Anchor="L,T" Offset="12,34" Style="FontNormal14" FontStyle="Shadow" WrapWidth="356" String=""/>
 	</Container>
 	<Container ID="Card" Anchor="C,C" Offset="0,-40" Size="660,240" Hidden="1">
 		<Box ID="CardBack" Size="parent,parent" Color="10,14,22,235"/>
@@ -40,7 +41,7 @@
 		<Label ID="CardInHead" Anchor="L,T" Offset="350,62" Style="FontFlair16" FontStyle="Shadow" Color="132,206,140,255" String="IN"/>
 		<Label ID="CardIn" Anchor="L,T" Offset="350,88" Style="FontNormal16" FontStyle="Shadow" WrapWidth="280" String=""/>
 	</Container>
-	<Container ID="Round" Anchor="C,T" Offset="0,86" Size="900,300" Hidden="1">
+	<Container ID="Round" Anchor="C,T" Offset="0,86" Size="900,90" Hidden="1">
 		<Box ID="RoundBack" Size="parent,parent" Color="10,14,22,225"/>
 		<Label ID="RoundTitle" Anchor="C,T" Offset="0,12" Style="FontFlair20" FontStyle="Shadow" String=""/>
 		<Label ID="RoundText" Anchor="L,T" Offset="20,48" Style="FontNormal14" FontStyle="Shadow" WrapWidth="860" String=""/>
