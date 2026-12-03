@@ -12803,6 +12803,7 @@ mod industrial_zone_claims_the_factory;
 /// Industrial Zone or Workshop claims its city's queue. See
 /// `advanced/industrial_zone_claims_the_producer_queue.rs`.
 mod industrial_zone_claims_the_producer_queue;
+mod duel_keshig_pasture;
 mod native_duel_first_campus;
 /// `nearly-built-keeps-its-queue`: see `advanced/nearly_built_keeps_its_queue.rs`.
 mod nearly_built_keeps_its_queue;
@@ -19390,8 +19391,12 @@ impl AdvancedAi {
         // False, and nothing touched, with the gene off. See
         // `advanced/gun_resource_tile.rs`.
         let bought_gun_tile = self.gun_resource_tile_purchase(g, pid, plan, reserve);
-        let mut purchased =
-            bought_out_an_outpost || bought_a_first_asset || bought_aluminum || bought_gun_tile;
+        let bought_horse_pasture = self.native_duel_keshig_pasture_purchase(g, pid, plan, reserve);
+        let mut purchased = bought_out_an_outpost
+            || bought_a_first_asset
+            || bought_aluminum
+            || bought_gun_tile
+            || bought_horse_pasture;
         let mut purchased_units = 0;
         for _ in 0..purchase_limit {
             let bank = g.players[pid].gold;
