@@ -3,6 +3,7 @@
 use super::*;
 
 const MAX_KESHIG_TURNS: f64 = 8.0;
+const NATIVE_KESHIG_NEAR_PARITY: f64 = 0.85;
 
 #[derive(Default)]
 pub(super) struct NativeDuelFirstKeshigQueues {
@@ -60,6 +61,22 @@ impl AdvancedAi {
         {
             return NativeDuelFirstKeshigQueues::default();
         }
+        let at_native_parity = |rival| {
+            let own = g.observed_military_power.get(&pid).copied()?;
+            let other = g.observed_military_power.get(&rival).copied()?;
+            Some(
+                own.is_finite()
+                    && other.is_finite()
+                    && own > 0.0
+                    && other >= own * NATIVE_KESHIG_NEAR_PARITY,
+            )
+        };
+        // T9 Genghis v. Ludwig 085120Z: at t83 Germany had 233 to our 264,
+        // and Kökeqota had an idle five-turn quote. The strict cutoff passed
+        // on it for a Market. Our first actual order at t105 had a 22-turn
+        // quote the following board, and Ballistics arrived before it finished.
+        // Compare the paired host figures for near parity, only when both
+        // are present. Keep the existing model test for older exports.
         let credible_rival = g.players.iter().any(|rival| {
             rival.id != pid
                 && rival.alive
@@ -71,7 +88,8 @@ impl AdvancedAi {
                 && (g.is_at_war(pid, rival.id)
                     || (!g.are_friends(pid, rival.id)
                         && !g.are_allied(pid, rival.id)
-                        && g.military_power(rival.id) >= g.military_power(pid)))
+                        && (at_native_parity(rival.id) == Some(true)
+                            || g.military_power(rival.id) >= g.military_power(pid))))
         });
         if !credible_rival {
             return NativeDuelFirstKeshigQueues::default();
@@ -307,6 +325,36 @@ mod tests {
         assert_eq!(g.cities[&fast].queue, [keshig()]);
         assert_eq!(g.cities[&slow].queue, [building("granary")]);
         assert_eq!(g.strategic_stockpile(0, crate::name!("horses")), 4.0);
+    }
+
+    #[test]
+    fn a_short_first_keshig_counts_a_native_rival_just_below_parity() {
+        let (mut g, ai, plan, [fast, slow]) = board();
+        let armies = Arc::make_mut(&mut g.observed_military_power);
+        armies.insert(0, 264.0);
+        armies.insert(1, 233.0);
+        assert!(g.military_power(0) > g.military_power(1));
+        let queues = ai.native_duel_first_keshig_queues(&g, 0, &plan);
+        assert_eq!(queues.idle, [(5.0, fast), (8.0, slow)]);
+        city_head(&mut g, fast, building("market"));
+        ai.claim_native_duel_first_keshig(&mut g, 0, &plan, &queues);
+        assert_eq!(g.cities[&fast].queue, [keshig()]);
+
+        let (mut g, ai, plan, _) = board();
+        let armies = Arc::make_mut(&mut g.observed_military_power);
+        armies.insert(0, 264.0);
+        armies.insert(1, 200.0);
+        assert!(ai
+            .native_duel_first_keshig_queues(&g, 0, &plan)
+            .idle
+            .is_empty());
+        Arc::make_mut(&mut g.observed_military_power).insert(1, 233.0);
+        let expiry = g.turn + 30;
+        g.players[0].friends_until.insert(1, expiry);
+        assert!(ai
+            .native_duel_first_keshig_queues(&g, 0, &plan)
+            .idle
+            .is_empty());
     }
 
     #[test]
