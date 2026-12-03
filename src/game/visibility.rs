@@ -775,6 +775,31 @@ impl Game {
         spec.sight + self.promotion_effect(unit, crate::name!("sight")) as i32
     }
 
+    /// Terrain-aware sight from a proposed observation post. This prices a
+    /// scout's destination without moving it or adding that vision to the
+    /// board. Native orders still need the host's observed sight afterwards.
+    pub(crate) fn unit_would_see_from(&self, uid: u32, from: Pos, to: Pos) -> bool {
+        let Some(unit) = self.units.get(&uid) else {
+            return false;
+        };
+        let distance = self.wdist(from, to);
+        if distance > self.unit_sight(uid)
+            || self.map.get(from).is_none()
+            || self.map.get(to).is_none()
+        {
+            return false;
+        }
+        self.rules.units[unit.kind].domain.as_deref() == Some("air")
+            || self.tile_has_visibility_line(
+                &mut self.height_field(),
+                from,
+                to,
+                Some(distance),
+                self.see_from_level(from),
+                self.unit_effect(unit, "see_through_woods") > 0.0,
+            )
+    }
+
     /// Terrain-aware tiles currently observed by one unit. Air units ignore
     /// terrain obstruction; ground and naval units use their data-defined
     /// sight, promotions, elevation, and City Center/Encampment vantage.
