@@ -24,7 +24,9 @@
 //! four turns. Never when the displacing item is a soldier, a Settler, a
 //! defence building (`outer_defense`), a Holy Site or Shrine (the Prophet
 //! race), a Spaceport, a Wonder or any project (age-closer, Great Person and
-//! space projects run against deadlines). Off, nothing runs.
+//! space projects run against deadlines). Scythia uses the same safe handoff
+//! for a half-paid training pair three turns from delivery, even without the
+//! ordinary near-done treatment. The urgent replacements still win.
 
 use super::*;
 
@@ -35,22 +37,23 @@ pub(crate) const NEAR_DONE_MAX_TURNS: f64 = 2.0;
 const NEAR_DONE_ATTACK_MEMORY: u32 = 4;
 
 impl AdvancedAi {
-    /// Each of our cities' head before any production writer runs. Empty
-    /// with the gene off.
+    /// The ordinary heads and Scythia's trained pairs before any writer runs.
     pub(super) fn near_done_heads(&self, g: &Game, pid: usize) -> BTreeMap<u32, Item> {
-        if !self.near_done_work_finishes {
+        if !self.near_done_work_finishes && !g.owns_civ_unique(pid, "Scythia") {
             return BTreeMap::new();
         }
         g.player_city_ids(pid)
             .into_iter()
             .filter_map(|cid| {
-                g.cities[&cid]
-                    .queue
-                    .first()
-                    .cloned()
-                    .map(|item| (cid, item))
+                let item = g.cities[&cid].queue.first()?;
+                (self.near_done_work_finishes || Self::is_scythian_pair(g, pid, item))
+                    .then(|| (cid, item.clone()))
             })
             .collect()
+    }
+
+    fn is_scythian_pair(g: &Game, pid: usize, item: &Item) -> bool {
+        matches!(item, Item::Unit { unit } if g.has_scythian_training_copy(pid, *unit))
     }
 
     /// Whether a displacing item runs against a deadline or a threat, so the
@@ -86,10 +89,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         heads: &BTreeMap<u32, Item>,
     ) {
-        if !self.near_done_work_finishes
-            || heads.is_empty()
-            || plan.strategy == GrandStrategy::Recovery
-        {
+        if heads.is_empty() || plan.strategy == GrandStrategy::Recovery {
             return;
         }
         for (cid, item) in heads {
@@ -104,17 +104,23 @@ impl AdvancedAi {
             };
             let attacked = city.last_attacked > 0
                 && g.turn.saturating_sub(city.last_attacked) <= NEAR_DONE_ATTACK_MEMORY;
+            let invested = g.item_invested_production(*cid, item);
             if current == *item
                 || attacked
                 || plan.threatened_city == Some(*cid)
                 || Self::near_done_displacer_is_urgent(g, &current)
                 || !g.can_produce(pid, *cid, item)
-                || g.item_invested_production(*cid, item) <= 0.0
+                || invested <= 0.0
             {
                 continue;
             }
             let turns = self.production_build_turns(g, pid, *cid, item);
-            if !turns.is_finite() || turns > NEAR_DONE_MAX_TURNS {
+            let finishing_ordinary = self.near_done_work_finishes && turns <= NEAR_DONE_MAX_TURNS;
+            let finishing_pair = turns <= 3.0
+                && Self::is_scythian_pair(g, pid, item)
+                && g.players[pid].gold_per_turn >= 0.0
+                && invested >= 0.5 * g.item_cost_for_city(pid, *cid, item);
+            if !turns.is_finite() || !(finishing_ordinary || finishing_pair) {
                 continue;
             }
             if g.apply(
@@ -133,7 +139,8 @@ impl AdvancedAi {
                 think!(self.journal(), Economy, Decision,
                     "{} finishes {} before {}", city_name,
                     Self::plain_item(item), Self::plain_item(&current);
-                    "near-done-work-finishes: about {turns:.1} turns left on the displaced head; the displacing item follows it (it keeps its progress)");
+                    "{}: about {turns:.1} turns left on the displaced head; the displacing item follows it (it keeps its progress)",
+                    if finishing_pair { "Scythia's half-paid training pair" } else { "near-done-work-finishes" });
             }
         }
     }

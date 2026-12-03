@@ -103,6 +103,89 @@ impl BasicAi {
             .or_else(|| self.best_military(g, pid, cid, None))
     }
 
+    /// Price the additional body only when the governor already wants a unit
+    /// in this role. It must still be contemporary, arrive promptly, and not
+    /// replace the first full-range shooter or the army's chosen siege gun.
+    fn scythian_training_alternative(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        ordinary: Name,
+    ) -> Option<Name> {
+        if !g.owns_civ_unique(pid, "Scythia") || g.has_scythian_training_copy(pid, ordinary) {
+            return None;
+        }
+        let spec = &g.rules.units[&ordinary];
+        if spec.class != "military"
+            || spec.siege
+            || matches!(spec.domain.as_deref(), Some("air" | "sea"))
+            || g.player_city_ids(pid).into_iter().any(|city| {
+                matches!(g.cities[&city].queue.first(), Some(Item::Unit { unit })
+                    if g.has_scythian_training_copy(pid, *unit))
+            })
+        {
+            return None;
+        }
+        let power =
+            |spec: &crate::rules::UnitSpec| spec.strength.max(spec.ranged_attack_strength());
+        let turns = |unit: Name| {
+            g.host_production_turns(cid, &Item::Unit { unit })
+                .unwrap_or_else(|| Self::unit_build_turns(g, pid, cid, unit.as_str()))
+                .ceil()
+                .max(1.0)
+        };
+        let ordinary_turns = turns(ordinary);
+        let ordinary_power = power(spec);
+        let ordinary_rate = ordinary_power / ordinary_turns;
+        let maximum_delay = g.standard_duration(4).max(1) as f64;
+        // An exposed city still needs its own full-range shooter. An intact
+        // walled city has its own ranged strike, and an Archer within two
+        // ordinary marches can cover it before even the original build.
+        let city = &g.cities[&cid];
+        let walls = g.city_max_wall_hp(city);
+        let coverage = if city.hp >= 200 && walls > 0 && city.wall_hp >= walls {
+            4
+        } else {
+            2
+        };
+        let existing_shooter = spec.has_ranged_attack()
+            && g.player_unit_ids(pid).into_iter().any(|uid| {
+                let unit = &g.units[&uid];
+                let other = &g.rules.units[&unit.kind];
+                unit.hp >= 50
+                    && !other.siege
+                    && other.has_ranged_attack()
+                    && other.range >= spec.range
+                    && g.wdist(unit.pos, city.pos) <= coverage
+            });
+        let mut best = None;
+        let mut best_rate = ordinary_rate;
+        for (unit, candidate) in &g.rules.units {
+            let candidate_power = power(candidate);
+            if !g.has_scythian_training_copy(pid, *unit)
+                || candidate.class != "military"
+                || candidate.has_ranged_attack() != spec.has_ranged_attack()
+                || candidate_power + 5.0 < ordinary_power
+                || (candidate.range < spec.range && !existing_shooter)
+                || 2.0 * candidate.maintenance > g.players[pid].gold_per_turn.max(spec.maintenance)
+                || !g.can_produce(pid, cid, &Item::Unit { unit: *unit })
+            {
+                continue;
+            }
+            let eta = turns(*unit);
+            let rate = 2.0 * candidate_power / eta;
+            if eta <= ordinary_turns + maximum_delay
+                && eta < g.max_turns.saturating_sub(g.turn) as f64
+                && rate > best_rate
+            {
+                best = Some(*unit);
+                best_rate = rate;
+            }
+        }
+        best
+    }
+
     /// `domination-spends-the-stock`: whether this city can start a land melee
     /// unit priced in a strategic resource. `can_produce` already requires
     /// the stockpile to cover the price, so the stock limits how often this
@@ -507,6 +590,17 @@ impl BasicAi {
             melee,
             ranged,
         )?;
+        // The threatened-city and barbarian branches can answer before the
+        // ordinary military floor. Price the second training body on the
+        // actual queue selection, where all of those paths meet. Neither a
+        // gold purchase nor a nomination of the first exposed shooter changes.
+        if let Item::Unit { unit } = item {
+            return Some(Item::Unit {
+                unit: self
+                    .scythian_training_alternative(g, pid, cid, unit)
+                    .unwrap_or(unit),
+            });
+        }
         let Item::District { district, pos } = item else {
             return Some(item);
         };
