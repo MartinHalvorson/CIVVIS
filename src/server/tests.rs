@@ -2338,7 +2338,8 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "target=\"_blank\" rel=\"noopener\" title=\"Buy Civilization VI on Steam\">Civ 6</a>\n",
         "        <a class=\"home-link\" id=\"civ6betalink\" ",
         "href=\"https://github.com/MartinHalvorson/CIVVIS#play-against-civvis-in-your-own-civ-6\" ",
-        "target=\"_blank\" rel=\"noopener\">Play CIVVIS AI in the\nclassic Civ 6 game (beta)</a>\n",
+        "target=\"_blank\" rel=\"noopener\" title=\"Play a Hot Seat game in your own copy of Civilization VI ",
+        "against CIVVIS AI agents: the setup steps, on GitHub.\">Play against CIVVIS.ai\nAgents in Civ 6</a>\n",
         "        <div class=\"home-folder\" id=\"gamesfolder\">\n",
         "          <a class=\"home-link\" id=\"gameslink\" href=\"edge-of-tomorrow\" target=\"_top\" ",
         "title=\"Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.\">Minigames/</a>\n",
@@ -2941,14 +2942,19 @@ fn the_home_page_lists_the_sites_with_itself_ringed() {
             "title=\"Every civilization is played by a CIVVIS AI agent.\">CIVVIS</a>\n",
             "      <a class=\"site-link\" href=\"../debugger\" ",
             "title=\"You play one civilization. CIVVIS AI agents play the rest.\">AI Debugger</a>\n",
-            "      <div class=\"civ6-links\">\n",
-            "        <a class=\"site-link\" ",
+            // The way to play the agents in Civilization VI itself is a
+            // name of the row like the others, after Civ 6 (operator,
+            // 2026-12-01: "fix the positioning of the new 'Play against
+            // CIVVIS.ai Agents in Civ 6' (and update wording)"); in a box
+            // with Civ 6, on two lines under it, it lifted Civ 6 out of
+            // the row.
+            "      <a class=\"site-link\" ",
             "href=\"https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/\" ",
             "target=\"_blank\" rel=\"noopener\" title=\"Buy Civilization VI on Steam\">Civ 6</a>\n",
-            "        <a class=\"site-link\" ",
+            "      <a class=\"site-link\" ",
             "href=\"https://github.com/MartinHalvorson/CIVVIS#play-against-civvis-in-your-own-civ-6\" ",
-            "target=\"_blank\" rel=\"noopener\">Play CIVVIS AI in the\nclassic Civ 6 game (beta)</a>\n",
-            "      </div>\n",
+            "target=\"_blank\" rel=\"noopener\" title=\"Play a Hot Seat game in your own copy of Civilization VI ",
+            "against CIVVIS AI agents: the setup steps, on GitHub.\">Play against CIVVIS.ai Agents in Civ 6</a>\n",
             // The three games, in a folder that ends the row and drops them
             // down (operator, 2026-11-28: "move our minigames into a new
             // folder: minigames/ that can sit below civ 6 in the list. the
