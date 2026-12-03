@@ -13,6 +13,8 @@
 
 use super::*;
 
+mod closing_ballot;
+
 impl AdvancedAi {
     fn timed_war_launch_ready(
         &self,
@@ -1728,8 +1730,11 @@ impl AdvancedAi {
             }
         }
         if let Some(session) = g.congress.clone() {
+            let resolved_closing_ballot = self.fund_modeled_closing_ballot(g, pid, &session);
             for resolution in session.resolutions {
-                if resolution.ballots.contains_key(&pid) {
+                if resolution.ballots.contains_key(&pid)
+                    || (resolved_closing_ballot && resolution.id == "world_leader")
+                {
                     continue;
                 }
                 // In an explicit victory evaluation every major shares the
