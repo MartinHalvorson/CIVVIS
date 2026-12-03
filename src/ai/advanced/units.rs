@@ -2820,9 +2820,16 @@ impl AdvancedAi {
         // nearby, keeps one shooter and steps the others beside it, before
         // the capital's shooters are called and the battle is planned.
         // Nothing with the gene off. See `advanced/stacked_shooter_steps_out.rs`.
-        self.owned_pass(g, pid, OrderStep::CentreGarrison, |ai, g| {
-            ai.step_stacked_soldiers_out(g, pid)
+        let (_, breached_keepers) = self.owned_pass(g, pid, OrderStep::CentreGarrison, |ai, g| {
+            ai.unstack_city_centres(g, pid)
         });
+        for uid in breached_keepers {
+            if let Some(unit) = g.units.get_mut(&uid) {
+                held_readiness.push((uid, unit.moves_left, unit.attacks_left));
+                unit.moves_left = 0.0;
+                unit.attacks_left = 0;
+            }
+        }
         // `shooters-man-the-capital`: with a war party or a siege engine in
         // sight of the original capital, the called shooters take their
         // orders before the battle is planned and are held for the turn (the
