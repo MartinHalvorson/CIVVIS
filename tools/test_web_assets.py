@@ -1799,6 +1799,8 @@ let pangaeaOverviewAutoFrame = false;
 const REDUCED_MOTION_QUERY = {matches:false};
 const spinSpeedBar = null;
 function mapWrapsX() { return wraps; }
+let unfolded = false;
+function tetraNetIsOpen() { return unfolded; }
 const attributes = {};
 const spinButton = {title:"", setAttribute:(k,v) => attributes[k] = v, style:{setProperty() {}}};
 function expect(condition, message) { if (!condition) throw Error(message); }
@@ -1809,6 +1811,11 @@ expect(spinButton.title.includes("AI simulations"), "player control does not exp
 SPEC = true; updateSpinButton();
 expect(spinRunning() && !spinButton.disabled, "simulation lost its saved rotation preference");
 expect(attributes["aria-pressed"] === "true" && WORLD_SPIN, "mode switch changed spin preference");
+unfolded = true; updateSpinButton();
+expect(!spinRunning() && spinButton.disabled, "the net is turned like a globe");
+expect(WORLD_SPIN && spinButton.title.includes("Fold the map"), "unfolding discarded the spin preference or explanation");
+unfolded = false; updateSpinButton();
+expect(spinRunning() && !spinButton.disabled, "folding did not restore the saved spin");
 SPEC = false; expect(!spinRunning(), "switching into player game leaves rotation running");
 SPEC = true; REDUCED_MOTION_QUERY.matches = true;
 expect(!spinRunning(), "simulation ignores reduced motion");
@@ -1857,6 +1864,8 @@ let dragState = null, touchGesture = null, cameraFlight = null, cameraZoom = nul
 let pangaeaOverviewAutoFrame = false;
 const REDUCED_MOTION_QUERY = {matches:false};
 function mapWrapsX() { return wraps; }
+let unfolded = false;
+function tetraNetIsOpen() { return unfolded; }
 const window = {addEventListener() {}};
 const heard = {};
 const spinSpeedBar = {value:"0", attributes:{}, setAttribute(k, v) { this.attributes[k] = v; },
@@ -1923,7 +1932,7 @@ class PlanetEmpireNames(unittest.TestCase):
         frame = source[start:source.index("\n}\n", start)]
         for names in (frame.index("drawPlanetEmpireLabels(cx,"),
                       frame.index("paintPlanetEmpireLabelLayer(")):
-            for below in ("drawCityIcon(cx", "drawCityNameplate(", "drawStrategicUnitCounter(",
+            for below in ("drawCityIcon(cx", "drawCityNameplate(", "drawPlanetUnitFlag(",
                           "drawPlanetBlasts("):
                 self.assertLess(frame.index(below), names, below)
             self.assertLess(names, frame.index("drawPlanetSky("))
