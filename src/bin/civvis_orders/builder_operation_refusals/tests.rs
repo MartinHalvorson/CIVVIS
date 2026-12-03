@@ -51,6 +51,21 @@ fn withheld_harvest_is_keyed_to_the_builder_without_mutating_the_mirror() {
 }
 
 #[test]
+fn bound_harvest_cooldown_only_applies_on_its_own_plot() {
+    let (mut game, mapped, uid) = fixture();
+    let pos = game.units[&uid].pos;
+    let mut refusals = HostOrderRefusals::default();
+    for _ in 0..ORDER_REFUSAL_STRIKES {
+        let mut refused = check("HARVEST_RESOURCE", Verdict::Failed("no_improvement".into()));
+        refused.order.pos = Some(axial_to_offset(pos.0, pos.1));
+        refusals.observe(&[refused], 92);
+    }
+    assert!(refused_operations(&game, &mapped, 93, &refusals).contains_key(&uid));
+    game.units.get_mut(&uid).unwrap().pos = (pos.0 + 1, pos.1);
+    assert!(refused_operations(&game, &mapped, 93, &refusals).is_empty());
+}
+
+#[test]
 fn clearing_and_planting_use_the_exact_exported_verbs() {
     for (verb, expected) in [
         (
