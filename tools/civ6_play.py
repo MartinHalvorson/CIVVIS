@@ -617,6 +617,9 @@ def partial_summary(tag: str, config: dict, state: dict) -> dict:
     `wedged`: this process cannot tell the wedge watchdog's INT from the
     supervisor's teardown TERM, and the watchdog's own log says which.
     """
+    seat = state.get("seat")
+    native_t9_seat = (tag.startswith("civvis-t9-") and isinstance(seat, dict)
+                      and (seat.get("kind"), seat.get("ctx"), seat.get("run")) == ("seat", "agent", tag))
     return {
         "tag": tag,
         "finished_utc": utc_stamp(),
@@ -637,6 +640,7 @@ def partial_summary(tag: str, config: dict, state: dict) -> dict:
         "developed_cities": state.get("developed_cities"),
         "outcome": state.get("outcome"),
         "abandoned": state.get("abandoned"),
+        **({"seat": seat} if native_t9_seat else {}),
     }
 
 

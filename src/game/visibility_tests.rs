@@ -1890,3 +1890,108 @@ fn standing_sight_outlives_a_unit_move_and_follows_a_border() {
     let index = game.map.tiles.index_of(outside).unwrap();
     assert!(grown.contains(index), "the new border tile is in sight");
 }
+
+/// A unit that moves is revealed from its new tile at once (`Game::relocate`
+/// → `Game::reveal`). The seat's sight rebuilt afterwards misses the unit's
+/// own entry, because its position moved, and reads the ray the reveal cast
+/// (`Game::rays_from`) instead of casting it again; that ray is what a fresh
+/// cast gives.
+#[test]
+fn a_moved_units_sight_reads_the_ray_its_reveal_cast() {
+    let (mut game, center) = controlled_game(63_600);
+    game.place_city(0, center, None);
+    let scout = game.spawn_unit("scout", 0, along(&game, center, 2));
+    game.player_visibility(0);
+    let to = along(&game, center, 3);
+    game.relocate(scout, to);
+
+    let mut heights = game.height_field();
+    let at = RayAt {
+        origin: to,
+        radius: game.unit_sight(scout),
+        viewer_height: game.see_from_level(to),
+        see_through_woods: false,
+        flying: false,
+    };
+    let revealed = game
+        .vision
+        .borrow_mut()
+        .ray_at(heights.stamp, &at)
+        .expect("the move's reveal is kept by where it was cast");
+    game.player_visibility(0);
+    {
+        let cache = game.vision.borrow();
+        let slot = cache.entries.units.binary_search(&scout).unwrap();
+        assert!(
+            Arc::ptr_eq(&cache.entries.seen[slot], &revealed),
+            "the scout's sight is the ray its reveal cast, not a second cast"
+        );
+    }
+    assert!(
+        *revealed
+            == game.visible_tiles_from(&mut heights, to, at.radius, at.viewer_height, false, false),
+        "the kept ray is a fresh cast's"
+    );
+}
+
+/// A tile's memory does not age with the turn; only the day it was last seen
+/// does (`MemoryUnder::turn`). The first refresh of a new turn marks
+/// everything in sight seen on that turn without comparing the tiles nobody
+/// wrote, and remembers a tile written since as it now is.
+#[test]
+fn a_new_turn_marks_sight_seen_and_remembers_only_what_changed() {
+    let (mut game, center) = controlled_game(63_700);
+    game.track_fog_memory = true;
+    game.spawn_unit("warrior", 0, center);
+    let near = along(&game, center, 1);
+    game.turn = 3;
+    game.refresh_player_visibility(0);
+    assert_eq!(game.players[0].remembered_tiles.seen_turn(&near), 3);
+
+    game.turn = 4;
+    game.map.tiles.get_mut(&center).unwrap().improvement = Some(crate::name!("farm"));
+    game.refresh_player_visibility(0);
+    let memory = &game.players[0].remembered_tiles;
+    assert_eq!(
+        memory.seen_turn(&near),
+        4,
+        "a tile in sight is seen again on the new turn"
+    );
+    assert_eq!(memory.seen_turn(&center), 4);
+    assert_eq!(
+        memory[&center].tile.improvement.as_deref(),
+        Some("farm"),
+        "a tile written since is remembered as it now is"
+    );
+    assert!(memory[&near].tile == *game.map.get(near).unwrap());
+}
+
+/// What a turn's passes reconciled stays reconciled until written, whichever
+/// pass covered it: a step's `reveal` covers only its ray, and the whole-sight
+/// refresh after it must still see a hex written since an earlier pass.
+#[test]
+fn a_hex_written_after_an_earlier_pass_is_remembered_anew_after_a_reveal() {
+    let (mut game, center) = controlled_game(63_701);
+    game.track_fog_memory = true;
+    game.spawn_unit("warrior", 0, center);
+    let near = along(&game, center, 1);
+    let far = along(&game, center, 2);
+    game.turn = 3;
+    game.refresh_player_visibility(0);
+    assert!(game.players[0].remembered_tiles.contains_key(&far));
+
+    // A ray that does not reach `far`, then a write there.
+    game.reveal(0, center, 0);
+    game.map.tiles.get_mut(&far).unwrap().improvement = Some(crate::name!("farm"));
+    game.refresh_player_visibility(0);
+    assert_eq!(
+        game.players[0].remembered_tiles[&far]
+            .tile
+            .improvement
+            .as_deref(),
+        Some("farm"),
+        "the write is seen though the last pass covered only the ray"
+    );
+    assert!(game.players[0].remembered_tiles[&near].tile == *game.map.get(near).unwrap());
+    assert_eq!(game.players[0].remembered_tiles.seen_turn(&far), 3);
+}
