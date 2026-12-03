@@ -514,16 +514,15 @@ class TheSnapshots(unittest.TestCase):
             # Two techs on one turn share the middle of their places.
             {"won": False, "techs": {"TECH_MINING": 7, "TECH_POTTERY": 7, "TECH_WRITING": 9}},
         ]
-        tree = {"TECH_MINING": 1.5, "TECH_POTTERY": 1.5, "TECH_WRITING": 3}
-        table = civs_page.tech_table(games, techs, tree)
+        table = civs_page.tech_table(games, techs)
         self.assertEqual((table["games"], table["wins"]), (3, 1))
         rows = {techs[row[0]]: row for row in table["rows"]}
         # Mining: places 1, 2 and 1.5 (its quartiles to the half); before
         # Pottery and Writing in the first game, after Pottery in the second,
         # level with Pottery and before Writing in the third: 3.5 of 5.
-        self.assertEqual(rows["TECH_MINING"][:9], [0, 3, 1, 7, 1, 1.5, 2, 700, 1.5])
+        self.assertEqual(rows["TECH_MINING"][:8], [0, 3, 1, 7, 1, 1.5, 2, 700])
         # Won one of the two games that had it by turn 7, none of the one later.
-        self.assertEqual(rows["TECH_MINING"][9:], [2, 1, 1, 0])
+        self.assertEqual(rows["TECH_MINING"][8:], [2, 1, 1, 0])
         # Writing came last in both its games, a place ahead of nothing.
         self.assertEqual(rows["TECH_WRITING"][1:3], [2, 1])
         self.assertEqual(rows["TECH_WRITING"][7], 0)
@@ -579,6 +578,7 @@ class TheSnapshots(unittest.TestCase):
         self.assertEqual(record["slots"][record["cards"].index("God King")], "economic")
         self.assertIn("Writing", record["techs"])
         self.assertEqual(record["tree"], 77)
+        self.assertEqual(record["tree_places"][record["techs"].index("Pottery")], 2)
 
     def test_the_self_play_seats_are_counted_batch_by_batch(self):
         header = {"kind": "header", **civs_page.research_page.SETUP}

@@ -65,6 +65,21 @@ From the top:
   is not another civ's. It is in the runs' summaries (`first_invasion`)
   from 2026-11-24, and before that in `data/research/first_invasions.json`,
   which `--invasions` fills the same way.
+- **policy_tech**, decisions 4 and 5 (operator 2026-12-03: "add a graph to
+  civ analytics on policy cards (maybe bucketed to every 5-10 turns) by win
+  rate descending. i want to see what policy cards help win rate the
+  most"; "also, add a ranking of the techs in the tree most accelerate
+  too. which were more consistently before the others in the tree. which
+  were really gotten first?"): the same games, counted here rather than on
+  the page, a table for each level, Diplomatic victory switch and window
+  of days the filters offer (`policy_tech`): the techs in the order they
+  were really ours (`tech_table`) and the policy cards' win rates span by
+  span of ten turns against every game still being played then
+  (`card_table`). A game's cards and techs
+  (`civ6_ladder.policy_tech_reading`) are in its runs' summaries
+  (`policy_tech_marks`) from 2026-12-03, and the games before that in a
+  snapshot, `data/research/policy_tech.json`, which `--policy-tech` fills
+  from the event logs on the ledger branch.
 - **self_play**, the CIVVIS self-play seats batch by batch (every seat a
   CIVVIS AI agent): per batch, each seat's second and third city turns, its
   religion, and its civ, with whether it won. Its games are rows on the
@@ -491,14 +506,17 @@ def held_policy_tech(snapshot: dict) -> dict[str, dict]:
     techs, cards = snapshot.get("techs") or [], snapshot.get("cards") or []
     out = {}
     for key, first, last, turns, runs in snapshot.get("games") or []:
+        policies = None
+        if runs is not None:
+            grouped: dict[str, list] = {}
+            for place, a, b in sorted(runs, key=lambda run: (cards[run[0]], run[1])):
+                grouped.setdefault(cards[place], []).append([a, b])
+            policies = grouped
         out[str(key)] = {
             "first": first,
             "last": last,
             "techs": {techs[i]: turn for i, turn in enumerate(turns) if turn and i < len(techs)},
-            "policies": None if runs is None else {
-                card: [[a, b] for place, a, b in runs if cards[place] == card]
-                for card in sorted({cards[place] for place, _, _ in runs})
-            },
+            "policies": policies,
         }
     return out
 
@@ -531,6 +549,27 @@ def read_policy_tech(source: pathlib.Path, tags: list[str]) -> dict | None:
         finally:
             events.close()
     return merged_policy_tech(readings)
+
+
+def _read_policy_tech_job(job: tuple[str, list[str]]) -> dict | None:
+    """`read_policy_tech` for a worker process: `(source, tags)`."""
+    return read_policy_tech(pathlib.Path(job[0]), job[1])
+
+
+def read_policy_techs(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
+    """The cards and techs of `games` read off their logs, each under its
+    game's key; a game in no log is not in the answer. A log is read whole,
+    every board parsed, so the games are shared among worker processes
+    (threads would take turns at the one interpreter)."""
+    if not games:
+        return {}
+    import os
+    from concurrent.futures import ProcessPoolExecutor
+
+    jobs = [(str(source), list(game[1])) for game in games]
+    with ProcessPoolExecutor(max(1, min(8, os.cpu_count() or 1, len(jobs)))) as readers:
+        read = list(readers.map(_read_policy_tech_job, jobs, chunksize=4))
+    return {game[0]: found for game, found in zip(games, read) if found}
 
 
 def policy_tech_snapshot(found: dict[str, dict], snapshot: dict | None = None) -> dict:
@@ -575,15 +614,11 @@ def policy_tech_refresh(source: pathlib.Path, snapshot: dict | None = None) -> d
     """The snapshot brought up to the ledger: every finished game at Lv 4 to
     Lv 8 it does not hold, read off its event logs, unless its runs'
     summaries carry their reading."""
-    from concurrent.futures import ThreadPoolExecutor
-
     held = {str(game[0]) for game in (snapshot or {}).get("games") or []}
     games = [game[:4] for game in finished_games(ranks.results(source) or []) if game[0] not in held]
     carried = summary_policy_tech(source, games)
     games = [game for game in games if game[0] not in carried]
-    with ThreadPoolExecutor(8) as readers:
-        read = list(readers.map(lambda game: read_policy_tech(source, game[1]), games))
-    return policy_tech_snapshot({game[0]: found for game, found in zip(games, read) if found}, snapshot)
+    return policy_tech_snapshot(read_policy_techs(source, games), snapshot)
 
 
 def written_policy_tech(data: dict) -> str:
@@ -602,9 +637,9 @@ CARD_SPANS = 25
 CARD_GAMES = 5
 #: The most games a publish reads off their logs, newest first: the games
 #: played since the snapshot was filled by a harness whose summaries do not
-#: yet carry `policy_tech_marks`. A log is read whole, about two seconds a
-#: game.
-POLICY_TECH_READ_AT_PUBLISH = 120
+#: yet carry `policy_tech_marks`. A log is read whole, two to three seconds
+#: of one core a game.
+POLICY_TECH_READ_AT_PUBLISH = 40
 #: The windows of days the page offers, the newest game's day counting as the
 #: first: `None` is every day.
 WINDOWS = {"7": 7, "30": 30, "all": None}
@@ -693,18 +728,18 @@ def card_table(games: list[dict], cards: list[str]) -> dict:
     return {"games": len(games), "wins": wins, "base": base, "rows": rows}
 
 
-def tech_table(games: list[dict], techs: list[str], tree: dict[str, float]) -> dict:
+def tech_table(games: list[dict], techs: list[str]) -> dict:
     """The ranking of techs over `games` (each `{"won", "techs"}`), the
     techs in the order they were really ours, a row a tech any game had:
     its place in `techs`, the games that had it and CIVVIS's wins among
     them; the middle turn it was ours, and the 25th, 50th and 75th
     percentile of its place in the game's order (first is 1, techs of one
-    turn sharing the middle of their places), to the half; how often it came
-    before another tech that
-    game also had, in thousandths (a tie a half); its place in the tree
-    (`tree_places`, 0 when not in it); and the games that had it by its
-    middle turn, the wins among them, the games that had it later and the
-    wins among those."""
+    turn sharing the middle of their places), to the half; how often it
+    came before another tech that game also had, in thousandths (a tie a
+    half); and the games that had it by its middle turn, the wins among
+    them, the games that had it later and the wins among those. Its place
+    in the tree is the same in every table, so the record holds it once
+    (`tree_places`)."""
     turns: dict[str, list[int]] = {}
     places: dict[str, list[float]] = {}
     before: dict[str, list[float]] = {}
@@ -739,7 +774,6 @@ def tech_table(games: list[dict], techs: list[str], tree: dict[str, float]) -> d
             techs.index(tech), len(seen), sum(won for _, won in won_by[tech]),
             round(t50), _num(o25), _num(o50), _num(o75),
             round(1000 * b[0] / b[1]) if b[1] else 500,
-            _num(tree.get(tech, 0)),
             len(early), sum(early), len(late), sum(late),
         ])
     rows.sort(key=lambda row: (row[5], row[3], row[0]))
@@ -765,12 +799,7 @@ def policy_tech(source: pathlib.Path, rows: list[dict], held: dict[str, dict]) -
                 f"reading the newest {POLICY_TECH_READ_AT_PUBLISH} off their logs (refresh with --policy-tech)",
                 file=sys.stderr,
             )
-        from concurrent.futures import ThreadPoolExecutor
-
-        unread = unread[:POLICY_TECH_READ_AT_PUBLISH]
-        with ThreadPoolExecutor(8) as readers:
-            read = list(readers.map(lambda game: read_policy_tech(source, game[1]), unread))
-        known.update({game[0]: found for game, found in zip(unread, read) if found})
+        known.update(read_policy_techs(source, unread[:POLICY_TECH_READ_AT_PUBLISH]))
     switched = research_page.switches(source, sorted({tag for game in games for tag in game[1] if game[0] in known}))
     tree = tree_places(source)
     by_level: dict[int, list[dict]] = {}
@@ -808,7 +837,7 @@ def policy_tech(source: pathlib.Path, rows: list[dict], held: dict[str, dict]) -
                     "from": min((game["day"] for game in picked), default=None),
                     "to": max((game["day"] for game in picked), default=None),
                     "cards": card_table(carded, cards),
-                    "techs": tech_table(picked, techs, tree),
+                    "techs": tech_table(picked, techs),
                 }
     slots = {}
     try:
@@ -823,6 +852,9 @@ def policy_tech(source: pathlib.Path, rows: list[dict], held: dict[str, dict]) -
         "cards": [type_name(card) for card in cards],
         "slots": [slots.get(card, "") for card in cards],
         "techs": [type_name(tech) for tech in techs],
+        # Each tech's place in the tree, taken cheapest first (0 for a tech
+        # not in it), and how many techs the tree holds.
+        "tree_places": [_num(tree.get(tech, 0)) for tech in techs],
         "tree": len(tree),
         "finished": finished,
         "tables": tables,

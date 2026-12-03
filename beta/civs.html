@@ -1654,9 +1654,9 @@
       // The techs: a row a tech, its place in `PT.techs`, its games and
       // wins, its middle turn, its place in the order at the 25th, 50th and
       // 75th percentile, how often it came before another tech the same
-      // game had (in thousandths), its place in the tree taken cheapest
-      // first, and the games that had it by its middle turn, their wins, the
-      // games that had it later and theirs.
+      // game had (in thousandths), and the games that had it by its middle
+      // turn, their wins, the games that had it later and theirs. Its place
+      // in the tree taken cheapest first is `PT.tree_places`.
       const TOP_TECHS = 25;
       const techsChart = () => {
         const box = document.getElementById("civ-techs");
@@ -1671,8 +1671,8 @@
           return;
         }
         const T = t.techs;
-        const rows = T.rows.map(([place, g, w, turn, o25, o50, o75, before, tree, ge, we, gl, wl]) => ({
-          name: String(PT.techs[place] ?? "?"), g, w, turn, o25, o50, o75, before: before / 1000, tree,
+        const rows = T.rows.map(([place, g, w, turn, o25, o50, o75, before, ge, we, gl, wl]) => ({
+          name: String(PT.techs[place] ?? "?"), g, w, turn, o25, o50, o75, before: before / 1000, tree: Number((PT.tree_places || [])[place]) || 0,
           ahead: tree ? tree - o50 : null, early: ge ? we / ge : null, late: gl ? wl / gl : null, ge, gl,
         }));
         const most = Math.max(PT.tree || 0, ...rows.map((r) => r.o75), 1);
