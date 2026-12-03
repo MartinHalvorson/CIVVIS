@@ -184,6 +184,9 @@ fn remote_siege_does_not_delay_a_safe_bomber_supply() {
     );
     let spare = g.spawn_test_unit("builder", 0, (12, 10));
     assert_eq!(ai.air_resource_builder_step(&mut g, 0, spare), None);
+    g.units.get_mut(&builder).unwrap().moves_left = 0.0;
+    assert_eq!(ai.air_resource_builder_step(&mut g, 0, spare), None);
+    g.units.get_mut(&builder).unwrap().moves_left = 2.0;
     assert!(ai.advanced_builder_step(&mut g, 0, builder, GrandStrategy::Conquest));
     assert_eq!(g.units[&builder].pos, deposit);
     assert_eq!(ai.air_resource_builder_step(&mut g, 0, spare), None);

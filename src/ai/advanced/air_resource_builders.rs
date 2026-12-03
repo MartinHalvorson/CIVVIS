@@ -79,26 +79,19 @@ impl AdvancedAi {
             }
         }
         jobs.sort_unstable();
-        for (distance, pos, repair) in jobs.into_iter().take(6) {
-            // During a siege, leave the other Builders at their normal work.
-            // Prefer the nearest available Builder that can actually take a
-            // safe step toward the deposit, not merely one within the radius.
+        for (_, pos, repair) in jobs.into_iter().take(6) {
+            // Keep the closest Builder responsible for this rear-area job even
+            // after it has spent its moves. During a siege, a stalled or
+            // exhausted worker is not a reason to divert the rest.
             if under_siege
                 && g.units.iter().any(|(&other, worker)| {
                     other != uid
                         && worker.owner == pid
                         && worker.kind == "builder"
                         && worker.charges > 0
-                        && worker.moves_left > 0.0
                         && worker.linked_to.is_none()
                         && !self.builder_support.contains_key(&other)
-                        && (g.wdist(worker.pos, pos) as usize, other) < (distance, uid)
-                        && g.route_distance(other, pos, 0)
-                            .is_some_and(|steps| (steps, other) < (distance, uid))
-                        && (worker.pos == pos
-                            || self
-                                .air_resource_safe_step(g, pid, other, pos, &visible, true)
-                                .is_some())
+                        && (g.wdist(worker.pos, pos), other) < (g.wdist(current, pos), uid)
                 })
             {
                 continue;
