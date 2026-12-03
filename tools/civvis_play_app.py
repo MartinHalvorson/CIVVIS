@@ -1314,7 +1314,14 @@ class App:
         # The choices scroll where the screen is too short for them all (a
         # 768-point display with the seat picker or the lesser options open):
         # a frame inside a canvas, as wide as the canvas and as tall as it asks.
-        self.choices_view = tk.Canvas(root, bg=INK, highlightthickness=0, height=10)
+        self.choices_box = tk.Frame(root, bg=INK)
+        self.choices_view = tk.Canvas(self.choices_box, bg=INK, highlightthickness=0, height=10)
+        # A mark at the edge, only while something is out of sight, showing
+        # how much and where: without it a cut-off last line is the only sign.
+        self.choices_mark = tk.Canvas(self.choices_box, bg=INK, highlightthickness=0, width=5)
+        self.choices_mark.pack(side="right", fill="y", padx=(6, 0))
+        self.choices_view.pack(side="left", fill="both", expand=True)
+        self.choices_view.configure(yscrollcommand=self.mark_scroll)
         self.choices = tk.Frame(self.choices_view, bg=INK)
         held = self.choices_view.create_window(0, 0, anchor="nw", window=self.choices)
         self.choices.bind("<Configure>", lambda _event: self.choices_view.configure(
@@ -1427,11 +1434,25 @@ class App:
             self.more_toggle.configure(text=f"▸  MORE OPTIONS   ({now})")
             self.more.pack_forget()
 
+    def mark_scroll(self, first, last) -> None:
+        """Draw which part of the choices is in sight (the canvas reports it)."""
+        try:
+            first, last = float(first), float(last)
+            mark = self.choices_mark
+            mark.delete("all")
+            if (first, last) != (0.0, 1.0):
+                height = max(1, mark.winfo_height())
+                mark.create_rectangle(0, 0, 5, height, fill=LINE, outline="")
+                mark.create_rectangle(0, first * height, 5, max(last * height, first * height + 12),
+                                      fill=GOLD, outline="")
+        except Exception:  # noqa: BLE001 - a mark is never worth an error
+            pass
+
     def wheel(self, event) -> None:
         """The mouse wheel moves the choices when they do not all fit."""
         try:
             first, last = self.choices_view.yview()
-            if (first, last) != (0.0, 1.0) and self.choices_view.winfo_ismapped():
+            if (first, last) != (0.0, 1.0) and self.choices_box.winfo_ismapped():
                 self.choices_view.yview_scroll(-1 if event.delta > 0 else 1, "units")
         except Exception:  # noqa: BLE001 - a wheel is never worth an error
             pass
@@ -1583,9 +1604,9 @@ class App:
             else:
                 self.bar.pack_forget()
             if view.options:
-                self.choices_view.pack(fill="both", expand=True, padx=24, pady=(6, 0))
+                self.choices_box.pack(fill="both", expand=True, padx=(24, 13), pady=(6, 0))
             else:
-                self.choices_view.pack_forget()
+                self.choices_box.pack_forget()
             self.fit()
         snapshot = self.session.snapshot
         marks = []
