@@ -441,8 +441,8 @@ fn gathering_storm_unique_rows_match_the_installed_database() {
 #[test]
 fn every_firaxis_improvement_type_has_a_ruleset_entry_or_named_alias() {
     // This is the game-data type inventory rather than a hand-picked list
-    // of common Builder actions.  It catches a future addition that works
-    // in one subsystem but is omitted from the shared terrain catalog.
+    // of common Builder actions. Use the actual native board translator:
+    // an alias listed only in this test can pass while the live board drops it.
     let type_names: Vec<String> =
         serde_json::from_str(include_str!("../../data/civ6_type_names.json")).unwrap();
     let improvement_types: Vec<_> = type_names
@@ -457,16 +457,7 @@ fn every_firaxis_improvement_type_has_a_ruleset_entry_or_named_alias() {
 
     let rules = Rules::embedded();
     for type_name in improvement_types {
-        let improvement = match type_name.as_str() {
-            // CIVVIS uses the player-facing names for these three aliases.
-            "IMPROVEMENT_BEACH_RESORT" => "seaside_resort".to_string(),
-            "IMPROVEMENT_MOUNTAIN_ROAD" => "qhapaq_nan".to_string(),
-            "IMPROVEMENT_PYRAMID" => "nubian_pyramid".to_string(),
-            _ => type_name
-                .strip_prefix("IMPROVEMENT_")
-                .unwrap()
-                .to_ascii_lowercase(),
-        };
+        let improvement = crate::mirror::civvis_improvement_name(type_name);
         assert!(
             rules.improvements.contains_key(improvement.as_str()),
             "{type_name} has no CIVVIS improvement entry ({improvement})"

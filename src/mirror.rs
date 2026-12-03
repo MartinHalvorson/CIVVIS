@@ -3859,7 +3859,7 @@ fn civvis_unit_name(civ6: &str) -> String {
     }
 }
 
-fn civvis_improvement_name(civ6: &str) -> String {
+pub(crate) fn civvis_improvement_name(civ6: &str) -> String {
     let base = civ6
         .strip_prefix("IMPROVEMENT_")
         .unwrap_or(civ6)
@@ -3868,6 +3868,7 @@ fn civvis_improvement_name(civ6: &str) -> String {
         // The shipped type ids predate the final Civilopedia names.
         "beach_resort" => "seaside_resort".to_string(),
         "mountain_road" => "qhapaq_nan".to_string(),
+        "pyramid" => "nubian_pyramid".to_string(),
         _ => base,
     }
 }
