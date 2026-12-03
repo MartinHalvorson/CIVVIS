@@ -59,6 +59,9 @@ What goes in, each found rather than listed:
 * The published Elo of the roster's agents, `data/strategy_elo.json`, under
   `data/`: `--agents strongest` reads it, and without it a bundle's strongest
   agent was quietly the all-rounder.
+* `civ6_control/workshop_loader.lua`, beside where the frozen
+  `civ6_control/workshop.py` looks for it: the head of every script of a Steam
+  Workshop copy of the mod.
 
 Signing (operator, 2026-12-01, on seeing macOS's "Apple could not verify CIVVIS
 is free of malware": "we should make sure civvis clears the 'free of malware'
@@ -128,6 +131,11 @@ DEFAULT_WORK = REPO / "target" / "hotseat-bundle"
 #: The roster's published Elo (`civ6_hotseat.PUBLISHED_ELO`), shipped as
 #: `data/strategy_elo.json`.
 ELO = REPO / "data" / "strategy_elo.json"
+#: What every script of a Workshop copy of the mod starts with
+#: (`civ6_control/workshop.py` `LOADER`, read beside that module), shipped as
+#: `civ6_control/workshop_loader.lua`. Only building or side-loading such a
+#: copy reads it; a bundle without it played, and could do neither.
+WORKSHOP_LOADER = TOOLS / "civ6_control" / "workshop_loader.lua"
 #: What the hardened runtime is asked to allow, beyond its defaults: nothing.
 #: The program is CPython, its extension modules, Tk and one Rust binary, all
 #: signed by the one identity, so library validation passes, and none of them
@@ -248,7 +256,8 @@ def window_path(dist: Path, system: str = sys.platform) -> Path:
 def spec_text(*, pinned: Path, manifest_file: Path, mod: list[Path], deploy: list[Path],
               lanes: list[Path], version: str, system: str = sys.platform) -> str:
     """The PyInstaller spec: one analysis, and per system the programs over it."""
-    datas = [(str(manifest_file), "."), (str(FIXTURE), "fixtures"), (str(ELO), "data")]
+    datas = [(str(manifest_file), "."), (str(FIXTURE), "fixtures"), (str(ELO), "data"),
+             (str(WORKSHOP_LOADER), "civ6_control")]
     datas += [(str(path), "civ6_control/mod") for path in mod]
     datas += [(str(path), "deploy") for path in deploy]
     datas += [(str(path), "deploy/lane-force-on") for path in lanes]
