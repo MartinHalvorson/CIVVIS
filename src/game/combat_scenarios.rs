@@ -1922,6 +1922,55 @@ fn a_read_range_passes_units_and_still_stops_at_zone_of_control() {
     );
 }
 
+/// `threat_reach` keeps its floods while the board holds still
+/// (`ThreatReaches`), and who is at war is a public field that any caller can
+/// write without moving a counter. A peace written straight into it must
+/// still lift the rival's zone of control from the very next reading, and the
+/// war written back must restore it.
+#[test]
+fn a_kept_read_range_sees_a_war_written_straight_into_the_field() {
+    let (mut g, start, ring) = controlled_game(4471);
+    let mover = g.spawn_unit("warrior", 0, start);
+    let step = ring[0];
+    // As in `a_read_range_passes_units_and_still_stops_at_zone_of_control`:
+    // a second-ring tile entered only through `step`, and a rival beside
+    // `step` whose zone of control ends the move there.
+    let corner = g
+        .wdisk(start, 2)
+        .into_iter()
+        .find(|pos| {
+            g.wdist(*pos, start) == 2
+                && g.nbrs(*pos)
+                    .into_iter()
+                    .filter(|next| g.wdist(*next, start) == 1)
+                    .eq(std::iter::once(step))
+        })
+        .expect("a second-ring tile entered only through the first step");
+    let watcher = g
+        .nbrs(step)
+        .into_iter()
+        .find(|pos| *pos != corner && *pos != start && g.wdist(*pos, start) == 2)
+        .expect("a tile adjacent to the first step");
+    g.spawn_unit("warrior", 1, watcher);
+    g.begin_turn(0);
+
+    assert!(
+        !g.threat_reach(mover).contains(&corner),
+        "at war, the rival's zone of control ends the move short of the corner"
+    );
+    g.at_war.remove(&pair(0, 1));
+    assert!(
+        g.threat_reach(mover).contains(&corner),
+        "at peace the rival exerts no zone of control, so the kept reading \
+         must not be served"
+    );
+    g.at_war.insert(pair(0, 1));
+    assert!(
+        !g.threat_reach(mover).contains(&corner),
+        "and the war written back stops the move again"
+    );
+}
+
 #[test]
 fn melee_advance_into_a_second_zoc_stops_move_after_attack_units() {
     let (mut g, provider_pos, ring) = controlled_game(3201);
