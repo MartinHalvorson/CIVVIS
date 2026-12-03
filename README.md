@@ -42,9 +42,9 @@ Posting progress videos on the YouTube channel [CIVVIS](https://www.youtube.com/
 - [Self-play performance demos](https://www.youtube.com/playlist?list=PLPI7k77hCAR4)
 
 Highest Level Won by Victory Type (6p continents online unless otherwise noted):
-- Lv 8 - [Science - 206](https://www.youtube.com/watch?v=Gu5cxEIGTuE), [Diplo - 173](https://www.youtube.com/watch?v=CQQM2uk4AkA), [Religion - 167](https://youtu.be/a12Fevo-0DM), [Culture - 179](https://youtu.be/uMxb-OPSKy8)
+- Lv 8 - [Science - 206](https://www.youtube.com/watch?v=Gu5cxEIGTuE), [Diplo - 173](https://www.youtube.com/watch?v=CQQM2uk4AkA), [Religion - 167](https://youtu.be/a12Fevo-0DM), [Culture - 179](https://youtu.be/uMxb-OPSKy8), [Domination (2P Pangaea) - 211](https://youtu.be/v60gdJSQfCg)
 - Lv 7 - ...
-- Lv 6 - [Domination (4P Pangaea) - 210](https://www.youtube.com/watch?v=DMdNOQT3NS0), [Score - capped at 180](https://www.youtube.com/watch?v=d6zFjTwR_10)
+- Lv 6 - [Score - capped at 180](https://www.youtube.com/watch?v=d6zFjTwR_10)
 
 Benchmark snapshot as of 2026-11-28 02:22 UTC, games won / played: 1 CIVVIS agent + 5 Firaxis AI, 6P Continents Online (equal odds would be 1 in 6).
 

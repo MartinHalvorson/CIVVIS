@@ -75,6 +75,9 @@ class TheOrderOfThePage(unittest.TestCase):
             "civ-invaded", "civ-science100",
             "civ-civs", "rank-civs", "rank-civs-self",
         ])
+        capital = record[record.index('<section class="civ-part civ-settlement"'):record.index("</section>")]
+        self.assertIn("Finished games at Online speed against Civilization VI", capital)
+        self.assertIn("a capital founded on turns 1 through 5", capital)
         # The chart of the victory aimed for is on Unreviewed Gen AI Charts (operator
         # 2026-11-25: "please move all the ai generated charts that i havent
         # approved of or we have discussed to here"); decision 7 stays, its
@@ -130,7 +133,8 @@ class TheOrderOfThePage(unittest.TestCase):
         # The turns open, at Online speed, start in game order and lie in
         # the game's 250.
         spans = [(int(row[1]), int(row[2])) for row in rows]
-        self.assertEqual(spans[0], (1, 2))
+        self.assertEqual(spans[0], (1, 5))
+        self.assertIn('<span class="civ-step-turns">Turns 1&#8211;5</span>', index)
         self.assertEqual(spans, sorted(spans))
         self.assertTrue(all(1 <= lo < hi <= 250 for lo, hi in spans))
         body = PAGE[PAGE.index("</nav>"):]
@@ -278,23 +282,32 @@ class TheRecord(unittest.TestCase):
         self.assertEqual(out["finished"], {"8": 2, "6": 2})
         self.assertEqual(out["level"], 8)
 
-    def test_capital_settlement_pools_difficulties_and_excludes_unknown_or_later_turns(self):
+    def test_capital_settlement_pools_online_games_through_turn_five(self):
         rows = [run("a", "win"), run("b", "defeat"), run("b-cont1", "defeat"),
                 run("c", "win", "DIFFICULTY_EMPEROR"), run("d", "defeat", "DIFFICULTY_EMPEROR"),
-                run("e", "win"), run("f", "defeat"), run("g", "defeat"), run("h", "unfinished")]
+                run("e", "win"), run("f", "defeat"), run("g", "defeat"), run("h", "unfinished"),
+                run("i", "defeat"), run("j", "win"), run("later", "defeat"),
+                run("standard", "defeat"), run("unknown", "win")]
         # Some capital turns come from the historical snapshot and others
-        # from the ledger summaries. No record and no founding are distinct
-        # cases, neither is a Turn 1 or Turn 2 observation.
+        # from ledger summaries. A continuation is part of the same game.
+        # No founding, later founding, and unverified or Standard speed
+        # do not count toward any of the five Online-speed buckets.
         held = {key: {"cities": cities} for key, cities in {
             "a": [1, 14], "b": [1], "c": [1], "e": [3], "f": [], "h": [2],
+            "j": [5], "later": [6], "standard": [3], "unknown": [4],
         }.items()}
-        with mock.patch.object(civs_page, "summary_marks", return_value={"d": {"cities": [2, 13]}}), \
-                mock.patch.object(civs_page, "summary_invasions", return_value={}), \
-                mock.patch.object(civs_page, "progress", return_value={}), \
-                mock.patch.object(civs_page.research_page, "switches", return_value={}):
-            out = civs_page.game_rows(BETA.parent, rows, held)
+        runs = {row["tag"]: ([], {"speed": "GAMESPEED_ONLINE"}) for row in rows if row["tag"] != "unknown"}
+        runs["b-cont1"][1].pop("speed")
+        runs["d"][1]["founding_marks"] = {"cities": [2, 13]}
+        runs["i"][1]["founding_marks"] = {"cities": [4]}
+        runs["standard"][1]["speed"] = "GAMESPEED_STANDARD"
+        with tempfile.TemporaryDirectory() as scratch:
+            repo = ledger(scratch, rows, runs)
+            out = civs_page.game_rows(repo, rows, held)
         self.assertEqual(out["capital_settlement"], {
             1: {"games": 3, "wins": 2}, 2: {"games": 1, "wins": 0},
+            3: {"games": 1, "wins": 1}, 4: {"games": 1, "wins": 0},
+            5: {"games": 1, "wins": 1},
         })
 
 
