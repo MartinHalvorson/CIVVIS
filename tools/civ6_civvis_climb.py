@@ -3224,8 +3224,9 @@ def operator_turn_cap(requested: int, path: Path | None = None,
 #:   A single difficulty with no weight pins it. `CIVVIS_SEAT_DIFFICULTY_SCHEDULE=blocks`
 #:   instead shuffles each exact whole-number quota block and retries its slot
 #:   until the native seat and a completed result verify it. The default is unchanged.
-#: * `CIVVIS_SEAT_DEITY_LEADERS`: comma-separated leader IDs for Deity slots
-#:   in that block scheduler. The reserved leader retries with its slot.
+#: * `CIVVIS_SEAT_BLOCK_LEADERS`: comma-separated leader IDs that rotate at
+#:   each scheduled difficulty. `CIVVIS_SEAT_DEITY_LEADERS` can override the
+#:   roster for Deity. The reserved leader retries with its slot.
 #: * `CIVVIS_SEAT_MAP` / `CIVVIS_SEAT_MAP_SIZE`: the map script and size (the
 #:   size IS the player count: Small is six).
 #: * `CIVVIS_SEAT_VICTORY_MIX`: `lane:weight,...` over `VICTORY_LANES`, rolled
@@ -3237,7 +3238,8 @@ def operator_turn_cap(requested: int, path: Path | None = None,
 #: a warning, never fatal, as with VICTORY_LANE_FILE: a typo must not stop an
 #: unattended ladder.
 SEAT_KEYS = ("CIVVIS_SEAT_LEADER", "CIVVIS_SEAT_DIFFICULTY_MIX",
-             "CIVVIS_SEAT_DIFFICULTY_SCHEDULE", "CIVVIS_SEAT_DEITY_LEADERS",
+             "CIVVIS_SEAT_DIFFICULTY_SCHEDULE", "CIVVIS_SEAT_BLOCK_LEADERS",
+             "CIVVIS_SEAT_DEITY_LEADERS",
              "CIVVIS_SEAT_MAP", "CIVVIS_SEAT_MAP_SIZE", "CIVVIS_SEAT_VICTORY_MIX")
 MAP_SIZES = ("MAPSIZE_DUEL", "MAPSIZE_TINY", "MAPSIZE_SMALL", "MAPSIZE_STANDARD",
              "MAPSIZE_LARGE", "MAPSIZE_HUGE")
@@ -3298,15 +3300,18 @@ def operator_seat(args, path: Path | None = None, warn=None, rng=None) -> dict:
             raise ValueError("shuffled difficulty blocks need a valid CIVVIS_SEAT_DIFFICULTY_MIX")
         args.difficulty_block_weights = block_weights(mix)
         applied["difficulty_schedule"] = "blocks"
-        if raw_leaders := values.get("CIVVIS_SEAT_DEITY_LEADERS"):
+        for key, field in (("CIVVIS_SEAT_BLOCK_LEADERS", "block_leaders"),
+                           ("CIVVIS_SEAT_DEITY_LEADERS", "deity_leaders")):
+            if not (raw_leaders := values.get(key)):
+                continue
             leaders = tuple(part.strip() for part in raw_leaders.split(","))
             if len(set(leaders)) != len(leaders) or any(
                 leader not in LEADER_PICKER_LABELS for leader in leaders
             ):
-                warn("CIVVIS_SEAT_DEITY_LEADERS must list distinct playable leader IDs; "
-                     f"keeping {args.leader or 'the default leader'}")
-            else:
-                applied["deity_leaders"] = args.deity_leaders = leaders
+                warn(f"{key} must list distinct playable leader IDs; ignoring that roster")
+                continue
+            applied[field] = leaders
+            setattr(args, field, leaders)
     elif raw_mix:
         mix = _difficulty_mix(raw_mix)
         if mix is None:
@@ -3357,7 +3362,8 @@ def difficulty_blocks_for(args, runs: Path, prefix: str, victories_off: list[str
         seat["victories"] = {name.removeprefix("VICTORY_").lower(): name not in victories_off
                              for name in VICTORY_TYPES}
     return DifficultyBlocks(runs, prefix, weights, seat,
-                            deity_leaders=getattr(args, "deity_leaders", ()))
+                            deity_leaders=getattr(args, "deity_leaders", ()),
+                            block_leaders=getattr(args, "block_leaders", ()))
 
 
 def main() -> int:
