@@ -9317,7 +9317,10 @@ fn verify_builder_repair(
                     let y = i32::try_from(result["y"].as_i64()?).ok()?;
                     Some((x, y))
                 };
-                if let Some(plot) = coordinates().and_then(|pos| tiles.plot(pos)) {
+                // Earlier same-turn tile chunks can predate the request.
+                if let Some(plot) = coordinates()
+                    .and_then(|pos| tiles.plot_observed_since(pos, turn.saturating_add(1)))
+                {
                     if plot.vis && plot.im.as_deref() == Some(improvement) {
                         if !plot.p {
                             return Verdict::Verified;

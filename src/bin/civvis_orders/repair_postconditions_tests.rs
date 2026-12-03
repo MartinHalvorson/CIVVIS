@@ -11,8 +11,12 @@ fn builder_repair_order() -> IssuedOrder {
 }
 
 fn repair_plot(improvement: &str, visible: bool, pillaged: bool) -> Snapshot {
+    repair_plot_on_turn(145, improvement, visible, pillaged)
+}
+
+fn repair_plot_on_turn(turn: u32, improvement: &str, visible: bool, pillaged: bool) -> Snapshot {
     Snapshot::from_chunks(&[TilesChunk {
-        turn: 145,
+        turn,
         width: 44,
         height: 32,
         chunk: 1,
@@ -92,6 +96,11 @@ fn builder_repair_requires_the_submitted_improvement_to_clear() {
     );
     assert_eq!(
         with_board("IMPROVEMENT_FARM", true, false),
+        Verdict::Unverifiable
+    );
+    let stale = repair_plot_on_turn(144, "IMPROVEMENT_MINE", true, false);
+    assert_eq!(
+        repair_attempt(&stale, std::slice::from_ref(&submitted)),
         Verdict::Unverifiable
     );
     assert_eq!(
