@@ -104,6 +104,50 @@ class CaptureHeadroomTest(unittest.TestCase):
             self.assertIn("Cargo owns", self.check(30))
         self.assertTrue(self.cache.exists())
 
+    def test_new_cargo_build_and_artifact_locks_also_protect_the_cache(self):
+        for name in (".cargo-build-lock", ".cargo-artifact-lock"):
+            lock = self.release / name
+            lock.touch()
+            with lock.open("rb") as owner:
+                fcntl.flock(owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                self.assertIn("Cargo owns", self.check(30))
+            self.assertTrue(self.cache.exists(), name)
+
+    def test_detached_runtime_fallback_frees_room_if_prebuild_has_no_cache(self):
+        empty = self.root / "missing prebuild"
+        self.assertIn("not a clean detached", self.check(19, repo=self.tree))
+        with patch.object(self.helper.shutil, "disk_usage", side_effect=[
+                SimpleNamespace(free=n * 10**9) for n in (19, 19, 19, 21)]):
+            result = self.helper.reclaim_candidates(
+                self.tree, empty, self.clips, runtime_fallback=True)
+        self.assertIn("no eligible prebuild incremental cache", result)
+        self.assertIn("released 2.0 GB of runtime incremental cache", result)
+        self.assertFalse(self.cache.exists())
+        self.assertEqual(self.video.read_bytes(), b"saved clip")
+        self.assertEqual(self.stamp.read_text().split()[0], self.rev)
+        for binary in self.helper.BINARIES:
+            self.assertEqual((self.release / binary).read_text(), f"compiled {binary}")
+
+    def test_runtime_is_not_inspected_after_prebuild_freed_enough_room(self):
+        runtime = self.root / "runtime"
+        self.git(self.repo, "worktree", "add", "-q", "--detach", str(runtime))
+        with patch.object(self.helper.shutil, "disk_usage", side_effect=[
+                SimpleNamespace(free=n * 10**9) for n in (19, 19, 41, 41)]):
+            result = self.helper.reclaim_candidates(runtime, self.tree, self.clips,
+                                                    runtime_fallback=True)
+        self.assertIn("released 22.0 GB of prebuild incremental cache", result)
+        self.assertNotIn("runtime", result)
+        self.assertFalse(self.cache.exists())
+
+    def test_primary_checkout_is_not_an_eligible_runtime_even_when_explicit(self):
+        release = self.repo / "target/release"
+        shutil.copytree(self.release, release)
+        with patch.object(self.helper.shutil, "disk_usage",
+                          return_value=SimpleNamespace(free=19 * 10**9)):
+            self.assertIn("no verified detached runtime", self.helper.reclaim(
+                self.repo, self.repo, self.clips, runtime=True))
+        self.assertTrue((release / "incremental").exists())
+
     def test_supervisor_build_marker_prevents_pruning_before_or_after_cargo(self):
         (self.tree / "target/.civvis-prebuilding").write_text(self.rev, encoding="ascii")
         self.assertIn("marked in flight", self.check(30))
@@ -174,7 +218,7 @@ class HeadroomSupervisorTest(unittest.TestCase):
                 PIN=$4
                 CAPTURE_FREE=$5
                 say() { print -r -- "$1"; }
-                python3() { print -r -- "clip directory is $4"; }
+                python3() { print -r -- "clip directory is $4, option is $5"; }
                 reserve_native_capture_headroom
             """
             configured = str(Path(temp) / "camera storage")
@@ -188,9 +232,9 @@ class HeadroomSupervisorTest(unittest.TestCase):
                     text=True, env=env,
                 ).strip()
 
-            self.assertEqual(run(), f"clip directory is {configured}")
+            self.assertEqual(run(), f"clip directory is {configured}, option is --runtime-fallback")
             env.pop("CIVVIS_CLIPS_DIR")
-            self.assertEqual(run(), f"clip directory is {repo / 'clips'}")
+            self.assertEqual(run(), f"clip directory is {repo / 'clips'}, option is --runtime-fallback")
             self.assertEqual(run(capture_free="1"), "")
             self.assertEqual(run(pin="/operator/pinned"), "")
             off.touch()
