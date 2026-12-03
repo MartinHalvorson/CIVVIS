@@ -10,6 +10,7 @@ query both sides share.
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import re
@@ -294,6 +295,57 @@ class PersonFacingInstallTest(unittest.TestCase):
         for broken in ({"FrontLobbyAt": None}, {"FrontLobbyAt": "soon"}, {"RequireHarness": False},
                        {"HotseatSeats": []}):
             self.assertIsNone(install.front_menu({**config, **broken}, self.STOCK_MENU), broken)
+
+    def test_the_rows_the_player_picked_named_for_their_agents(self) -> None:
+        """The CIVVIS window's seat picker: rows 1, 2 and 4 CIVVIS's (row 2 and
+        row 4 the same agent), row 3 and 5 Civ VI's own AI."""
+        args = manual_args(front_lobby=True, agents="holy,siege,jack,holy,tourist",
+                           front_seats="4,1,2")
+        self.assertIsNone(hotseat.read_people_flags(args))
+        self.assertIsNone(hotseat.read_front_seats(args))
+        self.assertEqual(args.front_seats, [1, 2, 4])
+        config = hotseat.manual_lobby_config(args, Path("/r"), Path("/r/o"))
+        self.assertEqual(config["FrontLobbySeats"], [1, 2, 4])
+        self.assertEqual(config["HotseatSeats"], [1, 2, 3, 4, 5], "every seat keeps its context")
+        menu = install.front_menu(config, self.STOCK_MENU).decode("utf-8")
+        self.assertIn('Seats = { 1, 2, 4 }, Names = { [1] = "CIVVIS HolyRoller 1", '
+                      '[2] = "CIVVIS SiegeTheDay", [4] = "CIVVIS HolyRoller 2" } };', menu)
+
+    def test_the_rows_left_to_civ_vi_are_not_called_a_setup_fault(self) -> None:
+        """The first whole round: rows 4 and 6 (seats 3 and 5) were given to
+        Civ VI's own AI, so they take no hand-over turn. Their workers stop
+        and no warning tells the person to set the game up again."""
+        args = manual_args(front_lobby=True, front_seats=[1, 2, 4])
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp)
+            lines: list[str] = []
+            monitor = hotseat.Monitor(run_dir, TAG, [1, 2, 3, 4, 5], args, lines.append)
+            self.addCleanup(monitor.close)
+            with (run_dir / "events.jsonl").open("a") as out:
+                for turn, player in ((1, 0), (1, 1), (1, 2), (1, 4), (2, 0)):
+                    out.write(json.dumps({"kind": "hotseat_turn", "phase": "begin",
+                                          "player": player, "turn": turn,
+                                          "human": player == 0}) + "\n")
+            with patch("sys.stdout", new=io.StringIO()):
+                monitor.poll()
+            self.assertEqual(monitor.take_unseated(), [3, 5])
+            self.assertFalse([line for line in lines if line.startswith("⚠")], lines)
+            self.assertIn("row 4 and row 6: Civ VI's own AI, as chosen, so their decision "
+                          "workers are stopped", lines)
+            self.assertIn("seats verified: every CIVVIS seat (row 2, row 3 and row 5) took "
+                          "turn 1 as a Hot Seat human", lines)
+
+    def test_front_seats_are_checked(self) -> None:
+        for given, front in (("0,1", True), ("6", True), ("", True), ("x", True), ("1,2", False)):
+            args = manual_args(front_lobby=front, front_seats=given or None)
+            if given:
+                self.assertIsNotNone(hotseat.read_front_seats(args), given)
+        args = manual_args(front_lobby=True)
+        self.assertIsNone(hotseat.read_front_seats(args))
+        self.assertNotIn("FrontLobbySeats", hotseat.manual_lobby_config(args, Path("/r"), Path("/o")))
+        menu = install.front_menu(hotseat.manual_lobby_config(args, Path("/r"), Path("/o")),
+                                  self.STOCK_MENU).decode("utf-8")
+        self.assertIn("Seats = { 1, 2, 3, 4, 5 } };", menu, "no agents named: the hook's own names")
 
     def test_the_operator_install_never_carries_the_front_lobby(self) -> None:
         from test_civ6_hotseat import game_args
