@@ -5261,6 +5261,29 @@ fn decide(
     ai.observe_air_surge_city_owners(&mirror_state.game);
     // `phantom-capture-keeps-the-siege`: the host's cities as this frame opens.
     ai.observe_frame_cities(&mirror_state.game);
+    // The clone can release a queue the last reply did not ask for. A short
+    // frontier wall still yields to faster paid work confirmed by the host.
+    ai.observe_native_frontier_wall_production(&mirror_state.game, 0);
+    // If the requested wall did not become the host's queue, trust the
+    // observed paid unit instead of turning the city's clone into an idle
+    // slot for a Builder or Trader. Do not adopt other unrelated host queues.
+    for city in &state.cities {
+        let Some(producing) = city
+            .producing
+            .as_deref()
+            .filter(|head| head.starts_with("UNIT_"))
+        else {
+            continue;
+        };
+        if matches!(
+            ours.get(&city.id).map(String::as_str),
+            Some("BUILDING_WALLS" | "BUILDING_CASTLE" | "BUILDING_STAR_FORT")
+        ) && mirror_state.cid_of.get(&city.id).is_some_and(|cid| {
+            ai.native_frontier_wall_should_keep_host_queue(&mirror_state.game, 0, *cid)
+        }) {
+            ours.insert(city.id, producing.to_string());
+        }
+    }
     // Firaxis keeps a Trader visible while it is travelling an active route;
     // CIVVIS's native model consumes it into `game.routes`.  The authoritative
     // mirror carries both so the map remains faithful.  Remove only the busy

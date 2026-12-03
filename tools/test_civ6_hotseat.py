@@ -289,8 +289,11 @@ class StagingRoom:
     BOUNDS = (0, 0, 1710, 1107)
 
     def __init__(self, kinds: list[str], dropped: dict[int, int] | None = None,
-                 stuck: dict[int, int] | None = None):
+                 stuck: dict[int, int] | None = None, host_unread: bool = False):
         self.kinds = list(kinds)
+        # Fast Vision never reads the host's "Host" beside its crown
+        # (watch-person-20261203T1745Z): its type line is missing every reading.
+        self.host_unread = host_unread
         self.open_list: int | None = None
         self.dropped = dict(dropped or {})      # reading number -> seat index not read
         # seat index -> clicks on its type line that open nothing first
@@ -317,7 +320,8 @@ class StagingRoom:
                 rows.append(("Open", 508, 223 + 45 * i))
             else:
                 rows.append((f"Player {i + 1}" if kind != "computer" else "Random Leader", 508, 223 + 45 * i))
-                rows.append((kind.capitalize(), 442, 240 + 45 * i))
+                if not (kind == "host" and self.host_unread):
+                    rows.append((kind.capitalize(), 442, 240 + 45 * i))
         if self.open_list is not None:
             base = self.type_y(self.open_list)
             rows += [("Closed", 509, base + 46), ("Human", 508, base + 69)]
@@ -394,6 +398,48 @@ class SeatingTest(unittest.TestCase):
         self.assertEqual(first, (508 + 30, 223 + 45 * 6 + int(hotseat.OPEN_LIST_DROP * 1107)),
                          "the open seat's list, not its name")
         self.assertFalse([line for line in said if "did not offer" in line], said)
+
+    def test_an_unread_host_line_is_still_the_host_row(self) -> None:
+        # watch-person-20261203T1745Z: accurate Vision timed out and fast Vision
+        # never read "Host"; Host, Computer, Player, Player read as Computer,
+        # Player, Player, and setup died on StopIteration with no row to change.
+        room = StagingRoom(["host", "computer", "player", "player"], host_unread=True)
+        done, said = self.seat(room, 3)
+        self.assertTrue(done, said)
+        self.assertEqual(room.kinds, ["host", "player", "player"])
+        self.assertEqual(len([line for line in said if "host's seat line went unread" in line]), 1,
+                         "said once")
+        self.assertFalse([c for c in room.clicks if c[0] > 700], "ADD PLAYER was never pressed")
+
+    def test_an_unread_host_line_adds_no_seat_for_it(self) -> None:
+        # With the host unread, Player, Player read as two seats of three: the
+        # seat a person would see as missing is the host's, not one to add.
+        room = StagingRoom(["host", "player", "player"], host_unread=True)
+        done, said = self.seat(room, 3)
+        self.assertTrue(done, said)
+        self.assertEqual(room.kinds, ["host", "player", "player"], "three seats, never four")
+        self.assertFalse([c for c in room.clicks if c[0] > 700], "ADD PLAYER was never pressed")
+
+    def test_a_top_row_misread_with_nothing_to_change_is_read_again(self) -> None:
+        # No pitch to measure (one seat line) and that line is no host: no
+        # crash, the room is read again until the steps run out.
+        room = StagingRoom(["host", "player"])
+        real = room.read
+
+        def computer_on_top(run_dir, name, fallback=None):
+            bounds, rows = real(run_dir, name, fallback)
+            return bounds, [dict(r, text="Computer", norm="computer") if r["norm"] == "host" else r
+                            for r in rows]
+
+        room.read = computer_on_top
+        done, said = self.seat(room, 2)
+        self.assertFalse(done)
+        self.assertEqual(room.kinds, ["host", "player"], "nothing was changed")
+        self.assertIn("could not seat the players", said[-1])
+
+    def test_a_first_row_one_pitch_under_the_header_is_left_as_read(self) -> None:
+        rows = hotseat.slot_rows(STAGING, BOUNDS)
+        self.assertEqual(hotseat.with_unread_host(STAGING, rows), rows)
 
     def test_a_seated_seat_too_many_is_closed_on_its_type_line(self) -> None:
         room = StagingRoom(["host", "computer", "computer"])

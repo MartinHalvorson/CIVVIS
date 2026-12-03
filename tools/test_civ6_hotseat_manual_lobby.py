@@ -381,6 +381,118 @@ class PersonFacingInstallTest(unittest.TestCase):
         self.assertLess(body.index("workshop.copy_in_use()"), body.index("modinstall.install(config)"))
         self.assertIn("workshop.withdraw()", body)
 
+    STOCK_SETUP = (b"-- shipped\r\nfunction OnConfirmClick()\r\n\tNetwork.HostGame(1);\r\nend\r\n"
+                   b"function OnShow()\r\nend\r\nContextPtr:SetShowHandler(OnShow);\r\n"
+                   b"ContextPtr:SetInputHandler(OnInputHandler);\r\n")
+    STOCK_ROOM = (b"-- shipped\r\nfunction OnReadyButton()\r\n\tNetwork.LaunchGame();\r\nend\r\n"
+                  b"function OnShow()\r\nend\r\nContextPtr:SetShowHandler(OnShow);\r\n"
+                  b"ContextPtr:SetInputHandler( OnInputHandler, true );\r\n")
+
+    def quick_install(self, setup: bytes | None, room: bytes | None,
+                      **overrides) -> tuple[Path, dict]:
+        """A `--quick-game` install over a game folder holding these scripts."""
+        config = hotseat.manual_lobby_config(
+            manual_args(front_lobby=True, quick_game=True, **overrides),
+            Path("/r"), Path("/r/o.sqlite"))
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        front = Path(tmp.name)
+        (front / "Multiplayer").mkdir()
+        (front / install.FRONT_MENU).write_bytes(self.STOCK_MENU)
+        for name, shipped in ((install.FRONT_SETUP, setup), (install.FRONT_ROOM, room)):
+            if shipped is not None:
+                (front / "Multiplayer" / name).write_bytes(shipped)
+        with patch.object(install, "stock_front_menu", return_value=front / install.FRONT_MENU):
+            return self.install(config), config
+
+    def test_a_quick_game_rides_on_three_of_this_installs_own_scripts(self) -> None:
+        out, config = self.quick_install(self.STOCK_SETUP, self.STOCK_ROOM)
+        self.assertIs(config["FrontLobbyQuick"], True)
+        hook = (install.MOD_SOURCE / "CivvisFrontLobby.lua").read_text(encoding="utf-8")
+        head = ("CivvisFrontLobbyConfig = { "
+                f"ArmedAt = {config['FrontLobbyAt']}, "
+                f"WindowSeconds = {install.FRONT_LOBBY_WINDOW_S}, "
+                "Seats = { 1, 2, 3, 4, 5 }, Quick = true")
+        for name, shipped, role in ((install.FRONT_MENU, self.STOCK_MENU, ""),
+                                    (install.FRONT_SETUP, self.STOCK_SETUP, ', Role = "setup"'),
+                                    (install.FRONT_ROOM, self.STOCK_ROOM, ', Role = "room"')):
+            script = (out / name).read_bytes()
+            self.assertTrue(script.startswith(shipped), f"{name}: the shipped script, byte for byte")
+            added = script[len(shipped):].decode("utf-8")
+            self.assertTrue(added.endswith(hook), name)
+            self.assertEqual(added[:-len(hook)].strip(), head + role + " };", name)
+        tree = ET.fromstring((out / "CivvisControl.modinfo").read_text())
+        front = tree.find("./FrontEndActions")
+        self.assertEqual([child.tag for child in front], ["ImportFiles"])
+        self.assertEqual([f.text for f in front.findall("./ImportFiles/File")],
+                         list(install.FRONT_FILES))
+        files = [f.text for f in tree.findall("./Files/File")]
+        for name in install.FRONT_FILES:
+            self.assertEqual(files.count(name), 1, name)
+
+    def test_a_quick_game_is_all_three_scripts_or_the_plain_front_lobby(self) -> None:
+        """A setup page or staging room script that is missing, or not the one
+        the hook presses: Confirm Settings and Start Game stay the player's,
+        and nothing of the quick game is installed."""
+        plain, _ = self.front_install(self.STOCK_MENU)
+        for setup, room in ((None, self.STOCK_ROOM), (self.STOCK_SETUP, None),
+                            (self.STOCK_SETUP.replace(b"OnConfirmClick", b"OnConfirm"), self.STOCK_ROOM),
+                            (self.STOCK_SETUP, self.STOCK_ROOM.replace(b"Network.LaunchGame", b"Launch")),
+                            (self.STOCK_SETUP.replace(b"ContextPtr:SetShowHandler(OnShow)", b""),
+                             self.STOCK_ROOM),
+                            # An input handler registered another way than the hook re-registers it.
+                            (self.STOCK_SETUP.replace(b"(OnInputHandler)", b"(OnInputHandler, true)"),
+                             self.STOCK_ROOM),
+                            (self.STOCK_SETUP, self.STOCK_ROOM.replace(b", true )", b" )"))):
+            out, config = self.quick_install(setup, room)
+            self.assertIs(config["FrontLobbyQuick"], True)
+            self.assertFalse((out / install.FRONT_SETUP).exists())
+            self.assertFalse((out / install.FRONT_ROOM).exists())
+            menu = (out / install.FRONT_MENU).read_text(encoding="utf-8")
+            self.assertNotIn("Quick = true", menu)
+            self.assertNotIn("Role =", menu)
+            tree = ET.fromstring((out / "CivvisControl.modinfo").read_text())
+            self.assertEqual([f.text for f in tree.findall("./FrontEndActions/ImportFiles/File")],
+                             [install.FRONT_MENU])
+            self.assertEqual((out / "CivvisControl.modinfo").read_text(),
+                             (plain / "CivvisControl.modinfo").read_text(),
+                             "the modinfo is the plain front lobby's")
+
+    def test_a_quick_game_is_off_unless_asked_for_and_needs_the_front_lobby(self) -> None:
+        config = hotseat.manual_lobby_config(manual_args(front_lobby=True), Path("/r"), Path("/r/o"))
+        self.assertNotIn("FrontLobbyQuick", config)
+        scripts = install.front_scripts(config, {install.FRONT_MENU: self.STOCK_MENU,
+                                                 install.FRONT_SETUP: self.STOCK_SETUP,
+                                                 install.FRONT_ROOM: self.STOCK_ROOM})
+        self.assertEqual(list(scripts), [install.FRONT_MENU])
+        self.assertEqual(scripts[install.FRONT_MENU], install.front_menu(config, self.STOCK_MENU))
+        alone = manual_args(quick_game=True)
+        self.assertIn("--front-lobby", hotseat.read_front_seats(alone))
+        self.assertNotIn("FrontLobbyQuick",
+                         hotseat.manual_lobby_config(alone, Path("/r"), Path("/r/o")))
+        self.assertIsNone(hotseat.read_front_seats(manual_args(front_lobby=True, quick_game=True)))
+
+    def test_a_quick_game_seats_only_the_rows_the_player_picked(self) -> None:
+        out, _ = self.quick_install(self.STOCK_SETUP, self.STOCK_ROOM, front_seats=[1, 2, 4])
+        for name in install.FRONT_FILES:
+            self.assertIn("Seats = { 1, 2, 4 }, Quick = true",
+                          (out / name).read_text(encoding="utf-8"), name)
+
+    def test_the_quick_steps_say_nothing_is_left_and_what_to_do_if_it_stops(self) -> None:
+        said = hotseat.QUICK_STEPS.format(start=hotseat.START_CIV, most=len(hotseat.MANUAL_SEATS))
+        for words in ("Nothing else", "default settings", "starts the game by itself",
+                      "Confirm Settings", "Start Game"):
+            self.assertIn(words, said)
+
+    def test_the_real_hook_parses_under_each_role(self) -> None:
+        """The three installed joins hold together as text: the settings line,
+        then the hook, after the shipped script's last statement."""
+        out, _ = self.quick_install(self.STOCK_SETUP, self.STOCK_ROOM)
+        for name in install.FRONT_FILES:
+            text = (out / name).read_text(encoding="utf-8")
+            self.assertEqual(text.count("CivvisFrontLobbyConfig = {"), 1, name)
+            self.assertLess(text.index("-- shipped"), text.index("CivvisFrontLobbyConfig = {"))
+
     def test_the_operator_install_never_carries_the_front_lobby(self) -> None:
         from test_civ6_hotseat import game_args
         config = hotseat.hotseat_config(game_args(), Path("/r"), Path("/r/o"))
