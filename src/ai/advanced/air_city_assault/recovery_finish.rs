@@ -354,11 +354,16 @@ mod tests {
     }
 
     fn guarded_palenque() -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
-        const RETAKER: Pos = (20, 12);
-        let (mut g, mut ai, plan, taker, _) = fixture();
+        // Place the retaker two hexes from Palenque and within both ten-hex
+        // bomber ranges. (20, 12) was outside both in axial coordinates.
+        const RETAKER: Pos = (20, 8);
+        let (mut g, mut ai, plan, taker, bomber) = fixture();
         let defense = g.spawn_test_unit("at_crew", 1, RETAKER);
         g.units.get_mut(&defense).unwrap().hp = 60;
-        g.spawn_test_unit("bomber", 0, (10, 11));
+        let second = g.spawn_test_unit("bomber", 0, (10, 11));
+        for uid in [bomber, second] {
+            assert!(g.wdist(g.units[&uid].pos, RETAKER) <= g.unit_attack_range(uid));
+        }
         ai.air_surge_2 = true;
         ai.capture_holds_the_ring = true;
         ai.observe_air_assault_frame([TARGET, RETAKER].into(), 2);
@@ -411,7 +416,27 @@ mod tests {
                     g.spawn_test_unit("at_crew", 1, other);
                     ai.observe_air_assault_frame([TARGET, retaker, other].into(), 2);
                 }
-                "too healthy" => g.units.get_mut(&defender).unwrap().hp = 100,
+                "too healthy" => {
+                    g.units.get_mut(&defender).unwrap().hp = 100;
+                    let bombers: Vec<_> = g
+                        .player_unit_ids(0)
+                        .into_iter()
+                        .filter(|uid| g.units[uid].kind == "bomber")
+                        .collect();
+                    g.units.get_mut(&bombers[0]).unwrap().hp = 60;
+                    g.units.get_mut(&bombers[1]).unwrap().moves_left = 0.0;
+                    let mut preview = g.speculative_clone();
+                    preview
+                        .apply(
+                            0,
+                            &Action::AirStrike {
+                                unit: bombers[0],
+                                target: retaker,
+                            },
+                        )
+                        .unwrap();
+                    assert!(preview.units[&defender].hp > RECOVERY_RETAKER_WOUNDED_HP);
+                }
                 _ => unreachable!(),
             }
             let log_len = g.log.len();
