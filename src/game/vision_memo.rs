@@ -186,16 +186,22 @@ impl Game {
         stamp
     }
 
+    /// Every viewer's unit-source stamp: each unit's sight fields mixed into a
+    /// key of its own, summed per owner, then mixed with the owner.
+    ///
+    /// ★ ONE CHAIN THROUGH THE WHOLE ROSTER. The keys used to be folded one
+    /// into the next, so every unit waited on the multiply before it, and the
+    /// walk ran at the latency of a multiply chain as long as the army. The
+    /// unit's id is in its own key, so the sum names the same set of units
+    /// as the chain did; the stamp is only ever compared with another value
+    /// of this function.
     fn collect_unit_vision_input_stamps(&self) -> Vec<u64> {
-        let mut stamps: Vec<u64> = (0..self.players.len())
-            .map(|viewer| vision_key(&[viewer as u64]))
-            .collect();
+        let mut sums = vec![0u64; self.players.len()];
         for unit in self.units.values() {
-            let Some(stamp) = stamps.get_mut(unit.owner) else {
+            let Some(sum) = sums.get_mut(unit.owner) else {
                 continue;
             };
-            *stamp = vision_key(&[
-                *stamp,
+            let mut key = vision_key(&[
                 1,
                 unit.id as u64,
                 unit.kind.id() as u64,
@@ -210,10 +216,14 @@ impl Game {
                     .unwrap_or_default(),
             ]);
             for promotion in &unit.promotions {
-                *stamp = vision_key(&[*stamp, 2, promotion.id() as u64]);
+                key = vision_key(&[key, 2, promotion.id() as u64]);
             }
+            *sum = sum.wrapping_add(key);
         }
-        stamps
+        sums.into_iter()
+            .enumerate()
+            .map(|(viewer, sum)| vision_key(&[viewer as u64, sum]))
+            .collect()
     }
 
     /// Reuse the all-viewer unit stamp fan-out until any unit has been

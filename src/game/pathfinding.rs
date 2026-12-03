@@ -193,18 +193,23 @@ impl Game {
         // On equal f-scores, prefer the node furthest along the route. This
         // avoids breadth-first expansion of an entire open plain/ocean before
         // following one of several equally short paths to the destination.
-        scratch.astar_frontier.push(Reverse((
+        scratch.astar_frontier.push(Reverse(Self::astar_key(
             self.wdist(start, to),
-            Reverse(0),
-            start,
+            0,
             start_index,
         )));
 
         let mut goal = None;
         let map_tiles = self.map.tiles.values().as_slice();
-        while let Some(Reverse((estimate, Reverse(traveled), cur, cur_index))) =
-            scratch.astar_frontier.pop()
-        {
+        while let Some(Reverse(key)) = scratch.astar_frontier.pop() {
+            let (estimate, traveled, cur_index) = Self::astar_unkey(key);
+            // The start is queued under the caller's own position; every
+            // other entry is a tile the grid handed out.
+            let cur = if cur_index == start_index {
+                start
+            } else {
+                map_tiles[cur_index].pos
+            };
             if traveled != scratch.distance[cur_index] {
                 continue;
             }
@@ -249,9 +254,11 @@ impl Game {
                 scratch.distance[index] = next_distance;
                 scratch.parent[index] = cur_index as u32;
                 let estimate = next_distance + (self.wdist(n, to) - range).max(0);
-                scratch
-                    .astar_frontier
-                    .push(Reverse((estimate, Reverse(next_distance), n, index)));
+                scratch.astar_frontier.push(Reverse(Self::astar_key(
+                    estimate,
+                    next_distance,
+                    index,
+                )));
             }
         }
         let mut cursor = goal?;
@@ -276,6 +283,30 @@ impl Game {
             path: std::mem::take(&mut scratch.path),
         });
         Some(step)
+    }
+
+    /// `(estimate, Reverse(traveled), pos, index)` as one integer in the same
+    /// order: estimate ascending, then the longer walk first, then the tile.
+    /// The tile's index stands in for its position because the grid keeps
+    /// its tiles in position order (`TileGrid::sort_positions` relies on the
+    /// same), so the two order alike and an equal index is an equal
+    /// position. Both counts are steps, never negative, so each fits 32 bits.
+    #[inline]
+    fn astar_key(estimate: i32, traveled: i32, index: usize) -> u128 {
+        debug_assert!(estimate >= 0 && traveled >= 0);
+        ((estimate as u32 as u128) << 96)
+            | (((u32::MAX - traveled as u32) as u128) << 64)
+            | index as u64 as u128
+    }
+
+    /// [`Self::astar_key`] read back: `(estimate, traveled, index)`.
+    #[inline]
+    fn astar_unkey(key: u128) -> (i32, i32, usize) {
+        (
+            (key >> 96) as u32 as i32,
+            (u32::MAX - (key >> 64) as u32) as i32,
+            key as u64 as usize,
+        )
     }
 
     fn cached_route_step(&self, unit: &Unit, start: Pos, to: Pos, range: i32) -> Option<Pos> {

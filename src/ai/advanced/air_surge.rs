@@ -2030,6 +2030,50 @@ impl AdvancedAi {
         }
     }
 
+    /// The short sortie window paid for by the wing's own declaration.
+    /// Recovery still runs the home army. This only identifies which walls
+    /// the local wing had assembled to open before the strategic overlay.
+    pub(super) fn declared_air_opening_city(
+        &self,
+        g: &Game,
+        pid: usize,
+        plan: &StrategicPlan,
+    ) -> Option<u32> {
+        let surge = self.air_surge_plan.as_ref()?;
+        let declared = surge.declared_turn?;
+        if !self.air_surge_2
+            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
+            || surge.phase != AirSurgePhase::Exploit
+            || g.turn.saturating_sub(declared) >= 3
+            || g.turn < declared
+            || self.air_surge_status.denial_elsewhere
+            || !matches!(
+                plan.strategy,
+                GrandStrategy::Conquest | GrandStrategy::Recovery
+            )
+            || !g.is_at_war(pid, surge.target_player)
+        {
+            return None;
+        }
+        let city = g.city_at(surge.objective_pos)?;
+        if g.cities[&city].owner != surge.target_player {
+            return None;
+        }
+        if let Some(other) = plan.target_city.filter(|other| *other != city) {
+            if let Some(owner) = g.cities.get(&other).map(|other| other.owner) {
+                if owner != pid
+                    && (self.air_surge_suppression_city(g, pid, owner) == Some(other)
+                        || (g.cities[&other].is_capital
+                            && g.cities[&other].wall_hp <= 0
+                            && g.cities[&other].hp <= 40))
+                {
+                    return None;
+                }
+            }
+        }
+        Some(city)
+    }
+
     /// The city whose capture stops `rival`'s victory (its Spaceport, holy
     /// city or Theatre Square), read as `assess` reads it: the rival's own
     /// lane first, then its launch chain.
