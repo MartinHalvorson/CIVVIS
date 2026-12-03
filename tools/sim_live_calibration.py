@@ -218,19 +218,44 @@ def engine_levels(paths: list[str], rival_kind: str | None = None) -> tuple[dict
             "rival_victory_pace", "rival_war_pace", "target_mix") if header.get(key) not in (None, "", False)]
         kinds = {(row.get("seed"), row.get("arm", 0)): row.get("rival_mix")
                  for row in rows if row.get("kind") == "rival"}
+        best_rival_score: dict[tuple, float] = {}
+        for row in rows:
+            if row.get("kind") != "rival":
+                continue
+            key = (row.get("seed"), row.get("arm", 0))
+            sc = row.get("score")
+            if isinstance(sc, (int, float)) and sc > best_rival_score.get(key, float("-inf")):
+                best_rival_score[key] = float(sc)
         fields.append(f"{Path(path).name}: " + " ".join(knobs)
                       + (f" rival-kind={rival_kind}" if rival_kind else ""))
         for row in rows:
             if row.get("kind") != "game":
                 continue
-            if rival_kind and kinds.get((row.get("seed"), row.get("arm", 0))) != rival_kind:
+            key = (row.get("seed"), row.get("arm", 0))
+            if rival_kind and kinds.get(key) != rival_kind:
                 continue
             level = level_of(row.get("difficulty") or header.get("difficulty") or "prince")
-            cell = levels.setdefault(level, {"wins": 0, "games": 0, "turns": []})
+            cell = levels.setdefault(level, {
+                "wins": 0,
+                "games": 0,
+                "turns": [],
+                "eliminations": 0,
+                "score_ratios": [],
+                "cities_taken": [],
+            })
             cell["games"] += 1
-            cell["wins"] += bool(row.get("win"))
+            won = bool(row.get("win"))
+            cell["wins"] += won
+            if not won and row.get("alive") is False:
+                cell["eliminations"] += 1
             if isinstance(row.get("turn"), int):
                 cell["turns"].append(row["turn"])
+            sc = row.get("score")
+            best = best_rival_score.get(key)
+            if isinstance(sc, (int, float)) and best and best > 0:
+                cell["score_ratios"].append(float(sc) / best)
+            if isinstance(row.get("cities_taken"), int):
+                cell["cities_taken"].append(row["cities_taken"])
     return levels, fields
 
 
@@ -271,6 +296,10 @@ def calibrate(results: list[dict], ratings: dict, engine: dict[str, dict] | None
         if native:
             n_rate = native["wins"] / native["games"] if native["games"] else None
             turns = sorted(native["turns"])
+            ratios = sorted(native.get("score_ratios") or [])
+            taken = native.get("cities_taken") or []
+            elim_rate = (native.get("eliminations", 0) / native["games"]
+                         if native["games"] else None)
             row.update({
                 "engine_wins": native["wins"],
                 "engine_games": native["games"],
@@ -279,6 +308,9 @@ def calibrate(results: list[dict], ratings: dict, engine: dict[str, dict] | None
                 "engine_median_turn": turns[len(turns) // 2] if turns else None,
                 "engine_miss_pp": ((n_rate - rate) * 100
                                    if n_rate is not None and rate is not None else None),
+                "engine_elim_rate": elim_rate,
+                "engine_score_ratio": ratios[len(ratios) // 2] if ratios else None,
+                "engine_cities_taken_mean": (sum(taken) / len(taken) if taken else None),
             })
         out.append(row)
     return out
@@ -356,7 +388,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--engine", nargs="*", default=[],
                         help="gene_screen rows: one measured seat against handicapped rival chairs")
     parser.add_argument("--rival-kind", help="only engine games whose rival chairs played this kind "
-                        "(legacy, firaxis-mix, random, firaxis-faithful)")
+                        "(legacy, oldguard, firaxis-mix, random, firaxis-faithful)")
     parser.add_argument("--since-tag", default=SINCE_DEFAULT,
                         help="count live games whose tag sorts at or after this (default: the benchmark's start)")
     parser.add_argument("--max-miss", type=float, help="exit 1 when any level misses by more than this many points")
