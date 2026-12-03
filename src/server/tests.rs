@@ -2516,7 +2516,6 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "  .side-head:has(.home-folder:hover, .home-folder:focus-within, .home-folder.is-open) { z-index: 6; }\n",
     )));
     assert!(EMBEDDED_INDEX.contains("  #side > .side-scroll { position: relative; z-index: 4; }\n"));
-    assert!(EMBEDDED_INDEX.contains("  #side > #map-utility-panel { z-index: 5; }\n"));
     assert!(EMBEDDED_INDEX.contains(concat!(
         "      <script data-home-folder>\n",
         "      // Minigames/ on a touch screen, where nothing points at it: the first\n",
@@ -6152,11 +6151,11 @@ fn rival_buildings_reach_the_search_on_its_own_request() {
 #[test]
 fn browser_search_lights_every_matching_visible_tile() {
     let sidebar = EMBEDDED_INDEX
-        .split_once("<div id=\"side\">")
-        .expect("left command deck")
+        .split_once("<div class=\"side-scroll\">")
+        .expect("command deck scroller")
         .1
-        .split_once("<div id=\"buildmark\"")
-        .expect("end of left command deck")
+        .split_once("\n  </div>\n  <button id=\"side-resize-handle\"")
+        .expect("end of command deck scroller")
         .0;
     let lenses_at = sidebar
         .find("id=\"map-lenses\"")
@@ -6165,20 +6164,21 @@ fn browser_search_lights_every_matching_visible_tile() {
         .find("id=\"map-search\"")
         .expect("map search control in the deck");
     let shortcuts_at = sidebar
-        .find("<summary>Keyboard shortcuts</summary>")
+        .find("<span>Keyboard shortcuts</span>")
         .expect("keyboard shortcuts");
     assert!(
-        lenses_at < search_at && search_at < shortcuts_at,
-        "map lenses should sit above map search, immediately before keyboard shortcuts"
+        lenses_at < shortcuts_at && shortcuts_at < search_at,
+        "map search should follow the lenses and keyboard shortcuts in the deck menu"
     );
     assert!(sidebar.contains("id=\"map-search-input\" type=\"search\""));
     assert!(sidebar.contains("id=\"map-search-civ\""));
     assert!(sidebar.contains("aria-live=\"polite\""));
-    assert!(sidebar.contains("<details id=\"maplensessec\" data-section=\"map-lenses\">"));
-    // The search is a deck panel in the fixed lower-left stack, not a
-    // pill floating over the map: exactly one #map-search rule, the
-    // deck's, and no absolutely positioned leftover from the dock era.
-    assert!(EMBEDDED_INDEX.contains("#map-search {\n    min-width: 0; padding: 6px 7px;"));
+    assert!(sidebar.contains("<details class=\"map-search-filters\">"));
+    // When the menu fits, the inline search sits against its bottom edge.
+    // It is not a pill floating over the map or a separate dock.
+    assert!(EMBEDDED_INDEX
+        .contains("#map-search {\n    position: relative; flex: 0 0 auto; margin-top: auto;"));
+    assert_eq!(EMBEDDED_INDEX.matches("id=\"map-search\"").count(), 1);
     assert!(
         !EMBEDDED_INDEX.contains("#map-search {\n    position: absolute;"),
         "the map search must not float over the map"
@@ -7784,14 +7784,11 @@ fn browser_orders_controls_interface_setup_and_logs() {
         .find("data-section=\"government\"")
         .expect("government section");
     let keyboard_shortcuts = EMBEDDED_INDEX
-        .find("<summary>Keyboard shortcuts</summary>")
+        .find("<span>Keyboard shortcuts</span>")
         .expect("keyboard shortcuts");
     let map_lenses = EMBEDDED_INDEX
-        .find("<details id=\"maplensessec\" data-section=\"map-lenses\">")
-        .expect("collapsible map lens section");
-    let map_utility = EMBEDDED_INDEX
-        .find("<div id=\"map-utility-panel\"")
-        .expect("map utility band");
+        .find("<details class=\"sidebar-section\" id=\"maplensessec\"")
+        .expect("map lens menu page");
     let visible_tile_search = EMBEDDED_INDEX
         .find("<div id=\"map-search\"")
         .expect("visible tile search");
@@ -7809,11 +7806,10 @@ fn browser_orders_controls_interface_setup_and_logs() {
             && war_log < event_log
             && event_log < government
             && government < map_lenses
-            && map_lenses < map_utility
-            && map_lenses < visible_tile_search
-            && visible_tile_search < keyboard_shortcuts,
+            && map_lenses < keyboard_shortcuts
+            && keyboard_shortcuts < visible_tile_search,
         "left panel should show controls, display settings, game setup, the AI strategy dossier, \
-             world logs, government, map lenses, map search and then keyboard shortcuts"
+             world logs, government, map lenses, keyboard shortcuts and then map search"
     );
     assert!(EMBEDDED_INDEX.contains("<span>Display Settings</span>"));
     assert!(!EMBEDDED_INDEX.contains("<span>Interface Settings</span>"));
@@ -7981,12 +7977,9 @@ fn browser_orders_controls_interface_setup_and_logs() {
     );
     assert!(EMBEDDED_INDEX.contains("id=\"map-lens-exit\""));
     assert!(EMBEDDED_INDEX.contains("body.overlay-lenses-hidden #maplensessec"));
-    // Lenses are a docked panel at the deck's lower edge: collapsed by
-    // default, saved with the other disclosures, and always at the bottom
-    // of the screen in reading order — lenses, then map search,
-    // then keyboard shortcuts — so changing the map perspective never
-    // requires scrolling the command sections.
-    let lens_section = &EMBEDDED_INDEX[map_lenses..map_utility];
+    // Lenses are an ordinary deck page, closed by default. The same
+    // toolbar and its dismiss control still live inside that page.
+    let lens_section = &EMBEDDED_INDEX[map_lenses..keyboard_shortcuts];
     let lens_opening = lens_section
         .split_once('>')
         .expect("map lens section opening tag")
@@ -8004,30 +7997,15 @@ fn browser_orders_controls_interface_setup_and_logs() {
         lenses < strip && close < strip,
         "the collapsible menu header holds its dismiss control and the lens grid follows it"
     );
-    assert!(lens_section.contains("<summary>Map lenses</summary>"));
-    assert!(lens_section.contains("data-section=\"map-lenses\""));
-    // The open grid caps its own height and scrolls inside, so it shares
-    // the deck with the scroller above instead of swallowing the column.
-    assert!(EMBEDDED_INDEX.contains("#maplensessec[open] .lens-dock-body"));
+    assert!(lens_section.contains("<span>Map lenses</span>"));
+    assert!(lens_section.contains("data-section=\"map-lenses\" name=\"deck-section\""));
     assert!(
         !lens_opening.contains(" open"),
         "a fresh profile should start with the map lens section collapsed"
     );
-    let utility = &EMBEDDED_INDEX[map_utility..];
-    assert!(utility.contains("<div id=\"map-search\""));
-    assert!(
-        !utility.contains("<div id=\"map-lenses\""),
-        "the fixed utility band should not duplicate the collapsible lens section"
-    );
     assert!(EMBEDDED_INDEX.contains(
         "#map-lens-strip {\n    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));"
     ));
-    assert!(utility.contains("id=\"map-search-civ\""));
-    assert!(EMBEDDED_INDEX.contains(
-        "#side > #map-utility-panel #map-search {\n    position: relative; left: auto; right: auto; bottom: auto;"
-    ));
-    assert!(EMBEDDED_INDEX.contains("#side > .side-scroll { position: relative; z-index: 4; }"));
-    assert!(EMBEDDED_INDEX.contains("#side > #map-utility-panel { z-index: 5; }"));
     assert!(EMBEDDED_INDEX
         .contains("document.getElementById(\"map-lens-exit\").onclick = () => setMapLens(null);"));
     assert!(EMBEDDED_INDEX.contains("close.closest(\"#maplensessec\")"));
@@ -8862,9 +8840,8 @@ fn browser_orders_controls_interface_setup_and_logs() {
     assert!(EMBEDDED_INDEX.contains("restore it in Display Settings"));
     assert_eq!(
         EMBEDDED_INDEX.matches("class=\"sidebar-section\"").count(),
-        7,
-        "every scrolling left-panel section should be collapsible; the \
-             lens dock below them carries its own panel style"
+        9,
+        "the lenses and shortcut legend are normal left-panel pages"
     );
     assert!(EMBEDDED_INDEX.contains("function initSidebarSections()"));
     assert!(EMBEDDED_INDEX.contains("civvis-sidebar-sections-v1"));
@@ -8874,7 +8851,7 @@ fn browser_orders_controls_interface_setup_and_logs() {
     // understood and settles the layout before a scripted open scrolls.
     assert_eq!(
         EMBEDDED_INDEX.matches(" name=\"deck-section\">").count(),
-        7,
+        9,
         "every scrolling left-panel section belongs to the deck's one accordion group"
     );
     for tag in [
@@ -8885,13 +8862,11 @@ fn browser_orders_controls_interface_setup_and_logs() {
         "<details class=\"sidebar-section\" id=\"warsec\" data-section=\"war-log\" name=\"deck-section\">",
         "<details class=\"sidebar-section\" id=\"eventsec\" data-section=\"event-log\" name=\"deck-section\">",
         "<details class=\"sidebar-section\" id=\"govsec\" data-section=\"government\" style=\"display:none\" name=\"deck-section\">",
+        "<details class=\"sidebar-section\" id=\"maplensessec\" data-section=\"map-lenses\" name=\"deck-section\">",
+        "<details class=\"sidebar-section\" id=\"shortcutsec\" data-section=\"keyboard-shortcuts\" name=\"deck-section\">",
     ] {
         assert!(EMBEDDED_INDEX.contains(tag), "missing accordion section {tag}");
     }
-    assert!(
-        !EMBEDDED_INDEX.contains("<details id=\"maplensessec\" data-section=\"map-lenses\" name="),
-        "the lens dock is not a deck section and keeps its own disclosure"
-    );
     assert!(EMBEDDED_INDEX.contains("const SIDEBAR_SECTIONS = \"#side details.sidebar-section\";"));
     assert!(EMBEDDED_INDEX.contains("function closeOtherSidebarSections(section)"));
     assert!(EMBEDDED_INDEX.contains("function openSidebarSection(section)"));
@@ -8902,15 +8877,6 @@ fn browser_orders_controls_interface_setup_and_logs() {
     assert!(EMBEDDED_INDEX
         .contains("if (section.tagName === \"DETAILS\") openSidebarSection(section);"));
     assert!(!EMBEDDED_INDEX.contains("if (section.tagName === \"DETAILS\") section.open = true;"));
-    // The lens dock is a fixed panel at the deck's lower edge. It shares
-    // the saved-disclosure store with the scrolling sections and needs no
-    // scroll-into-view choreography — that machinery went with the old
-    // in-scroller placement.
-    assert!(EMBEDDED_INDEX.contains("#side details[data-section]"));
-    assert!(
-        !EMBEDDED_INDEX.contains("revealMapLensSection"),
-        "a docked lens panel has nothing to scroll into view"
-    );
     // Collapsing the command deck collapses the deck alone. Every map
     // overlay is switched from the deck's Display Settings instead, so the
     // two controls stay independent and the deck's width can be handed to
@@ -9482,6 +9448,10 @@ fn an_open_deck_section_stands_alone_with_a_way_back() {
     assert!(EMBEDDED_INDEX.contains(
         "#side:not(.deck-open-unshown) .side-scroll:has(> .sidebar-section[open]) > \
              .sidebar-section:not([open]) { display: none !important; }"
+    ));
+    assert!(EMBEDDED_INDEX.contains(
+        "#side:not(.deck-open-unshown) .side-scroll:has(> .sidebar-section[open]) > \
+             #map-search { display: none; }"
     ));
     // The back arrow leads the open label and replaces its chevron. It is a
     // button of its own, so a click on it does not reach the <summary>; it
@@ -10210,7 +10180,7 @@ fn browser_key_bindings_match_the_requested_set() {
     }
     // The legend in the deck is the same map, one row per binding.
     let legend = EMBEDDED_INDEX
-        .split_once("<summary>Keyboard shortcuts</summary>")
+        .split_once("<span>Keyboard shortcuts</span>")
         .and_then(|(_, tail)| tail.split_once("</details>").map(|(panel, _)| panel))
         .expect("the keyboard shortcut legend");
     assert_eq!(legend.matches("<kbd>").count(), 48);

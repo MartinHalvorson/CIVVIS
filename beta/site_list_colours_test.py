@@ -464,7 +464,6 @@ class Simulator(unittest.TestCase):
         # The sections under the masthead lie over it, so it is lifted
         # over them while the list is down.
         self.assertIn("  #side > .side-scroll { position: relative; z-index: 4; }\n", VIEWER)
-        self.assertIn("  #side > #map-utility-panel { z-index: 5; }\n", VIEWER)
         self.assertIn("  .side-head:has(.home-folder:hover, .home-folder:focus-within, .home-folder.is-open) { z-index: 6; }\n", VIEWER)
         # The folder has a row of its own two by two, and a caret.
         self.assertIn("  .head-links > #playlink, .head-links > #civ6link, .head-links > .home-folder { grid-column: 1 / -1; }\n", VIEWER)
