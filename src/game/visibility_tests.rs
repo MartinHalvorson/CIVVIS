@@ -1848,3 +1848,45 @@ fn a_stationary_units_ray_outlives_a_turn_and_a_road() {
     *fresh.vision.borrow_mut() = VisionCache::default();
     assert_eq!(behind_the_hill, fresh.unit_visible_tiles(scout));
 }
+
+/// A seat's sight from its borders, city-states and spies is kept per seat
+/// (`Game::standing_sight`). A unit's move leaves it as it was; a border that
+/// grows changes it, and the kept answer is then the one a fresh sweep gives.
+#[test]
+fn standing_sight_outlives_a_unit_move_and_follows_a_border() {
+    let (mut game, center) = controlled_game(63_500);
+    let city = game.place_city(0, center, None);
+    let scout = game.spawn_unit("scout", 0, along(&game, center, 2));
+    let mut heights = game.height_field();
+    let first = game.standing_sight(&mut heights, 0);
+    assert!(
+        *first == game.standing_sight_uncached(&mut heights, 0),
+        "the kept standing sight is a fresh sweep's"
+    );
+
+    game.relocate(scout, along(&game, center, 3));
+    let mut heights = game.height_field();
+    assert!(
+        Arc::ptr_eq(&first, &game.standing_sight(&mut heights, 0)),
+        "a unit's move is no part of a seat's standing sight"
+    );
+
+    let outside = along(&game, center, 4);
+    game.cities
+        .get_mut(&city)
+        .unwrap()
+        .owned_tiles
+        .push(outside);
+    let mut heights = game.height_field();
+    let grown = game.standing_sight(&mut heights, 0);
+    assert!(
+        !Arc::ptr_eq(&first, &grown),
+        "a border tile is a sight source"
+    );
+    assert!(
+        *grown == game.standing_sight_uncached(&mut heights, 0),
+        "the refreshed standing sight is a fresh sweep's"
+    );
+    let index = game.map.tiles.index_of(outside).unwrap();
+    assert!(grown.contains(index), "the new border tile is in sight");
+}

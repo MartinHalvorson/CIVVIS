@@ -926,10 +926,95 @@ impl Game {
     }
 
     pub(super) fn base_player_visibility(&self, heights: &mut HeightField, pid: usize) -> TileBits {
-        let mut visible = TileBits::with_capacity(self.map.tiles.len());
+        let mut visible = TileBits::clone(&self.standing_sight(heights, pid));
         for uid in self.player_unit_ids(pid) {
             self.union_unit_vision(&mut visible, heights, uid);
         }
+        visible
+    }
+
+    /// What a seat sees from everything but its units: its borders and the
+    /// ring beyond them, its suzerained city-states' cities, and its
+    /// established spies. Kept per seat behind a key of exactly those
+    /// inputs (`standing_sight_key`).
+    ///
+    /// ★★ THE SPIES' RAYS AGAIN FOR EVERY STEP. A seat's sight frame is
+    /// rebuilt whenever one of its units moves, and the rebuild cast every
+    /// spy's three-tile ray and marked every border tile again, though none
+    /// of them moved: 0.8% of a gene-screen game in the spies alone. The
+    /// union of sight sources is order-free, so this part is taken whole and
+    /// the unit rays are added to it.
+    pub(super) fn standing_sight(&self, heights: &mut HeightField, pid: usize) -> Arc<TileBits> {
+        let key = self.standing_sight_key(pid);
+        let kept = self
+            .vision_frames
+            .standing
+            .borrow()
+            .get(pid)
+            .and_then(|slot| slot.as_ref())
+            .filter(|(at, _)| *at == key)
+            .map(|(_, bits)| Arc::clone(bits));
+        if let Some(bits) = kept {
+            if Self::ray_cache_audit_enabled() {
+                assert!(
+                    *bits == self.standing_sight_uncached(heights, pid),
+                    "CIVVIS_RAY_CACHE_AUDIT: seat {pid}'s kept standing sight differs from a \
+                     fresh one on turn {}",
+                    self.turn
+                );
+            }
+            return bits;
+        }
+        let bits = Arc::new(self.standing_sight_uncached(heights, pid));
+        let mut standing = self.vision_frames.standing.borrow_mut();
+        if standing.len() <= pid {
+            standing.resize(pid + 1, None);
+        }
+        standing[pid] = Some((key, Arc::clone(&bits)));
+        bits
+    }
+
+    /// Everything [`Self::standing_sight_uncached`] reads: the sight geometry
+    /// (map, cities' centres and districts, topology), this seat's borders,
+    /// which city-states it is suzerain of and their city centres, and which
+    /// spies of its stand established where. The filters are the ones the
+    /// sweep applies, so a seat or spy it skips leaves the key alone.
+    fn standing_sight_key(&self, pid: usize) -> u64 {
+        let city_stamps = self.cities.vision_stamps();
+        let mut key = vision_key(&[
+            0x73,
+            pid as u64,
+            self.vision_geometry_stamp(),
+            city_stamps.owned(pid),
+        ]);
+        for minor in self.players.iter().filter(|minor| {
+            minor.alive
+                && minor.is_minor
+                && !minor.is_barbarian
+                && self.suzerain_of(minor.id) == Some(pid)
+        }) {
+            key = vision_key(&[key, 4, minor.id as u64, city_stamps.centres(minor.id)]);
+        }
+        for spy in self.spies.values().filter(|spy| {
+            spy.owner == pid && spy.captured_by.is_none() && spy.ready_turn <= self.turn
+        }) {
+            key = vision_key(&[key, 5, spy.id as u64, spy.city.unwrap_or(u32::MAX) as u64]);
+            if let Some(position) = spy
+                .city
+                .and_then(|city| self.cities.get(&city).map(|city| city.pos))
+            {
+                key = vision_key(&[key, position.0 as i64 as u64, position.1 as i64 as u64]);
+            }
+        }
+        key
+    }
+
+    pub(super) fn standing_sight_uncached(
+        &self,
+        heights: &mut HeightField,
+        pid: usize,
+    ) -> TileBits {
+        let mut visible = TileBits::with_capacity(self.map.tiles.len());
         // Civ VI grants unconditional visibility to every owned border tile
         // and the one-tile ring beyond it, regardless of terrain blockers.
         for city in self.cities.values().filter(|city| city.owner == pid) {
