@@ -15,6 +15,7 @@
 //! `pub(super)`.
 
 use super::*;
+use crate::rules::Yields;
 use crate::shared_sort::SharedSort;
 
 pub(super) const POLICY_PRIORITY: [&str; 20] = [
