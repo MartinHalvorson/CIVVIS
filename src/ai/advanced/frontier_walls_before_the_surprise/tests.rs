@@ -438,3 +438,77 @@ fn no_native_hub_warning_for_neutral_small_or_different_setup_boards() {
         );
     }
 }
+
+fn early_native_two_cities() -> (Game, u32, AdvancedAi) {
+    let (mut game, frontier) = watched_frontier();
+    game.game_speed = crate::setup::GameSpeed::Online;
+    game.victory_conditions = crate::game::VictoryConditions::parse("domination,score").unwrap();
+    game.players[0].techs.insert(crate::name!("masonry"));
+    game.players[1]
+        .observed_diplomatic_state
+        .insert(0, "UNFRIENDLY".into());
+    game.cities.get_mut(&frontier).unwrap().queue.clear();
+    let capital = game
+        .player_city_ids(0)
+        .into_iter()
+        .find(|cid| game.cities[cid].is_capital)
+        .unwrap();
+    game.cities.get_mut(&capital).unwrap().queue = vec![walls()];
+    game.spawn_test_unit("cavalry", 1, (26, 10));
+    game.spawn_test_unit("warrior", 1, (25, 11));
+    game.spawn_test_unit("cuirassier", 1, (28, 10));
+    quote_native(&mut game, frontier, &walls(), 9.0);
+    let mut ai = AdvancedAi::new();
+    ai.enable_capital_walls_before_the_surprise();
+    (game, frontier, ai)
+}
+
+#[test]
+fn the_second_city_uses_an_empty_nine_turn_queue_against_the_visible_early_column() {
+    let (mut game, frontier, ai) = early_native_two_cities();
+    ai.claim_frontier_walls_before_the_surprise(&mut game, 0);
+    assert_eq!(game.cities[&frontier].queue.first(), Some(&walls()));
+}
+
+#[test]
+fn frontier_opening_preserves_active_production_and_requires_a_real_column() {
+    for reason in [
+        "finisher",
+        "neutral",
+        "late",
+        "fog",
+        "walled",
+        "missing_quote",
+    ] {
+        let (mut game, frontier, ai) = early_native_two_cities();
+        match reason {
+            "finisher" => {
+                game.cities.get_mut(&frontier).unwrap().queue = vec![Item::Unit {
+                    unit: crate::name!("slinger"),
+                }];
+            }
+            "neutral" => {
+                game.players[1]
+                    .observed_diplomatic_state
+                    .insert(0, "NEUTRAL".into());
+            }
+            "late" => game.turn = 46,
+            "fog" => game.host_observed = Arc::new(BTreeSet::from([(24, 10)])),
+            "walled" => {
+                game.cities
+                    .get_mut(&frontier)
+                    .unwrap()
+                    .buildings
+                    .push(crate::name!("walls"));
+            }
+            "missing_quote" => game.host_buildable = Arc::default(),
+            _ => unreachable!(),
+        }
+        ai.claim_frontier_walls_before_the_surprise(&mut game, 0);
+        assert_ne!(
+            game.cities[&frontier].queue.first(),
+            Some(&walls()),
+            "{reason}"
+        );
+    }
+}
