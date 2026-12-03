@@ -442,7 +442,7 @@ fn a_played_game_offers_the_set_worlds_over_start_new_game() {
         "for (const [id, value] of [[\"np\", String(players)], [\"mapshape\", shape], [\"maptype\", map]]) {",
         "select.dispatchEvent(new Event(\"change\", {bubbles: true}));",
         // A shape only a set world is built on does not outlive it.
-        "if (!shape && document.getElementById(\"mapshape\")?.value === \"tetrahedron\") shape = \"planet\";",
+        "if (!shape && [\"tetrahedron\", \"mobius\"].includes(document.getElementById(\"mapshape\")?.value)) shape = \"planet\";",
         "button.onclick = () => startPresetGame(Number(button.dataset.presetPlayers), button.dataset.presetMap, button.dataset.presetShape);",
         "...document.querySelectorAll(\"#preset-games button\"),",
     ] {
@@ -2488,9 +2488,9 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "href=\"https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/\" ",
         "target=\"_blank\" rel=\"noopener\" title=\"Buy Civilization VI on Steam\">Civ 6</a>\n",
         "        <a class=\"home-link\" id=\"civ6betalink\" ",
-        "href=\"https://github.com/MartinHalvorson/CIVVIS#play-against-civvis-in-your-own-civ-6\" ",
-        "target=\"_blank\" rel=\"noopener\" title=\"Play a Hot Seat game in your own copy of Civilization VI ",
-        "against CIVVIS AI agents: the setup steps, on GitHub.\">Battle CIVVIS AI\nin Civ 6 ⚔️</a>\n",
+        "href=\"/battle-civvis-ai-in-civ-6\" ",
+        "target=\"_top\" title=\"Play a Hot Seat game in your own copy of Civilization VI ",
+        "against CIVVIS AI agents: the setup steps for Windows, Mac and Linux.\">Battle CIVVIS AI\nin Civ 6 ⚔️</a>\n",
         "        <div class=\"home-folder\" id=\"gamesfolder\">\n",
         "          <a class=\"home-link\" id=\"gameslink\" href=\"edge-of-tomorrow\" target=\"_top\" ",
         "title=\"Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.\">Minigames/</a>\n",
@@ -3113,14 +3113,15 @@ fn the_home_page_lists_the_sites_with_itself_ringed() {
             // with Civ 6, on two lines under it, it lifted Civ 6 out of
             // the row. Its name is a call to battle since 2026-12-03
             // ("Change button wording to: Battle CIVVIS AI in Civ 6
-            // (swords emoji)").
+            // (swords emoji)"), and it opens the site's own setup page the
+            // same day ("this will be our canonical setup instructions").
             "      <a class=\"site-link\" ",
             "href=\"https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/\" ",
             "target=\"_blank\" rel=\"noopener\" title=\"Buy Civilization VI on Steam\">Civ 6</a>\n",
             "      <a class=\"site-link\" ",
-            "href=\"https://github.com/MartinHalvorson/CIVVIS#play-against-civvis-in-your-own-civ-6\" ",
-            "target=\"_blank\" rel=\"noopener\" title=\"Play a Hot Seat game in your own copy of Civilization VI ",
-            "against CIVVIS AI agents: the setup steps, on GitHub.\">Battle CIVVIS AI in Civ 6 ⚔️</a>\n",
+            "href=\"../battle-civvis-ai-in-civ-6/\" ",
+            "title=\"Play a Hot Seat game in your own copy of Civilization VI ",
+            "against CIVVIS AI agents: the setup steps for Windows, Mac and Linux.\">Battle CIVVIS AI in Civ 6 ⚔️</a>\n",
             // The three games, in a folder that ends the row and drops them
             // down (operator, 2026-11-28: "move our minigames into a new
             // folder: minigames/ that can sit below civ 6 in the list. the
@@ -4909,6 +4910,43 @@ fn a_mirror_world_request_is_answered_with_the_globe_it_will_be() {
             "{script}"
         );
     }
+}
+
+/// The Möbius Strip world is a strip whatever shape the request names, sized
+/// as one: longer than it is wide, with an odd number of rows. The shape is
+/// one any other world type can be asked for on, and a flat world asked for
+/// next is the size's own rectangle again.
+#[test]
+fn a_mobius_strip_request_is_answered_with_the_strip_it_will_be() {
+    let size = MapSize::for_players(4);
+    let strip = new_game_params(
+        &current(),
+        &json!({"num_players": 4, "map_script": "mobius_strip",
+                "map_topology": "planet", "map_poles": "poles"}),
+    );
+    assert_eq!(strip.map_script, MapScript::MobiusStrip);
+    assert_eq!(strip.map_topology, MapTopology::Mobius);
+    assert_eq!((strip.width, strip.height), size.strip_dimensions());
+    assert_eq!(strip.height % 2, 1);
+    // The climate setting is left as it was sent, as for a mirror world.
+    assert_eq!(strip.map_poles, MapPoles::Poles);
+
+    let continents = new_game_params(
+        &strip,
+        &json!({"num_players": 4, "map_script": "continents", "map_topology": "mobius"}),
+    );
+    assert_eq!(continents.map_topology, MapTopology::Mobius);
+    assert_eq!(
+        (continents.width, continents.height),
+        size.strip_dimensions()
+    );
+
+    let flat = new_game_params(
+        &strip,
+        &json!({"num_players": 4, "map_script": "continents", "map_topology": "flat"}),
+    );
+    assert_eq!(flat.map_topology, MapTopology::Flat);
+    assert_eq!((flat.width, flat.height), (size.width, size.height));
 }
 
 #[test]
@@ -10684,6 +10722,12 @@ fn a_game_has_a_start_a_pause_and_its_payoffs() {
         .find(r#"<script src="/assets/app_solid.js?instance=7"></script>"#)
         .expect("the solid script is served under the instance");
     assert!(solid < renderer, "app_solid.js loads before app.js");
+    // And a Möbius strip by asking this one.
+    assert!(super::EMBEDDED_APP_MOBIUS_JS.starts_with("\"use strict\";"));
+    let mobius = served
+        .find(r#"<script src="/assets/app_mobius.js?instance=7"></script>"#)
+        .expect("the strip script is served under the instance");
+    assert!(mobius < renderer, "app_mobius.js loads before app.js");
     for id in [
         "moments",
         "fd-pause",
@@ -18428,6 +18472,7 @@ fn no_two_page_scripts_declare_the_same_function() {
         ("app_standings.js", super::EMBEDDED_APP_STANDINGS_JS),
         ("app_camera.js", super::EMBEDDED_APP_CAMERA_JS),
         ("app_solid.js", super::EMBEDDED_APP_SOLID_JS),
+        ("app_mobius.js", super::EMBEDDED_APP_MOBIUS_JS),
         ("app.js", EMBEDDED_APP_JS),
         ("app_setup.js", EMBEDDED_APP_SETUP_JS),
         ("app_moments.js", EMBEDDED_APP_MOMENTS_JS),

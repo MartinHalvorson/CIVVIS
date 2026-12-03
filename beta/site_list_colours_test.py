@@ -101,16 +101,18 @@ WHITE = ("#cfd6dd", "#e3e8ee", "#12171d")
 #: The way to play the agents in Civilization VI itself: its name and its
 #: battle red, crimson running to a brighter red, edged in steel (operator,
 #: 2026-12-03: "Change button wording to: Battle CIVVIS AI in Civ 6 (swords
-#: emoji). Change the color on the button to whatever you think best").
+#: emoji). Change the color on the button to whatever you think best"). It
+#: opens the site's own setup page, so the rule reads that page's address
+#: (operator, 2026-12-03: "this will be our canonical setup instructions").
 BATTLE_NAME = "Battle CIVVIS AI in Civ 6 ⚔️"
 BATTLE = (
-    '  .site-link[href$="#play-against-civvis-in-your-own-civ-6"] {\n'
+    '  .site-link[href$="/battle-civvis-ai-in-civ-6/"] {\n'
     "    text-transform: none; letter-spacing: normal;\n"
     "    background: linear-gradient(135deg, #7c0d14 35%, #cf2f36); color: #fff3e8;\n"
     "    box-shadow: inset 0 0 0 1px #c9d1d8, 0 0 6px rgba(225, 50, 55, 0.5);\n"
     "  }\n"
-    '  .site-link[href$="#play-against-civvis-in-your-own-civ-6"]:hover,\n'
-    '  .site-link[href$="#play-against-civvis-in-your-own-civ-6"]:focus-visible '
+    '  .site-link[href$="/battle-civvis-ai-in-civ-6/"]:hover,\n'
+    '  .site-link[href$="/battle-civvis-ai-in-civ-6/"]:focus-visible '
     "{ background: linear-gradient(135deg, #9a121b 35%, #e8454b); color: #fff; }\n"
 )
 #: AI Debugger's little green bug, drawn after the name (an SVG in the CSS,
@@ -204,7 +206,7 @@ def ground(href: str, folder: bool = False, *, home: bool = False) -> str:
         return "strange"
     if href.startswith("https://store.steampowered.com/"):
         return "steam"
-    if href.endswith("#play-against-civvis-in-your-own-civ-6"):
+    if href.endswith("/battle-civvis-ai-in-civ-6/"):
         return "battle"
     return "blue"
 
@@ -356,14 +358,15 @@ class Pages(unittest.TestCase):
                               "CIVVIS: Three Fronts"})
 
     def test_the_simulator_is_never_the_page_on_screen_here(self):
-        # The page on screen here is always one of the blue pages.
+        # The page on screen here is always one of the blue pages, or the
+        # setup page, which keeps its battle red when it is on screen.
         for source in lists():
             page = (BETA / source).read_text(encoding="utf-8")
             current = re.findall(r'href="([^"]*)" aria-current="page"', NAV.search(page).group(1))
             with self.subTest(page=source):
                 self.assertTrue(current)
                 for href in current:
-                    self.assertEqual(ground(href), "blue", href)
+                    self.assertEqual(ground(href), "battle" if source == "battle.html" else "blue", href)
 
 
 class Simulator(unittest.TestCase):

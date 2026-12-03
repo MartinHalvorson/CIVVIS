@@ -9,6 +9,8 @@
 //! turn keep their queue; at war with a major a military unit keeps its queue
 //! too. Before a barbarian raid, an unwalled city also finishes a nearby
 //! defender it has already half trained. The displaced item keeps its progress.
+//! In the native Deity duel, a newly idle secondary city at war also leaves
+//! room for the existing local raid response to start its quoted Ancient Walls.
 //!
 //! **Why (2026-10-09 eco3 census, 145 live Emperor GC runs, turns 25-90).**
 //! 21,729 city-turns were housing-bound (the host's growth multiplier below
@@ -188,6 +190,39 @@ impl AdvancedAi {
         })
     }
 
+    /// Durocortorum's Granary blocked the idle queue on turn 81. The local
+    /// raid controller already wanted Ancient Walls, but those only started
+    /// on turn 82 and were unfinished when the city fell. Use the same local
+    /// alarm and answer as production, not a second military threat model.
+    fn bound_granary_yields_to_raid_wall(&self, g: &Game, pid: usize, cid: u32) -> bool {
+        let city = &g.cities[&cid];
+        let v = &g.victory_conditions;
+        if pid != crate::game::MIRRORED_SEAT
+            || g.difficulty != "deity"
+            || g.map_script != crate::setup::MapScript::Pangaea
+            || g.game_speed != crate::setup::GameSpeed::Online
+            || !v.domination
+            || !v.score
+            || v.science
+            || v.culture
+            || v.religious
+            || v.diplomatic
+            || g.host_observed.is_empty()
+            || crate::mirror::modeled_major_player_count(g) != 2
+            || city.is_capital
+            || g.observed_city_max_wall_hp.get(&cid) != Some(&0)
+            || (self.walls_after_districts && city.districts.is_empty())
+        {
+            return false;
+        }
+        let wall = Item::Building {
+            building: crate::name!("walls"),
+        };
+        g.host_production_turns(cid, &wall)
+            .is_some_and(|t| t > 0.0 && t < f64::from(g.max_turns.saturating_sub(g.turn)))
+            && self.base.barbarian_defense_item(g, pid, cid) == Some(wall)
+    }
+
     /// See the module: every housing-bound city short of a Granary it can
     /// build in time puts it at the head of its queue, idle or over a
     /// deferrable item. Exact no-op with the gene off.
@@ -238,7 +273,9 @@ impl AdvancedAi {
                 // the Settler step: the Settler relieves the housing too, and
                 // the city count is what the gate reads.
                 None => {
-                    if self.base.settler_due(g, pid, cid, n_cities, settlers) {
+                    if self.base.settler_due(g, pid, cid, n_cities, settlers)
+                        || (at_major_war && self.bound_granary_yields_to_raid_wall(g, pid, cid))
+                    {
                         continue;
                     }
                 }
