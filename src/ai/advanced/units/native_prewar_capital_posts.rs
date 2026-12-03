@@ -22,17 +22,20 @@ impl AdvancedAi {
         uid: u32,
     ) -> Option<bool> {
         let (center, distance) = self.native_prewar_capital_post_owner(g, pid, uid)?;
-        let acted = if distance <= POST_RADIUS {
-            self.base.fortify_or_stop(g, pid, uid)
-        } else {
-            let next = g.route_step(uid, center, POST_RADIUS)?;
-            if g.wdist(next, center) >= distance
-                || !g.map.get(next).is_some_and(|tile| !g.rules.is_water(tile))
-                || !g.can_move(uid, next)
-            {
-                return None;
-            }
-            self.base.path_move(g, pid, uid, next)
+        let next = (distance > POST_RADIUS)
+            .then(|| g.route_step(uid, center, POST_RADIUS))
+            .flatten()
+            .filter(|&next| {
+                g.wdist(next, center) < distance
+                    && g.map.get(next).is_some_and(|tile| !g.rules.is_water(tile))
+                    && g.can_move(uid, next)
+            });
+        // A blocked post is still claimed. If the legal approach does not
+        // advance this frame, holding is better than letting a lower branch
+        // send this shooter away on the very errand we meant to prevent.
+        let acted = match next {
+            Some(next) => self.base.path_move(g, pid, uid, next),
+            None => self.base.fortify_or_stop(g, pid, uid),
         };
         if acted {
             think!(self.journal(), Military, Detail,
@@ -201,8 +204,23 @@ mod tests {
         let after = g.units[&walking].pos;
         assert!(g.wdist(after, HOME) < g.wdist(before, HOME));
         let hold_at = g.units[&held].pos;
-        assert_eq!(ai.native_prewar_capital_post(&mut g, 0, held), Some(true));
+        // The unit ladder treats false as the end of this unit's movement,
+        // even when fortifying emits an engine order. Some owns the post.
+        assert_eq!(ai.native_prewar_capital_post(&mut g, 0, held), Some(false));
         assert_eq!(g.units[&held].pos, hold_at);
+        assert!(g.units[&held].fortified);
+    }
+
+    #[test]
+    fn a_post_with_no_movement_left_does_not_reopen_routine_orders() {
+        let (mut g, ai, _, _, [_, walking, _]) = ulundi();
+        g.units.get_mut(&walking).unwrap().moves_left = 0.0;
+        let before = g.units[&walking].pos;
+        assert_eq!(
+            ai.native_prewar_capital_post(&mut g, 0, walking),
+            Some(false)
+        );
+        assert_eq!(g.units[&walking].pos, before);
     }
 
     #[test]
