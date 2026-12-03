@@ -2899,11 +2899,22 @@ class Monitor:
             return
         self.seats_checked = True
         missing = [seat for seat in self.seats if seat not in whole]
-        if not missing:
-            self.say(f"seats verified: every CIVVIS seat ({_rows(self.seats)}) took turn {turn - 1} "
-                     "as a Hot Seat human")
-            return
         self.unseated += missing
+        # `--front-seats`: the rows the player gave to Civ VI's own AI take no
+        # turn here, as asked.
+        chosen = front_seats(self.args)
+        given = [seat for seat in missing if chosen is not None and seat not in chosen]
+        if given:
+            one = len(given) == 1
+            self.say(f"{_rows(given)}: Civ VI's own AI, as chosen, so "
+                     f"{'its decision worker is' if one else 'their decision workers are'} stopped")
+        missing = [seat for seat in missing if seat not in given]
+        if not missing:
+            played = [seat for seat in self.seats if seat not in given]
+            if played:
+                self.say(f"seats verified: every CIVVIS seat ({_rows(played)}) took turn "
+                         f"{turn - 1} as a Hot Seat human")
+            return
         # A seat this run saw eliminated takes no turn either: no fault of the setup.
         gone = [seat for seat in missing if seat in self.defeated]
         if gone:

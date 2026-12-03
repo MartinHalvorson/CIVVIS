@@ -10,6 +10,7 @@ query both sides share.
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import re
@@ -309,6 +310,30 @@ class PersonFacingInstallTest(unittest.TestCase):
         menu = install.front_menu(config, self.STOCK_MENU).decode("utf-8")
         self.assertIn('Seats = { 1, 2, 4 }, Names = { [1] = "CIVVIS HolyRoller 1", '
                       '[2] = "CIVVIS SiegeTheDay", [4] = "CIVVIS HolyRoller 2" } };', menu)
+
+    def test_the_rows_left_to_civ_vi_are_not_called_a_setup_fault(self) -> None:
+        """The first whole round: rows 4 and 6 (seats 3 and 5) were given to
+        Civ VI's own AI, so they take no hand-over turn. Their workers stop
+        and no warning tells the person to set the game up again."""
+        args = manual_args(front_lobby=True, front_seats=[1, 2, 4])
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp)
+            lines: list[str] = []
+            monitor = hotseat.Monitor(run_dir, TAG, [1, 2, 3, 4, 5], args, lines.append)
+            self.addCleanup(monitor.close)
+            with (run_dir / "events.jsonl").open("a") as out:
+                for turn, player in ((1, 0), (1, 1), (1, 2), (1, 4), (2, 0)):
+                    out.write(json.dumps({"kind": "hotseat_turn", "phase": "begin",
+                                          "player": player, "turn": turn,
+                                          "human": player == 0}) + "\n")
+            with patch("sys.stdout", new=io.StringIO()):
+                monitor.poll()
+            self.assertEqual(monitor.take_unseated(), [3, 5])
+            self.assertFalse([line for line in lines if line.startswith("⚠")], lines)
+            self.assertIn("row 4 and row 6: Civ VI's own AI, as chosen, so their decision "
+                          "workers are stopped", lines)
+            self.assertIn("seats verified: every CIVVIS seat (row 2, row 3 and row 5) took "
+                          "turn 1 as a Hot Seat human", lines)
 
     def test_front_seats_are_checked(self) -> None:
         for given, front in (("0,1", True), ("6", True), ("", True), ("x", True), ("1,2", False)):
