@@ -2871,6 +2871,14 @@ def check_a_gene_flipped_branch(bar: Bar) -> None:
     # The ranking's best first, each with its state and what pressing it does.
     assert bar.ev(listed) == [["founder-temple", "Off", "switch on"], ["war-reinforcement", "On", "switch off"],
                               ["no-city-limit", "Off", "switch on"]], bar.ev(listed)
+    # Each row holds what it says, its words under its name and over the
+    # next row, also when the list is shorter than its rows and scrolls.
+    rows_hold = """(() => { const list = document.querySelector('#dbg-ask .dbg-gene-list'); list.style.maxHeight = '40px';
+      const box = el => el.getBoundingClientRect(), rows = [...list.querySelectorAll('[data-dbg-ask="flip"]')];
+      const held = rows.every((row, n) => (n === 0 || box(rows[n - 1]).bottom <= box(row).top + 0.5) && (!row.querySelector('small') ||
+        box(row.querySelector('small')).top >= box(row.querySelector('span')).bottom - 0.5 && box(row.querySelector('small')).bottom <= box(row).bottom + 0.5));
+      list.style.maxHeight = ''; return held && list.querySelectorAll('small').length === 2; })()"""
+    assert bar.ev(rows_hold), "each gene's row holds its words"
     shows = "[...document.querySelectorAll('#dbg-ask [data-dbg-ask=\"show\"]')].map(chip => [chip.value, chip.textContent, chip.classList.contains('on')])"
     assert bar.ev(shows) == [["all", "All 3", True], ["on", "On 1", False], ["off", "Off 2", False]], bar.ev(shows)
     # Found by a word of the tag or of what it does, and shown on or off.

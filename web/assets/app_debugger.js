@@ -639,7 +639,9 @@ const DEBUG_BAR_STYLE = `
   /* A branch with one gene flipped: the way in under the Civ AIs, and the
      gene view, which is wider, with the genes found under a field to type in. */
   #debugbar .dbg-ask button.dbg-ask-genes { justify-content: flex-start; padding: 0 9px; border-style: dashed; white-space: normal; height: auto; min-height: 26px; }
-  #debugbar .dbg-ask.dbg-ask-wide { width: min(400px, calc(100vw - 16px)); }
+  /* Rows as tall as what they hold: a grid held under a max-height otherwise
+     squeezes each row to its least, and a clipped line's least is nothing. */
+  #debugbar .dbg-ask.dbg-ask-wide { width: min(400px, calc(100vw - 16px)); grid-auto-rows: max-content; }
   #debugbar .dbg-ask input[type=text] {
     min-width: 0; height: 28px; padding: 0 8px; border-radius: 7px;
     color: var(--text); background: #060d0b; border: 1px solid #35504a; font: inherit;
@@ -647,10 +649,9 @@ const DEBUG_BAR_STYLE = `
   #debugbar .dbg-genes { display: grid; gap: 6px; }
   #debugbar .dbg-gene-show { display: flex; gap: 4px; }
   #debugbar .dbg-gene-show button { flex: 1; font-variant-numeric: tabular-nums; }
-  #debugbar .dbg-gene-show button.on { border-color: #ffd23f; color: #ffd23f; }
-  #debugbar .dbg-gene-list { display: grid; gap: 3px; max-height: min(46vh, 380px); overflow-y: auto; }
+  #debugbar .dbg-gene-list { display: grid; grid-auto-rows: max-content; gap: 3px; max-height: min(46vh, 380px); overflow-y: auto; }
   #debugbar .dbg-gene-list button {
-    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 2px 7px;
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-auto-rows: max-content; align-items: center; gap: 2px 7px;
     height: auto; min-height: 26px; padding: 4px 8px; text-align: left; white-space: normal;
   }
   #debugbar .dbg-gene-list button span { overflow-wrap: anywhere; font-weight: 600; }
