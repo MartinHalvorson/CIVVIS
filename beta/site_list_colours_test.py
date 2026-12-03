@@ -382,7 +382,7 @@ class Simulator(unittest.TestCase):
             ("watchlink", "CIVVIS"),
             ("playlink", "AI Debugger"),
             ("civ6link", "Civ 6"),
-            ("civ6betalink", 'Battle CIVVIS AI\nin Civ 6 ⚔️'),
+            ("civ6betalink", 'Battle CIVVIS AI\nin ⚔️\nCiv 6'),
             ("gameslink", "Minigames/"),
             ("tomorrowlink", "CIVVIS: Edge of Tomorrow"),
             ("strangelink", "Doctor Strange's CIVVIS"),
@@ -575,7 +575,7 @@ class Simulator(unittest.TestCase):
         # Operator 2026-11-26: "make the debugger button 30% taller. make the
         # bug bigger too": 1.3 times a one-line link's border box, and the
         # bug grown from 1.15em to fill it.
-        self.assertIn("    min-height: calc((1.3em + 7px) * 1.3);\n", VIEWER)
+        self.assertIn("    min-height: calc((1.56em + 8.4px) * 1.3);\n", VIEWER)
         bug = VIEWER[VIEWER.index("  #playlink::after {\n"):]
         bug = bug[:bug.index("  }\n")]
         self.assertIn('content: ""; width: 1.6em; height: 1.6em;', bug)
