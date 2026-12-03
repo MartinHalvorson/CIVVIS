@@ -1,7 +1,7 @@
 //! Culture offense builds the Theater chain and opens tourism markets;
 //! defense refuses to finance a rival's finish and raises a reachable bar.
 
-use super::{AdvancedAi, GrandStrategy, VictoryTarget};
+use super::{AdvancedAi, GrandStrategy, StrategicPlan, VictoryTarget};
 use crate::game::{Game, Item, QuickDeal};
 use crate::name::Name;
 use crate::shared_sort::SharedSort;
@@ -116,6 +116,47 @@ impl AdvancedAi {
             .iter()
             .copied()
             .find(|civic| !g.players[pid].civics.contains(&Name::new(civic)))
+    }
+
+    /// Finish the available unlock when the Culture seat can already buy a
+    /// band and knows a venue. On native Deity turn 162 of 20261128T143556Z,
+    /// Monarchy and Ideology were in hand and 2,476 Faith was banked. Class
+    /// Struggle and Suffrage still took the slots before Cold War, and the
+    /// seat lost on turn 184 without a band. This only takes the open civic
+    /// slot, with no prerequisite beeline, and yields to a threatened home.
+    pub(super) fn funded_cold_war_goal(
+        &self,
+        g: &Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        available: &[Name],
+    ) -> Option<&'static str> {
+        if !self.victory_planning
+            || self.lane_lost
+            || self.active_victory_target(g) != Some(VictoryTarget::Culture)
+            || plan.strategy == GrandStrategy::Recovery
+            || plan.threatened_city.is_some()
+            || !available.contains(&crate::name!("cold_war"))
+        {
+            return None;
+        }
+        let slots = g.gov_slots(pid);
+        let first_band = g.game_speed.scale(g.rules.units["rock_band"].cost);
+        if slots.military + slots.economic + slots.diplomatic + slots.wildcard < 6
+            || g.players[pid].faith < first_band
+        {
+            return None;
+        }
+        super::band_buys_near_the_stage::band_stages(g, pid)
+            .into_iter()
+            .any(|stage| {
+                g.map
+                    .get(stage)
+                    .and_then(|tile| tile.owner_city)
+                    .and_then(|cid| g.cities.get(&cid))
+                    .is_some_and(|city| !g.same_team(pid, city.owner))
+            })
+            .then_some("cold_war")
     }
 
     /// The rival pressure, as a percent of the global culture-victory bar,

@@ -1,5 +1,4 @@
 use super::*;
-use crate::ai::advanced::StrategicPlan;
 use crate::game::{Action, DealItems};
 use std::sync::Arc;
 
@@ -30,6 +29,74 @@ fn board() -> Game {
         stats.foreign_tourists = Some(foreign);
     }
     g
+}
+
+#[test]
+fn a_funded_culture_tour_opens_before_a_later_government() {
+    let mut g = board();
+    let withheld = [
+        "cold_war",
+        "class_struggle",
+        "suffrage",
+        "totalitarianism",
+        "corporate_libertarianism",
+        "digital_democracy",
+        "synthetic_technocracy",
+    ];
+    g.players[0].civics = g
+        .rules
+        .civics
+        .keys()
+        .copied()
+        .filter(|civic| !withheld.contains(&civic.as_str()))
+        .collect();
+    g.turn = 162;
+    g.players[0].government = Some("monarchy".into());
+    g.players[0].civic = None;
+    let host = g.player_city_ids(1)[0];
+    let stage = crate::game::install_test_district(&mut g, host, "theater_square");
+    g.players[0].explored.insert(stage);
+    let first_band = g.game_speed.scale(g.rules.units["rock_band"].cost);
+    g.players[0].faith = first_band;
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    ai.enable_government_ladder_2();
+    ai.government_capacity_fallback = true;
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Culture,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 5,
+        assessed_turn: g.turn,
+        rush: false,
+    };
+    assert!(ai
+        .government_ladder_goal(&g, 0, plan.strategy)
+        .is_some_and(|goal| goal != "cold_war"));
+    let choice = |mut board: Game, plan: &StrategicPlan| {
+        ai.advanced_research(&mut board, 0, plan);
+        board.players[0].civic.clone()
+    };
+    assert_eq!(choice(g.clone(), &plan).as_deref(), Some("cold_war"));
+
+    let mut broke = g.clone();
+    broke.players[0].faith = first_band - 1.0;
+    assert_ne!(choice(broke, &plan).as_deref(), Some("cold_war"));
+
+    let mut no_known_venue = g.clone();
+    no_known_venue.players[0].explored.remove(&stage);
+    assert_ne!(choice(no_known_venue, &plan).as_deref(), Some("cold_war"));
+
+    let mut threatened = plan.clone();
+    threatened.threatened_city = g.player_city_ids(0).first().copied();
+    assert_ne!(choice(g.clone(), &threatened).as_deref(), Some("cold_war"));
+
+    g.players[0].civics.remove(&crate::name!("ideology"));
+    assert_eq!(
+        ai.funded_cold_war_goal(&g, 0, &plan, &g.available_civics(0)),
+        None,
+        "does not seize the civic slot for an unfinished prerequisite chain"
+    );
 }
 
 #[test]
