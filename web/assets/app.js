@@ -16721,13 +16721,15 @@ function planetMap() {
 // main-map and overview renderers; there is no second planet projection to
 // exchange on them.
 function mapProjectionsCanSwap() {
-  return planetMap() && !tetrahedronMap() && knowsGlobe();
+  if (tetrahedronMap()) return false;
+  return planetMap() && knowsGlobe();
 }
 function mapProjectionsSwapped() {
   return mapProjectionsCanSwap() && MAP_PROJECTIONS_SWAPPED;
 }
 function planetMainUsesChart() {
-  return tetraNetIsOpen() || !knowsGlobe() || mapProjectionsSwapped();
+  if (tetraNetIsOpen()) return true;
+  return !knowsGlobe() || mapProjectionsSwapped();
 }
 function planetMiniUsesGlobe() {
   return mapProjectionsSwapped();
@@ -19519,7 +19521,8 @@ function skyZoomPace(scale = cam.scale, pan = SKY_PAN) {
 // from the spread of the fingers and is absolute, so it is geared at its own
 // site against the spread it started from.
 function skyZoomStep(f) {
-  if (!planetMap() || tetraNetIsOpen()) return f;
+  if (tetraNetIsOpen()) return f;
+  if (!planetMap()) return f;
   const pending = cameraZoom?.kind === "planet" ? cameraZoom : null;
   return Math.pow(f, skyZoomPace(pending?.scale || cam.scale,
                                  pending?.pan || SKY_PAN));
