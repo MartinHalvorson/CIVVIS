@@ -83,6 +83,9 @@ fn declared_wing_waits_for_sight_then_hits_its_own_walls_during_recovery() {
     let mut stock = ai.clone();
     stock.air_surge_plan = None;
     ai.observe_air_assault_frame(BTreeSet::new(), 2);
+    // The native mirror adds exact blocked pairs for every fogged air target.
+    // A hold must survive these entries without ever issuing a blind strike.
+    std::sync::Arc::make_mut(&mut g.blocked_strikes).extend(wing.iter().map(|uid| (*uid, target)));
     let at = g.log.len();
     let waiting = ai.plan_air_city_assault(&mut g, 0, &plan);
     assert_eq!(waiting, BTreeSet::from([wing[0], wing[1]]));
@@ -102,6 +105,9 @@ fn declared_wing_waits_for_sight_then_hits_its_own_walls_during_recovery() {
     )
     .unwrap();
     assert!(g.player_can_see(0, target));
+    // Sight clears fog-derived blocks, but a separate host refusal remains.
+    let actual_refusal = (wing[1], target);
+    std::sync::Arc::make_mut(&mut g.blocked_strikes).retain(|pair| *pair == actual_refusal);
     let mut unchanged = g.clone();
     stock.observe_air_assault_frame(BTreeSet::from([target]), 1);
     assert!(stock
@@ -109,9 +115,9 @@ fn declared_wing_waits_for_sight_then_hits_its_own_walls_during_recovery() {
         .is_empty());
     ai.observe_air_assault_frame(BTreeSet::from([target]), 1);
     let flying = ai.plan_air_city_assault(&mut g, 0, &plan);
-    assert_eq!(flying, waiting);
+    assert_eq!(flying, BTreeSet::from([wing[0]]));
     assert!(g.cities[&objective].wall_hp < unchanged.cities[&objective].wall_hp);
-    assert!(wing[2..].iter().all(|uid| g.units[uid].attacks_left > 0));
+    assert!(wing[1..].iter().all(|uid| g.units[uid].attacks_left > 0));
     assert_eq!(g.units[&escort].pos, (18, 10));
     assert!(ai.plan_air_city_assault(&mut g, 0, &plan).is_empty());
 }

@@ -19,7 +19,20 @@ impl AdvancedAi {
         plan: &StrategicPlan,
     ) -> BTreeSet<u32> {
         let mut reserved = BTreeSet::new();
+        let trace = self.air_surge_plan.as_ref().is_some_and(|surge| {
+            surge
+                .declared_turn
+                .is_some_and(|turn| g.turn.saturating_sub(turn) < 3)
+        });
         let Some(cid) = self.declared_air_opening_city(g, pid, plan) else {
+            if trace {
+                let surge = self.air_surge_plan.as_ref().unwrap();
+                crate::think!(self.journal(), Military, Detail, "Declared wing cannot use its opening";
+                    "phase {:?}, strategy {:?}, war {}, denial elsewhere {}; objective host owner {:?}",
+                    surge.phase, plan.strategy, g.is_at_war(pid, surge.target_player),
+                    self.air_surge_status.denial_elsewhere,
+                    g.city_at(surge.objective_pos).map(|city| g.cities[&city].owner));
+            }
             return reserved;
         };
         let city = &g.cities[&cid];
@@ -57,6 +70,10 @@ impl AdvancedAi {
                 })
         });
         if !nearby_taker {
+            crate::think!(self.journal(), Military, Detail,
+                "The declared wing cannot yet hand off to the siege";
+                "no healthy land finisher beyond home defense has a short route to the city ring";
+                target);
             return reserved;
         }
         let mut wing: Vec<_> = own
@@ -76,14 +93,24 @@ impl AdvancedAi {
         let cap = (wing.len() / 2).min(OPENING_BOMBER_CAP);
         let mut local_plan = plan.clone();
         local_plan.target_city = Some(cid);
-        for uid in wing.into_iter().take(cap) {
+        let mut denied = Vec::new();
+        for uid in wing.iter().copied().take(cap) {
             let unit = &g.units[&uid];
-            if unit.moves_left <= 0.0
-                || unit.attacks_left == 0
-                || unit.acted
-                || g.strike_blocked(uid, target)
-                || self.opening_sortie_needed_elsewhere(g, pid, uid, plan, home, target)
-            {
+            let blocked = if unit.moves_left <= 0.0 || unit.attacks_left == 0 || unit.acted {
+                Some("spent")
+            // The native mirror files *every fogged air target* as blocked.
+            // That is authoritative for firing now, not for retaining a
+            // ready bomber until the next sight update. Recheck the exact
+            // pair once it is visible; an actual refusal still bars the shot.
+            } else if visible && g.strike_blocked(uid, target) {
+                Some("blocked strike")
+            } else if self.opening_sortie_needed_elsewhere(g, pid, uid, plan, home, target) {
+                Some("home defense or public field kill")
+            } else {
+                None
+            };
+            if let Some(reason) = blocked {
+                denied.push((uid, reason));
                 continue;
             }
             if !visible {
@@ -104,6 +131,11 @@ impl AdvancedAi {
                 "The declared air wing {} {}", if visible { "strikes" } else { "waits for sight of" }, city.name;
                 "{} local sorties, and the rest of the wing stays available for the field",
                 reserved.len(); target);
+        } else {
+            crate::think!(self.journal(), Military, Detail,
+                "No opening sortie assigned at {}", g.cities[&cid].name;
+                "sight {visible}; {} bombers in reach, {cap} candidates; unavailable: {denied:?}", wing.len();
+                target);
         }
         reserved
     }
