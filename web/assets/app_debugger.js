@@ -5919,14 +5919,16 @@ const STRANGE_STYLE = `
      row a world, a column a number, under heads that sort it. Elo is the
      player strategy's, as the pickers write it; the player is the world's
      number in its colour with the strategy that holds its seat now, and an
-     ✕ that deletes the world. The player's column takes what room is left.
+     ✕ that deletes the world. The number columns share what room is left.
      A yield's total made so far stands beside what it makes a turn where
-     the table is wide enough, and is in each cell's words on the pointer. */
+     the table is wide enough, and is in each cell's words on the pointer.
+     It is never more than under half the room over the line, so the climb
+     under it keeps the rest; past that its rows scroll. */
   #strange-hud .strange-versus {
     position: absolute; top: 12px; left: calc(14px + var(--strange-card) + 12px);
-    right: calc(14px + ${STRANGE_RIGHT_WIDE}px + 12px); box-sizing: border-box; max-height: 34vh; overflow: auto;
+    right: calc(14px + ${STRANGE_RIGHT_WIDE}px + 12px); box-sizing: border-box; max-height: min(34vh, calc(var(--strange-line) * .45 - 12px)); overflow: auto;
     padding: 0 8px 6px; display: grid; gap: 1px 0; align-items: baseline; font-variant-numeric: tabular-nums;
-    grid-template-columns: max-content minmax(7em, 1fr) repeat(${STRANGE_VERSUS_ROWS.length}, max-content);
+    grid-template-columns: max-content minmax(7em, max-content) repeat(${STRANGE_VERSUS_ROWS.length}, minmax(max-content, 1fr));
     container-type: inline-size;
   }
   #strange-hud .strange-versus :is(.strange-head, .strange-world-row) { display: contents; }
@@ -5942,7 +5944,7 @@ const STRANGE_STYLE = `
   #strange-hud .strange-versus .strange-sort:hover { color: #e8e3d2; }
   #strange-hud .strange-versus .strange-sort:focus-visible { outline: 1px solid ${STRANGE_GOLD}; outline-offset: -1px; }
   #strange-hud .strange-versus .strange-sort.on { color: ${STRANGE_GOLD}; font-weight: 700; }
-  #strange-hud .strange-versus .strange-sort.on::after { content: " ▼"; font-size: 8px; }
+  #strange-hud .strange-versus .strange-sort.on::after { content: " ▼"; font-size: 9px; }
   #strange-hud .strange-versus .strange-sort.on.up::after { content: " ▲"; }
   #strange-hud .strange-versus .strange-short { display: none; }
   @container (max-width: 820px) {
@@ -5952,6 +5954,14 @@ const STRANGE_STYLE = `
   #strange-hud .strange-versus .strange-world-row > * { box-sizing: border-box; padding: 1px 5px; text-align: right; white-space: nowrap; font-weight: 400; color: #d6dcd8; }
   #strange-hud .strange-versus .strange-player { min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left !important; }
   #strange-hud .strange-versus .strange-num { margin-right: 5px; font-weight: 700; }
+  /* Each row's ✕ deletes its world, as the ✕ on its box does. */
+  #strange-hud .strange-versus .strange-row-exit {
+    width: 15px; height: 15px; margin-right: 5px; padding: 0; border-radius: 4px; vertical-align: 1px;
+    font-size: 9px; line-height: 13px; color: #9fb3ab; background: transparent; border: 1px solid #35504a; opacity: 1;
+  }
+  #strange-hud .strange-versus .strange-row-exit::before { content: "✕"; }
+  #strange-hud .strange-versus .strange-row-exit:hover:not(:disabled) { color: #10140f; background: ${STRANGE_GOLD}; }
+  #strange-hud .strange-versus .strange-row-exit:disabled { opacity: .35; cursor: default; }
   #strange-hud .strange-versus .strange-same { margin-left: 5px; font-size: 10px; color: #8fa39b; font-weight: 400; }
   #strange-hud .strange-versus b small { margin-left: .5em; font-size: 10.5px; font-weight: 400; color: #8fa39b; }
   #strange-hud .strange-versus b small.lead { color: ${STRANGE_GOLD}; font-weight: 700; }
@@ -6240,8 +6250,19 @@ const STRANGE_PANE_STYLE = `
      stand over its map (operator 2026-12-03: "player hud and victory tracker
      should show on the top 2 large screens", \`strangePaneHuds\`), as the
      simulator draws them, without the turn box (the turn is the line's), the
-     record of games, or what moves, sizes or hides a panel. */
-  html.strange-pane.strange-huds #playerhud { grid-template-columns: minmax(0, 1fr) !important; }
+     record of games, or what moves, sizes or hides a panel. The standings
+     are as tall as their rows (no room kept for the turn box), up to what
+     leaves the tracker its room, and scroll past that; the tracker stands
+     at the foot of the box, as tall as its rows, so the map shows between. */
+  html.strange-pane.strange-huds #playerhud {
+    grid-template-columns: minmax(0, 1fr) !important; height: auto !important;
+    max-height: calc(100% - 2 * var(--panel-edge, 6px) - 100px) !important;
+  }
+  html.strange-pane.strange-huds #playerhud > .player-standings { height: auto !important; min-height: 0; }
+  html.strange-pane.strange-huds #victoryhud {
+    top: auto !important; bottom: var(--panel-edge, 6px) !important; height: auto !important; max-height: none !important;
+  }
+  html.strange-pane.strange-huds #victoryhud > .victory-region { height: auto !important; }
   html.strange-pane.strange-huds #playerhud > :is(.victory-turn, .turn-plate-seam, .turn-plate-restore, .standings-restore, .overlay-close, .widget-resize-handle) { display: none !important; }
   html.strange-pane.strange-huds #playerhud > .player-standings { grid-column: 1 !important; display: flex !important; }
   html.strange-pane.strange-huds #victoryhud > :is(.sim-stats-region, .sim-stats-seam, .overlay-close, .widget-resize-handle) { display: none !important; }
@@ -8936,12 +8957,14 @@ function strangeClimbPlot(g) {
   }
   return {left: left + 46, right: right - 8, top, bottom};
 }
-// Round steps for an axis: about `count` of them from `low` to `high`.
-function strangeTicks(low, high, count) {
+// Round steps for an axis: about `count` of them from `low` to `high`, in
+// whole steps when `whole` (turns).
+function strangeTicks(low, high, count, whole = false) {
   const span = high - low;
   if (!(span > 0)) return [low];
   const rough = span / Math.max(1, count), size = 10 ** Math.floor(Math.log10(rough));
-  const step = [1, 2, 2.5, 5, 10].map(times => times * size).find(held => held >= rough) || size * 10;
+  const found = (whole && size <= 1 ? [1, 2, 5, 10] : [1, 2, 2.5, 5, 10]).map(times => times * size).find(held => held >= rough) || size * 10;
+  const step = whole ? Math.max(1, Math.round(found)) : found;
   const ticks = [];
   for (let at = Math.ceil(low / step) * step; at <= high + step * 1e-9; at += step) ticks.push(+at.toFixed(6));
   return ticks;
@@ -8966,6 +8989,8 @@ function strangeClimbTurn(x, y) {
 // press on the climb goes to the turn under it.
 function strangePaint(time) {
   const split = debugSplit, canvas = strange.canvas;
+  // A frame that carries no time (a stand-in for the browser's) is timed here.
+  if (!Number.isFinite(time)) time = performance.now();
   if (!split || !canvas || !canvas.isConnected) { strange.canvas = null; clearInterval(strange.meterTimer); return; }
   requestAnimationFrame(strangePaint);
   if (document.hidden) return;
@@ -9091,7 +9116,7 @@ function strangePaint(time) {
       pen.globalAlpha = .75; pen.fillStyle = "#9fb3ab"; pen.textAlign = "right";
       pen.fillText(debugVersusNumber(value), plot.left - 6, y);
     }
-    for (const turn of strangeTicks(low, high, Math.max(2, Math.floor((plot.right - plot.left) / 80)))) {
+    for (const turn of strangeTicks(low, high, Math.max(2, Math.floor((plot.right - plot.left) / 80)), true)) {
       if (turn < low || turn > high) continue;
       const x = px(turn);
       pen.globalAlpha = .1; pen.strokeStyle = STRANGE_GOLD; pen.lineWidth = 1;
@@ -9130,6 +9155,9 @@ function strangePaint(time) {
     }
     pen.globalAlpha = 1;
 
+    // What stands on the board is kept to it while the axes ease out to it.
+    pen.save();
+    pen.beginPath(); pen.rect(plot.left - 14, plot.top - 22, plot.right - plot.left + 28, plot.bottom - plot.top + 36); pen.clip();
     // The lines, the faint first and the first two last, so they are on top.
     // The pointer over a world, here or on its box or row, picks out its line.
     const over = strange.over !== null && open.includes(strange.over) ? strange.over : null;
@@ -9256,13 +9284,14 @@ function strangePaint(time) {
       pen.fillStyle = tint; pen.fillText(shown, x, y + .5);
       pen.globalAlpha = 1;
     }
+    pen.restore();
     // Each line is named at its far end with the number it has there, and
     // how many of its turns are played ahead of the open one.
     pen.font = "700 11px system-ui, sans-serif";
     for (const letter of [...lined].sort((one, other) => (place[one] ?? 99) - (place[other] ?? 99))) {
       const held = points[letter];
       if (held.length === 0) continue;
-      const [turn, value] = held[held.length - 1], x = px(turn), y = py(value);
+      const [turn, value] = held[held.length - 1], x = Math.min(plot.right, px(turn)), y = Math.max(plot.top, Math.min(plot.bottom, py(value)));
       const ahead = turn - turnOf(letter), side = x > plot.right - 160 ? -1 : 1;
       const alpha = strangeTier(place[letter] ?? 99) === 3 ? .5 : 1;
       write(`${strangeName(letter)} ${strangeHandle(split.panes[letter].strategy)} · ${debugVersusNumber(value)}${ahead > 0 ? ` (+${ahead})` : ""}`,
