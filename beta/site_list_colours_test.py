@@ -169,7 +169,7 @@ MENU = r'{folder}\s*<a class="site-link" [^>]*>[^<]+</a>\s*<div class="site-menu
 SET_ASIDE = re.compile(r"(?i)wizard.chess|chesslink")
 
 
-def ground(href: str, folder: bool = False) -> str:
+def ground(href: str, folder: bool = False, *, home: bool = False) -> str:
     """What the rules make of a link, read as the browser reads them: `$=`
     is "ends with" and `^=` "starts with". The games' folder's own link is
     caught by the later rule (`FOLDER`), whatever it opens."""
@@ -187,6 +187,8 @@ def ground(href: str, folder: bool = False) -> str:
         return "strange"
     if href.startswith("https://store.steampowered.com/"):
         return "steam"
+    if home and href.endswith("#play-against-civvis-in-your-own-civ-6"):
+        return "lavender"
     return "blue"
 
 
@@ -264,6 +266,17 @@ class Pages(unittest.TestCase):
                 ring = page[page.index(RING):]
                 self.assertIn("{ box-shadow: inset 0 0 0 2px #fff; }\n", ring[:ring.index("}") + 2])
 
+    def test_home_beta_uses_a_lavender_network(self):
+        rule = re.compile(r'\.site-link\[href\$="#play-against-civvis-in-your-own-civ-6"\] \{([^}]+)\}')
+        for source in lists():
+            page = (BETA / source).read_text(encoding="utf-8")
+            css = rule.search(page).group(1)
+            with self.subTest(page=source):
+                self.assertEqual("data:image/svg+xml," in css, source == "landing.html")
+                if source == "landing.html":
+                    self.assertIn("color: #2c1748;", css)
+                    self.assertIn("#d4b9f6;", css)
+
     def test_a_button_wears_the_ground_of_what_it_opens(self):
         def under_names(source):
             nav = NAV.search((BETA / source).read_text(encoding="utf-8")).group(1)
@@ -271,7 +284,9 @@ class Pages(unittest.TestCase):
 
         for source, links in lists().items():
             folders = set(FOLDER_LINK.findall(nav_of(source)))
-            worn = {name: ground(href, name in folders) for name, href in links}
+            home = source == "landing.html"
+            beta_label = "Play CIVVIS in Civ 6 (beta)" if home else "Play against CIVVIS.ai Agents in Civ 6"
+            worn = {name: ground(href, name in folders, home=home) for name, href in links}
             with self.subTest(page=source):
                 self.assertEqual({name for name, kind in worn.items() if kind == "gold"}, {"CIVVIS"})
                 self.assertEqual({name for name, kind in worn.items() if kind == "black"}, {"AI Debugger"})
@@ -289,7 +304,7 @@ class Pages(unittest.TestCase):
                 # ("move our minigames into a new folder: minigames/ that
                 # can sit below civ 6 in the list").
                 self.assertEqual([name for name in worn if name not in under_names(source)],
-                                 ["Home", "Tournaments", "Charts/", "CIVVIS", "AI Debugger", "Civ 6", "Play against CIVVIS.ai Agents in Civ 6", "Minigames/"])
+                                 ["Home", "Tournaments", "Charts/", "CIVVIS", "AI Debugger", "Civ 6", beta_label, "Minigames/"])
                 # And in the folder, the games in the order asked for ("the
                 # order in the minigames should be edge ..., doc....,
                 # moneyball...").
@@ -302,6 +317,8 @@ class Pages(unittest.TestCase):
                 self.assertEqual(list(worn)[-4:], ["Minigames/", "CIVVIS: Edge of Tomorrow",
                                                    "Doctor Strange's CIVVIS", "CIVVIS: Moneyball (concept)"])
                 self.assertNotIn("Wizard Chess", worn)
+                self.assertEqual({name for name, kind in worn.items() if kind == "lavender"},
+                                 {beta_label} if home else set())
                 blue = {name for name, kind in worn.items() if kind == "blue"}
                 self.assertLessEqual({"Home", "Charts/", "Tournaments"}, blue)
                 # Chaos Monkey stood between Experiments and CIVVIS on
@@ -312,7 +329,7 @@ class Pages(unittest.TestCase):
                 # its own colours: none of them is blue.
                 under = set(listed_under(source, '<div class="site-folder">'))
                 self.assertGreaterEqual(len(under), 6)
-                self.assertEqual(blue - {"Home", "Charts/", "Tournaments", "Play against CIVVIS.ai Agents in Civ 6"}, under)
+                self.assertEqual(blue - {"Home", "Charts/", "Tournaments", beta_label}, under)
                 self.assertEqual(under_names(source) - under,
                                  {"CIVVIS: Edge of Tomorrow", "Doctor Strange's CIVVIS", "CIVVIS: Moneyball (concept)"})
 

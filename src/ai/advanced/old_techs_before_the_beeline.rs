@@ -163,11 +163,10 @@ impl AdvancedAi {
             .into_iter()
             .filter_map(|tech| {
                 let spec = g.rules.techs.get(&tech)?;
-                (!spec.repeatable && spec.era + BACKLOG_ERAS_BEHIND <= world_era).then_some((
-                    tech,
-                    spec.cost,
-                    world_era - spec.era,
-                ))
+                // Legal research can be ahead of the world's era. Reject
+                // it before computing an age, including in checked builds.
+                let eras = world_era.checked_sub(spec.era)?;
+                (!spec.repeatable && eras >= BACKLOG_ERAS_BEHIND).then_some((tech, spec.cost, eras))
             })
             .min_by(|(a, ac, _), (b, bc, _)| ac.total_cmp(bc).then_with(|| a.cmp(b)))
             .map(|(tech, _, eras)| OldTechPick {

@@ -4,64 +4,78 @@ On a quest to fix Civ 6 AI.
 
 [Better than Deity AI](https://www.youtube.com/watch?v=HgqxiWQKCqc) that plays by all the same rules as human players.
 
-**CIVVIS is now playable.** Play against it in your own copy of Civ 6: you take the first seat of a Hot Seat game and CIVVIS plays the others. [Setup is four lines in Terminal](#play-against-civvis-in-your-own-civ-6).
+**Latest: CIVVIS has won on Deity (Lv 8) by five of the six victory types:** Science, Culture, Religious, Diplomatic and Domination. Only Score is left. [Watch the wins](#deity-wins).
+
+**And you can play against it** in your own copy of Civ 6: [get the app and press Play](#play-against-civvisai-agents-in-civ-6).
 
 All for fun. Everything is free, open source, and runs locally. Only ask is don't use AI against other players in multiplayer online.
 
-Design & watch Civ 6 AI simulations yourself in CIVVIS.
+Design & watch Civ 6 AI simulations yourself at [civvis.ai](https://civvis.ai). Or try the [AI Debugger](https://civvis.ai/debugger) to walk forward and backwards through time to study the AI decision-making and explore alternative paths. The sim debugger is still a WIP.
 
-Or try the AI Debugger to walk forward and backwards through time to study the AI decision-making and explore alternative paths. The sim debugger is still a WIP.
+## Deity wins
 
-## Play against CIVVIS in your own Civ 6
+Deity is Civ 6's top level: the game's own AI gets its biggest bonuses, and CIVVIS, in a human player's seat, gets none. The first win of each victory type, all at Online speed:
 
-Runs on a Mac with Apple silicon and the Steam version of Civ 6 with Gathering Storm. Windows isn't tested with the game yet. It's brand new, so expect rough edges. You need Apple's Command Line Tools (`xcode-select --install`, for git and Python 3) and [Rust](https://rustup.rs).
+| Victory | Turn | Game | Video |
+|---|---:|---|---|
+| Science | 206 | Korea, 6 players, Continents | [watch](https://www.youtube.com/watch?v=Gu5cxEIGTuE) |
+| Diplomatic | 173 | Greece, 6 players, Continents | [watch](https://www.youtube.com/watch?v=CQQM2uk4AkA) |
+| Religious | 167 | Russia, 6 players, Continents | [watch](https://youtu.be/a12Fevo-0DM) |
+| Culture | 179 | Greece, 6 players, Continents | [watch](https://youtu.be/uMxb-OPSKy8) |
+| Domination | 211 | Gran Colombia, 1 v 1, Pangaea | [watch](https://youtu.be/v60gdJSQfCg) |
+| Score | not yet | highest so far is Lv 6 Emperor: Rome, capped at turn 180 | [watch](https://www.youtube.com/watch?v=d6zFjTwR_10) |
 
-1. In Terminal:
+Winning once is not winning often. Against five Deity AIs CIVVIS wins about 1 game in 7 right now, a little under the 1 in 6 an even seat would get, so I wouldn't call Deity beat yet.
+
+| Level | Won / played | Rate |
+|---|---:|---:|
+| Lv 4 Prince | 50 / 50 | 100% |
+| Lv 5 King | 36 / 49 | 73% |
+| Lv 6 Emperor | 35 / 66 | 53% |
+| Lv 7 Immortal | 16 / 63 | 25% |
+| Lv 8 Deity | 60 / 441 | 14% |
+
+Benchmark through 2026-12-03, every game since 11-22: 1 CIVVIS agent + 5 Firaxis AI, 6P Continents Online (`python3 tools/live_status.py --since all --tag civvis-t7- --tag civvis-t8-`). The Deity row mixes ordinary games with harder tables that switch Diplomatic victory off, or Diplomatic and Religious both. In one-on-one Domination duels at Deity (Tournament 9) it has won 5 of 55 so far. Current numbers: `python3 tools/live_status.py` and [civvis.ai/tournaments/](https://civvis.ai/tournaments/).
+
+Progress videos go on the YouTube channel [CIVVIS](https://www.youtube.com/@civvis): the [Lv 8 wins playlist](https://www.youtube.com/playlist?list=PLWcKlP8e8iy4) and the [self-play performance demos](https://www.youtube.com/playlist?list=PLPI7k77hCAR4). Video production is all automated; I just stamp the ones that go to the channel. Most videos don't have audio and are simply screen recordings of games with Civ 6 and CIVVIS side-by-side.
+
+<a id="play-against-civvis-in-your-own-civ-6"></a>
+
+## Play against CIVVIS.ai agents in Civ 6
+
+You take the first seat of a Hot Seat game in your own copy of Civ 6, and CIVVIS agents play the other seats. It's brand new, so expect rough edges.
+
+You need Civ 6 from Steam with Gathering Storm. A Mac with Apple silicon is what it's tested on. There is a Windows download too, but nobody has played a game with it yet.
+
+### Mac
+
+1. Get the app. Paste this into Terminal; it puts `CIVVIS.app` in Applications and opens it:
 
    ```bash
-   git clone --depth 1 https://github.com/MartinHalvorson/CIVVIS
-   cd CIVVIS
-   cargo build --release --locked --bin civvis_orders
-   python3 tools/civ6_hotseat.py --manual-lobby
+   curl -L https://github.com/MartinHalvorson/CIVVIS/releases/download/hotseat/civvis-hotseat-macos-arm64.zip -o /tmp/civvis.zip && unzip -oq /tmp/civvis.zip -d /Applications && open /Applications/CIVVIS.app
    ```
 
-   The build takes several minutes. The last line installs the CIVVIS mod into the game and waits. The first time, macOS may stop it with an App Management prompt or "Operation not permitted": allow Terminal under System Settings → Privacy & Security → App Management, then run that line again.
-2. Start Civ 6. If it was already open, quit it and open it again.
-3. Multiplayer → Hot Seat. Pick any map and settings, then Confirm Settings.
-4. The first row is you. Add a player for each seat CIVVIS should play (up to five) and set it to Human. Rows left as AI are the game's own AI.
-5. Start Game.
+   Or [download the zip](https://github.com/MartinHalvorson/CIVVIS/releases/download/hotseat/civvis-hotseat-macos-arm64.zip), unzip it, move `CIVVIS.app` to Applications and open it. The app isn't signed with Apple yet, so a copy downloaded in a browser is stopped the first time ("Apple could not verify..."): press **Done**, then **Open Anyway** under System Settings → Privacy & Security.
+2. Press **Play**. The first time, the window says macOS needs your permission, because CIVVIS adds its mod inside the Civ 6 app: press **Open System Settings**, switch **CIVVIS** on under App Management, choose **Quit & Reopen**, and press **Play** again.
+3. Civ 6 starts; if it stays behind the CIVVIS window, click it in the Dock. Within a minute it opens its Hot Seat setup page by itself. Pick any map and settings, then **Confirm Settings**.
+4. The first row is you. The rows under it are already CIVVIS's, named CIVVIS 1 and up (one for each opponent the map has, up to five). To have the game's own AI in a row instead, switch that row to AI. Then **Start Game**.
 
-Your turns play like single player, and a cover hides the screen while CIVVIS plays its turns. Keep the Terminal window open: Ctrl-C there stops CIVVIS and leaves your game alone. To remove the mod, quit Civ 6 and run `python3 tools/civvis_hotseat_app.py uninstall`.
+If the setup page doesn't open by itself, the CIVVIS window lists the way to do it by hand: **Multiplayer → Hot Seat**, and a player set to **Human** for each seat CIVVIS should play.
 
-Installing resets your Civ 6 mod groups to their defaults, and a UI mod of yours that replaces one of the same screens won't load while CIVVIS is installed. Everything else is in [the full guide](docs/CIV6_HOTSEAT_RELEASE.md), which is written for a packaged download that isn't released yet: where it says `civvis-hotseat`, type `python3 tools/civvis_hotseat_app.py`.
+Your turns play like single player. A cover hides the screen while CIVVIS takes its turns, and the CIVVIS window says whose turn it is. Under the Play button you pick your opponents: the all-rounder in every seat, or a mix of specialists. **Stop CIVVIS**, or closing the window, stops the agents and leaves your game alone. **Remove CIVVIS from Civ VI** takes the mod out again once Civ 6 is closed.
 
-## Progress
+### Windows (not tested with the game yet)
 
-Posting progress videos on the YouTube channel [CIVVIS](https://www.youtube.com/@civvis). Against five Deity AIs it wins about 1 game in 6 right now, which is what an even seat would get, so I wouldn't call Deity beat yet. Video production is all automated; I just stamp the ones that go to the channel. Most videos don't have audio and are simply screen recordings of games with Civ 6 and CIVVIS side-by-side.
-- [Lv 8 wins playlist](https://www.youtube.com/playlist?list=PLWcKlP8e8iy4)
-- [Self-play performance demos](https://www.youtube.com/playlist?list=PLPI7k77hCAR4)
+[Download the zip](https://github.com/MartinHalvorson/CIVVIS/releases/download/hotseat/civvis-hotseat-windows-x86_64.zip), unzip it and run `CIVVIS.exe` in the `civvis-hotseat` folder. It isn't signed yet either, so SmartScreen warns the first time: **More info**, then **Run anyway**. Press **Play** and follow steps 3 and 4. CI builds it and runs its self-check, but it has never played a game, so please [say how it went](https://github.com/MartinHalvorson/CIVVIS/issues).
 
-Highest Level Won by Victory Type (6p continents online unless otherwise noted):
-- Lv 8 - [Science - 206](https://www.youtube.com/watch?v=Gu5cxEIGTuE), [Diplo - 173](https://www.youtube.com/watch?v=CQQM2uk4AkA), [Religion - 167](https://youtu.be/a12Fevo-0DM), [Culture - 179](https://youtu.be/uMxb-OPSKy8), [Domination (2P Pangaea) - 211](https://youtu.be/v60gdJSQfCg)
-- Lv 7 - ...
-- Lv 6 - [Score - capped at 180](https://www.youtube.com/watch?v=d6zFjTwR_10)
+### Good to know
 
-Benchmark snapshot as of 2026-11-28 02:22 UTC, games won / played: 1 CIVVIS agent + 5 Firaxis AI, 6P Continents Online (equal odds would be 1 in 6).
+- Steam only, on an Apple silicon Mac or 64-bit Windows. Not Epic, Linux or Intel Macs.
+- While the mod is installed, your Civ 6 mod groups are back at their defaults, and a UI mod of yours that replaces one of the same screens won't load.
+- From source instead of the download (needs Apple's Command Line Tools and [Rust](https://rustup.rs)): `git clone --depth 1 https://github.com/MartinHalvorson/CIVVIS`, then in that folder `cargo build --release --locked --bin civvis_orders` and `python3 tools/civ6_hotseat.py --manual-lobby --front-lobby`. Start Civ 6 and follow steps 3 and 4. Ctrl-C stops CIVVIS.
+- What has and hasn't been tested, and everything else: [the full guide](docs/CIV6_HOTSEAT_RELEASE.md).
 
-| Level | Last 24 h | Since 11-22 | Rate since 11-22 |
-|---|---:|---:|---:|
-| Lv 4 Prince | 2 / 2 | 41 / 41 | 100% |
-| Lv 5 King | 1 / 1 | 31 / 41 | 76% |
-| Lv 6 Emperor | 2 / 2 | 34 / 58 | 59% |
-| Lv 7 Immortal | 0 / 1 | 16 / 54 | 30% |
-| Lv 8 Deity | 15 / 106 | 59 / 340 | 17% |
-
-The last 24 h of Deity games, by which victories the game allowed:
-- Diplomatic off (Tournament 8, which finished at 21 / 100): 13 / 53, every win Religious.
-- Diplomatic and Religious both off (a new benchmark table since 11-27): 1 / 46, a Culture win.
-- The benchmark's other Deity games: 1 / 7, a Diplomatic win.
-
-Current numbers: `python3 tools/live_status.py` and [civvis.ai/tournaments/](https://civvis.ai/tournaments/). "Since 11-22" is `python3 tools/live_status.py --since all --tag civvis-t7- --tag civvis-t8-`, and "Last 24 h" is the same count over the games that ended in the 24 hours before the snapshot.
+## Watch
 
 Quick real-time demos of CIVVIS.ai: a full match in 14 seconds from the single player POV, then a self-play game in 14 seconds that ends in a Phoenicia culture win (4K on YouTube: [single player POV](https://www.youtube.com/watch?v=9c8m87e3rCg&list=PLPI7k77hCAR4), [self-play](https://www.youtube.com/watch?v=2K2mHKYZ9Rg&list=PLPI7k77hCAR4), or click the clip):
 
