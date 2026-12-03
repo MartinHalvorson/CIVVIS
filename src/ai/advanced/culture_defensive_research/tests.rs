@@ -304,6 +304,101 @@ fn native_duel_builds_only_a_quick_quoted_wall_and_keeps_started_work() {
     );
 }
 
+fn native_truce_with_lost_frontier() -> (Game, AdvancedAi, u32, u32) {
+    let (mut g, ai, _, capital, gun, guard) = native_walled_duel();
+    g.at_war.clear();
+    g.remove_unit(gun);
+    g.remove_unit(guard);
+    let taken = g.found_city_for(1, (15, 10), None);
+    g.cities.get_mut(&taken).unwrap().original_owner = 0;
+    Arc::make_mut(&mut g.host_observed).remove(&(15, 10));
+    g.players[1]
+        .observed_diplomatic_state
+        .insert(0, "UNFRIENDLY".to_owned());
+    g.observed_military_power = Arc::new(BTreeMap::from([(0, 308.0), (1, 552.0)]));
+    (g, ai, capital, taken)
+}
+
+#[test]
+fn native_truce_uses_the_quoted_wall_window_after_a_nearby_city_is_lost() {
+    let (mut g, ai, cid, _) = native_truce_with_lost_frontier();
+    assert_eq!(
+        ai.native_duel_capital_wall_research(&g, 0),
+        Some(crate::name!("castles"))
+    );
+    assert!(ai.claim_native_duel_capital_wall(&mut g, 0).is_none());
+    quote_duel_wall(&mut g, cid, 5.0);
+    assert_eq!(
+        ai.claim_native_duel_capital_wall(&mut g, 0),
+        Some((cid, duel_wall()))
+    );
+    assert_eq!(g.cities[&cid].queue.first(), Some(&duel_wall()));
+}
+
+#[test]
+fn native_truce_requires_actual_lost_frontier_and_host_strength() {
+    let (g, ai, _, taken) = native_truce_with_lost_frontier();
+    for case in [
+        "founded by opponent",
+        "no live board",
+        "far",
+        "friendly",
+        "near parity",
+        "no quote",
+    ] {
+        let mut board = g.clone();
+        match case {
+            "founded by opponent" => board.cities.get_mut(&taken).unwrap().original_owner = 1,
+            "no live board" => board.host_observed = Arc::default(),
+            "far" => board.cities.get_mut(&taken).unwrap().pos = (18, 10),
+            "friendly" => {
+                board.players[1]
+                    .observed_diplomatic_state
+                    .insert(0, "FRIENDLY".to_owned());
+            }
+            "near parity" => {
+                Arc::make_mut(&mut board.observed_military_power).insert(1, 400.0);
+            }
+            "no quote" => board.host_research_quotes = Arc::default(),
+            _ => unreachable!(),
+        }
+        assert_eq!(
+            ai.native_duel_capital_wall_research(&board, 0),
+            None,
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn native_truce_wall_leaves_a_paid_defender_its_queue() {
+    let (mut g, ai, cid, _) = native_truce_with_lost_frontier();
+    quote_duel_wall(&mut g, cid, 4.0);
+    let defender = Item::Unit {
+        unit: crate::name!("archer"),
+    };
+    g.players[0].techs.insert(crate::name!("archery"));
+    {
+        let c = g.cities.get_mut(&cid).unwrap();
+        c.queue = vec![defender.clone()];
+        c.production = 12.0;
+    }
+    Arc::make_mut(&mut g.host_buildable)
+        .get_mut(&cid)
+        .unwrap()
+        .insert(
+            Game::production_block_key(&defender),
+            HostMenuEntry {
+                cost: Some(30.0),
+                turns: Some(3.0),
+            },
+        );
+    assert_eq!(
+        ai.claim_native_duel_capital_wall(&mut g, 0),
+        Some((cid, defender))
+    );
+}
+
 fn threatened_culture() -> (Game, StrategicPlan) {
     let mut g = Game::new(2, 24, 16, 774_4071, 250, 0);
     g.players[0].civ = "Greece".to_string();

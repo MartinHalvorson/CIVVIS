@@ -1236,7 +1236,12 @@ impl AdvancedAi {
                                     plain(goal)
                                 )
                             } else if duel_capital_walls_goal.as_deref() == Some(goal) {
-                                "native duel capital fortification: the host quotes a quick unlock and a visible gun has an escort".to_string()
+                                let warning = if g.is_at_war(pid, 1) {
+                                    "a visible gun has an escort"
+                                } else {
+                                    "a stronger hostile rival holds one of our original cities near the capital"
+                                };
+                                format!("native duel capital fortification: the host quotes a quick unlock and {warning}")
                             } else if domination_siege_goal.as_deref() == Some(goal) {
                                 format!("domination-siege-research: unlock {} to supply the missing wall-breaking capability for the campaign", plain(goal))
                             } else if standing_army_fuel_goal.as_deref() == Some(goal) {
