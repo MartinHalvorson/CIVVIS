@@ -402,6 +402,8 @@ def read_people_flags(args: argparse.Namespace) -> str | None:
 
 def read_front_seats(args: argparse.Namespace) -> str | None:
     """`--front-seats` checked and read into seat numbers; what is wrong, if anything."""
+    if getattr(args, "quick_game", False) and not getattr(args, "front_lobby", False):
+        return "--quick-game is the front lobby pressing its two buttons: give --front-lobby too"
     given = getattr(args, "front_seats", None)
     if given is None or isinstance(given, list):
         return None
@@ -1546,21 +1548,52 @@ def slots_match(kinds: list[str], want: list[str]) -> bool:
 LAST_ROOM: dict = {"kinds": None}
 
 
+def with_unread_host(rows: list[dict], seats: list[dict]) -> list[dict]:
+    """The seat rows with a stand-in first row when the host's seat line went
+    unread.
+
+    Live 2026-12-03 (watch-person-20261203T1745Z): accurate Vision timed out,
+    and fast Vision never read the small "Host" beside its crown, on any
+    reading. The room (Host, Computer, Player, Player) read as Computer,
+    Player, Player: three seats, the right count, every row after the first as
+    wanted, so no row was left to change and setup died (`StopIteration`).
+    The host's row is always the first under the Players header, so a first
+    seat line two row pitches below the header, not one, is a row short at
+    the top. The pitch is measured between seated rows only: an Open row reads
+    on its name line, a line higher. Fewer than two seated rows have no pitch
+    to measure: left as read.
+    """
+    header = find(rows, "Players")
+    seated = [seat for seat in seats if seat["slot"] != "open"]
+    if not header or len(seated) < 2:
+        return seats
+    pitch = min(b["y"] - a["y"] for a, b in zip(seated, seated[1:]))
+    if pitch <= 0 or seats[0]["y"] - header[0]["y"] <= 1.5 * pitch:
+        return seats
+    host = dict(seats[0], text="(host, unread)", slot="host", y=seats[0]["y"] - pitch, unread=True)
+    return [host] + seats
+
+
 def seat_the_players(run_dir: Path, bounds: tuple, players: int, log: Log,
                      humans: int | None = None, steps: int = 29, first: int = 1) -> bool:
     """Make rows 1..humans-1 hotseat humans, the rest up to `players` Firaxis
     AI, and close every row after them (every seat human by default)."""
     want = wanted_slots(players, humans)
     short = 0
+    said_unread = False
     for step in range(first, first + steps):
         # A staging room behind another window reads as that window.
         play.ensure_game_frontmost()
         _, rows = read_screen(run_dir, f"staging-{step}")
-        seats = slot_rows(rows, bounds)
+        seats = with_unread_host(rows, slot_rows(rows, bounds))
         kinds = [s["slot"] for s in seats]
         if not seats:
             time.sleep(2.0)
             continue
+        if seats[0].get("unread") and not said_unread:
+            said_unread = True
+            log("[setup] the host's seat line went unread (Host beside its crown); "
+                "its row is counted from where the rows under it stand")
         LAST_ROOM["kinds"] = kinds
         if slots_match(kinds, want):
             log(f"[setup] staging room: {want.count('player') + 1} hotseat seats and "
@@ -1587,7 +1620,12 @@ def seat_the_players(run_dir: Path, bounds: tuple, players: int, log: Log,
             time.sleep(1.5)
             continue
         short = 0
-        index = next(i for i in range(1, len(want)) if kinds[i] != want[i])
+        index = next((i for i in range(1, len(want)) if kinds[i] != want[i]), None)
+        if index is None:
+            # Every row after the first is as wanted and the first is no host:
+            # a misread top row, not a seat to change. Read the room again.
+            time.sleep(1.5)
+            continue
         if want[index] == "player":
             choose_from_dropdown(run_dir, log, seats[index], "Human", bounds, step)
         elif not choose_from_dropdown(run_dir, log, seats[index], "Computer", bounds, step):
@@ -3613,6 +3651,20 @@ CIVVIS plays its seats from the first turn. Keep this window open while you
 play: Ctrl-C here (or `tools/civ6_hotseat.py --stop`) stops CIVVIS and leaves
 Civ VI and your game alone.
 """
+#: The same with `--quick-game` installed (`modinstall.front_scripts`): the game
+#: also confirms its own default settings and starts.
+QUICK_STEPS = """\
+CIVVIS is installed. Now:
+  1. {start}
+  2. Nothing else. Civ VI opens its Hot Seat setup page, confirms the game's
+     own default settings, seats the rows named CIVVIS (up to {most}) and
+     starts the game by itself.
+If it stops on the setup page or in the staging room, press Confirm Settings
+or Start Game yourself: whatever CIVVIS could not press is left to you.
+CIVVIS plays its seats from the first turn. Keep this window open while you
+play: Ctrl-C here (or `tools/civ6_hotseat.py --stop`) stops CIVVIS and leaves
+Civ VI and your game alone.
+"""
 
 
 def manual_lobby_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> dict:
@@ -3651,6 +3703,11 @@ def manual_lobby_config(args: argparse.Namespace, run_dir: Path, orders_db: Path
         seats = front_seats(args)
         if seats is not None:
             config["FrontLobbySeats"] = seats
+        if getattr(args, "quick_game", False):
+            # Whether the install can carry it is the installer's to say
+            # (`modinstall.front_scripts`: all three scripts, or the plain
+            # front lobby).
+            config["FrontLobbyQuick"] = True
     return config
 
 
@@ -3925,6 +3982,7 @@ def publish_to_workshop(config: dict, copy: Path, log: Log) -> Path:
     Management permission nor `Civ6.app`'s seal is touched. What that build
     does not carry is switched off here, with a line saying so. A DLC install
     left by an earlier run would replace the same screens: it is removed."""
+    config.pop("FrontLobbyQuick", None)
     for key, what in (("HotseatSeeThrough", "see-through wait (--see-through); it is off for "
                                             "this game"),
                       ("FrontLobby", "front lobby (--front-lobby): set the game up in Civ VI by "
@@ -4046,12 +4104,19 @@ def run_manual(args: argparse.Namespace) -> int:
             f"stand-ins, {len(screen_free.loaded_for_real())} loaded for real, Pillow absent")
         restart_wanted = bool(civ_at_install)
         front = (target / modinstall.FRONT_MENU).is_file()
+        quick = front and all((target / name).is_file() for name in modinstall.FRONT_FILES)
         if config.get("FrontLobby"):
             log("front lobby: Civ VI will open on its Hot Seat setup page with CIVVIS's rows "
                 "seated" if front else
                 "front lobby: not installed (this Civ VI's main menu script was not found or "
                 "is not the one CIVVIS knows); the game is set up by hand")
-        steps = FRONT_STEPS if front else MANUAL_STEPS
+        if config.get("FrontLobbyQuick"):
+            log("quick game: Civ VI will confirm its default settings and start the game by "
+                "itself" if quick else
+                "quick game: not installed (this Civ VI's setup or staging room script was not "
+                "found or is not the one CIVVIS knows); Confirm Settings and Start Game are "
+                "yours")
+        steps = QUICK_STEPS if quick else FRONT_STEPS if front else MANUAL_STEPS
         print("\n" + steps.format(start=RESTART_CIV if restart_wanted else START_CIV,
                                   most=len(MANUAL_SEATS)), flush=True)
         bridges = [watch.EventLogBridge(run_dir, tag=args.tag)]
@@ -4319,6 +4384,12 @@ def main(argv: list[str] | None = None) -> int:
                          "on a copy of this install's own main menu script and acts only on a "
                          f"launch within {modinstall.FRONT_LOBBY_WINDOW_S // 60} minutes of the "
                          "install")
+    ap.add_argument("--quick-game", action="store_true",
+                    help="with --front-lobby: Civ VI also presses Confirm Settings (the game's "
+                         "own default Hot Seat settings) and Start Game by itself, so nothing "
+                         "is set up by hand. Each is pressed once and only when the button is "
+                         "enabled; what could not be pressed is left to you. It rides on copies "
+                         "of this install's own setup page and staging room scripts")
     ap.add_argument("--front-seats", default=None, metavar="ROWS",
                     help="with --front-lobby: the rows CIVVIS takes, as seat numbers 1-5 "
                          "(the second row is 1), comma separated; the rows left out stay Civ "

@@ -259,3 +259,215 @@ fn narrowed_call_sites_still_see_their_own_kinds() {
         assert_eq!(narrow, full, "{families:?} lost an action it promised");
     }
 }
+
+#[test]
+fn surgical_legal_helpers_match_full_enumeration_on_played_board() {
+    let game = played_in_game();
+    let pid = game.current;
+    let units_full = game.legal_actions_within(pid, ActionFamilies::UNITS);
+    let empire_full = game.legal_actions_within(pid, ActionFamilies::EMPIRE);
+
+    let expected_strikes: Vec<Action> = units_full
+        .iter()
+        .filter(|action| {
+            matches!(
+                action,
+                Action::Attack { .. }
+                    | Action::Ranged { .. }
+                    | Action::AirStrike { .. }
+                    | Action::PriorityTarget { .. }
+            )
+        })
+        .cloned()
+        .collect();
+    assert_eq!(
+        labels(&game.legal_unit_strike_actions(pid)),
+        labels(&expected_strikes)
+    );
+
+    for uid in game.player_unit_ids(pid) {
+        let expected_combat: Vec<Action> = units_full
+            .iter()
+            .filter(|action| {
+                matches!(
+                    action,
+                    Action::Attack { unit, .. }
+                        | Action::Ranged { unit, .. }
+                        | Action::PriorityTarget { unit, .. }
+                        if *unit == uid
+                )
+            })
+            .cloned()
+            .collect();
+        assert_eq!(
+            labels(&game.legal_unit_combat_actions(pid, uid)),
+            labels(&expected_combat),
+            "unit {uid} combat actions diverged"
+        );
+
+        let expected_religious: Vec<Action> = units_full
+            .iter()
+            .filter(|action| {
+                matches!(
+                    action,
+                    Action::TheologicalAttack { unit, .. }
+                        | Action::HealReligious { unit }
+                        | Action::RemoveHeresy { unit }
+                        | Action::LaunchInquisition { unit }
+                        | Action::EvangelizeBelief { unit, .. }
+                        if *unit == uid
+                )
+            })
+            .cloned()
+            .collect();
+        assert_eq!(
+            labels(&game.legal_religious_unit_actions(pid, uid)),
+            labels(&expected_religious),
+            "unit {uid} religious actions diverged"
+        );
+    }
+
+    let expected_gp: Vec<Action> = empire_full
+        .iter()
+        .filter(|action| matches!(action, Action::RecruitGreatPerson { .. }))
+        .cloned()
+        .collect();
+    assert_eq!(
+        labels(&game.legal_great_person_recruit_actions(pid)),
+        labels(&expected_gp)
+    );
+
+    let expected_gov_all: Vec<Action> = empire_full
+        .iter()
+        .filter(|action| matches!(action, Action::ReassignGovernor { .. }))
+        .cloned()
+        .collect();
+    assert_eq!(
+        labels(&game.legal_governor_reassign_actions(pid, None)),
+        labels(&expected_gov_all)
+    );
+
+    for cid in game.player_city_ids(pid) {
+        let expected_gov_city: Vec<Action> = empire_full
+            .iter()
+            .filter(
+                |action| matches!(action, Action::ReassignGovernor { city, .. } if *city == cid),
+            )
+            .cloned()
+            .collect();
+        assert_eq!(
+            labels(&game.legal_governor_reassign_actions(pid, Some(cid))),
+            labels(&expected_gov_city),
+            "city {cid} governor reassign diverged"
+        );
+    }
+}
+
+#[test]
+fn surgical_legal_helpers_cover_religious_and_empire_branches() {
+    let mut game = played_in_game();
+    let pid = game.current;
+    let cities = game.player_city_ids(pid);
+    let capital = cities[0];
+    let cap_pos = game.cities[&capital].pos;
+    let nbr = game.nbrs(cap_pos)[0];
+
+    // Seed a religion, religious units, a rival religious unit, Great Person points,
+    // and an appointed governor so every surgical branch produces non-empty output.
+    game.players[pid].religion = Some("TestFaith".to_string());
+    game.players[pid].holy_city = Some(capital);
+    game.players[pid].counters.remove("inquisition");
+    game.players[pid].religion_beliefs.clear();
+
+    let apostle = game.spawn_unit("apostle", pid, cap_pos);
+    game.units.get_mut(&apostle).unwrap().religion = Some("TestFaith".to_string());
+    let inquisitor = game.spawn_unit("inquisitor", pid, cap_pos);
+    game.units.get_mut(&inquisitor).unwrap().religion = Some("TestFaith".to_string());
+    let guru = game.spawn_unit("guru", pid, cap_pos);
+    game.units.get_mut(&guru).unwrap().religion = Some("TestFaith".to_string());
+    let missionary = game.spawn_unit("missionary", pid, cap_pos);
+    game.units.get_mut(&missionary).unwrap().religion = Some("TestFaith".to_string());
+    game.units.get_mut(&missionary).unwrap().hp = 60;
+
+    let rival_pid = (pid + 1) % 4;
+    let rival_apostle = game.spawn_unit("apostle", rival_pid, nbr);
+    game.units.get_mut(&rival_apostle).unwrap().religion = Some("RivalFaith".to_string());
+
+    for kind in game
+        .rules
+        .great_people_by_kind
+        .keys()
+        .cloned()
+        .collect::<Vec<_>>()
+    {
+        let cost = game.gp_cost(pid, kind.as_str());
+        game.players[pid].gpp.insert(kind.to_string(), cost + 50.0);
+    }
+    if game.players[pid].governor_roster.is_empty() {
+        game.players[pid].governor_roster.insert(
+            "pingala".to_string(),
+            GovernorState {
+                city: None,
+                assigned_turn: 0,
+                disabled_until: 0,
+                promotions: BTreeSet::new(),
+            },
+        );
+    }
+
+    let units_full = game.legal_actions_within(pid, ActionFamilies::UNITS);
+    let empire_full = game.legal_actions_within(pid, ActionFamilies::EMPIRE);
+
+    for uid in [apostle, inquisitor, guru, missionary] {
+        let expected: Vec<Action> = units_full
+            .iter()
+            .filter(|action| {
+                matches!(
+                    action,
+                    Action::TheologicalAttack { unit, .. }
+                        | Action::HealReligious { unit }
+                        | Action::RemoveHeresy { unit }
+                        | Action::LaunchInquisition { unit }
+                        | Action::EvangelizeBelief { unit, .. }
+                        if *unit == uid
+                )
+            })
+            .cloned()
+            .collect();
+        let actual = game.legal_religious_unit_actions(pid, uid);
+        assert_eq!(labels(&actual), labels(&expected), "unit {uid} mismatch");
+        if uid == missionary {
+            assert!(
+                actual.is_empty(),
+                "missionary has no special religious actions"
+            );
+        } else {
+            assert!(
+                !actual.is_empty(),
+                "unit {uid} should produce religious actions"
+            );
+        }
+    }
+
+    let expected_gp: Vec<Action> = empire_full
+        .iter()
+        .filter(|action| matches!(action, Action::RecruitGreatPerson { .. }))
+        .cloned()
+        .collect();
+    assert_eq!(
+        labels(&game.legal_great_person_recruit_actions(pid)),
+        labels(&expected_gp)
+    );
+
+    let expected_gov: Vec<Action> = empire_full
+        .iter()
+        .filter(
+            |action| matches!(action, Action::ReassignGovernor { city, .. } if *city == capital),
+        )
+        .cloned()
+        .collect();
+    assert_eq!(
+        labels(&game.legal_governor_reassign_actions(pid, Some(capital))),
+        labels(&expected_gov)
+    );
+}

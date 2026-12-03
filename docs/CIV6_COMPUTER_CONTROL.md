@@ -1275,11 +1275,33 @@ script is missing or is not the one the lines were written against.
 `mod/front_lobby_test.lua` holds each of these, and that nothing in it raises
 (an error at load would take the main menu with it).
 
+**The quick game (`--quick-game`, with `--front-lobby`; the CIVVIS window's
+first choice, "Quick game: it starts by itself").** The person presses nothing
+in the game. The same hook is then appended to two more of this install's own
+scripts, `Multiplayer/HostGame.lua` and `Multiplayer/StagingRoom.lua`, imported
+the same way (`install.front_scripts`: all three or the plain front lobby).
+Each copy runs in its own Lua state under a `Role`, and they pass the game
+along by `LuaEvents.CivvisFrontLobby_Quick`: the menu opens the page; a second
+after its page shows, the setup copy calls the shipped `OnConfirmClick()` (the
+game's own default Hot Seat settings); the menu seats the rows; and, if every
+CIVVIS row was seated, the room copy calls the shipped `OnReadyButton()`. Each
+press is made once, only when the button is shown and enabled (so every block
+the game puts on Start Game holds), only in the chain this launch's menu began
+(a page the person opens again is theirs), and only within the same 20 minutes.
+Whatever is not pressed is said (`confirm declined`, `start declined`) and the
+window shows that step; a game that says nothing for 40 s gets the steps too.
+The window's other choice, "I set it up in Civ VI", is the plain front lobby.
+
 `--front-seats 1,2,4` (the window's "Choose each seat" passes it when a row is
 given to Civ VI's own AI) limits the rows it turns Human to those seats; the
 rest stay the game's AI. With `--agents`, each row it seats is named for its
 agent (`CIVVIS HolyRoller`, numbered when two rows share one, at most 32
-characters; `install.front_names`). Every seat keeps its context and worker:
+characters; `install.front_names`); without, `CIVVIS n` by its place among the
+rows (`CIVVIS` for a single one). That name is told to the hook for every row
+and is also the name the seat claims in the game on its first turn
+(`install.front_row_names`), so the staging room, the hand-over screens and the
+score board say the same; before 2026-12-03 the seats renamed themselves
+`CIVVIS jack n` there. Every seat keeps its context and worker:
 the first whole round finds the rows left to Civ VI's AI, stops their workers
 and says so, without the setup warning a row the person set to Computer by
 hand gets.

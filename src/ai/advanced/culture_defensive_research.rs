@@ -29,27 +29,22 @@ const TRUCE_WALL_RESEARCH_TURNS: f64 = 4.0;
 const TRUCE_WALL_BUILD_TURNS: f64 = 5.0;
 
 impl AdvancedAi {
-    /// Next physical wall tier at the original capital of a mirrored Online
-    /// Conquest/Score duel. Ordinary play and the frozen controller stay out
-    /// of this claim. Urban Defenses and a lost or recaptured replacement
-    /// capital are not a reason to research the older fortifications.
-    fn native_duel_next_capital_wall(&self, g: &Game, pid: usize) -> Option<(u32, Item, Name)> {
+    fn native_duel_wall_profile(&self, g: &Game, pid: usize) -> bool {
         let v = &g.victory_conditions;
-        if pid != MIRRORED_SEAT
-            || g.host_observed.is_empty()
-            || g.game_speed != crate::setup::GameSpeed::Online
-            || !v.domination
-            || !v.score
-            || v.science
-            || v.culture
-            || v.diplomatic
-            || v.religious
-            || crate::mirror::modeled_major_player_count(g) != 2
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
-        {
-            return None;
-        }
-        let wall_city = Self::capital_watch_city(g, pid)?;
+        pid == MIRRORED_SEAT
+            && !g.host_observed.is_empty()
+            && g.game_speed == crate::setup::GameSpeed::Online
+            && v.domination
+            && v.score
+            && !v.science
+            && !v.culture
+            && !v.diplomatic
+            && !v.religious
+            && crate::mirror::modeled_major_player_count(g) == 2
+            && self.active_victory_target(g) == Some(VictoryTarget::Domination)
+    }
+
+    fn native_duel_next_wall(g: &Game, wall_city: u32) -> Option<(u32, Item, Name)> {
         let city = &g.cities[&wall_city];
         let (building, tech) = match g.observed_city_max_wall_hp.get(&wall_city).copied()? {
             100 if city.buildings.contains(&crate::name!("walls")) => {
@@ -66,6 +61,14 @@ impl AdvancedAi {
             Item::Building { building },
             tech,
         ))
+    }
+
+    /// A replacement capital or Urban Defenses cannot open a lower tier.
+    fn native_duel_next_capital_wall(&self, g: &Game, pid: usize) -> Option<(u32, Item, Name)> {
+        if !self.native_duel_wall_profile(g, pid) {
+            return None;
+        }
+        Self::native_duel_next_wall(g, Self::capital_watch_city(g, pid)?)
     }
 
     /// Being at peace does not put the captured frontier back in our hands.
@@ -643,6 +646,8 @@ impl AdvancedAi {
         })
     }
 }
+
+mod frontier_wall;
 
 #[cfg(test)]
 mod tests;

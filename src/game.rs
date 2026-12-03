@@ -1510,7 +1510,7 @@ struct VisionFrameCache {
     /// which alter a sight ray.  Re-fold the small sight-relevant tile view
     /// once per map epoch so those unrelated writes do not evict every seat's
     /// frame.
-    map_geometry: std::cell::RefCell<Option<(u64, u64)>>,
+    map_geometry: std::cell::RefCell<Option<MapGeometry>>,
     /// One full roster walk yields every viewer's unit-source stamp.  Frame
     /// lookups are far more frequent than unit writes, so retain that fan-out
     /// until a mutable unit access can have changed one of its inputs.
@@ -1525,6 +1525,29 @@ struct VisionFrameCache {
     /// diplomacy epoch asks for it. `visibility_viewers` used to allocate a
     /// fresh `BTreeSet` on every ask even when nothing diplomatic had moved.
     viewers: ViewersCache,
+}
+
+/// What `Game::map_vision_geometry_stamp` folded, kept tile by tile so a
+/// write is folded again only where it landed.
+///
+/// ★★ THE WHOLE MAP, FOR ONE FARM. The fold read every tile of the map
+/// whenever any tile was opened for writing, and the map is opened for a
+/// road, an improvement, a border tile or a pillage, none of which this fold
+/// even changes on most tiles: 1.2% of a gene-screen game. Now each tile's
+/// sight fields are mixed into a key of their own, the stamp is their
+/// wrapping sum, and a later ask re-mixes only the tiles the grid's write log
+/// lists since (`TileGrid::writes_since`). When the log cannot say, as after
+/// a branch's own history or a whole-map write, the map is folded afresh.
+#[derive(Clone)]
+struct MapGeometry {
+    /// The grid's epoch and write chain the sum describes.
+    epoch: u64,
+    chain: u64,
+    /// Each tile's key, in the grid's own order. Shared with clones until one
+    /// of them refolds a tile.
+    tiles: Arc<Vec<u64>>,
+    /// The wrapping sum of `tiles`.
+    sum: u64,
 }
 
 impl Clone for VisionFrameCache {
@@ -1549,7 +1572,7 @@ impl Clone for VisionFrameCache {
         Self {
             frames: std::cell::RefCell::new(self.frames.borrow().clone()),
             input_stamps: std::cell::RefCell::new(self.input_stamps.borrow().clone()),
-            map_geometry: std::cell::RefCell::new(*self.map_geometry.borrow()),
+            map_geometry: std::cell::RefCell::new(self.map_geometry.borrow().clone()),
             unit_stamps: std::cell::RefCell::new(self.unit_stamps.borrow().clone()),
             suzerain_map: std::cell::RefCell::new(self.suzerain_map.borrow().clone()),
             viewers: std::cell::RefCell::new(self.viewers.borrow().clone()),
@@ -1633,7 +1656,9 @@ pub struct VisionCache {
     /// start one asks this of every wonder in the ruleset, and answering it
     /// from scratch meant walking every city and every tile each time. This is
     /// deliberately branch-local: it is production state, not a unit ray.
-    built_wonders: Option<BTreeSet<Name>>,
+    /// Kept under the world stamp it was built at, which is not the rays'
+    /// stamp: a wonder is not part of a sight line.
+    built_wonders: Option<(u64, BTreeSet<Name>)>,
 }
 
 impl Clone for VisionCache {
@@ -1770,6 +1795,89 @@ impl<K: std::hash::Hash + Eq, V> MemoMap<K, V> for crate::fast_map::FastMap<K, V
 /// Kept trade-route walks by their two ends. See `Game::route_walk`.
 type RouteWalks = crate::fast_map::FastMap<(Pos, Pos), std::sync::Arc<[Pos]>>;
 
+/// The movement floods [`Game::threat_reach`] has already answered, and the
+/// board they were answered on.
+///
+/// ★★ THE SAME RIVAL FLOODED FOR EVERY UNIT THAT LOOKS AT IT. A spreader
+/// stepping on a Religion seat's turn asks where every visible rival Apostle
+/// and every visible raider could stand (`theological_threats`,
+/// `religious_raider_threats`), and asks again in each rule it tries before
+/// one acts — the evasion, the march, the charting goal. Nothing between
+/// those asks moves a unit, so on a Deity gene screen 78% of the floods
+/// repeated one already taken on the identical board; `threat_reach` was
+/// 8.2% of the game.
+///
+/// A flood reads the map, the units, the players, the cities, who is at war,
+/// the open-borders deals, the emergencies and the turn. The first four are
+/// wrappers whose every write route moves a counter, the same counters the
+/// sight frames and `Game::units_fold_kept` already trust; the rest are
+/// public fields with no counter, so they are kept by value and compared
+/// whole. Kept by value rather than hashed: a stamp that matches names the
+/// same board, not merely a probably-same one.
+///
+/// Lives in [`QueryCache`], so a clone (every speculative branch) starts with
+/// nothing kept and can never be answered from its parent's history.
+#[derive(Default)]
+pub(crate) struct ThreatReaches {
+    stamp: Option<ThreatReachStamp>,
+    reaches: crate::fast_map::FastMap<u32, Arc<[Pos]>>,
+}
+
+/// Everything [`Game::threat_reach`] reads, as [`ThreatReaches`] keeps it.
+struct ThreatReachStamp {
+    rules: Arc<Rules>,
+    turn: u32,
+    tiles: (u64, u64),
+    units: u64,
+    players: u64,
+    cities: u64,
+    map_script: MapScript,
+    game_speed: GameSpeed,
+    plays_to_the_last_civ: bool,
+    barb_pid: Option<usize>,
+    at_war: BTreeSet<(usize, usize)>,
+    active_trade_deals: Vec<ActiveTradeDeal>,
+    active_emergencies: Vec<Emergency>,
+}
+
+impl ThreatReachStamp {
+    fn of(g: &Game) -> Self {
+        Self {
+            rules: Arc::clone(&g.rules),
+            turn: g.turn,
+            tiles: (g.map.tiles.epoch(), g.map.tiles.write_chain()),
+            units: g.units.vision_epoch(),
+            players: g.players.epoch(),
+            cities: g.cities.generation(),
+            map_script: g.map_script,
+            game_speed: g.game_speed,
+            plays_to_the_last_civ: g.plays_to_the_last_civ(),
+            barb_pid: g.barb_pid,
+            at_war: g.at_war.clone(),
+            active_trade_deals: g.active_trade_deals.clone(),
+            active_emergencies: g.active_emergencies.clone(),
+        }
+    }
+
+    /// Whether `g` is still the board this stamp was taken on. The counters
+    /// are compared first: they are what moves between most asks.
+    fn holds_for(&self, g: &Game) -> bool {
+        self.units == g.units.vision_epoch()
+            && self.tiles == (g.map.tiles.epoch(), g.map.tiles.write_chain())
+            && self.players == g.players.epoch()
+            && self.cities == g.cities.generation()
+            && self.turn == g.turn
+            && Arc::ptr_eq(&self.rules, &g.rules)
+            && self.barb_pid == g.barb_pid
+            && self.game_speed == g.game_speed
+            && self.plays_to_the_last_civ == g.plays_to_the_last_civ()
+            && self.map_script == g.map_script
+            && self.at_war == g.at_war
+            && self.active_trade_deals == g.active_trade_deals
+            && self.active_emergencies == g.active_emergencies
+    }
+}
+
 #[derive(Default)]
 pub struct QueryCache {
     yields: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, Yields>>>,
@@ -1830,6 +1938,9 @@ pub struct QueryCache {
     /// over three hundred tiles asked the same questions three hundred times.
     /// The answers are computed once per unit per memo scope instead.
     movement: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, MovementProfile>>>,
+    /// `Game::threat_reach` per unit, kept across scopes while nothing it
+    /// reads has changed. See [`ThreatReaches`].
+    threat_reaches: std::cell::RefCell<ThreatReaches>,
     amenities: std::cell::RefCell<Option<crate::fast_map::FastMap<u32, i64>>>,
     // `legal_purchase_actions_for_city` asks `unit_purchase_cost_for_formation`
     // for every unit kind in the ruleset, at all three formations and both
@@ -2297,14 +2408,17 @@ impl VisionCache {
     fn reset(&mut self, stamp: u64) {
         self.stamp = stamp;
         self.entries = Arc::new(VisionCacheEntries::default());
-        self.built_wonders = None;
     }
 
     fn wonders(&mut self, stamp: u64, build: impl FnOnce() -> BTreeSet<Name>) -> &BTreeSet<Name> {
-        if self.stamp != stamp {
-            self.reset(stamp);
+        if self
+            .built_wonders
+            .as_ref()
+            .is_none_or(|(built_at, _)| *built_at != stamp)
+        {
+            self.built_wonders = Some((stamp, build()));
         }
-        self.built_wonders.get_or_insert_with(build)
+        &self.built_wonders.as_ref().expect("just built").1
     }
 
     fn lookup(&mut self, stamp: u64, uid: u32, key: u64) -> Option<&TileBits> {
@@ -2464,6 +2578,38 @@ pub struct RoutingCache {
     /// changes invalidate routing paths, so compute this once per routing
     /// epoch instead of walking every city for every unit route query.
     city_owner_key: Option<u64>,
+    /// Each class's labels with what they were drawn from, kept past the
+    /// stamp that clears `zones`. See [`KeptZones`].
+    kept: Vec<KeptZones>,
+}
+
+/// One traversal class's region labels, with the per-tile predicate they were
+/// flooded from and what that predicate read.
+///
+/// ★★ THE WHOLE MAP, FOR ONE ROAD. The labels were thrown away with the
+/// routing stamp, which moves on every tile write and every turn, and the
+/// next route asked `class_can_traverse` of every tile again and re-flooded
+/// the map: 1.7% of a gene-screen game, for writes that almost never change
+/// whether a class can stand on a tile at all. The predicate reads the rules,
+/// the tile, and whether a city stands on it (`Game::city_at`), and nothing
+/// else. So the bits are kept by tile, and a later ask re-reads only the
+/// tiles the grid's write log names since (`TileGrid::writes_since`) and the
+/// tiles whose city changed; when no bit moves, the labels are the same
+/// labels, and when one does, the flood runs again over the kept bits. When
+/// the log cannot say, or the rules are another set, the map is read afresh.
+#[derive(Clone)]
+struct KeptZones {
+    class: TraversalClass,
+    rules: Arc<Rules>,
+    /// The grid's write chain the bits describe.
+    chain: u64,
+    /// `CityIndex` slots the bits were read under. Holding the `Arc` keeps
+    /// any later city write from reusing it in place (`Arc::make_mut`
+    /// copies a shared vector), so the same pointer is the same cities.
+    cities: Arc<Vec<u32>>,
+    /// `class_can_traverse` of every tile, in map order.
+    traversable: Arc<Vec<u8>>,
+    zones: Arc<Vec<u32>>,
 }
 
 impl Clone for RoutingCache {
@@ -2478,6 +2624,10 @@ impl Clone for RoutingCache {
             paths: Vec::new(),
             reverse_fields: Vec::new(),
             city_owner_key: None,
+            // Exact on a branch by construction: each entry names the write
+            // chain and city slots it was read under, and the branch's grid
+            // shares the history up to that chain.
+            kept: self.kept.clone(),
         }
     }
 }
@@ -3583,6 +3733,11 @@ mod city_roster {
         /// it only for a branch that really writes a city.
         map: Arc<IdMap<City>>,
         vision: std::cell::RefCell<Option<Arc<CityVisionStamps>>>,
+        /// The cities' half of `Game::memory_world_stamp`, folded once per
+        /// roster state and dropped by `invalidate()` with `vision`. A field
+        /// of the roster for the reason `vision` is one: it travels with the
+        /// cities it describes through any assignment or swap.
+        memory: std::cell::Cell<Option<u64>>,
         /// Bumped alongside every `invalidate()`, so a caller outside this
         /// module can tell "some city was exposed mutably since I last
         /// looked" without paying for a content fold. `Game::suzerain_of`
@@ -3598,6 +3753,7 @@ mod city_roster {
         #[inline]
         fn invalidate(&mut self) {
             *self.vision.get_mut() = None;
+            *self.memory.get_mut() = None;
             self.generation = self.generation.wrapping_add(1);
         }
 
@@ -3620,6 +3776,18 @@ mod city_roster {
                 *self.vision.borrow_mut() = Some(Arc::clone(&stamps));
                 stamps
             })
+        }
+
+        /// `fold` over the roster, kept until a city is next exposed mutably.
+        /// `fold` must read nothing but the cities it is handed: what it
+        /// returns is the answer for this roster state, whoever asks.
+        pub(super) fn memory_stamp(&self, fold: impl FnOnce(&IdMap<City>) -> u64) -> u64 {
+            if let Some(stamp) = self.memory.get() {
+                return stamp;
+            }
+            let stamp = fold(&self.map);
+            self.memory.set(Some(stamp));
+            stamp
         }
 
         /// Whether the folded sight inputs are currently installed. Only the
@@ -3674,6 +3842,7 @@ mod city_roster {
             Self {
                 map: Arc::clone(&self.map),
                 vision: std::cell::RefCell::new(self.vision.borrow().clone()),
+                memory: std::cell::Cell::new(self.memory.get()),
                 generation: self.generation,
             }
         }
@@ -3701,6 +3870,7 @@ mod city_roster {
             Self {
                 map: Arc::new(items.into_iter().collect()),
                 vision: std::cell::RefCell::new(None),
+                memory: std::cell::Cell::new(None),
                 generation: 0,
             }
         }
@@ -12804,8 +12974,17 @@ impl Game {
     }
 
     /// A height table sized to this map, for one visibility sweep.
+    ///
+    /// ★★ EVERY RAY AGAIN, EVERY TURN. Its stamp keys the per-unit ray cache
+    /// (`VisionCache`), and was `world_stamp`: the tile epoch, which moves on
+    /// any write to any tile (a road, a farm, a border), and the turn. So
+    /// every stationary unit's ray was cast afresh each turn and after each
+    /// improvement anywhere. A ray reads the sight geometry and nothing
+    /// else, which is what `vision_geometry_stamp` folds and what the sight
+    /// frames are already reused on; the ray's own key holds the viewer's
+    /// tile, sight, height, woods and flight.
     fn height_field(&self) -> HeightField {
-        HeightField::for_map(self.world_stamp(), self.map.tiles.len())
+        HeightField::for_map(self.vision_geometry_stamp(), self.map.tiles.len())
     }
 
     /// Strongest same-owner support aura on this unit's tile or an adjacent

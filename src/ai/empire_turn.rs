@@ -573,11 +573,7 @@ impl BasicAi {
         if !threshold_reached {
             return 0;
         }
-        let mut recruits: Vec<Action> = g
-            .legal_actions_within(pid, ActionFamilies::EMPIRE)
-            .into_iter()
-            .filter(|action| matches!(action, Action::RecruitGreatPerson { .. }))
-            .collect();
+        let mut recruits: Vec<Action> = g.legal_great_person_recruit_actions(pid);
         // Determinism matters for same-seed evaluation. The rules map order is
         // stable today, but make the intended order explicit at this boundary.
         recruits.sort_by_shared(|left, right| format!("{left:?}").cmp(&format!("{right:?}")));
@@ -707,7 +703,7 @@ impl BasicAi {
                 .loyalty_emergency(g, target)
                 .is_some_and(|turns| turns < VICTOR_SHORT_RUNWAY_TURNS);
         let mut eligible: Vec<_> = g
-            .legal_actions_within(pid, ActionFamilies::EMPIRE)
+            .legal_governor_reassign_actions(pid, Some(target))
             .into_iter()
             .filter_map(|action| {
                 let Action::ReassignGovernor { governor, city } = &action else {

@@ -439,6 +439,7 @@ mod great_people;
 mod industrial_zones;
 mod launch_pad_resume;
 mod movement_risk;
+mod native_duel_chapel_reserve;
 /// The navy: which ships, where they can launch and chart, and the water
 /// research behind them. See `ai/naval.rs`.
 mod naval;
@@ -6357,6 +6358,7 @@ impl BasicAi {
             && !self.bank_faith_for_apostle
             && g.players[pid].religion.is_some()
             && g.players[pid].faith >= 250.0
+            && !Self::native_duel_chapel_reserves_faith(g, pid)
         {
             let religion = g.players[pid].religion.clone().unwrap();
             let missionaries = g
