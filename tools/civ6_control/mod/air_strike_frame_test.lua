@@ -47,6 +47,7 @@ local function load(text)
 end
 load(assert(source:match("(CivvisClock = {.-)\nCivvisExportClock = ")))
 load(assert(source:match("(CivvisFrames = {.-)\nlocal function applyOrders")))
+load(assert(source:match("(CivvisLedger.refuseLethalPreview = function.-)\n%-%- Observe the UI movement path")))
 load(assert(source:match("(CivvisLedger.strike = function.-)\n%-%- One of OUR units left")))
 -- The actual air-verb branch, not a copy of its logic.
 local branch = assert(source:match('(\t\tif verb == "AIR_ATTACK" or verb == "REBASE" or verb == "PATROL" then.-)\n\t\t%-%- %★'))
@@ -116,6 +117,57 @@ reset(); issue(); settle(); settle()
 check("an unanswered sortie waits within the grace", exports, 0)
 settle(); check("an unanswered sortie releases at the grace", exports, 1)
 check("the grace release is named", count("strike_frame_timeout"), 1)
+
+-- Replay the pre-request values from the T9 Suleiman t199 sortie.
+local previews, requests, projected, unitKind = 0, 0, nil, "UNIT_JET_BOMBER"
+env.CivvisLedger.preview = function()
+    previews = previews + 1
+    return projected
+end
+unit.GetMaxDamage = function() return 100 end
+unit.GetUnitType = function() return unitKind end
+env.unitTypeName = function() return unitKind end
+env.operate = function() requests = requests + 1; return true end
+cfg.RunTag, cfg.CivvisDecides, cfg.Difficulty = "civvis-t9-proof", true, "DIFFICULTY_DEITY"
+cfg.MapScript, cfg.MapSize, cfg.GameSpeed = "Pangaea.lua", "MAPSIZE_DUEL", "GAMESPEED_ONLINE"
+cfg.StrikePreview = true
+local function resetPreview(value)
+    reset(); previews, requests, projected = 0, 0, value
+end
+local lethal = { damage_to_attacker = 141, damage_to_defender = 22 }
+resetPreview(lethal); row.x, row.y = 31, 4
+check("the known lethal native Deity jet sortie is refused", select(2, issue()), "lethal_host_preview")
+check("the saved aircraft never receives the operation", requests, 0)
+check("the refused sortie does not log a submitted strike", count("strike"), 0)
+check("the refusal has its own evidence", count("strike_survival_refused"), 1)
+check("a lethal preview is read once", previews, 1)
+check("the refusal starts no combat frame", settle(), true)
+
+resetPreview({ damage_to_attacker = 61, damage_to_defender = 39 })
+check("a survivable native sortie is still sent", issue(), true)
+check("the survivable strike uses only one preview", previews, 1)
+check("the submitted strike keeps that preview", events[#events].row.preview, projected)
+
+resetPreview(nil)
+check("an unavailable preview does not veto the sortie", issue(), true)
+check("a missing preview is not read twice", previews, 1)
+
+resetPreview(lethal); cfg.Difficulty = "DIFFICULTY_IMMORTAL"
+check("a non-Deity seat retains existing sortie behavior", issue(), true)
+check("the non-Deity host previews only once for telemetry", previews, 1)
+cfg.Difficulty = "DIFFICULTY_DEITY"
+
+resetPreview(lethal); cfg.Hotseat = true
+check("hotseat retains existing sortie behavior", issue(), true)
+cfg.Hotseat = false
+
+resetPreview(lethal); unitKind = "UNIT_JET_FIGHTER"
+check("a fighter retains existing sortie behavior", issue(), true)
+unitKind = "UNIT_JET_BOMBER"
+
+resetPreview(lethal); cfg.StrikePreview = false
+check("explicit preview-off mode is preserved", issue(), true)
+check("preview-off does not invoke the preview API", previews, 0)
 
 assert(failures == 0, tostring(failures) .. " failures in " .. tostring(checks) .. " checks")
 print("air strike frame: " .. tostring(checks) .. " checks passed")
