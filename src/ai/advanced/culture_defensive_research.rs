@@ -10,6 +10,9 @@ use crate::name::Name;
 
 const DUEL_CAPITAL_GUN_TILES: i32 = 8;
 const DUEL_CAPITAL_ESCORT_TILES: i32 = 6;
+const DUEL_CAPITAL_BATTERY_GUN_TILES: i32 = 6;
+const DUEL_CAPITAL_BATTERY_GUN_STEPS: usize = 4;
+const DUEL_CAPITAL_BATTERY_MOBILE_TILES: i32 = 10;
 const DUEL_CAPITAL_WALL_RESEARCH_TURNS: f64 = 3.0;
 const DUEL_CAPITAL_WALL_BUILD_TURNS: f64 = 4.0;
 
@@ -58,8 +61,9 @@ impl AdvancedAi {
     /// separate nearby taker. A field gun at a distant frontier, a lone
     /// scout, and an empire-wide strength deficit are not capital sieges.
     /// When the armies are closer to parity, keep the existing queues until
-    /// the gun itself reaches the last step before its firing position.
-    fn native_duel_capital_column(g: &Game, cid: u32) -> bool {
+    /// the gun itself reaches the last step before its firing position. The
+    /// same close warning is required to stop work on an active technology.
+    fn native_duel_capital_column(g: &Game, cid: u32, interrupting_research: bool) -> bool {
         let center = g.cities[&cid].pos;
         let strength = g.city_strength(cid);
         let local = |unit: &&crate::game::Unit| {
@@ -87,7 +91,7 @@ impl AdvancedAi {
             .map(|unit| unit.id)
             .take(2)
             .collect();
-        !takers.is_empty()
+        let ordinary_column = !takers.is_empty()
             && g.units.values().filter(local).any(|gun| {
                 let spec = &g.rules.units[gun.kind];
                 land(spec)
@@ -97,9 +101,59 @@ impl AdvancedAi {
                     && g.route_distance(gun.id, center, spec.range.max(1))
                         .is_some_and(|steps| {
                             steps <= 1
-                                || (steps <= DUEL_CAPITAL_GUN_TILES as usize
+                                || (!interrupting_research
+                                    && steps <= DUEL_CAPITAL_GUN_TILES as usize
                                     && g.military_power(1) >= 1.25 * g.military_power(0).max(1.0))
                         })
+            });
+        ordinary_column || (interrupting_research && Self::native_duel_capital_battery(g, cid))
+    }
+
+    /// A stronger enemy's two visible siege guns can start shelling while
+    /// their mounted escort is still closing. On turn 133 of the Zulu
+    /// replay, two Artillery were five and six tiles out and the Tank was
+    /// ten tiles out. Two turns later the Tank and the leading gun were
+    /// both at the walls. Waiting for that escort leaves no build lead.
+    fn native_duel_capital_battery(g: &Game, cid: u32) -> bool {
+        if g.military_power(1) < 1.25 * g.military_power(0).max(1.0) {
+            return false;
+        }
+        let center = g.cities[&cid].pos;
+        let strength = g.city_strength(cid);
+        let observed_land = |unit: &&crate::game::Unit| {
+            let spec = &g.rules.units[unit.kind];
+            unit.owner == 1
+                && unit.hp >= 40
+                && g.host_observed.contains(&unit.pos)
+                && !g.is_embarked(unit)
+                && spec.class == "military"
+                && matches!(spec.domain.as_deref(), None | Some("land"))
+        };
+        g.units
+            .values()
+            .filter(observed_land)
+            .filter(|gun| {
+                let spec = &g.rules.units[gun.kind];
+                spec.siege
+                    && spec.bombard_strength >= strength - 10.0
+                    && g.wdist_capped(gun.pos, center, DUEL_CAPITAL_BATTERY_GUN_TILES)
+                        <= DUEL_CAPITAL_BATTERY_GUN_TILES
+                    && g.route_distance(gun.id, center, spec.range.max(1))
+                        .is_some_and(|steps| steps <= DUEL_CAPITAL_BATTERY_GUN_STEPS)
+            })
+            .take(2)
+            .count()
+            == 2
+            && g.units.values().filter(observed_land).any(|escort| {
+                let spec = &g.rules.units[escort.kind];
+                !spec.siege
+                    && spec.promotion_class != "recon"
+                    && spec.is_melee_capable()
+                    && g.unit_max_moves(escort.id) >= 3.0
+                    && g.wdist_capped(escort.pos, center, DUEL_CAPITAL_BATTERY_MOBILE_TILES)
+                        <= DUEL_CAPITAL_BATTERY_MOBILE_TILES
+                    && g.route_distance(escort.id, center, 1)
+                        .is_some_and(|steps| steps < DUEL_CAPITAL_BATTERY_MOBILE_TILES as usize)
             })
     }
 
@@ -107,16 +161,28 @@ impl AdvancedAi {
     /// Walls and 40 Gold. The host later priced the local Archer upgrade at
     /// 125 Gold. Native Castles had 95 science left. Prefer a legal,
     /// quick fortification with an attainable production bill to a distant
-    /// wing. Do not interrupt research already in progress.
+    /// wing. In the Zulu duel (20261203T024601Z), two Artillery reached
+    /// Ulundi on turn 135 with Radio two science ticks away. Waiting for its
+    /// empty slot delayed Castles to turn 137 and the capital fell on 140.
+    /// Bank an unrelated tech that isn't finishing this turn when the gun is
+    /// already at the door or a supported battery is closing. A lone distant
+    /// gun still takes only an idle slot.
     pub(super) fn native_duel_capital_wall_research(&self, g: &Game, pid: usize) -> Option<Name> {
         let (cid, wall, tech) = self.native_duel_next_capital_wall(g, pid)?;
-        if g.players[pid].research.is_some()
-            || g.players[pid].techs.contains(&tech)
-            || g.host_can_research(pid, tech) != Some(true)
-        {
+        if g.players[pid].techs.contains(&tech) || g.host_can_research(pid, tech) != Some(true) {
             return None;
         }
         let science = Self::war_science_per_turn(g, pid);
+        let interrupting_research = if let Some(current) = g.players[pid].research.as_deref() {
+            if current == tech.as_str()
+                || g.host_remaining_research_cost(pid, Name::new(current))? <= science
+            {
+                return None;
+            }
+            true
+        } else {
+            false
+        };
         let research = (g.host_remaining_research_cost(pid, tech)? / science)
             .ceil()
             .max(1.0);
@@ -137,7 +203,7 @@ impl AdvancedAi {
         {
             return None;
         }
-        Self::native_duel_capital_column(g, cid).then_some(tech)
+        Self::native_duel_capital_column(g, cid, interrupting_research).then_some(tech)
     }
 
     /// Complete the research-to-production handoff with a real host menu
@@ -163,7 +229,7 @@ impl AdvancedAi {
         if !(0.0 < turns && turns <= DUEL_CAPITAL_WALL_BUILD_TURNS)
             || turns >= f64::from(g.max_turns.saturating_sub(g.turn))
             || !g.can_produce(pid, cid, &wall)
-            || !Self::native_duel_capital_column(g, cid)
+            || !Self::native_duel_capital_column(g, cid, false)
         {
             return None;
         }
