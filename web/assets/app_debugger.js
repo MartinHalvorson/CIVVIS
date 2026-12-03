@@ -5929,7 +5929,7 @@ const STRANGE_STYLE = `
     grid-template-columns: max-content minmax(7em, 1fr) repeat(${STRANGE_VERSUS_ROWS.length}, max-content);
     container-type: inline-size;
   }
-  #strange-hud .strange-versus :is(.strange-head, .strange-row) { display: contents; }
+  #strange-hud .strange-versus :is(.strange-head, .strange-world-row) { display: contents; }
   /* A head sorts the table by its column; pressed again, the other way. The
      column sorted by is gold, with which way it runs. The heads stay at the
      top while the rows scroll under them. */
@@ -5949,7 +5949,7 @@ const STRANGE_STYLE = `
     #strange-hud .strange-versus .strange-long { display: none; }
     #strange-hud .strange-versus .strange-short { display: inline; }
   }
-  #strange-hud .strange-versus .strange-row > * { box-sizing: border-box; padding: 1px 5px; text-align: right; white-space: nowrap; font-weight: 400; color: #d6dcd8; }
+  #strange-hud .strange-versus .strange-world-row > * { box-sizing: border-box; padding: 1px 5px; text-align: right; white-space: nowrap; font-weight: 400; color: #d6dcd8; }
   #strange-hud .strange-versus .strange-player { min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left !important; }
   #strange-hud .strange-versus .strange-num { margin-right: 5px; font-weight: 700; }
   #strange-hud .strange-versus .strange-same { margin-left: 5px; font-size: 10px; color: #8fa39b; font-weight: 400; }
@@ -5960,24 +5960,24 @@ const STRANGE_STYLE = `
      top 2 most bold, then top 3-6, then the rest maybe fainter or
      lighter?", \`strangeTier\`): the first two bold and bright, the next four
      as they are, the rest faint. */
-  #strange-hud .strange-versus .strange-row[data-tier="1"] > * { font-weight: 700; color: #f6f1e2; }
-  #strange-hud .strange-versus .strange-row[data-tier="3"] > * { opacity: .5; }
-  #strange-hud .strange-versus .strange-row.strange-over > * { background: color-mix(in srgb, var(--strange-tint) 20%, transparent); opacity: 1; }
+  #strange-hud .strange-versus .strange-world-row[data-tier="1"] > * { font-weight: 700; color: #f6f1e2; }
+  #strange-hud .strange-versus .strange-world-row[data-tier="3"] > * { opacity: .5; }
+  #strange-hud .strange-versus .strange-world-row.strange-over > * { background: color-mix(in srgb, var(--strange-tint) 20%, transparent); opacity: 1; }
   /* The most of a column is lit, in gold on a chip of gold (operator
      2026-11-26: "we should highlight the top value in each row"). */
-  #strange-hud .strange-versus .strange-row > b.lead { color: ${STRANGE_GOLD}; font-weight: 700; }
+  #strange-hud .strange-versus .strange-world-row > b.lead { color: ${STRANGE_GOLD}; font-weight: 700; }
   #strange-hud :is(.strange-versus, .strange-outcomes) .strange-lit {
     padding: 1px 5px; margin-right: -5px; border-radius: 5px;
     background: color-mix(in srgb, ${STRANGE_GOLD} 22%, transparent);
     box-shadow: inset 0 0 0 1px color-mix(in srgb, ${STRANGE_GOLD} 45%, transparent);
   }
-  #strange-hud .strange-versus .strange-row-exit {
+  #strange-hud .strange-versus .strange-world-row-exit {
     width: 15px; height: 15px; margin-right: 5px; padding: 0; border-radius: 4px; vertical-align: 1px;
     font-size: 9px; color: #9fb3ab; background: transparent; border-color: #35504a;
   }
-  #strange-hud .strange-versus .strange-row-exit::before { content: "✕"; }
-  #strange-hud .strange-versus .strange-row-exit:hover:not(:disabled) { color: #10140f; background: ${STRANGE_GOLD}; }
-  #strange-hud .strange-versus .strange-row-exit:disabled { opacity: .35; cursor: default; }
+  #strange-hud .strange-versus .strange-world-row-exit::before { content: "✕"; }
+  #strange-hud .strange-versus .strange-world-row-exit:hover:not(:disabled) { color: #10140f; background: ${STRANGE_GOLD}; }
+  #strange-hud .strange-versus .strange-world-row-exit:disabled { opacity: .35; cursor: default; }
   /* The outcomes are in the Outcome Tracker now, not signed over each branch. */
   #strange-hud .strange-fate { display: none !important; }
   /* The Outcome Tracker (operator 2026-12-03: "change defeat tracker to
@@ -6231,11 +6231,22 @@ const STRANGE_STYLE = `
 // The world minimap and the map's controls (deck, compass, lenses, zoom) are
 // put away too: a world's box is its map alone, still moved by drag and wheel.
 const STRANGE_PANE_STYLE = `
-  html.strange-pane #playerhud, html.strange-pane #victoryhud, html.strange-pane #livepause,
+  html.strange-pane:not(.strange-huds) #playerhud, html.strange-pane:not(.strange-huds) #victoryhud, html.strange-pane #livepause,
   html.strange-pane #moments, html.strange-pane #site-pick, html.strange-pane #buildmark,
   html.strange-pane #debugbar, html.strange-pane #humanfooter,
   html.strange-pane .minimap-frame, html.strange-pane #map-controls-dock,
   html.strange-pane #lens-picker, html.strange-pane #winner { display: none !important; }
+  /* In the two large boxes, the world's own standings and victory tracker
+     stand over its map (operator 2026-12-03: "player hud and victory tracker
+     should show on the top 2 large screens", \`strangePaneHuds\`), as the
+     simulator draws them, without the turn box (the turn is the line's), the
+     record of games, or what moves, sizes or hides a panel. */
+  html.strange-pane.strange-huds #playerhud { grid-template-columns: minmax(0, 1fr) !important; }
+  html.strange-pane.strange-huds #playerhud > :is(.victory-turn, .turn-plate-seam, .turn-plate-restore, .standings-restore, .overlay-close, .widget-resize-handle) { display: none !important; }
+  html.strange-pane.strange-huds #playerhud > .player-standings { grid-column: 1 !important; display: flex !important; }
+  html.strange-pane.strange-huds #victoryhud > :is(.sim-stats-region, .sim-stats-seam, .overlay-close, .widget-resize-handle) { display: none !important; }
+  html.strange-pane.strange-huds #victoryhud > .victory-region { grid-row: 1 !important; }
+  html.strange-pane.strange-huds :is(#playerhud, #victoryhud) [data-widget-drag] { pointer-events: none; cursor: default; }
   #strange-result {
     position: fixed; left: 50%; top: 50%; z-index: 40; transform: translate(-50%, -50%);
     width: min(290px, calc(100vw - 24px)); display: grid; gap: 4px; justify-items: center;
@@ -8867,7 +8878,7 @@ function strangeDraw() {
     const name = strangeName(letter), held = strangeHandle(panes[letter].strategy), series = strangeSeries(letter, tree);
     const can = strangeCanClose(letter), elo = elos[letter];
     const same = sameAs[letter] ? `<span class="strange-same" title="${escapeAttr(`${name} is the same world as ${strangeName(sameAs[letter])} on turn ${panes[letter].turn ?? turn}`)}">= ${strangeName(sameAs[letter])}</span>` : "";
-    return `<div class="strange-row${strange.over === letter ? " strange-over" : ""}" data-row-world="${letter}" data-rank="${place + 1}" data-tier="${strangeTier(place)}" style="--strange-tint:${strange.tint[letter]}">` +
+    return `<div class="strange-world-row${strange.over === letter ? " strange-over" : ""}" data-row-world="${letter}" data-rank="${place + 1}" data-tier="${strangeTier(place)}" style="--strange-tint:${strange.tint[letter]}">` +
       `<b data-cell="elo"${eloLead(letter) ? ' class="lead"' : ""} title="${escapeAttr(elo ? `${held}'s Elo: ${elo.text}` : `${held} has no Elo yet`)}">${lit(eloLead(letter), elo ? escapeAttr(elo.text) : "–")}</b>` +
       `<span class="strange-player" data-cell="player" title="${escapeAttr(`${name} · ${series}: ${held} holds the seat now`)}">` +
       `<button class="strange-row-exit" data-strange="close-${letter}"${can ? "" : " disabled"} ` +
