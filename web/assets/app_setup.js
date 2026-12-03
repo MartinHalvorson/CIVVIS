@@ -1453,9 +1453,10 @@ document.getElementById("setup-start").onclick = startNewSimulation;
 function startPresetGame(players, map, shape) {
   if (newSimulationBusy) return;
   // A shape only a set world is built on does not outlive it. After a
-  // Tetrahedron, a button that names no shape means a planet again, not its
-  // own map laid out on the solid the last game left selected.
-  if (!shape && document.getElementById("mapshape")?.value === "tetrahedron") shape = "planet";
+  // Tetrahedron or a Möbius Strip, a button that names no shape means a
+  // planet again, not its own map laid out on what the last game left
+  // selected.
+  if (!shape && ["tetrahedron", "mobius"].includes(document.getElementById("mapshape")?.value)) shape = "planet";
   for (const [id, value] of [["np", String(players)], ["mapshape", shape], ["maptype", map]]) {
     const select = document.getElementById(id);
     if (!select || ![...select.options].some(option => option.value === value)) continue;

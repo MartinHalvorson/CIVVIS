@@ -288,7 +288,13 @@ impl Game {
     /// a ray across the seam is drawn as the short way round rather than back
     /// across the whole cylinder. The ray consumes both values, and retaining
     /// the winning comparison avoids measuring the same three images again.
+    ///
+    /// A Möbius strip has its seam north and south instead, and the copy
+    /// across it is the tile turned over.
     pub(super) fn unwrapped_toward(&self, from: Pos, to: Pos) -> (Pos, i32) {
+        if self.map.turns_over() {
+            return self.map.mobius_toward(from, to);
+        }
         let width = self.map.width;
         [-width, 0, width]
             .into_iter()
@@ -319,6 +325,7 @@ impl Game {
         see_through_woods: bool,
     ) -> bool {
         let width = self.map.width;
+        let strip = self.map.turns_over();
         let from_cube = (from.0 as f64, from.1 as f64, (-from.0 - from.1) as f64);
         let to_cube = (to.0 as f64, to.1 as f64, (-to.0 - to.1) as f64);
         let mut previous: Option<Pos> = None;
@@ -328,7 +335,11 @@ impl Game {
             let q = from_cube.0 + (to_cube.0 - from_cube.0) * t + nudge.0;
             let r = from_cube.1 + (to_cube.1 - from_cube.1) * t + nudge.1;
             let s = from_cube.2 + (to_cube.2 - from_cube.2) * t + nudge.2;
-            let position = hex::canon(cube_round(q, r, s), width);
+            let position = if strip {
+                self.map.folded(cube_round(q, r, s))
+            } else {
+                hex::canon(cube_round(q, r, s), width)
+            };
             if previous == Some(position) {
                 continue;
             }

@@ -1691,6 +1691,8 @@ enum CityDistance {
     Cylinder(i32),
     /// A bounded arena: four walls and no seam to measure through.
     Bounded,
+    /// A Möbius strip of this width and length: measured through its seam.
+    Strip(i32, i32),
     Globe(Arc<crate::sphere::Sphere>),
 }
 
@@ -1699,6 +1701,9 @@ impl CityDistance {
         match self {
             CityDistance::Cylinder(width) => crate::hex::wdistance(first, second, *width),
             CityDistance::Bounded => crate::hex::distance(first, second),
+            CityDistance::Strip(width, height) => {
+                crate::hex::mobius_distance(first, second, *width, *height)
+            }
             CityDistance::Globe(sphere) => sphere.distance(first, second),
         }
     }
@@ -28510,6 +28515,7 @@ impl AdvancedAi {
         let near_done_heads = self.near_done_heads(g, pid);
         let first_campus_queues = self.native_duel_first_campus_queues(g, pid, &plan);
         let banked_library = self.native_banked_capital_library(g, pid, &plan);
+        let banked_builder = self.banked_first_backlog_builder(g, pid, &plan);
         let first_keshig_queues = self.native_duel_first_keshig_queues(g, pid, &plan);
         // `religion-seat-guards-the-race`: Prayers heads before any writer.
         let race_guard_heads = self.race_guard_heads(g, pid);
@@ -28932,6 +28938,9 @@ impl AdvancedAi {
         // no-op while the gene is off. See `advanced/near_done_work_finishes.rs`.
         self.claim_near_done_work_finishes(g, pid, &plan, &near_done_heads);
         self.claim_native_banked_capital_library(g, pid, banked_library);
+        // A confirmed one-turn Builder may reclaim an unpaid civic build.
+        // The wartime and local emergency handoffs below still own defense.
+        self.resume_banked_first_backlog_builder(g, pid, banked_builder);
         // `score-seat-raises-wonders`: a standing race a later writer displaced
         // with routine work goes back to the head, before the defence handoffs
         // below, which keep the last word. Starts nothing. Exact no-op while

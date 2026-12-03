@@ -402,6 +402,7 @@ pub enum MapScript {
     MirrorPlanet,
     MirrorTennisBall,
     Tetrahedron,
+    MobiusStrip,
     Battlefield,
     TacticsPlanet,
     TacticsOcean,
@@ -452,6 +453,7 @@ impl MapScript {
             Self::MirrorPlanet => "mirror_planet",
             Self::MirrorTennisBall => "mirror_tennis_ball",
             Self::Tetrahedron => "tetrahedron",
+            Self::MobiusStrip => "mobius_strip",
             Self::Battlefield => "battlefield",
             Self::TacticsPlanet => "tactics_planet",
             Self::TacticsOcean => "tactics_ocean",
@@ -631,14 +633,15 @@ impl MapScript {
     /// A mirror world is a globe. The Tetrahedron world is the solid it is
     /// named for: its four faces are one board, carried onto each other by
     /// the solid's own symmetries, and no other shape has those to offer
-    /// (`mapgen::mirror_world::faces`). Every other world type can be laid
-    /// out on any shape.
+    /// (`mapgen::mirror_world::faces`). The Möbius Strip world is the strip
+    /// it is named for. Every other world type can be laid out on any shape.
     pub const fn fixed_topology(self) -> Option<MapTopology> {
         match self {
             Self::DuelPangaea | Self::MirrorPlanet | Self::MirrorTennisBall => {
                 Some(MapTopology::Planet)
             }
             Self::Tetrahedron => Some(MapTopology::Tetrahedron),
+            Self::MobiusStrip => Some(MapTopology::Mobius),
             _ => None,
         }
     }
@@ -661,10 +664,14 @@ impl MapScript {
     ///
     /// Mirror Tennis Ball's quarters are carried onto each other by half-turns
     /// about three axes, none of them the polar one, so it scatters too.
+    ///
+    /// The Möbius Strip world has no poles to band by: its top row is its
+    /// bottom row, and an ice cap at each would be a wall of ice across the
+    /// one seam the world is for sailing over.
     pub const fn scatters_climate(self) -> bool {
         matches!(
             self,
-            Self::MirrorPlanet | Self::MirrorTennisBall | Self::Tetrahedron
+            Self::MirrorPlanet | Self::MirrorTennisBall | Self::Tetrahedron | Self::MobiusStrip
         )
     }
 
@@ -695,7 +702,7 @@ impl MapScript {
             | Self::SmallContinents
             | Self::Islands => MapMenuGroup::Original,
             Self::DuelPangaea | Self::MirrorPlanet | Self::MirrorTennisBall => MapMenuGroup::Comp,
-            Self::Tetrahedron => MapMenuGroup::Geometric,
+            Self::Tetrahedron | Self::MobiusStrip => MapMenuGroup::Geometric,
             _ => MapMenuGroup::Expanded,
         }
     }
@@ -772,6 +779,8 @@ impl MapScript {
             // Four faces of ground and six borders between them, a third of
             // which are sea channels three tiles across.
             Self::Tetrahedron => 86,
+            // Small Continents' ground, laid along the strip.
+            Self::MobiusStrip => 38,
             // Ground everywhere except the one-column seam that seals the
             // cylinder's east-west wrap into a bounded arena, plus a pond or
             // two so rivers have somewhere to reach the sea.
@@ -853,6 +862,10 @@ pub enum MapTopology {
     /// A closed solid with four flat faces: hexagons, and a triangle at each
     /// of its four corners. Walkable round any edge onto the next face.
     Tetrahedron,
+    /// A Möbius strip: a sheet with an edge east and west whose north edge
+    /// is its south edge turned over. Walk off the top and arrive at the
+    /// bottom of the opposite side.
+    Mobius,
 }
 
 impl MapTopology {
@@ -861,6 +874,7 @@ impl MapTopology {
             Self::Flat => "flat",
             Self::Planet => "planet",
             Self::Tetrahedron => "tetrahedron",
+            Self::Mobius => "mobius",
         }
     }
 
@@ -880,10 +894,19 @@ impl MapTopology {
         }
     }
 
+    /// The shape a built world is, read off the world.
+    pub fn of_world(world: &crate::world::WorldMap) -> MapTopology {
+        if world.turns_over() {
+            Self::Mobius
+        } else {
+            Self::of_solid(world.sphere().map(|sphere| sphere.solid()))
+        }
+    }
+
     /// The solid a closed shape is cut from.
     pub const fn solid(self) -> Option<crate::sphere::Solid> {
         match self {
-            Self::Flat => None,
+            Self::Flat | Self::Mobius => None,
             Self::Planet => Some(crate::sphere::Solid::Icosahedron),
             Self::Tetrahedron => Some(crate::sphere::Solid::Tetrahedron),
         }
@@ -896,6 +919,7 @@ impl MapTopology {
             "flat" | "cylinder" | "rectangle" => Some(Self::Flat),
             "planet" | "globe" | "sphere" => Some(Self::Planet),
             "tetrahedron" | "pyramid" => Some(Self::Tetrahedron),
+            "mobius" | "mobius_strip" | "moebius" => Some(Self::Mobius),
             _ => None,
         }
     }
@@ -910,7 +934,7 @@ pub struct MapTopologySpec {
     pub topology: MapTopology,
 }
 
-pub const MAP_TOPOLOGIES: [MapTopologySpec; 3] = [
+pub const MAP_TOPOLOGIES: [MapTopologySpec; 4] = [
     MapTopologySpec {
         id: "flat",
         name: "Flat",
@@ -930,6 +954,13 @@ pub const MAP_TOPOLOGIES: [MapTopologySpec; 3] = [
         description:
             "A four-sided world: four flat triangular faces of hexagons meeting at sharp edges, walkable from any face round an edge onto the next.",
         topology: MapTopology::Tetrahedron,
+    },
+    MapTopologySpec {
+        id: "mobius",
+        name: "Möbius strip",
+        description:
+            "A long sheet with an edge east and west, whose top is its own bottom turned over: go north off the map and arrive at the south of the opposite side.",
+        topology: MapTopology::Mobius,
     },
 ];
 
@@ -1099,7 +1130,7 @@ impl Serialize for MapScriptSpec {
 /// The world types in the order [`MapScript`] declares them. The Tactics maps
 /// sit last because they are not Civ worlds: the game mode offers them only
 /// when Tactics is chosen.
-pub const CIV6_MAP_SCRIPTS: [MapScriptSpec; 22] = [
+pub const CIV6_MAP_SCRIPTS: [MapScriptSpec; 23] = [
     MapScriptSpec {
         id: "land_only",
         name: "Land Only",
@@ -1207,6 +1238,12 @@ pub const CIV6_MAP_SCRIPTS: [MapScriptSpec; 22] = [
         name: "Tetrahedron",
         description: "A four-sided world with flat faces and sharp edges, for four civilizations: every face is the same board, so all four open on the same ground. The edges are the borders, drawn as mountains or as sea with a few crossings. Its climates are scattered, not banded.",
         script: MapScript::Tetrahedron,
+    },
+    MapScriptSpec {
+        id: "mobius_strip",
+        name: "Möbius Strip",
+        description: "A world with one side and one edge: a long sheet of small continents and islands whose top is its own bottom, turned over. Sail north off the map and you arrive at the south of the opposite side, and everything that was east of you is west. Its climates are scattered, not banded.",
+        script: MapScript::MobiusStrip,
     },
     // The Tactics maps are named for what fills them, because the lobby asks
     // for the world type first and the map second: a flat world offers Land,
@@ -2341,6 +2378,10 @@ impl MapSize {
                     let (solid_width, solid_height) = size.dimensions(MapTopology::Tetrahedron);
                     solid_width == width && solid_height == height
                 }
+                || {
+                    let (strip_width, strip_height) = size.strip_dimensions();
+                    strip_width == width && strip_height == height
+                }
         })
     }
 
@@ -2354,9 +2395,28 @@ impl MapSize {
         2 * self.globe_frequency + 2
     }
 
+    /// The sheet a Möbius strip of this size is: the flat map's tiles, near
+    /// enough, stood on end and drawn out, five rows for every two columns.
+    /// A strip is longer than it is wide or it is not a strip, and the way
+    /// it closes is the long way. The row count is odd, which a strip needs
+    /// ([`crate::world::Topology::Mobius`]).
+    pub const fn strip_dimensions(&self) -> (i32, i32) {
+        let tiles = self.width * self.height;
+        // The width whose square is nearest two fifths of the tiles.
+        let mut width = 1;
+        while (2 * width + 1) * (2 * width + 1) * 5 <= tiles * 8 {
+            width += 1;
+        }
+        let rows = (tiles + width / 2) / width;
+        (width, rows + (rows + 1) % 2)
+    }
+
     /// The rectangle a size uses under a given world shape: a globe is stored
     /// in a different shape from the cylinder a flat map lays out.
     pub const fn dimensions(&self, topology: MapTopology) -> (i32, i32) {
+        if matches!(topology, MapTopology::Mobius) {
+            return self.strip_dimensions();
+        }
         match topology.solid() {
             None => (self.width, self.height),
             Some(crate::sphere::Solid::Icosahedron) => (self.globe_width(), self.globe_height()),
