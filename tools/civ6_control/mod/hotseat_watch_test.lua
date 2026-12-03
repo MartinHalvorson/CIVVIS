@@ -1266,7 +1266,7 @@ do
 		"Martin: researching Archery · units: 1 moved, 0 new, 0 lost")
 	check("B5 …the CIVVIS seat's turn read the same way", lines[2],
 		"Babylon: researching Pottery · policies in: God King; out: Agoge · founded Babylon"
-		.. " · builds Babylon: Monument · declares war on Arabia · units: 1 moved, 0 new, 1 lost")
+		.. " · builds Babylon: Monument · declares war on Arabia · units: 1 moved, 0 new, 0 lost, 1 used")
 	check("B5 …and the seat that did nothing", lines[3], "Arabia: researching Pottery · units: 0 moved, 0 new, 0 lost")
 	local round = records(w.logs, "watch_round")
 	check("B5 the round is logged", #round, 1)
@@ -1278,8 +1278,9 @@ do
 	local babylon = turns[2] or {}
 	check("B5 …the person's marked", turns[1] and turns[1].person, true)
 	check("B5 …a CIVVIS seat's not", babylon.person, false)
-	check("B5 …with its counts", (babylon.moved or "?") .. "/" .. (babylon.new or "?") .. "/" .. (babylon.lost or "?"),
-		"1/0/1")
+	check("B5 …with its counts (moved/new/lost/used: the founding Settler is used, not lost)",
+		(babylon.moved or "?") .. "/" .. (babylon.new or "?") .. "/" .. (babylon.lost or "?") .. "/" .. (babylon.used or "?"),
+		"1/0/0/1")
 	check("B5 …its policies", babylon.policies_in and babylon.policies_in[1], "God King")
 	check("B5 …its city", babylon.founded and babylon.founded[1], "Babylon")
 	check("B5 …its diplomacy", babylon.diplomacy and babylon.diplomacy[1], "Declares war on Arabia")

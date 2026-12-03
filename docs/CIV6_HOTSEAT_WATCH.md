@@ -25,7 +25,7 @@ python3 tools/hotseat_watch.py ~/civvis-civ6-runs/hotseat/<tag>
 | Bottom centre | The action happening now: `Archer fires on Barbarian Spearman`, `Settler heads for Uruk`, `Warrior moves 3 tiles`, with `action 4 of 11` under it |
 | Left | The seat's turn so far, newest last |
 | Centre, as a card | A change of policies or government: what went **out** and what came **in**, by name |
-| Top centre, at the end of a round | **Every seat's turn side by side**, yours included: research, civic, government, policies in and out, cities founded, what each city started building, wars declared and peace made, envoys sent, pantheon and religion founded, gold and faith spent, units moved / new / lost |
+| Top centre, at the end of a round | **Every seat's turn side by side**, yours included: research, civic, government, policies in and out, cities founded, what each city started building, wars declared and peace made, envoys sent, pantheon and religion founded, gold and faith spent, units moved / new / lost (a Settler that founds, a Builder's last charge: used) |
 
 A seat's turn follows the order a person plays one. First come the choices the
 frame made that are not a unit's: research, civic, government, policies, each
@@ -84,7 +84,7 @@ below 0.35 s an action. A long walk takes as long as the walk itself, up to
 | `watch_seat_begin` | a CIVVIS seat's turn starts | pid, turn, banner |
 | `watch_beat` | a non-unit change shown (or, `unshown`, one the turn ended before showing; `mine` for the person's own) | pid, turn, text, card, unshown, mine |
 | `watch_action` | a unit action shown | pid, turn, unit, verb, from, to, text |
-| `watch_seat_turn` | any seat's turn ends (the person's too) | pid, turn, name, person, gov, line, moved, new, lost, research, civic, policies_in, policies_out, founded, builds, diplomacy |
+| `watch_seat_turn` | any seat's turn ends (the person's too) | pid, turn, name, person, gov, line, moved, new, lost, used, research, civic, policies_in, policies_out, founded, builds, diplomacy |
 | `watch_round` | the side-by-side panel shown | turn, seats, lines |
 
 Every record also carries `ui`, the game's own clock (`UI.GetElapsedTime`).

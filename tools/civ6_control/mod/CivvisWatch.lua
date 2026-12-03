@@ -458,7 +458,7 @@ end
 -- One seat's whole turn, summed up the same way for a person and for CIVVIS.
 function CivvisWatch.summary(pid, turn, a, b)
 	local s = { pid = pid, turn = turn, name = W.shortName(pid), person = W.isPerson(pid),
-		moved = 0, new = 0, lost = 0, founded = {}, builds = {}, out = {}, into = {} };
+		moved = 0, new = 0, lost = 0, used = 0, founded = {}, builds = {}, out = {}, into = {} };
 	if a == nil or b == nil then return s; end
 	s.research = W.infoName("Technologies", b.research);
 	s.civic = W.infoName("Civics", b.civic);
@@ -473,7 +473,10 @@ function CivvisWatch.summary(pid, turn, a, b)
 		end
 	end
 	for id in pairs(a.units) do
-		if b.units[id] == nil then s.lost = s.lost + 1; end
+		-- A Settler that founds, a Builder's last charge: used, not lost.
+		if b.units[id] == nil then
+			if W.spends(a.units[id].kind) then s.used = s.used + 1; else s.lost = s.lost + 1; end
+		end
 	end
 	local ids = {};
 	for id in pairs(b.cities) do ids[#ids + 1] = id; end
@@ -503,7 +506,9 @@ function CivvisWatch.summaryLine(s)
 	if #s.founded > 0 then parts[#parts + 1] = "founded " .. table.concat(s.founded, ", "); end
 	if #s.builds > 0 then parts[#parts + 1] = "builds " .. table.concat(s.builds, ", "); end
 	for _, line in ipairs(s.diplomacy or {}) do parts[#parts + 1] = string.lower(string.sub(line, 1, 1)) .. string.sub(line, 2); end
-	parts[#parts + 1] = string.format("units: %d moved, %d new, %d lost", s.moved, s.new, s.lost);
+	local units = string.format("units: %d moved, %d new, %d lost", s.moved, s.new, s.lost);
+	if s.used > 0 then units = units .. string.format(", %d used", s.used); end
+	parts[#parts + 1] = units;
 	return s.name .. ": " .. table.concat(parts, " · ");
 end
 
@@ -785,7 +790,7 @@ function CivvisWatch.onTurnEnd()
 		W.rounds[turn][pid] = s;
 		W.report("watch_seat_turn", { { "pid", pid }, { "turn", turn }, { "name", s.name },
 			{ "person", s.person }, { "gov", s.gov },
-			{ "line", W.summaryLine(s) }, { "moved", s.moved }, { "new", s.new }, { "lost", s.lost },
+			{ "line", W.summaryLine(s) }, { "moved", s.moved }, { "new", s.new }, { "lost", s.lost }, { "used", s.used },
 			{ "research", s.research }, { "civic", s.civic }, { "policies_in", s.into },
 			{ "policies_out", s.out }, { "founded", s.founded }, { "builds", s.builds },
 			{ "diplomacy", s.diplomacy or {} } });

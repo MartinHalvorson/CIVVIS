@@ -169,8 +169,9 @@ def summary_line(seat: dict) -> str:
         parts.append("builds " + ", ".join(seat["builds"]))
     for line in seat.get("diplomacy") or []:
         parts.append(line[:1].lower() + line[1:])
+    used = f", {seat['used']} used" if seat.get("used") else ""
     parts.append(f"units: {seat.get('moved') or 0} moved, {seat.get('new') or 0} new, "
-                 f"{seat.get('lost') or 0} lost")
+                 f"{seat.get('lost') or 0} lost{used}")
     return f"{seat.get('name') or 'Seat ' + str(seat.get('pid'))}: " + " · ".join(parts)
 
 
@@ -283,7 +284,7 @@ class Watch:
                 seat = self._seat(turn, pid)
                 if row.get("person") is True:
                     seat["person"] = True
-                summary = {key: row.get(key) for key in ("line", "moved", "new", "lost",
+                summary = {key: row.get(key) for key in ("line", "moved", "new", "lost", "used",
                                                          "research", "civic", "gov")}
                 for key in LIST_FIELDS:
                     summary[key] = text_list(row.get(key))
