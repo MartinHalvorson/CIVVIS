@@ -28732,7 +28732,8 @@ impl AdvancedAi {
         Self::culture_faith_release_the_slots(g, held_faith_slots);
         Self::surge_release_field_slot(g, held_field_slot);
         // Start only over a fresh Monument or keep an observed first
-        // Campus active through the routine Monument claim. Defence wins.
+        // Campus active through a routine Monument or extra Trader claim.
+        // Defence wins.
         self.claim_native_duel_first_campus(g, pid, &plan, &first_campus_queues);
         // `religion-seat-first-shrine`: the founder's first Shrine, after every
         // ordinary writer so none of them takes the head back, and before the

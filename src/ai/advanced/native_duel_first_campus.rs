@@ -168,11 +168,25 @@ impl AdvancedAi {
     ) {
         if let Some((cid, campus)) = &queues.active {
             // Keep the original head, not a paused foundation or a new site.
-            // The Monument's banked hammers remain available afterward.
-            // Military, emergency and other replacements retain their order.
-            if self.native_duel_first_campus_city_safe(g, pid, *cid, plan)
-                && matches!(g.cities[cid].queue.first(), Some(Item::Building { building })
-                    if g.building_is_family(*building, crate::name!("monument")))
+            // A Monument's banked hammers remain available afterward. A new
+            // Trader may wait for the Campus only if another route is already
+            // earning. The first route and paid Traders retain their priority.
+            let routine_replacement =
+                g.cities
+                    .get(cid)
+                    .and_then(|c| c.queue.first())
+                    .is_some_and(|item| match item {
+                        Item::Building { building } => {
+                            g.building_is_family(*building, crate::name!("monument"))
+                        }
+                        Item::Unit { unit } if *unit == "trader" => {
+                            g.active_routes(pid) > 0
+                                && g.item_invested_production(*cid, item) <= 0.0
+                        }
+                        _ => false,
+                    });
+            if routine_replacement
+                && self.native_duel_first_campus_city_safe(g, pid, *cid, plan)
                 && g.apply(
                     pid,
                     &Action::Produce {
@@ -183,8 +197,8 @@ impl AdvancedAi {
                 .is_ok()
             {
                 think!(self.journal(), Economy, Decision,
-                    "{} keeps the first Campus ahead of its Monument", g.cities[cid].name;
-                    "native production already confirmed this short Campus; the Monument can resume afterward");
+                    "{} keeps the first Campus ahead of a routine queue change", g.cities[cid].name;
+                    "native production already confirmed this short Campus; the displaced item can follow afterward");
             }
             return;
         }

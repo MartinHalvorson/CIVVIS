@@ -289,3 +289,37 @@ fn a_major_war_releases_the_active_campus() {
         .active
         .is_none());
 }
+
+#[test]
+fn only_an_unpaid_extra_trader_yields_to_the_first_campus() {
+    for (existing_route, paid, should_hold) in
+        [(true, 0.0, true), (false, 0.0, false), (true, 13.0, false)]
+    {
+        let (mut g, ai, plan, ids, campus) = board();
+        let cid = ids[0];
+        head(&mut g, cid, campus[0].clone());
+        let queue = ai.native_duel_first_campus_queues(&g, 0, &plan);
+        assert!(queue.active.is_some());
+        if existing_route {
+            g.routes.push(crate::game::TradeRoute {
+                origin: ids[1],
+                dest: ids[2],
+                owner: 0,
+                ends: 75,
+            });
+        }
+        head(
+            &mut g,
+            cid,
+            Item::Unit {
+                unit: crate::name!("trader"),
+            },
+        );
+        g.cities.get_mut(&cid).unwrap().production = paid;
+        ai.claim_native_duel_first_campus(&mut g, 0, &plan, &queue);
+        assert_eq!(
+            g.cities[&cid].queue.first() == Some(&campus[0]),
+            should_hold
+        );
+    }
+}
