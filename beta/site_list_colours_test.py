@@ -289,7 +289,7 @@ class Pages(unittest.TestCase):
                 # ("move our minigames into a new folder: minigames/ that
                 # can sit below civ 6 in the list").
                 self.assertEqual([name for name in worn if name not in under_names(source)],
-                                 ["Home", "Tournaments", "Charts/", "CIVVIS", "AI Debugger", "Civ 6", "Play CIVVIS AI in the classic Civ 6 game (beta)", "Minigames/"])
+                                 ["Home", "Tournaments", "Charts/", "CIVVIS", "AI Debugger", "Civ 6", "Play against CIVVIS.ai Agents in Civ 6", "Minigames/"])
                 # And in the folder, the games in the order asked for ("the
                 # order in the minigames should be edge ..., doc....,
                 # moneyball...").
@@ -312,7 +312,7 @@ class Pages(unittest.TestCase):
                 # its own colours: none of them is blue.
                 under = set(listed_under(source, '<div class="site-folder">'))
                 self.assertGreaterEqual(len(under), 6)
-                self.assertEqual(blue - {"Home", "Charts/", "Tournaments", "Play CIVVIS AI in the classic Civ 6 game (beta)"}, under)
+                self.assertEqual(blue - {"Home", "Charts/", "Tournaments", "Play against CIVVIS.ai Agents in Civ 6"}, under)
                 self.assertEqual(under_names(source) - under,
                                  {"CIVVIS: Edge of Tomorrow", "Doctor Strange's CIVVIS", "CIVVIS: Moneyball (concept)"})
 
@@ -336,7 +336,7 @@ class Simulator(unittest.TestCase):
             ("watchlink", "CIVVIS"),
             ("playlink", "AI Debugger"),
             ("civ6link", "Civ 6"),
-            ("civ6betalink", 'Play CIVVIS AI in the\nclassic Civ 6 game (beta)'),
+            ("civ6betalink", 'Play against CIVVIS.ai\nAgents in Civ 6'),
             ("gameslink", "Minigames/"),
             ("tomorrowlink", "CIVVIS: Edge of Tomorrow"),
             ("strangelink", "Doctor Strange's CIVVIS"),
