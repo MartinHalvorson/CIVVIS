@@ -733,6 +733,21 @@ function tacticsMapsForWorldType(worldType) {
 }
 // Choose an option a select actually offers; a value it does not is left
 // alone rather than blanking the control.
+// The Map menu's options under the heading each belongs to: Original,
+// Expanded, Comp, Geometric, in the order /rules lists the groups. A type whose
+// group the build does not name is listed after them, and a build that names
+// no groups gets the plain list it always had.
+function groupedMapOptions(entries, groups) {
+  const known = Array.isArray(groups) ? groups : [];
+  const loose = entries.filter(entry => !known.some(group => group.id === entry.group));
+  return known.map(group => {
+    const inside = entries.filter(entry => entry.group === group.id).map(entry => entry.html).join("");
+    return inside
+      ? `<optgroup label="${escapeAttr(group.name)}" title="${escapeAttr(group.description)}" ` +
+        `data-group="${escapeAttr(group.id)}">${inside}</optgroup>`
+      : "";
+  }).join("") + loose.map(entry => entry.html).join("");
+}
 function setSelectValue(id, value) {
   const select = document.getElementById(id);
   if (!select) return false;
