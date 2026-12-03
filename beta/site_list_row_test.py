@@ -158,13 +158,12 @@ class Row(unittest.TestCase):
                 self.assertEqual(steam[3], "Civ 6")
                 self.assertEqual(beta[1],
                                  "https://github.com/MartinHalvorson/CIVVIS#play-against-civvis-in-your-own-civ-6")
-                self.assertEqual(beta[3], 'Play against CIVVIS.ai Agents in Civ 6')
+                label = 'Play CIVVIS in Civ 6 (beta)' if here == 'home/' else 'Play against CIVVIS.ai Agents in Civ 6'
+                self.assertEqual(beta[3], label)
                 self.assertRegex(before, r'>Civ 6</a>\n      <a class="site-link" href="https://github\.com/[^>]*>[^<\n]+</a>\s*$')
-                # It keeps its own capitals (CIVVIS.ai as the site writes
-                # it) and, like every name, one line: nothing of it asks
-                # for the line break the box had.
-                self.assertIn('  .site-link[href$="#play-against-civvis-in-your-own-civ-6"] '
-                              '{ text-transform: none; letter-spacing: normal; }\n', page)
+                # The label keeps its own case and stays on one line.
+                self.assertRegex(page, r'\.site-link\[href\$="#play-against-civvis-in-your-own-civ-6"\] \{'
+                                       r'\s*text-transform: none; letter-spacing: normal;')
                 self.assertNotIn("white-space: pre", page[page.index(".site-link {"):page.index(".site-folder {")])
                 self.assertRegex(folder, r'^\s*<a class="site-link" [^>]*>Minigames/</a>\s*<div class="site-menu">'
                                          r'(\s*<a class="site-link sub-link" [^>]*>[^<]+</a>){3}\s*</div>\s*</div>\s*$')

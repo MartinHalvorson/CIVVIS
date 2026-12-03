@@ -18,7 +18,7 @@ control mod, and the window over them (`tools/civvis_play_app.py`), frozen by
 | | macOS (Apple silicon) | Windows (x86-64) |
 |---|---|---|
 | The harness with the game | **measured** from a checkout: the project plays on it | **unmeasured**: nobody has run it with the game |
-| The download | **measured**: the release's own zip played a game on a Mac (2026-12-01), and a copy in Applications was given App Management by its owner and started the game in its own name (2026-12-03); section 2 | built and self-checked in CI only |
+| The download | **measured**: the release's own zip played a game on a Mac (2026-12-01), and a copy in Applications was given App Management by its owner and, started in its own name, played 8 turns (2026-12-03); section 2 | built and self-checked in CI only |
 | Supported | as a pre-release: it is not signed, so macOS stops a browser download the first time (section 3) | not yet: see section 2 |
 
 Steam installs only. Epic Games installs and Linux (native or Proton) are out
@@ -122,13 +122,28 @@ The question a player asks first, so the answer with its evidence:
    the game directly; otherwise Steam is asked to, and if the game's launcher
    window appears you press PLAY in it. Starting the game yourself from Steam
    works as well: the window waits for it either way.
-3. The window now shows four steps, done in the game's own menus:
-   - Main menu -> **Multiplayer -> Hot Seat**.
+   **macOS: the game may stay behind the window.** macOS does not bring a
+   program forward because another started it, and Civilization VI loads very
+   slowly while it is hidden (seen 2026-12-03: 30 seconds after the start the
+   window was still the program in front). Click Civilization VI in the Dock.
+   #6288 has the window hand the screen over itself; it is not in the
+   published download yet.
+3. Civilization VI opens its Hot Seat setup page by itself (#6226; seen 23 to
+   45 seconds after the game started, the window saying "Opening the Hot Seat
+   setup page" meanwhile). The window then shows two steps:
    - Choose the map, speed and anything else you like, then **Confirm Settings**.
-   - In the staging room the **first row is you**. Add a player for each seat
-     CIVVIS should play and set it to **Human** (up to five). AI rows are
-     Civ VI's own AI.
-   - **Start Game.**
+   - In the staging room the **first row is you**, and the rows the game had
+     filled with its own AI (up to five) are already Human and named CIVVIS 1
+     to 5. To have Civ VI's own AI in a row, switch that row back to AI; a row
+     can be closed as well. **Start Game.**
+
+   If the game has not opened the page after about 75 seconds (a main menu
+   script CIVVIS does not recognise, or a start more than 20 minutes after
+   Play), the window shows the four steps of doing it by hand, which work as
+   they always did: main menu -> **Multiplayer -> Hot Seat**; the settings and
+   **Confirm Settings**; a player set to **Human** for each seat CIVVIS should
+   play (up to five), AI rows being Civ VI's own AI; **Start Game**. A download
+   older than 2026-12-03's rebuild shows only those four.
 4. The window reads the game you made back from the game itself and from then
    on says whose turn it is: "Your turn", or "CIVVIS is playing" with the turn
    and which opponent.
@@ -137,7 +152,14 @@ The choices under the Play button, kept for next time (each is a harness
 option, named in brackets):
 
 - **CIVVIS plays as**: the all-rounder in every seat, or a mix of specialists
-  (`--agents jack,holy,tourist,moonshot,siege`, in row order).
+  (`--agents jack,holy,tourist,moonshot,siege`, in row order). Two more are in
+  `main` since #6273 and **not in the published download yet**: the highest
+  rated agent in every seat (`--agents strongest`, by the ELO Rankings page's
+  ratings), and **Choose each seat**, which opens a line for each of the five
+  rows, a click stepping a row through the agents, highest rated first, and
+  then to Civ VI's own AI. Neither has been through a real game (2026-12-03:
+  tests and a drawn window only), so the download is rebuilt with them once
+  one has.
 - **While CIVVIS takes its turns**: hide the screen, or keep your own map on
   screen (`--see-through`).
 - **What you hear meanwhile**: music only, silence, or every sound
@@ -177,9 +199,10 @@ civvis-hotseat\civvis-hotseat.exe doctor                           # Windows (Co
   `--stop`, and last drives what the window's Play and Stop buttons do against
   a real harness, with a stand-in where the game would be started (about
   twenty seconds in all).
-- `--manual-lobby` is what Play runs: it installs the mod, prints the four
-  steps, and plays until Ctrl-C or `civvis-hotseat --stop` from another
-  terminal. `--status` says what is running, `uninstall` removes the mod, and
+- `--manual-lobby --front-lobby` is what Play runs: it installs the mod,
+  prints the steps, and plays until Ctrl-C or `civvis-hotseat --stop` from
+  another terminal. Without `--front-lobby` the game does not open its Hot
+  Seat page by itself and the steps are the four by hand. `--status` says what is running, `uninstall` removes the mod, and
   `--help` lists every option.
 - `app` opens the window; `app --smoke` draws every one of its screens once and
   closes.
@@ -346,7 +369,7 @@ on a runner with no game.
 | a CIVVIS seat's Historic Moments and boost popups closed under the cover, not kept for the person's turn | tests only (`hotseat_cover_queue_test.lua` 2b); the fault itself was seen live (`hotseat-20261128T031456Z`) | tests only |
 | a seat's defeat shown on a CIVVIS turn: the end screen over the cover, that turn still covered after Next Player | tests only (`hotseat_cover_test.lua` 8b) | tests only |
 | the game's process names | measured (`Civ6_Exe_Child`) | **unmeasured** (`CivilizationVI.exe`, `CivilizationVI_DX12.exe` from the Steam depot) |
-| a whole game played by the **frozen bundle** (not a checkout) | measured for 8 turns with the release's own zip, started from a shell (`app-live-20261201T1606Z`: 25 CIVVIS orders, all `source civvis`; `codesign -v Civ6.app` valid after the mod was removed). Turns played by a copy started in its own name: **unmeasured** (two tries on 2026-12-03 reached the lobby and were spoiled there by the test's own stand-in, not by the program) | **unmeasured** |
+| a whole game played by the **frozen bundle** (not a checkout) | measured for 8 turns with the release's own zip, started from a shell (`app-live-20261201T1606Z`: 25 CIVVIS orders, all `source civvis`; `codesign -v Civ6.app` valid after the mod was removed). Turns played by a copy started in its own name: measured 2026-12-03 (`own-name-20261203T0652Z`): the copy in Applications, started with `open`, its App Management switch already on, asked nothing and played 8 turns (16 CIVVIS orders, `source civvis`); the game quit, the mod removed, `codesign -v Civ6.app` valid. The player's side was a stand-in, not a person | **unmeasured** |
 | a browser-downloaded copy past Gatekeeper / SmartScreen | the stop itself measured (2026-12-01, the browser's mark set by hand: "CIVVIS" Not Opened, Move to Trash / Done); Open Anyway and a real browser download **unmeasured**. A copy fetched with `curl` opens with no stop (measured) | **unmeasured** |
 
 ### Found on the way, fixed for Windows in this bundle
@@ -442,6 +465,25 @@ by the unpacked download, not a checkout, opened as in section 1.
   App Management, macOS's Quit & Reopen, Play: installed in two seconds and
   the game started, with no terminal in between (`own-name-20261203T0412Z`).
 
+- **2026-12-03, the game opening its own Hot Seat page** (#6226; a frozen
+  build of that change started from a shell, with a stand-in that touched no
+  menu before Confirm Settings; run by the session that wrote it,
+  `app-front-20261203T0357Z` and `app-front-20261203T0532Z`): the setup page
+  was open without a click, the staging room's rows were CIVVIS 1 to 5, and in
+  the second run the window went opening, setup, starting and through the
+  turns to stopped; Civ VI quit, the mod removed, `codesign -v Civ6.app` valid.
+
+- **2026-12-03, turns in the application's own name** (run by the session
+  that wrote the window, with the same copy in Applications, untouched;
+  `own-name-20261203T0652Z`): started with `open`, so with no terminal's
+  permission, it showed no permission screen, installed in under a second,
+  started the game, and after a stand-in had set the Hot Seat game up played
+  to turn 8 (`summary.json`: "reached turn 8"; 16 CIVVIS orders `source
+  civvis`). Civ VI quit from its menu, the mod removed, `codesign -v Civ6.app`
+  valid. Two earlier tries that evening had reached the lobby and failed in
+  the stand-in, not in the program. Found on the way: the game does not come
+  forward by itself (section 1, step 2).
+
 Left: Open Anyway pressed on a copy a browser really downloaded; a person
 playing a game through the window by hand; whether a newer build needs the
 App Management switch again.
@@ -498,17 +540,50 @@ Storm) runs each of these and writes the result into this section and
 
 ## 3. What a public release still needs
 
-- **Apple notarization**: a Developer ID Application certificate and notary
-  credentials (`notarytool`) to sign every binary in the folder and notarize
-  it. This repository has neither, so the macOS download is unsigned beyond
-  PyInstaller's ad-hoc signature and Gatekeeper quarantines it.
-- **Windows code signing**: an Authenticode certificate (OV or EV) to sign the
-  program and the decider. Without it SmartScreen warns on every new download.
+- **The publisher's certificates**, so that neither system's first-open
+  warning appears (owner, 2026-12-01: "we should make sure civvis clears the
+  'free of malware' check on macs and windows too"). No build can pass those
+  checks for itself: each asks whose program this is, and only a certificate
+  issued to the publisher answers. The build is ready for them
+  (`tools/package_hotseat.py`, and the release run of
+  `.github/workflows/hotseat-bundle.yml`, which signs with whatever the
+  repository's secrets hold and is unsigned while they hold nothing, which is
+  the state on 2026-12-03: no signing identity on the build Mac, no signing
+  secret in the repository).
+  - **macOS: an Apple Developer Program membership** (the owner's own, 99 USD
+    a year). From it: a *Developer ID Application* certificate, exported with
+    its key as a `.p12` (secrets `APPLE_DEVELOPER_ID_P12`, the file in base64,
+    and `APPLE_DEVELOPER_ID_P12_PASSWORD`), and an App Store Connect API key
+    for the notary service (secrets `APPLE_NOTARY_KEY_P8`, the key file's
+    text, `APPLE_NOTARY_KEY_ID` and `APPLE_NOTARY_ISSUER_ID`). With them a
+    release run signs every one of the application's 57 Mach-O files with the
+    hardened runtime and Apple's timestamp, sends the archive to the notary
+    service, staples the ticket and has Gatekeeper judge the result
+    (`spctl --assess`) before anything is uploaded. Tried here as far as it
+    goes without a certificate (2026-12-03, `--sign-identity -`): the
+    application signed ad hoc **with the hardened runtime** passed its whole
+    self-check, 11 of 11, with no allowance but the one an ad hoc signature
+    itself needs. Sending it to Apple and the certificate's own signature are
+    **not tried**: they cannot be without the certificate. A Developer ID has
+    a second gain: macOS knows a signed application by its publisher, so the
+    App Management switch (section 1) should survive a newer download.
+  - **Windows: a code-signing certificate or signing service** in the owner's
+    name, which is theirs to choose (a certificate from a certificate
+    authority, which today lives on a hardware key or in the authority's cloud;
+    Microsoft's own signing service; a free service for open source projects
+    that signs from the build). Whichever it is, the build takes it as one
+    command, the secret `WINDOWS_SIGN_COMMAND`, run for `CIVVIS.exe`,
+    `civvis-hotseat.exe` and `civvis_orders.exe` with `{file}` where the path
+    goes (for example `signtool sign /fd SHA256 /tr <timestamp address> /td
+    SHA256 ... {file}`). **Not tried**: the command runs on the Windows runner
+    only when the secret exists. SmartScreen also weighs how many people have
+    run a file, so a newly signed program may still be questioned for a while.
 - **The Windows measurements above.**
 - **The publishing** is run by hand ("Run workflow" on `hotseat-bundle.yml`
   with `release` set to `draft` or `publish`; first run 2026-12-01 as a
-  draft, and the build of `865e2de8` was published on 2026-12-03, sha256
-  `70bb2fcc...` for macOS and `2bae42b3...` for Windows). It builds the decider with the full release profile (a bundle check
+  draft, first published on 2026-12-03 from `865e2de8`, and rebuilt in place
+  from `main` since: `SHA256SUMS.txt` on the release lists the archives that
+  are there now, and the release's notes the revision). It builds the decider with the full release profile (a bundle check
   builds without LTO to stay fast) and puts both archives, under fixed names,
   on the GitHub Release tagged `hotseat`, so the download's address never
   changes:
