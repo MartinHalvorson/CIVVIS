@@ -5298,13 +5298,14 @@ fn decide(
         host_order_refusals,
     ));
     // `refused-friendship-waits`: the majors whose last friendship ask the
-    // host refused, on this board's seats. Read only with the gene on.
+    // host refused without materially warming since, on this board's seats.
+    // Read only with the gene on.
     ai.set_refused_friendships(friendship_refusals::refused_seats(
         &civvis::mirror::host_major_seat_map(
             state,
             civvis::mirror::modeled_major_player_count(&mirror_state.game),
         ),
-        state.turn,
+        state,
         host_order_refusals,
     ));
     // The planner must not buy passage with placements the outbound cap
