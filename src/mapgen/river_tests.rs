@@ -51,7 +51,7 @@ fn world_digest(world: &WorldMap, spawns: &[Pos]) -> u64 {
 ///
 /// Hoisted out of the test so `every_rolled_map_script_has_a_pinned_world`
 /// can check the coverage of this very table rather than a copy of it.
-const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 38] = [
+const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 40] = [
     (1013, GLOBE, MapScript::Continents, 0x1ed7_a677_2c07_6301),
     (1037, GLOBE, MapScript::Continents, 0x4465_4d52_631f_e4f7),
     (4242, GLOBE, MapScript::Continents, 0xe30b_4810_a13f_3c24),
@@ -124,6 +124,9 @@ const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 38] = [
     // which tile a symmetry carries onto which.
     (1013, GLOBE, MapScript::Tetrahedron, 0xe2f7_9d3d_b6dc_596e),
     (31337, GLOBE, MapScript::Tetrahedron, 0xce3b_ef26_6d26_59a3),
+    // A strip whatever shape is asked for, like the mirror worlds above.
+    (1013, FLAT, MapScript::MobiusStrip, 0x5a88_699b_43d5_9ac6),
+    (31337, GLOBE, MapScript::MobiusStrip, 0xc14c_04fb_4c02_8202),
 ];
 
 /// The digest every platform must agree on, per seed and shape.
@@ -209,7 +212,8 @@ fn rolls_a_world(script: MapScript) -> bool {
         | MapScript::DuelPangaea
         | MapScript::MirrorPlanet
         | MapScript::MirrorTennisBall
-        | MapScript::Tetrahedron => true,
+        | MapScript::Tetrahedron
+        | MapScript::MobiusStrip => true,
         // Fixed geography: the ground comes from a stored plan, not from
         // the seed, so a digest here would pin the data file rather than
         // the arithmetic this gate is about. Their own tests hold them.
@@ -246,7 +250,7 @@ fn rolls_a_world(script: MapScript) -> bool {
 }
 
 /// Every script this test knows about, checked against the enum itself.
-const EVERY_MAP_SCRIPT: [MapScript; 45] = [
+const EVERY_MAP_SCRIPT: [MapScript; 46] = [
     MapScript::LandOnly,
     MapScript::Lakes,
     MapScript::InlandSea,
@@ -265,6 +269,7 @@ const EVERY_MAP_SCRIPT: [MapScript; 45] = [
     MapScript::MirrorPlanet,
     MapScript::MirrorTennisBall,
     MapScript::Tetrahedron,
+    MapScript::MobiusStrip,
     MapScript::Battlefield,
     MapScript::TacticsPlanet,
     MapScript::TacticsOcean,

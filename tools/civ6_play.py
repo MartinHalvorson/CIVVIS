@@ -4474,6 +4474,13 @@ def advance_leader_intro(bounds: tuple[int, int, int, int],
                 seen[0] = True
             return seen[0]
 
+    def exited_during_load() -> bool:
+        if alive is None or alive():
+            return False
+        print("[setup] Civilization VI exited during the load; "
+              "stopping the leader-intro probe", flush=True)
+        return True
+
     pump = None
     if board_ready is not None and relay_s:
         def relay() -> None:
@@ -4498,6 +4505,10 @@ def advance_leader_intro(bounds: tuple[int, int, int, int],
         if defer_s > 0 and board_ready is not None:
             deadline = time.monotonic() + defer_s
             while time.monotonic() < deadline:
+                # No board will arrive after an early exit. Keep the same
+                # liveness check as the visual probe while captures are deferred.
+                if exited_during_load():
+                    return False
                 if ready_now():
                     print("[setup] live board arrived while the leader-intro probe "
                           "was deferred; no capture during the load", flush=True)
@@ -4511,9 +4522,7 @@ def advance_leader_intro(bounds: tuple[int, int, int, int],
             # loop took 120 screenshots of the desktop (~4.3 min) before the
             # relaunch. Nothing on the screen can answer once the process is
             # gone, so stop and let the caller's startup failure path run.
-            if alive is not None and not alive():
-                print("[setup] Civilization VI exited during the load; "
-                      "stopping the leader-intro probe", flush=True)
+            if exited_during_load():
                 return False
             shot = run_dir / f"leader-intro-attempt{attempt}-{retry}.png"
             screenshot(shot)

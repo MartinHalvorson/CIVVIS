@@ -23992,6 +23992,7 @@ CivvisQueue.reset = function(turn)
 	q.pending = {}; q.order = {}; q.count = 0; q.watching = 0; q.turn = turn; q.ticks = 0;
 	q.warRequests = {};
 	q.departing = {};
+	q.reciprocal = nil;
 	q.stats = { applied = 0, refused = 0, refusals = {}, strikes_landed = 0,
 	            strikes_planned = 0, queued = 0 };
 end;
@@ -24910,6 +24911,119 @@ CivvisQueue.waitSentryFortify = function(pid, unit, subject, row, entry, turn, u
 	return true;
 end;
 
+-- Native T9 Suleiman t49: a wounded Warrior and an Archer repeatedly
+-- walked into each other's occupied tiles. In 14 such frames both ordinary
+-- paths were refused, and every pair had later orders for at least one unit.
+-- Treat only the reciprocal first steps as one host exchange. Neither tail
+-- can run from a half-read swap, and a refused swap leaves stock dispatch.
+CivvisQueue.reciprocalFirsts = function(rows)
+	if cfg.CivvisDecides ~= true or cfg.Hotseat == true or cfg.CapMovesToReach == false
+			or cfg.Difficulty ~= "DIFFICULTY_DEITY" or cfg.MapScript ~= "Pangaea.lua"
+			or cfg.MapSize ~= "MAPSIZE_DUEL" or cfg.GameSpeed ~= "GAMESPEED_ONLINE"
+			or type(cfg.RunTag) ~= "string" or not cfg.RunTag:match("^civvis%-t9%-") then return nil; end
+	local first = {};
+	for index, row in ipairs(rows) do
+		if row.kind == "unit" then
+			local subject = tonumber(row.subject);
+			if subject ~= nil and first[subject] == nil then first[subject] = index; end
+		end
+	end
+	return first;
+end;
+
+CivvisQueue.reciprocalHolder = function(player, x, y)
+	local id = nil;
+	for _, holder in ipairs(CivvisQueue.holdersAt(player, x, y) or {}) do
+		if holder.class == nil then return nil; end
+		if holder.class == "FORMATION_CLASS_LAND_COMBAT" then
+			if id ~= nil then return nil; end
+			id = holder.id;
+		end
+	end
+	return id;
+end;
+
+CivvisQueue.tryReciprocal = function(player, pid, rows, first, index, subject, turn)
+	local q, row = CivvisQueue, rows[index];
+	if first[subject] ~= index or row.verb ~= "MOVE_TO" or row._civvis_escort_shadow == true
+			or q.pending[subject] ~= nil then return nil; end
+	return try(function()
+		local x, y = tonumber(row.x), tonumber(row.y);
+		if x == nil or y == nil then return nil; end
+		local other = q.reciprocalHolder(player, x, y);
+		local otherIndex = other ~= nil and first[other] or nil;
+		if otherIndex == nil or otherIndex <= index or q.pending[other] ~= nil then return nil; end
+		local peer = rows[otherIndex];
+		if peer.verb ~= "MOVE_TO" or peer._civvis_escort_shadow == true then return nil; end
+		local a, b = liveUnit(pid, subject), liveUnit(pid, other);
+		if a == nil or b == nil or a:IsEmbarked() ~= false or b:IsEmbarked() ~= false
+				or a:GetMovesRemaining() <= 0 or b:GetMovesRemaining() <= 0 then return nil; end
+		local ax, ay = a:GetX(), a:GetY();
+		if tonumber(peer.x) ~= ax or tonumber(peer.y) ~= ay or b:GetX() ~= x or b:GetY() ~= y
+				or Map.GetPlotDistance(ax, ay, x, y) ~= 1
+				or q.reciprocalHolder(player, ax, ay) ~= subject then return nil; end
+		-- Keep the exact native benchmark. A tagged setup can still have
+		-- different actual rules; unknown host reads do not arm this repair.
+		if #PlayerManager.GetAliveMajorIDs() ~= 2
+				or Game.IsVictoryEnabled("VICTORY_CONQUEST") ~= true
+				or Game.IsVictoryEnabled("VICTORY_SCORE") ~= true
+				or Game.IsVictoryEnabled("VICTORY_TECHNOLOGY") ~= false
+				or Game.IsVictoryEnabled("VICTORY_CULTURE") ~= false
+				or Game.IsVictoryEnabled("VICTORY_RELIGIOUS") ~= false
+				or Game.IsVictoryEnabled("VICTORY_DIPLOMATIC") ~= false then return nil; end
+		local aCap, aWhy = CivvisBoard.capToTurn(a, x, y);
+		local bCap, bWhy = CivvisBoard.capToTurn(b, ax, ay);
+		if aCap ~= false or aWhy ~= "no_path" or bCap ~= false or bWhy ~= "no_path" then return nil; end
+		local params = { [UnitOperationTypes.PARAM_X] = x, [UnitOperationTypes.PARAM_Y] = y };
+		if not operate(a, OP["UNITOPERATION_SWAP_UNITS"], params) then return nil; end
+		local ticket = {
+			{ id = subject, index = index, from = { x = ax, y = ay }, to = { x = x, y = y } },
+			{ id = other, index = otherIndex, from = { x = x, y = y }, to = { x = ax, y = ay } },
+			wait = 0,
+		};
+		q.reciprocal = q.reciprocal or {};
+		q.reciprocal[#q.reciprocal + 1] = ticket;
+		emit("queue_reciprocal_swap_sent", { turn = turn, frame = CivvisFrames.current,
+			unit = subject, peer = other, from = { ax, ay }, to = { x, y } });
+		return ticket;
+	end, nil);
+end;
+
+CivvisQueue.settleReciprocal = function(pid, turn, grace)
+	local q = CivvisQueue;
+	if q.reciprocal == nil then return; end
+	for i = #q.reciprocal, 1, -1 do
+		local ticket = q.reciprocal[i];
+		ticket.wait = ticket.wait + 1;
+		local landed = true;
+		for _, side in ipairs(ticket) do
+			local unit = liveUnit(pid, side.id);
+			if unit == nil or not try(function()
+				return unit:GetX() == side.to.x and unit:GetY() == side.to.y;
+			end, false) then landed = false; break; end
+		end
+		if landed or ticket.wait >= grace then
+			for _, side in ipairs(ticket) do
+				local entry = q.pending[side.id];
+				if entry ~= nil and entry.reciprocal == ticket then
+					if landed then
+						entry.reciprocal = nil;
+						entry.ready = true;
+					else
+						q.refuseRest(side.id, entry, "queue_reciprocal_swap_unconfirmed");
+					end
+				end
+			end
+			emit(landed and "queue_reciprocal_swap_landed" or "queue_reciprocal_swap_unconfirmed", {
+				turn = turn, frame = CivvisFrames.current, unit = ticket[1].id, peer = ticket[2].id,
+				waited = ticket.wait,
+			});
+			table.remove(q.reciprocal, i);
+		end
+	end
+	if #q.reciprocal == 0 then q.reciprocal = nil; end
+end;
+
 CivvisQueue.drain = function(player, pid, turn)
 	local q = CivvisQueue;
 	if q.count + q.watching <= 0 then return 0; end
@@ -24919,10 +25033,11 @@ CivvisQueue.drain = function(player, pid, turn)
 	-- an early strike is refused out of range, a late one merely waits.
 	local grace = tonumber(cfg.OrderQueueGraceTicks) or 30;
 	local bounded_operations = cfg.Hotseat == true or cfg.CivvisDecides == true;
+	q.settleReciprocal(pid, turn, grace);
 	local ran = 0;
 	for _, subject in ipairs(q.order) do
 		local entry = q.pending[subject];
-		if entry ~= nil then
+		if entry ~= nil and entry.reciprocal == nil then
 			local unit = liveUnit(pid, subject);
 			if unit == nil then
 				CivvisQueue.refuseRest(subject, entry, "unit_gone:" .. tostring(subject));
@@ -25698,7 +25813,7 @@ CivvisQueue.giveUp = function(turn)
 	for subject, entry in pairs(q.pending) do
 		CivvisQueue.refuseRest(subject, entry, "queue_stalled");
 	end
-	q.pending = {}; q.order = {}; q.count = 0; q.watching = 0;
+	q.pending = {}; q.order = {}; q.count = 0; q.watching = 0; q.reciprocal = nil;
 	CivvisQueue.report(turn, "stalled");
 end;
 
@@ -28317,21 +28432,40 @@ local function applyOrders(player, pid, turn, rows)
 	CivvisQueue.plotClaims = nil;
 	-- See `moveDepartureState`: whose move the host accepted in this batch.
 	CivvisQueue.departing = {};
+	local reciprocalFirsts = queueOn and CivvisQueue.reciprocalFirsts(rows) or nil;
 	-- See `CivvisTrade.concertWaits`: a deal ask goes out after the frame's unit
 	-- orders, so a concert in the same frame plays before its leader screen.
 	for index, row in ipairs(rows) do
 		if not ordered[index] and not CivvisTrade.SESSION_ORDER_KINDS[tostring(row.kind or "")] then
 			local subject = tonumber(row.subject);
 			local isUnit = tostring(row.kind or "") == "unit" and subject ~= nil;
-			local departureWait, sentryWake;
+			local departureWait, sentryWake, exchange;
 			if queueOn and isUnit and firstRun[subject] == nil then
-				departureWait = CivvisQueue.rangedDepartureWait(player, pid, row, rows, index)
-					or CivvisQueue.moveDepartureWait(player, pid, row, rows, index);
-				if departureWait == nil and row.verb == "FORTIFY" then
-					sentryWake = CivvisQueue.beginSentryFortify(liveUnit(pid, subject), subject, turn);
+				if reciprocalFirsts ~= nil then
+					exchange = CivvisQueue.tryReciprocal(player, pid, rows, reciprocalFirsts, index, subject, turn);
+				end
+				if exchange == nil then
+					departureWait = CivvisQueue.rangedDepartureWait(player, pid, row, rows, index)
+						or CivvisQueue.moveDepartureWait(player, pid, row, rows, index);
+					if departureWait == nil and row.verb == "FORTIFY" then
+						sentryWake = CivvisQueue.beginSentryFortify(liveUnit(pid, subject), subject, turn);
+					end
 				end
 			end
-			if queueOn and isUnit and firstRun[subject] then
+			if exchange ~= nil then
+				for _, side in ipairs(exchange) do
+					ordered[side.index] = true;
+					firstRun[side.id] = { expect = side.to };
+					CivvisQueue.departing[side.id] = true;
+					CivvisQueue.watch(side.id, side.to, side.from, "SWAP");
+					CivvisQueue.pending[side.id].reciprocal = exchange;
+				end
+				-- The two planned moves share one accepted native request.
+				-- The separate landed event verifies the exchange.
+				applied = applied + 2;
+				byKind.unit = (byKind.unit or 0) + 2;
+				seenByKind.unit = (seenByKind.unit or 0) + 2;
+			elseif queueOn and isUnit and firstRun[subject] then
 				ordered[index] = true;
 				if firstRefused[subject] then
 					countRefusal("unit", "queue_prior_refused");

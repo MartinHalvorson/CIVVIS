@@ -442,7 +442,7 @@ fn a_played_game_offers_the_set_worlds_over_start_new_game() {
         "for (const [id, value] of [[\"np\", String(players)], [\"mapshape\", shape], [\"maptype\", map]]) {",
         "select.dispatchEvent(new Event(\"change\", {bubbles: true}));",
         // A shape only a set world is built on does not outlive it.
-        "if (!shape && document.getElementById(\"mapshape\")?.value === \"tetrahedron\") shape = \"planet\";",
+        "if (!shape && [\"tetrahedron\", \"mobius\"].includes(document.getElementById(\"mapshape\")?.value)) shape = \"planet\";",
         "button.onclick = () => startPresetGame(Number(button.dataset.presetPlayers), button.dataset.presetMap, button.dataset.presetShape);",
         "...document.querySelectorAll(\"#preset-games button\"),",
     ] {
@@ -4910,6 +4910,43 @@ fn a_mirror_world_request_is_answered_with_the_globe_it_will_be() {
             "{script}"
         );
     }
+}
+
+/// The Möbius Strip world is a strip whatever shape the request names, sized
+/// as one: longer than it is wide, with an odd number of rows. The shape is
+/// one any other world type can be asked for on, and a flat world asked for
+/// next is the size's own rectangle again.
+#[test]
+fn a_mobius_strip_request_is_answered_with_the_strip_it_will_be() {
+    let size = MapSize::for_players(4);
+    let strip = new_game_params(
+        &current(),
+        &json!({"num_players": 4, "map_script": "mobius_strip",
+                "map_topology": "planet", "map_poles": "poles"}),
+    );
+    assert_eq!(strip.map_script, MapScript::MobiusStrip);
+    assert_eq!(strip.map_topology, MapTopology::Mobius);
+    assert_eq!((strip.width, strip.height), size.strip_dimensions());
+    assert_eq!(strip.height % 2, 1);
+    // The climate setting is left as it was sent, as for a mirror world.
+    assert_eq!(strip.map_poles, MapPoles::Poles);
+
+    let continents = new_game_params(
+        &strip,
+        &json!({"num_players": 4, "map_script": "continents", "map_topology": "mobius"}),
+    );
+    assert_eq!(continents.map_topology, MapTopology::Mobius);
+    assert_eq!(
+        (continents.width, continents.height),
+        size.strip_dimensions()
+    );
+
+    let flat = new_game_params(
+        &strip,
+        &json!({"num_players": 4, "map_script": "continents", "map_topology": "flat"}),
+    );
+    assert_eq!(flat.map_topology, MapTopology::Flat);
+    assert_eq!((flat.width, flat.height), (size.width, size.height));
 }
 
 #[test]
@@ -10685,6 +10722,12 @@ fn a_game_has_a_start_a_pause_and_its_payoffs() {
         .find(r#"<script src="/assets/app_solid.js?instance=7"></script>"#)
         .expect("the solid script is served under the instance");
     assert!(solid < renderer, "app_solid.js loads before app.js");
+    // And a Möbius strip by asking this one.
+    assert!(super::EMBEDDED_APP_MOBIUS_JS.starts_with("\"use strict\";"));
+    let mobius = served
+        .find(r#"<script src="/assets/app_mobius.js?instance=7"></script>"#)
+        .expect("the strip script is served under the instance");
+    assert!(mobius < renderer, "app_mobius.js loads before app.js");
     for id in [
         "moments",
         "fd-pause",
@@ -18429,6 +18472,7 @@ fn no_two_page_scripts_declare_the_same_function() {
         ("app_standings.js", super::EMBEDDED_APP_STANDINGS_JS),
         ("app_camera.js", super::EMBEDDED_APP_CAMERA_JS),
         ("app_solid.js", super::EMBEDDED_APP_SOLID_JS),
+        ("app_mobius.js", super::EMBEDDED_APP_MOBIUS_JS),
         ("app.js", EMBEDDED_APP_JS),
         ("app_setup.js", EMBEDDED_APP_SETUP_JS),
         ("app_moments.js", EMBEDDED_APP_MOMENTS_JS),
