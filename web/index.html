@@ -466,6 +466,18 @@
     background: linear-gradient(90deg, #1a44c2 35%, #47bfff) border-box;
   }
   #civ6link:hover { color: #fff; border-color: #fff; background: linear-gradient(90deg, #2352d6 35%, #73cfff) border-box; }
+  /* The way to play the agents in Civilization VI itself is a call to
+     battle (operator, 2026-12-03: "Change button wording to: Battle
+     CIVVIS AI in Civ 6 (swords emoji). Change the color on the button to
+     whatever you think best"), in the battle red the pages' lists give
+     it: crimson under the name running to a brighter red, edged in the
+     steel of the swords, under Civ 6's Steam blue. */
+  #civ6betalink {
+    color: #fff3e8; border-color: #c9d1d8;
+    background: linear-gradient(135deg, #7c0d14 35%, #cf2f36) border-box;
+    box-shadow: 0 0 6px rgba(225, 50, 55, 0.5);
+  }
+  #civ6betalink:hover { color: #fff; border-color: #fff; background: linear-gradient(135deg, #9a121b 35%, #e8454b) border-box; }
   /* AI Debugger ends in a little green bug (operator, 2026-11-26: "maybe
      add a green little bug to the end of ai debugger if theres space"), the
      same bug as on the pages. It is drawn here rather than written in the
@@ -7022,8 +7034,8 @@
         <a class="home-link" id="watchlink" href="./" target="_top">CIVVIS</a>
         <a class="home-link" id="playlink" href="debugger" target="_top">AI Debugger</a>
         <a class="home-link" id="civ6link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
-        <a class="home-link" id="civ6betalink" href="https://github.com/MartinHalvorson/CIVVIS#play-against-civvis-in-your-own-civ-6" target="_blank" rel="noopener" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps, on GitHub.">Play against CIVVIS.ai
-Agents in Civ 6</a>
+        <a class="home-link" id="civ6betalink" href="https://github.com/MartinHalvorson/CIVVIS#play-against-civvis-in-your-own-civ-6" target="_blank" rel="noopener" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps, on GitHub.">Battle CIVVIS AI
+in Civ 6 ⚔️</a>
         <div class="home-folder" id="gamesfolder">
           <a class="home-link" id="gameslink" href="edge-of-tomorrow" target="_top" title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Minigames/</a>
           <div class="home-menu">
@@ -7081,11 +7093,16 @@ Agents in Civ 6</a>
              2026-12-02: "2 pangaea duel (planet). All land. interesting
              lanes", "a 4P equally spaced planet map. all reflective sides.
              everyone plays the same map"): every seat opens on the same
-             ground, so the 2P world is the Duel Pangaea now. -->
+             ground, so the 2P world is the Duel Pangaea now. The same
+             request asked for the Tetrahedron, after the planets ("4p
+             tetrahedron (this can be after planets in the ordering)"; "4P
+             Triangular Pyramid map, sharp edges", "All 4 players get the
+             same board each time"). -->
         <div class="preset-games" id="preset-games" role="group" aria-label="New game on a set world">
           <button type="button" data-preset-players="2" data-preset-map="duel_pangaea" data-preset-shape="planet" title="Start a new game on a Duel Pangaea for 2 civilizations: a mirrored globe of solid ground, the same land for both sides, with a mountain line between them and a few passes through it. The other selected settings stay as they are"><span class="lbl">2P Pangaea Duel</span> <span class="sub">New Game</span></button>
           <button type="button" data-preset-players="4" data-preset-map="mirror_planet" data-preset-shape="planet" title="Start a new game on a Mirror Planet for 4 civilizations: a globe in four identical quarters, evenly spaced, every border a mirror drawn as mountains or sea with a few crossings. The other selected settings stay as they are"><span class="lbl">4P Mirror Planet</span> <span class="sub">New Game</span></button>
           <button type="button" data-preset-players="6" data-preset-map="continents" title="Start a new game on Continents for 6 civilizations (a Small world), with the other selected settings"><span class="lbl">6P Continents</span> <span class="sub">New Game</span></button>
+          <button type="button" data-preset-players="4" data-preset-map="tetrahedron" data-preset-shape="tetrahedron" title="Start a new game on a Tetrahedron for 4 civilizations: a four-sided world with flat faces and sharp edges, every face the same board, the edges drawn as mountains or as sea with a few crossings, with the other selected settings"><span class="lbl">4P Tetrahedron</span> <span class="sub">New Game</span></button>
         </div>
         <div class="spec-controls">
           <button class="primary" id="specpause">⏸ Pause</button>
@@ -7377,6 +7394,7 @@ Agents in Civ 6</a>
         <label class="small civ6-hidden tactics-hidden">World shape<select id="mapshape" style="margin-top:4px">
           <option value="flat">Flat</option>
           <option value="planet" selected>Planet</option>
+          <option value="tetrahedron">Tetrahedron</option>
         </select></label>
         <label class="small tactics-custom-only">Map<select id="maptype" style="margin-top:4px">
           <option value="land_only">Land Only</option>
@@ -7395,6 +7413,7 @@ Agents in Civ 6</a>
           <option value="water_world">Water World</option>
           <option value="duel_pangaea">Duel Pangaea</option>
           <option value="mirror_planet">Mirror Planet</option>
+          <option value="tetrahedron">Tetrahedron</option>
         </select></label>
         <label class="small civ6-hidden tactics-hidden">Start era<select id="startera" style="margin-top:4px">
           <option value="stone_age" disabled>Stone Age · later</option>
@@ -7931,6 +7950,7 @@ Agents in Civ 6</a>
 <script src="/assets/app_clock.js"></script>
 <script src="/assets/app_standings.js"></script>
 <script src="/assets/app_camera.js"></script>
+<script src="/assets/app_solid.js"></script>
 <script src="/assets/app.js"></script>
 <script src="/assets/app_setup.js"></script>
 <script src="/assets/app_moments.js"></script>

@@ -352,6 +352,9 @@ impl AdvancedAi {
             crate::world::Topology::Globe(frequency) => {
                 CityDistance::Globe(crate::sphere::sphere(frequency))
             }
+            crate::world::Topology::Solid(solid, frequency) => {
+                CityDistance::Globe(crate::sphere::lattice(solid, frequency))
+            }
         };
         let units = Arc::new(units);
         let sites = Arc::new(sites);
