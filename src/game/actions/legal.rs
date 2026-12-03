@@ -789,7 +789,11 @@ impl Game {
                     }
                 }
             }
-            if u.kind == "military_engineer" && u.charges > 0 && u.moves_left > 0.0 {
+            if (u.kind == "military_engineer"
+                || (u.kind == "builder" && self.owns_civ_unique(pid, "Aztec")))
+                && u.charges > 0
+                && u.moves_left > 0.0
+            {
                 for city in self.player_city_ids(pid) {
                     if self.can_contribute_district(pid, uid, city) {
                         acts.push(Action::ContributeDistrict { unit: uid, city });

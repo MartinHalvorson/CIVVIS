@@ -230,6 +230,71 @@ impl BasicAi {
             .cloned()
     }
 
+    /// A nearby owned district can turn an Aztec charge into a genuine turn
+    /// of progress. Compare the full contribution with the cost of replacing
+    /// the charge, and don't take a Builder off an unimproved key resource.
+    pub(super) fn aztec_district_job(g: &Game, pid: usize, uid: u32) -> Option<(u32, Pos)> {
+        // This priority was measured against native Aztec play. Keep the
+        // standalone and frozen controllers' existing job order. The shared
+        // game action still supports builders in every rules-engine game.
+        if pid != crate::game::MIRRORED_SEAT
+            || g.host_observed.is_empty()
+            || !g.owns_civ_unique(pid, "Aztec")
+        {
+            return None;
+        }
+        let builder = g.units.get(&uid)?;
+        if builder.charges <= 0 || builder.moves_left <= 0.0 || builder.linked_to.is_some() {
+            return None;
+        }
+        if g.map.tiles.get(&builder.pos).is_some_and(|tile| {
+            tile.improvement.is_none()
+                && tile.resource.is_some_and(|resource| {
+                    matches!(
+                        g.rules.resources[resource].class.as_str(),
+                        "luxury" | "strategic"
+                    )
+                })
+        }) {
+            return None;
+        }
+        let replacement = g.item_cost_for(
+            pid,
+            &Item::Unit {
+                unit: crate::name!("builder"),
+            },
+        ) / f64::from(g.builder_charges(pid).max(1));
+        g.player_city_ids(pid)
+            .into_iter()
+            .filter_map(|cid| {
+                let pos = g.aztec_district_contribution_target(pid, cid)?;
+                let distance = g.wdist(builder.pos, pos);
+                if distance > 1 || (distance != 0 && builder.moves_left < 2.0) {
+                    return None;
+                }
+                let city = &g.cities[&cid];
+                let item = city.queue.first()?;
+                let gain = g.item_cost_for_city(pid, cid, item) * 0.2;
+                let remaining = g.item_remaining_cost_for_city(pid, cid, item);
+                let income = (g.city_yields(cid).production
+                    * g.item_prod_mult(pid, cid, Some(item)))
+                .max(1.0);
+                if !gain.is_finite()
+                    || remaining < gain
+                    || gain + f64::EPSILON < income.max(replacement)
+                {
+                    return None;
+                }
+                Some((distance, gain / income, cid, pos))
+            })
+            .min_by(|a, b| {
+                a.0.cmp(&b.0)
+                    .then_with(|| b.1.total_cmp(&a.1))
+                    .then_with(|| a.2.cmp(&b.2))
+            })
+            .map(|(_, _, cid, pos)| (cid, pos))
+    }
+
     pub(super) fn builder_step(&self, g: &mut Game, pid: usize, uid: u32) -> bool {
         let upos = g.units[&uid].pos;
         let project = g
@@ -247,6 +312,18 @@ impl BasicAi {
                     .is_ok();
             }
             if self.step_toward(g, pid, uid, position) {
+                return true;
+            }
+        }
+        if let Some((city, pos)) = Self::aztec_district_job(g, pid, uid) {
+            if pos == upos
+                && g.can_contribute_district(pid, uid, city)
+                && g.apply(pid, &Action::ContributeDistrict { unit: uid, city })
+                    .is_ok()
+            {
+                return true;
+            }
+            if pos != upos && self.step_toward(g, pid, uid, pos) {
                 return true;
             }
         }
