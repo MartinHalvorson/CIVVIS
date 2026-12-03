@@ -5,6 +5,8 @@ use crate::shared_sort::SharedSort;
 use crate::Pos;
 use std::collections::BTreeSet;
 
+mod recovery_finish;
+
 /// A city at or below this many hit points behind fallen walls is a breach
 /// any melee body can finish.
 ///
@@ -93,6 +95,9 @@ impl AdvancedAi {
     ) -> BTreeSet<u32> {
         self.air_city_assault = None;
         let mut reserved = BTreeSet::new();
+        if plan.strategy == GrandStrategy::Recovery {
+            return self.finish_native_recovery_breach(g, pid, plan);
+        }
         if !self.air_surge_enabled() || plan.strategy != GrandStrategy::Conquest {
             return reserved;
         }

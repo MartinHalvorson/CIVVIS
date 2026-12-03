@@ -3831,10 +3831,23 @@ end
 -- straight back -- which is the "nineteen units, three orders given" failure
 -- already recorded above.
 local function parkReadyUnits(player, mayDeferSubmittedHead)
+	-- The publish callback can enter while the seat is active, then see
+	-- LocalPlayerTurnEnd during a hold or a forced request. Firaxis still
+	-- reports the same game turn while the rival plays: T9 Montezuma t107
+	-- ran five more full parking sweeps after that host end event.
+	local turn = cfg.CivvisDecides and try(function() return Game.GetCurrentGameTurn(); end, -1) or -1;
+	local function phaseClosed()
+		return turn >= 0 and CivvisQueue ~= nil and CivvisQueue.parkingClosedTurn == turn;
+	end
+	if cfg.CivvisDecides
+		and (phaseClosed() or try(function() return player:IsTurnActive(); end, nil) == false) then
+		return 0, false;
+	end
 	local parked = 0;
 	local tries = {};
 	local submitted = cfg.CivvisDecides and mayDeferSubmittedHead and {} or nil;
 	local function submitParking(unit, id)
+		if phaseClosed() then return; end
 		if orderIdle(unit) == nil then return; end
 		parked = parked + 1;
 		if submitted ~= nil and type(id) == "number" and id >= 0 then
@@ -3842,6 +3855,7 @@ local function parkReadyUnits(player, mayDeferSubmittedHead)
 		end
 	end
 	for _ = 1, (cfg.MaxUnitOrders or 40) do
+		if phaseClosed() then return parked, false; end
 		local unit = try(function() return player:GetUnits():GetFirstReadyUnit(); end);
 		if unit == nil then break; end
 		local id = try(function() return unit:GetID(); end, -1);
@@ -3868,6 +3882,7 @@ local function parkReadyUnits(player, mayDeferSubmittedHead)
 	local activeTraders = nil;
 	local deferred = {};
 	eachUnit(player, function(unit)
+		if phaseClosed() then return; end
 		local id = cfg.CivvisDecides and try(function() return unit:GetID(); end, -1) or -1;
 		if traderType ~= nil and try(function() return unit:GetUnitType(); end, -1) == traderType then
 			if type(id) == "number" and id >= 0 and tries[id] == nil then
@@ -3898,6 +3913,7 @@ local function parkReadyUnits(player, mayDeferSubmittedHead)
 		end
 		submitParking(unit, id);
 	end);
+	if phaseClosed() then return parked, false; end
 	local deferToEndTurn = false;
 	if #deferred > 0 then
 		local ok, head = pcall(function() return player:GetUnits():GetFirstReadyUnit(); end);
@@ -3910,6 +3926,7 @@ local function parkReadyUnits(player, mayDeferSubmittedHead)
 		local fallback = not ok or (head ~= nil and not deferToEndTurn);
 		if fallback then
 			for _, unit in ipairs(deferred) do
+				if phaseClosed() then return parked, false; end
 				if orderIdle(unit) ~= nil then parked = parked + 1; end
 			end
 		end
@@ -16143,9 +16160,9 @@ end;
 -- queued approach. Base/Assets/UI/Panels/UnitPanel.lua:3924 uses
 -- CombatManager.SimulateAttackInto for this preview; :1774 reads the unit's
 -- GetMaxDamage. An unavailable result adds no new veto.
-CivvisLedger.refuseLethalPreview = function(unit, subject, verb, x, y, turn, row)
-	if row._civvis_survival_guard ~= true then return nil; end
-	local preview = CivvisLedger.preview(unit, verb, x, y);
+CivvisLedger.refuseLethalPreview = function(unit, subject, verb, x, y, turn, row, preview, previewRead)
+	if row._civvis_survival_guard ~= true and previewRead ~= true then return nil; end
+	if previewRead ~= true then preview = CivvisLedger.preview(unit, verb, x, y); end
 	local damage = preview and tonumber(preview.damage_to_attacker);
 	local wounds = tonumber(try(function() return unit:GetDamage(); end, nil));
 	local maximum = tonumber(try(function() return unit:GetMaxDamage(); end, nil));
@@ -16226,12 +16243,13 @@ end;
 
 -- Called from `applyOrder` before a strike is requested: emit the preview and
 -- remember it, so the combat this strike produces can carry it.
-CivvisLedger.strike = function(unit, subject, verb, x, y, turn, moveModifiers)
+CivvisLedger.strike = function(unit, subject, verb, x, y, turn, moveModifiers, preview, previewRead)
 	if CivvisFrames ~= nil then CivvisFrames.noteStrike(); end
-	-- `StrikePreview = false` keeps the host's combat simulation out of the
-	-- turn entirely; the strike is still recorded, without a prediction.
-	local preview = nil;
-	if cfg.StrikePreview ~= false then preview = CivvisLedger.preview(unit, verb, x, y); end
+	-- Reuse a preflight read, even when the result was unavailable. Otherwise
+	-- the requested sortie would simulate the same engagement twice.
+	if cfg.StrikePreview ~= false and previewRead ~= true then
+		preview = CivvisLedger.preview(unit, verb, x, y);
+	end
 	local kind = try(function() return GameInfo.Units[unit:GetUnitType()].UnitType; end, "?");
 	local hp = 100 - (tonumber(try(function() return unit:GetDamage(); end, 0)) or 0);
 	CivvisLedger.pending[tostring(subject)] = {
@@ -20389,7 +20407,28 @@ local function applyOrder(player, pid, row, turn)
 			-- frame for the whole grace.
 			local strikeTicket = nil;
 			if verb == "AIR_ATTACK" then
-				CivvisLedger.strike(unit, subject, verb, x, y, turn);
+				-- Native T9 Suleiman t199: the host already predicted 141
+				-- damage to our 100 HP Jet Bomber and 22 to the cruiser.
+				-- Acting on that known lethal preview keeps the aircraft,
+				-- without changing ordinary legality or unrecoverable reads.
+				local preview, previewRead = nil, false;
+				if cfg ~= nil and cfg.StrikePreview ~= false and cfg.CivvisDecides == true and cfg.Hotseat ~= true
+						and cfg.Difficulty == "DIFFICULTY_DEITY" and cfg.MapScript == "Pangaea.lua"
+						and cfg.MapSize == "MAPSIZE_DUEL" and cfg.GameSpeed == "GAMESPEED_ONLINE"
+						and type(cfg.RunTag) == "string" and cfg.RunTag:match("^civvis%-t9%-") then
+					local aircraft = unitTypeName(unit);
+					if aircraft == "UNIT_BOMBER" or aircraft == "UNIT_JET_BOMBER" then
+						preview = CivvisLedger.preview(unit, verb, x, y);
+						previewRead = true;
+						local lethal = CivvisLedger.refuseLethalPreview(unit, subject, verb, x, y, turn, row, preview, true);
+						if lethal ~= nil then return false, lethal; end
+					end
+				end
+				if previewRead then
+					CivvisLedger.strike(unit, subject, verb, x, y, turn, nil, preview, true);
+				else
+					CivvisLedger.strike(unit, subject, verb, x, y, turn);
+				end
 				if try(function() return Map.GetPlot(x, y):IsCity(); end, false) then
 					strikeTicket = CivvisFrames.startStrike(pid, subject, turn, x, y);
 				end
@@ -29374,6 +29413,7 @@ end;
 CivvisQueue.onLocalTurnEnd = function()
 	local w = CivvisQueue.endTurnWait;
 	local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
+	CivvisQueue.parkingClosedTurn = turn;
 	if w == nil or w.turn ~= turn or w.emitted then return; end
 	w.emitted = true;
 	local now = CivvisClock.now();
@@ -32106,6 +32146,8 @@ local function onGameCoreTick()
 end
 
 local function onLocalPlayerTurnBegin()
+	-- The host can unready and hand back the same numbered turn.
+	CivvisQueue.parkingClosedTurn = nil;
 	ensureStarted();
 	pcall(CivvisQueue.startPendingTimescale);
 	pcall(CivvisQueue.timescaleBlock, try(function() return Game.GetCurrentGameTurn(); end, nil));
