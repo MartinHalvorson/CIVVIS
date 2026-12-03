@@ -88,6 +88,9 @@ class PushGuardTests(unittest.TestCase):
 
 FLEET = "285244636+martbot-1@users.noreply.github.com"
 MINE = "owner@example.invalid"
+PARTNER = "partner@example.invalid"
+PRE_POLICY = "2026-07-23T12:00:00Z"
+POST_POLICY = "2026-12-01T12:00:00Z"
 
 
 def commit(author=FLEET, committer=FLEET, message="subject\n"):
@@ -174,13 +177,27 @@ class InstalledHookTests(unittest.TestCase):
     def git(self, *args, check=True):
         return self.run_git(self.clone, *args, check=check)
 
-    def commit(self, name, identity=None, message=None):
+    def commit(self, name, identity=None, message=None, date=None, committer=None):
         (self.clone / f"{name}.txt").write_text(name, encoding="utf-8")
         self.git("add", f"{name}.txt")
         override = ("-c", f"user.name={identity[0]}", "-c", f"user.email={identity[1]}") \
             if identity else ()
-        self.git(*override, "commit", "-q", "-m", message or name)
+        env = dict(self.env)
+        if date:
+            env.update(GIT_AUTHOR_DATE=date, GIT_COMMITTER_DATE=date)
+        if committer:
+            env.update(GIT_COMMITTER_NAME="Committer", GIT_COMMITTER_EMAIL=committer)
+        subprocess.run(("git", *override, "commit", "-q", "-m", message or name),
+                       cwd=self.clone, env=env, capture_output=True, text=True, check=True)
         return self.git("rev-parse", "HEAD").stdout.strip()
+
+    def land_on_main(self, *args, **kwargs):
+        """A commit on GitHub's main, then this clone back at the base."""
+        sha = self.commit(*args, **kwargs)
+        self.git("push", "-q", "--no-verify", "origin", "HEAD:refs/heads/main")
+        self.git("fetch", "-q", "origin")
+        self.git("reset", "-q", "--hard", self.base)
+        return sha
 
     def push(self, ref, *config):
         return self.git(*config, "push", "origin", f"HEAD:{ref}", check=False)
@@ -226,12 +243,34 @@ class InstalledHookTests(unittest.TestCase):
     def test_history_github_already_has_is_not_rechecked(self):
         # main carries old placeholder commits that can no longer be rewritten;
         # building on main must not trip on them.
-        self.commit("old", identity=("civvis", "civvis@local"))
+        self.commit("old", identity=("civvis", "civvis@local"), date=PRE_POLICY)
         self.git("push", "-q", "--no-verify", "origin", "HEAD:refs/heads/main")
         self.git("fetch", "-q", "origin")
         self.commit("new")
         pushed = self.push(self.BRANCH)
         self.assertEqual(pushed.returncode, 0, pushed.stderr)
+
+    def test_an_address_main_credited_since_the_policy_is_proven(self):
+        # A shallow clone cannot prove an older main commit is on GitHub, so it
+        # is checked; martbot-1's own address must not be refused on a machine
+        # whose user.email is the owner's.
+        merged = self.land_on_main("squash", identity=("martbot-1", PARTNER),
+                                   date=POST_POLICY, committer=guard.WEB_FLOW_EMAIL)
+        self.git("cherry-pick", merged)
+        pushed = self.push(self.BRANCH)
+        self.assertEqual(pushed.returncode, 0, pushed.stderr)
+
+    def test_main_before_the_policy_proves_nothing(self):
+        old = self.land_on_main("old", identity=("civvis", "civvis@local"), date=PRE_POLICY)
+        self.git("cherry-pick", old)
+        pushed = self.push(self.BRANCH)
+        self.assertNotEqual(pushed.returncode, 0)
+        self.assertIn("<civvis@local>", pushed.stderr)
+
+    def test_a_main_committer_is_not_proven_as_an_author(self):
+        self.land_on_main("merged", date=POST_POLICY, committer="gh@example.invalid")
+        self.commit("forged", identity=("GitHub", "gh@example.invalid"))
+        self.assertNotEqual(self.push(self.BRANCH).returncode, 0)
 
     def test_a_rescue_mirror_does_not_excuse_its_own_commits(self):
         # 2026-12-03: a rescue pushed these before the check existed and

@@ -121,6 +121,18 @@ WEB_FLOW_EMAIL = "noreply@github.com"
 #: `git config --global --add civvis.allowedEmail ADDRESS`. Personal addresses
 #: are deliberately not written into this public file.
 ALLOWED_EMAIL_KEY = "civvis.allowedEmail"
+#: When `collaboration-policy` began refusing every identity outside the fleet
+#: (#5919, then main rewritten without `d@d`). Every commit main has gained
+#: since passed that check against GitHub's own resolution, so an address on
+#: one is a proven fleet address, each owner's personal address included. That
+#: matters in a shallow clone: git there cannot prove that an older main
+#: commit a branch carries is on GitHub, and on 2026-12-03 nine of this Air's
+#: worktrees would otherwise have been refused for martbot-1's own squash
+#: merges. Committer dates, so main's commits rebuilt by the rewrite (which
+#: kept their 11-24..26 dates) stay outside.
+POLICY_SINCE = "2026-11-27T00:15:00Z"
+#: The ref whose post-policy commits vouch for their addresses.
+MAIN_TRACKING_REF = "refs/remotes/origin/main"
 #: How `git -c key=value push` hands its overrides to this hook. They are
 #: dropped before reading the configured identity, so a placeholder address
 #: handed to the push through `git -c` cannot vouch for itself.
@@ -173,6 +185,31 @@ def configured_addresses(environ: Optional[Mapping[str, str]] = None) -> Set[str
         found.update(
             line.strip().lower() for line in result.stdout.splitlines() if line.strip()
         )
+    return found
+
+
+def main_credited_addresses() -> Set[str]:
+    """Author and co-author addresses on main's commits since `POLICY_SINCE`.
+
+    Not committers: main's committer is GitHub's own, which may commit but
+    never author. Empty when this clone has no `origin/main`.
+    """
+    field, record = "\x1f", "\x1e"
+    result = subprocess.run(
+        ("git", "log", "--no-show-signature", f"--since={POLICY_SINCE}",
+         f"--format=%ae{field}%B{record}", MAIN_TRACKING_REF, "--"),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    found: Set[str] = set()
+    if result.returncode != 0:
+        return found
+    for chunk in result.stdout.split(record):
+        author, _, message = chunk.lstrip("\n").partition(field)
+        if author.strip():
+            found.add(author.strip().lower())
+        found.update(m.group("email").strip().lower() for m in TRAILER_RE.finditer(message))
     return found
 
 
@@ -268,7 +305,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         fresh = [commit for commit in commits if commit[0] not in seen]
         seen.update(commit[0] for commit in fresh)
         if allowed is None:
-            allowed = set(ACCOUNT_NOREPLY) | configured_addresses()
+            allowed = (set(ACCOUNT_NOREPLY) | configured_addresses()
+                       | main_credited_addresses())
         identity_violations.extend(
             f"{remote_ref}: {error}" for error in identity_errors(fresh, allowed)
         )
