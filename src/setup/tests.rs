@@ -278,6 +278,8 @@ fn the_world_types_follow_the_requested_menu_order() {
             MapScript::Fjords,
             MapScript::Islands,
             MapScript::WaterWorld,
+            MapScript::DuelPangaea,
+            MapScript::MirrorPlanet,
             MapScript::Battlefield,
             MapScript::TacticsPlanet,
             MapScript::TacticsOcean,
