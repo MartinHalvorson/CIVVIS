@@ -1,0 +1,654 @@
+-- ★★ WATCHING THE CIVVIS SEATS PLAY (a hotseat game run with `--watch`).
+--
+-- Every other install hides a CIVVIS seat's turn (the cover) or lets it run at
+-- the engine's pace, where a seat's whole turn is over in about a second and
+-- its units all move at once. Under `HotseatWatch` the seat's agent issues one
+-- action at a time (`CivvisPace` in CivvisControlAgent.lua) and this context
+-- shows each of them, from the seat's own view (in hotseat the screen is
+-- the playing seat's: its fog, its cities, its units):
+--
+--  * `Banner`: whose turn, as "Turn 23 · Hammurabi of Babylon · CIVVIS 2 (holy)".
+--  * Before a frame's units move, what the frame decided that is not a unit's,
+--    read off the board before and after it (`LuaEvents.CivvisWatchBatch`):
+--    research, civic, government, policies, each city's production, a city
+--    founded, a unit bought. One beat each, the camera on the city where there
+--    is one, in the order a person plays a turn. While any is still showing,
+--    `ExposedMembers.CivvisWatchBusy` holds the agent's next unit.
+--  * A policy change is a `Card`: what went out and what came in, by name.
+--  * Each unit action (`LuaEvents.CivvisWatchUnit`, sent `lead` seconds before
+--    the agent issues it): the camera goes to the unit and the `Caption` says
+--    what it is about to do ("Archer fires on Barbarian Spearman", "Settler
+--    heads for a spot 3 tiles away").
+--  * `Ticker`: the seat's turn so far, newest last.
+--  * `Round`: every seat's turn read the same way side by side, the person's
+--    own turn included (research, civic, policies, production, cities, units
+--    moved, new, lost), at the person's turn begin; with nobody at the Mac,
+--    at the first seat's. The same lines go to the log (`watch_round`), where
+--    `tools/hotseat_watch.py` prints them and a recording's chapters come from.
+--
+-- Nothing here takes a click or a key, issues an order or touches a setting:
+-- it reads the board, moves the camera and draws text. A failure anywhere in
+-- it is caught and the game plays on unwatched.
+
+local cfg = CivvisControlConfig or {};
+local PREFIX = "CIVVISJSON ";
+local RUN = tostring(cfg.RunTag or "unset");
+
+CivvisWatch = {
+	queue = {},        -- beats still to show: { text, sub, x, y, hold, card }
+	current = nil,     -- the beat on screen and its time left
+	lines = {},        -- this seat's turn so far (the Ticker)
+	before = {},       -- pid -> the board as a frame found it
+	turnStart = {},    -- pid -> the board as its turn found it
+	rounds = {},       -- turn -> pid -> that seat's turn, summed up
+	shownRound = -1,   -- the last round put on screen
+	roundLeft = 0,     -- seconds the Round panel has left
+	clock = 0,
+	seat = nil,        -- the CIVVIS seat whose turn is on screen
+	MAX_LINES = 12,
+};
+local W = CivvisWatch;
+
+function CivvisWatch.on()
+	return cfg.HotseatWatch == true and cfg.Hotseat == true;
+end
+
+-- ------------------------------------------------------------------ the log
+
+function CivvisWatch.field(value)
+	local kind = type(value);
+	if kind == "number" then
+		if value ~= value then return "null"; end
+		return (string.format("%.3f", value):gsub("%.?0+$", ""));
+	end
+	if kind == "boolean" then return tostring(value); end
+	if kind == "table" then
+		local parts = {};
+		for _, item in ipairs(value) do parts[#parts + 1] = W.field(item); end
+		return "[" .. table.concat(parts, ",") .. "]";
+	end
+	if value == nil then return "null"; end
+	local text = tostring(value):gsub('\\', '\\\\'):gsub('"', '\\"'):gsub("\n", " ");
+	return '"' .. text .. '"';
+end
+
+function CivvisWatch.report(kind, fields)
+	local parts = { string.format('"kind":"%s","ctx":"watch","run":"%s"', kind, RUN) };
+	for _, pair in ipairs(fields or {}) do
+		if pair ~= nil then
+			parts[#parts + 1] = string.format('"%s":%s', pair[1], W.field(pair[2]));
+		end
+	end
+	pcall(function() Automation.Log(PREFIX .. "{" .. table.concat(parts, ",") .. "}"); end);
+	-- The game holds its latest record back until another arrives (the cover's
+	-- `cover_flush`): this one releases it.
+	pcall(function()
+		Automation.Log(PREFIX .. string.format('{"kind":"watch_flush","ctx":"watch","run":"%s"}', RUN));
+	end);
+end
+
+-- ---------------------------------------------------------------- the names
+
+function CivvisWatch.lookup(key)
+	if key == nil or key == "" then return ""; end
+	local ok, text = pcall(function() return Locale.Lookup(key); end);
+	if ok and type(text) == "string" and text ~= "" then return text; end
+	return tostring(key);
+end
+
+-- A row of a GameInfo table by index, type name or hash (GameInfo answers all three).
+function CivvisWatch.info(tableName, key)
+	if key == nil or key == -1 then return nil; end
+	local row = nil;
+	pcall(function() row = GameInfo[tableName][key]; end);
+	return row;
+end
+
+function CivvisWatch.infoName(tableName, key)
+	local row = W.info(tableName, key);
+	if row == nil or row.Name == nil then return nil; end
+	return W.lookup(row.Name);
+end
+
+-- What a build queue's hash names: a unit, a building, a district or a project.
+function CivvisWatch.productionName(hash)
+	if hash == nil or hash == 0 or hash == -1 then return nil; end
+	for _, tableName in ipairs({ "Units", "Buildings", "Districts", "Projects" }) do
+		local name = W.infoName(tableName, hash);
+		if name ~= nil then return name; end
+	end
+	return nil;
+end
+
+function CivvisWatch.seatName(pid)
+	local config = nil;
+	pcall(function() config = PlayerConfigurations[pid]; end);
+	local leader, civ, player = "", "", "";
+	if config ~= nil then
+		pcall(function() leader = W.lookup(config:GetLeaderName()); end);
+		pcall(function() civ = W.lookup(config:GetCivilizationShortDescription()); end);
+		pcall(function() player = tostring(config:GetPlayerName() or ""); end);
+	end
+	local names = cfg.HotseatNames or {};
+	local seat = names[tostring(pid)] or names[pid];
+	if seat == nil or seat == "" then seat = player; end
+	return leader, civ, seat;
+end
+
+function CivvisWatch.shortName(pid)
+	if W.isPerson(pid) then
+		local name = tostring(cfg.HotseatPersonName or "");
+		return name ~= "" and name or "You";
+	end
+	local leader, civ, seat = W.seatName(pid);
+	if civ ~= "" then return civ; end
+	if leader ~= "" then return leader; end
+	return seat ~= "" and seat or ("Seat " .. tostring(pid));
+end
+
+local function listed(list, pid)
+	for _, seat in ipairs(list or {}) do
+		if tonumber(seat) == tonumber(pid) then return true; end
+	end
+	return false;
+end
+
+function CivvisWatch.isPerson(pid)
+	return listed(cfg.HotseatHumanSeats, pid);
+end
+
+function CivvisWatch.isCivvis(pid)
+	return listed(cfg.HotseatSeats, pid);
+end
+
+function CivvisWatch.unitName(pid, unitId)
+	local name = nil;
+	pcall(function()
+		local unit = Players[pid]:GetUnits():FindID(unitId);
+		name = W.infoName("Units", unit:GetUnitType());
+	end);
+	return name or "Unit";
+end
+
+-- What stands on a plot, as the caption names a target.
+function CivvisWatch.targetName(pid, x, y)
+	if x == nil or y == nil or x < 0 or y < 0 then return nil; end
+	local name = nil;
+	pcall(function()
+		local city = Cities.GetCityInPlot(x, y);
+		if city ~= nil then name = W.lookup(city:GetName()); end
+	end);
+	if name ~= nil then return name; end
+	pcall(function()
+		for _, unit in ipairs(Units.GetUnitsInPlotLayerID(x, y, MapLayers.ANY) or {}) do
+			local owner = unit:GetOwner();
+			if owner ~= pid then
+				local unitName = W.infoName("Units", unit:GetUnitType()) or "unit";
+				local barbarian = false;
+				pcall(function() barbarian = Players[owner]:IsBarbarian() == true; end);
+				if barbarian then
+					name = "Barbarian " .. unitName;
+				else
+					local _, civ = W.seatName(owner);
+					name = civ ~= "" and (civ .. " " .. unitName) or unitName;
+				end
+				return;
+			end
+		end
+	end);
+	return name;
+end
+
+function CivvisWatch.distance(x1, y1, x2, y2)
+	local d = nil;
+	pcall(function() d = Map.GetPlotDistance(x1, y1, x2, y2); end);
+	if type(d) ~= "number" then
+		d = math.max(math.abs((x1 or 0) - (x2 or 0)), math.abs((y1 or 0) - (y2 or 0)));
+	end
+	return d;
+end
+
+-- A unit order as a person would say it. Verbs are the order grammar's
+-- (`civvis_orders`); an unknown one is read out as it is spelt.
+CivvisWatch.VERBS = {
+	FORTIFY = "fortifies", SKIP_TURN = "holds its ground", SKIP = "holds its ground",
+	SLEEP = "sleeps", ALERT = "stands guard", HEAL = "heals", FOUND_CITY = "founds a city",
+	PILLAGE = "pillages", EXPLORE = "explores", UPGRADE = "upgrades", DELETE = "is disbanded",
+	SWAP = "swaps places", CAPTURE = "captures", SPREAD_RELIGION = "spreads its religion",
+	TOURISM_BOMB = "plays a concert", REBASE = "rebases", PATROL = "patrols",
+	EMBARK = "embarks", DISEMBARK = "lands", CLEAR = "clears the land", HARVEST = "harvests",
+	REMOVE_FEATURE = "clears the land", BUILD_IMPROVEMENT = "builds an improvement",
+	BUILD = "builds an improvement", REPAIR = "repairs", TRADE_ROUTE = "starts a trade route",
+	MAKE_TRADE_ROUTE = "starts a trade route", ACTIVATE = "is activated",
+	GREAT_PERSON = "is activated", EVANGELIZE = "evangelizes a belief", RETIRE = "retires",
+	CONDEMN = "condemns a heretic", PROMOTE = "is promoted", COASTAL_RAID = "raids the coast",
+	WMD_STRIKE = "launches a strike", AIR_ATTACK = "strikes", DEPLOY = "deploys",
+}
+
+function CivvisWatch.say(pid, unitId, verb, ux, uy, tx, ty)
+	local unit = W.unitName(pid, unitId);
+	verb = tostring(verb or "");
+	local target = W.targetName(pid, tx, ty);
+	if verb == "MOVE_TO" then
+		local far = (ux ~= nil and tx ~= nil and tx >= 0) and W.distance(ux, uy, tx, ty) or nil;
+		if target ~= nil then return unit .. " heads for " .. target; end
+		if far ~= nil and far > 0 then
+			return unit .. " moves " .. far .. (far == 1 and " tile" or " tiles");
+		end
+		return unit .. " moves";
+	end
+	if verb == "ATTACK" then return unit .. " attacks " .. (target or "the enemy"); end
+	if verb == "RANGE_ATTACK" then return unit .. " fires on " .. (target or "the enemy"); end
+	local said = W.VERBS[verb];
+	if said == nil then said = string.lower((verb:gsub("_", " "))); end
+	return unit .. " " .. said;
+end
+
+-- ------------------------------------------------------------- the board
+
+-- Everything a turn can change that is not a unit's order, for one player.
+function CivvisWatch.snapshot(pid)
+	local player = nil;
+	pcall(function() player = Players[pid]; end);
+	if player == nil then return nil; end
+	local s = { research = -1, civic = -1, gov = -1, slots = {}, cities = {}, units = {} };
+	pcall(function() s.research = player:GetTechs():GetResearchingTech(); end);
+	pcall(function() s.civic = player:GetCulture():GetProgressingCivic(); end);
+	pcall(function() s.gov = player:GetCulture():GetCurrentGovernment(); end);
+	pcall(function()
+		local culture = player:GetCulture();
+		for i = 0, culture:GetNumPolicySlots() - 1 do s.slots[#s.slots + 1] = culture:GetSlotPolicy(i); end
+	end);
+	pcall(function()
+		for _, city in player:GetCities():Members() do
+			local entry = { name = W.lookup(city:GetName()), x = city:GetX(), y = city:GetY(), build = 0 };
+			pcall(function() entry.build = city:GetBuildQueue():GetCurrentProductionTypeHash(); end);
+			s.cities[city:GetID()] = entry;
+		end
+	end);
+	pcall(function()
+		for _, unit in player:GetUnits():Members() do
+			s.units[unit:GetID()] = { kind = unit:GetUnitType(), x = unit:GetX(), y = unit:GetY() };
+		end
+	end);
+	return s;
+end
+
+-- The policies one board has and the other has not, by name.
+local function policyNames(slots, other)
+	local count = {};
+	for _, id in ipairs(other or {}) do count[id] = (count[id] or 0) + 1; end
+	local names = {};
+	for _, id in ipairs(slots or {}) do
+		if id ~= nil and id >= 0 then
+			if (count[id] or 0) > 0 then
+				count[id] = count[id] - 1;
+			else
+				names[#names + 1] = W.infoName("Policies", id) or ("policy " .. tostring(id));
+			end
+		end
+	end
+	table.sort(names);
+	return names;
+end
+
+-- What changed between two boards of the same player, as beats in the order a
+-- person plays a turn: the choices first, then the cities, then what was bought.
+function CivvisWatch.changes(pid, a, b)
+	local beats = {};
+	if a == nil or b == nil then return beats; end
+	local function add(text, x, y, card)
+		beats[#beats + 1] = { text = text, x = x, y = y, card = card };
+	end
+	if b.research ~= a.research and b.research ~= nil and b.research >= 0 then
+		add("Research: " .. (W.infoName("Technologies", b.research) or "a technology"));
+	end
+	if b.civic ~= a.civic and b.civic ~= nil and b.civic >= 0 then
+		add("Civic: " .. (W.infoName("Civics", b.civic) or "a civic"));
+	end
+	if b.gov ~= a.gov and b.gov ~= nil and b.gov >= 0 then
+		local was = W.infoName("Governments", a.gov);
+		local now = W.infoName("Governments", b.gov) or "a new government";
+		add("New government: " .. now, nil, nil, {
+			title = "Government", out = { was or "none" }, into = { now } });
+	end
+	local out, into = policyNames(a.slots, b.slots), policyNames(b.slots, a.slots);
+	if #out > 0 or #into > 0 then
+		local text = "Policies: ";
+		if #out > 0 and #into > 0 then
+			text = text .. "out " .. table.concat(out, ", ") .. "; in " .. table.concat(into, ", ");
+		elseif #into > 0 then
+			text = text .. "slots " .. table.concat(into, ", ");
+		else
+			text = text .. "takes out " .. table.concat(out, ", ");
+		end
+		add(text, nil, nil, { title = "Policies", out = out, into = into });
+	end
+	local ids = {};
+	for id in pairs(b.cities) do ids[#ids + 1] = id; end
+	table.sort(ids);
+	for _, id in ipairs(ids) do
+		local city, was = b.cities[id], a.cities[id];
+		if was == nil then
+			add("Founds " .. city.name, city.x, city.y);
+		end
+		if city.build ~= nil and city.build ~= 0 and (was == nil or was.build ~= city.build) then
+			local item = W.productionName(city.build);
+			if item ~= nil then add(city.name .. " builds " .. item, city.x, city.y); end
+		end
+	end
+	local fresh = {};
+	for id, unit in pairs(b.units) do
+		if a.units[id] == nil then fresh[#fresh + 1] = { id = id, unit = unit }; end
+	end
+	table.sort(fresh, function(p, q) return p.id < q.id; end);
+	for _, item in ipairs(fresh) do
+		add("New " .. (W.infoName("Units", item.unit.kind) or "unit"), item.unit.x, item.unit.y);
+	end
+	return beats;
+end
+
+-- One seat's whole turn, summed up the same way for a person and for CIVVIS.
+function CivvisWatch.summary(pid, turn, a, b)
+	local s = { pid = pid, turn = turn, name = W.shortName(pid), person = W.isPerson(pid),
+		moved = 0, new = 0, lost = 0, founded = {}, builds = {}, out = {}, into = {} };
+	if a == nil or b == nil then return s; end
+	s.research = W.infoName("Technologies", b.research);
+	s.civic = W.infoName("Civics", b.civic);
+	if b.gov ~= a.gov then s.gov = W.infoName("Governments", b.gov); end
+	s.out, s.into = policyNames(a.slots, b.slots), policyNames(b.slots, a.slots);
+	for id, unit in pairs(b.units) do
+		local was = a.units[id];
+		if was == nil then
+			s.new = s.new + 1;
+		elseif was.x ~= unit.x or was.y ~= unit.y then
+			s.moved = s.moved + 1;
+		end
+	end
+	for id in pairs(a.units) do
+		if b.units[id] == nil then s.lost = s.lost + 1; end
+	end
+	local ids = {};
+	for id in pairs(b.cities) do ids[#ids + 1] = id; end
+	table.sort(ids);
+	for _, id in ipairs(ids) do
+		local city, was = b.cities[id], a.cities[id];
+		if was == nil then s.founded[#s.founded + 1] = city.name; end
+		if city.build ~= nil and city.build ~= 0 and (was == nil or was.build ~= city.build) then
+			local item = W.productionName(city.build);
+			if item ~= nil then s.builds[#s.builds + 1] = city.name .. ": " .. item; end
+		end
+	end
+	return s;
+end
+
+-- One line of the Round panel.
+function CivvisWatch.summaryLine(s)
+	local parts = {};
+	if s.research ~= nil then parts[#parts + 1] = "researching " .. s.research; end
+	if s.civic ~= nil then parts[#parts + 1] = "civic " .. s.civic; end
+	if s.gov ~= nil then parts[#parts + 1] = "government " .. s.gov; end
+	if #s.into > 0 or #s.out > 0 then
+		parts[#parts + 1] = "policies in: " .. (#s.into > 0 and table.concat(s.into, ", ") or "none")
+			.. (#s.out > 0 and ("; out: " .. table.concat(s.out, ", ")) or "");
+	end
+	if #s.founded > 0 then parts[#parts + 1] = "founded " .. table.concat(s.founded, ", "); end
+	if #s.builds > 0 then parts[#parts + 1] = "builds " .. table.concat(s.builds, ", "); end
+	parts[#parts + 1] = string.format("units: %d moved, %d new, %d lost", s.moved, s.new, s.lost);
+	return s.name .. ": " .. table.concat(parts, " · ");
+end
+
+-- ------------------------------------------------------------- the screen
+
+local function show(name, on)
+	pcall(function() Controls[name]:SetHide(not on); end);
+end
+local function text(name, value)
+	pcall(function() Controls[name]:SetText(value or ""); end);
+end
+
+function CivvisWatch.look(x, y)
+	if x == nil or y == nil or x < 0 or y < 0 then return false; end
+	return pcall(function() UI.LookAtPlot(x, y); end);
+end
+
+function CivvisWatch.publishBusy()
+	local busy = W.current ~= nil or #W.queue > 0;
+	pcall(function() ExposedMembers.CivvisWatchBusy = busy; end);
+	return busy;
+end
+
+function CivvisWatch.addLine(line)
+	W.lines[#W.lines + 1] = "- " .. line;
+	while #W.lines > W.MAX_LINES do table.remove(W.lines, 1); end
+	text("TickerText", table.concat(W.lines, "[NEWLINE]"));
+	show("Ticker", true);
+end
+
+function CivvisWatch.caption(main, sub)
+	text("CaptionText", main);
+	text("CaptionSub", sub or "");
+	show("Caption", true);
+end
+
+-- How long a beat stays: the pace of an action, a card twice that.
+function CivvisWatch.hold(card)
+	local base = tonumber(cfg.HotseatWatchBeatSeconds)
+		or math.max(0.8, math.min(2.2, tonumber(cfg.HotseatWatchPace) or 1.5));
+	return card and math.max(2.5, base * 2) or base;
+end
+
+function CivvisWatch.startBeat(beat)
+	W.current = { beat = beat, left = beat.hold or W.hold(beat.card ~= nil) };
+	if beat.card ~= nil then
+		text("CardTitle", beat.card.title .. " · " .. W.shortName(beat.pid));
+		text("CardOut", table.concat(beat.card.out or {}, "[NEWLINE]"));
+		text("CardIn", table.concat(beat.card.into or {}, "[NEWLINE]"));
+		show("Card", true);
+	end
+	W.caption(beat.text, W.shortName(beat.pid));
+	W.look(beat.x, beat.y);
+	W.addLine(beat.text);
+	W.report("watch_beat", { { "pid", beat.pid }, { "turn", beat.turn }, { "text", beat.text },
+		beat.card ~= nil and { "card", beat.card.title } or nil });
+end
+
+function CivvisWatch.tick(dt)
+	dt = math.max(0, math.min(tonumber(dt) or 0, 0.5));
+	W.clock = W.clock + dt;
+	if W.roundLeft > 0 then
+		W.roundLeft = W.roundLeft - dt;
+		if W.roundLeft <= 0 then show("Round", false); end
+	end
+	if W.current ~= nil then
+		W.current.left = W.current.left - dt;
+		if W.current.left > 0 then W.publishBusy(); return; end
+		if W.current.beat.card ~= nil then show("Card", false); end
+		W.current = nil;
+	end
+	local beat = table.remove(W.queue, 1);
+	if beat ~= nil then W.startBeat(beat); end
+	W.publishBusy();
+end
+
+-- ------------------------------------------------------------- the agent's
+
+-- `CivvisPace.batch`: the board before a frame, then what the frame changed.
+function CivvisWatch.onBatch(pid, phase, turn)
+	if phase == "before" then
+		if W.before[pid] == nil then W.before[pid] = W.snapshot(pid); end
+		return;
+	end
+	local before = W.before[pid];
+	W.before[pid] = nil;
+	if before == nil then return; end
+	for _, beat in ipairs(W.changes(pid, before, W.snapshot(pid))) do
+		beat.pid, beat.turn = pid, turn;
+		W.queue[#W.queue + 1] = beat;
+	end
+	-- Busy from this moment: the agent's next tick must already see it.
+	W.publishBusy();
+end
+
+-- `CivvisPace.holds`: this unit acts next; the camera goes to it now.
+function CivvisWatch.onUnit(pid, unitId, verb, ux, uy, tx, ty, _, nth, planned)
+	local line = W.say(pid, unitId, verb, ux, uy, tx, ty);
+	local sub = W.shortName(pid);
+	if tonumber(nth) ~= nil and tonumber(planned) ~= nil and tonumber(planned) > 0 then
+		sub = sub .. string.format(" · action %d of %d", tonumber(nth), math.max(tonumber(nth), tonumber(planned)));
+	end
+	W.caption(line, sub);
+	W.look(ux, uy);
+	W.addLine(line);
+	W.report("watch_action", { { "pid", pid }, { "unit", unitId }, { "verb", verb },
+		{ "at", { ux, uy } }, { "to", { tx, ty } }, { "text", line } });
+end
+
+-- The order has gone out: a long walk takes the camera along half way.
+function CivvisWatch.onGo(pid, unitId, verb, tx, ty)
+	if tostring(verb) ~= "MOVE_TO" or tx == nil or tx < 0 then return; end
+	local unit = nil;
+	pcall(function() unit = Players[pid]:GetUnits():FindID(unitId); end);
+	if unit == nil then return; end
+	local ux, uy = unit:GetX(), unit:GetY();
+	if W.distance(ux, uy, tx, ty) >= 4 then
+		W.look(math.floor((ux + tx) / 2 + 0.5), math.floor((uy + ty) / 2 + 0.5));
+	end
+end
+
+-- ------------------------------------------------------------- turns
+
+function CivvisWatch.localPlayer()
+	local pid = -1;
+	pcall(function() pid = Game.GetLocalPlayer(); end);
+	return tonumber(pid) or -1;
+end
+
+function CivvisWatch.turn()
+	local turn = -1;
+	pcall(function() turn = Game.GetCurrentGameTurn(); end);
+	return tonumber(turn) or -1;
+end
+
+function CivvisWatch.firstSeat()
+	local first = nil;
+	for _, seat in ipairs(cfg.HotseatSeats or {}) do
+		if first == nil or tonumber(seat) < first then first = tonumber(seat); end
+	end
+	return first;
+end
+
+-- The Round panel for a finished turn: every seat that played it, in seat order.
+function CivvisWatch.showRound(turn)
+	local round = W.rounds[turn];
+	if round == nil or W.shownRound == turn or cfg.HotseatWatchRound == false then return false; end
+	local pids = {};
+	for pid in pairs(round) do pids[#pids + 1] = pid; end
+	if #pids == 0 then return false; end
+	table.sort(pids);
+	local lines = {};
+	for _, pid in ipairs(pids) do lines[#lines + 1] = W.summaryLine(round[pid]); end
+	W.shownRound = turn;
+	text("RoundTitle", "Turn " .. tostring(turn) .. " · every seat side by side");
+	text("RoundText", table.concat(lines, "[NEWLINE][NEWLINE]"));
+	show("Round", true);
+	W.roundLeft = tonumber(cfg.HotseatWatchRoundSeconds)
+		or ((cfg.HotseatHumanSeats ~= nil and #cfg.HotseatHumanSeats > 0) and 12 or 8);
+	W.report("watch_round", { { "turn", turn }, { "seats", #pids }, { "lines", lines } });
+	return true;
+end
+
+function CivvisWatch.onTurnBegin()
+	local pid, turn = W.localPlayer(), W.turn();
+	W.turnStart[pid] = W.snapshot(pid);
+	W.queue, W.current, W.lines = {}, nil, {};
+	W.publishBusy();
+	show("Card", false);
+	show("Caption", false);
+	if W.isCivvis(pid) then
+		W.seat = pid;
+		local leader, civ, seat = W.seatName(pid);
+		local agents = cfg.HotseatSeatAgents or {};
+		local agent = agents[tostring(pid)] or agents[pid];
+		local who = leader ~= "" and (civ ~= "" and (leader .. " of " .. civ) or leader) or civ;
+		local banner = "Turn " .. tostring(turn) .. " · " .. who .. " · " .. tostring(seat)
+			.. ((agent ~= nil and agent ~= "") and (" (" .. agent .. ")") or "");
+		text("BannerText", banner);
+		pcall(function()
+			local primary = UI.GetPlayerColors(pid);
+			if primary ~= nil then Controls.BannerStripe:SetColor(primary); end
+		end);
+		show("Banner", true);
+		text("TickerHead", "Turn " .. tostring(turn) .. " · " .. W.shortName(pid));
+		text("TickerText", "");
+		show("Ticker", true);
+		W.report("watch_seat_begin", { { "pid", pid }, { "turn", turn }, { "banner", banner } });
+		-- Nobody at the Mac: the last round goes up as the first seat starts.
+		if (cfg.HotseatHumanSeats == nil or #cfg.HotseatHumanSeats == 0) and pid == W.firstSeat() then
+			W.showRound(turn - 1);
+		end
+	else
+		W.seat = nil;
+		show("Banner", false);
+		show("Ticker", false);
+		-- The person's turn: what everyone did in the last one, theirs included.
+		-- In seat order the CIVVIS seats after them finished the same turn last.
+		if W.isPerson(pid) then
+			W.showRound(turn - 1);
+		end
+	end
+end
+
+function CivvisWatch.onTurnEnd()
+	local pid, turn = W.localPlayer(), W.turn();
+	local start = W.turnStart[pid];
+	if start ~= nil then
+		local s = W.summary(pid, turn, start, W.snapshot(pid));
+		W.rounds[turn] = W.rounds[turn] or {};
+		W.rounds[turn][pid] = s;
+		W.report("watch_seat_turn", { { "pid", pid }, { "turn", turn }, { "person", s.person },
+			{ "line", W.summaryLine(s) }, { "moved", s.moved }, { "new", s.new }, { "lost", s.lost },
+			{ "research", s.research }, { "civic", s.civic }, { "policies_in", s.into },
+			{ "policies_out", s.out }, { "founded", s.founded }, { "builds", s.builds } });
+		W.turnStart[pid] = nil;
+	end
+	-- Forget old rounds: two are all the panel ever shows.
+	for old in pairs(W.rounds) do
+		if old < turn - 2 then W.rounds[old] = nil; end
+	end
+	W.queue, W.current, W.before[pid] = {}, nil, nil;
+	W.publishBusy();
+	show("Card", false);
+	show("Caption", false);
+end
+
+-- ------------------------------------------------------------- arming
+
+function CivvisWatch.arm()
+	if not W.on() then
+		pcall(function() ContextPtr:SetHide(true); end);
+		return false;
+	end
+	local function guarded(handler)
+		return function(...) pcall(handler, ...); end;
+	end
+	pcall(function() Events.LocalPlayerTurnBegin.Add(guarded(W.onTurnBegin)); end);
+	pcall(function() Events.LocalPlayerTurnEnd.Add(guarded(W.onTurnEnd)); end);
+	pcall(function() LuaEvents.CivvisWatchBatch.Add(guarded(W.onBatch)); end);
+	pcall(function() LuaEvents.CivvisWatchUnit.Add(guarded(W.onUnit)); end);
+	pcall(function() LuaEvents.CivvisWatchGo.Add(guarded(W.onGo)); end);
+	pcall(function() ContextPtr:SetUpdate(guarded(W.tick)); end);
+	pcall(function() ContextPtr:SetShutdown(guarded(function()
+		pcall(function() ExposedMembers.CivvisWatchBusy = false; end);
+	end)); end);
+	-- A context added with AddUserInterfaces is loaded hidden (InGame.lua:351-352).
+	pcall(function() ContextPtr:SetHide(false); end);
+	W.publishBusy();
+	W.report("watch_armed", { { "pace", tonumber(cfg.HotseatWatchPace) or 1.5 },
+		{ "budget", tonumber(cfg.HotseatWatchBudget) or 75 },
+		{ "round", cfg.HotseatWatchRound ~= false }, { "seats", cfg.HotseatSeats or {} },
+		{ "people", cfg.HotseatHumanSeats or {} } });
+	return true;
+end
+
+CivvisWatch.arm();
