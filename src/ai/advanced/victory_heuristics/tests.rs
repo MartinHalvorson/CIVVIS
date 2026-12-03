@@ -23,6 +23,44 @@ pub(super) fn found_capitals(game: &mut Game) {
     game.current = 0;
 }
 
+#[test]
+fn a_captured_city_state_capital_is_not_a_domination_alarm() {
+    let mut game = Game::new_full(3, 36, 24, 91_007, 250, 0, false);
+    found_capitals(&mut game);
+    game.players[2].is_minor = true;
+    game.turn = 55;
+    game.victory_conditions = crate::game::VictoryConditions {
+        domination: true,
+        score: true,
+        science: false,
+        culture: false,
+        religious: false,
+        diplomatic: false,
+    };
+    let original_capital = |pid| {
+        game.cities
+            .values()
+            .find(|city| city.original_owner == pid && city.is_capital)
+            .unwrap()
+            .id
+    };
+    let city_state = original_capital(2);
+    let opposing_capital = original_capital(0);
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.deny_leaders = true;
+    ai.domination_city_count = true;
+    let before = ai.rival_pressure(&game, 1);
+    assert_eq!(before.1, 0);
+
+    game.cities.get_mut(&city_state).unwrap().owner = 1;
+    assert_eq!(ai.rival_pressure(&game, 1), before);
+    assert!(!ai.denial_is_urgent(&game, 1));
+
+    game.cities.get_mut(&opposing_capital).unwrap().owner = 1;
+    assert_eq!(ai.rival_pressure(&game, 1), (GrandStrategy::Conquest, 100));
+    assert!(ai.denial_is_urgent(&game, 1));
+}
+
 fn science_plan(turn: u32) -> StrategicPlan {
     StrategicPlan {
         strategy: GrandStrategy::Science,

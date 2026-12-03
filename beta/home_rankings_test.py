@@ -727,7 +727,7 @@ class HomeRankings(unittest.TestCase):
                 ("on", "6P Continents Online (T7)"),
                 ("off", "No Diplo, 6P Continents Online (T7)"),
                 ("religion_off", "No Diplo or Religion, 6P Continents Online (T7)"),
-                ("duel", "Only Domination, 2P Pangaea Online (T9)"),
+                ("duel", "2P Pangaea Online, only Domination, Score (T9)"),
             ],
         )
         # The note of the 1/6 par is gone from the copy too (operator,
@@ -739,6 +739,10 @@ class HomeRankings(unittest.TestCase):
         self.assertLess(ours.index('id="res-rates-on"'), ours.index('id="res-rates-off"'))
         self.assertLess(ours.index('id="res-rates-off"'), ours.index('id="res-rates-religion_off"'))
         self.assertLess(ours.index('id="res-rates-religion_off"'), ours.index('id="res-rates-duel"'))
+        self.assertEqual(
+            next(match[3] for match in title.finditer(ours) if match[2] == "duel"),
+            next(match[3] for match in title.finditer(theirs) if match[2] == "duel"),
+        )
         # How the games are counted stays on Win Analytics, a link away.
         self.assertIn('<p class="home-bench-more"><a href="../charts/win-analytics/">Win Analytics</a></p>', section)
         self.assertNotIn("<details", section)

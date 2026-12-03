@@ -107,6 +107,8 @@ mod host_refusals;
 mod hotseat_deals;
 #[path = "civvis_orders/kristina_fills_to_theme.rs"]
 mod kristina_fills_to_theme;
+#[path = "civvis_orders/native_industrial_repair.rs"]
+mod native_industrial_repair;
 #[path = "civvis_orders/palace_makes_room_for_the_music.rs"]
 mod palace_makes_room_for_the_music;
 /// `purchases-and-founds-go-once-a-turn`: Gold purchases wait for a board that
@@ -5296,13 +5298,14 @@ fn decide(
         host_order_refusals,
     ));
     // `refused-friendship-waits`: the majors whose last friendship ask the
-    // host refused, on this board's seats. Read only with the gene on.
+    // host refused without materially warming since, on this board's seats.
+    // Read only with the gene on.
     ai.set_refused_friendships(friendship_refusals::refused_seats(
         &civvis::mirror::host_major_seat_map(
             state,
             civvis::mirror::modeled_major_player_count(&mirror_state.game),
         ),
-        state.turn,
+        state,
         host_order_refusals,
     ));
     // The planner must not buy passage with placements the outbound cap
@@ -5610,6 +5613,14 @@ fn decide(
     if production_hints_expired > 0 {
         note_bits.push(format!(
             "production_next_expired={production_hints_expired}"
+        ));
+    }
+
+    let industrial_repairs =
+        native_industrial_repair::prioritize(mirror_state, state, &mut orders, ours);
+    if industrial_repairs > 0 {
+        note_bits.push(format!(
+            "short_native_industrial_repairs={industrial_repairs}"
         ));
     }
 
