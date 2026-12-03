@@ -142,7 +142,7 @@ mod tests {
                 _ => unreachable!(),
             }
             let visible = if control == "no sight" {
-                crate::world::TileBits::default()
+                Arc::new(crate::world::TileBits::default())
             } else {
                 g.player_vision_frame(0)
             };
