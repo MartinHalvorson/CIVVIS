@@ -636,6 +636,32 @@ const DEBUG_BAR_STYLE = `
   #debugbar .dbg-ask-list small { font-size: 10.5px; opacity: .75; }
   #debugbar .dbg-ask .dbg-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   #debugbar .dbg-ask .dbg-line button { padding: 0 11px; font-weight: 700; }
+  /* A branch with one gene flipped: the way in under the Civ AIs, and the
+     gene view, which is wider, with the genes found under a field to type in. */
+  #debugbar .dbg-ask button.dbg-ask-genes { justify-content: flex-start; padding: 0 9px; border-style: dashed; white-space: normal; height: auto; min-height: 26px; }
+  #debugbar .dbg-ask.dbg-ask-wide { width: min(400px, calc(100vw - 16px)); }
+  #debugbar .dbg-ask input[type=text] {
+    min-width: 0; height: 28px; padding: 0 8px; border-radius: 7px;
+    color: var(--text); background: #060d0b; border: 1px solid #35504a; font: inherit;
+  }
+  #debugbar .dbg-genes { display: grid; gap: 6px; }
+  #debugbar .dbg-gene-show { display: flex; gap: 4px; }
+  #debugbar .dbg-gene-show button { flex: 1; font-variant-numeric: tabular-nums; }
+  #debugbar .dbg-gene-show button.on { border-color: #ffd23f; color: #ffd23f; }
+  #debugbar .dbg-gene-list { display: grid; gap: 3px; max-height: min(46vh, 380px); overflow-y: auto; }
+  #debugbar .dbg-gene-list button {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 2px 7px;
+    height: auto; min-height: 26px; padding: 4px 8px; text-align: left; white-space: normal;
+  }
+  #debugbar .dbg-gene-list button span { overflow-wrap: anywhere; font-weight: 600; }
+  #debugbar .dbg-gene-list button i { font-size: 10.5px; color: var(--muted); }
+  #debugbar .dbg-gene-list button small {
+    grid-column: 1 / -1; font-size: 10.5px; line-height: 1.3; color: var(--muted);
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  #debugbar .dbg-gene-list b { font-size: 10px; padding: 1px 5px; border-radius: 6px; letter-spacing: .03em; }
+  #debugbar .dbg-gene-list b.dbg-gene-on { color: #06130f; background: #8fe07a; }
+  #debugbar .dbg-gene-list b.dbg-gene-off { color: var(--muted); border: 1px solid #35504a; }
   /* A panel and the box's question are windows: each is moved by its title
      (debugMoveWindows), which is the whole band across its top. */
   #debugbar .dbg-pop h4:first-child, #debugbar .dbg-ask h4, #debugbar .dbg-search > h4:first-child {
@@ -976,11 +1002,52 @@ async function debugUndo() {
 function debugStrategy() {
   return (document.getElementById("autoplaystrategy") || {}).value || undefined;
 }
-// A Civ AI by the name its picker shows.
+// A Civ AI by the name its picker shows. One aimed at a victory or with
+// genes switched (`strategies::build_named`: `jack@science+tag!tag`) is its
+// row's name with those after it: `JackOfAllTrades @Science +tag −tag`.
 function debugAgentName(id) {
   const roster = typeof RULES !== "undefined" && RULES && Array.isArray(RULES.strategies) ? RULES.strategies : [];
   const row = roster.find(entry => entry.name === id);
-  return row ? row.username || row.name : id || "another Civ AI";
+  if (row) return row.username || row.name;
+  const parts = debugNameParts(id);
+  if (parts.target || parts.switches.length)
+    return [debugAgentName(parts.base), parts.target ? `@${titleCase(parts.target)}` : "",
+      ...parts.switches.map(([tag, on]) => `${on ? "+" : "−"}${tag}`)].filter(Boolean).join(" ");
+  return id || "another Civ AI";
+}
+// A Civ AI's name taken apart: the row, the victory it is aimed at, and each
+// gene switched, on (`+`) or off (`!`), in the order written.
+function debugNameParts(name) {
+  const text = String(name || ""), at = text.search(/[+!]/);
+  const [base, target = ""] = (at < 0 ? text : text.slice(0, at)).split("@");
+  const switches = [...(at < 0 ? "" : text.slice(at)).matchAll(/([+!])([^+!]*)/g)]
+    .map(([, sign, tag]) => [tag.trim(), sign === "+"]).filter(([tag]) => tag);
+  return {base: base.trim(), target: target.trim(), switches};
+}
+// The Civ AI `name` with gene `tag` switched `on` or off, the one switch of
+// that gene in the name.
+function debugNameFlipped(name, tag, on) {
+  const parts = debugNameParts(name);
+  const switches = [...parts.switches.filter(([held]) => held !== tag), [tag, on]];
+  return parts.base + (parts.target ? `@${parts.target}` : "") +
+    switches.map(([held, wanted]) => `${wanted ? "+" : "!"}${held}`).join("");
+}
+// The genes `b` switches that `a` does not, when the two are one Civ AI
+// with every switch of `a` kept in `b`: what a branch made with a gene
+// flipped differs by. Null for two Civ AIs that differ in more than that.
+function debugNameFlips(a, b) {
+  const one = debugNameParts(a), other = debugNameParts(b);
+  if (one.base !== other.base || one.target !== other.target) return null;
+  const theirs = new Map(other.switches);
+  if (one.switches.some(([tag]) => !theirs.has(tag))) return null;
+  const held = new Map(one.switches);
+  return other.switches.filter(([tag, on]) => held.get(tag) !== on);
+}
+// A Civ AI aimed at a victory or with genes switched is on no picker the
+// page offers: it is put on one while it is seated there.
+function debugOfferName(select, name) {
+  if (!select || !name || !/[@+!]/.test(name) || [...select.options].some(option => option.value === name)) return;
+  select.add(new Option(debugAgentName(name), name));
 }
 // Kept turns ahead that another Civ AI played (`debug.beyond`), in a line.
 // They are not walked to: going on from here plays, with the one picked.
@@ -1755,6 +1822,8 @@ function debugBuildBar() {
     // one is picked (`debugAnswer`). Pressed again, it asks nothing.
     else if (action === "split") {
       debugPopOpen = null;
+      // The gene view is Branch's question too, and is let go of the same way.
+      if (debugAsk && debugAsk.kind === "gene") debugAsk = {kind: "branch"};
       debugAsk = debugAsk && debugAsk.kind === "branch" ? null : {kind: "branch"};
       drawDebugBar(false);
     }
@@ -1821,6 +1890,10 @@ function debugBuildBar() {
   });
   bar.addEventListener("input", event => {
     const target = event.target;
+    if (target.matches("[data-dbg-gene-find]")) {
+      if (debugAsk && debugAsk.kind === "gene") { debugAsk.find = target.value.slice(0, 80); drawDebugBar(false); }
+      return;
+    }
     if (target.type !== "range") return;
     debugScrubbing = target.dataset.dbgHalf || "";
     const model = debugLaneModels[debugScrubbing];
@@ -1986,6 +2059,8 @@ function debugOfferAgents(select, seated) {
   const offered = [...((document.getElementById("autoplaystrategy") || {}).options || [])]
     .map(option => `<option value="${escapeAttr(option.value)}">${escapeAttr(option.textContent)}</option>`).join("");
   if (select.dataset.drawn !== offered) { select.dataset.drawn = offered; select.innerHTML = offered; }
+  // A half seated with a gene flipped is offered that Civ AI too.
+  debugOfferName(select, seated);
   if (seated !== undefined && document.activeElement !== select) select.value = seated;
 }
 // The whole game, end to end: a timeline is as long as the game may be, 250
@@ -2590,7 +2665,7 @@ function debugDrawAsk(bar) {
   // A question about the one timeline is gone when the timeline has branched.
   if (debugAsk && debugSplit !== null) debugAsk = null;
   const branch = bar.querySelector('[data-dbg="split"]');
-  branch.classList.toggle("on", debugAsk !== null && debugAsk.kind === "branch");
+  branch.classList.toggle("on", debugAsk !== null && (debugAsk.kind === "branch" || debugAsk.kind === "gene"));
   branch.setAttribute("aria-expanded", branch.classList.contains("on") ? "true" : "false");
   box.hidden = debugAsk === null;
   if (!debugAsk) return;
@@ -2606,7 +2681,21 @@ function debugDrawAsk(bar) {
       `<div class="dbg-ask-list">${offered.map(option =>
         `<button data-dbg-ask="seat" value="${escapeAttr(option.value)}"${busy ? " disabled" : ""}>` +
         `<span>${escapeAttr(option.textContent)}</span>${option.value === seated ? "<small>plays this timeline</small>" : ""}</button>`).join("")}</div>` +
+      `<button class="dbg-ask-genes" data-dbg-ask="genes" title="A branch played by ${escapeAttr(debugAgentName(seated))} with one gene switched the other way"${busy ? " disabled" : ""}>` +
+      `⇄ ${escapeAttr(debugAgentName(seated))} with one gene flipped…</button>` +
       `<div class="dbg-line"><button data-dbg-ask="close" title="No branch: the timeline stays one">Cancel</button></div>`;
+  } else if (debugAsk.kind === "gene") {
+    const of = escapeAttr(debugAgentName(debugAsk.of)), timeline = debugTimeline() || {};
+    const last = Math.max(timeline.last ?? state.turn, (timeline.beyond || {}).to ?? 0);
+    anchor = branch;
+    html = `<h4 id="dbg-ask-title">Flip a gene of ${of} on turn ${state.turn}</h4>` +
+      `<p>A second timeline begins on turn ${state.turn}, beside this one, played by ${of} with the gene picked switched the other way. ` +
+      `Nothing else differs, so what the two do differently, that gene did.` +
+      (last > state.turn ? ` Both are played on from turn ${state.turn} by agents that sit down there, so this timeline plays turns ${state.turn + 1} to ${last} again.` : "") +
+      `</p><input type="text" data-dbg-gene-find placeholder="Find a gene by its name or what it does" aria-label="Find a gene" autocomplete="off" spellcheck="false">` +
+      `<div class="dbg-genes" data-dbg-genes></div>` +
+      `<div class="dbg-line"><button data-dbg-ask="civ-ais" title="Back to the Civ AIs a branch may be played by">‹ Civ AIs</button>` +
+      `<button data-dbg-ask="close" title="No branch: the timeline stays one">Cancel</button></div>`;
   } else {
     const picked = escapeAttr(debugAgentName(debugAsk.name)), seated = escapeAttr(debugAgentName(debugStrategy()));
     anchor = document.getElementById("dbg-agent");
@@ -2618,8 +2707,10 @@ function debugDrawAsk(bar) {
       `<button data-dbg-ask="close" title="Keep ${seated}">Cancel</button></div>`;
   }
   if (box.dataset.drawn !== html) { box.dataset.drawn = html; box.innerHTML = html; }
+  box.classList.toggle("dbg-ask-wide", debugAsk.kind === "gene");
+  if (debugAsk.kind === "gene") debugDrawGenes(box, branch.disabled);
   // Under the picker it is about, and inside the window, unless it was put
-  // somewhere else: each of the two questions keeps the place it was given.
+  // somewhere else: each of the questions keeps the place it was given.
   box.dataset.place = `dbg-ask-${debugAsk.kind}`;
   debugPlaceWindow(box, bar, anchor);
 }
@@ -2635,6 +2726,11 @@ function debugSwitchSeat(name) {
 function debugAnswer(button) {
   const ask = debugAsk, how = button.dataset.dbgAsk;
   if (!ask || button.disabled) return;
+  // The branch question's way in to a gene flipped, and the gene view's own
+  // presses, ask on.
+  if (how === "genes" && ask.kind === "branch") { debugGeneAsk(); return; }
+  if (how === "civ-ais" && ask.kind === "gene") { debugAsk = {kind: "branch"}; drawDebugBar(false); return; }
+  if (how === "show" && ask.kind === "gene") { ask.show = button.value; drawDebugBar(false); return; }
   debugAsk = null;
   if (how === "switch" && ask.kind === "switch") debugSwitchSeat(ask.name);
   else if ((how === "seat" && ask.kind === "branch") || (how === "branch" && ask.kind === "switch")) {
@@ -2643,6 +2739,15 @@ function debugAnswer(button) {
     debugPopOpen = null;
     debugSplitOpen("row", null, ask.kind === "branch" ? button.value : ask.name);
     // A timeline that could not branch just now is still being asked about.
+    if (!debugSplit) debugAsk = ask;
+  } else if (how === "flip" && ask.kind === "gene") {
+    // The same Civ AI with the gene picked the other way, and both halves
+    // played on from here by agents that sit down on this turn.
+    const gene = ask.list ? ask.list.genes.find(held => held.tag === button.value) : null;
+    if (gene) {
+      debugPopOpen = null;
+      debugSplitOpen("row", null, debugNameFlipped(ask.list.strategy, gene.tag, !gene.on), false, true);
+    }
     if (!debugSplit) debugAsk = ask;
   }
   drawDebugBar();
@@ -2653,10 +2758,89 @@ function debugAnswer(button) {
 document.addEventListener("pointerdown", event => {
   const pressed = event.target instanceof Element ? event.target : null;
   if (!debugAsk || (pressed && pressed.closest("#dbg-ask"))) return;
-  if (pressed && debugAsk.kind === "branch" && pressed.closest('[data-dbg="split"]')) return;
+  if (pressed && (debugAsk.kind === "branch" || debugAsk.kind === "gene") && pressed.closest('[data-dbg="split"]')) return;
   debugAsk = null;
   drawDebugBar(false);
 }, true);
+// ---- A branch with one gene flipped
+//
+// Operator, 2026-12-02: "Add gene editing to the AI debugger menu from point
+// in time in a given strategy we can flip a single gene to be on or off and
+// play the strategy out see what about the game changes".
+//
+// The branch question has a way in: every gene there is, on or off in the
+// Civ AI this timeline has, as the engine says (`genes`, which reads
+// `strategies::genes_on`), found by its tag or by what it does. A gene picked
+// makes the branch, played by the same Civ AI with that one gene switched
+// the other way (`jack!tag` switches a gene off and `jack+tag` on). The
+// halves of a split both sit fresh agents down on the turn it is made, and
+// the engine is deterministic, so two halves played by one Civ AI play one
+// game: what the two do differently, the gene did. Head to head says the
+// turn they part on (`debugSplitParted`).
+//
+// At most `DEBUG_GENES_SHOWN` genes are listed at a time, the ranking's best
+// first: there are over a thousand.
+const DEBUG_GENES_SHOWN = 60;
+// Each Civ AI's genes, once asked: a name's genes do not change while the page is open.
+const debugGeneLists = new Map();
+function debugGenesOf(name) {
+  if (!debugGeneLists.has(name)) {
+    const asked = fetchJSON("/debug", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(name ? {op: "genes", of: name, lean: true} : {op: "genes", lean: true})}, 20000)
+      .then(answer => {
+        if (!answer || answer.error || !answer.genes || !Array.isArray(answer.genes.genes))
+          throw new Error(answer && answer.error ? answer.error : "the engine listed no genes");
+        return answer.genes;
+      });
+    debugGeneLists.set(name, asked);
+    asked.catch(() => debugGeneLists.delete(name));
+  }
+  return debugGeneLists.get(name);
+}
+function debugGeneAsk() {
+  const of = debugStrategy() || "";
+  const ask = {kind: "gene", of, find: "", show: "all", list: null, error: null};
+  debugAsk = ask;
+  drawDebugBar(false);
+  const find = document.querySelector("#dbg-ask [data-dbg-gene-find]");
+  if (find) find.focus();
+  debugGenesOf(of).then(list => { ask.list = list; },
+    error => { ask.error = `${debugAgentName(of)}'s genes could not be read: ${error.message || error}`; })
+    .finally(() => { if (debugAsk === ask) drawDebugBar(false); });
+}
+// The genes the gene view lists: those shown (all, on or off) that every
+// word typed is in the tag or the sentence of, the ranking's best first.
+function debugGenesFound(ask) {
+  const words = ask.find.toLowerCase().split(/\s+/).filter(Boolean);
+  const rank = gene => typeof gene.rank === "number" ? gene.rank : Infinity;
+  return ask.list.genes
+    .filter(gene => (ask.show === "all" || (ask.show === "on") === gene.on) &&
+      words.every(word => gene.tag.includes(word) || (gene.description || "").toLowerCase().includes(word)))
+    .map((gene, at) => [gene, at]).sort(([one, first], [other, second]) => rank(one) - rank(other) || first - second)
+    .map(([gene]) => gene);
+}
+function debugDrawGenes(box, busy) {
+  const ask = debugAsk, held = box.querySelector("[data-dbg-genes]"), find = box.querySelector("[data-dbg-gene-find]");
+  if (!held || !ask) return;
+  if (find && document.activeElement !== find && find.value !== ask.find) find.value = ask.find;
+  let html;
+  if (ask.error) html = `<p>${escapeAttr(ask.error)}</p>`;
+  else if (!ask.list) html = `<p>Reading ${escapeAttr(debugAgentName(ask.of))}'s genes…</p>`;
+  else {
+    const genes = ask.list.genes, on = genes.filter(gene => gene.on).length, found = debugGenesFound(ask);
+    const shows = [["all", `All ${genes.length}`], ["on", `On ${on}`], ["off", `Off ${genes.length - on}`]];
+    html = `<div class="dbg-gene-show">${shows.map(([id, words]) =>
+        `<button data-dbg-ask="show" value="${id}"${ask.show === id ? ' class="on"' : ""}>${words}</button>`).join("")}</div>` +
+      `<div class="dbg-gene-list">${found.slice(0, DEBUG_GENES_SHOWN).map(gene =>
+        `<button data-dbg-ask="flip" value="${escapeAttr(gene.tag)}"${busy ? " disabled" : ""} ` +
+        `title="A branch with ${escapeAttr(gene.tag)} switched ${gene.on ? "off" : "on"} (${escapeAttr(gene.kind)} gene)">` +
+        `<b class="${gene.on ? "dbg-gene-on" : "dbg-gene-off"}">${gene.on ? "On" : "Off"}</b><span>${escapeAttr(gene.tag)}</span>` +
+        `<i>switch ${gene.on ? "off" : "on"}</i>${gene.description ? `<small>${escapeAttr(gene.description)}</small>` : ""}</button>`).join("")}</div>` +
+      (found.length > DEBUG_GENES_SHOWN ? `<p>${DEBUG_GENES_SHOWN} of ${found.length} shown: type more of a name to find the rest.</p>`
+        : found.length ? "" : `<p>No gene ${ask.show === "all" ? "" : `${ask.show} `}matches “${escapeAttr(ask.find)}”.</p>`);
+  }
+  if (held.dataset.drawn !== html) { held.dataset.drawn = html; held.innerHTML = html; }
+}
 // The game opens on its one timeline, with one Civ AI, the best there is
 // (operator 2026-11-24: "ai debugger should start with 1 strategy (maybe the
 // best strategy). players can branch if they want (they should choose the new
@@ -3000,6 +3184,12 @@ const DEBUG_SPLIT_STYLE = `
   #debugsplit .dbg-vs-chart { width: 100%; height: 48px; border-radius: 6px; background: #060d0b; border: 1px solid #22332e; }
   #debugsplit.dbg-col .dbg-vs-chart { display: none; }
   #debugsplit .dbg-vs-table { display: grid; gap: 3px; font-variant-numeric: tabular-nums; }
+  /* Where the two games part: a line under the numbers, empty until there is
+     something to say. */
+  #debugsplit .dbg-vs-parted { font-size: 11px; line-height: 1.35; color: var(--muted, #9fb3ab); white-space: normal; }
+  #debugsplit .dbg-vs-parted:empty { display: none; }
+  #debugsplit .dbg-vs-parted b { color: #6fd3e0; font-weight: 600; }
+  #debugsplit .dbg-vs-parted button { height: 20px; padding: 0 7px; font-size: 11px; }
   #debugsplit.dbg-col .dbg-vs-table { display: flex; gap: 12px; white-space: nowrap; }
   #debugsplit .dbg-vs-stat { display: grid; grid-template-columns: 1fr 1fr; column-gap: 6px; }
   #debugsplit.dbg-col .dbg-vs-stat { display: inline-flex; gap: 5px; }
@@ -3225,13 +3415,16 @@ function debugSplitFork() {
     // (`debugSplit.branches`) still names the turns ahead of it. They are
     // not its own, and are left out as they will be.
     const cut = letter === "b" && debugSplit.branches ? from : Infinity;
-    if (line && cut !== Infinity) {
-      const held = line.turns.filter(kept => kept <= cut).length;
+    // A branch made with a gene flipped has A play its turns past it again
+    // as well (`debugSplit.replays`), and they are left out of A's line too.
+    const until = letter === "a" && debugSplit.replays ? from : cut;
+    if (line && until !== Infinity) {
+      const held = line.turns.filter(kept => kept <= until).length;
       line = held > 0 ? {turns: line.turns.slice(0, held), worlds: line.worlds.slice(0, held)} : null;
     }
     lines[letter] = line;
     first[letter] = Math.min(line ? line.turns[0] : pane.first ?? turn, turn);
-    last[letter] = Math.min(cut, Math.max(line ? line.turns[line.turns.length - 1] : pane.last ?? from, turn));
+    last[letter] = Math.min(until, Math.max(line ? line.turns[line.turns.length - 1] : pane.last ?? from, turn));
   }
   // Until both halves have said what they hold, and with an engine that
   // gives no prints, they are taken to be one world up to the turn the
@@ -3369,6 +3562,8 @@ function drawDebugSplit() {
   const numbers = host.querySelector("[data-dbg-numbers]");
   if (numbers.dataset.drawn !== table) { numbers.dataset.drawn = table; numbers.innerHTML = table; }
   debugVersusChart(host.querySelector("[data-dbg-chart]"));
+  const parted = debugSplitPartedWords(), told = host.querySelector("[data-dbg-parted]");
+  if (told.dataset.drawn !== parted) { told.dataset.drawn = parted; told.innerHTML = parted; }
   const reached = Math.max(debugSplit.panes.a.turn ?? 0, debugSplit.panes.b.turn ?? 0);
   host.querySelector("[data-dbg-until]").placeholder = String(reached + 25);
   const run = host.querySelector('[data-dbg-split="versus-run"]');
@@ -3379,6 +3574,51 @@ function drawDebugSplit() {
   back.title = `Put both halves back on turn ${debugSplit.from}, where they split, to play it again with other Civ AIs`;
   back.disabled = debugSplit.busy || debugSplit.running > 0 || debugSplit.from === null ||
     ["a", "b"].every(letter => debugSplit.panes[letter].turn === debugSplit.from);
+}
+// Where the two halves' games part, read off the print each half gives of
+// every turn it holds (`pane-marks`, the engine's `debug.worlds`): the last
+// turn from the split on that the two hold one world on (`same`), and the
+// first after it that they do not (`parted`, null while they have not). A
+// print carries everything played before its turn, so the play of the turns
+// from `same` to `parted` is where they first did something differently.
+// Null until both halves have said what they hold and have let go of the
+// turns past the split that were not their own.
+function debugSplitParted() {
+  if (debugSplit.from === null || debugSplit.branches || debugSplit.replays) return null;
+  const held = letter => {
+    const marks = debugSplit.panes[letter].marks || {};
+    return Array.isArray(marks.turns) && Array.isArray(marks.worlds) && marks.turns.length === marks.worlds.length
+      ? new Map(marks.turns.map((turn, at) => [turn, marks.worlds[at]])) : null;
+  };
+  const a = held("a"), b = held("b");
+  if (!a || !b) return null;
+  let same = null;
+  for (const turn of [...a.keys()].filter(turn => turn >= debugSplit.from && b.has(turn)).sort((x, y) => x - y)) {
+    if (a.get(turn) !== b.get(turn)) return {same, parted: turn};
+    same = turn;
+  }
+  return {same, parted: null};
+}
+// What head to head says of it. For a branch made with a gene flipped, what
+// the two differ by is that gene, and the turn they part on is the turn its
+// switch first changed a move.
+function debugSplitPartedWords() {
+  const flips = debugNameFlips(debugSplit.panes.a.strategy, debugSplit.panes.b.strategy);
+  const gene = flips && flips.length ? flips.map(([tag, on]) => `${tag} ${on ? "on" : "off"}`).join(", ") : null;
+  const what = gene ? (flips.length > 1 ? "the genes" : "the gene") : "B's Civ AI";
+  const head = gene ? `<b>B: ${escapeAttr(gene)}</b>` : "";
+  const found = debugSplitParted();
+  if (!found) return head;
+  const {same, parted} = found;
+  let words;
+  if (parted !== null && same !== null) {
+    const when = parted - same === 1 ? `on turn ${same}` : `between turn ${same} and turn ${parted}`;
+    words = `One game through turn ${same}: ${what} first changed a move ${when}. ` +
+      `<button data-dbg-split="parted" value="${same}" title="Put both halves on turn ${same}, the last they share, to see it played">Turn ${same}</button>`;
+  } else if (parted !== null) words = `Two games from turn ${parted}.`;
+  else if (same !== null && same > debugSplit.from) words = `One game through turn ${same}: ${what} has changed no move yet.`;
+  else words = `Play both on to see the turn ${what} first changes a move.`;
+  return [head, words].filter(Boolean).join(" · ");
 }
 // How long a split waits for its halves before it is shown as it is.
 const DEBUG_SPLIT_WAIT_MS = 6000;
@@ -3429,7 +3669,12 @@ function debugSplitReveal() {
 // asked (operator 2026-11-22: "branch b should only ask when branch is
 // selected. not just auto ask from the start"): B begins on A's Civ AI, as
 // any branch made for none does, and B's picker seats another.
-function debugSplitOpen(dir, versus = null, seat = null, fresh = false) {
+// `again`: A is played on from the open turn as well, and lets go of the
+// turns it held past it, as B does. A branch made with one gene flipped asks
+// it, so the two sit down on the same turn with agents alike in all but the
+// gene: a turn A kept was played by agents that remembered the game, and B's
+// have just sat down.
+function debugSplitOpen(dir, versus = null, seat = null, fresh = false, again = false) {
   if (debugSplit || DEBUG_PANE !== null || !debugTimeline() || debugBusy || autoplaying) return;
   if (!document.getElementById("debugsplit-style")) {
     const style = document.createElement("style");
@@ -3468,6 +3713,7 @@ function debugSplitOpen(dir, versus = null, seat = null, fresh = false) {
         <div class="dbg-vs-line"><span class="dbg-vs-a">A</span><select data-dbg-strategy="a" title="The Civ AI that plays A's seat when A is stepped or run" aria-label="Civ AI for A"></select></div>
         <div class="dbg-vs-line"><span class="dbg-vs-b">B</span><select data-dbg-strategy="b" title="The Civ AI that plays B's seat when B is stepped or run" aria-label="Civ AI for B"></select></div>
         <div class="dbg-vs-table" data-dbg-numbers></div>
+        <div class="dbg-vs-parted" data-dbg-parted></div>
         <canvas class="dbg-vs-chart" data-dbg-chart width="252" height="96"></canvas>
         <div class="dbg-vs-line" title="Play both halves, each with its own Civ AI, until this turn opens or a breakpoint stops one">
           <button data-dbg-split="versus-back">↺</button>
@@ -3495,6 +3741,7 @@ function debugSplitOpen(dir, versus = null, seat = null, fresh = false) {
     versus: versus ?? remembered, running: 0, until: null, chart: "score", history: {a: new Map(), b: new Map()},
     from: state ? state.turn : null,
     branches: Math.max(timeline.last ?? state.turn, (timeline.beyond || {}).to ?? 0) > state.turn,
+    replays: again && Math.max(timeline.last ?? state.turn, (timeline.beyond || {}).to ?? 0) > state.turn,
     shown: false, look,
     waiting: setTimeout(debugSplitReveal, DEBUG_SPLIT_WAIT_MS)};
   for (const letter of ["a", "b"]) {
@@ -3531,6 +3778,11 @@ function debugSplitOpen(dir, versus = null, seat = null, fresh = false) {
       for (const letter of ["a", "b"])
         if (debugSplit.panes[letter].turn !== debugSplit.from)
           debugSplitTell(letter, {civvis: "pane-follow", turn: debugSplit.from, how: "travel"});
+    } else if (action === "parted") {
+      // Both halves to the last turn they share, to see its play differ.
+      const turn = +button.value;
+      for (const letter of ["a", "b"])
+        if (debugSplit.panes[letter].turn !== turn) debugSplitTell(letter, {civvis: "pane-follow", turn, how: "travel"});
     }
     drawDebugSplit();
   });
@@ -3681,6 +3933,7 @@ async function debugSplitClose(keep) {
     sel = null; selCity = null;
     // The half that is kept keeps its Civ AI: the seat is still that agent's.
     const page = document.getElementById("autoplaystrategy");
+    debugOfferName(page, kept.strategy);
     if (page && kept.strategy && [...page.options].some(option => option.value === kept.strategy)) page.value = kept.strategy;
     debugRememberSeat();
     render(next);
@@ -3714,6 +3967,7 @@ window.addEventListener("message", event => {
     if (data.how === "boot") {
       debugSplitSync(letter);
       if (letter === "b" && debugSplit.branches) debugSplitTell("b", {civvis: "pane-op", body: {op: "branch"}});
+      if (letter === "a" && debugSplit.replays) debugSplitTell("a", {civvis: "pane-op", body: {op: "branch"}});
       // And, while it is unseen, where to look: it says when it has painted that.
       if (!debugSplit.shown) debugSplitTell(letter, {civvis: "pane-look", view: debugSplit.look || null, say: true});
     }
@@ -3737,6 +3991,8 @@ window.addEventListener("message", event => {
     // The branch has let go of the turns that were ahead of it.
     if (letter === "b" && debugSplit.branches && Array.isArray(data.turns) && !data.beyond &&
         data.turns.every(turn => turn <= debugSplit.from)) debugSplit.branches = false;
+    if (letter === "a" && debugSplit.replays && Array.isArray(data.turns) && !data.beyond &&
+        data.turns.every(turn => turn <= debugSplit.from)) debugSplit.replays = false;
     drawDebugBar();
     debugSplitReady();
   } else if (data.civvis === "pane-deck") {
@@ -4173,6 +4429,8 @@ if (DEBUG_PANE !== null) {
     } else if (data.civvis === "pane-seen") debugLookKept = null;
     else if (data.civvis === "pane-strategy") {
       const select = document.getElementById("autoplaystrategy");
+      // A Civ AI with a gene flipped is put on this half's picker to be seated.
+      debugOfferName(select, data.name);
       if (select && [...select.options].some(option => option.value === data.name)) select.value = data.name;
       debugPaneNumbers();
       // It is this half's own seat, and nothing for the other half to do too.
@@ -4815,9 +5073,7 @@ function debugSearchWire(bar) {
 // A Civ AI by a name short enough for a row of the panel: the roster's
 // name, and a victory it is aimed at or a gene switched on after it.
 function debugSearchAgent(name) {
-  const [head, ...genes] = String(name).split("+");
-  const [base, target] = head.split("@");
-  return [debugAgentName(base), target ? `@${titleCase(target)}` : "", ...genes.map(gene => `+${gene}`)].filter(Boolean).join(" ");
+  return debugAgentName(String(name));
 }
 // The first Want over the turns, for a line the report carries: from the
 // turn the search began on, where every line stands alike.
@@ -5217,7 +5473,7 @@ async function debugPlayPlan(plan, copy = null) {
   const page = document.getElementById("autoplaystrategy");
   const stretches = Array.isArray(plan.stretches) ? plan.stretches : [];
   const offered = name => [...page.options].some(option => option.value === name);
-  if (!page || !stretches.length || stretches.some(stretch => !offered(stretch.name) && !/[@+]/.test(stretch.name)))
+  if (!page || !stretches.length || stretches.some(stretch => !offered(stretch.name) && !/[@+!]/.test(stretch.name)))
     return fail("That line names a Civ AI this page does not offer");
   // The Civ AI of a stretch is this page's pick from then on. A half says so
   // to its host, which keeps each half's, and plays what follows by itself:
