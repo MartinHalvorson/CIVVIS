@@ -939,6 +939,23 @@ finish_interrupted_prebuild() {
 }
 # <<< next-head prebuild
 
+# >>> native capture headroom
+# T9 Bolívar on 2026-12-03 missed the first 107 turns of capture with
+# 30 GB free. An idle incremental prebuild cache alone released 20 GB
+# without changing the verified binaries. Do this before opening the
+# next seat, never by lowering the recorder's threshold or deleting media.
+reserve_native_capture_headroom() {
+  local report=""
+  if (( ! CAPTURE_FREE )) && [[ "$PIN" == "head" &&
+        ! -e "${CIVVIS_CLIPS_OFF_SWITCH:-$HOME/.civvis-clips-off}" &&
+        -f "$REPO/tools/ops/civvis-prebuild-capture-headroom.py" ]]; then
+    report=$(python3 "$REPO/tools/ops/civvis-prebuild-capture-headroom.py" \
+      "$REPO" "$PREBUILD_TREE" "${CIVVIS_CLIPS_DIR:-${RUNS_DIR:h}/clips}" 2>&1) || true
+    [[ -z "$report" ]] || say "$report"
+  fi
+}
+# <<< native capture headroom
+
 # >>> prebuild while waiting
 # ★ THE SEAT WAS SOMEONE ELSE'S FOR A FIFTH OF THE NIGHT, AND THE LANE CAME BACK
 # TO A COLD BUILD. Between 00:00 and 06:04Z on 2026-11-05 this loop waited 72
@@ -1358,6 +1375,7 @@ while true; do
     say "verification intent is not running; exiting before launch ($(intent_reason))"
     exit 0
   fi
+  reserve_native_capture_headroom
   LAUNCH_UNOWNED_PID=$(unowned_harness_pid || true)
   if [[ -n "$LAUNCH_UNOWNED_PID" ]]; then
     say "an unowned Civ VI harness appeared during preflight (pid $LAUNCH_UNOWNED_PID); leaving it alone and retrying in 60s"
