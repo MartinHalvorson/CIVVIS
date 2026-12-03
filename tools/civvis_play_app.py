@@ -1296,12 +1296,12 @@ class App:
         #: (canvas, option name, key or None for the one tick box).
         self.marks: list[tuple] = []
 
-        def heading(text: str) -> None:
-            tk.Label(parent, text=text, bg=INK, fg=MUTED, font=self.fonts["small"],
+        def heading(text: str, into=None) -> None:
+            tk.Label(into or parent, text=text, bg=INK, fg=MUTED, font=self.fonts["small"],
                      anchor="w").pack(fill="x", pady=(12, 3))
 
-        def choice(name: str, key: str | None, label: str, row=None) -> None:
-            holder = tk.Frame(row or parent, bg=INK, cursor="hand2")
+        def choice(name: str, key: str | None, label: str, row=None, into=None) -> None:
+            holder = tk.Frame(row or into or parent, bg=INK, cursor="hand2")
             mark = tk.Canvas(holder, width=18, height=18, bg=INK, highlightthickness=0)
             text = tk.Label(holder, text=label, bg=INK, fg=TEXT, font=self.fonts["body"],
                             anchor="w")
@@ -1330,17 +1330,58 @@ class App:
         for key, label, _agents in OPPONENTS:
             choice("opponents", key, label)
         self.build_seats(parent)
+        # What few players change, one click away: with it open the first
+        # screen did not fit a 768-point display (CI's picture, 2026-12-03).
+        self.more_open = False
+        self.more_toggle = tk.Label(parent, text="", bg=INK, fg=MUTED, cursor="hand2",
+                                    font=self.fonts["small"], anchor="w")
+        self.more_toggle.pack(fill="x", pady=(12, 0))
+        self.more_toggle.bind("<Button-1>", lambda _event: self.toggle_more())
+        self.more = tk.Frame(parent, bg=INK)
         for title, name, pairs in (("WHILE CIVVIS TAKES ITS TURNS", "wait", WAITS),
                                    ("WHAT YOU HEAR MEANWHILE", "sound", SOUNDS)):
-            heading(title)
-            row = tk.Frame(parent, bg=INK)
+            heading(title, self.more)
+            row = tk.Frame(self.more, bg=INK)
             row.pack(fill="x")
             for key, label in pairs:
                 choice(name, key, label, row)
-        heading("SPEED")
-        choice("fast", None, "Shorter waits: CIVVIS's turns run faster")
+        heading("SPEED", self.more)
+        choice("fast", None, "Shorter waits: CIVVIS's turns run faster", into=self.more)
+        self.paint_more()
         self.paint_marks()
         self.paint_seats()
+
+    def toggle_more(self) -> None:
+        self.more_open = not self.more_open
+        self.paint_more()
+        self.fit()
+
+    def paint_more(self) -> None:
+        """The line that opens the lesser options says what they are set to,
+        so a choice made there is never out of sight."""
+        waits, sounds = dict(WAITS), dict(SOUNDS)
+        now = " · ".join((waits.get(self.vars["wait"].get(), ""),
+                          sounds.get(self.vars["sound"].get(), ""),
+                          "Shorter waits" if self.vars["fast"].get() else "Full-length waits"))
+        if self.more_open:
+            self.more_toggle.configure(text="▾  FEWER OPTIONS")
+            self.more.pack(fill="x", after=self.more_toggle)
+        else:
+            self.more_toggle.configure(text=f"▸  MORE OPTIONS   ({now})")
+            self.more.pack_forget()
+
+    def fit(self) -> None:
+        """Make the window as tall as what it shows, within the screen: the
+        seat picker and the lesser options each add rows."""
+        root = self.root
+        try:
+            root.update_idletasks()
+            room = root.winfo_screenheight() - 96
+            height = max(560, min(max(HEIGHT, root.winfo_reqheight()), room))
+            if height != root.winfo_height():
+                root.geometry(f"{WIDTH}x{height}")
+        except Exception:  # noqa: BLE001 - a size is never worth a failed draw
+            pass
 
     def build_seats(self, parent) -> None:
         """The seat picker, under "Choose each seat": one line per row of the
@@ -1391,8 +1432,10 @@ class App:
         if self.vars["opponents"].get() == EACH and not showing:
             # Right under the preset that opened it.
             self.seat_frame.pack(after=self.marks_holder(EACH), anchor="w", fill="x")
+            self.fit()
         elif self.vars["opponents"].get() != EACH and showing:
             self.seat_frame.pack_forget()
+            self.fit()
 
     def marks_holder(self, key: str):
         """The line of the opponents choice `key`."""
@@ -1424,6 +1467,7 @@ class App:
         self.options.save(self.options_path)
         self.paint_marks()
         self.paint_seats()
+        self.paint_more()
 
     # ---- drawing
 
@@ -1467,6 +1511,7 @@ class App:
                 self.choices.pack(fill="x", padx=24, pady=(6, 0))
             else:
                 self.choices.pack_forget()
+            self.fit()
         snapshot = self.session.snapshot
         marks = []
         if snapshot.install is not None:
@@ -1564,6 +1609,7 @@ class App:
                 self.details.pack(side="bottom", fill="x", padx=24, pady=(8, 0))
             else:
                 self.details.pack_forget()
+            self.fit()
         elif action == "stop_other":
             self.note = "Stopping it."
             threading.Thread(target=lambda: self.results.put(("note", stop_other())),
@@ -1739,6 +1785,20 @@ def smoke(report: Path | None, shots: Path | None = None) -> int:
         root.update()
         if app.seat_frame.winfo_ismapped():
             raise SystemExit("app smoke: the seat picker stayed after another choice")
+        # The lesser options, opened and shut again.
+        if app.more.winfo_ismapped():
+            raise SystemExit("app smoke: the lesser options are open before anyone opened them")
+        app.toggle_more()
+        root.update()
+        if not app.more.winfo_ismapped():
+            raise SystemExit("app smoke: More options opened nothing")
+        drawn.append("more-options")
+        if shots:
+            pictures += shoot(root, shots / f"{len(drawn):02d}-more-options.png")
+        app.toggle_more()
+        root.update()
+        if app.more.winfo_ismapped():
+            raise SystemExit("app smoke: the lesser options stayed open")
         app.act("details")
         root.update()
         patch = root.tk.call("info", "patchlevel")
