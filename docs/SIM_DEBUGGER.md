@@ -1700,11 +1700,69 @@ path). these should alert on the top section out in the distance."
 - **The worlds are boxes along the bottom of the window.** Each half puts
   its standings, tracker, seat boxes and its own panel away and is a map,
   under a name plate with its branch's name, its player strategy's picker and
-  its exit. Up to three stand in a row, then two rows, then three
-  (`strangeGeometry`). The numbers of the worlds are set side by side on a
-  card that stands on the line of the open turn at the right, in the lower
-  right of the upper half; past three worlds it has room for what each makes
-  a turn and not the totals.
+  its exit. The boxes go by the worlds' table (*The boxes by rank*, below):
+  one world has the width, two share it, three take a third each, and from
+  four the first two have the left and middle thirds and the third and
+  fourth the right third, one over the other; past four a world is headless
+  (below, *The worlds stand in the order of their scores*). The numbers of
+  the worlds are the worlds' table across the top (*The worlds' table*).
+- **The worlds stand in the order of their scores, the best on the left.**
+  Operator, 2026-12-03: "in doctor stranges civvis, we should sort cols by
+  score descending (higher left). our bottom screens should be in order
+  too. center each screen on our territory. all our territory should fit in
+  the map. we want the biggest screens for our top startegies, maybe the top
+  1 or 2 or 3. i guess not every strategy has to show. maybe in a 4 sacross
+  3 down setup, top strat in the game can be 1,2,5,6 second strat can be
+  3,4,7,8 and 9-12 can each be 3-6. others can be headless. and faster."
+  - *One order for the table, the climb and the boxes* (`strangeByScore`).
+    The worlds' table opens sorted by Score, the most first, and in that
+    order it is this one (`strangeRanks`); the boxes and which lines of the
+    climb stand out go by it too. Sorted by another column, they all go by
+    that column instead (2026-12-03: "all sort by same"). `strange.order` is
+    still the order the worlds were made in, which the tree's parentage and
+    the deck's branching read. (From 2026-12-03 until the table, this was
+    the order of the band's columns and of the tree's lanes.)
+  - *Weighed on one turn.* Worlds say their numbers one after another, and
+    a world says its turn a moment before its numbers, so a world that had
+    said the next turn's numbers stood a whole turn's gain ahead for that
+    moment. Each world is weighed on the last turn the world furthest behind
+    has numbers for (`split.history`). A world whose game is over, or that
+    stands where it could play no further, is weighed as it ended. A branch
+    on its way is weighed as the world it is a copy of stood on the turn it
+    was made, until it says numbers of its own (`numbersOld`); a half told
+    to copy another says none until the copy lands (`debugCopying`), since
+    the numbers it holds meanwhile are the world it is ceasing to be.
+  - *Neck and neck keeps its place.* A world moves up past another only
+    once it is ahead by a point, or a hundredth of the other's score where
+    that is more (`STRANGE_PASS_BY`, `strangeRankBy`). Worlds level on
+    score stay in the order they stood, at first the order they were made
+    in, so boxes do not change places every turn.
+  - *The grid*, 2026-12-03 for an evening (the best two in the big boxes of
+    a grid four across and three down, the next four a cell each in the row
+    under them), gave way the same day to the boxes by rank: operator,
+    "actually on bottom lets show the top 1 in the left third, the second in
+    the middle third, and the third third split hoirzontally with 3 on top
+    and 4 below" (*The boxes by rank*).
+  - *Headless* (`STRANGE_BOXES_MOST`, 4, `strangeHeadless`). A world past
+    the fourth has no box: its page is out of sight with its name plate,
+    where it stood, and its world plays on, is stepped with the rest and says
+    its numbers, which stay in the table, the climb and the Outcome Tracker;
+    the foot of the right third counts them. It draws nothing: its
+    page asks the host before it draws (`strangeHeadlessFor`), and while
+    time runs it does not count against the worlds drawn a frame
+    (`STRANGE_DRAWN_MOST`, `strangeDrawCost`). Given a box again it frames
+    its ground and draws at once (`strangePaneShown`). Its ✕ is in its row
+    of the table.
+  - *Each map shows the whole of its seat's ground, in the middle*
+    (`strangeTerritoryGoal`). The camera is on the middle of the tiles the
+    seat owns, at the zoom that just fits all of them in the box with a
+    little room (24 px at most), never closer than the viewer comes to one
+    empire (`STRANGE_FIT_MOST`, 1.12). Before the seat owns a tile it is its
+    cities, then its units. It frames so when its world is new, every turn
+    and when its box changes size, until a person moves that map. The
+    viewer's own framing, which a box used before, takes in the seat's
+    armies too, at war only the front, and leaves room for panels a box does
+    not have; a round world or the Möbius strip still frames that way.
 - **A branch is named by who played it.** Operator, 2026-11-24: "branches
   should be labeled with their series of player strategies. like
   MoonshotMaven-150-JackOfAllTrades-160-MoonshotMaven would mean moonshot
@@ -1752,8 +1810,8 @@ path). these should alert on the top section out in the distance."
   board before 11-27, and went off the window with a dozen worlds; from
   11-27 to 11-29 it stood right of the tree, the turn before the era.
   Two boxes have the trunk's
-  column between them. Three or more leave a strip clear under the line
-  where the worlds stand on it, and one box's plate is cut away there.
+  column between them. The grid leaves a strip clear under the line where
+  the worlds stand on it, and one box's plate is cut away there.
 - **Each yield is a figure a turn and a total so far.** Operator, 2026-11-23:
   "lets track cumulative prod, science, culture, gold, faith next to the
   current turn yields". The card in the top right gives each world two
@@ -2025,7 +2083,7 @@ path). these should alert on the top section out in the distance."
     stands now (the followed one ringed), and each line's name, number and
     turns held ahead at its far end. A press on it goes to the turn under
     the pointer, played to if it is past the last played.
-  - *The boxes by rank* (`strangeGeometry`, `STRANGE_BOXES`,
+  - *The boxes by rank* (`strangeGeometry`, `STRANGE_BOXES_MOST`,
     `[data-strange-headless]`). Operator, 2026-12-03: "on bottom lets show
     the top 1 in the left third, the second in the middle third, and the
     third third split hoirzontally with 3 on top and 4 below", and "maybe at
@@ -2033,11 +2091,10 @@ path). these should alert on the top section out in the distance."
     running". One box takes the width, two share it, three take a third
     each, and from four the first two in the table's order take the left
     and middle thirds and the third and fourth share the right third, one
-    over the other. A world past the fourth has no box: its page is laid out
-    where the fourth's is, under the sky (`.strange-headless`, z-index -1,
-    no plate), so it plays on as the others do, and a strip at the foot of
-    the right third says `N more games running headless` and how many
-    futures are being played out beside them. A world that rises into the
+    over the other. A world past the fourth is headless (*Headless*, above:
+    out of sight with its plate, drawing nothing, playing on), and a strip
+    at the foot of the right third says `N more games running headless` and
+    how many futures are being played out beside them. A world that rises into the
     first four takes a box. The trunk's column between two boxes, and the
     strip left clear under the line for worlds standing on it, are gone with
     the highway.

@@ -4015,6 +4015,8 @@ window.addEventListener("message", event => {
   } else if (data.civvis === "pane-numbers") {
     const pane = debugSplit.panes[letter];
     pane.numbers = data.numbers;
+    // A branch's own, once it is made (`strangeByScore`).
+    if (!pane.born) pane.numbersOld = false;
     pane.first = data.first;
     pane.last = data.last;
     // Turns past the last one the half still keeps belong to a history it
@@ -4166,8 +4168,10 @@ function debugPaneStanding(seat) {
   return {place: mine === null ? null : ahead.length + 1, majors: majors.length, leader: top ? top.civ || null : null,
     wars, out: seat.alive === false};
 }
+// How many copies this half has been told to make that have yet to land.
+let debugCopying = 0;
 function debugPaneNumbers() {
-  if (DEBUG_PANE === null || !state || SPEC) return;
+  if (DEBUG_PANE === null || !state || SPEC || debugCopying > 0) return;
   const seat = state.players.find(player => player.id === 0) || {}, yields = seat.yields || {};
   // And what it has made over the game so far, which Doctor Strange's Civ 6
   // sets beside each yield (`STRANGE_TOTALS`).
@@ -4512,6 +4516,10 @@ if (DEBUG_PANE !== null) {
     }
     else if (data.civvis === "pane-copy") {
       // A copy is not a move of this half's own, so the other is not told to follow it.
+      // Until it lands, the numbers this half holds are the world it is
+      // ceasing to be, and it says none (`debugPaneNumbers`): Doctor
+      // Strange puts its worlds in the order of their scores.
+      debugCopying++;
       debugInTurn(async () => {
         debugMirroring = true;
         try {
@@ -4519,6 +4527,8 @@ if (DEBUG_PANE !== null) {
           if (next && !next.error) debugSay("Copied from the other simulator");
         } finally {
           debugMirroring = false;
+          debugCopying = Math.max(0, debugCopying - 1);
+          debugPaneNumbers();
         }
       });
     }
@@ -5745,10 +5755,9 @@ const STRANGE_SPARE_STILL_MS = 1500, STRANGE_SPARE_EVERY_MS = 1000;
 // strip left clear under the line of the open turn where no column between
 // the boxes shows where the worlds stand on it.
 const STRANGE_HEAD = 34, STRANGE_BOX_LEAST = 120;
-// How many worlds have a box of their own under the line, and how high the
-// note at the foot of the right third is that says how many more run
-// headless (`strangeGeometry`).
-const STRANGE_BOXES = 4, STRANGE_HEADLESS_NOTE = 26;
+// How high the note at the foot of the right third is that says how many
+// worlds run headless (`strangeGeometry`).
+const STRANGE_HEADLESS_NOTE = 26;
 // The longest a branch's name is written on the tree, where room is short.
 const STRANGE_NAME_MOST = 36;
 // Send it (`strangeSendIt`): how many worlds it fills the page up to
@@ -5756,6 +5765,19 @@ const STRANGE_NAME_MOST = 36;
 // worlds. so we can have a nice grid down below"), and how long it waits for
 // their worlds to be there before it lets time run on without the rest.
 const STRANGE_SEND_WORLDS = 12, STRANGE_SEND_WAIT_MS = 90000;
+// The worlds stand in the order of their scores, the best on the left
+// (`strangeByScore`). A world passes the one before it once it is ahead by
+// this share of that one's score (and by a point at least), so two worlds
+// neck and neck do not change places, and boxes, every turn.
+const STRANGE_PASS_BY = .01;
+// How many worlds have a box: the first two in the table's order a third of
+// the width each, the next two the last third, one over the other
+// (`strangeGeometry`). The rest are headless: their worlds play on, and are
+// not drawn.
+const STRANGE_BOXES_MOST = 4;
+// The most a world's own camera zooms in on its seat's ground (the viewer's
+// own for one empire, `observedViewGoal`).
+const STRANGE_FIT_MOST = 1.12;
 // How many worlds Branch 5 Next Best makes (`strangeNext`).
 const STRANGE_NEXT_MANY = 5;
 // How far ahead of the open turn each world's future is played, and the most
@@ -5831,9 +5853,12 @@ const STRANGE_STYLE = `
   }
   /* A world of the split's own two that is closed is still there, unseen. */
   html.strange #debugsplit iframe.strange-shut { visibility: hidden; pointer-events: none; }
+  /* A world with no box (past the fourth in the table's order) plays on
+     unseen, and its name plate is put away with its map (strangeLayout). */
+  html.strange #debugsplit iframe.strange-headless { visibility: hidden; pointer-events: none; }
+  #strange-hud .strange-world.strange-headless { display: none; }
   html.strange #debugsplit.strange-dragging iframe { pointer-events: none; }
   html.strange #debugsplit iframe.strange-over { box-shadow: 0 0 26px -2px var(--strange-tint); z-index: 2; }
-  html.strange #debugsplit iframe.strange-headless { z-index: -1; pointer-events: none; box-shadow: none; }
   #strange-sky { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%; display: block; cursor: pointer; }
   #strange-hud {
     position: absolute; inset: 0; z-index: 2; pointer-events: none; user-select: none;
@@ -6323,6 +6348,10 @@ const strange = {
   // the order they were made in: an older world is what a newer one is a
   // branch of (`strangeTree`).
   order: ["a", "b"], born: {a: 0, b: 1}, births: 2,
+  // The open worlds in the order of their scores, best first, as they were
+  // last put in it (`strangeByScore`): the band's columns, the lanes of the
+  // tree on the line and the boxes all stand in it.
+  rank: [],
   // Where each branch was made: the world it is a branch of and that
   // world's turn then ({from, turn}). Until it stands on that turn its copy
   // is on its way, and it is the same world as the one it came from.
@@ -6403,8 +6432,78 @@ function strangeRanked() {
   if (rated) return {rated, names: offered};
   return {rated, names: [...STRANGE_RIVALS.filter(name => offered.includes(name)), ...offered.filter(name => !STRANGE_RIVALS.includes(name))]};
 }
-// The worlds whose boxes are open, from left to right.
+// The open worlds, in the order they were made in (`strange.order`).
 function strangeOpen() { return debugSplit ? strange.order.filter(letter => debugSplit.panes[letter]) : []; }
+// The open worlds by score, the best first (operator 2026-12-03: "in doctor
+// stranges civvis, we should sort cols by score descending (higher left). our
+// bottom screens should be in order too"). The band's columns go left to
+// right in this order, the lanes of the tree on the line do too (as the
+// columns stand over them, operator 2026-11-26), and so do the boxes
+// (`strangeGeometry`). The worlds are weighed on the same turn: the last one
+// the world furthest behind has said its numbers for, of those still playing,
+// from what each said of that turn (`split.history`). Worlds say their
+// numbers for a turn one after another, and a world says its turn a moment
+// before its numbers: one that had said the next turn's numbers stood a whole
+// turn's gain ahead of the rest for that moment. A world whose game is over,
+// or that stands where it could play no further, is weighed as it ended. A
+// world with no score yet stands after the rest, and a branch on its way,
+// until it has said its own numbers (`numbersOld`), is weighed as the world
+// it branches from stood on the turn it was made, which it is a copy of, or
+// on the turn the rest are weighed on if that is earlier (a page that is used
+// again still holds the numbers and the turn of the world it was before). It
+// is the order the worlds stood in last, with a world moved up past each one
+// it has gone clearly ahead of (`STRANGE_PASS_BY`), so worlds level on score
+// stay as they were: at first, the order they were made in.
+function strangeByScore(open = strangeOpen()) {
+  const split = debugSplit, panes = split ? split.panes : {}, history = split ? split.history || {} : {};
+  const done = pane => !!pane.over || typeof pane.stood === "number";
+  const copy = letter => {
+    const pane = panes[letter] || {}, made = strange.made[letter];
+    return !!((pane.born || pane.numbersOld) && made && panes[made.from]);
+  };
+  // The last turn up to `turn` that `kept` has numbers for.
+  const said = (kept, turn) => {
+    if (!kept || typeof turn !== "number") return null;
+    if (kept.has(turn)) return turn;
+    let near = null;
+    for (const held of kept.keys()) if (held <= turn && (near === null || held > near)) near = held;
+    return near;
+  };
+  const turns = open.filter(letter => panes[letter] && !copy(letter) && !done(panes[letter]))
+    .map(letter => said(history[letter], panes[letter].turn)).filter(turn => turn !== null);
+  const on = turns.length ? Math.min(...turns) : null;
+  const score = letter => {
+    const made = strange.made[letter], copied = copy(letter);
+    const own = copied ? made.from : letter, kept = history[own], held = panes[own] || {};
+    const at = copied ? (typeof made.turn === "number" && on !== null ? Math.min(made.turn, on) : made.turn ?? on) : done(held) ? null : on;
+    const turn = said(kept, at), numbers = turn === null ? null : kept.get(turn);
+    const value = (numbers || held.numbers || {}).score;
+    return typeof value === "number" && Number.isFinite(value) ? value : -Infinity;
+  };
+  const scores = Object.fromEntries(open.map(letter => [letter, score(letter)]));
+  const order = strange.rank.filter(letter => open.includes(letter));
+  for (const letter of open) if (!order.includes(letter)) order.push(letter);
+  return strange.rank = strangeRankBy(order, scores);
+}
+// `order` again, each world in it moved up past every one it has gone
+// clearly ahead of on `scores` (`STRANGE_PASS_BY`): a point, or a hundredth
+// of the other's score where that is more. A score of -Infinity is none.
+function strangeRankBy(order, scores) {
+  const passes = (one, other) => one > other &&
+    (other === -Infinity || one - other >= Math.max(1, Math.abs(other) * STRANGE_PASS_BY));
+  const ranked = [...order];
+  // Each change of places puts one pair the right way round for good, so
+  // this ends.
+  for (let moved = true; moved;) {
+    moved = false;
+    for (let at = 1; at < ranked.length; at++)
+      if (passes(scores[ranked[at]], scores[ranked[at - 1]])) {
+        [ranked[at - 1], ranked[at]] = [ranked[at], ranked[at - 1]];
+        moved = true;
+      }
+  }
+  return ranked;
+}
 // A player strategy as a branch's name carries it: its name as one word.
 function strangeHandle(id) { return id ? debugAgentName(id).replace(/[^A-Za-z0-9]+/g, "") : "ByHand"; }
 // A world as the page names it: a number, 1 for the first world, 2 for the
@@ -6442,6 +6541,10 @@ function strangeSortDown(key) { return key !== "player"; }
 // line and which lines of the climb stand out all go by this order.
 function strangeRanks(open = strangeOpen()) {
   const {key, down} = strange.sort, place = letter => strange.order.indexOf(letter);
+  // By score, the most first, the worlds keep the steady order of their
+  // scores (`strangeByScore`): weighed on a turn they have all said, and a
+  // world passes another only once it is clearly ahead.
+  if (key === "score" && down) return strangeByScore(open);
   const values = Object.fromEntries(open.map(letter => [letter, strangeSortValue(letter, key)]));
   return [...open].sort((one, other) => {
     const a = values[one], b = values[other];
@@ -6544,7 +6647,7 @@ function strangeIdle() {
 function strangeGeometry() {
   const W = window.innerWidth, H = window.innerHeight;
   const lane = Math.max(170, Math.min(240, W * .13));
-  const open = strangeOpen(), ranked = strangeRanks(open), shown = ranked.slice(0, STRANGE_BOXES);
+  const open = strangeOpen(), ranked = strangeRanks(open), shown = ranked.slice(0, STRANGE_BOXES_MOST);
   const cols = Math.min(3, Math.max(1, shown.length)), headless = ranked.length - shown.length;
   const stacked = shown.length > 3, note = headless > 0 ? STRANGE_HEADLESS_NOTE : 0;
   const wide = W / cols;
@@ -6560,8 +6663,6 @@ function strangeGeometry() {
       boxes[letter] = {x: 2 * wide, y: cy + (place - 2) * each, w: W - 2 * wide, h: each};
     }
   });
-  // A world that runs headless stands where the last box does, unseen.
-  for (const letter of ranked.slice(shown.length)) boxes[letter] = {...boxes[shown[shown.length - 1]], headless: true};
   // How far to either side of the followed world the others stand, in lanes.
   const mine = Math.max(0, open.indexOf(strange.follow));
   const reach = Math.max(1, mine, open.length - 1 - mine);
@@ -6590,7 +6691,7 @@ function strangeBoard(g) { return g.near * Math.max(2.7, g.reach * 2 + .7) + 40;
 // room. `wide` is how wide the turn's chip is, and `column` where that
 // column stands, as last measured (`strangeCards`).
 function strangeTurnPlace(g, wide = strange.turnWide || 0, column = strange.turnColumn || null) {
-  const open = strangeOpen(), mine = Math.max(0, open.indexOf(strange.follow));
+  const open = strangeByScore(), mine = Math.max(0, open.indexOf(strange.follow));
   const clear = lanes => Math.max(g.lane / 2, g.near * lanes + 16);
   const right = g.cx + clear(open.length - 1 - mine), left = g.cx - clear(mine) - wide;
   const most = (column && column.bottom > g.cy - 50 ? column.left - 10 : g.W - 12) - Math.ceil(wide);
@@ -6942,6 +7043,7 @@ function strangeMake(name, from, after = from, plan = null) {
   strange.lanes[letter] = strange.lanes[from] ?? 0;
   const born = {from, name, plan}, there = !!split.panes[letter];
   strangeWorldOpen(letter, born);
+  split.panes[letter].numbersOld = true;
   // One of the split's own two is there already, out of sight, and is made
   // the branch at once; a new page is, once it has loaded (`strangeStep`).
   if (there) { split.panes[letter].born = born; if (split.panes[letter].turn !== null) strangeBear(letter); }
@@ -6964,8 +7066,9 @@ function strangeMake(name, from, after = from, plan = null) {
 // So the button stands at the foot of the tree on the left, where the
 // worlds' numbers stand on the right. Pressed, the base timeline is branched
 // on its open turn for the best player strategies that have no world of
-// their own there yet, best first, each a world in a box of its own, until
-// `STRANGE_SEND_WORLDS` worlds are open (twelve: three rows of four boxes),
+// their own there yet, best first, each a world of its own, until
+// `STRANGE_SEND_WORLDS` worlds are open (twelve: the best six by score in
+// boxes, the rest headless, `strangeGeometry`),
 // or as many as this computer's memory holds (`strangeBudget`), or until
 // every player strategy has its world. A strategy that already has its
 // world there is not given another: the one the base timeline seats, and
@@ -7140,6 +7243,7 @@ function strangeBear(letter) {
   if (split.panes[born.from]) {
     split.history[letter] = new Map(split.history[born.from]);
     pane.settled = null;
+    pane.numbersOld = true;
     debugSplitTell(letter, {civvis: "pane-copy", from: split.panes[born.from].id});
   }
   debugSplitSeat(letter, born.name);
@@ -7300,7 +7404,8 @@ function strangeShow() {
     while (told.length && (!running || many === 0 || (many < STRANGE_DRAWN_MOST && budget > 0))) {
       const [letter, said] = told.shift();
       budget -= strangeDrawCost(letter);
-      many++;
+      // A headless world draws nothing, and is told in whatever frame.
+      if (!debugSplit.panes[letter].headless) many++;
       debugSplitTell(letter, said);
     }
     if (told.length) strangeNextFrame(tell);
@@ -7308,8 +7413,9 @@ function strangeShow() {
   tell();
 }
 // How long a world's last unseen drawing took (`strangeDrawMs`, said by the
-// world), or a guess before it has drawn one.
+// world), or a guess before it has drawn one. A headless world draws none.
 function strangeDrawCost(letter) {
+  if (debugSplit.panes[letter].headless) return 0;
   try {
     const took = debugSplit.panes[letter].frame.contentWindow.strangeDrawMs;
     if (typeof took === "number" && took > 0) return took;
@@ -8020,7 +8126,8 @@ function strangeFates(g, open) {
   const mode = ["full", "line"].find(name => Math.ceil(open.length / fits(name)) <= 2) || "word";
   const wide = Math.min(STRANGE_FATES[mode][0], room), tall = STRANGE_FATES[mode][1];
   const rows = Math.ceil(open.length / fits(mode));
-  const wanted = open.map(letter => ({letter, at: g.cx + (open.indexOf(letter) - open.indexOf(follow)) * g.far}))
+  const ranked = strangeByScore(open);
+  const wanted = open.map(letter => ({letter, at: g.cx + (ranked.indexOf(letter) - ranked.indexOf(follow)) * g.far}))
     .sort((one, other) => one.at - other.at);
   const put = [];
   for (let row = 0; row < rows; row++) {
@@ -8644,13 +8751,16 @@ function strangeLayout() {
   if (put(host, "--strange-turn-right", turnAt.edge === undefined ? "auto" : `calc(100% - ${turnAt.edge}px)`) || turnMoved) strangeCards();
   for (const letter of open) {
     const at = g.boxes[letter], pane = split.panes[letter], plate = hud.querySelector(`[data-strange-world="${letter}"]`);
-    if (!at || !plate) continue;
+    if (!plate) continue;
+    // A world with no box is headless (`strangeHeadless`).
+    strangeHeadless(letter, !at);
+    for (const held of [plate, pane.frame]) held.classList.toggle("strange-headless", !at);
+    if (!at) continue;
     for (const held of [plate, pane.frame]) {
       put(held, "--strange-tint", strange.tint[letter]);
       put(held, "left", `${Math.round(at.x)}px`);
       put(held, "width", `${Math.round(at.x + at.w) - Math.round(at.x)}px`);
       held.classList.toggle("strange-over", strange.over === letter);
-      held.classList.toggle("strange-headless", at.headless === true);
     }
     put(plate, "top", `${Math.round(at.y)}px`);
     put(pane.frame, "top", `${Math.round(at.y) + STRANGE_HEAD}px`);
@@ -8660,7 +8770,7 @@ function strangeLayout() {
   // many futures are being played out beside them.
   const note = hud.querySelector("[data-strange-headless]");
   if (note) {
-    const headless = strangeRanks(open).slice(STRANGE_BOXES), futures = Object.keys(strange.seeing).length;
+    const headless = strangeRanks(open).slice(STRANGE_BOXES_MOST), futures = Object.keys(strange.seeing).length;
     note.hidden = !g.note;
     if (g.note) {
       put(note, "left", `${Math.round(g.note.x)}px`);
@@ -8688,6 +8798,30 @@ function strangeLayout() {
     put(sign, "height", `${at.tall}px`);
     sign.classList.toggle("strange-over", strange.over === at.letter);
   }
+}
+
+// A world past the sixth by score has no box (`strangeGeometry`): its page is
+// out of sight, where it stood, and its world plays on and says where it
+// stands as any other does, but draws nothing and frames nothing (it asks,
+// `strangeHeadlessFor`), so it costs the thread the worlds share none of
+// the drawing a box does. Given a box again, it frames its seat's ground
+// and draws at once (`strangePaneShown`).
+function strangeHeadless(letter, on) {
+  const pane = debugSplit && debugSplit.panes[letter];
+  if (!pane || !!pane.headless === on) return;
+  pane.headless = on;
+  if (!on) try { pane.frame.contentWindow.strangePaneShown(); } catch (_) {}
+}
+// Whether the world whose page is `win` is headless: its page asks before
+// it draws or frames its map.
+function strangeHeadlessFor(win) {
+  const split = debugSplit;
+  if (!split) return false;
+  for (const letter of strangeOpen()) {
+    const pane = split.panes[letter];
+    try { if (pane.frame.contentWindow === win) return pane.headless === true; } catch (_) {}
+  }
+  return false;
 }
 
 // What is written on the highway, drawn from the split's record whenever the
@@ -9366,8 +9500,45 @@ function strangePaneHuds(on) {
   }
   debugPaneNumbers();
 }
+// Where a world's camera stands to show the whole of its seat's ground in
+// the middle of its box (operator 2026-12-03: "center each screen on our
+// territory. all our territory should fit in the map"): the middle of the
+// tiles the seat owns, at the zoom that just fits all of them in the map
+// with a little room about them, and no closer than the viewer comes to one
+// empire (`STRANGE_FIT_MOST`). Before the seat owns a tile it is its
+// cities, then its units (the settler and its escort). The viewer's own
+// framing (`watchedEmpireSubjects`) takes in the seat's armies too, and at
+// war only the front, and leaves room for panels a box does not have; on a
+// round world or the Möbius strip a world still frames itself that way
+// (null here).
+function strangeTerritoryGoal() {
+  if (!state || !state.map || !Array.isArray(state.map.tiles) || !(MAPW > 0) || !(MAPH > 0)) return null;
+  if ((typeof planetMap === "function" && planetMap()) || (typeof MOBIUS_H !== "undefined" && MOBIUS_H)) return null;
+  const seat = Number.isInteger(state.view_player) ? state.view_player : 0;
+  let ground = state.map.tiles.filter(tile => tile.owner === seat);
+  if (!ground.length) ground = (state.cities || []).filter(city => city.owner === seat);
+  if (!ground.length) ground = (state.units || []).filter(unit => unit.owner === seat);
+  if (!ground.length) return null;
+  // On the map as it is turned, a wrapped world cut where the ground is not.
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const point of unwrapObservedPoints(ground)) {
+    const x = COSR * point.x - SINR * point.y, y = SINR * point.x + COSR * point.y;
+    minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+  }
+  // A tile reaches half a hex past its middle on every side.
+  const room = Math.min(24, MAPW * .06, MAPH * .08), projection = mapProjectionY();
+  const spanX = maxX - minX + S * SQ3, spanY = (maxY - minY + S * 2) * projection;
+  const scale = Math.max(.01, Math.min(STRANGE_FIT_MOST, (MAPW - room * 2) / spanX, (MAPH - room * 2) / spanY));
+  // The camera is the point of the world at the middle of the map.
+  const x = (minX + maxX) / 2, y = (minY + maxY) / 2;
+  return {x: COSR * x + SINR * y, y: -SINR * x + COSR * y, scale};
+}
+
 if (STRANGE_PANE) {
   document.documentElement.classList.add("strange-pane");
+  // Whether this world is headless: it has no box, and draws and frames
+  // nothing until it has one again (`strangeHeadless`).
+  const headless = () => { try { return window.parent.strangeHeadlessFor(window) === true; } catch (_) { return false; } };
   // Doctor Strange's time running: the turn this world is shown is drawn on
   // a canvas nobody sees (`strangeDrawBack`, said by the host with the
   // turn), and put on its map when the host says every world has drawn it
@@ -9377,6 +9548,7 @@ if (STRANGE_PANE) {
     let backCx = null, held = false;
     const scene = drawScene;
     drawScene = function (...given) {
+      if (headless()) { strangeDrawBack = false; held = false; return; }
       if (!strangeDrawBack) { held = false; return scene.apply(this, given); }
       strangeDrawBack = false;
       if (back.width !== cv.width || back.height !== cv.height) { back.width = cv.width; back.height = cv.height; backCx = null; }
@@ -9397,6 +9569,36 @@ if (STRANGE_PANE) {
       cx.restore();
     };
   }
+  // Each world frames its seat's ground, all of it, in the middle of its box
+  // (`strangeTerritoryGoal`): when its world is new, every turn, and when its
+  // box changes size, for as long as nobody has moved its map by hand
+  // (`watchedEmpireAutoFrame`, as the viewer's own framing).
+  if (typeof setObservedPlayersView === "function") {
+    const frameEmpire = setObservedPlayersView;
+    setObservedPlayersView = function (smooth = false) {
+      if (headless()) return;
+      const goal = strangeTerritoryGoal();
+      if (!goal) return frameEmpire.call(this, smooth);
+      cameraZoom = null; clearCameraInertia();
+      if (smooth && !REDUCED_MOTION_QUERY.matches) {
+        const target = cameraFlight || cam;
+        goal.x = wrapX(goal.x, target.x);
+        goal.y = wrapY(goal.y, target.y);
+        if (Math.abs(target.x - goal.x) + Math.abs(target.y - goal.y) > S * .2 || Math.abs(target.scale - goal.scale) > .006)
+          cameraFlight = goal;
+        return;
+      }
+      cameraFlight = null;
+      cam.x = goal.x; cam.y = goal.y; cam.scale = goal.scale;
+    };
+  }
+  // Given a box again, a headless world frames its ground and draws at once.
+  window.strangePaneShown = () => {
+    if (!state) return;
+    if (typeof watchedEmpireAutoFrame !== "undefined" && watchedEmpireAutoFrame && typeof setObservedPlayersView === "function")
+      setObservedPlayersView(false);
+    if (typeof draw === "function") draw();
+  };
   const style = document.createElement("style");
   style.id = "strange-pane-style";
   style.textContent = STRANGE_PANE_STYLE;

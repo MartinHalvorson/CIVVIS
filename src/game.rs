@@ -1668,6 +1668,22 @@ pub struct VisionCache {
     /// Kept under the world stamp it was built at, which is not the rays'
     /// stamp: a wonder is not part of a sight line.
     built_wonders: Option<(u64, BTreeSet<Name>)>,
+    /// Rays by where they were cast from and how, under `stamp`: shared by
+    /// [`Game::reveal`] and a unit whose own entry missed. See
+    /// [`Game::rays_from`]. Branch-local, as `built_wonders` is, so a clone
+    /// never copies it.
+    rays_at: crate::fast_map::FastMap<RayAt, Arc<TileBits>>,
+}
+
+/// Everything [`Game::visible_tiles_from`] reads besides the sight geometry,
+/// whose stamp the cache holding these is kept under.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct RayAt {
+    origin: Pos,
+    radius: i32,
+    viewer_height: i32,
+    see_through_woods: bool,
+    flying: bool,
 }
 
 impl Clone for VisionCache {
@@ -1681,6 +1697,7 @@ impl Clone for VisionCache {
             stamp: self.stamp,
             entries: Arc::clone(&self.entries),
             built_wonders: None,
+            rays_at: Default::default(),
         }
     }
 }
@@ -2417,6 +2434,29 @@ impl VisionCache {
     fn reset(&mut self, stamp: u64) {
         self.stamp = stamp;
         self.entries = Arc::new(VisionCacheEntries::default());
+        self.rays_at.clear();
+    }
+
+    /// At most this many rays are kept by position; the table is emptied
+    /// when it is full. A ray is a few hundred bytes on a ladder map and a
+    /// few kilobytes on the site's largest worlds.
+    const RAYS_AT_CAP: usize = 256;
+
+    fn ray_at(&mut self, stamp: u64, at: &RayAt) -> Option<Arc<TileBits>> {
+        if self.stamp != stamp {
+            return None;
+        }
+        self.rays_at.get(at).cloned()
+    }
+
+    fn put_ray_at(&mut self, stamp: u64, at: RayAt, seen: Arc<TileBits>) {
+        if self.stamp != stamp {
+            self.reset(stamp);
+        }
+        if self.rays_at.len() >= Self::RAYS_AT_CAP {
+            self.rays_at.clear();
+        }
+        self.rays_at.insert(at, seen);
     }
 
     fn wonders(&mut self, stamp: u64, build: impl FnOnce() -> BTreeSet<Name>) -> &BTreeSet<Name> {
@@ -2438,10 +2478,6 @@ impl VisionCache {
         let entries = self.entries.as_ref();
         let slot = entries.units.binary_search(&uid).ok()?;
         (entries.keys[slot] == key).then(|| entries.seen[slot].as_ref())
-    }
-
-    fn put(&mut self, stamp: u64, uid: u32, key: u64, seen: TileBits) {
-        self.put_shared(stamp, uid, key, Arc::new(seen));
     }
 
     fn put_shared(&mut self, stamp: u64, uid: u32, key: u64, seen: Arc<TileBits>) {
@@ -3094,6 +3130,8 @@ struct MemoryUnder {
     chain: u64,
     /// The tiles the pass reconciled.
     covered: TileBits,
+    /// The turn the pass marked every covered tile seen on.
+    turn: u32,
 }
 
 impl<T> Clone for SharedVec<T> {

@@ -4027,6 +4027,43 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
     same = "[...document.querySelectorAll('#strange-hud .strange-world-row')].map(row => [row.dataset.rowWorld, (row.querySelector('.strange-same') || {}).textContent || ''])"
     bar.until(f"JSON.stringify({same}) === '[[\"a\",\"\"],[\"c\",\"= 1\"],[\"b\",\"\"]]'", "C, the same world as A, says so")
     assert bar.ev("document.querySelector('#strange-hud [data-row-world=\"c\"] .strange-same').title") == "3 is the same world as 1 on turn 2"
+    # The order is the order the worlds stood in, each moved up past every
+    # world it is clearly ahead of: a point, or a hundredth of the other's
+    # score where that is more, so worlds neck and neck keep their places
+    # (and their boxes) from one turn to the next; a world with no score
+    # stands after the rest.
+    ranks = bar.ev("[strangeRankBy(['a', 'b', 'c'], {a: 10, b: 30, c: 20}), strangeRankBy(['a', 'b'], {a: 500, b: 504}),"
+                   " strangeRankBy(['a', 'b'], {a: 500, b: 505}), strangeRankBy(['a', 'b'], {a: 3, b: 3.5}), strangeRankBy(['a', 'b'], {a: 3, b: 4}),"
+                   " strangeRankBy(['a', 'b', 'c'], {a: -Infinity, b: 0, c: -Infinity})].map(order => order.join(''))")
+    assert ranks == ["bca", "ab", "ba", "ab", "ba", "bac"], ranks
+    # Each world's map is centred on its seat's ground and fits all of it
+    # (operator 2026-12-03: "center each screen on our territory. all our
+    # territory should fit in the map"): the camera, which is the point of
+    # the world at the middle of the map, on the middle of the tiles the seat
+    # owns, at the zoom that just fits them with a little room, never closer
+    # than the viewer comes to one empire. Before the seat owns a tile, its
+    # units. Read with the viewer's own measures stood in for here.
+    fit = bar.ev("""(() => {
+      const keep = state, measures = {S: 10, SQ3: Math.sqrt(3), COSR: 1, SINR: 0, MAPW: 200, MAPH: 150, mapProjectionY: () => 1,
+        unwrapObservedPoints: anchors => anchors.map(anchor => ({x: S * SQ3 * (anchor.pos[0] + anchor.pos[1] / 2), y: S * 1.5 * anchor.pos[1]}))};
+      Object.assign(window, measures);
+      const at = pos => ({x: S * SQ3 * (pos[0] + pos[1] / 2), y: S * 1.5 * pos[1]});
+      const seen = (goal, pos) => [MAPW / 2 + (at(pos).x - goal.x) * goal.scale, MAPH / 2 + (at(pos).y - goal.y) * goal.scale];
+      try {
+        const ground = [[2, 2], [20, 2], [6, 6]];
+        state = {view_player: 0, map: {tiles: [...ground.map(pos => ({pos, owner: 0})), {pos: [40, 8], owner: 1}, {pos: [0, 0], owner: null}]}, cities: [], units: []};
+        const wide = strangeTerritoryGoal(), shown = ground.map(pos => seen(wide, pos));
+        state = {view_player: 0, map: {tiles: [{pos: [5, 5], owner: 1}]}, cities: [], units: [{pos: [3, 4], owner: 0}, {pos: [5, 4], owner: 0}, {pos: [30, 9], owner: 1}]};
+        const first = strangeTerritoryGoal();
+        state = {view_player: 0, map: {tiles: []}, cities: [], units: []};
+        const none = strangeTerritoryGoal();
+        return {middle: [Math.round(wide.x), Math.round(wide.y)], scale: +wide.scale.toFixed(3),
+          inside: shown.every(([x, y]) => x >= 12 && x <= MAPW - 12 && y >= 12 && y <= MAPH - 12),
+          snug: Math.round(Math.min(...shown.map(([x]) => x)) - S * SQ3 / 2 * wide.scale) === 12,
+          first: [Math.round(first.x), Math.round(first.y), first.scale], none};
+      } finally { state = keep; for (const name of Object.keys(measures)) delete window[name]; }
+    })()""")
+    assert fit == {"middle": [208, 60], "scale": 0.535, "inside": True, "snug": True, "first": [104, 60, 1.12], "none": None}, fit
     # A turn back is every world, as they stood.
     bar.click('#strange-hud [data-strange="back1"]')
     bar.until(f"{turns('abc', 1)} && strangeIdle()", "the worlds go back a turn")
@@ -4094,8 +4131,9 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
            " for (const [kind, y] of [['pointerdown', %d], ['pointermove', %d], ['pointerup', %d]])"
            " hold.dispatchEvent(new PointerEvent(kind, {clientX: 300, clientY: y, pointerId: 1, bubbles: true})); return true; })()"
            % (placed, placed + 60, placed + 60))
-    assert bar.ev("[strangeGeometry().cy, Math.round(debugSplit.panes.a.frame.getBoundingClientRect().top),"
-                  " debugSplit.host.classList.contains('strange-dragging')]") == [placed + 60, placed + 60 + 34, False]
+    dragged = bar.ev("[strangeGeometry().cy, Math.round(debugSplit.panes.a.frame.getBoundingClientRect().top),"
+                     " debugSplit.host.classList.contains('strange-dragging'), innerHeight, strange.floor]")
+    assert dragged[:3] == [placed + 60, placed + 60 + 34, False], (placed, dragged)
     bar.ev("document.querySelector('#strange-hud .strange-divide').dispatchEvent(new MouseEvent('dblclick', {bubbles: true})), true")
     assert bar.ev("strangeGeometry().cy") == placed
     # A branch is deleted by its box's exit: its line goes from the tree and
@@ -4696,10 +4734,10 @@ def check_doctor_strange_send_it(bar: Bar, address: str) -> None:
         # Four boxes, by the table's order (operator 2026-12-03: "the top 1
         # in the left third, the second in the middle third, and the third
         # third split hoirzontally with 3 on top and 4 below"), and the other
-        # eight run headless: their pages stand under the fourth, out of
-        # sight, and the foot of the right third says how many ("maybe at the
-        # bottom of the third col we can note how many headless games are
-        # running").
+        # eight run headless: their pages are out of sight with their name
+        # plates and draw nothing while their worlds play on, and the foot of
+        # the right third says how many ("maybe at the bottom of the third col
+        # we can note how many headless games are running").
         boxed = bar.ev("""(() => { const g = strangeGeometry(), ranked = strangeRanks(), third = innerWidth / 3;
           const box = letter => debugSplit.panes[letter].frame.getBoundingClientRect();
           const plate = letter => document.querySelector(`#strange-hud [data-strange-world="${letter}"]`);
@@ -4709,18 +4747,19 @@ def check_doctor_strange_send_it(bar: Bar, address: str) -> None:
               Math.round(four.left) === Math.round(2 * third), three.bottom <= four.top - 30, Math.round(one.bottom) === innerHeight,
               Math.round(four.bottom) === Math.round(at.top)],
             headless: ranked.slice(4).map(letter => [debugSplit.panes[letter].frame.classList.contains('strange-headless'),
-              getComputedStyle(debugSplit.panes[letter].frame).zIndex, getComputedStyle(plate(letter)).display]),
+              getComputedStyle(debugSplit.panes[letter].frame).visibility, getComputedStyle(plate(letter)).display, debugSplit.panes[letter].headless === true,
+              g.boxes[letter] === undefined]),
             note: [note.hidden, note.textContent.startsWith('8 more games running headless'), Math.round(at.left) === Math.round(2 * third),
               Math.round(at.bottom) === innerHeight, g.headless]}; })()""")
-        assert boxed == {"shown": [0, True, True, True, True, True, True], "headless": [[True, "-1", "none"]] * 8,
+        assert boxed == {"shown": [0, True, True, True, True, True, True], "headless": [[True, "hidden", "none", True, True]] * 8,
                          "note": [False, True, True, True, 8]}, boxed
         # With a dozen lanes, eleven of them right of A, the one followed,
         # the turn still stands left of the tree, on the edge of the green
         # path there, on the window and clear of every lane and of the
         # column on the right.
         clear = bar.ev("""(() => { const turn = document.querySelector('#strange-hud .strange-turn').getBoundingClientRect(), g = strangeGeometry();
-          const column = document.querySelector('#strange-hud .strange-right').getBoundingClientRect(), mine = strangeOpen().indexOf(strange.follow);
-          const lanes = strangeOpen().map((_, at) => g.cx + g.near * (at - mine));
+          const column = document.querySelector('#strange-hud .strange-right').getBoundingClientRect(), mine = strangeByScore().indexOf(strange.follow);
+          const lanes = strangeByScore().map((_, at) => g.cx + g.near * (at - mine));
           return [Math.round(turn.right) === Math.round(g.cx - g.lane / 2), turn.left >= 12, lanes.every(x => x + 12 <= turn.left || x - 12 >= turn.right),
             column.bottom <= g.cy - 50 || turn.right <= column.left - 9]; })()""")
         assert clear == [True, True, True, True], clear
@@ -6009,8 +6048,11 @@ def main() -> int:
               "the line across the window, which is the divide between the tree and the boxes and has the turn "
               "written on it; a branch is named by the player strategies that played it, its box is in its colour, "
               "and Create Branch is a picker that makes one in a step, a third world in a third box, from the timeline Following picks over it; "
-              "Home and Charts/ in blue and CIVVIS in gold stand over the title in a strip of their own, 2P Pangaea New Game and 6P Continents New Game under it; the numbers band is a column a world in the "
-              "order of the lines under it, the same worlds one column headed A,C; the pointer over a box "
+              "Home and Charts/ in blue and CIVVIS in gold stand over the title in a strip of their own, 2P Pangaea New Game and 6P Continents New Game under it; the worlds' table is a row a world (Elo, Player, Score and the yields), "
+              "sorted by Score, the most first, a head sorting by its column, the first two bold and past the sixth faint, a world the same as one "
+              "above it saying so; the climb under it is each world's line, turn by sorted column; the boxes go by the table, 1 | 2 | 3 over 4, "
+              "the first two with their standings and victory tracker, past four headless and counted at the foot of the right third, "
+              "worlds named by number; each map is centred on its seat's ground and fits all of it; the pointer over a box "
               "picks out its line, the divide is dragged, and a box's exit deletes its branch, line and window; "
               "always locked, the worlds go through the turns together, never seen a turn apart, and Play Time and Pause "
               "Time start and stop them; what the page costs "

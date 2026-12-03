@@ -27,8 +27,8 @@
 //     camera that follows it cuts to the far end rather than flying the
 //     length of the world (`mobiusCameraCut`).
 //   - the minimap is the strip itself, in three dimensions, with the ground
-//     the camera is over brought round to the front. "Swap maps" puts the
-//     strip on the main map and the flat sheet in the minimap.
+//     gliding round its half twist. "Swap maps" puts the strip on the main
+//     map and the flat sheet in the minimap.
 
 // How many rows of the far end are drawn past each end of the sheet.
 const MOBIUS_GHOST_ROWS = 4;
@@ -269,17 +269,24 @@ function mobiusUnwrapPoints(points) {
 }
 
 // ------------------------------------------------------------- the 3D strip
-// The band is fixed in the picture: a ring lying flat, seen from above and in
-// front, with its half twist taken up evenly all the way round. The map slides
-// along it like a belt, so the rows the camera is over are always at the
-// front, where the band faces the viewer. At the back it faces the viewer
-// again, and there the map is seen from underneath: a strip has one side.
+// The band is a ring seen from above and in front, with its half twist taken
+// up evenly all the way round. The map slides along it like a belt. On the
+// main map the camera is always at the front; in the minimap its footprint
+// moves with the tiles. At the back the map is seen from underneath: a strip
+// has one side.
 const MOBIUS_STRIP_HALF_WIDTH = 0.5;        // of the ring's radius
 const MOBIUS_STRIP_ELEVATION = 50 * Math.PI / 180;
+// One lap reverses the across-strip coordinate. Only two laps bring it home.
+const MOBIUS_MINI_LOOP_MS = 72000;
+const MOBIUS_MINI_ROCK = 4 * Math.PI / 180;
+const MOBIUS_MINI_PAINT_MS = 1000 / 30;
+const MOBIUS_MINI_PAINT_SHARE = 0.08;
 let mobiusStripPitch = MOBIUS_STRIP_ELEVATION;
 let mobiusStripHits = {mini:null, main:null};
 let mobiusStripGeometry = {tiles:null, cells:null};
 let mobiusShadeCache = new Map();
+let mobiusMiniFrame = 0, mobiusMiniLastTick = null, mobiusMiniElapsed = 0;
+let mobiusMiniAnchor = null, mobiusMiniLastPaint = 0, mobiusMiniPaintCost = 0;
 
 function mobiusMainIsStrip() {
   return !!MOBIUS_H && MOBIUS_MAIN_STRIP;
@@ -365,10 +372,9 @@ function mobiusStripPhase() {
 }
 // Paint the strip. `into` is "mini" or "main": the cells are kept for a click
 // or the pointer to be read against.
-function mobiusStripPaint(context, width, height, into, zoom = 1) {
-  const frame = mobiusStripFrame(width, height, zoom,
-                                 into === "main" ? mobiusStripPitch : MOBIUS_STRIP_ELEVATION);
-  const phase = mobiusStripPhase();
+function mobiusStripPaint(context, width, height, into, zoom = 1,
+                          phase = mobiusStripPhase(), pitch = mobiusStripPitch) {
+  const frame = mobiusStripFrame(width, height, zoom, pitch);
   const point = [0, 0, 0];
   // The one edge a strip has, all the way round twice, as a faint line under
   // everything: the shape is there before any of it has been found.
@@ -377,8 +383,9 @@ function mobiusStripPaint(context, width, height, into, zoom = 1) {
   context.strokeStyle = "rgba(255,232,170,.26)";
   context.beginPath();
   const edge = S * SQ3 * (MOBIUS_W + 0.5) / 2;
+  const period = mobiusPeriod(), frontY = phase * period / (2 * Math.PI);
   for (let step = 0; step <= 192; step++) {
-    const y = cam.y + mobiusPeriod() * (2 * step / 192 - 1);
+    const y = frontY + period * (2 * step / 192 - 1);
     mobiusStripPoint(frame, phase, mobiusMirrorX() / 2 + edge, y, 0, point);
     step ? context.lineTo(point[0], point[1]) : context.moveTo(point[0], point[1]);
   }
@@ -463,8 +470,8 @@ function mobiusStripHit(into, sx, sy) {
 }
 // Where the main map is looking, on the minimap's strip: the frame's own
 // boundary, walked densely because a straight screen edge is a curve here.
-function mobiusStripFootprint(context, frame) {
-  const phase = mobiusStripPhase(), point = [0, 0, 0];
+function mobiusStripFootprint(frame, phase) {
+  const point = [0, 0, 0];
   const corners = miniViewportScreenCorners().map(([sx, sy]) => screenToWorld(sx, sy));
   const period = mobiusPeriod(), reach = S * SQ3 * (MOBIUS_W + 0.5) / 2;
   const middle = mobiusMirrorX() / 2;
@@ -474,8 +481,8 @@ function mobiusStripFootprint(context, frame) {
     for (let step = 0; step < 12; step++) {
       const t = step / 12;
       const x = Math.max(middle - reach, Math.min(middle + reach, ax + (bx - ax) * t));
-      // No further round than the back of the ring either way, or a frame
-      // taller than the world would lap itself.
+      // Less than a whole lap around the camera, so a frame taller than the
+      // world can't lap itself.
       const y = Math.max(cam.y - period * 0.46, Math.min(cam.y + period * 0.46, ay + (by - ay) * t));
       mobiusStripPoint(frame, phase, x, y, 0, point);
       walked.push([point[0], point[1]]);
@@ -483,13 +490,49 @@ function mobiusStripFootprint(context, frame) {
   }
   paintMiniViewportFootprint(walked);
 }
+function mobiusMiniTick(now) {
+  mobiusMiniFrame = 0;
+  if (!MOBIUS_H || mobiusMainIsStrip() || !state) {
+    mobiusMiniAnchor = mobiusMiniLastTick = null;
+    mobiusMiniElapsed = 0;
+    return;
+  }
+  mobiusMiniFrame = requestAnimationFrame(mobiusMiniTick);
+  // A background tab can skip a long stretch of frames. Don't jump ahead
+  // when it returns, or spend paint time on a minimap the player hid.
+  const elapsed = mobiusMiniLastTick === null ? 0 : Math.min(100, now - mobiusMiniLastTick);
+  mobiusMiniLastTick = now;
+  if (document.hidden || !OVERLAY_VISIBILITY.minimap) return;
+  if (REDUCED_MOTION_QUERY.matches) {
+    if (mobiusMiniAnchor !== null) {
+      mobiusMiniAnchor = null;
+      mobiusMiniElapsed = 0;
+      mobiusDrawMini();
+    }
+    return;
+  }
+  // Start at the camera but let the belt run on its own after that. Panning
+  // or clicking a tile then moves just the footprint, not the strip itself.
+  if (mobiusMiniAnchor === null) mobiusMiniAnchor = mobiusStripPhase();
+  mobiusMiniElapsed = (mobiusMiniElapsed + elapsed) % MOBIUS_MINI_LOOP_MS;
+  const wait = Math.max(MOBIUS_MINI_PAINT_MS, mobiusMiniPaintCost / MOBIUS_MINI_PAINT_SHARE);
+  if (now - mobiusMiniLastPaint >= wait) mobiusDrawMini();
+}
 function mobiusDrawMini() {
   if (!MOBIUS_H || mobiusMainIsStrip() || !state) return false;
+  const now = performance.now();
+  const motion = REDUCED_MOTION_QUERY.matches ? null : mobiusMiniAnchor;
+  const drift = motion === null ? 0 : 4 * Math.PI * mobiusMiniElapsed / MOBIUS_MINI_LOOP_MS;
+  const phase = (motion ?? mobiusStripPhase()) + drift;
+  const pitch = MOBIUS_STRIP_ELEVATION + MOBIUS_MINI_ROCK * Math.sin(drift / 2);
   const {width, height} = syncMiniCanvas();
   mx2.setTransform(DPR, 0, 0, DPR, 0, 0);
   mx2.fillStyle = "#000"; mx2.fillRect(0, 0, width, height);
-  const frame = mobiusStripPaint(mx2, width, height, "mini");
-  mobiusStripFootprint(mx2, frame);
+  const frame = mobiusStripPaint(mx2, width, height, "mini", 1, phase, pitch);
+  mobiusStripFootprint(frame, phase);
+  mobiusMiniLastPaint = now;
+  mobiusMiniPaintCost = mobiusMiniPaintCost * 0.85 + (performance.now() - now) * 0.15;
+  if (!mobiusMiniFrame) mobiusMiniFrame = requestAnimationFrame(mobiusMiniTick);
   return true;
 }
 // The strip as the main map. The camera's place on the sheet is still what
