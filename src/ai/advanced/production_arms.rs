@@ -92,11 +92,41 @@ impl AdvancedAi {
         if campus_commitments.take(prior_campus_limit + 1).count() > prior_campus_limit {
             return false;
         }
-        let Some(campus) = BasicAi::first_campus_item_with_budget(g, pid, cid, 8.0) else {
+        let turn_limit = if prior_campus_limit == 0 { 8.0 } else { 12.0 };
+        let Some(campus) = BasicAi::first_campus_item_with_budget(g, pid, cid, turn_limit) else {
             return false;
         };
-        g.host_production_turns(cid, &campus)
-            .is_some_and(|turns| turns.is_finite() && turns > 0.0 && turns <= 8.0)
+        let quoted_turns = g.host_production_turns(cid, &campus);
+        if prior_campus_limit == 0 {
+            return quoted_turns
+                .is_some_and(|turns| turns.is_finite() && turns > 0.0 && turns <= turn_limit);
+        }
+        // Hungary's unplaced districts exported costs and legal plots but no
+        // ETA. Compare only prices read from that city's own menu. Use its
+        // observed Production for a bounded estimate when the ETA is absent.
+        let Some(menu) = g.host_buildable.get(&cid) else {
+            return false;
+        };
+        let price = |asked| {
+            menu.get(&Game::production_block_key(asked))
+                .and_then(|entry| entry.cost)
+                .filter(|cost| cost.is_finite() && *cost > 0.0)
+        };
+        let (Some(campus_cost), Some(theater_cost)) = (price(&campus), price(item)) else {
+            return false;
+        };
+        if campus_cost > theater_cost {
+            return false;
+        }
+        let turns = quoted_turns.or_else(|| {
+            g.observed_city_yield_adjustments
+                .contains_key(&cid)
+                .then(|| {
+                    g.item_remaining_cost_for_city(pid, cid, &campus)
+                        / g.city_yields(cid).production.max(0.5)
+                })
+        });
+        turns.is_some_and(|turns| turns.is_finite() && turns > 0.0 && turns <= turn_limit)
     }
 
     /// The `Item::District` arm: what `district` on the plot `pos` is worth.
@@ -1232,8 +1262,39 @@ mod first_campus_theater_credit_tests {
 
         let third = g.found_city_for(0, (8, 13), None);
         g.found_city_for(0, (3, 19), None);
+        let menu = Arc::make_mut(&mut g.host_buildable).get_mut(&cid).unwrap();
+        menu.insert(
+            Game::production_block_key(&item),
+            HostMenuEntry {
+                cost: Some(52.0),
+                turns: None,
+            },
+        );
         assert!(discount(&g, cid, false, &item));
         assert!(!discount(&g, cid, true, &item));
+
+        let campus_item = BasicAi::first_campus_item(&g, 0, cid).unwrap();
+        Arc::make_mut(&mut g.host_buildable)
+            .get_mut(&cid)
+            .unwrap()
+            .get_mut(&Game::production_block_key(&campus_item))
+            .unwrap()
+            .turns = None;
+        assert!(
+            !discount(&g, cid, false, &item),
+            "do not invent a Production quote"
+        );
+        Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+            cid,
+            crate::rules::Yields {
+                production: 12.0,
+                ..Default::default()
+            },
+        );
+        assert!(
+            discount(&g, cid, false, &item),
+            "equal-price host menu and observed Production"
+        );
 
         g.cities.get_mut(&third).unwrap().queue = vec![Item::District {
             district: campus,
