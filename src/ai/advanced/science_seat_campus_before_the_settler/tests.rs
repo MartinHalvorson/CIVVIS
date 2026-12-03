@@ -185,7 +185,9 @@ fn the_committed_campus_keeps_its_queue_against_the_floor() {
 
 fn paid_campus_board() -> (Game, AdvancedAi, u32, StrategicPlan, Item) {
     let (mut g, ai, cid, plan, campus) = board();
-    g.found_city_for(0, (31, 14), None);
+    let fourth_city = crate::hex::offset_to_axial(31, 14);
+    assert!(g.map.tiles.contains_key(&fourth_city));
+    g.found_city_for(0, fourth_city, None);
     let Item::District { district, pos } = campus else {
         unreachable!("fixture is a Campus");
     };
