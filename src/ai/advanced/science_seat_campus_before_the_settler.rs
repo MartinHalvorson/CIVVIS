@@ -75,6 +75,7 @@ impl AdvancedAi {
         let Item::District { district, pos } = campus else {
             return false;
         };
+        let invested = g.item_invested_production(cid, campus);
         if g.district_family(*district) != "campus"
             || !g.map.get(*pos).is_some_and(|tile| {
                 tile.owner_city == Some(cid)
@@ -82,7 +83,8 @@ impl AdvancedAi {
                         .district_foundation
                         .is_some_and(|foundation| foundation.district == *district)
             })
-            || !(g.item_invested_production(cid, campus) > 0.0)
+            || !invested.is_finite()
+            || invested <= 0.0
         {
             return false;
         }
