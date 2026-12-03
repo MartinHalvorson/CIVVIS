@@ -457,6 +457,13 @@ the issue by themselves. Operators should either open a PR, hand the branch
 off, or close it with a reason after reviewing the linked work; do not delete a
 worktree before checking that its commits exist on GitHub.
 
+The `pr-triage-timer` workflow covers work that is still open. Every 30 minutes
+it updates one **Pull request triage timer** issue: review starts two hours
+after creation and becomes overdue at six hours. Further pushes do not reset
+the clock. Ship useful work through `ship` and review obsolete work for
+closure. The timer never merges, closes or edits a PR. It closes its own issue
+when the queue clears and reopens it when the next PR needs review.
+
 Both `cargo-test` and `collaboration-policy` are required checks. The latter
 rejects ambiguous branch names, missing or mismatched machine/agent identity,
 changes outside claimed paths, undeclared file overlap with another open PR,
