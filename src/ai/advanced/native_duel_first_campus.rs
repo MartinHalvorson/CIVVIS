@@ -1,10 +1,11 @@
-//! Start one short first Campus and keep its confirmed queue ahead of a Monument.
+//! Start one short first Campus and keep it ahead of deferrable native duel queues.
 
 use super::*;
 
 const FIRST_CAMPUS_CITIES: usize = 4;
 const CAMPUS_DEBT_RATIO: f64 = 1.5;
 const MAX_NATIVE_CAMPUS_TURNS: f64 = 8.0;
+const CAMPUS_BEFORE_SETTLER_TURNS: f64 = 7.0;
 const RESEARCH_PAYBACK_TURNS: i64 = 32;
 
 #[derive(Default)]
@@ -159,6 +160,31 @@ impl AdvancedAi {
         })
     }
 
+    /// The T9 fleet already arms `first-campus-before-the-settler`, but not
+    /// a broad Campus queue owner. Scythia v Brazil 20261203T064548Z t48
+    /// chose a new four-turn Settler instead of a three-turn first Campus
+    /// with four cities and another Settler already on the map. A broad
+    /// Campus arm took the site but also changed its Archer queues. Give
+    /// just the newly proposed spare Settler this native handoff instead.
+    fn native_duel_first_campus_defers_settler(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        head: &Item,
+        campus_turns: f64,
+    ) -> bool {
+        self.first_campus_before_the_settler
+            && !g.is_at_war(pid, 1)
+            && head == &Self::early_settler_item()
+            && g.item_invested_production(cid, head) == 0.0
+            && campus_turns.is_finite()
+            && (0.0 < campus_turns && campus_turns <= CAMPUS_BEFORE_SETTLER_TURNS)
+            && g.host_production_turns(cid, head)
+                .is_some_and(|turns| turns.is_finite() && turns > 2.0 && turns > campus_turns)
+            && Self::early_settler_census(g, pid).0 > 0
+    }
+
     pub(super) fn claim_native_duel_first_campus(
         &self,
         g: &mut Game,
@@ -183,6 +209,13 @@ impl AdvancedAi {
                             g.active_routes(pid) > 0
                                 && g.item_invested_production(*cid, item) <= 0.0
                         }
+                        Item::Unit { unit } if *unit == "settler" => {
+                            g.host_production_turns(*cid, campus).is_some_and(|turns| {
+                                self.native_duel_first_campus_defers_settler(
+                                    g, pid, *cid, item, turns,
+                                )
+                            })
+                        }
                         _ => false,
                     });
             if routine_replacement
@@ -206,27 +239,43 @@ impl AdvancedAi {
             return;
         }
         let memo = g.query_memo();
-        let best = queues.idle.iter().filter_map(|&cid| {
-            let city = g.cities.get(&cid)?;
-            let head = city.queue.first()?;
-            if !matches!(head, Item::Building { building } if g.building_is_family(*building, crate::name!("monument")))
-                || g.item_invested_production(cid, head) > 0.0
-                || !self.native_duel_first_campus_city_safe(g, pid, cid, plan)
-            {
-                return None;
-            }
-            let item = BasicAi::first_campus_item_with_budget(g, pid, cid, MAX_NATIVE_CAMPUS_TURNS)?;
-            let turns = g.host_production_turns(cid, &item)?;
-            (turns.is_finite() && turns > 0.0 && turns <= MAX_NATIVE_CAMPUS_TURNS)
-                .then_some((turns, cid, item))
-        }).min_by(|a,b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+        let best = queues
+            .idle
+            .iter()
+            .filter_map(|&cid| {
+                let city = g.cities.get(&cid)?;
+                let head = city.queue.first()?;
+                let monument = matches!(head, Item::Building { building }
+                if g.building_is_family(*building, crate::name!("monument")));
+                if (!monument && head != &Self::early_settler_item())
+                    || g.item_invested_production(cid, head) != 0.0
+                    || !self.native_duel_first_campus_city_safe(g, pid, cid, plan)
+                {
+                    return None;
+                }
+                let item =
+                    BasicAi::first_campus_item_with_budget(g, pid, cid, MAX_NATIVE_CAMPUS_TURNS)?;
+                let turns = g.host_production_turns(cid, &item)?;
+                ((turns.is_finite() && turns > 0.0 && turns <= MAX_NATIVE_CAMPUS_TURNS)
+                    && (monument
+                        || (self
+                            .native_duel_first_campus_defers_settler(g, pid, cid, head, turns)
+                            && !Self::empire_has_a_campus(g, pid))))
+                .then_some((turns, cid, item, monument))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
         drop(memo);
-        let Some((turns, city, item)) = best else {
+        let Some((turns, city, item, monument)) = best else {
             return;
         };
         if g.apply(pid, &Action::Produce { city, item }).is_ok() {
+            let displaced = if monument {
+                "Monument"
+            } else {
+                "follow-up Settler"
+            };
             think!(self.journal(), Economy, Decision,
-                "{} starts its first Campus in {turns:.0} host turns instead of a fresh Monument", g.cities[&city].name;
+                "{} starts its first Campus in {turns:.0} host turns instead of a fresh {displaced}", g.cities[&city].name;
                 "the safe native duel has four founded cities, existing culture, and a known science gap; committed work and final defence queues stay ahead");
         }
     }

@@ -105,6 +105,93 @@ fn only_one_fresh_monument_becomes_the_fastest_quoted_campus() {
 }
 
 #[test]
+fn a_walking_settler_allows_one_quicker_campus_without_the_broad_claim() {
+    let (mut g, mut ai, plan, ids, campus) = board();
+    ai.enable_first_campus_before_the_settler();
+    assert!(!ai.campus_claims_the_free_slot);
+    assert!(!ai.campus_claims_the_free_slot_2);
+    let at = g.cities[&ids[3]].pos;
+    g.spawn_unit("settler", 0, at);
+    let fresh = AdvancedAi::early_settler_item();
+    let opening = ai.native_duel_first_campus_queues(&g, 0, &plan);
+    for cid in [ids[0], ids[1]] {
+        quote(&mut g, cid, &fresh, Some(9.0));
+        head(&mut g, cid, fresh.clone());
+    }
+    ai.claim_native_duel_first_campus(&mut g, 0, &plan, &opening);
+    assert_eq!(g.cities[&ids[0]].queue.first(), Some(&fresh));
+    assert_eq!(g.cities[&ids[1]].queue.first(), Some(&campus[1]));
+
+    let accepted = ai.native_duel_first_campus_queues(&g, 0, &plan);
+    assert_eq!(accepted.active, Some((ids[1], campus[1].clone())));
+    g.cities
+        .get_mut(&ids[1])
+        .unwrap()
+        .production_progress
+        .insert(Game::item_progress_key(&campus[1]), 9.0);
+    head(&mut g, ids[1], fresh);
+    ai.claim_native_duel_first_campus(&mut g, 0, &plan, &accepted);
+    assert_eq!(g.cities[&ids[1]].queue.first(), Some(&campus[1]));
+    assert_eq!(g.item_invested_production(ids[1], &campus[1]), 9.0);
+}
+
+#[test]
+fn settler_window_keeps_committed_or_faster_work_and_never_takes_a_defender() {
+    for case in [
+        "off",
+        "no walker",
+        "paid",
+        "fast",
+        "equal",
+        "incoming",
+        "defender",
+        "old head",
+    ] {
+        let (mut g, mut ai, plan, ids, campus) = board();
+        let city = ids[1];
+        if case != "off" {
+            ai.enable_first_campus_before_the_settler();
+        }
+        if case != "no walker" {
+            let at = g.cities[&ids[3]].pos;
+            g.spawn_unit("settler", 0, at);
+        }
+        let fresh = AdvancedAi::early_settler_item();
+        if case == "old head" {
+            head(&mut g, city, fresh.clone());
+        }
+        let opening = ai.native_duel_first_campus_queues(&g, 0, &plan);
+        let choice = if case == "defender" {
+            Item::Unit {
+                unit: crate::name!("archer"),
+            }
+        } else {
+            fresh.clone()
+        };
+        head(&mut g, city, choice.clone());
+        quote(
+            &mut g,
+            city,
+            &fresh,
+            Some(match case {
+                "fast" => 2.0,
+                "equal" => 5.0,
+                _ => 9.0,
+            }),
+        );
+        if case == "paid" {
+            g.cities.get_mut(&city).unwrap().production = 9.0;
+        }
+        if case == "incoming" {
+            g.at_war.insert((0, 1));
+        }
+        ai.claim_native_duel_first_campus(&mut g, 0, &plan, &opening);
+        assert_eq!(g.cities[&city].queue.first(), Some(&choice), "{case}");
+        assert!(!g.cities[&city].queue.contains(&campus[1]));
+    }
+}
+
+#[test]
 fn protects_existing_progress_settlers_defenders_and_threatened_cities() {
     for item in [
         monument(),
