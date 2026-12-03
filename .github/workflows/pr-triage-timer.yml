@@ -1,0 +1,26 @@
+name: pr-triage-timer
+
+on:
+  schedule:
+    - cron: "17,47 * * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: write
+
+concurrency:
+  group: pr-triage-timer
+  cancel-in-progress: false
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update the pull request triage queue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/pr_triage_timer.py

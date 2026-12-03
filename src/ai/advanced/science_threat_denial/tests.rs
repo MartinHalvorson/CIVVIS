@@ -1245,6 +1245,39 @@ fn the_leading_pad_is_the_most_pressing_threats_standing_pad() {
 }
 
 #[test]
+fn the_cree_flights_deadline_beats_babylons_extra_technology() {
+    // T8 civvis-t8-20261126T162529Z t179. Both flight counters show
+    // 13/25, but the Cree advance at 3/turn instead of Babylon's 1/turn.
+    let (mut g, slow, fast) = two_racers();
+    give_tech_lead(&mut g, 1, 7);
+    give_tech_lead(&mut g, 2, 6);
+    for (seat, speed) in [(1, 1.0), (2, 3.0)] {
+        g.players[seat].science_projects = SPACE_PROJECTS.iter().map(ToString::to_string).collect();
+        let stats = std::sync::Arc::make_mut(&mut g.observed_public_empire_stats)
+            .entry(seat)
+            .or_default();
+        stats.science_victory_points = Some(13.0);
+        stats.science_victory_points_needed = Some(25.0);
+        stats.science_victory_points_per_turn = Some(speed);
+    }
+    let ai = leader_reader();
+    assert_eq!(ai.science_denial_leading_pad_city(&g, 0), Some(fast));
+    declare_war(&mut g, 0, 1);
+    declare_war(&mut g, 0, 2);
+    assert_eq!(
+        ai.science_denial_raid_pad(&g, 0).map(|(rival, _)| rival),
+        Some(2)
+    );
+
+    std::sync::Arc::make_mut(&mut g.observed_public_empire_stats)
+        .get_mut(&2)
+        .unwrap()
+        .science_victory_points_per_turn = Some(0.0);
+    assert_eq!(AdvancedAi::science_expedition_clock(&g, 2), None);
+    assert_eq!(ai.science_denial_leading_pad_city(&g, 0), Some(slow));
+}
+
+#[test]
 fn a_pillaged_primary_does_not_hide_the_same_rivals_standing_backup() {
     let (mut g, primary, other) = two_racers();
     let site = g

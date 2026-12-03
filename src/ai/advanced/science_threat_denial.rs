@@ -103,6 +103,7 @@
 //! reach `science_project_build_turns` has on our own cities.
 
 use crate::shared_sort::SharedSort;
+use std::cmp::Ordering;
 use std::collections::BTreeSet;
 
 use super::opportunistic_war::RAID_PEACE_EARLIEST;
@@ -188,6 +189,8 @@ pub(crate) struct ScienceThreat {
     pub(crate) rival: usize,
     /// Space projects they have completed, 0 to 4.
     pub(crate) stages: usize,
+    /// Actual remaining flight at the observed rate, once the ship has launched.
+    flight_turns: Option<f64>,
     /// Technologies they lead us by; 0 when they do not lead.
     pub(crate) tech_lead: usize,
     /// Their launch city and its Spaceport tile, when we have seen one.
@@ -195,14 +198,17 @@ pub(crate) struct ScienceThreat {
 }
 
 impl ScienceThreat {
-    /// Most pressing first: stages landed, then the technology lead, then the
-    /// lower seat so the order is total and stable across turns.
-    fn rank(&self) -> (std::cmp::Reverse<usize>, std::cmp::Reverse<usize>, usize) {
-        (
-            std::cmp::Reverse(self.stages),
-            std::cmp::Reverse(self.tech_lead),
-            self.rival,
-        )
+    /// Most pressing first. Tech lead still breaks ties before launch, but
+    /// after launch research breadth cannot overrule a faster expedition.
+    fn by_urgency(&self, other: &Self) -> Ordering {
+        other
+            .stages
+            .cmp(&self.stages)
+            .then_with(|| {
+                AdvancedAi::compare_expedition_clocks(self.flight_turns, other.flight_turns)
+            })
+            .then_with(|| other.tech_lead.cmp(&self.tech_lead))
+            .then_with(|| self.rival.cmp(&other.rival))
     }
 }
 
@@ -270,6 +276,30 @@ impl AdvancedAi {
             .count()
     }
 
+    /// Public flight clock. No pad, production estimate or rival city sight
+    /// is needed after launch. A host reporting zero speed is not an ETA of
+    /// zero. The simulator uses its own laser-station-adjusted speed.
+    pub(super) fn science_expedition_clock(g: &Game, pid: usize) -> Option<f64> {
+        let speed = g.exoplanet_speed(pid);
+        if speed <= 0.0 {
+            return None;
+        }
+        let turns =
+            (g.science_victory_points_needed(pid) - g.science_victory_points(pid)).max(0.0) / speed;
+        turns.is_finite().then_some(turns)
+    }
+
+    /// Earliest known deadline first. Put an unknown deadline after a known
+    /// one so ties with a missing reading cannot make the ordering cyclic.
+    pub(super) fn compare_expedition_clocks(a: Option<f64>, b: Option<f64>) -> Ordering {
+        match (a, b) {
+            (Some(a), Some(b)) => a.total_cmp(&b),
+            (Some(_), None) => Ordering::Less,
+            (None, Some(_)) => Ordering::Greater,
+            (None, None) => Ordering::Equal,
+        }
+    }
+
     /// Every rival that threatens to win the science victory, most pressing
     /// first. Empty when the gene is off, so every rung below it is inert.
     ///
@@ -304,12 +334,13 @@ impl AdvancedAi {
                 (racing || pacing).then_some(ScienceThreat {
                     rival: rival.id,
                     stages,
+                    flight_turns: Self::science_expedition_clock(g, rival.id),
                     tech_lead,
                     pad,
                 })
             })
             .collect();
-        threats.sort_by_key_shared(ScienceThreat::rank);
+        threats.sort_by_shared(ScienceThreat::by_urgency);
         threats
     }
 
@@ -466,8 +497,8 @@ impl AdvancedAi {
     }
 
     /// `science-denial-spy-reads-the-leader`: the launch city the denial spy
-    /// is for — the pad of the most pressing threat (most launches landed,
-    /// then the widest technology lead) that has a standing pad we have
+    /// is for — the pad of the most pressing threat (launches, then the
+    /// flight deadline or technology lead) that has a standing pad we have
     /// seen. A pillaged pad cannot launch and `disrupt_rocketry` is not
     /// offered against it, so the next threat's is read instead. `None` with
     /// the gene off, so every caller below is the stock pass.
@@ -765,18 +796,7 @@ impl AdvancedAi {
             );
         }
         if completed.contains("exoplanet_expedition") {
-            // The expedition is flying: what is left is distance, not
-            // production. A launched expedition always reports a speed of at
-            // least one light-year a turn (`modeled_exoplanet_speed`), but a
-            // mirrored host may report none, and that is unprojectable rather
-            // than instant.
-            let speed = g.exoplanet_speed(pid);
-            if speed <= 0.0 {
-                return None;
-            }
-            let left =
-                (g.science_victory_points_needed(pid) - g.science_victory_points(pid)).max(0.0);
-            turns += left / speed;
+            turns += Self::science_expedition_clock(g, pid)?;
         }
         turns.is_finite().then_some(turns)
     }
