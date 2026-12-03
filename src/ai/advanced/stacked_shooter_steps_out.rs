@@ -52,6 +52,8 @@
 //!    health, then the lowest id. A
 //!    shooter behind the city's walls fires every turn and cannot be struck
 //!    while the city stands, the operator's "archer in city is solid".
+//!    A breached native Deity duel capital about to fall instead keeps its
+//!    materially stronger melee garrison before tactical passes can move it.
 //! 2. **Who steps out.** Every other soldier on the centre that is no guard
 //!    and still has movement steps once onto a passable tile beside the
 //!    centre, dry land for a land unit and water for a ship, that holds no
@@ -97,6 +99,10 @@ pub(crate) const STEP_OUT_NEAR_ENEMY: i64 = 1;
 
 /// The score of a tile inside our borders.
 pub(crate) const STEP_OUT_OWN_GROUND: i64 = 1;
+
+const BREACHED_CAPITAL_GARRISON_HP: i32 = 80;
+const BREACHED_CAPITAL_GARRISON_MARGIN: f64 = 8.0;
+const BREACHED_CAPITAL_TAKER_RADIUS: i32 = 2;
 
 /// An enemy soldier read by the pass: its position, and whether it strikes in
 /// melee.
@@ -259,11 +265,90 @@ impl AdvancedAi {
         tiles
     }
 
-    /// The pre-pass: see the module. The number of soldiers stepped out.
-    /// Nothing with the gene off.
+    /// At Tenochtitlan t59, moving the healthy Eagle Warrior out of the
+    /// center left only an Archer and the native defense fell from 31 to 21
+    /// at 20 HP. Preserve the existing preference until a taker can exploit
+    /// the breach. `unit_strength(false)` reads the same underlying unit
+    /// strength used by the city formula, without fortify/terrain bonuses.
+    fn breached_native_garrison_keeper(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        soldiers: &[u32],
+        shooter: u32,
+    ) -> Option<u32> {
+        let rules = &g.victory_conditions;
+        let city = &g.cities[&cid];
+        if pid != crate::game::MIRRORED_SEAT
+            || g.host_observed.is_empty()
+            || g.difficulty != "deity"
+            || g.map_script != crate::setup::MapScript::Pangaea
+            || g.game_speed != crate::setup::GameSpeed::Online
+            || !rules.domination
+            || !rules.score
+            || rules.science
+            || rules.culture
+            || rules.diplomatic
+            || rules.religious
+            || crate::mirror::modeled_major_player_count(g) != 2
+            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
+            || !g.is_at_war(pid, 1)
+            || !city.is_capital
+            || city.original_owner != pid
+            || city.hp <= 0
+            || city.hp > BREACHED_CAPITAL_GARRISON_HP
+            || city.wall_hp > 0
+            || !g
+                .observed_city_max_wall_hp
+                .get(&cid)
+                .is_some_and(|hp| *hp > 0)
+        {
+            return None;
+        }
+        let land_taker = |unit: &crate::game::Unit| {
+            let spec = &g.rules.units[unit.kind];
+            spec.class == "military"
+                && spec.is_melee_capable()
+                && spec.promotion_class != "recon"
+                && matches!(spec.domain.as_deref(), None | Some("land"))
+                && !g.is_embarked(unit)
+        };
+        if !g.units.values().any(|unit| {
+            unit.owner == 1
+                && unit.hp > 0
+                && g.wdist_capped(unit.pos, city.pos, BREACHED_CAPITAL_TAKER_RADIUS)
+                    <= BREACHED_CAPITAL_TAKER_RADIUS
+                && g.host_observed.contains(&unit.pos)
+                && g.unit_visible_to(unit.id, pid)
+                && land_taker(unit)
+        }) {
+            return None;
+        }
+        let minimum = g.unit_strength(&g.units[&shooter], false) + BREACHED_CAPITAL_GARRISON_MARGIN;
+        soldiers
+            .iter()
+            .filter_map(|&uid| {
+                let unit = &g.units[&uid];
+                let strength = g.unit_strength(unit, false);
+                (uid != shooter && strength >= minimum && land_taker(unit))
+                    .then_some((uid, strength, unit.hp))
+            })
+            .max_by(|a, b| a.1.total_cmp(&b.1).then(a.2.cmp(&b.2)).then(b.0.cmp(&a.0)))
+            .map(|(uid, _, _)| uid)
+    }
+
+    #[cfg(test)]
     pub(super) fn step_stacked_soldiers_out(&mut self, g: &mut Game, pid: usize) -> usize {
+        self.unstack_city_centres(g, pid).0
+    }
+
+    /// Return the number that stepped out and the exceptional keepers that
+    /// the caller must leave out of its remaining tactical orders this turn.
+    /// Nothing with the gene off.
+    pub(super) fn unstack_city_centres(&mut self, g: &mut Game, pid: usize) -> (usize, Vec<u32>) {
         if !self.stacked_shooter_steps_out || self.base.minor || self.base.barb {
-            return 0;
+            return (0, Vec::new());
         }
         let mut centres: Vec<(u32, Pos)> = g
             .player_city_ids(pid)
@@ -272,6 +357,7 @@ impl AdvancedAi {
             .collect();
         centres.sort_unstable();
         let mut stepped = 0;
+        let mut breached_keepers = Vec::new();
         for (cid, centre) in centres {
             let mut soldiers: Vec<u32> = g
                 .unit_ids_at(centre)
@@ -297,7 +383,7 @@ impl AdvancedAi {
                 .copied()
                 .filter(|uid| self.step_out_guard(g, *uid))
                 .collect();
-            let keeper = if guards.is_empty() {
+            let preferred_shooter = if guards.is_empty() {
                 soldiers
                     .iter()
                     .copied()
@@ -315,6 +401,17 @@ impl AdvancedAi {
             } else {
                 None
             };
+            let strong_garrison = preferred_shooter.and_then(|shooter| {
+                self.breached_native_garrison_keeper(g, pid, cid, &soldiers, shooter)
+            });
+            let keeper = strong_garrison.or(preferred_shooter);
+            if let Some(garrison) = strong_garrison {
+                breached_keepers.push(garrison);
+                think!(self.journal(), Military, Decision,
+                    "{} keeps its stronger garrison behind the breach", g.cities[&cid].name;
+                    "the centre is already down to {} health and a visible enemy taker is in reach",
+                    g.cities[&cid].hp; centre);
+            }
             let movers: Vec<u32> = soldiers
                 .iter()
                 .copied()
@@ -372,9 +469,12 @@ impl AdvancedAi {
         if stepped > 0 {
             self.force_groups_dirty = true;
         }
-        stepped
+        (stepped, breached_keepers)
     }
 }
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod breached_capital_tests;

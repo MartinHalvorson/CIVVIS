@@ -3258,6 +3258,24 @@ local function orderIdle(unit)
 	});
 end
 
+-- An active espionage mission is already the Spy's order. Its movement can
+-- still be full: native T9 20261203T130237Z exported two moves on its Spy
+-- during Gain Sources and Foment Unrest and refused every idle operation.
+-- Re-read the host instead of remembering a prior turn's mission. On the
+-- completion turn, a missing API, or a disagreeing activity, do not skip.
+CivvisBusySpy = function(unit, turn)
+	if type(turn) ~= "number" or turn < 0 then return false; end
+	local ok, busy = pcall(function()
+		local activity = ActivityTypes.ACTIVITY_OPERATION;
+		if activity == nil or UnitManager.GetActivityType(unit) ~= activity then return false; end
+		local operation = unit:GetSpyOperation();
+		if type(operation) ~= "number" or operation < 0 then return false; end
+		local ends = unit:GetSpyOperationEndTurn();
+		return type(ends) == "number" and ends > turn;
+	end);
+	return ok and busy == true;
+end;
+
 -- --------------------------------------------------------------------- war
 --
 -- A duel on the lowest difficulty ends fastest by conquest: two players, one
@@ -3879,6 +3897,9 @@ local function parkReadyUnits(player, mayDeferSubmittedHead)
 	local traderType = cfg.CivvisDecides and try(function()
 		return GameInfo.Units["UNIT_TRADER"].Index;
 	end, nil) or nil;
+	local spyType = cfg.CivvisDecides and try(function()
+		return GameInfo.Units["UNIT_SPY"].Index;
+	end, nil) or nil;
 	local activeTraders = nil;
 	local deferred = {};
 	eachUnit(player, function(unit)
@@ -3903,6 +3924,8 @@ local function parkReadyUnits(player, mayDeferSubmittedHead)
 		-- A unit returned by the ready queue wins over any conflicting unit
 		-- flag. Missing, non-Boolean or failed reads give no permission to skip.
 		if type(id) == "number" and id >= 0 and tries[id] == nil then
+			if spyType ~= nil and try(function() return unit:GetUnitType(); end, -1) == spyType
+					and CivvisBusySpy(unit, turn) then return; end
 			-- Optional query: a missing method should not generate one engine
 			-- error event for every roster entry on an older build.
 			local ok, ready = pcall(function() return unit:IsReadyToMove(); end);
@@ -28316,7 +28339,7 @@ local function applyOrders(player, pid, turn, rows)
 	-- the board saw the threat.  Explicit movement comes only from CIVVIS rows.
 	-- Everything else gets a position-preserving order so it cannot block the
 	-- turn, and is reconsidered from a fresh board next turn.
-	local unmentionedHeld, unmentionedHeldApplied = 0, 0;
+	local unmentionedHeld, unmentionedHeldApplied, busySpies = 0, 0, 0;
 	local civiliansSkipped = 0;
 	-- NEVER on a combat frame: every unit not named by the frame's answer was
 	-- already dispositioned by the opening board and is exactly where CIVVIS
@@ -28333,6 +28356,10 @@ local function applyOrders(player, pid, turn, rows)
 			if id == -1 or mentioned[id] or gpHandled[id] then return; end
 			if CivvisBoard.escortHolds[id] then return; end
 			local name = unitTypeName(unit);
+			if name == "UNIT_SPY" and CivvisBusySpy(unit, turn) then
+				busySpies = busySpies + 1;
+				return;
+			end
 			-- Civilians receive SKIP_TURN and nothing else. Fortify would be
 			-- wrong for a civilian and Alert wrong for a Trader. Skipping changes
 			-- no gameplay — the unit stays exactly where CIVVIS left it and is
@@ -28377,6 +28404,7 @@ local function applyOrders(player, pid, turn, rows)
 		-- ready, so the end-turn parking pass can diagnose it.
 		unmentioned_held = unmentionedHeld,
 		unmentioned_held_applied = unmentionedHeldApplied,
+		busy_spies_left_alone = busySpies > 0 and busySpies or nil,
 		-- Unmentioned civilians told to skip so the turn can end; this is the
 		-- civilian portion of `unmentioned_held_applied`.
 		civilians_skipped = civiliansSkipped,
