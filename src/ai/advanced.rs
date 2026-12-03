@@ -36,6 +36,7 @@ mod builder_operation_refusals;
 /// Builders: job ranking, improvement values, the Builder and special-improver
 /// steps. See `advanced/builders.rs`.
 mod builders;
+mod capital_crossbow_watch;
 mod counterfaith_condemnation;
 mod counterfaith_source;
 mod defensive_apostle;
@@ -12805,6 +12806,10 @@ mod industrial_zone_claims_the_factory;
 /// `advanced/industrial_zone_claims_the_producer_queue.rs`.
 mod industrial_zone_claims_the_producer_queue;
 mod native_duel_first_campus;
+
+/// The first working Horse pasture for a native Mongolia duel.
+mod duel_keshig_pasture;
+
 /// `nearly-built-keeps-its-queue`: see `advanced/nearly_built_keeps_its_queue.rs`.
 mod nearly_built_keeps_its_queue;
 /// `science-seat-campus-before-the-settler`: see
@@ -19405,8 +19410,12 @@ impl AdvancedAi {
         // False, and nothing touched, with the gene off. See
         // `advanced/gun_resource_tile.rs`.
         let bought_gun_tile = self.gun_resource_tile_purchase(g, pid, plan, reserve);
-        let mut purchased =
-            bought_out_an_outpost || bought_a_first_asset || bought_aluminum || bought_gun_tile;
+        let bought_horse_pasture = self.native_duel_keshig_pasture_purchase(g, pid, plan, reserve);
+        let mut purchased = bought_out_an_outpost
+            || bought_a_first_asset
+            || bought_aluminum
+            || bought_gun_tile
+            || bought_horse_pasture;
         let mut purchased_units = 0;
         for _ in 0..purchase_limit {
             let bank = g.players[pid].gold;

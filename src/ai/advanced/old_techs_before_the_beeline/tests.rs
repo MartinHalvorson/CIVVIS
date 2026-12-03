@@ -141,6 +141,16 @@ fn the_backlog_comes_due_two_eras_behind_the_world() {
 }
 
 #[test]
+fn available_future_technology_does_not_underflow_backlog_age() {
+    let (g, mut ai, _) = board(0, &[]);
+    let future = name!("iron_working");
+    assert!(g.available_techs(0).contains(&future));
+    assert!(g.rules.techs[&future].era > g.world_era);
+    ai.enable_old_techs_before_the_beeline();
+    assert!(ai.old_techs_before_the_beeline_goal(&g, 0, false).is_none());
+}
+
+#[test]
 fn the_army_upgrade_ranks_ahead_of_a_cheaper_backlog() {
     let (g, mut ai, _) = board(2, &["warrior", "warrior"]);
     ai.enable_old_techs_before_the_beeline();

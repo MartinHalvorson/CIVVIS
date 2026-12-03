@@ -56,6 +56,36 @@ What goes in, each found rather than listed:
 * The self-check's recorded board, `tools/fixtures/hotseat_selfcheck_events.jsonl`.
 * `bundle.json`: revision, platform, tool versions and every input's sha256.
 
+* The published Elo of the roster's agents, `data/strategy_elo.json`, under
+  `data/`: `--agents strongest` reads it, and without it a bundle's strongest
+  agent was quietly the all-rounder.
+* `civ6_control/workshop_loader.lua`, beside where the frozen
+  `civ6_control/workshop.py` looks for it: the head of every script of a Steam
+  Workshop copy of the mod.
+
+Signing (operator, 2026-12-01, on seeing macOS's "Apple could not verify CIVVIS
+is free of malware": "we should make sure civvis clears the 'free of malware'
+check on macs and windows too"). Neither system's check is passed by anything
+this repository can make by itself: each wants the publisher's own
+certificate. So the build signs when it is given one and is ad hoc when not.
+
+* macOS, `--sign-identity "Developer ID Application: NAME (TEAM)"` (or
+  `CIVVIS_SIGN_IDENTITY`): every Mach-O file in the bundle is signed with that
+  identity, the hardened runtime and a secure timestamp, then the bundle over
+  them, as Apple's notary service requires. With notary credentials in the
+  environment (`CIVVIS_NOTARY_KEY`, `CIVVIS_NOTARY_KEY_ID`,
+  `CIVVIS_NOTARY_ISSUER`: an App Store Connect API key; or
+  `CIVVIS_NOTARY_PROFILE`, a `notarytool store-credentials` profile) and
+  `--archive`, the archive is sent to the notary service, the ticket is stapled
+  to the application and the archive is made again. Gatekeeper then opens a
+  browser download with its ordinary "downloaded from the internet" question.
+  `--sign-identity -` signs ad hoc with the hardened runtime, which is how the
+  signing is tried on a computer with no certificate.
+* Windows, `--sign-command 'signtool sign ... {file}'` (or
+  `CIVVIS_SIGN_COMMAND`): run once for each of the three programs before the
+  archive is made. The command is the publisher's: it names their certificate
+  or their signing service.
+
 PyInstaller is pinned below and installed into a private virtual environment
 under the work directory, so it never becomes a requirement of the repository.
 The program runs in Python's UTF-8 mode (`X utf8`): the mod's sources are UTF-8,
@@ -70,6 +100,7 @@ import hashlib
 import json
 import os
 import platform
+import shlex
 import shutil
 import subprocess
 import sys
@@ -97,6 +128,25 @@ BUNDLE_ID = "ai.civvis.hotseat"
 #: the macOS bundle, .ico for the Windows programs.
 ICONS = TOOLS / "hotseat_app"
 DEFAULT_WORK = REPO / "target" / "hotseat-bundle"
+#: The roster's published Elo (`civ6_hotseat.PUBLISHED_ELO`), shipped as
+#: `data/strategy_elo.json`.
+ELO = REPO / "data" / "strategy_elo.json"
+#: What every script of a Workshop copy of the mod starts with
+#: (`civ6_control/workshop.py` `LOADER`, read beside that module), shipped as
+#: `civ6_control/workshop_loader.lua`. Only building or side-loading such a
+#: copy reads it; a bundle without it played, and could do neither.
+WORKSHOP_LOADER = TOOLS / "civ6_control" / "workshop_loader.lua"
+#: What the hardened runtime is asked to allow, beyond its defaults: nothing.
+#: The program is CPython, its extension modules, Tk and one Rust binary, all
+#: signed by the one identity, so library validation passes, and none of them
+#: writes code into memory. Measured 2026-12-03 with `--sign-identity -`: the
+#: frozen program passed its whole self-check under the hardened runtime with
+#: only the allowance an ad hoc signature needs (`--entitlement`, below).
+ENTITLEMENTS: tuple[str, ...] = ()
+#: The first four bytes of a Mach-O file, thin or universal, either byte order.
+MACHO_MAGIC = frozenset(bytes.fromhex(magic) for magic in (
+    "feedface", "feedfacf", "cefaedfe", "cffaedfe", "cafebabe", "bebafeca", "cafebabf",
+    "bfbafeca"))
 ORDERS_NAME = "civvis_orders.exe" if os.name == "nt" else "civvis_orders"
 
 
@@ -206,7 +256,8 @@ def window_path(dist: Path, system: str = sys.platform) -> Path:
 def spec_text(*, pinned: Path, manifest_file: Path, mod: list[Path], deploy: list[Path],
               lanes: list[Path], version: str, system: str = sys.platform) -> str:
     """The PyInstaller spec: one analysis, and per system the programs over it."""
-    datas = [(str(manifest_file), "."), (str(FIXTURE), "fixtures")]
+    datas = [(str(manifest_file), "."), (str(FIXTURE), "fixtures"), (str(ELO), "data"),
+             (str(WORKSHOP_LOADER), "civ6_control")]
     datas += [(str(path), "civ6_control/mod") for path in mod]
     datas += [(str(path), "deploy") for path in deploy]
     datas += [(str(path), "deploy/lane-force-on") for path in lanes]
@@ -250,7 +301,120 @@ def spec_text(*, pinned: Path, manifest_file: Path, mod: list[Path], deploy: lis
     return "\n".join(lines) + "\n"
 
 
-def build(orders: Path, work: Path, archive: bool) -> Path:
+def is_macho(path: Path) -> bool:
+    """A file the system loads as code: an executable, a library, an extension."""
+    try:
+        with path.open("rb") as handle:
+            return handle.read(4) in MACHO_MAGIC
+    except OSError:
+        return False
+
+
+def macho_files(player: Path) -> list[Path]:
+    """Every Mach-O file in the bundle, deepest first, links not followed: the
+    order they are signed in, each before whatever holds it."""
+    found = [path for path in player.rglob("*")
+             if path.is_file() and not path.is_symlink() and is_macho(path)]
+    return sorted(found, key=lambda path: (-len(path.parts), str(path)))
+
+
+def entitlements_plist(keys: tuple[str, ...] | list[str]) -> str:
+    rows = "".join(f"    <key>{key}</key><true/>\n" for key in keys)
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
+            '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
+            f'<plist version="1.0">\n<dict>\n{rows}</dict>\n</plist>\n')
+
+
+def codesign_command(identity: str, target: Path, entitlements: Path | None = None,
+                     deep: bool = False) -> list[str]:
+    """One `codesign` call. A real identity gets Apple's secure timestamp, which
+    the notary service requires; ad hoc ("-") has no certificate to stamp."""
+    command = ["codesign", "--force", "--options", "runtime",
+               "--timestamp=none" if identity == "-" else "--timestamp"]
+    if deep:
+        command.append("--deep")
+    if entitlements is not None:
+        command += ["--entitlements", str(entitlements)]
+    return command + ["--sign", identity, str(target)]
+
+
+def sign_macos(player: Path, identity: str, entitlements: Path, run=subprocess.run) -> int:
+    """Sign the application for the notary service: every Mach-O file by itself
+    (those under Resources are not code to `--deep`, and the decider is one of
+    them on some layouts), then the bundle over them, then ask `codesign` to
+    check the whole. Returns how many files were signed."""
+    files = macho_files(player)
+    for path in files:
+        run(codesign_command(identity, path), check=True)
+    run(codesign_command(identity, player, entitlements, deep=True), check=True)
+    run(["codesign", "--verify", "--deep", "--strict", str(player)], check=True)
+    return len(files)
+
+
+def notary_credentials(environ=None) -> list[str] | None:
+    """`notarytool`'s credential arguments from the environment, or None when
+    there are none. Half a key is a mistake, not an absence."""
+    environ = os.environ if environ is None else environ
+    profile = environ.get("CIVVIS_NOTARY_PROFILE", "").strip()
+    if profile:
+        return ["--keychain-profile", profile]
+    names = ("CIVVIS_NOTARY_KEY", "CIVVIS_NOTARY_KEY_ID", "CIVVIS_NOTARY_ISSUER")
+    values = [environ.get(name, "").strip() for name in names]
+    if not any(values):
+        return None
+    if not all(values):
+        missing = ", ".join(name for name, value in zip(names, values) if not value)
+        raise SystemExit(f"notary credentials are incomplete: {missing} is not set")
+    return ["--key", values[0], "--key-id", values[1], "--issuer", values[2]]
+
+
+def notary_verdict(output: str) -> tuple[str, str]:
+    """(status, submission id) from `notarytool submit --output-format json`.
+    The tool exits 0 for a submission the service refused, so the status is
+    read, not the exit code."""
+    try:
+        said = json.loads(output)
+    except ValueError:
+        return "unreadable", ""
+    if not isinstance(said, dict):
+        return "unreadable", ""
+    return str(said.get("status", "unreadable")), str(said.get("id", ""))
+
+
+def notarize(archive: Path, player: Path, credentials: list[str], run=subprocess.run) -> str:
+    """Send the archive to Apple's notary service and staple the ticket to the
+    application, so Gatekeeper passes it with no network. Returns the id."""
+    sent = run(["xcrun", "notarytool", "submit", str(archive), *credentials, "--wait",
+                "--output-format", "json"], capture_output=True, text=True)
+    status, submission = notary_verdict(sent.stdout)
+    if sent.returncode or status != "Accepted":
+        raise SystemExit(f"the notary service did not accept {archive.name}: {status}"
+                         f" (xcrun notarytool log {submission or '<id>'} ... says why)\n"
+                         f"{sent.stdout}{sent.stderr}")
+    run(["xcrun", "stapler", "staple", str(player)], check=True)
+    return submission
+
+
+def sign_command_for(template: str, target: Path) -> str:
+    """The publisher's signing command for one file: `{file}` is the path,
+    quoted for the shell the command runs in."""
+    if "{file}" not in template:
+        raise SystemExit("--sign-command must name the file to sign as {file}")
+    quoted = subprocess.list2cmdline([str(target)]) if os.name == "nt" else shlex.quote(str(target))
+    return template.replace("{file}", quoted)
+
+
+def windows_programs(player: Path) -> list[Path]:
+    """The three programs of the Windows folder: what SmartScreen and an
+    antivirus look at."""
+    return [player / f"{WINDOW_NAME}.exe", player / f"{NAME}.exe",
+            player / "_internal" / "civvis_orders.exe"]
+
+
+def build(orders: Path, work: Path, archive: bool, *, identity: str | None = None,
+          entitlements: tuple[str, ...] | list[str] = ENTITLEMENTS,
+          sign_command: str | None = None) -> Path:
     if not orders.is_file():
         raise SystemExit(f"no civvis_orders at {orders}")
     mod = mod_files()
@@ -283,6 +447,7 @@ def build(orders: Path, work: Path, archive: bool) -> Path:
         "deploy": {path.name: sha256(path) for path in deploy},
         "lanes": {path.name: sha256(path) for path in lanes},
         "fixture": sha256(FIXTURE),
+        "elo": sha256(ELO),
     }
     (stage / "bundle.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n",
                                        encoding="utf-8")
@@ -301,16 +466,41 @@ def build(orders: Path, work: Path, archive: bool) -> Path:
         # holds the same files again.
         shutil.rmtree(dist / NAME, ignore_errors=True)
         shutil.copy2(GUIDE, player / "Contents" / "Resources" / "README.md")
-        # The guide was added after PyInstaller sealed the bundle: seal it again
-        # (ad hoc, as PyInstaller does; no identity exists here).
-        subprocess.run(["codesign", "--force", "--deep", "--sign", "-", str(player)], check=True)
+        if identity:
+            plist = stage / "entitlements.plist"
+            plist.write_text(entitlements_plist(entitlements), encoding="utf-8")
+            signed = sign_macos(player, identity, plist)
+            print(f"signed: {signed} Mach-O files and the bundle as {identity!r}, hardened "
+                  f"runtime, entitlements {list(entitlements) or 'none'}", flush=True)
+        else:
+            # The guide was added after PyInstaller sealed the bundle: seal it
+            # again (ad hoc, as PyInstaller does, when no identity is given).
+            subprocess.run(["codesign", "--force", "--deep", "--sign", "-", str(player)],
+                           check=True)
     else:
         shutil.copy2(GUIDE, player / "README.md")
+        if sign_command and sys.platform == "win32":
+            for target in windows_programs(player):
+                subprocess.run(sign_command_for(sign_command, target), shell=True, check=True)
+            print(f"signed: {', '.join(path.name for path in windows_programs(player))} "
+                  "with the publisher's command", flush=True)
     print(f"bundle: {player} ({folder_bytes(player) / 1e6:.1f} MB; program {program.name}, "
           f"civvis_orders {manifest['civvis_orders']['bytes'] / 1e6:.1f} MB, "
           f"{len(mod)} mod files, {len(deploy)} live lists)", flush=True)
     if archive:
         made = make_archive(player, work / f"{NAME}-{platform_tag()}.zip")
+        credentials = notary_credentials() if sys.platform == "darwin" else None
+        if credentials and identity and identity != "-":
+            submission = notarize(made, player, credentials)
+            # The ticket is stapled into the application: the archive that was
+            # sent does not hold it, so it is made again.
+            made = make_archive(player, made)
+            subprocess.run(["spctl", "--assess", "--type", "execute", "-vv", str(player)],
+                           check=True)
+            print(f"notarized: submission {submission}, ticket stapled", flush=True)
+        elif credentials:
+            raise SystemExit("notary credentials are set but the application is not signed "
+                             "with a Developer ID (--sign-identity): the service would refuse it")
         print(f"archive: {made} ({made.stat().st_size / 1e6:.1f} MB)", flush=True)
     return player
 
@@ -337,9 +527,23 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--work", type=Path, default=DEFAULT_WORK,
                     help="build directory (default %(default)s)")
     ap.add_argument("--archive", action="store_true", help="also zip it")
+    ap.add_argument("--sign-identity", default=os.environ.get("CIVVIS_SIGN_IDENTITY") or None,
+                    help="macOS: the Developer ID Application identity to sign with, hardened "
+                         "runtime and timestamp (\"-\" = ad hoc with the hardened runtime, to "
+                         "try the signing with no certificate); default $CIVVIS_SIGN_IDENTITY, "
+                         "and ad hoc without the hardened runtime when unset")
+    ap.add_argument("--entitlement", action="append", default=[], metavar="KEY",
+                    help="macOS: one more hardened-runtime allowance (repeatable). An ad hoc "
+                         "try needs com.apple.security.cs.disable-library-validation; a "
+                         "Developer ID build needs none")
+    ap.add_argument("--sign-command", default=os.environ.get("CIVVIS_SIGN_COMMAND") or None,
+                    help="Windows: the publisher's signing command, run for each program with "
+                         "{file} as its path; default $CIVVIS_SIGN_COMMAND")
     args = ap.parse_args(argv)
     orders = build_orders() if args.build_orders else args.orders_bin.expanduser()
-    build(orders.resolve(), args.work.resolve(), args.archive)
+    build(orders.resolve(), args.work.resolve(), args.archive, identity=args.sign_identity,
+          entitlements=tuple(ENTITLEMENTS) + tuple(args.entitlement),
+          sign_command=args.sign_command)
     return 0
 
 

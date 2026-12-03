@@ -2954,7 +2954,7 @@ fn the_home_page_lists_the_sites_with_itself_ringed() {
             "      <a class=\"site-link\" ",
             "href=\"https://github.com/MartinHalvorson/CIVVIS#play-against-civvis-in-your-own-civ-6\" ",
             "target=\"_blank\" rel=\"noopener\" title=\"Play a Hot Seat game in your own copy of Civilization VI ",
-            "against CIVVIS AI agents: the setup steps, on GitHub.\">Play against CIVVIS.ai Agents in Civ 6</a>\n",
+            "against CIVVIS AI agents: the setup steps, on GitHub.\">Play CIVVIS in Civ 6 (beta)</a>\n",
             // The three games, in a folder that ends the row and drops them
             // down (operator, 2026-11-28: "move our minigames into a new
             // folder: minigames/ that can sit below civ 6 in the list. the

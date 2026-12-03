@@ -33,12 +33,18 @@ python3 tools/civvis_collab.py bootstrap
 Bootstrap installs two clone-wide safeguards:
 
 1. The repository-managed pre-push guard is installed in Git's common hooks
-   directory, so it covers every linked worktree in that clone.
+   directory, so it covers every linked worktree in that clone. Besides where
+   a push may go, it checks who every commit it sends credits, on any ref:
+   authors, committers and `Co-authored-by:` must be martbot-1,
+   MartinHalvorson, claude or the clone's own configured identity.
 2. A per-user background service runs `civvis_collab.py refresh --scheduled`
    every five minutes through launchd, a systemd user timer, or Windows Task
    Scheduler. It fetches and prunes GitHub refs, force-updates the dedicated
-   `main` management worktree to exact `origin/main`, and writes an atomic
-   heartbeat under Git's common directory.
+   `main` management worktree to exact `origin/main`, reinstalls the pre-push
+   guard from `origin/main` (so a checkout that predates the current guard
+   cannot leave an older one installed), and writes an atomic heartbeat under
+   Git's common directory. Every installer takes the guard from `origin/main`,
+   never from the checkout it happens to run in.
 
 The task launcher refreshes both safeguards automatically before its first
 push, and `audit` reports a missing service, a stale heartbeat, or a heartbeat
@@ -558,8 +564,11 @@ reach GitHub anyway.
 name that is not `agent/<machine>/<agent>/<task>-<UTC>-<nonce>`, so a snapshot
 written to `refs/heads/wip/...` is refused and the rescue silently does nothing
 while still reporting success — worse than no rescue at all. `refs/civvis/` sits
-outside that check, next to the `refs/civvis/recovery/main/` this document
-already specifies.
+outside that branch-name check, next to the `refs/civvis/recovery/main/` this
+document already specifies. It is NOT outside the hook's identity check: a
+worktree holding commits under a made-up identity reports `NOT SNAPSHOTTED` or
+`NOT PRESERVED` until they are re-authored, because pushing them as-is is how
+`combo <x@x>` put a stranger's name on CIVVIS commits.
 
 Two rules this encodes, both learned by getting them wrong:
 
