@@ -459,6 +459,11 @@ fn observed_foreign_spaceports_enable_only_the_observed_spy_target() {
         .unwrap()
         .districts
         .insert(pad, location);
+    assert!(!game.player_can_see(0, location));
+    let unseen = game.player_decision_view(0);
+    assert_ne!(unseen.map.get(location).unwrap().district, Some(pad));
+    assert!(!unseen.cities.contains_key(&target));
+
     let spy = game.next_id;
     game.next_id += 1;
     game.spies.insert(
@@ -482,30 +487,25 @@ fn observed_foreign_spaceports_enable_only_the_observed_spy_target() {
                 if mission == "disrupt_rocketry" && *target == location)
         })
     };
+    // The established Spy itself grants sight. Record that sight before
+    // temporarily taking the operative out of action.
     assert!(offers(&game));
-    assert!(!offers(&game.player_decision_view(0)), "unknown pad");
-
-    let scout = game.spawn_test_unit("scout", 0, (17, 10));
     assert!(game.player_can_see(0, location));
     game.refresh_player_visibility(0);
     let view = game.player_decision_view(0);
     assert!(view.cities[&target].districts.contains_key(pad));
     assert!(offers(&view), "visible pad");
 
-    game.remove_unit(scout);
+    game.spies.get_mut(&spy).unwrap().captured_by = Some(1);
     assert!(!game.player_can_see(0, location));
-    assert!(
-        offers(&game.player_decision_view(0)),
-        "last observed standing pad"
-    );
-
     game.map.tiles.get_mut(&location).unwrap().pillaged = true;
-    assert!(!offers(&game));
-    assert!(
-        offers(&game.player_decision_view(0)),
-        "hidden damage is not disclosed"
-    );
+    let remembered = game.player_decision_view(0);
+    assert!(remembered.cities[&target].districts.contains_key(pad));
+    assert!(!remembered.map.get(location).unwrap().pillaged);
 
-    game.spawn_test_unit("scout", 0, (17, 10));
-    assert!(!offers(&game.player_decision_view(0)), "visibly pillaged");
+    game.spies.get_mut(&spy).unwrap().captured_by = None;
+    assert!(game.player_can_see(0, location));
+    let seen_again = game.player_decision_view(0);
+    assert!(seen_again.map.get(location).unwrap().pillaged);
+    assert!(!offers(&seen_again), "visibly pillaged");
 }
