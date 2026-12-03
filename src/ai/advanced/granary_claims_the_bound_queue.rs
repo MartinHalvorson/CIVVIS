@@ -182,7 +182,7 @@ impl AdvancedAi {
                 && g.wdist_capped(city.pos, u.pos, 2) <= 2
                 && g.sees(&visible, u.pos)
                 && g.unit_visible_to(u.id, pid)
-                && g.rules.units.get(&u.kind).is_some_and(|spec| {
+                && g.rules.units.get(u.kind).is_some_and(|spec| {
                     spec.strength > 0.0 && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
                 })
         })
