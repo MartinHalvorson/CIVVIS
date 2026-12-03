@@ -1108,7 +1108,7 @@ mod first_campus_theater_credit_tests {
 
     #[test]
     fn only_a_short_host_quoted_first_campus_in_a_safe_native_duel_discounts_theater() {
-        let mut g = Game::new_full(2, 24, 16, 18_420, 250, 0, false);
+        let mut g = Game::new_full(2, 40, 24, 18_420, 250, 0, false);
         for tile in g.map.tiles.values_mut() {
             tile.terrain = crate::name!("grassland");
             tile.feature = None;
