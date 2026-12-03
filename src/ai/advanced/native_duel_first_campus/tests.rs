@@ -93,8 +93,8 @@ fn head(g: &mut Game, cid: u32, item: Item) {
 #[test]
 fn only_one_fresh_monument_becomes_the_fastest_quoted_campus() {
     let (mut g, ai, plan, ids, campus) = board();
-    let idle = ai.native_duel_first_campus_idle(&g, 0, &plan);
-    assert_eq!(idle.len(), 4);
+    let idle = ai.native_duel_first_campus_queues(&g, 0, &plan);
+    assert_eq!(idle.idle.len(), 4);
     head(&mut g, ids[0], monument());
     head(&mut g, ids[1], monument());
     ai.claim_native_duel_first_campus(&mut g, 0, &plan, &idle);
@@ -123,15 +123,19 @@ fn protects_existing_progress_settlers_defenders_and_threatened_cities() {
     ] {
         let (mut g, ai, plan, ids, _) = board();
         head(&mut g, ids[0], item.clone());
-        let idle = ai.native_duel_first_campus_idle(&g, 0, &plan);
-        assert!(!idle.contains(&ids[0]));
+        let idle = ai.native_duel_first_campus_queues(&g, 0, &plan);
+        assert!(!idle.idle.contains(&ids[0]));
         // Even a queue that became newly committed in this plan is held.
         g.cities.get_mut(&ids[0]).unwrap().production = 10.0;
-        ai.claim_native_duel_first_campus(&mut g, 0, &plan, &ids);
+        let formerly_idle = NativeDuelFirstCampusQueues {
+            idle: ids.to_vec(),
+            active: None,
+        };
+        ai.claim_native_duel_first_campus(&mut g, 0, &plan, &formerly_idle);
         assert_eq!(g.cities[&ids[0]].queue.first(), Some(&item));
     }
     let (mut g, ai, mut plan, ids, _) = board();
-    let idle = ai.native_duel_first_campus_idle(&g, 0, &plan);
+    let idle = ai.native_duel_first_campus_queues(&g, 0, &plan);
     for (threat, recent) in [(Some(ids[0]), 0), (None, g.turn - 1)] {
         plan.threatened_city = threat;
         g.cities.get_mut(&ids[0]).unwrap().last_attacked = recent;
@@ -145,7 +149,7 @@ fn protects_existing_progress_settlers_defenders_and_threatened_cities() {
 fn requires_a_positive_short_native_quote_and_no_other_campus() {
     for turns in [None, Some(0.0), Some(9.0), Some(f64::NAN)] {
         let (mut g, ai, plan, ids, campus) = board();
-        let idle = ai.native_duel_first_campus_idle(&g, 0, &plan);
+        let idle = ai.native_duel_first_campus_queues(&g, 0, &plan);
         quote(&mut g, ids[0], &campus[0], turns);
         head(&mut g, ids[0], monument());
         ai.claim_native_duel_first_campus(&mut g, 0, &plan, &idle);
@@ -153,7 +157,10 @@ fn requires_a_positive_short_native_quote_and_no_other_campus() {
     }
     let (mut g, ai, plan, ids, _) = board();
     crate::game::install_test_district(&mut g, ids[3], "campus");
-    assert!(ai.native_duel_first_campus_idle(&g, 0, &plan).is_empty());
+    assert!(ai
+        .native_duel_first_campus_queues(&g, 0, &plan)
+        .idle
+        .is_empty());
 }
 
 #[test]
@@ -162,24 +169,123 @@ fn ordinary_games_no_contact_low_science_debt_and_rush_keep_existing_priorities(
     let mut other = g.clone();
     other.difficulty = "emperor".into();
     assert!(ai
-        .native_duel_first_campus_idle(&other, 0, &plan)
+        .native_duel_first_campus_queues(&other, 0, &plan)
+        .idle
         .is_empty());
     other = g.clone();
     other.victory_conditions.science = true;
     assert!(ai
-        .native_duel_first_campus_idle(&other, 0, &plan)
+        .native_duel_first_campus_queues(&other, 0, &plan)
+        .idle
         .is_empty());
     other = g.clone();
     other.players[0].met.remove(&1);
     assert!(ai
-        .native_duel_first_campus_idle(&other, 0, &plan)
+        .native_duel_first_campus_queues(&other, 0, &plan)
+        .idle
         .is_empty());
     other = g.clone();
     Arc::make_mut(&mut other.observed_yield_adjustments).insert(1, Yields::default());
     assert!(ai
-        .native_duel_first_campus_idle(&other, 0, &plan)
+        .native_duel_first_campus_queues(&other, 0, &plan)
+        .idle
         .is_empty());
     let mut rush = plan;
     rush.rush = true;
-    assert!(ai.native_duel_first_campus_idle(&g, 0, &rush).is_empty());
+    assert!(ai
+        .native_duel_first_campus_queues(&g, 0, &rush)
+        .idle
+        .is_empty());
+}
+
+#[test]
+fn an_observed_short_first_campus_keeps_its_paid_head_ahead_of_a_monument() {
+    let (mut g, ai, plan, ids, campus) = board();
+    let cid = ids[0];
+    g.turn = 58;
+    head(&mut g, cid, campus[0].clone());
+    g.cities.get_mut(&cid).unwrap().production = 11.0;
+    quote(&mut g, cid, &campus[0], Some(5.0));
+    quote(&mut g, cid, &monument(), Some(2.0));
+    let queue = ai.native_duel_first_campus_queues(&g, 0, &plan);
+    assert_eq!(queue.active, Some((cid, campus[0].clone())));
+    assert!(queue.idle.is_empty());
+
+    // Model the ordinary writer's switch and the two banked native costs.
+    let city = g.cities.get_mut(&cid).unwrap();
+    city.production_progress
+        .insert(Game::item_progress_key(&campus[0]), 11.0);
+    city.queue = vec![monument()];
+    city.production = 16.0;
+    ai.claim_native_duel_first_campus(&mut g, 0, &plan, &queue);
+    assert_eq!(g.cities[&cid].queue.first(), Some(&campus[0]));
+    assert_eq!(g.cities[&cid].production, 11.0);
+    assert_eq!(g.item_invested_production(cid, &monument()), 16.0);
+}
+
+#[test]
+fn a_confirmed_campus_cannot_displace_walls_units_or_a_new_threat() {
+    let (mut g, ai, mut plan, ids, campus) = board();
+    let cid = ids[0];
+    head(&mut g, cid, campus[0].clone());
+    let queue = ai.native_duel_first_campus_queues(&g, 0, &plan);
+    assert!(queue.active.is_some());
+    for replacement in [
+        Item::Building {
+            building: crate::name!("walls"),
+        },
+        Item::Unit {
+            unit: crate::name!("archer"),
+        },
+        Item::Unit {
+            unit: crate::name!("settler"),
+        },
+    ] {
+        head(&mut g, cid, replacement.clone());
+        ai.claim_native_duel_first_campus(&mut g, 0, &plan, &queue);
+        assert_eq!(g.cities[&cid].queue.first(), Some(&replacement));
+    }
+    plan.threatened_city = Some(cid);
+    head(&mut g, cid, monument());
+    ai.claim_native_duel_first_campus(&mut g, 0, &plan, &queue);
+    assert_eq!(g.cities[&cid].queue.first(), Some(&monument()));
+}
+
+#[test]
+fn no_hold_for_a_paused_campus_a_missing_quote_or_a_second_campus() {
+    let (mut g, ai, plan, ids, campus) = board();
+    let cid = ids[0];
+    g.cities.get_mut(&cid).unwrap().queue = vec![monument(), campus[0].clone()];
+    let queues = ai.native_duel_first_campus_queues(&g, 0, &plan);
+    assert!(queues.active.is_none());
+    assert!(queues.idle.is_empty());
+    head(&mut g, cid, campus[0].clone());
+    for turns in [None, Some(0.0), Some(9.0), Some(f64::INFINITY)] {
+        quote(&mut g, cid, &campus[0], turns);
+        assert!(ai
+            .native_duel_first_campus_queues(&g, 0, &plan)
+            .active
+            .is_none());
+    }
+    quote(&mut g, cid, &campus[0], Some(5.0));
+    crate::game::install_test_district(&mut g, ids[3], "campus");
+    assert!(ai
+        .native_duel_first_campus_queues(&g, 0, &plan)
+        .active
+        .is_none());
+}
+
+#[test]
+fn a_major_war_releases_the_active_campus() {
+    let (mut g, ai, plan, ids, campus) = board();
+    head(&mut g, ids[0], campus[0].clone());
+    assert!(ai
+        .native_duel_first_campus_queues(&g, 0, &plan)
+        .active
+        .is_some());
+    g.apply(0, &Action::DeclareWar { player: 1 }).unwrap();
+    assert!(ai
+        .native_duel_first_campus_queues(&g, 0, &plan)
+        .active
+        .is_none());
 }
