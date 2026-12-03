@@ -1966,10 +1966,8 @@ impl AdvancedAi {
             // is offered peace too. See `advanced/giant_peace.rs`.
             let outmatched = outmatched || self.giant_gets_the_peace_offer_from(g, pid, *other);
             // An explicit Science seat has no offensive use for a war it did
-            // not appoint. A losing proposal can still be refused by the
-            // attacker, so make the direct-peace condition part of the outer
-            // offer gate as well; otherwise a merely outmatched (rather than
-            // catastrophically outmatched) besieged city never reaches it.
+            // not appoint. Let a threatened city seek a truce before the
+            // ordinary power threshold, but let the other side decide.
             let science_defensive_peace = self.victory_target == Some(VictoryTarget::Science)
                 && self.war_plan.is_none()
                 && plan.strategy != GrandStrategy::Conquest
@@ -2228,26 +2226,11 @@ impl AdvancedAi {
                 if pid == crate::game::MIRRORED_SEAT && !g.host_observed.is_empty() {
                     continue;
                 }
-                // Keep this narrow: ordinary adaptive seats still negotiate,
-                // and an appointed campaign or Emergency war retains its
-                // bilateral commitment.
-                if science_defensive_peace
-                    && g.apply(pid, &Action::MakePeace { player: *other }).is_ok()
-                {
-                    self.peace_until = g.turn.saturating_add(30);
-                    self.major_war_since = None;
-                    if self.journal().wants(crate::reasoning::Level::Strategy) {
-                        think!(self.journal(), Diplomacy, Strategy,
-                               "Ending the defensive war with {}", g.players[*other].civ;
-                               "the Science lane cannot afford a losing siege against a threatened home city");
-                    }
-                    continue;
-                }
-                // Peace between majors is bilateral. The former direct
-                // MakePeace let an outmatched defender terminate a winning
-                // invasion on the first legal turn, even when the conqueror
-                // valued the campaign. Keep fighting until the recipient's
-                // normal deal valuation accepts this offer.
+                // Peace between majors is bilateral, including a threatened
+                // Science defender's offer. In self-play 20261009733945,
+                // India unilaterally ended Byzantium's active invasion twice.
+                // Keep the war, defensive planning and history intact until
+                // the other side accepts a deal, as in the live bridge.
                 let _ = g.apply(
                     pid,
                     &Action::ProposeDeal {

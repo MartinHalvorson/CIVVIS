@@ -55,6 +55,7 @@ mod domination_governors;
 mod domination_land_first;
 mod domination_modernization;
 mod domination_siege_milestones;
+mod duel_settlement_age;
 /// `exalted-goddess-buys-the-coastal-guard`: see
 /// `advanced/exalted_goddess_buys_the_coastal_guard.rs`.
 mod exalted_goddess_buys_the_coastal_guard;
@@ -23115,9 +23116,36 @@ impl AdvancedAi {
     /// return the item it would start.  The caller carries that item as a
     /// deferred hint; no authoritative game or controller state is mutated.
     pub fn preview_live_production(&self, g: &Game, pid: usize, city: u32) -> Option<Item> {
+        self.preview_production_on_seat(g, pid, city, g.current)
+    }
+
+    /// The native host can still need a queue after its planning board has
+    /// executed EndTurn. Restore the producing seat on the private preview
+    /// itself, without a second clone at the bridge boundary.
+    pub fn preview_live_production_after_end_turn(
+        &self,
+        g: &Game,
+        pid: usize,
+        city: u32,
+    ) -> Option<Item> {
+        self.preview_production_on_seat(g, pid, city, pid)
+    }
+
+    fn preview_production_on_seat(
+        &self,
+        g: &Game,
+        pid: usize,
+        city: u32,
+        current: usize,
+    ) -> Option<Item> {
         let plan = self.plan.clone()?;
+        g.cities.get(&city)?;
         let mut preview = self.clone();
         let mut board = g.clone();
+        board.current = current;
+        // The danger veto saw the unmodified preview board in the old path.
+        // Snapshot it before clearing the queue or reserving new district sites.
+        let in_reach_of_war = self.hint_city_in_reach_of_war(&board, pid, city);
         // `nusantara-reads-the-coast`: the hint plans on a fresh board, so it
         // names its own planner, as `take_turn_inner` does.
         preview.seat_nusantara_site_planner(&mut board, pid);
@@ -23145,15 +23173,14 @@ impl AdvancedAi {
         // A city the war can reach keeps the governor's own choice (its Walls
         // or defender): -78's 523-board census found 10 of 12 lost Walls hints
         // in cities with a hostile within six.
-        let claims_and_writers = self.hint_runs_the_claims
-            && self.base.book_pos >= 4
-            && !self.hint_city_in_reach_of_war(g, pid, city);
+        let claims_and_writers =
+            self.hint_runs_the_claims && self.base.book_pos >= 4 && !in_reach_of_war;
         if claims_and_writers {
             preview.run_idle_queue_claims(&mut board, pid, &plan);
         }
         // A Religion founder's Faith infrastructure must reach the hint even
         // when the independent hint-runs-the-claims treatment is off.
-        if !self.hint_city_in_reach_of_war(g, pid, city) {
+        if !in_reach_of_war {
             preview.claim_religion_seat_faith_hint(&mut board, pid, &plan, city);
         }
         // `edge-unit-rushes-from-the-capital`: the hint for a rush queue is
@@ -25670,7 +25697,7 @@ impl AdvancedAi {
                 ));
             }
         }
-        None
+        self.duel_settlement_age_verdict(g, pid, site)
     }
 
     /// The narrow, default-on frontier floor only prices a rival major city
