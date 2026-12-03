@@ -86,7 +86,13 @@ fn native_opening_with_a_finishing_near_queue() -> (Game, AdvancedAi, StrategicP
         turns: Some(turns),
     };
     g.host_buildable = Arc::new(BTreeMap::from([
-        (idle, BTreeMap::from([(catapult_key.clone(), quote(64.0))])),
+        (
+            idle,
+            BTreeMap::from([
+                (catapult_key.clone(), quote(64.0)),
+                (paid_key.clone(), quote(17.0)),
+            ]),
+        ),
         (
             near,
             BTreeMap::from([(catapult_key, quote(4.0)), (paid_key, quote(1.0))]),
@@ -104,7 +110,7 @@ fn a_native_campaign_waits_for_the_next_turns_faster_siege_queue() {
         ai.reserve_delegated_domination_siege(&mut g, 0, &plan),
         None
     );
-    assert!(g.cities[&idle].queue.is_empty());
+    assert_eq!(g.cities[&idle].queue, paid, "the distant town develops");
     assert_eq!(g.cities[&near].queue, paid);
     assert_eq!(g.cities[&near].production, 20.0);
 
@@ -139,11 +145,34 @@ fn a_slow_idle_gun_stays_an_option_without_a_native_finishing_quote_or_during_wa
         .get_mut(&Game::production_block_key(paid))
         .unwrap()
         .turns = Some(4.0);
-    let mut war = g;
+    let mut no_local_investment = g.clone();
+    Arc::make_mut(&mut no_local_investment.host_buildable)
+        .get_mut(&idle)
+        .unwrap()
+        .remove(&Game::production_block_key(paid));
+    let mut slow_local_investment = g.clone();
+    Arc::make_mut(&mut slow_local_investment.host_buildable)
+        .get_mut(&idle)
+        .unwrap()
+        .get_mut(&Game::production_block_key(paid))
+        .unwrap()
+        .turns = Some(34.0);
+    let mut war = g.clone();
     war.at_war.insert((0, 1));
-    for mut board in [unquoted, late, war] {
+    let threatened = StrategicPlan {
+        threatened_city: Some(near),
+        ..plan.clone()
+    };
+    for (mut board, plan) in [
+        (unquoted, &plan),
+        (late, &plan),
+        (no_local_investment, &plan),
+        (slow_local_investment, &plan),
+        (war, &plan),
+        (g, &threatened),
+    ] {
         assert_eq!(
-            ai.reserve_delegated_domination_siege(&mut board, 0, &plan),
+            ai.reserve_delegated_domination_siege(&mut board, 0, plan),
             Some((
                 idle,
                 Item::Unit {
