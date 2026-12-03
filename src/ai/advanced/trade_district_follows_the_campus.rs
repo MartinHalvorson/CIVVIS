@@ -571,7 +571,10 @@ impl AdvancedAi {
             || city.pop < 4
             || !city.queue.is_empty()
             || g.item_invested_production(cid, trade) > 0.0
-            || !(g.players[pid].gold_per_turn >= 1.0)
+            || !matches!(
+                g.players[pid].gold_per_turn.partial_cmp(&1.0),
+                Some(std::cmp::Ordering::Equal | std::cmp::Ordering::Greater)
+            )
             || g.active_routes(pid) < 1
             || plan.rush
             || g.max_turns.saturating_sub(g.turn) < 36
