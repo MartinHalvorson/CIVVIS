@@ -20138,7 +20138,10 @@ local function applyOrder(player, pid, row, turn)
 					return false, "move_unit_spent";
 				end
 			end
-			if verb == "MOVE_TO" and cfg.CapMovesToReach ~= false then
+			if verb == "MOVE_TO" and row._civvis_stationary_exact == true then
+				-- Never arm the route tail from a newly capped partial move.
+				if not CivvisQueue.pathLandsThisTurn(unit, x, y) then return false, "move_waypoint_quote_changed"; end
+			elseif verb == "MOVE_TO" and cfg.CapMovesToReach ~= false then
 				local capped, why = CivvisBoard.capToTurn(unit, x, y);
 				if capped == false then
 					CivvisBoard.stats.no_reach = CivvisBoard.stats.no_reach + 1;
@@ -24681,6 +24684,104 @@ CivvisQueue.pathLandsThisTurn = function(unit, x, y)
 		return last ~= nil and last <= 1;
 	end, false) == true;
 end;
+-- Native T9 Gilgamesh t57: a 35-HP War-Cart's first destination held our
+-- Slinger, whose actual order was UPGRADE, not a departure. The refused first
+-- leg also dropped the already planned last waypoint. Of 146 similar native
+-- refusals with no observed plan for the holder to leave, 63 had a later
+-- unoccupied waypoint within the same contiguous walk. Don't invent a new
+-- destination or step over another action. Use the earliest such waypoint
+-- the native host actually quotes a complete route to in this turn.
+CivvisQueue.aroundStationaryStack = function(player, pid, turn, rows, index, subject, ordered)
+	if cfg.CivvisDecides ~= true or cfg.Hotseat == true or cfg.CapMovesToReach == false
+			or cfg.Difficulty ~= "DIFFICULTY_DEITY" or cfg.MapScript ~= "Pangaea.lua"
+			or cfg.MapSize ~= "MAPSIZE_DUEL" or cfg.GameSpeed ~= "GAMESPEED_ONLINE"
+			or type(cfg.RunTag) ~= "string" or not cfg.RunTag:match("^civvis%-t9%-") then return nil; end
+	local row, nextRow = rows[index], rows[index + 1];
+	if row.verb ~= "MOVE_TO" or row._civvis_escort_shadow == true
+			or nextRow == nil or nextRow.kind ~= "unit"
+			or tonumber(nextRow.subject) ~= subject or nextRow.verb ~= "MOVE_TO"
+			or CivvisQueue.pending[subject] ~= nil then return nil; end
+	return try(function()
+		local x, y = tonumber(row.x), tonumber(row.y);
+		if x == nil or y == nil then return nil; end
+		local holders = CivvisQueue.holdersAt(player, x, y);
+		if holders == nil then return nil; end
+		local unit = liveUnit(pid, subject);
+		if unit == nil or unit:IsEmbarked() ~= false or unit:GetMovesRemaining() <= 0 then return nil; end
+		local ownKind = GameInfo.Units[unit:GetUnitType()];
+		if ownKind == nil or ownKind.FormationClass ~= "FORMATION_CLASS_LAND_COMBAT" then return nil; end
+		local ux, uy = unit:GetX(), unit:GetY();
+		if ux == x and uy == y then return nil; end
+		local stationary = false;
+		for _, holder in ipairs(holders) do
+			if holder.class == nil then return nil; end
+			if holder.id ~= subject and holder.class == ownKind.FormationClass then
+				local other = liveUnit(pid, holder.id);
+				if other == nil or other:GetX() ~= x or other:GetY() ~= y
+						or CivvisQueue.departing[holder.id] then return nil; end
+				for _, planned in ipairs(rows) do
+					if planned.kind == "unit" and tonumber(planned.subject) == holder.id
+							and (planned.verb == "MOVE_TO" or planned.verb == "SWAP" or planned.verb == "REBASE"
+								or planned.verb == "ATTACK" or planned.verb == "CAPTURE"
+								or planned.verb == "DELETE" or planned.verb == "FORM_CORPS"
+								or planned.verb == "FORM_ARMY") then return nil; end
+				end
+				stationary = true;
+			end
+		end
+		if not stationary then return nil; end
+		if #PlayerManager.GetAliveMajorIDs() ~= 2
+				or Game.IsVictoryEnabled("VICTORY_CONQUEST") ~= true
+				or Game.IsVictoryEnabled("VICTORY_SCORE") ~= true
+				or Game.IsVictoryEnabled("VICTORY_TECHNOLOGY") ~= false
+				or Game.IsVictoryEnabled("VICTORY_CULTURE") ~= false
+				or Game.IsVictoryEnabled("VICTORY_RELIGIOUS") ~= false
+				or Game.IsVictoryEnabled("VICTORY_DIPLOMATIC") ~= false then return nil; end
+		local cap, why = CivvisBoard.capToTurn(unit, x, y);
+		if cap ~= false or why ~= "no_path" then return nil; end
+		local origin, blocked = Map.GetPlotIndex(ux, uy), Map.GetPlotIndex(x, y);
+		local hostile = CivvisBoard.hostilePlots(pid);
+		for later = index + 1, #rows do
+			local next = rows[later];
+			if ordered[later] or next.kind ~= "unit" or tonumber(next.subject) ~= subject
+					or next.verb ~= "MOVE_TO" or next._civvis_escort_shadow == true then break; end
+			local dx, dy = tonumber(next.x), tonumber(next.y);
+			if dx ~= nil and dy ~= nil and (dx ~= ux or dy ~= uy) and (dx ~= x or dy ~= y)
+					and CivvisQueue.holdersAt(player, dx, dy) == nil
+					and CivvisQueue.warPending(player, pid, next, turn) == nil then
+				local target = Map.GetPlotIndex(dx, dy);
+				local path = UnitManager.GetMoveToPathEx(unit, target);
+				if type(path) == "table" and type(path.plots) == "table" and type(path.turns) == "table" then
+					local n = #path.plots;
+					local safe = n > 1 and path.plots[1] == origin and path.plots[n] == target;
+					if safe then
+						for step = 2, n do
+							local plot = Map.GetPlotByIndex(path.plots[step]);
+							local t = tonumber(path.turns[step]);
+							if plot == nil or path.plots[step] == blocked or t == nil or not (t >= 0 and t <= 1)
+									or plot:IsWater() ~= false or plot:IsImpassable() ~= false
+									or PlayersVisibility[pid]:IsVisible(plot:GetX(), plot:GetY()) ~= true
+									or hostile[plot:GetX() .. "," .. plot:GetY()] then safe = false; break; end
+						end
+					end
+					if safe then
+						for prior = 1, index - 1 do
+							local sent = rows[prior];
+							if sent.kind == "unit" and sent.verb == "MOVE_TO"
+									and CivvisQueue.departing[tonumber(sent.subject)]
+									and tonumber(sent.x) == dx and tonumber(sent.y) == dy then safe = false; break; end
+						end
+					end
+					local params = { [UnitOperationTypes.PARAM_X] = dx, [UnitOperationTypes.PARAM_Y] = dy };
+					if safe and CivvisLedger.warStarters(unit, dx, dy) == nil
+							and canOperate(unit, OP["UNITOPERATION_MOVE_TO"], params) then return later; end
+				end
+			end
+		end
+		return nil;
+	end, nil);
+end;
+
 -- One `queue_landing_hold` row when a hold ends: how many ticks it took and
 -- whether the unit had left its plot, so the cost can be read off a game.
 CivvisQueue.waitsToLand = function(entry, unit, subject, turn, arrived, spent, ux, uy)
@@ -28294,7 +28395,27 @@ local function applyOrders(player, pid, turn, rows)
 					foundRetry[subject] = nil;
 				end
 			else
-				local ok, why = runOrder(index, row);
+				local dispatchIndex = index;
+				local bypass;
+				if queueOn and isUnit and firstRun[subject] == nil then
+					bypass = CivvisQueue.aroundStationaryStack(player, pid, turn, rows, index, subject, ordered);
+					if bypass ~= nil then dispatchIndex = bypass; end
+				end
+				local sentRow = rows[dispatchIndex];
+				if bypass ~= nil then sentRow._civvis_stationary_exact = true; end
+				local ok, why = runOrder(dispatchIndex, sentRow);
+				if bypass ~= nil then
+					-- The intermediate moves were not submitted. Report the
+					-- replacement separately from the host's own rejection.
+					for prior = index, bypass - 1 do
+						ordered[prior] = true;
+						countRefusal("unit", "move_waypoint_bypassed");
+					end
+					emit("queue_stationary_route", { turn = turn, frame = CivvisFrames.current,
+						unit = subject, blocked = { row.x, row.y }, to = { sentRow.x, sentRow.y },
+						skipped = bypass - index, requested = ok == true });
+					row = sentRow;
+				end
 				if isUnit then
 					if not ok then CivvisQueue.noteRefused(pid, row, turn, why); end
 					firstRun[subject] = { expect = ok and CivvisQueue.expectFor(row) or nil };
