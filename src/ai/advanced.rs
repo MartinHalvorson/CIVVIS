@@ -42,6 +42,7 @@ mod counterfaith_source;
 mod defensive_apostle;
 /// `fortify-waits-a-turn`: see `advanced/fortify_waits_a_turn.rs`.
 mod fortify_waits_a_turn;
+mod native_capital_air_cover;
 /// `purchases-and-founds-go-once-a-turn`: see
 /// `advanced/purchases_and_founds_go_once_a_turn.rs`.
 mod purchases_and_founds_go_once_a_turn;
@@ -22077,7 +22078,8 @@ impl AdvancedAi {
                 *value > -1_000.0
                     && Self::production_commitment_is_legal(g, pid, cid, item)
                     && (matches!(item, Item::Wonder { .. })
-                        || g.item_invested_production(cid, item) > 0.0)
+                        || g.item_invested_production(cid, item) > 0.0
+                        || self.native_capital_fighter_queue_holds(g, pid, cid, item))
             });
             let science_endgame_commitment = committed.as_ref().is_some_and(|(_, item)| {
                 Self::production_commitment_is_legal(g, pid, cid, item)
