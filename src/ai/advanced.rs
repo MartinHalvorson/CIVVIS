@@ -33,10 +33,10 @@ mod assessment;
 /// `attack-goes-once-a-turn`: see `advanced/attack_goes_once_a_turn.rs`.
 mod attack_goes_once_a_turn;
 mod builder_operation_refusals;
-mod capital_crossbow_watch;
 /// Builders: job ranking, improvement values, the Builder and special-improver
 /// steps. See `advanced/builders.rs`.
 mod builders;
+mod capital_crossbow_watch;
 mod counterfaith_condemnation;
 mod counterfaith_source;
 mod defensive_apostle;
