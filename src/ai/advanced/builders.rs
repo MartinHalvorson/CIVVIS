@@ -17,6 +17,7 @@ use crate::shared_sort::SharedSort;
 
 mod culture_ski_resorts;
 mod diagnostics;
+mod native_strategic_repair;
 
 impl AdvancedAi {
     pub(super) fn improvement_value(
@@ -664,6 +665,9 @@ impl AdvancedAi {
                     return true;
                 }
             }
+        }
+        if let Some(acted) = self.native_war_strategic_repair_step(g, pid, uid) {
+            return acted;
         }
         if g.repairable_improvement_owner(current) == Some(pid) {
             self.builder_targets.remove(&uid);
