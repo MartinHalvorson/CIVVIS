@@ -7396,24 +7396,41 @@ in Civ 6 ⚔️</a>
           <option value="planet" selected>Planet</option>
           <option value="tetrahedron">Tetrahedron</option>
         </select></label>
+        <!-- The Map menu in four parts (operator, 2026-12-03: "lets add
+             another subcatoegires of menus to the maps option: original (ones
+             in the original civ 6 game), expanded (stuff like tennis ball),
+             Comp (balanced maps - 2P pangaea, 4P mirror planet, geometric (4P
+             Tetrahedron, Mobius strip)"; "a version of tennis ball can appear
+             in comp too. comp essentially is every player playing the exact
+             same map"). /rules refills it the same way, from each type's
+             `group` and the order of `map_groups`. -->
         <label class="small tactics-custom-only">Map<select id="maptype" style="margin-top:4px">
-          <option value="land_only">Land Only</option>
+          <optgroup label="Original" data-group="original">
           <option value="lakes">Lakes</option>
           <option value="inland_sea">Inland Sea</option>
-          <option value="tenins_ball" selected>Tennis Ball</option>
-          <option value="grand_canals">Grand Canals</option>
-          <option value="grand_canals_2">Grand Canals II</option>
           <option value="pangaea">Pangaea</option>
           <option value="earth">Earth</option>
           <option value="true_start_earth">True Start Earth</option>
           <option value="continents">Continents</option>
           <option value="small_continents">Small Continents</option>
-          <option value="fjords">Fjords</option>
           <option value="islands">Islands</option>
+          </optgroup>
+          <optgroup label="Expanded" data-group="expanded">
+          <option value="land_only">Land Only</option>
+          <option value="tenins_ball" selected>Tennis Ball</option>
+          <option value="grand_canals">Grand Canals</option>
+          <option value="grand_canals_2">Grand Canals II</option>
+          <option value="fjords">Fjords</option>
           <option value="water_world">Water World</option>
+          </optgroup>
+          <optgroup label="Comp" data-group="comp">
           <option value="duel_pangaea">Duel Pangaea</option>
           <option value="mirror_planet">Mirror Planet</option>
+          <option value="mirror_tennis_ball">Mirror Tennis Ball</option>
+          </optgroup>
+          <optgroup label="Geometric" data-group="geometric">
           <option value="tetrahedron">Tetrahedron</option>
+          </optgroup>
         </select></label>
         <label class="small civ6-hidden tactics-hidden">Start era<select id="startera" style="margin-top:4px">
           <option value="stone_age" disabled>Stone Age · later</option>

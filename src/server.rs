@@ -4498,7 +4498,9 @@ fn new_game_params(current: &Params, request: &Value) -> Params {
     // re-expressed whenever either the size or the shape moves, and the lobby
     // always names the world it is about to build.
     if let Some(solid) = p.map_topology.solid() {
-        let frequency = crate::mapgen::lattice_frequency(solid, p.width, p.height);
+        let frequency = p
+            .map_script
+            .frequency_built(crate::mapgen::lattice_frequency(solid, p.width, p.height));
         p.width = solid.width_for(frequency);
         p.height = solid.height_for(frequency);
     } else if let Some(size) = MapSize::from_dimensions(p.width, p.height) {
