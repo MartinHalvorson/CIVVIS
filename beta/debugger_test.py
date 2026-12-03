@@ -3973,15 +3973,81 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
         ["Branch 2-Jack is world C, from A", True, "a", 2, False]
     assert bar.ev("debugSplit.panes.c.frame.contentWindow.eval('engine.sent.filter(call => call.path === \"/debug\")"
                   ".map(call => call.body.op)')").count("copy") == 1
-    # Three boxes share the width, under a strip left clear below the line
-    # where the worlds stand on it; the numbers have a pair of columns each.
+    # From three worlds the boxes stand on a grid four across and three down,
+    # under a strip left clear below the line where the worlds stand on it,
+    # in the order of the worlds' scores (operator 2026-12-03: "we want the
+    # biggest screens for our top startegies ... maybe in a 4 sacross 3 down
+    # setup, top strat in the game can be 1,2,5,6 second strat can be
+    # 3,4,7,8 and 9-12 can each be 3-6"): the best has the left half of the
+    # two rows on top, the second the right half, and the third a cell of the
+    # row under them, in its middle while the row is not full. Stock gains
+    # two a turn in the toy and Jack one, so A leads, C (A with Jack from
+    # turn 2) comes second and B third.
     boxes = ("(() => { const g = strangeGeometry(); return strange.order.map(letter => {"
              " const box = debugSplit.panes[letter].frame.getBoundingClientRect();"
              " return [Math.round(box.left), Math.round(box.width), Math.round(box.top) - g.cy, Math.round(box.bottom) === innerHeight]; }); })()")
+    grid = ("(() => { const g = strangeGeometry(), high = (innerHeight - g.cy - 30) / 3; return [strangeByScore().join(''), Math.round(high),"
+            " strangeByScore().map(letter => { const box = debugSplit.panes[letter].frame.getBoundingClientRect();"
+            " return [Math.round(box.left), Math.round(box.width), Math.round(box.top - g.cy - 34), Math.round(box.bottom - g.cy)]; })]; })()")
+    # The grid wants three rows of boxes of the least height under the cards
+    # at the top, which this window (757 high) has not: a taller one has.
+    bar.dev.call("Emulation.setDeviceMetricsOverride", {"width": 1400, "height": 1100, "deviceScaleFactor": 1, "mobile": False})
+    bar.until("innerHeight === 1100 && strangeGeometry().boxes.b !== undefined"
+              " && Math.round(debugSplit.panes.b.frame.getBoundingClientRect().bottom) === innerHeight", "a taller window has the grid")
     wide = bar.ev("innerWidth")
-    three = bar.ev(boxes)
-    assert [box[2:] for box in three] == [[30 + 34, True]] * 3, three
-    assert all(abs(box[1] - wide / 3) <= 1 and abs(box[0] - at * wide / 3) <= 1 for at, box in enumerate(three)), three
+    ranked, high, three = bar.ev(grid)
+    assert ranked == "acb", (ranked, three)
+    big, small = round(wide / 2), round(wide / 4)
+    assert [box[:2] for box in three] == [[0, big], [big, big], [round(wide * 3 / 8), small]], three
+    assert three[0][2] == three[1][2] == 30 and abs(three[2][2] - (30 + 2 * high)) <= 1 and abs(three[0][3] - (30 + 2 * high)) <= 1, (high, three)
+    assert bar.ev("[...'acb'].map(letter => Math.round(debugSplit.panes[letter].frame.getBoundingClientRect().bottom) === innerHeight)") == \
+        [False, False, True]
+    # In this window the best two stand side by side with the trunk's column
+    # between them, and B, the third, is headless: its page is out of sight
+    # with its name plate, and draws nothing, while its world plays on.
+    bar.dev.call("Emulation.clearDeviceMetricsOverride")
+    bar.until("innerHeight < 1100 && strangeGeometry().boxes.b === undefined && debugSplit.panes.b.headless === true", "a short window has two boxes")
+    short = bar.ev("(() => { const g = strangeGeometry(), plate = letter => document.querySelector(`#strange-hud [data-strange-world=\"${letter}\"]`);"
+                   " return [Object.keys(g.boxes).join(''), g.gutter === g.lane, ...[...'acb'].map(letter => [getComputedStyle(debugSplit.panes[letter].frame).visibility,"
+                   " getComputedStyle(plate(letter)).display, strangeHeadlessFor(debugSplit.panes[letter].frame.contentWindow)])]; })()")
+    assert short == ["ac", True, ["visible", "flex", False], ["visible", "flex", False], ["hidden", "none", True]], short
+    # The order is the order the worlds stood in, each moved up past every
+    # world it is clearly ahead of: a point, or a hundredth of the other's
+    # score where that is more, so worlds neck and neck keep their places
+    # (and their boxes) from one turn to the next; a world with no score
+    # stands after the rest.
+    ranks = bar.ev("[strangeRankBy(['a', 'b', 'c'], {a: 10, b: 30, c: 20}), strangeRankBy(['a', 'b'], {a: 500, b: 504}),"
+                   " strangeRankBy(['a', 'b'], {a: 500, b: 505}), strangeRankBy(['a', 'b'], {a: 3, b: 3.5}), strangeRankBy(['a', 'b'], {a: 3, b: 4}),"
+                   " strangeRankBy(['a', 'b', 'c'], {a: -Infinity, b: 0, c: -Infinity})].map(order => order.join(''))")
+    assert ranks == ["bca", "ab", "ba", "ab", "ba", "bac"], ranks
+    # Each world's map is centred on its seat's ground and fits all of it
+    # (operator 2026-12-03: "center each screen on our territory. all our
+    # territory should fit in the map"): the camera, which is the point of
+    # the world at the middle of the map, on the middle of the tiles the seat
+    # owns, at the zoom that just fits them with a little room, never closer
+    # than the viewer comes to one empire. Before the seat owns a tile, its
+    # units. Read with the viewer's own measures stood in for here.
+    fit = bar.ev("""(() => {
+      const keep = state, measures = {S: 10, SQ3: Math.sqrt(3), COSR: 1, SINR: 0, MAPW: 200, MAPH: 150, mapProjectionY: () => 1,
+        unwrapObservedPoints: anchors => anchors.map(anchor => ({x: S * SQ3 * (anchor.pos[0] + anchor.pos[1] / 2), y: S * 1.5 * anchor.pos[1]}))};
+      Object.assign(window, measures);
+      const at = pos => ({x: S * SQ3 * (pos[0] + pos[1] / 2), y: S * 1.5 * pos[1]});
+      const seen = (goal, pos) => [MAPW / 2 + (at(pos).x - goal.x) * goal.scale, MAPH / 2 + (at(pos).y - goal.y) * goal.scale];
+      try {
+        const ground = [[2, 2], [20, 2], [6, 6]];
+        state = {view_player: 0, map: {tiles: [...ground.map(pos => ({pos, owner: 0})), {pos: [40, 8], owner: 1}, {pos: [0, 0], owner: null}]}, cities: [], units: []};
+        const wide = strangeTerritoryGoal(), shown = ground.map(pos => seen(wide, pos));
+        state = {view_player: 0, map: {tiles: [{pos: [5, 5], owner: 1}]}, cities: [], units: [{pos: [3, 4], owner: 0}, {pos: [5, 4], owner: 0}, {pos: [30, 9], owner: 1}]};
+        const first = strangeTerritoryGoal();
+        state = {view_player: 0, map: {tiles: []}, cities: [], units: []};
+        const none = strangeTerritoryGoal();
+        return {middle: [Math.round(wide.x), Math.round(wide.y)], scale: +wide.scale.toFixed(3),
+          inside: shown.every(([x, y]) => x >= 12 && x <= MAPW - 12 && y >= 12 && y <= MAPH - 12),
+          snug: Math.round(Math.min(...shown.map(([x]) => x)) - S * SQ3 / 2 * wide.scale) === 12,
+          first: [Math.round(first.x), Math.round(first.y), first.scale], none};
+      } finally { state = keep; for (const name of Object.keys(measures)) delete window[name]; }
+    })()""")
+    assert fit == {"middle": [208, 60], "scale": 0.535, "inside": True, "snug": True, "first": [104, 60, 1.12], "none": None}, fit
     # The band's columns stand in the order the worlds' lines do, and worlds
     # that are the same world on the same turn share one, headed "A,C"
     # (operator 2026-11-26: "cols should roughly align in order with the
@@ -4056,8 +4122,9 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
            " for (const [kind, y] of [['pointerdown', %d], ['pointermove', %d], ['pointerup', %d]])"
            " hold.dispatchEvent(new PointerEvent(kind, {clientX: 300, clientY: y, pointerId: 1, bubbles: true})); return true; })()"
            % (placed, placed + 60, placed + 60))
-    assert bar.ev("[strangeGeometry().cy, Math.round(debugSplit.panes.a.frame.getBoundingClientRect().top),"
-                  " debugSplit.host.classList.contains('strange-dragging')]") == [placed + 60, placed + 60 + 30 + 34, False]
+    dragged = bar.ev("[strangeGeometry().cy, Math.round(debugSplit.panes.a.frame.getBoundingClientRect().top),"
+                     " debugSplit.host.classList.contains('strange-dragging'), innerHeight, strange.floor]")
+    assert dragged[:3] == [placed + 60, placed + 60 + 34, False], (placed, dragged)
     bar.ev("document.querySelector('#strange-hud .strange-divide').dispatchEvent(new MouseEvent('dblclick', {bubbles: true})), true")
     assert bar.ev("strangeGeometry().cy") == placed
     # A branch is deleted by its box's exit: its line goes from the tree and
@@ -4671,17 +4738,42 @@ def check_doctor_strange_send_it(bar: Bar, address: str) -> None:
         assert bar.ev(seats) == ["stock"] + [name for name, _ in more[:10]] + ["jack"]
         assert bar.ev(said) == "Send it: 10 branches of A from turn 1, and time runs on for all 12 worlds, to the end.", bar.ev(said)
         assert bar.ev("document.querySelectorAll('#debugsplit iframe:not(.strange-shut)').length") == 12
-        # Three rows of four boxes.
-        rows = bar.ev("(() => { const g = strangeGeometry(), tops = new Map(); for (const letter of strange.order) {"
-                      " const box = g.boxes[letter]; tops.set(Math.round(box.y), (tops.get(Math.round(box.y)) || 0) + 1); } return [...tops.values()]; })()")
-        assert rows == [4, 4, 4], rows
+        # The best two by score have the big boxes on top, the next four a
+        # cell each in the row under them, and the other six are headless,
+        # playing on unseen (operator 2026-12-03: "top strat in the game can
+        # be 1,2,5,6 second strat can be 3,4,7,8 and 9-12 can each be 3-6.
+        # others can be headless"). Stock gains two a turn in the toy and the
+        # rest one, so A leads, and the rest, level, stand as they stood: B,
+        # then the new worlds in the order they were made. The grid wants a
+        # window taller than this one (757 high); in this one the best two
+        # stand side by side.
+        bar.dev.call("Emulation.setDeviceMetricsOverride", {"width": 1400, "height": 1100, "deviceScaleFactor": 1, "mobile": False})
+        bar.until("innerHeight === 1100 && Object.keys(strangeGeometry().boxes).length === 6", "a taller window has the grid")
+        grid = bar.ev("(() => { const g = strangeGeometry(), cell = innerWidth / 4, high = (innerHeight - g.cy - 30) / 3;"
+                      " return [strangeByScore().join(''), strangeByScore().map(letter => { const box = g.boxes[letter];"
+                      " return box ? [Math.round(box.x / cell), Math.round(box.w / cell), Math.round((box.y - g.cy - 30) / high), Math.round(box.h / high)] : null; }),"
+                      " strangeByScore().map(letter => debugSplit.panes[letter].headless === true)]; })()")
+        assert grid == ["abcdefghijkl", [[0, 2, 0, 2], [2, 2, 0, 2], [0, 1, 2, 1], [1, 1, 2, 1], [2, 1, 2, 1], [3, 1, 2, 1]] + [None] * 6,
+                        [False] * 6 + [True] * 6], grid
+        bar.until("strange.order.every(letter => getComputedStyle(debugSplit.panes[letter].frame).visibility"
+                  " === (debugSplit.panes[letter].headless ? 'hidden' : 'visible'))", "the headless worlds' pages are out of sight")
+        # The band's columns stand in the same order, left to right (and so
+        # do the lanes of the tree on the line, which this page's frames,
+        # given no time, never move): B's next to A's, though B was opened
+        # before the ten and stood after them. The toy's worlds played by the
+        # same rule are the same world, so B to L share a column, headed in
+        # that order.
+        letters = "[...document.querySelectorAll('#strange-hud [data-strange=\"numbers\"] .strange-letter')].map(cell => cell.textContent).join(' ')"
+        bar.until(f"{letters} === 'A B,C,D,E,F,G,H,I,J,K,L'", "the band's columns go by score")
+        bar.dev.call("Emulation.clearDeviceMetricsOverride")
+        bar.until("innerHeight < 1100 && Object.keys(strangeGeometry().boxes).join('') === 'ab'", "a short window has the best two")
         # With a dozen lanes, eleven of them right of A, the one followed,
         # the turn still stands left of the tree, on the edge of the green
         # path there, on the window and clear of every lane and of the
         # column on the right.
         clear = bar.ev("""(() => { const turn = document.querySelector('#strange-hud .strange-turn').getBoundingClientRect(), g = strangeGeometry();
-          const column = document.querySelector('#strange-hud .strange-right').getBoundingClientRect(), mine = strangeOpen().indexOf(strange.follow);
-          const lanes = strangeOpen().map((_, at) => g.cx + g.near * (at - mine));
+          const column = document.querySelector('#strange-hud .strange-right').getBoundingClientRect(), mine = strangeByScore().indexOf(strange.follow);
+          const lanes = strangeByScore().map((_, at) => g.cx + g.near * (at - mine));
           return [Math.round(turn.right) === Math.round(g.cx - g.lane / 2), turn.left >= 12, lanes.every(x => x + 12 <= turn.left || x - 12 >= turn.right),
             column.bottom <= g.cy - 50 || turn.right <= column.left - 9]; })()""")
         assert clear == [True, True, True, True], clear
@@ -5931,7 +6023,9 @@ def main() -> int:
               "written on it; a branch is named by the player strategies that played it, its box is in its colour, "
               "and Create Branch is a picker that makes one in a step, a third world in a third box, from the timeline Following picks over it; "
               "Home and Charts/ in blue and CIVVIS in gold stand over the title in a strip of their own, 2P Pangaea New Game and 6P Continents New Game under it; the numbers band is a column a world in the "
-              "order of the lines under it, the same worlds one column headed A,C; the pointer over a box "
+              "order of the worlds' scores, as the lines under it and the boxes stand, from three worlds a grid with the "
+              "best two in the big boxes and past six worlds headless, the same worlds one column headed A,C; each map is "
+              "centred on its seat's ground and fits all of it; the pointer over a box "
               "picks out its line, the divide is dragged, and a box's exit deletes its branch, line and window; "
               "always locked, the worlds go through the turns together, never seen a turn apart, and Play Time and Pause "
               "Time start and stop them; what the page costs "
@@ -5970,8 +6064,9 @@ def main() -> int:
               "behind a chip that brings it back, Close deletes the world while time runs on for the rest, and "
               "time stops only when the last world's game is over.")
         print("Doctor Strange's CIVVIS has Send it at the foot of the tree on the left: it branches the base "
-              "timeline for the best player strategies without a world of their own there, up to twelve worlds in "
-              "three rows of four, best first, and runs time on for every world together to the end, showing "
+              "timeline for the best player strategies without a world of their own there, up to twelve worlds, "
+              "best first, the best two by score in the big boxes on top, the next four in the row under them and the "
+              "rest headless, and runs time on for every world together to the end, showing "
               "every turn on the way, the count with it, while each world's future is played ahead; with nothing left to "
               "branch it runs the worlds on. Its steps read Turn 1, Era back, -10, -1, +1, +10, Era forward: Era "
               "back goes to the start of the followed world's era, then of the era before, and Era forward to the "
