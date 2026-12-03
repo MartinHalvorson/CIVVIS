@@ -107,6 +107,8 @@ mod host_refusals;
 mod hotseat_deals;
 #[path = "civvis_orders/kristina_fills_to_theme.rs"]
 mod kristina_fills_to_theme;
+#[path = "civvis_orders/native_aluminum_barter.rs"]
+mod native_aluminum_barter;
 #[path = "civvis_orders/native_industrial_repair.rs"]
 mod native_industrial_repair;
 #[path = "civvis_orders/palace_makes_room_for_the_music.rs"]
@@ -5846,10 +5848,21 @@ fn decide(
         ) {
             None => {
                 note_bits.push("gun_resource_buy=1".to_string());
+                let cash_retry = orders.last_mut().is_some_and(|order| {
+                    host_order_refusals.aluminum_barter.retry(
+                        state,
+                        order,
+                        ai.purchase_upkeep_floor_reading(&mirror_state.game, 0),
+                        |count| worth("aluminum", count),
+                    )
+                });
+                if cash_retry {
+                    note_bits.push("aluminum_barter_short_cash_retry=1".to_string());
+                }
                 // `aluminum-ask-tops-up-gold`: let the host's counter price
                 // the Aluminum block in Gold, up to the ceiling journalled
                 // here; the deal events carry the ceiling and the outcome.
-                if ai.aluminum_ask_tops_up_gold_enabled() {
+                if !cash_retry && ai.aluminum_ask_tops_up_gold_enabled() {
                     let floor = (ai
                         .purchase_upkeep_floor_reading(&mirror_state.game, 0)
                         .ceil() as i64)
@@ -10209,6 +10222,9 @@ fn main() {
             barter_shorts.refresh(&events);
             ai.observe_luxury_barter_shorts(barter_shorts.through(state.turn));
         }
+        if native_aluminum_barter::native_duel(&state) {
+            host_order_refusals.aluminum_barter.refresh(&events);
+        }
         // `mobilization-hears-the-declaration`: the one frame reads every
         // surprise declaration on us the log holds up to its turn. See
         // `DeclarationLedger`.
@@ -10358,6 +10374,9 @@ fn main() {
                     barter_shorts.refresh(&events);
                     ai.observe_luxury_barter_shorts(barter_shorts.through(state.turn));
                 }
+                if native_aluminum_barter::native_duel(&state) {
+                    host_order_refusals.aluminum_barter.refresh(&events);
+                }
                 if ai.mobilization_hears_the_declaration_enabled() {
                     declarations.refresh(&events);
                     let seats = live.as_ref().map_or(0, |live| {
@@ -10422,6 +10441,7 @@ fn main() {
                         Some(old) => {
                             let carried =
                                 unit_identity::carried_units(&old, &board.uid_of, &upgraded_units);
+                            ai.reconcile_native_last_orders(&old, &carried, &state);
                             if let Some(previous_board) = live.as_ref() {
                                 ai.remap_campaign_city_memory(&previous_board.game, &board.game);
                                 ai.remap_siege_memory(&previous_board.game, &board.game, &carried);
@@ -10439,7 +10459,14 @@ fn main() {
                             }
                             ai.remap_unit_memory(&carried);
                         }
-                        None => ai.forget_unit_memory(),
+                        None => {
+                            ai.forget_unit_memory();
+                            ai.reconcile_native_last_orders(
+                                &Default::default(),
+                                &Default::default(),
+                                &state,
+                            );
+                        }
                     }
                     board.carry_treasury_baseline(carried_treasury);
                     host_ranged_history.observe_and_apply(&mut board, &state);
