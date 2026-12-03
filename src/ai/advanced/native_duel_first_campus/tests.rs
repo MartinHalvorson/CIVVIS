@@ -365,7 +365,7 @@ fn a_placed_first_campus_blocks_a_second_even_when_its_queue_is_paused() {
             district,
             cost: 56.0,
         });
-    g.cities.get_mut(&ids[0]).unwrap().owned_tiles.insert(pos);
+    g.cities.get_mut(&ids[0]).unwrap().owned_tiles.push(pos);
     let queues = ai.native_duel_first_campus_queues(&g, 0, &plan);
     assert!(queues.idle.is_empty());
 }
