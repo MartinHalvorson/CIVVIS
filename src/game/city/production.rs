@@ -1202,11 +1202,27 @@ impl Game {
                     .then_with(|| b.1.partial_cmp(&a.1).unwrap())
                     .then(a.2.cmp(&b.2))
             });
-            let sites: Vec<Pos> = ranked.into_iter().map(|(_, _, site)| site).collect();
+            // Leave the usual two fresh options in place. In the model,
+            // also expose one legal dry Spaceport option to the selectors
+            // when the city's unprotected top sites might later flood.
+            let barrier = crate::name!("flood_barrier");
+            let extra_dry_pad = if *name == crate::name!("spaceport")
+                && self.host_observed.is_empty()
+                && self.victory_conditions.science
+                && !(city.buildings.contains(&barrier)
+                    && !city.pillaged_buildings.contains(&barrier))
+            {
+                ranked.iter().find_map(|&(foundation, _, pos)| {
+                    let tile = &self.map.tiles[&pos];
+                    (!foundation && tile.coastal_lowland == 0 && !tile.flooded && !tile.submerged)
+                        .then_some(pos)
+                })
+            } else {
+                None
+            };
             let mut fresh_sites = 0usize;
-            for s in sites {
-                let foundation = self.map.tiles[&s].district_foundation.is_some();
-                if !foundation && fresh_sites >= 2 {
+            for (foundation, _, s) in ranked {
+                if !foundation && fresh_sites >= 2 && Some(s) != extra_dry_pad {
                     continue;
                 }
                 // The filters above and `district_sites` together are the
