@@ -27032,6 +27032,21 @@ CivvisBoard.holdVisibleBuilderCaptureLegs = function(pid, turn, rows)
 		return threat.raid;
 	end
 
+	-- These positions do not change during this pre-actuation pass. Reuse
+	-- them for the threat check, escape check, and stationary escort check.
+	local ownCityTiles = nil;
+	local function onOwnCity(x, y)
+		if ownCityTiles == nil then
+			ownCityTiles = {};
+			eachCity(player, function(city)
+				local cx = tonumber(try(function() return city:GetX(); end, nil));
+				local cy = tonumber(try(function() return city:GetY(); end, nil));
+				if cx ~= nil and cy ~= nil then ownCityTiles[cx .. "," .. cy] = true; end
+			end);
+		end
+		return ownCityTiles[x .. "," .. y] == true;
+	end
+
 	local function probeThreatReach(threat, x, y)
 		if threat.scout then
 			local distance = tonumber(try(function()
@@ -27056,18 +27071,30 @@ CivvisBoard.holdVisibleBuilderCaptureLegs = function(pid, turn, rows)
 		end, nil);
 		-- A non-raiding naval distance envelope cannot capture a Builder on
 		-- ordinary land. Native 20261102T202907Z t96 held its Iron
-		-- approach for a Caravel under the distance fallback. Keep positive paths,
-		-- water, city/district transitions and unavailable terrain conservative.
+		-- approach for a Caravel under the distance fallback. T9 Shaka t26,
+		-- t36 and t39 held the Builder outside its own city for a Quadrireme
+		-- that can bombard, not occupy, that city. Other ships at the city are
+		-- still checked separately. Keep any positive path, water and non-city
+		-- district transitions conservative.
 		if definition ~= nil and definition.Domain == "DOMAIN_SEA"
 				and canCoastalRaid(threat) == false then
 			local plot = try(function() return Map.GetPlot(x, y); end, nil);
 			local water = try(function() return plot:IsWater(); end, nil);
 			local city = try(function() return plot:IsCity(); end, nil);
 			local district = tonumber(try(function() return plot:GetDistrictType(); end, nil));
+			local reason = nil;
 			if water == false and city == false and district ~= nil and district < 0 then
+				reason = "known_no_raiding_ability";
+			elseif water == false and city == true and district ~= nil and district >= 0
+					and definition.PromotionClass == "PROMOTION_CLASS_NAVAL_RANGED"
+					and (tonumber(definition.RangedCombat) or 0) > 0
+					and (tonumber(definition.Range) or 0) > 0 and onOwnCity(x, y) then
+				reason = "ranged_non_raider_cannot_enter_own_city";
+			end
+			if reason ~= nil then
 				emit("builder_naval_land_clear", {
 					turn = turn, hostile = threat.id, hostile_type = threat.name,
-					at = { x, y }, reason = "known_no_raiding_ability",
+					at = { x, y }, reason = reason,
 				});
 				return false, "naval_land";
 			end
@@ -27097,17 +27124,6 @@ CivvisBoard.holdVisibleBuilderCaptureLegs = function(pid, turn, rows)
 		local reaches, reason = probeThreatReach(threat, x, y);
 		threat.reachByPlot[key] = { reaches, reason };
 		return reaches, reason;
-	end
-
-	local function onOwnCity(x, y)
-		local found = false;
-		eachCity(player, function(city)
-			if found then return; end
-			local cx = tonumber(try(function() return city:GetX(); end, nil));
-			local cy = tonumber(try(function() return city:GetY(); end, nil));
-			if cx == x and cy == y then found = true; end
-		end);
-		return found;
 	end
 
 	-- `reachesThisTurn` is the strongest proof, but Civ VI can return no path
