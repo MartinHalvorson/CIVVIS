@@ -28515,6 +28515,7 @@ impl AdvancedAi {
         let near_done_heads = self.near_done_heads(g, pid);
         let first_campus_queues = self.native_duel_first_campus_queues(g, pid, &plan);
         let banked_library = self.native_banked_capital_library(g, pid, &plan);
+        let banked_builder = self.banked_first_backlog_builder(g, pid, &plan);
         let first_keshig_queues = self.native_duel_first_keshig_queues(g, pid, &plan);
         // `religion-seat-guards-the-race`: Prayers heads before any writer.
         let race_guard_heads = self.race_guard_heads(g, pid);
@@ -28937,6 +28938,9 @@ impl AdvancedAi {
         // no-op while the gene is off. See `advanced/near_done_work_finishes.rs`.
         self.claim_near_done_work_finishes(g, pid, &plan, &near_done_heads);
         self.claim_native_banked_capital_library(g, pid, banked_library);
+        // A confirmed one-turn Builder may reclaim an unpaid civic build.
+        // The wartime and local emergency handoffs below still own defense.
+        self.resume_banked_first_backlog_builder(g, pid, banked_builder);
         // `score-seat-raises-wonders`: a standing race a later writer displaced
         // with routine work goes back to the head, before the defence handoffs
         // below, which keep the last word. Starts nothing. Exact no-op while
