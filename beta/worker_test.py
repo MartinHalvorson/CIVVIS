@@ -567,7 +567,9 @@ def main(argv: list[str] | None = None) -> int:
         both = {"": True, "/test": True}
         for address, viewer in (("/edge-of-tomorrow", "/"), ("/debugger", "/"), ("/doctor-strange", "/"),
                                 ("/test/edge-of-tomorrow", "/test/"), ("/test/debugger", "/test/"),
-                                ("/test/doctor-strange", "/test/"), ("/test/edge-of-tomorrow?seed=4", "/test/")):
+                                ("/test/doctor-strange", "/test/"), ("/test/edge-of-tomorrow?seed=4", "/test/"),
+                                # Doctor Strange's Debugger, the two-world screen (operator 2026-12-03).
+                                ("/doctor-strange-debugger", "/"), ("/test/doctor-strange-debugger", "/test/")):
             page = hit(path=address, listed=lanes, simulator=both)
             check(problems, f"{address} is the viewer at {viewer}",
                   page["status"] == 200 and page["body"].strip() == f"asset:{viewer}"
@@ -579,7 +581,8 @@ def main(argv: list[str] | None = None) -> int:
         # are the lane's only from the address without one.
         for asked, to in (("/edge-of-tomorrow/", "/edge-of-tomorrow"),
                           ("/test/doctor-strange/index.html", "/test/doctor-strange"),
-                          ("/test/debugger/?seed=4", "/test/debugger?seed=4")):
+                          ("/test/debugger/?seed=4", "/test/debugger?seed=4"),
+                          ("/test/doctor-strange-debugger/", "/test/doctor-strange-debugger")):
             moved = hit(path=asked, listed=lanes, simulator=both)
             check(problems, f"{asked} forwards to {to}", moved["status"] == 301 and moved["location"] == to,
                   f"got {moved['status']} {moved['location']!r}")

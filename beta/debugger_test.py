@@ -87,9 +87,9 @@ body { display: flex; }
 }
 // ---- what the viewer gives the bar
 // Which of the simulator's pages this is, as the viewer's head script says
-// it: the address names it (/debugger, /doctor-strange, /edge-of-tomorrow,
+// it: the address names it (/debugger, /doctor-strange, /doctor-strange-debugger, /edge-of-tomorrow,
 // /moneyball, /three-fronts, /at-worlds-end), or an old link's `?mode=` does, which is how this page is asked.
-window.CIVVIS_PAGE_MODE = ({debugger: "play", "doctor-strange": "strange", "edge-of-tomorrow": "tomorrow", moneyball: "moneyball", "three-fronts": "fronts", "at-worlds-end": "worldsend"})[
+window.CIVVIS_PAGE_MODE = ({debugger: "play", "doctor-strange": "strange", "doctor-strange-debugger": "strange", "edge-of-tomorrow": "tomorrow", moneyball: "moneyball", "three-fronts": "fronts", "at-worlds-end": "worldsend"})[
   location.pathname.replace(/\/(?:index\.html)?$/, "").split("/").pop()] || new URLSearchParams(location.search).get("mode");
 let state = null, sel = null, selCity = null;
 let SPEC = false, autoplaying = false, turnAdvancePending = false;
@@ -780,6 +780,17 @@ else {
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
+    #: Addresses that are the page itself, as the router serves the viewer at
+    #: the simulator's own addresses (`SIMULATOR_PAGES`): Doctor Strange's,
+    #: which sends it by itself, and Doctor Strange's Debugger.
+    PAGES = ("/doctor-strange", "/doctor-strange-debugger")
+
+    def do_GET(self):
+        path, mark, query = self.path.partition("?")
+        if path in self.PAGES:
+            self.path = "/index.html" + mark + query
+        return super().do_GET()
+
     def log_message(self, fmt, *args):
         pass
 
@@ -4764,6 +4775,54 @@ def check_doctor_strange_send_it(bar: Bar, address: str) -> None:
         bar.ev("localStorage.removeItem('civvis-toy-strategies'), true")
 
 
+def check_doctor_strange_sends_by_default(bar: Bar, address: str) -> None:
+    """Doctor Strange's CIVVIS at its own address sends it by itself, and where Send it stood is a link to Doctor Strange's Debugger, the two worlds played by hand.
+
+    Operator, 2026-12-03: "lest make this send it mode the default mode in
+    doc strange. lets change the send it button to the Doctor Stranger's
+    Debugger and have that link to the present default screen". The page at
+    /doctor-strange branches the best player strategies up to twelve worlds
+    and runs them all on as soon as its worlds are open, as a press of Send
+    it does; at /doctor-strange-debugger it is the page as it was, two worlds
+    and Send it, and nothing runs until asked. The roster is made thirteen
+    long, as for Send it.
+    """
+    more = [[f"s{rank}", 1000 - 10 * (rank - 2)] for rank in range(3, 14)]
+    ready = "typeof drawDebugBar === 'function' && typeof engineState === 'function'"
+    link = '#strange-hud [data-strange="debugger"]'
+    bar.ev(f"localStorage.setItem('civvis-toy-strategies', {json.dumps(json.dumps(more))}), true")
+    try:
+        bar.dev.call("Page.navigate", {"url": f"{address}doctor-strange"})
+        bar.until(f"{ready} && location.pathname === '/doctor-strange' && state === null", "Doctor Strange's own address")
+        assert bar.ev("[STRANGE, STRANGE_SENDS, window.CIVVIS_PAGE_MODE]") == [True, True, "strange"]
+        # The stand-in's engine is asked for its game here, as the site's
+        # page asks its own when it opens.
+        bar.ev("engine.scores = {1: 0}, render(engineState()), true")
+        bar.until("debugSplit && strange.order.length === 12 && strange.send === null && strange.run !== null",
+                  "it sends it by itself: twelve worlds, and time runs", seconds=90)
+        assert bar.ev("document.querySelector('#strange-hud [data-strange=\"say\"]').textContent").startswith("Send it: 10 branches of 1 from turn 1")
+        # The button is a link to the Debugger, in Send it's place and colours.
+        look = bar.ev(f"""(() => {{ const held = document.querySelector('{link}'), seen = getComputedStyle(held), box = held.getBoundingClientRect();
+          return [held.tagName, held.textContent, new URL(held.href).pathname, held.target, held.classList.contains('strange-send'),
+            seen.borderTopColor, Math.round(box.left), Math.round(box.height), !!document.querySelector('#strange-hud [data-strange="send"]')]; }})()""")
+        assert look == ["A", "Doctor Strange's Debugger", "/doctor-strange-debugger", "_top", True, "rgb(255, 154, 46)", 14, 36, False], look
+        bar.click('#strange-hud [data-strange="play"]')
+        bar.until("strange.run === null && strangeIdle()", "Pause stops the worlds", seconds=30)
+        # A reload of the address sends it once more; the Debugger does not.
+        bar.dev.call("Page.navigate", {"url": f"{address}doctor-strange-debugger"})
+        bar.until(f"{ready} && location.pathname === '/doctor-strange-debugger' && state === null", "Doctor Strange's Debugger")
+        bar.ev("engine.scores = {1: 0}, render(engineState()), true")
+        bar.until("debugSplit && debugSplit.shown && debugSplit.panes.a.turn === 1 && debugSplit.panes.b.turn === 1 && strangeIdle()",
+                  "its two worlds are there")
+        time.sleep(1.5)
+        held = bar.ev("[STRANGE, STRANGE_SENDS, strange.order.join(''), strange.run, strange.send, !!document.querySelector('" + link + "'),"
+                      " document.querySelector('#strange-hud [data-strange=\"send\"]').textContent]")
+        assert held == [True, False, "ab", None, None, False, "Send it"], held
+        assert not bar.dev.console, f"the page complained: {bar.dev.console}"
+    finally:
+        bar.ev("localStorage.removeItem('civvis-toy-strategies'), true")
+
+
 def check_doctor_strange_eras(bar: Bar, address: str) -> None:
     """Doctor Strange's CIVVIS steps read Turn 1, Era back, −10, −1, +1, +10, Era forward.
 
@@ -5975,6 +6034,9 @@ def main() -> int:
               "the base that plays it to what the search read, the other worlds locked to it play on to the same "
               "turn, and no world's future is begun while a search runs.")
         check_doctor_strange_send_it(bar, f"http://127.0.0.1:{port}/")
+        print("Doctor Strange's CIVVIS at its own address sends it by itself, up to twelve worlds run to the end, and where Send it "
+              "stood is a link to Doctor Strange's Debugger, the two worlds played by hand with Send it, as the page was.")
+        check_doctor_strange_sends_by_default(bar, f"http://127.0.0.1:{port}/")
         check_doctor_strange_eras(bar, f"http://127.0.0.1:{port}/")
         check_doctor_strange_world_ends(bar, f"http://127.0.0.1:{port}/")
         check_doctor_strange_time_runs_on(bar, f"http://127.0.0.1:{port}/")
@@ -5990,8 +6052,8 @@ def main() -> int:
               "behind a chip that brings it back, Close deletes the world while time runs on for the rest, and "
               "time stops only when the last world's game is over.")
         print("Doctor Strange's CIVVIS has Send it at the foot of the tree on the left: it branches the base "
-              "timeline for the best player strategies without a world of their own there, up to twelve worlds in "
-              "three rows of four, best first, and runs time on for every world together to the end, showing "
+              "timeline for the best player strategies without a world of their own there, up to twelve worlds, "
+              "the first four in boxes by the table's order and the rest headless, best first, and runs time on for every world together to the end, showing "
               "every turn on the way, the count with it, while each world's future is played ahead; with nothing left to "
               "branch it runs the worlds on. Its steps read Turn 1, Era back, -10, -1, +1, +10, Era forward: Era "
               "back goes to the start of the followed world's era, then of the era before, and Era forward to the "

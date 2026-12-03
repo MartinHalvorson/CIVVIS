@@ -5665,6 +5665,20 @@ const STRANGE_PANE = (() => {
   try { return DEBUG_PANE !== null && window.parent.CIVVIS_PAGE_MODE === "strange"; }
   catch (_) { return false; }
 })();
+// Doctor Strange's own address opens straight into Send it (operator
+// 2026-12-03: "lest make this send it mode the default mode in doc strange.
+// lets change the send it button to the Doctor Stranger's Debugger and have
+// that link to the present default screen"): at `/doctor-strange` the best
+// player strategies are branched up to twelve worlds and every world runs
+// to the end as soon as its worlds are open (`strangeSendsOnce`), and where
+// Send it stood is a link to Doctor Strange's Debugger,
+// `/doctor-strange-debugger`: the same page, its two worlds played by hand,
+// with Send it, as Doctor Strange was until then. An old link's
+// `?mode=strange`, which the site forwards to `/doctor-strange`, is the
+// Debugger where nothing forwards it (a desktop build's own address, the
+// test page).
+const STRANGE_DEBUGGER_ADDRESS = "doctor-strange-debugger";
+const STRANGE_SENDS = STRANGE && window.location.pathname.replace(/\/(?:index\.html)?$/, "").split("/").pop() === "doctor-strange";
 // Whether this page is Edge of Tomorrow (`/edge-of-tomorrow`, the last
 // section of this file). It is said here, before anything is drawn: the page
 // is the Civilization VI screen from its first frame, whatever view the AI
@@ -6031,6 +6045,9 @@ const STRANGE_STYLE = `
     box-shadow: 0 0 10px rgba(255, 138, 30, .6);
   }
   #strange-hud .strange-send.on, #strange-hud .strange-send.on:disabled { opacity: 1; cursor: progress; box-shadow: 0 0 18px rgba(255, 138, 30, .9); }
+  /* At \`/doctor-strange\`, which sends it by itself, the button is a link to
+     Doctor Strange's Debugger (\`STRANGE_SENDS\`), in the same colours. */
+  #strange-hud a.strange-send { display: flex; align-items: center; justify-content: center; text-decoration: none; border-radius: 8px; font-size: 14px; }
   /* The divide between the tree and the boxes is the line of the open turn,
      and is taken hold of there. */
   #strange-hud .strange-divide {
@@ -7026,6 +7043,14 @@ function strangeNext(count) {
     ? `Branch ${turn}-${strangeHandle(names[0])} is world ${strangeName(letters[0])}, from ${strangeName(base)}: the best player strategy without a world there`
     : `Branch ${count} Next Best: ${made}, from ${strangeName(base)}${short > 0 ? `. ${short} more did not fit: ${strangeFullWords(undefined, false)}` : ""}`);
   return letters;
+}
+// At `/doctor-strange`, Send it once, by itself, as soon as every world open
+// stands on a turn and time is still (`STRANGE_SENDS`).
+function strangeSendsOnce(idle, open) {
+  if (!STRANGE_SENDS || strange.sentOnce || strange.send || strange.run !== null || !idle || open.length === 0) return;
+  if (!open.every(letter => Number.isFinite(debugSplit.panes[letter].turn) && debugSplit.panes[letter].numbers)) return;
+  strange.sentOnce = true;
+  setTimeout(strangeSendIt, 0);
 }
 function strangeSendIt() {
   const split = debugSplit;
@@ -8445,7 +8470,9 @@ function strangeMount() {
       <section class="strange-outcomes-card strange-card" data-strange-outcomes aria-label="Outcome Tracker: where each world's game stands now, and how it ends"></section>
     </div>
     <div class="strange-versus strange-card" data-strange="numbers"></div>
-    <button class="strange-send" data-strange="send">Send it</button>
+    ${STRANGE_SENDS
+      ? `<a class="strange-send strange-debugger-link" data-strange="debugger" href="${STRANGE_DEBUGGER_ADDRESS}" target="_top" title="Doctor Strange's Debugger: the two worlds, played by hand a turn, an era or a branch at a time, with Send it there">Doctor Strange's Debugger</a>`
+      : `<button class="strange-send" data-strange="send">Send it</button>`}
     <div class="strange-omen" data-strange="omen" role="alert" title="Click to put away" hidden></div>
     <div class="strange-divide" title="Drag to give the tree or the worlds more room. Double-click to let the page place it"></div>
     <div class="strange-now strange-turn"><span class="strange-era" data-strange="era"></span><span>TURN</span><b data-strange="turn"></b><span data-strange="limit"></span></div>
@@ -8768,9 +8795,10 @@ function strangeDraw() {
   // branched from the base timeline on this turn, up to twelve worlds, and
   // time run on for every world to the end (`strangeSendIt`). Time running
   // is stopped for it first, so it can be pressed then too.
-  const send = hud.querySelector('[data-strange="send"]'), {room, wanted} = strangeSendRoom(budget, open.length);
+  const send = hud.querySelector('[data-strange="send"]') || document.createElement("button"), {room, wanted} = strangeSendRoom(budget, open.length);
   const fresh = strangeNextNames(follow).slice(0, wanted), take = fresh.slice(0, room), waiting = !!strange.send;
   const ended = limit !== null && turn >= limit, fast = !!(strange.run && strange.run.fast);
+  strangeSendsOnce(idle, open);
   send.classList.toggle("on", waiting || fast);
   send.setAttribute("aria-busy", waiting ? "true" : "false");
   send.disabled = waiting || split.busy || !!(strange.run && strange.run.stop) || (going ? room <= 0 && (fast || !strange.run) : !idle || ended);

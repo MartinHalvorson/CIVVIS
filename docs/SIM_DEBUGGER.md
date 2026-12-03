@@ -2430,6 +2430,20 @@ possible. we should be utilizing free cores to speed up other world. actually
 lets have the button spawn up to a total of 12 worlds. so we can have a nice
 grid down below."
 
+**Send it is Doctor Strange's default** (`STRANGE_SENDS`,
+`strangeSendsOnce`). Operator, 2026-12-03: "lest make this send it mode the
+default mode in doc strange. lets change the send it button to the Doctor
+Stranger's Debugger and have that link to the present default screen". At
+`/doctor-strange` the page sends it by itself, once, as soon as every world
+open stands on a turn and time is still, as a press would; a new game, which
+opens the same address again, sends it again. There the button is a link,
+in the same place and colours, to **Doctor Strange's Debugger**,
+`/doctor-strange-debugger`: the same page (`SIMULATOR_PAGES` gives both
+addresses the mode `strange`), as Doctor Strange was until then, two worlds
+played by hand a turn, an era or a branch at a time, with Send it. An old
+link's `?mode=strange` is forwarded by the site to `/doctor-strange`; where
+nothing forwards it (a desktop build, the test page) it is the Debugger.
+
 The button stands at the foot of the tree on the left, 12 px over the line of
 the open turn as the worlds' numbers stand on the right, in Doctor Strange's
 colours (his button's in the site list). Where the turn written on the line
@@ -2439,8 +2453,8 @@ and the line is kept under it (`strange.floor`).
 Pressed, the base timeline is branched on its open turn for the best player
 strategies that have no world of their own there, best first by the picker's
 rating, each a world in a box of its own beside the base (`strangeSendIt`,
-`strangeMake`), until `STRANGE_SEND_WORLDS` (12) worlds are open: three rows of
-four boxes. Fewer are made where the memory ceiling holds fewer (`What a tab
+`strangeMake`), until `STRANGE_SEND_WORLDS` (12) worlds are open: the first
+four in boxes by the table's order and the rest headless (`The boxes by rank`). Fewer are made where the memory ceiling holds fewer (`What a tab
 may hold`; the page says how many did not fit), or where every player strategy
 already has its world. A strategy that already has its world there is left
 out, by the rule Branch Next Best uses (`strangeSeated`): the one the base
