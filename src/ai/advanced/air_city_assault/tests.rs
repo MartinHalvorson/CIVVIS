@@ -38,6 +38,131 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan, u32, Vec<u32>) {
     (g, ai, plan, cavalry, bombers)
 }
 
+fn opening_delivery_fixture() -> (Game, AdvancedAi, StrategicPlan, u32, u32, Vec<u32>) {
+    use crate::ai::advanced::air_surge::{AirSurge, AirSurgePhase};
+
+    let (mut g, mut ai, mut plan, escort, mut wing) = fixture();
+    let objective = plan.target_city.unwrap();
+    let target = g.cities[&objective].pos;
+    let city = g.cities.get_mut(&objective).unwrap();
+    city.wall_hp = 400;
+    city.hp = 200;
+    std::sync::Arc::make_mut(&mut std::sync::Arc::make_mut(&mut g.host).observed_city_max_wall_hp)
+        .insert(objective, 400);
+    g.turn = 151;
+    let rear = g.found_city_for(1, (26, 10), None);
+    plan.strategy = GrandStrategy::Recovery;
+    plan.target_city = Some(rear);
+    plan.threatened_city = Some(g.player_city_ids(0)[0]);
+    for _ in 0..2 {
+        wing.push(g.spawn_test_unit("bomber", 0, (10, 10)));
+    }
+    ai.air_surge_2 = true;
+    ai.air_surge_plan = Some(AirSurge {
+        target_player: 1,
+        objective_city: objective,
+        objective_pos: target,
+        body_unit: crate::name!("cavalry"),
+        body_is_cavalry: true,
+        opened_at_war: false,
+        phase: AirSurgePhase::Exploit,
+        appointed_turn: 90,
+        tech_turn: Some(135),
+        declared_turn: Some(150),
+        last_reviewed_turn: 150,
+        recovery_assessments: 0,
+    });
+    (g, ai, plan, objective, escort, wing)
+}
+
+#[test]
+fn declared_wing_waits_for_sight_then_hits_its_own_walls_during_recovery() {
+    let (mut g, mut ai, plan, objective, escort, wing) = opening_delivery_fixture();
+    let target = g.cities[&objective].pos;
+    assert!(!g.player_can_see(0, target));
+    let mut stock = ai.clone();
+    stock.air_surge_plan = None;
+    ai.observe_air_assault_frame(BTreeSet::new(), 2);
+    let at = g.log.len();
+    let waiting = ai.plan_air_city_assault(&mut g, 0, &plan);
+    assert_eq!(waiting, BTreeSet::from([wing[0], wing[1]]));
+    assert_eq!(g.log.len(), at, "waiting does not issue an order");
+    assert!(wing.iter().all(|uid| g.units[uid].attacks_left > 0));
+    assert!(
+        !waiting.contains(&escort),
+        "the ground escort still acts normally"
+    );
+
+    g.apply(
+        0,
+        &Action::MoveTo {
+            unit: escort,
+            to: (18, 10),
+        },
+    )
+    .unwrap();
+    assert!(g.player_can_see(0, target));
+    let mut unchanged = g.clone();
+    stock.observe_air_assault_frame(BTreeSet::from([target]), 1);
+    assert!(stock
+        .plan_air_city_assault(&mut unchanged, 0, &plan)
+        .is_empty());
+    ai.observe_air_assault_frame(BTreeSet::from([target]), 1);
+    let flying = ai.plan_air_city_assault(&mut g, 0, &plan);
+    assert_eq!(flying, waiting);
+    assert!(g.cities[&objective].wall_hp < unchanged.cities[&objective].wall_hp);
+    assert!(wing[2..].iter().all(|uid| g.units[uid].attacks_left > 0));
+    assert_eq!(g.units[&escort].pos, (18, 10));
+    assert!(ai.plan_air_city_assault(&mut g, 0, &plan).is_empty());
+}
+
+#[test]
+fn opening_delivery_stands_down_at_peace_without_followup_or_on_the_last_blind_frame() {
+    for case in ["peace", "no_followup", "expired", "last_blind_frame"] {
+        let (mut g, mut ai, plan, _, escort, _) = opening_delivery_fixture();
+        let left = match case {
+            "peace" => {
+                g.at_war.clear();
+                2
+            }
+            "no_followup" => {
+                g.remove_unit(escort);
+                2
+            }
+            "expired" => {
+                g.turn = 153;
+                2
+            }
+            "last_blind_frame" => 0,
+            _ => unreachable!(),
+        };
+        ai.observe_air_assault_frame(BTreeSet::new(), left);
+        assert!(
+            ai.plan_air_city_assault(&mut g, 0, &plan).is_empty(),
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn opening_delivery_leaves_a_legal_defensive_strike_to_the_ordinary_wing() {
+    let (mut g, mut ai, plan, _, _, wing) = opening_delivery_fixture();
+    let enemy = g.spawn_test_unit("artillery", 1, (12, 10));
+    g.units.get_mut(&enemy).unwrap().hp = 20;
+    let target = g.units[&enemy].pos;
+    ai.observe_air_assault_frame(BTreeSet::new(), 2);
+    assert!(
+        matches!(ai.advanced_air_action(&g, 0, wing[0], &plan), Some(Action::AirStrike { target: pos, .. }) if pos == target),
+        "fixture presents the bombing mission that can relieve the home approach"
+    );
+    assert!(ai.plan_air_city_assault(&mut g, 0, &plan).is_empty());
+    let action = ai.advanced_air_action(&g, 0, wing[0], &plan).unwrap();
+    assert!(
+        g.apply(0, &action).is_ok(),
+        "the actual defensive sortie remains legal"
+    );
+}
+
 #[test]
 fn cavalry_reveals_a_city_before_the_bombers_and_keeps_an_exit() {
     let (mut g, mut ai, plan, cavalry, _) = fixture();
