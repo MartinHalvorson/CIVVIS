@@ -409,3 +409,89 @@ fn a_science_aim_still_skips_a_denouncing_rival() {
     v2.enable_embassy_finds_the_capital_2();
     assert_eq!(v2.embassy_capital_candidates(&g, 0, None), vec![2]);
 }
+
+fn uncharted_racer_with_spy() -> Game {
+    let mut g = board();
+    g.turn = 116;
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.players[0].explored.clear();
+    knows_rival(&mut g, 1);
+    g.spies.insert(
+        317,
+        crate::game::Spy {
+            id: 317,
+            owner: 0,
+            level: 0,
+            promotions: Default::default(),
+            city: None,
+            ready_turn: 0,
+            mission: None,
+            sources_city: None,
+            sources_until: 0,
+            captured_by: None,
+        },
+    );
+    let stats = std::sync::Arc::make_mut(&mut g.observed_public_empire_stats);
+    stats.entry(1).or_default().techs = Some(49);
+    stats.entry(2).or_default().techs = Some(48);
+    g
+}
+
+fn science_v1_with_charting(charting: bool) -> AdvancedAi {
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_embassy_finds_the_capital();
+    if charting {
+        ai.enable_denial_charts_the_racer();
+    }
+    ai
+}
+
+#[test]
+fn a_neutral_unlocated_science_threat_gets_the_first_spy_destination() {
+    let mut g = uncharted_racer_with_spy();
+    let mut ai = science_v1_with_charting(true);
+    assert_eq!(ai.embassy_capital_candidates(&g, 0, Some(1)), vec![2]);
+    assert!(science_v1_with_charting(false)
+        .embassy_capital_candidates(&g, 0, Some(1))
+        .is_empty());
+    assert!(ai.embassy_finds_the_capital_step(&mut g, 0, Some(1)));
+    assert!(embassy(&g, 2));
+    assert!(!embassy(&g, 1));
+}
+
+#[test]
+fn the_science_early_embassy_needs_an_agent_pace_and_permission() {
+    let g = uncharted_racer_with_spy();
+    let ai = science_v1_with_charting(true);
+    let mut seen = g.clone();
+    knows_rival(&mut seen, 2);
+    let mut denounced = g.clone();
+    attitude(&mut denounced, 2, "DENOUNCED");
+    let mut without_spy = g.clone();
+    without_spy.spies.clear();
+    let mut low_pace = g.clone();
+    std::sync::Arc::make_mut(&mut low_pace.observed_public_empire_stats)
+        .get_mut(&2)
+        .unwrap()
+        .techs = Some(EARLY_SPY_EMBASSY_LEAD - 1);
+    let mut off_the_pace = g.clone();
+    std::sync::Arc::make_mut(&mut off_the_pace.observed_public_empire_stats)
+        .get_mut(&1)
+        .unwrap()
+        .techs = Some(48 + EARLY_SPY_EMBASSY_CHASE_GAP + 1);
+    let mut at_war_elsewhere = g.clone();
+    at_war_elsewhere.at_war.insert((0, 1));
+    let mut disabled = g;
+    disabled.victory_conditions.science = false;
+    for control in [
+        seen,
+        denounced,
+        without_spy,
+        low_pace,
+        off_the_pace,
+        at_war_elsewhere,
+        disabled,
+    ] {
+        assert!(ai.embassy_capital_candidates(&control, 0, None).is_empty());
+    }
+}
