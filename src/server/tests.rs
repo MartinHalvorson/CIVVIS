@@ -10599,6 +10599,12 @@ fn a_game_has_a_start_a_pause_and_its_payoffs() {
         .find(r#"<script src="/assets/app_solid.js?instance=7"></script>"#)
         .expect("the solid script is served under the instance");
     assert!(solid < renderer, "app_solid.js loads before app.js");
+    // And a Möbius strip by asking this one.
+    assert!(super::EMBEDDED_APP_MOBIUS_JS.starts_with("\"use strict\";"));
+    let mobius = served
+        .find(r#"<script src="/assets/app_mobius.js?instance=7"></script>"#)
+        .expect("the strip script is served under the instance");
+    assert!(mobius < renderer, "app_mobius.js loads before app.js");
     for id in [
         "moments",
         "fd-pause",
@@ -18343,6 +18349,7 @@ fn no_two_page_scripts_declare_the_same_function() {
         ("app_standings.js", super::EMBEDDED_APP_STANDINGS_JS),
         ("app_camera.js", super::EMBEDDED_APP_CAMERA_JS),
         ("app_solid.js", super::EMBEDDED_APP_SOLID_JS),
+        ("app_mobius.js", super::EMBEDDED_APP_MOBIUS_JS),
         ("app.js", EMBEDDED_APP_JS),
         ("app_setup.js", EMBEDDED_APP_SETUP_JS),
         ("app_moments.js", EMBEDDED_APP_MOMENTS_JS),
