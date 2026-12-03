@@ -114,6 +114,7 @@
 
 use super::*;
 use crate::shared_sort::SharedSort;
+use std::collections::BTreeSet;
 
 /// The window, in standard turns before the turn limit: 30 standard is 20
 /// at Online (`GameSpeed::scale_turns`), turn 160 of a 180-turn game.
@@ -461,6 +462,21 @@ impl AdvancedAi {
         })
     }
 
+    fn tally_wonder(g: &Game, item: &Item) -> Option<Name> {
+        match item {
+            Item::Wonder { wonder, .. } => Some(*wonder),
+            Item::Building { building }
+                if g.rules
+                    .buildings
+                    .get(building)
+                    .is_some_and(|spec| spec.wonder) =>
+            {
+                Some(*building)
+            }
+            _ => None,
+        }
+    }
+
     /// The best offer of `cid`'s menu: the most points per Production, then
     /// the cheaper, then menu order.
     pub(crate) fn score_sprint_best(
@@ -469,20 +485,22 @@ impl AdvancedAi {
         pid: usize,
         cid: u32,
         left: u32,
-        native: bool,
+        native_reserved_wonders: Option<&BTreeSet<Name>>,
     ) -> Option<SprintOffer> {
         g.producible_items(pid, cid)
             .iter()
             // A Settler cannot prove arrival and founding by the host tally.
             // Nor can a missing native quote prove construction will finish.
             .filter(|item| {
-                !native
-                    || (matches!(
+                native_reserved_wonders.is_none_or(|reserved| {
+                    matches!(
                         item,
                         Item::Building { .. } | Item::District { .. } | Item::Wonder { .. }
                     ) && g.host_production_turns(cid, item).is_some_and(|turns| {
                         turns.is_finite() && turns > 0.0 && turns.ceil() <= f64::from(left)
-                    }))
+                    }) && Self::tally_wonder(g, item)
+                        .is_none_or(|wonder| !reserved.contains(&wonder))
+                })
             })
             .filter_map(|item| self.score_sprint_offer(g, pid, cid, item, left))
             .fold(None, |best: Option<SprintOffer>, offer| match best {
@@ -522,7 +540,33 @@ impl AdvancedAi {
             return;
         };
         let at_war = Self::score_sprint_at_war(g, pid);
-        for cid in g.player_city_ids(pid) {
+        let mut cities = g.player_city_ids(pid);
+        let mut reserved_wonders = BTreeSet::new();
+        if native.is_some() {
+            // Native menus are authoritative for this frame, but the same
+            // unfinished world wonder can be offered in several cities. A
+            // single sprint cannot turn those menus into several wonders.
+            reserved_wonders.extend(cities.iter().flat_map(|cid| {
+                g.cities[cid]
+                    .queue
+                    .iter()
+                    .filter_map(|item| Self::tally_wonder(g, item))
+            }));
+            // If cities compete for a new wonder, give the faster native
+            // quote its chance first. Ties are deterministic on city ID.
+            let mut priority: Vec<_> = cities
+                .iter()
+                .map(|cid| {
+                    let turns = self
+                        .score_sprint_best(g, pid, *cid, left, Some(&reserved_wonders))
+                        .map_or(f64::INFINITY, |offer| offer.turns.ceil());
+                    (*cid, turns)
+                })
+                .collect();
+            priority.sort_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+            cities = priority.into_iter().map(|(cid, _)| cid).collect();
+        }
+        for cid in cities {
             if !Self::score_sprint_may_take(g, plan, cid, at_war) {
                 continue;
             }
@@ -537,7 +581,9 @@ impl AdvancedAi {
             let held = head
                 .as_ref()
                 .and_then(|item| self.score_sprint_offer(g, pid, cid, item, left));
-            let Some(best) = self.score_sprint_best(g, pid, cid, left, native.is_some()) else {
+            let Some(best) =
+                self.score_sprint_best(g, pid, cid, left, native.map(|_| &reserved_wonders))
+            else {
                 continue;
             };
             if held
@@ -557,6 +603,9 @@ impl AdvancedAi {
             )
             .is_ok()
             {
+                if native.is_some() {
+                    reserved_wonders.extend(Self::tally_wonder(g, &best.item));
+                }
                 let replaced = match (&head, &held) {
                     (None, _) => "an idle queue".to_string(),
                     (Some(item), None) => {

@@ -135,7 +135,7 @@ fn a_project_head_gives_way_to_the_best_offer() {
     let plan = ai.assess(&game, 0);
     let rest = left(&game);
     let best = ai
-        .score_sprint_best(&game, 0, city, rest, false)
+        .score_sprint_best(&game, 0, city, rest, None)
         .expect("fixture: something on the menu finishes in twenty turns");
     for item in game.producible_items(0, city) {
         if let Item::Building { building } = &item {
@@ -164,7 +164,7 @@ fn a_scoring_head_keeps_its_place() {
     let ai = seat(true);
     let rest = left(&game);
     let best = ai
-        .score_sprint_best(&game, 0, city, rest, false)
+        .score_sprint_best(&game, 0, city, rest, None)
         .expect("fixture: something on the menu finishes in twenty turns");
     head(&mut game, city, best.item.clone());
     let plan = ai.assess(&game, 0);
@@ -277,6 +277,49 @@ fn close_native_domination_seat_uses_an_actual_one_turn_score_quote() {
     ai.claim_score_sprint_queues(&mut g, 0, &plan);
     assert_eq!(g.cities[&city].queue, vec![monument]);
     assert_eq!(ai.victory_target, Some(VictoryTarget::Domination));
+}
+
+#[test]
+fn native_tally_does_not_start_the_same_world_wonder_in_a_second_city() {
+    let (mut g, city, monument, plan) = close_host_duel();
+    let other = g.found_city_for(0, (11, 13), None);
+    let techs: Vec<_> = g
+        .rules
+        .techs
+        .iter()
+        .filter(|(_, t)| t.era <= 1)
+        .map(|(n, _)| *n)
+        .collect();
+    let civics: Vec<_> = g
+        .rules
+        .civics
+        .iter()
+        .filter(|(_, c)| c.era <= 1)
+        .map(|(n, _)| *n)
+        .collect();
+    g.players[0].techs.extend(techs);
+    g.players[0].civics.extend(civics);
+    let wonder = g
+        .producible_items(0, city)
+        .into_iter()
+        .find(|item| matches!(item, Item::Wonder { .. }))
+        .expect("the ancient menu offers a legal wonder on this board");
+    native_quote(&mut g, city, &wonder, 1.0);
+    native_quote(&mut g, city, &monument, 1.0);
+    let ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    let open = BTreeSet::new();
+    assert_eq!(
+        ai.score_sprint_best(&g, 0, city, 1, Some(&open))
+            .unwrap()
+            .item,
+        wonder
+    );
+    // The frozen native menu still offers that world wonder in the first
+    // city even though a separate queue has its paid foundation.
+    head(&mut g, other, wonder.clone());
+    ai.claim_score_sprint_queues(&mut g, 0, &plan);
+    assert_eq!(g.cities[&city].queue, vec![monument]);
+    assert_eq!(g.cities[&other].queue, vec![wonder]);
 }
 
 #[test]
