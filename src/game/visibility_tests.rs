@@ -1965,3 +1965,33 @@ fn a_new_turn_marks_sight_seen_and_remembers_only_what_changed() {
     );
     assert!(memory[&near].tile == *game.map.get(near).unwrap());
 }
+
+/// What a turn's passes reconciled stays reconciled until written, whichever
+/// pass covered it: a step's `reveal` covers only its ray, and the whole-sight
+/// refresh after it must still see a hex written since an earlier pass.
+#[test]
+fn a_hex_written_after_an_earlier_pass_is_remembered_anew_after_a_reveal() {
+    let (mut game, center) = controlled_game(63_701);
+    game.track_fog_memory = true;
+    game.spawn_unit("warrior", 0, center);
+    let near = along(&game, center, 1);
+    let far = along(&game, center, 2);
+    game.turn = 3;
+    game.refresh_player_visibility(0);
+    assert!(game.players[0].remembered_tiles.contains_key(&far));
+
+    // A ray that does not reach `far`, then a write there.
+    game.reveal(0, center, 0);
+    game.map.tiles.get_mut(&far).unwrap().improvement = Some(crate::name!("farm"));
+    game.refresh_player_visibility(0);
+    assert_eq!(
+        game.players[0].remembered_tiles[&far]
+            .tile
+            .improvement
+            .as_deref(),
+        Some("farm"),
+        "the write is seen though the last pass covered only the ray"
+    );
+    assert!(game.players[0].remembered_tiles[&near].tile == *game.map.get(near).unwrap());
+    assert_eq!(game.players[0].remembered_tiles.seen_turn(&far), 3);
+}
