@@ -211,3 +211,103 @@ fn a_card_the_deck_review_gave_up_comes_back_while_income_projects_at_or_below_z
     assert!(!holds(&rich, "conscription"));
     assert!(holds(&rich, "military_first"));
 }
+
+fn default_domination(g: &Game) -> AdvancedAi {
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.turn_start_policies = g.players[0].policies.clone();
+    ai
+}
+
+#[test]
+fn default_emergency_only_restores_the_real_upkeep_card() {
+    let mut g = fixture(3.0);
+    add_routes(&mut g);
+    g.players[0].gold = 2.0;
+    g.players[0].policies.insert(crate::name!("caravansaries"));
+    let ai = default_domination(&g);
+    g.players[0].policies = BTreeSet::from([crate::name!("discipline")]);
+    let pay = ai
+        .army_pay(&g, 0, &["caravansaries", "conscription"], None)
+        .unwrap();
+    let cards = pay.restores(&g.players[0].policies, |_| true);
+    assert_eq!(cards, vec![(crate::name!("conscription"), -9.0)]);
+    assert!(!ai.policy_swap_keeps_the_army_paid);
+    let with_relief = BTreeSet::from([crate::name!("conscription"), crate::name!("caravansaries")]);
+    assert_eq!(
+        pay.keeps(&with_relief, "caravansaries", "military_first"),
+        None
+    );
+    assert_eq!(
+        pay.keeps(&with_relief, "conscription", "military_first"),
+        Some(-3.0)
+    );
+}
+
+#[test]
+fn funded_armies_non_domination_and_no_paid_units_keep_existing_choices() {
+    let mut g = fixture(3.0);
+    g.players[0].gold = 10.0;
+    let ai = default_domination(&g);
+    assert!(ai.army_pay(&g, 0, &[], None).is_none());
+    g.players[0].gold = 2.0;
+    let mut science = AdvancedAi::targeting(VictoryTarget::Science);
+    science.turn_start_policies = ai.turn_start_policies.clone();
+    assert!(science.army_pay(&g, 0, &[], None).is_none());
+    g.units.clear();
+    assert!(ai.army_pay(&g, 0, &[], None).is_none());
+}
+
+#[test]
+fn modeled_treasury_tick_spares_maintained_units_when_the_discount_is_restored() {
+    let mut g = fixture(0.0);
+    g.units.clear();
+    for x in 4..14 {
+        g.spawn_test_unit("swordsman", 0, (x, 6));
+    }
+    let gross_gold: f64 = g
+        .player_city_ids(0)
+        .iter()
+        .map(|&cid| g.city_yields(cid).gold)
+        .sum();
+    g.players[0].gold_per_turn = gross_gold - g.unit_gold_maintenance(0);
+    // Pick a balance between the two buildable decks' upcoming bills.
+    g.players[0].gold = (2.0 - g.players[0].gold_per_turn).max(0.0);
+    let ai = default_domination(&g);
+
+    // A forced policy review during a change of government has restored
+    // neither Conscription nor its savings yet.
+    g.players[0].policies = BTreeSet::from([crate::name!("discipline")]);
+    let mut off = g.clone();
+    arm(&g, false).strategic_policies(&mut off, 0, GrandStrategy::Conquest);
+    assert!(!holds(&off, "conscription"));
+    ai.strategic_policies(&mut g, 0, GrandStrategy::Conquest);
+    assert!(holds(&g, "conscription"));
+
+    let initial_units = g.player_unit_ids(0).len();
+    assert!(off.apply(0, &Action::EndTurn).is_ok());
+    assert!(g.apply(0, &Action::EndTurn).is_ok());
+    assert_eq!(off.players[0].gold, 0.0);
+    assert!(off.player_unit_ids(0).len() < initial_units);
+    assert!(g.players[0].gold > 0.0);
+    assert_eq!(g.player_unit_ids(0).len(), initial_units);
+}
+
+#[test]
+fn native_free_window_prices_the_three_turns_before_a_treasury_failure() {
+    let mut g = fixture(1.0);
+    g.players[0].gold = 13.0;
+    let ai = default_domination(&g);
+    // A five-Gold deficit is serviceable for one modeled turn, but not the
+    // shorter end of a native closing civic/government policy window.
+    assert!(ai.army_pay(&g, 0, &[], None).is_none());
+    g.host_policy_windows.insert(
+        0,
+        crate::game::HostPolicyWindow {
+            turn: g.turn,
+            open: true,
+        },
+    );
+    assert!(ai.army_pay(&g, 0, &[], None).is_some());
+    g.turn += 1;
+    assert!(ai.army_pay(&g, 0, &[], None).is_none());
+}
