@@ -69,7 +69,23 @@ impl AdvancedAi {
             return 0;
         }
         let bank = g.players[pid].gold;
-        let taken = crate::ai::BasicAi::modernize_army(g, pid, BORDER_PARITY_RESERVE, 0.0);
+        let held = self.native_capital_crossbow_reserve(g, pid);
+        let taken = crate::ai::BasicAi::modernize_army_with_filter(
+            g,
+            pid,
+            BORDER_PARITY_RESERVE,
+            0.0,
+            |board, uid, target, _| {
+                self.native_capital_crossbow_allows_upgrade(
+                    board,
+                    pid,
+                    uid,
+                    target,
+                    held,
+                    BORDER_PARITY_RESERVE,
+                )
+            },
+        );
         if taken > 0 && self.journal().wants(crate::reasoning::Level::Decision) {
             let spent = (bank - g.players[pid].gold).max(0.0);
             think!(self.journal(), Economy, Decision,
