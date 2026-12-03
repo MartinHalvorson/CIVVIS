@@ -30,6 +30,7 @@
 //! fog beside that rival's ground, which is where such a city would stand.
 use super::objective_board::{ForceNeed, Objective, ObjectiveKey, ObjectiveKind, RowState};
 use super::{AdvancedAi, Game, VictoryTarget};
+use crate::shared_sort::SharedSort;
 use crate::Pos;
 
 /// What the passage to a rival whose needed capital we have never seen is
@@ -277,7 +278,7 @@ impl AdvancedAi {
                 (turns <= 5.0).then_some((turns, uid))
             })
             .collect();
-        units.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        units.sort_by_shared(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         let mut best = None;
         for (_, uid) in units.into_iter().take(NATIVE_SPOTTER_CANDIDATES) {
             let origin = g.units[&uid].pos;
@@ -298,7 +299,9 @@ impl AdvancedAi {
                 .collect();
             // Same-length approach prefers sight from outside the city's
             // normal bombardment range. Bound expensive route queries here.
-            posts.sort_unstable_by_key(|pos| (g.wdist(origin, *pos), g.wdist(*pos, at) <= 2, *pos));
+            posts.sort_unstable_by_key_shared(|pos| {
+                (g.wdist(origin, *pos), g.wdist(*pos, at) <= 2, *pos)
+            });
             for post in posts.into_iter().take(NATIVE_SPOTTER_POSTS) {
                 let Some(steps) = g.route_distance(uid, post, 0) else {
                     continue;
