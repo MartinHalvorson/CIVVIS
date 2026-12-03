@@ -317,7 +317,9 @@
      alone; then CIVVIS self-play, a column a setup; and last a row for the
      mods. Each kind is faintly its colour, the CIVVIS AI gold, the classic
      Firaxis AI red and a person blue ("we can highlight dev blue, civvis
-     gold, and firaxis red in the elo table. faint"). Where the table is
+     gold, and firaxis red in the elo table. faint"), and a little stronger
+     with the lines between rows from 2026-11-29 ("shade the lines a bit
+     more visible for the elo rankings"). Where the table is
      wider than its card it scrolls sideways under the players' names,
      which stay at the card's edge. */
   .elo-table { min-width: 0; container: elo-table / inline-size; }
@@ -348,10 +350,10 @@
   .elo-table .is-ident::after { content: ""; position: absolute; top: 0; right: 0; bottom: 0; width: 1px; background: var(--border-strong); opacity: 0; }
   .elo-table .elo-scroll.is-scrolled .is-ident::after { opacity: 1; }
   .elo-table tbody tr { height: 34px; background: var(--elo-ink, transparent); }
-  .elo-table tbody td { height: 34px; line-height: 33px; border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
-  .elo-table tbody tr.is-agent { --elo-ink: color-mix(in srgb, var(--gold) 8%, transparent); }
-  .elo-table tbody tr.is-level { --elo-ink: color-mix(in srgb, #e5534b 10%, transparent); }
-  .elo-table tbody tr.is-person { --elo-ink: color-mix(in srgb, var(--accent) 11%, transparent); }
+  .elo-table tbody td { height: 34px; line-height: 33px; border-top: 1px solid var(--border); }
+  .elo-table tbody tr.is-agent { --elo-ink: color-mix(in srgb, var(--gold) 14%, transparent); }
+  .elo-table tbody tr.is-level { --elo-ink: color-mix(in srgb, #e5534b 15%, transparent); }
+  .elo-table tbody tr.is-person { --elo-ink: color-mix(in srgb, var(--accent) 16%, transparent); }
   .elo-table tbody td.is-ident { background: linear-gradient(var(--elo-ink, transparent), var(--elo-ink, transparent)), var(--panel); }
   .elo-table tbody tr.is-mods td { color: var(--faint); font-weight: 400; }
   .elo-table tbody tr:hover td { box-shadow: inset 0 0 0 999px color-mix(in srgb, #fff 7%, transparent); }
