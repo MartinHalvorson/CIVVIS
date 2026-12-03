@@ -294,7 +294,9 @@ impl AdvancedAi {
 
     /// Keep one defender at the last source of replacement religious units.
     /// A converted city elsewhere is recoverable; losing the only purchase
-    /// source can make every remaining charge irreplaceable.
+    /// source can make every remaining charge irreplaceable. An adaptive
+    /// seat still needs this reserve while its current plan changes. Fixed
+    /// non-Domination lanes keep their original Inquisitor assignments.
     fn inquisitor_purchase_source_guard(
         &self,
         g: &Game,
@@ -302,7 +304,8 @@ impl AdvancedAi {
         uid: u32,
         religion: &str,
     ) -> Option<Pos> {
-        if self.active_victory_target(g) != Some(super::VictoryTarget::Domination)
+        let adaptive = self.victory_target.is_none();
+        if (!adaptive && self.active_victory_target(g) != Some(super::VictoryTarget::Domination))
             || !g.victory_conditions.religious
             || g.players[pid].religion.as_deref() != Some(religion)
             || g.units[&uid].charges == 0
