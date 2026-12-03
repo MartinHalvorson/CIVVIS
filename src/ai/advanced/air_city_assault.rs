@@ -5,6 +5,7 @@ use crate::shared_sort::SharedSort;
 use crate::Pos;
 use std::collections::BTreeSet;
 
+mod opening_delivery;
 mod recovery_finish;
 
 /// A city at or below this many hit points behind fallen walls is a breach
@@ -88,6 +89,20 @@ impl AdvancedAi {
     /// Run after the immediate-kill prepass, before individual units spend
     /// their whole turns. Only the opt-in air surge owns this maneuver.
     pub(super) fn plan_air_city_assault(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        plan: &StrategicPlan,
+    ) -> BTreeSet<u32> {
+        let reserved = self.plan_coordinated_air_city_assault(g, pid, plan);
+        if reserved.is_empty() {
+            self.deliver_air_surge_opening(g, pid, plan)
+        } else {
+            reserved
+        }
+    }
+
+    fn plan_coordinated_air_city_assault(
         &mut self,
         g: &mut Game,
         pid: usize,
