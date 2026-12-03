@@ -275,7 +275,69 @@ function CivvisWatch.snapshot(pid)
 			s.units[unit:GetID()] = { kind = unit:GetUnitType(), x = unit:GetX(), y = unit:GetY() };
 		end
 	end);
+	-- Diplomacy and faith, read the same way: who it is at war with, its envoys
+	-- in each city-state, its pantheon and religion, its gold and faith.
+	s.wars, s.envoys = {}, {};
+	pcall(function()
+		local diplomacy = player:GetDiplomacy();
+		for _, other in ipairs(PlayerManager.GetAliveMajorIDs()) do
+			if other ~= pid and diplomacy:IsAtWarWith(other) then s.wars[other] = true; end
+		end
+	end);
+	pcall(function()
+		for _, cs in ipairs(PlayerManager.GetAliveMinorIDs()) do
+			local n = Players[cs]:GetInfluence():GetTokensReceived(pid);
+			if type(n) == "number" and n > 0 then s.envoys[cs] = n; end
+		end
+	end);
+	pcall(function() s.pantheon = player:GetReligion():GetPantheon(); end);
+	pcall(function() s.religion = player:GetReligion():GetReligionTypeCreated(); end);
+	pcall(function() s.gold = player:GetTreasury():GetGoldBalance(); end);
+	pcall(function() s.faith = player:GetReligion():GetFaithBalance(); end);
 	return s;
+end
+
+-- What changed between two boards in diplomacy and faith, as beat texts.
+function CivvisWatch.diplomacyChanges(a, b)
+	local said = {};
+	local function civ(other)
+		local _, name = W.seatName(other);
+		return name ~= "" and name or ("player " .. tostring(other));
+	end
+	local others = {};
+	for other in pairs(b.wars or {}) do others[#others + 1] = other; end
+	table.sort(others);
+	for _, other in ipairs(others) do
+		if not (a.wars or {})[other] then said[#said + 1] = "Declares war on " .. civ(other); end
+	end
+	others = {};
+	for other in pairs(a.wars or {}) do others[#others + 1] = other; end
+	table.sort(others);
+	for _, other in ipairs(others) do
+		if not (b.wars or {})[other] then said[#said + 1] = "Makes peace with " .. civ(other); end
+	end
+	others = {};
+	for cs in pairs(b.envoys or {}) do others[#others + 1] = cs; end
+	table.sort(others);
+	for _, cs in ipairs(others) do
+		local more = (b.envoys[cs] or 0) - ((a.envoys or {})[cs] or 0);
+		if more > 0 then
+			said[#said + 1] = string.format("Sends %s to %s", more == 1 and "an envoy" or (more .. " envoys"), civ(cs));
+		end
+	end
+	if b.pantheon ~= nil and b.pantheon ~= a.pantheon and b.pantheon >= 0 then
+		said[#said + 1] = "Founds a pantheon: " .. (W.infoName("Beliefs", b.pantheon) or "a belief");
+	end
+	if b.religion ~= nil and b.religion ~= a.religion and b.religion >= 0 then
+		said[#said + 1] = "Founds a religion: " .. (W.infoName("Religions", b.religion) or "a religion");
+	end
+	for _, pair in ipairs({ { "gold", "gold" }, { "faith", "faith" } }) do
+		local was, now = a[pair[1]], b[pair[1]];
+		if type(was) == "number" and type(now) == "number" and was - now >= 1 then
+			said[#said + 1] = string.format("Spends %d %s", math.floor(was - now + 0.5), pair[2]);
+		end
+	end
+	return said;
 end
 
 -- The policies one board has and the other has not, by name.
@@ -349,6 +411,7 @@ function CivvisWatch.changes(pid, a, b)
 	for _, item in ipairs(fresh) do
 		add("New " .. (W.infoName("Units", item.unit.kind) or "unit"), item.unit.x, item.unit.y);
 	end
+	for _, line in ipairs(W.diplomacyChanges(a, b)) do add(line); end
 	return beats;
 end
 
@@ -383,6 +446,7 @@ function CivvisWatch.summary(pid, turn, a, b)
 			if item ~= nil then s.builds[#s.builds + 1] = city.name .. ": " .. item; end
 		end
 	end
+	s.diplomacy = W.diplomacyChanges(a, b);
 	return s;
 end
 
@@ -398,6 +462,7 @@ function CivvisWatch.summaryLine(s)
 	end
 	if #s.founded > 0 then parts[#parts + 1] = "founded " .. table.concat(s.founded, ", "); end
 	if #s.builds > 0 then parts[#parts + 1] = "builds " .. table.concat(s.builds, ", "); end
+	for _, line in ipairs(s.diplomacy or {}) do parts[#parts + 1] = string.lower(string.sub(line, 1, 1)) .. string.sub(line, 2); end
 	parts[#parts + 1] = string.format("units: %d moved, %d new, %d lost", s.moved, s.new, s.lost);
 	return s.name .. ": " .. table.concat(parts, " · ");
 end
@@ -619,7 +684,8 @@ function CivvisWatch.onTurnEnd()
 		W.report("watch_seat_turn", { { "pid", pid }, { "turn", turn }, { "person", s.person },
 			{ "line", W.summaryLine(s) }, { "moved", s.moved }, { "new", s.new }, { "lost", s.lost },
 			{ "research", s.research }, { "civic", s.civic }, { "policies_in", s.into },
-			{ "policies_out", s.out }, { "founded", s.founded }, { "builds", s.builds } });
+			{ "policies_out", s.out }, { "founded", s.founded }, { "builds", s.builds },
+			{ "diplomacy", s.diplomacy or {} } });
 		W.turnStart[pid] = nil;
 	end
 	-- Forget old rounds: two are all the panel ever shows.

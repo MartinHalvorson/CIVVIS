@@ -25,11 +25,13 @@ python3 tools/hotseat_watch.py ~/civvis-civ6-runs/hotseat/<tag>
 | Bottom centre | The action happening now: `Archer fires on Barbarian Spearman`, `Settler heads for Uruk`, `Warrior moves 3 tiles`, with `action 4 of 11` under it |
 | Left | The seat's turn so far, newest last |
 | Centre, as a card | A change of policies or government: what went **out** and what came **in**, by name |
-| Top centre, at the end of a round | **Every seat's turn side by side**, yours included: research, civic, government, policies in and out, cities founded, what each city started building, units moved / new / lost |
+| Top centre, at the end of a round | **Every seat's turn side by side**, yours included: research, civic, government, policies in and out, cities founded, what each city started building, wars declared and peace made, envoys sent, pantheon and religion founded, gold and faith spent, units moved / new / lost |
 
 A seat's turn follows the order a person plays one. First come the choices the
 frame made that are not a unit's: research, civic, government, policies, each
-city's production, a city founded, a unit bought. Each gets a beat, with the
+city's production, a city founded, a unit bought, a war declared or peace made,
+envoys sent, a pantheon or religion founded, gold or faith spent. Each is read
+off the board, so an order the game refused is never named as done, and each gets a beat, with the
 camera on the city where there is one. Then the units, one at a time: the
 camera goes to the unit and the caption names the action. The order goes out
 a moment later, and the next unit waits until this one has finished moving.
@@ -77,7 +79,7 @@ below 0.35 s an action. A long walk takes as long as the walk itself, up to
 | `watch_seat_begin` | a CIVVIS seat's turn starts | pid, turn, banner |
 | `watch_beat` | a non-unit change shown | pid, turn, text, card |
 | `watch_action` | a unit action shown | pid, unit, verb, at, to, text |
-| `watch_seat_turn` | any seat's turn ends (the person's too) | pid, turn, person, line, moved, new, lost, research, civic, policies_in, policies_out, founded, builds |
+| `watch_seat_turn` | any seat's turn ends (the person's too) | pid, turn, person, line, moved, new, lost, research, civic, policies_in, policies_out, founded, builds, diplomacy |
 | `watch_round` | the side-by-side panel shown | turn, seats, lines |
 
 `tools/hotseat_watch.py <run_dir>` prints them per turn. `--chapters` prints
