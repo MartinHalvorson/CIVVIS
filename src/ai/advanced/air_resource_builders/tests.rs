@@ -1,3 +1,4 @@
+use super::super::air_surge::{AirSurge, AirSurgePhase};
 use super::super::{AdvancedAi, GrandStrategy, VictoryTarget};
 use crate::game::Game;
 use crate::name::Name;
@@ -152,6 +153,46 @@ fn lost_suzerainty_prevents_the_followup_improvement() {
     g.players[0].envoys.clear();
     assert_eq!(ai.air_resource_builder_step(&mut g, 0, builder), None);
     assert_eq!(g.map.tiles[&deposit].improvement, None);
+}
+
+#[test]
+fn remote_siege_does_not_delay_a_safe_bomber_supply() {
+    let (mut g, mut ai, builder, _, deposit) = fixture();
+    g.at_war.insert((0, 1));
+    let besieged = g.city_at((4, 10)).unwrap();
+    g.cities.get_mut(&besieged).unwrap().hp = 65;
+    g.spawn_test_unit("tank", 1, (4, 9));
+    g.spawn_test_unit("artillery", 1, (3, 10));
+    ai.air_surge_plan = Some(AirSurge {
+        target_player: 1,
+        objective_city: g.city_at((30, 10)).unwrap(),
+        objective_pos: (30, 10),
+        body_unit: crate::name!("knight"),
+        body_is_cavalry: true,
+        opened_at_war: true,
+        phase: AirSurgePhase::Exploit,
+        appointed_turn: g.turn,
+        tech_turn: None,
+        declared_turn: None,
+        last_reviewed_turn: g.turn,
+        recovery_assessments: 0,
+    });
+    assert_eq!(ai.threatened_city(&g, 0), Some(besieged));
+    assert_eq!(
+        ai.air_resource_shortfall(&g, 0),
+        Some(crate::name!("aluminum"))
+    );
+    let spare = g.spawn_test_unit("builder", 0, (12, 10));
+    assert_eq!(ai.air_resource_builder_step(&mut g, 0, spare), None);
+    assert!(ai.advanced_builder_step(&mut g, 0, builder, GrandStrategy::Conquest));
+    assert_eq!(g.units[&builder].pos, deposit);
+    assert_eq!(ai.air_resource_builder_step(&mut g, 0, spare), None);
+    assert!(ai.advanced_builder_step(&mut g, 0, builder, GrandStrategy::Conquest));
+    assert_eq!(
+        g.map.tiles[&deposit].improvement,
+        Some(crate::name!("mine"))
+    );
+    assert_eq!(g.strategic_resource_rate(0, "aluminum"), 2.0);
 }
 
 #[test]

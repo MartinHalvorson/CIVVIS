@@ -2,6 +2,8 @@
 
 use super::{AdvancedAi, VictoryTarget};
 use crate::game::{Action, Game};
+use crate::world::TileBits;
+use crate::Pos;
 
 impl AdvancedAi {
     /// A client resource supplies the Suzerain, but ordinary Builder sweeps
@@ -29,12 +31,7 @@ impl AdvancedAi {
         }
         let current = builder.pos;
         let resource = self.air_resource_shortfall(g, pid)?;
-        // Every Builder step reaches this gate, and the threat reading prices
-        // every city's pressure. Ask it last: with no shortfall to connect,
-        // which is nearly always, the answer cannot matter.
-        if self.threatened_city(g, pid).is_some() {
-            return None;
-        }
+        let under_siege = self.threatened_city(g, pid).is_some();
         let improvement = crate::name::Name::new(&g.rules.resources[resource].improvement);
         let visible = g.player_vision_frame(pid);
         let mut jobs = Vec::new();
@@ -82,7 +79,30 @@ impl AdvancedAi {
             }
         }
         jobs.sort_unstable();
-        for (_, pos, repair) in jobs.into_iter().take(6) {
+        for (distance, pos, repair) in jobs.into_iter().take(6) {
+            // During a siege, leave the other Builders at their normal work.
+            // Prefer the nearest available Builder that can actually take a
+            // safe step toward the deposit, not merely one within the radius.
+            if under_siege
+                && g.units.iter().any(|(&other, worker)| {
+                    other != uid
+                        && worker.owner == pid
+                        && worker.kind == "builder"
+                        && worker.charges > 0
+                        && worker.moves_left > 0.0
+                        && worker.linked_to.is_none()
+                        && !self.builder_support.contains_key(&other)
+                        && (g.wdist(worker.pos, pos) as usize, other) < (distance, uid)
+                        && g.route_distance(other, pos, 0)
+                            .is_some_and(|steps| (steps, other) < (distance, uid))
+                        && (worker.pos == pos
+                            || self
+                                .air_resource_safe_step(g, pid, other, pos, &visible, true)
+                                .is_some())
+                })
+            {
+                continue;
+            }
             let acted = if current == pos {
                 let action = if repair {
                     Action::RepairImprovement { unit: uid }
@@ -94,18 +114,9 @@ impl AdvancedAi {
                 };
                 g.apply(pid, &action).is_ok()
             } else {
-                let Some(next) = g.route_step(uid, pos, 0).filter(|next| {
-                    g.can_move(uid, *next)
-                        && g.sees(&visible, *next)
-                        && self.settlement_tile_risk_with_support(
-                            g,
-                            pid,
-                            Some(uid),
-                            *next,
-                            &visible,
-                            false,
-                        ) <= 0.0
-                }) else {
+                let Some(next) =
+                    self.air_resource_safe_step(g, pid, uid, pos, &visible, under_siege)
+                else {
                     continue;
                 };
                 self.base.path_move(g, pid, uid, next)
@@ -125,6 +136,25 @@ impl AdvancedAi {
             return Some(true);
         }
         None
+    }
+
+    fn air_resource_safe_step(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        target: Pos,
+        visible: &TileBits,
+        under_siege: bool,
+    ) -> Option<Pos> {
+        let current = g.units[&uid].pos;
+        g.route_step(uid, target, 0).filter(|next| {
+            g.can_move(uid, *next)
+                && g.sees(visible, *next)
+                && (!under_siege || g.wdist(*next, target) < g.wdist(current, target))
+                && self.settlement_tile_risk_with_support(g, pid, Some(uid), *next, visible, false)
+                    <= 0.0
+        })
     }
 }
 
