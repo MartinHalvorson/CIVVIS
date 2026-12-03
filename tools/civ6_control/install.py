@@ -331,6 +331,30 @@ def hotseat_see_through_wanted(config: dict) -> bool:
                 and config.get("HotseatSeeThrough") is True)
 
 
+#: Watching the CIVVIS seats play (`tools/civ6_hotseat.py --watch`, off unless
+#: asked; CivvisWatch.lua): the overlay that names every action as the seat's
+#: agent issues it one at a time (`CivvisPace` in CivvisControlAgent.lua),
+#: shows a policy change as a card, and puts every seat's turn side by side.
+#: A context of its own that takes no input; in no install but that game's.
+HOTSEAT_WATCH = "CivvisWatch"
+HOTSEAT_WATCH_ACTION = """		<!-- The watch only (install.py): every CIVVIS action named on screen. -->
+		<AddUserInterfaces id="CivvisWatchUI">
+			<Properties>
+				<Context>InGame</Context>
+			</Properties>
+			<File>CivvisWatch.xml</File>
+		</AddUserInterfaces>
+"""
+
+
+def hotseat_watch_wanted(config: dict) -> bool:
+    """Whether this install carries the watch: a harness-run hotseat game
+    asked for it (`--watch`). Never the person-facing `--manual-lobby` install,
+    which a person keeps and plays other games with."""
+    return bool(config.get("Hotseat") and config.get("HotseatWatch") is True
+                and config.get("HotseatSeats") and not config.get("RequireHarness"))
+
+
 def hotseat_seat_tag(tag: str | None, seat: int) -> str:
     """The run tag one hotseat seat's agent writes and its brain reads."""
     return f"{tag or 'unset'}-p{int(seat)}"
@@ -421,10 +445,11 @@ def hotseat_quick_deals_modinfo(text: str) -> str:
 
 
 def hotseat_modinfo(text: str, seats: list[int], cover: bool = False,
-                    see_through: bool = False) -> str:
+                    see_through: bool = False, watch: bool = False) -> str:
     """The modinfo for a hotseat install: seat agents, the hand-over screen,
-    with `cover` the person's cover context, and with `see_through` the
-    gameplay script that sets whose fog is drawn."""
+    with `cover` the person's cover context, with `see_through` the
+    gameplay script that sets whose fog is drawn, and with `watch` the
+    overlay that names every CIVVIS action."""
     names = [HOTSEAT_AGENT.format(seat=seat) for seat in seats]
     action = re.search(r'(<AddUserInterfaces id="CivvisControlAgentUI">.*?)'
                        r'(\t*<File>CivvisControlAgent\.xml</File>\n)(.*?</AddUserInterfaces>)',
@@ -437,13 +462,15 @@ def hotseat_modinfo(text: str, seats: list[int], cover: bool = False,
     # Every file an action names must be listed under <Files>, or the game drops
     # the action without a word (the note above <Files> in the modinfo).
     listed = "".join(f"\t\t<File>{name}.xml</File>\n\t\t<File>{name}.lua</File>\n"
-                     for name in names + ([HOTSEAT_COVER] if cover else []))
+                     for name in names + ([HOTSEAT_COVER] if cover else [])
+                     + ([HOTSEAT_WATCH] if watch else []))
     if see_through:
         listed += f"\t\t<File>{HOTSEAT_OBSERVER}.lua</File>\n"
     text = text.replace("\t</Files>", listed + "\t</Files>", 1)
     text = hotseat_load_order(text)
     actions = (HOTSEAT_PLAYER_CHANGE + HOTSEAT_EVENT_POPUP + (HOTSEAT_COVER_ACTION if cover else "")
-               + (HOTSEAT_OBSERVER_ACTION if see_through else ""))
+               + (HOTSEAT_OBSERVER_ACTION if see_through else "")
+               + (HOTSEAT_WATCH_ACTION if watch else ""))
     return text.replace("\t</InGameActions>", actions + "\t</InGameActions>", 1)
 
 
@@ -593,6 +620,14 @@ def _write_mod(target: Path, config: dict) -> None:
             # In no install but a `--see-through` game's. It reads no settings.
             if see_through:
                 shutil.copy2(src, target / src.name)
+        elif src.stem == HOTSEAT_WATCH:
+            # In no install but a `--watch` game's.
+            if not hotseat_watch_wanted(config):
+                continue
+            if src.suffix == ".lua":
+                _write_script(target / src.name, text + installed_lua(src.read_text()))
+            else:
+                shutil.copy2(src, target / src.name)
         elif src.stem == HOTSEAT_COVER:
             # Only a game a person plays carries it; every other install is
             # exactly what it was before the cover existed.
@@ -636,7 +671,8 @@ def _write_mod(target: Path, config: dict) -> None:
             (target / f"{name}.xml").write_text(context)
         modinfo = target / "CivvisControl.modinfo"
         text = hotseat_modinfo((MOD_SOURCE / "CivvisControl.modinfo").read_text(), seats,
-                               cover=cover, see_through=see_through)
+                               cover=cover, see_through=see_through,
+                               watch=hotseat_watch_wanted(config))
         if quick_deals:
             text = hotseat_quick_deals_modinfo(text)
         if config.get("RequireHarness"):

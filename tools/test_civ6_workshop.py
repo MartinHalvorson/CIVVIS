@@ -74,7 +74,10 @@ class RowsTest(unittest.TestCase):
     def test_each_seat_gets_what_its_baked_script_would(self) -> None:
         config = person_config()
         sets = workshop.seat_configs(config)
-        self.assertEqual(sorted(sets), [-1, 1, 2, 3, 4, 5])
+        self.assertEqual(sorted(sets), [-1, 1, 2, 3, 4, 5], "no rows for the person's seat")
+        self.assertIn(0, workshop.seat_configs(person_config(HotseatStubSeats=[0])))
+        self.assertIs(workshop.seat_configs(person_config(HotseatStubSeats=[0]))[0]["CivvisDecides"],
+                      False)
         self.assertEqual(sets[-1], config)
         self.assertEqual(sets[2], install.hotseat_seat_config(config, 2))
         self.assertEqual(sets[2]["RunTag"], "hotseat-t-p2")
@@ -83,7 +86,9 @@ class RowsTest(unittest.TestCase):
     def test_what_the_build_cannot_play(self) -> None:
         self.assertEqual(workshop.unsupported(person_config()), [])
         self.assertTrue(workshop.unsupported(person_config(RequireHarness=False)))
-        self.assertTrue(workshop.unsupported(person_config(HotseatStubSeats=[0])))
+        self.assertEqual(workshop.unsupported(person_config(HotseatStubSeats=[0])), [],
+                         "a check game's stand-in on seat 0")
+        self.assertTrue(workshop.unsupported(person_config(HotseatSeats=[1, 2, 6])))
         self.assertTrue(workshop.unsupported(person_config(HotseatSeeThrough=True)))
 
     def test_the_seats_are_the_person_facing_installs(self) -> None:
@@ -145,14 +150,18 @@ class BuildTest(unittest.TestCase):
         on_disk = {p.name for p in self.out.iterdir()}
         self.assertLessEqual(listed, on_disk)
         self.assertFalse([n for n in on_disk if n.endswith("_test.lua")])
+        # The `--watch` overlay is a harness game's only (workshop.build's skip).
         for gone in ("CivvisQuickDeals.lua", "CivvisHotseatObserver.lua", "config.json",
-                     "CivvisControlAgent.lua", "CivvisControlAgent.xml"):
+                     "CivvisControlAgent.lua", "CivvisControlAgent.xml",
+                     "CivvisWatch.lua", "CivvisWatch.xml"):
             self.assertNotIn(gone, on_disk)
+        self.assertNotIn("CivvisWatch", self.modinfo)
 
     def test_the_person_facing_shape(self) -> None:
         self.assertNotIn("<FrontEndActions>", self.modinfo)
-        for seat in workshop.SEATS:
+        for seat in workshop.CONTEXT_SEATS:
             self.assertIn(f"<File>CivvisControlAgentSeat{seat}.xml</File>", self.modinfo)
+        self.assertEqual(workshop.CONTEXT_SEATS, (0, 1, 2, 3, 4, 5))
         self.assertIn('<AddUserInterfaces id="CivvisHotseatCoverUI">', self.modinfo)
         self.assertNotIn("<File>CivvisControlAgent.xml</File>", self.modinfo)
         self.assertNotIn("<File>CivvisControlAgent.lua</File>", self.modinfo)

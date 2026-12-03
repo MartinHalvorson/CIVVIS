@@ -2967,3 +2967,102 @@ class TheHaltHandsBackAVanillaApp(unittest.TestCase):
                 env=env, capture_output=True, text=True, timeout=60)
             self.assertEqual(done.returncode, 0, done.stderr or done.stdout)
             self.assertTrue(halt_marker.is_file())
+
+
+class HotseatWatchInstallTest(unittest.TestCase):
+    """`tools/civ6_hotseat.py --watch`: the overlay (CivvisWatch.lua/.xml) and
+    its AddUserInterfaces action are in that game's install and in no other.
+    What the overlay does is mod/hotseat_watch_test.lua's."""
+
+    #: A person at seat 0 and CIVVIS at 1 and 2, as the launcher writes it.
+    TABLE = {"RunTag": "hotseat-w", "Play": True, "CivvisDecides": True, "Hotseat": True,
+             "HotseatSeats": [1, 2], "HotseatHumanSeats": [0], "HotseatStubSeats": [],
+             "HotseatNames": {"1": "CIVVIS jack 1", "2": "CIVVIS jack 2"}}
+    WATCH = {"HotseatWatch": True, "HotseatWatchPace": 1.5, "HotseatWatchBudget": 75.0,
+             "HotseatWatchMinPace": 0.35, "HotseatWatchRound": True}
+    FILES = ("CivvisWatch.lua", "CivvisWatch.xml")
+
+    def install(self, config: dict) -> Path:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        with patch.object(install, "check_syntax", return_value=None):
+            install._write_mod(Path(tmp.name), dict(config))
+        return Path(tmp.name)
+
+    def test_only_a_harness_run_hotseat_game_that_asked_wants_it(self) -> None:
+        watched = dict(self.TABLE, **self.WATCH)
+        self.assertTrue(install.hotseat_watch_wanted(watched))
+        for name, config in {
+            "single player": {"RunTag": "civvis-solo", "Play": True, "HotseatWatch": True},
+            "a hotseat game that did not ask": self.TABLE,
+            "a key that is not true": dict(watched, HotseatWatch="yes"),
+            "a hotseat game with no CIVVIS seat": dict(watched, HotseatSeats=[]),
+            "the person-facing install (--manual-lobby)": dict(watched, RequireHarness=True,
+                                                                HarnessRun="hotseat-w"),
+        }.items():
+            with self.subTest(name):
+                self.assertFalse(install.hotseat_watch_wanted(config))
+
+    def test_the_watch_is_in_a_watch_install_and_no_other(self) -> None:
+        import xml.etree.ElementTree as ET
+
+        watched = dict(self.TABLE, **self.WATCH)
+        for name, config in {
+            "single player": {"RunTag": "civvis-solo", "Play": True, "CivvisDecides": True},
+            "a plain hotseat game": self.TABLE,
+            "a plain hotseat game with see-through": dict(self.TABLE, HotseatCover=True,
+                                                          HotseatSeeThrough=True),
+            "a key that is not true": dict(watched, HotseatWatch="yes"),
+            "the person-facing install (--manual-lobby)": dict(watched, RequireHarness=True,
+                                                                HarnessRun="hotseat-w"),
+        }.items():
+            with self.subTest(name):
+                out = self.install(config)
+                for file in self.FILES:
+                    self.assertFalse((out / file).exists(), file)
+                modinfo = out / "CivvisControl.modinfo"
+                self.assertNotIn("CivvisWatch", modinfo.read_text())
+        out = self.install(watched)
+        tree = ET.parse(out / "CivvisControl.modinfo").getroot()
+        listed = {f.text for f in tree.find("./Files")}
+        for file in self.FILES:
+            self.assertTrue((out / file).is_file(), file)
+            self.assertIn(file, listed)
+        actions = tree.findall("./InGameActions/AddUserInterfaces[@id='CivvisWatchUI']")
+        self.assertEqual(len(actions), 1)
+        self.assertEqual(actions[0].findtext("./Properties/Context"), "InGame")
+        self.assertEqual([f.text for f in actions[0].findall("File")], ["CivvisWatch.xml"])
+        # Every file an action names is listed, or the game drops the action.
+        for action in tree.find("./InGameActions"):
+            for named in action.findall("File"):
+                self.assertIn(named.text, listed)
+        # The seat agents' own contexts are still there beside it.
+        contexts = {f.text for f in tree.findall("./InGameActions/AddUserInterfaces/File")}
+        self.assertTrue({"CivvisControlAgentSeat1.xml", "CivvisControlAgentSeat2.xml"} <= contexts)
+
+    def test_the_installed_overlay_reads_the_runs_settings(self) -> None:
+        import xml.etree.ElementTree as ET
+
+        watched = dict(self.TABLE, **self.WATCH)
+        out = self.install(watched)
+        source = (install.MOD_SOURCE / "CivvisWatch.lua").read_text()
+        script = (out / "CivvisWatch.lua").read_text()
+        # The config prelude first (its `local cfg = CivvisControlConfig` reads
+        # it), then the script as every other installed script is.
+        self.assertTrue(script.startswith(install.prelude(watched)))
+        self.assertEqual(script, install.prelude(watched) + install.installed_lua(source))
+        head = script.split("}\n", 1)[0]
+        for line in ("HotseatWatch = true,", "HotseatWatchPace = 1.5,", "Hotseat = true,",
+                     'RunTag = "hotseat-w",', f"HotseatSeats = {install.lua_value([1, 2])},"):
+            self.assertIn(line, head)
+        self.assertIn("local cfg = CivvisControlConfig or {};", source)
+        # The layout is installed as written and is well-formed.
+        xml = (out / "CivvisWatch.xml").read_text()
+        self.assertEqual(xml, (install.MOD_SOURCE / "CivvisWatch.xml").read_text())
+        root = ET.fromstring(xml)
+        self.assertEqual(root.tag, "Context")
+        # Every CIVVIS seat's agent is given the same keys (`CivvisPace`).
+        for seat in (1, 2):
+            head = (out / f"CivvisControlAgentSeat{seat}.lua").read_text().split("}\n", 1)[0]
+            self.assertIn("HotseatWatch = true,", head)
+            self.assertIn("HotseatWatchPace = 1.5,", head)
