@@ -953,15 +953,20 @@ mod tests {
     /// opt-in, on each kind of chassis, left alone and switched each way.
     #[test]
     fn the_genes_a_name_lists_are_the_flags_its_planner_has() {
+        let tags = [
+            "war-reinforcement",
+            "great-person-housing",
+            "founder-temple",
+        ];
         let flags = |ai: &AdvancedAi| {
             [
-                ("war-reinforcement", ai.war_reinforcement),
-                ("great-person-housing", ai.great_person_housing),
-                ("founder-temple", ai.founder_temple),
+                ai.war_reinforcement,
+                ai.great_person_housing,
+                ai.founder_temple,
             ]
         };
         for base in ["jack", "moonshot", "forward", "stock"] {
-            for (tag, _) in flags(&AdvancedAi::default()) {
+            for tag in tags {
                 for name in [
                     base.to_string(),
                     format!("{base}+{tag}"),
@@ -970,7 +975,7 @@ mod tests {
                     let (ai, written) = planner_named(&name).unwrap();
                     let (said, on) = genes_on(&name).unwrap();
                     assert_eq!(said, written);
-                    for (flag, set) in flags(&ai) {
+                    for (flag, set) in tags.into_iter().zip(flags(&ai)) {
                         assert_eq!(on.contains(&flag), set, "{name}: {flag}");
                     }
                 }
