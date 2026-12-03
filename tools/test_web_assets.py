@@ -1035,6 +1035,8 @@ const mapWrapsX = () => state.map.wrap_x;
 const mapWrapsY = () => false;
 const planetMap = () => globe;
 const planetReady = () => geometry;
+// No scene here is a Möbius strip (web/assets/app_mobius.js has those).
+const MOBIUS_H = 0;
 const planetCameraTargetFor = ([q, r]) => [S * SQ3 * (q + r / 2), S * 1.5 * r];
 const planetScaleClamp = n => n;
 const mapProjectionY = () => .8;
