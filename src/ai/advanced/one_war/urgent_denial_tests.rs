@@ -912,6 +912,32 @@ fn a_faith_holding_our_majority_is_religious_for_the_power_floor() {
     }
 }
 
+#[test]
+fn a_disabled_faith_does_not_change_the_score_leaders_counter_floor() {
+    let (mut g, mut ai) = two_fronts();
+    convert(&mut g, &[0, 2]);
+    assert!(g.civ_follows_religion(0, "islam"));
+    let mut row = 2;
+    while g.military_power(0) >= COUNTER_WAR_POWER_FLOOR * g.military_power(2) {
+        g.spawn_test_unit("modern_armor", 2, (30, row));
+        row += 1;
+    }
+    g.victory_conditions = crate::game::VictoryConditions::parse("domination,score").unwrap();
+    assert_eq!(ai.counter_war_power_floor(&g, 0, 2), None);
+    assert!(!ai.counter_war_hopeless(&g, 0, 2));
+    ai.enable_counter_war_needs_parity();
+    assert_eq!(
+        ai.counter_war_power_floor(&g, 0, 2),
+        Some(COUNTER_WAR_PARITY)
+    );
+    assert!(ai.counter_war_hopeless(&g, 0, 2));
+    g.victory_conditions.religious = true;
+    assert_eq!(
+        ai.counter_war_power_floor(&g, 0, 2),
+        Some(COUNTER_WAR_POWER_FLOOR)
+    );
+}
+
 /// See `rout_spares_a_stronger_army`: under the gene, a rout window against a
 /// rival we outgun 1.5 times over offers no peace; below the margin it does.
 #[test]
