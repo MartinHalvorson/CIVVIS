@@ -1691,6 +1691,8 @@ enum CityDistance {
     Cylinder(i32),
     /// A bounded arena: four walls and no seam to measure through.
     Bounded,
+    /// A Möbius strip of this width and length: measured through its seam.
+    Strip(i32, i32),
     Globe(Arc<crate::sphere::Sphere>),
 }
 
@@ -1699,6 +1701,9 @@ impl CityDistance {
         match self {
             CityDistance::Cylinder(width) => crate::hex::wdistance(first, second, *width),
             CityDistance::Bounded => crate::hex::distance(first, second),
+            CityDistance::Strip(width, height) => {
+                crate::hex::mobius_distance(first, second, *width, *height)
+            }
             CityDistance::Globe(sphere) => sphere.distance(first, second),
         }
     }

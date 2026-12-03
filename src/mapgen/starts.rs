@@ -426,6 +426,12 @@ pub(super) enum MapDistanceRow<'a> {
         from: Pos,
         width: i32,
     },
+    /// A Möbius strip, which closes north to south and not east to west.
+    Strip {
+        from: Pos,
+        width: i32,
+        height: i32,
+    },
     Planet {
         sphere: &'a crate::sphere::Sphere,
         row: Arc<[u16]>,
@@ -438,6 +444,18 @@ impl<'a> MapDistanceRow<'a> {
             Self::Planet {
                 sphere,
                 row: sphere.distance_row(from).into(),
+            }
+        } else {
+            Self::flat(wm, from)
+        }
+    }
+
+    fn flat(wm: &WorldMap, from: Pos) -> Self {
+        if wm.turns_over() {
+            Self::Strip {
+                from,
+                width: wm.width,
+                height: wm.height,
             }
         } else {
             Self::Flat {
@@ -455,16 +473,18 @@ impl<'a> MapDistanceRow<'a> {
                 .clone();
             Self::Planet { sphere, row }
         } else {
-            Self::Flat {
-                from,
-                width: wm.width,
-            }
+            Self::flat(wm, from)
         }
     }
 
     pub(super) fn distance(&self, to: Pos) -> i32 {
         match self {
             Self::Flat { from, width } => hex::wdistance(*from, to, *width),
+            Self::Strip {
+                from,
+                width,
+                height,
+            } => hex::mobius_distance(*from, to, *width, *height),
             Self::Planet { sphere, row } => sphere.row_distance(row, to),
         }
     }
@@ -473,6 +493,11 @@ impl<'a> MapDistanceRow<'a> {
 fn map_distances_to(wm: &WorldMap, from: Pos, targets: &[Pos]) -> Vec<i32> {
     if let Some(sphere) = wm.sphere() {
         sphere.distances_to(from, targets)
+    } else if wm.turns_over() {
+        targets
+            .iter()
+            .map(|target| wm.distance(from, *target))
+            .collect()
     } else {
         targets
             .iter()
@@ -1925,6 +1950,18 @@ fn offset_walk_reaches(
 ) -> bool {
     if wm.sphere().is_some() {
         return wm.distance(centre, other) <= GOODY_RANGE;
+    }
+    if wm.turns_over() {
+        // A strip is walled where a cylinder wraps and closes where a
+        // cylinder ends: the same walk, to the tile and to its two copies
+        // over the seam.
+        let [north, south] = hex::mobius_images(other, wm.width, wm.height);
+        return [other, north, south].into_iter().any(|other| {
+            let (dq, dr) = (other.0 - centre.0, other.1 - centre.1);
+            (low..=high).contains(&dq)
+                && (low..=high).contains(&dr)
+                && hex::distance((0, 0), (dq, dr)) <= range
+        });
     }
     let (dq, dr) = (other.0 - centre.0, other.1 - centre.1);
     let wrap = if wm.wraps_east_west() { wm.width } else { 0 };
