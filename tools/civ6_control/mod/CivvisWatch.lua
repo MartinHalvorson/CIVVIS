@@ -59,7 +59,7 @@ end
 function CivvisWatch.field(value)
 	local kind = type(value);
 	if kind == "number" then
-		if value ~= value then return "null"; end
+		if value ~= value or value == math.huge or value == -math.huge then return "null"; end
 		return (string.format("%.3f", value):gsub("%.?0+$", ""));
 	end
 	if kind == "boolean" then return tostring(value); end
@@ -69,7 +69,7 @@ function CivvisWatch.field(value)
 		return "[" .. table.concat(parts, ",") .. "]";
 	end
 	if value == nil then return "null"; end
-	local text = tostring(value):gsub('\\', '\\\\'):gsub('"', '\\"'):gsub("\n", " ");
+	local text = tostring(value):gsub('\\', '\\\\'):gsub('"', '\\"'):gsub("%c", " ");
 	return '"' .. text .. '"';
 end
 

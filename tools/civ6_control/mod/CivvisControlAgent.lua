@@ -25253,10 +25253,26 @@ CivvisQueue.drain = function(player, pid, turn)
 							end
 							-- `--watch` (`CivvisPace.routes`): a refused first order
 							-- refuses the rest, as `applyOrders` does when it issues it.
+							-- Named and watched as `applyOrders` names and watches it.
 							if entry.paced_first == true then
 								entry.paced_first = nil;
-								if not ok and q.pending[subject] == entry then
-									CivvisQueue.refuseRest(subject, entry, "queue_prior_refused");
+								if not ok then
+									CivvisQueue.noteRefused(pid, row, turn, why);
+									if q.pending[subject] == entry then
+										CivvisQueue.refuseRest(subject, entry, "queue_prior_refused");
+									end
+								elseif q.pending[subject] == entry and entry.expect ~= nil then
+									entry.origin = { x = ux, y = uy };
+									entry.opening_verb = verb;
+								elseif q.pending[subject] == nil and verb ~= "MOVE_TO" then
+									landing = CivvisQueue.expectFor(row);
+									if landing ~= nil and (ux ~= landing.x or uy ~= landing.y) then
+										q.pending[subject] = {
+											rows = {}, next = 1, expect = landing, origin = { x = ux, y = uy },
+											ready = false, wait = 0, settle_passes = 0, opening_verb = verb,
+										};
+										q.watching = q.watching + 1;
+									end
 								end
 							end
 						end
@@ -28936,7 +28952,7 @@ local function settleTurn(player, pid, turn, playFallback)
 		-- draining. Hold the turn for them, bounded — see `CivvisQueue`.
 		if CivvisQueue.pendingCount() > 0 then
 			-- `--watch`: a tick its pace held is not a stalled tick.
-			if not CivvisPace.spare() then CivvisQueue.ticks = CivvisQueue.ticks + 1; end
+			if not (CivvisPace ~= nil and CivvisPace.spare()) then CivvisQueue.ticks = CivvisQueue.ticks + 1; end
 			if CivvisQueue.ticks > (tonumber(cfg.OrderQueueMaxTicks) or 240) then
 				CivvisQueue.giveUp(turn);
 				return true;
@@ -28957,7 +28973,7 @@ local function settleTurn(player, pid, turn, playFallback)
 			CivvisFrames.settled = true;
 		end
 		-- `--watch`: not while the last action or the frame's news is on screen.
-		if CivvisPace.lingers() then return false; end
+		if CivvisPace ~= nil and CivvisPace.lingers() then return false; end
 		return true;
 	end
 	awaiting.ticks = awaiting.ticks + 1;

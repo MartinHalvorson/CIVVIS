@@ -3609,6 +3609,9 @@ def manual_lobby_config(args: argparse.Namespace, run_dir: Path, orders_db: Path
     table.civvis_seats = None
     table.leader = None
     table.victories_off = []
+    # `--watch` is a harness table's (`watch_note` says it is off here): the
+    # person's install keeps its cover and the seat watch's 180 s.
+    table.watch = None
     # Only to satisfy the controller's parser; `MaxTurns` is dropped below.
     table.max_turns = table.max_turns or default_max_turns(table.speed)
     config = hotseat_config(table, run_dir, orders_db)
