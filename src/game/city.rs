@@ -97,15 +97,44 @@ impl Game {
         if let Some(max) = self.observed_city_max_wall_hp.get(&city.id) {
             return (*max).max(0);
         }
-        let built: i32 = city
-            .buildings
-            .iter()
-            .map(|building| self.rules.buildings[building].outer_defense)
-            .sum();
+        let built = self.city_built_wall_hp(city);
         if self.tree_effect(city.owner, "urban_defenses") > 0.0 {
             built.max(400)
         } else {
             built
+        }
+    }
+
+    fn city_built_wall_hp(&self, city: &City) -> i32 {
+        city.buildings
+            .iter()
+            .map(|building| self.rules.buildings[building].outer_defense)
+            .sum()
+    }
+
+    pub(super) fn grant_urban_defenses(&mut self, pid: usize) {
+        for cid in self.player_city_ids(pid) {
+            // A native observation already supplies both capacity and health.
+            if self.observed_city_max_wall_hp.contains_key(&cid) {
+                continue;
+            }
+            let city = &self.cities[&cid];
+            let max = self.city_max_wall_hp(city);
+            let added = max - self.city_built_wall_hp(city);
+            if added <= 0 {
+                continue;
+            }
+            // Steel adds capacity but does not erase damage to old walls.
+            let wall_hp = (city.wall_hp + added).min(max);
+            let districts: Vec<_> = self
+                .defending_districts(city)
+                .filter(|state| !state.pillaged)
+                .collect();
+            self.cities.get_mut(&cid).unwrap().wall_hp = wall_hp;
+            for mut state in districts {
+                state.wall_hp = (state.wall_hp + added).min(max);
+                self.set_defending_district_state(cid, state);
+            }
         }
     }
 
