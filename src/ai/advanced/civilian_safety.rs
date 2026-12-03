@@ -787,7 +787,7 @@ impl AdvancedAi {
                     && g.path_to(uid, *pos).is_some()
             })
             .collect();
-        destinations.sort_unstable_by_key(|pos| {
+        destinations.sort_unstable_by_key_shared(|pos| {
             (
                 g.city_at(*pos).is_none(),
                 refuge.map_or(0, |home| g.wdist(*pos, home)),
