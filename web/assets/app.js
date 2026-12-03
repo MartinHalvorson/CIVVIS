@@ -65,6 +65,35 @@ function openSidebarSection(section) {
   if (section.classList.contains("sidebar-section")) closeOtherSidebarSections(section);
   section.open = true;
 }
+// The deck is a menu: with every section closed its labels are the list, and
+// an open section takes the deck over while the others step out of it (the
+// stylesheet's `.side-scroll:has(> .sidebar-section[open])` rule). The way
+// back is an arrow before the open section's title. It is a button of its own
+// inside the label, so a click on it would not reach the <summary>'s toggle;
+// it closes the section itself, which is the same as clicking the title.
+function addSidebarSectionBack(section) {
+  const label = section.querySelector(":scope > .section-label");
+  if (!label || label.querySelector(":scope > .section-back")) return;
+  const back = document.createElement("button");
+  back.type = "button";
+  back.className = "section-back";
+  back.title = "Back to the menu";
+  back.setAttribute("aria-label", "Back to the menu");
+  back.addEventListener("click", event => {
+    event.preventDefault();
+    event.stopPropagation();
+    section.open = false;
+  });
+  label.prepend(back);
+}
+// Going into a section or back out to the menu swaps the deck's whole page, so
+// the scroller starts again at the top rather than wherever the last page left
+// it — halfway down a long section, its menu would be scrolled past.
+function showDeckMenuPage(section) {
+  const scroller = section.closest(".side-scroll");
+  if (!scroller) return;
+  if (section.open || !document.querySelector(`${SIDEBAR_SECTIONS}[open]`)) scroller.scrollTop = 0;
+}
 function initSidebarSections() {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(SIDEBAR_SECTION_STATE_KEY) || "{}"); }
@@ -100,12 +129,14 @@ function initSidebarSections() {
     }
     section.open = open;
     saved[key] = open;
+    if (section.classList.contains("sidebar-section")) addSidebarSectionBack(section);
     section.addEventListener("toggle", () => {
       if (section.open && section.classList.contains("sidebar-section")) {
         closeOtherSidebarSections(section);
       }
       saved[key] = section.open;
       remember();
+      if (section.classList.contains("sidebar-section")) showDeckMenuPage(section);
       drawOpenedSidebarSection(section);
     });
   }
@@ -134,6 +165,13 @@ function syncSectionStops() {
   const side = document.getElementById("side");
   const scroller = side && side.querySelector(".side-scroll");
   if (!scroller) return;
+  // The open section hides the rest of the menu, but the game can stop
+  // showing the open section itself — Government when the seat has none to
+  // show, a spectator switching to the full map. The menu comes back then:
+  // a deck emptied of every section has no back arrow left to press. The
+  // reader's choice stays open, so the section returns when the game does.
+  const openSection = document.querySelector(`${SIDEBAR_SECTIONS}[open]`);
+  side.classList.toggle("deck-open-unshown", !!openSection && !openSection.getClientRects().length);
   const sections = [...document.querySelectorAll(SIDEBAR_SECTIONS)]
     // A section the game is not showing — Government before there is one, the
     // logs on a battlefield — is not in the menu and takes no stop.
