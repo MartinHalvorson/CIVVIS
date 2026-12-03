@@ -128,3 +128,103 @@ fn the_spy_trainer_skips_the_pad_city_until_a_pad_stands() {
     );
     assert_eq!(ai.launch_pad_hold(&game, 0), None);
 }
+
+fn egypt_progress(game: &mut Game, cid: u32, pad: &Item) {
+    game.cities
+        .get_mut(&cid)
+        .unwrap()
+        .production_progress
+        .insert(Game::item_progress_key(pad), 441.0);
+}
+
+#[test]
+fn the_science_race_holds_paid_work_without_the_wider_gene() {
+    let (mut game, cid, pad, _) = board();
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    assert!(!ai.launch_pad_holds_city(&game, 0, cid), "not paid yet");
+
+    egypt_progress(&mut game, cid, &pad);
+    assert!(ai.launch_pad_holds_city(&game, 0, cid));
+    ai.claim_launch_pad_holds_its_queue(&mut game, 0, &plan());
+    assert_eq!(game.cities[&cid].queue.first(), Some(&pad));
+    assert_eq!(game.item_invested_production(cid, &pad), 441.0);
+    assert!(
+        !AdvancedAi::targeting(VictoryTarget::Culture).launch_pad_holds_city(&game, 0, cid),
+        "another lane still needs the wider gene"
+    );
+}
+
+#[test]
+fn the_paid_first_pad_still_respects_an_emergency_and_a_one_turn_head() {
+    let (mut game, cid, pad, builder) = board();
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    egypt_progress(&mut game, cid, &pad);
+    let threatened = StrategicPlan {
+        threatened_city: Some(cid),
+        ..plan()
+    };
+    ai.claim_launch_pad_holds_its_queue(&mut game, 0, &threatened);
+    assert_eq!(game.cities[&cid].queue.first(), Some(&builder));
+
+    let entries = [(&builder, 1.0), (&pad, 6.0)]
+        .into_iter()
+        .map(|(item, turns)| {
+            (
+                Game::production_block_key(item),
+                crate::game::HostMenuEntry {
+                    cost: None,
+                    turns: Some(turns),
+                },
+            )
+        })
+        .collect();
+    std::sync::Arc::make_mut(&mut game.host_buildable).insert(cid, entries);
+    ai.claim_launch_pad_holds_its_queue(&mut game, 0, &plan());
+    assert_eq!(game.cities[&cid].queue.first(), Some(&builder));
+}
+
+#[test]
+fn a_public_expedition_about_to_win_releases_the_first_pad() {
+    let (mut game, cid, pad, builder) = board();
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    egypt_progress(&mut game, cid, &pad);
+    game.record_contact(0, 1);
+    game.players[1]
+        .science_projects
+        .insert("exoplanet_expedition".into());
+    std::sync::Arc::make_mut(&mut game.observed_public_empire_stats).insert(
+        1,
+        crate::game::ObservedPublicEmpireStats {
+            science_victory_points: Some(48.0),
+            science_victory_points_needed: Some(50.0),
+            science_victory_points_per_turn: Some(1.0),
+            ..Default::default()
+        },
+    );
+    assert_eq!(AdvancedAi::science_expedition_clock(&game, 1), Some(2.0));
+    assert!(!ai.launch_pad_holds_city(&game, 0, cid));
+    ai.claim_launch_pad_holds_its_queue(&mut game, 0, &plan());
+    assert_eq!(game.cities[&cid].queue.first(), Some(&builder));
+
+    let mut armed = ai;
+    armed.enable_launch_pad_holds_its_queue();
+    assert!(
+        !armed.launch_pad_holds_city(&game, 0, cid),
+        "the Science lane's force-on also respects the deadline"
+    );
+    armed.claim_launch_pad_holds_its_queue(&mut game, 0, &plan());
+    assert_eq!(game.cities[&cid].queue.first(), Some(&builder));
+}
+
+#[test]
+fn a_paid_first_pad_does_not_claim_a_second_after_the_empire_can_launch() {
+    let (mut game, cid, pad, builder) = board();
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    egypt_progress(&mut game, cid, &pad);
+    game.players[0]
+        .science_projects
+        .insert("launch_earth_satellite".into());
+    assert!(!ai.launch_pad_holds_city(&game, 0, cid));
+    ai.claim_launch_pad_holds_its_queue(&mut game, 0, &plan());
+    assert_eq!(game.cities[&cid].queue.first(), Some(&builder));
+}
