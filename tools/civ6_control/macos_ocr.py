@@ -26,7 +26,8 @@ import Foundation
 import Vision
 
 let args = Array(CommandLine.arguments.dropFirst())
-guard args.count == 1 else { exit(64) }
+guard args.count == 1 || (args.count == 2 && args[1] == "--fast-cpu") else { exit(64) }
+let fastCPU = args.count == 2
 
 let url = URL(fileURLWithPath: args[0])
 var output: [[String: Any]] = []
@@ -52,9 +53,10 @@ let request = VNRecognizeTextRequest { request, error in
         ])
     }
 }
-request.recognitionLevel = .accurate
+if fastCPU { request.usesCPUOnly = true }
+request.recognitionLevel = fastCPU ? .fast : .accurate
 request.recognitionLanguages = ["en-US"]
-request.usesLanguageCorrection = true
+request.usesLanguageCorrection = !fastCPU
 
 do {
     try VNImageRequestHandler(url: url, options: [:]).perform([request])
@@ -68,6 +70,11 @@ do {
 '''.strip()
 
 _NATIVE_BINARY: Path | None = None
+_PREFER_FAST_CPU = False
+# Healthy calls on the verification Mac normally take under two seconds.
+# Give each backend a bounded attempt so a blocked accelerator cannot consume
+# the caller's entire screen polling budget on each of two crops.
+_BACKEND_TIMEOUT = 6.0
 
 
 def _native_binary() -> Path:
@@ -92,12 +99,16 @@ def _native_binary() -> Path:
     source = cache / f"vision-ocr-{digest}.swift"
     source.write_text(_SWIFT_SOURCE + "\n")
     temporary = cache / f"vision-ocr-{digest}-{os.getpid()}"
-    result = subprocess.run(
-        [compiler, "-O", str(source), "-o", str(temporary)],
-        capture_output=True,
-        text=True,
-        timeout=90,
-    )
+    try:
+        result = subprocess.run(
+            [compiler, "-O", str(source), "-o", str(temporary)],
+            capture_output=True,
+            text=True,
+            timeout=90,
+        )
+    except subprocess.TimeoutExpired as error:
+        temporary.unlink(missing_ok=True)
+        raise OCRUnavailable(f"compiling native screenshot OCR timed out after {error.timeout} s") from error
     if result.returncode:
         temporary.unlink(missing_ok=True)
         detail = (result.stderr or result.stdout).strip()
@@ -107,22 +118,29 @@ def _native_binary() -> Path:
     return binary
 
 
-def recognize(path: Path) -> list[dict]:
-    """Return text observations in top-left normalized image coordinates."""
-    # A Vision pass that outlives its budget is an unreadable shot, not a crash:
-    # G031347Z (2026-10-09, load ~50) died in the leader-intro probe on an
-    # uncaught TimeoutExpired while every caller already handles OCRUnavailable.
+class _RetryOnFastCPU(OCRUnavailable):
+    """The native backend failed in a way that another Vision mode may avoid."""
+
+
+def _recognize_backend(binary: Path, path: Path, *, fast_cpu: bool) -> list[dict]:
+    args = [str(binary), str(path)]
+    if fast_cpu:
+        args.append("--fast-cpu")
     try:
         result = subprocess.run(
-            [str(_native_binary()), str(path)],
+            args,
             capture_output=True,
             text=True,
-            timeout=45,
+            timeout=_BACKEND_TIMEOUT,
         )
     except subprocess.TimeoutExpired as error:
-        raise OCRUnavailable(f"native screenshot OCR timed out after {error.timeout} s") from error
+        raise _RetryOnFastCPU(
+            f"native screenshot OCR timed out after {error.timeout} s") from error
     if result.returncode:
-        raise OCRUnavailable(result.stderr.strip() or "native screenshot OCR failed")
+        detail = result.stderr.strip() or "native screenshot OCR failed"
+        if "e5rterror" in detail.lower():
+            raise _RetryOnFastCPU(detail)
+        raise OCRUnavailable(detail)
     try:
         observations = json.loads(result.stdout)
     except json.JSONDecodeError as error:
@@ -130,3 +148,23 @@ def recognize(path: Path) -> list[dict]:
     if not isinstance(observations, list):
         raise OCRUnavailable("native screenshot OCR returned a non-list result")
     return [item for item in observations if isinstance(item, dict)]
+
+
+def recognize(path: Path) -> list[dict]:
+    """Return text observations in top-left normalized image coordinates."""
+    global _PREFER_FAST_CPU
+    binary = _native_binary()
+    if _PREFER_FAST_CPU:
+        return _recognize_backend(binary, path, fast_cpu=True)
+    try:
+        return _recognize_backend(binary, path, fast_cpu=False)
+    except _RetryOnFastCPU as failed:
+        # T9 Shaka 20261203T131305Z lost over three minutes to successive
+        # accurate Vision failures. Accurate mode on CPU hit the same wall;
+        # the fast CPU mode read those saved screens. When it works, don't
+        # pay for the broken accelerator again on every crop in this process.
+        observations = _recognize_backend(binary, path, fast_cpu=True)
+        _PREFER_FAST_CPU = True
+        print(f"[ocr] switched to fast CPU Vision after accurate Vision failed: {failed}",
+              file=sys.stderr, flush=True)
+        return observations
