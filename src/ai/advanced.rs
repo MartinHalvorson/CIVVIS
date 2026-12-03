@@ -28451,6 +28451,14 @@ impl AdvancedAi {
         // below, once every ordinary queue writer has had its turn.
         let confirmed_defense_queue =
             self.redirect_unsafe_city_queue_for_defense(g, pid, plan.threatened_city);
+        // One approaching armored force can menace several cities at once.
+        // Keep the confirmed defense intact and reserve one different, still
+        // undamaged frontier queue with a short native wall quote.
+        let frontier_wall_queue = self.claim_native_duel_frontier_wall(
+            g,
+            pid,
+            confirmed_defense_queue.as_ref().map(|(city, _)| *city),
+        );
         let mut wall_breaker_claims = self.invested_wall_breaker_queues(g, pid, &plan);
         self.advanced_diplomacy(g, pid, &plan);
         // `bankruptcy-exits-the-drain`: after diplomacy's ordinary trade,
@@ -28962,6 +28970,7 @@ impl AdvancedAi {
         // while the gene is off. See
         // `advanced/threatened_capital_trains_its_shooters.rs`.
         self.claim_threatened_capital_shooters(g, pid);
+        self.reapply_confirmed_defense_queue(g, pid, frontier_wall_queue.as_ref());
         // `score-seat-plays-for-points`: observes the queues every writer
         // above has settled and journals what the gene changed. Exact no-op
         // off. See `advanced/score_seat.rs`.

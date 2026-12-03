@@ -15,26 +15,6 @@ impl AdvancedAi {
             && g.is_at_war(pid, 1)
     }
 
-    /// A paid, legal original-capital wall is a retained defense, not a
-    /// second new queue claim. It keeps its authority while one exposed
-    /// noncapital can start its own wall.
-    pub(in crate::ai::advanced) fn native_duel_paid_capital_wall(
-        &self,
-        g: &Game,
-        pid: usize,
-    ) -> Option<(u32, Item)> {
-        if !self.frontier_wall_profile(g, pid) {
-            return None;
-        }
-        let cid = Self::capital_watch_city(g, pid)?;
-        let item = g.cities[&cid].queue.first()?;
-        (matches!(item, Item::Building { building }
-            if matches!(building.as_str(), "walls" | "medieval_walls" | "renaissance_walls"))
-            && g.item_invested_production(cid, item) > 0.0
-            && Self::production_commitment_is_legal(g, pid, cid, item))
-        .then(|| (cid, item.clone()))
-    }
-
     fn frontier_armor_contact(g: &Game, pid: usize, cid: u32) -> bool {
         let center = g.cities[&cid].pos;
         let Some(defense) = g.observed_city_strength.get(&cid).copied() else {
@@ -84,6 +64,7 @@ impl AdvancedAi {
         &self,
         g: &mut Game,
         pid: usize,
+        confirmed_city: Option<u32>,
     ) -> Option<(u32, Item)> {
         if !self.frontier_wall_profile(g, pid) {
             return None;
@@ -91,7 +72,8 @@ impl AdvancedAi {
         let mut best: Option<((i32, u32, u32), Item)> = None;
         for cid in g.player_city_ids(pid) {
             let city = &g.cities[&cid];
-            if city.is_capital
+            if Some(cid) == confirmed_city
+                || city.is_capital
                 || city.original_owner != pid
                 || city.hp < CITY_MAX_HP
                 || g.observed_city_max_wall_hp.get(&cid).copied() != Some(city.wall_hp)
@@ -102,10 +84,10 @@ impl AdvancedAi {
                 continue;
             };
             let held = city.queue.first();
-            if held == Some(&wall) && g.item_invested_production(cid, &wall) > 0.0 {
-                if Self::production_commitment_is_legal(g, pid, cid, &wall) {
-                    return Some((cid, wall));
-                }
+            // An upgrade already running is not a new reservation. At
+            // Teotihuacán, already-started walls at Tenochtitlan and
+            // Xochicalco hid the open three-turn quote until the first hit.
+            if held == Some(&wall) {
                 continue;
             }
             let Some(turns) = g.host_production_turns(cid, &wall) else {
@@ -117,8 +99,7 @@ impl AdvancedAi {
                 || !g.can_produce(pid, cid, &wall)
                 || held.is_some_and(|item| {
                     let remaining = g.host_production_turns(cid, item);
-                    *item != wall
-                        && g.item_invested_production(cid, item) > 0.0
+                    g.item_invested_production(cid, item) > 0.0
                         && Self::production_commitment_is_legal(g, pid, cid, item)
                         && (remaining.is_some_and(|eta| 0.0 < eta && eta <= 1.0)
                             || (Self::active_queue_answers_siege(g, item)
