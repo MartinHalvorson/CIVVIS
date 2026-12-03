@@ -330,19 +330,20 @@ fn a_unit_is_offered_only_the_orders_it_can_carry_out() {
     assert!(!EMBEDDED_APP_JS.contains("`Travelling to ${travel.to.join(\",\")}`"));
 }
 
-/// The set worlds stand over Start new game in a played game, the AI Debugger
-/// and Edge of Tomorrow (operator 2026-11-27: "in civvis debugger, above
-/// start new game with seclected settings, add a 2P pangaea New Game, 6P
-/// Continents New Game on teh right. theses function the same as the new game
-/// except set the player count and map as well to the claimed settings. same
-/// for civvis: edge of tomorrow"). Each sets World size and Map on Game Setup
-/// and starts the game as Start new game does.
+/// 2P Pangaea New Game and 6P Continents New Game stand side by side over
+/// Start new game in a played game, the AI Debugger and Edge of Tomorrow
+/// (operator 2026-11-27: "in civvis debugger, above start new game with
+/// seclected settings, add a 2P pangaea New Game, 6P Continents New Game on
+/// teh right. theses function the same as the new game except set the player
+/// count and map as well to the claimed settings. same for civvis: edge of
+/// tomorrow"). Each sets World size and Map on Game Setup and starts the game
+/// as Start new game does.
 ///
-/// The two mirror worlds lead the row (operator 2026-12-02: "2 pangaea duel
-/// (planet). All land. interesting lanes", "a 4P equally spaced planet map.
-/// all reflective sides. everyone plays the same map"), and the 2P world is
-/// the mirrored one. A mirror world is a globe, so its button names the shape
-/// as well and `startPresetGame` sets it.
+/// The two mirror worlds lead the row now (operator 2026-12-02: "2 pangaea
+/// duel (planet). All land. interesting lanes", "a 4P equally spaced planet
+/// map. all reflective sides. everyone plays the same map"), and the 2P world
+/// is the mirrored one. A mirror world is a globe, so its button names the
+/// shape as well and `startPresetGame` sets it.
 #[test]
 fn a_played_game_offers_the_set_worlds_over_start_new_game() {
     let row = EMBEDDED_INDEX
@@ -353,7 +354,7 @@ fn a_played_game_offers_the_set_worlds_over_start_new_game() {
         .expect("Start new game");
     assert!(row < start, "the set worlds stand over Start new game");
     let markup = &EMBEDDED_INDEX[row..start];
-    let duel = markup
+    let two = markup
         .find("data-preset-players=\"2\" data-preset-map=\"duel_pangaea\" data-preset-shape=\"planet\"")
         .expect("2P Pangaea Duel");
     let four = markup
@@ -363,19 +364,20 @@ fn a_played_game_offers_the_set_worlds_over_start_new_game() {
         .find("data-preset-players=\"6\" data-preset-map=\"continents\"")
         .expect("6P Continents");
     assert!(
-        duel < four && four < six,
+        two < four && four < six,
         "the mirror worlds first, the duel on the left; 6P Continents after them"
     );
-    for label in ["2P Pangaea Duel", "4P Mirror Planet", "6P Continents"] {
-        assert!(
-            markup.contains(&format!(
-                "><span class=\"lbl\">{label}</span> <span class=\"sub\">New Game</span></button>"
-            )),
-            "missing set world: {label}"
-        );
-    }
+    assert!(markup.contains(
+        "><span class=\"lbl\">2P Pangaea Duel</span> <span class=\"sub\">New Game</span></button>"
+    ));
+    assert!(markup.contains(
+        "><span class=\"lbl\">4P Mirror Planet</span> <span class=\"sub\">New Game</span></button>"
+    ));
+    assert!(markup.contains(
+        "><span class=\"lbl\">6P Continents</span> <span class=\"sub\">New Game</span></button>"
+    ));
     // Every map a button names is one the engine draws and the menu offers,
-    // at the seats the button names it for.
+    // and a button names the globe exactly when its world is a mirror world.
     let mut named = 0;
     for button in markup.split("<button ").skip(1) {
         let Some(map) = button
@@ -399,14 +401,14 @@ fn a_played_game_offers_the_set_worlds_over_start_new_game() {
         );
     }
     assert_eq!(named, 3, "three set worlds");
+    // Three buttons in two columns: the odd one out takes the row.
+    assert!(EMBEDDED_INDEX
+        .contains(".preset-games button:last-child:nth-child(odd) { grid-column: 1 / -1; }"));
     // Only a played game has a Start new game to stand over.
     assert!(EMBEDDED_INDEX.contains(".preset-games { display: none; }"));
     assert!(EMBEDDED_INDEX.contains(
         "body.debugger-view .preset-games, html.tomorrow .preset-games { display: grid;"
     ));
-    // Three buttons in two columns: the odd one out takes the row.
-    assert!(EMBEDDED_INDEX
-        .contains(".preset-games button:last-child:nth-child(odd) { grid-column: 1 / -1; }"));
     for piece in [
         "function startPresetGame(players, map, shape) {",
         "for (const [id, value] of [[\"np\", String(players)], [\"mapshape\", shape], [\"maptype\", map]]) {",

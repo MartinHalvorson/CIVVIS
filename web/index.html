@@ -2486,13 +2486,14 @@
     grid-template-columns: minmax(0, 1fr); margin: 0 0 7px;
   }
   body:not(.watching-sim) .spec-controls #specpause { display: none; }
-  /* The set worlds, two to a row over Start new game in a played game (the
-     AI Debugger, Edge of Tomorrow): each sets World size, World shape and Map
-     on Game Setup and starts the game as Start new game does
-     (`startPresetGame`). An odd one out at the end takes the whole row. Edge
-     of Tomorrow wears the Civilization VI screen, so it is not the debugger
-     view, and is named for itself. Watching, there is no Start new game to
-     stand over. */
+  /* 2P Pangaea New Game and 6P Continents New Game, side by side over Start
+     new game in a played game (the AI Debugger, Edge of Tomorrow): each sets
+     World size and Map on Game Setup and starts the game as Start new game
+     does (`startPresetGame`). Edge of Tomorrow wears the Civilization VI
+     screen, so it is not the debugger view, and is named for itself.
+     Watching, there is no Start new game to stand over.
+     Three now, with the mirror worlds (2P Pangaea Duel, 4P Mirror Planet):
+     two to a row, and an odd one out at the end takes the whole row. */
   .preset-games { display: none; }
   body.debugger-view .preset-games, html.tomorrow .preset-games { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin: 0 0 7px; }
   .preset-games button {
