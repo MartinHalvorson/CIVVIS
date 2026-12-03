@@ -33,6 +33,7 @@ use crate::think;
 pub(super) struct NativeBankedLibrary {
     city: u32,
     item: Item,
+    saved: f64,
     free_overflow: f64,
 }
 
@@ -185,13 +186,21 @@ impl AdvancedAi {
         let builder = Item::Unit {
             unit: crate::name!("builder"),
         };
-        if g.item_invested_production(city.id, &builder) > 0.0 {
+        // Native T9 had not enabled the broad saved-work experiment. Read
+        // the real menu's bank directly, without arming that experiment or
+        // treating a simulated prior investment as the host's receipt.
+        let host_bank = g.host_saved_work.get(&city.id)?;
+        if g.item_invested_production(city.id, &builder) > 0.0
+            || host_bank
+                .get(&Game::item_progress_key(&builder))
+                .is_some_and(|paid| *paid > 0.0)
+        {
             return None;
         }
         let turns = g.host_production_turns(city.id, &library)?;
         let cost = g.item_cost_for_city(pid, city.id, &library);
-        let saved = g.item_invested_production(city.id, &library);
-        if !(turns > 0.0 && turns <= 1.0 && cost > 0.0 && saved >= cost * 0.5) {
+        let saved = *host_bank.get(&Game::item_progress_key(&library))?;
+        if !(turns > 0.0 && turns <= 1.0 && cost > 0.0 && (cost * 0.5..=cost).contains(&saved)) {
             return None;
         }
         let rival = g.players.iter().find(|p| {
@@ -232,6 +241,7 @@ impl AdvancedAi {
         (ours > 0.0 && theirs.is_finite() && theirs >= 3.0 * ours).then_some(NativeBankedLibrary {
             city: city.id,
             item: library,
+            saved,
             free_overflow: city.production.max(0.0),
         })
     }
@@ -248,6 +258,7 @@ impl AdvancedAi {
         let Some(NativeBankedLibrary {
             city: cid,
             item: library,
+            saved,
             free_overflow,
         }) = candidate
         else {
@@ -268,6 +279,7 @@ impl AdvancedAi {
             }
             _ => return,
         };
+        let model_saved = g.item_invested_production(cid, &library);
         if g.apply(
             pid,
             &Action::Produce {
@@ -277,11 +289,15 @@ impl AdvancedAi {
         )
         .is_ok()
         {
+            let city = g.cities.get_mut(&cid).expect("produced in this city");
+            // Produce already withdrew any modeled entry from the bank.
+            // Attach only the difference from the native reading, after a
+            // successful claim, so an imported receipt is never counted twice.
+            city.production += saved - model_saved;
             if let Some((key, overflow)) = displaced {
                 // Only the proposed Builder saw this overflow. The native
                 // capital starts the Library directly, so give it the same
                 // unassigned hammers on the planning board.
-                let city = g.cities.get_mut(&cid).expect("produced in this city");
                 city.production += overflow;
                 city.production_progress.remove(&key);
             }

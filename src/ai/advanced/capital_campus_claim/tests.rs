@@ -247,10 +247,11 @@ fn banked_native_library() -> (Game, AdvancedAi, StrategicPlan, u32, Item, Item)
                 },
             );
     }
-    let city = g.cities.get_mut(&capital).unwrap();
-    city.production_progress
+    Arc::make_mut(&mut g.host_saved_work)
+        .entry(capital)
+        .or_default()
         .insert(Game::item_progress_key(&library), 23.0);
-    city.production = 5.0;
+    g.cities.get_mut(&capital).unwrap().production = 5.0;
     let mut ai = AdvancedAi::targeting(crate::ai::advanced::VictoryTarget::Domination);
     ai.enable_capital_campus_before_the_plaza();
     (g, ai, plan, capital, library, builder)
@@ -259,6 +260,8 @@ fn banked_native_library() -> (Game, AdvancedAi, StrategicPlan, u32, Item, Item)
 #[test]
 fn the_banked_library_beats_a_fresh_builder_and_keeps_unassigned_overflow() {
     let (mut g, ai, plan, capital, library, builder) = banked_native_library();
+    assert!(!ai.saved_work_is_seen);
+    assert_eq!(g.item_invested_production(capital, &library), 0.0);
     let candidate = ai
         .native_banked_capital_library(&g, 0, &plan)
         .expect("native one-turn quote");
@@ -275,6 +278,18 @@ fn the_banked_library_beats_a_fresh_builder_and_keeps_unassigned_overflow() {
     assert_eq!(g.cities[&capital].queue, [library.clone()]);
     assert_eq!(g.item_invested_production(capital, &library), 28.0);
     assert_eq!(g.item_invested_production(capital, &builder), 0.0);
+}
+
+#[test]
+fn the_optional_import_does_not_count_the_same_host_receipt_twice() {
+    let (mut g, mut ai, plan, capital, library, _) = banked_native_library();
+    ai.enable_saved_work_is_seen();
+    ai.see_host_saved_work(&mut g, 0);
+    assert_eq!(g.item_invested_production(capital, &library), 23.0);
+    let candidate = ai.native_banked_capital_library(&g, 0, &plan).unwrap();
+    ai.claim_native_banked_capital_library(&mut g, 0, Some(candidate));
+    assert_eq!(g.cities[&capital].queue, [library.clone()]);
+    assert_eq!(g.item_invested_production(capital, &library), 28.0);
 }
 
 #[test]
@@ -300,16 +315,32 @@ fn no_library_promotion_without_safety_native_quote_or_the_science_need() {
         "war",
         "nominal threat",
         "no host quote",
+        "no host receipts",
+        "paid host Builder",
         "science parity",
         "no worker",
     ] {
-        let (mut g, ai, mut plan, capital, _, _) = banked_native_library();
+        let (mut g, ai, mut plan, capital, library, builder) = banked_native_library();
         match control {
             "war" => {
                 g.at_war.insert((0, 1));
             }
             "nominal threat" => plan.threatened_city = Some(capital),
             "no host quote" => std::sync::Arc::make_mut(&mut g.host_buildable).clear(),
+            "no host receipts" => {
+                std::sync::Arc::make_mut(&mut g.host_saved_work).clear();
+                g.cities
+                    .get_mut(&capital)
+                    .unwrap()
+                    .production_progress
+                    .insert(Game::item_progress_key(&library), 23.0);
+            }
+            "paid host Builder" => {
+                std::sync::Arc::make_mut(&mut g.host_saved_work)
+                    .entry(capital)
+                    .or_default()
+                    .insert(Game::item_progress_key(&builder), 1.0);
+            }
             "science parity" => std::sync::Arc::make_mut(&mut g.observed_yield_adjustments).clear(),
             "no worker" => {
                 for unit in g.units.values_mut().filter(|u| u.kind == "builder") {
