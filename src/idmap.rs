@@ -370,8 +370,9 @@ impl<T> From<BTreeMap<u32, T>> for IdMap<T> {
 }
 impl<T> FromIterator<(u32, T)> for IdMap<T> {
     fn from_iter<I: IntoIterator<Item = (u32, T)>>(items: I) -> Self {
-        // Preserve BTreeMap's last-value-wins behavior for duplicate IDs.
-        BTreeMap::from_iter(items).into()
+        // Preserve BTreeMap's last-value-wins behavior for duplicate IDs without
+        // allocating an intermediate BTreeMap.
+        Self::from_entries(items.into_iter().collect())
     }
 }
 impl<T: PartialEq> PartialEq for IdMap<T> {
@@ -575,6 +576,22 @@ mod tests {
         );
         agree(&actual, &expected);
         assert_eq!(actual.remove(&3), expected.remove(&3));
+        agree(&actual, &expected);
+    }
+
+    #[test]
+    fn from_entries_matches_ordered_reference_with_sorted_and_duplicate_inputs() {
+        let empty = IdMap::<i32>::from_entries(Vec::new());
+        agree(&empty, &BTreeMap::new());
+
+        let sorted_items = vec![(1, 10), (4, 40), (9, 90)];
+        let sorted = IdMap::from_entries(sorted_items.clone());
+        let expected_sorted: BTreeMap<_, _> = sorted_items.into_iter().collect();
+        agree(&sorted, &expected_sorted);
+
+        let messy = vec![(10, 1), (2, 20), (10, 3), (u32::MAX, 9), (2, 21), (10, 5)];
+        let actual = IdMap::from_entries(messy.clone());
+        let expected: BTreeMap<_, _> = messy.into_iter().collect();
         agree(&actual, &expected);
     }
 }

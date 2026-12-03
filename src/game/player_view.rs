@@ -138,7 +138,14 @@ impl Game {
                 }
             }
         }
-        view.cities = IdMap::from_entries(view_cities);
+        view.cities = view_cities.into_iter().collect();
+        if view.cities.generation() == self.cities.generation() {
+            // `Cities::from_iter` starts at generation 0; advance past a
+            // matching generation on `self` so caches cloned from `self`
+            // (e.g. healing/vision/suzerain stamps) never treat the redacted
+            // roster as unchanged.
+            let _ = view.cities.get_mut(&u32::MAX);
+        }
 
         // Single pass over the map grid: record public world wonders, redact
         // fogged/unknown terrain and unrevealed resources, populate defending
