@@ -113,3 +113,74 @@ fn an_urgent_displacer_keeps_the_queue() {
         &unit("builder")
     ));
 }
+
+#[test]
+fn scythian_training_pair_finishes_before_routine_work_but_not_emergency_defense() {
+    for (share, turns, displacer, threatened, expects_pair) in [
+        (0.5, 3.0, "builder", false, true),
+        (0.8, 2.0, "builder", false, true),
+        (0.3, 3.0, "builder", false, false),
+        (0.6, 5.0, "builder", false, false),
+        (0.8, 2.0, "builder", true, false),
+        (0.8, 2.0, "archer", false, false),
+    ] {
+        let (mut g, city) = strategic_wonder_fixture(6_402, "great_library");
+        g.players[0].civ = "Scythia".into();
+        g.players[0].techs.clear();
+        g.players[0].techs.insert(crate::name!("horseback_riding"));
+        g.players[0].techs.insert(crate::name!("archery"));
+        g.players[0].gold_per_turn = 10.0;
+        let ai = AdvancedAi::targeting(VictoryTarget::Domination);
+        assert!(!ai.near_done_work_finishes);
+        let pair = unit("saka_horse_archer");
+        let displacer = unit(displacer);
+        let head = g.cities.get_mut(&city).unwrap();
+        head.queue.clear();
+        head.production = 0.0;
+        head.production_progress.clear();
+        std::sync::Arc::make_mut(&mut g.host_buildable).insert(
+            city,
+            [
+                (
+                    "unit:saka_horse_archer".into(),
+                    crate::game::HostMenuEntry {
+                        cost: Some(50.0),
+                        turns: Some(turns),
+                    },
+                ),
+                (
+                    Game::production_block_key(&displacer),
+                    crate::game::HostMenuEntry::default(),
+                ),
+            ]
+            .into_iter()
+            .collect(),
+        );
+        g.apply(
+            0,
+            &Action::Produce {
+                city,
+                item: pair.clone(),
+            },
+        )
+        .unwrap();
+        g.cities.get_mut(&city).unwrap().production = 50.0 * share;
+        let heads = ai.near_done_heads(&g, 0);
+        assert_eq!(heads.get(&city), Some(&pair));
+        g.apply(
+            0,
+            &Action::Produce {
+                city,
+                item: displacer.clone(),
+            },
+        )
+        .unwrap();
+        let mut plan = wonder_plan(GrandStrategy::Expansion, g.turn);
+        plan.threatened_city = threatened.then_some(city);
+        ai.claim_near_done_work_finishes(&mut g, 0, &plan, &heads);
+        assert_eq!(
+            g.cities[&city].queue.first(),
+            Some(if expects_pair { &pair } else { &displacer })
+        );
+    }
+}

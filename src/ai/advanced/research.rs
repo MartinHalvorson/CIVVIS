@@ -14,6 +14,8 @@ use super::*;
 
 mod culture_education;
 mod domination_education;
+mod duel_land_tech;
+mod duel_ranged_defense;
 mod host_offer;
 mod walls_interrupt;
 
@@ -287,16 +289,21 @@ impl AdvancedAi {
         // `capital-archers-before-the-surprise`: Archery interrupts the way
         // the walls' Masonry does. `None` with the gene off.
         let archers_switch = self.capital_archers_research_switch(g, pid);
+        let ranged_duel_defense = self.native_duel_ranged_defense_goal(g, pid);
         if g.players[pid].research.is_none()
             || revealed_launch_switch.is_some()
             || walls_switch.is_some()
             || archers_switch.is_some()
+            || ranged_duel_defense.is_some()
         {
             // Every candidate's value reads the empire's science rate, and a
             // comparator asks for two values per comparison: under one memo
             // each city's yields are derived once for the whole choice.
             let memo = g.query_memo();
             let mut available = BasicAi::era_window_techs(g, pid);
+            if let Some(tech) = ranged_duel_defense.filter(|tech| !available.contains(tech)) {
+                available.push(tech);
+            }
             let science_commitment = objective == GrandStrategy::Science
                 || self.diplomatic_science_backup(g, pid, plan)
                 || (self.science_drive_active() && plan.strategy != GrandStrategy::Recovery);
@@ -529,6 +536,7 @@ impl AdvancedAi {
                 _ if opening_archery_goal.is_some() => opening_archery_goal.as_deref(),
                 _ if defensive_walls_goal.is_some() => defensive_walls_goal.as_deref(),
                 _ if duel_capital_walls_goal.is_some() => duel_capital_walls_goal.as_deref(),
+                _ if ranged_duel_defense.is_some() => ranged_duel_defense.as_deref(),
                 _ if stone_research_goal.is_some() => stone_research_goal.as_deref(),
                 _ if first_capital_army_goal.is_some() => first_capital_army_goal.as_deref(),
                 // `edge-unit-takes-the-soft-city`: behind the walls, the
@@ -1040,15 +1048,21 @@ impl AdvancedAi {
             ) {
                 self.explain_chemistry_before_the_rocket(goal, pick.as_str());
             }
-            let fallback_pick = available
+            // Read each candidate's geography and economy once on this board,
+            // and only when no named goal already owns the research slot.
+            let fallback_values: Vec<_> = available
                 .iter()
-                .max_by(|a, b| {
-                    self.tech_value(g, pid, a, plan.strategy)
-                        .partial_cmp(&self.tech_value(g, pid, b, plan.strategy))
-                        .unwrap()
-                        .then_with(|| b.cmp(a))
-                })
-                .cloned();
+                .filter(|_| goal_pick.is_none())
+                .map(|&tech| (tech, self.tech_value(g, pid, &tech, plan.strategy)))
+                .collect();
+            let by_value = |(a, x): &(Name, f64), (b, y): &(Name, f64)| {
+                x.partial_cmp(y).unwrap().then_with(|| b.cmp(a))
+            };
+            let fallback_pick = fallback_values
+                .iter()
+                .copied()
+                .max_by(by_value)
+                .map(|(t, _)| t);
             // V1 above can replace a forced goal merely because a side node
             // is cheap. V2 enters only here, after `goal_pick` is absent, and
             // may replace the ordinary fallback only with a one-turn boosted
@@ -1093,6 +1107,7 @@ impl AdvancedAi {
                     || (walls_switch == Some(tech.as_str()) && forced_goal == Some(tech.as_str()))
                     || (archers_switch.as_deref() == Some(tech.as_str())
                         && forced_goal == Some(tech.as_str()))
+                    || (ranged_duel_defense == Some(*tech) && forced_goal == Some(tech.as_str()))
             });
             if let Some(tech) = pick {
                 if self.journal().wants(crate::reasoning::Level::Decision) {
@@ -1107,6 +1122,8 @@ impl AdvancedAi {
                         (Some(goal), Some(_)) => {
                             if let Some(opening) = hidden_goal.as_ref() {
                                 Self::hidden_goal_reason(goal, opening)
+                            } else if ranged_duel_defense.as_deref() == Some(goal) {
+                                "native duel ranged defense: a visible gun and assault unit are near our cities, and our Archer line can reach and afford a quick upgrade".to_string()
                             } else if foundation_goal == Some(goal) {
                                 format!("science-foundation-before-backlog: the {step} step toward {}, opening usable labs and the first Spaceport before advanced backlog", plain(goal))
                             } else if let Some(reason) = self
@@ -1247,26 +1264,22 @@ impl AdvancedAi {
                             }
                         }
                         _ => {
-                            let runner_up = available
+                            let runner_up = fallback_values
                                 .iter()
-                                .filter(|other| **other != tech)
-                                .max_by(|a, b| {
-                                    self.tech_value(g, pid, a, plan.strategy)
-                                        .partial_cmp(&self.tech_value(g, pid, b, plan.strategy))
-                                        .unwrap()
-                                        .then_with(|| b.cmp(a))
-                                })
-                                .map(|other| {
-                                    format!(
-                                        "ahead of {} at {:.0}",
-                                        plain(other),
-                                        self.tech_value(g, pid, other, plan.strategy)
-                                    )
+                                .copied()
+                                .filter(|(other, _)| *other != tech)
+                                .max_by(by_value)
+                                .map(|(other, value)| {
+                                    format!("ahead of {} at {value:.0}", plain(other.as_str()))
                                 })
                                 .unwrap_or_else(|| "with nothing else on offer".to_string());
+                            let value = fallback_values
+                                .iter()
+                                .find_map(|(name, value)| (*name == tech).then_some(*value))
+                                .unwrap_or_else(|| self.tech_value(g, pid, &tech, plan.strategy));
                             format!(
                                 "worth {:.0} to the {} plan, {runner_up}",
-                                self.tech_value(g, pid, &tech, plan.strategy),
+                                value,
                                 plan.strategy.as_str()
                             )
                         }
@@ -2153,7 +2166,9 @@ impl AdvancedAi {
         // while off. See `advanced/early_conquest.rs`.
         value += self.conquest_research_value(g, pid, tech);
         if let Some(goal) = BasicAi::water_research_goal(g, pid) {
-            if self.tech_leads_to(g, tech, goal) {
+            if self.tech_leads_to(g, tech, goal)
+                && !self.native_duel_navigation_is_optional(g, pid, goal)
+            {
                 // Embarkation and ocean access change which parts of the map
                 // are strategically reachable, so their prerequisites must
                 // compete with ordinary yield unlocks rather than wait for a

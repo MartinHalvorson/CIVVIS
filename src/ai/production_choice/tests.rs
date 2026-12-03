@@ -148,3 +148,95 @@ fn the_native_training_quote_and_remaining_game_bound_the_digger() {
     g.max_turns = g.turn + 5;
     assert_eq!(ai.culture_museum_digger(&g, 0, city), None);
 }
+
+#[test]
+fn scythian_training_prices_a_native_pair_without_dropping_the_first_archer() {
+    let (mut g, cities) =
+        crate::ai::industrial_zones::tests::producer_empire("SCYTHIAPAIR", 475_201, 2);
+    g.players[0].civ = "Scythia".into();
+    g.players[0].techs.clear();
+    for tech in ["archery", "horseback_riding"] {
+        g.players[0].techs.insert(Name::new(tech));
+    }
+    g.players[0].gold_per_turn = 7.0;
+    let (city, second) = (cities[0], cities[1]);
+    for (unit, cost, turns) in [("archer", 30.0, 2.0), ("saka_horse_archer", 50.0, 3.0)] {
+        Arc::make_mut(&mut g.host_buildable)
+            .entry(city)
+            .or_default()
+            .insert(
+                format!("unit:{unit}"),
+                HostMenuEntry {
+                    cost: Some(cost),
+                    turns: Some(turns),
+                },
+            );
+    }
+    let ai = BasicAi::new();
+    let archer = crate::name!("archer");
+    let saka = crate::name!("saka_horse_archer");
+    let preferred = |g: &Game| ai.scythian_training_alternative(g, 0, city, archer);
+    assert_eq!(preferred(&g), None);
+
+    let home = g.cities[&city].pos;
+    let support = g
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .find(|pos| {
+            g.wdist(home, *pos) == 4
+                && g.rules.is_passable(&g.map.tiles[pos])
+                && !g.rules.is_water(&g.map.tiles[pos])
+        })
+        .unwrap();
+    g.spawn_test_unit("archer", 0, support);
+    assert_eq!(
+        preferred(&g),
+        None,
+        "a remote shooter does not cover open ground"
+    );
+    g.cities
+        .get_mut(&city)
+        .unwrap()
+        .buildings
+        .push(crate::name!("walls"));
+    let max_wall_hp = g.city_max_wall_hp(&g.cities[&city]);
+    assert!(max_wall_hp > 0);
+    g.cities.get_mut(&city).unwrap().wall_hp = max_wall_hp;
+    assert_eq!(preferred(&g), Some(saka));
+    assert_eq!(
+        ai.pick_item(&g, 0, city, 2, 0, 2, 2, 1, 0, 2, 1),
+        Some(Item::Unit { unit: saka }),
+        "the actual production entry point uses the pair valuation"
+    );
+    g.cities.get_mut(&city).unwrap().wall_hp -= 1;
+    assert_eq!(
+        preferred(&g),
+        None,
+        "wait for the full-range defender under fire"
+    );
+    g.cities.get_mut(&city).unwrap().wall_hp = max_wall_hp;
+
+    g.cities
+        .get_mut(&second)
+        .unwrap()
+        .queue
+        .push(Item::Unit { unit: saka });
+    assert_eq!(preferred(&g), None);
+    g.cities.get_mut(&second).unwrap().queue.clear();
+
+    let set_turns = |g: &mut Game, turns| {
+        Arc::make_mut(&mut g.host_buildable)
+            .get_mut(&city)
+            .unwrap()
+            .get_mut("unit:saka_horse_archer")
+            .unwrap()
+            .turns = Some(turns);
+    };
+    set_turns(&mut g, 8.0);
+    assert_eq!(preferred(&g), None);
+    set_turns(&mut g, 3.0);
+    g.players[0].gold_per_turn = 2.0;
+    assert_eq!(preferred(&g), None);
+}

@@ -156,8 +156,12 @@
   .site-link:hover,
   .site-link:focus-visible { background: var(--action-hover); color: #fff; }
   .site-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .civ6-links { display: grid; gap: 5px; justify-items: start; }
-  .site-link[href$="#play-against-civvis-in-your-own-civ-6"] { white-space: pre; text-transform: none; letter-spacing: normal; }
+  /* The way to play the agents in Civilization VI itself is a name in the
+     row like the others, after Civ 6 (operator, 2026-12-01: "fix the
+     positioning"): stacked under Civ 6 it was a box two lines tall that
+     lifted Civ 6 out of the row and ran Minigames/ off a phone. It keeps
+     its own capitals, CIVVIS.ai as the site writes it. */
+  .site-link[href$="#play-against-civvis-in-your-own-civ-6"] { text-transform: none; letter-spacing: normal; }
   /* A button wears the ground of what it opens (operator, 2026-11-23: "make
      home, charts/ and auto-tourneys buttons all have a blue background
      (like the pages do). civvis, ai debugger have a black background (same
@@ -502,7 +506,9 @@
      no religion win rate"): two figures side by side, each a win rate over
      its games. */
   .civ-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-  @media (max-width: 479px) { .civ-tiles { grid-template-columns: minmax(0, 1fr); } }
+  .civ-settlement .civ-tiles { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  @media (max-width: 799px) { .civ-settlement .civ-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  @media (max-width: 479px) { .civ-tiles, .civ-settlement .civ-tiles { grid-template-columns: minmax(0, 1fr); } }
   .civ-tile { display: grid; gap: 2px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel); }
   .civ-tile-label { color: var(--muted); font-size: 13px; font-weight: 600; }
   .civ-tile-value { color: #fff; font-size: 30px; font-weight: 600; line-height: 1.15; font-variant-numeric: tabular-nums; }
@@ -561,11 +567,8 @@
       </div>
       <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
       <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
-      <div class="civ6-links">
-        <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
-        <a class="site-link" href="https://github.com/MartinHalvorson/CIVVIS#play-against-civvis-in-your-own-civ-6" target="_blank" rel="noopener">Play CIVVIS AI in the
-classic Civ 6 game (beta)</a>
-      </div>
+      <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
+      <a class="site-link" href="https://github.com/MartinHalvorson/CIVVIS#play-against-civvis-in-your-own-civ-6" target="_blank" rel="noopener" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps, on GitHub.">Play against CIVVIS.ai Agents in Civ 6</a>
       <div class="site-folder game-folder">
         <a class="site-link" href="../../edge-of-tomorrow" title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Minigames/</a>
         <div class="site-menu">
@@ -668,7 +671,7 @@ classic Civ 6 game (beta)</a>
     <nav class="civ-steps" aria-labelledby="civ-steps-title">
       <h2 class="civ-steps-title" id="civ-steps-title">The decisions of a game, in the order it asks them</h2>
       <ol class="civ-steps-list">
-        <li><a href="#civ-capital-settlement" style="--from: 1; --to: 2"><span class="civ-step-n">1</span><span class="civ-step-name">When to settle the capital</span><span class="civ-step-turns">Turns 1&#8211;2</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
+        <li><a href="#civ-capital-settlement" style="--from: 1; --to: 5"><span class="civ-step-n">1</span><span class="civ-step-name">When to settle the capital</span><span class="civ-step-turns">Turns 1&#8211;5</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
         <li><a href="#res-side-builds" style="--from: 1; --to: 30"><span class="civ-step-n">2</span><span class="civ-step-name">Capital Build Order</span><span class="civ-step-turns">Turns 1&#8211;30</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
         <li><a href="#civ-step-expand" style="--from: 1; --to: 50"><span class="civ-step-n">3</span><span class="civ-step-name">How fast and how wide to expand</span><span class="civ-step-turns">Turns 1&#8211;50</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
         <li><a href="#civ-step-faith" style="--from: 10; --to: 60"><span class="civ-step-n">4</span><span class="civ-step-name">A pantheon, and a religion or none</span><span class="civ-step-turns">Turns 10&#8211;60</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
@@ -693,15 +696,15 @@ classic Civ 6 game (beta)</a>
       <section class="civ-part civ-settlement" id="civ-capital-settlement" aria-labelledby="civ-capital-title" hidden>
         <header class="res-side-head">
           <div class="res-side-name">
-            <p class="civ-step-tag"><span class="civ-step-n">1</span>When to settle the capital &#183; turns 1&#8211;2</p>
+            <p class="civ-step-tag"><span class="civ-step-n">1</span>When to settle the capital &#183; turns 1&#8211;5</p>
             <h2 class="res-side-title" id="civ-capital-title">Win rate by capital settlement turn</h2>
-            <p class="res-counted">Finished games against Civilization VI&#8217;s AI, all recorded difficulties combined</p>
+            <p class="res-counted">Finished games at Online speed against Civilization VI&#8217;s AI, all recorded difficulties combined</p>
           </div>
         </header>
         <div class="civ-tiles" id="civ-capital-tiles"></div>
         <details class="fine">
           <summary>How it is counted</summary>
-          <p class="rank-note">Each finished game counts once. The chart compares only capitals recorded as founded on turn 1 or 2. Self-play does not record this turn. These rates show what went with winning, not what caused it.</p>
+          <p class="rank-note">Each finished game counts once. The chart includes only games with recorded Online speed and a capital founded on turns 1 through 5. Self-play does not record this turn. These rates show what went with winning, not what caused it.</p>
         </details>
       </section>
 
@@ -960,13 +963,12 @@ classic Civ 6 game (beta)</a>
     const levelName = (lv) => "Lv " + lv + (RUNGS[lv] ? " " + RUNGS[lv] : "");
     const shown = [];
 
-    // Capital settlement pools all recorded difficulties, independently
-    // of the filters on the later decisions.
+    // The record has one bucket per capital settlement turn at Online
+    // speed, pooled across difficulties and independent of later filters.
     const capital = data.games?.capital_settlement;
     if (capital) {
       const tiles = document.getElementById("civ-capital-tiles");
-      for (const turn of [1, 2]) {
-        const { games = 0, wins = 0 } = capital[turn] || {};
+      for (const [turn, { games, wins }] of Object.entries(capital)) {
         const tile = el("div", "civ-tile");
         tile.append(el("span", "civ-tile-label", "Turn " + turn),
           el("span", "civ-tile-value", games ? (100 * wins / games).toFixed(1) + "%" : "\u2014"),

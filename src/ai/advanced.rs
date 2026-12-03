@@ -36,6 +36,7 @@ mod builder_operation_refusals;
 /// Builders: job ranking, improvement values, the Builder and special-improver
 /// steps. See `advanced/builders.rs`.
 mod builders;
+mod capital_crossbow_watch;
 mod counterfaith_condemnation;
 mod counterfaith_source;
 mod defensive_apostle;
@@ -55,6 +56,7 @@ mod domination_governors;
 mod domination_land_first;
 mod domination_modernization;
 mod domination_siege_milestones;
+mod duel_settlement_age;
 /// `exalted-goddess-buys-the-coastal-guard`: see
 /// `advanced/exalted_goddess_buys_the_coastal_guard.rs`.
 mod exalted_goddess_buys_the_coastal_guard;
@@ -23101,9 +23103,36 @@ impl AdvancedAi {
     /// return the item it would start.  The caller carries that item as a
     /// deferred hint; no authoritative game or controller state is mutated.
     pub fn preview_live_production(&self, g: &Game, pid: usize, city: u32) -> Option<Item> {
+        self.preview_production_on_seat(g, pid, city, g.current)
+    }
+
+    /// The native host can still need a queue after its planning board has
+    /// executed EndTurn. Restore the producing seat on the private preview
+    /// itself, without a second clone at the bridge boundary.
+    pub fn preview_live_production_after_end_turn(
+        &self,
+        g: &Game,
+        pid: usize,
+        city: u32,
+    ) -> Option<Item> {
+        self.preview_production_on_seat(g, pid, city, pid)
+    }
+
+    fn preview_production_on_seat(
+        &self,
+        g: &Game,
+        pid: usize,
+        city: u32,
+        current: usize,
+    ) -> Option<Item> {
         let plan = self.plan.clone()?;
+        g.cities.get(&city)?;
         let mut preview = self.clone();
         let mut board = g.clone();
+        board.current = current;
+        // The danger veto saw the unmodified preview board in the old path.
+        // Snapshot it before clearing the queue or reserving new district sites.
+        let in_reach_of_war = self.hint_city_in_reach_of_war(&board, pid, city);
         // `nusantara-reads-the-coast`: the hint plans on a fresh board, so it
         // names its own planner, as `take_turn_inner` does.
         preview.seat_nusantara_site_planner(&mut board, pid);
@@ -23131,15 +23160,14 @@ impl AdvancedAi {
         // A city the war can reach keeps the governor's own choice (its Walls
         // or defender): -78's 523-board census found 10 of 12 lost Walls hints
         // in cities with a hostile within six.
-        let claims_and_writers = self.hint_runs_the_claims
-            && self.base.book_pos >= 4
-            && !self.hint_city_in_reach_of_war(g, pid, city);
+        let claims_and_writers =
+            self.hint_runs_the_claims && self.base.book_pos >= 4 && !in_reach_of_war;
         if claims_and_writers {
             preview.run_idle_queue_claims(&mut board, pid, &plan);
         }
         // A Religion founder's Faith infrastructure must reach the hint even
         // when the independent hint-runs-the-claims treatment is off.
-        if !self.hint_city_in_reach_of_war(g, pid, city) {
+        if !in_reach_of_war {
             preview.claim_religion_seat_faith_hint(&mut board, pid, &plan, city);
         }
         // `edge-unit-rushes-from-the-capital`: the hint for a rush queue is
@@ -25656,7 +25684,7 @@ impl AdvancedAi {
                 ));
             }
         }
-        None
+        self.duel_settlement_age_verdict(g, pid, site)
     }
 
     /// The narrow, default-on frontier floor only prices a rival major city
@@ -26556,6 +26584,9 @@ impl AdvancedAi {
     }
 
     fn advanced_formations(&self, g: &mut Game, pid: usize) {
+        // The native bridge uses the shared action's actual civilization
+        // and domain unlocks. Preserve the standalone planning anchor.
+        let native_rules = pid == crate::game::MIRRORED_SEAT && !g.host_observed.is_empty();
         let reserve = (g.player_city_ids(pid).len() + 3).max(5);
         let military: Vec<u32> = g
             .player_unit_ids(pid)
@@ -26568,27 +26599,41 @@ impl AdvancedAi {
             for with in &military[index + 1..] {
                 let a = &g.units[unit];
                 let b = &g.units[with];
-                let valid_formation = match (a.formation, b.formation) {
-                    (0, 0) => g.players[pid].civics.contains(&crate::name!("nationalism")),
-                    (0, 1) | (1, 0) => g.players[pid]
-                        .civics
-                        .contains(&crate::name!("mobilization")),
-                    _ => false,
-                };
                 if a.kind != b.kind
                     || self.combination_refused(*unit, *with)
                     || self.amphibious_locked(*unit)
                     || self.amphibious_locked(*with)
-                    || a.linked_to.is_some()
+                {
+                    continue;
+                }
+                let tier = if native_rules {
+                    g.can_combine_units(pid, *unit, *with)
+                } else if a.linked_to.is_some()
                     || b.linked_to.is_some()
                     || a.moves_left <= 0.0
                     || b.moves_left <= 0.0
                     || g.wdist(a.pos, b.pos) > 1
-                    || !valid_formation
                 {
+                    None
+                } else {
+                    match (a.formation, b.formation) {
+                        (0, 0) if g.players[pid].civics.contains(&crate::name!("nationalism")) => {
+                            Some(1)
+                        }
+                        (0, 1) | (1, 0)
+                            if g.players[pid]
+                                .civics
+                                .contains(&crate::name!("mobilization")) =>
+                        {
+                            Some(2)
+                        }
+                        _ => None,
+                    }
+                };
+                let Some(tier) = tier else {
                     continue;
-                }
-                let army = (a.formation.max(b.formation) == 1) as i64;
+                };
+                let army = i64::from(tier == 2);
                 let score = army * 100 + a.xp.max(b.xp) + a.hp.max(b.hp) as i64 / 10;
                 pairs.push((
                     std::cmp::Reverse(score),
@@ -28371,7 +28416,7 @@ impl AdvancedAi {
         // `near-done-work-finishes`: every city's head before any production
         // writer runs. Empty while the gene is off.
         let near_done_heads = self.near_done_heads(g, pid);
-        let first_campus_idle = self.native_duel_first_campus_idle(g, pid, &plan);
+        let first_campus_queues = self.native_duel_first_campus_queues(g, pid, &plan);
         // `religion-seat-guards-the-race`: Prayers heads before any writer.
         let race_guard_heads = self.race_guard_heads(g, pid);
 
@@ -28731,9 +28776,10 @@ impl AdvancedAi {
         }
         Self::culture_faith_release_the_slots(g, held_faith_slots);
         Self::surge_release_field_slot(g, held_field_slot);
-        // Exchanges only a fresh Monument after the ordinary governors.
-        // Near-finished work and every final defence writer still win.
-        self.claim_native_duel_first_campus(g, pid, &plan, &first_campus_idle);
+        // Start only over a fresh Monument or keep an observed first
+        // Campus active through a routine Monument or extra Trader claim.
+        // Defence wins.
+        self.claim_native_duel_first_campus(g, pid, &plan, &first_campus_queues);
         // `religion-seat-first-shrine`: the founder's first Shrine, after every
         // ordinary writer so none of them takes the head back, and before the
         // defence handoffs below, which may. An earlier claim here was
@@ -28965,6 +29011,9 @@ mod treasury_local_builder_tests;
 
 #[cfg(test)]
 mod faith_army_budget_tests;
+
+#[cfg(test)]
+mod native_formation_unlocks_tests;
 
 #[cfg(test)]
 mod tests;

@@ -167,6 +167,73 @@ fn alternate_water_resources_connect_and_repair_without_builder_charges() {
 }
 
 #[test]
+fn builder_repair_respects_coastal_flooding_without_blocking_submerged_coast() {
+    let mut game = strategic_game();
+    let position = resource_tile(&game, 0);
+    let city = game.map.tiles[&position].owner_city.unwrap();
+    let coast = game.nbrs(position)[0];
+    game.map.tiles.get_mut(&coast).unwrap().terrain = crate::name!("coast");
+    let tile = game.map.tiles.get_mut(&position).unwrap();
+    tile.terrain = crate::name!("plains");
+    tile.coastal_lowland = 1;
+    tile.hills = true;
+    tile.feature = None;
+    tile.flooded = true;
+    tile.pillaged = true;
+    tile.improvement = Some(crate::name!("mine"));
+    tile.resource = Some(crate::name!("niter"));
+
+    let builder = game.spawn_test_unit("builder", 0, position);
+    let moves = game.units[&builder].moves_left;
+    let charges = game.units[&builder].charges;
+    let repair = Action::RepairImprovement { unit: builder };
+    let offers_repair = |game: &Game| {
+        game.legal_actions(0)
+            .iter()
+            .any(|action| matches!(action, Action::RepairImprovement { unit } if *unit == builder))
+    };
+    assert!(!offers_repair(&game));
+    assert!(game.apply(0, &repair).is_err());
+    assert!(game.map.tiles[&position].pillaged);
+    assert_eq!(game.units[&builder].moves_left, moves);
+    assert_eq!(game.units[&builder].charges, charges);
+
+    // Flood Barriers clear both flooding and the old damage. A subsequent
+    // ordinary pillage of that same improvement can be repaired as before.
+    assert!(game.complete_item(
+        0,
+        city,
+        &Item::Building {
+            building: crate::name!("flood_barrier"),
+        },
+    ));
+    let tile = game.map.tiles.get_mut(&position).unwrap();
+    assert!(!tile.flooded);
+    assert!(!tile.pillaged);
+    tile.pillaged = true;
+    assert!(offers_repair(&game));
+    game.apply(0, &repair).unwrap();
+    assert!(!game.map.tiles[&position].pillaged);
+    assert_eq!(game.units[&builder].charges, charges);
+
+    // Native Civ VI also permits repairing a Fishery built on new coast
+    // after land submerges. Submerged alone must not veto the action.
+    let tile = game.map.tiles.get_mut(&position).unwrap();
+    tile.terrain = crate::name!("coast");
+    tile.hills = false;
+    tile.coastal_lowland = 0;
+    tile.submerged = true;
+    tile.resource = None;
+    tile.improvement = Some(crate::name!("fishery"));
+    tile.pillaged = true;
+    game.units.get_mut(&builder).unwrap().moves_left = moves;
+    assert!(offers_repair(&game));
+    game.apply(0, &repair).unwrap();
+    assert!(!game.map.tiles[&position].pillaged);
+    assert_eq!(game.units[&builder].charges, charges);
+}
+
+#[test]
 fn shared_resource_connection_contract_preserves_defaults_and_rejects_mismatches() {
     let mut game = strategic_game();
     let position = resource_tile(&game, 0);
@@ -328,6 +395,65 @@ fn unit_build_commits_material_once_even_when_production_is_paused() {
         .player_unit_ids(0)
         .into_iter()
         .any(|unit| game.units[&unit].kind == "swordsman"));
+}
+
+#[test]
+fn scythian_training_grants_two_bodies_for_one_material_payment() {
+    for (civilization, unit, expected_horses, expected_bodies) in [
+        ("Scythia", crate::name!("horseman"), 0.0, 2),
+        ("Scythia", crate::name!("saka_horse_archer"), 20.0, 2),
+        ("Scythia", crate::name!("heavy_chariot"), 20.0, 1),
+        ("Egypt", crate::name!("horseman"), 0.0, 1),
+    ] {
+        let mut game = strategic_game();
+        game.players[0].civ = civilization.to_string();
+        game.players[0].techs.clear();
+        for tech in ["wheel", "horseback_riding"] {
+            game.players[0].techs.insert(Name::new(tech));
+        }
+        let city = game.player_city_ids(0)[0];
+        for pos in std::iter::once(game.cities[&city].pos).chain(game.nbrs(game.cities[&city].pos))
+        {
+            let tile = game.map.tiles.get_mut(&pos).unwrap();
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+        }
+        let item = Item::Unit { unit };
+        game.players[0]
+            .strategic_resources
+            .insert(crate::name!("horses"), 20.0);
+        game.do_produce(0, city, &item).unwrap();
+        assert!(game.complete_item(0, city, &item));
+        let bodies = game
+            .units
+            .values()
+            .filter(|u| u.owner == 0 && u.kind == unit);
+        assert_eq!(bodies.count(), expected_bodies, "{civilization} {unit}");
+        assert_eq!(
+            game.strategic_stockpile(0, crate::name!("horses")),
+            expected_horses
+        );
+    }
+}
+
+#[test]
+fn scythian_training_copy_is_not_added_to_a_gold_purchase() {
+    let mut game = strategic_game();
+    game.players[0].civ = "Scythia".to_string();
+    game.players[0].techs.clear();
+    game.players[0]
+        .techs
+        .insert(crate::name!("horseback_riding"));
+    let city = game.player_city_ids(0)[0];
+    vacate_land_combat_purchase_slot(&mut game, 0, city);
+    game.do_buy(0, city, "saka_horse_archer", "gold").unwrap();
+    assert_eq!(
+        game.units
+            .values()
+            .filter(|u| u.owner == 0 && u.kind == "saka_horse_archer")
+            .count(),
+        1
+    );
 }
 
 #[test]

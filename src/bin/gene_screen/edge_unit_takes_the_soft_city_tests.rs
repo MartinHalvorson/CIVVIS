@@ -109,6 +109,7 @@ fn profile(turns: u32, seed: u64, walls: Option<u32>, journal_base: String) -> P
         difficulty_rotate: None,
         rivals: true,
         faithful: true,
+        oldguard: false,
         trace: false,
         rival_rung: None,
         rival_pace: true,

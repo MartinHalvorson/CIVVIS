@@ -48,8 +48,11 @@ whether or not it ever gets to commit them.
 name that is not `agent/<machine>/<agent>/<task>-<UTC>-<nonce>`, so a snapshot
 pushed to `refs/heads/wip/...` is refused and the rescue silently does nothing —
 which is worse than no rescue, because the audit would report the tree as saved.
-`refs/civvis/` is outside the hook's check and is the namespace
-`docs/VERSION_CONTROL.md` already uses for preserved commits.
+`refs/civvis/` is outside the hook's branch-name check and is the namespace
+`docs/VERSION_CONTROL.md` already uses for preserved commits. It is inside the
+hook's identity check: commits made under a placeholder identity are refused
+here too, and the tree reports NOT SNAPSHOTTED / NOT PRESERVED until they are
+re-authored.
 
 Exit 0 = nothing exists only on this disk. Exit 1 = something does.
 """

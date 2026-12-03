@@ -715,6 +715,20 @@ impl Game {
         if blocked_unit {
             return Err("non-combat unit cannot act after entering zone of control".into());
         }
+        // Take the position before executing: spending the last charge can
+        // remove the Builder, and the live queue may not follow the plan's walk.
+        let builder_work_site = if self.log.tracks_builder_work_sites() {
+            match action {
+                Action::Improve { unit, .. } | Action::RepairImprovement { unit } => self
+                    .units
+                    .get(unit)
+                    .filter(|unit| unit.kind == "builder")
+                    .map(|unit| unit.pos),
+                _ => None,
+            }
+        } else {
+            None
+        };
         let r = match action {
             Action::Move { unit, to } => self.do_move(pid, *unit, *to),
             Action::MoveTo { unit, to } => self.do_move_to(pid, *unit, *to),
@@ -973,6 +987,9 @@ impl Game {
             }
             if !discarded_close {
                 self.defer_or_refresh_visibility(pid, matches!(action, Action::EndTurn));
+            }
+            if let Some(position) = builder_work_site {
+                self.log.record_builder_work_site(position);
             }
             self.log.push(pid, action.clone());
         }
@@ -2169,6 +2186,24 @@ impl Game {
         .then_some(*pos)
     }
 
+    /// Legend of the Five Suns applies to the active district foundation,
+    /// not a building, project, completed district, or a paused queue entry.
+    pub(crate) fn aztec_district_contribution_target(&self, pid: usize, cid: u32) -> Option<Pos> {
+        if !self.owns_civ_unique(pid, "Aztec") {
+            return None;
+        }
+        let city = self.cities.get(&cid).filter(|city| city.owner == pid)?;
+        let Some(Item::District { district, pos }) = city.queue.first() else {
+            return None;
+        };
+        let tile = self.map.get(*pos)?;
+        (tile.owner_city == Some(cid)
+            && !city.districts.contains_key(district)
+            && !tile.pillaged
+            && !tile.submerged)
+            .then_some(*pos)
+    }
+
     pub(crate) fn can_build_railroad(&self, pid: usize, uid: u32) -> bool {
         let Some(unit) = self.units.get(&uid) else {
             return false;
@@ -2244,18 +2279,25 @@ impl Game {
         let Some(unit) = self.units.get(&uid) else {
             return false;
         };
-        unit.owner == pid
-            && unit.kind == "military_engineer"
-            && unit.charges > 0
-            && unit.moves_left > 0.0
-            && unit.linked_to.is_none()
-            && self.district_contribution_target(pid, cid) == Some(unit.pos)
+        if unit.owner != pid
+            || unit.charges <= 0
+            || unit.moves_left <= 0.0
+            || unit.linked_to.is_some()
+        {
+            return false;
+        }
+        let target = match unit.kind.as_str() {
+            "military_engineer" => self.district_contribution_target(pid, cid),
+            "builder" => self.aztec_district_contribution_target(pid, cid),
+            _ => None,
+        };
+        target == Some(unit.pos)
     }
 
-    /// Gathering Storm Military Engineers spend one charge to add 20% of an
-    /// Aqueduct, Dam, or Canal's cost. Workshop of the World doubles this to
-    /// 40% for England. Contributions may finish the district immediately and
-    /// preserve ordinary base-production overflow.
+    /// One Builder charge adds 20% to an active Aztec district. The existing
+    /// Military Engineer contribution remains limited to engineering districts
+    /// and supplies 40% for England. An eligible contribution can complete
+    /// the district immediately.
     pub(super) fn do_contribute_district(
         &mut self,
         pid: usize,
@@ -2263,15 +2305,16 @@ impl Game {
         cid: u32,
     ) -> Result<(), String> {
         if !self.can_contribute_district(pid, uid, cid) {
-            return Err("military engineer cannot contribute to that district".into());
+            return Err("unit cannot contribute to that active district".into());
         }
         let item = self.cities[&cid].queue[0].clone();
         let cost = self.item_cost_for_city(pid, cid, &item);
-        let percent = if self.players[pid].civ == "England" {
-            40.0
-        } else {
-            20.0
-        };
+        let percent =
+            if self.units[&uid].kind == "military_engineer" && self.players[pid].civ == "England" {
+                40.0
+            } else {
+                20.0
+            };
         self.cities.get_mut(&cid).unwrap().production += cost * percent / 100.0;
         {
             let engineer = self.units.get_mut(&uid).unwrap();
@@ -3053,24 +3096,34 @@ impl Game {
         Ok(())
     }
 
+    pub(crate) fn repairable_improvement_owner(&self, position: Pos) -> Option<usize> {
+        let tile = self.map.get(position)?;
+        // Coastal inundation is separate from ordinary pillage. A Builder
+        // cannot repair the improvement while the lowland is still flooded.
+        // A later fishery on submerged coast is not itself flooded.
+        if !tile.pillaged || tile.improvement.is_none() || tile.flooded {
+            return None;
+        }
+        self.cities.get(&tile.owner_city?).map(|city| city.owner)
+    }
+
+    pub(super) fn can_repair_improvement(&self, pid: usize, uid: u32) -> bool {
+        self.units.get(&uid).is_some_and(|builder| {
+            builder.owner == pid
+                && builder.kind == "builder"
+                && builder.moves_left > 0.0
+                && self
+                    .repairable_improvement_owner(builder.pos)
+                    .is_some_and(|owner| self.builder_may_improve_territory(pid, owner))
+        })
+    }
+
     pub(super) fn do_repair_improvement(&mut self, pid: usize, uid: u32) -> Result<(), String> {
-        let builder = self.own_unit(pid, uid)?;
-        let tile = self
-            .map
-            .get(builder.pos)
-            .ok_or_else(|| "unit is off map".to_string())?;
-        if builder.kind != "builder"
-            || builder.moves_left <= 0.0
-            || !tile.pillaged
-            || tile.improvement.is_none()
-            || tile
-                .owner_city
-                .and_then(|cid| self.cities.get(&cid))
-                .is_none_or(|city| !self.builder_may_improve_territory(pid, city.owner))
-        {
+        if !self.can_repair_improvement(pid, uid) {
             return Err("builder cannot repair this improvement".into());
         }
-        self.map.tiles.get_mut(&builder.pos).unwrap().pillaged = false;
+        let position = self.units[&uid].pos;
+        self.map.tiles.get_mut(&position).unwrap().pillaged = false;
         let builder = self.units.get_mut(&uid).unwrap();
         builder.moves_left = 0.0;
         builder.acted = true;
@@ -4628,8 +4681,14 @@ impl Game {
     }
 
     /// Return the resulting formation size if these two units may combine.
-    pub(super) fn can_combine_units(&self, pid: usize, a: u32, b: u32) -> Option<u8> {
+    pub(crate) fn can_combine_units(&self, pid: usize, a: u32, b: u32) -> Option<u8> {
         let (a, b) = (self.units.get(&a)?, self.units.get(&b)?);
+        // Firaxis treats two combat units stacked on one host plot as
+        // separate units that must unstack before consolidating. The native
+        // archive contains 112 same-plot refusals and no verified combines
+        // there. The standalone simulation keeps its existing rule.
+        let native_stack =
+            a.pos == b.pos && pid == super::MIRRORED_SEAT && !self.host_observed.is_empty();
         if a.owner != pid
             || b.owner != pid
             || a.id == b.id
@@ -4641,6 +4700,7 @@ impl Game {
             || b.linked_to.is_some()
             || a.moves_left <= 0.0
             || b.moves_left <= 0.0
+            || native_stack
             || self.wdist(a.pos, b.pos) > 1
             || self.rules.units[a.kind].class != "military"
             || self.rules.units[a.kind].domain.as_deref() == Some("air")
@@ -4714,6 +4774,15 @@ impl Game {
             return false;
         }
         let (aspec, bspec) = (&self.rules.units[a.kind], &self.rules.units[b.kind]);
+        // Aircraft share a basing plot with land support, not a movement
+        // layer. Native Bomber/Balloon and Jet Bomber/Convoy link commands
+        // are refused even when both units stand on that same plot.
+        if [aspec, bspec]
+            .iter()
+            .any(|unit| unit.domain.as_deref() == Some("air"))
+        {
+            return false;
+        }
         let ordinary = (aspec.class == "military"
             && matches!(bspec.class.as_str(), "civilian" | "support" | "religious"))
             || (bspec.class == "military"

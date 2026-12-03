@@ -22,7 +22,8 @@ be the civ records (pulled from win analytics), then early build order").
 From the top:
 
 - **games.capital_settlement**, wins and games by capital founding turn
-  (1 and 2), pooled across every difficulty with founding records.
+  (1 through 5) at Online speed, pooled across every difficulty with
+  founding records.
 - **build_orders**, the tree of early build orders against Deity: the
   record `research_page.research` builds (`research_page.build_orders`, the
   openings from the run summaries and `data/research/build_orders.json`).
@@ -93,6 +94,7 @@ SLOT = re.compile(r'(<script type="application/json" id="civ-data">)(.*?)(</scri
 #: Analytics does, and the one they open on (operator: "default lv 8").
 LEVELS = [4, 5, 6, 7, 8]
 OPENING_LEVEL = 8
+CAPITAL_TURNS = range(1, 6)
 
 #: The snapshots, in the source tree.
 MARKS = pathlib.Path("data/research/game_marks.json")
@@ -394,12 +396,20 @@ def game_rows(
     a figure no summary holds, 0 for no target), the targets being places
     in `targets` counted from 1. `finished` is the finished games of each
     level, those without a reading among them. `capital_settlement` pools
-    only recorded turn-1 and turn-2 capital foundings across these levels,
-    with one observation per finished game."""
+    recorded capital foundings on turns 1 through 5 across these levels,
+    with one observation per finished game whose opening run records
+    Online speed."""
     games = finished_games(rows)
     if not games:
         return None
     known = {**summary_marks(source, [game[:4] for game in games if game[0] not in held]), **held}
+    capital_turns = {}
+    for key, found in known.items():
+        cities = found.get("cities") or []
+        if cities and type(cities[0]) is int and cities[0] in CAPITAL_TURNS:
+            capital_turns[key] = cities[0]
+    opening_tags = sorted({tags[0] for key, tags, _, day, _ in games if tags and day and key in capital_turns})
+    opening_speeds = research_page.limits(source, opening_tags) if opening_tags else {}
     invaded = invaded or {}
     invaded = {**summary_invasions(source, [game for game in games if game[0] not in invaded]), **invaded}
     marks = progress(source, games)
@@ -416,7 +426,7 @@ def game_rows(
 
     counted = []
     finished: dict[str, int] = {}
-    capital_settlement = {turn: {"games": 0, "wins": 0} for turn in (1, 2)}
+    capital_settlement = {turn: {"games": 0, "wins": 0} for turn in CAPITAL_TURNS}
     for key, tags, won, day, level in games:
         finished[str(level)] = finished.get(str(level), 0) + 1
         found = known.get(key)
@@ -424,8 +434,9 @@ def game_rows(
         if not found or not day:
             continue
         cities = found.get("cities") or []
-        if cities and type(cities[0]) is int and cities[0] in capital_settlement:
-            tally = capital_settlement[cities[0]]
+        turn = capital_turns.get(key)
+        if turn is not None and tags and opening_speeds.get(tags[0], (None, None))[0] == "GAMESPEED_ONLINE":
+            tally = capital_settlement[turn]
             tally["games"] += 1
             tally["wins"] += int(won)
         religion = found.get("religion") or {}

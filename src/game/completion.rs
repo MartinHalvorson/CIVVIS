@@ -252,6 +252,15 @@ impl Game {
         (true, changed)
     }
 
+    /// People of the Steppe grants one extra trained light cavalry or Saka.
+    /// The Saka uses the ranged class. Call only for ordinary training, not
+    /// for purchases, upgrades or a single unit already in the field.
+    pub(crate) fn has_scythian_training_copy(&self, pid: usize, unit: Name) -> bool {
+        self.owns_civ_unique(pid, "Scythia")
+            && (unit == "saka_horse_archer"
+                || self.rules.units[&unit].promotion_class == "light_cavalry")
+    }
+
     pub(super) fn complete_item(&mut self, pid: usize, cid: u32, item: &Item) -> bool {
         match item {
             Item::Formation { unit, formation } => {
@@ -341,9 +350,11 @@ impl Game {
                     self.players[pid].research_overflow +=
                         self.rules.units[unit].cost * science_pct / 100.0;
                 }
-                if self.rules.units[unit].domain.as_deref() == Some("sea")
-                    && self.empire_wonder_effect(pid, crate::name!("duplicate_naval_units")) > 0.0
-                {
+                let extra_copy = self.has_scythian_training_copy(pid, *unit)
+                    || (self.rules.units[unit].domain.as_deref() == Some("sea")
+                        && self.empire_wonder_effect(pid, crate::name!("duplicate_naval_units"))
+                            > 0.0);
+                if extra_copy {
                     if let Some(second) = self.place_new_unit(unit, pid, pos) {
                         self.apply_training_district_effects(cid, second);
                     }

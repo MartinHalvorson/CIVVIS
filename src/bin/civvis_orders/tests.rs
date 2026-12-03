@@ -2382,6 +2382,14 @@ fn the_next_production_hint_survives_the_seat_having_ended_its_turn() {
 
     let mut orders = Vec::new();
     let mut ours = std::collections::BTreeMap::new();
+    // The old bridge used this explicit copy for every frame. The native
+    // preview must select the same item and plot without the extra clone.
+    let mut prior_bridge_board = planned.clone();
+    prior_bridge_board.current = 0;
+    let cid = mirror.cid_of[&7];
+    let expected = ai
+        .preview_live_production(&prior_bridge_board, 0, cid)
+        .expect("the previous bridge preview has a legal choice");
     let hinted =
         append_next_production_hints(&ai, &planned, &mirror, &state, &mut orders, &mut ours);
     assert_eq!(
@@ -2395,7 +2403,8 @@ fn the_next_production_hint_survives_the_seat_having_ended_its_turn() {
         .find(|order| order.kind == "produce_next")
         .expect("a produce_next order");
     assert_eq!(hint.subject, Some(7));
-    assert!(hint.verb.as_deref().is_some_and(|v| !v.is_empty()));
+    assert_eq!(hint.verb, civ6_live_build_name(&expected, &planned));
+    assert_eq!(hint.pos, civ6_build_pos(&expected));
     assert!(
         ours.get(&7)
             .is_some_and(|value| value.starts_with(DEFERRED_PRODUCTION_PREFIX)),
@@ -2403,6 +2412,27 @@ fn the_next_production_hint_survives_the_seat_having_ended_its_turn() {
     );
     // And the preview never touched the caller's board.
     assert_ne!(planned.current, 0);
+    assert_eq!(
+        planned.cities[&cid].queue,
+        prior_bridge_board.cities[&cid].queue
+    );
+
+    state.cities[0].production_progress = 18.0;
+    state.cities[0].production_turns = 3.0;
+    let mut inactive = Vec::new();
+    let mut untouched_ledger = std::collections::BTreeMap::new();
+    assert_eq!(
+        append_next_production_hints(
+            &ai,
+            &planned,
+            &mirror,
+            &state,
+            &mut inactive,
+            &mut untouched_ledger
+        ),
+        0
+    );
+    assert!(inactive.is_empty() && untouched_ledger.is_empty());
 }
 
 fn released_queue_progress_board(producing: Option<&str>) -> (Snapshot, StateSnapshot) {
@@ -11838,4 +11868,132 @@ fn tribute_and_friendship_land_spares_the_struck_friendship_ask() {
     assert_eq!(allowed.len(), 1);
     assert_eq!(allowed[0].kind, "friendship");
     assert_eq!((withheld.len(), spared), (1, 1));
+}
+
+#[test]
+fn aztec_district_contribution_needs_the_observed_builder_on_the_active_foundation() {
+    use civvis::mirror::StateDistrict;
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 85,
+        width: 8,
+        height: 8,
+        chunk: 1,
+        plots: (0..8)
+            .flat_map(|x| (0..8).map(move |y| grass(x, y)))
+            .collect(),
+    }]);
+    let mut state = StateSnapshot {
+        turn: 85,
+        cities: vec![StateCity {
+            id: 65536,
+            x: 2,
+            y: 2,
+            pop: 6,
+            capital: true,
+            producing: Some("DISTRICT_CAMPUS".into()),
+            districts: vec![StateDistrict {
+                kind: "DISTRICT_CAMPUS".into(),
+                x: 3,
+                y: 2,
+                complete: false,
+                ..StateDistrict::default()
+            }],
+            ..StateCity::default()
+        }],
+        units: vec![StateUnit {
+            id: 131073,
+            kind: "UNIT_BUILDER".into(),
+            x: 3,
+            y: 2,
+            moves: 2.0,
+            build_charges: Some(1),
+            ..StateUnit::default()
+        }],
+        ..StateSnapshot::default()
+    };
+    state.seat.civ = "CIVILIZATION_AZTEC".into();
+    let mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+    let action = Action::ContributeDistrict {
+        unit: mirror.uid_of[&131073],
+        city: mirror.cid_of[&65536],
+    };
+    let order = translate(&action, &mirror, &state).expect("native district order");
+    assert_eq!(
+        (order.kind, order.verb.as_deref(), order.subject, order.pos),
+        (
+            "unit",
+            Some("CONTRIBUTE_DISTRICT"),
+            Some(131073),
+            Some((3, 2))
+        )
+    );
+    assert!(unverifiable_unit_verb("CONTRIBUTE_DISTRICT"));
+
+    for variant in 0..7 {
+        let mut bad = state.clone();
+        match variant {
+            0 => bad.units[0].x = 4,
+            1 => bad.units[0].build_charges = None,
+            2 => bad.units[0].moves = 0.0,
+            3 => bad.cities[0].districts[0].complete = true,
+            4 => bad.cities[0].districts[0].pillaged = true,
+            5 => bad.cities[0].producing = Some("BUILDING_LIBRARY".into()),
+            _ => bad.seat.civ = "CIVILIZATION_AMERICA".into(),
+        }
+        assert!(
+            translate(&action, &mirror, &bad).is_none(),
+            "variant {variant}"
+        );
+    }
+}
+
+#[test]
+fn aztec_district_command_sends_each_observed_builder_charge_once_per_turn() {
+    let (_, mut state) = production_board();
+    state.units.push(StateUnit {
+        id: 66,
+        kind: "UNIT_BUILDER".into(),
+        x: 3,
+        y: 3,
+        moves: 2.0,
+        build_charges: Some(3),
+        ..StateUnit::default()
+    });
+    let command = || {
+        vec![Order {
+            kind: "unit",
+            subject: Some(66),
+            verb: Some("CONTRIBUTE_DISTRICT".into()),
+            pos: Some((3, 3)),
+        }]
+    };
+    let mut memory = HostMoveRefusals::default();
+    let mut production = std::collections::BTreeMap::new();
+    let mut first = command();
+    assert_eq!(
+        memory.suppress_same_turn_replays(&mut first, &state, &mut production),
+        0
+    );
+
+    state.frame += 1;
+    let mut repeats = command();
+    assert_eq!(
+        memory.suppress_same_turn_replays(&mut repeats, &state, &mut production),
+        1
+    );
+    assert!(repeats.is_empty());
+
+    state.units.last_mut().unwrap().build_charges = Some(2);
+    let mut changed = command();
+    assert_eq!(
+        memory.suppress_same_turn_replays(&mut changed, &state, &mut production),
+        0
+    );
+    state.turn += 1;
+    state.frame = 0;
+    let mut next = command();
+    assert_eq!(
+        memory.suppress_same_turn_replays(&mut next, &state, &mut production),
+        0
+    );
 }
