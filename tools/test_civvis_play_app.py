@@ -700,8 +700,8 @@ class SessionTest(unittest.TestCase):
         self.session = window.Session(self.runs, window.Options(sound="silent"),
                                       start_game=lambda run_dir: self.launched.append(run_dir)
                                       or "stand-in",
-                                      bring_forward=lambda pid: self.forwarded.append(pid)
-                                      or self.forward_says)
+                                      bring_forward=lambda pid, ask=True:
+                                      self.forwarded.append((pid, ask)) or self.forward_says)
 
     def reading(self, **facts) -> window.Snapshot:
         facts.setdefault("install", "/games/civ6")
@@ -775,23 +775,71 @@ class SessionTest(unittest.TestCase):
         self.assertEqual(self.forwarded, [])
         self.take(harness_installed=True, civ_running=True, civ_pid=41)
         self.take(harness_installed=True, civ_running=True, civ_pid=41)
-        self.assertEqual(self.forwarded, [41, 41], "asked again while it is not in front")
+        self.assertEqual(self.forwarded, [(41, True), (41, True)],
+                         "asked again while it is not in front")
         self.forward_says = "front"
         self.take(harness_installed=True, civ_running=True, civ_pid=41)
         self.assertEqual(len(self.forwarded), 3)
-        self.forward_says = "asked"
+        self.forward_says = "behind"
         for _ in range(3):
             self.take(harness_installed=True, civ_running=True, civ_pid=41, menu_ready=True)
-        self.assertEqual(len(self.forwarded), 3,
-                         "once it has been in front, the person's choice of window stands")
+        self.assertEqual(self.forwarded[3:], [(41, False)] * 3,
+                         "once it has been in front it is only looked at: the person's "
+                         "choice of window stands")
 
     def test_a_game_that_never_comes_forward_is_let_be_after_a_while(self):
         self.start_the_game()
         self.take(harness_installed=True, civ_running=True, civ_pid=41)
-        self.assertEqual(self.forwarded, [41])
+        self.assertEqual(self.forwarded, [(41, True)])
         self.session.want.game_seen_at -= window.FORWARD_FOR_S + 1
+        self.forward_says = "behind"
         self.take(harness_installed=True, civ_running=True, civ_pid=41)
-        self.assertEqual(self.forwarded, [41])
+        self.assertEqual(self.forwarded, [(41, True), (41, False)], "looked at, no longer asked for")
+
+    def test_a_game_behind_other_windows_is_said_until_it_is_in_front(self):
+        """Live 2026-12-03: a browser was in front, macOS refused the hand-over,
+        and a quick game started and played all its turns unseen."""
+        self.start_the_game()
+        self.assertEqual(self.take(harness_installed=True, civ_running=True, civ_pid=41), "loading")
+        self.assertEqual(self.session.view().notice, "", "not in its first seconds")
+        self.session.want.game_seen_at -= window.BEHIND_AFTER_S
+        self.take(harness_installed=True, civ_running=True, civ_pid=41, menu_ready=True)
+        view = self.session.view()
+        self.assertEqual(view.notice, window.BEHIND_NOTICE)
+        self.assertNotEqual(view.title, "", "the screen under it is still the game's")
+        for words in ("behind your other windows", "Dock"):
+            self.assertIn(words, window.BEHIND_NOTICE)
+        self.session.want.game_seen_at -= window.FORWARD_FOR_S
+        self.forward_says = "behind"
+        self.take(harness_installed=True, civ_running=True, civ_pid=41, menu_ready=True)
+        self.assertEqual(self.session.view().notice, window.BEHIND_NOTICE,
+                         "still said after the window stopped asking")
+        self.forward_says = "front"
+        self.take(harness_installed=True, civ_running=True, civ_pid=41, menu_ready=True)
+        self.assertEqual(self.session.view().notice, "", "gone the moment the game is in front")
+        self.forward_says = "behind"
+        self.take(harness_installed=True, civ_running=True, civ_pid=41, menu_ready=True)
+        self.assertEqual(self.session.view().notice, window.BEHIND_NOTICE,
+                         "and back when the player leaves the game for another window")
+        for unknown in ("none", "off"):
+            self.forward_says = unknown
+            self.take(harness_installed=True, civ_running=True, civ_pid=41, menu_ready=True)
+            self.assertEqual(self.session.view().notice, "", unknown)
+        self.forward_says = "behind"
+        self.take(harness_installed=True, civ_running=True, civ_pid=41, menu_ready=True)
+        self.assertTrue(self.session.want.game_behind)
+        self.take(harness_installed=True)
+        self.assertFalse(self.session.want.game_behind, "a game that has closed is behind nothing")
+        self.assertEqual(self.session.view().notice, "")
+
+    def test_the_notice_is_written_down_for_a_check_game(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            target = Path(temporary) / "trace.jsonl"
+            view = window.View("quick", "Starting your game", "x", notice=window.BEHIND_NOTICE)
+            window.trace(view, {window.TRACE_ENV: str(target)})
+            window.trace(window.View("quick", "Starting your game", "x"), {window.TRACE_ENV: str(target)})
+            lines = [json.loads(line) for line in target.read_text().splitlines()]
+            self.assertEqual([line.get("notice") for line in lines], [window.BEHIND_NOTICE, None])
 
     def test_a_game_with_no_known_process_is_not_asked_for(self):
         """`selfcheck` passes beside somebody's running game: it answers
@@ -805,6 +853,46 @@ class SessionTest(unittest.TestCase):
         self.session.stop()
         self.take(harness_installed=True, civ_running=True, civ_pid=41)
         self.assertEqual(self.forwarded, [])
+
+    def runtime(self, active: bool, exists: bool = True, handover: bool = True,
+                raises: bool = False):
+        """A stand-in for `cocoa`: one running application, and what was sent."""
+        sent: list[str] = []
+
+        def send(_result, _target, name: bytes, *arguments):
+            word = name.decode()
+            sent.append(word)
+            if raises:
+                raise OSError("no runtime")
+            if word == "runningApplicationWithProcessIdentifier:":
+                return 77 if exists and arguments[0][1] == 41 else None
+            return {"isActive": active, "respondsToSelector:": handover}.get(word, 5)
+
+        return (send, lambda name: 1, lambda name: 2), sent
+
+    def test_what_macos_is_asked_is_only_what_the_caller_allowed(self):
+        asks = ["yieldActivationToApplication:", "activateFromApplication:options:",
+                "activateWithOptions:"]
+        runtime, sent = self.runtime(active=False)
+        self.assertEqual(window.bring_forward(41, True, runtime), "asked")
+        self.assertEqual([word for word in sent if "ctivat" in word], asks,
+                         "the hand-over, then the plain request")
+        runtime, sent = self.runtime(active=False)
+        self.assertEqual(window.bring_forward(41, False, runtime), "behind")
+        self.assertEqual([word for word in sent if "ctivat" in word], [],
+                         "a look asks macOS for nothing")
+        runtime, sent = self.runtime(active=True)
+        self.assertEqual(window.bring_forward(41, True, runtime), "front")
+        self.assertEqual([word for word in sent if "ctivat" in word], [])
+        runtime, sent = self.runtime(active=False, handover=False)
+        self.assertEqual(window.bring_forward(41, True, runtime), "asked")
+        self.assertEqual([word for word in sent if "ctivat" in word], asks[2:],
+                         "before macOS 14 there is no hand-over to make")
+        runtime, sent = self.runtime(active=False)
+        self.assertEqual(window.bring_forward(40, True, runtime), "none", "no such program yet")
+        self.assertEqual(len(sent), 1)
+        runtime, _sent = self.runtime(active=False, raises=True)
+        self.assertEqual(window.bring_forward(41, True, runtime), "off")
 
     def test_bringing_forward_never_raises_and_says_what_it_did(self):
         self.assertIn(window.bring_forward(2 ** 22 + 12345), ("none", "off"),

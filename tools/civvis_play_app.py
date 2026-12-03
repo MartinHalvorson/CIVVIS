@@ -42,7 +42,7 @@ import subprocess
 import sys
 import threading
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -104,6 +104,12 @@ FRONT_LATE_S = 75.0
 #: at a crawl. A started program is expected in front; after this the person
 #: has chosen another window and it is left alone.
 FORWARD_FOR_S = 45.0
+#: How long the game may be behind other windows before the window says so.
+#: Live 2026-12-03: with a browser in front at the start, macOS refused the
+#: hand-over and a whole quick game started and played where nobody saw it.
+BEHIND_AFTER_S = 6.0
+BEHIND_NOTICE = ("Civilization VI is running behind your other windows. "
+                 "Click it in the Dock.")
 
 
 # ------------------------------------------------------------------ options
@@ -328,6 +334,8 @@ class Want:
     #: whether it has been in front since (`Session.forward`).
     game_seen_at: float | None = None
     game_front: bool = False
+    #: The game is running and is not the program in front (`BEHIND_NOTICE`).
+    game_behind: bool = False
     #: Stop was pressed and the harness has not ended yet.
     stopping: bool = False
     #: A finished Play: how it ended, in the harness's words, or a failure.
@@ -353,6 +361,8 @@ class View:
     tone: str = "plain"
     #: The options are shown and can be changed.
     options: bool = False
+    #: Said above everything else on the screen, in the title's size.
+    notice: str = ""
 
 
 LOBBY_STEPS = (
@@ -510,6 +520,16 @@ def seat_count(snapshot: Snapshot) -> str:
 
 def derive(snapshot: Snapshot, want: Want) -> View:
     """The screen for this reading of the machine. Pure: no clock, no files."""
+    view = derive_screen(snapshot, want)
+    if (want.game_behind and want.playing and want.started and snapshot.civ_running
+            and want.failure is None and want.ended is None):
+        # Whatever the screen says, the player cannot see the game it is about.
+        return replace(view, notice=BEHIND_NOTICE)
+    return view
+
+
+def derive_screen(snapshot: Snapshot, want: Want) -> View:
+    """`derive` before what is said of where the game's window is."""
     stop = ("Stop CIVVIS", "stop")
     if snapshot.unread:
         # The first reading takes a moment (it starts a `ps` and imports the
@@ -956,46 +976,62 @@ def start_game(run_dir: Path | None = None) -> str:
     return "steam"
 
 
-def bring_forward(pid: int) -> str:
+def cocoa():
+    """(send, look up a class, name a selector) over the Objective-C runtime,
+    with AppKit loaded: what `bring_forward` talks to macOS through. A message
+    is `send(result type, target, selector name, (type, value)...)`, typed
+    for each call (no message here is variadic)."""
+    import ctypes  # noqa: PLC0415
+
+    objc = ctypes.CDLL("/usr/lib/libobjc.A.dylib")
+    ctypes.CDLL("/System/Library/Frameworks/AppKit.framework/AppKit")
+    objc.objc_getClass.restype = ctypes.c_void_p
+    objc.objc_getClass.argtypes = [ctypes.c_char_p]
+    objc.sel_registerName.restype = ctypes.c_void_p
+    objc.sel_registerName.argtypes = [ctypes.c_char_p]
+    ident = ctypes.c_void_p
+
+    def send(result, target, name: bytes, *arguments):
+        call = ctypes.CFUNCTYPE(result, ident, ident, *[kind for kind, _ in arguments])(
+            ("objc_msgSend", objc))
+        return call(target, objc.sel_registerName(name), *[value for _, value in arguments])
+
+    return send, objc.objc_getClass, objc.sel_registerName
+
+
+def bring_forward(pid: int, ask: bool = True, runtime=None) -> str:
     """macOS: make the program `pid` the one in front, as a program started
     from the Dock is. "front": it already is; "asked": macOS was asked; "none":
     it is not on the screen yet; "off": not macOS, or it could not be asked.
+    Without `ask` it only looks: "behind" where it would have asked.
 
     The game is started as this window's own child (no launcher to click
     through), and macOS puts a child in front of nobody. No permission is
     involved: an application may hand its place to another (`AppKit`, through
     the Objective-C runtime, so the frozen program needs no extra package).
-    Call it on the window's own thread."""
-    if sys.platform != "darwin":
+    macOS grants it to the program in front and may refuse any other (live
+    2026-12-03: refused with a browser in front). Call it on the window's own
+    thread. `runtime`: `cocoa`'s three, for tests."""
+    if sys.platform != "darwin" and runtime is None:
         return "off"
     try:
         import ctypes  # noqa: PLC0415
 
-        objc = ctypes.CDLL("/usr/lib/libobjc.A.dylib")
-        ctypes.CDLL("/System/Library/Frameworks/AppKit.framework/AppKit")
-        objc.objc_getClass.restype = ctypes.c_void_p
-        objc.objc_getClass.argtypes = [ctypes.c_char_p]
-        objc.sel_registerName.restype = ctypes.c_void_p
-        objc.sel_registerName.argtypes = [ctypes.c_char_p]
+        send, lookup, selector = runtime or cocoa()
         ident, flags, yes = ctypes.c_void_p, ctypes.c_ulong, ctypes.c_bool
-
-        def send(result, target, name: bytes, *arguments):
-            call = ctypes.CFUNCTYPE(result, ident, ident, *[kind for kind, _ in arguments])(
-                ("objc_msgSend", objc))
-            return call(target, objc.sel_registerName(name),
-                        *[value for _, value in arguments])
-
-        running = objc.objc_getClass(b"NSRunningApplication")
+        running = lookup(b"NSRunningApplication")
         game = send(ident, running, b"runningApplicationWithProcessIdentifier:",
                     (ctypes.c_int, pid))
         if not game:
             return "none"
         if send(yes, game, b"isActive"):
             return "front"
+        if not ask:
+            return "behind"
         handover = b"activateFromApplication:options:"
-        if send(yes, game, b"respondsToSelector:", (ident, objc.sel_registerName(handover))):
+        if send(yes, game, b"respondsToSelector:", (ident, selector(handover))):
             # macOS 14 on: the program in front gives its place away.
-            shared = send(ident, objc.objc_getClass(b"NSApplication"), b"sharedApplication")
+            shared = send(ident, lookup(b"NSApplication"), b"sharedApplication")
             send(None, shared, b"yieldActivationToApplication:", (ident, game))
             send(yes, game, handover,
                  (ident, send(ident, running, b"currentApplication")), (flags, 1))
@@ -1121,15 +1157,20 @@ class Session:
         once or `FORWARD_FOR_S` have passed since its process appeared. A game
         the person started themselves is never touched (`launched_at`)."""
         want = self.want
-        if snapshot.civ_pid is None or want.game_front:
+        if snapshot.civ_pid is None:
+            want.game_behind = False
             return
         now = time.monotonic()
         if want.game_seen_at is None:
             want.game_seen_at = now
-        if now - want.game_seen_at > FORWARD_FOR_S:
-            return
-        if self.bring_forward(snapshot.civ_pid) == "front":
+        age = now - want.game_seen_at
+        # Asked for until it has been in front once; after that, and after
+        # `FORWARD_FOR_S`, only looked at, so the window can say where it is.
+        said = self.bring_forward(snapshot.civ_pid,
+                                  not want.game_front and age <= FORWARD_FOR_S)
+        if said == "front":
             want.game_front = True
+        want.game_behind = said in ("asked", "behind") and age >= BEHIND_AFTER_S
 
     def finished(self, snapshot: Snapshot) -> None:
         """The harness child ended: by request, with the game, or in failure."""
@@ -1246,6 +1287,8 @@ class App:
         inner = tk.Frame(card, bg=PANEL)
         inner.pack(fill="x", padx=20, pady=18)
         wrap = WIDTH - 2 * pad - 42
+        self.notice = tk.Label(inner, bg=PANEL, fg=WARN, font=self.fonts["title"],
+                               anchor="w", justify="left", wraplength=wrap)
         self.title = tk.Label(inner, bg=PANEL, fg=TEXT, font=self.fonts["title"],
                               anchor="w", justify="left", wraplength=wrap)
         self.title.pack(fill="x")
@@ -1474,12 +1517,18 @@ class App:
     def draw(self, view: View) -> None:
         tk = self.tk
         changed = self.view is None or view != self.view
-        if self.view is None or view.phase != self.view.phase:
+        if (self.view is None or view.phase != self.view.phase
+                or view.notice != self.view.notice):
             trace(view)
         self.view = view
         if changed:
             colour = {"good": GOOD, "warn": WARN}.get(view.tone, TEXT)
             self.title.configure(text=view.title, fg=colour)
+            if view.notice:
+                self.notice.configure(text=view.notice)
+                self.notice.pack(fill="x", pady=(0, 12), before=self.title)
+            else:
+                self.notice.pack_forget()
             self.body.configure(text=view.body)
             for child in self.steps.winfo_children():
                 child.destroy()
@@ -1704,7 +1753,8 @@ def trace(view: View, environ: dict | None = None) -> None:
     try:
         with open(target, "a", encoding="utf-8") as handle:
             handle.write(json.dumps({"utc": datetime.now(timezone.utc).strftime(
-                "%Y-%m-%dT%H:%M:%SZ"), "phase": view.phase, "title": view.title}) + "\n")
+                "%Y-%m-%dT%H:%M:%SZ"), "phase": view.phase, "title": view.title,
+                **({"notice": view.notice} if view.notice else {})}) + "\n")
     except OSError:
         pass
 
@@ -1785,6 +1835,24 @@ def smoke(report: Path | None, shots: Path | None = None) -> int:
         root.update()
         if app.seat_frame.winfo_ismapped():
             raise SystemExit("app smoke: the seat picker stayed after another choice")
+        # The game behind other windows: said above a screen of a running game.
+        name, snapshot, want = next(s for s in sample_screens() if s[0] == "quick")
+        want.game_behind = True
+        app.session.snapshot = snapshot
+        view = derive(snapshot, want)
+        app.draw(view)
+        root.update()
+        if view.notice != BEHIND_NOTICE or not app.notice.winfo_ismapped():
+            raise SystemExit("app smoke: a game behind other windows is not said")
+        drawn.append("behind")
+        if shots:
+            pictures += shoot(root, shots / f"{len(drawn):02d}-behind.png")
+        name, snapshot, want = next(s for s in sample_screens() if s[0] == PICKER_SCREEN)
+        app.session.snapshot = snapshot
+        app.draw(derive(snapshot, want))
+        root.update()
+        if app.notice.winfo_ismapped():
+            raise SystemExit("app smoke: the notice stayed on a screen with no game")
         # The lesser options, opened and shut again.
         if app.more.winfo_ismapped():
             raise SystemExit("app smoke: the lesser options are open before anyone opened them")
