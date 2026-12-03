@@ -725,11 +725,22 @@ CHILD = textwrap.dedent(r"""
         clock[0] += seconds
         if clock[0] > 610.0:
             raise SystemExit("the run never ended")
+        if counts["pumps"] == 0:
+            # Preflight subprocess polling also sleeps. Keep the game closed
+            # until the harness has printed the launch instructions and begun
+            # relaying the logs. A slow install is not a turn in the game.
+            due[0] = clock[0] + hotseat.PASS_S
+            return
         if clock[0] + 1e-9 >= due[0]:
             due[0] += hotseat.PASS_S
             if steps:
                 steps.pop(0)()
     time.sleep = fake_sleep
+    real_live_genome = hotseat.live_genome
+    def delayed_live_genome(*args, **kwargs):
+        time.sleep(hotseat.PASS_S)  # deterministic preflight sleep regression
+        return real_live_genome(*args, **kwargs)
+    hotseat.live_genome = delayed_live_genome
     binary = tmp / "civvis_orders"; binary.write_text("#!/bin/sh\n"); binary.chmod(0o755)
     extra = ["--stall-seconds", "5"] if scenario == "stall" else []
     if scenario in ("won", "resign"):

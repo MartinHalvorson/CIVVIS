@@ -155,3 +155,70 @@ fn a_placed_foundation_remains_committed_with_another_item_in_the_queue() {
         None
     );
 }
+
+#[test]
+fn modeled_planner_keeps_a_legal_dry_choice_even_outside_the_two_default_sites() {
+    let (mut g, _, cid, low, _) = board();
+    let pad = crate::name!("spaceport");
+    let sites = g.district_sites(cid, pad);
+    assert!(sites.len() > 2);
+    let old_menu = g.producible_items(0, cid);
+    let safe = sites
+        .iter()
+        .copied()
+        .find(|&pos| !old_menu.contains(&Item::District { district: pad, pos }))
+        .expect("fixture needs a dry site outside the two normal menu slots");
+    for &pos in &sites {
+        g.map.tiles.get_mut(&pos).unwrap().coastal_lowland = if pos == safe { 0 } else { 1 };
+    }
+    g.replace_host_menus(Default::default(), Default::default(), Default::default());
+    assert!(AdvancedAi::modeled_spaceport_avoids_lowland(
+        &g, 0, cid, low
+    ));
+    let dry = Item::District {
+        district: pad,
+        pos: safe,
+    };
+    assert!(g.can_produce(0, cid, &dry));
+    assert!(g.producible_items(0, cid).contains(&dry));
+    assert!(!AdvancedAi::modeled_spaceport_avoids_lowland(
+        &g, 0, cid, safe
+    ));
+}
+
+#[test]
+fn modeled_preference_leaves_native_paid_and_lowland_only_queues_alone() {
+    let (g, _, cid, low, safe) = board();
+    let mut only_lowland = g.clone();
+    for pos in only_lowland.district_sites(cid, crate::name!("spaceport")) {
+        only_lowland
+            .map
+            .tiles
+            .get_mut(&pos)
+            .unwrap()
+            .coastal_lowland = 1;
+    }
+    assert!(!AdvancedAi::modeled_spaceport_avoids_lowland(
+        &only_lowland,
+        0,
+        cid,
+        low
+    ));
+    let mut paid = g.clone();
+    paid.cities
+        .get_mut(&cid)
+        .unwrap()
+        .queue
+        .push(Item::District {
+            district: crate::name!("spaceport"),
+            pos: low,
+        });
+    assert!(!AdvancedAi::modeled_spaceport_avoids_lowland(
+        &paid, 0, cid, low
+    ));
+    let mut native = g;
+    std::sync::Arc::make_mut(&mut native.host_observed).insert(safe);
+    assert!(!AdvancedAi::modeled_spaceport_avoids_lowland(
+        &native, 0, cid, low
+    ));
+}

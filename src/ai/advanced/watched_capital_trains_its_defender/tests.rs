@@ -102,6 +102,157 @@ fn is_land_soldier(game: &Game, item: &Option<Item>) -> bool {
             && spec.promotion_class != "recon"))
 }
 
+fn line_infantry() -> Item {
+    Item::Unit {
+        unit: crate::name!("line_infantry"),
+    }
+}
+
+fn native_truce() -> (Game, u32, u32, AdvancedAi) {
+    let (mut game, capital) = watched().unwrap();
+    game.difficulty = "deity".into();
+    game.game_speed = crate::setup::GameSpeed::Online;
+    game.map_script = crate::setup::MapScript::Pangaea;
+    game.victory_conditions = crate::game::VictoryConditions::parse("domination,score").unwrap();
+    game.turn = 140;
+    game.players[0].gold_per_turn = 45.0;
+    game.players[0].techs.extend([
+        crate::name!("military_science"),
+        crate::name!("metal_casting"),
+    ]);
+    game.players[0]
+        .strategic_resources
+        .insert(crate::name!("niter"), 6.0);
+    game.players[1]
+        .observed_diplomatic_state
+        .insert(0, "UNFRIENDLY".into());
+    power(&mut game, 0, 553.0);
+    power(&mut game, 1, 1409.0);
+    let city = game.cities.get_mut(&capital).unwrap();
+    city.wall_hp = 300;
+    city.buildings.push(crate::name!("walls"));
+    city.production = 0.0;
+    city.queue = vec![Item::Building {
+        building: crate::name!("amphitheater"),
+    }];
+    let enemy_tile = ground(&game, capital, 5);
+    let digger = game.spawn_test_unit("digger", 1, enemy_tile);
+    for (unit, distance) in [("line_infantry", 1), ("musketman", 1), ("bombard", 2)] {
+        let at = ground(&game, capital, distance);
+        game.spawn_test_unit(unit, 0, at);
+    }
+    let quotes = Arc::make_mut(&mut game.host_buildable)
+        .entry(capital)
+        .or_default();
+    for (item, price, turns) in [
+        (line_infantry(), 160.0, 2.0),
+        (
+            Item::Unit {
+                unit: crate::name!("pike_and_shot"),
+            },
+            120.0,
+            1.0,
+        ),
+    ] {
+        quotes.insert(
+            Game::production_block_key(&item),
+            crate::game::HostMenuEntry {
+                cost: Some(price),
+                turns: Some(turns),
+            },
+        );
+    }
+    game.replace_host_unit_resource_prices(BTreeMap::from([(
+        capital,
+        BTreeMap::from([("unit:line_infantry".into(), 2.0)]),
+    )]));
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.enable_capital_walls_before_the_surprise();
+    ai.remember_capital_watch_sightings(&game, 0);
+    (game, capital, digger, ai)
+}
+
+#[test]
+fn native_tomyris_rearms_a_walled_capital_during_the_truce() {
+    let (mut g, capital, _, ai) = native_truce();
+    assert!(!g.is_at_war(0, 1));
+    assert!(!ai.watched_capital_trains_its_defender);
+    assert!(g.can_produce(0, capital, &line_infantry()));
+    ai.claim_watched_capital_defender(&mut g, 0);
+    assert_eq!(head(&g, capital), Some(line_infantry()));
+}
+
+#[test]
+fn native_truce_claim_leaves_paid_work_and_requires_a_live_modern_threat_and_quote() {
+    let (fixture, capital, digger, ai) = native_truce();
+    for control in [
+        "paid museum",
+        "already defending",
+        "second modern guard",
+        "not visible",
+        "friendly",
+        "war",
+        "not deity",
+        "weak rival",
+        "missing quote",
+        "slow quote",
+        "materials absent",
+    ] {
+        let mut g = fixture.clone();
+        let key = Game::production_block_key(&line_infantry());
+        match control {
+            "paid museum" => {
+                let city = g.cities.get_mut(&capital).unwrap();
+                city.queue = vec![Item::Building {
+                    building: crate::name!("archaeological_museum"),
+                }];
+                city.production = 40.0;
+            }
+            "already defending" => {
+                g.cities.get_mut(&capital).unwrap().queue = vec![Item::Building {
+                    building: crate::name!("medieval_walls"),
+                }];
+            }
+            "second modern guard" => {
+                let at = ground(&g, capital, 1);
+                g.spawn_test_unit("line_infantry", 0, at);
+            }
+            "not visible" => g.remove_unit(digger),
+            "friendly" => {
+                g.players[1]
+                    .observed_diplomatic_state
+                    .insert(0, "FRIENDLY".into());
+            }
+            "war" => {
+                g.at_war.insert((0, 1));
+            }
+            "not deity" => g.difficulty = "immortal".into(),
+            "weak rival" => power(&mut g, 1, 1000.0),
+            "missing quote" => {
+                Arc::make_mut(&mut g.host_buildable)
+                    .get_mut(&capital)
+                    .unwrap()
+                    .remove(&key);
+            }
+            "slow quote" => {
+                Arc::make_mut(&mut g.host_buildable)
+                    .get_mut(&capital)
+                    .unwrap()
+                    .get_mut(&key)
+                    .unwrap()
+                    .turns = Some(4.0);
+            }
+            "materials absent" => {
+                g.players[0].strategic_resources.clear();
+            }
+            _ => unreachable!(),
+        }
+        let before = head(&g, capital);
+        ai.claim_watched_capital_defender(&mut g, 0);
+        assert_eq!(head(&g, capital), before, "{control}");
+    }
+}
+
 /// A 3x neighbour's Warrior seven tiles from the unwalled, ungarrisoned
 /// capital and 10 Gold in the bank (no defender to buy): off, the Builder
 /// keeps the queue; on, the capital trains a land defender and journals it.

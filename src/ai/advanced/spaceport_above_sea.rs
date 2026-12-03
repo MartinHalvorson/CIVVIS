@@ -3,10 +3,53 @@
 //! was built on known one-metre lowland despite four other native offers.
 //! Its tile flooded at t176 and was submerged at t191. This opt-in changes
 //! only a proposed fresh site's position; it makes no saved-turn claim.
+//! The modeled production chooser can also reject a lowland only while
+//! the same city still has an unprotected new pad and an offered dry site.
 
 use super::*;
 
 impl AdvancedAi {
+    /// The simulator's production policy, not a placement restriction. A
+    /// legal pad on lowland still beats no pad, and one already paid for
+    /// is a commitment. Live Firaxis keeps its existing separate opt-in.
+    pub(super) fn modeled_spaceport_avoids_lowland(
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        proposed: Pos,
+    ) -> bool {
+        let Some(city) = g.cities.get(&cid) else {
+            return false;
+        };
+        let pad = crate::name!("spaceport");
+        let barrier = crate::name!("flood_barrier");
+        if !g.host_observed.is_empty()
+            || !g.victory_conditions.science
+            || city.owner != pid
+            || city.buildings.contains(&barrier) && !city.pillaged_buildings.contains(&barrier)
+            || !g
+                .map
+                .get(proposed)
+                .is_some_and(|tile| tile.coastal_lowland > 0)
+            || Self::city_has_spaceport_commitment(g, cid)
+            || g.item_invested_production(
+                cid,
+                &Item::District {
+                    district: pad,
+                    pos: proposed,
+                },
+            ) > 0.0
+        {
+            return false;
+        }
+        g.district_sites(cid, pad).into_iter().any(|pos| {
+            g.map
+                .get(pos)
+                .is_some_and(|tile| tile.coastal_lowland == 0 && !tile.flooded && !tile.submerged)
+                && g.can_produce(pid, cid, &Item::District { district: pad, pos })
+        })
+    }
+
     pub fn native_spaceport_above_sea_position(
         &self,
         g: &Game,

@@ -181,7 +181,7 @@ impl AdvancedAi {
             let city = &g.cities[&capital];
             think!(self.journal(), Military, Decision,
                 "{} holds the watched capital {}", plain(g.units[&uid].kind.as_str()), city.name;
-                "a stronger rival has visible soldiers nearby, so peacetime staging keeps its local guard";
+                "a nearby column or denounced relations with a stronger rival keep the local guard out of the peacetime march";
                 city.pos);
             return Some(self.base.fortify_or_stop(g, pid, uid));
         }
@@ -2185,6 +2185,11 @@ impl AdvancedAi {
         let unit = &g.units[&uid];
         let doctrine = BasicAi::unit_doctrine(g, uid);
         let legal = g.legal_doctrine_actions(pid, uid);
+        if doctrine == UnitDoctrine::AirDefense {
+            if let Some(post) = self.native_capital_fighter_post(g, pid, uid, &legal) {
+                return post;
+            }
+        }
         let best_strike = legal
             .iter()
             .filter_map(|action| match action {

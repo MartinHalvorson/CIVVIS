@@ -91,6 +91,8 @@ use crate::game::{effective_strength, Game};
 use crate::think;
 use crate::Pos;
 
+mod recovery_capital_contact;
+
 /// A Defend row's requirement is the hostile strength within
 /// How far, in land steps, a siege rally is searched for from its force.
 const SIEGE_RALLY_LAND_REACH: i32 = 60;
@@ -337,6 +339,9 @@ pub enum ObjectiveKey {
     /// `find-the-capital`: the hunt for a rival's unseen original capital,
     /// by the rival's seat.
     FindCapital(usize),
+    /// A known fogged native capital, by rival seat and the exact land
+    /// spotter chosen for the reachable lookout.
+    SpotCapital(usize, u32),
     /// The leftovers.
     Reserve,
 }
@@ -499,12 +504,46 @@ pub struct ObjectiveBoard {
     next_force_id: u32,
     /// `(turn, seat)` of the last assessment; once a turn.
     assessed: Option<(u32, usize)>,
-    /// Each city's hit points plus wall at the last assessment, for the
-    /// damage rate a Defend deadline is read from.
-    city_health: BTreeMap<u32, (u32, i32)>,
+    /// The last defense-clock sample for each city.
+    city_health: BTreeMap<u32, CityHealthReading>,
     /// Hit points a city has been losing a turn.
     damage_rate: BTreeMap<u32, f64>,
     requisitions: Vec<Requisition>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct CityHealthReading {
+    turn: u32,
+    center: i32,
+    walls: i32,
+    native_wall_capacity: Option<i32>,
+}
+
+impl CityHealthReading {
+    fn combined(self) -> i32 {
+        self.center + self.walls
+    }
+
+    fn damage_since(self, prior: Self) -> f64 {
+        if self.turn <= prior.turn {
+            return 0.0;
+        }
+        let mut lost = (prior.combined() - self.combined()).max(0);
+        // Native T9 Immortal Chalkidiki went from 199 HP/0 walls to 132
+        // HP/100 walls at t64. The old clock saw no net loss and kept its
+        // one-HP rate, so a city about to fall read as 232 turns from it.
+        // A reported new wall tier contributes endurance, not healing to
+        // the center. Ordinary healing/recovery retains the old accounting.
+        if self.walls > prior.walls
+            && self
+                .native_wall_capacity
+                .zip(prior.native_wall_capacity)
+                .is_some_and(|(now, before)| now > before)
+        {
+            lost = lost.max(prior.center - self.center);
+        }
+        f64::from(lost) / f64::from(self.turn - prior.turn)
+    }
 }
 
 /// The facts about one of our field units the allocation reads.
@@ -717,6 +756,10 @@ impl AdvancedAi {
             ObjectiveKey::Deter(id) => cities.get(&id).copied().map(ObjectiveKey::Deter),
             ObjectiveKey::Destroy(id) => hostile(id).map(ObjectiveKey::Destroy),
             ObjectiveKey::Escort(id) => units.get(&id).copied().map(ObjectiveKey::Escort),
+            ObjectiveKey::SpotCapital(seat, id) => units
+                .get(&id)
+                .copied()
+                .map(|id| ObjectiveKey::SpotCapital(seat, id)),
             other => Some(other),
         };
         let board = &mut self.objective_board_state;
@@ -809,13 +852,15 @@ impl AdvancedAi {
         // Recon with fog to explore left this row to combat units while the
         // scouts kept unrelated frontier commitments. Admit one healthy eye;
         // ordinary exploration and civilian protection keep every other eye.
-        let capital_scout = self.find_capital_row(g, pid).and_then(|row| {
-            g.player_unit_ids(pid)
+        let capital_scout = self.find_capital_row(g, pid).and_then(|row| match row.key {
+            ObjectiveKey::SpotCapital(_, spotter) => Some(spotter),
+            _ => g
+                .player_unit_ids(pid)
                 .into_iter()
                 .filter(|uid| self.distance_scout_available(g, pid, *uid))
                 .filter(|uid| !self.amphibious_locked(*uid))
                 .filter(|uid| f64::from(g.units[uid].hp) > self.base.w.withdraw_hp + 10.0)
-                .min_by_key(|uid| (g.wdist(g.units[uid].pos, row.at), *uid))
+                .min_by_key(|uid| (g.wdist(g.units[uid].pos, row.at), *uid)),
         });
         // `religion-seat-charts-the-rivals`: the founder's one charting ship
         // is an eye, not a soldier. `None` with the gene off.
@@ -1131,31 +1176,40 @@ impl AdvancedAi {
         let mut defended: BTreeSet<u32> = BTreeSet::new();
         for (cid, pos) in &our_cities {
             let city = &g.cities[cid];
-            let health = city.hp.max(0) + city.wall_hp.max(0);
-            let rate = match self.objective_board_state.city_health.get(cid) {
-                Some((last_turn, last_health)) if *last_turn < turn => {
-                    f64::from((*last_health - health).max(0)) / f64::from(turn - *last_turn)
-                }
-                _ => 0.0,
+            let sample = CityHealthReading {
+                turn,
+                center: city.hp.max(0),
+                walls: city.wall_hp.max(0),
+                native_wall_capacity: if self.city_under_fire_ranks_first {
+                    g.observed_city_max_wall_hp.get(cid).copied()
+                } else {
+                    None
+                },
             };
+            let health = sample.combined();
+            let rate = self
+                .objective_board_state
+                .city_health
+                .get(cid)
+                .map_or(0.0, |prior| sample.damage_since(*prior));
             if rate > 0.0 {
                 self.objective_board_state.damage_rate.insert(*cid, rate);
             } else if city.last_attacked == 0 || turn.saturating_sub(city.last_attacked) > 3 {
                 self.objective_board_state.damage_rate.remove(cid);
             }
-            self.objective_board_state
-                .city_health
-                .insert(*cid, (turn, health));
+            self.objective_board_state.city_health.insert(*cid, sample);
             let danger = self.city_pressure_with_belief(g, pid, *cid, visible);
             // `capital-defense-holds`: a damaged city with a hostile beside it
             // keeps its row through the pressure gate, and a capital we hold
             // with a hostile beside it, damaged or pressed, is an urgent
             // Defend. Damage counts the walls: a walled city keeps its hit
             // points whole until they fall. All three read false when off.
-            let contact =
+            let adjacent_contact =
                 self.capital_defense_holds && self.capital_defense_contact(g, pid, *pos, visible);
             let damaged = self.capital_defense_holds
                 && (city.hp < super::CITY_MAX_HP || city.wall_hp < g.city_max_wall_hp(city));
+            let contact = adjacent_contact
+                || (damaged && self.native_recovery_capital_contact(g, pid, plan, *cid, visible));
             // `city-under-fire-ranks-first`: a city losing health with a
             // hostile beside it keeps its row through the pressure gate. Off,
             // `under_fire` reads false.
@@ -1854,9 +1908,15 @@ impl AdvancedAi {
         // rival's ground for its unseen cities.
         if (self.find_the_capital || self.denial_charts_the_racer) && !arena {
             if let Some(row) = self.find_capital_row(g, pid) {
-                think!(self.journal(), Military, Detail,
-                    "Hunting {}", row.label;
-                    "Domination needs that original capital, or the Science racer's cities, and they have never been seen; the nearest fog in the middle of their known ground is at {:?}", row.at; row.at);
+                if let ObjectiveKey::SpotCapital(_, spotter) = row.key {
+                    think!(self.journal(), Military, Detail,
+                        "Regaining {}", row.label;
+                        "the last known capital is in fog; unit #{spotter} can reach a lookout at {:?}", row.at; row.at);
+                } else {
+                    think!(self.journal(), Military, Detail,
+                        "Hunting {}", row.label;
+                        "Domination needs that original capital, or the Science racer's cities, and they have never been seen; the nearest fog in the middle of their known ground is at {:?}", row.at; row.at);
+                }
                 rows.push(row);
             }
         }
@@ -2322,8 +2382,14 @@ impl AdvancedAi {
                         if unit.domain != domain {
                             continue;
                         }
+                        let named_spotter = match row.key {
+                            ObjectiveKey::SpotCapital(_, spotter) if spotter != *uid => continue,
+                            ObjectiveKey::SpotCapital(_, _) => true,
+                            _ => false,
+                        };
                         if row.kind == ObjectiveKind::Recon
                             && !unit.recon
+                            && !named_spotter
                             // `find-the-capital`: a fast body may hunt it too.
                             && !(unit.mobile && matches!(row.key, ObjectiveKey::FindCapital(_)))
                             // `unseen-capital-is-unseen`: so may any land body

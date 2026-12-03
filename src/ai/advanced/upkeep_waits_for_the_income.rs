@@ -159,6 +159,9 @@ impl AdvancedAi {
         plan: &StrategicPlan,
     ) -> bool {
         self.upkeep_shortfall_holds(g, pid, cid, item, threatened, plan)
+            // One already-ordered, affordable capital interceptor keeps its
+            // runway while two observed bombers can still reach its post.
+            && !self.native_capital_fighter_queue_holds(g, pid, cid, item)
             // `denial-spies-skip-the-upkeep-wait`: a Spy the space denial
             // still wants against a racer past its Moon. `None` with that
             // gene off. See `advanced/denial_spies_skip_the_upkeep_wait.rs`.

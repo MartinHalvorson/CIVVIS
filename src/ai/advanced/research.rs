@@ -1236,7 +1236,12 @@ impl AdvancedAi {
                                     plain(goal)
                                 )
                             } else if duel_capital_walls_goal.as_deref() == Some(goal) {
-                                "native duel capital fortification: the host quotes a quick unlock and a visible gun has an escort".to_string()
+                                let warning = if g.is_at_war(pid, 1) {
+                                    "a visible gun has an escort"
+                                } else {
+                                    "a stronger hostile rival holds one of our original cities near the capital"
+                                };
+                                format!("native duel capital fortification: the host quotes a quick unlock and {warning}")
                             } else if domination_siege_goal.as_deref() == Some(goal) {
                                 format!("domination-siege-research: unlock {} to supply the missing wall-breaking capability for the campaign", plain(goal))
                             } else if standing_army_fuel_goal.as_deref() == Some(goal) {
@@ -1419,6 +1424,15 @@ impl AdvancedAi {
                 _ if decisive_civic_goal.is_some() => decisive_civic_goal.map(Name::as_str),
                 _ if self.domination_upgrade_civic_goal(g, pid).is_some() => {
                     self.domination_upgrade_civic_goal(g, pid)
+                }
+                // The first Rock Band is already funded and Cold War is
+                // available now. No reason to finish a later government
+                // before opening the tour; keep the window goals above it.
+                _ if self
+                    .funded_cold_war_goal(g, pid, plan, &available)
+                    .is_some() =>
+                {
+                    Some("cold_war")
                 }
                 // `cold-war-then-heritage`: after Cold War, Conservation and
                 // then Cultural Heritage, below the emergency and window goals

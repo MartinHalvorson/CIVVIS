@@ -208,6 +208,20 @@
     background: linear-gradient(135deg, #1a5034 35%, #38a057); color: #fff;
     box-shadow: inset 0 0 0 1px #e6f4de, 0 0 10px rgba(170, 240, 150, 0.75);
   }
+  /* CIVVIS: Three Fronts (operator, 2026-12-02: "civ mode where we watch one
+     civ in 4p tetrahedron or whatever. game commentary on the 3 separate
+     battles") wears a war correspondent's colours: a field jacket's olive
+     drab running into a signal flare's red, ringed in brass, the name in a
+     dispatch's parchment (the colours are this lane's choice). */
+  .site-link[href$="/three-fronts"] {
+    background: linear-gradient(135deg, #2f3a1f 35%, #a8321e); color: #f4ecd8;
+    box-shadow: inset 0 0 0 1px #d1b06a, 0 0 6px rgba(240, 120, 70, 0.45);
+  }
+  .site-link[href$="/three-fronts"]:hover,
+  .site-link[href$="/three-fronts"]:focus-visible {
+    background: linear-gradient(135deg, #3c4a27 35%, #c03c24); color: #fff;
+    box-shadow: inset 0 0 0 1px #e6cb8a, 0 0 10px rgba(250, 140, 80, 0.75);
+  }
   /* Doctor Strange's Civ 6 (strange mode, the same game shown as a tree of
      two timelines) stands out in Doctor Strange's own colours (operator,
      2026-11-23: "highlight dr strange civ 6 button in dr strange colors"):
@@ -621,6 +635,7 @@
           <a class="site-link sub-link" href="../edge-of-tomorrow" title="You play one civilization, with a jump back: the world returns to the turn you woke on, as it stood.">CIVVIS: Edge of Tomorrow</a>
           <a class="site-link sub-link" href="../doctor-strange" title="One world, two timelines: the same game played two ways, side by side, on a timeline that branches.">Doctor Strange's CIVVIS</a>
           <a class="site-link sub-link" href="../moneyball" title="Only the numbers: pick a player strategy by its stats, ten turns at a time, and try to play the best game.">CIVVIS: Moneyball (concept)</a>
+          <a class="site-link sub-link" href="../three-fronts" title="Watch one civilization of four, with a war correspondent on its three fronts and the wire for every other war.">CIVVIS: Three Fronts</a>
         </div>
       </div>
     </nav>

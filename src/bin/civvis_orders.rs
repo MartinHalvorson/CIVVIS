@@ -83,6 +83,8 @@ mod closed_ground;
 mod culture_ski_resorts;
 #[path = "civvis_orders/diagnostics.rs"]
 mod diagnostics;
+#[path = "civvis_orders/formation_cancellation.rs"]
+mod formation_cancellation;
 #[path = "civvis_orders/formation_refusals.rs"]
 mod formation_refusals;
 #[path = "civvis_orders/friendship_refusals.rs"]
@@ -107,6 +109,10 @@ mod host_refusals;
 mod hotseat_deals;
 #[path = "civvis_orders/kristina_fills_to_theme.rs"]
 mod kristina_fills_to_theme;
+#[path = "civvis_orders/native_aluminum_barter.rs"]
+mod native_aluminum_barter;
+#[path = "civvis_orders/native_industrial_repair.rs"]
+mod native_industrial_repair;
 #[path = "civvis_orders/palace_makes_room_for_the_music.rs"]
 mod palace_makes_room_for_the_music;
 /// `purchases-and-founds-go-once-a-turn`: Gold purchases wait for a board that
@@ -4662,6 +4668,9 @@ impl Order {
     }
 }
 
+#[path = "civvis_orders/production_hints.rs"]
+mod production_hints;
+
 /// Add deferred production choices for host queues that will finish this turn.
 ///
 /// The ordinary `produce` orders still actuate immediately.  These hints are a
@@ -4702,9 +4711,17 @@ fn append_next_production_hints(
         let Some(cid) = mirror_state.cid_of.get(&city.id).copied() else {
             continue;
         };
-        let Some(item) = ai.preview_live_production_after_end_turn(planned_game, 0, cid) else {
-            continue;
+        let finishing_key = city
+            .producing
+            .as_deref()
+            .and_then(|head| production_hints::finishing_one_off_key(&planned_game.rules, head));
+        let item = match finishing_key.as_deref() {
+            Some(key) => {
+                ai.preview_live_production_after_end_turn_avoiding(planned_game, 0, cid, key)
+            }
+            None => ai.preview_live_production_after_end_turn(planned_game, 0, cid),
         };
+        let Some(item) = item else { continue };
         let Some(name) = civ6_live_build_name(&item, planned_game) else {
             continue;
         };
@@ -5285,13 +5302,14 @@ fn decide(
         host_order_refusals,
     ));
     // `refused-friendship-waits`: the majors whose last friendship ask the
-    // host refused, on this board's seats. Read only with the gene on.
+    // host refused without materially warming since, on this board's seats.
+    // Read only with the gene on.
     ai.set_refused_friendships(friendship_refusals::refused_seats(
         &civvis::mirror::host_major_seat_map(
             state,
             civvis::mirror::modeled_major_player_count(&mirror_state.game),
         ),
-        state.turn,
+        state,
         host_order_refusals,
     ));
     // The planner must not buy passage with placements the outbound cap
@@ -5602,6 +5620,14 @@ fn decide(
         ));
     }
 
+    let industrial_repairs =
+        native_industrial_repair::prioritize(mirror_state, state, &mut orders, ours);
+    if industrial_repairs > 0 {
+        note_bits.push(format!(
+            "short_native_industrial_repairs={industrial_repairs}"
+        ));
+    }
+
     let plan = ai.plan_report();
     let plan_facts = plan
         .as_ref()
@@ -5824,10 +5850,21 @@ fn decide(
         ) {
             None => {
                 note_bits.push("gun_resource_buy=1".to_string());
+                let cash_retry = orders.last_mut().is_some_and(|order| {
+                    host_order_refusals.aluminum_barter.retry(
+                        state,
+                        order,
+                        ai.purchase_upkeep_floor_reading(&mirror_state.game, 0),
+                        |count| worth("aluminum", count),
+                    )
+                });
+                if cash_retry {
+                    note_bits.push("aluminum_barter_short_cash_retry=1".to_string());
+                }
                 // `aluminum-ask-tops-up-gold`: let the host's counter price
                 // the Aluminum block in Gold, up to the ceiling journalled
                 // here; the deal events carry the ceiling and the outcome.
-                if ai.aluminum_ask_tops_up_gold_enabled() {
+                if !cash_retry && ai.aluminum_ask_tops_up_gold_enabled() {
                     let floor = (ai
                         .purchase_upkeep_floor_reading(&mirror_state.game, 0)
                         .ceil() as i64)
@@ -6414,14 +6451,6 @@ fn decide(
             note_bits.push(format!("ranged_before_melee={moved}"));
         }
     }
-    if sequenced {
-        // How many orders now ride the mod's per-unit queue instead of waiting
-        // a turn — the number the queue exists to move off zero.
-        let followups = sequenced_unit_followups(&orders);
-        if followups > 0 {
-            note_bits.push(format!("sequenced_unit_followups={followups}"));
-        }
-    }
     if state.seat.moves_at_turn_start {
         // Units the host had already walked before this frame — planned with
         // what they have left, not with a fresh turn. Zero is the healthy
@@ -6511,6 +6540,21 @@ fn decide(
     let deferred_tile_work = bound_work.defer_unreached(&mut orders, state);
     if deferred_tile_work > 0 {
         note_bits.push(format!("deferred_tile_work={deferred_tile_work}"));
+    }
+
+    // Cancel inverses only on the commands the host can receive. An earlier
+    // speculative move withheld by the same-turn filters cannot depend on the
+    // escort, and inverse commands must not enter the outbound receipt ledger.
+    let cancelled_escorts = formation_cancellation::cancel(&mut orders, state);
+    if cancelled_escorts > 0 {
+        note_bits.push(format!("cancelled_escort_pairs={cancelled_escorts}"));
+    }
+    if sequenced {
+        // How many actions still ride the mod's per-unit queue this frame.
+        let followups = sequenced_unit_followups(&orders);
+        if followups > 0 {
+            note_bits.push(format!("sequenced_unit_followups={followups}"));
+        }
     }
 
     // Remember where each move sends which host unit, so next turn's positions
@@ -10187,6 +10231,9 @@ fn main() {
             barter_shorts.refresh(&events);
             ai.observe_luxury_barter_shorts(barter_shorts.through(state.turn));
         }
+        if native_aluminum_barter::native_duel(&state) {
+            host_order_refusals.aluminum_barter.refresh(&events);
+        }
         // `mobilization-hears-the-declaration`: the one frame reads every
         // surprise declaration on us the log holds up to its turn. See
         // `DeclarationLedger`.
@@ -10336,6 +10383,9 @@ fn main() {
                     barter_shorts.refresh(&events);
                     ai.observe_luxury_barter_shorts(barter_shorts.through(state.turn));
                 }
+                if native_aluminum_barter::native_duel(&state) {
+                    host_order_refusals.aluminum_barter.refresh(&events);
+                }
                 if ai.mobilization_hears_the_declaration_enabled() {
                     declarations.refresh(&events);
                     let seats = live.as_ref().map_or(0, |live| {
@@ -10400,6 +10450,7 @@ fn main() {
                         Some(old) => {
                             let carried =
                                 unit_identity::carried_units(&old, &board.uid_of, &upgraded_units);
+                            ai.reconcile_native_last_orders(&old, &carried, &state);
                             if let Some(previous_board) = live.as_ref() {
                                 ai.remap_campaign_city_memory(&previous_board.game, &board.game);
                                 ai.remap_siege_memory(&previous_board.game, &board.game, &carried);
@@ -10417,7 +10468,14 @@ fn main() {
                             }
                             ai.remap_unit_memory(&carried);
                         }
-                        None => ai.forget_unit_memory(),
+                        None => {
+                            ai.forget_unit_memory();
+                            ai.reconcile_native_last_orders(
+                                &Default::default(),
+                                &Default::default(),
+                                &state,
+                            );
+                        }
                     }
                     board.carry_treasury_baseline(carried_treasury);
                     host_ranged_history.observe_and_apply(&mut board, &state);

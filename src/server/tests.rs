@@ -2417,6 +2417,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "            <a class=\"home-link\" id=\"tomorrowlink\" href=\"edge-of-tomorrow\" target=\"_top\">CIVVIS: Edge of Tomorrow</a>\n",
         "            <a class=\"home-link\" id=\"strangelink\" href=\"doctor-strange\" target=\"_top\">Doctor Strange's CIVVIS</a>\n",
         "            <a class=\"home-link\" id=\"moneyballlink\" href=\"moneyball\" target=\"_top\">CIVVIS: Moneyball (concept)</a>\n",
+        "            <a class=\"home-link\" id=\"frontslink\" href=\"three-fronts\" target=\"_top\">CIVVIS: Three Fronts</a>\n",
         "          </div>\n",
         "        </div>\n",
         "      </nav>",
@@ -2479,7 +2480,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // Which page it is, the address says: the head script reads the
     // simulator's page off it, or an old link's `?mode=`, and the shim, which
     // runs before it, reads the same table.
-    let table = "const SIMULATOR_PAGES = {debugger: \"play\", \"doctor-strange\": \"strange\", \"edge-of-tomorrow\": \"tomorrow\", moneyball: \"moneyball\"};";
+    let table = "const SIMULATOR_PAGES = {debugger: \"play\", \"doctor-strange\": \"strange\", \"edge-of-tomorrow\": \"tomorrow\", moneyball: \"moneyball\", \"three-fronts\": \"fronts\"};";
     assert!(EMBEDDED_INDEX.contains(table));
     assert!(include_str!("../../beta/shim.js").contains(table));
     assert!(include_str!("../../beta/_worker.js").contains(table));
@@ -2502,6 +2503,9 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // CIVVIS: Moneyball's seat is the visitor's too, played by the picks.
     assert!(include_str!("../../beta/shim.js")
         .contains("else if (mode === \"moneyball\") payload.spectate = false;"));
+    // CIVVIS: Three Fronts is watched: every civilization plays itself.
+    assert!(include_str!("../../beta/shim.js")
+        .contains("else if (mode === \"fronts\") payload.spectate = true;"));
     // Each opens on a world of its own (operator, 2026-11-25: "lets use 4p
     // pangaea maps for doctor strange's civ 6. 2p Duel maps for edge of
     // tomorrow"), and a link's own players, map or shape still wins.
@@ -2514,6 +2518,14 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "      // world before each pick, so it has Doctor Strange's small world, four\n",
         "      // civilizations on a Pangaea, whose turns are the quickest to play.\n",
         "      moneyball: {num_players: 4, map_script: \"pangaea\", map_topology: \"flat\"},\n",
+        "      // CIVVIS: Three Fronts is four civilizations on a globe, every one in\n",
+        "      // reach of every other. Its world is for war: Domination and Score are\n",
+        "      // the only victories, and every seat is SiegeTheDay. Played on the\n",
+        "      // stock settings, test games of four went three hundred turns without\n",
+        "      // one war between the four, and SiegeTheDay with every victory open\n",
+        "      // fought none either (2026-12-02).\n",
+        "      fronts: {num_players: 4, map_script: \"pangaea\", map_topology: \"planet\", rival_strategy: \"siege\",\n",
+        "        victory_conditions: {science: false, culture: false, religious: false, diplomatic: false, domination: true, score: true}},\n",
         "    };\n",
         "    for (const [setting, value] of Object.entries(MODE_WORLDS[mode] || {})) {\n",
         "      if (!(setting in payload)) payload[setting] = value;\n",
@@ -2575,11 +2587,12 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // ringed. Every top-level link is there from the start, so no rule
     // hides one any more.
     assert!(EMBEDDED_INDEX.contains(concat!(
-        "  body.watching-sim #watchlink,\n",
+        "  html:not(.fronts) body.watching-sim #watchlink,\n",
         "  html.seat-known:not(.strange):not(.tomorrow):not(.moneyball) body:not(.watching-sim) #playlink,\n",
         "  html.seat-known.strange body:not(.watching-sim) #strangelink,\n",
         "  html.seat-known.tomorrow body:not(.watching-sim) #tomorrowlink,\n",
-        "  html.seat-known.moneyball body:not(.watching-sim) #moneyballlink {\n",
+        "  html.seat-known.moneyball body:not(.watching-sim) #moneyballlink,\n",
+        "  html.seat-known.fronts #frontslink {\n",
         "    border-color: #fff; box-shadow: inset 0 0 0 1px #fff;\n",
         "  }",
     )));
@@ -3040,6 +3053,8 @@ fn the_home_page_lists_the_sites_with_itself_ringed() {
             "title=\"One world, two timelines: the same game played two ways, side by side, on a timeline that branches.\">Doctor Strange's CIVVIS</a>\n",
             "          <a class=\"site-link sub-link\" href=\"../moneyball\" ",
             "title=\"Only the numbers: pick a player strategy by its stats, ten turns at a time, and try to play the best game.\">CIVVIS: Moneyball (concept)</a>\n",
+            "          <a class=\"site-link sub-link\" href=\"../three-fronts\" ",
+            "title=\"Watch one civilization of four, with a war correspondent on its three fronts and the wire for every other war.\">CIVVIS: Three Fronts</a>\n",
             "        </div>\n",
             "      </div>\n",
             "    </nav>\n",
@@ -9311,6 +9326,49 @@ fn browser_orders_controls_interface_setup_and_logs() {
     assert!(!EMBEDDED_INDEX.contains("${state.turn}/${maxTurns}"));
 }
 
+/// The deck opens like a game menu (operator 2026-12-02: "transform the
+/// left panel into being more like opening a menu. all the other
+/// categories should disappear. we can have a back button to the left of
+/// the title, which brings back to the opening screen"). With every section
+/// closed the labels are the list; opening one leaves it alone in the deck,
+/// and an arrow before its title closes it again.
+#[test]
+fn an_open_deck_section_stands_alone_with_a_way_back() {
+    // The rest of the menu steps out while a section is open. AI strategy
+    // and Government are shown with an inline `display: block`, so only an
+    // `!important` rule takes them out.
+    assert!(EMBEDDED_INDEX.contains(
+        "#side:not(.deck-open-unshown) .side-scroll:has(> .sidebar-section[open]) > \
+             .sidebar-section:not([open]) { display: none !important; }"
+    ));
+    // The back arrow leads the open label and replaces its chevron. It is a
+    // button of its own, so a click on it does not reach the <summary>; it
+    // closes the section itself.
+    assert!(EMBEDDED_INDEX.contains(".section-back { display: none; }"));
+    assert!(EMBEDDED_INDEX.contains(".sidebar-section[open] > .section-label > .section-back {"));
+    assert!(EMBEDDED_INDEX
+        .contains(".sidebar-section[open] > .section-label .section-chevron { display: none; }"));
+    assert!(EMBEDDED_APP_JS.contains("function addSidebarSectionBack(section) {"));
+    assert!(EMBEDDED_APP_JS.contains("back.setAttribute(\"aria-label\", \"Back to the menu\");"));
+    assert!(EMBEDDED_APP_JS.contains(
+        "    event.preventDefault();\n    event.stopPropagation();\n    section.open = false;"
+    ));
+    assert!(EMBEDDED_APP_JS.contains("label.prepend(back);"));
+    assert!(EMBEDDED_APP_JS.contains(
+        "if (section.classList.contains(\"sidebar-section\")) addSidebarSectionBack(section);"
+    ));
+    // Going in or back out starts the deck's new page at its top.
+    assert!(EMBEDDED_APP_JS.contains(
+        "if (section.open || !document.querySelector(`${SIDEBAR_SECTIONS}[open]`)) scroller.scrollTop = 0;"
+    ));
+    // When the game stops showing the open section — Government for a
+    // full-map spectator — the menu comes back instead of an empty deck,
+    // and the reader's choice stays open for when the section returns.
+    assert!(EMBEDDED_APP_JS.contains(
+        "side.classList.toggle(\"deck-open-unshown\", !!openSection && !openSection.getClientRects().length);"
+    ));
+}
+
 /// The deck's six labels are its menu, and a menu is only a menu while it
 /// is on screen. Opening a long section — Game setup is nine hundred
 /// pixels of form — used to carry every label below it out of the deck, so
@@ -12466,6 +12524,7 @@ fn the_simulators_pages_route_to_the_embedded_page() {
         "/doctor-strange",
         "/edge-of-tomorrow",
         "/moneyball",
+        "/three-fronts",
     ] {
         assert!(viewer_path(page), "{page} is not the viewer");
     }
