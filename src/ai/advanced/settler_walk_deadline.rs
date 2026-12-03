@@ -114,6 +114,9 @@ use crate::game::{Action, Game};
 use crate::think;
 use crate::Pos;
 
+mod native_shore;
+pub(super) use native_shore::NativeShoreWatch;
+
 /// Standard turns a Settler may spend out of a city before the deadline:
 /// twelve on Online speed. The live walks that founded averaged 12.7–14.9
 /// turns with the long tail (over 15) taking 63% of all turns walked; the

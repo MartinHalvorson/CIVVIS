@@ -2684,6 +2684,8 @@ pub struct AdvancedAi {
     /// began, turn last noted, turns spent out of a city). See
     /// `advanced/settler_walk_deadline.rs`.
     settler_walk_clock: BTreeMap<u32, (u32, u32, u32)>,
+    /// Consecutive native embarked positions and a chosen landfall.
+    native_settler_shore: BTreeMap<u32, settler_walk_deadline::NativeShoreWatch>,
     /// Where each Settler stood and for how many turns, for the
     /// `settler-never-idles` watchdog: (tile, turn last noted, streak). See
     /// `advanced/settler_never_idles.rs`.
@@ -13578,6 +13580,7 @@ impl AdvancedAi {
         self.settler_retreats.clear();
         self.settler_walk_started.clear();
         self.settler_walk_clock.clear();
+        self.native_settler_shore.clear();
         self.settler_idle_streak.clear();
         self.settler_stranded_at.clear();
         self.settler_relaxed_targets.clear();
@@ -13743,6 +13746,11 @@ impl AdvancedAi {
             .settler_walk_clock
             .iter()
             .filter_map(|(uid, clock)| map.get(uid).map(|new| (*new, *clock)))
+            .collect();
+        self.native_settler_shore = self
+            .native_settler_shore
+            .iter()
+            .filter_map(|(uid, watch)| map.get(uid).map(|new| (*new, watch.clone())))
             .collect();
         self.settler_idle_streak = self
             .settler_idle_streak

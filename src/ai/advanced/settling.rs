@@ -2069,6 +2069,7 @@ impl AdvancedAi {
         if self.settler_walk_clock_runs_all_game {
             self.note_settler_walk(g, pid, uid);
         }
+        self.note_native_settler_shore(g, pid, uid);
         if self.settle_sooner || self.fog_yields_to_a_stranded_settler {
             // The walk clock starts the first turn the Settler is stepped,
             // whichever branch below steps it. See `settle_sooner` and
@@ -2446,6 +2447,9 @@ impl AdvancedAi {
                 return moved;
             }
             return false;
+        }
+        if self.native_settler_lands_after_coastal_loop(g, pid, uid) {
+            return true;
         }
         // See `settler_walk_deadline`: a walker past its deadline founds the
         // best legal site within reach before the target search runs.
