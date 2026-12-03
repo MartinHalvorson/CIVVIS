@@ -1694,6 +1694,22 @@ check("awake, outside hotseat (the ladder): still waits for the grace", ladder.a
 local stock = awakeRun({ Hotseat = true })
 check("awake, hotseat without the switch: still waits for the grace", stock.after, true)
 
+do
+	local apply = rawget(_G, "CivvisApplyOrder")
+	host.units[176] = { id = 176, kind = "UNIT_BUILDER", x = 15, y = 9, moves = 2 }
+	host.ops = {}
+	local planned = row(176, "IMPROVE:IMPROVEMENT_FISHING_BOATS", 17, 4)
+	local ok, why = apply(player, PID, planned, 7)
+	check("stranded Builder does not improve its old plot", ok, false)
+	check("work position refusal has its own reason", why, "builder_work_position_changed")
+	check("work position refusal makes no native operation request", ops(176), "")
+	local repair = row(176, "REPAIR", 17, 4)
+	check("stranded Builder does not repair its old plot", apply(player, PID, repair, 7), false)
+	host.units[176].x, host.units[176].y = 17, 4
+	check("Builder can repair its intended plot once it arrives", apply(player, PID, repair, 7), true)
+	check("the intended repair crosses with a parameterless native call", ops(176), "UNITOPERATION_REPAIR")
+end
+
 if failures > 0 then
 	print(string.format("\n%d check(s) failed", failures))
 	os.exit(1)

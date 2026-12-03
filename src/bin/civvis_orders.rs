@@ -51,6 +51,8 @@ use verification::*;
 mod builder_diagnostics;
 #[path = "civvis_orders/builder_operation_refusals.rs"]
 mod builder_operation_refusals;
+#[path = "civvis_orders/builder_work_sites.rs"]
+mod builder_work_sites;
 
 #[path = "civvis_orders/locked_art.rs"]
 mod locked_art;
@@ -5239,6 +5241,7 @@ fn decide(
     // board shown to the next decision is never a mixture of one real game and one
     // speculative CIVVIS turn.
     let mut planned_game = mirror_state.game.clone();
+    planned_game.log.track_builder_work_sites();
     ai.observe_air_surge_city_owners(&mirror_state.game);
     // `phantom-capture-keeps-the-siege`: the host's cities as this frame opens.
     ai.observe_frame_cities(&mirror_state.game);
@@ -5450,7 +5453,10 @@ fn decide(
 
     // See `walk_steps`: a one-order walk crosses with the steps it took.
     let mut walk_reader = walk_steps::Reader::default();
-    for (seat, action) in planned_game.log.since(ai_actions_begin) {
+    let mut bound_work = builder_work_sites::BoundSites::default();
+    for (index, (seat, action)) in
+        (ai_actions_begin..).zip(planned_game.log.since(ai_actions_begin))
+    {
         if *seat != 0 {
             continue;
         }
@@ -5477,7 +5483,10 @@ fn decide(
         }
         let order = translate(action, mirror_state, state);
         match order {
-            Some(value) => {
+            Some(mut value) => {
+                if let Some(site) = planned_game.log.builder_work_site(index) {
+                    bound_work.bind(&mut value, site);
+                }
                 // Remember what WE asked each city for, so next turn's override can
                 // tell our own plan from the ladder's. Keyed on the Civilization VI
                 // city id, which `translate` has already resolved.
@@ -6499,6 +6508,10 @@ fn decide(
             refused_before.len(),
             refused_before.join("; ")
         ));
+    }
+    let deferred_tile_work = bound_work.defer_unreached(&mut orders, state);
+    if deferred_tile_work > 0 {
+        note_bits.push(format!("deferred_tile_work={deferred_tile_work}"));
     }
 
     // Remember where each move sends which host unit, so next turn's positions
