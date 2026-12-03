@@ -10,6 +10,7 @@ query both sides share.
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import re
@@ -222,6 +223,176 @@ class PersonFacingInstallTest(unittest.TestCase):
             self.assertIn("MaxTurns = nil,", head, "no turn limit set in the game: " + script)
             size = len((out / script).read_bytes())
             self.assertLess(size, install.LUA_SIZE_KNOWN_GOOD, script)
+
+    STOCK_MENU = (b"-- shipped\r\nfunction OnHotSeat()\r\nend\r\nfunction OnShow()\r\nend\r\n"
+                  b"function Initialize()\r\n\tContextPtr:SetShowHandler( OnShow );\r\nend\r\n"
+                  b"Initialize();\r\n")
+
+    def front_install(self, stock: bytes | None, **overrides) -> tuple[Path, dict]:
+        config = hotseat.manual_lobby_config(manual_args(front_lobby=True, **overrides),
+                                             Path("/r"), Path("/r/o.sqlite"))
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        menu = Path(tmp.name) / "MainMenu.lua"
+        if stock is not None:
+            menu.write_bytes(stock)
+        with patch.object(install, "stock_front_menu", return_value=menu):
+            return self.install(config), config
+
+    def test_the_front_lobby_is_off_unless_asked_for(self) -> None:
+        config = hotseat.manual_lobby_config(manual_args(), Path("/r"), Path("/r/o.sqlite"))
+        self.assertNotIn("FrontLobby", config)
+        self.assertNotIn("FrontLobbyAt", config)
+        self.assertIsNone(install.front_menu(config, self.STOCK_MENU))
+        out = self.install(config)
+        self.assertFalse((out / install.FRONT_MENU).exists())
+        self.assertFalse((out / "CivvisFrontLobby.lua").exists(), "never a file of its own")
+
+    def test_the_front_lobby_is_this_installs_own_menu_with_the_hook_appended(self) -> None:
+        before = int(time.time())
+        out, config = self.front_install(self.STOCK_MENU)
+        self.assertIs(config["FrontLobby"], True)
+        self.assertGreaterEqual(config["FrontLobbyAt"], before)
+        menu = (out / install.FRONT_MENU).read_bytes()
+        self.assertTrue(menu.startswith(self.STOCK_MENU), "the shipped script, byte for byte")
+        added = menu[len(self.STOCK_MENU):].decode("utf-8")
+        hook = (install.MOD_SOURCE / "CivvisFrontLobby.lua").read_text(encoding="utf-8")
+        self.assertTrue(added.endswith(hook))
+        settings = added[:-len(hook)].strip()
+        self.assertEqual(settings, "CivvisFrontLobbyConfig = { "
+                         f"ArmedAt = {config['FrontLobbyAt']}, "
+                         f"WindowSeconds = {install.FRONT_LOBBY_WINDOW_S}, "
+                         "Seats = { 1, 2, 3, 4, 5 } };")
+        self.assertFalse((out / "CivvisFrontLobby.lua").exists(), "never a file of its own")
+
+        tree = ET.fromstring((out / "CivvisControl.modinfo").read_text())
+        front = tree.find("./FrontEndActions")
+        self.assertEqual([child.tag for child in front], ["ImportFiles"],
+                         "one file import, and no UpdateDatabase of the setup screen")
+        self.assertEqual([f.text for f in front.findall("./ImportFiles/File")], [install.FRONT_MENU])
+        self.assertEqual(front.findtext("./ImportFiles/Properties/LoadOrder"), "9999")
+        files = [f.text for f in tree.findall("./Files/File")]
+        self.assertEqual(files.count(install.FRONT_MENU), 1)
+        for action in tree.iter():
+            for child in action.findall("File"):
+                if action.tag != "Files":
+                    self.assertIn(child.text, files, "every file an action names is listed")
+        self.assertIsNotNone(tree.find("./InGameActions"))
+
+    def test_the_front_lobby_is_left_out_where_it_would_not_fit(self) -> None:
+        """No menu script, or not the one the hook was written against: the
+        install is exactly the by-hand one."""
+        for stock in (None, b"", b"function OnShow()\nend\nContextPtr:SetShowHandler( OnShow );\n",
+                      self.STOCK_MENU.replace(b"ContextPtr:SetShowHandler( OnShow )", b"")):
+            out, config = self.front_install(stock)
+            self.assertIs(config["FrontLobby"], True)
+            self.assertFalse((out / install.FRONT_MENU).exists(), stock)
+            tree = ET.fromstring((out / "CivvisControl.modinfo").read_text())
+            self.assertIsNone(tree.find("./FrontEndActions"), stock)
+            self.assertNotIn(install.FRONT_MENU, [f.text for f in tree.findall("./Files/File")])
+        config = hotseat.manual_lobby_config(manual_args(front_lobby=True), Path("/r"), Path("/r/o"))
+        self.assertIsNotNone(install.front_menu(config, self.STOCK_MENU))
+        for broken in ({"FrontLobbyAt": None}, {"FrontLobbyAt": "soon"}, {"RequireHarness": False},
+                       {"HotseatSeats": []}):
+            self.assertIsNone(install.front_menu({**config, **broken}, self.STOCK_MENU), broken)
+
+    def test_the_rows_the_player_picked_named_for_their_agents(self) -> None:
+        """The CIVVIS window's seat picker: rows 1, 2 and 4 CIVVIS's (row 2 and
+        row 4 the same agent), row 3 and 5 Civ VI's own AI."""
+        args = manual_args(front_lobby=True, agents="holy,siege,jack,holy,tourist",
+                           front_seats="4,1,2")
+        self.assertIsNone(hotseat.read_people_flags(args))
+        self.assertIsNone(hotseat.read_front_seats(args))
+        self.assertEqual(args.front_seats, [1, 2, 4])
+        config = hotseat.manual_lobby_config(args, Path("/r"), Path("/r/o"))
+        self.assertEqual(config["FrontLobbySeats"], [1, 2, 4])
+        self.assertEqual(config["HotseatSeats"], [1, 2, 3, 4, 5], "every seat keeps its context")
+        menu = install.front_menu(config, self.STOCK_MENU).decode("utf-8")
+        self.assertIn('Seats = { 1, 2, 4 }, Names = { [1] = "CIVVIS HolyRoller 1", '
+                      '[2] = "CIVVIS SiegeTheDay", [4] = "CIVVIS HolyRoller 2" } };', menu)
+
+    def test_the_rows_left_to_civ_vi_are_not_called_a_setup_fault(self) -> None:
+        """The first whole round: rows 4 and 6 (seats 3 and 5) were given to
+        Civ VI's own AI, so they take no hand-over turn. Their workers stop
+        and no warning tells the person to set the game up again."""
+        args = manual_args(front_lobby=True, front_seats=[1, 2, 4])
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp)
+            lines: list[str] = []
+            monitor = hotseat.Monitor(run_dir, TAG, [1, 2, 3, 4, 5], args, lines.append)
+            self.addCleanup(monitor.close)
+            with (run_dir / "events.jsonl").open("a") as out:
+                for turn, player in ((1, 0), (1, 1), (1, 2), (1, 4), (2, 0)):
+                    out.write(json.dumps({"kind": "hotseat_turn", "phase": "begin",
+                                          "player": player, "turn": turn,
+                                          "human": player == 0}) + "\n")
+            with patch("sys.stdout", new=io.StringIO()):
+                monitor.poll()
+            self.assertEqual(monitor.take_unseated(), [3, 5])
+            self.assertFalse([line for line in lines if line.startswith("⚠")], lines)
+            self.assertIn("row 4 and row 6: Civ VI's own AI, as chosen, so their decision "
+                          "workers are stopped", lines)
+            self.assertIn("seats verified: every CIVVIS seat (row 2, row 3 and row 5) took "
+                          "turn 1 as a Hot Seat human", lines)
+
+    def test_front_seats_are_checked(self) -> None:
+        for given, front in (("0,1", True), ("6", True), ("", True), ("x", True), ("1,2", False)):
+            args = manual_args(front_lobby=front, front_seats=given or None)
+            if given:
+                self.assertIsNotNone(hotseat.read_front_seats(args), given)
+        args = manual_args(front_lobby=True)
+        self.assertIsNone(hotseat.read_front_seats(args))
+        self.assertNotIn("FrontLobbySeats", hotseat.manual_lobby_config(args, Path("/r"), Path("/o")))
+        menu = install.front_menu(hotseat.manual_lobby_config(args, Path("/r"), Path("/o")),
+                                  self.STOCK_MENU).decode("utf-8")
+        self.assertIn("Seats = { 1, 2, 3, 4, 5 } };", menu, "no agents named: the hook's own names")
+
+    def test_a_workshop_copy_is_handed_the_settings_and_nothing_is_installed(self) -> None:
+        config = hotseat.manual_lobby_config(manual_args(front_lobby=True, see_through=True),
+                                             Path("/r"), Path("/r/o.sqlite"))
+        config["HotseatSeeThrough"] = True
+        lines: list[str] = []
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "c.sqlite"
+            with patch.object(hotseat.workshop, "shared_db", return_value=db), \
+                    patch.object(hotseat.modinstall, "mod_present", return_value=True), \
+                    patch.object(hotseat.modinstall, "uninstall", return_value=True) as removed, \
+                    patch.object(hotseat.modinstall, "install",
+                                 side_effect=AssertionError("installed")):
+                target = hotseat.publish_to_workshop(config, Path("/ws/123"), lines.append)
+            self.assertEqual(target, Path("/ws/123"))
+            removed.assert_called_once()
+            with closing(sqlite3.connect(db)) as con:
+                tags = dict(con.execute("SELECT seat, value FROM config WHERE key = 'RunTag'"))
+        self.assertEqual(tags[-1], config["RunTag"])
+        self.assertEqual(tags[3], f"{config['RunTag']}-p3")
+        self.assertIs(config["FrontLobby"], False)
+        self.assertIs(config["HotseatSeeThrough"], False)
+        self.assertNotIn("FrontLobbyAt", config)
+        said = "\n".join(lines)
+        self.assertIn("has no front lobby", said)
+        self.assertIn("has no see-through wait", said)
+        self.assertIn("removed an older CIVVIS install", said)
+
+    def test_run_manual_asks_for_a_workshop_copy_before_installing(self) -> None:
+        source = Path(hotseat.__file__).read_text(encoding="utf-8")
+        body = source[source.index("def run_manual("):]
+        body = body[:body.index("\ndef ")]
+        self.assertLess(body.index("workshop.copy_in_use()"), body.index("modinstall.install(config)"))
+        self.assertIn("workshop.withdraw()", body)
+
+    def test_the_operator_install_never_carries_the_front_lobby(self) -> None:
+        from test_civ6_hotseat import game_args
+        config = hotseat.hotseat_config(game_args(), Path("/r"), Path("/r/o"))
+        config.update({"FrontLobby": True, "FrontLobbyAt": int(time.time())})
+        self.assertIsNone(install.front_menu(config, self.STOCK_MENU))
+
+    def test_the_front_steps_name_what_is_left_to_do(self) -> None:
+        for said in ("Hot Seat setup page by itself", "Confirm Settings", "CIVVIS", "Start Game",
+                     "Multiplayer -> Hot Seat"):
+            self.assertIn(said, hotseat.FRONT_STEPS)
+        self.assertIn(str(len(hotseat.MANUAL_SEATS)),
+                      hotseat.FRONT_STEPS.format(start="x", most=len(hotseat.MANUAL_SEATS)))
 
     def test_the_operator_install_keeps_its_frontend_defaults(self) -> None:
         from test_civ6_hotseat import game_args

@@ -3180,3 +3180,88 @@ fn the_page_says_a_picked_civ_ai_to_the_engine_when_it_is_picked() {
     assert_eq!(answer["debug"]["seat"], json!("jack"));
     assert_eq!(answer["debug"]["beyond"], Value::Null);
 }
+
+/// Operator 2026-12-02: "from point in time in a given strategy we can flip
+/// a single gene to be on or off and play the strategy out see what about
+/// the game changes".
+///
+/// `genes` lists every gene and whether the Civ AI named has it on, and
+/// reads only: the world and the seat stand as they stood. A name with one
+/// gene flipped (`!tag` off, `+tag` on) lists the same genes with that one
+/// changed and nothing else, and is seated as itself. Two halves forked on
+/// one turn and played by the same Civ AI play one game, print for print,
+/// which is what lets the page say the turn a flipped gene first changed
+/// the game: up to it, the two halves' prints agree.
+#[test]
+fn a_gene_flipped_on_a_branch_is_all_that_differs_between_the_halves() {
+    let listed = |session: &mut Session, request: Value| -> (String, Vec<(String, bool)>) {
+        let answer = session.debug(&request);
+        assert_eq!(answer["error"], Value::Null, "{request}");
+        let rows = answer["genes"]["genes"]
+            .as_array()
+            .expect("the genes are listed");
+        assert_eq!(rows.len(), crate::ai::GENES.len(), "every gene there is");
+        let rows: Vec<(String, bool)> = rows
+            .iter()
+            .map(|row| {
+                (
+                    row["tag"].as_str().unwrap().to_string(),
+                    row["on"] == json!(true),
+                )
+            })
+            .collect();
+        assert_eq!(
+            answer["genes"]["on"],
+            json!(rows.iter().filter(|(_, on)| *on).count())
+        );
+        let named = answer["genes"]["strategy"].as_str().unwrap().to_string();
+        (named, rows)
+    };
+    let mut session = played();
+    for _ in 0..6 {
+        step_as(&mut session, "jack");
+    }
+    let before = world(&session);
+    let (named, jack) = listed(&mut session, json!({"op": "genes", "lean": true}));
+    assert_eq!(named, "jack", "with no name it is the seated Civ AI's");
+    let (_, moonshot) = listed(&mut session, json!({"op": "genes", "of": "moonshot"}));
+    assert_eq!(moonshot.len(), jack.len());
+    assert_eq!(world(&session), before, "reading the genes plays nothing");
+    assert_eq!(
+        session.seated_strategy_name(0),
+        Some("jack"),
+        "nor seats anybody"
+    );
+
+    let (tag, _) = jack
+        .iter()
+        .find(|(_, on)| *on)
+        .expect("jack has a gene on")
+        .clone();
+    let flipped = format!("jack!{tag}");
+    let (named, off) = listed(&mut session, json!({"op": "genes", "of": flipped}));
+    assert_eq!(named, flipped);
+    for ((was, on), (now, flipped_on)) in jack.iter().zip(&off) {
+        assert_eq!(was, now);
+        assert_eq!(*flipped_on, *on && *was != tag, "{was}");
+    }
+    let refused = session.debug(&json!({"op": "genes", "of": "oldguard"}));
+    assert!(refused["error"].as_str().unwrap_or("").contains("scripted"));
+
+    let (mut a, mut same, mut b) = (session.fork(), session.fork(), session.fork());
+    for _ in 0..6 {
+        step_as(&mut a, "jack");
+        step_as(&mut same, "jack");
+        step_as(&mut b, &flipped);
+    }
+    assert_eq!(
+        prints(&a),
+        prints(&same),
+        "one Civ AI on two halves plays one game"
+    );
+    assert_eq!(b.seated_strategy_name(0), Some(flipped.as_str()));
+    assert_eq!(
+        prints(&b)[..marked(&session).len()],
+        prints(&a)[..marked(&session).len()]
+    );
+}
