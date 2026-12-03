@@ -250,15 +250,7 @@ impl BasicAi {
                 return true;
             }
         }
-        let repairable = g.map.get(upos).is_some_and(|tile| {
-            tile.pillaged
-                && tile.improvement.is_some()
-                && tile
-                    .owner_city
-                    .and_then(|city| g.cities.get(&city))
-                    .is_some_and(|city| city.owner == pid)
-        });
-        if repairable {
+        if g.repairable_improvement_owner(upos) == Some(pid) {
             return g
                 .apply(pid, &Action::RepairImprovement { unit: uid })
                 .is_ok();

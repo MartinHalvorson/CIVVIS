@@ -3053,24 +3053,34 @@ impl Game {
         Ok(())
     }
 
+    pub(crate) fn repairable_improvement_owner(&self, position: Pos) -> Option<usize> {
+        let tile = self.map.get(position)?;
+        // Coastal inundation is separate from ordinary pillage. A Builder
+        // cannot repair the improvement while the lowland is still flooded.
+        // A later fishery on submerged coast is not itself flooded.
+        if !tile.pillaged || tile.improvement.is_none() || tile.flooded {
+            return None;
+        }
+        self.cities.get(&tile.owner_city?).map(|city| city.owner)
+    }
+
+    pub(super) fn can_repair_improvement(&self, pid: usize, uid: u32) -> bool {
+        self.units.get(&uid).is_some_and(|builder| {
+            builder.owner == pid
+                && builder.kind == "builder"
+                && builder.moves_left > 0.0
+                && self
+                    .repairable_improvement_owner(builder.pos)
+                    .is_some_and(|owner| self.builder_may_improve_territory(pid, owner))
+        })
+    }
+
     pub(super) fn do_repair_improvement(&mut self, pid: usize, uid: u32) -> Result<(), String> {
-        let builder = self.own_unit(pid, uid)?;
-        let tile = self
-            .map
-            .get(builder.pos)
-            .ok_or_else(|| "unit is off map".to_string())?;
-        if builder.kind != "builder"
-            || builder.moves_left <= 0.0
-            || !tile.pillaged
-            || tile.improvement.is_none()
-            || tile
-                .owner_city
-                .and_then(|cid| self.cities.get(&cid))
-                .is_none_or(|city| !self.builder_may_improve_territory(pid, city.owner))
-        {
+        if !self.can_repair_improvement(pid, uid) {
             return Err("builder cannot repair this improvement".into());
         }
-        self.map.tiles.get_mut(&builder.pos).unwrap().pillaged = false;
+        let position = self.units[&uid].pos;
+        self.map.tiles.get_mut(&position).unwrap().pillaged = false;
         let builder = self.units.get_mut(&uid).unwrap();
         builder.moves_left = 0.0;
         builder.acted = true;
