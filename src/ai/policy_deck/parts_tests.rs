@@ -119,7 +119,7 @@ fn split_trace_parts_match_whole_sweep_with_queues_growth_and_luxuries() {
         unit: crate::name!("spearman"),
     }];
     game.cities.get_mut(&cids[2]).unwrap().queue = vec![crate::game::Item::Building {
-        building: crate::name!("ancient_walls"),
+        building: crate::name!("walls"),
     }];
     game.cities.get_mut(&cids[3]).unwrap().queue = vec![crate::game::Item::Unit {
         unit: crate::name!("builder"),
