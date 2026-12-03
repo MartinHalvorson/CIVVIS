@@ -757,6 +757,21 @@ impl AdvancedAi {
         score_cache: &mut BTreeMap<Pos, f64>,
         walk_costs: &mut SettlerWalkCosts,
     ) -> Option<(Pos, f64)> {
+        self.rank_reachable_settle_site(g, pid, uid, radius, avoid, false, score_cache, walk_costs)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn rank_reachable_settle_site(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        radius: i32,
+        avoid: Option<Pos>,
+        surveyed: bool,
+        score_cache: &mut BTreeMap<Pos, f64>,
+        walk_costs: &mut SettlerWalkCosts,
+    ) -> Option<(Pos, f64)> {
         let from = g.units[&uid].pos;
         let mut candidates = self
             .settle_sites_with_limit_cached(
@@ -771,6 +786,7 @@ impl AdvancedAi {
             .into_iter()
             .filter(|(position, value)| {
                 Some(*position) != avoid
+                    && (!surveyed || Self::settler_detour_site_is_surveyed(g, *position))
                     && self.early_settler_site_allowed(g, pid, uid, *position)
                     && !self.settler_site_is_dead(uid, *position)
                     && (!self.settler_threat_detour_on()
@@ -1249,6 +1265,12 @@ impl AdvancedAi {
         }
     }
 
+    fn settler_detour_site_is_surveyed(g: &Game, pos: Pos) -> bool {
+        g.map
+            .get(pos)
+            .is_some_and(|tile| !g.rules.is_unknown(tile) && !g.rules.is_water(tile))
+    }
+
     /// Defer a threatened corridor for the whole empire and keep the current
     /// Settler productive at the highest-ranked alternate it can approach
     /// safely. The target is deliberately *deferred*, not retired: a guard or
@@ -1291,15 +1313,26 @@ impl AdvancedAi {
             (g.wdist(current, target) + SETTLER_DETOUR_NEAR_SLACK)
                 .clamp(SETTLER_DETOUR_NEAR_FLOOR, SETTLER_DETOUR_NEAR_CEILING)
         });
+        // An embarked native Settler needs a surveyed destination for its
+        // safety detour. Scythia's t58 alternate was unrevealed coast; the
+        // Settler waited for a naval guard until the site was dropped as
+        // water. A guard can still lead the Settler ashore with the usual
+        // safe-step rules. Keep land detours in the ordinary ranking: a
+        // broader filter also displaced a valid t50 founding in that replay.
+        let surveyed_detour = self.settler_routing_recovery_on()
+            && g.map
+                .get(g.units[&uid].pos)
+                .is_some_and(|tile| g.rules.is_water(tile));
         let mut near_scores = BTreeMap::new();
         for _ in 0..SETTLER_THREAT_DETOUR_RETRIES {
             let ranked = match near_limit {
-                Some(limit) => self.best_reachable_settle_site_except_cached(
+                Some(limit) => self.rank_reachable_settle_site(
                     g,
                     pid,
                     uid,
                     limit,
                     avoid,
+                    surveyed_detour,
                     &mut near_scores,
                     &mut walk_costs,
                 ),
@@ -3583,4 +3616,28 @@ fn tile_bits(g: &Game, positions: impl IntoIterator<Item = Pos>) -> TileBits {
         }
     }
     bits
+}
+
+#[cfg(test)]
+mod detour_site_tests {
+    use super::*;
+
+    #[test]
+    fn a_native_detour_treats_optimistic_fog_as_unsurveyed() {
+        let mut game = Game::new(2, 24, 16, 891, 250, 0);
+        std::sync::Arc::make_mut(&mut game.rules).enable_unknown_terrain();
+        let plot = game.units[&game.player_unit_ids(0)[0]].pos;
+        let tile = game.map.tiles.get_mut(&plot).unwrap();
+        tile.terrain = crate::name!("plains");
+        assert!(AdvancedAi::settler_detour_site_is_surveyed(&game, plot));
+
+        let tile = game.map.tiles.get_mut(&plot).unwrap();
+        tile.terrain = crate::name!("unknown");
+        tile.assumed_traversable = true;
+        assert!(game.rules.is_passable(tile));
+        assert!(!AdvancedAi::settler_detour_site_is_surveyed(&game, plot));
+
+        game.map.tiles.get_mut(&plot).unwrap().terrain = crate::name!("coast");
+        assert!(!AdvancedAi::settler_detour_site_is_surveyed(&game, plot));
+    }
 }

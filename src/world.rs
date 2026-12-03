@@ -833,6 +833,10 @@ pub enum Topology {
     Cylinder,
     /// A geodesic globe, identified by its subdivision frequency.
     Globe(i32),
+    /// The same lattice cut from another solid, at a frequency: a
+    /// tetrahedron. Closed like a globe, and asked everything a globe is
+    /// asked; a globe keeps its own name because its saves have it.
+    Solid(crate::sphere::Solid, i32),
     /// A bounded rectangle: four walls, no wrap on either axis.
     ///
     /// A cylinder's east and west edges are the same edge, which is what a
@@ -854,6 +858,16 @@ impl Topology {
     #[inline]
     pub const fn wraps_east_west(self) -> bool {
         matches!(self, Self::Cylinder)
+    }
+
+    /// The lattice a closed world is laid out on, as its solid and its
+    /// frequency. `None` for the two shapes that are a rectangle.
+    pub const fn lattice(self) -> Option<(crate::sphere::Solid, i32)> {
+        match self {
+            Self::Cylinder | Self::Rectangle => None,
+            Self::Globe(frequency) => Some((crate::sphere::Solid::Icosahedron, frequency)),
+            Self::Solid(solid, frequency) => Some((solid, frequency)),
+        }
     }
 }
 
@@ -896,10 +910,10 @@ fn is_cylinder(topology: &Topology) -> bool {
 impl From<WorldMapSer> for WorldMap {
     fn from(s: WorldMapSer) -> WorldMap {
         let tiles = TileGrid::from_tiles(s.width, s.height, s.tiles);
-        let globe = match s.topology {
-            Topology::Cylinder | Topology::Rectangle => None,
-            Topology::Globe(frequency) => Some(crate::sphere::sphere(frequency)),
-        };
+        let globe = s
+            .topology
+            .lattice()
+            .map(|(solid, frequency)| crate::sphere::lattice(solid, frequency));
         WorldMap::from_parts(tiles, s.topology, globe)
     }
 }
@@ -929,11 +943,20 @@ impl WorldMap {
     /// An all-ocean globe of the given subdivision frequency: `10n² + 2` tiles
     /// laid out in the rectangle [`crate::sphere`] describes.
     pub fn globe(frequency: i32) -> WorldMap {
-        let sphere = crate::sphere::sphere(frequency);
+        WorldMap::solid(crate::sphere::Solid::Icosahedron, frequency)
+    }
+
+    /// An all-ocean world on the lattice of a solid: a globe, or a
+    /// tetrahedron of `2n² + 2` tiles.
+    pub fn solid(solid: crate::sphere::Solid, frequency: i32) -> WorldMap {
+        let sphere = crate::sphere::lattice(solid, frequency);
         let tiles: Vec<Tile> = sphere.positions().map(Tile::new).collect();
         WorldMap::from_parts(
             TileGrid::from_tiles(sphere.width(), sphere.height(), tiles),
-            Topology::Globe(frequency),
+            match solid {
+                crate::sphere::Solid::Icosahedron => Topology::Globe(frequency),
+                other => Topology::Solid(other, frequency),
+            },
             Some(sphere),
         )
     }
