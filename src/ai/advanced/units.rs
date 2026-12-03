@@ -337,7 +337,7 @@ impl AdvancedAi {
             .religion
             .clone()
             .or_else(|| g.players[pid].religion.clone());
-        let legal = g.legal_actions_within(pid, ActionFamilies::UNITS);
+        let legal = g.legal_religious_unit_actions(pid, uid);
 
         // A lost core city is more urgent than another enhancer or worship
         // belief. Preserve this Apostle until it reaches the Holy City, then
@@ -691,7 +691,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         reserved: &BTreeSet<u32>,
     ) -> usize {
-        let actions = g.legal_actions_within(pid, ActionFamilies::UNITS);
+        let actions = g.legal_unit_strike_actions(pid);
         let mut spent = reserved.clone();
         let mut kills = 0usize;
         loop {
