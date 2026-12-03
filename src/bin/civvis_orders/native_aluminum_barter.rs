@@ -160,14 +160,18 @@ mod tests {
     }
 
     fn state(turn: u32, gold: i64) -> StateSnapshot {
-        serde_json::from_value(serde_json::json!({
-            "turn":turn,"gold":gold,"units":[],"cities":[],"rivals":[],
-            "seat":{"local_player":0,"players":2,"speed":"GAMESPEED_ONLINE","victories":{
+        StateSnapshot {
+            turn,
+            gold,
+            seat: serde_json::from_value(serde_json::json!({
+                "local_player":0,"players":2,"speed":"GAMESPEED_ONLINE","victories":{
                 "conquest":true,"score":true,"technology":false,"culture":false,
                 "religious":false,"diplomatic":false,
-            }},
-        }))
-        .unwrap()
+                },
+            }))
+            .unwrap(),
+            ..StateSnapshot::default()
+        }
     }
 
     fn heard() -> AluminumBarterHistory {
