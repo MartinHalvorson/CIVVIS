@@ -33,6 +33,33 @@ impl<T> IdMap<T> {
     pub fn new() -> Self {
         Self::default()
     }
+
+    /// Build an `IdMap` from `(id, value)` pairs with a single sort (if needed)
+    /// and a single hash-table build instead of reindexing on every insert.
+    /// Duplicate IDs keep the last value in input order, matching repeated
+    /// [`Self::insert`] calls.
+    pub fn from_entries(mut entries: Vec<(u32, T)>) -> Self {
+        if entries.len() > 1 && !entries.windows(2).all(|pair| pair[0].0 < pair[1].0) {
+            entries.sort_by_key(|(id, _)| *id);
+            let mut write = 0;
+            for read in 0..entries.len() {
+                if read + 1 < entries.len() && entries[read].0 == entries[read + 1].0 {
+                    continue;
+                }
+                if write != read {
+                    entries.swap(write, read);
+                }
+                write += 1;
+            }
+            entries.truncate(write);
+        }
+        let mut map = Self {
+            entries,
+            index: Vec::new(),
+        };
+        map.reindex();
+        map
+    }
     pub fn len(&self) -> usize {
         self.entries.len()
     }

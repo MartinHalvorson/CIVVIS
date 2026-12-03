@@ -95,39 +95,16 @@ impl Game {
                 .filter_map(|p| p.pantheon.as_deref())
                 .map(Name::new),
         );
-        for tile in view.map.tiles.values_mut() {
-            let pos = tile.pos;
-            if visible.contains(&pos) {
-                // Strategic resources below our discovery technology must not
-                // become visible merely because the model knows their type.
-                if let Some(resource) = tile.resource {
-                    if !self.resource_visible_to(pid, resource.as_str()) {
-                        tile.resource = None;
-                    }
-                }
-            } else if let Some(known) = known(&pos) {
-                *tile = known.tile.clone();
-            } else {
-                *tile = Tile::new(pos);
-                tile.terrain = crate::name!("unknown");
-                // A probe is an assumption, never knowledge of hidden terrain.
-            }
-        }
-        view.units.retain(|id, unit| {
-            unit.owner == pid || (visible.contains(&unit.pos) && self.unit_visible_to(*id, pid))
-        });
-        for unit in view.units.values_mut().filter(|unit| unit.owner != pid) {
-            // Seeing a unit is not access to its owner's investment ledger,
-            // training infrastructure, levy expiry, or hidden escort handle.
-            unit.damage_dealt = 0;
-            unit.production_cost = 0.0;
-            unit.xp_bonus_pct = 0.0;
-            unit.free_upkeep = false;
-            unit.extra_first_promotion = false;
-            unit.linked_to = None;
-            unit.levied_from = None;
-            unit.levied_until = 0;
-        }
+        // Precompute the handful of strategic resources not yet unlocked by
+        // `pid` so every tile check is a few integer comparisons instead of a
+        // `SpecMap` string hash per resource tile.
+        let unrevealed_resources: Vec<Name> = self
+            .rules
+            .resources
+            .iter()
+            .filter(|(_, spec)| !self.unlocked(pid, &spec.tech, &spec.civic))
+            .map(|(name, _)| *name)
+            .collect();
         let own_cities: BTreeSet<u32> = self
             .cities
             .values()
@@ -143,50 +120,114 @@ impl Game {
                 .map(|id| (*id, self.city_loyalty_per_turn(&self.cities[id])))
                 .collect(),
         );
-        view.cities.clear();
+        // Build `view.cities` in bulk (one sort + one hash-table build) instead
+        // of reindexing `IdMap` on every inserted city.
+        let mut view_cities: Vec<(u32, City)> =
+            Vec::with_capacity(own_cities.len() + remembered.len());
         for id in &own_cities {
-            view.cities.insert(*id, self.cities[id].clone());
+            view_cities.push((*id, self.cities[id].clone()));
         }
-        // A finished World Wonder is public. Civilization VI notifies every
-        // player (`NOTIFICATION_WONDER_COMPLETED`,
-        // Base/Assets/Gameplay/Data/Notifications.xml:233), unmet builders
-        // included: "An unmet player has finished building the world wonder
-        // {1_WonderName}." (Base/Assets/Text/en_US/Notifications_Text.xml:690)
-        // — and the wonder leaves every build list at once. Redacting the
-        // builder's city above also redacted that fact, so every wonder
-        // standing in an unseen city read as available: the planner ordered
-        // it, the authoritative board refused the order, and the city ended
-        // its turn with an empty queue and its Production lost. Carry the set,
-        // never the owner, on the world-unique block the live bridge fills
-        // from the host's own "no location anywhere" answer.
-        let built_anywhere = self
-            .cities
-            .values()
-            .flat_map(|city| city.wonders.keys().copied())
-            .chain(self.map.tiles.values().filter_map(|tile| tile.wonder));
-        Arc::make_mut(&mut view.host_unavailable_wonders).extend(built_anywhere);
-        for city in remembered.values().filter(|c| c.owner != pid) {
-            view.cities.insert(city.id, public_city(city));
-            Arc::make_mut(&mut view.observed_city_max_wall_hp).insert(city.id, city.wall_max);
-            if visible.contains(&city.pos) {
-                Arc::make_mut(&mut view.observed_city_strength)
-                    .insert(city.id, self.city_strength(city.id));
-            }
-        }
-        // Only revealed map placements enter a foreign city's public roster.
-        // This also lets a seen fort protect its garrison on the decision board.
-        for tile in view.map.tiles.values() {
-            let Some(city) = tile.owner_city.and_then(|cid| view.cities.get_mut(&cid)) else {
-                continue;
-            };
-            if city.owner != pid {
-                if let Some(kind) = tile.district.filter(|kind| {
-                    self.district_has_defenses(*kind)
-                        && !self.district_is_family(*kind, crate::name!("encampment"))
-                }) {
-                    city.districts.insert(kind, tile.pos);
+        {
+            let max_wall = Arc::make_mut(&mut view.observed_city_max_wall_hp);
+            let strength = Arc::make_mut(&mut view.observed_city_strength);
+            for city in remembered.values().filter(|c| c.owner != pid) {
+                view_cities.push((city.id, public_city(city)));
+                max_wall.insert(city.id, city.wall_max);
+                if visible.contains(&city.pos) {
+                    strength.insert(city.id, self.city_strength(city.id));
                 }
             }
+        }
+        view.cities = IdMap::from_entries(view_cities);
+
+        // Single pass over the map grid: record public world wonders, redact
+        // fogged/unknown terrain and unrevealed resources, populate defending
+        // districts on revealed foreign cities, and strip dangling borders into
+        // unseen-border sets. Replaces five separate full-map scans.
+        let mut built_wonders: Vec<Name> = Vec::new();
+        let mut unseen_major_borders: Vec<Pos> = Vec::new();
+        let mut closed_borders: Vec<Pos> = Vec::new();
+        for tile in view.map.tiles.values_mut() {
+            if let Some(wonder) = tile.wonder {
+                built_wonders.push(wonder);
+            }
+            let pos = tile.pos;
+            let is_visible = visible.contains(&pos);
+            if is_visible {
+                // Strategic resources below our discovery technology must not
+                // become visible merely because the model knows their type.
+                if !unrevealed_resources.is_empty()
+                    && tile
+                        .resource
+                        .is_some_and(|resource| unrevealed_resources.contains(&resource))
+                {
+                    tile.resource = None;
+                }
+            } else if let Some(known_tile) = known(&pos) {
+                *tile = known_tile.tile.clone();
+                if !unrevealed_resources.is_empty()
+                    && tile
+                        .resource
+                        .is_some_and(|resource| unrevealed_resources.contains(&resource))
+                {
+                    tile.resource = None;
+                }
+            } else {
+                *tile = Tile::new(pos);
+                tile.terrain = crate::name!("unknown");
+                // A probe is an assumption, never knowledge of hidden terrain.
+                continue;
+            }
+            if let Some(cid) = tile.owner_city {
+                if let Some(city) = view.cities.get_mut(&cid) {
+                    if city.owner != pid {
+                        if let Some(kind) = tile.district.filter(|kind| {
+                            self.district_has_defenses(*kind)
+                                && !self.district_is_family(*kind, crate::name!("encampment"))
+                        }) {
+                            city.districts.insert(kind, pos);
+                        }
+                    }
+                } else {
+                    let owner = if is_visible {
+                        self.cities.get(&cid).map(|c| c.owner)
+                    } else {
+                        known(&pos).and_then(|remembered| remembered.owner)
+                    };
+                    tile.owner_city = None;
+                    if let Some(owner) = owner.filter(|owner| *owner != pid) {
+                        if !self.players[owner].is_minor && !self.players[owner].is_barbarian {
+                            unseen_major_borders.push(pos);
+                        }
+                        if !self.is_at_war(pid, owner) && !self.has_open_borders(pid, owner) {
+                            closed_borders.push(pos);
+                        }
+                    }
+                }
+            }
+        }
+        // A finished World Wonder is public. Carry the set, never the owner,
+        // on the world-unique block.
+        Arc::make_mut(&mut view.host_unavailable_wonders).extend(
+            self.cities
+                .values()
+                .flat_map(|city| city.wonders.keys().copied())
+                .chain(built_wonders),
+        );
+        view.units.retain(|id, unit| {
+            unit.owner == pid || (visible.contains(&unit.pos) && self.unit_visible_to(*id, pid))
+        });
+        for unit in view.units.values_mut().filter(|unit| unit.owner != pid) {
+            // Seeing a unit is not access to its owner's investment ledger,
+            // training infrastructure, levy expiry, or hidden escort handle.
+            unit.damage_dealt = 0;
+            unit.production_cost = 0.0;
+            unit.xp_bonus_pct = 0.0;
+            unit.free_upkeep = false;
+            unit.extra_first_promotion = false;
+            unit.linked_to = None;
+            unit.levied_from = None;
+            unit.levied_until = 0;
         }
         let foreign: Vec<_> = view
             .cities
@@ -197,47 +238,26 @@ impl Game {
         for cid in foreign {
             view.restore_other_defending_districts(cid);
         }
-        Arc::make_mut(&mut view.host).unseen_city_owners.extend(
-            self.cities
-                .values()
-                .filter(|city| {
-                    self.has_met(pid, city.owner)
-                        && !view
-                            .cities
-                            .get(&city.id)
-                            .is_some_and(|seen| seen.owner == city.owner)
-                })
-                .map(|city| city.owner),
-        );
-        // A visible border does not disclose its city's location. Preserve
-        // the passage/loyalty constraint without a dangling city reference.
-        for tile in view.map.tiles.values_mut() {
-            if tile
-                .owner_city
-                .is_some_and(|id| !view.cities.contains_key(&id))
-            {
-                let owner = if visible.contains(&tile.pos) {
-                    tile.owner_city
-                        .and_then(|id| self.cities.get(&id))
-                        .map(|c| c.owner)
-                } else {
-                    known(&tile.pos).and_then(|remembered| remembered.owner)
-                };
-                tile.owner_city = None;
-                if let Some(owner) = owner.filter(|owner| *owner != pid) {
-                    if !self.players[owner].is_minor && !self.players[owner].is_barbarian {
-                        Arc::make_mut(&mut view.host)
-                            .unseen_major_borders
-                            .insert(tile.pos);
-                    }
-                    if !self.is_at_war(pid, owner) && !self.has_open_borders(pid, owner) {
-                        Arc::make_mut(&mut view.host)
-                            .closed_borders
-                            .insert(tile.pos);
-                    }
-                }
-            }
+        {
+            let host = Arc::make_mut(&mut view.host);
+            host.unseen_city_owners.extend(
+                self.cities
+                    .values()
+                    .filter(|city| {
+                        self.has_met(pid, city.owner)
+                            && !view
+                                .cities
+                                .get(&city.id)
+                                .is_some_and(|seen| seen.owner == city.owner)
+                    })
+                    .map(|city| city.owner),
+            );
+            host.unseen_major_borders.extend(unseen_major_borders);
+            host.closed_borders.extend(closed_borders);
         }
+        let observed_military_power = Arc::make_mut(&mut view.observed_military_power);
+        let observed_score = Arc::make_mut(&mut view.observed_score);
+        let observed_public_empire_stats = Arc::make_mut(&mut view.observed_public_empire_stats);
         for other in 0..view.players.len() {
             if other == pid {
                 continue;
@@ -312,10 +332,9 @@ impl Game {
             // is about to overwrite. See `Players::replace`.
             view.players.replace(other, player);
             if known {
-                Arc::make_mut(&mut view.observed_military_power)
-                    .insert(other, self.military_power(other));
-                Arc::make_mut(&mut view.observed_score).insert(other, self.score(other));
-                Arc::make_mut(&mut view.observed_public_empire_stats).insert(
+                observed_military_power.insert(other, self.military_power(other));
+                observed_score.insert(other, self.score(other));
+                observed_public_empire_stats.insert(
                     other,
                     ObservedPublicEmpireStats {
                         city_count: self
@@ -396,22 +415,25 @@ impl Game {
         for city in view.cities.values() {
             view.city_by_pos.insert(&view.map.tiles, city.pos, city.id);
         }
-        // Unrevealed resources are hidden even on remembered terrain.
-        for tile in view.map.tiles.values_mut() {
-            if tile
-                .resource
-                .is_some_and(|r| !self.resource_visible_to(pid, r.as_str()))
-            {
-                tile.resource = None;
-            }
-        }
-        for tile in view.players[pid].remembered_tiles.values_mut() {
-            if tile
-                .tile
-                .resource
-                .is_some_and(|r| !self.resource_visible_to(pid, r.as_str()))
-            {
-                tile.tile.resource = None;
+        // Unrevealed resources are hidden even on remembered terrain. Check
+        // read-only first so `view.players[pid]` (an `Arc<Player>` carrying
+        // thousands of remembered tiles) is not cloned unless a tile actually
+        // needs redaction.
+        if !unrevealed_resources.is_empty()
+            && self.players[pid].remembered_tiles.values().any(|tile| {
+                tile.tile
+                    .resource
+                    .is_some_and(|r| unrevealed_resources.contains(&r))
+            })
+        {
+            for tile in view.players[pid].remembered_tiles.values_mut() {
+                if tile
+                    .tile
+                    .resource
+                    .is_some_and(|r| unrevealed_resources.contains(&r))
+                {
+                    tile.tile.resource = None;
+                }
             }
         }
         view.grow_player_frontier(6);
@@ -436,58 +458,64 @@ impl Game {
             .collect();
         view.observed_strategic_income_adjustments =
             Arc::new(BTreeMap::from([(pid, strategic_income)]));
-        // The player can read actual yields in its city panels even when a
-        // modifier depends on off-screen infrastructure. Preserve that reading
-        // as a correction, just as the live mirror does, without revealing the
-        // hidden infrastructure that caused it.
-        //
-        // A city's modelled yields read only that city's own correction
-        // (`city_yields_inner`), so every reading can be taken under one memo
-        // before any correction is written: the view's luxury allocation is
-        // then valued once for the empire rather than once per city.
-        let modeled_own: Vec<(u32, crate::rules::Yields)> = {
+        // The player can read actual yields in its city panels and met rivals'
+        // public Science/Culture totals even when a modifier depends on
+        // off-screen infrastructure. Share one `view.query_memo()` across own
+        // cities and all met rivals before writing the resulting corrections.
+        let met_rivals: Vec<usize> = (0..view.players.len())
+            .filter(|&other| other != pid && self.has_met(pid, other))
+            .collect();
+        let (modeled_own, modeled_rivals) = {
             let _memo = view.query_memo();
-            own_cities
+            let own: Vec<(u32, crate::rules::Yields)> = own_cities
                 .iter()
                 .map(|id| (*id, view.city_yields(*id)))
-                .collect()
+                .collect();
+            let rivals: Vec<(usize, crate::rules::Yields)> = met_rivals
+                .iter()
+                .map(|&other| {
+                    let mut modeled = view.player_yield_extras(other);
+                    for id in view.player_city_ids(other) {
+                        modeled.add(view.city_yields(id));
+                    }
+                    (other, modeled)
+                })
+                .collect();
+            (own, rivals)
         };
-        for (id, modeled) in modeled_own {
-            let observed = self.city_yields(id);
-            let correction = Arc::make_mut(&mut view.observed_city_yield_adjustments)
-                .entry(id)
-                .or_default();
-            correction.food += observed.food - modeled.food;
-            correction.production += observed.production - modeled.production;
-            correction.science += observed.science - modeled.science;
-            correction.culture += observed.culture - modeled.culture;
-            correction.gold += observed.gold - modeled.gold;
-            correction.faith += observed.faith - modeled.faith;
+        if !modeled_own.is_empty() {
+            let city_adjustments = Arc::make_mut(&mut view.observed_city_yield_adjustments);
+            for (id, modeled) in modeled_own {
+                let observed = self.city_yields(id);
+                let correction = city_adjustments.entry(id).or_default();
+                correction.food += observed.food - modeled.food;
+                correction.production += observed.production - modeled.production;
+                correction.science += observed.science - modeled.science;
+                correction.culture += observed.culture - modeled.culture;
+                correction.gold += observed.gold - modeled.gold;
+                correction.faith += observed.faith - modeled.faith;
+            }
         }
-        for other in 0..view.players.len() {
-            if other == pid || !self.has_met(pid, other) {
-                continue;
-            }
-            let mut observed = self.player_yield_extras(other);
-            for id in self.player_city_ids(other) {
-                observed.add(self.city_yields(id));
-            }
-            let modeled = {
-                let _memo = view.query_memo();
-                let mut modeled = view.player_yield_extras(other);
-                for id in view.player_city_ids(other) {
-                    modeled.add(view.city_yields(id));
+        if !modeled_rivals.is_empty() {
+            let yield_adjustments = Arc::make_mut(&mut view.observed_yield_adjustments);
+            let mut majority_religions: Vec<(usize, String)> = Vec::new();
+            for (other, modeled) in modeled_rivals {
+                let mut observed = self.player_yield_extras(other);
+                for id in self.player_city_ids(other) {
+                    observed.add(self.city_yields(id));
                 }
-                modeled
-            };
-            let correction = Arc::make_mut(&mut view.observed_yield_adjustments)
-                .entry(other)
-                .or_default();
-            correction.science += observed.science - modeled.science;
-            correction.culture += observed.culture - modeled.culture;
-            if let Some(religion) = self.majority_religion_of(other) {
-                Arc::make_mut(&mut view.observed_majority_religion)
-                    .insert(other, religion.to_string());
+                let correction = yield_adjustments.entry(other).or_default();
+                correction.science += observed.science - modeled.science;
+                correction.culture += observed.culture - modeled.culture;
+                if let Some(religion) = self.majority_religion_of(other) {
+                    majority_religions.push((other, religion.to_string()));
+                }
+            }
+            if !majority_religions.is_empty() {
+                let observed_religion = Arc::make_mut(&mut view.observed_majority_religion);
+                for (other, religion) in majority_religions {
+                    observed_religion.insert(other, religion);
+                }
             }
         }
         view.set_fog_memory(false);
