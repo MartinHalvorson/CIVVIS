@@ -2,7 +2,7 @@
 local here = arg[0]:match("(.*)/[^/]*$") or ".";
 local file = assert(io.open(here .. "/CivvisControlAgent.lua"));
 local source = file:read("*a"); file:close();
-local first = assert(source:find("local function parkReadyUnits(player)", 1, true));
+local first = assert(source:find("local function parkReadyUnits(player,", 1, true));
 local last = assert(source:find("-- --------------------------------------------------------- city production", first, true));
 
 local function unit(id, unitType)
