@@ -273,6 +273,18 @@ fn a_paused_first_campus_does_not_override_defense_growth_or_a_host_refusal() {
 fn a_simulated_city_uses_its_own_paid_progress_without_a_host_quote() {
     let (mut g, ai, cid, plan, campus) = paid_campus_board();
     g.host_buildable = Default::default();
+    // Founding a city directly does not train a Settler or raise its unit
+    // cost. Give this model-only fixture an explicit production rate so the
+    // comparison cannot collapse into a tie on the unscaled early Settler.
+    let settler = settler();
+    let present_rate = g.city_yields(cid).production;
+    let settler_mult = g.item_prod_mult(0, cid, Some(&settler));
+    let settler_cost = g.item_cost_for_city(0, cid, &settler);
+    let city_rate = settler_cost / (5.5 * settler_mult);
+    Arc::make_mut(&mut g.observed_city_yield_adjustments)
+        .get_mut(&cid)
+        .unwrap()
+        .production += city_rate - present_rate;
     let rate = g.city_yields(cid).production * g.item_prod_mult(0, cid, Some(&campus));
     let paid = (g.item_cost_for_city(0, cid, &campus) - rate * 2.5).max(1.0);
     let city = g.cities.get_mut(&cid).unwrap();
@@ -280,6 +292,11 @@ fn a_simulated_city_uses_its_own_paid_progress_without_a_host_quote() {
     city.production_progress
         .insert(Game::item_progress_key(&campus), paid);
     assert_eq!(g.host_production_turns(cid, &campus), None);
+    assert_eq!(
+        (settler_cost / (g.city_yields(cid).production * settler_mult)).ceil(),
+        6.0
+    );
+    assert!(ai.science_seat_resumes_the_first_campus(&g, 0, cid, &campus));
     ai.claim_free_slot_campus(&mut g, 0, &plan);
     assert_eq!(g.cities[&cid].queue.first(), Some(&campus));
     assert_eq!(g.item_invested_production(cid, &campus), paid);
