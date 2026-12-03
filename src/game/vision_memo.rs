@@ -72,6 +72,9 @@ impl Game {
             crate::world::Topology::Cylinder => 0,
             crate::world::Topology::Rectangle => 1,
             crate::world::Topology::Globe(frequency) => 2_u64.wrapping_add(frequency as i64 as u64),
+            crate::world::Topology::Solid(solid, frequency) => (solid as u64 + 1)
+                .wrapping_mul(1 << 32)
+                .wrapping_add(frequency as i64 as u64),
         };
         let stamp = vision_key(&[
             self.map_vision_geometry_stamp(),
