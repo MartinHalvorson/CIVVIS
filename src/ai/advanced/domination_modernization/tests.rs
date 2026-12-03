@@ -520,3 +520,75 @@ fn the_train_bound_for_the_objective_gets_the_one_upgrade_under_the_gene() {
         assert_eq!(upgraded(units[0]), !gene, "gene {gene}: the other Archer");
     }
 }
+
+fn projection_route(g: &mut Game, owner: usize, origin: u32, destination: u32, gold: f64) {
+    let ends = g.turn + 8;
+    g.routes.push(crate::game::TradeRoute {
+        owner,
+        origin,
+        dest: destination,
+        ends,
+    });
+    std::sync::Arc::make_mut(&mut g.observed_route_yields).insert(
+        (origin, destination),
+        crate::rules::Yields {
+            gold,
+            ..Default::default()
+        },
+    );
+}
+
+#[test]
+fn declaration_counts_route_gold_only_to_the_target_and_its_city_states() {
+    let mut g = Game::new_full(4, 24, 16, 366_401, 250, 0, false);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.resource = None;
+    }
+    let ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    let (minor, neutral) = (2, 3);
+    g.players[minor].is_minor = true;
+    g.players[neutral].is_minor = true;
+    let origin = g.found_city_for(0, (4, 4), None);
+    let rival = g.found_city_for(1, (18, 10), None);
+    let client = g.found_city_for(minor, (14, 12), None);
+    let other = g.found_city_for(neutral, (6, 12), None);
+    g.players[1].envoys.push((minor, 5));
+    g.players[0].envoys.push((neutral, 5));
+    projection_route(&mut g, 0, origin, rival, 19.0);
+    projection_route(&mut g, 0, origin, client, 16.0);
+    projection_route(&mut g, 0, origin, other, 12.0);
+    assert_eq!(ai.declaration_route_income_at_risk(&g, 0, 1), 35.0);
+    g.routes[0].ends = g.turn;
+    assert_eq!(ai.declaration_route_income_at_risk(&g, 0, 1), 16.0);
+    g.at_war.insert((0, 1));
+    assert_eq!(ai.declaration_route_income_at_risk(&g, 0, 1), 0.0);
+}
+
+#[test]
+fn exposed_campaign_buys_a_unit_upgrade_without_spending_the_declaration_reserve() {
+    let (mut g, mut ai, plan, units) = fixture();
+    let origin = g.player_city_ids(0)[0];
+    let rival = g.player_city_ids(1)[0];
+    let price = g.unit_gold_upgrade_offer(0, units[0]).unwrap().1;
+    g.players[0].gold = price * 2.0 + 105.0;
+    ai.enable_solvent_or_hold();
+    projection_route(&mut g, 0, origin, rival, 45.0);
+
+    let mut control = g.clone();
+    control.routes.clear();
+    ai.fund_domination_upgrades(&mut control, 0, &plan);
+    assert!(units
+        .iter()
+        .all(|uid| control.units[uid].kind == "crossbowman"));
+    assert_eq!(control.players[0].gold, 105.0);
+
+    ai.fund_domination_upgrades(&mut g, 0, &plan);
+    assert_eq!(g.units[&units[0]].kind, "crossbowman");
+    assert_eq!(g.units[&units[1]].kind, "archer");
+    assert_eq!(g.players[0].gold, price + 105.0);
+}

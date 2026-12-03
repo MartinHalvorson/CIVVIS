@@ -8,6 +8,7 @@ const DUEL_EMERGENCY_UPGRADE_CITY_DAMAGE: i32 = 60;
 const DUEL_EMERGENCY_UPGRADE_CITY_RADIUS: i32 = 2;
 const DUEL_CAPITAL_COLUMN_UPGRADE_RADIUS: i32 = 3;
 const DUEL_EMERGENCY_UPGRADE_MIN_RANGED_GAIN: f64 = 10.0;
+const DECLARATION_UPKEEP_RUNWAY: f64 = 3.0;
 
 impl AdvancedAi {
     /// Bring an obsolete, otherwise available land combat unit back to upgrade
@@ -499,20 +500,78 @@ impl AdvancedAi {
             && matches!(spec.domain.as_deref(), None | Some("land"))
     }
 
-    /// A named Domination offensive uses the same small cash floor as a war,
-    /// plus one turn of any current deficit. The old 120-Gold peacetime floor
-    /// could keep the army obsolete while its declaration waited for strength.
-    /// City-saving purchases run before this pass; appointed war packages own
-    /// their own budget. Neither legal offers nor host prices are relaxed.
+    /// Gold from active routes a planned declaration may cancel. Count the
+    /// target and city-states it controls, not any other trading partner.
+    /// Native cash-flow evidence prices already active routes, never quotes
+    /// for routes which a Trader has not yet started.
+    fn declaration_route_income_at_risk(&self, g: &Game, pid: usize, target: usize) -> f64 {
+        if self.active_victory_target(g) != Some(VictoryTarget::Domination)
+            || g.is_at_war(pid, target)
+        {
+            return 0.0;
+        }
+        g.routes
+            .iter()
+            .filter(|route| route.owner == pid && route.ends > g.turn)
+            .filter_map(|route| {
+                let destination = g.cities.get(&route.dest)?;
+                (destination.owner == target
+                    || (g
+                        .players
+                        .get(destination.owner)
+                        .is_some_and(|p| p.alive && p.is_minor)
+                        && g.suzerain_of(destination.owner) == Some(target)))
+                .then_some(route)
+            })
+            .filter_map(|route| {
+                let gold = g
+                    .observed_route_yields
+                    .get(&(route.origin, route.dest))
+                    .map(|yields| yields.gold)
+                    .or_else(|| {
+                        g.host_observed
+                            .is_empty()
+                            .then(|| g.trade_route_yields(pid, route.dest).gold)
+                    })?;
+                gold.is_finite().then_some(gold.max(0.0))
+            })
+            .sum()
+    }
+
+    /// Keep the ordinary reserve if continuing income funds the army. With
+    /// a trade-exposed deficit, also fund three turns after the declaration
+    /// and price the whole new upkeep bill rather than only the old army.
+    fn staged_campaign_upgrade_floor(
+        ordinary_floor: f64,
+        projected_upkeep: f64,
+        projected_income: f64,
+        interrupted_income: f64,
+    ) -> f64 {
+        if interrupted_income <= 0.0 || projected_income >= interrupted_income {
+            return ordinary_floor;
+        }
+        super::gold_and_cards::upgrade_floor_from(ordinary_floor, projected_upkeep)
+            + DECLARATION_UPKEEP_RUNWAY * (interrupted_income - projected_income)
+    }
+
+    /// Make the most valuable affordable upgrades for a named offensive
+    /// without spending its short-term funding before declaring. The turn-150
+    /// Ottoman attack went from 844 to 129 Gold before upkeep, with a 35-Gold
+    /// route exposure and the same-turn unit bill rising from 74 to 88.
+    /// A route-aware reserve can still buy the early upgrades, but it does
+    /// not use a positive peacetime income to pay every candidate's upkeep.
+    /// Real city emergencies act before this pass; appointed war packages own
+    /// their budgets. Host upgrade prices and legality remain unchanged.
     pub(super) fn fund_domination_upgrades(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        let Some(target) = plan.target_player else {
+            return;
+        };
         if self.war_plan.is_some()
-            || !plan.target_player.is_some_and(|target| {
-                g.players.get(target).is_some_and(|p| {
-                    p.alive
-                        && !p.is_minor
-                        && !p.is_barbarian
-                        && (plan.strategy == GrandStrategy::Conquest || g.is_at_war(pid, target))
-                })
+            || !g.players.get(target).is_some_and(|p| {
+                p.alive
+                    && !p.is_minor
+                    && !p.is_barbarian
+                    && (plan.strategy == GrandStrategy::Conquest || g.is_at_war(pid, target))
             })
         {
             return;
@@ -527,55 +586,66 @@ impl AdvancedAi {
         {
             self.strategic_policies(g, pid, self.policy_lane(g, pid, plan));
         }
-        let mut floor = WARTIME_UPGRADE_FLOOR + (-g.players[pid].gold_per_turn).max(0.0);
-        // `solvent-or-hold`: the upkeep-reserve floor, and no upgrade whose
-        // added upkeep takes income below zero. See `advanced/solvency.rs`.
+        let mut income = g.players[pid].gold_per_turn;
+        let mut upkeep = g.unit_gold_maintenance(pid);
+        let mut floor = WARTIME_UPGRADE_FLOOR + (-income).max(0.0);
+        // The current-income guard still protects the real peacetime budget.
+        // A future route loss is a cash reserve, not a veto on positive
+        // upgrades, so a ready offensive can still make its cheapest gains.
         let solvency = self.solvent_or_hold;
         if solvency {
-            floor = super::gold_and_cards::upgrade_floor_from(floor, g.unit_gold_maintenance(pid));
+            floor = super::gold_and_cards::upgrade_floor_from(floor, upkeep);
         }
-        let mut income = g.players[pid].gold_per_turn;
+        let interrupted = self.declaration_route_income_at_risk(g, pid, target);
         let mut held = 0usize;
         loop {
+            let mut withheld_for_war = false;
             let best = self
                 .domination_upgrade_need(g, pid)
                 .into_iter()
                 .filter_map(|(uid, gain)| {
-                    let (target, gold, _) = g.unit_gold_upgrade_offer(pid, uid)?;
-                    let delta = Self::upgrade_upkeep_delta(g, uid, target);
+                    let (successor, gold, _) = g.unit_gold_upgrade_offer(pid, uid)?;
+                    let delta = Self::upgrade_upkeep_delta(g, uid, successor);
                     if solvency && delta > 0.0 && income - delta < 0.0 {
                         return None;
                     }
-                    // `siege-train-upgrades-first`: the units of the train
-                    // bound for the objective or an active siege come first,
-                    // ranked as ever among themselves. See
-                    // `siege_train::upgrade_for_the_train`.
+                    let reserve = Self::staged_campaign_upgrade_floor(
+                        floor,
+                        upkeep + delta,
+                        income - delta,
+                        interrupted,
+                    );
+                    let after = g.players[pid].gold - gold;
+                    if after < reserve {
+                        withheld_for_war |= after >= floor;
+                        return None;
+                    }
+                    // Keep the existing siege priority and relative value.
                     let front = self.siege_train_upgrades_first
                         && self.upgrade_for_the_train(g, pid, uid, plan);
-                    (g.players[pid].gold - gold >= floor).then_some((
-                        front,
-                        gain / gold.max(1.0),
-                        uid,
-                    ))
+                    Some((front, gain / gold.max(1.0), uid, delta, reserve))
                 })
                 .max_by(|a, b| {
                     a.0.cmp(&b.0)
                         .then_with(|| a.1.total_cmp(&b.1))
                         .then_with(|| b.2.cmp(&a.2))
                 });
-            let Some((_, _, uid)) = best else { break };
-            let delta = g
-                .unit_gold_upgrade_offer(pid, uid)
-                .map_or(0.0, |(target, _, _)| {
-                    Self::upgrade_upkeep_delta(g, uid, target)
-                });
+            let Some((_, _, uid, delta, reserve)) = best else {
+                if withheld_for_war {
+                    think!(self.journal(), Military, Decision,
+                        "Keeping the remaining war chest before the declaration";
+                        "active trade with the target and its city-states pays {interrupted:.1} Gold a turn; keep matching the next upgrade to the remaining postwar budget");
+                }
+                break;
+            };
             if g.apply(pid, &Action::UpgradeUnit { unit: uid }).is_err() {
                 break;
             }
             income -= delta;
+            upkeep += delta;
             think!(self.journal(), Military, Decision,
                 "Modernizing a standing Domination unit";
-                "the named offensive needs stronger bodies before it can stage; keep {floor:.0} Gold for emergencies and current maintenance");
+                "the named offensive needs stronger bodies before it can stage; keep {reserve:.0} Gold for emergencies and current maintenance");
         }
         if solvency {
             held = self
