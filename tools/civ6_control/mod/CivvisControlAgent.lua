@@ -1098,6 +1098,7 @@ local function resolveActions()
 		-- tiles, against 12,708 rival religious-unit sightings to our 590.
 		"UNITCOMMAND_CONDEMN_HERETIC",
 		"UNITCOMMAND_PROJECT_PRODUCTION",
+		"UNITCOMMAND_DISTRICT_PRODUCTION",
 		-- Cancels a unit's queued path; see CivvisBoard.cancelQueuedPaths.
 		"UNITCOMMAND_CANCEL",
 	}) do
@@ -20965,6 +20966,18 @@ local function applyOrder(player, pid, row, turn)
 			if not ok then return false, why or "cannot_project_production"; end
 			emit("project_contribution_requested", {turn = turn, unit = subject, x = x, y = y});
 			return true, "project_contribution_requested";
+		end
+		-- Base/Assets/Gameplay/Data/UnitCommands.xml defines this command
+		-- with no InterfaceMode. The coordinates are a stale-position guard.
+		if verb == "CONTRIBUTE_DISTRICT" then
+			if x == nil or y == nil then return false, "no_district_position"; end
+			if unit:GetX() ~= x or unit:GetY() ~= y then return false, "district_position_changed"; end
+			local hash = CMD["UNITCOMMAND_DISTRICT_PRODUCTION"];
+			if hash == nil then return false, "unknown_cmd_" .. verb; end
+			local ok, why = commandUnit(unit, hash);
+			if not ok then return false, why or "cannot_district_production"; end
+			emit("district_contribution_requested", {turn = turn, unit = subject, x = x, y = y});
+			return true, "district_contribution_requested";
 		end
 		-- Anything else is a named operation from the resolved table: FORTIFY,
 		-- ALERT, SKIP_TURN, HEAL, BUILD_IMPROVEMENT,

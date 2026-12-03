@@ -355,3 +355,38 @@ fn military_engineers_accelerate_engineering_districts_and_can_finish_them() {
         .contains_key(crate::name!("aqueduct")));
     assert!((game.cities[&city].production - (cost * 0.2 - 1.0)).abs() < 1e-9);
 }
+
+#[test]
+fn aztec_builder_spends_one_charge_on_an_active_campus() {
+    let (mut game, city, position) = specialist_game();
+    game.players[0].techs.insert(crate::name!("writing"));
+    let campus = Item::District {
+        district: crate::name!("campus"),
+        pos: position,
+    };
+    game.cities.get_mut(&city).unwrap().queue = vec![campus.clone()];
+    let builder = game.spawn_unit("builder", 0, position);
+    let action = Action::ContributeDistrict {
+        unit: builder,
+        city,
+    };
+    assert!(!game.legal_actions(0).contains(&action));
+
+    game.players[0].civ = "Aztec".into();
+    assert!(game.legal_actions(0).contains(&action));
+    let cost = game.item_cost_for_city(0, city, &campus);
+    game.apply(0, &action).unwrap();
+    assert!((game.cities[&city].production - cost * 0.2).abs() < 1e-9);
+    assert_eq!(game.units[&builder].charges, 2);
+    assert!(!game.legal_actions(0).contains(&action));
+
+    game.units.get_mut(&builder).unwrap().moves_left = 2.0;
+    game.cities.get_mut(&city).unwrap().production = cost - 1.0;
+    game.apply(0, &action).unwrap();
+    assert!(game.cities[&city]
+        .districts
+        .contains_key(crate::name!("campus")));
+    assert_eq!(game.units[&builder].charges, 1);
+    game.units.get_mut(&builder).unwrap().moves_left = 2.0;
+    assert!(!game.legal_actions(0).contains(&action));
+}

@@ -40,6 +40,9 @@ use super::*;
 pub(super) struct HostUnitOrderKey {
     pub(super) verb: String,
     pub(super) pos: Option<(i32, i32)>,
+    // A district contribution is a different action only after a new
+    // authoritative charge count, not merely another same-turn frame.
+    pub(super) builder_charges: Option<i32>,
 }
 
 #[derive(Default)]
@@ -232,12 +235,28 @@ impl HostMoveRefusals {
             if order.kind == "unit"
                 && matches!(
                     verb,
-                    "MOVE_TO" | "CAPTURE" | "FORTIFY" | "SWAP" | "REBASE" | "PATROL"
+                    "MOVE_TO"
+                        | "CAPTURE"
+                        | "FORTIFY"
+                        | "SWAP"
+                        | "REBASE"
+                        | "PATROL"
+                        | "CONTRIBUTE_DISTRICT"
                 )
             {
+                let district = verb == "CONTRIBUTE_DISTRICT";
                 let key = HostUnitOrderKey {
                     verb: verb.to_string(),
                     pos: order.pos,
+                    builder_charges: if district {
+                        state
+                            .units
+                            .iter()
+                            .find(|actor| actor.id == unit)
+                            .and_then(|actor| actor.build_charges)
+                    } else {
+                        None
+                    },
                 };
                 let seen = self.same_turn_orders.entry(unit).or_default();
                 let duplicate = !seen.insert(key);
@@ -247,7 +266,7 @@ impl HostMoveRefusals {
                 let retry = verb == "MOVE_TO"
                     && duplicate
                     && self.release_chained_move(unit, order.pos, state);
-                if frame > 0 && duplicate && !retry {
+                if (frame > 0 || district) && duplicate && !retry {
                     dropped += 1;
                     return false;
                 }

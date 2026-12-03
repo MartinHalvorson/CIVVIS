@@ -140,6 +140,7 @@ fn profile(lane: &Lane, setting: &Setting) -> Profile {
         difficulty_rotate: None,
         rivals: true,
         faithful: true,
+        oldguard: false,
         trace: false,
         rival_rung: setting.rival_rung_below.map(RivalRung::Below),
         rival_pace: true,
