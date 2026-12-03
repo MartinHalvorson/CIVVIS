@@ -1161,6 +1161,12 @@ impl AdvancedAi {
                 .policies
                 .iter()
                 .filter(|current| {
+                    // A surplus slot can still hold Logistics. Otherwise it
+                    // must not take a second donor after Craftsmen kept its
+                    // seat, as on native t106 where that cost Retainers.
+                    if craftsmen_production.is_some() && card == "logistics" {
+                        return false;
+                    }
                     if protect_wartime_income.is_some() && current.as_str() == "economic_union" {
                         return false;
                     }

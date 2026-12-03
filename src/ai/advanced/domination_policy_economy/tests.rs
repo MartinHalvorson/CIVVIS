@@ -271,3 +271,31 @@ fn removed_craftsmen_can_reclaim_logistics_but_only_for_a_paying_industry_at_pea
         .policies
         .contains(&crate::name!("craftsmen")));
 }
+
+#[test]
+fn crafts_is_not_protected_at_the_cost_of_another_military_policy() {
+    let (mut game, ai, _, _) = craftsmen_board();
+    game.players[0]
+        .policies
+        .remove(&crate::name!("conscription"));
+    // The six occupied slots include two real military cards, just like the
+    // native t106 deck. The other four are usable ordinary cards, so there
+    // is no free wildcard for Logistics.
+    game.players[0].policies.extend([
+        crate::name!("retainers"),
+        crate::name!("urban_planning"),
+        crate::name!("civil_prestige"),
+        crate::name!("merchant_confederation"),
+        crate::name!("natural_philosophy"),
+    ]);
+    ai.strategic_policies(&mut game, 0, GrandStrategy::Conquest);
+    assert!(game.players[0]
+        .policies
+        .contains(&crate::name!("craftsmen")));
+    assert!(game.players[0]
+        .policies
+        .contains(&crate::name!("retainers")));
+    assert!(!game.players[0]
+        .policies
+        .contains(&crate::name!("logistics")));
+}
