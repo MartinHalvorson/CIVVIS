@@ -132,7 +132,8 @@ fn a_native_spotter_is_only_needed_with_a_fogged_capital_time_and_air_reach() {
         let (mut g, capital, spotter, bomber) = native_capital_out_of_sight();
         match control {
             "visible" => {
-                Arc::make_mut(&mut g.host_observed).insert(g.cities[&capital].pos);
+                let target = g.cities[&capital].pos;
+                Arc::make_mut(&mut g.host_observed).insert(target);
             }
             "no bomber" => g.remove_unit(bomber),
             "wrong difficulty" => g.difficulty = "immortal".into(),
