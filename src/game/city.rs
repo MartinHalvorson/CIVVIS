@@ -1505,16 +1505,10 @@ impl Game {
                     } else if appeal >= 2 {
                         yields.food +=
                             self.city_building_effect(city, crate::name!("charming_adjacent_food"));
-                        yields.production += self.city_building_effect(
-                            city,
-                            crate::name!("charming_adjacent_production"),
-                        );
                         yields.gold +=
                             self.city_building_effect(city, crate::name!("charming_adjacent_gold"));
                         yields.science += self
                             .city_building_effect(city, crate::name!("charming_adjacent_science"));
-                        yields.culture += self
-                            .city_building_effect(city, crate::name!("charming_adjacent_culture"));
                         yields.faith += self
                             .city_building_effect(city, crate::name!("charming_adjacent_faith"));
                     }

@@ -440,7 +440,6 @@ impl Game {
         let citizen_gold = crate::name!("citizen_gold");
         let citizen_science = crate::name!("citizen_science");
         let citizen_culture = crate::name!("citizen_culture");
-        let citizen_faith = crate::name!("citizen_faith");
 
         let mut jobs = Vec::new();
         for (family, mut yields) in districts {
@@ -463,7 +462,11 @@ impl Game {
                 yields.gold += building.effects.get_name(citizen_gold).unwrap_or(0.0);
                 yields.science += building.effects.get_name(citizen_science).unwrap_or(0.0);
                 yields.culture += building.effects.get_name(citizen_culture).unwrap_or(0.0);
-                yields.faith += building.effects.get_name(citizen_faith).unwrap_or(0.0);
+                yields.faith += building
+                    .effects
+                    .get("citizen_faith")
+                    .copied()
+                    .unwrap_or(0.0);
                 if building.worship_belief.is_some() {
                     yields.faith += 1.0;
                 }
