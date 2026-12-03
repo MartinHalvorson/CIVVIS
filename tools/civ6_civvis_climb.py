@@ -2324,6 +2324,7 @@ def play_command(args, tag: str, orders_db: Path, orders_bin: Path,
          "--map-size", args.map_size,
          "--speed", args.speed,
          "--leader", resolve_live_leader(getattr(args, "leader", None))]
+        + (["--players", str(args.players)] if getattr(args, "players", None) else [])
         + (["--load-save", str(load_save)] if load_save is not None else [])
         + [
          "--max-turns", str(args.max_turns),
@@ -3240,7 +3241,8 @@ def operator_turn_cap(requested: int, path: Path | None = None,
 SEAT_KEYS = ("CIVVIS_SEAT_LEADER", "CIVVIS_SEAT_DIFFICULTY_MIX",
              "CIVVIS_SEAT_DIFFICULTY_SCHEDULE", "CIVVIS_SEAT_BLOCK_LEADERS",
              "CIVVIS_SEAT_DEITY_LEADERS",
-             "CIVVIS_SEAT_MAP", "CIVVIS_SEAT_MAP_SIZE", "CIVVIS_SEAT_VICTORY_MIX")
+             "CIVVIS_SEAT_MAP", "CIVVIS_SEAT_MAP_SIZE", "CIVVIS_SEAT_VICTORY_MIX",
+             "CIVVIS_SEAT_PLAYERS")
 MAP_SIZES = ("MAPSIZE_DUEL", "MAPSIZE_TINY", "MAPSIZE_SMALL", "MAPSIZE_STANDARD",
              "MAPSIZE_LARGE", "MAPSIZE_HUGE")
 
@@ -3342,6 +3344,17 @@ def operator_seat(args, path: Path | None = None, warn=None, rng=None) -> dict:
         else:
             warn(f"CIVVIS_SEAT_MAP_SIZE={size!r} is not one of {'|'.join(MAP_SIZES)}; "
                  f"keeping {args.map_size}")
+    # Operator 2026-12-03: "start playing 3 civ battles on duel maps".
+    # `CIVVIS_SEAT_PLAYERS`: the majors in the game, us included; absent = the
+    # map size's own count (Duel 2). civ6_play checks it against the size's
+    # MaxPlayers and the seat reads it back.
+    players = values.get("CIVVIS_SEAT_PLAYERS")
+    if players:
+        if players.isdigit() and 2 <= int(players) <= 20:
+            applied["players"] = args.players = int(players)
+        else:
+            warn(f"CIVVIS_SEAT_PLAYERS={players!r} is not a player count from 2 to 20; "
+                 "keeping the map size's own")
     if applied:
         warn(f"seat policy {path}: {applied}")
     return applied
@@ -3354,8 +3367,9 @@ def difficulty_blocks_for(args, runs: Path, prefix: str, victories_off: list[str
         return None
     seat = {"map": args.map, "size": args.map_size, "speed": args.speed,
             "max_turns": args.max_turns, "ruleset": "RULESET_EXPANSION_2"}
-    if args.map_size == "MAPSIZE_DUEL":
-        seat["players"] = 2
+    players = getattr(args, "players", None) or (2 if args.map_size == "MAPSIZE_DUEL" else None)
+    if players:
+        seat["players"] = players
     if args.leader and args.leader != RANDOM_LEADER:
         seat["leader"] = args.leader
     if victories_off:
@@ -3451,6 +3465,9 @@ def _main(resources: ExitStack) -> int:
     # Six players, because the size IS the player count — see `civ6_play.py`.
     # MAPSIZE_TINY is four, MAPSIZE_DUEL two.
     ap.add_argument("--map-size", default="MAPSIZE_SMALL")
+    ap.add_argument("--players", type=int, default=None,
+                    help="major civilizations, us included (default: the map size's own); "
+                         "the policy's CIVVIS_SEAT_PLAYERS sets it per game")
     ap.add_argument("--speed", default=game_speed.DEFAULT_SPEED)
     # Absent, the speed's own Civ VI limit (`game_turn_limit`): Online 250,
     # Quick 330, Standard 500, Epic 750, Marathon 1500. It was a fixed 250, which
