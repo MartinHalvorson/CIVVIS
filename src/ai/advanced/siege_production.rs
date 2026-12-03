@@ -32,6 +32,8 @@ pub(super) const SUPPLY_GUNS_MAX: usize = 3;
 /// A city may set aside a building it has invested in for the gun only
 /// when the gun reaches the front within this many turns.
 pub(super) const SUPPLY_DISPLACE_ARRIVAL: f64 = 10.0;
+/// The existing arrival limit on replacing a fresh routine build.
+const FRESH_BREAKER_ARRIVAL_LIMIT: f64 = 30.0;
 /// Recovery alone is not an emergency: both the winning Shendu and London
 /// campaigns still reserved guns when the rival had about a third more power.
 /// Hold distant reservations only against a substantially larger force.
@@ -715,7 +717,7 @@ impl AdvancedAi {
             let best_fresh = pick(true);
             match (best_idle, best_fresh) {
                 (Some(idle), Some(fresh))
-                    if fresh.0 <= 30.0
+                    if fresh.0 <= FRESH_BREAKER_ARRIVAL_LIMIT
                         && if self.breaker_to_the_fastest {
                             idle.0 >= fresh.0 + BREAKER_FASTEST_MARGIN
                                 && idle.0 >= fresh.0 * BREAKER_FASTEST_RATIO
@@ -725,12 +727,26 @@ impl AdvancedAi {
                 {
                     Some((fresh.0, fresh.1, fresh.2, Some(idle.0)))
                 }
-                (None, Some(fresh)) if fresh.0 <= 30.0 => Some((fresh.0, fresh.1, fresh.2, None)),
+                (None, Some(fresh)) if fresh.0 <= FRESH_BREAKER_ARRIVAL_LIMIT => {
+                    Some((fresh.0, fresh.1, fresh.2, None))
+                }
                 (Some(idle), _) => Some((idle.0, idle.1, idle.2, None)),
                 _ => None,
             }
         };
         let (arrival, city, unit, slow_idle) = best?;
+        if arrival > FRESH_BREAKER_ARRIVAL_LIMIT && g.cities[&city].queue.is_empty() {
+            if let Some((near, eta)) =
+                self.native_breaker_after_finishing_work(g, pid, target.id, city, unit, arrival)
+            {
+                think!(self.journal(), Military, Decision,
+                    "Letting {} finish before reserving the siege gun", g.cities[&near].name;
+                    "the host quotes a finishing queue and a path to the same gun in about \
+                     {eta:.0} turns, versus {arrival:.0} from the idle city";
+                    objective);
+                return None;
+            }
+        }
         let faster_than_queued = queued_arrival.is_some_and(|queued| {
             arrival <= 20.0 && queued >= arrival + 8.0 && queued >= arrival * 1.5
         });
@@ -773,6 +789,61 @@ impl AdvancedAi {
             target_name;
             objective);
         Some((city, item))
+    }
+
+    /// A new native town ordered a 34-turn Catapult while three productive
+    /// cities finished stronger work in one turn. Keep that paid work and
+    /// wait one turn for a quoted faster gun, rather than commit the idle
+    /// town to a 70-turn arrival or count its queue as campaign readiness.
+    fn native_breaker_after_finishing_work(
+        &self,
+        g: &Game,
+        pid: usize,
+        target: u32,
+        idle_city: u32,
+        unit: Name,
+        idle_arrival: f64,
+    ) -> Option<(u32, f64)> {
+        let target = &g.cities[&target];
+        if g.difficulty != "deity"
+            || g.map_script != crate::setup::MapScript::Pangaea
+            || !battle_planner::DangerField::native_duel_city_trade(g, pid)
+            || g.is_at_war(pid, target.owner)
+            || g.city_max_wall_hp(target) < HEAVY_WALL_HP
+        {
+            return None;
+        }
+        let gun = Item::Unit { unit };
+        let moves = g.rules.units[&unit].moves;
+        g.player_city_ids(pid)
+            .into_iter()
+            .filter(|cid| *cid != idle_city)
+            .filter_map(|cid| {
+                let city = &g.cities[&cid];
+                let [head] = city.queue.as_slice() else {
+                    return None;
+                };
+                if *head == gun || g.item_invested_production(cid, head) <= f64::EPSILON {
+                    return None;
+                }
+                let finishing = g.host_production_turns(cid, head)?;
+                let building = g.host_production_turns(cid, &gun)?;
+                if !finishing.is_finite()
+                    || finishing <= 0.0
+                    || finishing > 1.0
+                    || !building.is_finite()
+                    || building <= 0.0
+                    || !g.can_produce(pid, cid, &gun)
+                {
+                    return None;
+                }
+                let eta = finishing
+                    + building
+                    + self.breaker_march_turns(g.wdist(city.pos, target.pos), moves);
+                (eta <= FRESH_BREAKER_ARRIVAL_LIMIT && eta * 2.0 <= idle_arrival)
+                    .then_some((cid, eta))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))
     }
 
     /// `housing-bound-city-builds-its-granary`: whether `cid`'s queue holds
