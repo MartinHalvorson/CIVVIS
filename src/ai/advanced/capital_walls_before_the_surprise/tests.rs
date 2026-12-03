@@ -538,3 +538,140 @@ fn the_door_signal_buys_or_trains_a_defender() {
         "one soldier: no door signal"
     );
 }
+
+fn native_denounced_duel() -> (Game, u32, AdvancedAi) {
+    let (mut game, capital) = flat_watched_capital();
+    game.turn = 152;
+    game.difficulty = "deity".into();
+    game.game_speed = crate::setup::GameSpeed::Online;
+    game.map_script = crate::setup::MapScript::Pangaea;
+    game.victory_conditions.domination = true;
+    game.victory_conditions.score = true;
+    game.victory_conditions.science = false;
+    game.victory_conditions.culture = false;
+    game.victory_conditions.religious = false;
+    game.victory_conditions.diplomatic = false;
+    game.players[0].civ = "Ottomans".into();
+    game.players[0].government = Some("monarchy".into());
+    game.players[0].gold = 174.0;
+    game.players[0].faith = 276.0;
+    game.players[0].techs.insert(crate::name!("gunpowder"));
+    game.players[0]
+        .strategic_resources
+        .insert(crate::name!("niter"), 12.0);
+    // The native Faith unlock came from the Grand Master's Chapel in
+    // Ankara, not the capital and not the government.
+    let ankara_at = ground(&game, capital, 4);
+    let ankara = game.place_city(0, ankara_at, Some("Ankara".into()));
+    let plaza_at = game.cities[&ankara]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|pos| *pos != ankara_at)
+        .unwrap();
+    let plaza = crate::name!("government_plaza");
+    let city = game.cities.get_mut(&ankara).unwrap();
+    city.districts.insert(plaza, plaza_at);
+    city.buildings.push(crate::name!("grand_masters_chapel"));
+    game.map.tiles.get_mut(&plaza_at).unwrap().district = Some(plaza);
+    game.players[1]
+        .observed_diplomatic_state
+        .insert(0, "DENOUNCED".into());
+    Arc::make_mut(&mut game.observed_city_strength).insert(capital, 78.0);
+    power(&mut game, 0, 1114.0);
+    power(&mut game, 1, 3098.0);
+    Arc::make_mut(&mut game.host_purchasable).insert(
+        capital,
+        BTreeMap::from([
+            (
+                "unit:janissary".into(),
+                crate::game::HostPurchaseEntry {
+                    gold: None,
+                    faith: Some(120.0),
+                },
+            ),
+            (
+                "unit:horseman".into(),
+                crate::game::HostPurchaseEntry {
+                    gold: Some(160.0),
+                    faith: Some(80.0),
+                },
+            ),
+            (
+                "unit:crossbowman".into(),
+                crate::game::HostPurchaseEntry {
+                    gold: None,
+                    faith: Some(180.0),
+                },
+            ),
+            (
+                "unit:skirmisher".into(),
+                crate::game::HostPurchaseEntry {
+                    gold: None,
+                    faith: Some(150.0),
+                },
+            ),
+        ]),
+    );
+    let mut ai = armed();
+    ai.victory_target = Some(VictoryTarget::Domination);
+    (game, capital, ai)
+}
+
+#[test]
+fn a_denounced_duel_converts_the_capitals_native_faith_quote_into_one_defender() {
+    let (mut game, capital, ai) = native_denounced_duel();
+    let near = ground(&game, capital, 2);
+    game.spawn_unit("crossbowman", 0, near);
+    assert!(ai.capital_garrison_purchase(&mut game, 0));
+    let guard = AdvancedAi::native_capital_ready_guard(&game, 0, capital).unwrap();
+    assert_eq!(game.units[&guard].kind, "janissary");
+    assert_eq!(game.units[&guard].pos, game.cities[&capital].pos);
+    assert_eq!(game.players[0].faith, 156.0);
+    assert_eq!(game.players[0].gold, 174.0);
+    assert!(!ai.capital_garrison_purchase(&mut game, 0), "no repeat buy");
+    assert_eq!(
+        ai.capital_staging_garrison(&game, 0, guard),
+        Some(capital),
+        "the forecast guard is not sent to the rally"
+    );
+    game.at_war.extend([(1, 0), (0, 1)]);
+    assert_eq!(
+        ai.capital_staging_garrison(&game, 0, guard),
+        None,
+        "the wartime defense planner takes over"
+    );
+}
+
+#[test]
+fn the_extra_purchase_needs_the_native_offer_and_the_exact_duel_warning() {
+    let (original, capital, ai) = native_denounced_duel();
+    let variants: [fn(&mut Game, u32); 7] = [
+        |g, _| {
+            g.players[1]
+                .observed_diplomatic_state
+                .insert(0, "UNFRIENDLY".into());
+        },
+        |g, _| {
+            g.at_war.extend([(1, 0), (0, 1)]);
+        },
+        |g, _| power(g, 1, 2500.0),
+        |g, _| g.victory_conditions.religious = true,
+        |g, _| g.difficulty = "immortal".into(),
+        |g, cap| {
+            Arc::make_mut(&mut g.host_purchasable).remove(&cap);
+        },
+        |g, _| g.players[0].faith = 119.0,
+    ];
+    for (i, vary) in variants.into_iter().enumerate() {
+        let mut game = original.clone();
+        vary(&mut game, capital);
+        assert!(!ai.capital_garrison_purchase(&mut game, 0), "variant {i}");
+    }
+    let mut unwatched = original.clone();
+    assert!(!AdvancedAi::new().capital_garrison_purchase(&mut unwatched, 0));
+    let mut occupied = original;
+    let near = ground(&occupied, capital, 1);
+    occupied.spawn_unit("janissary", 0, near);
+    assert!(!ai.capital_garrison_purchase(&mut occupied, 0));
+}
