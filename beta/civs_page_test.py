@@ -579,6 +579,13 @@ class TheSnapshots(unittest.TestCase):
         self.assertIn("Writing", record["techs"])
         self.assertEqual(record["tree"], 77)
         self.assertEqual(record["tree_places"][record["techs"].index("Pottery")], 2)
+        # Unreviewed Gen AI Charts is filled by this script too, and draws
+        # neither: its slot is spared the tables and its publish the reading.
+        self.assertIn(civs_page.CARDS_AND_TECHS, PAGE)
+        self.assertNotIn(civs_page.CARDS_AND_TECHS, (BETA / "random.html").read_text(encoding="utf-8"))
+        with mock.patch.object(civs_page, "policy_tech") as counted, contextlib.redirect_stderr(io.StringIO()):
+            civs_page.record(repo, cards_and_techs=False)
+        counted.assert_not_called()
 
     def test_the_self_play_seats_are_counted_batch_by_batch(self):
         header = {"kind": "header", **civs_page.research_page.SETUP}

@@ -108,6 +108,8 @@ import home_rankings as ranks
 import research_page
 
 SLOT = re.compile(r'(<script type="application/json" id="civ-data">)(.*?)(</script>)', re.S)
+#: What a page that draws the charts of techs and policy cards carries.
+CARDS_AND_TECHS = 'id="civ-cards"'
 
 #: The levels the charts of cities and faith count: Prince to Deity, as Win
 #: Analytics does, and the one they open on (operator: "default lv 8").
@@ -1085,8 +1087,10 @@ def self_play(snapshot: dict) -> dict | None:
 # --- The record ---------------------------------------------------------------
 
 
-def record(source: pathlib.Path) -> dict | None:
-    """The record, or `None` when no figure can be read."""
+def record(source: pathlib.Path, cards_and_techs: bool = True) -> dict | None:
+    """The record, or `None` when no figure can be read. Without
+    `cards_and_techs` it leaves out `policy_tech`, which only Civ Analytics
+    draws: Unreviewed Gen AI Charts is filled by this script too."""
     out: dict = {"build_orders": None, "games": None, "policy_tech": None, "self_play": None, "civs": None}
     try:
         out["build_orders"] = (research_page.research(source) or {}).get("build_orders")
@@ -1109,7 +1113,7 @@ def record(source: pathlib.Path) -> dict | None:
     except (ValueError, KeyError, TypeError, AttributeError, IndexError) as error:
         print(f"civs_page: no games' cities and faith ({error})", file=sys.stderr)
     try:
-        rows = ranks.results(source)
+        rows = ranks.results(source) if cards_and_techs else None
         if rows:
             try:
                 held_cards = held_policy_tech(json.loads((source / POLICY_TECH).read_text(encoding="utf-8")))
@@ -1187,13 +1191,18 @@ def main(argv: list[str]) -> int:
     if len(argv) not in (2, 3):
         print(__doc__, file=sys.stderr)
         return 2
-    data = record(pathlib.Path(argv[1]))
     if len(argv) == 2:
+        data = record(pathlib.Path(argv[1]))
         json.dump(data, sys.stdout, ensure_ascii=False, indent=2)
         print()
         return 0
     page = pathlib.Path(argv[2])
-    filled = fill(page.read_text(encoding="utf-8"), data)
+    text = page.read_text(encoding="utf-8")
+    if not SLOT.search(text):
+        print(f"civs_page: {page} has no civ slot; left as it is", file=sys.stderr)
+        return 0
+    data = record(pathlib.Path(argv[1]), cards_and_techs=CARDS_AND_TECHS in text)
+    filled = fill(text, data)
     if filled is None:
         print(f"civs_page: {page} has no civ slot; left as it is", file=sys.stderr)
         return 0
