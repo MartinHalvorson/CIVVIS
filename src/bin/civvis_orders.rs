@@ -8441,6 +8441,7 @@ const EVIDENCE_KINDS: &[&str] = &[
     "peace_response",
     "peace_result",
     "improved",
+    "repair_result",
     // The host safety pass may replace the planner's Settler destination. Its
     // `sent` plot is the postcondition the ordinary distance check cannot see.
     "settler_capture_escape",
@@ -8501,6 +8502,7 @@ const EVIDENCE_KINDS: &[&str] = &[
 fn ledger_evidence_and_states(
     path: &Path,
     turns: &[u32],
+    verifying_builder_repairs: bool,
 ) -> (
     Vec<serde_json::Value>,
     Vec<civvis::mirror::StateSnapshot>,
@@ -8529,6 +8531,11 @@ fn ledger_evidence_and_states(
         .iter()
         .chain(host_move_postconditions::ARRIVAL_KINDS)
     {
+        // Most turns have no repair request. Do not search the growing log
+        // for another event kind unless this settlement can use it.
+        if *kind == "repair_result" && !verifying_builder_repairs {
+            continue;
+        }
         lines.extend(civvis::mirror::line_ranges_containing(
             &raw,
             &format!("\"{kind}\""),
@@ -9298,6 +9305,68 @@ struct LaterFrames {
     move_reached: bool,
 }
 
+/// A repair spends no charge and can be queued behind a walk. Use the tile
+/// Civ VI actually tried to repair, not the Builder's planning location or
+/// its next-turn survival. Older native mods still give explicit refusals.
+fn verify_builder_repair(
+    turn: u32,
+    frame: u32,
+    id: i64,
+    tiles: &civvis::mirror::Snapshot,
+    evidence: &[serde_json::Value],
+) -> Verdict {
+    let this_attempt = |event: &&serde_json::Value| {
+        event["turn"].as_u64() == Some(u64::from(turn))
+            && event["frame"].as_u64() == Some(u64::from(frame))
+            && event["unit"].as_i64() == Some(id)
+    };
+    let failed = |reason: &str| Verdict::Failed(reason.to_string());
+    let mut unsettled = Verdict::Unverifiable;
+    for result in evidence.iter().filter(this_attempt) {
+        if result["kind"] == "order_refused" && result["verb"] == "REPAIR" {
+            if let Some(reason) = result["why"].as_str() {
+                unsettled = failed(reason);
+            }
+        }
+        if result["kind"] != "repair_result" {
+            continue;
+        }
+        match result["submitted"].as_bool() {
+            Some(false) => {
+                if let Some(reason) = result["why"].as_str() {
+                    unsettled = failed(reason);
+                }
+            }
+            Some(true) if result["pillaged_before"].as_bool() == Some(true) => {
+                let Some(improvement) = result["improvement"].as_str() else {
+                    continue;
+                };
+                if result["repaired"].as_bool() == Some(true) {
+                    return Verdict::Verified;
+                }
+                let coordinates = || {
+                    let x = i32::try_from(result["x"].as_i64()?).ok()?;
+                    let y = i32::try_from(result["y"].as_i64()?).ok()?;
+                    Some((x, y))
+                };
+                // Earlier same-turn tile chunks can predate the request.
+                if let Some(plot) = coordinates()
+                    .and_then(|pos| tiles.plot_observed_since(pos, turn.saturating_add(1)))
+                {
+                    if plot.vis && plot.im.as_deref() == Some(improvement) {
+                        if !plot.p {
+                            return Verdict::Verified;
+                        }
+                        unsettled = failed("not_repaired");
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    unsettled
+}
+
 fn verify_unit_order(
     order: &IssuedOrder,
     turn: u32,
@@ -9319,6 +9388,7 @@ fn verify_unit_order(
     let now = own_unit(after, id);
     let gone = || Verdict::Failed("unit_gone".to_string());
     match op {
+        "REPAIR" => verify_builder_repair(turn, before.frame, id, tiles, evidence),
         "MOVE_TO" => {
             let Some(want) = order.pos else {
                 return Verdict::Failed("no_destination".to_string());
@@ -9546,8 +9616,8 @@ fn verify_unit_order(
         // it lifts the artifact and clears the site — so it rests on the
         // charge, the unit, an `improved` event, or the native pending-artifact
         // witness identifying the extracting Archaeologist and its artifact.
-        "IMPROVE" | "REPAIR" | "DESIGNATE_PARK" | "EXCAVATE" | "REMOVE_FEATURE"
-        | "HARVEST_RESOURCE" | "PLANT_FOREST" => {
+        "IMPROVE" | "DESIGNATE_PARK" | "EXCAVATE" | "REMOVE_FEATURE" | "HARVEST_RESOURCE"
+        | "PLANT_FOREST" => {
             let charges_spent = match (
                 was.and_then(|u| u.build_charges),
                 now.and_then(|u| u.build_charges),
@@ -9558,7 +9628,6 @@ fn verify_unit_order(
             let tile_shows = was.is_some_and(|u| {
                 tiles.plot((u.x, u.y)).is_some_and(|plot| {
                     (op == "IMPROVE" && !arg.is_empty() && plot.im.as_deref() == Some(arg))
-                        || (op == "REPAIR" && !plot.p)
                         || (op == "DESIGNATE_PARK"
                             && plot.im.as_deref() == Some("IMPROVEMENT_NATIONAL_PARK"))
                 })
@@ -9588,10 +9657,6 @@ fn verify_unit_order(
             if now.is_none() || charges_spent || tile_shows || improved_event || extraction_pending
             {
                 Verdict::Verified
-            } else if op == "REPAIR" {
-                // A repair spends no charge and raises no `improved` event: the
-                // tile's pillage bit is its only witness.
-                Verdict::Failed("not_repaired".to_string())
             } else {
                 Verdict::Failed("no_improvement".to_string())
             }

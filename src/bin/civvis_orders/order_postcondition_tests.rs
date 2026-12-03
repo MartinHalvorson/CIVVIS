@@ -1768,10 +1768,21 @@ fn every_issued_unit_verb_is_checked_or_declared_unverifiable() {
     let mut before = frame(1);
     before.units = vec![unit(1, "UNIT_WARRIOR", 1, 1)];
     let after = frame(2);
+    let repair_evidence = [serde_json::json!({
+        "kind": "repair_result", "unit": 1, "turn": 1, "frame": 0,
+        "submitted": false, "why": "cannot_REPAIR"
+    })];
     for verb in issued {
         let verb = verb.as_str();
         let probe = order("unit", Some(1), Some(verb), Some((9, 9)));
-        let verdict = check(&probe, &before, &after, &[]);
+        // A lost unit says nothing about a charge-free repair. Probe the
+        // explicit native refusal to exercise that verifier's branch.
+        let evidence: &[_] = if verb == "REPAIR" {
+            &repair_evidence
+        } else {
+            &[]
+        };
+        let verdict = check(&probe, &before, &after, evidence);
         assert!(
             (verdict != Verdict::Unverifiable) != unverifiable_unit_verb(verb),
             "unit verb {verb:?} is neither checked by `verify_unit_order` nor listed in \
