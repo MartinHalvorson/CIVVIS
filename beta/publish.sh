@@ -188,6 +188,7 @@ interpretability_page="$source_tree/beta/interpretability.html"
 insights_page="$source_tree/beta/insights.html"
 random_page="$source_tree/beta/random.html"
 chronology_page="$source_tree/beta/chronology.html"
+battle_page="$source_tree/beta/battle.html"
 pages=()
 without=()
 
@@ -244,6 +245,8 @@ insights_at="$(address "$insights_page" charts/ai-insights)"
 random_at="$(address "$random_page" charts/unreviewed-gen-ai-charts)"
 # Project Chronology likewise: written on 2026-11-28, with its address stated.
 chronology_at="$(address "$chronology_page" charts/project-chronology)"
+# Battle CIVVIS AI in Civ 6 likewise: written on 2026-12-03, with its address stated.
+battle_at="$(address "$battle_page" battle-civvis-ai-in-civ-6)"
 download_at="$(address "$download_page" download)"
 
 # A lane built from some other revision than the invoking tree's is pinned:
@@ -453,6 +456,20 @@ if [ -f "$chronology_page" ]; then
   pages+=("$chronology_at")
 else
   without+=(project-chronology)
+fi
+# Battle CIVVIS AI in Civ 6: how to play the CIVVIS AI agents in your own
+# copy of Civilization VI, set up step by step for Windows, Mac and Linux
+# (operator 2026-12-03: "the online page should have instruction on how to
+# help setup visually ... this will be our canonical setup instructions.
+# github readme should reference the website version for setup"). Every
+# page's site list links it. Nothing is filled in. A revision without the
+# page is published without it, and its pages link the README instead.
+if [ -f "$battle_page" ]; then
+  mkdir -p "$out/$battle_at"
+  cp "$battle_page" "$out/$battle_at/index.html"
+  pages+=("$battle_at")
+else
+  without+=(battle-civvis-ai-in-civ-6)
 fi
 # The home page carries no art of its own any more, so there is usually no
 # directory to ship; a pinned revision from when it had photographs still does.

@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""Battle CIVVIS AI in Civ 6: the setup steps, on the site, for every system.
+
+Operator, 2026-12-03: "in civvis battle against civvis ai in civ 6 or
+whatever, the online page should have instruction on how to help setup
+visually. at top, Windows, Mac, Linux. each has 3 instructions - whatever
+steam game to buy in col 1, civvis download, mod in steam in col 3. this will
+be our canonical setup instructions. github readme should reference the
+website version for setup."
+
+So `beta/battle.html`, at `battle-civvis-ai-in-civ-6/`, opens on a row of
+three tabs, Windows, Mac and Linux, and under each a panel of three numbered
+columns: the game on Steam, the CIVVIS download, the CIVVIS mod (the Steam
+Workshop). Every page's site list and the simulator open it, and the README
+points to it rather than repeating the steps.
+
+    python3 beta/battle_page_test.py
+"""
+
+from __future__ import annotations
+
+import pathlib
+import re
+import unittest
+
+BETA = pathlib.Path(__file__).resolve().parent
+ROOT = BETA.parent
+PAGE = (BETA / "battle.html").read_text(encoding="utf-8")
+README = (ROOT / "README.md").read_text(encoding="utf-8")
+VIEWER = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+PUBLISH = (BETA / "publish.sh").read_text(encoding="utf-8")
+SOURCES = sorted(set(re.findall(r'_page="\$source_tree/beta/([a-z_]+\.html)"', PUBLISH)))
+
+ADDRESS = "battle-civvis-ai-in-civ-6"
+URL = f"https://civvis.ai/{ADDRESS}/"
+RELEASE = "https://github.com/MartinHalvorson/CIVVIS/releases/download/hotseat/"
+STEAM_CIV6 = "https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/"
+STEAM_STORM = "https://store.steampowered.com/app/947510/Sid_Meiers_Civilization_VI_Gathering_Storm/"
+SYSTEMS = [("windows", "Windows"), ("mac", "Mac"), ("linux", "Linux")]
+
+
+def panel(os: str) -> str:
+    start = PAGE.index(f'<section class="bt-panel" role="tabpanel" id="bt-{os}"')
+    return PAGE[start:PAGE.index("</section>", start)]
+
+
+def steps(os: str) -> list[str]:
+    return re.findall(r'<li class="bt-step [^"]+">(.*?)\n        </li>', panel(os), re.S)
+
+
+class SetupPage(unittest.TestCase):
+    def test_it_is_published_at_its_name_in_the_site_list(self):
+        self.assertIn("battle.html", SOURCES)
+        self.assertIn(f'<link rel="canonical" href="{URL}">', PAGE)
+        self.assertIn(f'battle_at="$(address "$battle_page" {ADDRESS})"', PUBLISH)
+
+    def test_windows_mac_and_linux_are_tabs_at_the_top(self):
+        main = PAGE[PAGE.index('<main class="shell" id="bt-setup">'):]
+        tabs = main[main.index('<div class="bt-os" role="tablist"'):]
+        tabs = tabs[:tabs.index("</div>")]
+        found = re.findall(r'<button type="button" role="tab" id="bt-tab-([a-z]+)" aria-controls="bt-\1"[^>]*>\s*<svg.*?</svg>\s*([A-Za-z]+)\s*</button>', tabs, re.S)
+        self.assertEqual(found, SYSTEMS)
+        # Over every panel: the tabs come before the first step.
+        self.assertLess(main.index('role="tablist"'), main.index('class="bt-steps"'))
+        # One panel shown as it is written (Windows, first), the others
+        # until the script picks the visitor's own.
+        self.assertNotIn("hidden", re.search(r'<section class="bt-panel"[^>]*id="bt-windows"[^>]*>', PAGE).group(0))
+        for os in ("mac", "linux"):
+            self.assertRegex(PAGE, rf'<section class="bt-panel" role="tabpanel" id="bt-{os}" aria-labelledby="bt-tab-{os}" hidden>')
+        # Without a script every panel shows.
+        self.assertIn("<noscript><style>.bt-panel[hidden] { display: block; }", PAGE)
+
+    def test_each_system_has_three_steps_steam_civvis_and_the_mod(self):
+        for os, _ in SYSTEMS:
+            with self.subTest(os=os):
+                found = steps(os)
+                self.assertEqual(len(found), 3)
+                kickers = [re.search(r'<p class="bt-kicker">([^<]+)</p><h3>([^<]+)</h3>', step).groups() for step in found]
+                self.assertEqual(kickers, [
+                    ("Step 1 · Steam", "Get Civilization VI"),
+                    ("Step 2 · CIVVIS", "Download CIVVIS"),
+                    ("Step 3 · Steam Workshop", "Add the CIVVIS mod"),
+                ])
+                buy, get, mod = found
+                # Column 1: the game, and the expansion the mod is measured on.
+                self.assertIn(f'href="{STEAM_CIV6}"', buy)
+                self.assertIn(f'href="{STEAM_STORM}"', buy)
+                self.assertIn("Gathering Storm", buy)
+                # Column 3: the Workshop, which has no item yet, so its
+                # button says so and links nowhere.
+                self.assertIn('<span class="bt-btn is-workshop is-off" data-workshop aria-disabled="true">'
+                              "Subscribe on the Steam Workshop <small>coming soon</small></span>", mod)
+
+    def test_the_downloads_are_the_hotseat_release(self):
+        windows, mac, linux = (steps(os)[1] for os, _ in SYSTEMS)
+        self.assertIn(f'href="{RELEASE}civvis-hotseat-windows-x86_64.zip"', windows)
+        self.assertIn(f'href="{RELEASE}civvis-hotseat-macos-arm64.zip"', mac)
+        # The Mac's one line, which skips the security stop, with a button
+        # that copies it.
+        self.assertIn(
+            f"curl -L {RELEASE}civvis-hotseat-macos-arm64.zip -o /tmp/civvis.zip &amp;&amp; "
+            "unzip -oq /tmp/civvis.zip -d /Applications &amp;&amp; open /Applications/CIVVIS.app", mac)
+        self.assertIn('<button type="button" class="bt-copy" data-copy="bt-mac-line">Copy</button>', mac)
+        # Linux has no download yet, and says so rather than linking one.
+        self.assertNotIn(RELEASE, linux)
+        self.assertIn('aria-disabled="true">Download for Linux <small>not yet</small>', linux)
+
+    def test_the_mac_permission_is_on_the_mac_panel_only(self):
+        self.assertIn("App Management", panel("mac"))
+        self.assertIn("Open Anyway", panel("mac"))
+        self.assertNotIn("App Management", panel("windows"))
+        self.assertIn("Run anyway", panel("windows"))
+
+    def test_then_play_names_the_buttons_in_their_own_words(self):
+        play = PAGE[PAGE.index('<section class="bt-play"'):]
+        play = play[:play.index("</section>")]
+        pressed = re.findall(r'<span class="bt-ui[^"]*">([^<]+)</span>', play)
+        for button in ("Play", "Confirm Settings", "Start Game", "Stop CIVVIS"):
+            self.assertIn(button, pressed)
+
+    def test_every_site_list_and_the_simulator_open_it(self):
+        for source in SOURCES:
+            text = (BETA / source).read_text(encoding="utf-8")
+            if '<nav class="site-nav"' not in text:
+                continue
+            with self.subTest(page=source):
+                link = re.search(r'<a class="site-link" href="([^"]*)"([^>]*)>Battle CIVVIS AI in Civ 6 ⚔️</a>', text)
+                self.assertIsNotNone(link)
+                self.assertTrue(link.group(1).endswith(f"{ADDRESS}/"), link.group(1))
+                self.assertNotIn("github.com", link.group(1))
+        self.assertRegex(VIEWER, rf'<a class="home-link" id="civ6betalink" href="/{ADDRESS}" target="_top" ')
+
+    def test_the_readme_points_here_for_setup(self):
+        # From the anchors over the heading to the next section.
+        section = README[README.index('<a id="play-against-civvis-in-your-own-civ-6">'):README.index("## Watch")]
+        self.assertIn("## Battle CIVVIS AI in Civ 6\n", section)
+        self.assertIn(f"]({URL})", section)
+        # The steps are kept on the page alone: the README has no download
+        # line or step list of its own any more.
+        self.assertNotIn("curl -L", section)
+        self.assertNotIn("### Mac", section)
+        self.assertNotIn("### Windows", section)
+        # Old links to the section still land on it.
+        self.assertIn('<a id="play-against-civvis-in-your-own-civ-6"></a>', section)
+        self.assertIn('<a id="play-against-civvisai-agents-in-civ-6"></a>', section)
+
+
+if __name__ == "__main__":
+    unittest.main()
