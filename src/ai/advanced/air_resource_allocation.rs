@@ -212,13 +212,15 @@ impl AdvancedAi {
         floor: f64,
         veteran_weight: f64,
     ) -> usize {
+        let held = self.native_capital_crossbow_reserve(g, pid);
         BasicAi::modernize_army_with_filter(
             g,
             pid,
             floor,
             veteran_weight,
             |board, uid, target, cost| {
-                self.air_resource_upgrade_preserves_wing(board, pid, uid, target, cost)
+                self.native_capital_crossbow_allows_upgrade(board, pid, uid, target, held, floor)
+                    && self.air_resource_upgrade_preserves_wing(board, pid, uid, target, cost)
             },
         )
     }
