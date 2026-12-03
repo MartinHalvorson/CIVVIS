@@ -18,7 +18,7 @@ control mod, and the window over them (`tools/civvis_play_app.py`), frozen by
 | | macOS (Apple silicon) | Windows (x86-64) |
 |---|---|---|
 | The harness with the game | **measured** from a checkout: the project plays on it | **unmeasured**: nobody has run it with the game |
-| The download | **measured**: the release's own zip played a game on a Mac (2026-12-01), and a copy in Applications was given App Management by its owner and started the game in its own name (2026-12-03); section 2 | built and self-checked in CI only |
+| The download | **measured**: the release's own zip played a game on a Mac (2026-12-01), and a copy in Applications was given App Management by its owner and, started in its own name, played 8 turns (2026-12-03); section 2 | built and self-checked in CI only |
 | Supported | as a pre-release: it is not signed, so macOS stops a browser download the first time (section 3) | not yet: see section 2 |
 
 Steam installs only. Epic Games installs and Linux (native or Proton) are out
@@ -122,6 +122,12 @@ The question a player asks first, so the answer with its evidence:
    the game directly; otherwise Steam is asked to, and if the game's launcher
    window appears you press PLAY in it. Starting the game yourself from Steam
    works as well: the window waits for it either way.
+   **macOS: the game may stay behind the window.** macOS does not bring a
+   program forward because another started it, and Civilization VI loads very
+   slowly while it is hidden (seen 2026-12-03: 30 seconds after the start the
+   window was still the program in front). Click Civilization VI in the Dock.
+   #6288 has the window hand the screen over itself; it is not in the
+   published download yet.
 3. Civilization VI opens its Hot Seat setup page by itself (#6226; seen 23 to
    45 seconds after the game started, the window saying "Opening the Hot Seat
    setup page" meanwhile). The window then shows two steps:
@@ -363,7 +369,7 @@ on a runner with no game.
 | a CIVVIS seat's Historic Moments and boost popups closed under the cover, not kept for the person's turn | tests only (`hotseat_cover_queue_test.lua` 2b); the fault itself was seen live (`hotseat-20261128T031456Z`) | tests only |
 | a seat's defeat shown on a CIVVIS turn: the end screen over the cover, that turn still covered after Next Player | tests only (`hotseat_cover_test.lua` 8b) | tests only |
 | the game's process names | measured (`Civ6_Exe_Child`) | **unmeasured** (`CivilizationVI.exe`, `CivilizationVI_DX12.exe` from the Steam depot) |
-| a whole game played by the **frozen bundle** (not a checkout) | measured for 8 turns with the release's own zip, started from a shell (`app-live-20261201T1606Z`: 25 CIVVIS orders, all `source civvis`; `codesign -v Civ6.app` valid after the mod was removed). Turns played by a copy started in its own name: **unmeasured** (two tries on 2026-12-03 reached the lobby and were spoiled there by the test's own stand-in, not by the program) | **unmeasured** |
+| a whole game played by the **frozen bundle** (not a checkout) | measured for 8 turns with the release's own zip, started from a shell (`app-live-20261201T1606Z`: 25 CIVVIS orders, all `source civvis`; `codesign -v Civ6.app` valid after the mod was removed). Turns played by a copy started in its own name: measured 2026-12-03 (`own-name-20261203T0652Z`): the copy in Applications, started with `open`, its App Management switch already on, asked nothing and played 8 turns (16 CIVVIS orders, `source civvis`); the game quit, the mod removed, `codesign -v Civ6.app` valid. The player's side was a stand-in, not a person | **unmeasured** |
 | a browser-downloaded copy past Gatekeeper / SmartScreen | the stop itself measured (2026-12-01, the browser's mark set by hand: "CIVVIS" Not Opened, Move to Trash / Done); Open Anyway and a real browser download **unmeasured**. A copy fetched with `curl` opens with no stop (measured) | **unmeasured** |
 
 ### Found on the way, fixed for Windows in this bundle
@@ -466,6 +472,17 @@ by the unpacked download, not a checkout, opened as in section 1.
   was open without a click, the staging room's rows were CIVVIS 1 to 5, and in
   the second run the window went opening, setup, starting and through the
   turns to stopped; Civ VI quit, the mod removed, `codesign -v Civ6.app` valid.
+
+- **2026-12-03, turns in the application's own name** (run by the session
+  that wrote the window, with the same copy in Applications, untouched;
+  `own-name-20261203T0652Z`): started with `open`, so with no terminal's
+  permission, it showed no permission screen, installed in under a second,
+  started the game, and after a stand-in had set the Hot Seat game up played
+  to turn 8 (`summary.json`: "reached turn 8"; 16 CIVVIS orders `source
+  civvis`). Civ VI quit from its menu, the mod removed, `codesign -v Civ6.app`
+  valid. Two earlier tries that evening had reached the lobby and failed in
+  the stand-in, not in the program. Found on the way: the game does not come
+  forward by itself (section 1, step 2).
 
 Left: Open Anyway pressed on a copy a browser really downloaded; a person
 playing a game through the window by hand; whether a newer build needs the
