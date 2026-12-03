@@ -1660,8 +1660,9 @@ impl Clone for VisionCache {
 #[derive(Clone)]
 struct MonopolyContext {
     /// Every resource's count on the map. Only ever asked by resource, so
-    /// hashed (as `connected` is).
-    world_counts: crate::fast_map::FastMap<Name, i32>,
+    /// hashed (as `connected` is), and shared across rebuilds while the tile
+    /// grid epoch is unchanged.
+    world_counts: Arc<crate::fast_map::FastMap<Name, i32>>,
     /// Each player's suzerained city-states, whose holdings count as theirs.
     minors: Vec<Vec<usize>>,
     /// Each player's connected holdings, by resource.
@@ -1925,6 +1926,11 @@ pub struct QueryCache {
     // ordinary movement/combat-free actions instead of walking a Ludicrous
     // map once per action.
     monopoly_context: std::cell::RefCell<Option<Arc<MonopolyContext>>>,
+    /// Map-wide non-submerged resource counts at a given `TileGrid::epoch`.
+    /// Rebuilding `monopoly_context` after an envoy or suzerain change does
+    /// not touch any map tile, so it reuses the world census in O(1).
+    world_resource_counts:
+        std::cell::RefCell<Option<(u64, Arc<crate::fast_map::FastMap<Name, i32>>)>>,
     // A city production menu walks every unit, building, wonder, project and
     // district in the ruleset. Several city governors ask for that same menu
     // more than once before they commit an action (repairs, products, and
@@ -4141,19 +4147,50 @@ impl Districts {
             .flat_map(|(name, positions)| std::iter::repeat_n(name, positions.len()))
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = (&Name, &Pos)> {
-        self.0
-            .iter()
-            .flat_map(|(name, positions)| positions.iter().map(move |pos| (name, pos)))
+    pub fn iter(&self) -> DistrictsIter<'_> {
+        DistrictsIter {
+            groups: self.0.iter(),
+            current: None,
+        }
+    }
+
+    pub(crate) fn iter_groups(&self) -> std::slice::Iter<'_, (Name, Vec<Pos>)> {
+        self.0.iter()
+    }
+}
+
+/// Zero-allocation iterator over a city's `(district, pos)` entries in lexical
+/// district order and insertion order per repeated district.
+#[derive(Clone)]
+pub struct DistrictsIter<'a> {
+    groups: std::slice::Iter<'a, (Name, Vec<Pos>)>,
+    current: Option<(&'a Name, std::slice::Iter<'a, Pos>)>,
+}
+
+impl<'a> Iterator for DistrictsIter<'a> {
+    type Item = (&'a Name, &'a Pos);
+
+    #[inline]
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            if let Some((name, positions)) = &mut self.current {
+                if let Some(pos) = positions.next() {
+                    return Some((name, pos));
+                }
+            }
+            let (name, positions) = self.groups.next()?;
+            self.current = Some((name, positions.iter()));
+        }
     }
 }
 
 impl<'a> IntoIterator for &'a Districts {
     type Item = (&'a Name, &'a Pos);
-    type IntoIter = std::vec::IntoIter<Self::Item>;
+    type IntoIter = DistrictsIter<'a>;
 
+    #[inline]
     fn into_iter(self) -> Self::IntoIter {
-        self.iter().collect::<Vec<_>>().into_iter()
+        self.iter()
     }
 }
 

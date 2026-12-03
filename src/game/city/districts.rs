@@ -88,24 +88,17 @@ impl Game {
         })
     }
 
+    #[inline]
     pub(crate) fn district_family(&self, district: impl AsName) -> Name {
-        let mut current = district.as_name();
-        // Stock replacements are one level deep. Following the full chain
-        // makes modded replacements compose without scattered name lists.
-        for _ in 0..self.rules.districts.len() {
-            let Some(parent) = self
-                .rules
-                .districts
-                .get_interned(current)
-                .and_then(|spec| spec.replaces)
-            else {
-                break;
-            };
-            current = parent;
-        }
-        current
+        let name = district.as_name();
+        self.rules
+            .district_families
+            .get_interned(name)
+            .copied()
+            .unwrap_or(name)
     }
 
+    #[inline]
     pub(in crate::game) fn district_is_family(
         &self,
         district: impl AsName,
@@ -119,12 +112,14 @@ impl Game {
 
     pub fn city_has_district_family(&self, city: &City, family: impl AsName) -> bool {
         let family = family.as_name();
-        if family == "city_center" {
+        if family == crate::name!("city_center") {
             return true;
         }
-        city.districts
-            .keys()
-            .any(|district| self.district_is_family(district, family))
+        let wanted = self.district_family(family);
+        city.districts.iter_groups().any(|(district, positions)| {
+            !positions.is_empty()
+                && (*district == wanted || self.district_family(*district) == wanted)
+        })
     }
 
     /// The districts Civilization VI counts as *specialty* — the ones the
@@ -185,12 +180,18 @@ impl Game {
         family: impl AsName,
     ) -> bool {
         let family = family.as_name();
-        if family == "city_center" {
+        if family == crate::name!("city_center") {
             return true;
         }
-        city.districts.iter().any(|(district, position)| {
-            self.district_is_family(district, family)
-                && self.district_is_active(city, district, *position)
+        let wanted = self.district_family(family);
+        if city.encampment_pillaged && wanted == crate::name!("encampment") {
+            return false;
+        }
+        city.districts.iter_groups().any(|(district, positions)| {
+            (*district == wanted || self.district_family(*district) == wanted)
+                && positions
+                    .iter()
+                    .any(|position| !self.map.tiles[position].pillaged)
         })
     }
 
@@ -215,25 +216,53 @@ impl Game {
         let Some(family) = self.rules.buildings[building].district else {
             return Yields::default();
         };
-        let Some(position) = self.city_district_family_position(city, family) else {
+        let wanted = self.district_family(family);
+        if city.encampment_pillaged && wanted == crate::name!("encampment") {
+            return Yields::default();
+        }
+        let Some((district, position)) =
+            city.districts
+                .iter_groups()
+                .find_map(|(district, positions)| {
+                    positions
+                        .first()
+                        .filter(|_| {
+                            *district == wanted || self.district_family(*district) == wanted
+                        })
+                        .map(|pos| (*district, *pos))
+                })
+        else {
             return Yields::default();
         };
-        let Some((district, _)) = city.districts.iter().find(|(district, candidate)| {
-            **candidate == position && self.district_is_family(district, family)
-        }) else {
-            return Yields::default();
-        };
-        if !self.district_is_active(city, district, position) {
+        if self.map.tiles[&position].pillaged {
             return Yields::default();
         }
         let effects = &self.rules.districts[district].effects;
         Yields {
-            food: effects.get("building_food").copied().unwrap_or(0.0),
-            production: effects.get("building_production").copied().unwrap_or(0.0),
-            gold: effects.get("building_gold").copied().unwrap_or(0.0),
-            science: effects.get("building_science").copied().unwrap_or(0.0),
-            culture: effects.get("building_culture").copied().unwrap_or(0.0),
-            faith: effects.get("building_faith").copied().unwrap_or(0.0),
+            food: effects
+                .get(crate::name!("building_food"))
+                .copied()
+                .unwrap_or(0.0),
+            production: effects
+                .get(crate::name!("building_production"))
+                .copied()
+                .unwrap_or(0.0),
+            gold: effects
+                .get(crate::name!("building_gold"))
+                .copied()
+                .unwrap_or(0.0),
+            science: effects
+                .get(crate::name!("building_science"))
+                .copied()
+                .unwrap_or(0.0),
+            culture: effects
+                .get(crate::name!("building_culture"))
+                .copied()
+                .unwrap_or(0.0),
+            faith: effects
+                .get(crate::name!("building_faith"))
+                .copied()
+                .unwrap_or(0.0),
         }
     }
 
@@ -242,10 +271,15 @@ impl Game {
         city: &City,
         family: impl AsName,
     ) -> Option<Pos> {
-        city.districts.iter().find_map(|(district, position)| {
-            self.district_is_family(district, family)
-                .then_some(*position)
-        })
+        let wanted = self.district_family(family);
+        city.districts
+            .iter_groups()
+            .find_map(|(district, positions)| {
+                positions
+                    .first()
+                    .filter(|_| *district == wanted || self.district_family(*district) == wanted)
+                    .copied()
+            })
     }
 
     pub(in crate::game) fn city_active_district_family_position(
@@ -253,11 +287,22 @@ impl Game {
         city: &City,
         family: impl AsName,
     ) -> Option<Pos> {
-        city.districts.iter().find_map(|(district, position)| {
-            (self.district_is_family(district, family)
-                && self.district_is_active(city, district, *position))
-            .then_some(*position)
-        })
+        let wanted = self.district_family(family);
+        if city.encampment_pillaged && wanted == crate::name!("encampment") {
+            return None;
+        }
+        city.districts
+            .iter_groups()
+            .find_map(|(district, positions)| {
+                (*district == wanted || self.district_family(*district) == wanted)
+                    .then(|| {
+                        positions
+                            .iter()
+                            .copied()
+                            .find(|position| !self.map.tiles[position].pillaged)
+                    })
+                    .flatten()
+            })
     }
 
     pub(crate) fn district_housing(&self, district: &str, position: Pos) -> f64 {

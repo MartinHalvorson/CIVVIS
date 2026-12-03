@@ -108,3 +108,62 @@ fn destroying_a_placement_keeps_other_instances_and_removes_empty_kinds() {
         r#"{"campus":[5,6]}"#
     );
 }
+
+#[test]
+fn precomputed_district_families_match_replacement_chains() {
+    let rules = crate::rules::Rules::embedded();
+    for (district, _) in &rules.districts {
+        let mut expected = *district;
+        for _ in 0..rules.districts.len() {
+            let Some(parent) = rules
+                .districts
+                .get_interned(expected)
+                .and_then(|spec| spec.replaces)
+            else {
+                break;
+            };
+            expected = parent;
+        }
+        assert_eq!(
+            rules.district_families.get_interned(*district).copied(),
+            Some(expected),
+            "district {district} family mismatch"
+        );
+    }
+}
+
+#[test]
+fn monopoly_context_and_world_counts_stay_exact_across_tile_edits() {
+    let mut game = Game::new_full(2, 24, 16, 91_701, 200, 0, false);
+    let settler = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|unit| game.units[unit].kind == "settler")
+        .unwrap();
+    let capital_pos = game.units[&settler].pos;
+    game.found_city_for(0, capital_pos, None);
+    let luxury = crate::name!("silk");
+
+    // Clear all copies of `luxury` first.
+    for tile in game.map.tiles.values_mut() {
+        if tile.resource == Some(luxury) {
+            tile.resource = None;
+        }
+    }
+    let ctx_empty = game.monopoly_context();
+    assert!(!game.has_luxury_monopoly(&ctx_empty, 0));
+    assert_eq!(game.monopoly_bonuses_with(&ctx_empty, 0), (0.0, 0.0));
+
+    // Place the sole world copy under the capital center (automatically
+    // connected). Dropping the retained monopoly context forces a rebuild; the
+    // tile-grid epoch moved, so `world_resource_counts` must pick up the new
+    // luxury copy rather than returning the stale empty census.
+    if let Some(tile) = game.map.tiles.get_mut(&capital_pos) {
+        tile.resource = Some(luxury);
+    }
+    game.query_memo.monopoly_context.borrow_mut().take();
+    let ctx_one = game.monopoly_context();
+    assert!(game.has_luxury_monopoly(&ctx_one, 0));
+    let (gold, _) = game.monopoly_bonuses_with(&ctx_one, 0);
+    assert!(gold > 0.0);
+}

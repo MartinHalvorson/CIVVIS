@@ -184,26 +184,6 @@ impl Game {
         self.connected_resource_count_unchecked(pid, res)
     }
 
-    /// The interned-name form used by the retained monopoly context. Keeping
-    /// this separate preserves the borrowed census API used by luxury and
-    /// strategic-resource callers while letting the long-lived cache own its
-    /// keys safely.
-    fn connected_resource_census_owned(&self, pid: usize) -> crate::fast_map::FastMap<Name, i32> {
-        let mut counts = crate::fast_map::FastMap::default();
-        for city in self.cities.values().filter(|city| city.owner == pid) {
-            for position in &city.owned_tiles {
-                let tile = &self.map.tiles[position];
-                let Some(resource) = tile.resource else {
-                    continue;
-                };
-                if self.tile_connects_resource(tile, resource, *position == city.pos) {
-                    *counts.entry(resource).or_insert(0) += 1;
-                }
-            }
-        }
-        counts
-    }
-
     pub(super) fn connected_resource_count_unchecked(&self, pid: usize, res: &str) -> i32 {
         if self.rules.resources.get(res).is_none() {
             return 0;
@@ -251,8 +231,17 @@ impl Game {
             .sum::<i32>()
     }
 
-    /// How many copies of every resource the world holds, in one pass.
-    fn world_resource_counts(&self) -> crate::fast_map::FastMap<Name, i32> {
+    /// How many copies of every resource the world holds, in one pass, cached
+    /// across monopoly-context rebuilds until the tile grid mutates.
+    fn world_resource_counts(&self) -> Arc<crate::fast_map::FastMap<Name, i32>> {
+        let epoch = self.map.tiles.epoch();
+        if let Some((cached_epoch, counts)) =
+            self.query_memo.world_resource_counts.borrow().as_ref()
+        {
+            if *cached_epoch == epoch {
+                return counts.clone();
+            }
+        }
         let mut counts = crate::fast_map::FastMap::default();
         for tile in self.map.tiles.values() {
             if tile.submerged {
@@ -262,34 +251,58 @@ impl Game {
                 *counts.entry(resource).or_default() += 1;
             }
         }
+        let counts = Arc::new(counts);
+        *self.query_memo.world_resource_counts.borrow_mut() = Some((epoch, counts.clone()));
         counts
     }
 
     pub(super) fn city_economic_improvement(&self, city: &City) -> Option<(Name, bool)> {
+        let industry = crate::name!("industry");
+        let corporation = crate::name!("corporation");
         city.owned_tiles.iter().find_map(|position| {
             let tile = &self.map.tiles[position];
-            let corporation = match tile.improvement.as_deref() {
-                Some("industry") => false,
-                Some("corporation") => true,
-                _ => return None,
+            let imp = tile.improvement?;
+            let is_corp = if imp == industry {
+                false
+            } else if imp == corporation {
+                true
+            } else {
+                return None;
             };
-            tile.resource
-                .as_ref()
-                .map(|resource| (*resource, corporation))
+            tile.resource.map(|resource| (resource, is_corp))
         })
     }
 
     pub(super) fn city_active_economic_improvement(&self, city: &City) -> Option<(Name, bool)> {
-        self.city_economic_improvement(city).filter(|_| {
-            city.owned_tiles.iter().any(|position| {
-                let tile = &self.map.tiles[position];
-                !tile.pillaged
-                    && matches!(
-                        tile.improvement.as_deref(),
-                        Some("industry" | "corporation")
-                    )
-            })
-        })
+        let industry = crate::name!("industry");
+        let corporation = crate::name!("corporation");
+        let mut found: Option<(Name, bool)> = None;
+        let mut has_unpillaged = false;
+        for position in &city.owned_tiles {
+            let tile = &self.map.tiles[position];
+            let Some(imp) = tile.improvement else {
+                continue;
+            };
+            let is_corp = if imp == industry {
+                false
+            } else if imp == corporation {
+                true
+            } else {
+                continue;
+            };
+            if found.is_none() {
+                if let Some(resource) = tile.resource {
+                    found = Some((resource, is_corp));
+                }
+            }
+            if !tile.pillaged {
+                has_unpillaged = true;
+            }
+            if found.is_some() && has_unpillaged {
+                return found;
+            }
+        }
+        has_unpillaged.then_some(found).flatten()
     }
 
     /// Complete city effect of Industries, Corporations and housed Products.
@@ -297,9 +310,11 @@ impl Game {
     /// active Product contributes its own shipped Product modifier bundle.
     pub(super) fn city_resource_industry_effects(&self, city: &City) -> ResourceIndustryEffects {
         let mut effects = ResourceIndustryEffects::default();
-        for product in city.products.iter().take(self.product_capacity(city)) {
-            if let Some(resource) = self.rules.resources.get(product) {
-                effects.add_scaled(resource.product_effects, 1.0);
+        if !city.products.is_empty() {
+            for product in city.products.iter().take(self.product_capacity(city)) {
+                if let Some(resource) = self.rules.resources.get(product) {
+                    effects.add_scaled(resource.product_effects, 1.0);
+                }
             }
         }
         if let Some((resource, corporation)) = self.city_active_economic_improvement(city) {
@@ -315,6 +330,9 @@ impl Game {
 
     pub(super) fn city_product_yields(&self, city: &City) -> Yields {
         let mut yields = Yields::default();
+        if city.products.is_empty() {
+            return yields;
+        }
         for product in city.products.iter().take(self.product_capacity(city)) {
             if let Some(resource) = self.rules.resources.get(product) {
                 yields.add(resource.product_yields);
@@ -342,7 +360,7 @@ impl Game {
             .map(|building| {
                 self.rules.buildings[building]
                     .effects
-                    .get("product_slots")
+                    .get(crate::name!("product_slots"))
                     .copied()
                     .unwrap_or(0.0)
                     .max(0.0) as usize
@@ -439,12 +457,26 @@ impl Game {
                 }
             }
         }
-        // Resource control is queried for every luxury below. Build each
-        // player's connected holdings once rather than walking all of their
-        // city tiles again for every resource and every foreign player.
-        let connected: Vec<crate::fast_map::FastMap<Name, i32>> = (0..self.players.len())
-            .map(|player| self.connected_resource_census_owned(player))
+        // Resource control is queried for every luxury below. Build every
+        // player's connected holdings in one pass over the world's cities
+        // instead of rescanning every city once per seat.
+        let mut connected: Vec<crate::fast_map::FastMap<Name, i32>> = (0..self.players.len())
+            .map(|_| crate::fast_map::FastMap::default())
             .collect();
+        for city in self.cities.values() {
+            let Some(counts) = connected.get_mut(city.owner) else {
+                continue;
+            };
+            for position in &city.owned_tiles {
+                let tile = &self.map.tiles[position];
+                let Some(resource) = tile.resource else {
+                    continue;
+                };
+                if self.tile_connects_resource(tile, resource, *position == city.pos) {
+                    *counts.entry(resource).or_insert(0) += 1;
+                }
+            }
+        }
         MonopolyContext {
             world_counts: self.world_resource_counts(),
             minors,
@@ -452,38 +484,82 @@ impl Game {
         }
     }
 
-    fn monopoly_bonuses_with(&self, context: &MonopolyContext, pid: usize) -> (f64, f64) {
-        let mut gold = 0.0;
-        let mut tourism_percent = 0.0;
-        let mut monopolies = 0usize;
-        let world_counts = &context.world_counts;
-        let minors = &context.minors;
-        let connected = &context.connected;
-        let controlled = |player: usize, resource: Name| {
-            if !self.resource_visible_to(player, resource.as_str()) {
-                return 0;
-            }
-            connected[player]
-                .get(&resource)
-                .copied()
-                .unwrap_or_default()
-                + minors[player]
-                    .iter()
-                    .map(|minor| {
-                        connected[*minor]
-                            .get(&resource)
-                            .copied()
-                            .unwrap_or_default()
-                    })
-                    .sum::<i32>()
-        };
+    fn controlled_in_context(
+        &self,
+        context: &MonopolyContext,
+        player: usize,
+        resource: Name,
+        spec: &crate::rules::ResourceSpec,
+    ) -> i32 {
+        if !self.unlocked(player, &spec.tech, &spec.civic) {
+            return 0;
+        }
+        context.connected[player]
+            .get(&resource)
+            .copied()
+            .unwrap_or_default()
+            + context.minors[player]
+                .iter()
+                .map(|minor| {
+                    context.connected[*minor]
+                        .get(&resource)
+                        .copied()
+                        .unwrap_or_default()
+                })
+                .sum::<i32>()
+    }
+
+    fn has_any_connected_resource(context: &MonopolyContext, pid: usize) -> bool {
+        !context.connected[pid].is_empty()
+            || context.minors[pid]
+                .iter()
+                .any(|minor| !context.connected[*minor].is_empty())
+    }
+
+    pub(super) fn has_luxury_monopoly(&self, context: &MonopolyContext, pid: usize) -> bool {
+        if !Self::has_any_connected_resource(context, pid) {
+            return false;
+        }
+        let world_counts = context.world_counts.as_ref();
         for (resource, spec) in &self.rules.resources {
             if spec.class != "luxury" {
                 continue;
             }
             let total = world_counts.get(resource).copied().unwrap_or_default();
-            let player_controlled = controlled(pid, *resource);
-            if total <= 0 || player_controlled * 100 < total * 60 {
+            if total <= 0 {
+                continue;
+            }
+            if self.controlled_in_context(context, pid, *resource, spec) * 100 >= total * 60 {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub(super) fn monopoly_bonuses_with(
+        &self,
+        context: &MonopolyContext,
+        pid: usize,
+    ) -> (f64, f64) {
+        if !Self::has_any_connected_resource(context, pid) {
+            return (0.0, 0.0);
+        }
+        let mut gold = 0.0;
+        let mut tourism_percent = 0.0;
+        let mut monopolies = 0usize;
+        let world_counts = context.world_counts.as_ref();
+        let industry = crate::name!("industry");
+        let corporation = crate::name!("corporation");
+        for (resource, spec) in &self.rules.resources {
+            if spec.class != "luxury" {
+                continue;
+            }
+            let total = world_counts.get(resource).copied().unwrap_or_default();
+            if total <= 0 {
+                continue;
+            }
+            let player_controlled = self.controlled_in_context(context, pid, *resource, spec);
+            if player_controlled * 100 < total * 60 {
                 continue;
             }
             monopolies += 1;
@@ -502,7 +578,7 @@ impl Game {
                         && player.alive
                         && !player.is_minor
                         && !player.is_barbarian
-                        && controlled(player.id, *resource) == 0
+                        && self.controlled_in_context(context, player.id, *resource, spec) == 0
                 })
                 .count() as f64;
             let developed = self.cities.values().any(|city| {
@@ -510,10 +586,7 @@ impl Game {
                     && city.owned_tiles.iter().any(|position| {
                         let tile = &self.map.tiles[position];
                         tile.resource == Some(*resource)
-                            && matches!(
-                                tile.improvement.as_deref(),
-                                Some("industry" | "corporation")
-                            )
+                            && matches!(tile.improvement, Some(imp) if imp == industry || imp == corporation)
                     })
             });
             tourism_percent += player_controlled as f64
@@ -567,7 +640,7 @@ impl Game {
                     && !player
                         .counters
                         .contains_key("historic_moment:first_luxury_monopoly")
-                    && self.monopoly_bonuses_with(&context, player.id).0 > 0.0
+                    && self.has_luxury_monopoly(&context, player.id)
             })
             .map(|player| player.id)
             .collect();

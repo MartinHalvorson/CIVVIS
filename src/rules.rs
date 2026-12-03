@@ -1803,6 +1803,11 @@ pub struct Rules {
     /// `RwLock` read and a hash to intern it. The keys are fixed when the
     /// ruleset loads and never change afterwards, so they are read once here.
     pub district_adjacency_counts: SpecMap<Vec<AdjacencyCount>>,
+    /// Base district family for each district in `Rules::districts` (following
+    /// any `replaces` chain once at ruleset load). `Game::district_family` is
+    /// asked on every active-district and building check; precomputing it makes
+    /// each lookup one array read instead of a replacement walk.
+    pub district_families: SpecMap<Name>,
     /// For each unit, the units that declare they replace it, in
     /// `Rules::units` order. `Game::player_unit_replacement` read every unit
     /// spec to find a civilization's replacement, once per unit kind per
@@ -3038,6 +3043,7 @@ impl Rules {
             civic_ancestors: SpecMap::default(),
             effect_index: EffectIndex::default(),
             district_adjacency_counts: SpecMap::default(),
+            district_families: SpecMap::default(),
             unit_replacements: SpecMap::default(),
             great_people_by_kind: SpecMap::default(),
         };
@@ -3096,6 +3102,7 @@ impl Rules {
         rules.civic_ancestors = ancestry(&rules.civics);
         rules.effect_index = rules.build_effect_index();
         rules.district_adjacency_counts = rules.build_district_adjacency_counts();
+        rules.district_families = rules.build_district_families();
         rules.unit_replacements = rules.build_unit_replacements();
         rules.great_people_by_kind = rules.build_great_people_by_kind();
         Ok(rules)
@@ -3183,6 +3190,13 @@ impl Rules {
                     .collect::<Vec<_>>();
                 (district.to_string(), counts)
             })
+            .collect()
+    }
+
+    fn build_district_families(&self) -> SpecMap<Name> {
+        self.districts
+            .keys()
+            .map(|district| (district.to_string(), self.district_family_of(*district)))
             .collect()
     }
 

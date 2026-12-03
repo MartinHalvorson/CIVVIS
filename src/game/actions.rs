@@ -619,58 +619,88 @@ impl Game {
         if self.is_arena() && action.off_the_battlefield() {
             return Err("not on a battlefield: an arena is decided by the fighting".into());
         }
-        // An ordinary unit step cannot alter connected resources, ownership,
-        // resource-reveal prerequisites, or Suzerain status. A tribal village
-        // is the exception: its reward may complete a technology and reveal a
-        // luxury. Epic Quest makes a cleared Barbarian Outpost grant the same
-        // reward, so remember either site before `do_move` removes it.
-        let monopoly_control_may_change = match action {
-            Action::Move { to, .. } => {
-                self.barb_camps.contains_key(to)
-                    || self.map.get(*to).is_some_and(|tile| {
-                        matches!(
-                            tile.improvement.as_deref(),
-                            Some("goody_hut" | "meteor_goody" | "barbarian_camp")
-                        )
-                    })
-            }
-            _ => true,
-        };
-        // The first-monopoly detector still runs after actions that can alter
-        // research visibility, but its expensive census only needs rebuilding
-        // when the connected/world holdings or suzerainty can change. In a
-        // long game most successful actions are ordinary unit orders.
-        let monopoly_context_may_change = !matches!(
+        // Actions that cannot touch connected resources, city ownership, world
+        // resource counts, Suzerain status, or resource-reveal prerequisites
+        // neither invalidate the retained monopoly context nor trigger a
+        // first-monopoly moment check. A tribal village or Barbarian Outpost
+        // entered by `Move` is the exception: its reward may complete a tech.
+        let monopoly_inert = matches!(
             action,
-            Action::Move { .. }
-                | Action::MoveTo { .. }
-                | Action::Ranged { .. }
+            Action::Produce { item, .. } if !matches!(item, Item::District { .. })
+        ) || matches!(
+            action,
+            Action::Ranged { .. }
                 | Action::AirRebase { .. }
                 | Action::AirStrike { .. }
                 | Action::AirPatrol { .. }
-                | Action::ContributeProject { .. }
-                | Action::PerformConcert { .. }
                 | Action::UpgradeUnit { .. }
                 | Action::Fortify { .. }
                 | Action::Promote { .. }
                 | Action::Upgrade { .. }
+                | Action::DisbandUnit { .. }
                 | Action::CombineUnits { .. }
                 | Action::LinkUnits { .. }
                 | Action::UnlinkUnits { .. }
                 | Action::TradeRoute { .. }
                 | Action::BuildRailroad { .. }
-                | Action::Spread { .. }
-                | Action::TheologicalAttack { .. }
-                | Action::CondemnHeretic { .. }
                 | Action::HealReligious { .. }
-                | Action::RemoveHeresy { .. }
                 | Action::LaunchInquisition { .. }
-                | Action::EvangelizeBelief { .. }
-                | Action::ConvertBarbarians { .. }
                 | Action::CityStrike { .. }
                 | Action::EncampmentStrike { .. }
                 | Action::DistrictStrike { .. }
+                | Action::Research { .. }
+                | Action::Civic { .. }
+                | Action::SlotPolicy { .. }
+                | Action::UnslotPolicy { .. }
+                | Action::Government { .. }
+                | Action::Denounce { .. }
+                | Action::SendDelegation { .. }
+                | Action::SendEmbassy { .. }
+                | Action::ProposeDefensivePact { .. }
+                | Action::RequestPromise { .. }
+                | Action::DemandGold { .. }
+                | Action::ProposeDeal { .. }
+                | Action::RejectDeal { .. }
+                | Action::ChooseDedication { .. }
+                | Action::AssignSpy { .. }
+                | Action::PromoteSpy { .. }
+                | Action::MoveProduct { .. }
+                | Action::AimMassDriver { .. }
         );
+        let monopoly_control_may_change = if monopoly_inert {
+            false
+        } else {
+            match action {
+                Action::Move { to, .. } => {
+                    self.barb_camps.contains_key(to)
+                        || self.map.get(*to).is_some_and(|tile| {
+                            matches!(
+                                tile.improvement.as_deref(),
+                                Some("goody_hut" | "meteor_goody" | "barbarian_camp")
+                            )
+                        })
+                }
+                _ => true,
+            }
+        };
+        // The first-monopoly detector still runs after actions that can alter
+        // research visibility, but its expensive census only needs rebuilding
+        // when the connected/world holdings or suzerainty can change. In a
+        // long game most successful actions are ordinary unit orders.
+        let monopoly_context_may_change = !monopoly_inert
+            && !matches!(
+                action,
+                Action::Move { .. }
+                    | Action::MoveTo { .. }
+                    | Action::ContributeProject { .. }
+                    | Action::PerformConcert { .. }
+                    | Action::Spread { .. }
+                    | Action::TheologicalAttack { .. }
+                    | Action::CondemnHeretic { .. }
+                    | Action::RemoveHeresy { .. }
+                    | Action::EvangelizeBelief { .. }
+                    | Action::ConvertBarbarians { .. }
+            );
         if monopoly_context_may_change {
             self.query_memo.monopoly_context.borrow_mut().take();
         }
@@ -5945,9 +5975,14 @@ impl Game {
             return true;
         }
         let wanted = self.district_family(family);
-        city.districts.iter().any(|(district, position)| {
-            self.district_family(*district) == wanted
-                && self.district_is_active(city, district, *position)
+        if city.encampment_pillaged && wanted == crate::name!("encampment") {
+            return false;
+        }
+        city.districts.iter_groups().any(|(district, positions)| {
+            (*district == wanted || self.district_family(*district) == wanted)
+                && positions
+                    .iter()
+                    .any(|position| !self.map.tiles[position].pillaged)
         })
     }
 
