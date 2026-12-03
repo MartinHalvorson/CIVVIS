@@ -62,10 +62,11 @@ impl AdvancedAi {
         }
         let leader_civ = leader.civ.clone();
         let leader_points = leader.dvp;
+        let resolution = Name::new(&world.id);
         if g.apply(
             pid,
             &Action::CongressVote {
-                resolution: crate::name!("world_leader"),
+                resolution,
                 choice,
                 votes,
             },
