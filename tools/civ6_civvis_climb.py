@@ -1768,6 +1768,65 @@ def outcome_of(tag: str) -> dict:
     return merged
 
 
+def publish_t9_opening_for_reload(tag: str, record: dict) -> None:
+    """Keep the original native opening available after an interrupted T9 run.
+
+    A continuation's seat counts living majors, not the starting roster.
+    Interrupted openings used to stay on this host (if saved at all) while
+    the final continuation was published. Queue the opening alongside the
+    reload, without holding up the game or inventing a terminal result.
+    """
+    if not re.fullmatch(r"civvis-t9-[0-9]{8}T[0-9]{6}Z", tag):
+        return
+    seat = record.get("seat")
+    turn = record.get("last_turn")
+    if (not isinstance(seat, dict) or (seat.get("kind"), seat.get("ctx"), seat.get("run")) != ("seat", "agent", tag)
+            or any(type(seat.get(key)) is not int for key in ("players", "map_seed", "game_seed"))
+            or type(turn) is not int or turn < 1):
+        return
+    for event in (record.get("outcome"), record.get("victory")):
+        if isinstance(event, dict) and (event.get("kind") in ("victory", "gameover")
+                                        or (event.get("kind") == "defeat" and event.get("ours") is not False)):
+            return
+    run_dir = RUN_ROOT / tag
+    path = run_dir / "summary.json"
+    temporary = None
+    try:
+        try:
+            partial = json.loads(path.read_bytes())
+        except FileNotFoundError:
+            # A hard kill can bypass the player's shutdown hook. The native
+            # header and turn received by this climb are all we can attest.
+            partial = {"tag": tag, "partial": True, "reason": "interrupted before reload",
+                       "finished_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                       "difficulty": seat.get("difficulty"), "last_turn": turn,
+                       "last_score": record.get("last_score"), "outcome": None}
+        if (not isinstance(partial, dict) or partial.get("tag") != tag
+                or partial.get("partial") is not True or partial.get("outcome") is not None
+                or "diagnostic" in partial):
+            return
+        if partial.get("seat") is None:
+            partial["seat"] = seat
+            with tempfile.NamedTemporaryFile(mode="w", dir=run_dir,
+                                             prefix=".opening-summary-", delete=False) as handle:
+                temporary = Path(handle.name)
+                json.dump(partial, handle, indent=2, sort_keys=True)
+                handle.write("\n")
+            os.replace(temporary, path)
+        elif partial["seat"] != seat:
+            return
+        from civ6_play import publish_run_in_background
+        publish_run_in_background(run_dir)
+    except (OSError, ValueError) as error:
+        print(f"[resume] opening receipt for {tag} not published: {error}", flush=True)
+    finally:
+        if temporary is not None:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass  # publishing evidence must never prevent reloading
+
+
 def record_unexplained_child_exit(tag: str, watcher_reason: str | None,
                                   returncode: int | None, outcome: dict) -> dict | None:
     """Persist a child exit which bypassed ``civ6_play``'s summary writer.
@@ -4148,6 +4207,8 @@ def _main(resources: ExitStack) -> int:
                 print(f"[resume] {run_tag} {ended_how} at turn {record.get('last_turn')}; "
                       f"reloading {save.name} under {cont} (resume {len(resumes) + 1} "
                       f"of {args.max_resumes})", flush=True)
+                if not resumes and diagnostic is None:
+                    publish_t9_opening_for_reload(tag, record)
                 resumes.append({"tag": cont, "from_turn": record.get("last_turn"),
                                 "save": save.name})
                 # The rival whose turn hung is not asked again for a while;

@@ -5592,6 +5592,17 @@ class AStoppedRunStillLeavesARecord(unittest.TestCase):
         self.assertIs(row["partial"], True)
         self.assertEqual(row["reason"], "killed")
 
+    def test_t9_partial_keeps_the_original_native_seat_and_seeds(self):
+        tag = "civvis-t9-20261201T055459Z"
+        seat = {"kind": "seat", "ctx": "agent", "run": tag, "players": 2,
+                "map_seed": -1833055359, "game_seed": -1833055360}
+        row = civ6_play.partial_summary(tag, self._config(), {"seat": seat, "outcome": None})
+        self.assertEqual(row["seat"], seat)
+        self.assertIsNone(row["outcome"])
+        for mismatch in ({"run": "other"}, {"ctx": "setup"}):
+            row = civ6_play.partial_summary(tag, self._config(), {"seat": {**seat, **mismatch}})
+            self.assertNotIn("seat", row)
+
     def test_a_run_that_never_played_is_still_honest(self):
         """A run that never reached a turn records nothing rather than a zero:
         a missing key stays None so the ledger cannot read it as a played
