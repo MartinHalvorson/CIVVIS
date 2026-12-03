@@ -176,33 +176,35 @@ impl AdvancedAi {
         }
         let city = &g.cities[&cid];
         let target = city.pos;
-        let mut retakers = g.units.values().filter(|unit| {
-            let spec = &g.rules.units[unit.kind];
-            unit.owner == city.owner
-                && spec.class == "military"
-                && spec.is_melee_capable()
-                && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-                && !g.is_embarked(unit)
-                && unit.pos != target
-                && g.wdist(unit.pos, target) <= 2
-                && self.air_assault_target_visible(g, pid, unit.pos)
-                && g.unit_visible_to(unit.id, pid)
-                && g.city_at(unit.pos).is_none()
-                && g.defending_district_at(unit.pos).is_none()
-        });
-        let Some(defender) = retakers.next() else {
-            return none;
+        let (defender_id, at, original_hp) = {
+            let mut retakers = g.units.values().filter(|unit| {
+                let spec = &g.rules.units[unit.kind];
+                unit.owner == city.owner
+                    && spec.class == "military"
+                    && spec.is_melee_capable()
+                    && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
+                    && !g.is_embarked(unit)
+                    && unit.pos != target
+                    && g.wdist(unit.pos, target) <= 2
+                    && self.air_assault_target_visible(g, pid, unit.pos)
+                    && g.unit_visible_to(unit.id, pid)
+                    && g.city_at(unit.pos).is_none()
+                    && g.defending_district_at(unit.pos).is_none()
+            });
+            let Some(defender) = retakers.next() else {
+                return none;
+            };
+            if retakers.next().is_some() {
+                return none;
+            }
+            (defender.id, defender.pos, defender.hp)
         };
-        if retakers.next().is_some() {
-            return none;
-        }
         // Once wounded, only a finishing shot earns another sortie.
-        let remaining_hp_limit = if defender.hp <= RECOVERY_RETAKER_WOUNDED_HP {
+        let remaining_hp_limit = if original_hp <= RECOVERY_RETAKER_WOUNDED_HP {
             0
         } else {
             RECOVERY_RETAKER_WOUNDED_HP
         };
-        let (defender_id, at) = (defender.id, defender.pos);
         let mut unguarded = g.speculative_clone();
         unguarded.remove_unit(defender_id);
         if !takers.iter().any(|uid| {
