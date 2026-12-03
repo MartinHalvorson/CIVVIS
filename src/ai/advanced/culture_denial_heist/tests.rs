@@ -181,6 +181,151 @@ fn the_culture_racer_is_the_target() {
 }
 
 #[test]
+fn every_assigned_lane_can_name_the_culture_racer_without_chasing_small_totals() {
+    for lane in VictoryTarget::ALL {
+        let (mut g, _, _) = board();
+        let mut ai = AdvancedAi::targeting(lane);
+        ai.enable_culture_denial_heist();
+        assert!(ai.culture_heist_targets(&g, 0).is_empty(), "{lane:?}");
+        culture_race(&mut g);
+        assert_eq!(
+            ai.culture_heist_targets(&g, 0),
+            BTreeSet::from([1]),
+            "{lane:?}"
+        );
+        ai.disable_culture_denial_heist();
+        assert!(ai.culture_heist_targets(&g, 0).is_empty(), "{lane:?}");
+    }
+}
+
+#[test]
+fn a_legal_native_heist_uses_the_hosts_named_plot_with_no_mirrored_theater() {
+    let (mut g, city, _) = board();
+    culture_race(&mut g);
+    let spy = idle_spy(&mut g, city);
+    host_menu(&mut g, spy, &["great_work_heist", "listening_post"]);
+    let at = g.cities[&city].pos;
+    Arc::make_mut(&mut g.host_unit_facts)
+        .get_mut(&spy)
+        .unwrap()
+        .spy_targets = Some(
+        [(
+            "great_work_heist".to_string(),
+            crate::game::HostSpyTarget {
+                pos: at,
+                success: Some(0.49),
+                fail: None,
+            },
+        )]
+        .into_iter()
+        .collect(),
+    );
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_culture_denial_heist();
+    ai.advanced_spies(&mut g, 0, &conquest_on(2));
+    assert_eq!(mission(&g, spy).as_deref(), Some("great_work_heist"));
+    assert_eq!(g.spies[&spy].mission.as_ref().unwrap().target, at);
+}
+
+fn clock_spy(turns: f64, success: f64) -> (Game, AdvancedAi, u32) {
+    let (mut g, city, _) = board();
+    let stats = Arc::make_mut(&mut g.observed_public_empire_stats);
+    for pid in 0..3 {
+        stats.insert(
+            pid,
+            ObservedPublicEmpireStats {
+                domestic_tourists: Some(50),
+                foreign_tourists: Some(if pid == 1 { 42 } else { 0 }),
+                culture_turns_to_victory: (pid == 1).then_some(turns),
+                ..Default::default()
+            },
+        );
+    }
+    let at = give_theater(&mut g, city);
+    let spy = idle_spy(&mut g, city);
+    g.spies.get_mut(&spy).unwrap().sources_city = None;
+    host_menu(&mut g, spy, &["great_work_heist", "gain_sources"]);
+    Arc::make_mut(&mut g.host_unit_facts)
+        .get_mut(&spy)
+        .unwrap()
+        .spy_targets = Some(
+        [(
+            "great_work_heist".to_string(),
+            crate::game::HostSpyTarget {
+                pos: at,
+                success: Some(success),
+                fail: None,
+            },
+        )]
+        .into_iter()
+        .collect(),
+    );
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_culture_denial_heist();
+    ai.enable_culture_reads_the_engine_clock();
+    (g, ai, spy)
+}
+
+#[test]
+fn only_a_viable_heist_that_would_miss_after_training_jumps_the_queue() {
+    for (turns, odds, expected) in [
+        (12.0, 0.49, "great_work_heist"),
+        (8.0, 0.49, "gain_sources"),
+        (22.0, 0.49, "gain_sources"),
+        (12.0, 0.17, "gain_sources"),
+        (-1.0, 0.49, "gain_sources"),
+    ] {
+        let (mut g, mut ai, spy) = clock_spy(turns, odds);
+        ai.advanced_spies(&mut g, 0, &conquest_on(2));
+        assert_eq!(
+            mission(&g, spy).as_deref(),
+            Some(expected),
+            "{turns} at {odds}"
+        );
+    }
+}
+
+#[test]
+fn a_heist_does_not_take_the_spy_off_a_decisive_spaceport() {
+    let (mut g, mut ai, spy) = clock_spy(12.0, 0.49);
+    let city = g.spies[&spy].city.unwrap();
+    let at = g
+        .wdisk(g.cities[&city].pos, 1)
+        .into_iter()
+        .find(|pos| {
+            g.map.get(*pos).is_some_and(|tile| {
+                tile.owner_city == Some(city) && tile.district.is_none() && !g.rules.is_water(tile)
+            })
+        })
+        .unwrap();
+    g.cities
+        .get_mut(&city)
+        .unwrap()
+        .districts
+        .insert(crate::name!("spaceport"), at);
+    g.map.tiles.get_mut(&at).unwrap().district = Some(crate::name!("spaceport"));
+    g.players[0].explored.insert(at);
+    g.players[1].science_projects.extend(
+        [
+            "launch_earth_satellite",
+            "launch_moon_landing",
+            "launch_mars_colony",
+        ]
+        .into_iter()
+        .map(str::to_string),
+    );
+    host_menu(
+        &mut g,
+        spy,
+        &["great_work_heist", "gain_sources", "disrupt_rocketry"],
+    );
+    ai.enable_science_denial_every_pad();
+    ai.enable_disrupt_before_the_sources();
+    ai.advanced_spies(&mut g, 0, &conquest_on(2));
+    assert_eq!(mission(&g, spy).as_deref(), Some("disrupt_rocketry"));
+}
+
+#[test]
 fn the_host_menu_makes_the_heist_legal_and_it_is_run() {
     // T062856Z's shape: a spy in the winner's city, the host listing the
     // heist, the board blind to the works there.
