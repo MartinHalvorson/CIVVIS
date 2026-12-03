@@ -93,6 +93,21 @@ fn settler_escapes_falling_city_only_with_a_plausible_capture_and_a_route() {
     assert_eq!(ai.civilian_flee_step(&mut disabled, 0, settler), None);
 }
 
+#[test]
+fn settler_escapes_falling_city_above_half_health_if_a_coastal_taker_can_finish_it() {
+    let (mut g, city, settler, [ship, battery]) = threatened_city_with_a_settler();
+    let from = g.cities[&city].pos;
+    let coast = g.units[&ship].pos;
+    g.map.tiles.get_mut(&coast).unwrap().terrain = crate::name!("coast");
+    g.units.get_mut(&ship).unwrap().kind = crate::name!("ironclad");
+    g.units.get_mut(&battery).unwrap().kind = crate::name!("bombard");
+    g.cities.get_mut(&city).unwrap().hp = 105;
+    let mut ai = AdvancedAi::new();
+    ai.enable_live_settler_capture_lessons();
+    assert_eq!(ai.civilian_flee_step(&mut g, 0, settler), Some(true));
+    assert_ne!(g.units[&settler].pos, from);
+}
+
 /// The live game can hand a Settler to any hostile military owner, not only
 /// the Barbarian seat. Keep the native/evaluator envelope frozen, but make
 /// the host lessons model the same `resolve_entered_units` rule.

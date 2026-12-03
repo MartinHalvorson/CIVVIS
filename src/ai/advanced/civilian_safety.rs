@@ -715,7 +715,7 @@ impl AdvancedAi {
             return false;
         };
         let city = &g.cities[&cid];
-        if city.owner != pid || city.wall_hp > 0 || city.hp <= 0 || city.hp > CITY_MAX_HP / 2 {
+        if city.owner != pid || city.wall_hp > 0 || city.hp <= 0 || city.hp >= CITY_MAX_HP {
             return false;
         }
         let defense = g.city_strength(cid);
@@ -732,7 +732,7 @@ impl AdvancedAi {
                 || owner.is_free_city
                 || !g.is_at_war(pid, hostile.owner)
                 || spec.class != "military"
-                || matches!(spec.domain.as_deref(), Some("air" | "sea"))
+                || spec.domain.as_deref() == Some("air")
                 || g.is_embarked(hostile)
                 || !g.sees(&visible, hostile.pos)
                 || !g.unit_visible_to(hostile.id, pid)
