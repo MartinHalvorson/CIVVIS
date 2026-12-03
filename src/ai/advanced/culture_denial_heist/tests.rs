@@ -199,6 +199,19 @@ fn every_assigned_lane_can_name_the_culture_racer_without_chasing_small_totals()
 }
 
 #[test]
+fn crossing_the_visible_bar_with_no_usable_clock_does_not_repost_a_spy() {
+    let (mut g, _, _) = board();
+    culture_race(&mut g);
+    Arc::make_mut(&mut g.observed_public_empire_stats)
+        .get_mut(&1)
+        .unwrap()
+        .foreign_tourists = Some(21);
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    ai.enable_culture_denial_heist();
+    assert!(ai.culture_heist_targets(&g, 0).is_empty());
+}
+
+#[test]
 fn a_legal_native_heist_uses_the_hosts_named_plot_with_no_mirrored_theater() {
     let (mut g, city, _) = board();
     culture_race(&mut g);

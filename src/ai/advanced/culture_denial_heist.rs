@@ -108,6 +108,13 @@ impl AdvancedAi {
                 if share < 50 && (share < 40 || turns.is_none()) {
                     return None;
                 }
+                // The visible bar is incomplete, but a passed bar with no
+                // usable clock is not evidence of a spy window. The Kongo
+                // heist first appeared three turns from defeat, already above
+                // the bar. Do not replace another job with new training then.
+                if share >= 100 && turns.is_none_or(|n| n <= f64::from(g.standard_duration(4))) {
+                    return None;
+                }
                 let soon = turns.map_or(0, |n| {
                     1 + g
                         .standard_duration(HEIST_POSTING_CLOCK)
