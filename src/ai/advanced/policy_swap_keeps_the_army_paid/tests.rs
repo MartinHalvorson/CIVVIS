@@ -253,14 +253,18 @@ fn funded_armies_non_domination_and_no_paid_units_keep_existing_choices() {
     let mut science = AdvancedAi::targeting(VictoryTarget::Science);
     science.turn_start_policies = ai.turn_start_policies.clone();
     assert!(science.army_pay(&g, 0, &[], None).is_none());
-    g.units.clear();
+    for uid in g.player_unit_ids(0) {
+        g.remove_unit(uid);
+    }
     assert!(ai.army_pay(&g, 0, &[], None).is_none());
 }
 
 #[test]
 fn modeled_treasury_tick_spares_maintained_units_when_the_discount_is_restored() {
     let mut g = fixture(0.0);
-    g.units.clear();
+    for uid in g.player_unit_ids(0) {
+        g.remove_unit(uid);
+    }
     for x in 4..14 {
         g.spawn_test_unit("swordsman", 0, (x, 6));
     }
@@ -300,13 +304,9 @@ fn native_free_window_prices_the_three_turns_before_a_treasury_failure() {
     // A five-Gold deficit is serviceable for one modeled turn, but not the
     // shorter end of a native closing civic/government policy window.
     assert!(ai.army_pay(&g, 0, &[], None).is_none());
-    g.host_policy_windows.insert(
-        0,
-        crate::game::HostPolicyWindow {
-            turn: g.turn,
-            open: true,
-        },
-    );
+    let turn = g.turn;
+    g.host_policy_windows
+        .insert(0, crate::game::HostPolicyWindow { turn, open: true });
     assert!(ai.army_pay(&g, 0, &[], None).is_some());
     g.turn += 1;
     assert!(ai.army_pay(&g, 0, &[], None).is_none());

@@ -203,7 +203,7 @@ impl AdvancedAi {
                 let discount = g
                     .rules
                     .policies
-                    .get(&card)?
+                    .get(card)?
                     .effects
                     .get("unit_maintenance_discount")?;
                 (*discount > 0.0).then_some((card, *discount))
