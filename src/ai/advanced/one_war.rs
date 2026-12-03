@@ -1585,21 +1585,33 @@ impl AdvancedAi {
     /// (game 79) held four of seven cities under Scythia's Zoroastrianism at
     /// turn 72, Scythia led on score, and the seat declared on Scythia at 73
     /// at 344 power against 560 (0.61).
-    pub(crate) fn counter_war_hopeless(&self, g: &Game, pid: usize, rival: usize) -> bool {
-        let religious = self.rival_victory_pressure(g, rival).strategy == GrandStrategy::Religion
-            || g.players[rival]
-                .religion
-                .as_deref()
-                .is_some_and(|faith| g.civ_follows_religion(pid, faith));
+    pub(super) fn counter_war_power_floor(
+        &self,
+        g: &Game,
+        pid: usize,
+        rival: usize,
+    ) -> Option<f64> {
+        // Montezuma's Domination/Score duel 20261203T020325Z classified the
+        // score leader's faith as a win clock even though religion was off.
+        let religious = g.victory_conditions.religious
+            && (self.rival_victory_pressure(g, rival).strategy == GrandStrategy::Religion
+                || g.players[rival]
+                    .religion
+                    .as_deref()
+                    .is_some_and(|faith| g.civ_follows_religion(pid, faith)));
         // `counter-war-needs-parity`: any other clock needs our equal power.
-        let floor = if religious {
-            COUNTER_WAR_POWER_FLOOR
+        if religious {
+            Some(COUNTER_WAR_POWER_FLOOR)
         } else if self.counter_war_needs_parity {
-            COUNTER_WAR_PARITY
+            Some(COUNTER_WAR_PARITY)
         } else {
-            return false;
-        };
-        g.military_power(pid) < floor * g.military_power(rival)
+            None
+        }
+    }
+
+    pub(crate) fn counter_war_hopeless(&self, g: &Game, pid: usize, rival: usize) -> bool {
+        self.counter_war_power_floor(g, pid, rival)
+            .is_some_and(|floor| g.military_power(pid) < floor * g.military_power(rival))
     }
 
     /// Whether a siege on one of the front's cities is live: not Hold, read

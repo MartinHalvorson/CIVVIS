@@ -57,7 +57,7 @@ You need Civ 6 from Steam with Gathering Storm. A Mac with Apple silicon is what
 
    Or [download the zip](https://github.com/MartinHalvorson/CIVVIS/releases/download/hotseat/civvis-hotseat-macos-arm64.zip), unzip it, move `CIVVIS.app` to Applications and open it. The app isn't signed with Apple yet, so a copy downloaded in a browser is stopped the first time ("Apple could not verify..."): press **Done**, then **Open Anyway** under System Settings → Privacy & Security.
 2. Press **Play**. The first time, the window says macOS needs your permission, because CIVVIS adds its mod inside the Civ 6 app: press **Open System Settings**, switch **CIVVIS** on under App Management, choose **Quit & Reopen**, and press **Play** again.
-3. Civ 6 starts and, within a minute, opens its Hot Seat setup page by itself. Pick any map and settings, then **Confirm Settings**.
+3. Civ 6 starts; if it stays behind the CIVVIS window, click it in the Dock. Within a minute it opens its Hot Seat setup page by itself. Pick any map and settings, then **Confirm Settings**.
 4. The first row is you. The rows under it are already CIVVIS's, named CIVVIS 1 and up (one for each opponent the map has, up to five). To have the game's own AI in a row instead, switch that row to AI. Then **Start Game**.
 
 If the setup page doesn't open by itself, the CIVVIS window lists the way to do it by hand: **Multiplayer → Hot Seat**, and a player set to **Human** for each seat CIVVIS should play.
