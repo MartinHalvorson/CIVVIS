@@ -201,6 +201,7 @@ impl Game {
 
         let mut goal = None;
         let map_tiles = self.map.tiles.values().as_slice();
+        let city_slots = self.city_by_pos.slots().as_slice();
         while let Some(Reverse(key)) = scratch.astar_frontier.pop() {
             let (estimate, traveled, cur_index) = Self::astar_unkey(key);
             // The start is queued under the caller's own position; every
@@ -243,7 +244,21 @@ impl Game {
                     if traversal_zones[index] == 0 {
                         continue;
                     }
-                    self.can_path_through_known_traversable(uid, n, territory_access.as_slice())
+                    let enterable = self.can_path_through_index(
+                        unit.owner,
+                        index,
+                        territory_access.as_slice(),
+                        city_slots,
+                    );
+                    debug_assert_eq!(
+                        enterable,
+                        self.can_path_through_known_traversable(
+                            uid,
+                            n,
+                            territory_access.as_slice()
+                        )
+                    );
+                    enterable
                 };
                 if !enterable {
                     continue;
@@ -496,6 +511,39 @@ impl Game {
         self.city_at(pos)
             .map(|cid| self.cities[&cid].owner == unit.owner)
             .unwrap_or(true)
+    }
+
+    /// [`Self::can_path_through_known_traversable`] for the tile at grid
+    /// index `index`, for a unit of `owner`, read through the index the
+    /// caller already holds. The same two reads, in the same order: the
+    /// tile's owning city (`territory_owner_at`) and the city standing on it
+    /// (`city_at`, which is `city_slots[index]` for every tile on the grid).
+    ///
+    /// ★ A* and the reverse-distance flood ask this of every neighbour they
+    /// expand, and the position form found the unit, the tile and the city
+    /// slot again by hash and by cell each time.
+    #[inline]
+    fn can_path_through_index(
+        &self,
+        owner: usize,
+        index: usize,
+        territory_access: &[bool],
+        city_slots: &[u32],
+    ) -> bool {
+        let tile = &self.map.tiles.values().as_slice()[index];
+        if tile
+            .owner_city
+            .and_then(|city| self.cities.get(&city))
+            .is_some_and(|city| !territory_access[city.owner])
+        {
+            return false;
+        }
+        let slot = city_slots.get(index);
+        if pos_map::CityIndex::names_a_city(slot) {
+            self.cities[slot.unwrap()].owner == owner
+        } else {
+            true
+        }
     }
 
     /// Whether some chain of statically-traversable tiles links the unit to
@@ -1731,6 +1779,8 @@ impl Game {
         const UNREACHED: i32 = i32::MAX;
         let mut distance = vec![UNREACHED; self.map.tiles.len()];
         let map_tiles = self.map.tiles.values().as_slice();
+        let owner = self.units[&uid].owner;
+        let city_slots = self.city_by_pos.slots().as_slice();
         let mut queue = VecDeque::new();
         for &goal in goals {
             let Some(index) = self.map.tiles.index_of(goal) else {
@@ -1760,7 +1810,11 @@ impl Game {
                 // still active. The zone already came from this class; the
                 // assertion documents that invariant for debug builds.
                 debug_assert!(self.class_can_traverse(class, &self.map.tiles[&predecessor]));
-                if !self.can_path_through_known_traversable(uid, predecessor, territory_access) {
+                debug_assert_eq!(
+                    self.can_path_through_index(owner, index, territory_access, city_slots),
+                    self.can_path_through_known_traversable(uid, predecessor, territory_access)
+                );
+                if !self.can_path_through_index(owner, index, territory_access, city_slots) {
                     continue;
                 }
                 distance[index] = next_distance;
