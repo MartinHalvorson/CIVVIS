@@ -2981,6 +2981,15 @@ class BatchRefreshSecondsTests(unittest.TestCase):
         values.update(changes)
         return SimpleNamespace(**values)
 
+    def test_a_player_count_reaches_the_play_command_only_when_set(self):
+        """`CIVVIS_SEAT_PLAYERS` (operator 2026-12-03: "start playing 3 civ battles
+        on duel maps") forwards `--players`; unset keeps today's command line."""
+        base = climb.play_command(self._play_args(), "t", Path("orders.sqlite"), Path("civvis_orders"))
+        self.assertNotIn("--players", base)
+        three = climb.play_command(self._play_args(players=3), "t",
+                                   Path("orders.sqlite"), Path("civvis_orders"))
+        self.assertEqual(three[three.index("--players") + 1], "3")
+
     def test_deal_sessions_reach_the_play_command_only_when_asked(self):
         """`off` keeps today's command line; `all` and `peace` forward the
         matching civ6_play flag."""
@@ -4202,6 +4211,29 @@ class OperatorSeatTests(unittest.TestCase):
             })
             args.load_save = "/saved-board.Civ6Save"
             self.assertIsNone(climb.difficulty_blocks_for(args, Path(temporary), "civvis-t9-", []))
+
+    def test_three_majors_on_a_duel_map_reach_the_schedule_and_the_command(self) -> None:
+        """Operator 2026-12-03: "start playing 3 civ battles on duel maps"."""
+        args, applied, _ = self._seat(
+            "CIVVIS_SEAT_DIFFICULTY_SCHEDULE=blocks\n"
+            "CIVVIS_SEAT_DIFFICULTY_MIX=DIFFICULTY_DEITY:1\n"
+            "CIVVIS_SEAT_MAP=Pangaea.lua\nCIVVIS_SEAT_MAP_SIZE=MAPSIZE_DUEL\n"
+            "CIVVIS_SEAT_PLAYERS=3\n")
+        self.assertEqual((args.players, applied["players"]), (3, 3))
+        args.load_save = None
+        args.max_turns = 250
+        args.speed = "GAMESPEED_ONLINE"
+        with tempfile.TemporaryDirectory() as temporary:
+            schedule = climb.difficulty_blocks_for(args, Path(temporary), "civvis-t10-", [])
+            self.assertEqual(schedule.seat["players"], 3)
+
+    def test_a_bad_player_count_keeps_the_size_default(self) -> None:
+        for raw in ("1", "21", "three"):
+            with self.subTest(raw=raw):
+                args, applied, warnings = self._seat(f"CIVVIS_SEAT_PLAYERS={raw}\n")
+                self.assertNotIn("players", applied)
+                self.assertIsNone(getattr(args, "players", None))
+                self.assertEqual(len(warnings), 1)
 
     def test_the_victory_mix_rolls_only_the_named_lanes(self) -> None:
         import random
