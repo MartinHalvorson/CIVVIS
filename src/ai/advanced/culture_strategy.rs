@@ -122,8 +122,10 @@ impl AdvancedAi {
     /// band and knows a venue. On native Deity turn 162 of 20261128T143556Z,
     /// Monarchy and Ideology were in hand and 2,476 Faith was banked. Class
     /// Struggle and Suffrage still took the slots before Cold War, and the
-    /// seat lost on turn 184 without a band. This only takes the open civic
-    /// slot, with no prerequisite beeline, and yields to a threatened home.
+    /// seat lost on turn 184 without a band. The only war was with Akkad;
+    /// the Recovery posture was comparing our army to majors at peace. An
+    /// isolated city-state war without a threatened home does not close the
+    /// civic slot. Major-war Recovery and any threatened home still do.
     pub(super) fn funded_cold_war_goal(
         &self,
         g: &Game,
@@ -134,7 +136,6 @@ impl AdvancedAi {
         if !self.victory_planning
             || self.lane_lost
             || self.active_victory_target(g) != Some(VictoryTarget::Culture)
-            || plan.strategy == GrandStrategy::Recovery
             || plan.threatened_city.is_some()
             || !available.contains(&crate::name!("cold_war"))
         {
@@ -146,6 +147,23 @@ impl AdvancedAi {
             || g.players[pid].faith < first_band
         {
             return None;
+        }
+        if plan.strategy == GrandStrategy::Recovery {
+            let city_state_front = plan.target_player.is_some_and(|rival| {
+                g.players.get(rival).is_some_and(|p| p.alive && p.is_minor)
+                    && g.is_at_war(pid, rival)
+            });
+            if !city_state_front
+                || g.players.iter().any(|p| {
+                    p.id != pid
+                        && p.alive
+                        && !p.is_minor
+                        && !p.is_barbarian
+                        && g.is_at_war(pid, p.id)
+                })
+            {
+                return None;
+            }
         }
         super::band_buys_near_the_stage::band_stages(g, pid)
             .into_iter()

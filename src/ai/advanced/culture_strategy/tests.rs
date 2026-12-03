@@ -94,6 +94,30 @@ fn a_funded_culture_tour_opens_before_a_later_government() {
     threatened.threatened_city = g.player_city_ids(0).first().copied();
     assert_ne!(choice(g.clone(), &threatened).as_deref(), Some("cold_war"));
 
+    let mut recovery = plan.clone();
+    recovery.strategy = GrandStrategy::Recovery;
+    recovery.target_player = Some(2);
+    let mut city_state_war = g.clone();
+    city_state_war.players[2].is_minor = true;
+    city_state_war.at_war.insert((0, 2));
+    assert_eq!(
+        choice(city_state_war.clone(), &recovery).as_deref(),
+        Some("cold_war"),
+        "a city-state war without a home threat does not block a funded tour"
+    );
+    recovery.threatened_city = threatened.threatened_city;
+    assert_ne!(
+        choice(city_state_war.clone(), &recovery).as_deref(),
+        Some("cold_war")
+    );
+    recovery.threatened_city = None;
+    city_state_war.at_war.insert((0, 1));
+    assert_ne!(
+        choice(city_state_war, &recovery).as_deref(),
+        Some("cold_war"),
+        "a concurrent major war does not qualify for the city-state exception"
+    );
+
     g.players[0].civics.remove(&crate::name!("ideology"));
     assert_eq!(
         ai.funded_cold_war_goal(&g, 0, &plan, &g.available_civics(0)),
