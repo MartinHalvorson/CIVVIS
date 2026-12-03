@@ -4632,7 +4632,7 @@ function cityBannerColor(owner) {
 function cityNameInk(owner, fallback) {
   return mapLens === "empire" ? jerseyLanes(owner)[1] : fallback;
 }
-function WW() { return state ? S * SQ3 * state.map.width : 1e12; }
+function WW() { return state ? S * SQ3 * state.map.width * (solidShape(state)?.zoom || 1) : 1e12; }
 function WH() { return state ? S * 1.5 * state.map.height : 1e12; }
 // The simulation's topology and the flat chart's presentation are separate
 // questions. A globe always follows the topology sent by the server; a flat
@@ -15320,6 +15320,7 @@ function buildPlanetGpuMesh(gpu) {
 
 function planetGpuEligible(camera = planetCamera(), radius = planetEarthRadius()) {
   if (!state || !PLANET || !planetReady() || !knowsGlobe() || camera.chart) return false;
+  if (PLANET.solid) return false;
   // This is exactly the scale where the dense terrain vocabulary has left the
   // globe. Sparse city and frontier ink can remain on the Canvas above it;
   // keep every interactive/detail mode on the canonical painter so the
@@ -16399,6 +16400,7 @@ function planetGpuMapDeclines(camera) {
   if (!PLANET_GPU_MAP) return "off";
   if (PLANET_GPU?.failed || PLANET_GPU?.lost || PLANET_GPU?.map === null) return "no GPU";
   if (!state || !PLANET || !planetReady() || !knowsGlobe() || camera.chart) return "not a known globe";
+  if (PLANET.solid) return "flat faces";
   // A hundred-seat world has its own tuned path (the narrow surface and the
   // ink-only frame); this one has not been measured at that size.
   if (planetIsHuge()) return "huge world";
@@ -16632,7 +16634,7 @@ function planetHitCellAt(sx, sy) {
       if (inside(cells[index])) return cells[index].tile.pos;
     return null;
   };
-  if (camera.chart) return fullScan();
+  if (camera.chart || camera.solid) return fullScan();
   const u = (sx - centerX) / radius;
   const v = -(planetGroundInputY(sy, centerY) - centerY) / radius;
   const reach = u * u + v * v;
@@ -16664,7 +16666,7 @@ function planetHitCellAt(sx, sy) {
 const LEGACY_GLOBE_SCRIPTS = new Set(["planet", "true_start_earth"]);
 function planetMap() {
   if (!state) return false;
-  if (typeof state.map.shape === "string") return state.map.shape === "planet";
+  if (typeof state.map.shape === "string") return state.map.shape === "planet" || !!solidShape(state);
   return LEGACY_GLOBE_SCRIPTS.has(state.map.script);
 }
 // The two planet surfaces carry complementary projections. Swapping them is
@@ -16721,10 +16723,11 @@ function setMapProjectionsSwapped(swapped) {
 // A globe's rectangle is five columns per subdivision, so the world says which
 // globe it is without being asked.
 function planetFrequency() {
-  return state ? Math.round(state.map.width / 5) : 0;
+  return state ? Math.round(state.map.width / (solidShape(state)?.columns || 5)) : 0;
 }
 function planetReady() {
-  return planetMap() && PLANET && PLANET.frequency === planetFrequency();
+  return planetMap() && PLANET && PLANET.frequency === planetFrequency() &&
+    (PLANET.solid?.id || "planet") === (solidShape(state) ? state.map.shape : "planet");
 }
 
 function decodePlanet(raw) {
@@ -16787,7 +16790,7 @@ function linkPlanetCells(cells) {
 function adoptPlanetGeometry(st) {
   const raw = st?.map?.planet;
   if (!raw) return st;
-  PLANET = decodePlanet(raw);
+  PLANET = solidPlanet(decodePlanet(raw), raw);
   delete st.map.planet;
   return st;
 }
@@ -16802,7 +16805,7 @@ async function ensurePlanetGeometry() {
   try {
     const full = await fetchJSON("/state?planet=1");
     if (full?.map?.planet) {
-      PLANET = decodePlanet(full.map.planet);
+      PLANET = solidPlanet(decodePlanet(full.map.planet), full.map.planet);
       // Only now can a tile be turned into a camera point, so an automatic
       // frame taken before the cells arrived was the whole-world fallback.
       // Take it again on the seat it was meant for.
@@ -16833,6 +16836,8 @@ function planetCameraBase() {
     // Carried on the camera rather than read per corner: it is one fact about
     // the frame, and the projection below is the hottest loop on the map.
     chart:planetMainUsesChart(),
+    // A world with flat faces (`app_solid.js`), or null for a ball.
+    solid:PLANET?.solid || null,
   };
 }
 // A ground plane can be foreshortened by squeezing one screen axis.  A sphere
@@ -16919,6 +16924,9 @@ function planetProjectTrig(camera) {
   return trig;
 }
 function planetProject(point, camera, scale, centerX, centerY) {
+  // On a solid a direction is put back on its face first. A chart is a map of
+  // directions and wants none of that.
+  if (camera.solid && !camera.chart) point = solidPoint(camera.solid, point);
   const {cosLat, sinLat, cosLon, sinLon, cosRoll, sinRoll} = planetProjectTrig(camera);
   const along = cosLon * point[0] + sinLon * point[1];
   const east = -sinLon * point[0] + cosLon * point[1];
@@ -17098,6 +17106,8 @@ function planetChartAntipodeFloor() {
 function planetCellGeometry(tile, camera, scale, centerX, centerY, behind = -Infinity) {
   const cell = PLANET?.cells.get(key(tile.pos));
   if (!cell) return null;
+  if (camera.solid && !camera.chart)
+    return solidCellGeometry(cell, camera, scale, centerX, centerY, behind);
   const radius = camera.radius * scale;
   const center = planetProject(cell.center, camera, scale, centerX, centerY);
   if (camera.chart && center.z < planetChartAntipodeFloor()) return null;
@@ -24975,7 +24985,12 @@ function drawPlanetMap() {
     }
     cx.fillStyle = ocean;
     if (camera.chart) cx.fillRect(0, 0, MAPW, MAPH);
-    else { cx.beginPath(); cx.arc(centerX, centerY, radius, 0, 7); cx.fill(); }
+    else {
+      cx.beginPath();
+      if (camera.solid) solidLimbPath(cx, camera, scale, centerX, centerY);
+      else cx.arc(centerX, centerY, radius, 0, 7);
+      cx.fill();
+    }
     cx.restore();
 
     if (camera.chart && !spectator) {
@@ -25016,6 +25031,7 @@ function drawPlanetMap() {
     // pixel and its border is a smear, which is the same reason the grid stops.
     if (radius >= SKY_MARKERS) drawPlanetCoastlines(cells, turnVisible, spectator);
     if (radius >= SKY_MARKERS) drawPlanetFrontiers(cells);
+    if (camera.solid && !camera.chart) drawSolidEdges(cx, camera, scale, centerX, centerY);
   }
 
   // The planet is another projection of the strategic map, not a lower-detail
@@ -25193,7 +25209,7 @@ function drawPlanetMap() {
 
   // The air seen edge-on, and the edge it is seen against. Both are the ball
   // itself and neither belongs on a chart.
-  if (!camera.chart) {
+  if (!camera.chart && !camera.solid) {
     // Halve the envelope around the surface, while retaining the same edge
     // highlight: the former .82…1.08 gradient becomes .91…1.04.
     const rim = cx.createRadialGradient(centerX, centerY, radius * .91,

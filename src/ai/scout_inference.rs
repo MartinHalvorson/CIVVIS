@@ -47,7 +47,7 @@ impl BasicAi {
         // On cylindrical/rectangular maps, a charted north/south boundary is
         // evidence against spending the next search at that pole. Globe rows
         // are storage coordinates and carry no latitude information.
-        let edge = if !matches!(g.map.topology, crate::world::Topology::Globe(_))
+        let edge = if g.map.topology.lattice().is_none()
             && explored.iter().any(|pos| {
                 (pos.1 == 0 || pos.1 == g.map.height - 1) && (target.1 - pos.1).abs() < 3
             }) {

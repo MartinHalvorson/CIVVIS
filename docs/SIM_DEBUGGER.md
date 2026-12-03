@@ -262,6 +262,23 @@ a globe, so those two buttons set World shape to Planet as well
 with. The 2P Pangaea button this replaces started the stock Pangaea, which is
 still on the Map menu.
 
+A fourth button follows the planets: **4P Tetrahedron New Game** (operator
+2026-12-02: "4p tetrahedron (this can be after planets in the ordering)", "4P
+Triangular Pyramid map, sharp edges", "All 4 players get the same board each
+time", "Each triangle sometimes mirrors though reflective"). Its world
+(`tetrahedron`; `src/mapgen/mirror_world/faces.rs`) is a solid with four flat
+faces, one for each civilization, and every face is the same board: one is
+rolled and the solid's own symmetries carry it onto the other three. A world
+draws how alike its faces are. In half of them a face is free ground; in the
+rest each face is also its own mirror image down the middle, or the same six
+ways round. The six edges are the borders, each a ridge of mountains or a
+channel of sea with a pass at its middle and sometimes more; one world in four
+is all channels. The button sets World shape to Tetrahedron, a shape any other
+map type can be laid out on too (`src/sphere.rs` cuts the same lattice from
+either solid), and the page draws it with flat faces and sharp edges
+(`web/assets/app_solid.js`). A set world's own shape does not outlive it: after
+a Tetrahedron, 6P Continents is a planet again.
+
 ## Two views
 
 A game under the debugger is shown one of two ways, and the bar's **Single

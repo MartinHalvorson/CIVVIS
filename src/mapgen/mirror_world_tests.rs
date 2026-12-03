@@ -43,7 +43,7 @@ fn every_mirror_carries_the_globe_onto_itself() {
     for frequency in [3, 8, 11, 15, 22] {
         let wm = WorldMap::globe(frequency);
         for kind in [Kind::Duel, Kind::Quarters] {
-            let symmetry = Symmetry::of(&wm, kind).unwrap_or_else(|| {
+            let symmetry = Symmetry::of(&wm, kind, &mut Rng::new(0)).unwrap_or_else(|| {
                 panic!("{kind:?} does not close on a frequency-{frequency} globe")
             });
             assert_eq!(symmetry.images.len(), kind.mirrors().len());
@@ -89,7 +89,7 @@ fn nothing_crosses_a_mirror_except_through_its_line() {
         let wm = WorldMap::globe(frequency);
         let sphere = wm.sphere().unwrap();
         for kind in [Kind::Duel, Kind::Quarters] {
-            let symmetry = Symmetry::of(&wm, kind).unwrap();
+            let symmetry = Symmetry::of(&wm, kind, &mut Rng::new(0)).unwrap();
             for (mirror, normal) in symmetry.mirrors.iter().enumerate() {
                 let line = symmetry.line(&wm, mirror);
                 let side = |pos: Pos| dot(sphere.center(pos).unwrap(), *normal) > 0.0;
@@ -119,7 +119,7 @@ fn a_mirror_world_is_its_own_reflection() {
                 wm.sphere().is_some(),
                 "{script:?} is a globe whatever was asked"
             );
-            let symmetry = Symmetry::of(&wm, kind(script).unwrap()).unwrap();
+            let symmetry = Symmetry::of(&wm, kind(script).unwrap(), &mut Rng::new(0)).unwrap();
             for image in &symmetry.images {
                 for (pos, reflected) in image {
                     let (a, b) = (&wm.tiles[pos], &wm.tiles[reflected]);
@@ -237,7 +237,7 @@ fn a_border_is_mostly_shut_and_somewhere_open() {
     for (script, ..) in OFFERED {
         for seed in SEEDS {
             let (wm, ..) = world(script, seed);
-            let symmetry = Symmetry::of(&wm, kind(script).unwrap()).unwrap();
+            let symmetry = Symmetry::of(&wm, kind(script).unwrap(), &mut Rng::new(0)).unwrap();
             for mirror in 0..symmetry.mirrors.len() {
                 let line = symmetry.line(&wm, mirror);
                 let open = line

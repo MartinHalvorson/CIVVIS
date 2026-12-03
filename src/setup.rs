@@ -400,6 +400,7 @@ pub enum MapScript {
     WaterWorld,
     DuelPangaea,
     MirrorPlanet,
+    Tetrahedron,
     Battlefield,
     TacticsPlanet,
     TacticsOcean,
@@ -448,6 +449,7 @@ impl MapScript {
             Self::WaterWorld => "water_world",
             Self::DuelPangaea => "duel_pangaea",
             Self::MirrorPlanet => "mirror_planet",
+            Self::Tetrahedron => "tetrahedron",
             Self::Battlefield => "battlefield",
             Self::TacticsPlanet => "tactics_planet",
             Self::TacticsOcean => "tactics_ocean",
@@ -619,6 +621,21 @@ impl MapScript {
         matches!(self, Self::DuelPangaea | Self::MirrorPlanet)
     }
 
+    /// The shape a script is always built on, whatever shape is asked for.
+    ///
+    /// A mirror world is a globe. The Tetrahedron world is the solid it is
+    /// named for: its four faces are one board, carried onto each other by
+    /// the solid's own symmetries, and no other shape has those to offer
+    /// (`mapgen::mirror_world::faces`). Every other world type can be laid
+    /// out on any shape.
+    pub const fn fixed_topology(self) -> Option<MapTopology> {
+        match self {
+            Self::DuelPangaea | Self::MirrorPlanet => Some(MapTopology::Planet),
+            Self::Tetrahedron => Some(MapTopology::Tetrahedron),
+            _ => None,
+        }
+    }
+
     /// Whether the script scatters its climates whatever was asked for.
     ///
     /// Mirror Planet's two mirrors cut the globe round an axis that is not
@@ -630,8 +647,12 @@ impl MapScript {
     /// The game still records the setting it was started with. Writing
     /// `randomized` back would put it in the lobby's Climate control, and the
     /// next game on any other map would then be scattered too.
+    ///
+    /// The Tetrahedron world scatters for the same reason. Its poles are the
+    /// middles of two edges, and a face that had one would be copied onto
+    /// faces that do not.
     pub const fn scatters_climate(self) -> bool {
-        matches!(self, Self::MirrorPlanet)
+        matches!(self, Self::MirrorPlanet | Self::Tetrahedron)
     }
 
     /// Whether the script draws a fixed world instead of rolling a new one.
@@ -700,6 +721,9 @@ impl MapScript {
             // world in four draws its lines as sea more often than a duel
             // does: about one in four of them is nothing but channels.
             Self::MirrorPlanet => 82,
+            // Four faces of ground and six borders between them, a third of
+            // which are sea channels three tiles across.
+            Self::Tetrahedron => 86,
             // Ground everywhere except the one-column seam that seals the
             // cylinder's east-west wrap into a bounded arena, plus a pond or
             // two so rivers have somewhere to reach the sea.
@@ -778,6 +802,9 @@ pub enum MapTopology {
     /// A closed geodesic globe: hexagons and twelve pentagons, sailable all
     /// the way around in every direction.
     Planet,
+    /// A closed solid with four flat faces: hexagons, and a triangle at each
+    /// of its four corners. Walkable round any edge onto the next face.
+    Tetrahedron,
 }
 
 impl MapTopology {
@@ -785,11 +812,33 @@ impl MapTopology {
         match self {
             Self::Flat => "flat",
             Self::Planet => "planet",
+            Self::Tetrahedron => "tetrahedron",
         }
     }
 
+    /// Whether the shape is closed: a lattice with no edge of the world, laid
+    /// out by [`crate::sphere`] and not by the offset rectangle. A globe is,
+    /// and so is every other solid.
     pub const fn is_globe(self) -> bool {
-        matches!(self, Self::Planet)
+        self.solid().is_some()
+    }
+
+    /// The shape a lattice's solid is, and the flat map with none.
+    pub const fn of_solid(solid: Option<crate::sphere::Solid>) -> MapTopology {
+        match solid {
+            None => Self::Flat,
+            Some(crate::sphere::Solid::Icosahedron) => Self::Planet,
+            Some(crate::sphere::Solid::Tetrahedron) => Self::Tetrahedron,
+        }
+    }
+
+    /// The solid a closed shape is cut from.
+    pub const fn solid(self) -> Option<crate::sphere::Solid> {
+        match self {
+            Self::Flat => None,
+            Self::Planet => Some(crate::sphere::Solid::Icosahedron),
+            Self::Tetrahedron => Some(crate::sphere::Solid::Tetrahedron),
+        }
     }
 
     pub fn from_id(id: &str) -> Option<Self> {
@@ -798,6 +847,7 @@ impl MapTopology {
         match id {
             "flat" | "cylinder" | "rectangle" => Some(Self::Flat),
             "planet" | "globe" | "sphere" => Some(Self::Planet),
+            "tetrahedron" | "pyramid" => Some(Self::Tetrahedron),
             _ => None,
         }
     }
@@ -812,7 +862,7 @@ pub struct MapTopologySpec {
     pub topology: MapTopology,
 }
 
-pub const MAP_TOPOLOGIES: [MapTopologySpec; 2] = [
+pub const MAP_TOPOLOGIES: [MapTopologySpec; 3] = [
     MapTopologySpec {
         id: "flat",
         name: "Flat",
@@ -825,6 +875,13 @@ pub const MAP_TOPOLOGIES: [MapTopologySpec; 2] = [
         description:
             "A whole world: hexagons and twelve pentagons closing into a globe you can sail all the way around, in any direction.",
         topology: MapTopology::Planet,
+    },
+    MapTopologySpec {
+        id: "tetrahedron",
+        name: "Tetrahedron",
+        description:
+            "A four-sided world: four flat triangular faces of hexagons meeting at sharp edges, walkable from any face round an edge onto the next.",
+        topology: MapTopology::Tetrahedron,
     },
 ];
 
@@ -920,7 +977,7 @@ pub struct MapScriptSpec {
 /// The world types in the order [`MapScript`] declares them. The Tactics maps
 /// sit last because they are not Civ worlds: the game mode offers them only
 /// when Tactics is chosen.
-pub const CIV6_MAP_SCRIPTS: [MapScriptSpec; 20] = [
+pub const CIV6_MAP_SCRIPTS: [MapScriptSpec; 21] = [
     MapScriptSpec {
         id: "land_only",
         name: "Land Only",
@@ -1016,6 +1073,12 @@ pub const CIV6_MAP_SCRIPTS: [MapScriptSpec; 20] = [
         name: "Mirror Planet",
         description: "A globe in four identical quarters for four civilizations, evenly spaced around it: every border is a mirror, drawn as mountains or as sea with a few crossings. Its climates are scattered, not banded.",
         script: MapScript::MirrorPlanet,
+    },
+    MapScriptSpec {
+        id: "tetrahedron",
+        name: "Tetrahedron",
+        description: "A four-sided world with flat faces and sharp edges, for four civilizations: every face is the same board, so all four open on the same ground. The edges are the borders, drawn as mountains or as sea with a few crossings. Its climates are scattered, not banded.",
+        script: MapScript::Tetrahedron,
     },
     // The Tactics maps are named for what fills them, because the lobby asks
     // for the world type first and the map second: a flat world offers Land,
@@ -2139,6 +2202,10 @@ impl MapSize {
         CIV6_MAP_SIZES.iter().find(|size| {
             (size.width == width && size.height == height)
                 || (size.globe_width() == width && size.globe_height() == height)
+                || {
+                    let (solid_width, solid_height) = size.dimensions(MapTopology::Tetrahedron);
+                    solid_width == width && solid_height == height
+                }
         })
     }
 
@@ -2155,10 +2222,14 @@ impl MapSize {
     /// The rectangle a size uses under a given world shape: a globe is stored
     /// in a different shape from the cylinder a flat map lays out.
     pub const fn dimensions(&self, topology: MapTopology) -> (i32, i32) {
-        if topology.is_globe() {
-            (self.globe_width(), self.globe_height())
-        } else {
-            (self.width, self.height)
+        match topology.solid() {
+            None => (self.width, self.height),
+            Some(crate::sphere::Solid::Icosahedron) => (self.globe_width(), self.globe_height()),
+            // Any other solid is the one nearest the flat map in tiles.
+            Some(solid) => {
+                let frequency = solid.frequency_for_tiles(self.width as i64 * self.height as i64);
+                (solid.width_for(frequency), solid.height_for(frequency))
+            }
         }
     }
 }
