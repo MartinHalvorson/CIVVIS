@@ -1797,7 +1797,7 @@ class Page(unittest.TestCase):
         # into a new folder: minigames/ that can sit below civ 6 in the
         # list. the order in the minigames should be edge ..., doc....,
         # moneyball...").
-        self.assertRegex(PAGE, r'>Civ 6</a>\s*<a class="site-link" [^>]*>Play against CIVVIS\.ai Agents in Civ 6</a>\s*'
+        self.assertRegex(PAGE, r'>Civ 6</a>\s*<a class="site-link" [^>]*>Battle CIVVIS AI in Civ 6 ⚔️</a>\s*'
                                r'<div class="site-folder game-folder">\s*'
                                r'<a class="site-link" href="\.\./\.\./edge-of-tomorrow"[^>]*>Minigames/</a>\s*<div class="site-menu">\s*'
                                r'<a class="site-link sub-link" href="\.\./\.\./edge-of-tomorrow"[^>]*>CIVVIS: Edge of Tomorrow</a>\s*'
