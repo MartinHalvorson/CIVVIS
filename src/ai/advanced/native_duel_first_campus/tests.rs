@@ -130,6 +130,7 @@ fn protects_existing_progress_settlers_defenders_and_threatened_cities() {
         let formerly_idle = NativeDuelFirstCampusQueues {
             idle: ids.to_vec(),
             active: None,
+            rear_only: false,
         };
         ai.claim_native_duel_first_campus(&mut g, 0, &plan, &formerly_idle);
         assert_eq!(g.cities[&ids[0]].queue.first(), Some(&item));
@@ -322,4 +323,49 @@ fn only_an_unpaid_extra_trader_yields_to_the_first_campus() {
             should_hold
         );
     }
+}
+
+#[test]
+fn rear_campus_uses_only_a_queue_that_stays_idle_during_war_recovery() {
+    let (mut g, ai, mut plan, ids, campus) = board();
+    g.at_war.insert((0, 1));
+    plan.strategy = GrandStrategy::Recovery;
+    plan.threatened_city = Some(ids[2]);
+
+    let queues = ai.native_duel_first_campus_queues(&g, 0, &plan);
+    assert!(queues.rear_only);
+    assert!(!queues.idle.contains(&ids[0]));
+    assert!(!queues.idle.contains(&ids[2]));
+    assert!(queues.idle.contains(&ids[1]));
+    head(&mut g, ids[1], monument());
+    ai.claim_native_duel_first_campus(&mut g, 0, &plan, &queues);
+    assert_eq!(g.cities[&ids[1]].queue.first(), Some(&monument()));
+    g.cities.get_mut(&ids[1]).unwrap().queue.clear();
+    ai.claim_native_duel_first_campus(&mut g, 0, &plan, &queues);
+    assert_eq!(g.cities[&ids[1]].queue.first(), Some(&campus[1]));
+}
+
+#[test]
+fn peace_can_use_an_idle_queue_after_the_ordinary_writers() {
+    let (mut g, ai, plan, ids, campus) = board();
+    let queues = ai.native_duel_first_campus_queues(&g, 0, &plan);
+    ai.claim_native_duel_first_campus(&mut g, 0, &plan, &queues);
+    assert_eq!(g.cities[&ids[1]].queue.first(), Some(&campus[1]));
+    assert!(g.cities[&ids[0]].queue.is_empty());
+}
+
+#[test]
+fn a_placed_first_campus_blocks_a_second_even_when_its_queue_is_paused() {
+    let (mut g, ai, plan, ids, campus) = board();
+    let Item::District { pos, district, .. } = campus[0] else {
+        panic!("the fixture quotes a district");
+    };
+    g.map.tiles.get_mut(&pos).unwrap().district_foundation =
+        Some(crate::world::DistrictFoundation {
+            district,
+            cost: 56.0,
+        });
+    g.cities.get_mut(&ids[0]).unwrap().owned_tiles.insert(pos);
+    let queues = ai.native_duel_first_campus_queues(&g, 0, &plan);
+    assert!(queues.idle.is_empty());
 }

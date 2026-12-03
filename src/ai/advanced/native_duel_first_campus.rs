@@ -1,4 +1,4 @@
-//! Start one short first Campus and keep its confirmed queue ahead of a Monument.
+//! Start one short first Campus in a safe queue and keep its confirmed work.
 
 use super::*;
 
@@ -11,6 +11,7 @@ const RESEARCH_PAYBACK_TURNS: i64 = 32;
 pub(super) struct NativeDuelFirstCampusQueues {
     idle: Vec<u32>,
     active: Option<(u32, Item)>,
+    rear_only: bool,
 }
 
 impl AdvancedAi {
@@ -18,9 +19,12 @@ impl AdvancedAi {
     /// Monument despite being able to finish a first Campus in 5–8 turns.
     /// Cree t40, England t46 and Khmer t40 are examples. Broader Campus
     /// claims also displaced Settlers, Walls and siege on the same cohort.
-    /// Read the board before the ordinary writers. A first start can trade
-    /// only a fresh Monument in an idle queue. Once a short Campus is the
-    /// observed head, a Monument claim should not undo that choice next turn.
+    /// Read the board before and after the ordinary writers. At peace the
+    /// first Campus can use a still-idle queue or a fresh Monument. During a
+    /// war it can use only an otherwise unused queue in a safe rear city.
+    /// A paid settler, any soldier or protected development stays ahead.
+    /// Once a short Campus is the observed head, a Monument claim should not
+    /// undo that choice next turn.
     pub(super) fn native_duel_first_campus_queues(
         &self,
         g: &Game,
@@ -41,7 +45,6 @@ impl AdvancedAi {
             || v.diplomatic
             || !self.conquest_or_score_seat(g)
             || plan.rush
-            || plan.strategy == GrandStrategy::Recovery
             || g.max_turns as i64 - i64::from(g.turn) < RESEARCH_PAYBACK_TURNS
             || g.players[pid].gold_per_turn < 1.0
         {
@@ -55,9 +58,10 @@ impl AdvancedAi {
             return NativeDuelFirstCampusQueues::default();
         };
         let cities = g.player_city_ids(pid);
+        let rear_only = g.is_at_war(pid, rival.id);
         if cities.len() < FIRST_CAMPUS_CITIES
             || !g.has_met(pid, rival.id)
-            || g.is_at_war(pid, rival.id)
+            || (!rear_only && plan.strategy == GrandStrategy::Recovery)
             || !g.observed_yield_adjustments.contains_key(&rival.id)
             || !cities.iter().any(|cid| {
                 g.cities[cid]
@@ -93,6 +97,11 @@ impl AdvancedAi {
         {
             return NativeDuelFirstCampusQueues::default();
         }
+        let rear = rear_only.then(|| self.rear_cities_under_the_war_hold(g, pid, plan));
+        let allowed = |cid: u32| {
+            rear.as_ref()
+                .is_none_or(|cities| cities.contains(&cid) && !g.cities[&cid].is_capital)
+        };
         let active =
             cities
                 .iter()
@@ -104,7 +113,8 @@ impl AdvancedAi {
                     if g.district_family(*district) != "campus" {
                         return None;
                     }
-                    if !self.native_duel_first_campus_city_safe(g, pid, cid, plan) {
+                    if !allowed(cid) || !self.native_duel_first_campus_city_safe(g, pid, cid, plan)
+                    {
                         return None;
                     }
                     let turns = g.host_production_turns(cid, item)?;
@@ -118,10 +128,14 @@ impl AdvancedAi {
         } else {
             cities
                 .into_iter()
-                .filter(|cid| g.cities[cid].queue.is_empty())
+                .filter(|cid| allowed(*cid) && g.cities[cid].queue.is_empty())
                 .collect()
         };
-        NativeDuelFirstCampusQueues { idle, active }
+        NativeDuelFirstCampusQueues {
+            idle,
+            active,
+            rear_only,
+        }
     }
 
     fn native_duel_first_campus_city_safe(
@@ -155,6 +169,13 @@ impl AdvancedAi {
             g.city_has_district_family(city, crate::name!("campus"))
                 || city.queue.iter().any(|item| {
                     matches!(item, Item::District { district, .. } if g.district_family(*district) == "campus")
+                })
+                || city.owned_tiles.iter().any(|pos| {
+                    g.map.get(*pos).is_some_and(|tile| {
+                        tile.district_foundation.as_ref().is_some_and(|foundation| {
+                            g.district_family(foundation.district) == "campus"
+                        })
+                    })
                 })
         })
     }
@@ -208,9 +229,12 @@ impl AdvancedAi {
         let memo = g.query_memo();
         let best = queues.idle.iter().filter_map(|&cid| {
             let city = g.cities.get(&cid)?;
-            let head = city.queue.first()?;
-            if !matches!(head, Item::Building { building } if g.building_is_family(*building, crate::name!("monument")))
-                || g.item_invested_production(cid, head) > 0.0
+            let still_idle = city.queue.is_empty();
+            let fresh_monument = !queues.rear_only && city.queue.first().is_some_and(|head| {
+                matches!(head, Item::Building { building } if g.building_is_family(*building, crate::name!("monument")))
+                    && g.item_invested_production(cid, head) <= 0.0
+            });
+            if !(still_idle || fresh_monument)
                 || !self.native_duel_first_campus_city_safe(g, pid, cid, plan)
             {
                 return None;
@@ -226,8 +250,8 @@ impl AdvancedAi {
         };
         if g.apply(pid, &Action::Produce { city, item }).is_ok() {
             think!(self.journal(), Economy, Decision,
-                "{} starts its first Campus in {turns:.0} host turns instead of a fresh Monument", g.cities[&city].name;
-                "the safe native duel has four founded cities, existing culture, and a known science gap; committed work and final defence queues stay ahead");
+                "{} starts its first Campus in {turns:.0} host turns", g.cities[&city].name;
+                "the native duel has four founded cities, existing culture, and a known Science gap. The Campus uses an otherwise idle or freshly offered Monument queue, never a defender or work in progress");
         }
     }
 }
