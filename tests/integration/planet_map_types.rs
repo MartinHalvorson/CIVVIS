@@ -332,6 +332,9 @@ fn every_world_type_starts_a_game_on_either_shape() {
                         Solid::Tetrahedron,
                         size.dimensions(MapTopology::Tetrahedron).0 / 2,
                     )
+                } else if spec.script.fixed_topology() == Some(MapTopology::Mobius) {
+                    // And the Möbius Strip is a strip.
+                    Topology::Mobius
                 } else if spec.script.is_planet_battlefield() || spec.script.is_mirror_world() {
                     Topology::Globe(spec.script.frequency_built(size.globe_frequency))
                 } else if spec.script.is_battlefield() {

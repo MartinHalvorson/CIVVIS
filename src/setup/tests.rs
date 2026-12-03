@@ -824,7 +824,10 @@ fn the_world_shape_and_its_poles_are_asked_for_separately_from_the_world_type() 
     // of rows that lets its top be its bottom turned over, about as many
     // tiles as the flat map, and recognised for the size it is.
     assert!(!MapTopology::Mobius.is_globe());
-    assert_eq!(MapScript::MobiusStrip.fixed_topology(), Some(MapTopology::Mobius));
+    assert_eq!(
+        MapScript::MobiusStrip.fixed_topology(),
+        Some(MapTopology::Mobius)
+    );
     assert!(MapScript::MobiusStrip.scatters_climate());
     for size in CIV6_MAP_SIZES {
         let (width, height) = size.dimensions(MapTopology::Mobius);

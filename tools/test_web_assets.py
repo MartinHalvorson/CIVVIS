@@ -630,7 +630,7 @@ class AMobiusStripIsDrawnThroughItsSeam(unittest.TestCase):
     def test_the_renderer_asks_the_strip(self):
         app = (ASSETS / "app.js").read_text(encoding="utf-8")
         for call in ("mobiusSheetTiles(state.map.tiles)", "mobiusWithGhosts(state.cities)",
-                     "mobiusWithGhosts(drawnUnits)", "mobiusDrawMain()", "mobiusDrawMini()",
+                     "mobiusWithGhosts(drawnUnits)", "if (mobiusDrawMain()) return;", "mobiusDrawMini()",
                      "mobiusVeilSeams();", "mobiusCameraCut(pos);", "mobiusFollowCut(subject);",
                      "mobiusSwap() ||"):
             self.assertIn(call, app)

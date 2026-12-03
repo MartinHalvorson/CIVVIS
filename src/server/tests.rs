@@ -4935,7 +4935,10 @@ fn a_mobius_strip_request_is_answered_with_the_strip_it_will_be() {
         &json!({"num_players": 4, "map_script": "continents", "map_topology": "mobius"}),
     );
     assert_eq!(continents.map_topology, MapTopology::Mobius);
-    assert_eq!((continents.width, continents.height), size.strip_dimensions());
+    assert_eq!(
+        (continents.width, continents.height),
+        size.strip_dimensions()
+    );
 
     let flat = new_game_params(
         &strip,

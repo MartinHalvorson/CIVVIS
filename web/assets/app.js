@@ -25437,7 +25437,8 @@ function drawScene() {
   // the world under it is a flat board as surely as it goes up when the camera
   // leaves a globe.
   syncSkyNav();
-  if (drawPlanetMap() || mobiusDrawMain()) return;
+  if (drawPlanetMap()) return;
+  if (mobiusDrawMain()) return;
   const now0 = performance.now();
   cx.setTransform(1, 0, 0, 1, 0, 0);
   cx.fillStyle = "#0a0e14";
