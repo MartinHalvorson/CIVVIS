@@ -24748,6 +24748,67 @@ CivvisQueue.noteRefused = function(pid, row, turn, why)
 	end);
 end;
 
+-- Native T9 Suleiman t156-158: a machine gun with movement, no fortification
+-- and ACTIVITY_SENTRY repeatedly had an explicit FORTIFY refused. A sentry
+-- is not necessarily fortified. Honor the new order by waking only a land
+-- soldier with zero defensive turns, and only after the native Fortify gate
+-- says no. WAKE is the stock in-place command (UnitCommands.xml:35); FORTIFY
+-- is a separate in-place operation (UnitOperations.xml:78).
+CivvisQueue.beginSentryFortify = function(unit, subject, turn)
+	if cfg.CivvisDecides ~= true or cfg.Hotseat == true or unit == nil then return nil; end
+	local hash = OP["UNITOPERATION_FORTIFY"];
+	if hash == nil then return nil; end
+	if CivvisQueue.sentry_wake_turn ~= turn then
+		CivvisQueue.sentry_wake_turn, CivvisQueue.sentry_wakes = turn, {};
+	end
+	if CivvisQueue.sentry_wakes[subject] then return nil; end
+	local wake = try(function()
+		if ActivityTypes.ACTIVITY_SENTRY == nil or ActivityTypes.ACTIVITY_AWAKE == nil
+				or UnitManager.GetActivityType(unit) ~= ActivityTypes.ACTIVITY_SENTRY
+				or unit:GetFortifyTurns() ~= 0 or unit:IsEmbarked() ~= false then return nil; end
+		local row = GameInfo.Units[unitTypeName(unit)];
+		if row == nil or row.Domain ~= "DOMAIN_LAND"
+				or ((row.Combat or 0) <= 0 and (row.RangedCombat or 0) <= 0) then return nil; end
+		local x, y, moves, full = unit:GetX(), unit:GetY(), unit:GetMovesRemaining(), unit:GetMaxMoves();
+		if type(x) ~= "number" or type(y) ~= "number" or x < 0 or y < 0
+				or type(moves) ~= "number" or type(full) ~= "number"
+				or full <= 0 or moves < full then return nil; end
+		return { x = x, y = y, moves = moves };
+	end, nil);
+	if wake == nil or canOperate(unit, hash, {})
+			or not commandUnit(unit, CMD["UNITCOMMAND_WAKE"]) then return nil; end
+	CivvisQueue.sentry_wakes[subject] = true;
+	emit("fortify_wake_requested", { turn = turn, unit = subject, x = wake.x, y = wake.y });
+	return wake;
+end;
+
+-- RequestCommand is asynchronous. The same unit and plot must read awake,
+-- with the same movement and a legal FORTIFY, before the original order can
+-- proceed. Four passes cover ordinary callback lag without stalling a turn.
+CivvisQueue.waitSentryFortify = function(pid, unit, subject, row, entry, turn, ux, uy, moves)
+	local wake = entry.sentry_wake;
+	if wake == nil then return false; end
+	local activity = try(function() return UnitManager.GetActivityType(unit); end, nil);
+	local why;
+	if ux ~= wake.x or uy ~= wake.y or moves == nil or moves ~= wake.moves then
+		why = "fortify_wake_unit_changed";
+	elseif activity == ActivityTypes.ACTIVITY_AWAKE
+			and canOperate(unit, OP["UNITOPERATION_FORTIFY"], {}) then
+		entry.sentry_wake = nil;
+		emit("fortify_wake_released", { turn = turn, unit = subject, waited = entry.wait });
+		return false;
+	elseif activity ~= ActivityTypes.ACTIVITY_SENTRY and activity ~= ActivityTypes.ACTIVITY_AWAKE then
+		why = "fortify_wake_activity_changed";
+	elseif entry.wait >= 4 then
+		why = "fortify_wake_not_ready";
+	end
+	if why ~= nil then
+		CivvisQueue.noteRefused(pid, row, turn, why);
+		CivvisQueue.refuseRest(subject, entry, why);
+	end
+	return true;
+end;
+
 CivvisQueue.drain = function(player, pid, turn)
 	local q = CivvisQueue;
 	if q.count + q.watching <= 0 then return 0; end
@@ -24927,7 +24988,7 @@ CivvisQueue.drain = function(player, pid, turn)
 				-- order to protect and the next board can re-plan from the landed unit.
 				-- A real queued follow-up must wait for the host operation to deactivate,
 				-- even when the unit has arrived, spent its movement, or raised an event.
-				local active_operation = #entry.rows > 0 and try(function()
+				local active_operation = entry.sentry_wake == nil and #entry.rows > 0 and try(function()
 					return ActivityTypes ~= nil
 						and ActivityTypes.ACTIVITY_OPERATION ~= nil
 						and UnitManager.GetActivityType(unit) == ActivityTypes.ACTIVITY_OPERATION;
@@ -25226,6 +25287,9 @@ CivvisQueue.drain = function(player, pid, turn)
 							CivvisQueue.refuseRest(subject, entry, "queue_no_moves");
 						elseif CivvisQueue.holdReserveStrike(player, pid, turn, subject, entry, row, grace) then
 							-- A native result will decide before the next board is read.
+						elseif entry.sentry_wake ~= nil
+								and CivvisQueue.waitSentryFortify(pid, unit, subject, row, entry, turn, ux, uy, moves) then
+							-- The first FORTIFY waits for the in-place Wake to take.
 						elseif verb == "TOURISM_BOMB" and CivvisTrade.concertWaits(turn) then
 							-- See `CivvisTrade.concertWaits`: kept, asked again next
 							-- tick, and the turn is held for it meanwhile.
@@ -28142,10 +28206,13 @@ local function applyOrders(player, pid, turn, rows)
 		if not ordered[index] and not CivvisTrade.SESSION_ORDER_KINDS[tostring(row.kind or "")] then
 			local subject = tonumber(row.subject);
 			local isUnit = tostring(row.kind or "") == "unit" and subject ~= nil;
-			local departureWait;
+			local departureWait, sentryWake;
 			if queueOn and isUnit and firstRun[subject] == nil then
 				departureWait = CivvisQueue.rangedDepartureWait(player, pid, row, rows, index)
 					or CivvisQueue.moveDepartureWait(player, pid, row, rows, index);
+				if departureWait == nil and row.verb == "FORTIFY" then
+					sentryWake = CivvisQueue.beginSentryFortify(liveUnit(pid, subject), subject, turn);
+				end
 			end
 			if queueOn and isUnit and firstRun[subject] then
 				ordered[index] = true;
@@ -28154,6 +28221,13 @@ local function applyOrders(player, pid, turn, rows)
 				else
 					CivvisQueue.push(subject, row, firstRun[subject].expect);
 				end
+			elseif sentryWake ~= nil then
+				ordered[index] = true;
+				CivvisQueue.push(subject, row, nil);
+				CivvisQueue.pending[subject].sentry_wake = sentryWake;
+				-- Like a paced first order, a final refusal invalidates its tail.
+				CivvisQueue.pending[subject].paced_first = true;
+				firstRun[subject] = { expect = nil };
 			elseif departureWait ~= nil or (queueOn and isUnit and row._civvis_strike_reserve == true) then
 				ordered[index] = true;
 				CivvisQueue.push(subject, row, nil);
