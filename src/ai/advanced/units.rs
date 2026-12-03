@@ -16,6 +16,8 @@
 
 use super::last_orders::OrderStep;
 use super::*;
+
+mod native_prewar_capital_posts;
 use crate::shared_sort::SharedSort;
 
 #[path = "coastal_capital_garrison.rs"]
@@ -1642,6 +1644,10 @@ impl AdvancedAi {
                 self.ordering(OrderStep::Garrison);
                 return acted;
             }
+            if let Some(acted) = self.native_prewar_capital_post(g, pid, uid) {
+                self.ordering(OrderStep::DefendHold);
+                return acted;
+            }
             if let Some(acted) = self.campaign_staging_step(g, pid, uid, plan) {
                 self.ordering(OrderStep::Staging);
                 return acted;
@@ -2323,6 +2329,13 @@ impl AdvancedAi {
         // pulls correctly staged units out of position. Major wars continue to
         // use their existing group and reinforcement path unchanged.
         if barbarian_only.is_some() {
+            // Adjacent threats and real combat responses already had first
+            // claim. A distant raider does not pull every capital shooter
+            // away from a major siege column that has not yet declared.
+            if let Some(acted) = self.native_prewar_capital_post(g, pid, uid) {
+                self.ordering(OrderStep::DefendHold);
+                return acted;
+            }
             if let Some(acted) = self.campaign_staging_step(g, pid, uid, plan) {
                 self.ordering(OrderStep::Staging);
                 return acted;
