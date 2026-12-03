@@ -338,8 +338,14 @@ fn a_unit_is_offered_only_the_orders_it_can_carry_out() {
 /// count and map as well to the claimed settings. same for civvis: edge of
 /// tomorrow"). Each sets World size and Map on Game Setup and starts the game
 /// as Start new game does.
+///
+/// The two mirror worlds lead the row now (operator 2026-12-02: "2 pangaea
+/// duel (planet). All land. interesting lanes", "a 4P equally spaced planet
+/// map. all reflective sides. everyone plays the same map"), and the 2P world
+/// is the mirrored one. A mirror world is a globe, so its button names the
+/// shape as well and `startPresetGame` sets it.
 #[test]
-fn a_played_game_offers_two_set_worlds_over_start_new_game() {
+fn a_played_game_offers_the_set_worlds_over_start_new_game() {
     let row = EMBEDDED_INDEX
         .find("<div class=\"preset-games\" id=\"preset-games\"")
         .expect("the row of set worlds");
@@ -349,20 +355,55 @@ fn a_played_game_offers_two_set_worlds_over_start_new_game() {
     assert!(row < start, "the set worlds stand over Start new game");
     let markup = &EMBEDDED_INDEX[row..start];
     let two = markup
-        .find("data-preset-players=\"2\" data-preset-map=\"pangaea\"")
-        .expect("2P Pangaea");
+        .find("data-preset-players=\"2\" data-preset-map=\"duel_pangaea\" data-preset-shape=\"planet\"")
+        .expect("2P Pangaea Duel");
+    let four = markup
+        .find("data-preset-players=\"4\" data-preset-map=\"mirror_planet\" data-preset-shape=\"planet\"")
+        .expect("4P Mirror Planet");
     let six = markup
         .find("data-preset-players=\"6\" data-preset-map=\"continents\"")
         .expect("6P Continents");
     assert!(
-        two < six,
-        "2P Pangaea on the left, 6P Continents on the right"
+        two < four && four < six,
+        "the mirror worlds first, the duel at the top; 6P Continents after them"
     );
     assert!(markup.contains(
-        "><span class=\"lbl\">2P Pangaea</span> <span class=\"sub\">New Game</span></button>"
+        "><span class=\"lbl\">2P Pangaea Duel</span> <span class=\"sub\">New Game</span></button>"
+    ));
+    assert!(markup.contains(
+        "><span class=\"lbl\">4P Mirror Planet</span> <span class=\"sub\">New Game</span></button>"
     ));
     assert!(markup.contains(
         "><span class=\"lbl\">6P Continents</span> <span class=\"sub\">New Game</span></button>"
+    ));
+    // Every map a button names is one the engine draws and the menu offers,
+    // and a button names the globe exactly when its world is a mirror world.
+    let mut named = 0;
+    for button in markup.split("<button ").skip(1) {
+        let Some(map) = button
+            .split("data-preset-map=\"")
+            .nth(1)
+            .and_then(|rest| rest.split('"').next())
+        else {
+            continue;
+        };
+        named += 1;
+        let script = crate::setup::MapScript::from_id(map)
+            .unwrap_or_else(|| panic!("a set world names a map the engine does not draw: {map}"));
+        assert!(
+            EMBEDDED_INDEX.contains(&format!("<option value=\"{map}\">")),
+            "a set world names a map the menu does not offer: {map}"
+        );
+        assert_eq!(
+            button.contains("data-preset-shape=\"planet\""),
+            script.is_mirror_world(),
+            "a mirror world's button names its globe, and only a mirror world's: {map}"
+        );
+    }
+    assert_eq!(named, 3, "three set worlds");
+    // One to a row: half the panel cut the mirror worlds' names short.
+    assert!(EMBEDDED_INDEX.contains(
+        "body.debugger-view .preset-games, html.tomorrow .preset-games { grid-template-columns: minmax(0, 1fr); gap: 6px; }"
     ));
     // Only a played game has a Start new game to stand over.
     assert!(EMBEDDED_INDEX.contains(".preset-games { display: none; }"));
@@ -370,10 +411,10 @@ fn a_played_game_offers_two_set_worlds_over_start_new_game() {
         "body.debugger-view .preset-games, html.tomorrow .preset-games { display: grid;"
     ));
     for piece in [
-        "function startPresetGame(players, map) {",
-        "for (const [id, value] of [[\"np\", String(players)], [\"maptype\", map]]) {",
+        "function startPresetGame(players, map, shape) {",
+        "for (const [id, value] of [[\"np\", String(players)], [\"mapshape\", shape], [\"maptype\", map]]) {",
         "select.dispatchEvent(new Event(\"change\", {bubbles: true}));",
-        "button.onclick = () => startPresetGame(Number(button.dataset.presetPlayers), button.dataset.presetMap);",
+        "button.onclick = () => startPresetGame(Number(button.dataset.presetPlayers), button.dataset.presetMap, button.dataset.presetShape);",
         "...document.querySelectorAll(\"#preset-games button\"),",
     ] {
         assert!(
@@ -382,7 +423,7 @@ fn a_played_game_offers_two_set_worlds_over_start_new_game() {
         );
     }
     let body = &EMBEDDED_APP_SETUP_JS[EMBEDDED_APP_SETUP_JS
-        .find("function startPresetGame(players, map) {")
+        .find("function startPresetGame(players, map, shape) {")
         .unwrap()..];
     let body = &body[..body.find("\n}\n").unwrap()];
     assert!(body.trim_end().ends_with("startNewSimulation();"));
@@ -4708,6 +4749,35 @@ fn a_globe_draws_and_drains_everything_the_map_animates() {
     assert!(EMBEDDED_APP_JS.contains("mapPoints, steps, positions,"));
     assert_eq!(EMBEDDED_APP_JS.matches("t0: now, pos: nu.pos").count(), 1);
     assert_eq!(EMBEDDED_APP_JS.matches("pos: nc.pos, rise: 20").count(), 1);
+}
+
+/// A mirror world is a globe whatever shape the request names. The shape a
+/// lobby is shown is the one the world is built with, and the size is the
+/// globe's own rectangle, which is what `mapgen` then builds from. The
+/// climate setting is left as it was sent: Mirror Planet scatters its
+/// climates itself, and writing that into the lobby would carry it into the
+/// next game on some other map, which nobody asked for.
+#[test]
+fn a_mirror_world_request_is_answered_with_the_globe_it_will_be() {
+    for (script, players) in [("duel_pangaea", 2), ("mirror_planet", 4)] {
+        let asked = new_game_params(
+            &current(),
+            &json!({"num_players": players, "map_script": script,
+                    "map_topology": "flat", "map_poles": "poles"}),
+        );
+        assert!(asked.map_script.is_mirror_world(), "{script}");
+        assert_eq!(asked.map_topology, MapTopology::Planet, "{script}");
+        assert_eq!(asked.map_poles, MapPoles::Poles, "{script}");
+        let frequency = crate::mapgen::globe_frequency(asked.width, asked.height);
+        assert_eq!(
+            (asked.width, asked.height),
+            (
+                crate::sphere::Sphere::width_for(frequency),
+                crate::sphere::Sphere::height_for(frequency)
+            ),
+            "{script}"
+        );
+    }
 }
 
 #[test]
