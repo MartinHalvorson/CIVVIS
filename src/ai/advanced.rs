@@ -11338,6 +11338,9 @@ pub struct AdvancedAi {
     /// governor's `revise_policy_deck` reshuffles them; on the live board
     /// that is the host's own deck. Read by `policy-deck-hysteresis`.
     turn_start_policies: BTreeSet<Name>,
+    /// A named offensive's projected post-declaration bill, shared with
+    /// the later generic modernization passes on the same board.
+    declaration_upgrade_budget: Cell<Option<domination_modernization::DeclarationUpgradeBudget>>,
     /// The purchase reserve is one emergency defender plus ten turns of any
     /// recurring deficit, not `250 + 75` Gold per city, and one under-bought
     /// compounding asset — the empire's first Builder, then a Monument where
@@ -27929,6 +27932,7 @@ impl AdvancedAi {
         // any living-majors reading of this turn.
         self.retire_defeated_majors(g, pid);
         self.turn_start_policies = g.players[pid].policies.clone();
+        self.declaration_upgrade_budget.set(None);
         // See `founder_faith` (`founder-spreads-only-its-faith`).
         self.record_turn_start_faith(g, pid);
         self.air_city_assault = None;

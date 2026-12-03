@@ -591,4 +591,23 @@ fn exposed_campaign_buys_a_unit_upgrade_without_spending_the_declaration_reserve
     assert_eq!(g.units[&units[0]].kind, "crossbowman");
     assert_eq!(g.units[&units[1]].kind, "archer");
     assert_eq!(g.players[0].gold, price + 105.0);
+    let stock = AdvancedAi::targeting(VictoryTarget::Domination);
+    let mut retry = g.clone();
+    assert_eq!(
+        stock.modernize_army_preserving_air_wing(&mut retry, 0, 30.0, 0.0),
+        1
+    );
+    assert_eq!(retry.players[0].gold, 105.0);
+    assert_eq!(
+        ai.modernize_army_preserving_air_wing(&mut g, 0, 30.0, 0.0),
+        0,
+        "the generic follow-up cannot buy the upgrade the campaign deferred"
+    );
+    assert_eq!(g.players[0].gold, price + 105.0);
+    g.turn += 1;
+    assert_eq!(
+        ai.modernize_army_preserving_air_wing(&mut g, 0, 30.0, 0.0),
+        1,
+        "the previous observation must not govern a later turn"
+    );
 }

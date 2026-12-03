@@ -221,6 +221,7 @@ impl AdvancedAi {
             |board, uid, target, cost| {
                 self.native_capital_crossbow_allows_upgrade(board, pid, uid, target, held, floor)
                     && self.air_resource_upgrade_preserves_wing(board, pid, uid, target, cost)
+                    && self.declaration_budget_allows_upgrade(board, pid, uid, target)
             },
         )
     }

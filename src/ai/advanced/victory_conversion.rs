@@ -872,7 +872,9 @@ impl AdvancedAi {
             let Some((target, _, resources)) = g.unit_gold_upgrade_offer(pid, *uid) else {
                 continue;
             };
-            if !self.air_resource_upgrade_preserves_wing(g, pid, *uid, target, resources) {
+            if !self.air_resource_upgrade_preserves_wing(g, pid, *uid, target, resources)
+                || !self.declaration_budget_allows_upgrade(g, pid, *uid, target)
+            {
                 continue;
             }
             let _ = g.apply(pid, &Action::UpgradeUnit { unit: *uid });

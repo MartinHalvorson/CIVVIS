@@ -10,6 +10,17 @@ const DUEL_CAPITAL_COLUMN_UPGRADE_RADIUS: i32 = 3;
 const DUEL_EMERGENCY_UPGRADE_MIN_RANGED_GAIN: f64 = 10.0;
 const DECLARATION_UPKEEP_RUNWAY: f64 = 3.0;
 
+#[derive(Clone, Copy, Debug)]
+pub(super) struct DeclarationUpgradeBudget {
+    turn: u32,
+    pid: usize,
+    ordinary_floor: f64,
+    projected_upkeep: f64,
+    projected_income: f64,
+    interrupted: f64,
+    modeled_bill: f64,
+}
+
 impl AdvancedAi {
     /// Bring an obsolete, otherwise available land combat unit back to upgrade
     /// ground before its ordinary campaign march takes it farther away. This
@@ -554,6 +565,57 @@ impl AdvancedAi {
             + DECLARATION_UPKEEP_RUNWAY * (interrupted_income - projected_income)
     }
 
+    fn declaration_modeled_upgrade_bill(g: &Game, pid: usize) -> f64 {
+        let discount = g.policy_effect(pid, "unit_maintenance_discount");
+        // Relative changes only. The starting total and each incoming
+        // upgrade still use the host's bill where it exists.
+        g.player_unit_ids(pid)
+            .into_iter()
+            .map(|uid| {
+                let unit = &g.units[&uid];
+                let formation = match unit.formation {
+                    1 => 1.5,
+                    2.. => 2.0,
+                    _ => 1.0,
+                };
+                (g.rules.units[unit.kind].maintenance * formation - discount).max(0.0)
+            })
+            .sum()
+    }
+
+    /// The generic modernizer used to buy the very upgrade the campaign
+    /// pass held. Price every follow-up quote from the same projection.
+    /// The model's relative bill also catches upgrades already bought by a
+    /// follow-up pass before the host reports the new maintenance total.
+    pub(super) fn declaration_budget_allows_upgrade(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        target: Name,
+    ) -> bool {
+        let Some(budget) = self
+            .declaration_upgrade_budget
+            .get()
+            .filter(|budget| budget.pid == pid && budget.turn == g.turn)
+        else {
+            return true;
+        };
+        let Some((_, gold, _)) = g.unit_gold_upgrade_offer(pid, uid) else {
+            return false;
+        };
+        let additional = (Self::declaration_modeled_upgrade_bill(g, pid) - budget.modeled_bill)
+            .max(0.0)
+            + Self::upgrade_upkeep_delta(g, uid, target);
+        let reserve = Self::staged_campaign_upgrade_floor(
+            budget.ordinary_floor,
+            budget.projected_upkeep + additional,
+            budget.projected_income - additional,
+            budget.interrupted,
+        );
+        reserve <= budget.ordinary_floor || g.players[pid].gold - gold >= reserve
+    }
+
     /// Make the most valuable affordable upgrades for a named offensive
     /// without spending its short-term funding before declaring. The turn-150
     /// Ottoman attack went from 844 to 129 Gold before upkeep, with a 35-Gold
@@ -563,6 +625,7 @@ impl AdvancedAi {
     /// Real city emergencies act before this pass; appointed war packages own
     /// their budgets. Host upgrade prices and legality remain unchanged.
     pub(super) fn fund_domination_upgrades(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        self.declaration_upgrade_budget.set(None);
         let Some(target) = plan.target_player else {
             return;
         };
@@ -646,6 +709,18 @@ impl AdvancedAi {
             think!(self.journal(), Military, Decision,
                 "Modernizing a standing Domination unit";
                 "the named offensive needs stronger bodies before it can stage; keep {reserve:.0} Gold for emergencies and current maintenance");
+        }
+        if interrupted > 0.0 && plan.threatened_city.is_none() {
+            self.declaration_upgrade_budget
+                .set(Some(DeclarationUpgradeBudget {
+                    turn: g.turn,
+                    pid,
+                    ordinary_floor: floor,
+                    projected_upkeep: upkeep,
+                    projected_income: income,
+                    interrupted,
+                    modeled_bill: Self::declaration_modeled_upgrade_bill(g, pid),
+                }));
         }
         if solvency {
             held = self
