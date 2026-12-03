@@ -2351,20 +2351,6 @@ impl Game {
         if native_plots.is_some_and(|plots| !plots.contains(&position)) {
             return None;
         }
-        if let Some(unit) = band {
-            if self.players[pid]
-                .counters
-                .get(&format!(
-                    "rock_concert:{}:{},{}",
-                    unit.id, position.0, position.1
-                ))
-                .copied()
-                .unwrap_or(0)
-                > 0
-            {
-                return None;
-            }
-        }
         let tile = self.map.get(position)?;
         let city = tile
             .owner_city
@@ -2378,6 +2364,28 @@ impl Game {
             || (native_plots.is_none() && self.is_at_war(pid, city.owner))
         {
             return None;
+        }
+        // ★ A band plays a venue once. Asked after the tile tests above, not
+        // before them: every test here only reads, and each of them answers
+        // `None`, so their order cannot change the answer, while this one
+        // formats a key and searches the seat's counters by string. A venue
+        // sweep (`rock_concert_ai_value` over every explored tile, in
+        // `tourism_opportunity` and the band's own tour) paid it for every
+        // tile of the map, and nearly every tile is no foreign city's at all:
+        // 2% of a gene-screen game.
+        if let Some(unit) = band {
+            if self.players[pid]
+                .counters
+                .get(&format!(
+                    "rock_concert:{}:{},{}",
+                    unit.id, position.0, position.1
+                ))
+                .copied()
+                .unwrap_or(0)
+                > 0
+            {
+                return None;
+            }
         }
         let effect = |name| band.map_or(0.0, |unit| self.promotion_effect(unit, name));
         if tile.wonder.is_some() {
