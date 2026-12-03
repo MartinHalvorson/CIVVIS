@@ -23944,10 +23944,16 @@ end;
 -- order's plot belongs to that player or one of its units stands on it.
 -- Anything else runs at once, as before. A war that never comes on refuses
 -- the order by name at the grace, where it used to be refused at once.
-CivvisQueue.WAR_ACK_VERBS = { MOVE_TO = true, ATTACK = true, CAPTURE = true, RANGE_ATTACK = true };
+-- The air gate knows whom the sortie actually affects: in Montezuma T9 at
+-- t226 it named Scythia for two strikes over someone else's ground, and a
+-- different, undeclared party on the fourth sortie. Wait on the former,
+-- keep the latter's immediate refusal, and recheck the same native gate
+-- used at issue time (`WorldInput.lua:2067`) even if diplomacy reads ahead.
+CivvisQueue.WAR_ACK_VERBS = { MOVE_TO = true, ATTACK = true, CAPTURE = true, RANGE_ATTACK = true,
+	AIR_ATTACK = true };
 CivvisQueue.strikeWarPending = function(player, pid, row, turn)
-	if tostring(row.kind or "") ~= "unit"
-			or not CivvisQueue.WAR_ACK_VERBS[tostring(row.verb or "")] then return nil; end
+	local verb = tostring(row.verb or "");
+	if tostring(row.kind or "") ~= "unit" or not CivvisQueue.WAR_ACK_VERBS[verb] then return nil; end
 	local x, y = tonumber(row.x), tonumber(row.y);
 	if x == nil or y == nil then return nil; end
 	local requested = false;
@@ -23955,6 +23961,15 @@ CivvisQueue.strikeWarPending = function(player, pid, row, turn)
 		if requestTurn == turn then requested = true; break; end
 	end
 	if not requested then return nil; end
+	if verb == "AIR_ATTACK" then
+		local actor = liveUnit(pid, tonumber(row.subject) or -1);
+		local players = CivvisLedger.warStarters(actor, x, y);
+		if players == nil then return nil; end
+		for i = 1, #players do
+			if CivvisQueue.warRequests[players[i]] ~= turn then return nil; end
+		end
+		return players[1];
+	end
 	return try(function()
 		local diplomacy = player:GetDiplomacy();
 		local plot = Map.GetPlot(x, y);
