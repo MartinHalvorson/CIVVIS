@@ -92,7 +92,7 @@ fn a_known_fogged_finishing_capital_draws_one_spotter_for_in_range_aircraft() {
     let row = ai
         .find_capital_row(&g, 0)
         .expect("reacquire the known capital");
-    assert_eq!(row.key, ObjectiveKey::FindCapital(1));
+    assert_eq!(row.key, ObjectiveKey::SpotCapital(1, spotter));
     assert_eq!(row.requirement.bodies, 1);
     assert!(g.players[0].explored.contains(&row.at));
     assert_ne!(row.at, target);
@@ -107,7 +107,33 @@ fn a_known_fogged_finishing_capital_draws_one_spotter_for_in_range_aircraft() {
         assessed_turn: g.turn,
         rush: false,
     };
+    // Shaka t237: an old discovery force already held one body, but that
+    // body could not scout the post the healthy helicopter had selected.
+    use super::super::objective_board::TaskForce;
+    use super::super::{ForceDomain, ForcePosture};
+    let old = g.spawn_test_unit("scout", 0, at(19, 11));
+    g.units.get_mut(&old).unwrap().hp = 20;
+    ai.objective_board_state.forces.push(TaskForce {
+        id: 230,
+        objective_key: ObjectiveKey::FindCapital(1),
+        domain: ForceDomain::Land,
+        units: vec![old],
+        rally: g.units[&old].pos,
+        doctrine_state: ForcePosture::Recover,
+        aimed_at: row.at,
+        formed: g.turn - 1,
+    });
     ai.board_rebuild_force_groups(&g, 0, &plan);
+    let forces = &ai.objective_board().forces;
+    assert!(!forces.iter().any(|force| force.id == 230));
+    assert_eq!(
+        forces
+            .iter()
+            .find(|force| force.objective_key == row.key)
+            .map(|force| force.units.as_slice()),
+        Some([spotter].as_slice()),
+    );
+    assert_eq!(ai.native_capital_observer_step(&mut g, 0, old), None);
     let before = g.units[&spotter].pos;
     assert_eq!(
         ai.native_capital_observer_step(&mut g, 0, spotter),

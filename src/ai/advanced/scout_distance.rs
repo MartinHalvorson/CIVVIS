@@ -145,10 +145,11 @@ impl AdvancedAi {
         let force = self.objective_board_state.forces.iter().find(|force| {
             matches!(
                 force.objective_key,
-                super::objective_board::ObjectiveKey::FindCapital(_)
+                super::objective_board::ObjectiveKey::SpotCapital(_, spotter) if spotter == uid
             ) && force.units.contains(&uid)
         })?;
-        let super::objective_board::ObjectiveKey::FindCapital(rival) = force.objective_key else {
+        let super::objective_board::ObjectiveKey::SpotCapital(rival, _) = force.objective_key
+        else {
             return None;
         };
         let cid = self.native_fogged_finishing_capital(g, pid)?;

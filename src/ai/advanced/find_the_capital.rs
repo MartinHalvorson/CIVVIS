@@ -202,8 +202,8 @@ impl AdvancedAi {
     /// Shaka t237 had three healthy Jet Bombers in range of Uruk, the only
     /// capital still needed, but the native board kept its location in fog.
     /// The generic hunt does not revisit a known city and the wing went on
-    /// raiding infrastructure. Use the same reconnaissance assignment to
-    /// obtain fresh sight for the real host before trying to order a strike.
+    /// raiding infrastructure. Give the unit that can actually reach a
+    /// lookout its own assignment before trying to order a strike.
     pub(super) fn native_fogged_finishing_capital(&self, g: &Game, pid: usize) -> Option<u32> {
         let win = &g.victory_conditions;
         if !self.find_the_capital
@@ -265,9 +265,11 @@ impl AdvancedAi {
             && !matches!(spec.domain.as_deref(), Some("air" | "sea"))
             && !self.guard_is_bound_to_any_settler(uid)
             && !self.builder_guard_reserved(uid)
+            && !self.guard_is_reserved_for_civilian(uid)
+            && !self.amphibious_locked(uid)
     }
 
-    fn native_capital_observer_goal(&self, g: &Game, pid: usize, at: Pos) -> Option<Pos> {
+    fn native_capital_observer_goal(&self, g: &Game, pid: usize, at: Pos) -> Option<(u32, Pos)> {
         let mut units: Vec<_> = g
             .player_unit_ids(pid)
             .into_iter()
@@ -310,13 +312,18 @@ impl AdvancedAi {
                 if turns > 4.0 {
                     continue;
                 }
-                let key = ((turns * 100.0).ceil() as u32, g.wdist(post, at) <= 2, post);
+                let key = (
+                    (turns * 100.0).ceil() as u32,
+                    g.wdist(post, at) <= 2,
+                    post,
+                    uid,
+                );
                 if best.is_none_or(|old| key < old) {
                     best = Some(key);
                 }
             }
         }
-        best.map(|(_, _, post)| post)
+        best.map(|(_, _, post, uid)| (uid, post))
     }
 
     /// The Board's hunt row: one Recon row for the nearest rival (to our
@@ -325,9 +332,9 @@ impl AdvancedAi {
     pub(super) fn find_capital_row(&self, g: &Game, pid: usize) -> Option<Objective> {
         if let Some(capital) = self.native_fogged_finishing_capital(g, pid) {
             let city = &g.cities[&capital];
-            if let Some(goal) = self.native_capital_observer_goal(g, pid, city.pos) {
+            if let Some((spotter, goal)) = self.native_capital_observer_goal(g, pid, city.pos) {
                 return Some(Self::capital_recon_row(
-                    city.owner,
+                    ObjectiveKey::SpotCapital(city.owner, spotter),
                     goal,
                     format!("sight of {}", city.name),
                 ));
@@ -358,14 +365,14 @@ impl AdvancedAi {
                 } else {
                     format!("{}'s cities", g.players[rival].civ)
                 };
-                Self::capital_recon_row(rival, goal, label)
+                Self::capital_recon_row(ObjectiveKey::FindCapital(rival), goal, label)
             })
     }
 
-    fn capital_recon_row(rival: usize, goal: Pos, label: String) -> Objective {
+    fn capital_recon_row(key: ObjectiveKey, goal: Pos, label: String) -> Objective {
         Objective {
             kind: ObjectiveKind::Recon,
-            key: ObjectiveKey::FindCapital(rival),
+            key,
             at: goal,
             value: FIND_CAPITAL_ROW_VALUE,
             requirement: ForceNeed {
