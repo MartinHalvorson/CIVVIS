@@ -300,6 +300,37 @@ its middle. Two civilizations open on opposite lobes. It builds the next even
 globe for its size, so the middle of each waist is a tile, where a city-state
 can stand equally near both civilizations of the lobe.
 
+Geometric also holds the **Möbius Strip** (`mobius_strip`; operator: "for
+mobius strip, we can have a flat world but going up past the 'north pole'
+introduces the character to the bottom of the opposite side of the world map").
+The world is a sheet walled east and west whose north edge is its own south
+edge turned over (`Topology::Mobius` in `src/world.rs`; `hex::mobius_canon`):
+walk off the top at the west and arrive at the bottom at the east. Adjacency,
+distance, sight and start spacing are all measured through that seam. The
+sheet has an odd number of rows, which is what makes its mirror image the same
+hex grid, and it is longer than it is wide, five rows for every two columns
+(`MapSize::strip_dimensions`), because the way it closes is the long way. The
+type's ground is Small Continents laid along the strip, with open sea on its
+two long edges, and its climates are scattered: a strip has no poles, and an
+ice cap at each end would wall off the seam the world is for sailing over.
+Möbius strip is also a World shape, so any flat world type can be asked for on
+one.
+
+On the page (`web/assets/app_mobius.js`) the flat sheet is drawn with four more
+rows past each end, which are the far end's rows as they are met across the
+seam (operator: "for say the top 4 and bottom 4 rows, these can be a copy of
+each other. so a unit can appear twice on the map. this is all the same
+unit"). A veil and a dashed line mark where the sheet ends. A unit that crosses
+walks into those rows while its other copy walks out of them at the far end,
+and a camera going to it or following it cuts to the far end and does not fly
+the length of the world. The minimap is the strip in three dimensions
+(operator: "the minimap should be the 3d visualization of the mobius strip.
+players should be able to swap to that if they want"): the band is fixed in
+the picture and the map slides round it, so the ground under the camera is at
+the front, and a click on it travels there. **Swap maps** puts the strip on the
+main map, where a sideways drag sends the map round and a vertical one tips
+the ring, and the flat sheet in the minimap.
+
 ## Two views
 
 A game under the debugger is shown one of two ways, and the bar's **Single
@@ -2705,7 +2736,7 @@ whatever. game commentary on the 3 separate battles, and any news between the
 others of a battle", and "3 v 1 and 2 v 2 and 1 v 1 v 1 v 1 are al lvery
 common".
 
-`/three-fronts` (the last section of `web/assets/app_debugger.js`) is a
+`/three-fronts` (its own section of `web/assets/app_debugger.js`) is a
 watched game of four civilizations (`payload.spectate`), followed from one of
 them, the watched seat, with a war correspondent's panel beside the map.
 
@@ -2745,6 +2776,41 @@ conquest. Tetrahedron (#6293) is the world asked for, when it is on main.
 `beta/debugger_test.py` (`check_three_fronts`) plays it frames made by hand
 in a browser: the shapes, a declaration, a 3 v 1 with a city taken, a war
 between two others on the wire and not on a card, and peace with its tally.
+
+## CIVVIS: At World's End
+
+Operator 2026-12-03: "add a minigame - CIVVIS: At World's End that plays a 4P
+game on a Mobius strip. small continents / islands type map where players sail
+around".
+
+`/at-worlds-end` (the last section of `web/assets/app_debugger.js`) is a game
+of four civilizations on the Möbius Strip world (`mobius_strip`, above),
+played from the first seat like any game under the debugger: Auto-play plays
+the seat for whoever would sooner watch. The world is the game. Off the top
+of the map is the bottom of its other side, so no civilization has a far end
+of the world to be safe behind, and the short way to a neighbour may be over
+the edge.
+
+The page adds one panel, in the map's top left corner under the standings:
+
+| Part | What it is |
+| --- | --- |
+| Tally | The four civilizations in their colours, each with the number of times one of its units has been seen going over the edge. |
+| All the way round | The first unit seen twice over the edge the same way, which is home again the right way up; once over is the other side of the world. |
+| Log | The last five crossings, newest first: whose unit, off the top or off the bottom, and the turn. A line's mark shows the place on the map. |
+| 3D strip | Swaps the flat sheet for the Möbius strip on the main map, and back (the minimap's own Swap maps). |
+
+It is all read off the frames the page is sent: a unit last seen in the rows
+at one end of the sheet and now in the rows at the other has crossed
+(`worldsendCrossing`; twelve rows at most between the two). Nothing is asked
+of the engine, so the log has only what the seat can see, a frame read through
+other eyes tells nothing, and a new world starts it again. On a world that is
+not a strip (a visitor may start any world from Game Setup) the panel is put
+away.
+
+On the site the page asks for its world (`MODE_WORLDS.worldsend` in
+`beta/shim.js`: four players, `mobius_strip`), and a link that names its own
+players or map still has those.
 
 ## `POST /autosearch`
 

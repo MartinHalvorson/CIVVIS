@@ -133,7 +133,7 @@
   // reads the same (`CIVVIS_PAGE_MODE`, web/index.html), after this has run,
   // and beta/_worker.js serves the viewer at those addresses; the three hold
   // one table (`SIMULATOR_PAGES`).
-  const SIMULATOR_PAGES = {debugger: "play", "doctor-strange": "strange", "edge-of-tomorrow": "tomorrow", moneyball: "moneyball", "three-fronts": "fronts"};
+  const SIMULATOR_PAGES = {debugger: "play", "doctor-strange": "strange", "edge-of-tomorrow": "tomorrow", moneyball: "moneyball", "three-fronts": "fronts", "at-worlds-end": "worldsend"};
   const PAGE_MODE = (() => {
     const page = window.location.pathname.replace(/\/(?:index\.html)?$/, "").split("/").pop();
     if (Object.hasOwn(SIMULATOR_PAGES, page)) return SIMULATOR_PAGES[page];
@@ -269,6 +269,8 @@
     else if (mode === "moneyball") payload.spectate = false;
     // CIVVIS: Three Fronts is watched: every civilization plays itself.
     else if (mode === "fronts") payload.spectate = true;
+    // CIVVIS: At World's End is played from the first seat.
+    else if (mode === "worldsend") payload.spectate = false;
     else if (mode === "watch") payload.spectate = true;
     // Two of the played pages open on a world of their own, and a link that
     // names its own players, map or shape still has those. Doctor Strange's
@@ -298,6 +300,11 @@
       // fought none either (2026-12-02).
       fronts: {num_players: 4, map_script: "pangaea", map_topology: "planet", rival_strategy: "siege",
         victory_conditions: {science: false, culture: false, religious: false, diplomatic: false, domination: true, score: true}},
+      // CIVVIS: At World's End is four civilizations on the Möbius Strip
+      // world: islands along a sheet whose top is its bottom turned over
+      // (operator, 2026-12-03: "plays a 4P game on a Mobius strip. small
+      // continents / islands type map where players sail around").
+      worldsend: {num_players: 4, map_script: "mobius_strip", map_topology: "mobius"},
     };
     for (const [setting, value] of Object.entries(MODE_WORLDS[mode] || {})) {
       if (!(setting in payload)) payload[setting] = value;

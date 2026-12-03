@@ -1440,6 +1440,112 @@ do
 	applyOrders(player, PID, 7, {follow(), row(AHEAD, "MOVE_TO", 4, 5)})
 	check("trade: units ordered onto each other's plots do not wait", waited(), false)
 
+	-- T9 Suleiman t49 as recorded: both opening moves were refused. Both
+	-- have another MOVE_TO after their reciprocal first step. Mock native
+	-- legality rather than inferring that the real host would allow a swap.
+	do
+		local config;
+		for i = 1, 100 do
+			local name, value = debug.getupvalue(queue.reciprocalFirsts, i)
+			if name == "cfg" then config = value; break end
+		end
+		assert(config ~= nil, "order queue fixture must reach the agent config")
+		local profile = {
+			CivvisDecides = true, Difficulty = "DIFFICULTY_DEITY", MapScript = "Pangaea.lua",
+			MapSize = "MAPSIZE_DUEL", GameSpeed = "GAMESPEED_ONLINE", RunTag = "civvis-t9-20261203T201204Z",
+			OrderQueueGraceTicks = 3,
+		}
+		local saved = {}
+		for k, v in pairs(profile) do saved[k] = { config[k] }; config[k] = v end
+		local oldVictory, oldMajors = Game.IsVictoryEnabled, PlayerManager.GetAliveMajorIDs
+		local oldRival = rawget(Players, 1)
+		Players[1] = { GetScore = function() return 0 end }
+		local victories = { VICTORY_CONQUEST = true, VICTORY_SCORE = true }
+		Game.IsVictoryEnabled = function(tag) return victories[tag] == true end
+		PlayerManager.GetAliveMajorIDs = function() return { PID, 1 } end
+		local WARRIOR, ARCHER = 786437, 393220
+		local function witness()
+			reset(); LOG = {}
+			host.units[WARRIOR] = { id = WARRIOR, kind = "UNIT_WARRIOR", x = 22, y = 21, moves = 2 }
+			host.units[ARCHER] = { id = ARCHER, kind = "UNIT_ARCHER", x = 22, y = 20, moves = 2 }
+		end
+		local function exchange()
+			return { row(WARRIOR, "MOVE_TO", 22, 20), row(WARRIOR, "MOVE_TO", 21, 19),
+				row(ARCHER, "MOVE_TO", 22, 21), row(ARCHER, "MOVE_TO", 22, 22) }
+		end
+		local SWAP, MOVE = "UNITOPERATION_SWAP_UNITS", "UNITOPERATION_MOVE_TO"
+
+		witness()
+		applyOrders(player, PID, 49, exchange())
+		check("T9 exchange requests one native swap, not two walks", ops(), SWAP)
+		check("T9 exchange asks for the partner's current plot", host.ops[1] and host.ops[1].y, 20)
+		check("T9 exchange retains both follow-ups", queue.pendingCount(), 2)
+		check("T9 exchange distinguishes requested from settled", lastEvent("queue_reciprocal_swap_landed"), nil)
+		queue.noteUnitEvent(PID, PID, WARRIOR)
+		host.units[WARRIOR].y = 20
+		queue.drain(player, PID, 49)
+		check("T9 exchange holds both tails while only one position has landed", ops(), SWAP)
+		host.units[ARCHER].y = 21
+		queue.drain(player, PID, 49)
+		check("T9 exchange warrior keeps its retreat leg", ops(WARRIOR), SWAP .. "," .. MOVE)
+		check("T9 exchange archer keeps its advance leg", ops(ARCHER), MOVE)
+		check("T9 exchange emits a bilateral landing receipt", lastEvent("queue_reciprocal_swap_landed") ~= nil, true)
+		check("T9 exchange warrior retreat is still aimed at the recorded tile",
+			host.units[WARRIOR].pendingX, 21)
+		check("T9 exchange archer advance is still aimed at the recorded tile",
+			host.units[ARCHER].pendingY, 22)
+		host.arrive(WARRIOR); host.arrive(ARCHER)
+		queue.drain(player, PID, 49)
+		check("T9 exchange later walks complete in the ordinary queue", queue.pendingCount(), 0)
+
+		witness()
+		host.refuse[WARRIOR] = { [SWAP] = true }
+		applyOrders(player, PID, 49, exchange())
+		check("native swap refusal preserves stock blocked-leg behavior", ops(), "")
+		check("native swap refusal does not fabricate a request receipt", lastEvent("queue_reciprocal_swap_sent"), nil)
+		check("native swap refusal does not leave either bad tail queued", queue.pendingCount(), 0)
+		check("native swap refusal still reports the stock path refusal",
+			(lastEvent("orders") or ""):find("move_no_path", 1, true) ~= nil, true)
+
+		witness()
+		applyOrders(player, PID, 49, exchange())
+		host.units[WARRIOR].y = 20
+		for _ = 1, 3 do queue.drain(player, PID, 49) end
+		check("one-sided exchange is bounded by the existing grace", queue.pendingCount(), 0)
+		check("one-sided exchange sends no follow-up", ops(), SWAP)
+		check("one-sided exchange has a named unconfirmed verdict",
+			lastEvent("queue_reciprocal_swap_unconfirmed") ~= nil, true)
+		check("one-sided exchange did not report success", lastEvent("queue_reciprocal_swap_landed"), nil)
+
+		witness()
+		applyOrders(player, PID, 49, exchange())
+		host.units[WARRIOR].y, host.units[ARCHER].y = 20, 21
+		host.units[ARCHER].moves = 0
+		queue.drain(player, PID, 49)
+		check("landed swap never issues a tail after its actor spent movement", ops(ARCHER), "")
+		check("landed swap preserves the other actor's legal tail",
+			ops(WARRIOR), SWAP .. "," .. MOVE)
+
+		witness()
+		victories.VICTORY_TECHNOLOGY = true
+		applyOrders(player, PID, 49, exchange())
+		check("off-profile victory settings leave both orders on stock dispatch", ops(), "")
+		check("off-profile victory settings cannot start an exchange", lastEvent("queue_reciprocal_swap_sent"), nil)
+		victories.VICTORY_TECHNOLOGY = nil
+
+		witness()
+		local actions = exchange()
+		table.insert(actions, 1, row(ARCHER, "RANGE_ATTACK", 21, 19))
+		applyOrders(player, PID, 49, actions)
+		check("a prior attack is not reordered into a first-step swap", ops(ARCHER), "UNITOPERATION_RANGE_ATTACK")
+		check("a prior attack prevents duplicate movement", lastEvent("queue_reciprocal_swap_sent"), nil)
+
+		for k, prior in pairs(saved) do config[k] = prior[1] end
+		Game.IsVictoryEnabled, PlayerManager.GetAliveMajorIDs = oldVictory, oldMajors
+		Players[1] = oldRival
+		reset()
+	end
+
 	-- A civilian shares a plot with a soldier: the host has a path and nothing waits.
 	column("UNIT_SETTLER")
 	applyOrders(player, PID, 7, {follow(), lead()})
@@ -1643,6 +1749,139 @@ do
 	GameInfo.Units, Game.GetLocalPlayer = oldUnits, oldLocal
 	UnitManager.GetMoveToPathEx = nil
 	Map.GetPlotIndex = nil
+	reset()
+end
+
+-- The Gilgamesh t57 War-Cart wanted to cross a tile held by a Slinger that
+-- was upgrading. The host refused the first walk and discarded its intended
+-- destination. Use that destination only with a complete alternate quote.
+do
+	local config
+	for i = 1, 100 do
+		local name, value = debug.getupvalue(applyOrders, i)
+		if name == "cfg" then config = value; break end
+	end
+	assert(config ~= nil, "fixture must configure the actual order application")
+	local profile = {
+		CivvisDecides = true, Difficulty = "DIFFICULTY_DEITY", MapScript = "Pangaea.lua",
+		MapSize = "MAPSIZE_DUEL", GameSpeed = "GAMESPEED_ONLINE", RunTag = "civvis-t9-20261203T181627Z",
+	}
+	local saved = {}
+	for k, v in pairs(profile) do saved[k] = { config[k] }; config[k] = v end
+	local oldVictory, oldMajors = Game.IsVictoryEnabled, PlayerManager.GetAliveMajorIDs
+	local oldUnits, oldPlotIndex, oldPlotByIndex = GameInfo.Units, Map.GetPlotIndex, Map.GetPlotByIndex
+	local oldPath, oldRival = UnitManager.GetMoveToPathEx, rawget(Players, 1)
+	local victories = { VICTORY_CONQUEST = true, VICTORY_SCORE = true }
+	Game.IsVictoryEnabled = function(tag) return victories[tag] == true end
+	PlayerManager.GetAliveMajorIDs = function() return { PID, 1 } end
+	Players[1] = { GetScore = function() return 0 end }
+	local CART, SLINGER = 1507338, 262146
+	GameInfo.Units = {
+		UNIT_SUMERIAN_WAR_CART = { UnitType = "UNIT_SUMERIAN_WAR_CART", Domain = "DOMAIN_LAND",
+			FormationClass = "FORMATION_CLASS_LAND_COMBAT", Combat = 30, RangedCombat = 0 },
+		UNIT_SLINGER = { UnitType = "UNIT_SLINGER", Domain = "DOMAIN_LAND",
+			FormationClass = "FORMATION_CLASS_LAND_COMBAT", Combat = 5, RangedCombat = 15 },
+	}
+	Map.GetPlotIndex = function(x, y) return y * 100 + x end
+	Map.GetPlotByIndex = function(index)
+		return { IsWater = function() return false end, IsImpassable = function() return false end,
+			GetX = function() return index % 100 end, GetY = function() return math.floor(index / 100) end }
+	end
+	local approach, blocked, waypoint = 1325, 1425, 1524
+	local arrivalTurn, firstBlocked, detourCrossesBlock, quoteChanges, waypointQuotes
+	UnitManager.GetMoveToPathEx = function(unit, target)
+		local from = Map.GetPlotIndex(unit:GetX(), unit:GetY())
+		if unit:GetID() == CART and target == blocked and firstBlocked then return { plots = { from }, turns = { 0 } } end
+		if unit:GetID() == CART and from == approach and target == waypoint then
+			waypointQuotes = waypointQuotes + 1
+			local last = quoteChanges and waypointQuotes > 1 and 2 or arrivalTurn
+			return { plots = { from, detourCrossesBlock and blocked or 1324, 1424, target },
+				turns = { 0, 1, 1, last } }
+		end
+		return { plots = { from, target }, turns = { 0, 1 } }
+	end
+	local function witness()
+		reset(); LOG = {}
+		host.units[CART] = { id = CART, kind = "UNIT_SUMERIAN_WAR_CART", x = 25, y = 13, moves = 4 }
+		host.units[SLINGER] = { id = SLINGER, kind = "UNIT_SLINGER", x = 25, y = 14, moves = 2 }
+		arrivalTurn, firstBlocked, detourCrossesBlock, quoteChanges, waypointQuotes = 1, true, false, false, 0
+	end
+	local function route()
+		return { row(CART, "MOVE_TO", 25, 14), row(CART, "MOVE_TO", 24, 15), row(SLINGER, "UPGRADE") }
+	end
+	local MOVE = "UNITOPERATION_MOVE_TO"
+
+	witness()
+	applyOrders(player, PID, 57, route())
+	check("stationary stack runs one native move in the actual recorded order list", ops(CART), MOVE)
+	check("stationary stack uses the intended later waypoint x", host.units[CART].pendingX, 24)
+	check("stationary stack uses the intended later waypoint y", host.units[CART].pendingY, 15)
+	check("stationary stack records only the native request, not arrival",
+		lastEvent("queue_stationary_route") ~= nil, true)
+	check("stationary stack logs the bypassed prefix separately",
+		field(lastEvent("queue_stationary_route"), "skipped"), 1)
+	host.arrive(CART)
+	queue.drain(player, PID, 57)
+	check("stationary stack waypoint settles normally", queue.pendingCount(), 0)
+
+	witness()
+	local sequence = route()
+	table.insert(sequence, 3, row(CART, "MOVE_TO", 24, 16))
+	applyOrders(player, PID, 57, sequence)
+	queue.drain(player, PID, 57)
+	check("stationary stack leaves the later walk behind its confirmed waypoint", ops(CART), MOVE)
+	host.arrive(CART)
+	queue.drain(player, PID, 57)
+	check("stationary stack later walk issues after native arrival", ops(CART), MOVE .. "," .. MOVE)
+	check("stationary stack later walk keeps the intended y", host.units[CART].pendingY, 16)
+
+	witness()
+	arrivalTurn = 2
+	applyOrders(player, PID, 57, route())
+	check("stationary stack refuses a waypoint that would carry movement to next turn", ops(CART), "")
+	check("stationary stack sends no partial host path", lastEvent("queue_stationary_route"), nil)
+
+	witness()
+	quoteChanges = true
+	applyOrders(player, PID, 57, route())
+	check("changed native quote never sends a partial waypoint", ops(CART), "")
+	check("changed native quote is named rather than blamed on the original route",
+		(lastEvent("orders") or ""):find("move_waypoint_quote_changed", 1, true) ~= nil, true)
+
+	witness()
+	detourCrossesBlock = true
+	applyOrders(player, PID, 57, route())
+	check("stationary stack rejects a quoted detour through the blocked tile", ops(CART), "")
+
+	witness()
+	local withOther = route()
+	table.insert(withOther, 2, row(SLINGER, "RANGE_ATTACK", 26, 15))
+	applyOrders(player, PID, 57, withOther)
+	check("stationary stack does not pick a waypoint across an intervening shot", ops(CART), "")
+
+	witness()
+	applyOrders(player, PID, 57, {row(CART, "MOVE_TO", 25, 14), row(CART, "MOVE_TO", 24, 15),
+		row(SLINGER, "MOVE_TO", 24, 14)})
+	check("departing stack keeps the ordinary column wait", ops(CART), "")
+	check("departing stack is not bypassed", lastEvent("queue_stationary_route"), nil)
+	check("departing stack was still asked to lead", ops(SLINGER), MOVE)
+
+	witness()
+	host.units[SLINGER].y = 12
+	firstBlocked = false
+	applyOrders(player, PID, 57, route())
+	check("clear normal route preserves both legs", host.units[CART].pendingY, 14)
+	check("clear normal route is not replaced", lastEvent("queue_stationary_route"), nil)
+
+	witness()
+	victories.VICTORY_TECHNOLOGY = true
+	applyOrders(player, PID, 57, route())
+	check("non-T9 victory setup does not get a reroute", ops(CART), "")
+
+	for k, prior in pairs(saved) do config[k] = prior[1] end
+	Game.IsVictoryEnabled, PlayerManager.GetAliveMajorIDs = oldVictory, oldMajors
+	GameInfo.Units, Map.GetPlotIndex, Map.GetPlotByIndex = oldUnits, oldPlotIndex, oldPlotByIndex
+	UnitManager.GetMoveToPathEx, Players[1] = oldPath, oldRival
 	reset()
 end
 

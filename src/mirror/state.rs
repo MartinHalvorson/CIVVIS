@@ -455,6 +455,16 @@ pub struct StateCityFaith {
     pub per_turn: f64,
 }
 
+/// Power readings exported by the host, not a reconstructed supply forecast.
+#[derive(Clone, Debug, Default, serde::Deserialize)]
+pub struct StateCityPower {
+    pub free: Option<f64>,
+    pub temporary: Option<f64>,
+    pub required: Option<f64>,
+    pub fully_powered: Option<bool>,
+    pub fully_powered_by_active_project: Option<bool>,
+}
+
 /// One city as Civilization VI reported it, in OFFSET coordinates.
 #[derive(Clone, Debug, Default, serde::Deserialize)]
 pub struct StateCity {
@@ -549,6 +559,9 @@ pub struct StateCity {
     /// Stored as an additive correction to preserve modeled counterfactual deltas.
     #[serde(default)]
     pub yields: Option<crate::rules::Yields>,
+    /// A missing export does not imply either a powered city or a blackout.
+    #[serde(default)]
+    pub power: Option<StateCityPower>,
     /// What Civilization VI is CURRENTLY building here, by type name.
     ///
     /// ★★★★ Exported as a raw hash for the whole project (`producing:

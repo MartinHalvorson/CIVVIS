@@ -442,7 +442,7 @@ fn a_played_game_offers_the_set_worlds_over_start_new_game() {
         "for (const [id, value] of [[\"np\", String(players)], [\"mapshape\", shape], [\"maptype\", map]]) {",
         "select.dispatchEvent(new Event(\"change\", {bubbles: true}));",
         // A shape only a set world is built on does not outlive it.
-        "if (!shape && document.getElementById(\"mapshape\")?.value === \"tetrahedron\") shape = \"planet\";",
+        "if (!shape && [\"tetrahedron\", \"mobius\"].includes(document.getElementById(\"mapshape\")?.value)) shape = \"planet\";",
         "button.onclick = () => startPresetGame(Number(button.dataset.presetPlayers), button.dataset.presetMap, button.dataset.presetShape);",
         "...document.querySelectorAll(\"#preset-games button\"),",
     ] {
@@ -2499,6 +2499,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "            <a class=\"home-link\" id=\"strangelink\" href=\"doctor-strange\" target=\"_top\">Doctor Strange's CIVVIS</a>\n",
         "            <a class=\"home-link\" id=\"moneyballlink\" href=\"moneyball\" target=\"_top\">CIVVIS: Moneyball (concept)</a>\n",
         "            <a class=\"home-link\" id=\"frontslink\" href=\"three-fronts\" target=\"_top\">CIVVIS: Three Fronts</a>\n",
+        "            <a class=\"home-link\" id=\"worldsendlink\" href=\"at-worlds-end\" target=\"_top\">CIVVIS: At World's End</a>\n",
         "          </div>\n",
         "        </div>\n",
         "      </nav>",
@@ -2522,7 +2523,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     assert!(EMBEDDED_INDEX.contains("const folder = document.getElementById(\"gamesfolder\");"));
     // A game on screen rings its folder as well as itself.
     assert!(EMBEDDED_INDEX.contains(concat!(
-        "  html.seat-known:is(.strange, .tomorrow, .moneyball) body:not(.watching-sim) #gameslink ",
+        "  html.seat-known:is(.strange, .tomorrow, .moneyball, .worldsend) body:not(.watching-sim) #gameslink ",
         "{ border-color: #fff; box-shadow: inset 0 0 0 1px #fff; }\n",
     )));
     assert!(!EMBEDDED_INDEX.contains("CIVVIS AI Debugger"));
@@ -2561,7 +2562,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // Which page it is, the address says: the head script reads the
     // simulator's page off it, or an old link's `?mode=`, and the shim, which
     // runs before it, reads the same table.
-    let table = "const SIMULATOR_PAGES = {debugger: \"play\", \"doctor-strange\": \"strange\", \"edge-of-tomorrow\": \"tomorrow\", moneyball: \"moneyball\", \"three-fronts\": \"fronts\"};";
+    let table = "const SIMULATOR_PAGES = {debugger: \"play\", \"doctor-strange\": \"strange\", \"edge-of-tomorrow\": \"tomorrow\", moneyball: \"moneyball\", \"three-fronts\": \"fronts\", \"at-worlds-end\": \"worldsend\"};";
     assert!(EMBEDDED_INDEX.contains(table));
     assert!(include_str!("../../beta/shim.js").contains(table));
     assert!(include_str!("../../beta/_worker.js").contains(table));
@@ -2587,6 +2588,13 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // CIVVIS: Three Fronts is watched: every civilization plays itself.
     assert!(include_str!("../../beta/shim.js")
         .contains("else if (mode === \"fronts\") payload.spectate = true;"));
+    // CIVVIS: At World's End is played from the first seat (operator,
+    // 2026-12-03: "add a minigame - CIVVIS: At World's End that plays a 4P
+    // game on a Mobius strip"), and marks the page the way the others do.
+    assert!(include_str!("../../beta/shim.js")
+        .contains("else if (mode === \"worldsend\") payload.spectate = false;"));
+    assert!(include_str!("../../web/assets/app_debugger.js")
+        .contains("if (WORLDSEND) document.documentElement.classList.add(\"worldsend\");"));
     // Each opens on a world of its own (operator, 2026-11-25: "lets use 4p
     // pangaea maps for doctor strange's civ 6. 2p Duel maps for edge of
     // tomorrow"), and a link's own players, map or shape still wins.
@@ -2607,6 +2615,11 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "      // fought none either (2026-12-02).\n",
         "      fronts: {num_players: 4, map_script: \"pangaea\", map_topology: \"planet\", rival_strategy: \"siege\",\n",
         "        victory_conditions: {science: false, culture: false, religious: false, diplomatic: false, domination: true, score: true}},\n",
+        "      // CIVVIS: At World's End is four civilizations on the Möbius Strip\n",
+        "      // world: islands along a sheet whose top is its bottom turned over\n",
+        "      // (operator, 2026-12-03: \"plays a 4P game on a Mobius strip. small\n",
+        "      // continents / islands type map where players sail around\").\n",
+        "      worldsend: {num_players: 4, map_script: \"mobius_strip\", map_topology: \"mobius\"},\n",
         "    };\n",
         "    for (const [setting, value] of Object.entries(MODE_WORLDS[mode] || {})) {\n",
         "      if (!(setting in payload)) payload[setting] = value;\n",
@@ -2669,10 +2682,11 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // hides one any more.
     assert!(EMBEDDED_INDEX.contains(concat!(
         "  html:not(.fronts) body.watching-sim #watchlink,\n",
-        "  html.seat-known:not(.strange):not(.tomorrow):not(.moneyball) body:not(.watching-sim) #playlink,\n",
+        "  html.seat-known:not(.strange):not(.tomorrow):not(.moneyball):not(.worldsend) body:not(.watching-sim) #playlink,\n",
         "  html.seat-known.strange body:not(.watching-sim) #strangelink,\n",
         "  html.seat-known.tomorrow body:not(.watching-sim) #tomorrowlink,\n",
         "  html.seat-known.moneyball body:not(.watching-sim) #moneyballlink,\n",
+        "  html.seat-known.worldsend body:not(.watching-sim) #worldsendlink,\n",
         "  html.seat-known.fronts #frontslink {\n",
         "    border-color: #fff; box-shadow: inset 0 0 0 1px #fff;\n",
         "  }",
@@ -3139,6 +3153,8 @@ fn the_home_page_lists_the_sites_with_itself_ringed() {
             "title=\"Only the numbers: pick a player strategy by its stats, ten turns at a time, and try to play the best game.\">CIVVIS: Moneyball (concept)</a>\n",
             "          <a class=\"site-link sub-link\" href=\"../three-fronts\" ",
             "title=\"Watch one civilization of four, with a war correspondent on its three fronts and the wire for every other war.\">CIVVIS: Three Fronts</a>\n",
+            "          <a class=\"site-link sub-link\" href=\"../at-worlds-end\" ",
+            "title=\"Four civilizations on a Möbius strip of islands: sail off the top of the map and arrive at the bottom of its other side.\">CIVVIS: At World's End</a>\n",
             "        </div>\n",
             "      </div>\n",
             "    </nav>\n",
@@ -4910,6 +4926,43 @@ fn a_mirror_world_request_is_answered_with_the_globe_it_will_be() {
             "{script}"
         );
     }
+}
+
+/// The Möbius Strip world is a strip whatever shape the request names, sized
+/// as one: longer than it is wide, with an odd number of rows. The shape is
+/// one any other world type can be asked for on, and a flat world asked for
+/// next is the size's own rectangle again.
+#[test]
+fn a_mobius_strip_request_is_answered_with_the_strip_it_will_be() {
+    let size = MapSize::for_players(4);
+    let strip = new_game_params(
+        &current(),
+        &json!({"num_players": 4, "map_script": "mobius_strip",
+                "map_topology": "planet", "map_poles": "poles"}),
+    );
+    assert_eq!(strip.map_script, MapScript::MobiusStrip);
+    assert_eq!(strip.map_topology, MapTopology::Mobius);
+    assert_eq!((strip.width, strip.height), size.strip_dimensions());
+    assert_eq!(strip.height % 2, 1);
+    // The climate setting is left as it was sent, as for a mirror world.
+    assert_eq!(strip.map_poles, MapPoles::Poles);
+
+    let continents = new_game_params(
+        &strip,
+        &json!({"num_players": 4, "map_script": "continents", "map_topology": "mobius"}),
+    );
+    assert_eq!(continents.map_topology, MapTopology::Mobius);
+    assert_eq!(
+        (continents.width, continents.height),
+        size.strip_dimensions()
+    );
+
+    let flat = new_game_params(
+        &strip,
+        &json!({"num_players": 4, "map_script": "continents", "map_topology": "flat"}),
+    );
+    assert_eq!(flat.map_topology, MapTopology::Flat);
+    assert_eq!((flat.width, flat.height), (size.width, size.height));
 }
 
 #[test]
@@ -10685,6 +10738,12 @@ fn a_game_has_a_start_a_pause_and_its_payoffs() {
         .find(r#"<script src="/assets/app_solid.js?instance=7"></script>"#)
         .expect("the solid script is served under the instance");
     assert!(solid < renderer, "app_solid.js loads before app.js");
+    // And a Möbius strip by asking this one.
+    assert!(super::EMBEDDED_APP_MOBIUS_JS.starts_with("\"use strict\";"));
+    let mobius = served
+        .find(r#"<script src="/assets/app_mobius.js?instance=7"></script>"#)
+        .expect("the strip script is served under the instance");
+    assert!(mobius < renderer, "app_mobius.js loads before app.js");
     for id in [
         "moments",
         "fd-pause",
@@ -12613,6 +12672,7 @@ fn the_simulators_pages_route_to_the_embedded_page() {
         "/edge-of-tomorrow",
         "/moneyball",
         "/three-fronts",
+        "/at-worlds-end",
     ] {
         assert!(viewer_path(page), "{page} is not the viewer");
     }
@@ -18429,6 +18489,7 @@ fn no_two_page_scripts_declare_the_same_function() {
         ("app_standings.js", super::EMBEDDED_APP_STANDINGS_JS),
         ("app_camera.js", super::EMBEDDED_APP_CAMERA_JS),
         ("app_solid.js", super::EMBEDDED_APP_SOLID_JS),
+        ("app_mobius.js", super::EMBEDDED_APP_MOBIUS_JS),
         ("app.js", EMBEDDED_APP_JS),
         ("app_setup.js", EMBEDDED_APP_SETUP_JS),
         ("app_moments.js", EMBEDDED_APP_MOMENTS_JS),
