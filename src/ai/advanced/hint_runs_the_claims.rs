@@ -72,6 +72,9 @@ impl AdvancedAi {
         // off. See `advanced/rear_cities_grow_through_the_war_hold.rs`.
         let rear_grows = self.open_rear_cities_under_the_war_hold(g, pid, plan, war_holds);
         let growth_claims = !war_holds || rear_grows;
+        let paid_first_builder = (!war_holds)
+            .then(|| self.banked_first_backlog_builder(g, pid, plan))
+            .flatten();
         self.claim_forward_airfield_stage_in_flight(g, pid, plan);
         // `early-settler-floor`: a Settler for the opening's band floor
         // goes first, ahead of the Prophet race and the routine claims
@@ -138,6 +141,7 @@ impl AdvancedAi {
         if growth_claims {
             self.claim_bound_granaries(g, pid, plan);
         }
+        self.resume_banked_first_backlog_builder(g, pid, paid_first_builder);
         // `domination-target-gets-its-breaker`: the Domination target's
         // Ram, Tower or gun, after the Settler, Monument and Granary and
         // ahead of the deterrent, which otherwise takes every idle queue a
