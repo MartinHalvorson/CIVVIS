@@ -8,7 +8,15 @@ const CAPITAL_TAKER_RANGE: i32 = 3;
 const CAPITAL_ARCHER_RESERVE_RANGE: i32 = 4;
 const CAPITAL_HOSTILE_POWER_RATIO: f64 = 1.35;
 const CAPITAL_SIEGE_STRENGTH: f64 = 40.0;
-const CAPITAL_UPGRADE_TURNS: f64 = 3.0;
+/// Protect the bill on the same native quote that can select the research.
+pub(super) const NATIVE_DUEL_RANGED_RESEARCH_TURNS: f64 = 4.0;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum CapitalCrossbowThreat {
+    HoldBill,
+    Siege,
+    FieldArmy,
+}
 
 impl AdvancedAi {
     pub(super) fn native_duel_archer_kind(g: &Game, pid: usize) -> Name {
@@ -16,13 +24,16 @@ impl AdvancedAi {
     }
 
     /// A rival column on the ground we can see, not a global power ratio on
-    /// its own. Two advanced takers are enough to save a bill before war. It
-    /// takes a nearer taker and a healthy siege gun to spend that bill early.
+    /// its own. Two advanced takers are enough to save a bill. A gun and a
+    /// nearer taker can spend it at war. In the native Deity duel, a tougher
+    /// taker with close ranged support can also spend it during unfriendly
+    /// peace. Suleiman t81 had that pair outside Istanbul and six legal
+    /// Archer upgrades, but the first was on t82 and the capital fell t83.
     pub(super) fn native_capital_crossbow_watch(
         &self,
         g: &Game,
         pid: usize,
-    ) -> Option<(u32, bool)> {
+    ) -> Option<(u32, CapitalCrossbowThreat)> {
         let v = &g.victory_conditions;
         if pid != crate::game::MIRRORED_SEAT
             || g.host_observed.is_empty()
@@ -47,7 +58,9 @@ impl AdvancedAi {
         }
         let mut takers = 0;
         let mut close_taker = false;
+        let mut close_taker_strength: f64 = 0.0;
         let mut siege = false;
+        let mut close_ranged = false;
         for unit in g.units.values().filter(|u| {
             u.owner == 1 && u.hp >= 45 && g.host_observed.contains(&u.pos) && !g.is_embarked(u)
         }) {
@@ -67,13 +80,54 @@ impl AdvancedAi {
                     dist <= CAPITAL_SIEGE_RANGE && spec.bombard_strength >= CAPITAL_SIEGE_STRENGTH;
             } else if spec.strength >= CAPITAL_SIEGE_STRENGTH && spec.is_melee_capable() {
                 takers += 1;
-                close_taker |= dist <= CAPITAL_TAKER_RANGE;
+                if dist <= CAPITAL_TAKER_RANGE {
+                    close_taker = true;
+                    close_taker_strength = close_taker_strength.max(spec.strength);
+                }
+            } else if dist <= CAPITAL_TAKER_RANGE
+                && spec.ranged_attack_strength() >= CAPITAL_SIEGE_STRENGTH
+            {
+                close_ranged = true;
             }
         }
         let dangerous_siege = siege && close_taker;
-        ((takers >= 2 || dangerous_siege)
-            && g.military_power(1) >= CAPITAL_HOSTILE_POWER_RATIO * g.military_power(pid).max(1.0))
-        .then_some((cid, dangerous_siege))
+        let own_power = g.military_power(pid).max(1.0);
+        let rival_power = g.military_power(1);
+        if (close_ranged || siege)
+            && close_taker_strength > g.city_strength(cid)
+            && c.wall_hp > 0
+            && rival_power >= own_power
+            && !g.is_at_war(pid, 1)
+            && g.difficulty == "deity"
+            && g.map_script == crate::setup::MapScript::Pangaea
+            && g.players[1]
+                .observed_diplomatic_state
+                .get(&pid)
+                .is_some_and(|s| matches!(s.as_str(), "UNFRIENDLY" | "DENOUNCED"))
+            && !Self::native_capital_has_ready_crossbow(g, pid, cid)
+        {
+            return Some((cid, CapitalCrossbowThreat::FieldArmy));
+        }
+        if rival_power < CAPITAL_HOSTILE_POWER_RATIO * own_power {
+            return None;
+        }
+        if dangerous_siege {
+            Some((cid, CapitalCrossbowThreat::Siege))
+        } else {
+            (takers >= 2).then_some((cid, CapitalCrossbowThreat::HoldBill))
+        }
+    }
+
+    fn native_capital_has_ready_crossbow(g: &Game, pid: usize, cid: u32) -> bool {
+        let kind = g.player_unit_replacement(pid, crate::name!("crossbowman"));
+        let center = g.cities[&cid].pos;
+        g.units.values().any(|u| {
+            u.owner == pid
+                && u.kind == kind
+                && u.hp >= 60
+                && g.wdist_capped(center, u.pos, CAPITAL_ARCHER_RESERVE_RANGE)
+                    <= CAPITAL_ARCHER_RESERVE_RANGE
+        })
     }
 
     /// In native Genghis duel 20261203T014133Z, t78 spent 70 Gold on a hill. Machinery was
@@ -135,7 +189,7 @@ impl AdvancedAi {
                 / Self::war_science_per_turn(g, pid))
             .ceil()
             .max(1.0);
-            if turns > CAPITAL_UPGRADE_TURNS
+            if turns > NATIVE_DUEL_RANGED_RESEARCH_TURNS
                 || turns >= f64::from(g.max_turns.saturating_sub(g.turn))
             {
                 return None;
@@ -146,10 +200,7 @@ impl AdvancedAi {
             g.wdist_capped(center, u.pos, CAPITAL_ARCHER_RESERVE_RANGE)
                 <= CAPITAL_ARCHER_RESERVE_RANGE
         };
-        if g.units
-            .values()
-            .any(|u| u.owner == pid && u.kind == to && u.hp >= 60 && near(u))
-        {
+        if Self::native_capital_has_ready_crossbow(g, pid, cid) {
             return None;
         }
         g.units
@@ -192,13 +243,16 @@ impl AdvancedAi {
 }
 
 #[cfg(test)]
+mod field_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::sync::Arc;
 
     const HOME: Pos = (14, 10);
 
-    fn board() -> (Game, AdvancedAi, StrategicPlan, u32, u32, [u32; 2]) {
+    pub(super) fn board() -> (Game, AdvancedAi, StrategicPlan, u32, u32, [u32; 2]) {
         let mut g = Game::new_full(2, 40, 24, 314159, 250, 0, false);
         g.units.clear();
         for tile in g.map.tiles.values_mut() {

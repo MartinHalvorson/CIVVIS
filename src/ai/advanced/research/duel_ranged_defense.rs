@@ -1,9 +1,9 @@
 //! A close ranged upgrade for an Archer line facing a native duel invasion.
 
+use super::super::capital_crossbow_watch::NATIVE_DUEL_RANGED_RESEARCH_TURNS;
 use super::*;
 
 const WATCH_TILES: i32 = 7;
-const SHORT_RESEARCH_TURNS: f64 = 4.0;
 const MIN_ARCHERS: usize = 3;
 
 impl AdvancedAi {
@@ -45,7 +45,9 @@ impl AdvancedAi {
         let turns = (g.host_remaining_research_cost(pid, tech)? / science)
             .ceil()
             .max(1.0);
-        if turns > SHORT_RESEARCH_TURNS || turns >= f64::from(g.max_turns.saturating_sub(g.turn)) {
+        if turns > NATIVE_DUEL_RANGED_RESEARCH_TURNS
+            || turns >= f64::from(g.max_turns.saturating_sub(g.turn))
+        {
             return None;
         }
         // The native policy banks interrupted work. Give an incumbent
