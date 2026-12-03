@@ -614,6 +614,9 @@ impl AdvancedAi {
                 return true;
             }
         }
+        if let Some(acted) = self.native_duel_keshig_pasture_step(g, pid, uid) {
+            return acted;
+        }
         // `chop-for-expansion`: a Settler under production is a deadline, and
         // the sweep below cannot see a chop — `worthwhile_improvements` ranks
         // improvements, and a builder operation is not one. Placed after the
