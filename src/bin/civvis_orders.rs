@@ -113,6 +113,8 @@ mod kristina_fills_to_theme;
 mod native_aluminum_barter;
 #[path = "civvis_orders/native_industrial_repair.rs"]
 mod native_industrial_repair;
+#[path = "civvis_orders/native_laser_power.rs"]
+mod native_laser_power;
 #[path = "civvis_orders/palace_makes_room_for_the_music.rs"]
 mod palace_makes_room_for_the_music;
 /// `purchases-and-founds-go-once-a-turn`: Gold purchases wait for a board that
@@ -5911,6 +5913,9 @@ fn decide(
             }
         }
     }
+    // A paid terrestrial station gets a bounded fuel quote from observed
+    // native supply, ahead of the optional research-power purchase.
+    native_laser_power::support(ai, &mirror_state.game, state, &mut orders, &mut note_bits);
     // A power bridge uses the existing strategic market transport. It never
     // competes with another purchase already proposed in this frame.
     if !orders.iter().any(|order| order.kind == "buy") {
