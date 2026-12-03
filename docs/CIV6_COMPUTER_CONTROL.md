@@ -1296,7 +1296,12 @@ The window's other choice, "I set it up in Civ VI", is the plain front lobby.
 given to Civ VI's own AI) limits the rows it turns Human to those seats; the
 rest stay the game's AI. With `--agents`, each row it seats is named for its
 agent (`CIVVIS HolyRoller`, numbered when two rows share one, at most 32
-characters; `install.front_names`). Every seat keeps its context and worker:
+characters; `install.front_names`); without, `CIVVIS n` by its place among the
+rows (`CIVVIS` for a single one). That name is told to the hook for every row
+and is also the name the seat claims in the game on its first turn
+(`install.front_row_names`), so the staging room, the hand-over screens and the
+score board say the same; before 2026-12-03 the seats renamed themselves
+`CIVVIS jack n` there. Every seat keeps its context and worker:
 the first whole round finds the rows left to Civ VI's AI, stops their workers
 and says so, without the setup warning a row the person set to Computer by
 hand gets.
