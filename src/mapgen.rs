@@ -148,6 +148,35 @@ pub fn globe_frequency(width: i32, height: i32) -> i32 {
         .unwrap_or(1)
 }
 
+/// The frequency of the lattice a rectangle asks for on a given solid.
+///
+/// A globe's is [`globe_frequency`]. Any other solid answers the same three
+/// ways in the same order: its own rectangle names its own frequency, a
+/// rectangle that is one of the shipped sizes (in any shape's storage) gets
+/// that size's lattice, and anything else gets the lattice nearest it in
+/// tiles.
+pub fn lattice_frequency(solid: crate::sphere::Solid, width: i32, height: i32) -> i32 {
+    if solid == crate::sphere::Solid::Icosahedron {
+        return globe_frequency(width, height);
+    }
+    if let Some(frequency) = (1..=512).find(|frequency| {
+        solid.width_for(*frequency) == width && solid.height_for(*frequency) == height
+    }) {
+        return frequency;
+    }
+    let shape = MapTopology::of_solid(Some(solid));
+    if let Some(size) = crate::setup::MapSize::from_dimensions(width, height) {
+        let (solid_width, solid_height) = size.dimensions(shape);
+        if let Some(frequency) = (1..=512).find(|frequency| {
+            solid.width_for(*frequency) == solid_width
+                && solid.height_for(*frequency) == solid_height
+        }) {
+            return frequency;
+        }
+    }
+    solid.frequency_for_tiles(width.max(1) as i64 * height.max(1) as i64)
+}
+
 /// Where a tile samples a fractal height field.
 ///
 /// The fields are cylindrical: they wrap east to west and stop north and
@@ -699,7 +728,7 @@ fn flat_land(
         MapScript::GrandCanalsTwo => canal_blocks(wm, poles, rng).land,
         // Rolled as its base script on a globe (`mapgen/mirror_world.rs`), so its
         // own name is never asked for flat land.
-        MapScript::DuelPangaea | MapScript::MirrorPlanet => {
+        MapScript::DuelPangaea | MapScript::MirrorPlanet | MapScript::Tetrahedron => {
             unreachable!("a mirror world is drawn on a globe by its base script")
         }
     }
@@ -1992,12 +2021,14 @@ pub fn generate_with_script_and_leader_starts(
     // always a globe, plants no natural wonders (a wonder reflected is a
     // wonder twice, and a wonder on one side only is the uneven deal the type
     // exists to remove), and unless its mirror leaves latitude alone it
-    // scatters its climates. See `mapgen/mirror_world.rs`.
+    // scatters its climates. See `mapgen/mirror_world.rs`. The Tetrahedron
+    // world is the same thing on its own solid: one face rolled, and the
+    // other three made from it.
     let mirror_kind = mirror_world::kind(script);
     let (script, topology, poles, num_natural_wonders) = match mirror_kind {
         Some(kind) => (
             kind.base_script(),
-            MapTopology::Planet,
+            kind.topology(),
             if script.scatters_climate() {
                 MapPoles::Randomized
             } else {
@@ -2020,8 +2051,8 @@ pub fn generate_with_script_and_leader_starts(
     } else {
         num_natural_wonders
     };
-    let mut wm = if topology.is_globe() {
-        WorldMap::globe(globe_frequency(width, height))
+    let mut wm = if let Some(solid) = topology.solid() {
+        WorldMap::solid(solid, lattice_frequency(solid, width, height))
     } else if script.is_battlefield()
         || draws_by_stock_script(script, width, height).is_some_and(stock_world_is_bounded)
     {
@@ -2043,12 +2074,16 @@ pub fn generate_with_script_and_leader_starts(
     // same answer back. Every other type, [`grand_canals`] included, is the
     // same geometry every time it is asked.
     // A mirror world's borders are laid out before anything is rolled, on a
-    // stream of their own that only such a world draws the seed for.
-    let symmetry = mirror_kind.and_then(|kind| mirror_world::Symmetry::of(&wm, kind));
-    let barrier = symmetry.as_ref().map(|symmetry| {
-        let mut border_rng = Rng::new(rng.next_u64());
-        mirror_world::Barrier::plan(&wm, symmetry, &mut border_rng)
-    });
+    // stream of their own that only such a world draws the seed for. A face
+    // world draws which symmetries it has from the same stream first.
+    let mut border_rng = mirror_kind.map(|_| Rng::new(rng.next_u64()));
+    let symmetry = mirror_kind
+        .zip(border_rng.as_mut())
+        .and_then(|(kind, border_rng)| mirror_world::Symmetry::of(&wm, kind, border_rng));
+    let barrier = symmetry
+        .as_ref()
+        .zip(border_rng.as_mut())
+        .map(|(symmetry, border_rng)| mirror_world::Barrier::plan(&wm, symmetry, border_rng));
     let blocks = (script == MapScript::GrandCanalsTwo).then(|| canal_blocks(&wm, poles, rng));
     let earth = script.is_fixed_geography().then(|| earth_tile_cache(&wm));
     // A world type the game ships is drawn by the game's own script: its
@@ -2287,10 +2322,14 @@ pub fn generate_with_script_and_leader_starts(
     // Lakes, Victoria and Baikal arrive as water the coastline encloses, and
     // sorting those by area is exactly what it is for.
     if !script.is_fixed_geography() && script != MapScript::Fjords {
+        let no_ground = BTreeSet::new();
         add_lakes(
             &mut wm,
             &mut land,
             large_lake_budget(script, num_continents),
+            barrier
+                .as_ref()
+                .map_or(&no_ground, |barrier| &barrier.ground),
             rng,
         );
     }
