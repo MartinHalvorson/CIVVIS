@@ -1302,6 +1302,17 @@ mod first_campus_theater_credit_tests {
             discount(&g, cid, false, &item),
             "equal-price host menu and observed Production"
         );
+        let idle_production = g.cities[&cid].production;
+        let city = g.cities.get_mut(&cid).unwrap();
+        city.queue = vec![item.clone()];
+        city.production = 2.0;
+        assert!(
+            !discount(&g, cid, false, &item),
+            "paid Theater cannot be displaced by this preference"
+        );
+        let city = g.cities.get_mut(&cid).unwrap();
+        city.queue.clear();
+        city.production = idle_production;
 
         g.cities.get_mut(&third).unwrap().queue = vec![Item::District {
             district: campus,
