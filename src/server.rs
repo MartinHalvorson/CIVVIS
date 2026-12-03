@@ -528,6 +528,7 @@ static EMBEDDED_INDEX: std::sync::LazyLock<String> = std::sync::LazyLock::new(||
     page.push_str(EMBEDDED_APP_CLOCK_JS);
     page.push_str(EMBEDDED_APP_STANDINGS_JS);
     page.push_str(EMBEDDED_APP_CAMERA_JS);
+    page.push_str(EMBEDDED_APP_SOLID_JS);
     page.push_str(EMBEDDED_APP_JS);
     page.push_str(EMBEDDED_APP_SETUP_JS);
     page.push_str(EMBEDDED_APP_MOMENTS_JS);
@@ -540,6 +541,7 @@ const EMBEDDED_APP_LAUNCHES_JS: &str = include_str!("../web/assets/app_launches.
 const EMBEDDED_APP_CLOCK_JS: &str = include_str!("../web/assets/app_clock.js");
 const EMBEDDED_APP_STANDINGS_JS: &str = include_str!("../web/assets/app_standings.js");
 const EMBEDDED_APP_CAMERA_JS: &str = include_str!("../web/assets/app_camera.js");
+const EMBEDDED_APP_SOLID_JS: &str = include_str!("../web/assets/app_solid.js");
 const EMBEDDED_APP_SETUP_JS: &str = include_str!("../web/assets/app_setup.js");
 const EMBEDDED_APP_FRONTDOOR_JS: &str = include_str!("../web/assets/app_frontdoor.js");
 const EMBEDDED_APP_MOMENTS_JS: &str = include_str!("../web/assets/app_moments.js");
@@ -3581,6 +3583,7 @@ const APP_LAUNCHES_JS_TAG: &str = r#"<script src="/assets/app_launches.js"></scr
 const APP_CLOCK_JS_TAG: &str = r#"<script src="/assets/app_clock.js"></script>"#;
 const APP_STANDINGS_JS_TAG: &str = r#"<script src="/assets/app_standings.js"></script>"#;
 const APP_CAMERA_JS_TAG: &str = r#"<script src="/assets/app_camera.js"></script>"#;
+const APP_SOLID_JS_TAG: &str = r#"<script src="/assets/app_solid.js"></script>"#;
 const APP_JS_TAG: &str = r#"<script src="/assets/app.js"></script>"#;
 const APP_SETUP_JS_TAG: &str = r#"<script src="/assets/app_setup.js"></script>"#;
 const APP_FRONTDOOR_JS_TAG: &str = r#"<script src="/assets/app_frontdoor.js"></script>"#;
@@ -3604,6 +3607,7 @@ fn index_with_app_instance(page: &str, instance: u32) -> Vec<u8> {
         format!(r#"<script src="/assets/app_standings.js?instance={instance}"></script>"#);
     let camera_tag =
         format!(r#"<script src="/assets/app_camera.js?instance={instance}"></script>"#);
+    let solid_tag = format!(r#"<script src="/assets/app_solid.js?instance={instance}"></script>"#);
     let app_tag = format!(r#"<script src="/assets/app.js?instance={instance}"></script>"#);
     let setup_tag = format!(r#"<script src="/assets/app_setup.js?instance={instance}"></script>"#);
     let frontdoor_tag =
@@ -3618,6 +3622,7 @@ fn index_with_app_instance(page: &str, instance: u32) -> Vec<u8> {
         .replacen(APP_CLOCK_JS_TAG, &clock_tag, 1)
         .replacen(APP_STANDINGS_JS_TAG, &standings_tag, 1)
         .replacen(APP_CAMERA_JS_TAG, &camera_tag, 1)
+        .replacen(APP_SOLID_JS_TAG, &solid_tag, 1)
         .replacen(APP_JS_TAG, &app_tag, 1)
         .replacen(APP_SETUP_JS_TAG, &setup_tag, 1)
         .replacen(APP_FRONTDOOR_JS_TAG, &frontdoor_tag, 1)
@@ -3671,6 +3676,11 @@ fn app_clock_js() -> Vec<u8> {
 fn app_camera_js() -> Vec<u8> {
     std::fs::read("web/assets/app_camera.js")
         .unwrap_or_else(|_| EMBEDDED_APP_CAMERA_JS.as_bytes().to_vec())
+}
+
+fn app_solid_js() -> Vec<u8> {
+    std::fs::read("web/assets/app_solid.js")
+        .unwrap_or_else(|_| EMBEDDED_APP_SOLID_JS.as_bytes().to_vec())
 }
 
 fn app_standings_js() -> Vec<u8> {
@@ -4455,10 +4465,11 @@ fn new_game_params(current: &Params, request: &Value) -> Params {
         p.map_topology = v;
     }
     // A mirror world is a globe whatever shape it was asked for with: its
-    // mirrors are the lattice's own, and a flat map has none. Settled here so
-    // the size below is the globe's and the lobby names the world it builds.
-    if p.map_script.is_mirror_world() {
-        p.map_topology = MapTopology::Planet;
+    // mirrors are the lattice's own, and a flat map has none. The Tetrahedron
+    // world is its own solid the same way. Settled here so the size below is
+    // that shape's and the lobby names the world it builds.
+    if let Some(shape) = p.map_script.fixed_topology() {
+        p.map_topology = shape;
     }
     if let Some(v) = request["map_poles"].as_str().and_then(MapPoles::from_id) {
         p.map_poles = v;
@@ -4475,10 +4486,10 @@ fn new_game_params(current: &Params, request: &Value) -> Params {
     // A globe is stored in a rectangle of its own shape, so the chosen size is
     // re-expressed whenever either the size or the shape moves, and the lobby
     // always names the world it is about to build.
-    if p.map_topology.is_globe() {
-        let frequency = crate::mapgen::globe_frequency(p.width, p.height);
-        p.width = crate::sphere::Sphere::width_for(frequency);
-        p.height = crate::sphere::Sphere::height_for(frequency);
+    if let Some(solid) = p.map_topology.solid() {
+        let frequency = crate::mapgen::lattice_frequency(solid, p.width, p.height);
+        p.width = solid.width_for(frequency);
+        p.height = solid.height_for(frequency);
     } else if let Some(size) = MapSize::from_dimensions(p.width, p.height) {
         p.width = size.width;
         p.height = size.height;
@@ -5179,6 +5190,14 @@ fn handle(stream: &mut TcpStream, sh: &Shared) {
                 "200 OK",
                 "text/javascript; charset=utf-8",
                 &app_camera_js(),
+            );
+        }
+        ("GET", "/assets/app_solid.js") => {
+            respond(
+                stream,
+                "200 OK",
+                "text/javascript; charset=utf-8",
+                &app_solid_js(),
             );
         }
         ("GET", "/assets/app.js") => {

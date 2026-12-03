@@ -344,6 +344,10 @@ fn a_unit_is_offered_only_the_orders_it_can_carry_out() {
 /// map. all reflective sides. everyone plays the same map"), and the 2P world
 /// is the mirrored one. A mirror world is a globe, so its button names the
 /// shape as well and `startPresetGame` sets it.
+///
+/// The Tetrahedron came with the same request, after the planets ("4p
+/// tetrahedron (this can be after planets in the ordering)"). Its world is
+/// its own solid, which its button names.
 #[test]
 fn a_played_game_offers_the_set_worlds_over_start_new_game() {
     let row = EMBEDDED_INDEX
@@ -363,10 +367,17 @@ fn a_played_game_offers_the_set_worlds_over_start_new_game() {
     let six = markup
         .find("data-preset-players=\"6\" data-preset-map=\"continents\"")
         .expect("6P Continents");
+    let solid = markup
+        .find("data-preset-players=\"4\" data-preset-map=\"tetrahedron\" data-preset-shape=\"tetrahedron\"")
+        .expect("4P Tetrahedron");
     assert!(
         two < four && four < six,
         "the mirror worlds first, the duel at the top; 6P Continents after them"
     );
+    assert!(six < solid, "the Tetrahedron after the planets");
+    assert!(markup.contains(
+        "><span class=\"lbl\">4P Tetrahedron</span> <span class=\"sub\">New Game</span></button>"
+    ));
     assert!(markup.contains(
         "><span class=\"lbl\">2P Pangaea Duel</span> <span class=\"sub\">New Game</span></button>"
     ));
@@ -399,8 +410,24 @@ fn a_played_game_offers_the_set_worlds_over_start_new_game() {
             script.is_mirror_world(),
             "a mirror world's button names its globe, and only a mirror world's: {map}"
         );
+        // Whatever shape a world is always built on, its button says.
+        let shape = button
+            .split("data-preset-shape=\"")
+            .nth(1)
+            .and_then(|rest| rest.split('"').next());
+        assert_eq!(
+            shape,
+            script.fixed_topology().map(|shape| shape.id()),
+            "{map}"
+        );
+        if let Some(shape) = shape {
+            assert!(
+                EMBEDDED_INDEX.contains(&format!("<option value=\"{shape}\"")),
+                "a set world names a shape the menu does not offer: {shape}"
+            );
+        }
     }
-    assert_eq!(named, 3, "three set worlds");
+    assert_eq!(named, 4, "four set worlds");
     // One to a row: half the panel cut the mirror worlds' names short.
     assert!(EMBEDDED_INDEX.contains(
         "body.debugger-view .preset-games, html.tomorrow .preset-games { grid-template-columns: minmax(0, 1fr); gap: 6px; }"
@@ -414,6 +441,8 @@ fn a_played_game_offers_the_set_worlds_over_start_new_game() {
         "function startPresetGame(players, map, shape) {",
         "for (const [id, value] of [[\"np\", String(players)], [\"mapshape\", shape], [\"maptype\", map]]) {",
         "select.dispatchEvent(new Event(\"change\", {bubbles: true}));",
+        // A shape only a set world is built on does not outlive it.
+        "if (!shape && document.getElementById(\"mapshape\")?.value === \"tetrahedron\") shape = \"planet\";",
         "button.onclick = () => startPresetGame(Number(button.dataset.presetPlayers), button.dataset.presetMap, button.dataset.presetShape);",
         "...document.querySelectorAll(\"#preset-games button\"),",
     ] {
@@ -10564,6 +10593,12 @@ fn a_game_has_a_start_a_pause_and_its_payoffs() {
         camera < renderer,
         "the camera is available on the first frame"
     );
+    // A world with flat faces is drawn by the renderer asking this script.
+    assert!(super::EMBEDDED_APP_SOLID_JS.starts_with("\"use strict\";"));
+    let solid = served
+        .find(r#"<script src="/assets/app_solid.js?instance=7"></script>"#)
+        .expect("the solid script is served under the instance");
+    assert!(solid < renderer, "app_solid.js loads before app.js");
     for id in [
         "moments",
         "fd-pause",
@@ -18307,6 +18342,7 @@ fn no_two_page_scripts_declare_the_same_function() {
         ("app_clock.js", super::EMBEDDED_APP_CLOCK_JS),
         ("app_standings.js", super::EMBEDDED_APP_STANDINGS_JS),
         ("app_camera.js", super::EMBEDDED_APP_CAMERA_JS),
+        ("app_solid.js", super::EMBEDDED_APP_SOLID_JS),
         ("app.js", EMBEDDED_APP_JS),
         ("app_setup.js", EMBEDDED_APP_SETUP_JS),
         ("app_moments.js", EMBEDDED_APP_MOMENTS_JS),
