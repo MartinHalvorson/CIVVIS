@@ -172,7 +172,7 @@ assert(bucket("research", false) == "unasked",
 -- its own comment calls these "the ones whose forfeit needs the parking pass";
 -- the pass simply was not reached until the forfeit.
 local agentSrc = io.open(here .. "/CivvisControlAgent.lua"):read("*a")
-assert(agentSrc:find("if UNIT_BLOCKERS%[name%] then%s+local parked = parkReadyUnits%(player%)"),
+assert(agentSrc:find("if UNIT_BLOCKERS%[name%] then%s+local parked;"),
 	"the units blocker must park ready units before answering civvis_complete")
 assert(agentSrc:find('answered%s*=%s*answered%s*%.%.%s*"%+parked:"%s*%.%.%s*parked'),
 	"a parked answer must be distinguishable from a bare civvis_complete")
@@ -183,7 +183,11 @@ local policyStart = agentSrc:find(
 assert(unitsStart and policyStart and policyStart > unitsStart,
 	"the first CIVVIS units answer arm was not found")
 local unitsAnswer = agentSrc:sub(unitsStart, policyStart)
-local parkedAt = unitsAnswer:find("parkReadyUnits(player)", 1, true)
+local parkedAt = unitsAnswer:find("parkReadyUnits(player, true)", 1, true)
+local retryAt = unitsAnswer:find("parkReadyUnits(player)", 1, true)
+assert(retryAt and parkedAt and retryAt < parkedAt and
+	unitsAnswer:find("if softSeen.parking_deferred_submitted_head then", 1, true),
+	"once a submitted head deferred recovery, the same turn calls unrestricted parking")
 local productionRetryAt = unitsAnswer:find("driveProduction(player, turn, true)", 1, true)
 local dismissedAt = unitsAnswer:find("dismissBlocker(pid, blocker)", 1, true)
 local forcedAt = unitsAnswer:find('REASON = "UserForced"', 1, true)

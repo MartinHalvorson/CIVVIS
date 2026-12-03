@@ -229,20 +229,42 @@ def apply_person_options(log: Log) -> dict:
     return applied
 
 
-def jack_seats(players: int, civvis_seats: int | None = None) -> list[int]:
+def jack_seats(players: int, civvis_seats: int | None = None, firaxis: int = 0) -> list[int]:
     """The seats CIVVIS plays. Unattended (`--civvis-seats N`, operator
     2026-11-21: "2 civvis agents and 4 deity ais"): seats 0..N-1, no person at
-    the Mac, and the rest of the table Firaxis AI."""
+    the Mac, and the rest of the table Firaxis AI. A person's table: every seat
+    but theirs, except the last `firaxis` (`--firaxis-seats`, operator
+    2026-11-30: "me, 2 civvis strategies and 1 firaxis deity ai")."""
     if civvis_seats:
         return list(range(civvis_seats))
-    return [seat for seat in range(players) if seat != HUMAN_SEAT]
+    return [seat for seat in range(players - (firaxis or 0)) if seat != HUMAN_SEAT]
 
 
-def agent_seats(players: int, auto_human: bool, civvis_seats: int | None = None) -> list[int]:
+def agent_seats(players: int, auto_human: bool, civvis_seats: int | None = None,
+                firaxis: int = 0) -> list[int]:
     """Every seat with an agent context: the jack seats, and the test stub."""
     if civvis_seats:
         return jack_seats(players, civvis_seats)
-    return jack_seats(players) + ([HUMAN_SEAT] if auto_human else [])
+    return jack_seats(players, firaxis=firaxis) + ([HUMAN_SEAT] if auto_human else [])
+
+
+def firaxis_of(args) -> int:
+    """`--firaxis-seats`: how many of a person's table's seats, the last ones,
+    are Civ VI's own AI (0 on an unattended table, which says it by
+    `--civvis-seats`)."""
+    if getattr(args, "civvis_seats", None):
+        return 0
+    return int(getattr(args, "firaxis_seats", 0) or 0)
+
+
+def human_slots(args) -> int | None:
+    """How many staging-room rows are Human (`wanted_slots`): the unattended
+    table's CIVVIS seats, the person's with theirs, or every row (`None`)."""
+    civvis = getattr(args, "civvis_seats", None)
+    if civvis:
+        return civvis
+    firaxis = firaxis_of(args)
+    return int(args.players) - firaxis if firaxis else None
 
 
 #: Roster agents a live seat can play: each is the deployment chassis with no
@@ -455,7 +477,7 @@ def hotseat_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> 
     settings.victories_off = list(getattr(args, "victories_off", None) or [])
     config = play.build_config(settings)
     civvis_seats = getattr(args, "civvis_seats", None)
-    seats = jack_seats(args.players, civvis_seats)
+    seats = jack_seats(args.players, civvis_seats, firaxis_of(args))
     # A person plays seat 0 (or `--auto-human gated` stands in for them): their
     # game plays like single player unless they ask otherwise.
     person = not civvis_seats and args.auto_human != "stub"
@@ -518,7 +540,7 @@ def hotseat_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> 
         # difficulty is per player (the staging room's Difficulty column).
         "PlayerDifficulty": args.difficulty,
         "Leader": args.leader,
-        "HumanPlayers": civvis_seats or args.players,
+        "HumanPlayers": human_slots(args) or args.players,
         # Nothing that changes how the game runs for the person at it: no debug
         # timescale, no VSync A/B, no camera (the map view stands down itself).
         "DebugTimeScale": None,
@@ -1502,7 +1524,7 @@ def seat_fixes(kinds: list[str] | None, want: list[str]) -> list[str]:
 def setup_help(failed: dict, args: argparse.Namespace) -> list[str]:
     """What the person does to finish a setup that stopped at `failed["step"]`,
     each line one thing to do in Civ VI, ending with START GAME."""
-    want = wanted_slots(args.players, getattr(args, "civvis_seats", None))
+    want = wanted_slots(args.players, human_slots(args))
     level = play._setup_option_label(args.difficulty)
     room = seat_fixes(failed.get("kinds"), want)
     steps = {
@@ -1652,7 +1674,7 @@ def not_started_advice(run_dir: Path, args: argparse.Namespace, waited_s: float)
     if operator_presence.operator_active(5.0):
         return f"the game has not started after {waited}; the screen was not read (the Mac is in use)"
     bounds, rows = read_screen(run_dir, "not-started")
-    want = wanted_slots(args.players, getattr(args, "civvis_seats", None))
+    want = wanted_slots(args.players, human_slots(args))
     if bounds is None:
         return (f"the game has not started after {waited} and Civ VI's window was not found: is it "
                 "still running? `civ6-hotseat.sh --stop --quit-game` and the same command again "
@@ -1734,7 +1756,7 @@ TABLE = "table.json"
 #: command, `--resume` too, so a flag here is not always a person's choice.
 SAVE_OWN = ("players", "map", "map_size", "speed", "difficulty", "leader", "victories_off")
 #: What the first run chose for the game: brought back unless asked again.
-CHOICES = ("name", "agents", "civvis_seats", "auto_human", "victory", "max_turns",
+CHOICES = ("name", "agents", "civvis_seats", "firaxis_seats", "auto_human", "victory", "max_turns",
            "save_every", "no_cover", "keep_handover", "cover_sound", "no_cover_timer",
            "no_cover_queue", "play_flags")
 #: How far back a `--resume` looks for the run that made a save.
@@ -1787,7 +1809,7 @@ def table_settings(args: argparse.Namespace, began: dict, resumed: dict | None =
     names in the game (how a save is told to be this run's), and when the
     game began."""
     settings = {key: getattr(args, key, None) for key in SAVE_OWN + CHOICES}
-    seats = jack_seats(args.players, getattr(args, "civvis_seats", None))
+    seats = jack_seats(args.players, getattr(args, "civvis_seats", None), firaxis_of(args))
     settings.update({
         "tag": args.tag, "started": began.get("started"),
         "names": {str(seat): seat_name(i, getattr(args, "agents", None) and agent)
@@ -2036,7 +2058,7 @@ def restore_resumed(args: argparse.Namespace, typed: set[str], save: Path,
         unused.append(f"--duel (the game has {args.players} players on {args.map_size})")
     args.duel = False
     args.resumed = {"from": run_dir.name, "started": settings.get("started"), "save": str(save)}
-    seats = jack_seats(int(args.players), args.civvis_seats)
+    seats = jack_seats(int(args.players), args.civvis_seats, firaxis_of(args))
     agents = normalised("agents", args.agents) or []
     table = ", ".join(f"seat {seat} {agents[i] if i < len(agents) else STRATEGY}"
                       for i, seat in enumerate(seats))
@@ -2084,7 +2106,8 @@ def gone_record(args: argparse.Namespace, typed: set[str], save: Path,
     args.resumed = {"from": None, "started": None, "save": str(save)}
     names = save_seat_names(save_head(save))
     players = 2 if args.duel else args.players
-    seats = len(jack_seats(players, players if args.self_play else args.civvis_seats))
+    seats = len(jack_seats(players, players if args.self_play else args.civvis_seats,
+                           firaxis_of(args)))
     where = RUN_ROOT if root is None else root
     if names and len(names) != seats:
         guess = [next((agent for agent, handle in AGENT_HANDLES.items()
@@ -2204,7 +2227,7 @@ def set_up_game(run_dir: Path, args: argparse.Namespace, log: Log) -> bool:
     confirm = find(rows, "Confirm Settings")
     click(log, (confirm[0]["x"], confirm[0]["y"]))
     time.sleep(4.0)
-    humans = getattr(args, "civvis_seats", None)
+    humans = human_slots(args)
     if not seat_the_players(run_dir, bounds, args.players, log, humans=humans):
         # Once more, shorter, from where the room now is (each step reads it
         # again), with the pointer off the rows: tonight's room sat on one row
@@ -3339,7 +3362,8 @@ def describe_table(run_dir: Path) -> str | None:
     settings = run_settings(run_dir)
     if not settings:
         return None
-    seats = jack_seats(int(settings.get("players") or 0), settings.get("civvis_seats"))
+    seats = jack_seats(int(settings.get("players") or 0), settings.get("civvis_seats"),
+                       int(settings.get("firaxis_seats") or 0))
     agents = settings.get("agents") or []
     table = ", ".join(f"seat {seat} {agents[i] if i < len(agents) else STRATEGY}"
                       for i, seat in enumerate(seats))
@@ -3459,6 +3483,21 @@ CIVVIS plays its seats from the first turn. Keep this window open while you
 play: Ctrl-C here (or `tools/civ6_hotseat.py --stop`) stops CIVVIS and leaves
 Civ VI and your game alone.
 """
+#: The same with `--front-lobby` installed (`modinstall.front_menu`): the game
+#: opens on the Hot Seat setup page and CIVVIS's rows are already seated.
+FRONT_STEPS = """\
+CIVVIS is installed. Now set up the game in Civilization VI:
+  1. {start}
+  2. Civ VI opens on its Hot Seat setup page by itself. Choose the map, speed
+     and anything else you like, then Confirm Settings.
+  3. In the staging room the rows named CIVVIS are your opponents (up to
+     {most}); switch a row to AI for Civ VI's own AI there. Start Game.
+If Civ VI stays on its main menu, go to Multiplayer -> Hot Seat yourself, and
+set each row CIVVIS should play to Human.
+CIVVIS plays its seats from the first turn. Keep this window open while you
+play: Ctrl-C here (or `tools/civ6_hotseat.py --stop`) stops CIVVIS and leaves
+Civ VI and your game alone.
+"""
 
 
 def manual_lobby_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> dict:
@@ -3486,6 +3525,11 @@ def manual_lobby_config(args: argparse.Namespace, run_dir: Path, orders_db: Path
         "MapScript": None, "MapSize": None, "Leader": None, "HumanPlayers": None,
         "VictoriesOff": [],
     })
+    if getattr(args, "front_lobby", False):
+        # The installer decides whether this install can carry it
+        # (`modinstall.front_menu`); the stamp is what makes a later launch of
+        # a mod left behind the shipped menu again (CivvisFrontLobby.lua).
+        config.update({"FrontLobby": True, "FrontLobbyAt": int(time.time())})
     return config
 
 
@@ -3823,8 +3867,15 @@ def run_manual(args: argparse.Namespace) -> int:
         log(f"screen-free: {len(screen_free.SCREEN_MODULES)} screen modules are refusing "
             f"stand-ins, {len(screen_free.loaded_for_real())} loaded for real, Pillow absent")
         restart_wanted = bool(civ_at_install)
-        print("\n" + MANUAL_STEPS.format(start=RESTART_CIV if restart_wanted else START_CIV,
-                                         most=len(MANUAL_SEATS)), flush=True)
+        front = (target / modinstall.FRONT_MENU).is_file()
+        if config.get("FrontLobby"):
+            log("front lobby: Civ VI will open on its Hot Seat setup page with CIVVIS's rows "
+                "seated" if front else
+                "front lobby: not installed (this Civ VI's main menu script was not found or "
+                "is not the one CIVVIS knows); the game is set up by hand")
+        steps = FRONT_STEPS if front else MANUAL_STEPS
+        print("\n" + steps.format(start=RESTART_CIV if restart_wanted else START_CIV,
+                                  most=len(MANUAL_SEATS)), flush=True)
         bridges = [watch.EventLogBridge(run_dir, tag=args.tag)]
         for seat in agents:
             bridges.append(watch.EventLogBridge(
@@ -4076,6 +4127,14 @@ def main(argv: list[str] | None = None) -> int:
                     help="with --fast-animations: also through the game's own turn "
                          "processing after the last CIVVIS seat (barbarians, city-states, "
                          "the autosave), until your turn begins")
+    ap.add_argument("--front-lobby", action="store_true",
+                    help="off by default, with --manual-lobby: Civ VI opens on its Hot Seat "
+                         "setup page by itself, and when you confirm the settings the rows the "
+                         "game filled with its own AI (up to five) are already Human and named "
+                         "CIVVIS. You still choose every setting and press Start Game. It rides "
+                         "on a copy of this install's own main menu script and acts only on a "
+                         f"launch within {modinstall.FRONT_LOBBY_WINDOW_S // 60} minutes of the "
+                         "install")
     ap.add_argument("--see-through", action="store_true",
                     help="off by default: instead of the cover's dark screen you keep looking "
                          "at your own map, with your own fog, while the CIVVIS seats play; "
@@ -4107,6 +4166,11 @@ def main(argv: list[str] | None = None) -> int:
                     help="unattended: CIVVIS plays seats 0..N-1 and the other seats up to "
                          "--players are Firaxis AI (no person at the Mac); the run stops at "
                          "the game's ending with the result in summary.json and closes Civ VI")
+    ap.add_argument("--firaxis-seats", type=int, default=0, metavar="N",
+                    help="a person's table: the last N seats are Civ VI's own AI at "
+                         "--difficulty, CIVVIS plays the seats between yours and theirs "
+                         "(`--players 4 --firaxis-seats 1 --agents siege,siege`: you, two "
+                         "CIVVIS seats, one Firaxis AI)")
     ap.add_argument("--self-play", action="store_true",
                     help="unattended, CIVVIS on every seat (`--civvis-seats` = --players): "
                          "`--duel --self-play --agents jack,holy` is the duel with nobody "
@@ -4202,6 +4266,7 @@ def main(argv: list[str] | None = None) -> int:
         clash = [flag for flag, given in (("--attach", args.attach),
                                           ("--resume", args.resume is not None),
                                           ("--civvis-seats", args.civvis_seats is not None),
+                                          ("--firaxis-seats", bool(args.firaxis_seats)),
                                           ("--victories-off", bool(args.victories_off)))
                  if given]
         if clash:
@@ -4285,6 +4350,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"--civvis-seats is 1..{args.players} of --players {args.players} "
               f"(every seat: --self-play)", file=sys.stderr)
         return 2
+    if args.firaxis_seats:
+        if args.civvis_seats:
+            print("--firaxis-seats is a person's table's; an unattended one gives the seats "
+                  "after its CIVVIS seats to Firaxis AI already (--civvis-seats)", file=sys.stderr)
+            return 2
+        if not 1 <= args.firaxis_seats <= args.players - 2:
+            print(f"--firaxis-seats is 1..{args.players - 2} of --players {args.players}: "
+                  "yours and at least one CIVVIS seat stay", file=sys.stderr)
+            return 2
     if args.civvis_seats and args.name:
         print("--name is a person's, and an unattended table has nobody at it: a game "
               "CIVVIS played must not stand on the people's record", file=sys.stderr)
@@ -4325,6 +4399,12 @@ def run(args: argparse.Namespace) -> int:
             return 2
         args.tag = attach_config["RunTag"]
         args.players, args.civvis_seats = attached_table(attach_config)
+        # A person's table with Civ VI's own AI on its last seats (`--firaxis-seats`):
+        # the seats beyond the person's and CIVVIS's.
+        args.firaxis_seats = (0 if args.civvis_seats else
+                              max(0, args.players - len(attach_config.get("HotseatSeats") or [])
+                                  - (1 if (attach_config.get("HotseatHumanSeats")
+                                           or attach_config.get("HotseatStubSeats")) else 0)))
         args.auto_human = (None if not attach_config.get("HotseatStubSeats")
                            else "gated" if attach_config.get("HotseatHumanSeats") else "stub")
         args.victory = attach_config.get("VictoryLane") or args.victory
@@ -4373,7 +4453,7 @@ def run(args: argparse.Namespace) -> int:
                          or utc()),
              "revision": ((attach_config or {}).get("HotseatRevision") if args.attach
                           else checkout_revision())}
-    seats = jack_seats(args.players, getattr(args, "civvis_seats", None))
+    seats = jack_seats(args.players, getattr(args, "civvis_seats", None), firaxis_of(args))
     brains = None
     monitor = None
     bridges: list[watch.EventLogBridge] = []
@@ -4456,7 +4536,8 @@ def run(args: argparse.Namespace) -> int:
                 play.place_game("left", 1.0, 1.0)
                 fit_on_screen()
         bridges = [watch.EventLogBridge(run_dir, tag=args.tag)]
-        for seat in agent_seats(args.players, args.auto_human, getattr(args, "civvis_seats", None)):
+        for seat in agent_seats(args.players, args.auto_human, getattr(args, "civvis_seats", None),
+                                firaxis_of(args)):
             bridges.append(watch.EventLogBridge(
                 run_dir / modinstall.hotseat_seat_tag(args.tag, seat),
                 tag=modinstall.hotseat_seat_tag(args.tag, seat)))

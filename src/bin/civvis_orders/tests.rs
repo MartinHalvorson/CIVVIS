@@ -2382,6 +2382,14 @@ fn the_next_production_hint_survives_the_seat_having_ended_its_turn() {
 
     let mut orders = Vec::new();
     let mut ours = std::collections::BTreeMap::new();
+    // The old bridge used this explicit copy for every frame. The native
+    // preview must select the same item and plot without the extra clone.
+    let mut prior_bridge_board = planned.clone();
+    prior_bridge_board.current = 0;
+    let cid = mirror.cid_of[&7];
+    let expected = ai
+        .preview_live_production(&prior_bridge_board, 0, cid)
+        .expect("the previous bridge preview has a legal choice");
     let hinted =
         append_next_production_hints(&ai, &planned, &mirror, &state, &mut orders, &mut ours);
     assert_eq!(
@@ -2395,7 +2403,8 @@ fn the_next_production_hint_survives_the_seat_having_ended_its_turn() {
         .find(|order| order.kind == "produce_next")
         .expect("a produce_next order");
     assert_eq!(hint.subject, Some(7));
-    assert!(hint.verb.as_deref().is_some_and(|v| !v.is_empty()));
+    assert_eq!(hint.verb, civ6_live_build_name(&expected, &planned));
+    assert_eq!(hint.pos, civ6_build_pos(&expected));
     assert!(
         ours.get(&7)
             .is_some_and(|value| value.starts_with(DEFERRED_PRODUCTION_PREFIX)),
@@ -2403,6 +2412,27 @@ fn the_next_production_hint_survives_the_seat_having_ended_its_turn() {
     );
     // And the preview never touched the caller's board.
     assert_ne!(planned.current, 0);
+    assert_eq!(
+        planned.cities[&cid].queue,
+        prior_bridge_board.cities[&cid].queue
+    );
+
+    state.cities[0].production_progress = 18.0;
+    state.cities[0].production_turns = 3.0;
+    let mut inactive = Vec::new();
+    let mut untouched_ledger = std::collections::BTreeMap::new();
+    assert_eq!(
+        append_next_production_hints(
+            &ai,
+            &planned,
+            &mirror,
+            &state,
+            &mut inactive,
+            &mut untouched_ledger
+        ),
+        0
+    );
+    assert!(inactive.is_empty() && untouched_ledger.is_empty());
 }
 
 fn released_queue_progress_board(producing: Option<&str>) -> (Snapshot, StateSnapshot) {

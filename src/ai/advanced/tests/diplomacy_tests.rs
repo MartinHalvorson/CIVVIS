@@ -853,7 +853,7 @@ fn outmatched_major_must_negotiate_peace_with_the_winning_campaign() {
 }
 
 #[test]
-fn an_explicit_science_lane_ends_a_losing_threatened_war_directly() {
+fn a_threatened_science_defender_seeks_peace_without_ending_the_attackers_war() {
     let mut game = Game::new_full(2, 24, 16, 7_923, 300, 0, false);
     for pid in 0..2 {
         let settler = game
@@ -884,7 +884,9 @@ fn an_explicit_science_lane_ends_a_losing_threatened_war_directly() {
     let threatened_city = game.player_city_ids(1).into_iter().next();
     let plan = StrategicPlan {
         strategy: GrandStrategy::Recovery,
-        target_player: None,
+        // The generic Recovery clause only offers peace on a different front.
+        // Exercise the Science threshold independently of that clause.
+        target_player: Some(0),
         target_city: None,
         threatened_city,
         desired_cities: 2,
@@ -893,15 +895,43 @@ fn an_explicit_science_lane_ends_a_losing_threatened_war_directly() {
     };
     let mut science = AdvancedAi::targeting(VictoryTarget::Science);
     science.major_war_since = Some(60);
+    let prior_peace_until = science.peace_until;
     game.current = 1;
     science.advanced_diplomacy(&mut game, 1, &plan);
 
     assert!(
-        !game.is_at_war(0, 1),
-        "a losing siege must not wait for the attacker to accept a peace offer"
+        game.is_at_war(0, 1),
+        "wanting peace does not end the invasion"
     );
-    assert_eq!(science.peace_until, game.turn + 30);
-    assert!(science.major_war_since.is_none());
+    let proposal = game
+        .pending_deals
+        .iter()
+        .find(|deal| deal.from == 1 && deal.to == 0 && deal.peace)
+        .expect("the Science seat still seeks an earlier truce")
+        .id;
+    assert_eq!(science.peace_until, prior_peace_until);
+    assert_eq!(science.major_war_since, Some(60));
+
+    let mut refused = game.clone();
+    let mut conqueror = AdvancedAi::targeting(VictoryTarget::Domination);
+    conqueror.major_war_since = Some(60);
+    refused.current = 0;
+    let campaign = StrategicPlan {
+        strategy: GrandStrategy::Conquest,
+        target_player: Some(1),
+        target_city: threatened_city,
+        threatened_city: None,
+        ..plan
+    };
+    conqueror.advanced_diplomacy(&mut refused, 0, &campaign);
+    assert!(refused.is_at_war(0, 1));
+    assert!(refused.pending_deals.iter().all(|deal| deal.id != proposal));
+    assert_eq!(conqueror.major_war_since, Some(60));
+
+    game.current = 0;
+    game.apply(0, &Action::AcceptDeal { deal: proposal })
+        .unwrap();
+    assert!(!game.is_at_war(0, 1));
 }
 
 #[test]

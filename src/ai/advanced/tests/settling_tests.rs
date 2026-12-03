@@ -2319,6 +2319,85 @@ fn settler_target_hysteresis_v2_shares_a_permanently_blocked_site() {
 }
 
 #[test]
+fn a_native_settler_skips_an_exposed_destination_and_founds_the_safe_one() {
+    let mut game = Game::new_full(2, 30, 20, 8_122, 120, 0, false);
+    for uid in game
+        .player_unit_ids(0)
+        .into_iter()
+        .chain(game.player_unit_ids(1))
+    {
+        game.remove_unit(uid);
+    }
+    let home = (8, 8);
+    let start = (11, 8);
+    let safe = (11, 10);
+    let exposed = (14, 8);
+    let raider_at = (14, 7);
+    for pos in game.wdisk(home, 10) {
+        let tile = game.map.tiles.get_mut(&pos).unwrap();
+        tile.terrain = crate::name!("grassland");
+        tile.hills = false;
+        tile.feature = None;
+        tile.resource = None;
+        tile.river_edges = [false; 6];
+        tile.cliff_edges = [false; 6];
+        tile.riverside = pos == safe || pos == exposed;
+        game.players[0].explored.insert(pos);
+    }
+    game.found_city_for(0, home, None);
+    let settler = game.spawn_test_unit("settler", 0, start);
+    let all_other_sites: Vec<_> = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .filter(|pos| *pos != exposed)
+        .collect();
+    std::sync::Arc::make_mut(&mut game.blocked_city_sites).extend(all_other_sites);
+    game.spawn_test_unit("scout", 0, (15, 7));
+    game.spawn_test_unit("warrior", 1, raider_at);
+    game.record_contact(0, 1);
+
+    let mut ai = AdvancedAi::new();
+    ai.enable_live_settler_capture_lessons();
+    ai.enable_live_formationless_settler_shadow();
+    ai.settler_commit = true;
+    assert_eq!(
+        ai.best_settler_target(&game, 0, settler, 8, None)
+            .map(|site| site.0),
+        Some(exposed),
+        "the exposed site is otherwise legal and reachable"
+    );
+    game.at_war.insert((0, 1));
+    let visible = ai.battlefront_visibility(&game, 0);
+    assert!(game.sees(&visible, raider_at));
+    assert!(
+        ai.settlement_tile_risk(&game, 0, Some(settler), exposed, &visible)
+            > SETTLER_STEP_RISK_LIMIT
+    );
+    assert_eq!(
+        ai.best_settler_target(&game, 0, settler, 8, None),
+        None,
+        "even the only candidate must not be named if the march would immediately drop it"
+    );
+
+    std::sync::Arc::make_mut(&mut game.blocked_city_sites).remove(&safe);
+    assert!(ai.advanced_settler_step(&mut game, 0, settler));
+    assert_eq!(ai.settler_targets.get(&settler), Some(&safe));
+    assert_eq!(game.wdist(game.units[&settler].pos, safe), 1);
+    assert!(ai.advanced_settler_step(&mut game, 0, settler));
+    assert_eq!(game.units[&settler].pos, safe);
+    assert_eq!(ai.settler_targets.get(&settler), Some(&safe));
+    assert_eq!(game.units[&settler].moves_left, 0.0);
+    game.turn += 1;
+    game.units.get_mut(&settler).unwrap().moves_left = 2.0;
+    assert!(ai.advanced_settler_step(&mut game, 0, settler));
+    assert!(!game.units.contains_key(&settler));
+    assert_eq!(game.cities[&game.city_at(safe).unwrap()].owner, 0);
+    assert!(game.city_at(exposed).is_none());
+}
+
+#[test]
 fn a_settler_threat_detour_uses_a_safe_runner_up_then_reopens_the_site() {
     let run = |barbarian: bool, live: bool| {
         let ThreatDetourBoard {

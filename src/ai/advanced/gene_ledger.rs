@@ -411,7 +411,9 @@ const MUTUALLY_EXCLUSIVE_TREATMENT_FAMILY_BASES: &[&str] = &[
     "lane-delegates-production",
 ];
 
-fn mutually_exclusive_family(tag: &str) -> Option<&'static str> {
+/// The family of versions a tag belongs to, when its versions clear one
+/// another as they are switched on. `strategies::genes_on` reads it too.
+pub fn mutually_exclusive_family(tag: &str) -> Option<&'static str> {
     // A published base can itself end in a number (`treasury-at-work-2`).
     // Recognize that exact base before looking for a numbered successor.
     if let Some(base) = MUTUALLY_EXCLUSIVE_TREATMENT_FAMILY_BASES
