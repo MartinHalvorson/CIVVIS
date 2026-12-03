@@ -10422,6 +10422,7 @@ fn main() {
                         Some(old) => {
                             let carried =
                                 unit_identity::carried_units(&old, &board.uid_of, &upgraded_units);
+                            ai.reconcile_native_last_orders(&old, &carried, &state);
                             if let Some(previous_board) = live.as_ref() {
                                 ai.remap_campaign_city_memory(&previous_board.game, &board.game);
                                 ai.remap_siege_memory(&previous_board.game, &board.game, &carried);
@@ -10439,7 +10440,14 @@ fn main() {
                             }
                             ai.remap_unit_memory(&carried);
                         }
-                        None => ai.forget_unit_memory(),
+                        None => {
+                            ai.forget_unit_memory();
+                            ai.reconcile_native_last_orders(
+                                &Default::default(),
+                                &Default::default(),
+                                &state,
+                            );
+                        }
                     }
                     board.carry_treasury_baseline(carried_treasury);
                     host_ranged_history.observe_and_apply(&mut board, &state);
