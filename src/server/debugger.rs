@@ -2673,6 +2673,8 @@ impl Session {
         let mut swan: Option<BlackSwan> = None;
         // What the world's future, played on, has shown (`debug_foresee`).
         let mut foresight: Option<Value> = None;
+        // Every gene and whether it is on in a Civ AI (`genes`).
+        let mut genes: Option<Value> = None;
         let result: Result<(), String> = if !self.debuggable() {
             Err("the debugger walks a game with a seat of its own".to_string())
         } else if let Err(error) = seated {
@@ -2858,6 +2860,18 @@ impl Session {
                     self.debug_remember();
                     Ok(())
                 }
+                // Every gene and whether it is on in the Civ AI named
+                // (`of`), or the one seated: what a branch with one gene
+                // flipped is picked from (`routes::gene_switches`). It reads
+                // the name and leaves the world and the seat as they are.
+                "genes" => {
+                    let name = request["of"]
+                        .as_str()
+                        .map(str::to_string)
+                        .or_else(|| self.autoplay_strategy.clone())
+                        .unwrap_or_default();
+                    crate::routes::gene_switches(&name).map(|answer| genes = Some(answer))
+                }
                 // A half of a split that is a new branch from the open turn
                 // holds nothing past it (`Timeline::branch`).
                 "branch" => {
@@ -2892,6 +2906,9 @@ impl Session {
         }
         if let Some(foresight) = foresight {
             out["foresight"] = foresight;
+        }
+        if let Some(genes) = genes {
+            out["genes"] = genes;
         }
         if let Some(terms) = terms {
             out["terms"] = json!(terms);
