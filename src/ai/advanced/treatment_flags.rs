@@ -3894,15 +3894,20 @@ impl AdvancedAi {
     /// a charted walk reaches, nearer and outward first, so the ground a
     /// Settler can walk to is charted before fog across charted water. See
     /// `ai/charted_fog_goal.rs`.
+    ///
+    /// And a raid asks a city whose Settler is due for two local bodies, not
+    /// `garrison-under-fire`'s four. See `ai/raid_yields_to_a_due_settler.rs`.
     pub fn enable_settle_sooner(&mut self) {
         self.settle_sooner = true;
         self.base.charted_fog_goal = true;
+        self.base.raid_yields_to_a_due_settler = true;
     }
 
     /// The twin of [`Self::enable_settle_sooner`].
     pub fn disable_settle_sooner(&mut self) {
         self.settle_sooner = false;
         self.base.charted_fog_goal = false;
+        self.base.raid_yields_to_a_due_settler = false;
     }
 
     /// `scout-scout-opening`: the capital's build after its first Scout is a
@@ -6556,5 +6561,16 @@ mod settle_sooner_tests {
         assert!(ai.settle_sooner && ai.base.charted_fog_goal);
         ai.disable_settle_sooner();
         assert!(!ai.settle_sooner && !ai.base.charted_fog_goal);
+    }
+
+    /// `settle-sooner` carries the raid bound for a due Settler, on and off.
+    #[test]
+    fn settle_sooner_carries_the_raid_bound() {
+        let mut ai = AdvancedAi::new();
+        assert!(!ai.base.raid_yields_to_a_due_settler);
+        ai.enable_settle_sooner();
+        assert!(ai.base.raid_yields_to_a_due_settler);
+        ai.disable_settle_sooner();
+        assert!(!ai.base.raid_yields_to_a_due_settler);
     }
 }
