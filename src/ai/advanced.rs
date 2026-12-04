@@ -8485,6 +8485,11 @@ pub struct AdvancedAi {
     /// goal the live game has not revealed opens the hidden tree. See
     /// `advanced/hidden_goal_opens_the_tree.rs`. Off by default.
     hidden_goal_opens_the_future_tree: bool,
+    /// `hunt-reads-the-rivals-own-ground`: the capital and racer hunts read
+    /// only the hunted rival's own unattributed ground
+    /// (`Game::unseen_major_border_owners`), not every met major's. See
+    /// `advanced/find_the_capital.rs`. Opt-in.
+    hunt_reads_the_rivals_own_ground: bool,
     // ---- append: l-o ------------------------------------------------
     /// A stronger visible column near the main native duel science city.
     /// Tile, rival and last sighting; a mirror re-plan may reassign city IDs.

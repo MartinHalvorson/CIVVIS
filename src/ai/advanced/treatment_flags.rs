@@ -507,6 +507,10 @@ impl AdvancedAi {
         /// opens the future tree; see
         /// `advanced/hidden_goal_opens_the_tree.rs`.
         hidden_goal_opens_the_future_tree => enable_hidden_goal_opens_the_future_tree, disable_hidden_goal_opens_the_future_tree;
+        /// Opt-in gene `hunt-reads-the-rivals-own-ground`: the capital and
+        /// Science-racer hunts aim only at the hunted rival's own unattributed
+        /// ground, not every met major's; see `advanced/find_the_capital.rs`.
+        hunt_reads_the_rivals_own_ground => enable_hunt_reads_the_rivals_own_ground, disable_hunt_reads_the_rivals_own_ground;
         // ---- append: l-o --------------------------------------------
         /// Opt-in gene `lane-once-taken-holds`; see
         /// `advanced/lane_once_taken_holds.rs`.

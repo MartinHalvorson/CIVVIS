@@ -12,7 +12,12 @@ fn at(col: i32, row: i32) -> Pos {
 /// surroundings put back in fog — what the live mirror shows of a capital
 /// the seat has never seen — leaving one known rival city at (24, 11).
 fn board() -> (Game, Pos) {
-    let mut g = Game::new_full(2, 40, 24, 5_112_202, 300, 0, false);
+    board_of(2)
+}
+
+/// [`board`] with `players` seats; the ones past the rival hold nothing.
+fn board_of(players: usize) -> (Game, Pos) {
+    let mut g = Game::new_full(players, 40, 24, 5_112_202, 300, 0, false);
     for uid in g.units.keys().copied().collect::<Vec<_>>() {
         g.remove_unit(uid);
     }
@@ -534,4 +539,80 @@ fn a_crossing_member_does_not_hide_another_free_capital_scout() {
         .expect("the free Scout must take the hunt while the nearest Scout keeps its crossing");
     assert!(hunt.units.contains(&free));
     assert!(!hunt.units.contains(&locked));
+}
+
+#[test]
+fn the_own_ground_gene_ships_off_and_is_registered() {
+    assert!(!AdvancedAi::new().hunt_reads_the_rivals_own_ground);
+    let gene = super::super::genes::GENES
+        .iter()
+        .find(|gene| gene.tag == "hunt-reads-the-rivals-own-ground")
+        .expect("registered");
+    let mut ai = AdvancedAi::new();
+    (gene.enable)(&mut ai);
+    assert!(ai.hunt_reads_the_rivals_own_ground);
+    (gene.disable)(&mut ai);
+    assert!(!ai.hunt_reads_the_rivals_own_ground);
+}
+
+/// Live T7 civvis-t7-20261204T052053Z: none of the hunted rival's cities or
+/// plots known, while another major's unattributed border lies near home.
+/// Off, the hunt takes that border for the rival's ground and aims beside
+/// it; on, it reads only the rival's own plots, so there is no row until
+/// one is seen, and then it aims beside that one.
+#[test]
+fn the_hunt_reads_only_the_hunted_rivals_own_unattributed_ground() {
+    let (mut g, capital_pos) = board_of(3);
+    // The rival's other city is unseen too: nothing of theirs on the board.
+    let known = g
+        .city_at(at(24, 11))
+        .expect("fixture: the rival's known city");
+    g.cities.remove(&known);
+    for tile in g.map.tiles.values_mut() {
+        if tile.owner_city == Some(known) {
+            tile.owner_city = None;
+        }
+    }
+    // Player 2's border, its city unseen, beside our home; fog beside it.
+    let other = at(14, 11);
+    for pos in g.wdisk(other, 1) {
+        g.unseen_major_borders.insert(pos);
+        g.unseen_major_border_owners.insert(pos, 2);
+    }
+    g.players[0].explored.remove(&at(14, 14));
+    g.at_war.insert((0, 1));
+    let off = on();
+    assert_eq!(off.unfound_capital_rivals(&g, 0), vec![1]);
+    let row = off
+        .find_capital_row(&g, 0)
+        .expect("off: a row on the wrong ground");
+    assert_eq!(row.key, ObjectiveKey::FindCapital(1));
+    assert!(
+        g.wdist(row.at, other) <= 4 && g.wdist(row.at, capital_pos) > 10,
+        "off: the hunt for player 1 aims beside player 2's border at {:?}",
+        row.at
+    );
+    let mut gene = on();
+    gene.enable_hunt_reads_the_rivals_own_ground();
+    assert!(
+        gene.find_capital_row(&g, 0).is_none(),
+        "on: none of player 1's ground is known, so there is nowhere to aim"
+    );
+    // One of player 1's own plots comes into view beside the fog.
+    let seen = g
+        .wdisk(capital_pos, 3)
+        .into_iter()
+        .find(|pos| g.wdist(*pos, capital_pos) == 3)
+        .expect("a third-ring plot");
+    g.unseen_major_borders.insert(seen);
+    g.unseen_major_border_owners.insert(seen, 1);
+    let row = gene
+        .find_capital_row(&g, 0)
+        .expect("on: a row on its own ground");
+    assert_eq!(row.key, ObjectiveKey::FindCapital(1));
+    assert!(
+        g.wdist(row.at, capital_pos) <= 2,
+        "on: the hunt aims into the fog beside player 1's plot, at {:?}",
+        row.at
+    );
 }

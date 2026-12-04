@@ -250,6 +250,9 @@ impl Game {
                         Arc::make_mut(&mut view.host)
                             .unseen_major_borders
                             .insert(tile.pos);
+                        Arc::make_mut(&mut view.host)
+                            .unseen_major_border_owners
+                            .insert(tile.pos, owner);
                     }
                     if !self.is_at_war(pid, owner) && !self.has_open_borders(pid, owner) {
                         Arc::make_mut(&mut view.host)

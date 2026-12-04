@@ -185,6 +185,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
 | `free-shot-is-taken` | off (unmeasured) | Opt-in gene `free-shot-is-taken`: a shooter the ladder would walk or hold past a legal shot takes it first; see `advanced/free_shot.rs`. | 1 \| 1 |
+| `hunt-reads-the-rivals-own-ground` | off (unmeasured) | Opt-in gene `hunt-reads-the-rivals-own-ground`: the capital and Science-racer hunts aim only at the hunted rival's own unattributed ground, not every met major's; see `advanced/find_the_capital.rs`. | 1 \| 1 |
 
 ## Removed from the code
 

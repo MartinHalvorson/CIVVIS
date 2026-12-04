@@ -742,6 +742,9 @@ pub(super) fn apply_territory(
     // city from a nearer one still in fog; beyond five, the visible city cannot
     // own it at all. See [`crate::game::Game::unseen_major_borders`].
     let mut unseen_major: std::collections::BTreeSet<crate::Pos> = Default::default();
+    // Who holds each of those plots. See
+    // [`crate::game::Game::unseen_major_border_owners`].
+    let mut unseen_major_owner: std::collections::BTreeMap<crate::Pos, usize> = Default::default();
     // Who seals how much, majors only — the passage-purchase lane's shopping
     // list. See [`crate::game::Game::sealed_border_owners`].
     let mut sealed_by: std::collections::BTreeMap<usize, u32> = Default::default();
@@ -853,6 +856,7 @@ pub(super) fn apply_territory(
                     && nearest.is_some_and(|(_, distance)| distance >= CIV6_CITY_OWNERSHIP_REACH)
                 {
                     unseen_major.insert(pos);
+                    unseen_major_owner.insert(pos, seat);
                 }
                 // Attributed ground is gated by `can_enter` through
                 // `has_open_borders`, which now reads the host's own Early
@@ -879,6 +883,7 @@ pub(super) fn apply_territory(
             } else {
                 if is_major(seat) {
                     unseen_major.insert(pos);
+                    unseen_major_owner.insert(pos, seat);
                 }
                 // A seat we can NAME but that holds no city on this board —
                 // their centre is unrevealed, or refused planting. Their
@@ -950,6 +955,7 @@ pub(super) fn apply_territory(
     // into view so the ordinary gate takes over — stops being sealed next turn.
     game.closed_borders = sealed;
     game.unseen_major_borders = unseen_major;
+    game.unseen_major_border_owners = unseen_major_owner;
     game.sealed_border_owners = sealed_by;
     for (pos, owner) in assign {
         let previous = game.map.tiles.get(&pos).and_then(|tile| tile.owner_city);

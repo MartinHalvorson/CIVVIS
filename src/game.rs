@@ -8464,6 +8464,12 @@ pub struct HostMirror {
     /// attributed to a city ten tiles away, read −22 Loyalty on its first export,
     /// and lost the undamaged city at t70. See `AdvancedAi::frontier_loyalty`.
     pub unseen_major_borders: BTreeSet<Pos>,
+    /// Who holds each tile of [`Self::unseen_major_borders`]: the export (or
+    /// the seat's view) names the owning seat even where it cannot name the
+    /// city. Written beside that set and read by `hunt-reads-the-rivals-own-ground`
+    /// (`advanced/find_the_capital.rs`), so a hunt for one rival's unseen
+    /// cities aims at that rival's ground and not at every met major's.
+    pub unseen_major_border_owners: BTreeMap<Pos, usize>,
     /// How much sealed ground each MAJOR seat accounts for — the mirrored seat
     /// id against its tile count in [`Game::closed_borders`]. The set alone
     /// cannot answer the one question the passage-purchase lane asks: WHO to
@@ -9439,6 +9445,7 @@ impl From<GameSer> for Game {
                 host_observed: Arc::new(BTreeSet::new()),
                 closed_borders: BTreeSet::new(),
                 unseen_major_borders: BTreeSet::new(),
+                unseen_major_border_owners: BTreeMap::new(),
                 sealed_border_owners: BTreeMap::new(),
                 rock_band_barred_hosts: BTreeSet::new(),
                 blocked_improvement_sites: Arc::new(BTreeSet::new()),
@@ -10248,6 +10255,7 @@ impl Game {
                 observed_climate: None,
                 closed_borders: BTreeSet::new(),
                 unseen_major_borders: BTreeSet::new(),
+                unseen_major_border_owners: BTreeMap::new(),
                 sealed_border_owners: BTreeMap::new(),
                 rock_band_barred_hosts: BTreeSet::new(),
                 blocked_improvement_sites: Arc::new(BTreeSet::new()),

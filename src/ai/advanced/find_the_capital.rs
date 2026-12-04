@@ -136,7 +136,18 @@ impl AdvancedAi {
     /// The tiles we know `rival` holds: its known cities, the plots they own,
     /// and unattributed major ground (`Game::unseen_major_borders`) near one
     /// of those cities — or all of it when no city of theirs is known.
-    fn rival_known_ground(g: &Game, rival: usize) -> Vec<Pos> {
+    ///
+    /// `hunt-reads-the-rivals-own-ground`: the unattributed ground counts
+    /// only where the board names `rival` as its holder
+    /// (`Game::unseen_major_border_owners`). "All of it" was every met
+    /// major's unattributed border: live T7 Lv 8 civvis-t7-20261204T052053Z
+    /// (Culture seat) aimed "Recon Babylon's cities" at fog off our own coast
+    /// from t123 to t141, beside other majors' unattributed borders and 30
+    /// tiles from Babylon, whose first plot we saw at t155. Babylon won on Science
+    /// at t175 and no Spy of ours ever had one of its cities to reach. With
+    /// none of the rival's ground known there is no goal, and the row's body
+    /// stays free for other work.
+    fn rival_known_ground(&self, g: &Game, rival: usize) -> Vec<Pos> {
         let cities: Vec<Pos> = g
             .cities
             .values()
@@ -154,6 +165,11 @@ impl AdvancedAi {
             }
         }
         for pos in &g.unseen_major_borders {
+            if self.hunt_reads_the_rivals_own_ground
+                && g.unseen_major_border_owners.get(pos) != Some(&rival)
+            {
+                continue;
+            }
             if cities.is_empty()
                 || cities
                     .iter()
@@ -175,7 +191,7 @@ impl AdvancedAi {
     /// last fog inside Kongo's eight known cities was a pocket in their
     /// middle.
     pub(super) fn find_capital_goal(&self, g: &Game, pid: usize, rival: usize) -> Option<Pos> {
-        let ground = Self::rival_known_ground(g, rival);
+        let ground = self.rival_known_ground(g, rival);
         let centre = ground.iter().copied().min_by_key(|pos| {
             (
                 ground

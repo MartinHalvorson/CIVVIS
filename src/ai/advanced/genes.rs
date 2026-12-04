@@ -6242,6 +6242,15 @@ pub const GENES: &[Gene] = &[
     // to what can reveal the goal. Opt-in; see
     // `advanced/hidden_goal_opens_the_tree.rs`.
     Gene { tag: "hidden-goal-opens-the-future-tree", field: "hidden_goal_opens_the_future_tree", kind: Kind::OptIn, enable: AdvancedAi::enable_hidden_goal_opens_the_future_tree, disable: AdvancedAi::disable_hidden_goal_opens_the_future_tree },
+    // With none of a rival's cities known, the capital and racer hunts took
+    // EVERY met major's unattributed border as that rival's ground, so the
+    // row aimed beside some other civ. Live T7 Lv 8 civvis-t7-20261204T052053Z
+    // (Culture seat, Babylon won on Science at t175): "Recon Babylon's
+    // cities" aimed at fog off our own coast t123-t141, 30 tiles from
+    // Babylon, while not one Babylonian plot had been seen (first at t155),
+    // and no Spy ever had a Babylonian city to reach. The hunt reads only
+    // the hunted rival's own plots. Opt-in; see `advanced/find_the_capital.rs`.
+    Gene { tag: "hunt-reads-the-rivals-own-ground", field: "hunt_reads_the_rivals_own_ground", kind: Kind::OptIn, enable: AdvancedAi::enable_hunt_reads_the_rivals_own_ground, disable: AdvancedAi::disable_hunt_reads_the_rivals_own_ground },
     // ---- append: l-o ------------------------------------------------
     // Native Deity Macedon 100029Z: model-priced horse/iron barter was
     // declined at51/55 and refused as barter_short at61. Ask the host for
