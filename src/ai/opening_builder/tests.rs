@@ -166,6 +166,22 @@ fn a_builder_banked_a_turn_from_done_takes_the_empty_queue() {
     // The queue is in use now: nothing more to resume.
     assert!(!ai.resume_nearly_done_builder(&mut on, 0, capital));
 
+    // A live host's board keeps the paused Builder's work in its own bank
+    // (`host_saved_work`), and the city's bank is not read there.
+    let mut hosted = g.clone();
+    let home = hosted.cities[&capital].pos;
+    std::sync::Arc::make_mut(&mut hosted.host_observed).insert(home);
+    assert!(
+        !ai.resume_nearly_done_builder(&mut hosted.clone(), 0, capital),
+        "live host: the city's bank is not the host's"
+    );
+    std::sync::Arc::make_mut(&mut hosted.host_saved_work)
+        .entry(capital)
+        .or_default()
+        .insert(key.clone(), cost - 1.0);
+    assert!(ai.resume_nearly_done_builder(&mut hosted, 0, capital));
+    assert_eq!(hosted.cities[&capital].queue, vec![builder()]);
+
     let mut far = g.clone();
     let rate = far.city_yields(capital).production;
     far.cities

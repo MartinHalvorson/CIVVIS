@@ -166,11 +166,19 @@ impl BasicAi {
         if !city.queue.is_empty() {
             return false;
         }
-        let banked = city
-            .production_progress
-            .get(&Game::item_progress_key(&builder))
-            .copied()
-            .unwrap_or(0.0);
+        // A live host's board is rebuilt each turn and keeps a paused
+        // Builder's work in `host_saved_work` (the build menu's own row), not
+        // in the city's bank; the engine's own games keep it in the bank.
+        let key = Game::item_progress_key(&builder);
+        let banked = if g.host_observed.is_empty() {
+            city.production_progress.get(&key).copied()
+        } else {
+            g.host_saved_work
+                .get(&cid)
+                .and_then(|bank| bank.get(&key))
+                .copied()
+        }
+        .unwrap_or(0.0);
         // An empty queue's `production` is overflow the next item starts with.
         if banked <= 0.0
             || !Self::builder_finishes_this_turn(g, pid, cid, banked + city.production)
