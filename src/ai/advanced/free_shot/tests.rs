@@ -115,18 +115,13 @@ fn a_guard_that_would_only_hold_fires_first() {
         off_board.units[&raider].hp, 100,
         "gene off: the guard holds its fire"
     );
-    assert_eq!(off_board.units[&archer].attacks_left, 1);
+    assert!(!off_board.units[&archer].acted);
 
     let (mut on_board, mut on, archer, raider) = guard_and_raider(100, 100);
     on.enable_free_shot_is_taken();
     assert!(on.credited_military_step(&mut on_board, 0, archer, &plan, false));
     assert!(on_board.units[&raider].hp < 100, "gene on: the shot lands");
-    assert_eq!(on_board.units[&archer].attacks_left, 0);
-    assert_eq!(
-        on_board.players[0].counters.get("free_shot:fired"),
-        Some(&1)
-    );
-    assert_eq!(on_board.players[0].counters.get("free_shot:kills"), None);
+    assert!(on_board.units[&archer].acted);
     assert_eq!(
         on.last_order_step(archer),
         Some(OrderStep::TacticalAttack),
@@ -139,25 +134,38 @@ fn a_resting_wounded_guard_keeps_its_heal_unless_the_shot_kills() {
     let (mut g, mut ai, archer, raider) = guard_and_raider(30, 100);
     let plan = peace_plan(&g);
     ai.enable_free_shot_is_taken();
-    ai.credited_military_step(&mut g, 0, archer, &plan, false);
+    assert_eq!(ai.free_shot_step(&mut g, 0, archer, &plan, false), None);
     assert_eq!(
         g.units[&raider].hp, 100,
         "a wounded shooter at rest heals instead"
     );
-    assert_eq!(g.players[0].counters.get("free_shot:fired"), None);
+    assert!(!g.units[&archer].acted);
 
     let (mut g, mut ai, archer, raider) = guard_and_raider(30, 1);
     ai.enable_free_shot_is_taken();
-    ai.credited_military_step(&mut g, 0, archer, &plan, false);
+    assert_eq!(
+        ai.free_shot_step(&mut g, 0, archer, &plan, false),
+        Some(true)
+    );
     assert!(
         !g.units.contains_key(&raider),
         "a kill is taken at any health"
     );
-    assert_eq!(g.players[0].counters.get("free_shot:kills"), Some(&1));
 }
 
-/// A shooter the ladder already fires with is left to the ladder: the two
-/// boards end the same and the gene counts nothing.
+/// With the gene off the step is not read at all.
+#[test]
+fn the_step_is_silent_with_the_gene_off() {
+    let (mut g, mut ai, archer, raider) = guard_and_raider(100, 1);
+    let plan = peace_plan(&g);
+    assert_eq!(ai.free_shot_step(&mut g, 0, archer, &plan, false), None);
+    assert!(g.units.contains_key(&raider));
+    assert!(!g.units[&archer].acted);
+}
+
+/// A shooter the ladder fires with on its own is left to the ladder: the
+/// step answers `None` and touches nothing. Where the ladder would not have
+/// fired in this position, the step takes the kill instead.
 #[test]
 fn a_shot_the_ladder_takes_itself_is_left_to_the_ladder() {
     let build = || {
@@ -172,30 +180,27 @@ fn a_shot_the_ladder_takes_itself_is_left_to_the_ladder() {
     };
     let (mut off_board, mut off, archer, raider) = build();
     let plan = peace_plan(&off_board);
-    off.credited_military_step(&mut off_board, 0, archer, &plan, false);
-    if off_board.units.contains_key(&raider) {
-        // The ladder did not take this kill on its own, so there is nothing
-        // to leave to it: the gene must take it instead.
-        let (mut on_board, mut on, archer, raider) = build();
-        on.enable_free_shot_is_taken();
-        on.credited_military_step(&mut on_board, 0, archer, &plan, false);
-        assert!(!on_board.units.contains_key(&raider));
-        assert_eq!(
-            on_board.players[0].counters.get("free_shot:kills"),
-            Some(&1)
-        );
-        return;
+    for _ in 0..8 {
+        if off_board.units[&archer].moves_left <= 0.0
+            || !off.credited_military_step(&mut off_board, 0, archer, &plan, false)
+        {
+            break;
+        }
     }
-    let (mut on_board, mut on, archer, raider) = build();
+    let ladder_fired = off_board.units[&archer].acted;
+
+    let (mut on_board, mut on, archer, raider_on) = build();
+    assert_eq!(raider, raider_on);
     on.enable_free_shot_is_taken();
-    on.credited_military_step(&mut on_board, 0, archer, &plan, false);
-    assert!(!on_board.units.contains_key(&raider));
-    assert_eq!(
-        on_board.players[0].counters.get("free_shot:fired"),
-        None,
-        "the ladder's own blow is not the gene's"
-    );
-    assert_eq!(on_board.units[&archer].pos, off_board.units[&archer].pos);
+    let step = on.free_shot_step(&mut on_board, 0, archer, &plan, false);
+    if ladder_fired {
+        assert_eq!(step, None, "the ladder's own blow is not the gene's");
+        assert!(on_board.units.contains_key(&raider));
+        assert!(!on_board.units[&archer].acted);
+    } else {
+        assert_eq!(step, Some(true));
+        assert!(!on_board.units.contains_key(&raider));
+    }
 }
 
 #[test]

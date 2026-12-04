@@ -32,10 +32,12 @@
 //!      costs it the heal);
 //!    - the rehearsal walked, the unit is not a bound civilian guard, it
 //!      stands at `FREE_SHOT_RESTING_HP` or more, and it survives the worst
-//!      reply on its tile after the shot.
+//!      reply on its tile after the shot. A strike spends the unit's
+//!      movement (`Game::consume_unit_attack`), so this shot costs it the
+//!      turn's walk: a march arrives a turn later with the blow dealt.
 //!
-//! The ladder's pass still follows: a unit the engine leaves movement after
-//! a blow walks on as it would have.
+//! The ladder's pass still follows, for the unit a promotion lets move after
+//! its attack.
 //!
 //! Off by default; with it off nothing here is read.
 
@@ -48,7 +50,6 @@ use super::*;
 pub(super) const FREE_SHOT_RESTING_HP: i32 = 50;
 
 /// One priced shot.
-#[derive(Clone, Debug)]
 struct PricedShot {
     action: Action,
     target: Pos,
@@ -213,16 +214,7 @@ impl AdvancedAi {
         g.apply(pid, &shot.action).ok()?;
         self.force_groups_dirty = true;
         self.ordering(OrderStep::TacticalAttack);
-        *g.players[pid]
-            .counters
-            .entry("free_shot:fired".to_string())
-            .or_insert(0) += 1;
-        if shot.kills > 0 {
-            *g.players[pid]
-                .counters
-                .entry("free_shot:kills".to_string())
-                .or_insert(0) += 1;
-        }
+        census_shot(g, pid, kind.as_str(), shot.kills > 0, holds, guard);
         think!(self.journal(), Military, Detail,
                "Free shot: {kind} {uid} at {:?} fires on {:?} for {} ({})",
                stood, shot.target, shot.damage,
@@ -250,6 +242,28 @@ pub(super) struct ShotChance {
     attacks_left: i32,
     targets: Vec<Pos>,
     kill_on_offer: bool,
+}
+
+/// One line for a shot the gene took.
+fn census_shot(g: &Game, pid: usize, kind: &str, kill: bool, holds: bool, guard: bool) {
+    use std::io::Write;
+    let Some(path) = census_path() else {
+        return;
+    };
+    let line = format!(
+        "{pid},{},on,gene_shot,{},{kind},{},{}\n",
+        g.turn,
+        if holds { "holds" } else { "walks" },
+        if guard { "guard" } else { "free" },
+        if kill { "kill" } else { "nokill" },
+    );
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        let _ = file.write_all(line.as_bytes());
+    }
 }
 
 fn census_path() -> Option<&'static str> {
