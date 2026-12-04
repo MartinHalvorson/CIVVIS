@@ -295,7 +295,7 @@ impl AdvancedAi {
                 })
                 .map(|cid| (cid, entry.racer))
         };
-        let stock = racers.iter().find_map(&post)?;
+        let stock = racers.iter().find_map(post)?;
         // The seen-pad pass runs before the normal co-leader assignment.
         // A free *city* of the first racer is not an uncovered *racer*.
         // Keep pressure on equally advanced rivals rather than sending the
