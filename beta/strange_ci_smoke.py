@@ -28,7 +28,24 @@ ROUNDS = int(os.environ.get("STRANGE_SMOKE_ROUNDS", "3"))
 CAP = float(os.environ.get("STRANGE_SMOKE_SECONDS", "120"))
 
 HOOK = r"""(() => {
-  window.__smoke = {docs: {}, walks: {}, errors: [], ops: {}};
+  window.__smoke = {docs: {}, walks: {}, errors: [], ops: {}, prof: {}, geo: {}, ro: {}, host: {}};
+  // How often, and for how long, each world's page and the host page run
+  // what a turn shown makes them run (inclusive: render holds draw).
+  const time = (w, names, into) => {
+    for (const name of names) {
+      const real = w[name];
+      if (typeof real !== "function" || real.__smokeTimed) continue;
+      const timed = function () {
+        const t0 = performance.now();
+        try { return real.apply(this, arguments); }
+        finally { const e = into[name] || (into[name] = [0, 0]); e[0]++; e[1] += performance.now() - t0; }
+      };
+      timed.__smokeTimed = true;
+      w[name] = timed;
+    }
+  };
+  time(window, ["strangeDraw", "drawDebugSplit", "strangeLayout", "strangePaneHuds", "strangeStep", "strangeShow",
+    "strangeAsk", "strangeFlip", "strangeWriteRows", "strangePaint"], __smoke.host);
   const hook = () => {
     if (!debugSplit) return;
     for (const letter of Object.keys(debugSplit.panes)) {
@@ -57,6 +74,23 @@ HOOK = r"""(() => {
           return fetchReal.apply(this, arguments);
         };
       }
+      const prof = __smoke.prof[letter] || (__smoke.prof[letter] = {});
+      time(w, ["render", "draw", "drawMini", "resize", "refreshSidebarGeometry", "reframeCurrentMapFocus",
+        "drawPlayerHud", "syncResponsivePanelGeometry", "settleHudWidgets", "fitVictoryTracker", "syncPlayerLockPins",
+        "drawDebugBar", "debugPaneNumbers", "strangePaneFlip", "strangePaneShown", "drawSide"], prof);
+      if (typeof w.scheduleSidebarGeometry === "function") {
+        const real = w.scheduleSidebarGeometry;
+        w.scheduleSidebarGeometry = function () {
+          if (!w.sidebarGeometryFrame) {
+            const at = (new Error().stack || "").split("\n").slice(2, 5).map(x => x.trim().replace(/https?:\/\/[^/]+/g, "").replace(/\?[^:]*/, "")).join(" < ");
+            __smoke.geo[at] = (__smoke.geo[at] || 0) + 1;
+          }
+          return real.apply(this, arguments);
+        };
+      }
+      const deck = w.document.getElementById("side");
+      if (deck && w.ResizeObserver) new w.ResizeObserver(() => { __smoke.ro[letter] = (__smoke.ro[letter] || 0) + 1; }).observe(deck);
+      w.addEventListener("resize", () => { __smoke.ro[letter + ":window"] = (__smoke.ro[letter + ":window"] || 0) + 1; });
       w.addEventListener("error", e => __smoke.errors.push([letter, String(e.message).slice(0, 200)]));
       const ce = w.console.error.bind(w.console);
       w.console.error = (...a) => { __smoke.errors.push([letter, a.map(String).join(" ").slice(0, 200)]); ce(...a); };
@@ -141,6 +175,9 @@ def one(chrome_path: str, root: pathlib.Path, query: str, label: str) -> dict:
                 pass
             time.sleep(0.25)
         dev.evaluate(HOOK)
+        dev.call("Performance.enable")
+        metrics = lambda: {m["name"]: m["value"] for m in (dev.call("Performance.getMetrics") or {}).get("metrics", [])}
+        m0 = metrics()
         start, first, last = time.time(), None, None
         while time.time() - start < CAP + 60:
             time.sleep(0.5)
@@ -159,6 +196,10 @@ def one(chrome_path: str, root: pathlib.Path, query: str, label: str) -> dict:
             if s["worlds"] > 1 and not s["run"] and not s["send"] and s["ended"] == s["worlds"]:
                 break
         out["end"] = round(time.time() - start - (first or 0), 2)
+        m1, wall = metrics(), time.time() - start
+        out["main"] = {k: round(m1.get(k, 0) - m0.get(k, 0), 2) for k in
+                       ("TaskDuration", "ScriptDuration", "LayoutDuration", "RecalcStyleDuration", "LayoutCount", "RecalcStyleCount")}
+        out["main"]["wall"] = round(wall, 2)
         out["last"] = last
         out["final"] = dev.evaluate(FINAL)
         out["console"] = [line[:200] for line in dev.console][:20]
@@ -210,7 +251,7 @@ def main() -> int:
           f"B {(lanes['B'] / 'assets' / 'app_debugger.js').stat().st_size} bytes, minified {minify}", flush=True)
     print(f"==> strange smoke: {os.cpu_count()} cores; A = {BASE[:9]}'s page script, B = this branch's", flush=True)
     problems = []
-    for asked in os.environ.get("STRANGE_SMOKE_QUERIES", "?game=7&memory=8|4,?game=7&memory=12|3,?game=7&memory=16|2").split(","):
+    for asked in os.environ.get("STRANGE_SMOKE_QUERIES", "?game=7&memory=8|3,?game=7&memory=12|3,?game=7&memory=16|2").split(","):
         query, _, times = asked.partition("|")
         rows = {"A": [], "B": []}
         ends = {"A": [], "B": []}
@@ -226,7 +267,23 @@ def main() -> int:
                 print(f"    panes {json.dumps(final.get('panes'))}", flush=True)
                 smoke = dict(final.get("smoke") or {})
                 smoke["errors"] = [e for e in smoke.get("errors") or [] if "ResizeObserver loop" not in e[1]][:5]
+                shown = final.get("shown") or 1
+                prof = smoke.pop("prof", {}) or {}
+                host = smoke.pop("host", {}) or {}
+                geo = smoke.pop("geo", {}) or {}
+                ro = smoke.pop("ro", {}) or {}
                 print(f"    smoke {json.dumps(smoke)[:1500]}", flush=True)
+                print(f"    main {json.dumps(got.get('main'))} per turn shown: "
+                      + json.dumps({k: round(v / shown, 4) for k, v in (got.get('main') or {}).items()}), flush=True)
+                total = {}
+                for counts in prof.values():
+                    for name, (n, ms) in counts.items():
+                        e = total.setdefault(name, [0, 0.0]); e[0] += n; e[1] += ms
+                print("    panes per turn shown (calls, ms): " + json.dumps(
+                    {k: [round(n / shown, 2), round(ms / shown, 2)] for k, (n, ms) in sorted(total.items(), key=lambda kv: -kv[1][1])}), flush=True)
+                print("    host per turn shown (calls, ms): " + json.dumps(
+                    {k: [round(n / shown, 2), round(ms / shown, 2)] for k, (n, ms) in sorted(host.items(), key=lambda kv: -kv[1][1])}), flush=True)
+                print(f"    sidebar observer {json.dumps(ro)} geometry asked by {json.dumps(sorted(geo.items(), key=lambda kv: -kv[1])[:6])}", flush=True)
                 if got["console"]:
                     print(f"    console {got['console'][:5]}", flush=True)
                 if side == "B":
