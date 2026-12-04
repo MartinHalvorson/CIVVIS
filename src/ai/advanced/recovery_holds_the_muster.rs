@@ -159,6 +159,37 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         only: Option<u32>,
     ) -> Option<(u32, Item)> {
+        self.claim_recovery_breach_defender_in(g, pid, plan, only, false)
+    }
+
+    /// A paid shooter in another city does not consume the threatened
+    /// capital's production. The Khmer replay retained Nagara Jayasri's
+    /// one-turn Crossbowman, which left Angkor Thom on a Campus despite its
+    /// independently feasible defender. Confirm both without widening the
+    /// ordinary pool of new claims.
+    pub(super) fn claim_recovery_capital_beside_a_defender(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        other: Option<&(u32, Item)>,
+    ) -> Option<(u32, Item)> {
+        let (other, _) = other?;
+        let capital = plan.threatened_city?;
+        if capital == *other {
+            return None;
+        }
+        self.claim_recovery_breach_defender_in(g, pid, plan, Some(capital), true)
+    }
+
+    fn claim_recovery_breach_defender_in(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        only: Option<u32>,
+        require_capital_runway: bool,
+    ) -> Option<(u32, Item)> {
         if plan.strategy != GrandStrategy::Recovery || g.host_observed.is_empty() {
             return None;
         }
@@ -182,17 +213,20 @@ impl AdvancedAi {
                     .filter(|unit| g.is_at_war(pid, unit.owner))
                     .map(|unit| g.wdist(city.pos, unit.pos))
                     .min()?;
+                let capital_runway = |turns, paid| {
+                    self.recovery_capital_defender_can_arrive(g, cid, plan, incoming, turns, paid)
+                };
                 if let Some(head) = city.queue.first() {
                     let Item::Unit { unit } = *head else {
                         return None;
                     };
                     shooter_strength(unit)?;
                     let turns = g.host_production_turns(cid, head)?;
-                    let finish_soon = turns <= 1.0
-                        || (turns <= deadline
-                            && self.recovery_capital_defender_can_arrive(
-                                g, cid, plan, incoming, turns, true,
-                            ));
+                    let finish_soon = if !require_capital_runway && turns <= 1.0 {
+                        true
+                    } else {
+                        turns <= deadline && capital_runway(turns, true)
+                    };
                     return (turns > 0.0
                         && g.item_invested_production(cid, head) > 0.0
                         && finish_soon
@@ -207,11 +241,11 @@ impl AdvancedAi {
                         let strength = shooter_strength(unit)?;
                         let item = Item::Unit { unit };
                         let turns = g.host_production_turns(cid, &item)?;
-                        let can_arrive = turns <= deadline
-                            || (turns <= deadline + 1.0
-                                && self.recovery_capital_defender_can_arrive(
-                                    g, cid, plan, incoming, turns, false,
-                                ));
+                        let can_arrive = if !require_capital_runway && turns <= deadline {
+                            true
+                        } else {
+                            turns <= deadline + 1.0 && capital_runway(turns, false)
+                        };
                         (turns > 0.0 && can_arrive && g.can_produce(pid, cid, &item))
                             .then_some((strength, turns, unit, item))
                     })

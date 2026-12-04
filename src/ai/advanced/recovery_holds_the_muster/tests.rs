@@ -387,6 +387,21 @@ fn a_three_turn_native_capital_defender_needs_measured_runway() {
     city.wall_hp = 55;
     city.buildings.push(name!("walls"));
     let attacker = g.spawn_test_unit("warrior", 1, at(6, 10));
+    let second = g.found_city_for(0, at(13, 10), None);
+    g.spawn_test_unit("warrior", 1, at(13, 12));
+    let rear = g.cities.get_mut(&second).unwrap();
+    rear.queue.push(archer.clone());
+    rear.production = 15.0;
+    Arc::make_mut(&mut g.host_buildable)
+        .entry(second)
+        .or_default()
+        .insert(
+            key.clone(),
+            crate::game::HostMenuEntry {
+                cost: Some(25.0),
+                turns: Some(1.0),
+            },
+        );
     let mut on = ai(true);
     on.enable_city_under_fire_ranks_first();
     on.rebuild_force_groups(&g, 0, &recovery);
@@ -416,8 +431,12 @@ fn a_three_turn_native_capital_defender_needs_measured_runway() {
     quote(&mut g, 4.0);
     assert!(claim(&on, &mut g).is_none(), "admit at most one extra turn");
     quote(&mut g, 3.0);
-    let confirmation = claim(&on, &mut g);
+    let paid = on.claim_recovery_breach_defender(&mut g, 0, &recovery, None);
+    assert_eq!(paid, Some((second, archer.clone())));
+    let confirmation =
+        on.claim_recovery_capital_beside_a_defender(&mut g, 0, &recovery, paid.as_ref());
     assert_eq!(confirmation, Some((home, archer.clone())));
+    assert_eq!(g.cities[&second].queue.first(), Some(&archer));
 
     let repair = Item::Project {
         project: name!("repair_outer_defenses"),
