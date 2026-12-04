@@ -159,7 +159,9 @@ fn detour_board() -> (Game, AdvancedAi, u32) {
             game.remove_unit(id);
         }
     }
-    for (_, tile) in game.map.tiles.iter_mut() {
+    let positions: Vec<_> = game.map.tiles.keys().copied().collect();
+    for pos in positions {
+        let tile = game.map.tiles.get_mut(&pos).unwrap();
         tile.terrain = crate::name!("grassland");
         tile.feature = None;
     }
