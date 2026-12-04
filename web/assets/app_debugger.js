@@ -3969,8 +3969,8 @@ window.addEventListener("message", event => {
     const pane = debugSplit.panes[letter];
     pane.own = data.turn;
     if (strangeMovedPast(pane, data.turn)) return;
-    delete pane.moved;
     pane.turn = data.turn;
+    if (typeof pane.moved === "number") strangeMovedThere(letter);
     // A half that has just loaded is told how the split stands, and the
     // branch that it holds nothing past the turn it was made on.
     if (data.how === "boot") {
@@ -4057,8 +4057,8 @@ window.addEventListener("message", event => {
     // Walked to the turn it was moved to (`strangeRunOver`), a world that
     // could not go as far stands where it came to.
     if (strangeMovedPast(pane, data.turn)) {
-      delete pane.moved;
       pane.own = pane.turn = data.turn;
+      strangeMovedThere(letter);
     }
     drawDebugSplit();
   } else if (data.civvis === "pane-ran") {
@@ -7425,7 +7425,7 @@ function strangeAsk(run) {
 const STRANGE_HEADLESS_EVERY = 5;
 function strangeHeadlessHolds(run, letter, turn) {
   const pane = debugSplit.panes[letter];
-  if (!pane || pane.headless !== true || pane.born || !strangeBuffered(run) || turn !== run.at + 1) return false;
+  if (!pane || pane.headless !== true || pane.boxWanted || pane.born || !strangeBuffered(run) || turn !== run.at + 1) return false;
   if ((turn + Math.max(0, STRANGE_LETTERS.indexOf(letter))) % STRANGE_HEADLESS_EVERY === 0) return false;
   const reading = pane.ahead instanceof Map ? pane.ahead.get(turn) : null;
   return !!reading && reading.alive !== false && typeof reading.score === "number" && strangeKept(letter) > turn;
@@ -7437,6 +7437,13 @@ function strangeHeadlessHolds(run, letter, turn) {
 // have moved on without waiting for the world).
 function strangeMovedPast(pane, turn) {
   return typeof pane.moved === "number" && typeof turn === "number" && turn < pane.moved;
+}
+// A world the page had moved on by itself whose own page has come to where
+// it stands: given a box meanwhile, it is shown it now (`strangeHeadless`).
+function strangeMovedThere(letter) {
+  const pane = debugSplit.panes[letter];
+  delete pane.moved;
+  if (pane.boxWanted) strangeHeadless(letter, false);
 }
 // A world with no box moved on to `turn` by the page alone, as though it had
 // walked there and said so (`pane-turn`, `pane-followed`, `pane-numbers`).
@@ -8868,7 +8875,8 @@ function strangeLayout() {
     if (!plate) continue;
     // A world with no box is headless (`strangeHeadless`).
     strangeHeadless(letter, !at);
-    for (const held of [plate, pane.frame]) held.classList.toggle("strange-headless", !at);
+    plate.classList.toggle("strange-headless", !at);
+    pane.frame.classList.toggle("strange-headless", !at || pane.headless === true);
     if (!at) continue;
     for (const held of [plate, pane.frame]) {
       put(held, "--strange-tint", strange.tint[letter]);
@@ -8920,9 +8928,17 @@ function strangeLayout() {
 // `strangeHeadlessFor`), so it costs the thread the worlds share none of
 // the drawing a box does. Given a box again, it frames its seat's ground
 // and draws at once (`strangePaneShown`).
+//
+// One the page has moved on past where its own page stands, while time ran
+// (`strangeHeadlessStep`), would draw a turn behind the others there: it
+// stays out of sight (`boxWanted`), is walked with the rest from the next
+// turn on (`strangeHeadlessHolds`), and is shown when its own page has come
+// to its turn (`strangeMovedThere`).
 function strangeHeadless(letter, on) {
   const pane = debugSplit && debugSplit.panes[letter];
-  if (!pane || !!pane.headless === on) return;
+  if (!pane) return;
+  pane.boxWanted = !on && typeof pane.moved === "number";
+  if (pane.boxWanted || !!pane.headless === on) return;
   pane.headless = on;
   if (!on) try { pane.frame.contentWindow.strangePaneShown(); } catch (_) {}
 }

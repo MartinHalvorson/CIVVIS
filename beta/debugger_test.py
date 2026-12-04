@@ -4897,9 +4897,40 @@ def check_doctor_strange_headless_skips(bar: Bar, address: str) -> None:
                 Array.from({{length: {end} - {stood}}}, (_, at) => {stood} + 1 + at).every(turn =>
                   debugSplit.history['{letter}'].get(turn).score === pane.ahead.get(turn).score)]; }})()""")
             assert said == [True] * 4, (letter, said)
+        # A world the page moved on that is given a box while time runs (the
+        # boxes go by the column the table is sorted by) is not seen on the
+        # turn its own page stood on: every world in sight stands on the turn
+        # shown, or on the one it is being walked to.
+        bar.ev("""window.strangeSeen = [], window.strangeLooking = true, (function look() {
+          if (!window.strangeLooking) return;
+          const run = strange.run, shown = strangeShowing();
+          if (run && strangeBuffered(run)) for (const letter of strangeOpen()) {
+            const pane = debugSplit.panes[letter];
+            if (pane.frame.classList.contains('strange-headless')) continue;
+            const turn = pane.frame.contentWindow.eval('state.turn');
+            if (turn < shown || turn > shown + 1) strangeSeen.push([letter, turn, shown]);
+          }
+          requestAnimationFrame(look);
+        })(), true""")
+        bar.click('#strange-hud [data-strange="send"]')
+        bar.until(f"strange.run !== null && strange.run.fast && {together(end + 8)}", "Send it runs time on again", seconds=60)
+        before = bar.ev("strangeRanks().slice(0, 4)")
+        bar.ev("strangeSortBy('player'), true")
+        bar.until(f"{together(end + 16)}", "time runs on with the worlds boxed by name", seconds=60)
+        after = bar.ev("strangeRanks().slice(0, 4)")
+        assert set(after) != set(before), (before, after)
+        bar.ev("strangeSortBy('score'), true")
+        bar.until(f"{together(end + 24)}", "time runs on with the worlds boxed by score again", seconds=60)
+        bar.click('#strange-hud [data-strange="play"]')
+        bar.until("strange.run === null && strangeIdle()", "Pause stops the worlds", seconds=30)
+        assert bar.ev("window.strangeLooking = false, strangeSeen") == [], bar.ev("strangeSeen.slice(0, 12)")
+        last = bar.ev(f"{turns}[0]")
+        assert bar.ev(turns) == [last] * 12, bar.ev(turns)
+        bar.until(f"strange.order.every(letter => debugSplit.panes[letter].frame.contentWindow.eval('state.turn') === {last})",
+                  "every world is walked to the turn time stopped on", seconds=30)
         assert not bar.dev.console, f"the page complained: {bar.dev.console}"
     finally:
-        bar.ev("window.strangeStepReal && (window.strangeHeadlessStep = window.strangeStepReal), "
+        bar.ev("window.strangeLooking = false, window.strangeStepReal && (window.strangeHeadlessStep = window.strangeStepReal), "
                "localStorage.removeItem('civvis-toy-strategies'), true")
 
 
