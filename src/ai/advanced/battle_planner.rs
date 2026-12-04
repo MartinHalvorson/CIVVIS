@@ -2788,6 +2788,7 @@ impl AdvancedAi {
             let Some(unit) = g.units.get(&blow.unit) else {
                 continue;
             };
+            let from = unit.pos;
             // The battle plan can reserve a ship before its own turn sees
             // the fog. Let the appointed Religion scout sail here as well,
             // but leave a finishing blow or a coordinated volley intact.
@@ -2802,7 +2803,7 @@ impl AdvancedAi {
                 self.battle_planner_ordered.insert(blow.unit);
                 continue;
             }
-            if unit.pos != blow.from
+            if from != blow.from
                 && (!self.base.path_walk_to(g, pid, blow.unit, blow.from)
                     || g.units
                         .get(&blow.unit)
