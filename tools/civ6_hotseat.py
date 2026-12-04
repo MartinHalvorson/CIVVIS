@@ -567,12 +567,15 @@ def hotseat_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> 
         # A decider that does not answer holds a seat ~20 s, then its earlier
         # answer or the mod's fallback plays (`HOTSEAT_ANSWER_POLLS`).
         **HOTSEAT_ANSWER_POLLS,
-        # `--see-through` (off unless asked): the cover is drawn see-through,
-        # the person keeps their own map and fog and can move it while the
-        # CIVVIS seats play (CivvisHotseatCover.lua, "see-through"). The cover's
-        # own: without it there is nothing to see through.
+        # The see-through wait (on by default; `--no-see-through` for the dark
+        # cover): the cover is drawn see-through, the person keeps their own
+        # map and fog and can move it while the other seats play
+        # (CivvisHotseatCover.lua, "see-through"). Owner 2026-12-03: "default
+        # for playing against civvis should be me being able to see my map
+        # during the opps turns". The cover's own: without it there is nothing
+        # to see through. `see_through` is None unless a flag names it.
         "HotseatSeeThrough": bool(person and not getattr(args, "no_cover", False)
-                                  and getattr(args, "see_through", False)),
+                                  and getattr(args, "see_through", None) is not False),
         # The operator's seat's difficulty, and every jack seat's: hotseat
         # difficulty is per player (the staging room's Difficulty column).
         "PlayerDifficulty": args.difficulty,
@@ -674,10 +677,13 @@ def fast_animations_note(args: argparse.Namespace, config: dict) -> str | None:
 
 
 def see_through_note(args: argparse.Namespace, config: dict) -> str | None:
-    """What the log says about `--see-through`, when it was asked for."""
-    if not getattr(args, "see_through", False):
-        return None
+    """What the log says about the see-through wait: that it is on (the
+    default in a person's covered game), or that a `--see-through` asked for
+    by name cannot be. Nothing when it is off by default or by
+    `--no-see-through`."""
     if not config.get("HotseatSeeThrough"):
+        if getattr(args, "see_through", None) is not True:
+            return None
         return ("--see-through needs the cover over your own seat (not with --no-cover, "
                 "--auto-human stub or an unattended table): off for this game")
     return ("see-through wait: while the CIVVIS seats play you keep your own map and fog "
@@ -721,7 +727,7 @@ def watch_note(args: argparse.Namespace, config: dict) -> str | None:
         return ("--watch needs a table this harness sets up (not --manual-lobby, whose "
                 "install a person keeps): off for this game")
     dropped = [flag for flag, on in (("--fast-animations", getattr(args, "fast_animations", None)),
-                                      ("--see-through", getattr(args, "see_through", False)))
+                                      ("--see-through", getattr(args, "see_through", None) is True))
                if on]
     extra = f" ({', '.join(dropped)} set aside: they hurry or hide those turns)" if dropped else ""
     return (f"watch: every CIVVIS seat's turn is played one action at a time, about "
@@ -3983,8 +3989,8 @@ def publish_to_workshop(config: dict, copy: Path, log: Log) -> Path:
     does not carry is switched off here, with a line saying so. A DLC install
     left by an earlier run would replace the same screens: it is removed."""
     config.pop("FrontLobbyQuick", None)
-    for key, what in (("HotseatSeeThrough", "see-through wait (--see-through); it is off for "
-                                            "this game"),
+    for key, what in (("HotseatSeeThrough", "see-through wait (your own map during the other "
+                                            "seats' turns); the cover is dark for this game"),
                       ("FrontLobby", "front lobby (--front-lobby): set the game up in Civ VI by "
                                      "hand")):
         if config.get(key):
@@ -4396,15 +4402,17 @@ def main(argv: list[str] | None = None) -> int:
                          "VI's own AI. `--front-seats 1,2,4 --agents holy,siege,jack,tourist` "
                          "seats HolyRoller, SiegeTheDay and TouristTrap and leaves row 4 to "
                          "Civ VI (--agents names all five rows in order)")
-    ap.add_argument("--see-through", action="store_true",
-                    help="off by default: instead of the cover's dark screen you keep looking "
-                         "at your own map, with your own fog, while the CIVVIS seats play; "
-                         "the wheel zooms it, a drag or the arrow keys move it, and nothing "
-                         "of theirs can be clicked. Their screens, banners and the game's "
-                         "panels are hidden until your turn, and a bar along the top says "
-                         "whose turn it is. Needs the cover; give it again with --resume. "
-                         "Its parts were seen in gated live games 2026-11-28; the camera hold "
-                         "in its final form and a person's hands on it, not yet")
+    ap.add_argument("--see-through", action="store_true", default=None,
+                    help="on by default in a person's game: instead of a dark screen you keep "
+                         "looking at your own map, with your own fog, while the other seats "
+                         "play; the wheel zooms it, a drag or the arrow keys move it, and "
+                         "nothing of theirs can be clicked. Their screens, banners and the "
+                         "game's panels are hidden until your turn, and a bar along the top "
+                         "says whose turn it is. Needs the cover. Its parts were seen in "
+                         "gated live games 2026-11-28; a person's hands on it, not yet")
+    ap.add_argument("--no-see-through", dest="see_through", action="store_false",
+                    help="the cover's dark screen during the other seats' turns instead of "
+                         "your own map (the see-through wait is on by default)")
     ap.add_argument("--watch", nargs="?", type=watch_pace, const=WATCH_PACE, default=None,
                     metavar="SECONDS",
                     help="off by default: watch the CIVVIS seats play. Each seat's turn is "
