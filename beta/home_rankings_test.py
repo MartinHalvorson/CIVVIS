@@ -1050,6 +1050,9 @@ class HomeRankings(unittest.TestCase):
             ("civvis-t7-", {"religious": True}),
             ("civvis-t7-20261127T063345Z", {"diplomatic": False, "religious": False}),
             ("civvis-t9-", research_page.DUEL_VICTORIES),
+            # T10 (operator 2026-12-04): the three-civ games on the Duel map, told apart from
+            # T9's by their player count.
+            ("civvis-t9-20261203T214704Z", research_page.DUEL_VICTORIES),
         ])
         self.assertEqual([spec for spec in specs if spec.get("categories")], [committed])
 
