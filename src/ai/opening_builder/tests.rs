@@ -82,3 +82,135 @@ fn the_controller_queues_the_builder_ahead_of_the_next_settler() {
     ai.cities(&mut g, 0);
     assert_eq!(g.cities[&capital].queue[0], builder());
 }
+
+/// The capital's queue headed by a Builder with all but `short` of its
+/// Production in, and the opening book's Settler held for the population
+/// floor the capital has reached.
+fn held_settler_behind_a_builder(short: f64) -> (Game, BasicAi, u32) {
+    let (mut g, mut ai, capital) = opening();
+    g.apply(
+        0,
+        &Action::Produce {
+            city: capital,
+            item: builder(),
+        },
+    )
+    .unwrap();
+    let cost = g.item_cost_for_city(0, capital, &builder());
+    let city = g.cities.get_mut(&capital).unwrap();
+    city.pop = 2;
+    city.production = cost - short;
+    ai.book_settler_pending = true;
+    (g, ai, capital)
+}
+
+/// Owner's hot seat game `p5-pericles-20261204T0221Z` p2, turn 9: a Builder
+/// 23 of 25 done is not displaced by the held Settler; the hold plays the
+/// turn after. With the flag off, and with the Builder more than a turn
+/// from done, the Settler takes the queue as before.
+#[test]
+fn a_builder_done_this_turn_keeps_the_queue_from_the_held_settler() {
+    let (g, mut stock, capital) = held_settler_behind_a_builder(1.0);
+    assert!(
+        g.city_yields(capital).production >= 1.0,
+        "fixture: the capital pays the last point this turn"
+    );
+    let mut off = g.clone();
+    let started = stock.play_pending_book_settler(&mut off, 0);
+    assert!(!stock.book_settler_pending(), "off: the hold is spent");
+    assert_eq!(
+        started,
+        off.cities[&capital].queue != vec![builder()],
+        "off: a started Settler displaced the Builder"
+    );
+
+    let (mut on, mut ai, capital) = held_settler_behind_a_builder(1.0);
+    ai.builder_finishes_before_the_settler = true;
+    assert!(!ai.play_pending_book_settler(&mut on, 0));
+    assert!(ai.book_settler_pending(), "on: the hold waits a turn");
+    assert_eq!(on.cities[&capital].queue, vec![builder()]);
+
+    // More than a turn from done: the hold is not this rule's to keep.
+    let (mut far, mut ai, capital) = held_settler_behind_a_builder(1.0);
+    ai.builder_finishes_before_the_settler = true;
+    let rate = far.city_yields(capital).production;
+    far.cities.get_mut(&capital).unwrap().production -= rate + 1.0;
+    ai.play_pending_book_settler(&mut far, 0);
+    assert!(
+        !ai.book_settler_pending(),
+        "far from done: the hold is spent"
+    );
+}
+
+/// The same game, turns 14 and 17: a Builder banked within a turn of done
+/// takes the capital's empty queue; one banked further off, a queue already
+/// in use and the flag off leave the queue alone.
+#[test]
+fn a_builder_banked_a_turn_from_done_takes_the_empty_queue() {
+    let (mut g, mut ai, capital) = opening();
+    let cost = g.item_cost_for_city(0, capital, &builder());
+    let key = Game::item_progress_key(&builder());
+    g.cities
+        .get_mut(&capital)
+        .unwrap()
+        .production_progress
+        .insert(key.clone(), cost - 1.0);
+
+    assert!(!ai.resume_nearly_done_builder(&mut g.clone(), 0, capital));
+
+    ai.builder_finishes_before_the_settler = true;
+    let mut on = g.clone();
+    assert!(ai.resume_nearly_done_builder(&mut on, 0, capital));
+    assert_eq!(on.cities[&capital].queue, vec![builder()]);
+    assert!(on.cities[&capital].production >= cost - 1.0);
+    // The queue is in use now: nothing more to resume.
+    assert!(!ai.resume_nearly_done_builder(&mut on, 0, capital));
+    // One try: a board that shows it banked again the turn after (the host
+    // did not take it) is left to the Settler, until the bank is seen empty.
+    let mut refused = g.clone();
+    assert!(
+        ai.resume_nearly_done_builder(&mut refused.clone(), 0, capital),
+        "the same turn's next frame decides the same"
+    );
+    refused.turn += 1;
+    assert!(!ai.resume_nearly_done_builder(&mut refused.clone(), 0, capital));
+    let mut cleared = refused.clone();
+    cleared
+        .cities
+        .get_mut(&capital)
+        .unwrap()
+        .production_progress
+        .remove(&key);
+    assert!(!ai.resume_nearly_done_builder(&mut cleared, 0, capital));
+    assert!(
+        ai.resume_nearly_done_builder(&mut refused, 0, capital),
+        "banked afresh after the bank was seen empty"
+    );
+    ai.banked_builder_resumed = None;
+
+    // A live host's board keeps the paused Builder's work in its own bank
+    // (`host_saved_work`), and the city's bank is not read there.
+    let mut hosted = g.clone();
+    let home = hosted.cities[&capital].pos;
+    std::sync::Arc::make_mut(&mut hosted.host_observed).insert(home);
+    assert!(
+        !ai.resume_nearly_done_builder(&mut hosted.clone(), 0, capital),
+        "live host: the city's bank is not the host's"
+    );
+    std::sync::Arc::make_mut(&mut hosted.host_saved_work)
+        .entry(capital)
+        .or_default()
+        .insert(key.clone(), cost - 1.0);
+    assert!(ai.resume_nearly_done_builder(&mut hosted, 0, capital));
+    assert_eq!(hosted.cities[&capital].queue, vec![builder()]);
+
+    let mut far = g.clone();
+    let rate = far.city_yields(capital).production;
+    far.cities
+        .get_mut(&capital)
+        .unwrap()
+        .production_progress
+        .insert(key, cost - rate - 2.0);
+    assert!(!ai.resume_nearly_done_builder(&mut far, 0, capital));
+    assert!(far.cities[&capital].queue.is_empty());
+}

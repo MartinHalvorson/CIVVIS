@@ -367,6 +367,33 @@
             "Game end": "A native victory, our elimination or the score limit",
             "CIVVIS agent": "The newest verification build at launch"
           }
+        },
+        {
+          "name": "3P Pangaea Online, only Domination, Score (T10)",
+          "description": "3P Pangaea Online, only Domination, Score (T10)",
+          "idea": "Three civilizations on the Duel-size Pangaea map: one CIVVIS agent against two Lv 8 Deity Firaxis AI, with only the Domination and Score victories (operator 2026-12-03: \"start playing 3 civ battles on duel maps\", then \"lets play 2p duel maps with 3 civs. domination and score only. lv 8. rotate leaders.\"). Leaders rotated at first, then Gran Colombia alone for the first three-civ Domination win. Played from 2026-12-03 21:47 to 2026-12-04, then back to the benchmark (operator 2026-12-04: \"can save this 3p pangaea as t10 and save the games played to there\").",
+          "conditions": "Lv 8, 3P Pangaea (Duel map) Online, 1 CIVVIS + 2 AI, only Domination and Score",
+          "start": "civvis-t9-20261203T214704Z",
+          "prefix": "civvis-t9-",
+          "indefinite": true,
+          "match": {"players": 3, "map": "Pangaea.lua"},
+          "strict_victories": true,
+          "victories": {"conquest": true, "score": true, "diplomatic": false, "religious": false, "technology": false, "culture": false},
+          "hyperparameters": {
+            "Games": "Indefinite; paused 2026-12-04 for the benchmark",
+            "AI level": "Lv 8 Deity",
+            "Players": "3: 1 CIVVIS agent + 2 Firaxis AI",
+            "Victory types": "Domination and Score only",
+            "Civ": "Rotating leaders, then Gran Colombia until the first Domination win",
+            "Strategy": "Domination with Score enabled",
+            "Map": "Pangaea, Duel size, 3 city-states",
+            "Game speed": "Online",
+            "Turn limit": "250",
+            "Ruleset": "Gathering Storm",
+            "Played in": "Civ VI single player",
+            "Game end": "A native victory, our elimination or the score limit",
+            "CIVVIS agent": "The newest verification build at launch"
+          }
         }
       ]
     },
