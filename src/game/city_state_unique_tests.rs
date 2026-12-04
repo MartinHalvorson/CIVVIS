@@ -1615,6 +1615,91 @@ fn a_levy_follows_the_game_speed_and_sumerias_discount() {
 }
 
 #[test]
+fn raven_king_movement_and_strength_follow_only_active_hungarian_levies() {
+    let (mut game, _) = game_with_capitals(2, 89_115);
+    game.game_speed = GameSpeed::Online;
+    game.players[0].civ = "Hungary".to_string();
+    game.players[0].gold = 10_000.0;
+    let minor = add_city_state(&mut game, "Geneva");
+    make_suzerain(&mut game, 0, minor);
+    let sites: Vec<_> = game
+        .map
+        .tiles
+        .iter()
+        .filter(|(pos, tile)| {
+            !game.rules.is_water(tile)
+                && game.rules.is_passable(tile)
+                && game.city_at(**pos).is_none()
+                && game.unit_ids_at(**pos).is_empty()
+        })
+        .map(|(pos, _)| *pos)
+        .take(4)
+        .collect();
+    let musket = game.spawn_unit("musketman", minor, sites[0]);
+    let cannon = game.spawn_unit("field_cannon", minor, sites[1]);
+    let bombard = game.spawn_unit("bombard", minor, sites[2]);
+    let domestic = game.spawn_unit("musketman", 0, sites[3]);
+    let domestic_moves = game.unit_max_moves(domestic);
+    let domestic_strength = game.unit_strength(&game.units[&domestic], false);
+
+    // Suzerainty is not a levy. Native Raven King previews start only after
+    // those units are transferred, and a Hungarian trained unit never gets it.
+    let returned_moves = game.unit_max_moves(musket);
+    assert_close(game.levied_unit_combat_strength(&game.units[&musket]), 0.0);
+    game.do_levy_military(0, minor).unwrap();
+    let mut ordinary_levy = game.clone();
+    ordinary_levy.players[0].civ = "Rome".to_string();
+    for id in [musket, cannon, bombard] {
+        assert_eq!(game.units[&id].levied_from, Some(minor));
+        assert_close(
+            game.unit_max_moves(id) - ordinary_levy.unit_max_moves(id),
+            2.0,
+        );
+        for defending in [false, true] {
+            assert_close(
+                game.unit_strength(&game.units[&id], defending)
+                    - ordinary_levy.unit_strength(&ordinary_levy.units[&id], defending),
+                5.0,
+            );
+        }
+    }
+    assert_close(
+        game.unit_ranged_strength(&game.units[&cannon])
+            - ordinary_levy.unit_ranged_strength(&ordinary_levy.units[&cannon]),
+        5.0,
+    );
+    assert_close(
+        game.unit_bombard_strength(&game.units[&bombard])
+            - ordinary_levy.unit_bombard_strength(&ordinary_levy.units[&bombard]),
+        5.0,
+    );
+    assert_close(game.unit_max_moves(domestic), domestic_moves);
+    assert_close(
+        game.unit_strength(&game.units[&domestic], false),
+        domestic_strength,
+    );
+
+    // The host's fresh-turn allowance already includes Raven King.
+    let host_moves = game.unit_max_moves(musket) + 1.0;
+    Arc::make_mut(&mut game.host_unit_facts).insert(
+        musket,
+        HostUnitFacts {
+            max_moves: Some(host_moves),
+            ..HostUnitFacts::default()
+        },
+    );
+    assert_close(game.unit_max_moves(musket), host_moves);
+    Arc::make_mut(&mut game.host_unit_facts).remove(&musket);
+
+    game.turn = game.units[&musket].levied_until;
+    game.process_levies(0);
+    assert_eq!(game.units[&musket].owner, minor);
+    assert_eq!(game.units[&musket].levied_from, None);
+    assert_close(game.unit_max_moves(musket), returned_moves);
+    assert_close(game.levied_unit_combat_strength(&game.units[&musket]), 0.0);
+}
+
+#[test]
 fn tamars_envoys_count_double_at_a_city_state_of_her_faith() {
     let (mut game, _) = game_with_capitals(2, 89_054);
     let minor = add_city_state(&mut game, "Geneva");

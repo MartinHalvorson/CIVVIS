@@ -97,7 +97,15 @@ impl Game {
             tile.feature.map_or(u32::MAX, Name::id) as u64,
             tile.hills as u64,
             tile.district.map_or(u32::MAX, Name::id) as u64,
-            tile.owner_city.unwrap_or(u32::MAX) as u64,
+            // ★ A tile's city only on a district tile: that is the one place a
+            // sight ray reads it (`district_viewpoint_bonus` asks the owning
+            // city whether the district stands and is unpillaged). Folded for
+            // every tile, each border a city grew moved this stamp, and with it
+            // every unit's kept ray in the world was cast again. Borders are
+            // read by sight only through `City::owned_tiles`, which the city
+            // stamps carry (`CityVisionStamps::owned`, `Cities::generation`).
+            tile.district
+                .map_or(u32::MAX, |_| tile.owner_city.unwrap_or(u32::MAX)) as u64,
             // `district_viewpoint_bonus` reads a district tile's pillage.
             (tile.district.is_some() && tile.pillaged) as u64,
         ])

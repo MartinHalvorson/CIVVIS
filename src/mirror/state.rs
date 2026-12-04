@@ -1069,6 +1069,10 @@ pub struct StateUnit {
     pub fortified: bool,
     #[serde(default)]
     pub fortify_turns: i32,
+    /// A strict native refusal for this ready garrison in this export.
+    /// Missing, unreadable and allowed observations leave this false.
+    #[serde(default)]
+    pub fortify_denied: bool,
     /// ★★★★★ THE MERGE TIER, AND WHY `FORM_ARMY` COULD NEVER BE SENT LIVE.
     ///
     /// 0 = standard, 1 = Corps/Fleet, 2 = Army/Armada — Firaxis's own
