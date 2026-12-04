@@ -59,6 +59,8 @@
 
 use super::*;
 
+mod native_continents;
+
 /// Tiles from the original capital within which an enemy land soldier at
 /// war with us arms the claim. The fallen capitals' first threat turn had a
 /// median two enemy soldiers within two tiles and three within three.
