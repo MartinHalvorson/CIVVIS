@@ -195,6 +195,7 @@ impl AdvancedAi {
                 if city.is_some_and(|id| g.cities[&id].owner != rival) {
                     continue;
                 }
+                // Record rival cities as endpoints, but never walk through them.
                 if g.map.get(next).is_some_and(|tile| {
                     g.rules.is_passable(tile)
                         && !g.rules.is_water(tile)
@@ -204,10 +205,9 @@ impl AdvancedAi {
                                 .is_some_and(|city| city.owner == pid || city.owner == rival)
                         })
                 }) && dry.insert(next)
+                    && city.is_none()
                 {
-                    if city.is_none() {
-                        road.push_back((next, steps + 1));
-                    }
+                    road.push_back((next, steps + 1));
                 }
             }
         }
