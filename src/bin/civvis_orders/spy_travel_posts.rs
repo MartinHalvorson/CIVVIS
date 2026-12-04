@@ -15,6 +15,7 @@ struct Trip {
     departed: Option<u32>,
     destination: (i32, i32),
     owner: usize,
+    ambiguous: bool,
     already_there: BTreeSet<i64>,
 }
 
@@ -72,6 +73,12 @@ impl Posts {
             {
                 continue;
             }
+            // The departure receipt carries the actor but no destination.
+            // Competing orders before it disappears cannot prove a posting.
+            let ambiguous = self.trips.get(&unit).is_some_and(|old| {
+                old.departed.is_none()
+                    && (old.ambiguous || old.destination != destination || old.owner != owner)
+            });
             self.trips.insert(
                 unit,
                 Trip {
@@ -79,6 +86,7 @@ impl Posts {
                     departed: None,
                     destination,
                     owner,
+                    ambiguous,
                     already_there: spot_spies(state, owner, destination).collect(),
                 },
             );
@@ -98,6 +106,9 @@ impl Posts {
             }
             if trip.departed.is_none() {
                 return state.turn <= trip.issued.saturating_add(1);
+            }
+            if trip.ambiguous {
+                return false;
             }
             // An occupant already present before departure is not an arrival.
             !spot_spies(state, trip.owner, trip.destination)

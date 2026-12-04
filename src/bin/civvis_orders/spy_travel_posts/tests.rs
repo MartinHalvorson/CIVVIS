@@ -138,6 +138,27 @@ fn do_not_book_a_loss_or_an_event_later_than_the_board() {
 }
 
 #[test]
+fn a_departure_without_an_unambiguous_destination_does_not_book_a_city() {
+    let (mut game, _, mut state, order) = native();
+    let mut posts = Posts::default();
+    let mut second = order.clone();
+    let (x, y) = order.pos.unwrap();
+    let other = (x + 1, y);
+    state.rivals[0].cities.push(StateCity {
+        x: other.0,
+        y: other.1,
+        ..Default::default()
+    });
+    second.pos = Some(other);
+    posts.note_orders(&state, &[second, order]);
+    state.units.clear();
+    posts.observe(&state, &departure());
+    posts.apply(&mut game);
+    assert_eq!(posts.trips.len(), 0);
+    assert!(game.host_inbound_spy_posts.is_empty());
+}
+
+#[test]
 fn stale_travel_and_a_city_that_changes_owner_stop_holding_the_post() {
     let (mut game, city, mut state, order) = native();
     let mut posts = Posts::default();
