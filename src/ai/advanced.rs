@@ -2700,6 +2700,10 @@ pub struct AdvancedAi {
     /// exhaustion search is not repeated every turn from the same tile. See
     /// `STRANDED_RECHECK_TURNS`.
     settler_stranded_at: BTreeMap<u32, (Pos, u32)>,
+    /// The turn and the paid amount at which a banked Builder or Settler was
+    /// last put back at the head of a city's queue, by (city, item): one try
+    /// per paid amount. See `advanced/banked_work_finishes_first.rs`.
+    banked_work_tried: BTreeMap<(u32, String), (u32, f64)>,
     /// The target each Settler took from the exhaustion search, so its
     /// arrival is judged by the same relaxed verdict that chose it. See
     /// `relaxed_arrival_verdict`.
@@ -12592,6 +12596,10 @@ mod victory_conversion;
 mod victory_lane;
 pub mod victory_portfolio;
 
+/// A Builder a turn from done and a Settler two turns from done finish first,
+/// inside `gold-buys-the-opening-builder`: see
+/// `advanced/banked_work_finishes_first.rs`.
+mod banked_work_finishes_first;
 /// `each-civ-draws-its-width`: a drawn city width past the shared ten. See
 /// `advanced/each_civ_draws_its_width.rs`.
 mod each_civ_draws_its_width;
@@ -12626,6 +12634,10 @@ mod governor_dividends;
 mod higher_level_strategy;
 /// `land-grab-outlasts-the-opening`: see `advanced/land_grab_outlasts.rs`.
 mod land_grab_outlasts;
+/// The Settler lens beside an unread site, inside
+/// `person-units-threaten-civilians`: see
+/// `advanced/lens_reads_beside_the_site.rs`.
+mod lens_reads_beside_the_site;
 /// `naval-crossing-keeps-going`: see `advanced/naval_crossing.rs`.
 mod naval_crossing;
 /// `near-done-work-finishes`: see `advanced/near_done_work_finishes.rs`.
@@ -16729,6 +16741,16 @@ impl AdvancedAi {
     /// it. The speed-aware deadline similarly extends the raw turn-150 gene on
     /// slower or longer games without removing the endgame reserve.
     fn delegated_cities(&mut self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        // The delegated governor otherwise sees only its parked-unit clock.
+        // Korea held seven cities from t113 to t134, had two Settlers out on
+        // both frames and throughout, and Gongju still started another from
+        // an empty slot. It was a 175-Production host order at zero progress.
+        // Read the same existing empire/individual clock as the strategic
+        // scorer and lend only the admission decision to the delegate.
+        self.note_settlers_out(g, pid);
+        let restore_wanderer_hold = self.base.delegated_wanderer_hold;
+        self.base.delegated_wanderer_hold =
+            self.wanderer_closes_the_pipeline(g, pid, g.player_city_ids(pid).len());
         // `front-weighted-floor`: the front for the floor's arrival test in
         // `BasicAi::pick_item`. The live siege the most land bodies are
         // assigned to, else the campaign's target city: the plan's target can
@@ -16804,6 +16826,7 @@ impl AdvancedAi {
         }
         if !self.plan_city_target && !self.rapid_city_expansion_2 {
             self.culture_budgeted_base_cities(g, pid);
+            self.base.delegated_wanderer_hold = restore_wanderer_hold;
             self.base.reserve_floor = restore_reserve_floor;
             self.base.prefers_priced_melee = restore_priced_melee;
             self.base.exclude_space_race = restore_space_race;
@@ -16845,6 +16868,7 @@ impl AdvancedAi {
             self.base.w.builder_per_city = restore_builders.max(PRODUCTION_BUILDERS_PER_CITY);
         }
         self.culture_budgeted_base_cities(g, pid);
+        self.base.delegated_wanderer_hold = restore_wanderer_hold;
         self.base.reserve_floor = restore_reserve_floor;
         self.base.prefers_priced_melee = restore_priced_melee;
         self.base.exclude_space_race = restore_space_race;
@@ -23277,6 +23301,11 @@ impl AdvancedAi {
         preview.snapshot_bulldoze_sites(&board, pid);
         // `culture-faith-site-per-theater-3`: the hint keeps the same slot for
         // the Holy Site as the main path; the board is thrown away after.
+        let breach_defender = preview
+            .reserve_recovery_breach_production(&mut board, pid, &plan)
+            .and_then(|_| {
+                preview.claim_recovery_breach_defender(&mut board, pid, &plan, Some(city))
+            });
         let _ = preview.culture_faith_hold_the_slots(&mut board, pid);
         if !incoming_settler {
             preview.reserve_air_resource_colony(&mut board, pid, &plan);
@@ -23308,6 +23337,7 @@ impl AdvancedAi {
         if claims_and_writers {
             preview.run_hint_defence_writers(&mut board, pid, &plan);
         }
+        preview.reapply_confirmed_defense_queue(&mut board, pid, breach_defender.as_ref());
         preview.resite_bulldozing_districts(&mut board, pid);
         board.cities.get(&city)?.queue.first().cloned()
     }
@@ -28579,6 +28609,10 @@ impl AdvancedAi {
         // slot from every production writer below, released before the
         // defence handoff. Nothing is held with the gene off.
         let held_field_slot = self.surge_hold_field_slot(g, pid);
+        let held_recovery_breach = self.reserve_recovery_breach_production(g, pid, &plan);
+        let breach_defender = held_recovery_breach
+            .as_ref()
+            .and_then(|_| self.claim_recovery_breach_defender(g, pid, &plan, None));
         // `culture-faith-site-per-theater-3`: a Theater city's last free
         // district slot waits for its Holy Site through the same pass,
         // released just before the field slot. Nothing is held with the gene
@@ -28931,6 +28965,7 @@ impl AdvancedAi {
             }
         }
         Self::culture_faith_release_the_slots(g, held_faith_slots);
+        Self::restore_recovery_breach_production(g, held_recovery_breach);
         Self::surge_release_field_slot(g, held_field_slot);
         // Start only over a fresh Monument or keep an observed first
         // Campus active through a routine Monument or extra Trader claim.
@@ -29001,6 +29036,12 @@ impl AdvancedAi {
         // A confirmed one-turn Builder may reclaim an unpaid civic build.
         // The wartime and local emergency handoffs below still own defense.
         self.resume_banked_first_backlog_builder(g, pid, banked_builder);
+        // `gold-buys-the-opening-builder` (a person's game): a Builder a turn
+        // from done and a Settler two turns from done take the head from
+        // routine work, after every ordinary writer and before the defence
+        // handoffs below. Exact no-op while the gene is off. See
+        // `advanced/banked_work_finishes_first.rs`.
+        self.claim_banked_work_finishes_first(g, pid, &plan);
         // `score-seat-raises-wonders`: a standing race a later writer displaced
         // with routine work goes back to the head, before the defence handoffs
         // below, which keep the last word. Starts nothing. Exact no-op while
@@ -29073,6 +29114,9 @@ impl AdvancedAi {
         self.claim_threatened_capital_shooters(g, pid);
         self.claim_native_continents_shooter(g, pid, observed_continents_shooter);
         self.reapply_confirmed_defense_queue(g, pid, frontier_wall_queue.as_ref());
+        // A governor may have repriced the confirmed short defender as
+        // ordinary work. Keep the native emergency queue through that pass.
+        self.reapply_confirmed_defense_queue(g, pid, breach_defender.as_ref());
         // `score-seat-plays-for-points`: observes the queues every writer
         // above has settled and journals what the gene changed. Exact no-op
         // off. See `advanced/score_seat.rs`.

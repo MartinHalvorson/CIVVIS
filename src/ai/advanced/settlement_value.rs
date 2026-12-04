@@ -22,6 +22,14 @@ use super::*;
 use crate::game::adjacency::PlotAdjacencies;
 use crate::shared_sort::SharedSort;
 
+/// Lady Six Sky's nearby noncapital cities gain 10% yields and a free
+/// Builder, while cities seven or more tiles away lose 15% yields. In
+/// the score of a roughly 100-point site, credit that 25-point swing
+/// and a small part of the Builder. A good frontier site remains legal
+/// and keeps its full ordinary score.
+const MAYA_CAPITAL_RING: i32 = 6;
+const MAYA_CAPITAL_RING_CREDIT: f64 = 28.0;
+
 enum SettlementRiskRead {
     Route {
         discount_support: bool,
@@ -34,6 +42,29 @@ enum SettlementRiskRead {
 }
 
 impl AdvancedAi {
+    /// Native only: the standalone Maya economy does not model the Mutal
+    /// modifiers. The current Palace, not a capital lost to conquest, is
+    /// the centre of the host's `REQUIREMENT_PLOT_NEAR_CAPITAL`.
+    pub(super) fn native_maya_capital(g: &Game, pid: usize) -> Option<Pos> {
+        if g.players.get(pid)?.civ != "Maya" {
+            return None;
+        }
+        g.observed_city_palaces
+            .iter()
+            .filter(|(_, current)| **current)
+            .filter_map(|(id, _)| g.cities.get(id))
+            .find(|city| city.owner == pid)
+            .map(|city| city.pos)
+    }
+
+    pub(super) fn native_maya_ring_credit(g: &Game, capital: Pos, site: Pos) -> f64 {
+        if (1..=MAYA_CAPITAL_RING).contains(&g.wdist_capped(capital, site, MAYA_CAPITAL_RING)) {
+            MAYA_CAPITAL_RING_CREDIT
+        } else {
+            0.0
+        }
+    }
+
     pub(super) fn settlement_base_housing(g: &Game, pid: usize, pos: Pos) -> f64 {
         let (fresh, coastal) = g.city_site_water(pid, pos);
         if fresh {
@@ -374,6 +405,30 @@ impl AdvancedAi {
             }
     }
 
+    /// Menelik converts 15% of a hill city's Faith to Science and another
+    /// 15% to Culture. Price the future dividend where the host identifies
+    /// Menelik and confirms a freshwater hill, after the capital exists.
+    /// This is a modest site premium, not a grant of either yield in the
+    /// engine. Old summaries and non-native games do not get the bonus.
+    pub(super) fn menelik_hill_site_credit(g: &Game, pid: usize, pos: Pos) -> f64 {
+        const HILL_FAITH_DIVIDEND: f64 = 12.0;
+        if g.players.get(pid).is_none_or(|seat| seat.civ != "Ethiopia")
+            || !g
+                .observed_leader_types
+                .get(&pid)
+                .is_some_and(|leader| leader == "LEADER_MENELIK")
+            || !g
+                .map
+                .get(pos)
+                .is_some_and(|tile| tile.hills && !g.rules.is_water(tile))
+            || g.observed_fresh_water.get(&pos).copied() != Some(true)
+            || !g.cities.values().any(|city| city.owner == pid)
+        {
+            return 0.0;
+        }
+        HILL_FAITH_DIVIDEND
+    }
+
     /// Compute the portion of the live settlement score that is independent
     /// of the settler's origin and of current unit positions. The caller adds
     /// live safety/support terms after retrieving this value from the atlas.
@@ -694,7 +749,7 @@ impl AdvancedAi {
         // return 0.0 with their gene off. See `advanced/chokepoints.rs`.
         value += self.chokepoint_site_bonus(g, pid, pos);
         value += self.canal_city_bonus(g, pid, pos);
-        value
+        value + Self::menelik_hill_site_credit(g, pid, pos)
     }
 
     /// Penalize a site for threats the acting player can actually see. Hidden
@@ -1361,6 +1416,8 @@ impl SettlementAtlas {
 #[cfg(test)]
 mod atlas_keeping_tests;
 #[cfg(test)]
+mod maya_ring_tests;
+#[cfg(test)]
 mod native_scout_retreat_tests;
 
 /// `CIVVIS_SETTLE_PREFILTER_AUDIT`: read once per process.
@@ -1368,3 +1425,6 @@ fn settle_prefilter_audit() -> bool {
     static AUDIT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *AUDIT.get_or_init(|| std::env::var_os("CIVVIS_SETTLE_PREFILTER_AUDIT").is_some())
 }
+
+#[cfg(test)]
+mod menelik_hill_tests;

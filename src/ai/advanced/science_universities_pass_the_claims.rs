@@ -66,6 +66,13 @@
 //! Library and the Research Lab keep the claim's own rules too. Off, nothing
 //! changes.
 //!
+//! The holdable-land expansion pass may choose a different Settler city
+//! while an already-paid first University finishes in a grown core that
+//! already has a Settler walking. In native Deity Greece 20261204T084335Z,
+//! Ephesus (t79) and Rhodes (t92) both lost funded six- or seven-turn
+//! Universities to fresh twelve- or thirteen-turn Settlers, despite having
+//! eight or more cities. No initial settlement or military claim changes.
+//!
 //! Grep the journal for `science-universities-pass-the-claims:`.
 
 use super::campus_and_library_before_the_claims::ScienceFirstReach;
@@ -211,6 +218,58 @@ impl AdvancedAi {
                 })
     }
 
+    /// Keep a started first University ahead of another holdable-land
+    /// Settler, not ahead of other claims. The caller already checked that
+    /// the core stands, a Settler is walking, and the empire is at peace.
+    pub(super) fn science_first_paid_university_holds_settler(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        plan: &StrategicPlan,
+        cities: &[u32],
+    ) -> bool {
+        if !self.science_universities_pass_the_claims
+            || self.active_victory_target(g) != Some(VictoryTarget::Science)
+            || pid != crate::game::MIRRORED_SEAT
+        {
+            return false;
+        }
+        let Some(head) = g.cities[&cid].queue.first() else {
+            return false;
+        };
+        let Some(rank @ 1) = super::campus_building_claims_the_queue::campus_building_rank(g, head)
+        else {
+            return false;
+        };
+        let Some(turns) = g.host_production_turns(cid, head) else {
+            return false;
+        };
+        // Eight Online turns. A strict head-to-head comparison leaves the
+        // queue to a genuinely quicker Settler even during the first wave.
+        if !(turns > 0.0 && turns <= g.game_speed.scale(16.0))
+            || !g
+                .host_production_turns(cid, &Self::early_settler_item())
+                .is_some_and(|settler| settler.is_finite() && settler > turns)
+            || g.item_invested_production(cid, head) <= 0.0
+            || !self.science_university_opens(g, pid, cid, plan, rank, turns)
+        {
+            return false;
+        }
+        // Stop reserving queue time after the first set of University yields
+        // is on the board. Recognize the civilization-specific equivalents.
+        !cities.iter().any(|other| {
+            g.cities[other].buildings.iter().any(|building| {
+                super::campus_building_claims_the_queue::campus_building_rank(
+                    g,
+                    &Item::Building {
+                        building: *building,
+                    },
+                ) == Some(1)
+            })
+        })
+    }
+
     /// The journal line for a University the gene put first.
     pub(super) fn explain_science_university_passes(
         &self,
@@ -231,3 +290,6 @@ impl AdvancedAi {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod settler_handoff_tests;
