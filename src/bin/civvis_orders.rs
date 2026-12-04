@@ -5297,7 +5297,10 @@ fn decide(
     ai.observe_native_capital_ground_queue(&mirror_state.game, 0, |cid| {
         state.cities.iter().any(|city| {
             mirror_state.cid_of.get(&city.id) == Some(&cid)
-                && city.producing.as_deref().is_some_and(|head| !head.is_empty())
+                && city
+                    .producing
+                    .as_deref()
+                    .is_some_and(|head| !head.is_empty())
         })
     });
     if let Some(cid) = ai.native_capital_ground_cover_paid_host_queue(&mirror_state.game, 0) {
