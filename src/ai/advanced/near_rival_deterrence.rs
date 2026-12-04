@@ -224,12 +224,11 @@ impl AdvancedAi {
                 .is_some_and(|head| self.domination_monument_holds(g, pid, cid, plan, head))
     }
 
-    /// The native Religion seat should finish its first paid Temple behind
-    /// a healthy screen. Niani had an Archer here and another within one
-    /// tile at t61, sound walls, and its first Temple still needed six host
-    /// turns. Peacetime deterrence took the queue again. This is not the
-    /// broad protection for every faith building. Leaving this one queue
-    /// permits the same deterrence claim in any other eligible home.
+    /// Reserve a native founder’s first Temple only behind observed defenses.
+    /// Cairo had a four-turn Temple and enough nearby units to cover it,
+    /// but peacetime deterrence repeatedly displaced it because Cairo could
+    /// train a new unit in one turn. No wartime or imminent attack override.
+    /// Other eligible cities can still train the defender as usual.
     fn native_deterrence_spares_the_first_temple(&self, g: &Game, pid: usize, cid: u32) -> bool {
         let city = &g.cities[&cid];
         let Some(item @ Item::Building { building }) = city.queue.first() else {
@@ -251,18 +250,35 @@ impl AdvancedAi {
         {
             return false;
         }
+        if city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4 {
+            return false;
+        }
+        let Some(turns) = g
+            .host_production_turns(cid, item)
+            .filter(|turns| turns.is_finite() && *turns > 0.0)
+        else {
+            return false;
+        };
         let capacity = g.city_max_wall_hp(city);
-        if capacity < 100 || city.wall_hp * 4 < capacity * 3 {
+        let paid_and_fortified = capacity >= 100
+            && city.wall_hp * 4 >= capacity * 3
+            && g.item_invested_production(cid, item) > 0.0
+            && turns <= 6.0;
+        // The wall-free exception is shorter and requires both a real field
+        // screen and reliable power against the peacetime neighbor. Damaged
+        // walls cannot be substituted for by this path.
+        let short_screened = capacity == 0
+            && turns <= 4.0
+            && self.deterrence_threat(g, pid).is_some_and(|(_, theirs)| {
+                theirs.is_finite() && theirs > 0.0 && g.military_power(pid) >= 0.75 * theirs
+            });
+        if !paid_and_fortified && !short_screened {
             return false;
         }
         let Some(faith) = g.players[pid].religion.as_deref() else {
             return false;
         };
         if g.city_religion(city) != Some(faith)
-            || g.item_invested_production(cid, item) <= 0.0
-            || !g
-                .host_production_turns(cid, item)
-                .is_some_and(|turns| turns.is_finite() && turns > 0.0 && turns <= 6.0)
             || g.player_city_ids(pid).into_iter().any(|home| {
                 g.cities[&home]
                     .buildings
@@ -281,6 +297,7 @@ impl AdvancedAi {
             return false;
         }
         let mut ready = 0;
+        let mut stopper = false;
         for unit in g.units.values() {
             let distance = g.wdist_capped(unit.pos, city.pos, 4);
             if distance > 4 || unit.hp <= 0 || g.is_embarked(unit) {
@@ -291,9 +308,11 @@ impl AdvancedAi {
                 continue;
             }
             if unit.owner == pid {
+                if unit.hp < 60 || unit.linked_to.is_some() {
+                    continue;
+                }
+                stopper |= distance <= 1 && spec.is_melee_capable() && !spec.siege;
                 if distance <= 2
-                    && unit.hp >= 60
-                    && unit.linked_to.is_none()
                     && spec.has_ranged_attack()
                     && !spec.siege
                     && spec.promotion_class != "recon"
@@ -318,7 +337,7 @@ impl AdvancedAi {
                 return false;
             }
         }
-        ready >= 2
+        ready >= 2 && (paid_and_fortified || stopper)
     }
 
     /// A Holy Site, Shrine or Temple: the queue items the religious defence

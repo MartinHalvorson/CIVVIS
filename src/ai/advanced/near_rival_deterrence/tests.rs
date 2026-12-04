@@ -422,3 +422,40 @@ fn native_temple_hold_cannot_hide_a_threat_or_an_unknown_build() {
         );
     }
 }
+
+#[test]
+fn unfortified_first_temple_needs_a_close_screen_and_enough_power() {
+    use std::sync::Arc;
+    let (mut g, ai, cid, temple, [_, shooter]) = defended_native_temple();
+    let home = g.cities[&cid].pos;
+    let city = g.cities.get_mut(&cid).unwrap();
+    city.production = 0.0;
+    city.wall_hp = 0;
+    Arc::make_mut(&mut g.observed_city_max_wall_hp).insert(cid, 0);
+    let quote = Arc::make_mut(&mut g.host_buildable)
+        .get_mut(&cid)
+        .unwrap()
+        .get_mut(&Game::production_block_key(&temple))
+        .unwrap();
+    quote.turns = Some(4.0);
+    power(&mut g, 0, 460.0);
+    power(&mut g, 1, 575.0);
+    assert!(!ai.native_deterrence_spares_the_first_temple(&g, 0, cid));
+    g.spawn_test_unit("warrior", 0, home);
+    assert!(ai.native_deterrence_spares_the_first_temple(&g, 0, cid));
+    for (our_power, damaged, attacker) in [
+        (400.0, false, false),
+        (460.0, true, false),
+        (460.0, false, true),
+    ] {
+        let mut state = g.clone();
+        power(&mut state, 0, our_power);
+        if damaged {
+            state.units.get_mut(&shooter).unwrap().hp = 59;
+        }
+        if attacker {
+            state.spawn_test_unit("man_at_arms", 1, home);
+        }
+        assert!(!ai.native_deterrence_spares_the_first_temple(&state, 0, cid));
+    }
+}
