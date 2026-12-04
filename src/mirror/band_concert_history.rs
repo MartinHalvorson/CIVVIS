@@ -7,6 +7,9 @@ use super::{line_ranges_containing_rc, HostStepCtx, MirrorMode};
 use crate::game::MIRRORED_SEAT;
 use crate::hex::offset_to_axial;
 use serde::Deserialize;
+use std::ops::Bound::{Included, Unbounded};
+
+const CONCERT_COUNTER_PREFIX: &str = "rock_concert:";
 
 #[derive(Debug, Clone, Deserialize)]
 pub(super) struct Played {
@@ -43,7 +46,15 @@ pub(super) fn apply(ctx: &mut HostStepCtx<'_>) {
     if ctx.mode == MirrorMode::Sync {
         // Unlike a headless match, the latest native prefix is authoritative.
         // Do not carry forward a simulated performance or a stale board id.
-        counters.retain(|key, _| !key.starts_with("rock_concert:"));
+        let old: Vec<_> = counters
+            .rules()
+            .range::<str, _>((Included(CONCERT_COUNTER_PREFIX), Unbounded))
+            .take_while(|(key, _)| key.starts_with(CONCERT_COUNTER_PREFIX))
+            .map(|(key, _)| key.clone())
+            .collect();
+        for key in old {
+            counters.remove(&key);
+        }
     }
     for played in &ctx.snapshot.band_concerts {
         if played.owner != ctx.state.seat.local_player
