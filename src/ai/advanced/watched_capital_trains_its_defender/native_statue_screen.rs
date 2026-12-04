@@ -178,7 +178,8 @@ impl AdvancedAi {
     }
 
     /// Do not mistake units across a strait or behind a third major for a
-    /// continuous invasion route. A declaration would only open our border.
+    /// continuous invasion route. A rival city can be a staging endpoint,
+    /// but no city may act as a shortcut to another tile.
     fn native_statue_dry_approach(g: &Game, pid: usize, rival: usize, here: Pos) -> BTreeSet<Pos> {
         let mut road = VecDeque::from([(here, 0)]);
         let mut dry = BTreeSet::from([here]);
@@ -187,10 +188,11 @@ impl AdvancedAi {
                 continue;
             }
             for next in g.nbrs(pos) {
-                if !g.host_observed.contains(&next)
-                    || g.unseen_major_borders.contains(&next)
-                    || g.city_at(next).is_some()
-                {
+                if !g.host_observed.contains(&next) || g.unseen_major_borders.contains(&next) {
+                    continue;
+                }
+                let city = g.city_at(next);
+                if city.is_some_and(|id| g.cities[&id].owner != rival) {
                     continue;
                 }
                 if g.map.get(next).is_some_and(|tile| {
@@ -203,7 +205,9 @@ impl AdvancedAi {
                         })
                 }) && dry.insert(next)
                 {
-                    road.push_back((next, steps + 1));
+                    if city.is_none() {
+                        road.push_back((next, steps + 1));
+                    }
                 }
             }
         }

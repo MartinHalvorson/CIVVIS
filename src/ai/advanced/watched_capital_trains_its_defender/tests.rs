@@ -464,14 +464,14 @@ fn maya_statue_screen() -> (Game, u32, Item, Item, u32) {
     g.game_speed = crate::setup::GameSpeed::Online;
     g.map_script = crate::setup::MapScript::Continents;
     g.victory_conditions = crate::game::VictoryConditions::parse("science,diplomatic").unwrap();
-    g.turn = 136;
+    g.turn = 137;
     g.players[0].dvp = 9;
     g.players[0].techs.insert(crate::name!("metal_casting"));
     g.players[1]
         .observed_diplomatic_state
         .insert(0, "DIPLO_STATE_FRIENDLY".into());
-    power(&mut g, 0, 376.0);
-    power(&mut g, 1, 587.0);
+    power(&mut g, 0, 371.0);
+    power(&mut g, 1, 597.0);
     Arc::make_mut(&mut g.observed_city_strength).insert(capital, 59.0);
     let here = g.cities[&capital].pos;
     for pos in g.wdisk(here, 5) {
@@ -483,6 +483,7 @@ fn maya_statue_screen() -> (Game, u32, Item, Item, u32) {
     }
     let tank_at = ground(&g, capital, 3);
     let gun_at = ground(&g, capital, 4);
+    g.place_city(1, gun_at, None);
     g.spawn_test_unit("tank", 1, tank_at);
     let gun = g.spawn_test_unit("artillery", 1, gun_at);
     let statue = Item::Wonder {
@@ -501,7 +502,7 @@ fn maya_statue_screen() -> (Game, u32, Item, Item, u32) {
     let menu = Arc::make_mut(&mut g.host_buildable)
         .entry(capital)
         .or_default();
-    for (item, cost, turns) in [(&statue, 620.0, 12.0), (&pike, 125.0, 3.0)] {
+    for (item, cost, turns) in [(&statue, 620.0, 10.0), (&pike, 125.0, 3.0)] {
         menu.insert(
             Game::production_block_key(item),
             crate::game::HostMenuEntry {
