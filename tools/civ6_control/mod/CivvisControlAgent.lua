@@ -28175,6 +28175,19 @@ end;
 -- handing the production decision to the harness.
 CivvisFrames.repairProduction = function(player, pid, turn)
 	if not cfg.CivvisDecides or (CivvisFrames.productionRepairs or 0) >= 2 then return false; end
+	if CivvisQueue.parkingClosedTurn == turn then return false; end
+	-- A forced end can already be settling when an empty queue is noticed.
+	-- Wait only while our recent submission is still reported as sent. A
+	-- refusal clears that flag, and a stuck flag must not prevent repair.
+	local submitted = CivvisQueue.endTurnSubmittedAt;
+	if CivvisQueue.endTurnSubmittedTurn == turn and type(submitted) == "number"
+			and try(function() return UI.HasSentTurnComplete(); end, false) == true then
+		local now = CivvisClock.now();
+		if type(now) == "number" and now >= submitted
+				and now - submitted < CivvisFrames.PRODUCTION_HOLD_SECONDS then
+			return false;
+		end
+	end
 	local empty = 0;
 	eachCity(player, function(city)
 		local current = try(function() return city:GetBuildQueue():GetCurrentProductionTypeHash(); end);
@@ -32764,7 +32777,7 @@ CivvisQueue.peekSeconds = function()
 end;
 CivvisQueue.ordersLanded = function()
 	if cfg.Play == false or not cfg.CivvisDecides or awaiting.done
-			or awaiting.turn == nil or awaiting.turn < 0 then
+			or awaiting.turn == nil or awaiting.turn < 0 or CivvisQueue.parkingClosedTurn == awaiting.turn then
 		return false;
 	end
 	local now = CivvisClock.now();
