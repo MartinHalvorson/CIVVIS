@@ -831,7 +831,7 @@ fn documents_and_walks_change_nothing_in_the_future_played_ahead() {
 fn turns_ahead_play_on_from_an_open_turn_the_marks_have_left_far_behind() {
     let mut session = played();
     // An odd turn, the first sort the marks let go of.
-    while session.game.turn < 5 || session.game.turn % 2 == 0 {
+    while session.game.turn < 5 || session.game.turn.is_multiple_of(2) {
         step_as(&mut session, "jack");
     }
     let open = u64::from(session.game.turn);
