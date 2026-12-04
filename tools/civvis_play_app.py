@@ -113,6 +113,17 @@ START_SCREEN_OPTION = "CopyrightAccept"
 #: within 30 s of loading in every game seen.
 START_SCREEN_HINT_S = 35.0
 START_SCREEN_HINT = "If Civilization VI is showing its start screen, press Continue there."
+#: Where the macOS port states the game's own version, in two halves that
+#: joined by a space are what `UI.GetAppVersion()` returns and what the game
+#: writes as `CopyrightAccept` ("1.0.12.54 (951533)" on 2026-12-04, both). With
+#: it an older version on record is known too: the first start after an update
+#: of the game. Windows has no such file; there the hint above still serves.
+GAME_VERSION_FILE = Path("Civ6.app") / "Contents" / "AspyrAssets" / "global" / "String" / "App.json"
+#: How long a start screen owed only because the record names ANOTHER version is
+#: believed without the game saying anything. The join above is read off one
+#: build; were it ever not what the game writes, this is what stops the window
+#: saying "press Continue" for ever to a game that is sitting on its main menu.
+START_SCREEN_TRUST_S = 150.0
 #: How long after the game's process appears this window keeps asking macOS to
 #: put it in front (`bring_forward`). Live 2026-12-02, twice: started by this
 #: window, Civilization VI was still behind it 30 s on, and a hidden game loads
@@ -335,8 +346,11 @@ class Snapshot:
     #: Seconds since this window first saw the game finished loading.
     menu_ready_s: float | None = None
     #: The game has no start screen on record as accepted (`start_screen_owed`):
-    #: it is waiting, or about to wait, for the player's Continue.
+    #: it is waiting, or about to wait, for the player's Continue. And whether
+    #: that is because the game was updated since (another version on record)
+    #: rather than never started.
     start_screen: bool = False
+    start_screen_update: bool = False
 
 
 @dataclass
@@ -652,8 +666,10 @@ def derive_screen(snapshot: Snapshot, want: Want) -> View:
             # Nothing of CIVVIS's runs until the main menu, and the main menu
             # comes after this screen. Said for as long as the game has it on
             # record as not accepted, however long the player takes.
+            when = ("After an update of the game" if snapshot.start_screen_update
+                    else "The first time it runs")
             return View("start_screen", "Press Continue in Civilization VI",
-                        "The first time it runs, Civilization VI stops on its own start "
+                        f"{when}, Civilization VI stops on its own start "
                         "screen. When you see it, press Continue there. CIVVIS carries on "
                         "from the main menu by itself.", secondary=stop, busy=True)
         if (snapshot.front_installed and snapshot.front is None
@@ -681,8 +697,13 @@ def derive_screen(snapshot: Snapshot, want: Want) -> View:
         if snapshot.quick == "start_yours" and snapshot.front_seated:
             steps = (FRONT_START,)  # the settings are confirmed: one press is left
         if steps == LOBBY_STEPS:
-            return View("lobby", "Set up your game", "In Civilization VI:", steps=steps,
-                        secondary=stop)
+            # With the front lobby installed, these steps mean the game never
+            # said it reached its menu: a start screen this window could not
+            # foresee is one reason, and the first thing to look for.
+            unheard = snapshot.front_installed and snapshot.front is None
+            return View("lobby", "Set up your game",
+                        START_SCREEN_HINT + " Otherwise, in Civilization VI:" if unheard
+                        else "In Civilization VI:", steps=steps, secondary=stop)
         return View("setup", "Set up your game",
                     "Civilization VI is on its Hot Seat setup page:"
                     if opened and snapshot.front_seated is None else "In Civilization VI:",
@@ -747,23 +768,49 @@ def new_tag() -> str:
     return "hotseat-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
 
-def start_screen_owed(options: Path) -> bool:
+def game_version(install: Path) -> str | None:
+    """The running game's version as it writes it on accepting its start screen.
+
+    Read from the macOS install's own `App.json` (`GAME_VERSION_FILE`); None
+    where there is no such file (Windows) or it does not say.
+    """
+    try:
+        text = (install / GAME_VERSION_FILE).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    said = dict(re.findall(r'"App\.(WinProductVersion|WinProductVersionStr)"\s*:\s*"([^"]*)"', text))
+    number, build = said.get("WinProductVersion"), said.get("WinProductVersionStr")
+    return f"{number} {build}" if number and build else None
+
+
+#: Not read yet (None is an answer: this install does not say).
+_UNREAD = object()
+
+
+def start_screen_record(options: Path) -> str:
+    """The version whose start screen was accepted, as the game keeps it; "" for none."""
+    try:
+        text = options.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    for line in text.splitlines():
+        name, _, value = line.partition(" ")
+        if name == START_SCREEN_OPTION:
+            return value.strip()
+    return ""
+
+
+def start_screen_owed(options: Path, version: str | None = None) -> bool:
     """Whether the game will stop on its start screen for the player's Continue.
 
     True when `UserOptions.txt` records no accepted version: the file is not
     there yet (the game has never run) or its `CopyrightAccept` is empty. The
     game writes the version the moment Continue is pressed. An older version on
-    record also stops the game, and reads False here: `START_SCREEN_HINT_S`.
+    record also stops the game: known when the running game's `version` is
+    (`game_version`), and otherwise left to `START_SCREEN_HINT_S`.
     """
-    try:
-        text = options.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return True
-    for line in text.splitlines():
-        name, _, value = line.partition(" ")
-        if name == START_SCREEN_OPTION:
-            return not value.strip()
-    return True
+    record = start_screen_record(options)
+    return not record or (version is not None and record != version)
 
 
 def menu_ready(log: Path, markers: tuple[str, ...], since: float | None) -> bool:
@@ -797,6 +844,10 @@ class Reader:
         self._log_at = 0
         self._verdict: str | None = None
         self._menu_ready_at: float | None = None
+        #: The game's own version (read once), and when a start screen owed to
+        #: an update was first seen in this launch.
+        self._version: object = _UNREAD
+        self._start_screen_at: float | None = None
         self._said = Follower()
         self._front: tuple[str | None, int | None] = (None, None)
         self._front_mine = False
@@ -837,8 +888,25 @@ class Reader:
                                              launcher.MAIN_MENU_READY_MARKERS,
                                              self.launched_wall)
             # Asked only while it matters: the game is up and no lobby yet.
-            snapshot.start_screen = (snapshot.menu_ready
-                                     and start_screen_owed(env.user_dir() / "UserOptions.txt"))
+            if snapshot.menu_ready:
+                options = env.user_dir() / "UserOptions.txt"
+                if self._version is _UNREAD:
+                    try:
+                        self._version = game_version(env.install_dir())
+                    except SystemExit:
+                        self._version = None
+                record = start_screen_record(options)
+                now = time.monotonic()
+                if not start_screen_owed(options, self._version):
+                    self._start_screen_at = None
+                elif not record:
+                    snapshot.start_screen = True  # nothing accepted, ever
+                else:
+                    # Another version on record: believed for a while only.
+                    if self._start_screen_at is None:
+                        self._start_screen_at = now
+                    snapshot.start_screen = now - self._start_screen_at < START_SCREEN_TRUST_S
+                    snapshot.start_screen_update = snapshot.start_screen
         if snapshot.menu_ready and not snapshot.start_screen:
             # The wait for the page starts when the menu can be reached: once
             # loaded, and past the start screen.
@@ -852,6 +920,7 @@ class Reader:
             # A game that is closed or still loading has said nothing yet.
             self._menu_ready_at, self._front, self._front_mine = None, (None, None), False
             self._quick, self._opened_at = None, None
+            self._start_screen_at = None
             self._said = Follower()
         child = self.child
         if child is not None:

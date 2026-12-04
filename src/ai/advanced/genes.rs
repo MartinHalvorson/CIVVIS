@@ -6655,6 +6655,16 @@ pub const GENES: &[Gene] = &[
     // wall claim skips barbarians. An unwalled city they struck starts its
     // Walls. Opt-in; see `advanced/raided_city_builds_its_walls.rs`.
     Gene { tag: "raided-city-builds-its-walls", field: "raided_city_builds_its_walls", kind: Kind::OptIn, enable: AdvancedAi::enable_raided_city_builds_its_walls, disable: AdvancedAi::disable_raided_city_builds_its_walls },
+    // `rocketry-before-the-landing`: 7 of 40 tourney games (2026-12-04) still
+    // lost the Technology race with the first Spaceport late although
+    // `rival-launch-outranks-the-army-upgrade` was on and fired: it opens only
+    // at a rival's first landing (t134-t154), after the wartime modernization
+    // chain had spent ~10,000 (102701Z) and ~5,000 (053446Z) Science off the
+    // Rocketry path against a 10-17 technology deficit, and an air surge took
+    // Advanced Flight between Radio and Rocketry in both. This one opens the
+    // goal at a seen rival pad or an Industrial-era lead of 6 technologies.
+    // Opt-in; see `advanced/rocketry_before_the_landing.rs`.
+    Gene { tag: "rocketry-before-the-landing", field: "rocketry_before_the_landing", kind: Kind::OptIn, enable: AdvancedAi::enable_rocketry_before_the_landing, disable: AdvancedAi::disable_rocketry_before_the_landing },
     // ---- append: s-s ------------------------------------------------
     // Kristina Deity 11-10 reached Nationalism at t122 with 8 cities on three
     // terrain classes and built no Open-Air Museum by t150 (+48 Culture and

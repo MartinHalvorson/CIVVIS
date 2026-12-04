@@ -5241,6 +5241,7 @@ fn decide(
         std::process::exit(2);
     }
     ai.observe_native_duel_aluminum_offer(state);
+    ai.observe_native_space_chop(&mirror_state.game, 0);
     // `unseen-capital-is-unseen`: the board's capital and founder facts are
     // the host's by now; the seat's city memory, taken earlier in the
     // rebuild, still crowns each rival's first planted city. Re-take it
@@ -6585,6 +6586,20 @@ fn decide(
     if let Some(note) = governor_exchange.prepare(state, &mut orders) {
         note_bits.push(format!("governor_exchange={note}"));
     }
+    if let Some((city, uid, operation, pos)) = ai.native_space_chop_choice(state.turn) {
+        if apply_ready_native_space_chop(
+            mirror_state,
+            state,
+            &mut orders,
+            city,
+            uid,
+            operation,
+            pos,
+        ) {
+            ai.note_native_space_chop_order(state.turn, uid);
+            note_bits.push("native_space_chop=1".to_owned());
+        }
+    }
 
     // ⭐ THE ACTUATION CONTRACT. An order that has come back Failed with the
     // same reason `ORDER_REFUSAL_STRIKES` times running is not sent again for
@@ -7222,6 +7237,75 @@ fn move_captures(game: &civvis::game::Game, unit: u32, to: (i32, i32)) -> bool {
 }
 
 /// One CIVVIS action -> one Civilization VI order, or None with a counted reason.
+/// The ready chop replaces only its Builder's ordinary work after all routes
+/// were chosen. A new queue order, movement not yet observed, or special
+/// Builder work keeps the original batch intact.
+fn apply_ready_native_space_chop(
+    mirror: &mirror::LiveMirror,
+    state: &mirror::StateSnapshot,
+    orders: &mut Vec<Order>,
+    city: u32,
+    uid: u32,
+    operation: civvis::name::Name,
+    pos: civvis::Pos,
+) -> bool {
+    let Some(&host_city) = mirror
+        .cid_of
+        .iter()
+        .find_map(|(host, model)| (*model == city).then_some(host))
+    else {
+        return false;
+    };
+    if orders
+        .iter()
+        .any(|order| order.kind == "produce" && order.subject == Some(host_city))
+    {
+        return false;
+    }
+    let Some(mut replacement) = translate(
+        &Action::Improve {
+            unit: uid,
+            improvement: operation,
+        },
+        mirror,
+        state,
+    ) else {
+        return false;
+    };
+    let expected = civvis::hex::axial_to_offset(pos.0, pos.1);
+    let subject = replacement.subject;
+    if !state
+        .units
+        .iter()
+        .any(|unit| subject == Some(unit.id) && (unit.x, unit.y) == expected && unit.moves > 0.0)
+    {
+        return false;
+    }
+    let builder = |order: &Order| order.kind == "unit" && order.subject == subject;
+    if orders.iter().filter(|order| builder(order)).any(|order| {
+        !order
+            .verb
+            .as_deref()
+            .is_some_and(|verb| verb == "MOVE_TO" || verb.starts_with("IMPROVE:"))
+    }) {
+        return false;
+    }
+    replacement.pos = Some(expected);
+    let mut replacement = Some(replacement);
+    orders.retain_mut(|order| {
+        if !builder(order) {
+            return true;
+        }
+        if let Some(next) = replacement.take() {
+            *order = next;
+            true
+        } else {
+            false
+        }
+    });
+    replacement.is_none()
+}
+
 fn translate(
     action: &Action,
     mirror_state: &civvis::mirror::LiveMirror,
