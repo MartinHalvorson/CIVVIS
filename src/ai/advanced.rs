@@ -2154,8 +2154,9 @@ pub struct AdvancedAi {
     /// `advanced/chokepoints.rs`.
     narrows_atlas: RefCell<chokepoints::NarrowsAtlas>,
     builder_targets: BTreeMap<u32, Pos>,
-    /// Host clearing-operation cooldowns, replaced for each fresh Native frame.
-    refused_builder_operations: BTreeMap<u32, BTreeSet<Name>>,
+    /// Host work denials per Builder and exact plot, replaced per Native frame.
+    /// A legacy operation with no plot applies to all sites for that Builder.
+    refused_builder_operations: BTreeMap<u32, BTreeMap<Option<Pos>, BTreeSet<Name>>>,
     /// The decisions above, tracked to completion. See `advanced/commitments.rs`.
     commitments: commitments::CommitmentLedger,
     /// `(last observed turn, consecutive idle-turn count)` for cities whose
