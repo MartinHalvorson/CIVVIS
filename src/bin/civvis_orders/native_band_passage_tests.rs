@@ -49,7 +49,7 @@ fn a_closed_sole_host_gets_one_quote_before_the_next_trade_slot() {
 #[test]
 fn other_stages_and_unknown_or_unneeded_passage_do_not_spend() {
     let (snapshot, state) = board();
-    let no = |state| assert_eq!(buy(&snapshot, state, &mut vec![]), None);
+    let no = |state: &StateSnapshot| assert_eq!(buy(&snapshot, state, &mut vec![]), None);
 
     for (x, y) in [(8, 5), (15, 9)] {
         let mut rival_offer = state.clone();
@@ -102,7 +102,7 @@ fn other_stages_and_unknown_or_unneeded_passage_do_not_spend() {
 fn an_existing_deal_the_passage_gate_and_the_cash_reserve_still_apply() {
     let (snapshot, mut state) = board();
     let mut orders = vec![Order {
-        kind: "sell".into(),
+        kind: "sell",
         subject: Some(3),
         verb: Some("FAVOR".into()),
         pos: None,

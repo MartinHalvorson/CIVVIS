@@ -40,10 +40,11 @@ fn closed_concert_host<'a>(
         }
         // Bands already inside the host do not justify a purchase by
         // themselves. Unknown tile ownership is not an outside band either.
-        if let Some(plot) = snapshot.plot((unit.x, unit.y)) {
-            if usize::try_from(plot.o).ok() != host {
-                outside += 1;
-            }
+        if snapshot
+            .plot((unit.x, unit.y))
+            .is_some_and(|plot| usize::try_from(plot.o).ok() != host)
+        {
+            outside += 1;
         }
     }
     if outside < MIN_BANDS_OUTSIDE {
@@ -95,9 +96,10 @@ pub(super) fn append_order(
     }
     let host = closed_concert_host(snapshot, state)?.player;
     let subject = i64::try_from(host).ok()?;
-    if orders.iter().any(|order| {
-        matches!(order.kind.as_str(), "buy" | "sell") && order.subject == Some(subject)
-    }) || !may_buy_from(host)
+    if orders
+        .iter()
+        .any(|order| matches!(order.kind, "buy" | "sell") && order.subject == Some(subject))
+        || !may_buy_from(host)
     {
         return None;
     }
