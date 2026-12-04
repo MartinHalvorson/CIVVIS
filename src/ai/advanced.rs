@@ -12644,6 +12644,7 @@ mod land_grab_outlasts;
 mod lens_reads_beside_the_site;
 /// `naval-crossing-keeps-going`: see `advanced/naval_crossing.rs`.
 mod naval_crossing;
+mod native_breach_garrison_upgrade;
 /// `near-done-work-finishes`: see `advanced/near_done_work_finishes.rs`.
 mod near_done_work_finishes;
 /// `near-rival-deterrence`: a land unit a turn while a neighbour at peace
@@ -14969,6 +14970,7 @@ impl AdvancedAi {
             PEACETIME_UPGRADE_FLOOR
         };
         let floor = self.upgrade_treasury_floor(g, pid, floor);
+        let garrison = self.upgrade_native_breach_garrison(g, pid, floor);
         let taken = self.modernize_army_preserving_air_wing(g, pid, floor, VETERAN_UPGRADE_WEIGHT);
         if taken > 0 {
             think!(self.journal(), Military, Decision,
@@ -14976,7 +14978,7 @@ impl AdvancedAi {
                    "{taken} upgrade(s) taken {}; the best offer gained {gap:.0} strength",
                    if threatened { "under threat" } else { "on a breakthrough" });
         }
-        taken
+        taken + usize::from(garrison)
     }
 
     /// The largest combat-strength step any standing military unit is
