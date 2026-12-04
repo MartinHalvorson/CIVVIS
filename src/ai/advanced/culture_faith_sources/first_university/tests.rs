@@ -156,7 +156,10 @@ fn flight_completed_university_and_pillaged_only_site_release_the_hold() {
     let mut pillaged = Fixture::new();
     let site = pillaged
         .g
-        .city_district_family_position(&pillaged.g.cities[&pillaged.site_city], "holy_site")
+        .city_district_family_position(
+            &pillaged.g.cities[&pillaged.site_city],
+            crate::name!("holy_site"),
+        )
         .unwrap();
     pillaged.g.map.tiles.get_mut(&site).unwrap().pillaged = true;
     assert!(!pillaged.holds(Some(5.0)));
