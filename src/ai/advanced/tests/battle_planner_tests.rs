@@ -2903,6 +2903,7 @@ fn victory_focus_tracks_religious_diplomatic_and_culture_races() {
     );
 
     let mut culture = Game::new(2, 24, 16, 76, 80, 0);
+    culture.record_contact(0, 1);
     culture.players[0].tourism_lifetime = 100_000.0;
     culture.players[1].culture_lifetime = 100.0;
     assert_eq!(
@@ -2914,6 +2915,11 @@ fn victory_focus_tracks_religious_diplomatic_and_culture_races() {
 #[test]
 fn bulk_rival_culture_pressure_matches_individual_victory_scans() {
     let mut game = Game::new(4, 30, 18, 7_603, 300, 0);
+    for source in 0..4 {
+        for target in (source + 1)..4 {
+            game.record_contact(source, target);
+        }
+    }
     for source in 0..4 {
         game.players[source].culture_lifetime = 500.0 + source as f64 * 350.0;
         for target in 0..4 {
@@ -3165,6 +3171,7 @@ fn religious_production_builds_prophet_infrastructure_then_runs_prayers() {
 #[test]
 fn rival_pressure_uses_living_civilizations_for_active_victory_races() {
     let mut game = Game::new_full(3, 24, 16, 760, 300, 0, false);
+    game.record_contact(1, 0);
     game.players[1].tourism_lifetime = 300_000.0;
     game.players[0].culture_lifetime = 100.0;
     game.players[2].culture_lifetime = 1_000_000.0;

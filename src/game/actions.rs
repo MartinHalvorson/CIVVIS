@@ -2730,14 +2730,17 @@ impl Game {
         if tourism <= 0.0 || pid == target {
             return;
         }
+        let met = self.has_met(pid, target);
         let pressure = self.tourism_pressure_against(pid, target)
             + tourism * self.international_tourism_multiplier(pid, target, false);
-        self.players[pid].tourism_lifetime += tourism;
-        *self.players[pid]
-            .targeted_tourism
-            .entry(target)
-            .or_insert(0.0) += tourism;
-        self.players[pid].tourism_pressure.insert(target, pressure);
+        let player = &mut self.players[pid];
+        player.tourism_lifetime += tourism;
+        *player.targeted_tourism.entry(target).or_insert(0.0) += tourism;
+        if met {
+            player.tourism_pressure.insert(target, pressure);
+        } else {
+            player.pre_contact_tourism_pressure.insert(target, pressure);
+        }
     }
 
     pub(super) fn do_perform_concert(&mut self, pid: usize, uid: u32) -> Result<(), String> {
