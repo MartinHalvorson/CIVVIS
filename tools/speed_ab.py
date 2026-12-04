@@ -27,10 +27,16 @@ if built.returncode:
 print(f"built in {time.time() - t0:.0f}s", flush=True)
 plan = json.load(open(os.path.join(os.path.dirname(__file__), "study_plan.json")))
 deadline = time.time() + plan.get("minutes", 22) * 60
-for arm in plan["arms"]:
-    env = dict(os.environ, ELO_DIAG="1", ELO_WITH=arm.get("with", ""))
-    log, out = f"/tmp/{arm['name']}.jsonl", f"/tmp/{arm['name']}.json"
-    for step in arm["steps"]:
+arms = plan["arms"]
+# Step by step across the arms, so a run cut short still holds paired tables.
+for at in range(max(len(arm["steps"]) for arm in arms)):
+    for arm in arms:
+        if at >= len(arm["steps"]):
+            continue
+        step = arm["steps"][at]
+        env = dict(os.environ, ELO_DIAG="1", ELO_WITH=arm.get("with", ""),
+                   ELO_NEED=arm.get("need", plan.get("need", "")))
+        log, out = f"/tmp/{arm['name']}.jsonl", f"/tmp/{arm['name']}.json"
         left = deadline - time.time()
         if left < 30:
             break
@@ -43,6 +49,8 @@ for arm in plan["arms"]:
         lines = sum(1 for _ in open(log)) if os.path.exists(log) else 0
         print(f"arm {arm['name']} step {step}: {time.time() - t1:.0f}s, log holds {lines} tables",
               flush=True)
+for arm in arms:
+    log = f"/tmp/{arm['name']}.jsonl"
     if not os.path.exists(log):
         continue
     blob = base64.b64encode(gzip.compress(open(log, "rb").read(), 9)).decode()

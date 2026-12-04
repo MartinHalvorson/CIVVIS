@@ -424,6 +424,10 @@ fn play(options: &Options, plan: &Plan) -> Value {
                     "wars": (0..options.players)
                         .filter(|other| *other != pid && game.is_at_war(pid, *other))
                         .count(),
+                    "ww": (0..options.players)
+                        .filter(|other| *other != pid && game.is_at_war(pid, *other))
+                        .collect::<Vec<usize>>(),
+                    "hh": p.counters.get("heretic_hunt:condemned").copied().unwrap_or(0),
                     "mil": game.military_power(pid).round(),
                     "faith": p.faith.round(),
                     "gold": p.gold.round(),
@@ -865,6 +869,14 @@ fn main() {
             .into_iter()
             .map(|(series_at, place)| series[series_at][place].clone())
             .collect();
+        // WIP study: `ELO_NEED=<agent>` keeps only the pool tables it sits at.
+        let plans: Vec<Plan> = match std::env::var("ELO_NEED") {
+            Ok(need) if !need.is_empty() => plans
+                .into_iter()
+                .filter(|plan| plan.kind != "pool" || plan.seats.iter().any(|seat| *seat == need))
+                .collect(),
+            _ => plans,
+        };
         println!(
             "{} tables to play ({} already logged), {} jobs",
             plans.len(),
