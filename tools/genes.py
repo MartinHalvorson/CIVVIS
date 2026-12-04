@@ -784,9 +784,20 @@ def pinned_before_pricing(rules: dict) -> tuple[str, ...]:
 #: under 20% was also below -0.2 pp. A hold ships off whatever the retained
 #: selection reads, so a later batch cannot turn one back on: take a name out of
 #: this list to let the evidence decide it again.
+#:
+#: ⭐ SIX RELEASED (operator, 2026-12-03: *"which did we drop in mistake? Bring
+#: back the best of the best"*). The cut read three batches (2026-11-23..27,
+#: 36,468 seats). On the next three (2026-11-27..12-01, 36,792 seats, none of
+#: them in the cut's reading) the 68 held genes' mean Diff went from -0.49 pp to
+#: +0.00 pp, and 49 of them no longer met the cut's own rule, so the cut carried
+#: no signal. The six taken out read P(>0) of 90% or more and Diff of +0.46 pp or
+#: more on those three batches: `anvil`, `doomed-blow-veto`,
+#: `housing-bound-city-builds-its-granary`, `industry-before-the-army-2`,
+#: `strategic-deposit-prey`, `walls-release-the-one-blow`. Releasing a hold turns
+#: nothing on: the retained selection stays as it is and the next reselection
+#: reads them like any other gene.
 OPERATOR_DEFAULT_OFF = (
     "age-closer",
-    "anvil",
     "band-plays-what-it-can-reach",
     "barbarian-bargain",
     "blind-objective-strength",
@@ -808,14 +819,11 @@ OPERATOR_DEFAULT_OFF = (
     "culture-seat-allies",
     "diplomatic-lane-forecast",
     "domination-ignores-city-states",
-    "doomed-blow-veto",
     "early-cities-keep-their-distance",
     "first-builder-reserve-2",
     "founder-defends-its-cities",
     "founder-keeps-two-sources",
     "friendship-spares-the-prey",
-    "housing-bound-city-builds-its-granary",
-    "industry-before-the-army-2",
     "lane-great-people",
     "launcher-war-fights-the-faster-racer",
     "launcher-war-ignores-the-edge",
@@ -846,11 +854,9 @@ OPERATOR_DEFAULT_OFF = (
     "siege-tier-yields-to-the-bombers-2",
     "siege-train",
     "siege-train-scales-with-walls",
-    "strategic-deposit-prey",
     "tower-assault",
     "trade-production-to-launch",
     "walls-after-districts",
-    "walls-release-the-one-blow",
     "war-economy",
     "war-raids-the-pads",
 )
