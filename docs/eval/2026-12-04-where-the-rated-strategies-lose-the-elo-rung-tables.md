@@ -74,6 +74,12 @@ Domination lane alone.
 - By agent, 220 tables: `tourist` 6 → 9 of 66, `jack` 2 → 6 of 62, `forward`
   3 → 9 of 73, `siege` 4 → 9 of 67, `moonshot` 4 → 11 of 68, `swing` 6 → 12
   of 59, `holy` 20 → 19 of 68.
+- Each agent's own Elo against the mean of the Emperor, Immortal and Deity
+  rung seats, one fit over all 268 paired tables (220 rung, 48 pool), with a
+  paired bootstrap of the change: `tourist` +130 (+39 to +238), `jack` +174
+  (+88 to +299), `forward` +163 (+71 to +293), `siege` +192 (+108 to +293),
+  `moonshot` +209 (+87 to +372), `swing` +205 (+100 to +340), `holy` −7 (−74
+  to +58). The seven's mean: −431 → −278 (+152, +109 to +218).
 - Pool tables (48): `holy` won 16 of the 20 it sat at, 12 with the gene and
   10 with the four; the other six agents won 31, 36 and 38. Religious endings
   23, 16 and 13.
