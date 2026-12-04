@@ -209,11 +209,29 @@ impl Game {
         if self.tree_effect(pid, "national_parks") <= 0.0 {
             return Vec::new();
         }
+        // ⭐ THE OWNER BEFORE THE SHAPE. A site is valid only when its first
+        // tile belongs to one of `pid`'s cities: it is the first thing
+        // `valid_national_park_site` asks. That first tile is the rhombus's
+        // top (canonical on a flat map, the tile itself on a globe), so it is
+        // known without building the rhombus, which on a globe walks three
+        // neighbour rings. Most of the map is nobody's or someone else's, and
+        // this sweep ran over every tile for every Culture plan.
+        let globe = self.map.sphere().is_some();
+        let width = self.map.width;
         let mut sites: Vec<[Pos; 4]> = self
             .map
             .tiles
             .keys()
             .copied()
+            .filter(|top| {
+                let first = if globe { *top } else { hex::canon(*top, width) };
+                self.map
+                    .tiles
+                    .get(&first)
+                    .and_then(|tile| tile.owner_city)
+                    .and_then(|city| self.cities.get(&city))
+                    .is_some_and(|city| city.owner == pid)
+            })
             .filter_map(|top| self.national_park_diamond(top))
             .filter(|positions| self.valid_national_park_site(pid, positions))
             .collect();
@@ -313,3 +331,6 @@ impl Game {
         parks
     }
 }
+
+#[cfg(test)]
+mod site_scan_tests;
