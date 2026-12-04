@@ -1,0 +1,97 @@
+{
+ "minutes": 23,
+ "need": "holy",
+ "arms": [
+  {
+   "name": "bundle",
+   "with": "+every-lane-fights-the-conversion+faith-war-at-match-point+faith-war-on-a-small-world+own-flip-faith-war-asks-no-power",
+   "steps": [
+    [
+     "--seed",
+     "20261204",
+     "--games",
+     "0",
+     "--rung-games",
+     "140",
+     "--rungs",
+     "immortal"
+    ],
+    [
+     "--seed",
+     "20261204",
+     "--games",
+     "0",
+     "--rung-games",
+     "140",
+     "--rungs",
+     "emperor"
+    ],
+    [
+     "--seed",
+     "20261204",
+     "--games",
+     "0",
+     "--rung-games",
+     "100",
+     "--rungs",
+     "deity"
+    ],
+    [
+     "--seed",
+     "20261204",
+     "--games",
+     "60",
+     "--rung-games",
+     "0"
+    ]
+   ]
+  },
+  {
+   "name": "relfights",
+   "with": "+every-lane-fights-the-conversion+faith-war-at-match-point+faith-war-on-a-small-world+own-flip-faith-war-asks-no-power",
+   "env": {
+    "ELO_RELIGION_FIGHTS": "1"
+   },
+   "steps": [
+    [
+     "--seed",
+     "20261204",
+     "--games",
+     "0",
+     "--rung-games",
+     "140",
+     "--rungs",
+     "immortal"
+    ],
+    [
+     "--seed",
+     "20261204",
+     "--games",
+     "0",
+     "--rung-games",
+     "140",
+     "--rungs",
+     "emperor"
+    ],
+    [
+     "--seed",
+     "20261204",
+     "--games",
+     "0",
+     "--rung-games",
+     "100",
+     "--rungs",
+     "deity"
+    ],
+    [
+     "--seed",
+     "20261204",
+     "--games",
+     "60",
+     "--rung-games",
+     "0"
+    ]
+   ]
+  }
+ ]
+}

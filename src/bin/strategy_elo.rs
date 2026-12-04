@@ -336,9 +336,20 @@ fn agent_for(options: &Options, key: &str) -> Box<dyn Ai + Send> {
     } else {
         key
     };
-    strategies::find(id)
-        .unwrap_or_else(|| panic!("no agent named {id}"))
-        .build()
+    let row = strategies::find(id).unwrap_or_else(|| panic!("no agent named {id}"));
+    // WIP study arm: `ELO_WITH=+gene+gene!gene` switches genes on every
+    // Deployment seat (never on the rung's rival, which is the reference).
+    if let Ok(with) = std::env::var("ELO_WITH") {
+        if !with.is_empty()
+            && !key.starts_with("civ6:")
+            && row.chassis == strategies::Chassis::Deployment
+        {
+            return strategies::build_named(&format!("{}{}", row.id, with))
+                .unwrap_or_else(|err| panic!("{id}{with}: {err}"))
+                .0;
+        }
+    }
+    row.build()
 }
 
 fn play(options: &Options, plan: &Plan) -> Value {
@@ -383,9 +394,112 @@ fn play(options: &Options, plan: &Plan) -> Value {
         })
         .collect();
 
+    let diag_on = std::env::var("ELO_DIAG").is_ok();
+    let mut diag_rows: Vec<Value> = Vec::new();
+    let snap = |game: &Game| -> Value {
+        let seats: Vec<Value> = (0..options.players)
+            .map(|pid| {
+                let p = &game.players[pid];
+                let cities: Vec<&civvis::game::City> =
+                    game.cities.values().filter(|c| c.owner == pid).collect();
+                let mut maj: std::collections::BTreeMap<String, usize> = Default::default();
+                for c in &cities {
+                    if let Some(r) = game.city_religion(c) {
+                        *maj.entry(r.to_string()).or_insert(0) += 1;
+                    }
+                }
+                json!({
+                    "alive": p.alive,
+                    "cl": p.culture_lifetime.round(),
+                    "dom": game.domestic_tourists(pid),
+                    "for": game.foreign_tourists(pid),
+                    "tpt": (game.tourism_per_turn(pid) * 10.0).round() / 10.0,
+                    "cities": cities.len(),
+                    "taken": cities.iter().filter(|c| c.original_owner != pid).count(),
+                    "lost": game
+                        .cities
+                        .values()
+                        .filter(|c| c.original_owner == pid && c.owner != pid)
+                        .count(),
+                    "wars": (0..options.players)
+                        .filter(|other| *other != pid && game.is_at_war(pid, *other))
+                        .count(),
+                    "ww": (0..options.players)
+                        .filter(|other| *other != pid && game.is_at_war(pid, *other))
+                        .collect::<Vec<usize>>(),
+                    "hh": p.counters.get("heretic_hunt:condemned").copied().unwrap_or(0),
+                    // Seats whose tourism on this seat carries the open-borders bonus.
+                    "ob": (0..options.players)
+                        .filter(|src| {
+                            *src != pid
+                                && (game.are_allied(*src, pid)
+                                    || p.open_borders_until
+                                        .get(src)
+                                        .is_some_and(|until| *until > game.turn)
+                                    || game.active_trade_deals.iter().any(|deal| {
+                                        deal.ends > game.turn
+                                            && ((deal.from == pid
+                                                && deal.to == *src
+                                                && deal.offer.open_borders)
+                                                || (deal.to == pid
+                                                    && deal.from == *src
+                                                    && deal.request.open_borders))
+                                    }))
+                        })
+                        .collect::<Vec<usize>>(),
+                    // Seats with a trade route into one of this seat's cities.
+                    "tr": (0..options.players)
+                        .filter(|src| {
+                            *src != pid
+                                && game.routes.iter().any(|route| {
+                                    route.owner == *src
+                                        && route.ends > game.turn
+                                        && game
+                                            .cities
+                                            .get(&route.dest)
+                                            .is_some_and(|city| city.owner == pid)
+                                })
+                        })
+                        .collect::<Vec<usize>>(),
+                    // Tourism pressure each other seat has built on this one.
+                    "tp": (0..options.players)
+                        .map(|src| {
+                            if src == pid {
+                                0.0
+                            } else {
+                                game.tourism_pressure_against(src, pid).round()
+                            }
+                        })
+                        .collect::<Vec<f64>>(),
+                    "friends": (0..options.players)
+                        .filter(|other| *other != pid && game.are_friends(pid, *other))
+                        .collect::<Vec<usize>>(),
+                    "mon": cities
+                        .iter()
+                        .filter(|c| c.buildings.iter().any(|b| b.as_str() == "monument"))
+                        .count(),
+                    "mil": game.military_power(pid).round(),
+                    "faith": p.faith.round(),
+                    "gold": p.gold.round(),
+                    "units": game.player_unit_ids(pid).len(),
+                    "civ": p.civ,
+                    "rel": p.religion,
+                    "majrel": game.majority_religion_of(pid),
+                    "maj": maj,
+                    "techs": p.techs.len(),
+                    "civics": p.civics.len(),
+                    "score": game.score(pid),
+                })
+            })
+            .collect();
+        json!({"t": game.turn, "s": seats})
+    };
     for _ in 0..options.turns + 5 {
         if game.winner.is_some() {
             break;
+        }
+        if diag_on && game.turn.is_multiple_of(10) {
+            diag_rows.push(snap(&game));
         }
         for (pid, agent) in fleet.iter_mut().enumerate() {
             if game.winner.is_some() {
@@ -416,7 +530,11 @@ fn play(options: &Options, plan: &Plan) -> Value {
             (best, "score-at-cap".to_string())
         }
     };
+    if diag_on {
+        diag_rows.push(snap(&game));
+    }
     json!({
+        "diag": diag_rows,
         "kind": plan.kind,
         "rung": plan.rung,
         "index": plan.index,
@@ -801,6 +919,14 @@ fn main() {
             .into_iter()
             .map(|(series_at, place)| series[series_at][place].clone())
             .collect();
+        // WIP study: `ELO_NEED=<agent>` keeps only the pool tables it sits at.
+        let plans: Vec<Plan> = match std::env::var("ELO_NEED") {
+            Ok(need) if !need.is_empty() => plans
+                .into_iter()
+                .filter(|plan| plan.seats.contains(&need))
+                .collect(),
+            _ => plans,
+        };
         println!(
             "{} tables to play ({} already logged), {} jobs",
             plans.len(),
