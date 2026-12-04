@@ -374,6 +374,30 @@ impl AdvancedAi {
             }
     }
 
+    /// Menelik converts 15% of a hill city's Faith to Science and another
+    /// 15% to Culture. Price the future dividend where the host identifies
+    /// Menelik and confirms a freshwater hill, after the capital exists.
+    /// This is a modest site premium, not a grant of either yield in the
+    /// engine. Old summaries and non-native games do not get the bonus.
+    pub(super) fn menelik_hill_site_credit(g: &Game, pid: usize, pos: Pos) -> f64 {
+        const HILL_FAITH_DIVIDEND: f64 = 12.0;
+        if g.players.get(pid).is_none_or(|seat| seat.civ != "Ethiopia")
+            || !g
+                .observed_leader_types
+                .get(&pid)
+                .is_some_and(|leader| leader == "LEADER_MENELIK")
+            || !g
+                .map
+                .get(pos)
+                .is_some_and(|tile| tile.hills && !g.rules.is_water(tile))
+            || g.observed_fresh_water.get(&pos).copied() != Some(true)
+            || !g.cities.values().any(|city| city.owner == pid)
+        {
+            return 0.0;
+        }
+        HILL_FAITH_DIVIDEND
+    }
+
     /// Compute the portion of the live settlement score that is independent
     /// of the settler's origin and of current unit positions. The caller adds
     /// live safety/support terms after retrieving this value from the atlas.
@@ -694,7 +718,7 @@ impl AdvancedAi {
         // return 0.0 with their gene off. See `advanced/chokepoints.rs`.
         value += self.chokepoint_site_bonus(g, pid, pos);
         value += self.canal_city_bonus(g, pid, pos);
-        value
+        value + Self::menelik_hill_site_credit(g, pid, pos)
     }
 
     /// Penalize a site for threats the acting player can actually see. Hidden
@@ -892,6 +916,9 @@ impl AdvancedAi {
                 .is_some_and(|tile| g.rules.is_water(tile))
         });
         let mut risk = 0.0;
+        // Each owner's war state once: the walk below asks it of every unit
+        // in sight, and the owners are a handful.
+        let mut war = crate::ai::WarMemo::new(g, pid);
         for unit in g.units.values() {
             if unit.owner == pid || !g.sees(visible, unit.pos) {
                 continue;
@@ -899,7 +926,7 @@ impl AdvancedAi {
             // `person-units-threaten-civilians`: a person's soldier counts at
             // any war state, priced at capture reach below. Off, exactly
             // `is_at_war`. See `advanced/person_units_threaten_civilians.rs`.
-            let at_war = g.is_at_war(pid, unit.owner);
+            let at_war = war.at_war_with(unit.owner);
             let threat = at_war
                 || (!matches!(read, SettlementRiskRead::RetreatFromWarOnly)
                     && self.person_threatens_civilians(g, pid, unit.owner));
@@ -1365,3 +1392,6 @@ fn settle_prefilter_audit() -> bool {
     static AUDIT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *AUDIT.get_or_init(|| std::env::var_os("CIVVIS_SETTLE_PREFILTER_AUDIT").is_some())
 }
+
+#[cfg(test)]
+mod menelik_hill_tests;
