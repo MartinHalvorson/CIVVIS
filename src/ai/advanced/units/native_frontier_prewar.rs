@@ -1,0 +1,202 @@
+//! One mobile defender answers a visible mass at an unwalled native frontier.
+
+use super::*;
+use crate::game::{Unit, MIRRORED_SEAT};
+use crate::setup::{GameSpeed, MapScript};
+use std::cmp::Reverse;
+
+const MIN_RIVAL_RATIO: f64 = 2.5;
+const MAX_UNIT_RADIUS: i32 = 6;
+const MAX_ARRIVAL_TURN: u32 = 2;
+const MIN_DEFENDER_HP: i32 = 80;
+
+impl AdvancedAi {
+    /// In the latest three-seat host archive, Japan at Panamá t23, Germany
+    /// at Maracaibo t27 and Georgia at Popayán t29 each put at least three
+    /// capturers within three hexes, at least two within two. They declared
+    /// one or two turns later. The capital-only reserve did not post a body
+    /// at the first two cities, and a new unit could not train before impact.
+    /// Only move a genuinely spare unit if there is a short observed road.
+    pub(super) fn stage_native_frontier_prewar(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        already_held: &[(u32, f64, i32)],
+    ) -> Option<u32> {
+        let (cid, uid, path) = self.native_frontier_prewar_route(g, pid, already_held)?;
+        let mut moved = false;
+        for to in path {
+            if !g.can_move(uid, to) || !self.base.path_move(g, pid, uid, to) {
+                break;
+            }
+            moved = true;
+        }
+        if moved {
+            think!(
+                self.journal(), Military, Detail,
+                "One mobile defender stages at {}", g.cities[&cid].name;
+                "Three visible capturers of a much stronger major are massed at an unwalled frontier city; the capital and every existing guard keep their bodies";
+                g.cities[&cid].pos
+            );
+        }
+        moved.then_some(uid)
+    }
+
+    fn native_frontier_prewar_route(
+        &self,
+        g: &Game,
+        pid: usize,
+        already_held: &[(u32, f64, i32)],
+    ) -> Option<(u32, u32, Vec<Pos>)> {
+        let v = &g.victory_conditions;
+        if pid != MIRRORED_SEAT
+            || !(16..=44).contains(&g.turn)
+            || g.host_observed.is_empty()
+            || g.difficulty != "deity"
+            || g.map_script != MapScript::Pangaea
+            || g.game_speed != GameSpeed::Online
+            || !v.domination
+            || !v.score
+            || v.science
+            || v.culture
+            || v.religious
+            || v.diplomatic
+            || crate::mirror::modeled_major_player_count(g) != 3
+            || !self.conquest_or_score_seat(g)
+        {
+            return None;
+        }
+        let capital = &g.cities[&Self::capital_watch_city(g, pid)?];
+        if capital.hp < CITY_MAX_HP
+            || Self::capital_watch_seen(g, pid, capital.pos, 2)
+                .any(|u| frontier_soldier(g, u, true) && g.host_observed.contains(&u.pos))
+            || g.players.iter().enumerate().any(|(rival, p)| {
+                !p.is_minor && !p.is_barbarian && !p.is_free_city && g.is_at_war(pid, rival)
+            })
+        {
+            return None;
+        }
+        let home_power = g.military_power(pid).max(1.0);
+        let mut danger = None;
+        let mut best = None;
+        for cid in g.player_city_ids(pid) {
+            let city = &g.cities[&cid];
+            if city.is_capital
+                || city.original_owner != pid
+                || city.hp < CITY_MAX_HP
+                || g.city_max_wall_hp(city) > 0
+                || g.unit_ids_at(city.pos).iter().any(|uid| {
+                    g.units
+                        .get(uid)
+                        .is_some_and(|unit| unit.owner == pid && frontier_soldier(g, unit, false))
+                })
+            {
+                continue;
+            }
+            let mut nearby = BTreeMap::<usize, (usize, usize)>::new();
+            for unit in Self::capital_watch_seen(g, pid, city.pos, 3) {
+                if !frontier_soldier(g, unit, true) || !g.host_observed.contains(&unit.pos) {
+                    continue;
+                }
+                let local = nearby.entry(unit.owner).or_default();
+                local.0 += 1;
+                local.1 += usize::from(g.wdist(unit.pos, city.pos) <= 2);
+            }
+            let pressure = nearby
+                .into_iter()
+                .filter_map(|(rival, (outer, inner))| {
+                    (outer >= 3
+                        && inner >= 2
+                        && !g.are_friends(pid, rival)
+                        && !g.are_allied(pid, rival)
+                        && g.peace_treaty_until(pid, rival).is_none()
+                        && g.military_power(rival) >= MIN_RIVAL_RATIO * home_power)
+                        .then_some((inner, outer))
+                })
+                .max();
+            let Some(pressure) = pressure else { continue };
+            for uid in g.player_unit_ids(pid) {
+                let unit = &g.units[&uid];
+                let near = g.wdist_capped(unit.pos, city.pos, MAX_UNIT_RADIUS);
+                if near > MAX_UNIT_RADIUS
+                    || unit.hp < MIN_DEFENDER_HP
+                    || unit.moves_left <= 0.0
+                    || unit.acted
+                    || unit.linked_to.is_some()
+                    || !frontier_soldier(g, unit, false)
+                    || g.city_at(unit.pos).is_some()
+                    || self.guard_is_bound_to_any_settler(uid)
+                    || self.builder_guard_reserved(uid)
+                    || self.active_siege_member(g, pid, uid)
+                    || self.owner_of(g, pid, uid).is_some()
+                    || already_held.iter().any(|&(held, _, _)| held == uid)
+                    || g.unit_ids_at(unit.pos).iter().any(|other| {
+                        g.units
+                            .get(other)
+                            .is_some_and(|u| u.owner == pid && u.kind == "settler")
+                    })
+                {
+                    continue;
+                }
+                let Some(route) = g.route_preview(uid, city.pos) else {
+                    continue;
+                };
+                let Some(&(_, arrival)) = route.last() else {
+                    continue;
+                };
+                if arrival > MAX_ARRIVAL_TURN {
+                    continue;
+                }
+                let path: Vec<_> = route
+                    .iter()
+                    .take_while(|&&(to, turn)| {
+                        turn == 0
+                            && g.host_observed.contains(&to)
+                            && g.map.get(to).is_some_and(|tile| {
+                                !g.rules.is_water(tile)
+                                    && tile.owner_city.is_none_or(|id| {
+                                        g.cities.get(&id).is_some_and(|c| c.owner == pid)
+                                    })
+                            })
+                    })
+                    .map(|&(to, _)| to)
+                    .collect();
+                let Some(&first) = path.first() else { continue };
+                if !g.can_move(uid, first) {
+                    continue;
+                }
+                let field = danger.get_or_insert_with(|| battle_planner::DangerField::new(g, pid));
+                // Keep the longest safe forward prefix. A peace warning is no
+                // reason to walk into existing fire from a raider.
+                let safe = path
+                    .into_iter()
+                    .take_while(|&to| field.danger(to, uid) <= 1e-9)
+                    .collect::<Vec<_>>();
+                let Some(&end) = safe.last() else { continue };
+                let remaining = g.wdist(end, city.pos);
+                if remaining >= near {
+                    continue;
+                }
+                let key = (Reverse(pressure), arrival, remaining, cid, uid);
+                if best.as_ref().is_none_or(|(old, _)| key < *old) {
+                    best = Some((key, safe));
+                }
+            }
+        }
+        best.map(|((_, _, _, cid, uid), path)| (cid, uid, path))
+    }
+}
+
+fn frontier_soldier(g: &Game, u: &Unit, capturer: bool) -> bool {
+    let spec = &g.rules.units[u.kind];
+    u.hp > 0
+        && spec.class == "military"
+        && !spec.siege
+        && spec.promotion_class != "recon"
+        && spec.domain.as_deref().is_none_or(|domain| domain == "land")
+        && !g.is_embarked(u)
+        && (spec.is_melee_capable() || (!capturer && spec.has_ranged_attack()))
+}
+
+#[cfg(test)]
+mod tests;
