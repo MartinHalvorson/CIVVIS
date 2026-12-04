@@ -1,5 +1,58 @@
 use super::*;
 
+#[test]
+fn a_finished_native_nubian_pyramid_is_no_longer_a_builder_job() {
+    // Native Amanitore t112: Sedeinga owns this desert tile. The host
+    // exported PYRAMID but the mirror read "pyramid", which is not a rule.
+    let mut state = state_from_json(
+        r#"{"turn":112,
+            "seat":{"local_player":0,"players":3,"civ":"CIVILIZATION_NUBIA",
+                    "leader":"LEADER_AMANITORE","speed":"GAMESPEED_ONLINE"},
+            "techs":["TECH_MASONRY"],
+            "cities":[{"id":393221,"name":"Sedeinga","x":38,"y":19,"pop":4}],
+            "units":[{"id":3670031,"kind":"UNIT_BUILDER","x":37,"y":19,"hp":100,
+                       "moves":2,"build_charges":3}]}"#,
+    )
+    .unwrap();
+    let plots = [37, 38]
+        .into_iter()
+        .map(|x| {
+            serde_json::from_value(serde_json::json!({
+                "x":x,"y":19,"t":"TERRAIN_DESERT","o":0,"oc":393221,"vis":true
+            }))
+            .unwrap()
+        })
+        .collect();
+    let mut snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 112,
+        width: 44,
+        height: 26,
+        chunk: 1,
+        plots,
+    }]);
+    let pos = crate::hex::offset_to_axial(37, 19);
+    let pyramid = crate::name!("nubian_pyramid");
+    let mut live = LiveMirror::new(&snapshot, &state, 3, 1, 250, 0);
+    assert_eq!(live.game.players[0].civ, "Nubia");
+    assert!(live.game.valid_improvements(0, pos).contains(&pyramid));
+
+    // The same-turn improvement fold also supplies the native id, before
+    // the next full sweep would repeat it.
+    apply_finished_improvements(
+        r#"{"kind":"improved","turn":112,"x":37,"y":19,"im":"IMPROVEMENT_PYRAMID"}"#,
+        Some(112),
+        None,
+        &mut snapshot,
+    );
+    state.frame = 1;
+    live.sync(&snapshot, &state, 0);
+    let fresh = LiveMirror::new(&snapshot, &state, 3, 1, 250, 0);
+    for game in [&live.game, &fresh.game] {
+        assert_eq!(game.map.tiles[&pos].improvement, Some(pyramid));
+        assert!(!game.valid_improvements(0, pos).contains(&pyramid));
+    }
+}
+
 fn fixture(owner: Option<i32>, turn: u32) -> (Snapshot, StateSnapshot) {
     let mut state = state_from_json(
         r#"{
