@@ -5423,6 +5423,8 @@ fn strategic_plan_denies_an_imminent_victory_instead_of_farming_a_weak_rival() {
 
     let mut culture = Game::new_full(3, 36, 22, 762, 300, 0, false);
     establish_capitals(&mut culture);
+    culture.record_contact(1, 0);
+    culture.record_contact(1, 2);
     culture.players[1].tourism_lifetime = 300_000.0;
     culture.players[0].culture_lifetime = 100.0;
     culture.players[2].culture_lifetime = 100.0;

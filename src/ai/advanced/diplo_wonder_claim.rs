@@ -80,6 +80,12 @@
 //!   within [`DIPLO_FINISHER_LAST_TURNS`]) and the points may as well stand
 //!   on the last board. The same writer puts it back at the head, whatever
 //!   stands there, and it lands on the next turn.
+//! - A held wonder is not safe in a city the current military assessment
+//!   says is threatened in a major war. If it can finish this turn, cash it
+//!   in there without bumping a defender or defensive repair also about to
+//!   finish. Hungary's Immortal run `civvis-t7-20261204T095513Z` lost the
+//!   city with 606 of 620 Production in the Statue and three points short
+//!   of victory. A safe city still holds the wonder under the old rule.
 //!
 //! (The board's `blocked_wonders` is not used for the hold: the engine reads
 //! a blocked wonder as having no site in that city, and the writer that must
@@ -455,6 +461,51 @@ impl AdvancedAi {
             })
     }
 
+    /// Take only a real, imminent finish without displacing a defense that
+    /// is about to land. The host still quotes one turn on a paused wonder
+    /// even when its saved work is not on the planning board.
+    fn diplo_finisher_release_at_risk(
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        item: &Item,
+        threatened: Option<u32>,
+    ) -> bool {
+        if threatened != Some(cid) {
+            return false;
+        }
+        let one_turn =
+            |turns: f64| turns.is_finite() && turns > 0.0 && turns <= DIPLO_FINISHER_HOLD_TURNS;
+        let production = || g.city_yields(cid).production.max(0.5);
+        let modeled_turns =
+            |work: &Item| g.item_remaining_cost_for_city(pid, cid, work) / production();
+        let finishes = if g.host_observed.is_empty() {
+            g.item_invested_production(cid, item) > 0.0
+                && modeled_turns(item) <= DIPLO_FINISHER_HOLD_TURNS
+        } else {
+            g.host_production_turns(cid, item).is_some_and(one_turn)
+        };
+        if !finishes {
+            return false;
+        }
+        let Some(head) = g.cities[&cid].queue.first() else {
+            return true;
+        };
+        let defensive = match head {
+            Item::Unit { unit } | Item::Formation { unit, .. } => {
+                g.rules.units[unit].class == "military"
+            }
+            Item::Building { building } => g.rules.buildings[building].outer_defense > 0,
+            Item::Repair { .. } => true,
+            Item::Project { project } => *project == "repair_outer_defenses",
+            _ => false,
+        };
+        !defensive
+            || g.host_production_turns(cid, head)
+                .unwrap_or_else(|| modeled_turns(head))
+                > DIPLO_FINISHER_HOLD_TURNS
+    }
+
     /// `diplo-seat-statue-is-the-finisher`, the turn's last production
     /// writer. A city whose queue head is a held finisher builds what its
     /// governor would start on an empty queue instead (the wonder keeps its
@@ -465,6 +516,7 @@ impl AdvancedAi {
             return;
         }
         let have = g.players[pid].dvp;
+        let mut endangered = None;
         for cid in g.player_city_ids(pid) {
             let Some((finisher, points)) = self.diplo_finisher_in_reach(g, pid, cid) else {
                 continue;
@@ -474,7 +526,24 @@ impl AdvancedAi {
                 .first()
                 .is_some_and(|head| same_wonder(head, &finisher));
             let name = g.cities[&cid].name.clone();
-            if let Some(reason) = self.diplo_finisher_release(g, pid, points) {
+            let release = self.diplo_finisher_release(g, pid, points).or_else(|| {
+                let threatened = *endangered.get_or_insert_with(|| {
+                    let at_major_war = g.players.iter().any(|rival| {
+                        rival.id != pid
+                            && rival.alive
+                            && !rival.is_minor
+                            && !rival.is_barbarian
+                            && !rival.is_free_city
+                            && g.is_at_war(pid, rival.id)
+                    });
+                    // This runs after the military response. Re-read the
+                    // threat after our moves, not from the old war plan.
+                    at_major_war.then(|| self.threatened_city(g, pid)).flatten()
+                });
+                Self::diplo_finisher_release_at_risk(g, pid, cid, &finisher, threatened)
+                    .then_some("its city is threatened and can still finish it")
+            });
+            if let Some(reason) = release {
                 let produce = Action::Produce {
                     city: cid,
                     item: finisher.clone(),
