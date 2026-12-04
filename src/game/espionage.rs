@@ -379,9 +379,9 @@ impl Game {
                     && self.map.get(*pos).is_some_and(|tile| {
                         !tile.pillaged
                             && tile.district_foundation.is_none()
-                            && tile
-                                .district
-                                .is_some_and(|district| self.district_is_family(district, family))
+                            && tile.district.is_some_and(|district| {
+                                self.district_is_family(district, crate::name!("spaceport"))
+                            })
                             && tile.owner_city.is_some_and(|owner| {
                                 self.cities
                                     .get(&owner)
