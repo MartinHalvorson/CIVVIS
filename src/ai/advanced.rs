@@ -8103,6 +8103,10 @@ pub struct AdvancedAi {
     /// plan keeps goes back to the head of its city's queue. See
     /// `advanced/every_pad_holds_its_queue.rs`. Off by default.
     every_pad_holds_its_queue: bool,
+    /// `free-shot-is-taken`: a shooter the ladder would walk or hold past a
+    /// legal shot on an at-war unit takes the shot first. See
+    /// `advanced/free_shot.rs`. Off by default.
+    free_shot_is_taken: bool,
     // ---- append: g-k ------------------------------------------------
     /// `guru-walks-to-the-wounded`: a Guru with nothing to heal this turn
     /// walks to the wounded of its faith instead of at the nearest rival. See
@@ -11906,6 +11910,9 @@ mod age_closer;
 mod domination_research_commitment;
 /// `flower-power-in-the-dark`: see `advanced/flower_power_in_the_dark.rs`.
 mod flower_power_in_the_dark;
+/// A shooter takes the shot its ladder pass would leave unfired. Opt-in gene
+/// `free-shot-is-taken`; see `advanced/free_shot.rs`.
+mod free_shot;
 /// `friendship-outlasts-the-gated-race`: see
 /// `advanced/friendship_outlasts_the_gated_race.rs`.
 mod friendship_outlasts_the_gated_race;

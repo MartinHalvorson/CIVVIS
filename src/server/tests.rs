@@ -6849,6 +6849,19 @@ fn browser_orders_controls_interface_setup_and_logs() {
     assert!(EMBEDDED_INDEX.contains("RULES.game_speeds.map(speed =>"));
     assert!(EMBEDDED_INDEX.contains("id=\"humanplayers\""));
     assert!(EMBEDDED_INDEX.contains(">Human players<"));
+    // The Human players choice is no longer offered in the panel (operator,
+    // 2026-12-03: "Remove the human players selectoin"). The select stays,
+    // hidden, as the page's record of who plays the next game — it opens on
+    // the AI-only simulation, and the front door and civvis.ai/debugger set
+    // the Sim debugger from code — so its label is hidden twice over: by the
+    // attribute, and by a rule no later display declaration can undo.
+    assert!(EMBEDDED_INDEX.contains(
+        "<label class=\"small human-players-setting\" hidden>Human players<select id=\"humanplayers\""
+    ));
+    assert!(EMBEDDED_INDEX.contains(".human-players-setting { display: none !important; }"));
+    assert!(
+        EMBEDDED_INDEX.contains("<option value=\"ai_sim\" selected>AI-only simulation</option>")
+    );
     assert!(EMBEDDED_INDEX.contains("id=\"gamemode\""));
     assert!(EMBEDDED_INDEX.contains(">Game mode<"));
     // The Tactics game mode is offered beside Civvis, from the markup: the
@@ -6867,6 +6880,8 @@ fn browser_orders_controls_interface_setup_and_logs() {
     assert!(EMBEDDED_INDEX.contains(">Start era<"));
     assert!(EMBEDDED_INDEX.contains("RULES.start_eras.map(era =>"));
     assert!(EMBEDDED_INDEX.contains("base_ruleset: baseRuleset, start_era: startEra,"));
+    // The hidden select keeps its place at the head of the pass, so the
+    // controls the Sim debugger shows under it still read in order.
     assert!(
         EMBEDDED_INDEX.find(">Human players<") < EMBEDDED_INDEX.find(">Base game ruleset<"),
         "who plays must lead the primary setup path"
