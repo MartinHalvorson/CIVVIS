@@ -277,7 +277,7 @@ impl AdvancedAi {
                 .iter()
                 .copied()
                 .filter(|cid| {
-                    Self::spy_holding(g, pid, *cid).is_none()
+                    !Self::spy_post_is_covered(g, pid, *cid)
                         && legal.iter().any(|action| {
                             matches!(action, Action::AssignSpy { spy: id, city } if *id == spy && city == cid)
                         })

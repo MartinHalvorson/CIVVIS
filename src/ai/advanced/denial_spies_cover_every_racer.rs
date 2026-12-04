@@ -124,7 +124,8 @@ impl AdvancedAi {
     /// Spies of `pid` other than `spy`, not captured, standing in (or bound
     /// for) a city of `racer`.
     pub(crate) fn racer_cover_spies(g: &Game, pid: usize, spy: u32, racer: usize) -> usize {
-        g.spies
+        let posted = g
+            .spies
             .values()
             .filter(|other| {
                 other.owner == pid
@@ -135,7 +136,19 @@ impl AdvancedAi {
                         .and_then(|city| g.cities.get(&city))
                         .is_some_and(|city| city.owner == racer)
             })
-            .count()
+            .count();
+        let inbound = if pid == crate::game::MIRRORED_SEAT {
+            g.host_inbound_spy_posts
+                .iter()
+                .filter(|cid| {
+                    g.cities.get(*cid).is_some_and(|city| city.owner == racer)
+                        && Self::spy_holding(g, pid, **cid).is_none_or(|holder| holder == spy)
+                })
+                .count()
+        } else {
+            0
+        };
+        posted + inbound
     }
 
     /// The racer `spy` answers: `leader` (the stock pick) with the gene off
