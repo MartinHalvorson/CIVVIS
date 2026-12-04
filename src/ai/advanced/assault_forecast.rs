@@ -1751,7 +1751,7 @@ impl AdvancedAi {
                     .map(|uid| u64::from(*uid))
                     .chain([u64::from(want_p.to_bits()), horizon as u64]))
                 ^ if goal.projected_air_breach {
-                    fnv([u64::MAX, target.hp as u64, target.wall_hp as u64])
+                    fnv([u64::MAX, target.hp as u64, target.wall_hp as u64].into_iter())
                 } else {
                     0
                 },
