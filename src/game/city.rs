@@ -3087,7 +3087,7 @@ impl Game {
     }
 
     pub fn valid_improvements(&self, pid: usize, pos: Pos) -> Vec<Name> {
-        self.valid_improvements_where(pid, pos, |_| true)
+        self.valid_improvements_where(pid, pos, |_, _| true)
     }
 
     /// [`Game::valid_improvements`] ∩ `only`, in the same (sorted) order,
@@ -3103,7 +3103,7 @@ impl Game {
         pos: Pos,
         only: Option<&[Name]>,
     ) -> Vec<Name> {
-        self.valid_improvements_where(pid, pos, |name| {
+        self.valid_improvements_where(pid, pos, |name, _| {
             only.is_none_or(|only| only.contains(&name))
         })
     }
@@ -3118,21 +3118,20 @@ impl Game {
     /// every tile of every empire past Conservation: 0.46% of a gene-screen
     /// game, for an answer each caller threw away.
     pub fn valid_builder_improvements(&self, pid: usize, pos: Pos) -> Vec<Name> {
-        self.valid_improvements_where(pid, pos, |name| {
-            self.rules
-                .improvements
-                .get_interned(name)
-                .is_some_and(|spec| spec.builder_buildable)
+        self.valid_improvements_where(pid, pos, |_, spec| {
+            spec.is_some_and(|spec| spec.builder_buildable)
         })
     }
 
     /// [`Game::valid_improvements`] limited to the improvements `keep`
-    /// accepts, in the same order, deciding no other.
+    /// accepts, in the same order, deciding no other. `keep` is handed each
+    /// improvement's spec as the ruleset holds it (`None` for a name the
+    /// ruleset does not list), so a test of the spec costs no lookup.
     fn valid_improvements_where(
         &self,
         pid: usize,
         pos: Pos,
-        keep: impl Fn(Name) -> bool,
+        keep: impl Fn(Name, Option<&crate::rules::ImprovementSpec>) -> bool,
     ) -> Vec<Name> {
         // Ground the host engine has already refused to improve. Empty unless CIVVIS
         // is driving one; see `blocked_improvement_sites`. Gated here because this is
@@ -3171,7 +3170,9 @@ impl Game {
         if !natural_wonder {
             if let Some(excavation) = self.valid_excavation(pid, pos) {
                 let excavation = Name::new(&excavation);
-                if host_refused(&excavation) || !keep(excavation) {
+                if host_refused(&excavation)
+                    || !keep(excavation, self.rules.improvements.get_interned(excavation))
+                {
                     return vec![];
                 }
                 return vec![excavation];
@@ -3229,7 +3230,7 @@ impl Game {
         let mut artifact_home: Option<bool> = None;
         let mut out = Vec::new();
         for (name, spec) in &self.rules.improvements {
-            if !keep(*name) || host_refused(name) {
+            if !keep(*name, Some(spec)) || host_refused(name) {
                 continue;
             }
             if *name == crate::name!("national_park") {
