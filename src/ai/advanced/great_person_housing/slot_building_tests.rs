@@ -30,7 +30,10 @@ fn from_the_menu(g: &Game, pid: usize, cid: u32, work: &str) -> Vec<(i32, Item)>
         .collect()
 }
 
-fn assert_same(g: &Game, stage: &str) -> usize {
+/// Each stage edits the board directly, past the successful actions that
+/// clear the kept production menu; a copy starts with none kept.
+fn assert_same(edited: &Game, stage: &str) -> usize {
+    let g = &edited.clone();
     let mut kept = 0;
     for pid in 0..g.players.len() {
         for cid in g.player_city_ids(pid) {
