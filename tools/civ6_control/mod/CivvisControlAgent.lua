@@ -777,6 +777,27 @@ CivvisTradeableLuxuries = function(player, pid, otherId)
 end;
 
 
+-- BEGIN own city building and Great Work reads
+-- Both records use the same HasBuilding answer for this city and frame.
+-- Retain real rows, including Wonders, without another catalog sweep.
+CivvisK.readOwnedBuildingRoster = function(blds)
+	local built = {};
+	if blds == nil then return built, nil, nil; end
+	local pillaged, rows = {}, {};
+	for row in GameInfo.Buildings() do
+		if try(function() return blds:HasBuilding(row.Index); end, false) then
+			built[#built + 1] = row.BuildingType;
+			rows[#rows + 1] = row;
+			if try(function() return blds:IsPillaged(row.Index); end, false) then
+				pillaged[#pillaged + 1] = row.BuildingType;
+			end
+		end
+	end
+	return built, pillaged, rows;
+end;
+
+-- END own city building and Great Work reads
+
 -- Our Spies a rival holds captive: the CAPTIVE items the shipped deal screen
 -- puts on the captor's side (DiplomacyDealView.lua `PopulateAvailableCaptives`:
 -- `DealManager.GetPossibleDealItems(captor, other, DealItemTypes.CAPTIVE,
@@ -8917,7 +8938,6 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- What this city has ALREADY built. Same reason as `im` in the tiles export: a
 		-- city whose buildings are invisible looks empty forever, so CIVVIS keeps
 		-- ordering the granary it finished twenty turns ago.
-		local built = {};
 		-- ★★★★★ AND WHICH OF THEM ARE PILLAGED. `HasBuilding` stays true for a
 		-- pillaged Library, and a pillaged building pays nothing until it is
 		-- repaired. Districts already cross with their pillage bit; buildings
@@ -8929,19 +8949,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- reads for the same fact. nil, not an empty list, when the collection
 		-- cannot be read — "could not ask" must stay distinguishable from
 		-- "nothing pillaged".
-		local pillagedBuildings = nil;
 		local blds = try(function() return city:GetBuildings(); end);
-		if blds ~= nil then
-			pillagedBuildings = {};
-			for row in GameInfo.Buildings() do
-				if try(function() return blds:HasBuilding(row.Index); end, false) then
-					built[#built + 1] = row.BuildingType;
-					if try(function() return blds:IsPillaged(row.Index); end, false) then
-						pillagedBuildings[#pillagedBuildings + 1] = row.BuildingType;
-					end
-				end
-			end
-		end
+		local built, pillagedBuildings, ownedBuildingRows = CivvisK.readOwnedBuildingRoster(blds);
 		CivvisExportClock.lap("buildings");
 		-- ★★★★★ AND WHAT IT HAS DISTRICTED, WITH THE PLOT.
 		--
@@ -9142,54 +9151,54 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- state.  Export the occupied slots exactly so the next reconstruction does
 		-- not forget the yield, Tourism, theming identity, or consumed slot.
 		CivvisExportClock.lap("plots");
+		-- BEGIN own city works from roster
 		local greatWorks = nil;
 		-- nil, never an empty table: the row's map must not cross as a list.
 		local greatWorkTurns = nil;
-		if blds ~= nil then
+		if ownedBuildingRows ~= nil then
 			greatWorks = {};
-			for buildingInfo in GameInfo.Buildings() do
-				if try(function() return blds:HasBuilding(buildingInfo.Index); end, false) then
-					local slots = try(function()
-						return blds:GetNumGreatWorkSlots(buildingInfo.Index);
-					end, 0) or 0;
-					for slot = 0, slots - 1 do
-						local workIndex = try(function()
-							return blds:GetGreatWorkInSlot(buildingInfo.Index, slot);
+			for _, buildingInfo in ipairs(ownedBuildingRows) do
+				local slots = try(function()
+					return blds:GetNumGreatWorkSlots(buildingInfo.Index);
+				end, 0) or 0;
+				for slot = 0, slots - 1 do
+					local workIndex = try(function()
+						return blds:GetGreatWorkInSlot(buildingInfo.Index, slot);
+					end, -1);
+					if workIndex ~= nil and workIndex >= 0 then
+						local workType = try(function()
+							return blds:GetGreatWorkTypeFromIndex(workIndex);
 						end, -1);
-						if workIndex ~= nil and workIndex >= 0 then
-							local workType = try(function()
-								return blds:GetGreatWorkTypeFromIndex(workIndex);
-							end, -1);
-							local info = workType ~= nil and workType >= 0
-								and GameInfo.GreatWorks[workType] or nil;
-							local instance = try(function()
-								return Game.GetGreatWorkDataFromIndex(workIndex);
-							end);
-							if info ~= nil then
-								greatWorks[#greatWorks + 1] = {
-									type = info.GreatWorkType,
-									object = info.GreatWorkObjectType,
-									era = info.EraType,
-									creator = instance and instance.CreatorName or "",
-									building = buildingInfo.BuildingType,
-									slot = slot,
-								};
-								-- The turn it was created, which starts the ten-turn
-								-- art lock (GreatWorksOverview.lua:782-799): the
-								-- decider holds a swap back until it has run out.
-								local made = tonumber(try(function()
-									return blds:GetTurnFromIndex(workIndex);
-								end, nil));
-								if made ~= nil then
-									greatWorkTurns = greatWorkTurns or {};
-									greatWorkTurns[info.GreatWorkType] = made;
-								end
+						local info = workType ~= nil and workType >= 0
+							and GameInfo.GreatWorks[workType] or nil;
+						local instance = try(function()
+							return Game.GetGreatWorkDataFromIndex(workIndex);
+						end);
+						if info ~= nil then
+							greatWorks[#greatWorks + 1] = {
+								type = info.GreatWorkType,
+								object = info.GreatWorkObjectType,
+								era = info.EraType,
+								creator = instance and instance.CreatorName or "",
+								building = buildingInfo.BuildingType,
+								slot = slot,
+							};
+							-- The turn it was created, which starts the ten-turn
+							-- art lock (GreatWorksOverview.lua:782-799): the
+							-- decider holds a swap back until it has run out.
+							local made = tonumber(try(function()
+								return blds:GetTurnFromIndex(workIndex);
+							end, nil));
+							if made ~= nil then
+								greatWorkTurns = greatWorkTurns or {};
+								greatWorkTurns[info.GreatWorkType] = made;
 							end
 						end
 					end
 				end
 			end
 		end
+		-- END own city works from roster
 		local exactYields = try(function()
 			return {
 				food = city:GetYield(YieldTypes.FOOD),
@@ -12341,6 +12350,21 @@ function CivvisTiles.parentState(plot, pid)
     end, nil);
 end
 
+-- Fast path for the ordinary scalar reads. The sweep falls back to the
+-- individually guarded accessors if a build or transient plot lacks one.
+function CivvisTiles.readDeltaScalars(shared, plot, pid, x, y)
+	shared.owner = plot:GetOwner();
+	shared.feature = plot:GetFeatureType();
+	shared.improvement = plot:GetImprovementType();
+	shared.route = plot:GetRouteType();
+	shared.routePillaged = plot:IsRoutePillaged() and true or nil;
+	shared.district = plot:GetDistrictType();
+	shared.wonder = plot:GetWonderType();
+	shared.appeal = plot:GetAppeal();
+	shared.park = plot:IsNationalPark() and true or nil;
+	shared.visible = PlayersVisibility[pid]:IsVisible(x, y) and true or nil;
+end
+
 local function exportTiles(player, pid, turn, frame, deltaOnly)
 	if cfg.ExportState ~= true then return; end
 	local every = cfg.TileExportEvery or 25;
@@ -12443,6 +12467,9 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 	end
 
 	local known = CivvisTiles.known;
+	-- One scratch record per sweep, refilled for every revealed plot.
+	-- The delta signature and its payload must use the same host reading.
+	local shared, batchScalars = {}, true;
 	for y = 0, height - 1 do
 		for x = 0, width - 1 do
 			local plot = try(function() return Map.GetPlot(x, y); end);
@@ -12463,42 +12490,57 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 				-- index is one integer read and it closes that window.
 				local mark = nil;
 				if revealed then
-					local owner = try(function() return plot:GetOwner(); end, -1) or -1;
-					local feature = try(function() return plot:GetFeatureType(); end, -1) or -1;
-					-- ★★★★ AND WHAT WAS BUILT, BURNT OR PAVED ON IT. Owner and
-					-- feature closed the volcano's window; a Builder finishing a
-					-- Farm, a raider pillaging it, a road laid, a district placed
-					-- or completed, a wonder finished and a barbarian camp planted
-					-- or cleared change neither, so the board kept the old plot
-					-- until the next full sweep — up to TileExportEvery-1 turns of
-					-- a camp that is not there, or one that is. Every field the
-					-- record carries joins the signature; no new locals, the
-					-- chunk is at its ceiling.
-					mark = (owner * 1024 + feature) .. ":"
-						.. tostring(CivvisTiles.lakeState(plot)) .. ":"
-						.. tostring(CivvisTiles.owningCity(plot, pid)) .. ":"
-						.. tostring(CivvisTiles.floodState(plot, "IsFlooded")) .. ":"
-						.. tostring(CivvisTiles.floodState(plot, "IsSubmerged")) .. ":"
-						.. (try(function() return plot:GetImprovementType(); end, -1) or -1) .. ":"
-						.. tostring(CivvisTiles.improvementOwner(plot, pid, x, y)) .. ":"
-						.. (CivvisTiles.pillageState(plot, pid, x, y) and 1 or 0) .. ":"
-						.. CivvisTiles.healthMark(plot, pid, x, y) .. ":"
-						.. (try(function() return plot:GetRouteType(); end, -1) or -1) .. ":"
-						.. (try(function() return plot:IsRoutePillaged(); end, false) and 1 or 0) .. ":"
-						.. (try(function() return plot:GetDistrictType(); end, -1) or -1) .. ":"
-						.. (try(function()
-							local district = CityManager.GetDistrictAt(x, y);
-							return district ~= nil and district:IsComplete();
-						end, false) and 1 or 0) .. ":"
-						.. (try(function() return plot:GetWonderType(); end, -1) or -1) .. ":"
-						-- Appeal moves when a NEIGHBOUR changes and sight moves
-						-- every turn; both join the signature so the record the
-						-- board reads between sweeps is this turn's.
-						.. (try(function() return plot:GetAppeal(); end, 0) or 0) .. ":"
-						-- A park changes no improvement, owner or appeal. Its
-						-- own flag must invalidate the delta too (PlotToolTip.lua:743).
-						.. (try(function() return plot:IsNationalPark(); end, false) and 1 or 0) .. ":"
-						.. (try(function() return PlayersVisibility[pid]:IsVisible(x, y); end, false) and 1 or 0);
+					-- Refill every field, even after a partial failed batch. A
+					-- build with a missing method need not fail a batch per tile.
+					if batchScalars then
+						batchScalars = pcall(CivvisTiles.readDeltaScalars, shared, plot, pid, x, y);
+					end
+					if not batchScalars then
+						shared.owner = try(function() return plot:GetOwner(); end, -1);
+						shared.feature = try(function() return plot:GetFeatureType(); end, -1);
+						shared.improvement = try(function() return plot:GetImprovementType(); end, -1);
+						shared.route = try(function() return plot:GetRouteType(); end, -1);
+						shared.routePillaged = try(function() return plot:IsRoutePillaged() and true or nil; end, nil);
+						shared.district = try(function() return plot:GetDistrictType(); end, -1);
+						shared.wonder = try(function() return plot:GetWonderType(); end, -1);
+						shared.appeal = try(function() return plot:GetAppeal(); end, nil);
+						shared.park = try(function() return plot:IsNationalPark() and true or nil; end, nil);
+						shared.visible = try(function()
+							return PlayersVisibility[pid]:IsVisible(x, y) and true or nil;
+						end, nil);
+					end
+					shared.lake = CivvisTiles.lakeState(plot);
+					shared.city = CivvisTiles.owningCity(plot, pid);
+					shared.flooded = CivvisTiles.floodState(plot, "IsFlooded");
+					shared.submerged = CivvisTiles.floodState(plot, "IsSubmerged");
+					shared.improvementOwner = CivvisTiles.improvementOwner(plot, pid, x, y);
+					shared.pillaged = CivvisTiles.pillageState(plot, pid, x, y);
+					local healthMark = CivvisTiles.healthMark(plot, pid, x, y);
+					shared.complete = try(function()
+						local district = CityManager.GetDistrictAt(x, y);
+						if district == nil then return nil; end
+						return district:IsComplete() and true or false;
+					end, nil);
+					-- Even if ownership is unchanged, a road, district, park,
+					-- weather event, or sight change may require a new payload.
+					-- Defaults in the signature never fill unknown payload facts.
+					mark = ((shared.owner or -1) * 1024 + (shared.feature or -1)) .. ":"
+						.. tostring(shared.lake) .. ":"
+						.. tostring(shared.city) .. ":"
+						.. tostring(shared.flooded) .. ":"
+						.. tostring(shared.submerged) .. ":"
+						.. (shared.improvement or -1) .. ":"
+						.. tostring(shared.improvementOwner) .. ":"
+						.. (shared.pillaged and 1 or 0) .. ":"
+						.. healthMark .. ":"
+						.. (shared.route or -1) .. ":"
+						.. (shared.routePillaged and 1 or 0) .. ":"
+						.. (shared.district or -1) .. ":"
+						.. (shared.complete and 1 or 0) .. ":"
+						.. (shared.wonder or -1) .. ":"
+						.. (shared.appeal or 0) .. ":"
+						.. (shared.park and 1 or 0) .. ":"
+						.. (shared.visible and 1 or 0);
 				end
 				local key = y * width + x;
 				local changed = mark ~= nil and (full or known[key] ~= mark);
@@ -12527,13 +12569,12 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 						-- silently misread as a different terrain.
 						t = typeName("Terrains", "TerrainType",
 						             try(function() return plot:GetTerrainType(); end, -1)),
-						f = typeName("Features", "FeatureType",
-						             try(function() return plot:GetFeatureType(); end, -1)),
+						f = typeName("Features", "FeatureType", shared.feature),
 						r = visibleResourceName(player, plot),
-						o = try(function() return plot:GetOwner(); end, -1),
-						oc = CivvisTiles.owningCity(plot, pid),
+						o = shared.owner,
+						oc = shared.city,
 						w = water,
-						lk = water and CivvisTiles.lakeState(plot) or nil,
+						lk = water and shared.lake or nil,
 						i = try(function() return plot:IsImpassable(); end, false),
 						fw = try(function() return plot:IsFreshWater(); end, false),
 						-- ★★★★ WHAT IS ALREADY BUILT HERE. Without it the mirror shows a
@@ -12543,9 +12584,8 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 						-- BUILDING_GRANARY orders for ONE city**, against one Warrior and
 						-- one Slinger — the exact mirror image of the old all-army,
 						-- no-economy failure, and just as self-defeating.
-						im = typeName("Improvements", "ImprovementType",
-						              try(function() return plot:GetImprovementType(); end, -1)),
-						io = CivvisTiles.improvementOwner(plot, pid, x, y),
+						im = typeName("Improvements", "ImprovementType", shared.improvement),
+						io = shared.improvementOwner,
 						-- ★★★★ AND WHETHER IT IS PILLAGED. A pillaged Farm still reads
 						-- IMPROVEMENT_FARM above and pays nothing until repaired; without
 						-- this bit the mirror paid every pillaged improvement in full and
@@ -12555,7 +12595,7 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 						-- turns. `IsImprovementPillaged` is what the shipped PlotToolTip
 						-- reads. Also carries observed district pillage, since rival
 						-- city records have no district list; nil on empty ground.
-						p = CivvisTiles.pillageState(plot, pid, x, y),
+						p = shared.pillaged,
 						-- This plot's own three river edges, as a bitmask: 1 = W,
 						-- 2 = NW, 4 = NE. See `riverMask` above for why the other
 						-- three edges do not need sending.
@@ -12585,8 +12625,8 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 						cl = try(function()
 							return TerrainManager.GetCoastalLowlandType(plot);
 						end, -1),
-						flooded = CivvisTiles.floodState(plot, "IsFlooded"),
-						submerged = CivvisTiles.floodState(plot, "IsSubmerged"),
+						flooded = shared.flooded,
+						submerged = shared.submerged,
 						-- ★★★ APPEAL, AS THE HOST COUNTS IT. The board derived appeal
 						-- from its own six neighbours and could not see a wonder's
 						-- +2 in fog, a Governor's promotion or a rival's district;
@@ -12596,26 +12636,24 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 						-- ToolTips/PlotToolTip.lua:641) and `IsNationalPark`
 						-- (:743). Sent on every revealed plot; absent only when the
 						-- read fails, so the mirror keeps its derivation there.
-						ap = try(function() return plot:GetAppeal(); end, nil),
-						np = try(function() return plot:IsNationalPark() and true or nil; end, nil),
+						ap = shared.appeal,
+						np = shared.park,
 						-- ★★★ IN SIGHT NOW, not merely revealed once. `IsRevealed`
 						-- gates the record; the board re-derived sight from its own
 						-- radii on a reconstructed map and disagreed with the host
 						-- on the tiles that mattered (`Game::host_observed`). The
 						-- same call the shipped combat preview makes
 						-- (Base/Assets/UI/Civ6Common.lua:115). true or absent.
-						vis = try(function()
-							return PlayersVisibility[pid]:IsVisible(x, y) and true or nil;
-						end, nil),
+						vis = shared.visible,
 						-- ★★★★ THE ROAD. Never exported; the mirror wrote `road = 0`
 						-- everywhere and priced every march across roadless ground.
 						-- Sent by name (`GameInfo.Routes`), nil where none stands.
 						rt = try(function()
-							local route = plot:GetRouteType();
+							local route = shared.route;
 							if route == nil or route < 0 then return nil; end
 							return typeName("Routes", "RouteType", route);
 						end, nil),
-						rp = try(function() return plot:IsRoutePillaged() and true or nil; end, nil),
+						rp = shared.routePillaged,
 						-- ★★★★ WHAT STANDS ON THE OTHER CIVILIZATIONS' GROUND. A rival
 						-- city record is name, size, health, walls and capital; its
 						-- districts and wonders were never exported, so a rival's
@@ -12628,7 +12666,7 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 						-- (with completion and pillage); the mirror reads these
 						-- for rivals and city-states.
 						d = try(function()
-							local kind = plot:GetDistrictType();
+							local kind = shared.district;
 							if kind == nil or kind < 0 then return nil; end
 							local row = GameInfo.Districts[kind];
 							return row and row.DistrictType or nil;
@@ -12647,14 +12685,11 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 						-- what the shipped CityBannerManager reads for any owner's
 						-- plot; sent only beside `d`, true/false.
 						dc = try(function()
-							local kind = plot:GetDistrictType();
-							if kind == nil or kind < 0 then return nil; end
-							local district = CityManager.GetDistrictAt(x, y);
-							if district == nil then return nil; end
-							return district:IsComplete() and true or false;
+							if shared.district == nil or shared.district < 0 then return nil; end
+							return shared.complete;
 						end, nil),
 						wo = try(function()
-							local kind = plot:GetWonderType();
+							local kind = shared.wonder;
 							if kind == nil or kind < 0 then return nil; end
 							local row = GameInfo.Buildings[kind];
 							return row and row.BuildingType or nil;

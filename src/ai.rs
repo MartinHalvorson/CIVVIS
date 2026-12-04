@@ -3182,6 +3182,9 @@ pub struct BasicAi {
     /// three-to-five-city growth wave retains the ordinary pipeline. Set
     /// through the Advanced gene toggle.
     pub(crate) settler_backlog_brake_2: bool,
+    /// The strategic controller's already-closed Settler pipeline, lent
+    /// only while it delegates city production. Basic-only play leaves it off.
+    pub(crate) delegated_wanderer_hold: bool,
     /// Let a second Settler enter the pipeline while one is already walking,
     /// once the empire holds two cities and is still at least two short of
     /// its target. Set only through `AdvancedAi::enable_parallel_settlers`
@@ -4581,6 +4584,7 @@ impl BasicAi {
             settler_strand_discount: false,
             settler_backlog_brake: false,
             settler_backlog_brake_2: false,
+            delegated_wanderer_hold: false,
             parallel_settlers: false,
             host_settler_pop: false,
             land_grab: false,
