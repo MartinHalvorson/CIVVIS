@@ -28,7 +28,8 @@ import threading
 import termios
 import time
 
-from civ6_decision_trace import captured_input, exact_fact, read_snapshot_prefix, validate_input_capture
+from civ6_decision_trace import read_snapshot_prefix
+from civ6_decision_trace import captured_input, exact_fact, validate_input_capture
 from native_city_route_replay import control_payload, frame_key, request_identity_errors
 
 
