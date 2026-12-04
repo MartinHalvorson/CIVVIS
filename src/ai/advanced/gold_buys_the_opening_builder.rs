@@ -88,9 +88,9 @@ impl AdvancedAi {
     /// The Gold the opening's other discretionary purchases leave in the bank
     /// for the Builder this one has still to buy: the cheapest Gold price of a
     /// Builder among our cities while the window is open. Zero with the gene
-    /// off, outside the window, once a Builder is afield, when no city sells
-    /// one, and while a city finishes the Builder at the head of its queue
-    /// next turn (the purchase stands down for that one too). A raided or
+    /// off, outside the window, once a Builder is afield, when no city can
+    /// train one, and while a city finishes the Builder at the head of its
+    /// queue next turn (the purchase stands down for that one too). A raided or
     /// lately attacked city still counts: the purchase waits there for the
     /// raid to pass, and the Gold has to be there when it has.
     pub(in crate::ai::advanced) fn opening_builder_reserve(
@@ -118,7 +118,19 @@ impl AdvancedAi {
             if !g.can_produce(pid, cid, &builder) || g.purchase_is_blocked(cid, &builder) {
                 continue;
             }
-            let Some(price) = g.unit_purchase_cost(pid, cid, "builder", "gold") else {
+            // A live host's purchase menu lists only what the bank pays for
+            // now (seat p2 at turn 22: 63 Gold, one row, the 60 Gold Scout),
+            // so the Builder this reserve saves toward is never on it. Price
+            // that one by the rule, four Gold a point of Production, before
+            // any discount.
+            let price = g
+                .unit_purchase_cost(pid, cid, "builder", "gold")
+                .or_else(|| {
+                    g.host_purchasable
+                        .contains_key(&cid)
+                        .then(|| 4.0 * g.item_cost_for_city(pid, cid, &builder))
+                });
+            let Some(price) = price else {
                 continue;
             };
             if cheapest.is_none_or(|old| price < old) {

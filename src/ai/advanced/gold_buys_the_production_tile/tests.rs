@@ -183,6 +183,23 @@ fn the_opening_builder_keeps_its_price_ahead_of_the_tile() {
     game.players[0].gold = floor + cost + price;
     assert_eq!(chosen(&both, &game), Some(hill), "Gold over the price buys");
 
+    // A live host's purchase menu lists only what the bank pays for now, so
+    // the unaffordable Builder is not on it: the reserve prices it by the
+    // rule and the tile still waits.
+    let mut hosted = game.clone();
+    Arc::make_mut(&mut hosted.host_purchasable).insert(capital, BTreeMap::new());
+    assert_eq!(
+        hosted.unit_purchase_cost(0, capital, "builder", "gold"),
+        None,
+        "fixture: the host's menu does not list the Builder"
+    );
+    let plan = both.assess(&hosted, 0);
+    let kept = both.opening_builder_reserve(&hosted, 0, &plan);
+    assert!(kept > 0.0, "the unlisted Builder still has a price");
+    hosted.players[0].gold = floor + cost + kept - 1.0;
+    assert_eq!(chosen(&tile_only, &hosted), Some(hill));
+    assert_eq!(chosen(&both, &hosted), None);
+
     game.players[0].gold = floor + cost;
     let center = game.cities[&capital].pos;
     game.spawn_test_unit("builder", 0, center);
