@@ -12,9 +12,11 @@
 		<Teaser>Configures, starts and plays a game under program control.</Teaser>
 		<Description>Computer control for Civilization VI. One context configures a game from an exact specification and hosts it from the main menu; the other takes a player's seat and issues every order that player needs, turn after turn, until the game ends. Changes no rules.</Description>
 		<Authors>CIVVIS</Authors>
-		<!-- Loaded from the install's DLC tree, which this build scans; no user
-		     Mods directory is scanned. Enabled by default so an unattended run
-		     needs no menu interaction. -->
+		<!-- Loaded from the install's DLC tree, or for a game a person plays on
+		     macOS from the one user Mods folder this build scans
+		     (tools/civ6_control/install.py says which and why). Enabled by
+		     default so a run needs no menu interaction: the flag is honoured
+		     in both places, as it is for the shipped packs that carry it. -->
 		<EnabledByDefault>1</EnabledByDefault>
 		<CompatibleVersions>2.0</CompatibleVersions>
 	</Properties>

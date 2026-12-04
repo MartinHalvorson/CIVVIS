@@ -126,8 +126,9 @@ pub(super) fn queue_card_signature(g: &mut Game, pid: usize) -> BTreeSet<Name> {
             .collect()
     };
     let base = multipliers(g);
-    let mut production: Vec<Option<f64>> = vec![None; cities.len()];
-    let mut signature = BTreeSet::new();
+    // Each card's gain per city, measured on the rearranged decks. The
+    // Production it is weighed against is read after, on the real deck.
+    let mut gains: Vec<(Name, Vec<f64>)> = Vec::with_capacity(cards.len());
     // Every card is put back where it was, so the yields kept before the
     // what-ifs still answer after them.
     g.keeping_yields_across(|g| {
@@ -136,36 +137,50 @@ pub(super) fn queue_card_signature(g: &mut Game, pid: usize) -> BTreeSet<Name> {
             // `board_written` on both sides of each what-if, as in
             // `policy_deck::policy_card_score`: nothing read under the rearranged
             // deck may answer for the real one.
-            let (with, without) = if incumbent {
+            let gain: Vec<f64> = if incumbent {
                 g.players[pid].policies.remove(&card);
                 g.board_written();
                 let without = multipliers(g);
                 g.players[pid].policies.insert(card);
                 g.board_written();
-                (base.clone(), without)
+                base.iter()
+                    .zip(&without)
+                    .map(|(with, without)| with - without)
+                    .collect()
             } else {
                 g.players[pid].policies.insert(card);
                 g.board_written();
                 let with = multipliers(g);
                 g.players[pid].policies.remove(&card);
                 g.board_written();
-                (with, base.clone())
+                with.iter()
+                    .zip(&base)
+                    .map(|(with, without)| with - without)
+                    .collect()
             };
-            let mut boost = 0.0;
-            for (index, cid) in cities.iter().enumerate() {
-                let gain = with[index] - without[index];
-                if gain <= 0.0 {
-                    continue;
-                }
-                let yield_production = *production[index]
-                    .get_or_insert_with(|| g.city_yields(*cid).production.max(0.0));
-                boost += gain * yield_production;
-            }
-            if boost + f64::EPSILON >= DECK_QUEUE_MIN_BOOST {
-                signature.insert(card);
-            }
+            gains.push((card, gain));
         }
     });
+    // The deck is the real one again and the kept yields are back, so a
+    // city's Production read here is the one every other reader this turn
+    // gets, kept or derived; read inside the what-if it was derived again
+    // with the kept maps set aside.
+    let mut production: Vec<Option<f64>> = vec![None; cities.len()];
+    let mut signature = BTreeSet::new();
+    for (card, gain) in gains {
+        let mut boost = 0.0;
+        for (index, cid) in cities.iter().enumerate() {
+            if gain[index] <= 0.0 {
+                continue;
+            }
+            let yield_production =
+                *production[index].get_or_insert_with(|| g.city_yields(*cid).production.max(0.0));
+            boost += gain[index] * yield_production;
+        }
+        if boost + f64::EPSILON >= DECK_QUEUE_MIN_BOOST {
+            signature.insert(card);
+        }
+    }
     signature
 }
 

@@ -48,6 +48,11 @@
 //! the next turn, and a stage once played is never offered again. Bands
 //! only; a band with no such stage at hand tours exactly as before.
 //!
+//! On the native board a short quoted tour can also finish as one legal walk.
+//! That keeps the next single-step replan from reversing through the tile
+//! the band just left. If its preferred path has stalled, a quoted local
+//! performance is worth more than taking no concert again.
+//!
 //! **Paired sim** (Immortal, 6p Continents, Greece on the Culture lane, 40
 //! seeds from 9100, the live genome of 20261115T144245Z with and without the
 //! tag): concerts 8.3 -> 9.5 a game (z +3.3), concerts per band-turn 0.22 ->
@@ -109,6 +114,9 @@ impl BasicAi {
             return None;
         }
         let target_trip = trip(g, target)?;
+        if self.rock_band_native_short_tour(g, pid, uid, here, target, target_trip, &ranked) {
+            return Some(true);
+        }
         if target_trip <= SAME_LEVEL_TRIP_TURNS {
             return None;
         }
@@ -161,6 +169,78 @@ impl BasicAi {
             }
             _ => None,
         }
+    }
+
+    /// Honor a short quoted venue if the movement engine can reach the
+    /// actual destination now, rather than separately re-ranking at each
+    /// intermediate tile. A refused next step or a repeated host loop can
+    /// instead spend this turn on the best quoted performance it can reach.
+    #[allow(clippy::too_many_arguments)]
+    fn rock_band_native_short_tour(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+        here: Pos,
+        preferred: Pos,
+        trip_turns: f64,
+        ranked: &[Pos],
+    ) -> bool {
+        if trip_turns > SAME_LEVEL_TRIP_TURNS
+            || g.host_observed.is_empty()
+            || g.host_unit_facts
+                .get(&uid)
+                .and_then(|fact| fact.concert_plots.as_ref())
+                .is_none_or(|offers| !offers.contains(&preferred))
+        {
+            return false;
+        }
+        let acceptable_path = |g: &Game, path: &[Pos]| {
+            std::iter::once(here)
+                .chain(path.iter().copied())
+                .zip(path.iter().copied())
+                .all(|(from, to)| self.path_step_allowed(g, uid, from, to, false))
+        };
+        if let Some(path) = g.path_to(uid, preferred) {
+            // A single legal adjacent step already gets the normal planner
+            // to the venue. Preserve that path and its journal.
+            if acceptable_path(g, &path) {
+                return path.len() > 1 && self.path_walk_to(g, pid, uid, preferred);
+            }
+        }
+        if !self.live_livelock_route_escape(uid)
+            && g.route_step(uid, preferred, 0)
+                .is_some_and(|next| self.path_step_allowed(g, uid, here, next, false))
+        {
+            return false;
+        }
+        let paths = g.paths_to(uid);
+        for venue in ranked.iter().copied().filter(|&venue| venue != preferred) {
+            if self.band_host_barred(g, venue) {
+                continue;
+            }
+            let Some(path) = paths.get(&venue) else {
+                continue;
+            };
+            let acted = if !acceptable_path(g, path) {
+                false
+            } else if venue == here {
+                g.apply(pid, &Action::PerformConcert { unit: uid }).is_ok()
+            } else if path.len() == 1 {
+                self.path_move(g, pid, uid, venue)
+            } else {
+                self.path_walk_to(g, pid, uid, venue)
+            };
+            if acted {
+                crate::think!(self.journal, Military, Detail,
+                       "Rock Band leaves a stalled tour for a reachable stage";
+                       "band-plays-the-stage-at-hand: {venue:?} is offered and reachable now; \
+                        the short tour to {preferred:?} has no useful next leg";
+                       here);
+                return true;
+            }
+        }
+        false
     }
 
     /// Whether `band-plays-what-it-can-reach` bars the host of this stage
@@ -327,6 +407,49 @@ mod tests {
         let ai = ai(true);
         take_turn(&ai, &mut game, band);
         assert!(played(&game, band, beside));
+    }
+
+    fn quote_native_stages(game: &mut Game, band: u32, offers: &[Pos]) {
+        let here = game.units[&band].pos;
+        std::sync::Arc::make_mut(&mut game.host_observed).insert(here);
+        std::sync::Arc::make_mut(&mut game.host_unit_facts)
+            .entry(band)
+            .or_default()
+            .concert_plots = Some(offers.iter().copied().collect());
+    }
+
+    #[test]
+    fn the_native_band_walks_all_the_way_to_the_quoted_short_stage() {
+        let (mut game, band, under, beside, _) = board(false);
+        let ai = ai(true);
+        assert_eq!(game.path_to(band, beside).unwrap().len(), 2);
+        assert!(!ai.rock_band_native_short_tour(&mut game, 0, band, under, beside, 0.5, &[beside],));
+        quote_native_stages(&mut game, band, &[beside]);
+        assert!(ai.rock_band_native_short_tour(&mut game, 0, band, under, beside, 0.5, &[beside],));
+        assert_eq!(game.units[&band].pos, beside);
+    }
+
+    #[test]
+    fn the_native_band_plays_when_its_short_route_just_tried_to_reverse() {
+        let (mut game, band, under, beside, _) = board(false);
+        quote_native_stages(&mut game, band, &[under, beside]);
+        let mut ai = ai(true);
+        ai.whole_turn_backtrack_guard = true;
+        let blocked_step = game.route_step(band, beside, 0).unwrap();
+        let blocked_path_start = game.path_to(band, beside).unwrap()[0];
+        ai.last_path_step_from
+            .borrow_mut()
+            .insert(band, (game.turn, vec![blocked_step, blocked_path_start]));
+        assert!(ai.rock_band_native_short_tour(
+            &mut game,
+            0,
+            band,
+            under,
+            beside,
+            0.5,
+            &[beside, under],
+        ));
+        assert!(played(&game, band, under));
     }
 
     #[test]
