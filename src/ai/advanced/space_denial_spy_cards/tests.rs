@@ -195,6 +195,31 @@ fn trailing_science_prefers_cryptography_when_the_host_offers_it() {
 }
 
 #[test]
+fn science_can_give_an_unwanted_wildcard_seat_to_cryptography() {
+    let (game, _) = posted_science_spy(2);
+    let protected = |card: &str| AdvancedAi::denial_spy_card_spares_research(&game.rules, card);
+    let desired = [
+        "cryptography",
+        "international_space_agency",
+        "levee_en_masse",
+    ];
+    let may = |current| {
+        AdvancedAi::science_denial_spy_card_may_displace(
+            &game,
+            &desired,
+            0,
+            "cryptography",
+            current,
+            &protected,
+        )
+    };
+    assert!(may("after_action_reports"), "an unwanted wildcard donor");
+    assert!(!may("international_space_agency"), "a wanted Science card");
+    assert!(!may("natural_philosophy"), "even an unwanted Science card");
+    assert!(!may("levee_en_masse"), "a wanted non-Diplomatic card");
+}
+
+#[test]
 fn science_requires_the_same_open_turn_and_a_spy_in_racer_territory() {
     let (mut game, ai) = posted_science_spy(2);
     game.host_policy_windows.get_mut(&0).unwrap().open = false;

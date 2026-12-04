@@ -1272,10 +1272,11 @@ impl AdvancedAi {
                             )
                             && !culture_defense_cards.contains(&current.as_str());
                     }
-                    // In the Science lane, the ordinary unwanted-card
-                    // fallback must not bypass the denial donor protections.
+                    // Preserve a fitting wildcard donor as well as the
+                    // ordinary Diplomatic seats. The unwanted-card fallback
+                    // must still respect the Science denial protections.
                     if denial_research.is_some() && denial_spy_cards.contains(&card) {
-                        return Self::denial_spy_card_may_displace(
+                        return Self::science_denial_spy_card_may_displace(
                             g,
                             &desired,
                             rank,

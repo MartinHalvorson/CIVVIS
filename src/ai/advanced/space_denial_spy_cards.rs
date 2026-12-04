@@ -217,6 +217,25 @@ impl AdvancedAi {
                 .position(|wanted| *wanted == current)
                 .is_none_or(|theirs| theirs > rank)
     }
+
+    /// Keep the ordinary deck's unwanted-card fallback when a Science Spy
+    /// card fits a wildcard seat. Unlike a wanted donor, the unwanted card
+    /// need not itself be Diplomatic. The caller still checks slot fit and
+    /// affordability after this predicate.
+    pub(super) fn science_denial_spy_card_may_displace(
+        g: &Game,
+        desired: &[&str],
+        rank: usize,
+        card: &str,
+        current: &str,
+        protected: &dyn Fn(&str) -> bool,
+    ) -> bool {
+        (!desired.contains(&current)
+            && !protected(current)
+            && !Self::denial_spy_card_spares(g, current)
+            && !DENIAL_SPY_CARDS.contains(&current))
+            || Self::denial_spy_card_may_displace(g, desired, rank, card, current, protected)
+    }
 }
 
 #[cfg(test)]
