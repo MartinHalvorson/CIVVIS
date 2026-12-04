@@ -224,10 +224,11 @@ mod tests {
             .strategic_resources
             .insert(crate::name!("aluminum"), 100.0);
         g.players[0].techs.insert(crate::name!("advanced_flight"));
+        let turn = g.turn;
         Arc::make_mut(&mut g.host_war_type_permissions).insert(
             (0, 1),
             ObservedWarTypes {
-                turn: g.turn,
+                turn,
                 permissions: BTreeMap::from([
                     ("DECLARE_FORMAL_WAR".to_string(), true),
                     ("DECLARE_SURPRISE_WAR".to_string(), true),
