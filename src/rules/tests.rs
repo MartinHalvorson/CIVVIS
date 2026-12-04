@@ -360,9 +360,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Moved again by the district-building policy notes (#6141): Rationalism,
     // Free Market, Grand Opera and Simultaneum now say they pay in two halves.
     // No number, name or rule changed.
+    // Hungary's Raven King now gives its active levies the shipped +2 movement
+    // and +5 Combat Strength. Older native ledgers keep their own fingerprint.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:6caedeeffdd05d84"
+        "fnv1a64:30648f39956158ba"
     );
 }
 
