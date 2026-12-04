@@ -187,6 +187,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `every-lane-fights-the-conversion` | off (unmeasured) | Opt-in gene `every-lane-fights-the-conversion`: the faith war, the heretic hunt and the religious interception answer on every victory lane, not the Domination lane alone; see `advanced/every_lane_fights_the_conversion.rs`. | 1 \| 1 |
 | `free-shot-is-taken` | off (unmeasured) | Opt-in gene `free-shot-is-taken`: a shooter the ladder would walk or hold past a legal shot takes it first; see `advanced/free_shot.rs`. | 1 \| 1 |
 | `idle-envoys-pay-the-confederation` | off (unmeasured) | Opt-in gene `idle-envoys-pay-the-confederation`; see `advanced/idle_envoys_pay_the_confederation.rs`. | 1 \| 1 |
+| `racer-chart-buys-the-passage` | off (unmeasured) | Opt-in gene `racer-chart-buys-the-passage`: while the racer chart hunts an unseen Science racer, the passage gate's military hold is waived; see `advanced/racer_chart_buys_the_passage.rs`. | 1 \| 1 |
 | `rocketry-before-the-landing` | off (unmeasured) | Opt-in gene `rocketry-before-the-landing`: a trailing Science seat opens the Rocketry beeline before any rival lands, ahead of a further army tier and the bombers; see `advanced/rocketry_before_the_landing.rs`. | 1 \| 1 |
 | `scout-scout-opening` | off (unmeasured) | `scout-scout-opening`: the capital's build after its first Scout is a second Scout. | 1 \| 1 |
 

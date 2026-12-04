@@ -6665,6 +6665,16 @@ pub const GENES: &[Gene] = &[
     // goal at a seen rival pad or an Industrial-era lead of 6 technologies.
     // Opt-in; see `advanced/rocketry_before_the_landing.rs`.
     Gene { tag: "rocketry-before-the-landing", field: "rocketry_before_the_landing", kind: Kind::OptIn, enable: AdvancedAi::enable_rocketry_before_the_landing, disable: AdvancedAi::disable_rocketry_before_the_landing },
+    // `racer-chart-buys-the-passage`: of 313 Deity games a rival won on
+    // Science (ledger T7/T8 to 2026-12-04), the seat knew none of the
+    // winner's cities when its first space points landed in 41, so no Spy
+    // could travel to it. In civvis-t7-20261204T154830Z the Aztecs' land lay
+    // behind Gaul's closed border; `passage-waits-past-the-opening` withheld
+    // the purchase of Gaul's passage 36 times t84-t168 for military (1.6-3.2
+    // times ours). This one waives that military clause while
+    // `denial-charts-the-racer` hunts an unseen racer. Opt-in; see
+    // `advanced/racer_chart_buys_the_passage.rs`.
+    Gene { tag: "racer-chart-buys-the-passage", field: "racer_chart_buys_the_passage", kind: Kind::OptIn, enable: AdvancedAi::enable_racer_chart_buys_the_passage, disable: AdvancedAi::disable_racer_chart_buys_the_passage },
     // ---- append: s-s ------------------------------------------------
     // Kristina Deity 11-10 reached Nationalism at t122 with 8 cities on three
     // terrain classes and built no Open-Air Museum by t150 (+48 Culture and
