@@ -63,13 +63,8 @@ impl AdvancedAi {
         ) {
             return None;
         }
-        let wing = g
-            .units
-            .values()
-            .filter(|unit| unit.owner == pid && Self::air_surge_is_bomber(g, unit.kind))
-            .count();
-        if wing < air_surge::AIR_SURGE_LAUNCH_BOMBERS || Self::air_surge_in_range(g, pid, prior.pos)
-        {
+        let coverage = air_surge::AirSurgeCoverage::fielded(g, pid)?;
+        if coverage.reaches(g, prior.pos) {
             return None;
         }
         g.cities
@@ -77,7 +72,7 @@ impl AdvancedAi {
             .filter(|city| {
                 city.owner == owner
                     && city.id != prior_id
-                    && Self::air_surge_in_range(g, pid, city.pos)
+                    && coverage.reaches(g, city.pos)
                     && !self.capture_stood_down_holds(g, city.id)
                     && !Self::should_defer_city_capture(g, pid, city.id)
                     && self.war_staging_route(g, pid, owner, city.pos).is_some()
