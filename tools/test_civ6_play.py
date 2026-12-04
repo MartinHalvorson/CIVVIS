@@ -2371,6 +2371,25 @@ class Civ6PlayTest(unittest.TestCase):
         self.assertEqual(civ6_play.setup_drift({**event, "city_states": 12}, args()),
                          ["city_states 12 != 9"])
 
+    def test_a_closing_roman_numeral_read_with_lowercase_l_is_the_leader(self) -> None:
+        """Live 2026-12-04, the alternate CPU setup reader: "Ludwig Il",
+        "JayavarmanVll" and "RamsesII" are Ludwig II, Jayavarman VII and Ramses II;
+        names without a numeral keep their exact key, and no two shipped labels
+        fold together."""
+        key = civ6_play._leader_label_key
+        self.assertEqual(key("Ludwig Il"), key("Ludwig II"))
+        self.assertEqual(key("JayavarmanVll"), key("Jayavarman VII"))
+        self.assertEqual(key("RamsesII"), key("Ramses II"))
+        self.assertEqual(key("Basil Il"), key("Basil II"))
+        self.assertEqual(key("Ambiorix"), "ambiorix")
+        self.assertEqual(key("Simón Bolívar"), "simonbolivar")
+        self.assertNotEqual(key("Pedro Il"), key("Pedro"))
+        labels = list(civ6_play.LEADER_PICKER_LABELS.values())
+        folded = {}
+        for label in labels:
+            folded.setdefault(key(label), set()).add(label)
+        self.assertEqual({k: v for k, v in folded.items() if len(v) > 1}, {})
+
     def test_requested_majors_replace_the_size_default(self) -> None:
         """`--players 3` on a Duel map (operator 2026-12-03: "start playing 3 civ
         battles on duel maps"): three majors are configured, two are drift; the

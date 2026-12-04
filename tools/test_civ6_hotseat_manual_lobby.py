@@ -988,7 +988,7 @@ class ManualLobbyEndToEndTest(unittest.TestCase):
 
 
     def test_without_a_scanned_user_folder_the_mod_goes_in_the_install(self) -> None:
-        """Windows, or a Mac whose documents folder the game has not made yet."""
+        """Windows, or a Mac sent back to the install by `CIV6_USER_MODS=`."""
         result = self.run_child("dlc")
         self.assertEqual(result["rc"], 0)
         log = result["log"]
