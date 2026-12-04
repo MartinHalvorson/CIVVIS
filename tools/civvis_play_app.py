@@ -146,10 +146,11 @@ SEAT_KEYS = tuple(AGENTS)
 #: checkout's `tools/`, or under the unpacked program in the bundle.
 PUBLISHED_ELO = ((Path(getattr(sys, "_MEIPASS", HERE)) if FROZEN else HERE.parent)
                  / "data" / "strategy_elo.json")
-#: (key, what the player reads). `map` is the harness's `--see-through`.
+#: (key, what the player reads), the default first. `map` is the harness's
+#: see-through wait, its default; `cover` asks it for `--no-see-through`.
 WAITS = (
-    ("cover", "Hide the screen"),
     ("map", "Keep my own map on screen"),
+    ("cover", "Hide the screen"),
 )
 #: (key, what the player reads): the harness's `--cover-sound` (`COVER_SOUNDS`).
 SOUNDS = (
@@ -219,8 +220,8 @@ class Options:
         civvis = [row for row, seat in enumerate(plan, start=1) if seat != FIRAXIS]
         if len(civvis) < len(plan):
             flags += ["--front-seats", ",".join(str(row) for row in civvis)]
-        if self.wait == "map":
-            flags.append("--see-through")
+        if self.wait == "cover":
+            flags.append("--no-see-through")
         if self.sound in {key for key, _label in SOUNDS} and self.sound != SOUNDS[0][0]:
             flags += ["--cover-sound", self.sound]
         if self.fast:
