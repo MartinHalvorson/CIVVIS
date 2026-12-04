@@ -2327,6 +2327,7 @@ fn the_last_civilization_standing_does_not_convert_itself_to_victory() {
 #[test]
 fn culture_requires_more_visiting_tourists_than_the_best_rival_domestic_total() {
     let mut g = game_with_capitals(2, 404, 300);
+    g.record_contact(0, 1);
     g.players[1].culture_lifetime = 1_000.0;
     g.players[0].tourism_lifetime = 2_000.0;
     assert_eq!(g.domestic_tourists(1), 5);
@@ -2344,6 +2345,8 @@ fn culture_requires_more_visiting_tourists_than_the_best_rival_domestic_total() 
 #[test]
 fn tourists_are_discrete_per_rival_and_vanish_with_an_eliminated_source() {
     let mut g = game_with_capitals(3, 4_040, 300);
+    g.record_contact(0, 1);
+    g.record_contact(0, 2);
     g.players[0].tourism_pressure.insert(1, 599.0);
     g.players[0].tourism_pressure.insert(2, 599.0);
     assert_eq!(
@@ -2364,6 +2367,7 @@ fn tourists_are_discrete_per_rival_and_vanish_with_an_eliminated_source() {
 #[test]
 fn cristo_only_cancels_enlightenments_religious_tourism_reduction() {
     let mut g = game_with_capitals(2, 4_041, 300);
+    g.record_contact(0, 1);
     let holy_city = g.player_city_ids(0)[0];
     g.players[0].holy_city = Some(holy_city);
     g.players[0]
@@ -2407,6 +2411,8 @@ fn cristo_only_cancels_enlightenments_religious_tourism_reduction() {
 #[test]
 fn international_tourism_modifiers_accumulate_per_rival_without_retroactivity() {
     let mut g = game_with_capitals(3, 4_042, 300);
+    g.record_contact(0, 1);
+    g.record_contact(0, 2);
     g.turn = 10;
     g.players[0].government = Some("democracy".to_string());
     g.players[1].government = Some("communism".to_string());
@@ -2465,6 +2471,8 @@ fn international_tourism_modifiers_accumulate_per_rival_without_retroactivity() 
 #[test]
 fn film_studio_bonus_applies_only_against_each_modern_era_rival() {
     let mut g = game_with_capitals(3, 4_043, 300);
+    g.record_contact(0, 1);
+    g.record_contact(0, 2);
     let city = g.player_city_ids(0)[0];
     install_test_district(&mut g, city, "theater_square");
     g.cities
