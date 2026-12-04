@@ -3435,6 +3435,9 @@ pub struct AdvancedAi {
     /// later turn that finds the Spy idle by the host's report spends it. See
     /// `advanced/spy_patience_reads_the_host.rs`.
     spy_order_turns: BTreeMap<u32, u32>,
+    /// Host-observed Gain Sources in progress, keyed by Spy id, with the
+    /// posted city and scheduled completion turn. Native match-point only.
+    host_spy_preparations: BTreeMap<u32, (u32, u32)>,
 
     /// Whether a seat playing under an assigned victory target may still
     /// mount a denial against a rival at MATCH POINT. `victory_denial` has
@@ -8494,6 +8497,11 @@ pub struct AdvancedAi {
     /// oil-burning ships spend only the Oil its siege guns do not need. See
     /// `advanced/guns_keep_the_oil.rs`. Opt-in.
     guns_keep_the_oil: bool,
+    /// `idle-envoys-pay-the-confederation`: with `envoy-building-dividends`,
+    /// a slotted Merchant Confederation's Gold counts in every placement, and
+    /// a pool above `bank-envoys`' reserve is spent, not saved. See
+    /// `advanced/idle_envoys_pay_the_confederation.rs`. Opt-in.
+    idle_envoys_pay_the_confederation: bool,
     /// `hidden-goal-opens-the-future-tree`: research toward a future-era
     /// goal the live game has not revealed opens the hidden tree. See
     /// `advanced/hidden_goal_opens_the_tree.rs`. Off by default.
@@ -12255,6 +12263,9 @@ mod culture_seat_allies;
 /// `hidden-border-yields-to-our-pressure`: see `advanced/hidden_border_reach.rs`.
 mod hidden_border_reach;
 
+/// `idle-envoys-pay-the-confederation`: see
+/// `advanced/idle_envoys_pay_the_confederation.rs`.
+mod idle_envoys_pay_the_confederation;
 /// `immortal-skips-the-prophet-race`: see `advanced/immortal_prophet_race.rs`.
 mod immortal_prophet_race;
 /// `trade-quotes-pay-the-lump`: see `advanced/trade_quotes_lump.rs`.
@@ -16733,6 +16744,16 @@ impl AdvancedAi {
     /// it. The speed-aware deadline similarly extends the raw turn-150 gene on
     /// slower or longer games without removing the endgame reserve.
     fn delegated_cities(&mut self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        // The delegated governor otherwise sees only its parked-unit clock.
+        // Korea held seven cities from t113 to t134, had two Settlers out on
+        // both frames and throughout, and Gongju still started another from
+        // an empty slot. It was a 175-Production host order at zero progress.
+        // Read the same existing empire/individual clock as the strategic
+        // scorer and lend only the admission decision to the delegate.
+        self.note_settlers_out(g, pid);
+        let restore_wanderer_hold = self.base.delegated_wanderer_hold;
+        self.base.delegated_wanderer_hold =
+            self.wanderer_closes_the_pipeline(g, pid, g.player_city_ids(pid).len());
         // `front-weighted-floor`: the front for the floor's arrival test in
         // `BasicAi::pick_item`. The live siege the most land bodies are
         // assigned to, else the campaign's target city: the plan's target can
@@ -16808,6 +16829,7 @@ impl AdvancedAi {
         }
         if !self.plan_city_target && !self.rapid_city_expansion_2 {
             self.culture_budgeted_base_cities(g, pid);
+            self.base.delegated_wanderer_hold = restore_wanderer_hold;
             self.base.reserve_floor = restore_reserve_floor;
             self.base.prefers_priced_melee = restore_priced_melee;
             self.base.exclude_space_race = restore_space_race;
@@ -16849,6 +16871,7 @@ impl AdvancedAi {
             self.base.w.builder_per_city = restore_builders.max(PRODUCTION_BUILDERS_PER_CITY);
         }
         self.culture_budgeted_base_cities(g, pid);
+        self.base.delegated_wanderer_hold = restore_wanderer_hold;
         self.base.reserve_floor = restore_reserve_floor;
         self.base.prefers_priced_melee = restore_priced_melee;
         self.base.exclude_space_race = restore_space_race;
