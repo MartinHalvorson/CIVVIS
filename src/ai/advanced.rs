@@ -23265,7 +23265,12 @@ impl AdvancedAi {
         preview.snapshot_bulldoze_sites(&board, pid);
         // `culture-faith-site-per-theater-3`: the hint keeps the same slot for
         // the Holy Site as the main path; the board is thrown away after.
-        let _ = preview.reserve_recovery_breach_production(&mut board, pid, &plan);
+        if preview
+            .reserve_recovery_breach_production(&mut board, pid, &plan)
+            .is_some()
+        {
+            preview.claim_recovery_breach_defender(&mut board, pid, &plan, Some(city));
+        }
         let _ = preview.culture_faith_hold_the_slots(&mut board, pid);
         if !incoming_settler {
             preview.reserve_air_resource_colony(&mut board, pid, &plan);
@@ -28566,6 +28571,9 @@ impl AdvancedAi {
         // defence handoff. Nothing is held with the gene off.
         let held_field_slot = self.surge_hold_field_slot(g, pid);
         let held_recovery_breach = self.reserve_recovery_breach_production(g, pid, &plan);
+        if held_recovery_breach.is_some() {
+            self.claim_recovery_breach_defender(g, pid, &plan, None);
+        }
         // `culture-faith-site-per-theater-3`: a Theater city's last free
         // district slot waits for its Holy Site through the same pass,
         // released just before the field slot. Nothing is held with the gene

@@ -33,7 +33,7 @@
 //! `Kind::OptIn`; with the gene off nothing is read or remembered.
 use super::siege_train::SiegeStage;
 use super::{AdvancedAi, GrandStrategy, StrategicPlan};
-use crate::game::{Game, Item};
+use crate::game::{Action, Game, Item};
 use crate::think;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -108,6 +108,74 @@ impl AdvancedAi {
         think!(self.journal(), Military, Detail, "Breach production stands down";
             "recovery-holds-the-muster: no current eligible offensive siege for {}", keys.join(", "));
         Some(previous)
+    }
+
+    /// The native Jenne replay fell through from the held Ram to a Campus,
+    /// even though a two-turn Archer was legal and the enemy was at the
+    /// gates. The held breach budget can start one locally useful shooter.
+    /// Existing production, unthreatened cities and unquoted units stay out.
+    pub(super) fn claim_recovery_breach_defender(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        only: Option<u32>,
+    ) {
+        if plan.strategy != GrandStrategy::Recovery || g.host_observed.is_empty() {
+            return;
+        }
+        let deadline = g.game_speed.scale(4.0).ceil().max(1.0);
+        let choice = g
+            .player_city_ids(pid)
+            .into_iter()
+            .filter(|&cid| only.is_none_or(|city| city == cid))
+            .filter_map(|cid| {
+                let city = &g.cities[&cid];
+                if !city.queue.is_empty() {
+                    return None;
+                }
+                let incoming = Self::capital_watch_seen(g, pid, city.pos, 3)
+                    .filter(|unit| g.is_at_war(pid, unit.owner))
+                    .map(|unit| g.wdist(city.pos, unit.pos))
+                    .min()?;
+                let shot = g
+                    .rules
+                    .units
+                    .iter()
+                    .filter_map(|(&unit, spec)| {
+                        if spec.class != "military"
+                            || spec
+                                .domain
+                                .as_deref()
+                                .is_some_and(|domain| domain != "land")
+                            || spec.siege
+                            || spec.promotion_class == "recon"
+                            || !spec.has_ranged_attack()
+                        {
+                            return None;
+                        }
+                        let item = Item::Unit { unit };
+                        let turns = g.host_production_turns(cid, &item)?;
+                        (turns > 0.0 && turns <= deadline && g.can_produce(pid, cid, &item))
+                            .then_some((spec.ranged_attack_strength(), turns, unit, item))
+                    })
+                    .max_by(|a, b| {
+                        a.0.total_cmp(&b.0)
+                            .then_with(|| b.1.total_cmp(&a.1))
+                            .then_with(|| b.2.cmp(&a.2))
+                    })?;
+                Some((incoming, cid, shot.1, shot.3))
+            })
+            .min_by(|a, b| a.0.cmp(&b.0).then(a.2.total_cmp(&b.2)).then(a.1.cmp(&b.1)));
+        let Some((range, city, turns, item)) = choice else {
+            return;
+        };
+        let unit = Self::plain_item(&item);
+        if g.apply(pid, &Action::Produce { city, item }).is_ok() {
+            think!(self.journal(), Military, Decision,
+                "{} trains a {} while the siege waits", g.cities[&city].name, unit;
+                "recovery-holds-the-muster: enemy land soldier {range} tiles away and a host-quoted {turns:.0}-turn defender");
+        }
     }
 
     pub(super) fn restore_recovery_breach_production(g: &mut Game, held: Option<HeldProduction>) {

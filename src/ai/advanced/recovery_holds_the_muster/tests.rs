@@ -218,3 +218,55 @@ fn a_held_muster_does_not_start_new_breach_equipment() {
         .is_none());
     assert!(g.can_produce(0, home, &ram));
 }
+
+#[test]
+fn a_paused_breach_can_fund_a_quick_native_shooter_only_in_local_danger() {
+    let (mut g, target) = board();
+    let home = g.player_city_ids(0)[0];
+    let recovery = plan(&g, target, GrandStrategy::Recovery);
+    g.game_speed = crate::setup::GameSpeed::Online;
+    let archer = Item::Unit {
+        unit: name!("archer"),
+    };
+    g.players[0].techs.insert(name!("archery"));
+    g.host_observed = Arc::new(g.map.tiles.keys().copied().collect());
+    Arc::make_mut(&mut g.host_buildable)
+        .entry(home)
+        .or_default()
+        .insert(
+            Game::production_block_key(&archer),
+            crate::game::HostMenuEntry {
+                cost: Some(25.0),
+                turns: Some(2.0),
+            },
+        );
+    let on = ai(true);
+    on.claim_recovery_breach_defender(&mut g, 0, &recovery, None);
+    assert!(g.cities[&home].queue.is_empty());
+
+    g.spawn_test_unit("warrior", 1, at(6, 10));
+    Arc::make_mut(&mut g.host_buildable)
+        .get_mut(&home)
+        .unwrap()
+        .get_mut(&Game::production_block_key(&archer))
+        .unwrap()
+        .turns = Some(3.0);
+    on.claim_recovery_breach_defender(&mut g, 0, &recovery, None);
+    assert!(g.cities[&home].queue.is_empty());
+
+    Arc::make_mut(&mut g.host_buildable)
+        .get_mut(&home)
+        .unwrap()
+        .get_mut(&Game::production_block_key(&archer))
+        .unwrap()
+        .turns = Some(2.0);
+    let current = Item::Building {
+        building: name!("walls"),
+    };
+    g.cities.get_mut(&home).unwrap().queue.push(current.clone());
+    on.claim_recovery_breach_defender(&mut g, 0, &recovery, None);
+    assert_eq!(g.cities[&home].queue.first(), Some(&current));
+    g.cities.get_mut(&home).unwrap().queue.clear();
+    on.claim_recovery_breach_defender(&mut g, 0, &recovery, None);
+    assert_eq!(g.cities[&home].queue.first(), Some(&archer));
+}
