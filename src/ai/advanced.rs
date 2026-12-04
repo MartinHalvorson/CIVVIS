@@ -3435,6 +3435,9 @@ pub struct AdvancedAi {
     /// later turn that finds the Spy idle by the host's report spends it. See
     /// `advanced/spy_patience_reads_the_host.rs`.
     spy_order_turns: BTreeMap<u32, u32>,
+    /// Host-observed Gain Sources in progress, keyed by Spy id, with the
+    /// posted city and scheduled completion turn. Native match-point only.
+    host_spy_preparations: BTreeMap<u32, (u32, u32)>,
 
     /// Whether a seat playing under an assigned victory target may still
     /// mount a denial against a rival at MATCH POINT. `victory_denial` has
@@ -12168,6 +12171,7 @@ mod foothold_faces_the_capital;
 /// `advanced/forcing_reply.rs`.
 mod forcing_reply;
 mod formation_refusals;
+mod native_capital_formation;
 mod siege_resource_purchase;
 mod strategic_deposit_prey;
 
@@ -12858,6 +12862,7 @@ mod industrial_zone_claims_the_factory;
 /// `advanced/industrial_zone_claims_the_producer_queue.rs`.
 mod industrial_zone_claims_the_producer_queue;
 mod native_capital_campus_before_diplomacy;
+mod native_district_high_ground;
 mod native_duel_first_campus;
 /// Mongolia starts one affordable short Keshig before routine development.
 mod native_duel_first_keshig;
@@ -26803,12 +26808,19 @@ impl AdvancedAi {
             }
         }
         pairs.sort_unstable();
+        let capital_formation = if native_rules && max_combinations > 0 && !pairs.is_empty() {
+            Self::native_capital_formation_anchor(g, pid)
+        } else {
+            None
+        };
         let mut used = HashSet::new();
         let mut combined = 0;
         for (_, unit, with) in pairs {
             if combined >= max_combinations || !used.insert(unit) || !used.insert(with) {
                 continue;
             }
+            let (unit, with) =
+                Self::native_capital_formation_order(g, capital_formation, unit, with);
             if g.apply(pid, &Action::CombineUnits { unit, with }).is_ok() {
                 combined += 1;
             }

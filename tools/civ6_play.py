@@ -23,6 +23,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import subprocess
 import shutil
 import sys
@@ -3868,6 +3869,30 @@ def _normalized_label(value: str) -> str:
     return "".join(character for character in ascii_value.casefold() if character.isalnum())
 
 
+#: A Roman numeral closing a leader's name, as Vision returns it.
+_ROMAN_TAIL = re.compile(r"[ivxl1]{1,4}$")
+
+
+def _leader_label_key(value: str) -> str:
+    """`_normalized_label`, with a closing Roman numeral read as written.
+
+    ★ "LUDWIG Il" IS LUDWIG II. The alternate CPU setup reader (#6345) returns
+    the numeral's capital I as a lowercase l: live 2026-12-04 the Create Game
+    field read "Ludwig Il" (civvis-t7-20261204T044042Z) and "JayavarmanVll"
+    (civvis-t7-20261204T115731Z). The exact key missed every time, the field
+    was "not readable", and each such launch ended `leader_unverified` after two
+    setup rounds, so Germany (Ludwig II), the Khmer (Jayavarman VII) and Egypt
+    (Ramses II, civvis-t7-20261204T113945Z) never sat down in the benchmark.
+    Folding l and 1 to i in a short trailing run of numeral letters, on the
+    observed text and on every label alike, keeps the match exact otherwise.
+    """
+    key = _normalized_label(value)
+    match = _ROMAN_TAIL.search(key)
+    if match and match.start() > 0:
+        key = key[:match.start()] + match.group().replace("l", "i").replace("1", "i")
+    return key
+
+
 def _observed_menu_label(value: str) -> str:
     label = _normalized_label(value)
     # Native 20261013T095333Z: both window and enlarged-crop Vision passes
@@ -4146,8 +4171,10 @@ def _setup_current_leader(path: Path, bounds: tuple[int, int, int, int],
         elif _menu_label_matches(text, SETUP_HEADINGS["difficulty"]):
             headings["difficulty"] = py
 
+    folded = {_leader_label_key(value): value for value in labels.values()}
     for observation in observations:
-        label = labels.get(_normalized_label(str(observation.get("text", ""))))
+        text = str(observation.get("text", ""))
+        label = labels.get(_normalized_label(text)) or folded.get(_leader_label_key(text))
         if label is None:
             continue
         point = _observation_point(observation)
