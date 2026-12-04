@@ -27583,7 +27583,7 @@ function victoryValue(victory, metric) {
 function victoryTrackerSubheading(victory) {
   if (victory === "science") return `<span>Techs</span><span>Race</span>`;
   if (victory === "culture") return `<span>Civics</span><span>Tourists</span>`;
-  if (victory === "religious") return `<span></span><span>Civs</span>`;
+  if (victory === "religious") return `<span>Cities</span><span>Civs</span>`;
   if (victory === "diplomatic") return `<span></span><span>Score</span>`;
   if (victory === "domination") return `<span>Cities</span><span>Capitals</span>`;
   return `Turns: ${reportedTurn()}/${turnCapLabel()}`;
@@ -27596,7 +27596,8 @@ function victoryTrackerStats(victory, metric) {
       ? `${compactStat(metric.distance)}/${compactStat(metric.distance_target)}ly`
       : `${metric.projects || 0}/${target}`;
   }
-  const share = victory === "domination" && victoryCityShare(metric);
+  const share = victory === "domination" ? victoryCityShare(metric)
+    : victory === "religious" ? victoryReligionCityShare(metric) : "";
   return (share ? `<i class="victory-share">${share}</i>` : "") + victoryValue(victory, metric);
 }
 // Domination's second column, left of its capitals: the share of every city on
@@ -27606,6 +27607,17 @@ function victoryTrackerStats(victory, metric) {
 function victoryCityShare(metric, turn = reportedTurn()) {
   return turn >= 2 && +metric.city_total > 0
     ? `${Math.round(100 * (+metric.cities || 0) / metric.city_total)}%` : "";
+}
+
+// For Religion the same column counts cities following the founded faith,
+// not cities owned or civilizations converted. An older or fogged frame may
+// have no world denominator, and an incomplete mirror can report fewer
+// known cities than the host says follow the religion.
+function victoryReligionCityShare(metric, turn = reportedTurn()) {
+  const following = Number(metric.cities_following);
+  return turn >= 2 && +metric.city_total > 0 && metric.cities_following != null
+    && following >= 0 && following <= +metric.city_total
+    ? `${Math.round(100 * following / metric.city_total)}%` : "";
 }
 
 // What a path's rows are ranked on. Culture is led on the figure its rows
@@ -27632,7 +27644,11 @@ function victoryDescription(victory, metric) {
     return `${metric.civics || 0} of ${metric.civic_total || 0} civics researched · ` +
       `${metric.tourists || 0} of ${metric.target || 1} visiting tourists needed`;
   }
-  if (victory === "religious") return `${metric.converted || 0} of ${metric.target || 0} civilizations converted`;
+  if (victory === "religious") {
+    return (victoryReligionCityShare(metric)
+      ? `${metric.cities_following} of ${metric.city_total} cities follow its religion · ` : "") +
+      `${metric.converted || 0} of ${metric.target || 0} civilizations converted`;
+  }
   if (victory === "diplomatic") return `${metric.points || 0} of ${metric.target || 20} victory points`;
   if (victory === "domination") {
     return (+metric.city_total > 0 ? `${metric.cities || 0} of ${metric.city_total} cities on the map · ` : "") +
