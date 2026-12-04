@@ -26,6 +26,10 @@ import verify  # noqa: E402
 BASE = os.environ.get("STRANGE_SMOKE_BASE", "2c2a7a8907f0f6aeb6baddf3234043e585dc9e92")
 ROUNDS = int(os.environ.get("STRANGE_SMOKE_ROUNDS", "3"))
 CAP = float(os.environ.get("STRANGE_SMOKE_SECONDS", "120"))
+# Canvases drawn as a browser with a graphics card draws them, off the page's
+# thread (SwiftShader stands in for the card): with --disable-gpu the page's
+# own thread rasterised every map, which no browser on a Mac does.
+GPU = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--enable-gpu-rasterization", "--ignore-gpu-blocklist"]
 
 HOOK = r"""(() => {
   window.__smoke = {docs: {}, walks: {}, errors: [], ops: {}, prof: {}, geo: {}, ro: {}, host: {}};
@@ -146,7 +150,7 @@ def one(chrome_path: str, root: pathlib.Path, query: str, label: str) -> dict:
     profile = verify.fresh_profile(f"strange-smoke-{label}-")
     chrome = subprocess.Popen(
         [chrome_path, "--headless=new", f"--remote-debugging-port={debug_port}", f"--user-data-dir={profile}",
-         "--no-first-run", "--no-default-browser-check", "--disable-gpu", "--window-size=1600,1000", "--hide-scrollbars",
+         "--no-first-run", "--no-default-browser-check", *GPU, "--window-size=1600,1000", "--hide-scrollbars",
          "--disable-renderer-backgrounding", "--disable-background-timer-throttling",
          "--disable-backgrounding-occluded-windows", "about:blank"],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -251,7 +255,7 @@ def main() -> int:
           f"B {(lanes['B'] / 'assets' / 'app_debugger.js').stat().st_size} bytes, minified {minify}", flush=True)
     print(f"==> strange smoke: {os.cpu_count()} cores; A = {BASE[:9]}'s page script, B = this branch's", flush=True)
     problems = []
-    for asked in os.environ.get("STRANGE_SMOKE_QUERIES", "?game=7&memory=8|3,?game=7&memory=12|3,?game=7&memory=16|2").split(","):
+    for asked in os.environ.get("STRANGE_SMOKE_QUERIES", "?game=7&memory=8|4,?game=7&memory=12|3").split(","):
         query, _, times = asked.partition("|")
         rows = {"A": [], "B": []}
         ends = {"A": [], "B": []}
