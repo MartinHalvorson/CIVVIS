@@ -9,6 +9,7 @@ seats are named "CIVVIS jack 1..N" in the game.
 
     tools/civ6_hotseat.py                      # 4 players, Tiny Pangaea, Online, Prince
     tools/civ6_hotseat.py --leader LEADER_SALADIN --difficulty DIFFICULTY_KING
+    tools/civ6_hotseat.py --duel --agents holy --agent-cheat-level 4
     tools/civ6_hotseat.py --duel --name dev --leader LEADER_GILGAMESH   # 1v1, see below
     tools/civ6_hotseat.py --stop               # stop the automation, leave the game up
     tools/civ6_hotseat.py --stop --quit-game   # ...and close Civ VI (it saves every 10 turns)
@@ -239,6 +240,24 @@ def jack_seats(players: int, civvis_seats: int | None = None, firaxis: int = 0) 
     if civvis_seats:
         return list(range(civvis_seats))
     return [seat for seat in range(players - (firaxis or 0)) if seat != HUMAN_SEAT]
+
+
+def read_agent_cheat_levels(text: str) -> list[int]:
+    """One bonus level for every CIVVIS seat, or one per CIVVIS seat in order."""
+    parts = [part.strip() for part in text.split(",")]
+    if not all(part in ("0", "1", "2", "3", "4") for part in parts):
+        raise argparse.ArgumentTypeError("use levels 0–4, e.g. 4 or 4,0")
+    return [int(part) for part in parts]
+
+
+def seat_cheat_levels(args: argparse.Namespace, seats: list[int]) -> dict[str, int]:
+    levels = getattr(args, "agent_cheat_level", None) or [0]
+    if len(levels) == 1:
+        levels = levels * len(seats)
+    if len(levels) != len(seats):
+        raise ValueError(f"--agent-cheat-level needs one level or {len(seats)} "
+                         "levels in CIVVIS seat order (not human or Firaxis seats)")
+    return {str(seat): level for seat, level in zip(seats, levels) if level > 0}
 
 
 def agent_seats(players: int, auto_human: bool, civvis_seats: int | None = None,
@@ -584,6 +603,10 @@ def hotseat_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> 
         "DebugTimeScaleAB": None,
         "VSyncABTurns": None,
     })
+    cheat_levels = seat_cheat_levels(args, seats)
+    if cheat_levels:
+        config["HotseatAgentCheatLevels"] = cheat_levels
+        config["HotseatAgentCheatNewGame"] = not getattr(args, "resume_save", None)
     # `--fast-animations` (off unless asked; tests only so far): the CIVVIS
     # seats' turns under the cover at the console's `timescale N`, every
     # person's turn at 1 (CivvisControlAgent.lua `CivvisClock.fastApply` and
@@ -1896,7 +1919,8 @@ TABLE = "table.json"
 #: the save (a differing flag is said and not used). The wrapper that starts a
 #: person's games passes `--players 2 --map-size MAPSIZE_DUEL` before every
 #: command, `--resume` too, so a flag here is not always a person's choice.
-SAVE_OWN = ("players", "map", "map_size", "speed", "difficulty", "leader", "victories_off")
+SAVE_OWN = ("players", "map", "map_size", "speed", "difficulty", "leader", "victories_off",
+            "agent_cheat_level")
 #: What the first run chose for the game: brought back unless asked again.
 CHOICES = ("name", "agents", "civvis_seats", "firaxis_seats", "auto_human", "victory", "max_turns",
            "save_every", "no_cover", "keep_handover", "cover_sound", "no_cover_timer",
@@ -1924,6 +1948,8 @@ def settings_from_config(config: dict) -> dict:
         "map": config.get("MapScript"), "map_size": config.get("MapSize"),
         "speed": config.get("GameSpeed"),
         "difficulty": config.get("PlayerDifficulty") or config.get("Difficulty"),
+        "agent_cheat_level": [(config.get("HotseatAgentCheatLevels") or {}).get(str(seat), 0)
+                              for seat in config.get("HotseatSeats", [])],
         "leader": config.get("Leader") or None,
         "victories_off": list(config.get("VictoriesOff") or []),
         "name": config.get("HotseatPersonName") or None,
@@ -2178,11 +2204,12 @@ def restore_resumed(args: argparse.Namespace, typed: set[str], save: Path,
     said = []
     unused = []
     for key in SAVE_OWN:
-        if key not in settings:
+        if key not in settings and key != "agent_cheat_level":
             continue
-        value = settings[key]
-        if key in typed and normalised(key, getattr(args, key)) != value:
-            unused.append(f"{flag(key)} {shown(key, getattr(args, key))} "
+        value = settings.get(key)
+        current = getattr(args, key, None)
+        if key in typed and normalised(key, current) != value:
+            unused.append(f"{flag(key)} {shown(key, current)} "
                           f"(the game has {shown(key, value)})")
         setattr(args, key, raw(key, value))
     asked = []
@@ -2245,6 +2272,9 @@ def gone_record(args: argparse.Namespace, typed: set[str], save: Path,
     """A save no run on this Mac recorded (its run directory was removed, or
     the save came from elsewhere): played as the command says, when the
     command's table fits the save; otherwise stopped, saying what to type."""
+    if any(getattr(args, "agent_cheat_level", None) or []):
+        return ["AI bonus levels are fixed when a game starts. This save has no local "
+                "CIVVIS table record to restore them from."], False
     args.resumed = {"from": None, "started": None, "save": str(save)}
     names = save_seat_names(save_head(save))
     players = 2 if args.duel else args.players
@@ -3263,6 +3293,7 @@ def table_record(monitor: Monitor, args: argparse.Namespace, seats: list[int],
         "map_size": args.map_size, "speed": args.speed, "max_turns": args.max_turns,
         "civvis_seats": seats, "victory_target": args.victory,
         "seat_agents": seat_agents(args, seats) if getattr(args, "agents", None) else None,
+        "seat_cheat_levels": seat_cheat_levels(args, seats),
         "victories_off": monitor.victories_off, "victories": monitor.victories,
         "setup_fault": monitor.setup_fault,
         "seat_stalls": monitor.seat_stalls,
@@ -4316,6 +4347,10 @@ def main(argv: list[str] | None = None) -> int:
                          "(default %(default)s). The jack seats get random leaders.")
     ap.add_argument("--difficulty", default="DIFFICULTY_PRINCE", choices=play.LADDER,
                     help="every seat's difficulty (default %(default)s)")
+    ap.add_argument("--agent-cheat-level", type=read_agent_cheat_levels, metavar="0–4[,0–4…]",
+                    help="AI bonuses independent of --difficulty (0 Prince/no bonus, "
+                         "1 King, 2 Emperor, 3 Immortal, 4 Deity). One for every CIVVIS "
+                         "seat or comma-separated in CIVVIS seat order. New scripted games only.")
     ap.add_argument("--speed", default="GAMESPEED_ONLINE",
                     choices=sorted(SPEED_TURNS), help="default %(default)s")
     ap.add_argument("--map", default="Pangaea.lua", help="default %(default)s")
@@ -4538,6 +4573,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.status:
         return status_command()
     if args.manual_lobby:
+        if args.agent_cheat_level is not None:
+            print("--agent-cheat-level requires a scripted hotseat launch (omit --manual-lobby)",
+                  file=sys.stderr)
+            return 2
         clash = [flag for flag, given in (("--attach", args.attach),
                                           ("--resume", args.resume is not None),
                                           ("--civvis-seats", args.civvis_seats is not None),
@@ -4638,6 +4677,15 @@ def main(argv: list[str] | None = None) -> int:
         print("--name is a person's, and an unattended table has nobody at it: a game "
               "CIVVIS played must not stand on the people's record", file=sys.stderr)
         return 2
+    if args.attach and args.agent_cheat_level is not None:
+        print("AI bonus levels are fixed when a game starts; omit --agent-cheat-level on --attach",
+              file=sys.stderr)
+        return 2
+    try:
+        seat_cheat_levels(args, jack_seats(args.players, args.civvis_seats, firaxis_of(args)))
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        return 2
     current = read_current()
     if current and harness_alive(current.get("pid", -1)):
         print(f"a hotseat harness is already running (pid {current['pid']}, "
@@ -4691,6 +4739,7 @@ def run(args: argparse.Namespace) -> int:
         seat_agent_map = attach_config.get("HotseatSeatAgents") or {}
         args.agents = [seat_agent_map[k] for k in sorted(seat_agent_map, key=int)] or None
         args.victories_off = list(attach_config.get("VictoriesOff") or [])
+        args.agent_cheat_level = settings_from_config(attach_config)["agent_cheat_level"]
         # The installed game's own: an install from before these keys had neither.
         args.no_cover = not attach_config.get("HotseatCover")
         args.keep_handover = not attach_config.get("HotseatAutoStart")
@@ -4778,6 +4827,8 @@ def run(args: argparse.Namespace) -> int:
             (run_dir / TABLE).write_text(json.dumps(table_settings(args, began, resumed or None),
                                                     indent=2, sort_keys=True))
             log(f"installed the control mod for hotseat at {target}")
+            if config.get("HotseatAgentCheatLevels"):
+                log(f"CIVVIS AI bonus levels, by seat: {config['HotseatAgentCheatLevels']}")
             for note in (fast_animations_note(args, config), see_through_note(args, config),
                      watch_note(args, config)):
                 if note:
