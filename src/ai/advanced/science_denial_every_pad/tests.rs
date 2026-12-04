@@ -147,6 +147,111 @@ fn mission(g: &Game, spy: u32) -> Option<String> {
         .map(|mission| mission.kind.clone())
 }
 
+fn native_launched_racer() -> (Game, u32, Pos) {
+    let (mut g, first, _) = board();
+    let pad = give_pad(&mut g, first, first);
+    let scout_spy = idle_spy(&mut g, first);
+    g.players[1]
+        .science_projects
+        .extend(["launch_mars_colony".into(), "exoplanet_expedition".into()]);
+    g.players[1].techs.insert(crate::name!("offworld_mission"));
+    Arc::make_mut(&mut g.observed_public_empire_stats).insert(
+        1,
+        crate::game::ObservedPublicEmpireStats {
+            science_victory_points: Some(11.0),
+            science_victory_points_per_turn: Some(1.0),
+            science_victory_points_needed: Some(25.0),
+            ..Default::default()
+        },
+    );
+    host_menu(&mut g, scout_spy, &["disrupt_rocketry"]);
+    Arc::make_mut(&mut g.host_unit_facts)
+        .get_mut(&scout_spy)
+        .unwrap()
+        .spy_targets = Some(std::collections::BTreeMap::from([(
+        "disrupt_rocketry".to_string(),
+        crate::game::HostSpyTarget {
+            pos: pad,
+            success: Some(0.625),
+            fail: Some(0.277_344),
+        },
+    )]));
+    (g, scout_spy, pad)
+}
+
+#[test]
+fn a_quoted_laser_pad_disruption_can_still_work_after_launch() {
+    let (g, spy, pad) = native_launched_racer();
+    let mut ai = every_pad();
+    let legal = g.legal_spy_actions(0, spy);
+    let order = Action::SpyMission {
+        spy,
+        mission: "disrupt_rocketry".into(),
+        target: pad,
+    };
+    assert!(legal.contains(&order), "the host can run this order");
+    ai.enable_racer_keeps_the_spies();
+    assert!(ai
+        .native_active_laser_disruption(&g, 0, spy, &legal)
+        .is_none());
+    ai.enable_seen_pad_starts_the_denial();
+    assert_eq!(
+        ai.native_active_laser_disruption(&g, 0, spy, &legal),
+        Some(order)
+    );
+    assert!(ai.native_active_laser_disruption(&g, 0, spy, &[]).is_none());
+}
+
+#[test]
+fn the_laser_post_keeps_ordinary_orders_when_time_or_host_evidence_is_missing() {
+    let (g, spy, _) = native_launched_racer();
+    let mut ai = every_pad();
+    ai.enable_racer_keeps_the_spies();
+    ai.enable_seen_pad_starts_the_denial();
+    let legal = g.legal_spy_actions(0, spy);
+    let mut unknown = g.clone();
+    Arc::make_mut(&mut unknown.observed_public_empire_stats).clear();
+    assert!(ai
+        .native_active_laser_disruption(&unknown, 0, spy, &legal)
+        .is_none());
+    let mut unfunded = g.clone();
+    unfunded.players[1]
+        .techs
+        .remove(&crate::name!("offworld_mission"));
+    assert!(ai
+        .native_active_laser_disruption(&unfunded, 0, spy, &legal)
+        .is_none());
+    let mut too_late = g;
+    Arc::make_mut(&mut too_late.observed_public_empire_stats)
+        .get_mut(&1)
+        .unwrap()
+        .science_victory_points = Some(23.0);
+    assert!(ai
+        .native_active_laser_disruption(&too_late, 0, spy, &legal)
+        .is_none());
+}
+
+#[test]
+fn a_laser_disruption_does_not_tie_up_a_second_agent_on_the_same_pad() {
+    let (mut g, spy, pad) = native_launched_racer();
+    let mut ai = every_pad();
+    ai.enable_racer_keeps_the_spies();
+    ai.enable_seen_pad_starts_the_denial();
+    let legal = g.legal_spy_actions(0, spy);
+    let city = g.spies[&spy].city.unwrap();
+    let partner = idle_spy(&mut g, city);
+    g.spies.get_mut(&partner).unwrap().mission = Some(crate::game::SpyMission {
+        kind: "disrupt_rocketry".into(),
+        city,
+        target: pad,
+        started: g.turn,
+        ends: g.turn + 2,
+    });
+    assert!(ai
+        .native_active_laser_disruption(&g, 0, spy, &legal)
+        .is_none());
+}
+
 #[test]
 fn every_pad_is_opt_in() {
     opt_in_off_in_both_controllers("science-denial-every-pad", |ai| ai.science_denial_every_pad);
