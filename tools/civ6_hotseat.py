@@ -57,9 +57,9 @@ picks up a hotseat game that is still running with the mod (after ``--stop``
 or a closed terminal).
 
 A duel, under your name, for your Elo. ``--duel`` is one against one: two
-players on a Duel map, the other seat played by the strongest roster agent
-(``--agents strongest``: the highest Elo in ``data/strategy_elo.json``; a seat's
-agent is the live decider in that agent's victory lane, named "CIVVIS
+players on a Duel map, the other seat played by the strongest roster agent.
+``--agents strongest`` uses the matching measured Elo if available, otherwise
+the general fit. A seat's agent is the live decider in that agent's victory lane, named "CIVVIS
 <Handle>"). ``--agents holy,tourist`` names the agents seat by seat at any
 table. ``--name dev`` puts your name on seat 0 (the hand-over screen and the
 score board say it), and when the game ends with a victory or an elimination
@@ -115,6 +115,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import shlex
@@ -144,6 +145,7 @@ if SCREEN_FREE_FLAG in sys.argv[1:]:
 import civ6_env as env  # noqa: E402
 import civ6_setup  # noqa: E402
 import civ6_play as play  # noqa: E402
+from hotseat_rating_profiles import ratings_for_setup  # noqa: E402
 import lane_force  # noqa: E402
 from civ6_control import gamelock, launcher, operator_presence, popup_clear, watch  # noqa: E402
 from civ6_control import install as modinstall  # noqa: E402
@@ -329,7 +331,7 @@ HOTSEAT_ORDER_QUEUE_MAX_TICKS = 45
 #: times the longest answer for a frame and for the earlier answer (~20 s), twice
 #: that for the fallback (~40 s).
 HOTSEAT_ANSWER_POLLS = {"CombatFramePolls": 40, "OrdersWaitPolls": 40, "OrdersFallbackPolls": 80}
-#: `--agents strongest`: the roster agent the ELO Rankings page rates highest.
+#: `--agents strongest`: the highest-rated playable roster agent.
 STRONGEST = "strongest"
 #: In the bundle (`tools/package_hotseat.py`, "data" in its datas) the file is
 #: under the unpacked program, not beside a checkout's `tools/`.
@@ -340,14 +342,57 @@ PERSON_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.-]{0,23}")
 
 
 def strongest_agent(published: Path = PUBLISHED_ELO) -> str:
-    """The roster agent with the highest published Elo (`data/strategy_elo.json`,
-    the fit the ELO Rankings page shows); jack when there is no fit to read."""
+    """The highest general Elo, or jack when there is no fit to read."""
     try:
         ratings = json.loads(published.read_text(encoding="utf-8"))["ratings"]
-        rated = {agent: float(ratings[agent]["elo"]) for agent in AGENT_LANES if agent in ratings}
     except (OSError, ValueError, KeyError, TypeError):
-        rated = {}
-    return max(rated, key=rated.get) if rated else STRATEGY
+        return STRATEGY
+    return strongest_rated_agent(ratings) or STRATEGY
+
+
+def strongest_rated_agent(ratings: dict) -> str | None:
+    """Rank only agents the native decider can actually seat."""
+    rated = {}
+    if isinstance(ratings, dict):
+        for agent in AGENT_LANES:
+            try:
+                elo = float(ratings[agent]["elo"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if math.isfinite(elo):
+                rated[agent] = elo
+    return max(rated, key=rated.get) if rated else None
+
+
+def strongest_for_game(args: argparse.Namespace) -> str:
+    """Use the simulator's matching fit for a fresh, known native setup."""
+    # The rating writer uses MapSize::for_players, Prince and no teams.
+    # A manually configured or modified staging room is not that readback.
+    players = getattr(args, "players", None)
+    size = {2: "MAPSIZE_DUEL", 4: "MAPSIZE_TINY", 6: "MAPSIZE_SMALL"}.get(players)
+    scripted = (
+        size is not None and getattr(args, "map_size", None) == size
+        and getattr(args, "difficulty", None) == "DIFFICULTY_PRINCE"
+        and not any(getattr(args, flag, None) for flag in
+                    ("manual_lobby", "hold_start", "attach", "resume", "play_flags",
+                     "firaxis_seats", "auto_human"))
+        and getattr(args, "civvis_seats", None) in (None, players)
+    )
+    if scripted:
+        disabled = set(args.victories_off)
+        names = {"VICTORY_TECHNOLOGY": "science", "VICTORY_CONQUEST": "domination"}
+        profile = ratings_for_setup(
+            PUBLISHED_ELO.parent,
+            players=players,
+            map_id=args.map.removesuffix(".lua").lower(),
+            speed=args.speed.removeprefix("GAMESPEED_").lower(),
+            turns=args.max_turns,
+            victories={names.get(v, victory_switch_key(v)) for v in play.VICTORY_TYPES
+                       if v not in disabled},
+        )
+        if agent := strongest_rated_agent(profile):
+            return agent
+    return strongest_agent()
 
 
 def checkout_revision(checkout: Path = HERE.parent) -> str | None:
@@ -392,7 +437,9 @@ def read_people_flags(args: argparse.Namespace) -> str | None:
                 "letter or digit")
     if args.agents and isinstance(args.agents, str):
         agents = [a.strip().lower() for a in args.agents.split(",") if a.strip()]
-        agents = [strongest_agent() if a == STRONGEST else a for a in agents]
+        if STRONGEST in agents:
+            strongest = strongest_for_game(args)
+            agents = [strongest if a == STRONGEST else a for a in agents]
         bad = [a for a in agents if a not in AGENT_LANES]
         if bad:
             return f"--agents: {', '.join(bad)} not one of {', '.join(AGENT_LANES)}"
@@ -4475,7 +4522,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--agents", default=None, metavar="AGENT[,...]",
                     help="roster agents for the CIVVIS seats in seat order (seat 1 first), "
                          f"from {', '.join(AGENT_LANES)}, or `{STRONGEST}` for the one the "
-                         "ELO Rankings rate highest; default jack on every seat")
+                         "ELO Rankings rate highest for a measured setup (general Elo otherwise); "
+                         "default jack on every seat")
     ap.add_argument("--name", default=None, metavar="NAME",
                     help="YOUR name: seat 0 carries it in the game, and a finished game "
                          "is recorded under it for the people's Elo (tools/people_elo.py)")
