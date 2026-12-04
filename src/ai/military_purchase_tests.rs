@@ -305,7 +305,9 @@ fn a_stale_native_chariot_does_not_turn_the_defender_bank_into_a_monument() {
     assert!(!ai.spend_gold(&mut g, 0, &[city], 0, 0, 0, 0, 0, 0));
     assert_eq!(g.players[0].gold, 270.0);
     assert!(bought(&g).is_empty());
-    assert!(!g.cities[&city].buildings.contains("monument"));
+    assert!(!g.cities[&city]
+        .buildings
+        .contains(&crate::name!("monument")));
 
     // A real host offer releases the bank to the unit, not the building.
     Arc::make_mut(&mut g.host_purchasable)
@@ -337,6 +339,8 @@ fn the_defender_bank_does_not_wait_on_unfundable_or_unoffered_strength() {
     peace.at_war.clear();
     for mut control in [slow, no_unit, peace] {
         assert!(ai.spend_gold(&mut control, 0, &[city], 0, 0, 0, 0, 0, 0));
-        assert!(control.cities[&city].buildings.contains("monument"));
+        assert!(control.cities[&city]
+            .buildings
+            .contains(&crate::name!("monument")));
     }
 }
