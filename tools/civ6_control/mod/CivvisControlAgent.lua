@@ -32679,12 +32679,16 @@ end
 -- The stock UnitPanel.lua:2424,2431 consumes these completion events.
 -- A requested end turn can be refused while the final movement settles, after
 -- our queue has drained. Retry on that completion without waiting for another
--- divided game-core publish. Only requests from this turn qualify.
+-- divided game-core publish, but only while this seat's turn is open. The
+-- game turn number is still the same during the rival's phase: 20,547
+-- turn_retry_settled events in 58 T9 archives followed LocalPlayerTurnEnd.
+-- The existing phase marker also reopens on a same-numbered hand-back.
 CivvisQueue.onUnitSettled = function(player, unitId)
 	local pid = try(function() return Game.GetLocalPlayer(); end, -1);
 	if pid == nil or pid < 0 or player ~= pid then return; end
-	local ready = CivvisQueue.noteUnitEvent(pid, player, unitId);
 	local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
+	if turn >= 0 and CivvisQueue.parkingClosedTurn == turn then return; end
+	local ready = CivvisQueue.noteUnitEvent(pid, player, unitId);
 	local retry = turn >= 0 and CivvisQueue.endTurnRetryTurn == turn;
 	if ready or retry then
 		ensureStarted();
