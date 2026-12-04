@@ -11976,6 +11976,17 @@ impl Game {
             && self.uses_civ6_content(pid)
     }
 
+    /// Taxis belongs to Byzantium, but Porphyrogennetos and the Tagma
+    /// belong to Basil. Keep the historical simulator's Basil rules where
+    /// no native leader was observed, and trust an explicit host identity.
+    pub(crate) fn byzantium_uses_basil_kit(&self, pid: usize) -> bool {
+        self.has_ability(pid, "taxis")
+            && self
+                .observed_leader_types
+                .get(&pid)
+                .is_none_or(|leader| leader == "LEADER_BASIL")
+    }
+
     /// Leader/civ ability check (data in civs.json, effects keyed by name).
     pub fn has_ability(&self, pid: usize, ability: &str) -> bool {
         // The seat's own ability is read before the roster boundary is

@@ -173,7 +173,7 @@ impl AdvancedAi {
         if self.defensible_sites {
             value += self.defensibility(g, pid, pos);
         }
-        value
+        value + Self::menelik_hill_site_credit(g, pid, pos)
     }
 
     pub(super) fn settle_value(&self, g: &Game, pid: usize, pos: Pos) -> f64 {
@@ -546,7 +546,11 @@ impl AdvancedAi {
                             None => self
                                 .settlement_prefilter_score_with_water_science_wonder(g, pid, pos),
                         };
-                        let score = base + self.contested_land_credit(g, pid, pos);
+                        // The cheaper shortlist must see the same native
+                        // site bonus that the full settlement score reads.
+                        let score = base
+                            + self.contested_land_credit(g, pid, pos)
+                            + Self::menelik_hill_site_credit(g, pid, pos);
                         if let Some(cache) = prefilter_cache.as_deref_mut() {
                             cache.insert(pos, score);
                         }
@@ -2664,6 +2668,12 @@ impl AdvancedAi {
             if self.air_resource_colony_target_refused(g, pid, uid, target) {
                 return Some("the resource colony lost its guarded supply permission");
             }
+            // `person-units-threaten-civilians` (a person's game): the lens
+            // now reads the target, or condemns a plot beside it. False
+            // with the gene off. See `lens_reads_beside_the_site.rs`.
+            if self.lens_refuses_the_march(g, pid, uid, target) {
+                return Some(super::lens_reads_beside_the_site::LENS_REFUSES_THE_MARCH);
+            }
             // `commitment_patience`: a threat is a hold, not a drop — the
             // ledger retires the site if the hold outlasts its patience.
             if self.settler_threat_detour_on()
@@ -2706,6 +2716,7 @@ impl AdvancedAi {
             .and_then(target_drop_reason);
         if let Some(site) = self.settler_targets.get(&uid).copied().filter(|_| {
             cached_drop == Some("the resource colony lost its guarded supply permission")
+                || cached_drop == Some(super::lens_reads_beside_the_site::LENS_REFUSES_THE_MARCH)
         }) {
             // The ordinary economic ranking must not immediately reuse
             // a supply target whose stronger permission just failed.
