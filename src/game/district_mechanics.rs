@@ -5283,7 +5283,7 @@ fn theodora_uses_stirrups_for_knights_and_not_divine_right_for_tagmata() {
     std::sync::Arc::make_mut(&mut game.observed_leader_types).insert(0, "LEADER_BASIL".to_owned());
     assert!(game.can_produce(0, city, &tagma));
     assert_eq!(
-        game.unit_upgrade_target(0, "heavy_chariot"),
+        game.unit_upgrade_target(0, crate::name!("heavy_chariot")),
         Some(crate::name!("tagma"))
     );
 
@@ -5292,11 +5292,14 @@ fn theodora_uses_stirrups_for_knights_and_not_divine_right_for_tagmata() {
     assert!(game.has_ability(0, "taxis"));
     assert!(!game.can_produce(0, city, &tagma));
     assert!(!game.can_produce(0, city, &knight));
-    assert_eq!(game.unit_upgrade_target(0, "heavy_chariot"), None);
+    assert_eq!(
+        game.unit_upgrade_target(0, crate::name!("heavy_chariot")),
+        None
+    );
     game.players[0].techs.insert(crate::name!("stirrups"));
     assert!(game.can_produce(0, city, &knight));
     assert_eq!(
-        game.unit_upgrade_target(0, "heavy_chariot"),
+        game.unit_upgrade_target(0, crate::name!("heavy_chariot")),
         Some(crate::name!("knight"))
     );
     game.grant_heavy_cavalry(0, city);

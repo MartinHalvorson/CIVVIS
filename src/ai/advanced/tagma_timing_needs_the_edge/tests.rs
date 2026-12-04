@@ -64,7 +64,7 @@ fn theodora_keeps_taxis_without_forcing_basil_conquest() {
     game.players[0].civ = "Byzantium".to_string();
     game.players[0].religion = Some("Eastern Orthodoxy".to_string());
     Arc::make_mut(&mut game.observed_leader_types).insert(0, "LEADER_BASIL".to_owned());
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    let ai = AdvancedAi::targeting(VictoryTarget::Religion);
     assert_eq!(ai.assess(&game, 0).strategy, GrandStrategy::Conquest);
     Arc::make_mut(&mut game.observed_leader_types).insert(0, "LEADER_THEODORA".to_owned());
     assert!(game.has_ability(0, "taxis"));
