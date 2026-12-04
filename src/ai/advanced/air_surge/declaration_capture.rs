@@ -80,7 +80,7 @@ impl AdvancedAi {
         if wing.len() < AIR_SURGE_LAUNCH_BOMBERS {
             return decline("fewer than two healthy aircraft can strike this turn");
         }
-        wing.sort_by(|left, right| {
+        wing.sort_by_shared(|left, right| {
             let strength = |uid: &u32| {
                 let unit = &g.units[uid];
                 g.unit_ranged_attack_strength(unit) * f64::from(unit.hp)
