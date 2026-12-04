@@ -57,7 +57,6 @@ impl AdvancedAi {
         if stronger_enemies.is_empty() {
             return false;
         }
-        let visible = g.player_vision_frame(pid);
         let hostile = g
             .units
             .values()
@@ -69,7 +68,7 @@ impl AdvancedAi {
                     && spec.promotion_class != "recon"
                     && spec.domain.as_deref().is_none_or(|domain| domain == "land")
                     && spec.is_melee_capable()
-                    && g.sees(&visible, u.pos)
+                    && g.host_observed.contains(&u.pos)
                     && g.unit_visible_to(u.id, pid)
             })
             .map(|u| u.pos)
