@@ -18,7 +18,7 @@
     // the others can be civvis.ai/debugger and civvis.ai/doctor-strange"):
     // the address names it, or an old link's `?mode=` does. The same table
     // is in beta/shim.js and beta/_worker.js (`SIMULATOR_PAGES`).
-    const SIMULATOR_PAGES = {debugger: "play", "doctor-strange": "strange", "edge-of-tomorrow": "tomorrow", moneyball: "moneyball", "three-fronts": "fronts", "at-worlds-end": "worldsend"};
+    const SIMULATOR_PAGES = {debugger: "play", "doctor-strange": "strange", "doctor-strange-debugger": "strange", "edge-of-tomorrow": "tomorrow", moneyball: "moneyball", "three-fronts": "fronts", "at-worlds-end": "worldsend"};
     const page = location.pathname.replace(/\/(?:index\.html)?$/, "").split("/").pop();
     window.CIVVIS_PAGE_MODE = (Object.hasOwn(SIMULATOR_PAGES, page) ? SIMULATOR_PAGES[page] : null) ||
       new URLSearchParams(location.search).get("mode");
@@ -2935,6 +2935,12 @@
   .minimap-swap:active { transform: none; }
   .minimap-swap:focus-visible { outline: 2px solid #e1c56e; outline-offset: 2px; }
   .minimap-swap[hidden] { display: none; }
+  .minimap-tetra-net .minimap-swap {
+    min-height: 24px; padding: 4px 8px; font-size: clamp(8px, 5.5cqi, 10px);
+    color: #f3dfae; background: #0a1719ed; border: 1px solid #8d7a4f;
+  }
+  .minimap-tetra-net .minimap-swap:hover,
+  .minimap-tetra-net .minimap-swap[aria-pressed="true"] { border-color: #e1c56e; }
   #mini { width: 100%; height: 100%; min-height: 0; flex: 1; border-radius: 7px; background: #07110f; cursor: pointer; }
   #err {
     position: absolute; z-index: 20; left: 50%; bottom: 85px; transform: translateX(-50%);
