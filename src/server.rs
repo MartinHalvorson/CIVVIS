@@ -3992,6 +3992,7 @@ fn viewer_path(path: &str) -> bool {
             | "/rust/"
             | "/debugger"
             | "/doctor-strange"
+            | "/doctor-strange-debugger"
             | "/edge-of-tomorrow"
             | "/moneyball"
             | "/three-fronts"

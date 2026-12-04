@@ -1995,3 +1995,28 @@ fn a_hex_written_after_an_earlier_pass_is_remembered_anew_after_a_reveal() {
     assert!(game.players[0].remembered_tiles[&near].tile == *game.map.get(near).unwrap());
     assert_eq!(game.players[0].remembered_tiles.seen_turn(&far), 3);
 }
+
+/// A border is read by sight only through the city's own tile list, so a
+/// tile changing hands moves the ray geometry only where a district stands on
+/// it: there `district_viewpoint_bonus` asks the owning city.
+#[test]
+fn a_border_moves_the_ray_geometry_only_under_a_district() {
+    let (mut game, center) = controlled_game(63_702);
+    let open = along(&game, center, 1);
+    let first = game.map_vision_geometry_stamp();
+    game.map.tiles.get_mut(&open).unwrap().owner_city = Some(7);
+    assert_eq!(
+        game.map_vision_geometry_stamp(),
+        first,
+        "no ray reads who owns an open tile"
+    );
+    game.map.tiles.get_mut(&open).unwrap().district = Some(crate::name!("encampment"));
+    let district = game.map_vision_geometry_stamp();
+    assert_ne!(district, first);
+    game.map.tiles.get_mut(&open).unwrap().owner_city = Some(8);
+    assert_ne!(
+        game.map_vision_geometry_stamp(),
+        district,
+        "a district tile's city decides whether it stands to see from"
+    );
+}

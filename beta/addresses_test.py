@@ -81,6 +81,11 @@ VIEWER = (BETA.parent / "web" / "index.html").read_text(encoding="utf-8")
 #: whole name.
 SIMULATOR = {
     "Doctor Strange's CIVVIS": "doctor-strange",
+    # Operator 2026-12-03: "lest make this send it mode the default mode in
+    # doc strange. lets change the send it button to the Doctor Stranger's
+    # Debugger and have that link to the present default screen": the
+    # two-world screen, linked from Doctor Strange's own page, not the list.
+    "Doctor Strange's Debugger": "doctor-strange-debugger",
     # "AI Debugger" again since 2026-11-28 (operator: "change civvis ai
     # debugger to AI Debugger").
     "AI Debugger": "debugger",
@@ -236,7 +241,7 @@ class Addresses(unittest.TestCase):
         served = set(re.findall(r'"?([a-z][a-z-]*)"?\s*:', table))
         self.assertEqual(served, set(SIMULATOR.values()))
         # And the publish check knows no file stands at them.
-        self.assertIn('{"debugger", "doctor-strange", "edge-of-tomorrow", "moneyball", "three-fronts", "at-worlds-end"}', PUBLISH)
+        self.assertIn('{"debugger", "doctor-strange", "doctor-strange-debugger", "edge-of-tomorrow", "moneyball", "three-fronts", "at-worlds-end"}', PUBLISH)
 
     def test_the_folder_opens_the_same_page_from_everywhere(self):
         opens = {}

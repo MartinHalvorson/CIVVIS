@@ -9788,6 +9788,113 @@ fn banked_secure_envoys_do_not_cross_the_live_order_boundary() {
     );
 }
 
+#[test]
+fn a_levy_needs_a_new_native_lease_from_the_requested_city_state() {
+    let before = StateSnapshot {
+        turn: 102,
+        frame: 0,
+        gold: 178,
+        ..Default::default()
+    };
+    let mut after = StateSnapshot {
+        gold: 58,
+        frame: 1,
+        units: vec![civvis::mirror::StateUnit {
+            id: 5046303,
+            kind: "UNIT_MUSKETMAN".to_string(),
+            x: 32,
+            y: 22,
+            levy: Some(civvis::mirror::StateUnitLevy {
+                from: 2,
+                turns_left: 8,
+            }),
+            ..Default::default()
+        }],
+        ..before.clone()
+    };
+    let order = IssuedOrder {
+        kind: "levy".to_string(),
+        verb: Some("LEVY_MILITARY".to_string()),
+        subject: Some(2),
+        pos: None,
+    };
+    let tiles = Snapshot::from_chunks(&[]);
+    let receipt = |frame: u32, target: i64| serde_json::json!({"kind":"levy","source":"civvis","target":target,"turn":102,"frame":frame});
+    let check = |before: &StateSnapshot, after: &StateSnapshot, evidence: &[serde_json::Value]| {
+        verification::verify_order(&order, 102, before, after, &tiles, evidence)
+    };
+    assert_eq!(check(&before, &after, &[receipt(0, 2)]), Verdict::Verified);
+    assert_eq!(check(&before, &after, &[]), Verdict::Unverifiable);
+    assert_eq!(
+        check(&before, &after, &[receipt(1, 2)]),
+        Verdict::Unverifiable
+    );
+    assert_eq!(
+        check(&before, &after, &[receipt(0, 4)]),
+        Verdict::Unverifiable
+    );
+    let previously_levied = StateSnapshot {
+        units: after.units.clone(),
+        ..before.clone()
+    };
+    assert_eq!(
+        check(&previously_levied, &after, &[receipt(0, 2)]),
+        Verdict::Unverifiable,
+        "an existing contract is not an additional purchase"
+    );
+    let pending = PendingOrders {
+        turn: 102,
+        frame: 0,
+        orders: vec![order.clone()],
+        before: before.clone(),
+    };
+    let next_turn = StateSnapshot {
+        turn: 103,
+        ..before.clone()
+    };
+    let observed_then_lost = [after.clone()];
+    let check_later = |states: &[StateSnapshot], evidence: &[serde_json::Value]| {
+        verify_orders_with_later_fortifications(
+            &pending,
+            &next_turn,
+            &tiles,
+            evidence,
+            &[],
+            LaterOrderEvidence {
+                states,
+                fortified: &Default::default(),
+                moved: &Default::default(),
+                policy_deck: false,
+            },
+        )[0]
+        .verdict
+        .clone()
+    };
+    assert_eq!(
+        check_later(&observed_then_lost, &[receipt(0, 2)]),
+        Verdict::Verified
+    );
+    let late = [StateSnapshot {
+        frame: 2,
+        ..after.clone()
+    }];
+    assert_eq!(
+        check_later(&late, &[receipt(0, 2), receipt(1, 2)]),
+        Verdict::Unverifiable,
+        "a later submission can account for that unit instead"
+    );
+    after.units[0].levy.as_mut().unwrap().from = 4;
+    assert_eq!(
+        check(&before, &after, &[receipt(0, 2)]),
+        Verdict::Unverifiable
+    );
+    after.units[0].levy = None;
+    assert_eq!(
+        check(&before, &after, &[receipt(0, 2)]),
+        Verdict::Unverifiable
+    );
+}
+
 /// A suzerain at war levies the city-state's army through the same seat
 /// resolution as the envoy; a major seat is not a city-state.
 #[test]

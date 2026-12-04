@@ -1700,13 +1700,12 @@ path). these should alert on the top section out in the distance."
 - **The worlds are boxes along the bottom of the window.** Each half puts
   its standings, tracker, seat boxes and its own panel away and is a map,
   under a name plate with its branch's name, its player strategy's picker and
-  its exit. One world has the width and two share it; from three, the boxes
-  stand on a grid four across and three down, the best two worlds by score
-  in the big boxes, and only six worlds have a box (below, *The worlds stand
-  in the order of their scores*). The numbers of the worlds are set side by
-  side on a card that stands on the line of the open turn at the right, in
-  the lower right of the upper half; past three worlds it has room for what
-  each makes a turn and not the totals.
+  its exit. The boxes go by the worlds' table (*The boxes by rank*, below):
+  one world has the width, two share it, three take a third each, and from
+  four the first two have the left and middle thirds and the third and
+  fourth the right third, one over the other; past four a world is headless
+  (below, *The worlds stand in the order of their scores*). The numbers of
+  the worlds are the worlds' table across the top (*The worlds' table*).
 - **The worlds stand in the order of their scores, the best on the left.**
   Operator, 2026-12-03: "in doctor stranges civvis, we should sort cols by
   score descending (higher left). our bottom screens should be in order
@@ -1715,12 +1714,14 @@ path). these should alert on the top section out in the distance."
   1 or 2 or 3. i guess not every strategy has to show. maybe in a 4 sacross
   3 down setup, top strat in the game can be 1,2,5,6 second strat can be
   3,4,7,8 and 9-12 can each be 3-6. others can be headless. and faster."
-  - *One order for the band, the tree and the boxes* (`strangeByScore`).
-    The band's columns go left to right by score, the lanes of the tree on
-    the line go the same way (the columns stand over the lines, operator
-    2026-11-26), and so do the boxes. `strange.order` is still the order the
-    worlds were made in, which the tree's parentage and the deck's
-    branching read.
+  - *One order for the table, the climb and the boxes* (`strangeByScore`).
+    The worlds' table opens sorted by Score, the most first, and in that
+    order it is this one (`strangeRanks`); the boxes and which lines of the
+    climb stand out go by it too. Sorted by another column, they all go by
+    that column instead (2026-12-03: "all sort by same"). `strange.order` is
+    still the order the worlds were made in, which the tree's parentage and
+    the deck's branching read. (From 2026-12-03 until the table, this was
+    the order of the band's columns and of the tree's lanes.)
   - *Weighed on one turn.* Worlds say their numbers one after another, and
     a world says its turn a moment before its numbers, so a world that had
     said the next turn's numbers stood a whole turn's gain ahead for that
@@ -1736,22 +1737,22 @@ path). these should alert on the top section out in the distance."
     that is more (`STRANGE_PASS_BY`, `strangeRankBy`). Worlds level on
     score stay in the order they stood, at first the order they were made
     in, so boxes do not change places every turn.
-  - *The grid* (`strangeGeometry`): the best world has the left half of the
-    two rows on top, the second the right half, and the third to the sixth
-    a cell each of the row under them, left to right, centred while that
-    row is not full. The grid takes no more than two thirds of the window.
-    A window too short for three rows of boxes at least 120 px tall under
-    the cards (`STRANGE_BOX_LEAST`) has the best two side by side, as two
-    worlds stand, and the rest headless.
-  - *Headless* (`STRANGE_BOXES_MOST`, `strangeHeadless`). A world past the
-    sixth has no box: its page is out of sight with its name plate, where it
-    stood, and its world plays on, is stepped with the rest and says its
-    numbers, which stay in the band and on the tree. It draws nothing: its
+  - *The grid*, 2026-12-03 for an evening (the best two in the big boxes of
+    a grid four across and three down, the next four a cell each in the row
+    under them), gave way the same day to the boxes by rank: operator,
+    "actually on bottom lets show the top 1 in the left third, the second in
+    the middle third, and the third third split hoirzontally with 3 on top
+    and 4 below" (*The boxes by rank*).
+  - *Headless* (`STRANGE_BOXES_MOST`, 4, `strangeHeadless`). A world past
+    the fourth has no box: its page is out of sight with its name plate,
+    where it stood, and its world plays on, is stepped with the rest and says
+    its numbers, which stay in the table, the climb and the Outcome Tracker;
+    the foot of the right third counts them. It draws nothing: its
     page asks the host before it draws (`strangeHeadlessFor`), and while
     time runs it does not count against the worlds drawn a frame
     (`STRANGE_DRAWN_MOST`, `strangeDrawCost`). Given a box again it frames
-    its ground and draws at once (`strangePaneShown`). Its ✕ is in its
-    column of the band.
+    its ground and draws at once (`strangePaneShown`). Its ✕ is in its row
+    of the table.
   - *Each map shows the whole of its seat's ground, in the middle*
     (`strangeTerritoryGoal`). The camera is on the middle of the tiles the
     seat owns, at the zoom that just fits all of them in the box with a
@@ -1994,8 +1995,8 @@ path). these should alert on the top section out in the distance."
     through, and the pointer on it lists every detonation and war ahead and
     how fast it is being played. With many worlds open the signs say less
     and stand in two rows (`strangeFates`).
-  - *End outcome* (`strangeEndOutcome`, `strangeOutcome`, `.strange-end`),
-    the last row of the worlds' numbers. Operator, 2026-11-27: "lets merge
+  - *End outcome* (`strangeEndOutcome`, `strangeOutcome`), now the Outcome
+    Tracker's Predicted column (below). Operator, 2026-11-27: "lets merge
     the predicted paths into the path hud. make another row that is end
     outcome: and list the XXX wins, turnXXX, no wars, no nuclear wars". A
     world's line is who wins and on what turn (or `No winner`, or the seat
@@ -2003,37 +2004,100 @@ path). these should alert on the top section out in the distance."
     `1 war`, `N wars`) and the nuclear war (`no nuclear wars`, `nuclear war
     turn N`, or `since turn N`): `Mali wins, turn 185, no wars, no nuclear
     wars`. A future still being played says `Not decided by turn N` and what
-    it has seen `so far`. The best is lit as the most of a row is, in the
-    order the predicted paths had (below), unless every world comes to the
-    same. The row is two lines high whatever it says (a world alone in its
-    column may take both, two worlds sharing a column have a line each led
-    by the letter, and past two the first world's line is followed by
-    `+N more`), so the band and the line under it do not move while the
-    words change or worlds part; the pointer says each line whole and all
-    that comes on the way. Under each column's letters is the player
-    strategy holding each seat there now (`.strange-who`; operator: "add the
-    names of the active strategy to the header of the paths hud").
-  - *The world followed* (`strangeStandingsMount`, `strangeStandingsDraw`,
-    `strangeWorldNow`). Operator, 2026-11-27: "in doc stranges civvis, i
-    can't actually tell what civ we are. please add the player hud in for
-    the "Following" game. we can have this player hud above the path hud
-    that has all the paths listed. lets add the victory track to the right
-    as well". The simulator's own standings (`#playerhud`) and victory
-    tracker (`#victoryhud`), which the highway covered where they stood,
-    are moved onto it: the standings across the top over the worlds'
-    numbers (which stand under them, `--strange-versus-top`), the tracker
-    in the right-hand column in the predicted paths' place. The simulator
-    draws them as it always does (`drawPlayerHud`, wrapped in this page to
-    read the followed world's state for as long as it draws, which each
-    world's page hands over), again whenever that world has another turn
-    to show or another world is followed. So the seat the worlds play is
-    the standings' gold row, only the civilizations that world has met are
-    listed, and the tracker's gold bar is that world's game. Left out here:
-    the standings' turn box (the turn is the line's), Watch as (it turns
-    the simulator's own map, which is not shown), the tracker's record of
-    games, and what moves, sizes or hides a panel. The highway's own button
-    style stops at these two (`:where(:not(...))`), so they look as they do
-    in the simulator. The worlds still draw no standings of their own.
+    it has seen `so far`. The best is lit, in the order the predicted paths
+    had (below), unless every world comes to the same; the pointer says each
+    line whole and all that comes on the way.
+  - *The Outcome Tracker* (`strangeOutcomesDraw`, `strangeCurrent`,
+    `[data-strange-outcomes]`), where the defeat tracker stood in the column
+    on the right. Operator, 2026-12-03: "change defeat tracker to Outcome
+    Tracker (Current 2nd col, predicted 3rd col)". A row a world, in the
+    table's order: its number in its colour, then **Current**, where its
+    game stands now (`2nd of 4, Greece leads, at war`: the seat's place by
+    score among the civilizations still in it, a rival whose score the seat
+    cannot see not counting against it, who leads when that is not the
+    seat, and the wars it is in now, from `debugPaneStanding` in each
+    world's numbers), then **Predicted**, its End outcome. A cell is two
+    lines at most and is said whole on the pointer. The defeat tracker's
+    turns away from a nuclear war and from losing are in Predicted's words.
+  - *The worlds' table* (`.strange-versus`, `strangeRanks`, `strangeSortBy`,
+    `strangeElo`). Operator, 2026-12-03: "swap x and y axis in doc strange
+    number hud (below the player hud). first col is now elo. then player
+    name then score (and sort by score descending by default)". A row a
+    world and a column a number: **Elo** (the player strategy that holds the
+    seat now, as the pickers rate it, from `RULES.strategies`), **Player**
+    (an ✕ that deletes the world, its number in its colour and that
+    strategy's name; a world that is still the same world as one above it,
+    by the engine's print as the tree reads it, `strangeSame`, says `= 1`),
+    then Score, Cities, Population, Production, Science, Culture, Gold,
+    Faith and Military. A yield's total made so far stands beside what it
+    makes a turn while the table is wider than 1080px, and is in each
+    cell's words on the pointer always. A head sorts the table by its column,
+    the most first (a name from A), and pressed again the other way; it
+    opens on Score, the most first. The boxes under the line, which lines
+    of the climb stand out and what the climb measures all go by the same
+    column ("all sort by same"). The most of a column is lit, gold on a chip
+    of gold, unless every row has it. The first two rows are bold, the next
+    four as they are and the rest faint (2026-12-03: "show top 2 most bold,
+    then top 3-6, then the rest maybe fainter or lighter?", `strangeTier`);
+    the Outcome Tracker's rows and the climb's lines stand out the same
+    way. Worlds keep a row each rather than sharing one, so the table stays
+    the same height while worlds part. It replaces the turned band of
+    2026-11-26 (a column a world, worlds that were one world sharing a
+    column headed `A,C`), and the pointer over a row picks out that world's
+    line and box.
+  - *Worlds by number* (`strangeName`). Operator, 2026-12-03: "switch the
+    letter numbering to numbering number (1, 2, 3, 4, etc)". Every word the
+    page says about a world names it by its number, 1 for the first world:
+    the plates, the table, the pickers, the deck's lines, the omen. Under
+    them each world is still its letter (`a` is 1), as the split and the
+    boxes' pages know it.
+  - *The standings in the two large boxes* (`strangeHudsTell`,
+    `strangePaneHuds`, `pane-huds`). Operator, 2026-11-27: "i can't actually
+    tell what civ we are. please add the player hud in"; 2026-12-03: "player
+    hud and victory tracker should show on the top 2 large screens", "and
+    not up top at all". The first two worlds in the table's order show their
+    own standings (`#playerhud`) and victory tracker (`#victoryhud`) over
+    their maps, drawn by their own pages as the simulator draws them,
+    without the turn box (the turn is the line's), the record of games, or
+    what moves, sizes or hides a panel; the other boxes show the map alone,
+    and a world's page draws no standings while its box is not one of the
+    two. A page that loads after it was told says so with its numbers
+    (`huds`) and is told again. From 2026-11-27 to 2026-12-03 the followed
+    world's two panels were moved up onto the highway instead
+    (`strangeStandingsMount`, gone).
+  - *The climb* (`strangePaint`, `strangeClimbPlot`, `strangeClimbKey`,
+    `strangeClimbTurn`), drawn over the line in place of the highway's
+    perspective of turns running up into the future. Operator, 2026-12-03:
+    "the path movement instead of a serac in to the future can be a climb of
+    x acis turn and y axis score (or whatever category is selected. all sort
+    by same)". Across, the turns from the first to the furthest any world
+    holds; up, the column the table is sorted by (Score when that is Elo or
+    Player), its name in gold in the corner. Each world's line is drawn from
+    what it has shown and what it holds ahead (`split.history`,
+    `pane.ahead`): the trunk from the first turn, a branch from the turn it
+    parts on, the turns held ahead of the open one fainter. The axes ease to
+    what is on them. On it: a gold line down the open turn, the followed
+    world's eras, the game's last turn under its flag, a gem where a city
+    was founded, the wars and nuclear detonations a world has seen at their
+    turns (a detonation named), black swans, each world's number where it
+    stands now (the followed one ringed), and each line's name, number and
+    turns held ahead at its far end. A press on it goes to the turn under
+    the pointer, played to if it is past the last played.
+  - *The boxes by rank* (`strangeGeometry`, `STRANGE_BOXES_MOST`,
+    `[data-strange-headless]`). Operator, 2026-12-03: "on bottom lets show
+    the top 1 in the left third, the second in the middle third, and the
+    third third split hoirzontally with 3 on top and 4 below", and "maybe at
+    the bottom of the third col we can note how many headless games are
+    running". One box takes the width, two share it, three take a third
+    each, and from four the first two in the table's order take the left
+    and middle thirds and the third and fourth share the right third, one
+    over the other. A world past the fourth is headless (*Headless*, above:
+    out of sight with its plate, drawing nothing, playing on), and a strip
+    at the foot of the right third says `N more games running headless` and
+    how many futures are being played out beside them. A world that rises into the
+    first four takes a box. The trunk's column between two boxes, and the
+    strip left clear under the line for worlds standing on it, are gone with
+    the highway.
   - *Predicted Paths*, 2026-11-26 to 2026-11-27, now End outcome above
     (`strangeOutcome` still ranks). Operator, 2026-11-26: "for doctor strange's
     civvis, lets list the computed outcomes on the right side of the top
@@ -2046,30 +2110,19 @@ path). these should alert on the top section out in the distance."
     branches are no longer shown; what they said was listed in a column down
     the right of the upper half (`.strange-right`): what the page costs,
     the black swan, then **Predicted Paths**, a row a world, best first,
-    then the defeat tracker (the victory tracker of the world followed has
-    that place now). A row was the world's letter and player
+    then the defeat tracker (the Outcome Tracker has that place now). A row was the world's letter and player
     strategy, what its future comes to (★ the seat wins, ✗ it loses, 🏁 the
     game ends, or how far it has been played undecided), and under it the
     sign's nuclear war and next war. Best first: the seat wins (sooner
     first); no nuclear war and nothing lost (higher score first); a nuclear
     war coming (later first); the game lost (later first); not yet seen.
-    The worlds' numbers go across the top between the title's card and the
-    column; the tree is drawn under them (`strange.treeTop`). Since
-    2026-11-26 ("swap the x and y for the top table. cols should roughly
-    align in order with the below lines. can merge equivalent states. mabye
-    notation A,B") the band is a column a world and a row a number, the
-    columns left to right in the order the worlds' lines stand under them
-    (each yield's total beside it while there are three columns or fewer).
-    Worlds that are the same world on the same turn, by the engine's print
-    for that turn as the tree reads it (`strangeSame`), share one column
-    headed `A,C`, each letter in its world's colour. The most of a row is
-    lit, gold on a chip of gold, in every column that has it unless they all
-    do ("highlight the top value in each row. so the branch with the top
-    score, most cities, etc."), and each letter in a column's head has an ✕
-    that deletes its world as the ✕ on its box does ("we should also be
-    able to exit branches. maybe from the top, have an option to close
-    branches"). Either ✕ works while time runs as well, the rest going on
-    without the world (`strangeCanClose`); the last world stays. The column scrolls when it is taller
+    The worlds' table goes across the top between the title's card and the
+    column, and the climb is drawn under it (`strange.treeTop`; the table
+    is described above). Each world's row has an ✕ that deletes it as the
+    ✕ on its box does ("we should also be able to exit branches. maybe from
+    the top, have an option to close branches"). Either ✕ works while time
+    runs as well, the rest going on without the world (`strangeCanClose`);
+    the last world stays. The column scrolls when it is taller
     than the room above the line. The line itself is dragged anywhere
     across its width (a grip in the middle shows it), and a double-click
     lets the page place it again.
@@ -2434,6 +2487,20 @@ possible. we should be utilizing free cores to speed up other world. actually
 lets have the button spawn up to a total of 12 worlds. so we can have a nice
 grid down below."
 
+**Send it is Doctor Strange's default** (`STRANGE_SENDS`,
+`strangeSendsOnce`). Operator, 2026-12-03: "lest make this send it mode the
+default mode in doc strange. lets change the send it button to the Doctor
+Stranger's Debugger and have that link to the present default screen". At
+`/doctor-strange` the page sends it by itself, once, as soon as every world
+open stands on a turn and time is still, as a press would; a new game, which
+opens the same address again, sends it again. There the button is a link,
+in the same place and colours, to **Doctor Strange's Debugger**,
+`/doctor-strange-debugger`: the same page (`SIMULATOR_PAGES` gives both
+addresses the mode `strange`), as Doctor Strange was until then, two worlds
+played by hand a turn, an era or a branch at a time, with Send it. An old
+link's `?mode=strange` is forwarded by the site to `/doctor-strange`; where
+nothing forwards it (a desktop build, the test page) it is the Debugger.
+
 The button stands at the foot of the tree on the left, 12 px over the line of
 the open turn as the worlds' numbers stand on the right, in Doctor Strange's
 colours (his button's in the site list). Where the turn written on the line
@@ -2443,8 +2510,8 @@ and the line is kept under it (`strange.floor`).
 Pressed, the base timeline is branched on its open turn for the best player
 strategies that have no world of their own there, best first by the picker's
 rating, each a world in a box of its own beside the base (`strangeSendIt`,
-`strangeMake`), until `STRANGE_SEND_WORLDS` (12) worlds are open: three rows of
-four boxes. Fewer are made where the memory ceiling holds fewer (`What a tab
+`strangeMake`), until `STRANGE_SEND_WORLDS` (12) worlds are open: the first
+four in boxes by the table's order and the rest headless (`The boxes by rank`). Fewer are made where the memory ceiling holds fewer (`What a tab
 may hold`; the page says how many did not fit), or where every player strategy
 already has its world. A strategy that already has its world there is left
 out, by the rule Branch Next Best uses (`strangeSeated`): the one the base
