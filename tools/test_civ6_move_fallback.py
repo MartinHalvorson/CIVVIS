@@ -64,8 +64,13 @@ class MoveFallbackLuaTests(unittest.TestCase):
         self.assertIn('fromX, fromY, x, y, turn, "cannot_start");', branch)
         # The queue expects the plot actually sent, exactly as `move_capped` does.
         self.assertIn("row.x, row.y = sent.x, sent.y;", branch)
-        # And the attempt records the plot and movement the leg left from.
-        self.assertIn("CivvisBoard.noteMoveAttempt(subject, turn, fromX, fromY, x, y, movesBefore);", branch)
+        # The attempt records the departure, the sent plot and the original
+        # order's identity when a cap or delayed readback changed the leg.
+        self.assertRegex(
+            branch,
+            r"CivvisBoard\.noteMoveAttempt\(subject, turn, fromX, fromY, x, y, movesBefore,\s+"
+            r"issuingFrame, requestedX, requestedY\);",
+        )
         self.assertLess(
             branch.index("local movesBefore = tonumber(try(function() return unit:GetMovesRemaining(); end, nil));"),
             branch.index('local moved = operate(unit, OP["UNITOPERATION_MOVE_TO"], params);'),
