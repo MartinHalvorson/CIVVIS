@@ -1867,13 +1867,58 @@ CivvisRockBandProgress = function(unit)
 	};
 end;
 
+-- Native concerts can outlive their per-unit queue entry. In the Gorgo
+-- t132/f1 capture, the board went out 126 ms before PostTourismBomb, so the
+-- next plan had no way to know the offered stage had just been used.
+CivvisConcert = { pending = {} };
+
+CivvisConcert.key = function(owner, unit, turn, x, y)
+	return tostring(owner) .. ":" .. tostring(unit) .. ":" .. tostring(turn)
+		.. ":" .. tostring(x) .. ":" .. tostring(y);
+end;
+
+CivvisConcert.request = function(owner, unit, turn, x, y, send)
+	local key = CivvisConcert.key(owner, unit, turn, x, y);
+	local new = CivvisConcert.pending[key] == nil;
+	-- Arm before invoking the native request: a callback may run within it.
+	if new then CivvisConcert.pending[key] = { turn = turn, unit = unit, checks = 0 }; end
+	local sent = send();
+	if not sent and new then CivvisConcert.pending[key] = nil; end
+	return sent, "TOURISM_BOMB";
+end;
+
+CivvisConcert.complete = function(owner, unit, turn, x, y)
+	CivvisConcert.pending[CivvisConcert.key(owner, unit, turn, x, y)] = nil;
+end;
+
+CivvisConcert.settled = function(turn)
+	local settled = true;
+	for key, ticket in pairs(CivvisConcert.pending) do
+		if ticket.turn ~= turn then
+			CivvisConcert.pending[key] = nil;
+		else
+			ticket.checks = ticket.checks + 1;
+			if ticket.checks <= 4 then
+				settled = false;
+			else
+				-- A missing callback does not block the next frame or the turn.
+				CivvisConcert.pending[key] = nil;
+				emit("concert_frame_timeout", { turn = turn, unit = ticket.unit });
+			end
+		end
+	end
+	return settled;
+end;
+
 -- RockBandMoviePopup.lua:108,238 receives these scalars even when the Band
 -- retires. Do not re-resolve a dead unit just to retain its concert result.
 CivvisOnRockBandConcert = function(owner, unit, x, y, result, tourism)
 	if owner ~= try(function() return Game.GetLocalPlayer(); end, -1) then return; end
+	local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
+	CivvisConcert.complete(owner, unit, turn, x, y);
 	local row = try(function() return GameInfo.Unit_RockbandResults_XP2[result]; end, nil);
 	emit("rock_band_concert", {
-		turn = try(function() return Game.GetCurrentGameTurn(); end, -1),
+		turn = turn,
 		owner = owner, unit = unit, x = x, y = y, result = result,
 		tourism = type(tourism) == "number" and tourism == tourism
 			and math.abs(tourism) < math.huge and tourism or nil,
@@ -21306,6 +21351,11 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			end
 			return false, "cannot_" .. verb;
 		end
+		if verb == "TOURISM_BOMB" then
+			return CivvisConcert.request(pid, subject, turn, unit:GetX(), unit:GetY(), function()
+				return operate(unit, hash, {});
+			end);
+		end
 		return operate(unit, hash, {}), verb;
 	end
 
@@ -27936,6 +27986,7 @@ CivvisFrames.reset = function()
 	CivvisFrames.pendingStrikes = {};
 	CivvisFrames.strikeSequence = 0;
 	CivvisFrames.strikeWait = 0;
+	if CivvisConcert ~= nil then CivvisConcert.pending = {}; end
 end;
 
 -- Called from CivvisLedger.strike for every strike issued, opening or queued.
@@ -29586,6 +29637,13 @@ local function settleTurn(player, pid, turn, playFallback)
 		-- enabled, open the next one: the brain re-plans the same turn on the
 		-- board as it now stands. See CivvisFrames.
 		if not CivvisFrames.settled then
+			-- A just-requested concert can publish its result after the order
+			-- queue is empty. Fold the receipt before exporting the next board.
+			if CivvisConcert ~= nil and next(CivvisConcert.pending) ~= nil
+					and CivvisFrames.current < CivvisFrames.max()
+					and not CivvisConcert.settled(turn) then
+				return false;
+			end
 			-- A known strike frame already has a reason to open. Wait for its
 			-- combat before sweeping the map, not after a whole scan on every
 			-- blocked tick. The single final sweep sends the delta before the
