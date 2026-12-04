@@ -2794,3 +2794,153 @@ fn the_pantheon_roster_is_the_whole_shipped_class() {
             .unwrap_or_else(|why| panic!("{belief} cannot be founded: {why}"));
     }
 }
+
+/// `founder_belief_yields` as it stood: each city's religion read for the
+/// following count, again for the foreign count and again in each district
+/// pass, and each foreign city's followers counted twice.
+fn founder_belief_yields_city_by_city(game: &Game, pid: usize) -> Yields {
+    let Some(religion) = game.players[pid].religion.as_deref() else {
+        return Yields::default();
+    };
+    let following = game
+        .cities
+        .values()
+        .filter(|city| game.city_religion(city) == Some(religion))
+        .count() as f64;
+    let foreign_following = game
+        .cities
+        .values()
+        .filter(|city| city.owner != pid && game.city_religion(city) == Some(religion))
+        .count() as f64;
+    let followers = game
+        .cities
+        .values()
+        .map(|city| game.religious_followers_in_city(city, religion))
+        .sum::<f64>();
+    let foreign_followers = game
+        .cities
+        .values()
+        .filter(|city| city.owner != pid)
+        .map(|city| game.religious_followers_in_city(city, religion))
+        .sum::<f64>();
+    let effect = |name| game.religion_belief_effect(religion, name);
+    let districts = |city: &City, family: &str| {
+        city.districts
+            .iter()
+            .filter(|(district, position)| {
+                game.district_is_family(district, Name::new(family))
+                    && game.district_is_active(city, district, **position)
+            })
+            .count() as f64
+    };
+    let (holy_sites, theater_squares, wonder_cities) = if effect("faith_per_holy_site")
+        + effect("culture_per_theater_square")
+        + effect("yield_per_wonder_city")
+        > 0.0
+    {
+        game.cities
+            .values()
+            .filter(|city| game.city_religion(city) == Some(religion))
+            .fold((0.0, 0.0, 0.0), |(holy, theater, wonders), city| {
+                (
+                    holy + districts(city, "holy_site"),
+                    theater + districts(city, "theater_square"),
+                    wonders + if city.wonders.is_empty() { 0.0 } else { 1.0 },
+                )
+            })
+    } else {
+        (0.0, 0.0, 0.0)
+    };
+    let (campuses, commercial_hubs) =
+        if effect("science_per_campus") + effect("gold_per_commercial_hub") > 0.0 {
+            game.cities
+                .values()
+                .filter(|city| game.city_religion(city) == Some(religion))
+                .fold((0.0, 0.0), |(campuses, commercial_hubs), city| {
+                    (
+                        campuses + districts(city, "campus"),
+                        commercial_hubs + districts(city, "commercial_hub"),
+                    )
+                })
+        } else {
+            (0.0, 0.0)
+        };
+    let sacred_places = effect("yield_per_wonder_city") * wonder_cities;
+    Yields {
+        gold: effect("gold_per_city") * following
+            + (effect("gold_per_followers") * followers).floor()
+            + effect("gold_per_commercial_hub") * commercial_hubs
+            + sacred_places,
+        culture: (effect("culture_per_followers") * followers).floor()
+            + (effect("culture_per_foreign_followers") * foreign_followers).floor()
+            + effect("culture_per_theater_square") * theater_squares
+            + sacred_places,
+        science: (effect("science_per_foreign_followers") * foreign_followers).floor()
+            + effect("science_per_campus") * campuses
+            + sacred_places,
+        faith: effect("faith_per_city") * following
+            + effect("faith_per_foreign_city") * foreign_following
+            + effect("faith_per_holy_site") * holy_sites
+            + sacred_places,
+        ..Yields::default()
+    }
+}
+
+/// Founder income read once per city must be the income read city by city,
+/// to the bit, for each founder belief alone and all of them together, over
+/// cities that follow, that do not, that tie two faiths on Pressure, that
+/// hold the districts the beliefs count and a Wonder, at home and abroad.
+#[test]
+fn founder_income_read_once_per_city_is_the_income_read_city_by_city() {
+    let (mut game, cities) = game_with_capitals(91_781);
+    let religion = establish_religion(&mut game, cities[0], &[]);
+    for (index, family) in ["holy_site", "theater_square", "campus", "commercial_hub"]
+        .into_iter()
+        .enumerate()
+    {
+        let city = cities[index % 2];
+        crate::game::install_test_district(&mut game, city, family);
+    }
+    let second_center = game.cities[&cities[1]].pos;
+    game.cities
+        .get_mut(&cities[1])
+        .unwrap()
+        .wonders
+        .insert(crate::name!("stonehenge"), second_center);
+    let beliefs: Vec<Name> = game.rules.beliefs.founder.keys().copied().collect();
+    assert!(!beliefs.is_empty());
+    let shapes: [(i32, f64, f64, f64); 5] = [
+        (4, 75.0, 25.0, 0.0),
+        (5, 50.0, 50.0, 0.0),
+        (6, 30.0, 30.0, 40.0),
+        (3, 10.0, 80.0, 10.0),
+        (0, 60.0, 40.0, 0.0),
+    ];
+    let mut paid = 0;
+    for (round, _) in shapes.iter().enumerate() {
+        for (at, city) in cities.iter().enumerate() {
+            let (pop, ours, theirs, atheist) = shapes[(round + at) % shapes.len()];
+            let city = game.cities.get_mut(city).unwrap();
+            city.pop = pop;
+            city.pressure = BTreeMap::from([
+                (religion.clone(), ours),
+                ("Other Faith".to_string(), theirs),
+            ]);
+            city.atheist_pressure = atheist;
+        }
+        let mut sets: Vec<Vec<Name>> = beliefs.iter().map(|belief| vec![*belief]).collect();
+        sets.push(beliefs.clone());
+        for set in sets {
+            game.players[0].religion_beliefs = set.clone();
+            let once = game.founder_belief_yields(0);
+            let city_by_city = founder_belief_yields_city_by_city(&game, 0);
+            assert_eq!(
+                format!("{once:?}"),
+                format!("{city_by_city:?}"),
+                "round {round}, beliefs {set:?}"
+            );
+            paid += usize::from(once.gold + once.culture + once.science + once.faith > 0.0);
+        }
+    }
+    assert!(paid > 0, "the fixture pays some founder income");
+}
