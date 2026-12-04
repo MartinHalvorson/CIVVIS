@@ -3974,6 +3974,40 @@ impl AdvancedAi {
                     );
                     continue;
                 }
+                // Disruption and any more urgent posting have already been
+                // considered. Prepare in the construction window only when
+                // the Science seat otherwise has its steal available.
+                if !on_protected_pad
+                    && self.spies_steal_the_lead_on(plan)
+                    && !g.host_visible_spaceport_foundations.is_empty()
+                {
+                    if let Some(action) = self
+                        .visible_pad_foundation_preparation(g, pid, spy_id, &legal)
+                        .filter(|_| {
+                            self.steal_the_lead_action(g, plan, spy_id, &legal)
+                                .is_some()
+                        })
+                    {
+                        if g.apply(pid, &action).is_ok() {
+                            if let Some(city) = current_city.and_then(|cid| g.cities.get(&cid)) {
+                                think!(
+                                    self.journal(), Military, Decision,
+                                    "A Spy prepares at {} before its Spaceport opens", city.name;
+                                    "seen-pad-starts-the-denial: a ready Spy stays on a sure Gain Sources instead of risking the prelaunch post on a Eureka"
+                                );
+                            }
+                            *g.players[pid]
+                                .counters
+                                .entry("seen_foundation_preparation".to_string())
+                                .or_insert(0) += 1;
+                            self.spy_orders_until.insert(
+                                spy_id,
+                                g.turn + g.standard_duration(SPY_MISSION_ORDER_PATIENCE),
+                            );
+                            continue;
+                        }
+                    }
+                }
                 // `disrupt-before-the-sources`: in a racer's city an offered
                 // Disrupt Rocketry comes before the training step.
                 let training_yields = g.spies[&spy_id].level < 2

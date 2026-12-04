@@ -12265,8 +12265,9 @@ end
 
 -- CityBannerManager.lua:2635-2638 reads GetCity() and its native GetID().
 -- Foreign ground must not expose an unseen purchase city: observe only a
--- visible completed district with a revealed parent center. Fog/API failures
--- keep the last valid parent for this district identity.
+-- visible completed district with a revealed parent center. A visible Spaceport
+-- foundation can also name its currently revealed parent, without caching it.
+-- Fog/API failures keep only a completed district's last known parent.
 function CivvisTiles.parentState(plot, pid)
     return try(function()
         local x, y = plot:GetX(), plot:GetY();
@@ -12291,9 +12292,11 @@ function CivvisTiles.parentState(plot, pid)
         local complete = try(function() return district:IsComplete(); end, nil);
         if complete == false then
             CivvisTiles.districtParent[key] = nil;
-            return nil;
+            cached = nil;
+            if row.DistrictType ~= "DISTRICT_SPACEPORT" then return nil; end
+        elseif complete ~= true then
+            return cached and cached.parent or nil;
         end
-        if complete ~= true then return cached and cached.parent or nil; end
         local id = try(function() return district:GetID(); end, nil);
         if cached ~= nil and id ~= nil and cached.id ~= nil and cached.id ~= id then
             CivvisTiles.districtParent[key] = nil;
@@ -12319,7 +12322,9 @@ function CivvisTiles.parentState(plot, pid)
         if type(parent) ~= "number" or parent < 0 or parent >= math.huge or parent ~= math.floor(parent) then
             return cached and cached.parent or nil;
         end
-        CivvisTiles.districtParent[key] = { owner = owner, kind = kind, id = id, parent = parent };
+        if complete == true then
+            CivvisTiles.districtParent[key] = { owner = owner, kind = kind, id = id, parent = parent };
+        end
         return parent;
     end, nil);
 end
