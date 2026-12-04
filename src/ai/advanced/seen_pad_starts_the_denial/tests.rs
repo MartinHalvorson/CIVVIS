@@ -583,7 +583,7 @@ fn no_foundation_preparation_after_satellite_or_when_we_lead() {
     };
     land(&mut g, 1, 1);
     assert!(ai
-        .visible_pad_foundation_preparation(&g, 0, agent, &[gain.clone()])
+        .visible_pad_foundation_preparation(&g, 0, agent, std::slice::from_ref(&gain))
         .is_none());
     g.players[1].science_projects.clear();
     set_science(&mut g, 0, 400.0);
