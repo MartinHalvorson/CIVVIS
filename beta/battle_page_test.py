@@ -31,7 +31,10 @@ PAGE = (BETA / "battle.html").read_text(encoding="utf-8")
 README = (ROOT / "README.md").read_text(encoding="utf-8")
 VIEWER = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
 PUBLISH = (BETA / "publish.sh").read_text(encoding="utf-8")
-SOURCES = sorted(set(re.findall(r'_page="\$source_tree/beta/([a-z_]+\.html)"', PUBLISH)))
+# A page `publish.sh` still publishes from a pinned revision that has it,
+# which main's tree no longer does (AI Insights since 2026-12-04), is not here.
+SOURCES = sorted(source for source in set(re.findall(r'_page="\$source_tree/beta/([a-z_]+\.html)"', PUBLISH))
+                 if (BETA / source).is_file())
 
 ADDRESS = "battle-civvis-ai-in-civ-6"
 URL = f"https://civvis.ai/{ADDRESS}/"
@@ -127,8 +130,16 @@ class SetupPage(unittest.TestCase):
         self.assertNotIn(RELEASE, linux)
         self.assertIn('aria-disabled="true">Download for Linux <small>not yet</small>', linux)
 
-    def test_the_mac_permission_is_on_the_mac_panel_only(self):
-        self.assertIn("App Management", panel("mac"))
+    def test_the_mac_asks_no_permission_for_the_mod(self):
+        """The download installs the mod in the user Mods folder Civ VI scans
+        (#6531), outside the Civ VI app: the page sends nobody to System
+        Settings for it. The security stop of an unsigned download remains."""
+        mod = steps("mac")[2]
+        self.assertIn("Mods folder, not inside the Civ 6 app", mod)
+        for gone in ("App Management", "Open System Settings", "Quit &amp; Reopen", "permission"):
+            self.assertNotIn(gone, panel("mac"))
+        self.assertEqual(len(re.findall(r'<span class="bt-ui[^"]*">([^<]+)</span>', mod)), 2,
+                         "Play, and the window's remove button: nothing else to press")
         self.assertIn("Open Anyway", panel("mac"))
         self.assertNotIn("App Management", panel("windows"))
         self.assertIn("Run anyway", panel("windows"))

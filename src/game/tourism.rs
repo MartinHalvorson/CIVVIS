@@ -232,8 +232,22 @@ impl Game {
         })
     }
 
+    /// Sundiata's native leader modifier adds two Writing slots to each
+    /// Market. Stock Mali and hosts with no known leader keep the base slots.
+    pub(crate) fn native_market_writing_slots(leader: &str) -> i32 {
+        if leader == "LEADER_SUNDIATA_KEITA" {
+            2
+        } else {
+            0
+        }
+    }
+
     fn great_work_slots_uncached(&self, pid: usize) -> Vec<(u32, String)> {
         let mut slots = Vec::new();
+        let market_writing = self
+            .observed_leader_types
+            .get(&pid)
+            .map_or(0, |leader| Self::native_market_writing_slots(leader));
         for city in self.cities.values().filter(|city| city.owner == pid) {
             if self.city_has_palace(city) {
                 for (kind, count) in &self.rules.buildings["palace"].great_work_slots {
@@ -258,6 +272,17 @@ impl Game {
                         (*count).max(0) as usize,
                     ));
                 }
+            }
+            let market = crate::name!("market");
+            if market_writing > 0
+                && city.buildings.contains(&market)
+                && !city.pillaged_buildings.contains(&market)
+                && self.building_district_is_active(city, market)
+            {
+                slots.extend(std::iter::repeat_n(
+                    (city.id, "writing".to_owned()),
+                    market_writing as usize,
+                ));
             }
             for wonder in city.wonders.keys() {
                 for (kind, count) in &self.rules.wonders[wonder].great_work_slots {
@@ -1213,3 +1238,6 @@ impl Game {
 
 #[cfg(test)]
 mod housed_works_tests;
+
+#[cfg(test)]
+mod sundiata_market_slots_tests;

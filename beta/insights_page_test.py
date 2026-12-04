@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
-"""AI Insights: what the Civ games show about AI at large, an insight at a
-time. The first: the games against Civilization VI's own AI are over sooner
-at each level from Lv 5 King to Lv 8 Deity.
+"""AI Insights' chart: the games against Civilization VI's own AI, switched
+between Lv 5 King and Lv 8 Deity, by the turn they ended.
+
+It was the first insight of AI Insights, the first page under Charts/, from
+2026-11-24. On 2026-12-04 it moved to Unreviewed Gen AI Charts without its
+title and notes (operator: "move ai inishgt chart into unreviewed gen ai
+charts. scra the title and notes"), and AI Insights, with nothing left on it,
+left the tree. `insights_page.py` fills its `insights-data` slot there.
 
     python3 beta/insights_page_test.py
 """
@@ -24,7 +29,12 @@ import verify
 
 BETA = pathlib.Path(__file__).resolve().parent
 ROOT = BETA.parent
-PAGE = (BETA / "insights.html").read_text(encoding="utf-8")
+#: Where the chart is now, and the chart: its group on that page.
+PAGE = (BETA / "random.html").read_text(encoding="utf-8")
+CHART = PAGE[PAGE.index('<section class="rnd-group rnd-insights"'):]
+CHART = CHART[:CHART.index('<section class="rnd-group', 1)]
+SCRIPT = PAGE[PAGE.index("  // From AI Insights: the levels and the chart"):]
+SCRIPT = SCRIPT[:SCRIPT.index("</script>")]
 RESEARCH = (BETA / "research.html").read_text(encoding="utf-8")
 PUBLISH = (BETA / "publish.sh").read_text(encoding="utf-8")
 VIEWER = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
@@ -152,18 +162,11 @@ class TheRecord(unittest.TestCase):
             rows = [run("civvis-20261104T100000Z", "win", 150, "VICTORY_CULTURE", difficulty="DIFFICULTY_PRINCE")]
             self.assertIsNone(insights_page.record(ledger(scratch, rows)))
 
-    def test_a_publish_says_so_when_the_turn_stops_falling_with_the_level(self):
-        # The heading is a claim about the games, and the games go on being
-        # played: the day a stronger level's games are not over sooner, the
-        # publish log says which.
-        falling = [{"level": 8, "rung": "Deity", "median": 183}, {"level": 7, "rung": "Immortal", "median": 194},
-                   {"level": 5, "rung": "King", "median": 223}]
-        self.assertEqual(insights_page.not_falling(falling), [])
-        level = [{**falling[0], "median": 194}, *falling[1:]]
-        self.assertEqual(
-            insights_page.not_falling(level),
-            ["Lv 8 Deity games are half over by turn 194, no sooner than Lv 7 Immortal games (turn 194)"],
-        )
+    def test_nothing_warns_of_the_turn_now_that_no_title_claims_it(self):
+        # Until 2026-12-04 a publish warned when a stronger level's games
+        # were no sooner over, since the title said they would be. The title
+        # is gone, so the chart draws what the games say and nothing warns.
+        self.assertFalse(hasattr(insights_page, "not_falling"))
         rows = [
             run("civvis-20261120T100000Z", "rival_victory", 210, "VICTORY_TECHNOLOGY"),
             run("civvis-20261119T100000Z", "rival_victory", 196, "VICTORY_TECHNOLOGY", difficulty=DIFFICULTY[7]),
@@ -174,11 +177,8 @@ class TheRecord(unittest.TestCase):
             out, err = io.StringIO(), io.StringIO()
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 self.assertEqual(insights_page.main(["insights_page.py", str(ledger(scratch + "/l", rows)), str(page)]), 0)
-        self.assertEqual(
-            out.getvalue(),
-            "::warning::insights_page: the page says smarter AI picks up speed, and Lv 8 Deity games are half over "
-            "by turn 210, no sooner than Lv 7 Immortal games (turn 196)\n",
-        )
+        self.assertEqual(out.getvalue(), "")
+        self.assertNotIn("::warning::", err.getvalue())
 
     def test_the_record_is_written_into_the_pages_slot(self):
         with tempfile.TemporaryDirectory() as scratch:
@@ -200,61 +200,29 @@ class TheRecord(unittest.TestCase):
         self.assertEqual(PAGE.count('<script type="application/json" id="insights-data">null</script>'), 1)
 
 
-class ThePage(unittest.TestCase):
-    def test_it_is_ai_insights_at_the_address_its_name_makes(self):
-        self.assertIn("<title>AI Insights · CIVVIS.ai</title>", PAGE)
-        self.assertIn('<link rel="canonical" href="https://civvis.ai/charts/ai-insights/">', PAGE)
-        # Every link of the page stays in its lane.
-        self.assertEqual(re.findall(r'(?:href|src)="(/[^"]*)"', PAGE), [])
-        # It opens on one line that names no other page: the list over it does.
-        intro = PAGE[PAGE.index('<p class="intro">'):]
-        intro = intro[:intro.index("</p>")]
-        self.assertNotIn("<a ", intro)
-        self.assertLess(len(re.sub(r"<[^>]+>", "", intro).split()), 20)
-
-    def test_the_first_insight_says_what_he_said(self):
-        # Operator 2026-11-24: "to highlight that smarter ai picks up speed.
-        # this is the process of optimization decisions chosen to move fast.
-        # as ai gets smarter, expect the pace of progress to speed up".
-        first = PAGE[PAGE.index('<section class="ins-insight" id="ins-speed"'):]
-        first = first[:first.index("</section>")]
-        # Then 2026-11-26: "chnge to: Smarter AI accelerates faster through
-        # the game (drop the description thing optimiation is...)".
-        self.assertIn(
-            '<h2 class="ins-title" id="ins-speed-title">Smarter AI accelerates faster through the game</h2>',
-            first,
-        )
-        self.assertNotIn("ins-sub", first)
-        self.assertNotIn("Optimization is choosing", PAGE)
-        # It is the page's only insight so far, and each is a section of its own.
-        self.assertEqual(PAGE.count('<section class="ins-insight"'), 1)
-
-    def test_the_first_insight_carries_his_two_notes(self):
-        # Operator 2026-11-24: "add to insight one, Note 1: Strong AI could
-        # block other AIs more effectively, delaying the game. Note 2: Lots of
-        # the real world speedup from AI I would guess will come from removing
-        # the human from the decision making loop, not necessarily from more
-        # optimized decisions in pursuit of some goal."
-        first = PAGE[PAGE.index('<section class="ins-insight" id="ins-speed"'):]
-        first = first[:first.index("</section>")]
-        notes = re.findall(r'<p class="ins-note"><b>(.*?)</b><span>(.*?)</span></p>', first)
-        self.assertEqual(
-            notes,
-            [
-                ("Note 1", "Strong AI could block other AIs more effectively, delaying the game."),
-                (
-                    "Note 2",
-                    "Lots of the real world speedup from AI I would guess will come from removing the human from "
-                    "the decision making loop, not necessarily from more optimized decisions in pursuit of some goal.",
-                ),
-            ],
-        )
-        # They are in the open, under the chart and over the closed note of
-        # what the chart counts: a visitor reads them without pressing.
-        self.assertLess(first.index('id="ins-speed-plot"'), first.index('<div class="ins-notes"'))
-        self.assertLess(first.index('<div class="ins-notes"'), first.index('<details class="fine">'))
-        self.assertEqual(first.count('<div class="ins-notes"'), 1)
-        self.assertIn("  .ins-note {", PAGE)
+class TheChart(unittest.TestCase):
+    def test_it_came_without_its_title_and_notes(self):
+        # Operator 2026-12-04: "move ai inishgt chart into unreviewed gen ai
+        # charts. scra the title and notes". Gone: "Insight 1" and "Smarter AI
+        # accelerates faster through the game" over it (2026-11-24, renamed
+        # 2026-11-26), and his Note 1 and Note 2 under it (2026-11-24).
+        for gone in ("Insight 1", "Smarter AI accelerates", "picks up speed", "ins-kicker", "ins-title",
+                     "ins-notes", "ins-note", "Note 1", "Note 2", "Strong AI could block",
+                     "removing the human from"):
+            self.assertNotIn(gone, re.sub(r"<!--.*?-->", "", CHART, flags=re.S), gone)
+        style = PAGE[PAGE.index("<style>"):PAGE.index("</style>")]
+        for gone in (".ins-kicker", ".ins-title", ".ins-notes", ".ins-note"):
+            self.assertNotIn(gone, style)
+        # The rest is the chart: the levels it switches between over it, and
+        # what it counts closed under it, in one card.
+        self.assertEqual(CHART.count('<div class="ins-insight" id="ins-speed">'), 1)
+        for part in ('id="ins-speed-levels"', 'id="ins-speed-chart-title"', 'id="ins-speed-plot"', '<details class="fine">'):
+            self.assertIn(part, CHART)
+        self.assertLess(CHART.index('id="ins-speed-levels"'), CHART.index('id="ins-speed-plot"'))
+        self.assertLess(CHART.index('id="ins-speed-plot"'), CHART.index('<details class="fine">'))
+        # It came from AI Insights, which is no page now.
+        self.assertIn('<p class="rnd-from" id="rnd-insights-from">From AI Insights</p>', CHART)
+        self.assertFalse((BETA / "insights.html").exists())
 
     def test_the_switch_lists_lv_5_6_7_8_and_opens_on_lv_5(self):
         # "we should show the civvis vs lv 8 deity ai chart, switching
@@ -262,7 +230,7 @@ class ThePage(unittest.TestCase):
         # speed, list 5 6 7 8. default to 5 at the top": four rows, Lv 5 at
         # the top and Lv 8 at the foot, each a button, with Lv 5's pressed
         # as the page opens and the chart named for it.
-        switch = PAGE[PAGE.index('<div class="ins-levels" id="ins-speed-levels"'):]
+        switch = CHART[CHART.index('<div class="ins-levels" id="ins-speed-levels"'):]
         switch = switch[:switch.index("</div>")]
         rows = re.findall(r'<button type="button" data-level="(\d)" data-rung="([A-Za-z]+)" aria-pressed="(true|false)">'
                           r'<span class="ins-level-name"><b>Lv (\d)</b>([A-Za-z]+)</span>', switch)
@@ -308,7 +276,7 @@ class ThePage(unittest.TestCase):
         self.assertIn("settle = setTimeout(() => { cancelAnimationFrame(frame); shown = to; paint(); }, LASTS + 80);", PAGE)
         self.assertIn("if (still.matches) { shown = to; paint(); return; }", PAGE)
         self.assertIn('const still = matchMedia("(prefers-reduced-motion: reduce)");', PAGE)
-        self.assertIn("  @media (prefers-reduced-motion: reduce) { .ins-level-bar { transition: none; } }\n", PAGE)
+        self.assertIn("  @media (prefers-reduced-motion: reduce) { .rnd-insights .ins-level-bar { transition: none; } }\n", PAGE)
 
     def test_play_runs_the_levels_weakest_first_and_stops(self):
         # The button plays Lv 5 to Lv 8, so the endings are seen to come
@@ -319,7 +287,7 @@ class ThePage(unittest.TestCase):
         self.assertIn("if (state.playing) stop();", PAGE)
 
     def test_what_the_chart_counts_is_closed_and_says_what_a_level_is(self):
-        note = PAGE[PAGE.index('<details class="fine">'):]
+        note = CHART[CHART.index('<details class="fine">'):]
         note = note[:note.index("</details>")]
         self.assertIn("<summary>How it is counted</summary>", note)
         # A level of Civilization VI's AI is a stronger player, by bonuses:
@@ -327,49 +295,42 @@ class ThePage(unittest.TestCase):
         self.assertIn("A higher level is a stronger AI: Civilization VI gives its AI bigger bonuses at each level, not a different way of deciding.", note)
         self.assertIn("the turn marked is the median: half the level&#8217;s games were over by it.", note)
         self.assertIn('<a href="../win-analytics/">The same games on Win Analytics</a>', note)
-        self.assertNotIn("<details class=\"fine\" open", PAGE)
+        self.assertNotIn("<details class=\"fine\" open", CHART)
 
-    def test_a_page_with_no_record_says_so_once(self):
-        self.assertIn('<p class="ins-empty" id="ins-empty">This copy of the page has no figures. They are written in when the site is published.</p>', PAGE)
-        self.assertIn('<div class="ins-record" id="ins-record" hidden>', PAGE)
-        self.assertIn("if (!speed || !Array.isArray(speed.levels) || !speed.levels.length) return;", PAGE)
+    def test_with_no_record_the_chart_stays_folded_away(self):
+        # Its group is shown when its record arrives, as each group of the
+        # page is (`random_page_test`), and its script draws nothing without.
+        self.assertIn('<section class="rnd-group rnd-insights" id="rnd-insights" data-slot="insights-data" aria-labelledby="rnd-insights-from" hidden>', CHART)
+        self.assertIn("if (!speed || !Array.isArray(speed.levels) || !speed.levels.length) return;", SCRIPT)
+        for gone in ("ins-empty", "ins-record"):
+            self.assertNotIn(gone, PAGE)
         # Names and figures reach the page as text, never as markup.
-        script = PAGE[PAGE.index('<script type="application/json" id="insights-data">'):]
-        self.assertNotIn("innerHTML", script)
+        self.assertNotIn("innerHTML", SCRIPT)
 
 
-class TheSiteList(unittest.TestCase):
-    def test_the_page_is_the_first_under_charts_ringed(self):
-        # Operator 2026-11-24: "the old ai interpretability should be in the
-        # process of being renamed civ ai interpretability. we want a new ai
-        # insights". It is listed first under Charts/, so Charts/ opens it.
-        nav = PAGE[PAGE.index('<nav class="site-nav"'):PAGE.index("</nav>")]
-        links = re.findall(r'<a class="([^"]+)" href="([^"]+)"[^>]*>([^<]+)</a>', nav)
-        # Tournaments stands before Charts/ since 2026-11-28 (operator: "move
-        # tournaments above charts in the ordering").
-        self.assertEqual(links[:4], [
-            ("site-link", "../../home/", "Home"),
-            ("site-link", "../../tournaments/", "Tournaments"),
-            ("site-link", "./", "Charts/"),
-            ("site-link sub-link", "./", "AI Insights"),
-        ])
-        self.assertEqual([name for cls, _, name in links if cls == "site-link sub-link"][1:],
-                         [name for cls, _, name in re.findall(
-                             r'<a class="([^"]+)" href="([^"]+)"[^>]*>([^<]+)</a>',
-                             RESEARCH[RESEARCH.index('<nav class="site-nav"'):RESEARCH.index("</nav>")])
-                          if cls == "site-link sub-link"][1:])
-        self.assertEqual(nav.count('aria-current="page"'), 1)
-        self.assertIn('<a class="site-link sub-link" href="./" aria-current="page">AI Insights</a>', nav)
-        # The viewer opens Charts/ at its first page too, and lists none of
-        # the folder's pages.
-        self.assertIn('id="chartslink" href="/charts/ai-insights" target="_top">Charts/</a>', VIEWER)
-        self.assertNotIn(">AI Insights</a>", VIEWER)
+class ThePublish(unittest.TestCase):
+    def test_main_publishes_the_chart_on_unreviewed_gen_ai_charts(self):
+        loop = re.search(r'for filler in ([a-z_. ]+); do\n    fill "\$filler" "\$out/\$random_at/index.html"', PUBLISH)
+        self.assertEqual(loop[1].split()[0], "insights_page.py")
+        self.assertEqual(PAGE.count('<script type="application/json" id="insights-data">null</script>'), 1)
 
-    def test_the_header_is_the_one_every_page_carries(self):
-        header = lambda page: re.sub(r"<!--.*?-->", "", page[page.index('<nav class="utility-nav"'):page.index("</header>")], flags=re.S)
-        self.assertEqual(header(PAGE), header(RESEARCH))
+    def test_ai_insights_is_in_no_site_list_and_charts_opens_civ_ai_interpretability(self):
+        # Charts/ opens its first page, Civ AI Interpretability once more, in
+        # the viewer as on every page (`site_list_row_test`).
+        self.assertIn('id="chartslink" href="/charts/civ-ai-interpretability" target="_top">Charts/</a>', VIEWER)
+        for page in sorted(BETA.glob("*.html")):
+            with self.subTest(page=page.name):
+                text = page.read_text(encoding="utf-8")
+                self.assertNotIn(">AI Insights</a>", text)
+                self.assertNotIn('href="../ai-insights/"', text)
+                self.assertNotIn('href="../charts/ai-insights/"', text)
+        self.assertNotIn("ai-insights", VIEWER)
 
-    def test_publishing_builds_the_page_first_under_charts(self):
+    def test_a_revision_from_before_keeps_its_ai_insights_page(self):
+        # A lane is one revision's site: one pinned to a revision from before
+        # 2026-12-04 has the page and links it, Charts/ first, so the publish
+        # still places it there, filled as it was, and main's lane, without
+        # it, is published without it.
         for line in (
             'insights_page="$source_tree/beta/insights.html"',
             'if [ -f "$insights_page" ]; then',
@@ -382,13 +343,14 @@ class TheSiteList(unittest.TestCase):
         ):
             self.assertIn(line, PUBLISH)
         self.assertNotIn('"$repo_root/beta/insights', PUBLISH)
-        # `/charts` opens the folder's first page in the lane's list, which
-        # is the order the pages are added in: this one before every other
-        # page of Charts/.
+        # Before every other page of Charts/ in the lane's list, so `/charts`
+        # opens it in such a lane as it did.
         added = re.findall(r'pages\+=\("\$([a-z]+)_at"\)', PUBLISH)
         self.assertEqual(added[:3], ["home", "tournaments", "insights"])
-        # And the publish check knows the page by the slot that is filled.
+        # The publish check knows it by its slot where a lane has it, and does
+        # not ask the test lane, main's, for it.
         self.assertEqual(verify.PAGES["charts/ai-insights"], b'id="insights-data"')
+        self.assertIn("charts/ai-insights", verify.RETIRED)
 
 
 if __name__ == "__main__":

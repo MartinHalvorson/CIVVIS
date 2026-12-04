@@ -117,6 +117,8 @@ mod native_aluminum_barter;
 mod native_industrial_repair;
 #[path = "civvis_orders/native_laser_power.rs"]
 mod native_laser_power;
+#[path = "civvis_orders/native_yongle_lijia.rs"]
+mod native_yongle_lijia;
 #[path = "civvis_orders/palace_makes_room_for_the_music.rs"]
 mod palace_makes_room_for_the_music;
 /// `purchases-and-founds-go-once-a-turn`: Gold purchases wait for a board that
@@ -5684,6 +5686,10 @@ fn decide(
         note_bits.push(format!(
             "short_native_industrial_repairs={industrial_repairs}"
         ));
+    }
+
+    if let Some(lijia) = native_yongle_lijia::prioritize(mirror_state, state, &mut orders, ours) {
+        note_bits.push(format!("native_lijia_food={lijia:?}"));
     }
 
     let plan = ai.plan_report();
