@@ -1,6 +1,5 @@
 use super::*;
 use civvis::{
-    game::Action,
     hex::axial_to_offset,
     mirror::{StateCity, StateRival, StateSpyCity, StateUnit},
     setup::GameSpeed,
@@ -26,13 +25,12 @@ fn native() -> (Game, u32, StateSnapshot, IssuedOrder) {
     let mut game = Game::new_full(2, 36, 26, 6570, 250, 0, false);
     game.turn = 168;
     game.game_speed = GameSpeed::Online;
-    let settler = game
+    let pos = game
         .player_unit_ids(1)
         .into_iter()
-        .find(|id| game.units[id].kind == "settler")
+        .find_map(|id| (game.units[&id].kind == "settler").then_some(game.units[&id].pos))
         .unwrap();
-    game.apply(1, &Action::FoundCity { unit: settler }).unwrap();
-    let cid = game.player_city_ids(1)[0];
+    let cid = game.place_city(1, pos, None);
     let (q, r) = game.cities[&cid].pos;
     let (x, y) = axial_to_offset(q, r);
     let state = StateSnapshot {
