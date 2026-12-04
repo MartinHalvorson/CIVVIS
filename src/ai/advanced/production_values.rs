@@ -1745,6 +1745,7 @@ impl AdvancedAi {
             return;
         }
 
+        let memo = g.query_memo();
         let city_ids = g.player_city_ids(pid);
         if !Self::widespread_amenity_crisis(g, pid) {
             return;
@@ -1792,14 +1793,23 @@ impl AdvancedAi {
         // Prefer a direct building when the district already exists. Otherwise
         // reserve precisely one legal Entertainment Complex; it is the missing
         // first stage that lets the existing Arena/Zoo path ever bind. Within a
-        // stage prefer the deepest local shortfall, then the greatest immediate
-        // amenity lift, then the fastest legal completion.
+        // stage prefer deeper local shortfalls or more newly covered cities,
+        // then the greatest amenity lift and fastest legal completion. A
+        // regional building in a content city can make a direct repair: Adana
+        // had a six-turn Zoo quote at turn 161 of the 20261203T201204Z
+        // native duel, with four short cities in range, but built a Campus.
         let mut best: Option<(u8, i64, f64, f64, u32, String, Item)> = None;
-        for (cid, shortfall) in shortfalls {
-            if shortfall == 0 || !g.cities[&cid].queue.is_empty() {
+        for &(cid, shortfall) in &shortfalls {
+            if !g.cities[&cid].queue.is_empty() {
                 continue;
             }
             let city = &g.cities[&cid];
+            if shortfall == 0
+                && g.city_district_family_position(city, crate::name!("entertainment_complex"))
+                    .is_none()
+            {
+                continue;
+            }
             let threatened = plan.threatened_city == Some(cid)
                 || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4);
             if threatened {
@@ -1810,28 +1820,44 @@ impl AdvancedAi {
             if self.campus_first_veto(g, city, "entertainment_complex") {
                 continue;
             }
-            let production = g.city_yields(cid).production.max(1.0);
+            let mut production = None;
             for item in g.producible_items(pid, cid) {
-                let (stage, amenity) = match &item {
+                let (stage, need, amenity) = match &item {
                     Item::Building { building } if is_direct_entertainment_repair(&item) => {
-                        (1, g.rules.buildings[building].amenity)
+                        let need = if shortfall > 0 {
+                            shortfall
+                        } else {
+                            let reached = g.short_cities_reached_by_regional_amenity(
+                                city,
+                                *building,
+                                &shortfalls,
+                            );
+                            if reached < 2 {
+                                continue;
+                            }
+                            reached as i64
+                        };
+                        (1, need, g.rules.buildings[building].amenity)
                     }
                     Item::District { district, pos }
-                        if !has_entertainment_complex
+                        if shortfall > 0
+                            && !has_entertainment_complex
                             && g.district_family(*district) == "entertainment_complex" =>
                     {
-                        (0, g.district_amenity(district, *pos))
+                        (0, shortfall, g.district_amenity(district, *pos))
                     }
                     _ => continue,
                 };
+                let production =
+                    *production.get_or_insert_with(|| g.city_yields(cid).production.max(1.0));
                 let turns = g.item_remaining_cost_for_city(pid, cid, &item) / production;
                 let key = format!("{item:?}");
                 let replace = best.as_ref().is_none_or(
                     |(old_stage, old_shortfall, old_amenity, old_turns, old_city, old_key, _)| {
                         stage > *old_stage
                             || (stage == *old_stage
-                                && (shortfall > *old_shortfall
-                                    || (shortfall == *old_shortfall
+                                && (need > *old_shortfall
+                                    || (need == *old_shortfall
                                         && (amenity > *old_amenity + f64::EPSILON
                                             || ((amenity - *old_amenity).abs() <= f64::EPSILON
                                                 && (turns + f64::EPSILON < *old_turns
@@ -1842,7 +1868,7 @@ impl AdvancedAi {
                     },
                 );
                 if replace {
-                    best = Some((stage, shortfall, amenity, turns, cid, key, item));
+                    best = Some((stage, need, amenity, turns, cid, key, item));
                 }
             }
         }
@@ -1861,6 +1887,7 @@ impl AdvancedAi {
         let recovering = recovery.is_some();
         let item = recovery.unwrap_or(item);
         let city_name = g.cities[&city].name.clone();
+        drop(memo);
         if g.apply(
             pid,
             &Action::Produce {
@@ -1888,3 +1915,5 @@ impl AdvancedAi {
 
 #[cfg(test)]
 mod paid_host_defender_tests;
+#[cfg(test)]
+mod regional_amenities_tests;
