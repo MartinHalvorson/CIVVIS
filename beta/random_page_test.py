@@ -28,8 +28,14 @@ PUBLISH = (BETA / "publish.sh").read_text(encoding="utf-8")
 #: The groups, in the order of Charts/: the group's key, the slot its
 #: page's record is written into, the script that writes it, the page it
 #: came from (file, address under charts/, name), and the charts that moved,
-#: by the id each is found by. Those ids are on this page and on no other.
+#: by the id each is found by. Those ids are on this page and on no other. A
+#: page that left the site when its charts came here has no address (`None`):
+#: AI Insights, whose one chart moved here on 2026-12-04 without its title
+#: and notes (operator: "move ai inishgt chart into unreviewed gen ai charts.
+#: scra the title and notes"), first as it was first under Charts/.
 GROUPS = [
+    ("insights", "insights-data", "insights_page", "insights.html", None, "AI Insights",
+     ["ins-speed"]),
     ("civs", "civ-data", "civs_page", "civs.html", "civ-analytics", "Civ Analytics",
      ["civ-victories"]),
     ("research", "research-data", "research_page", "research.html", "win-analytics", "Win Analytics",
@@ -65,12 +71,13 @@ class ThePage(unittest.TestCase):
         self.assertEqual(names[-2:], [("./", "Unreviewed Gen AI Charts"), ("../project-chronology/", "Project Chronology")])
         self.assertEqual(
             [name for _, name in names],
-            ["AI Insights", "Civ AI Interpretability", "Civ Analytics", "Win Analytics", "ELO Rankings",
+            ["Civ AI Interpretability", "Civ Analytics", "Win Analytics", "ELO Rankings",
              "CIVVIS Performance", "Unreviewed Gen AI Charts", "Project Chronology"],
         )
         self.assertIn('<a class="site-link sub-link" href="./" aria-current="page">Unreviewed Gen AI Charts</a>', nav)
-        # Charts/ itself opens the folder's first page, as on every page.
-        self.assertIn('<a class="site-link" href="../ai-insights/" ', nav)
+        # Charts/ itself opens the folder's first page, as on every page:
+        # Civ AI Interpretability since AI Insights left the list (2026-12-04).
+        self.assertIn('<a class="site-link" href="../civ-ai-interpretability/" ', nav)
 
     def test_it_opens_on_one_line(self):
         intro = re.search(r'<p class="intro">\s*(.*?)\s*</p>', PAGE, re.S)[1]
@@ -79,8 +86,8 @@ class ThePage(unittest.TestCase):
     def test_the_publish_places_it_last_under_charts_and_fills_its_slots(self):
         self.assertIn('random_page="$source_tree/beta/random.html"', PUBLISH)
         self.assertIn('random_at="$(address "$random_page" charts/unreviewed-gen-ai-charts)"', PUBLISH)
-        # Its block follows CIVVIS Performance's, so the lane lists it last
-        # under Charts/ and `/charts` still opens AI Insights.
+        # Its block follows CIVVIS Performance's, so the lane lists it after
+        # the pages its charts came from and `/charts` opens the first of them.
         self.assertLess(PUBLISH.index('pages+=("$performance_at")'), PUBLISH.index('pages+=("$random_at")'))
         loop = re.search(r'for filler in ([a-z_. ]+); do\n    fill "\$filler" "\$out/\$random_at/index.html"', PUBLISH)
         self.assertIsNotNone(loop)
@@ -96,7 +103,11 @@ class TheCharts(unittest.TestCase):
             with self.subTest(group=key):
                 markup = group(key)
                 self.assertIn(f'data-slot="{slot}"', markup)
-                self.assertIn(f'<p class="rnd-from" id="rnd-{key}-from">From <a href="../{at}/">{name}</a></p>', markup)
+                if at is None:
+                    # Its page is gone, so the line names it and links nowhere.
+                    self.assertIn(f'<p class="rnd-from" id="rnd-{key}-from">From {name}</p>', markup)
+                else:
+                    self.assertIn(f'<p class="rnd-from" id="rnd-{key}-from">From <a href="../{at}/">{name}</a></p>', markup)
                 # Folded away until its record arrives.
                 self.assertIn(" hidden>", markup[:markup.index(">") + 1])
 
@@ -132,7 +143,13 @@ class TheCharts(unittest.TestCase):
                 self.assertEqual((tags.wrong, tags.open), ([], []))
 
     def test_each_moved_chart_is_here_and_not_on_its_page(self):
-        for key, _, _, source, _, _, moved in GROUPS:
+        for key, _, _, source, at, _, moved in GROUPS:
+            if at is None:
+                # Its page left the tree with nothing on it.
+                self.assertFalse((BETA / source).exists(), source)
+                for chart in moved:
+                    self.assertIn(f'id="{chart}"', group(key))
+                continue
             page = (BETA / source).read_text(encoding="utf-8")
             for chart in moved:
                 with self.subTest(chart=chart):
