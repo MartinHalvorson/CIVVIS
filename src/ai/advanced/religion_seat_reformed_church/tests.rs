@@ -184,8 +184,21 @@ fn the_apostle_unlock_selects_theology_when_its_prerequisites_are_done() {
 fn byzantium_follows_its_assigned_lane_before_the_tagma_window() {
     let (mut g, mut ai) = before_theology();
     g.players[0].civ = "Byzantium".into();
-    // The main Divine Right branch can take Defensive Tactics immediately.
-    g.players[0].civics.insert(crate::name!("games_recreation"));
+    // At this branch point a known inspiration makes the military step
+    // cheaper than Drama. Both are legal, but only Drama reaches Theology.
+    g.players[0]
+        .civics
+        .extend([crate::name!("games_recreation"), crate::name!("mysticism")]);
+    g.players[0].boosted_civics.clear();
+    g.players[0]
+        .boosted_civics
+        .insert(crate::name!("defensive_tactics"));
+    ai.disable_beeline_orders_by_value();
+    ai.enable_chase_every_boost();
+    assert!(
+        ai.beeline_step_cost(&g, 0, "defensive_tactics", false)
+            < ai.beeline_step_cost(&g, 0, "drama_poetry", false)
+    );
     assert!(g.has_ability(0, "taxis"));
     let plan = ai.assess(&g, 0);
     let mut control = g.clone();
