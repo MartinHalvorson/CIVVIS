@@ -352,6 +352,11 @@ impl AdvancedAi {
                 }
                 || self.short_seowon_holds_settler_floor(g, pid, cid)
                 || self.science_campus_holds_repeat_settler(g, pid, cid, plan)
+                || (n_cities >= 5
+                    && walkers > 0
+                    && !at_major_war
+                    && !hard
+                    && self.first_religion_temple_holds_queue(g, pid, cid, plan))
                 || city.queue.first().is_some_and(|head| {
                     self.first_capital_land_recon_holds(g, pid, cid, plan, head)
                 })
@@ -387,6 +392,14 @@ impl AdvancedAi {
         let Some((turns, cid)) = best else {
             return;
         };
+        if n_cities >= 4
+            && walkers > 0
+            && !at_major_war
+            && !hard
+            && self.claim_banked_first_amphitheater(g, pid, cid, plan, turns)
+        {
+            return;
+        }
         // The existing expansion still goes ahead. Use only the otherwise
         // idle second city's *repeat* Settler slot, and never switch a build
         // in progress or change the capital's separate Walls order.

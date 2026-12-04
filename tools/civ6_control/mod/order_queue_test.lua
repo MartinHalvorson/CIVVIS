@@ -277,6 +277,166 @@ local function reset()
 	queue.reset(7)
 end
 
+-- Quoted path turn indices come from the two exact archived Deity orders.
+-- This fake-host test drives the shipped bridge. It does not model native combat.
+do
+	local config
+	for i = 1, 60 do
+		local name, value = debug.getupvalue(applyOrders, i)
+		if name == nil then break end
+		if name == "cfg" then config = value; break end
+	end
+	assert(type(config) == "table")
+	local priorDecides, priorHotseat, priorCap = rawget(config, "CivvisDecides"),
+		rawget(config, "Hotseat"), rawget(config, "CapMovesToReach")
+	local priorTransitions = rawget(config, "ActionTransitions")
+	local oldIndex, oldPlot, oldPath = Map.GetPlotIndex, Map.GetPlotByIndex, UnitManager.GetMoveToPathEx
+	Map.GetPlotIndex = function(x, y) return y * 100 + x end
+	Map.GetPlotByIndex = function(i)
+		return { GetX = function() return i % 100 end, GetY = function() return math.floor(i / 100) end }
+	end
+	local function id(plot) return Map.GetPlotIndex(plot[1], plot[2]) end
+	local function tryAttack(name, data)
+		reset()
+		LOG = {}
+		rawset(config, "CivvisDecides", true)
+		rawset(config, "Hotseat", data.hotseat == true)
+		rawset(config, "CapMovesToReach", true)
+		rawset(config, "ActionTransitions", data.transitions == true)
+		local uid = data.uid
+		local approach = data.want
+		local landing = data.cap or approach
+		local target = data.target
+		local attackReads = 0
+		UnitManager.GetMoveToPathEx = function(_, destination)
+			if destination == id(approach) then
+				if data.cap then
+					return { plots = { id(data.origin), id(landing), destination }, turns = { 1, 1, 2 } }
+				end
+				return { plots = { id(data.origin), destination }, turns = { 1, 1 } }
+			end
+			if destination == id(target) then
+				attackReads = attackReads + 1
+				if data.path == "unknown" then return nil end
+				if data.path == "missing_turn" then
+					return { plots = { id(landing), id(data.step), destination }, turns = { 1, 2 } }
+				end
+				if data.path == "wrong_destination" then
+					return { plots = { id(landing), id(data.step), id({target[1], target[2] + 2}) },
+						turns = { 1, 2, 3 } }
+				end
+				if data.path == "stale_origin" then
+					return { plots = { id({landing[1] - 1, landing[2]}), id(data.step), destination },
+						turns = { 1, 2, 3 } }
+				end
+				return { plots = { id(landing), id(data.step), destination }, turns = data.turns }
+			end
+			return nil
+		end
+		host.units[uid] = { id = uid, kind = data.kind, x = data.origin[1], y = data.origin[2], moves = data.startMoves }
+		applyOrders(player, PID, 7, {
+			row(uid, "MOVE_TO", approach[1], approach[2]), row(uid, "ATTACK", target[1], target[2]),
+		})
+		check(name .. " issued the planned opening leg", #host.ops, 1)
+		check(name .. " native landing x", host.ops[1] and host.ops[1].x, landing[1])
+		check(name .. " native landing y", host.ops[1] and host.ops[1].y, landing[2])
+		host.arrive(uid)
+		host.units[uid].moves = data.remaining
+		queue.noteUnitEvent(PID, PID, uid)
+		queue.drain(player, PID, 7)
+		local report, refusal = lastEvent("orders_queue"), lastEvent("strike_capped_path_future")
+		check(name .. " reads attack path once", attackReads, 1)
+		check(name .. " leaves no waiting queue", queue.pendingCount(), 0)
+		check(name .. " sends only legitimate native operations", #host.ops, data.refused and 1 or 2)
+		check(name .. " ledger strike exists only if sent", lastEvent("strike") ~= nil, not data.refused)
+		check(name .. " bridge-issued strike count", field(report, "strikes_landed"), data.refused and 0 or 1)
+		if data.refused then
+			check(name .. " refusal is named", (report or ""):find('"capped_melee_path_future":1', 1, true) ~= nil, true)
+			check(name .. " refusal names the exact actor", field(refusal, "unit"), uid)
+		end
+	end
+
+	-- Native exact Courser t135: 0.5 MP at the shortened plot, first forward
+	-- step next turn, attack target turn three, no combat witness.
+	local dead = { uid = 6553609, kind = "UNIT_COURSER", origin = {34,17}, want = {36,10},
+		cap = {36,11}, target = {35,9}, step = {36,10}, turns = {1,2,3},
+		startMoves = 7, remaining = 0.5, refused = true }
+	tryAttack("Capped Courser future path", dead)
+	dead.transitions = true
+	tryAttack("Capped Courser with transition evidence", dead)
+	dead.transitions = nil
+	-- Native exact Robot t221: 2 MP at the shortened plot, took a different
+	-- current-turn route to the target, and did 41 damage in the live game.
+	local live = { uid = 15990817, kind = "UNIT_GIANT_DEATH_ROBOT", origin = {27,14}, want = {28,7},
+		cap = {29,8}, target = {29,6}, step = {29,7}, turns = {1,1,1},
+		startMoves = 5, remaining = 2, refused = false }
+	tryAttack("Capped Robot same-turn alternate", live)
+	local function control(name, change)
+		local v = {}
+		for key,value in pairs(dead) do v[key] = value end
+		v.refused = false
+		change(v)
+		tryAttack(name,v)
+	end
+	control("Plain path with current first step", function(v) v.turns={1,1,3} end)
+	control("Cap without native route evidence", function(v) v.path="unknown" end)
+	control("Cap with malformed path", function(v) v.path="missing_turn" end)
+	control("Cap with wrong destination", function(v) v.path="wrong_destination" end)
+	control("Cap with a stale route origin", function(v) v.path="stale_origin" end)
+	control("Already adjacent despite late occupation", function(v)
+		v.target={36,12}; v.step={37,11}
+	end)
+	control("Unshortened predecessor", function(v) v.cap=nil; v.step={35,10} end)
+	control("Hotseat is out of scope", function(v) v.hotseat=true end)
+	rawset(config, "CivvisDecides", priorDecides)
+	rawset(config, "Hotseat", priorHotseat)
+	rawset(config, "CapMovesToReach", priorCap)
+	rawset(config, "ActionTransitions", priorTransitions)
+	Map.GetPlotIndex, Map.GetPlotByIndex, UnitManager.GetMoveToPathEx = oldIndex, oldPlot, oldPath
+end
+
+-- No queued rows: only the landing of the last watched walk may wake the
+-- native controller. A completion can arrive before the unit's plot updates.
+do
+	reset()
+	local config
+	for i = 1, 60 do
+		local name, value = debug.getupvalue(applyOrders, i)
+		if name == nil then break end
+		if name == "cfg" then config = value; break end
+	end
+	assert(type(config) == "table")
+	local prev_decides, prev_hotseat = rawget(config, "CivvisDecides"), rawget(config, "Hotseat")
+	rawset(config, "CivvisDecides", true)
+	rawset(config, "Hotseat", false)
+	host.units[10] = { id = 10, kind = "UNIT_ARCHER", x = 1, y = 1, moves = 2 }
+	queue.watch(10, { x = 3, y = 1 }, { x = 1, y = 1 }, "MOVE_TO")
+	check("watch-only completion at the old plot does not wake", queue.noteUnitEvent(PID, PID, 10), false)
+	check("the early completion leaves the watch unready", queue.pending[10].ready, false)
+	host.units[10].x = 2
+	check("watch-only completion at an intermediate plot does not wake", queue.noteUnitEvent(PID, PID, 10), false)
+	host.units[10].x = 3
+	check("a rival's same-id completion does not wake", queue.noteUnitEvent(PID, PID + 1, 10), false)
+	queue.watch(11, { x = 3, y = 2 }, { x = 1, y = 2 }, "MOVE_TO")
+	check("a different unresolved watch prevents the extra tick", queue.noteUnitEvent(PID, PID, 10), false)
+	queue.dropWatch(11, queue.pending[11])
+	local prev_strikes = CivvisFrames.pendingStrikes
+	CivvisFrames.pendingStrikes = { { turn = 7, unit = 12 } }
+	check("an unresolved strike prevents the extra tick", queue.noteUnitEvent(PID, PID, 10), false)
+	CivvisFrames.pendingStrikes = prev_strikes
+	rawset(config, "Hotseat", true)
+	check("a hotseat watch keeps its original pacing", queue.noteUnitEvent(PID, PID, 10), false)
+	rawset(config, "Hotseat", false)
+	check("the final landed watch wakes without queued rows", queue.noteUnitEvent(PID, PID, 10), true)
+	check("the matching completion marks the watch ready", queue.pending[10].ready, true)
+	queue.drain(player, PID, 7)
+	check("the woken drain releases the landed watch", queue.pendingCount(), 0)
+	check("an already retired watch cannot wake again", queue.noteUnitEvent(PID, PID, 10), false)
+	check("a landing-only wake issues no order", ops(10), "")
+	rawset(config, "CivvisDecides", prev_decides)
+	rawset(config, "Hotseat", prev_hotseat)
+end
+
 -- 1 + 2. Walk then strike: the strike waits for the walk, then fires.
 reset()
 host.units[10] = { id = 10, kind = "UNIT_ARCHER", x = 1, y = 1, moves = 2 }
@@ -737,6 +897,59 @@ applyOrders(player, PID, 7, { row(11, "MOVE_TO", 6, 5), row(11, "ATTACK", 7, 5) 
 check("refused walk issues nothing", ops(11), "")
 check("no follow-up queued after a refused first order", queue.pendingCount(), 0)
 check("the dropped follow-up is named", (lastEvent("orders") or ""):find("queue_prior_refused", 1, true) ~= nil, true)
+
+-- Native T9 Tomyris t100f0 walked the Knight through (35,7) and
+-- (36,6), then attacked a Crossbowman at (36,5). If the second
+-- waypoint is refused, the attack must not run from the first tile.
+do
+	reset()
+	local cfg
+	for i = 1, 60 do
+		local name, value = debug.getupvalue(applyOrders, i)
+		if name == nil then break end
+		if name == "cfg" then cfg = value; break end
+	end
+	assert(type(cfg) == "table")
+	local wasDecides, wasHotseat, wasFallback = rawget(cfg, "CivvisDecides"),
+		rawget(cfg, "Hotseat"), rawget(cfg, "MoveFallback")
+	rawset(cfg, "CivvisDecides", true)
+	rawset(cfg, "Hotseat", false)
+	rawset(cfg, "MoveFallback", false)
+	local knight, other = 4259874, 12
+	host.units[knight] = { id = knight, kind = "UNIT_KNIGHT", x = 34, y = 7, moves = 5 }
+	host.units[other] = { id = other, kind = "UNIT_ARCHER", x = 1, y = 1, moves = 2 }
+	local canStart = UnitManager.CanStartOperation
+	local secondRefused = false
+	UnitManager.CanStartOperation = function(unit, hash, options, params)
+		if unit:GetID() == knight and hash == "UNITOPERATION_MOVE_TO"
+				and params and params.x == 36 and params.y == 6 then
+			secondRefused = true
+			return false
+		end
+		return canStart(unit, hash, options, params)
+	end
+	applyOrders(player, PID, 7, {
+		row(knight, "MOVE_TO", 35, 7), row(knight, "MOVE_TO", 36, 6),
+		row(knight, "ATTACK", 36, 5),
+		row(other, "MOVE_TO", 2, 1), row(other, "RANGE_ATTACK", 4, 1),
+	})
+	host.arrive(knight)
+	host.arrive(other)
+	queue.drain(player, PID, 7)
+	check("native queued Knight waypoint refused", secondRefused, true)
+	check("native refused waypoint drops the dependent attack", queue.pendingCount(), 0)
+	check("native refusal does not interrupt the other unit", ops(other),
+		"UNITOPERATION_MOVE_TO,UNITOPERATION_RANGE_ATTACK")
+	queue.drain(player, PID, 7)
+	check("native dependent attack does not run from the previous plot", ops(knight), "UNITOPERATION_MOVE_TO")
+	check("native rejected waypoint is named", field(lastEvent("order_refused"), "unit"), knight)
+	check("native skipped tail is counted separately",
+		(lastEvent("orders_queue") or ""):find('"queue_prior_refused":1', 1, true) ~= nil, true)
+	UnitManager.CanStartOperation = canStart
+	rawset(cfg, "CivvisDecides", wasDecides)
+	rawset(cfg, "Hotseat", wasHotseat)
+	rawset(cfg, "MoveFallback", wasFallback)
+end
 
 -- 3b. A refused first order says which unit, where it stood and what it had.
 -- The `orders` row only counts refusals by reason.

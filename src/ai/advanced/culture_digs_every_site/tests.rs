@@ -256,3 +256,32 @@ fn a_barred_site_is_passed_over() {
         "the open site is walked to"
     );
 }
+
+#[test]
+fn a_partial_budget_does_not_cool_down_a_site_for_a_fresh_digger() {
+    let (mut ai, mut g, cities) = fixture(true);
+    let site = bury(&mut g, &cities, 1)[0];
+    let origin = g.cities[&cities[0]].pos;
+    assert_eq!(g.wdist(origin, site), 1);
+    g.map.tiles.get_mut(&origin).unwrap().road = 0;
+    for pos in g.nbrs(origin) {
+        let tile = g.map.tiles.get_mut(&pos).unwrap();
+        tile.terrain = crate::name!("plains");
+        tile.hills = true;
+        tile.feature = None;
+        tile.road = 0;
+    }
+    let uid = g.spawn_test_unit("archaeologist", 0, origin);
+    g.current = 0;
+    g.units.get_mut(&uid).unwrap().moves_left = 1.5;
+    assert_eq!(g.route_step(uid, site, 0), Some(site), "a road exists");
+    assert!(!g.can_move(uid, site), "this frame cannot pay for it");
+    assert!(!ai.dig_every_site_step(&mut g, 0, uid));
+    assert!(!ai.dig_dead_sites.contains_key(&site));
+
+    g.turn += 1;
+    let fresh = g.unit_max_moves(uid);
+    g.units.get_mut(&uid).unwrap().moves_left = fresh;
+    assert!(ai.dig_every_site_step(&mut g, 0, uid));
+    assert_eq!(g.units[&uid].pos, site);
+}

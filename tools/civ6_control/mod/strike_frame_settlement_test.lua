@@ -6,6 +6,7 @@ local file = assert(io.open(here .. "/CivvisControlAgent.lua"))
 local source = file:read("*a"); file:close()
 local cfg = { ReplanFrames = 2, StrikePreview = false, OrderQueueGraceTicks = 3 }
 local events, exports, turn, accepted, synchronous, throwing = {}, 0, 20, true, false, false
+local sweeps, newly_revealed, observed_frame = 0, 0, nil
 local attacker = { player = 0, id = 524291, type = "unit", x = 41, y = 11, hp = 100 }
 local defender = { player = 63, id = 2555938, type = "unit", x = 42, y = 9, hp = 69 }
 local attacks, activity = 1, "operation"
@@ -64,9 +65,14 @@ env.operate = function()
     return accepted
 end
 local frames = env.CivvisFrames
--- Discovery/export are unrelated to settlement, so keep the exact frame
--- begin and settleTurn, but replace the expensive board census only.
-frames.observe = function() end
+-- Keep the shipped observe/begin/settle path. Count host sweeps and the frame
+-- they are read for rather than emulating the native map or combat rules.
+env.CivvisTiles = { sweep = function(_, _, _, frame)
+    sweeps, observed_frame = sweeps + 1, frame
+    local found = newly_revealed; newly_revealed = 0
+    return found
+end }
+env.eachUnit = function(_, visit) visit(unit) end
 local failures, checks = 0, 0
 local function check(name, got, want)
     checks = checks + 1
@@ -75,6 +81,7 @@ local function check(name, got, want)
 end
 local function reset()
     frames.reset(); events = {}; exports = 0; accepted = true; synchronous = false; throwing = false
+    sweeps, newly_revealed, observed_frame = 0, 0, nil
     activity = "operation"; attacks = 1
     env.awaiting = { turn = turn, done = true }
     env.CivvisLedger.pending = {}; env.CivvisLedger.open = {}; env.CivvisLedger.damage = {}
@@ -93,18 +100,29 @@ end
 local function count(kind)
     local n = 0; for _, e in ipairs(events) do if e.kind == kind then n = n + 1 end end; return n
 end
+local function last(kind)
+    for i = #events, 1, -1 do if events[i].kind == kind then return events[i].row end end
+    return {}
+end
 
 reset(); check("accepted shot", issue(), true)
+newly_revealed = 4
 check("accepted shot holds settlement", settle(), false)
 check("no premature native frame", frames.current, 0)
 check("no premature snapshot", exports, 0)
+check("an in-flight strike does not sweep the map", sweeps, 0)
 activity = "awake" -- G66 also exported awake with the attack still available.
 check("awake is not combat completion", settle(), false)
 check("awake still exports no snapshot", exports, 0)
+check("a second in-flight tick still does not sweep", sweeps, 0)
 finish()
 check("combat completion permits replan", settle(), false)
 check("completed board opens exactly one frame", frames.current, 1)
 check("completed board exported", exports, 1)
+check("completed board sweeps exactly once", sweeps, 1)
+check("the board delta is for the frame being opened", observed_frame, 1)
+check("newly seen ground survives the wait into the frame", last("combat_frame").revealed, 4)
+check("current movers are sampled at frame open", last("combat_frame").movers, 1)
 check("wait was recorded once", count("strike_frame_wait"), 1)
 check("completion does not claim timeout", count("strike_frame_timeout"), 0)
 
@@ -151,8 +169,11 @@ settle(); check("a survivor on the shot's plot keeps it pending", exports, 0)
 
 reset(); issue(); settle(); settle()
 check("unanswered shot waits within existing grace", exports, 0)
+check("two grace ticks do not sweep", sweeps, 0)
 settle(); check("unanswered shot releases at existing grace", exports, 1)
 check("grace release is named, not execution proof", count("strike_frame_timeout"), 1)
+check("grace still spends exactly three ticks", last("strike_frame_timeout").waited, 3)
+check("only the released timeout frame sweeps", sweeps, 1)
 
 reset(); issue(); frames.reset(); frames.noteStrike(); settle()
 check("new turn reset clears old pending shot", exports, 1)
@@ -162,6 +183,15 @@ check("frames disabled exports nothing", exports, 0)
 cfg.ReplanFrames = 2
 reset(); frames.noteStrike(); settle()
 check("a legacy strike trigger without a tracked request is unchanged", exports, 1)
+
+reset(); newly_revealed = 3; settle()
+check("normal revealed-ground decisions still observe immediately", sweeps, 1)
+check("normal revelation still opens a frame", last("replan_frame").reason, "revealed")
+check("normal revelation still reports its delta", last("replan_frame").revealed, 3)
+reset(); issue(); frames.current = frames.max(); newly_revealed = 3
+check("at the frame cap the normal turn settlement is unchanged", settle(), true)
+check("at the cap the final delta is still published", sweeps, 1)
+check("at the cap no extra combat wait is consumed", count("strike_frame_wait"), 0)
 
 reset(); issue()
 check("direct production export holds accepted strike", frames.begin({}, 0, turn, "production"), false)

@@ -8099,6 +8099,11 @@ pub struct AdvancedAi {
     /// `futile-siege-stands-down`: by city tile, the run of futile Stage
     /// readings. Empty with the gene off.
     futile_sieges: BTreeMap<Pos, futile_siege::FutileRun>,
+    /// `every-lane-fights-the-conversion`: the faith war, the heretic hunt
+    /// and the religious interception answer on every victory lane, not the
+    /// Domination lane alone. See
+    /// `advanced/every_lane_fights_the_conversion.rs`. Off by default.
+    every_lane_fights_the_conversion: bool,
     /// `every-pad-holds-its-queue`: every unfinished Spaceport the Science
     /// plan keeps goes back to the head of its city's queue. See
     /// `advanced/every_pad_holds_its_queue.rs`. Off by default.
@@ -8492,6 +8497,9 @@ pub struct AdvancedAi {
     /// Paid native queues before the adapter releases foreign production.
     /// City IDs are valid only on this frame's planning clone.
     native_frontier_production_observation: Option<(u32, BTreeMap<u32, f64>)>,
+    /// Original capital's host queue before any production is paused on the
+    /// planning clone. The interceptor only claims a genuinely open slot.
+    native_capital_ground_queue_observation: Option<(u32, u32, bool)>,
     /// `lane-once-taken-holds`: an assigned lane that has once followed its
     /// lane does not hand the plan back to Expansion when the city target
     /// rises or a new site opens. See `advanced/lane_once_taken_holds.rs`.
@@ -12989,6 +12997,9 @@ mod domination_research;
 /// `domination-target-gets-its-breaker`: the Domination lane's breaker for
 /// its target. See `advanced/domination_target_gets_its_breaker.rs`.
 mod domination_target_gets_its_breaker;
+/// `every-lane-fights-the-conversion`: see
+/// `advanced/every_lane_fights_the_conversion.rs`.
+mod every_lane_fights_the_conversion;
 /// `every-pad-holds-its-queue`: see `advanced/every_pad_holds_its_queue.rs`.
 mod every_pad_holds_its_queue;
 mod government_plaza;
@@ -22107,7 +22118,7 @@ impl AdvancedAi {
                     && Self::production_commitment_is_legal(g, pid, cid, item)
                     && (matches!(item, Item::Wonder { .. })
                         || g.item_invested_production(cid, item) > 0.0
-                        || self.native_capital_fighter_queue_holds(g, pid, cid, item))
+                        || self.native_capital_air_cover_queue_holds(g, pid, cid, item))
             });
             let science_endgame_commitment = committed.as_ref().is_some_and(|(_, item)| {
                 Self::production_commitment_is_legal(g, pid, cid, item)
@@ -26767,7 +26778,11 @@ impl AdvancedAi {
                     && g.units[uid].linked_to.is_none()
             })
             .collect();
+        let ground_air_cover = self.native_capital_ground_post(g, pid);
         for with in support {
+            if Some(with) == ground_air_cover {
+                continue;
+            }
             // `breaker-walks-under-a-shield`: the opening's breaker links only
             // to its shield, in its own step. `false` with the gene off.
             if self.breaker_waits_for_its_shield(g, pid, with) {
@@ -27955,6 +27970,7 @@ impl AdvancedAi {
         // An earlier planning pass may write a different local queue. Read
         // the paid native commitment before pricing a secondary wall.
         let observed_frontier_queues = self.take_frontier_wall_production(g, pid);
+        let observed_continents_shooter = self.observed_native_continents_shooter(g, pid);
         // See `last_civ_standing`: "one more turn" leaves one lane.
         self.plays_for_the_last_civ(g, pid);
         // `culture-keeps-pingala-home`: both Loyalty passes read the runway.
@@ -29040,6 +29056,7 @@ impl AdvancedAi {
         // while the gene is off. See
         // `advanced/threatened_capital_trains_its_shooters.rs`.
         self.claim_threatened_capital_shooters(g, pid);
+        self.claim_native_continents_shooter(g, pid, observed_continents_shooter);
         self.reapply_confirmed_defense_queue(g, pid, frontier_wall_queue.as_ref());
         // `score-seat-plays-for-points`: observes the queues every writer
         // above has settled and journals what the gene changed. Exact no-op
