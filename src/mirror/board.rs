@@ -714,6 +714,7 @@ pub(super) fn apply_territory(
     // Decided first, applied second: the nearest-city lookup needs `game` immutably
     // while the assignment needs it mutably.
     let mut assign: Vec<(crate::Pos, Option<u32>)> = Vec::new();
+    let mut observed_spaceport_parents = std::collections::BTreeMap::new();
     // Ground somebody else holds that we cannot attribute to a mirrored seat.
     let mut blocked: std::collections::BTreeSet<crate::Pos> = Default::default();
     // The same ground, minus whatever this seat may already walk through. See
@@ -828,7 +829,14 @@ pub(super) fn apply_territory(
             } else {
                 nearest.map(|(cid, _)| cid)
             };
-            if owner.is_some() {
+            if let Some(cid) = owner {
+                if is_major(seat)
+                    && plot.oc.is_some()
+                    && plot.d.as_deref() == Some("DISTRICT_SPACEPORT")
+                    && plot.dc != Some(false)
+                {
+                    observed_spaceport_parents.insert(pos, cid);
+                }
                 // A plot on the outermost known-city ownership ring is
                 // ambiguous: the export names only a player, so it may instead
                 // belong to a nearer city this seat has not seen. Beyond that
@@ -937,6 +945,7 @@ pub(super) fn apply_territory(
     game.closed_borders = sealed;
     game.unseen_major_borders = unseen_major;
     game.sealed_border_owners = sealed_by;
+    game.observed_foreign_spaceport_parents = Arc::new(observed_spaceport_parents);
     for (pos, owner) in assign {
         let previous = game.map.tiles.get(&pos).and_then(|tile| tile.owner_city);
         if previous == owner {

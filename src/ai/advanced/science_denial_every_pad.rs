@@ -40,9 +40,9 @@
 use std::collections::BTreeSet;
 
 use super::{AdvancedAi, GrandStrategy};
+use crate::Pos;
 use crate::game::{Action, Game};
 use crate::think;
-use crate::Pos;
 
 /// Space projects a rival must have landed before every pad of theirs is a
 /// target: the Moon landing, so the Mars project is the one being built.
@@ -255,7 +255,7 @@ impl AdvancedAi {
     /// The cities a spy can disrupt `threats`' standing, explored pads from:
     /// the city the board files each pad under, and any other city of the
     /// same owner exactly as near the pad, since the board's nearest-city
-    /// filing cannot tell those apart and the host's can.
+    /// filing cannot tell those apart. A parent named by the host takes precedence.
     pub(crate) fn every_pad_cities(
         g: &Game,
         pid: usize,
@@ -278,11 +278,22 @@ impl AdvancedAi {
                         .map(|other| g.wdist(*pad, g.cities[other].pos))
                         .min()
                         .unwrap_or(i32::MAX);
-                    cities.extend(owned.iter().copied().filter(|other| {
-                        let reach = g.wdist(*pad, g.cities[other].pos);
-                        reach == nearest && reach <= PAD_CITY_REACH
-                    }));
-                    cities.insert(*cid);
+                    if let Some(&parent) = g
+                        .observed_foreign_spaceport_parents
+                        .get(pad)
+                        .filter(|parent| g.cities.get(*parent).is_some_and(|c| c.owner == *rival))
+                    {
+                        // A host-named city does not need a geographic proxy.
+                        // France repeatedly treated Edirne and Istanbul as
+                        // alternate posts for one reported Istanbul Spaceport.
+                        cities.insert(parent);
+                    } else {
+                        cities.extend(owned.iter().copied().filter(|other| {
+                            let reach = g.wdist(*pad, g.cities[other].pos);
+                            reach == nearest && reach <= PAD_CITY_REACH
+                        }));
+                        cities.insert(*cid);
+                    }
                 }
             }
         }

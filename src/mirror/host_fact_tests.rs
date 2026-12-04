@@ -2380,3 +2380,85 @@ fn the_host_historic_moments_reach_the_award_counters() {
         serde_json::from_str(r#"{"turn": 3}"#).expect("an absent field parses");
     assert_eq!(absent.historic_moments, None);
 }
+
+#[test]
+fn explicit_native_spaceport_parent_prevents_a_duplicate_spy_post() {
+    use crate::ai::AdvancedAi;
+    use std::collections::BTreeSet;
+
+    // The pad is two hexes from both rival cities. With no explicit native
+    // parent the old map can only offer both plausible posts.
+    let a = (8, 10);
+    let b = (12, 10);
+    let home = (2, 2);
+    let pad = (10, 10);
+    let mut plots = Vec::new();
+    for x in 0..18 {
+        for y in 0..18 {
+            let mut p = host_grass(x, y);
+            p.vis = true;
+            if (x, y) == a || (x, y) == b {
+                p.o = 3;
+                p.d = Some("DISTRICT_CITY_CENTER".into());
+            } else if (x, y) == pad {
+                p.o = 3;
+                p.d = Some("DISTRICT_SPACEPORT".into());
+                p.dc = Some(true);
+                p.oc = Some(31);
+            }
+            plots.push(p);
+        }
+    }
+    let mut snap = Snapshot::from_chunks(&[TilesChunk {
+        turn: 160,
+        width: 18,
+        height: 18,
+        chunk: 1,
+        plots,
+    }]);
+    let city = |id, (x, y)| StateCity {
+        id,
+        x,
+        y,
+        pop: 6,
+        ..StateCity::default()
+    };
+    let state = StateSnapshot {
+        turn: 160,
+        cities: vec![city(31, home)],
+        rivals: vec![StateRival {
+            player: 3,
+            civ: "CIVILIZATION_OTTOMAN".into(),
+            cities: vec![city(31, a), city(32, b)],
+            ..StateRival::default()
+        }],
+        ..StateSnapshot::default()
+    };
+    let xy = |(x, y)| crate::hex::offset_to_axial(x, y);
+    let decide = |snap: &Snapshot| {
+        let game = rebuild_from_state(snap, &state, 4, 1, 500, 0).game;
+        let actual = game.city_at(xy(a)).expect("known parent");
+        let alias = game.city_at(xy(b)).expect("neighbor");
+        let owner = game.cities[&actual].owner;
+        let posts = AdvancedAi::every_pad_cities(&game, 0, &BTreeSet::from([owner]));
+        (game, actual, alias, posts)
+    };
+    let (g, actual, _, posts) = decide(&snap);
+    assert_eq!(
+        g.observed_foreign_spaceport_parents.get(&xy(pad)),
+        Some(&actual)
+    );
+    assert_eq!(posts, BTreeSet::from([actual]));
+    snap.revealed.get_mut(&pad).unwrap().oc = None;
+    let (g, actual, alias, posts) = decide(&snap);
+    assert!(g.observed_foreign_spaceport_parents.is_empty());
+    assert_eq!(posts, BTreeSet::from([actual, alias]));
+    // An unresolved parent is not silently turned into a neighbor.
+    snap.revealed.get_mut(&pad).unwrap().oc = Some(333);
+    let (g, _, _, posts) = decide(&snap);
+    assert!(g.observed_foreign_spaceport_parents.is_empty() && posts.is_empty());
+    snap.revealed.get_mut(&pad).unwrap().oc = Some(31);
+    snap.revealed.get_mut(&pad).unwrap().dc = Some(false);
+    let (g, _, _, posts) = decide(&snap);
+    assert!(g.observed_foreign_spaceport_parents.is_empty() && posts.is_empty());
+}
