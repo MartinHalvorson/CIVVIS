@@ -28,7 +28,7 @@ import threading
 import termios
 import time
 
-from civ6_decision_trace import captured_input, exact_fact, validate_input_capture
+from civ6_decision_trace import captured_input, exact_fact, read_snapshot_prefix, validate_input_capture
 from native_city_route_replay import control_payload, frame_key, request_identity_errors
 
 
@@ -348,7 +348,11 @@ def seal_captures(records, out):
     captures = {}
     for record in records:
         capture = record["input_capture"]
-        expanded_reads(capture)
+        validate_input_capture(capture)
+        if not capture["complete"] or not capture["reads"]:
+            raise ValueError("request has no complete captured read sequence")
+        if any("snapshot_id" not in read for read in capture["reads"]):
+            raise ValueError("recorded read errors are unsupported")
         source = capture["directory"]
         maximum = max(r["snapshot_id"] for r in capture["reads"])
         captures[source] = max(captures.get(source, -1), maximum)
@@ -357,17 +361,18 @@ def seal_captures(records, out):
         original = Path(source)
         destination = out / f"source-capture-{number}"
         destination.mkdir()
-        rows, end = [], None
+        lines = []
         with (original / "snapshots.jsonl").open("rb") as index:
-            for line in index:
-                row = json.loads(line)
-                rows.append(line)
-                if row["id"] == maximum:
-                    end = row["offset"] + row["append_bytes"]
-                    break
-        if end is None:
-            raise ValueError("required source capture index is missing")
-        index_bytes = b"".join(rows)
+            def remember_lines():
+                for line in index:
+                    lines.append(line)
+                    yield line
+
+            # Every ancestry link points backward into this checked prefix.
+            # Copying all its bytes proves the spans exist without assembling
+            # each read just to discard it here. Controls still compare reads.
+            _, end = read_snapshot_prefix(remember_lines(), maximum)
+        index_bytes = b"".join(lines)
         with (original / "bytes.bin").open("rb") as archive:
             archive_bytes = archive.read(end)
         if len(archive_bytes) != end:
