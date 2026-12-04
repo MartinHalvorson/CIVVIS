@@ -113,6 +113,8 @@ mod hotseat_deals;
 mod kristina_fills_to_theme;
 #[path = "civvis_orders/native_aluminum_barter.rs"]
 mod native_aluminum_barter;
+#[path = "civvis_orders/native_band_passage.rs"]
+mod native_band_passage;
 #[path = "civvis_orders/native_industrial_repair.rs"]
 mod native_industrial_repair;
 #[path = "civvis_orders/native_laser_power.rs"]
@@ -5794,20 +5796,48 @@ fn decide(
             )
         });
     }
-    match append_border_buy_order(
-        &mirror_state.game.sealed_border_owners,
-        &exploration_targets,
-        state,
-        &mut orders,
-        &passage_value,
-    ) {
-        None => note_bits.push("border_buy=1".to_string()),
-        Some(why) => {
-            // Only the holds that mean something is wrong on the ground: a
-            // seal standing while the treasury cannot meet the minimum ask,
-            // or while another deal holds the same rival's working deal.
-            if why == "border_buy_hold:treasury" || why == "border_buy_hold:deal_in_flight" {
-                note_bits.push(why.to_string());
+    let band_passage = if plan_facts.is_some_and(|(_, lane)| lane == Some("culture"))
+        && mirror_state.game.victory_conditions.culture
+        && !plan
+            .as_ref()
+            .and_then(|report| report.war.as_ref())
+            .is_some_and(|war| war.active)
+    {
+        native_band_passage::append_order(
+            snapshot,
+            state,
+            &mut orders,
+            mirror_state.game.passage_gold_value(0),
+            |host| {
+                mirror::host_major_seat_map(
+                    state,
+                    mirror::modeled_major_player_count(&mirror_state.game),
+                )
+                .get(&host)
+                .is_some_and(|seat| ai.passage_hold(&mirror_state.game, 0, *seat).is_none())
+            },
+        )
+    } else {
+        None
+    };
+    if let Some(host) = band_passage {
+        note_bits.push(format!("band_passage={host}"));
+    } else {
+        match append_border_buy_order(
+            &mirror_state.game.sealed_border_owners,
+            &exploration_targets,
+            state,
+            &mut orders,
+            &passage_value,
+        ) {
+            None => note_bits.push("border_buy=1".to_string()),
+            Some(why) => {
+                // Only the holds that mean something is wrong on the ground: a
+                // seal standing while the treasury cannot meet the minimum ask,
+                // or while another deal holds the same rival's working deal.
+                if why == "border_buy_hold:treasury" || why == "border_buy_hold:deal_in_flight" {
+                    note_bits.push(why.to_string());
+                }
             }
         }
     }
