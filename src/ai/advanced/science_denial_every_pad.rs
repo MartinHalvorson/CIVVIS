@@ -40,9 +40,9 @@
 use std::collections::BTreeSet;
 
 use super::{AdvancedAi, GrandStrategy};
-use crate::Pos;
 use crate::game::{Action, Game};
 use crate::think;
+use crate::Pos;
 
 /// Space projects a rival must have landed before every pad of theirs is a
 /// target: the Moon landing, so the Mars project is the one being built.
@@ -278,10 +278,11 @@ impl AdvancedAi {
                         .map(|other| g.wdist(*pad, g.cities[other].pos))
                         .min()
                         .unwrap_or(i32::MAX);
-                    if let Some(&parent) = g
+                    if let Some(parent) = g
                         .observed_foreign_spaceport_parents
                         .get(pad)
-                        .filter(|parent| g.cities.get(*parent).is_some_and(|c| c.owner == *rival))
+                        .copied()
+                        .filter(|parent| g.cities.get(parent).is_some_and(|c| c.owner == *rival))
                     {
                         // A host-named city does not need a geographic proxy.
                         // France repeatedly treated Edirne and Istanbul as
