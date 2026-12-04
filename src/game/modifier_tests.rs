@@ -70,6 +70,81 @@ fn tree_effect_index_matches_direct_researched_node_scans() {
     }
 }
 
+/// ★★ A memo scope keeps each technology and civic effect it sums, and the
+/// kept answer is the one an ask outside any scope gives, bit for bit; a seat
+/// that researches something between two scopes is asked afresh in the next.
+#[test]
+fn a_memo_scope_keeps_each_tree_effect_and_drops_it_after() {
+    let (mut game, _) = game_with_city(86_131);
+    let effects: Vec<String> = game
+        .rules
+        .techs
+        .values()
+        .chain(game.rules.civics.values())
+        .flat_map(|node| node.effects.keys().cloned())
+        .collect::<BTreeSet<String>>()
+        .into_iter()
+        .chain(["__absent_tree_effect__".to_string()])
+        .collect();
+    for round in 0..3usize {
+        for pid in 0..2 {
+            let techs = game
+                .rules
+                .techs
+                .keys()
+                .enumerate()
+                .filter(|(index, _)| (index + pid + round).is_multiple_of(2 + round))
+                .map(|(_, node)| *node)
+                .collect();
+            let civics = game
+                .rules
+                .civics
+                .keys()
+                .enumerate()
+                .filter(|(index, _)| (index + round).is_multiple_of(3))
+                .map(|(_, node)| *node)
+                .collect();
+            game.players[pid].techs = techs;
+            game.players[pid].civics = civics;
+        }
+        let unscoped: Vec<u64> = (0..2)
+            .flat_map(|pid| effects.iter().map(move |effect| (pid, effect)))
+            .map(|(pid, effect)| game.tree_effect(pid, effect).to_bits())
+            .collect();
+        assert!(game.query_memo.tree_effects.borrow().is_none());
+        {
+            let _memo = game.query_memo();
+            for _ in 0..2 {
+                let scoped: Vec<u64> = (0..2)
+                    .flat_map(|pid| effects.iter().map(move |effect| (pid, effect)))
+                    .map(|(pid, effect)| game.tree_effect(pid, effect).to_bits())
+                    .collect();
+                assert_eq!(scoped, unscoped, "round {round}");
+            }
+            let kept = game
+                .query_memo
+                .tree_effects
+                .borrow()
+                .as_ref()
+                .map_or(0, |kept| kept.len());
+            let indexed = effects
+                .iter()
+                .filter(|effect| game.rules.tree_effects.get(effect.as_str()).is_some())
+                .count();
+            assert!(indexed > 0 && indexed < effects.len());
+            assert_eq!(
+                kept,
+                2 * indexed,
+                "every effect the index knows is kept per seat; an unknown one is not"
+            );
+        }
+        assert!(
+            game.query_memo.tree_effects.borrow().is_none(),
+            "the scope takes its answers with it"
+        );
+    }
+}
+
 #[test]
 fn tree_effect_index_preserves_technology_then_civic_float_order() {
     let mut files = Rules::shipped_values();
