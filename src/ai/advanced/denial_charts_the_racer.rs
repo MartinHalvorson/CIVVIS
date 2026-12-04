@@ -46,7 +46,12 @@ impl AdvancedAi {
     /// The leading Science rival among met living majors and its science race
     /// pressure: the highest pressure, then the most technologies (the host's
     /// public count), then the lower id.
-    pub(super) fn charting_racer(&self, g: &Game, pid: usize) -> Option<(usize, i32)> {
+    fn charting_racer_where(
+        &self,
+        g: &Game,
+        pid: usize,
+        eligible: impl Fn(usize) -> bool,
+    ) -> Option<(usize, i32)> {
         g.players
             .iter()
             .filter(|rival| {
@@ -57,6 +62,7 @@ impl AdvancedAi {
                     && !rival.is_free_city
                     && !g.same_team(pid, rival.id)
                     && g.has_met(pid, rival.id)
+                    && eligible(rival.id)
             })
             .map(|rival| {
                 // The host's public technology count: a live board redacts a
@@ -93,9 +99,8 @@ impl AdvancedAi {
             return None;
         }
         let lane = self.active_victory_target(g);
-        let native_science = lane == Some(VictoryTarget::Science)
-            && pid == crate::game::MIRRORED_SEAT
-            && !g.host_observed.is_empty();
+        let native = pid == crate::game::MIRRORED_SEAT && !g.host_observed.is_empty();
+        let native_science = native && lane == Some(VictoryTarget::Science);
         if !native_science
             && !matches!(
                 lane,
@@ -104,15 +109,23 @@ impl AdvancedAi {
         {
             return None;
         }
-        let (racer, pressure) = self.charting_racer(g, pid)?;
-        if (!native_science
-            && pressure <= 0
-            && g.turn < g.standard_duration(RACER_CHARTING_FROM_STANDARD))
-            || !Self::racer_under_seen(g, pid, racer)
+        if native
+            && let Some((racer, _)) = self.charting_racer_where(g, pid, |rival| {
+                Self::racer_under_seen(g, pid, rival)
+                    && self.science_needs_to_find_the_pad(g, pid, rival)
+            })
         {
+            return Some(racer);
+        }
+        if native_science {
             return None;
         }
-        (!native_science || self.science_needs_to_find_the_pad(g, pid, racer)).then_some(racer)
+        // Preserve the ordinary early Culture/Domination charting when there
+        // is no actionable uncovered competitor, and on the modeled board.
+        let (racer, pressure) = self.charting_racer_where(g, pid, |_| true)?;
+        ((pressure > 0 || g.turn >= g.standard_duration(RACER_CHARTING_FROM_STANDARD))
+            && Self::racer_under_seen(g, pid, racer))
+        .then_some(racer)
     }
 
     /// No stock-model fog or inferred world knowledge on the native path.

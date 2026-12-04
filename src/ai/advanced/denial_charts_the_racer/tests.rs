@@ -4,9 +4,13 @@ use super::*;
 /// player 1 holds three cities, met but none seen. Returns the game and the
 /// rival's city tiles, capital first.
 fn racer() -> (Game, Vec<Pos>) {
+    racer_with_seats(2)
+}
+
+fn racer_with_seats(players: usize) -> (Game, Vec<Pos>) {
     let mut refusals = Vec::new();
     for seed in 0..60u64 {
-        let mut game = Game::new_full(2, 40, 24, 911_300 + seed, 250, 0, false);
+        let mut game = Game::new_full(players, 40, 24, 911_300 + seed, 250, 0, false);
         for uid in game.units.keys().copied().collect::<Vec<_>>() {
             game.remove_unit(uid);
         }
@@ -153,9 +157,11 @@ fn the_hunt_row_walks_into_the_racer_once_its_ground_is_open() {
     game.players[1].open_borders_until.insert(0, until);
     let row = on.find_capital_row(&game, 0).expect("a hunt row once open");
     assert!(!game.players[0].explored.contains(&row.at));
-    assert!(seat(VictoryTarget::Culture, false)
-        .find_capital_row(&game, 0)
-        .is_none());
+    assert!(
+        seat(VictoryTarget::Culture, false)
+            .find_capital_row(&game, 0)
+            .is_none()
+    );
 }
 
 #[test]
@@ -234,5 +240,94 @@ fn native_science_scouts_for_an_unseen_launch_pad_until_it_has_a_real_post() {
         on.denial_racer(&g, 0),
         None,
         "too late to stop the expedition"
+    );
+}
+
+#[test]
+fn a_covered_leader_does_not_hide_an_uncovered_native_co_racer() {
+    use std::sync::Arc;
+
+    let (mut g, sites) = racer_with_seats(3);
+    let home = g.player_city_ids(0)[0];
+    let covered_city = g.city_at(sites[1]).unwrap();
+    let remote = g
+        .map
+        .tiles
+        .iter()
+        .filter(|(pos, tile)| {
+            tile.owner_city.is_none()
+                && !g.rules.is_water(tile)
+                && g.rules.is_passable(tile)
+                && sites.iter().all(|site| g.wdist(**pos, *site) >= 4)
+                && g.wdist(**pos, g.cities[&home].pos) >= 4
+        })
+        .map(|(pos, _)| *pos)
+        .min()
+        .expect("space for the co-racer");
+    g.place_city(2, remote, None);
+    g.players[0].met.insert(2);
+    g.players[2].met.insert(0);
+    g.players[0].explored.insert(sites[1]);
+    g.players[0].explored.insert(remote);
+    Arc::make_mut(&mut g.observed_public_empire_stats).insert(
+        2,
+        crate::game::ObservedPublicEmpireStats {
+            city_count: Some(11),
+            ..Default::default()
+        },
+    );
+    g.players[1].science_projects.extend([
+        "launch_earth_satellite".to_owned(),
+        "launch_moon_landing".to_owned(),
+    ]);
+    g.players[2]
+        .science_projects
+        .insert("launch_earth_satellite".to_owned());
+    let spy = 9003;
+    g.spies.insert(
+        spy,
+        crate::game::Spy {
+            id: spy,
+            owner: 0,
+            level: 0,
+            promotions: Default::default(),
+            city: Some(covered_city),
+            ready_turn: g.turn,
+            mission: None,
+            sources_city: None,
+            sources_until: 0,
+            captured_by: None,
+        },
+    );
+    Arc::make_mut(&mut g.host_unit_facts)
+        .entry(spy)
+        .or_default()
+        .spy_missions = Some(["disrupt_rocketry".to_owned()].into());
+
+    let culture = seat(VictoryTarget::Culture, true);
+    let science = seat(VictoryTarget::Science, true);
+    assert_eq!(culture.denial_racer(&g, 0), Some(1), "model is unchanged");
+    assert_eq!(science.denial_racer(&g, 0), None);
+
+    g.host_observed = Arc::new([g.cities[&home].pos].into());
+    assert!(AdvancedAi::racer_under_seen(&g, 0, 1));
+    assert_eq!(culture.denial_racer(&g, 0), Some(2));
+    assert_eq!(science.denial_racer(&g, 0), Some(2));
+    assert_eq!(
+        seat(VictoryTarget::Culture, false).denial_racer(&g, 0),
+        None
+    );
+    assert_eq!(
+        seat(VictoryTarget::Religion, true).denial_racer(&g, 0),
+        None
+    );
+
+    g.players[2]
+        .science_projects
+        .insert("exoplanet_expedition".into());
+    assert_eq!(
+        science.denial_racer(&g, 0),
+        None,
+        "too late to find its pad"
     );
 }
