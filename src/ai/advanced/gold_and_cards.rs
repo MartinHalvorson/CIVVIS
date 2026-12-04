@@ -122,6 +122,8 @@
 //! It is an exact no-op while off: the reserve helper returns the stock
 //! value untouched and the ladder is not consulted.
 
+pub(super) mod native_library_fund;
+
 use super::{AdvancedAi, StrategicPlan, CITY_MAX_HP};
 use crate::ai::BasicAi;
 use crate::game::{Action, Game, Item};

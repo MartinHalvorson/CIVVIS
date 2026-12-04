@@ -224,15 +224,27 @@ impl AdvancedAi {
     /// the earliest known Exoplanet Expedition finish in that tier, then
     /// Production a turn, Science a turn, technologies and the lowest seat.
     pub(crate) fn racer_spy_leader(g: &Game, racers: &BTreeSet<usize>) -> Option<usize> {
+        // A duel (or an uncontested launch) cannot use any tie-breaker.
+        if racers.len() < 2 {
+            return racers.first().copied();
+        }
+        // Science and Production share city yields. Keep the same memo
+        // across the comparisons rather than rebuilding it for each reading.
+        let _memo = g.query_memo();
         let stages = |rival: usize| Self::science_denial_stages(g, rival);
         let science = |rival: usize| Self::seat_science_per_turn(g, rival);
         let production = |rival: usize| Self::racer_spy_production(g, rival);
         let top = racers.iter().map(|rival| stages(*rival)).max()?;
-        let top_science = racers
-            .iter()
-            .filter(|rival| stages(**rival) == top)
-            .map(|rival| science(*rival))
-            .fold(0.0_f64, f64::max);
+        // Only a rival exactly one project behind can claim the Science edge.
+        let top_science = if racers.iter().any(|rival| stages(*rival) + 1 == top) {
+            racers
+                .iter()
+                .filter(|rival| stages(**rival) == top)
+                .map(|rival| science(*rival))
+                .fold(0.0_f64, f64::max)
+        } else {
+            0.0
+        };
         let level = |rival: usize| {
             let landed = stages(rival);
             if landed + 1 == top

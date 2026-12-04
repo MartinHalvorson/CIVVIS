@@ -1364,8 +1364,16 @@ impl AdvancedAi {
             // `rival-science-run-opens-the-spy-civics`: read once; see the
             // arm below. `None` with the gene off.
             let spy_civic_goal = self.rival_science_run_spy_civic_goal(g, pid, plan);
+            let religion_civic_goal = self.religion_seat_civic_goal(g, pid);
+            let taxis = g.has_ability(pid, "taxis");
+            // An assigned Religion seat needs Temples now, even though
+            // Theology also belongs to the Tagma's longer Divine Right road.
+            // Its other branch spent Byzantium t52-t71 on Games and
+            // Recreation and Defensive Tactics in t8-20261126T101919Z.
+            let tagma_waits_for_theology = taxis && religion_civic_goal == Some("theology");
             let forced_goal = match objective {
-                _ if g.has_ability(pid, "taxis")
+                _ if taxis
+                    && !tagma_waits_for_theology
                     && !g.players[pid]
                         .civics
                         .contains(&crate::name!("divine_right")) =>
@@ -1432,7 +1440,13 @@ impl AdvancedAi {
                 {
                     self.culture_civic_goal(g, pid)
                 }
-                _ if decisive_civic_goal.is_some() => decisive_civic_goal.map(Name::as_str),
+                _ if decisive_civic_goal.is_some() => decisive_civic_goal.map(|goal| {
+                    if tagma_waits_for_theology && goal == "divine_right" {
+                        "theology"
+                    } else {
+                        goal.as_str()
+                    }
+                }),
                 _ if self.domination_upgrade_civic_goal(g, pid).is_some() => {
                     self.domination_upgrade_civic_goal(g, pid)
                 }
@@ -1467,9 +1481,7 @@ impl AdvancedAi {
                 // The Apostle treatment reaches Theology before a later
                 // government's prerequisites; its separate later-civic gene
                 // continues to Reformed Church. See `religion_seat_reformed_church`.
-                _ if self.religion_seat_civic_goal(g, pid).is_some() => {
-                    self.religion_seat_civic_goal(g, pid)
-                }
+                _ if religion_civic_goal.is_some() => religion_civic_goal,
                 // `diplo-seat-statue-civic-first`: Civil Engineering, the
                 // Statue of Liberty's civic, ahead of the government ladder
                 // that took it last. See `advanced/diplo_statue_harbor.rs`.
