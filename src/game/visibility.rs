@@ -84,6 +84,7 @@ impl Game {
                 if player.tourism_lifetime > 0.0
                     || player.tourism_pressure.contains_key(&subject)
                     || player.targeted_tourism.contains_key(&subject)
+                    || player.pre_contact_tourism_pressure.contains_key(&subject)
                 {
                     // Freeze what could actually reach this rival before contact.
                     // Otherwise the lifetime fallback would backfill the passive
@@ -92,6 +93,9 @@ impl Game {
                     self.players[observer]
                         .tourism_pressure
                         .insert(subject, pressure);
+                    self.players[observer]
+                        .pre_contact_tourism_pressure
+                        .remove(&subject);
                 }
             }
             self.players[observer].met.insert(subject);

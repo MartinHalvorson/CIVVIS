@@ -166,10 +166,19 @@ impl Game {
 
     pub fn tourism_pressure_against(&self, source: usize, target: usize) -> f64 {
         let player = &self.players[source];
-        // Old saves could bank passive pressure on unmet seats. An explicit
-        // grant (such as a Court Festival) can still target an unmet seat.
-        if !self.has_met(source, target) && !player.targeted_tourism.contains_key(&target) {
-            return 0.0;
+        if !self.has_met(source, target) {
+            // The old mixed ledger could include passive pressure from before
+            // contact. Keep only explicit grants, such as Rock Band spillover.
+            return player
+                .pre_contact_tourism_pressure
+                .get(&target)
+                .copied()
+                .or_else(|| {
+                    player.targeted_tourism.get(&target).map(|raw| {
+                        raw * self.international_tourism_multiplier(source, target, false)
+                    })
+                })
+                .unwrap_or(0.0);
         }
         player
             .tourism_pressure

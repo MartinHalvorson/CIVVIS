@@ -525,6 +525,7 @@ mod tests {
     #[test]
     fn adaptive_culture_racer_opens_the_faith_pass_without_the_opt_in() {
         let mut g = game();
+        g.record_contact(0, 1);
         g.players[0].tourism_lifetime = 100_000.0;
         g.players[1].culture_lifetime = 100.0;
         let plan = expansion_plan();

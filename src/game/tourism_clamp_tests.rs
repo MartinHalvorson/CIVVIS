@@ -95,11 +95,36 @@ fn explicit_tourism_grants_can_reach_an_unmet_major_without_passive_tourism() {
     assert_eq!(game.tourism_pressure_against(0, 1), 400.0);
     assert_eq!(game.foreign_tourists(0), 1);
 
-    // Also cover a save predating the per-rival pressure ledger altogether.
-    game.players[0].tourism_pressure.clear();
+    // A real grant keeps its original adjusted balance after a government change.
+    game.players[1].government = Some("democracy".to_string());
     assert_eq!(game.tourism_pressure_against(0, 1), 400.0);
+    let mut restored: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
+    assert_eq!(restored.tourism_pressure_against(0, 1), 400.0);
+    restored.record_contact(0, 1);
+    assert!(restored.players[0].pre_contact_tourism_pressure.is_empty());
+    assert_eq!(restored.tourism_pressure_against(0, 1), 400.0);
+
+    // An old save had no separate ledger, so keep the reconstructable grant
+    // but don't revive the passive pressure previously banked against this seat.
+    game.players[0].pre_contact_tourism_pressure.clear();
+    game.players[0].tourism_pressure.insert(1, 2_000.0);
+    assert_eq!(game.tourism_pressure_against(0, 1), 320.0);
     game.record_contact(0, 1);
-    assert_eq!(game.tourism_pressure_against(0, 1), 400.0);
+    assert_eq!(game.tourism_pressure_against(0, 1), 320.0);
     game.add_passive_tourism(0, 400.0, 0.0, 0.0, 0.0);
-    assert_eq!(game.tourism_pressure_against(0, 1), 800.0);
+    assert_eq!(game.tourism_pressure_against(0, 1), 640.0);
+}
+
+#[test]
+fn observed_pairwise_visitors_stay_authoritative_in_a_native_mirror() {
+    let mut game = two_majors();
+    game.players[0].met.clear();
+    game.players[1].met.clear();
+    game.players[1].culture_lifetime = 500.0;
+    game.add_passive_tourism(0, 800.0, 0.0, 0.0, 0.0);
+    assert_eq!(game.tourism_pressure_against(0, 1), 0.0);
+    assert_eq!(game.foreign_tourists(0), 0);
+    game.observed_visiting_tourists.insert((0, 1), 2);
+    assert_eq!(game.foreign_tourists(0), 2);
+    assert_eq!(game.domestic_tourists(1), 3);
 }

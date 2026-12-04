@@ -6671,6 +6671,11 @@ pub struct Player {
     /// this ledger prevents directed bursts from affecting every rival.
     #[serde(default)]
     pub targeted_tourism: BTreeMap<usize, f64>,
+    /// Adjusted one-time grants before first contact, kept apart from old
+    /// saves' passive pressure on unmet seats. Moved into the regular ledger
+    /// when the source meets that target.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pre_contact_tourism_pressure: BTreeMap<usize, f64>,
     /// Lifetime Tourism pressure after per-civilization international
     /// modifiers. Entries are accumulated when Tourism is generated, so a
     /// later border, route, religion, or government change is not retroactive.
@@ -6822,6 +6827,7 @@ impl Player {
             culture_lifetime: 0.0,
             tourism_lifetime: 0.0,
             targeted_tourism: BTreeMap::new(),
+            pre_contact_tourism_pressure: BTreeMap::new(),
             tourism_pressure: BTreeMap::new(),
             religious_tourism_lifetime: 0.0,
             science_projects: BTreeSet::new(),
@@ -14720,19 +14726,12 @@ impl Game {
     /// source generates Tourism against the target.
     fn legacy_tourism_pressure(&self, source: usize, target: usize) -> f64 {
         let player = &self.players[source];
-        let targeted = player.targeted_tourism.get(&target).copied().unwrap_or(0.0);
-        if !self.has_met(source, target) {
-            return if targeted > 0.0 {
-                targeted * self.international_tourism_multiplier(source, target, false)
-            } else {
-                0.0
-            };
-        }
         let religious = player
             .religious_tourism_lifetime
             .clamp(0.0, player.tourism_lifetime.max(0.0));
         let targeted_total = player.targeted_tourism.values().copied().sum::<f64>();
         let secular = (player.tourism_lifetime - religious - targeted_total).max(0.0);
+        let targeted = player.targeted_tourism.get(&target).copied().unwrap_or(0.0);
         (secular + targeted) * self.international_tourism_multiplier(source, target, false)
             + religious * self.international_tourism_multiplier(source, target, true)
     }
