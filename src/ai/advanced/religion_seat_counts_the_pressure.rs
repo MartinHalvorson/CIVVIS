@@ -124,35 +124,52 @@ impl FlipRows {
     /// first, then one each to the largest fractional parts, a tie going to
     /// the greater pressure and then to a faith ahead of the religionless.
     fn seats(&self) -> (i32, i32) {
-        let rows: Vec<f64> = std::iter::once(self.own)
+        let rows = std::iter::once(self.own)
             .chain(self.others.iter().copied())
-            .chain(std::iter::once(self.none))
-            .collect();
-        let total: f64 = rows.iter().sum();
+            .chain(std::iter::once(self.none));
+        let total: f64 = rows.clone().sum();
         if self.pop <= 0 || total <= f64::EPSILON {
             return (0, 0);
         }
-        let quota: Vec<(f64, f64)> = rows
-            .iter()
-            .map(|pressure| {
-                let quota = f64::from(self.pop) * pressure / total;
-                (quota.floor(), quota - quota.floor())
-            })
-            .collect();
-        let mut seats: Vec<i32> = quota.iter().map(|(whole, _)| *whole as i32).collect();
-        let left = (self.pop - seats.iter().sum::<i32>()).max(0) as usize;
-        let mut order: Vec<usize> = (0..rows.len()).filter(|i| rows[*i] > 0.0).collect();
-        order.sort_by_shared(|a, b| {
-            quota[*b]
-                .1
-                .total_cmp(&quota[*a].1)
-                .then(rows[*b].total_cmp(&rows[*a]))
-                .then(a.cmp(b))
-        });
-        for index in order.into_iter().take(left) {
-            seats[index] += 1;
+        let quota = |pressure| {
+            let quota: f64 = f64::from(self.pop) * pressure / total;
+            let whole = quota.floor();
+            (whole as i32, quota - whole)
+        };
+        let (own_whole, own_frac) = quota(self.own);
+        let (none_whole, none_frac) = quota(self.none);
+        let (mut whole_seats, mut own_rank, mut none_rank) = (own_whole, 0, 0);
+        // Only these two rows can affect the caller. Count how many positive
+        // rows would sort ahead of each rather than allocating and sorting
+        // every row. An exact tie puts ours first and the religionless last.
+        for pressure in self.others.iter().copied() {
+            let (whole, frac) = quota(pressure);
+            whole_seats += whole;
+            if pressure > 0.0 {
+                own_rank += usize::from(
+                    frac.total_cmp(&own_frac)
+                        .then_with(|| pressure.total_cmp(&self.own))
+                        .is_gt(),
+                );
+                none_rank += usize::from(
+                    !frac
+                        .total_cmp(&none_frac)
+                        .then_with(|| pressure.total_cmp(&self.none))
+                        .is_lt(),
+                );
+            }
         }
-        (seats[0], seats[rows.len() - 1])
+        let own_ahead_of_none = own_frac
+            .total_cmp(&none_frac)
+            .then_with(|| self.own.total_cmp(&self.none))
+            .is_ge();
+        own_rank += usize::from(self.none > 0.0 && !own_ahead_of_none);
+        none_rank += usize::from(self.own > 0.0 && own_ahead_of_none);
+        let left = (self.pop - (whole_seats + none_whole)).max(0) as usize;
+        (
+            own_whole + i32::from(self.own > 0.0 && own_rank < left),
+            none_whole + i32::from(self.none > 0.0 && none_rank < left),
+        )
     }
 
     /// Whether our faith is the city's majority as the host decides it: no
@@ -335,7 +352,11 @@ impl AdvancedAi {
                         + i32::from(city.is_capital) * SHIPPED_CAPITAL_BONUS
                 };
                 let adjustment = if rank < owed + CAMPAIGN_SPARE {
-                    let needed = rows.charges(spread, eviction);
+                    let needed = if (spread, eviction) == (REFERENCE_SPREAD, REFERENCE_EVICTION) {
+                        *reference
+                    } else {
+                        rows.charges(spread, eviction)
+                    };
                     if cheapest.as_ref().is_none_or(|(least, _)| needed < *least) {
                         cheapest = Some((needed, city.name.clone()));
                     }

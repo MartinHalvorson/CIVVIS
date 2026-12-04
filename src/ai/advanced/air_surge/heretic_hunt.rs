@@ -19,6 +19,9 @@
 //! hunter is not left exposed to half its health in blows, and a spreader of
 //! a competing faith the empire is deliberately sheltering is spared
 //! (`preserve_competing_faith`).
+//!
+//! `every-lane-fights-the-conversion` runs the same hunt for a seat on any
+//! lane; see `advanced/every_lane_fights_the_conversion.rs`.
 
 use super::*;
 use std::collections::BTreeSet;
@@ -48,10 +51,9 @@ impl AdvancedAi {
         // it diverted a Bombard at t148 and an Artillery at t156 even though
         // the only rival capital was still standing. The ordinary local
         // condemnation pass is independent and still applies.
-        if !self.air_surge_2
-            || !g.victory_conditions.religious
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
-        {
+        // `every-lane-fights-the-conversion`: the hunt runs on every lane.
+        // See `advanced/every_lane_fights_the_conversion.rs`.
+        if !g.victory_conditions.religious || !self.heretic_hunt_runs(g) {
             return hunters;
         }
         let homes: Vec<Pos> = g
@@ -129,8 +131,13 @@ impl AdvancedAi {
                     .or_insert(0) += 1;
                 think!(self.journal(), Faith, Decision,
                        "{} condemns a heretic", plain(g.units[&uid].kind.as_str());
-                       "an enemy spreader {} tiles from our cities, hunted before it converts one; a faithless Domination seat has no other counter"
-                       , homes.iter().map(|home| g.wdist(*home, at)).min().unwrap_or(0); at);
+                       "an enemy spreader {} tiles from our cities, hunted before it converts one; {}"
+                       , homes.iter().map(|home| g.wdist(*home, at)).min().unwrap_or(0)
+                       , if self.active_victory_target(g) == Some(VictoryTarget::Domination) {
+                           "a faithless Domination seat has no other counter"
+                       } else {
+                           "every-lane-fights-the-conversion: a war with its owner is the one thing that lets our soldiers remove it"
+                       }; at);
                 break;
             }
         }
