@@ -44,9 +44,23 @@
 //!    [`CHARTED_OUTWARD_WEIGHT`] a tile from home: the next goal is the rich
 //!    fog ahead, not an equal patch on the far side of the charted ground.
 //!
-//! A goal held from before, a lead toward an unseen rival's ground and the
-//! wonder ring are not touched; neither is the retirement of a goal the host
-//! will not walk the unit to. Off, nothing here runs.
+//! 3. **The lead scout holds its lead.** The fog beside a met rival's ground
+//!    with no known city (`AdvancedAi::rival_lead_goal`) was re-picked every
+//!    turn as the candidate nearest the unit. In the same game resumed from
+//!    turn 20 (`settle-check-v3g_20x`), Macedon's Scout was sent to (12, 13),
+//!    (11, 14), (12, 13), (11, 14), (12, 13) on turns 26 to 31, stepped west
+//!    and back east between civ6 (14, 6) and (15, 6) each turn, and was
+//!    retired from that ground on turn 32 for "7 turns inside 3 tiles". The
+//!    ground was the Netherlands', met on turn 26, whose cities within nine
+//!    tiles took Methone's loyalty from +17 to -11 a turn that same turn; the
+//!    city, founded on turn 22 before the seat knew of them, fell on turn 33.
+//!    Now [`BasicAi::charted_lead_goal`] keeps the goal the unit holds while
+//!    it is still a candidate, and picks a new one by the charted walk first
+//!    and the distance second.
+//!
+//! A goal held from before and the wonder ring are not touched; neither is
+//! the retirement of a goal the host will not walk the unit to. Off, nothing
+//! here runs.
 
 use super::*;
 
@@ -115,6 +129,33 @@ impl BasicAi {
             }
         }
         (!frontier.is_empty()).then_some(frontier)
+    }
+
+    /// The lead scout's goal among `candidates`, the fog beside a met rival's
+    /// ground whose city is unseen: the one `uid` already holds while it is
+    /// still a candidate, else the one the shortest charted walk reaches, else
+    /// the nearest (the rule before).
+    pub(super) fn charted_lead_goal(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        candidates: &[Pos],
+    ) -> Option<Pos> {
+        let held = self.explore_goal.borrow().get(&uid).map(|(goal, _)| *goal);
+        if let Some(held) = held.filter(|held| candidates.contains(held)) {
+            return Some(held);
+        }
+        let origin = g.units.get(&uid)?.pos;
+        let charted = self.charted_fog_frontier(g, pid, uid);
+        candidates.iter().copied().min_by_key(|pos| {
+            let walk = charted
+                .as_ref()
+                .and_then(|frontier| frontier.get(pos))
+                .copied()
+                .unwrap_or(i32::MAX);
+            (walk, g.wdist(origin, *pos), *pos)
+        })
     }
 
     /// What `target` earns in the goal ranking for the charted walk onto it:
