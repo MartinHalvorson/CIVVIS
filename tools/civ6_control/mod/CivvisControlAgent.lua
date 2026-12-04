@@ -25267,17 +25267,15 @@ end;
 -- different archived Llanero reached the old target only after a new batch.
 -- Record the earlier host evidence for the next verification runs without
 -- treating an idle activity as permission to release or cancel a move.
-CivvisQueue.observeNativeIdleWatch = function(entry, attempt, unit, subject, turn, ux, uy, moves, pathEnd, destination)
+CivvisQueue.observeNativeIdleWatch = function(entry, attempt, unit, subject, turn, ux, uy, moves, activity)
 	if cfg.CivvisDecides ~= true or cfg.Hotseat == true
-			or entry.native_idle_probe ~= nil or pathEnd ~= tonumber(destination)
+			or entry.native_idle_probe ~= nil
 			or attempt == nil or attempt.turn ~= turn or attempt.fallback == true
 			or attempt.fromX ~= ux or attempt.fromY ~= uy
 			or attempt.wantX ~= entry.expect.x or attempt.wantY ~= entry.expect.y
-			or moves == nil or moves <= 0 or attempt.moves ~= moves
-			or try(function() return UI.IsGameCoreBusy(); end, nil) ~= false then
+			or moves == nil or moves <= 0 or attempt.moves ~= moves then
 		return;
 	end
-	local activity = try(function() return UnitManager.GetActivityType(unit); end, nil);
 	if activity == nil or (activity ~= ActivityTypes.ACTIVITY_AWAKE
 			and activity ~= ActivityTypes.ACTIVITY_SENTRY) then return; end
 	entry.native_idle_probe = { tick = entry.wait, frame = attempt.frame, moves = moves };
@@ -25362,6 +25360,7 @@ CivvisQueue.drain = function(player, pid, turn)
 				-- operation release lives) is never probed early.
 				local unpathed = false;
 				local probeTick = entry.wait >= (tonumber(cfg.OrderQueueNoopProbeTicks) or 8);
+				local probeCoreIdle;
 				if #entry.rows == 0 and entry.origin ~= nil and entry.expect ~= nil
 						and tostring(entry.opening_verb or "") == "MOVE_TO"
 						and not entry.path_probed and not entry.ready
@@ -25377,7 +25376,11 @@ CivvisQueue.drain = function(player, pid, turn)
 						-- there even with an empty path; do not consume the one-shot
 						-- probe or label that transient read an early no-op. Arrival
 						-- and the existing grace/turn bounds remain authoritative.
-						and try(function() return UI.IsGameCoreBusy(); end, false) ~= true then
+						and try(function()
+							local busy = UI.IsGameCoreBusy();
+							probeCoreIdle = busy == false;
+							return busy;
+						end, false) ~= true then
 					entry.idle_probed = true;
 					if probeTick then entry.path_probed = true; end
 					local spentNow = moves ~= nil and moves <= 0;
@@ -25405,11 +25408,14 @@ CivvisQueue.drain = function(player, pid, turn)
 					-- `stall_probe_resolved` (stepped) or the grace `move_noop`
 					-- (which carries `stall_probe`) says which. No decision reads it.
 					local attempt = CivvisBoard.moveAttempts[subject];
+					local activityAtProbe;
 					if probeTick and not unpathed and not spentNow and attempt ~= nil and attempt.turn == turn
 							and attempt.moves ~= nil and moves ~= nil and moves >= attempt.moves
 							and ActivityTypes.ACTIVITY_OPERATION ~= nil
-							and try(function() return UnitManager.GetActivityType(unit); end, nil)
-								== ActivityTypes.ACTIVITY_OPERATION then
+							and try(function()
+								activityAtProbe = UnitManager.GetActivityType(unit);
+								return activityAtProbe;
+							end, nil) == ActivityTypes.ACTIVITY_OPERATION then
 						entry.stall_probe = entry.wait;
 						-- `StalledOperationRelease` answers the marked leg now,
 						-- through the same early no-op as an unpathed walk: the
@@ -25447,8 +25453,9 @@ CivvisQueue.drain = function(player, pid, turn)
 							from = { ux, uy }, want = { entry.expect.x, entry.expect.y },
 							released = true, awake = true });
 					end
-					if probeTick and not unpathed and pathEnd ~= nil then
-						CivvisQueue.observeNativeIdleWatch(entry, attempt, unit, subject, turn, ux, uy, moves, pathEnd, destination);
+					if probeTick and not unpathed and probeCoreIdle and pathEnd ~= nil
+							and pathEnd == tonumber(destination) then
+						CivvisQueue.observeNativeIdleWatch(entry, attempt, unit, subject, turn, ux, uy, moves, activityAtProbe);
 					end
 				end
 				local idleProbe = entry.native_idle_probe;
