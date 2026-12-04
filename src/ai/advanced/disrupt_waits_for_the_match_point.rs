@@ -188,8 +188,12 @@ impl AdvancedAi {
     }
 
     /// Native preparation has run out. Leave the agent on a sure mission
-    /// only when the actual quote shows a long shot and high loss risk. A
-    /// Mars Colony, an option to prepare, or missing odds keeps stock.
+    /// only when the actual quote shows a long shot and high loss risk.
+    /// In Deity France, Rustavi's 37.1% mission (after Gain Sources) killed
+    /// the agent before Georgia reached Moon or Mars. It had landed an
+    /// Earth Satellite and offered a safe Listening Post. Use the same
+    /// reserve from that first launch. Mars, preparation, or unknown
+    /// odds still keep the ordinary decision.
     fn native_long_shot_waits_for_mars(&self, g: &Game, spy: u32) -> bool {
         if !self.disrupt_waits_for_the_sources
             || g.is_arena()
@@ -214,7 +218,8 @@ impl AdvancedAi {
             || racer.is_minor
             || racer.is_free_city
             || racer.is_barbarian
-            || !racer.science_projects.contains("launch_moon_landing")
+            || !(racer.science_projects.contains("launch_earth_satellite")
+                || racer.science_projects.contains("launch_moon_landing"))
             || racer.science_projects.contains("launch_mars_colony")
             || racer.science_projects.contains("exoplanet_expedition")
         {
