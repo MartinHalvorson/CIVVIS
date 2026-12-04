@@ -193,3 +193,125 @@ fn a_host_fact_the_flood_reads_drops_every_kept_flood() {
         "a closed border the host reports leaves no kept answer standing"
     );
 }
+
+/// `pass_through_destination` before it shared one flood: `reachable`'s,
+/// then a second flood of its own for the walks back.
+fn pass_through_by_two_floods(game: &Game, uid: u32, target: Pos, stop_range: i32) -> Option<Pos> {
+    let cur = game.units.get(&uid)?.pos;
+    let here = game.wdist(cur, target);
+    if here <= stop_range {
+        return None;
+    }
+    if !game
+        .nbrs(cur)
+        .into_iter()
+        .any(|n| game.can_pass_neighbor(uid, cur, n) && !game.can_stop(uid, n))
+    {
+        return None;
+    }
+    let mut candidates: Vec<(i32, Pos)> = game
+        .reachable(uid)
+        .into_iter()
+        .map(|pos| (game.wdist(pos, target), pos))
+        .filter(|(distance, _)| *distance < here && *distance >= stop_range)
+        .collect();
+    candidates.sort_unstable();
+    let mut flood = None;
+    candidates
+        .into_iter()
+        .find(|(_, pos)| {
+            game.path_to_in(uid, *pos, &mut flood)
+                .is_some_and(|path| path.iter().any(|step| !game.can_stop(uid, *step)))
+        })
+        .map(|(_, pos)| pos)
+}
+
+/// A generated map with a knot of ours around a dry tile (one of the ring is
+/// a rival's, at peace), every unit's turn begun. Built the same from the
+/// same seed, so two copies answer side by side with nothing kept in either.
+fn knot_game(seed: u64) -> Option<(Game, Vec<u32>)> {
+    let mut game = Game::new_full(2, 24, 16, seed, 40, 0, false);
+    let dry = |game: &Game, pos: &Pos| {
+        game.map
+            .get(*pos)
+            .is_some_and(|tile| game.rules.is_passable(tile) && !game.rules.is_water(tile))
+    };
+    let home = *game.map.tiles.keys().find(|pos| {
+        game.wdisk(**pos, 3).len() == 37
+            && game.unit_ids_at(**pos).is_empty()
+            && game
+                .wdisk(**pos, 1)
+                .iter()
+                .all(|tile| dry(&game, tile) && game.unit_ids_at(*tile).is_empty())
+    })?;
+    let mut units = vec![game.spawn_unit("horseman", 0, home)];
+    for (index, pos) in game.nbrs(home).into_iter().enumerate() {
+        let (kind, owner) = match index {
+            0 => ("warrior", 1),
+            index if index % 2 == 0 => ("builder", 0),
+            _ => ("warrior", 0),
+        };
+        units.push(game.spawn_unit(kind, owner, pos));
+    }
+    game.begin_turn(0);
+    Some((game, units))
+}
+
+/// ★ The pass-through's walks back read the parents of the flood
+/// `reachable` ran rather than flooding again. Seeded with them,
+/// `path_to_in` finds every path it finds on a flood of its own, the stops
+/// are `reachable`'s, and the destination is the one two floods gave.
+#[test]
+fn the_reachable_flood_hands_its_parents_to_every_walk_back() {
+    let mut walks = 0;
+    let mut crossings = 0;
+    for seed in [64_901_u64, 64_902, 64_903, 64_904] {
+        let Some((seeded, units)) = knot_game(seed) else {
+            continue;
+        };
+        let (fresh, _) = knot_game(seed).expect("the same seed builds the same game");
+        let tiles: Vec<Pos> = seeded.map.tiles.keys().copied().collect();
+        for uid in units
+            .iter()
+            .copied()
+            .filter(|uid| seeded.units[uid].owner == 0)
+        {
+            let (stops, parents) = seeded.reachable_with_parents(uid);
+            let parents = parents.expect("nothing was kept for this unit: it flooded");
+            assert_eq!(
+                stops,
+                fresh.reachable(uid),
+                "seed {seed} unit {uid}: the stops"
+            );
+            for to in &tiles {
+                assert_eq!(
+                    seeded.path_to_in(uid, *to, &mut Some(parents.clone())),
+                    fresh.path_to_in(uid, *to, &mut None),
+                    "seed {seed} unit {uid}: the walk back from {to:?}"
+                );
+                walks += 1;
+            }
+            assert_eq!(
+                seeded.reachable_with_parents(uid),
+                (stops, None),
+                "a second ask is answered from what was kept and floods nothing"
+            );
+            for target in &tiles {
+                for stop_range in [0, 1] {
+                    let answer = seeded.pass_through_destination(uid, *target, stop_range);
+                    assert_eq!(
+                        answer,
+                        pass_through_by_two_floods(&fresh, uid, *target, stop_range),
+                        "seed {seed} unit {uid}: the way through toward {target:?}"
+                    );
+                    crossings += usize::from(answer.is_some());
+                }
+            }
+        }
+    }
+    assert!(walks > 0, "a map had a dry knot to stand the units on");
+    assert!(
+        crossings > 0,
+        "some target is only reached through our own units"
+    );
+}

@@ -578,7 +578,9 @@ impl BasicAi {
             0
         };
         let parked_brake = (v1_scope || v2_scope) && parked > 0;
-        let none_in_flight = !parked_brake && settlers.saturating_sub(stranded) < pipeline;
+        let none_in_flight = !parked_brake
+            && !self.delegated_wanderer_hold
+            && settlers.saturating_sub(stranded) < pipeline;
         // ★★★★ THE HOST'S FLOOR, NOT THE GENOME'S. See `host_settler_pop`:
         // Civilization VI starts a Settler at population 2, and the live
         // genome's 2.456 held a food-poor capital at one city for forty
@@ -635,7 +637,9 @@ impl BasicAi {
             return;
         }
         let reason = if !gates.none_in_flight {
-            if gates.parked_brake {
+            if self.delegated_wanderer_hold {
+                "a long-wandering Settler holds the delegated pipeline".to_string()
+            } else if gates.parked_brake {
                 "a parked Settler holds the pipeline".to_string()
             } else {
                 format!(
