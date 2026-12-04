@@ -835,15 +835,17 @@ fn turns_ahead_play_on_from_an_open_turn_the_marks_have_left_far_behind() {
         step_as(&mut session, "jack");
     }
     let open = u64::from(session.game.turn);
-    let mut run = session.fork();
-    session.debugger.room = Some(2 * MIN_MARKS);
+    // Each a world of Doctor Strange's, as the halves of a split are: the
+    // same world, and agents just sat down at it (`Session::fork`).
+    let (mut ahead, mut run) = (session.fork(), session.fork());
+    ahead.debugger.room = Some(2 * MIN_MARKS);
     for _ in 0..40 {
         let answer =
-            session.debug(&json!({"op": "ahead", "turns": 1, "strategy": "jack", "lean": true}));
+            ahead.debug(&json!({"op": "ahead", "turns": 1, "strategy": "jack", "lean": true}));
         assert_eq!(answer["error"], Value::Null);
     }
-    assert_eq!(u64::from(session.game.turn), open);
-    let kept = marked(&session);
+    assert_eq!(u64::from(ahead.game.turn), open);
+    let kept = marked(&ahead);
     assert!(kept.contains(&open), "the open turn is kept: {kept:?}");
     assert!(
         kept.len() <= 2 * MIN_MARKS,
@@ -853,11 +855,7 @@ fn turns_ahead_play_on_from_an_open_turn_the_marks_have_left_far_behind() {
     for _ in 0..40 {
         step_as(&mut run, "jack");
     }
-    assert_eq!(
-        prints(&session).last(),
-        prints(&run).last(),
-        "the same game"
-    );
+    assert_eq!(prints(&ahead).last(), prints(&run).last(), "the same game");
 }
 
 /// Operator 2026-11-24: "Right now Doctor Strange's Civ 6 goes 4 turns and
