@@ -1724,18 +1724,30 @@ struct RaysAt {
     geometry: Option<SightGeometry>,
 }
 
-/// The sight geometry's stamp, in the two parts a ray reads differently.
+/// The sight geometry's stamp, in the parts a ray reads differently.
 ///
 /// `map` is the sum of every tile's own sight key that
 /// `Game::map_vision_geometry_stamp` keeps ([`MapGeometry::sum`]); the fold
 /// can say which tiles changed since an earlier sum, and a ray reads only the
 /// tiles within its reach of where it was cast. `rest` is everything else the
-/// stamp folds (the map's size and shape, arena, fog, and the cities' sight
-/// facts), and any change there can reach every ray.
-#[derive(Clone, Copy)]
+/// stamp folds: the map's size and shape, arena and fog, any change to which
+/// can reach every ray, and last the cities' sight stamp. `cities` is what
+/// that stamp folds, city by city and with where each fact stands
+/// ([`Game::city_sight_spots`]): a ray reads a city only through the tiles it
+/// stands on, so a city's change reaches only rays near them.
+#[derive(Clone)]
 struct SightGeometry {
     map: u64,
     rest: [u64; 6],
+    cities: Arc<Vec<CitySightSpots>>,
+}
+
+/// One city's sight facts, folded, and the tiles they stand on: its centre,
+/// its districts and its defended districts. By city id.
+struct CitySightSpots {
+    city: u32,
+    key: u64,
+    tiles: Vec<Pos>,
 }
 
 /// Everything [`Game::visible_tiles_from`] reads besides the sight geometry,
@@ -2622,7 +2634,7 @@ impl VisionCache {
 
     /// The geometry the kept rays were cast under, when it is known.
     fn ray_geometry(&self) -> Option<SightGeometry> {
-        self.rays_at.geometry
+        self.rays_at.geometry.clone()
     }
 
     /// Move to `stamp`, whose parts are `geometry`, keeping the rays `keep`

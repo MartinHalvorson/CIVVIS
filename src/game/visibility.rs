@@ -2187,6 +2187,9 @@ impl Game {
             });
 
             let vision_stamp = self.vision_geometry_stamp();
+            // Move the authoritative cache to this stamp keeping the rays the
+            // change cannot reach, before a merge would reset it plainly.
+            self.rebase_ray_cache(vision_stamp);
             for (_, cache) in &mut computed {
                 if let Some(cache) = cache.take() {
                     self.vision.borrow_mut().merge_current(cache, vision_stamp);
