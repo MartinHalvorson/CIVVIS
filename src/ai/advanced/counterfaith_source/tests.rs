@@ -231,3 +231,74 @@ fn founded_faith_recovery_keeps_lane_and_infrastructure_guards() {
         .counterfaith_recruitment_targets(&g, 0, "Confucianism")
         .is_empty());
 }
+
+fn holy_city_recovery_fixture() -> (Game, AdvancedAi, u32, u32, u32) {
+    let (mut g, _, source, large, uid) = founded_fixture();
+    g.players[0].holy_city = Some(source);
+    g.players[0].faith = 28.0;
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    ai.enable_religion_seat_defends_its_faith();
+    ai.enable_founder_holds_the_holy_city();
+    (g, ai, source, large, uid)
+}
+
+#[test]
+fn an_immediate_restore_preserves_recruitment_before_the_larger_city() {
+    let (mut g, ai, source, large, uid) = holy_city_recovery_fixture();
+    let (mut off, mut ordinary, _, _, _) = holy_city_recovery_fixture();
+    ordinary.disable_founder_holds_the_holy_city();
+    assert!(ordinary.advanced_missionary_step(&mut off, 0, uid, false));
+    assert_eq!(off.city_religion(&off.cities[&source]), Some("Buddhism"));
+    assert!(ai.advanced_missionary_step(&mut g, 0, uid, false));
+    assert_eq!(g.units[&uid].charges, 2);
+    assert_eq!(g.city_religion(&g.cities[&source]), Some("Confucianism"));
+    assert_eq!(g.city_religion(&g.cities[&large]), Some("Buddhism"));
+    assert_eq!(
+        g.players[0].faith, 28.0,
+        "not an accelerated or free purchase"
+    );
+    assert!(g
+        .unit_purchase_cost(0, source, "missionary", "faith")
+        .is_some());
+}
+
+#[test]
+fn one_charge_must_provably_restore_an_actual_purchase_quote() {
+    let (mut g, ai, source, _, uid) = holy_city_recovery_fixture();
+    g.cities
+        .get_mut(&source)
+        .unwrap()
+        .pressure
+        .insert("Buddhism".into(), 4_000.0);
+    assert!(!ai.founder_reopens_lost_holy_city(&mut g, 0, uid, "Confucianism"));
+    assert_eq!(g.units[&uid].charges, 3);
+    let city = g.cities.get_mut(&source).unwrap();
+    city.pressure.insert("Buddhism".into(), 100.0);
+    city.pillaged_buildings.insert(crate::name!("shrine"));
+    assert!(!ai.founder_reopens_lost_holy_city(&mut g, 0, uid, "Confucianism"));
+    assert_eq!(g.units[&uid].charges, 3);
+}
+
+#[test]
+fn other_recruiting_cities_and_wrong_spread_centers_keep_the_ordinary_order() {
+    let (mut g, ai, source, large, uid) = holy_city_recovery_fixture();
+    crate::game::install_test_district(&mut g, large, "holy_site");
+    let city = g.cities.get_mut(&large).unwrap();
+    city.buildings.push(crate::name!("shrine"));
+    city.pressure.insert("Confucianism".into(), 1000.0);
+    assert!(!ai.founder_reopens_lost_holy_city(&mut g, 0, uid, "Confucianism"));
+    g.cities.get_mut(&large).unwrap().buildings.clear();
+    let (x, y) = g.cities[&source].pos;
+    let other = g.found_city_for(0, (x, y + 1), None);
+    assert_eq!(g.city_at(g.units[&uid].pos), Some(other));
+    assert!(!ai.founder_reopens_lost_holy_city(&mut g, 0, uid, "Confucianism"));
+    assert_eq!(g.units[&uid].charges, 3);
+}
+
+#[test]
+fn native_majority_markers_are_not_model_pressure() {
+    let (mut g, ai, source, _, uid) = holy_city_recovery_fixture();
+    g.host_observed = std::sync::Arc::new([g.cities[&source].pos].into_iter().collect());
+    assert!(!ai.founder_reopens_lost_holy_city(&mut g, 0, uid, "Confucianism"));
+    assert_eq!(g.units[&uid].charges, 3);
+}
