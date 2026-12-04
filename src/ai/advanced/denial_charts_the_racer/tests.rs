@@ -157,17 +157,15 @@ fn the_hunt_row_walks_into_the_racer_once_its_ground_is_open() {
     game.players[1].open_borders_until.insert(0, until);
     let row = on.find_capital_row(&game, 0).expect("a hunt row once open");
     assert!(!game.players[0].explored.contains(&row.at));
-    assert!(
-        seat(VictoryTarget::Culture, false)
-            .find_capital_row(&game, 0)
-            .is_none()
-    );
+    assert!(seat(VictoryTarget::Culture, false)
+        .find_capital_row(&game, 0)
+        .is_none());
 }
 
 #[test]
 fn native_science_scouts_for_an_unseen_launch_pad_until_it_has_a_real_post() {
     let (mut g, sites) = racer();
-    let on = seat(VictoryTarget::Science, true);
+    let mut on = seat(VictoryTarget::Science, true);
     let home = g.player_city_ids(0)[0];
     let rival_city = g.city_at(sites[1]).unwrap();
     let spy_id = 9001;
@@ -209,6 +207,42 @@ fn native_science_scouts_for_an_unseen_launch_pad_until_it_has_a_real_post() {
         on.find_capital_row(&g, 0).is_some(),
         "uses the existing recon row"
     );
+
+    // A named Science-denial row must reach the free Scout's real movement
+    // priority even with the Domination-specific capital hunt switched off.
+    g.barb_camps.clear();
+    g.barb_naval_camps.clear();
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+    }
+    g.units.clear();
+    let scout = g.spawn_test_unit("scout", 0, g.nbrs(sites[1])[0]);
+    on.enable_objective_board();
+    on.enable_explore_commit();
+    on.disable_find_the_capital();
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Expansion,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 1,
+        assessed_turn: g.turn,
+        rush: false,
+    };
+    on.board_rebuild_force_groups(&g, 0, &plan);
+    let first = on.find_capital_goal(&g, 0, 1).unwrap();
+    assert_eq!(on.rival_lead_goal(&g, 0, scout), Some(first));
+    // A shore cell later resolved as ocean must not repeat the unusable
+    // first pick. Recalculate within the same rival's known ground.
+    g.map.tiles.get_mut(&first).unwrap().terrain = crate::name!("ocean");
+    assert!(!g.unit_can_traverse(scout, first));
+    let next = on.rival_lead_goal(&g, 0, scout).unwrap();
+    assert_ne!(next, first);
+    assert!(g.unit_can_traverse(scout, next));
+    g.players[1].open_borders_until.clear();
+    assert!(on.rival_lead_goal(&g, 0, scout).is_none());
+    g.players[1].open_borders_until.insert(0, until);
 
     g.spies.get_mut(&spy_id).unwrap().captured_by = Some(1);
     assert_eq!(on.denial_racer(&g, 0), None, "no spy to use the post");
