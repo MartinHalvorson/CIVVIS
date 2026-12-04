@@ -505,7 +505,7 @@ impl AdvancedAi {
             g.players[pid].civ.as_str(),
             "Sumeria" | "Aztec" | "Nubia" | "Scythia" | "Byzantium"
         );
-        let basil_tagma_timing = g.has_ability(pid, "taxis")
+        let basil_tagma_timing = g.byzantium_uses_basil_kit(pid)
             && (g.players[pid].religion.is_some()
                 || g.players[pid]
                     .civics
