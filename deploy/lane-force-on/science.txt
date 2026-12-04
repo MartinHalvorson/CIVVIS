@@ -38,6 +38,22 @@
 # no group of the cut's other 183 tags moved the finish turn, and neither did
 # `science-gold-buys-the-library` on 80 (#6125).
 #
+# The Diplomatic row (2026-12-04, the dropped-genes reading of the same ledger:
+# runs/civvis-t7-*, Deity, six players). 25 of this lane's 26 wins before the cut
+# were Diplomatic Victories, at turn 152-198 (median 173); the rival that beat it
+# in the other games won at turn 179 on average. In the games whose summary reads `seat.victories.diplomatic` true the seat
+# won 25 of 56 before the cut and 1 of 13 after it (one-sided Fisher p = 0.011), and
+# closed 9.2 deals a game before and 5.0 after [-6.3, -2.0]; with that victory off
+# it closed 9.9 and 8.5, and has never won (0 of 93 before, 0 of 33 after).
+# `favor-bought-before-congress` is the one tag of the cut that buys Diplomatic
+# Favor: armed in all 149 science games before the cut and none of the 46 after.
+# The host's own list still lacks it (`forced` in
+# runs/civvis-t7-20261204T042251Z/summary.json), though `deploy/live-force-on.txt`
+# holds it. The live bridge reads it and the simulator does not, so no harness has
+# priced it. Thirteen games after the cut is a small sample and the decider changed
+# between them: re-read it with the rest after 40 science-lane games that had the
+# Diplomatic Victory on, and drop it if those games do not win.
+#
 # History.
 # every-pad-holds-its-queue removed 2026-11-28: harness finish -0.2 [-0.9, +0.4], 14 of 40 identical; re-price after the Future-tree fix
 
@@ -63,6 +79,12 @@ chemistry-before-the-rocket  # with a University and Rocketry next, Chemistry (t
 hidden-goal-opens-the-future-tree  # while Smart Materials or Offworld Mission is hidden, research opens the future tree toward it (LASERS lane, #6104)
 spies-steal-the-lead  # the seat's Spies steal Eurekas from the rivals ahead instead of idling
 
+# Reconnaissance while an uncharted rival is still receptive.
+embassy-finds-the-capital-2  # reveal an unknown rival capital before the local door closes (#4589)
+
 # Spaceport and launches.
 first-pad-in-the-forge  # the first Spaceport only in a city near the best producer's Production
 launch-pad-holds-its-queue  # the unfinished first Spaceport goes back to the head of its city's queue
+
+# The Diplomatic Victory, on the tables that leave it on: how this lane has won.
+favor-bought-before-congress  # the bridge buys a peaceful rival's Diplomatic Favor before a World Congress session while a contender stands and our bank is low

@@ -124,35 +124,52 @@ impl FlipRows {
     /// first, then one each to the largest fractional parts, a tie going to
     /// the greater pressure and then to a faith ahead of the religionless.
     fn seats(&self) -> (i32, i32) {
-        let rows: Vec<f64> = std::iter::once(self.own)
+        let rows = std::iter::once(self.own)
             .chain(self.others.iter().copied())
-            .chain(std::iter::once(self.none))
-            .collect();
-        let total: f64 = rows.iter().sum();
+            .chain(std::iter::once(self.none));
+        let total: f64 = rows.clone().sum();
         if self.pop <= 0 || total <= f64::EPSILON {
             return (0, 0);
         }
-        let quota: Vec<(f64, f64)> = rows
-            .iter()
-            .map(|pressure| {
-                let quota = f64::from(self.pop) * pressure / total;
-                (quota.floor(), quota - quota.floor())
-            })
-            .collect();
-        let mut seats: Vec<i32> = quota.iter().map(|(whole, _)| *whole as i32).collect();
-        let left = (self.pop - seats.iter().sum::<i32>()).max(0) as usize;
-        let mut order: Vec<usize> = (0..rows.len()).filter(|i| rows[*i] > 0.0).collect();
-        order.sort_by_shared(|a, b| {
-            quota[*b]
-                .1
-                .total_cmp(&quota[*a].1)
-                .then(rows[*b].total_cmp(&rows[*a]))
-                .then(a.cmp(b))
-        });
-        for index in order.into_iter().take(left) {
-            seats[index] += 1;
+        let quota = |pressure| {
+            let quota: f64 = f64::from(self.pop) * pressure / total;
+            let whole = quota.floor();
+            (whole as i32, quota - whole)
+        };
+        let (own_whole, own_frac) = quota(self.own);
+        let (none_whole, none_frac) = quota(self.none);
+        let (mut whole_seats, mut own_rank, mut none_rank) = (own_whole, 0, 0);
+        // Only these two rows can affect the caller. Count how many positive
+        // rows would sort ahead of each rather than allocating and sorting
+        // every row. An exact tie puts ours first and the religionless last.
+        for pressure in self.others.iter().copied() {
+            let (whole, frac) = quota(pressure);
+            whole_seats += whole;
+            if pressure > 0.0 {
+                own_rank += usize::from(
+                    frac.total_cmp(&own_frac)
+                        .then_with(|| pressure.total_cmp(&self.own))
+                        .is_gt(),
+                );
+                none_rank += usize::from(
+                    !frac
+                        .total_cmp(&none_frac)
+                        .then_with(|| pressure.total_cmp(&self.none))
+                        .is_lt(),
+                );
+            }
         }
-        (seats[0], seats[rows.len() - 1])
+        let own_ahead_of_none = own_frac
+            .total_cmp(&none_frac)
+            .then_with(|| self.own.total_cmp(&self.none))
+            .is_ge();
+        own_rank += usize::from(self.none > 0.0 && !own_ahead_of_none);
+        none_rank += usize::from(self.own > 0.0 && own_ahead_of_none);
+        let left = (self.pop - (whole_seats + none_whole)).max(0) as usize;
+        (
+            own_whole + i32::from(self.own > 0.0 && own_rank < left),
+            none_whole + i32::from(self.none > 0.0 && none_rank < left),
+        )
     }
 
     /// Whether our faith is the city's majority as the host decides it: no
@@ -265,6 +282,81 @@ impl AdvancedAi {
         )
     }
 
+    /// Cash a known single-charge conversion in the last holdout before an
+    /// Apostle marches off to fight. Native Mali 20261127T183030Z t190 had
+    /// four rival majorities and walked a healthy Debater away from a cheap
+    /// Ottoman city. Keep adjacent combat first in the caller.
+    pub(super) fn religion_seat_adjacent_holdout_flip(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        offensive: bool,
+    ) -> Option<u32> {
+        if !offensive
+            || pid != crate::game::MIRRORED_SEAT
+            || !self.religion_seat_counts_the_pressure
+            || self.active_victory_target(g) != Some(VictoryTarget::Religion)
+            || !g.victory_conditions.religious
+            || g.host_observed.is_empty()
+            || g.players[pid].team.is_some()
+        {
+            return None;
+        }
+        let unit = g.units.get(&uid)?;
+        let faith = g.players[pid].religion.as_deref()?;
+        if unit.owner != pid
+            || unit.kind != "apostle"
+            || unit.religion.as_deref() != Some(faith)
+            || unit.moves_left <= 0.0
+            || unit.charges <= 0
+            || g.is_embarked(unit)
+        {
+            return None;
+        }
+        // Spread has no target parameter. Read the same center/neighbor
+        // selection that the modeled order will use.
+        let cid = g
+            .city_at(unit.pos)
+            .or_else(|| g.nbrs(unit.pos).into_iter().find_map(|pos| g.city_at(pos)))?;
+        let city = &g.cities[&cid];
+        let major = |seat: &crate::game::Player| {
+            seat.alive && !seat.is_minor && !seat.is_barbarian && !seat.is_free_city
+        };
+        if city.owner == pid
+            || !major(&g.players[city.owner])
+            || g.is_at_war(pid, city.owner)
+            || g.civ_follows_religion(city.owner, faith)
+            || g.city_religion(city) == Some(faith)
+            || g.governor_effect(
+                city.owner,
+                cid,
+                crate::name!("ignore_foreign_religious_pressure"),
+            ) > 0.0
+        {
+            return None;
+        }
+        let (spread, eviction) = Self::spreader_strength(g, uid);
+        if FlipRows::observed(g, city, faith)?.charges(spread, eviction) != 1
+            || !g.civ_follows_religion(pid, faith)
+        {
+            return None;
+        }
+        // A partial map must not certify a majority for the other majors.
+        let mut converted = 0;
+        for rival in g
+            .players
+            .iter()
+            .filter(|seat| seat.id != pid && seat.id != city.owner && major(seat))
+        {
+            if !g.civ_follows_religion(rival.id, faith) {
+                return None;
+            }
+            converted += 1;
+        }
+        (converted > 0).then_some(cid)
+    }
+
     /// The adjustment to the spreader's target score for each rival major's
     /// city that carries the host's rows, by city. Empty with the gene off,
     /// on another target, or for another faith's spreader. See the module.
@@ -335,7 +427,11 @@ impl AdvancedAi {
                         + i32::from(city.is_capital) * SHIPPED_CAPITAL_BONUS
                 };
                 let adjustment = if rank < owed + CAMPAIGN_SPARE {
-                    let needed = rows.charges(spread, eviction);
+                    let needed = if (spread, eviction) == (REFERENCE_SPREAD, REFERENCE_EVICTION) {
+                        *reference
+                    } else {
+                        rows.charges(spread, eviction)
+                    };
                     if cheapest.as_ref().is_none_or(|(least, _)| needed < *least) {
                         cheapest = Some((needed, city.name.clone()));
                     }
@@ -362,5 +458,7 @@ impl AdvancedAi {
     }
 }
 
+#[cfg(test)]
+mod adjacent_flip_tests;
 #[cfg(test)]
 mod tests;

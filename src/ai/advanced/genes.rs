@@ -2167,6 +2167,13 @@ pub const GENES: &[Gene] = &[
     Gene { tag: "boost-first-research-2", field: "boost_first_research_2", kind: Kind::OptIn, enable: AdvancedAi::enable_boost_first_research_2, disable: AdvancedAi::disable_boost_first_research_2 },
     // One safe first-slot Scout, independent of later recon replacement.
     Gene { tag: "scout-first-opening", field: "scout_first_opening", kind: Kind::OptIn, enable: AdvancedAi::enable_scout_first_opening, disable: AdvancedAi::disable_scout_first_opening },
+    // Operator 2026-12-04: "why never lead scout scout? try this and collect
+    // data on it". None of 1,863 recorded Lv 8 capitals finished Scout then
+    // Scout: the book has one Scout slot and the scorer prices a second Scout
+    // at -2000 while one exists. The idle capital follows its first Scout
+    // with a second, before city two and turn 25 at Online, once a game.
+    // Opt-in; see `ai/scout_scout.rs`.
+    Gene { tag: "scout-scout-opening", field: "scout_scout_opening", kind: Kind::OptIn, enable: AdvancedAi::enable_scout_scout_opening, disable: AdvancedAi::disable_scout_scout_opening },
     Gene { tag: "amani-follows-suzerainty", field: "amani_follows_suzerainty", kind: Kind::OptIn, enable: AdvancedAi::enable_amani_follows_suzerainty, disable: AdvancedAi::disable_amani_follows_suzerainty },
     Gene { tag: "liang-follows-builders", field: "liang_follows_builders", kind: Kind::OptIn, enable: AdvancedAi::enable_liang_follows_builders, disable: AdvancedAi::disable_liang_follows_builders },
     Gene { tag: "magnus-follows-settlers", field: "magnus_follows_settlers", kind: Kind::OptIn, enable: AdvancedAi::enable_magnus_follows_settlers, disable: AdvancedAi::disable_magnus_follows_settlers },
@@ -6170,6 +6177,16 @@ pub const GENES: &[Gene] = &[
     // off the city against an owner at 2x our power or more stands down for
     // twenty. Opt-in; see `advanced/futile_siege.rs`.
     Gene { tag: "futile-siege-stands-down", field: "futile_siege_stands_down", kind: Kind::OptIn, enable: AdvancedAi::enable_futile_siege_stands_down, disable: AdvancedAi::disable_futile_siege_stands_down },
+    // Strategy Elo tables, 2026-11-24..28 (2,880 four-major pool tables): a
+    // Religious Victory ends 49% of them at a median turn of 123, HolyRoller
+    // wins 83% of the tables it sits at, and beside it the other Deployment
+    // agents win 3-17% of theirs against 21-60% without it. The faith war,
+    // the heretic hunt and the religious interception each answer the
+    // Domination lane alone, so no other seat's soldiers condemn the
+    // spreaders converting it. The three answer on every lane (the faith war
+    // and the interception on every lane but Religion), under their own
+    // gates. Opt-in; see `advanced/every_lane_fights_the_conversion.rs`.
+    Gene { tag: "every-lane-fights-the-conversion", field: "every_lane_fights_the_conversion", kind: Kind::OptIn, enable: AdvancedAi::enable_every_lane_fights_the_conversion, disable: AdvancedAi::disable_every_lane_fights_the_conversion },
     // Live Deity, Science lane, 2026-11-22..28: the second Spaceport stood at
     // a median t186 in 38 games. 123605Z wanted Trier's from t150 and the
     // Factory and Neighborhood claims took the queue "ahead of spaceport"

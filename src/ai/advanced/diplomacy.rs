@@ -3649,6 +3649,29 @@ impl AdvancedAi {
                     continue;
                 }
             }
+            // A ready Spy on the fastest launched rival can still disrupt
+            // its next accelerator. Use the exact offered mission before a
+            // routine posting sends the agent to a slower rival's new pad.
+            if let Some(action) = self.native_active_laser_disruption(g, pid, spy_id, &legal) {
+                if g.apply(pid, &action).is_ok() {
+                    self.spy_orders_until.insert(
+                        spy_id,
+                        g.turn + g.standard_duration(SPY_MISSION_ORDER_PATIENCE),
+                    );
+                    *g.players[pid]
+                        .counters
+                        .entry("native_active_laser_disrupts".to_owned())
+                        .or_insert(0) += 1;
+                    if let Some(city) = current_city.and_then(|cid| g.cities.get(&cid)) {
+                        let racer = &g.players[city.owner].civ;
+                        let city_name = &city.name;
+                        think!(self.journal(), Military, Decision,
+                            "A Spy stays to disrupt {racer}'s Spaceport in {city_name}";
+                            "The native host offers Disrupt Rocketry, and the leading launched expedition still has time to build accelerators");
+                    }
+                    continue;
+                }
+            }
             let search_stages = self.first_prelaunch_search_stages(
                 g,
                 spy_id,

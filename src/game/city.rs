@@ -1702,6 +1702,7 @@ impl Game {
             *self.query_memo.regional_slots.borrow_mut() = Some(Default::default());
             *self.query_memo.wonder_effects.borrow_mut() = Some(Default::default());
             *self.query_memo.tourism.borrow_mut() = Some(Default::default());
+            *self.query_memo.tree_effects.borrow_mut() = Some(Default::default());
             *self.query_memo.domestic_tourists.borrow_mut() = Some(Default::default());
         }
         QueryMemo {
@@ -3652,6 +3653,15 @@ impl Game {
         // leave Greece unable to field a Spearman either.
         if self.is_arena() && !self.tactics.unique_units {
             return unit;
+        }
+        // Firaxis attaches Tagma to Basil's leader trait, not Byzantium.
+        // A known different native leader uses the Knight both when the
+        // base unit is requested and when production scans the Tagma row.
+        if matches!(unit.as_str(), "knight" | "tagma")
+            && self.owns_civ_unique(pid, "Byzantium")
+            && !self.byzantium_uses_basil_kit(pid)
+        {
+            return crate::name!("knight");
         }
         let owned = |name: &Name| {
             self.rules.units[*name]
