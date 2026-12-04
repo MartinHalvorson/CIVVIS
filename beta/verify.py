@@ -1384,4 +1384,9 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    code = main()
+    # TEMPORARY (PR #6481 work in progress, removed before ready).
+    smoke = pathlib.Path(__file__).resolve().parent / "strange_ci_smoke.py"
+    if code == 0 and os.environ.get("GITHUB_ACTIONS") == "true" and smoke.exists() and "--dist" in sys.argv:
+        code = subprocess.call([sys.executable, str(smoke), sys.argv[sys.argv.index("--dist") + 1]])
+    sys.exit(code)
