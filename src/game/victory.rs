@@ -266,15 +266,18 @@ impl Game {
         }
         .clamp(0.0, 100.0);
 
-        let culture_target = self.observed_culture_target(pid).unwrap_or_else(|| {
-            let rival_domestic = living_majors
-                .iter()
-                .filter(|candidate| **candidate != pid && !self.same_team(pid, **candidate))
-                .map(|candidate| self.domestic_tourists(*candidate))
-                .max()
-                .unwrap_or(0);
-            rival_domestic + 1
-        });
+        let rival_domestic = self
+            .observed_culture_target(pid)
+            .map(|target| target - 1)
+            .unwrap_or_else(|| {
+                living_majors
+                    .iter()
+                    .filter(|candidate| **candidate != pid && !self.same_team(pid, **candidate))
+                    .map(|candidate| self.domestic_tourists(*candidate))
+                    .max()
+                    .unwrap_or(0)
+            });
+        let culture_target = rival_domestic + 1;
         let leading_domestic = all_majors
             .iter()
             .map(|candidate| self.domestic_tourists(*candidate))
