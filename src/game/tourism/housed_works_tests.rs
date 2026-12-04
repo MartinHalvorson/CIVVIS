@@ -85,7 +85,7 @@ fn reference_housing(
                     let left_value = game.great_work_tourism(pid, left_kind)
                         * game.great_work_local_multiplier(&game.cities[left_city], left_kind);
                     let right_value = game.great_work_tourism(pid, right_kind)
-                        * self.great_work_local_multiplier(&game.cities[right_city], right_kind);
+                        * game.great_work_local_multiplier(&game.cities[right_city], right_kind);
                     right_value
                         .partial_cmp(&left_value)
                         .unwrap_or(std::cmp::Ordering::Equal)
