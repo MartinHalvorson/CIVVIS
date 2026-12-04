@@ -241,7 +241,9 @@ fn a_paused_breach_can_fund_a_quick_native_shooter_only_in_local_danger() {
             },
         );
     let on = ai(true);
-    on.claim_recovery_breach_defender(&mut g, 0, &recovery, None);
+    assert!(on
+        .claim_recovery_breach_defender(&mut g, 0, &recovery, None)
+        .is_none());
     assert!(g.cities[&home].queue.is_empty());
 
     g.spawn_test_unit("warrior", 1, at(6, 10));
@@ -251,7 +253,9 @@ fn a_paused_breach_can_fund_a_quick_native_shooter_only_in_local_danger() {
         .get_mut(&Game::production_block_key(&archer))
         .unwrap()
         .turns = Some(3.0);
-    on.claim_recovery_breach_defender(&mut g, 0, &recovery, None);
+    assert!(on
+        .claim_recovery_breach_defender(&mut g, 0, &recovery, None)
+        .is_none());
     assert!(g.cities[&home].queue.is_empty());
 
     Arc::make_mut(&mut g.host_buildable)
@@ -264,9 +268,14 @@ fn a_paused_breach_can_fund_a_quick_native_shooter_only_in_local_danger() {
         building: name!("walls"),
     };
     g.cities.get_mut(&home).unwrap().queue.push(current.clone());
-    on.claim_recovery_breach_defender(&mut g, 0, &recovery, None);
+    assert!(on
+        .claim_recovery_breach_defender(&mut g, 0, &recovery, None)
+        .is_none());
     assert_eq!(g.cities[&home].queue.first(), Some(&current));
     g.cities.get_mut(&home).unwrap().queue.clear();
-    on.claim_recovery_breach_defender(&mut g, 0, &recovery, None);
+    assert_eq!(
+        on.claim_recovery_breach_defender(&mut g, 0, &recovery, None),
+        Some((home, archer.clone()))
+    );
     assert_eq!(g.cities[&home].queue.first(), Some(&archer));
 }

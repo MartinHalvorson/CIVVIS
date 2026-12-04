@@ -120,9 +120,9 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
         only: Option<u32>,
-    ) {
+    ) -> Option<(u32, Item)> {
         if plan.strategy != GrandStrategy::Recovery || g.host_observed.is_empty() {
-            return;
+            return None;
         }
         let deadline = g.game_speed.scale(4.0).ceil().max(1.0);
         let choice = g
@@ -167,15 +167,20 @@ impl AdvancedAi {
                 Some((incoming, cid, shot.1, shot.3))
             })
             .min_by(|a, b| a.0.cmp(&b.0).then(a.2.total_cmp(&b.2)).then(a.1.cmp(&b.1)));
-        let Some((range, city, turns, item)) = choice else {
-            return;
-        };
+        let (range, city, turns, item) = choice?;
         let unit = Self::plain_item(&item);
-        if g.apply(pid, &Action::Produce { city, item }).is_ok() {
-            think!(self.journal(), Military, Decision,
-                "{} trains a {} while the siege waits", g.cities[&city].name, unit;
-                "recovery-holds-the-muster: enemy land soldier {range} tiles away and a host-quoted {turns:.0}-turn defender");
-        }
+        g.apply(
+            pid,
+            &Action::Produce {
+                city,
+                item: item.clone(),
+            },
+        )
+        .ok()?;
+        think!(self.journal(), Military, Decision,
+            "{} queues {} while the siege waits", g.cities[&city].name, unit;
+            "recovery-holds-the-muster: enemy land soldier {range} tiles away and a host-quoted {turns:.0}-turn defender");
+        Some((city, item))
     }
 
     pub(super) fn restore_recovery_breach_production(g: &mut Game, held: Option<HeldProduction>) {

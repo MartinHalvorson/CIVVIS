@@ -23265,12 +23265,11 @@ impl AdvancedAi {
         preview.snapshot_bulldoze_sites(&board, pid);
         // `culture-faith-site-per-theater-3`: the hint keeps the same slot for
         // the Holy Site as the main path; the board is thrown away after.
-        if preview
+        let breach_defender = preview
             .reserve_recovery_breach_production(&mut board, pid, &plan)
-            .is_some()
-        {
-            preview.claim_recovery_breach_defender(&mut board, pid, &plan, Some(city));
-        }
+            .and_then(|_| {
+                preview.claim_recovery_breach_defender(&mut board, pid, &plan, Some(city))
+            });
         let _ = preview.culture_faith_hold_the_slots(&mut board, pid);
         if !incoming_settler {
             preview.reserve_air_resource_colony(&mut board, pid, &plan);
@@ -23302,6 +23301,7 @@ impl AdvancedAi {
         if claims_and_writers {
             preview.run_hint_defence_writers(&mut board, pid, &plan);
         }
+        preview.reapply_confirmed_defense_queue(&mut board, pid, breach_defender.as_ref());
         preview.resite_bulldozing_districts(&mut board, pid);
         board.cities.get(&city)?.queue.first().cloned()
     }
@@ -28571,9 +28571,9 @@ impl AdvancedAi {
         // defence handoff. Nothing is held with the gene off.
         let held_field_slot = self.surge_hold_field_slot(g, pid);
         let held_recovery_breach = self.reserve_recovery_breach_production(g, pid, &plan);
-        if held_recovery_breach.is_some() {
-            self.claim_recovery_breach_defender(g, pid, &plan, None);
-        }
+        let breach_defender = held_recovery_breach
+            .as_ref()
+            .and_then(|_| self.claim_recovery_breach_defender(g, pid, &plan, None));
         // `culture-faith-site-per-theater-3`: a Theater city's last free
         // district slot waits for its Holy Site through the same pass,
         // released just before the field slot. Nothing is held with the gene
@@ -29069,6 +29069,9 @@ impl AdvancedAi {
         self.claim_threatened_capital_shooters(g, pid);
         self.claim_native_continents_shooter(g, pid, observed_continents_shooter);
         self.reapply_confirmed_defense_queue(g, pid, frontier_wall_queue.as_ref());
+        // A governor may have repriced the confirmed short defender as
+        // ordinary work. Keep the native emergency queue through that pass.
+        self.reapply_confirmed_defense_queue(g, pid, breach_defender.as_ref());
         // `score-seat-plays-for-points`: observes the queues every writer
         // above has settled and journals what the gene changed. Exact no-op
         // off. See `advanced/score_seat.rs`.
