@@ -5308,11 +5308,12 @@ fn decide(
     let refused_builder_operations = builder_operation_refusals::refused_operations(
         &planned_game,
         &mirror_state.civ6_of,
-        state.turn,
+        state,
         host_order_refusals,
     );
     let builder_operations_held: usize = refused_builder_operations
         .values()
+        .flat_map(|sites| sites.values())
         .map(|ops| ops.len())
         .sum();
     ai.set_refused_builder_operations(refused_builder_operations);
@@ -6565,6 +6566,14 @@ fn decide(
             "withheld_refused={} [{}]",
             refused_before.len(),
             refused_before.join("; ")
+        ));
+    }
+    let before_builder_denials = orders.len();
+    orders.retain(|order| !builder_operation_refusals::is_current_denial(order, state));
+    if before_builder_denials != orders.len() {
+        note_bits.push(format!(
+            "same_turn_builder_denials={}",
+            before_builder_denials - orders.len()
         ));
     }
     let deferred_tile_work = bound_work.defer_unreached(&mut orders, state);

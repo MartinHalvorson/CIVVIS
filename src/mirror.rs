@@ -50,6 +50,8 @@ mod dedication_history;
 mod great_people;
 use great_people::*;
 mod host_deaths;
+mod native_builder_denials;
+pub use native_builder_denials::BuilderWorkVerb;
 mod policy_windows;
 pub use policy_windows::StatePolicyChange;
 pub mod input_capture;
@@ -2861,6 +2863,7 @@ const UNIT_KEYS: &[&str] = &[
     "religion",
     "fortified",
     "fortify_turns",
+    "fortify_denied",
     "formation",
     "formation_count",
     "great_person",
@@ -3400,6 +3403,7 @@ pub fn state_from_json(line: &str) -> serde_json::Result<StateSnapshot> {
 pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<StateSnapshot> {
     let raw = read_events(path).ok()?;
     let mut best: Option<StateSnapshot> = None;
+    let mut best_start = 0;
     let mut deaths = host_deaths::HostDeaths::default();
     // Identity rides in the `seat` event, which is emitted once at startup rather
     // than every turn, so it is collected separately and merged into whichever
@@ -3446,6 +3450,7 @@ pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<St
         if best.as_ref().map(|b| state.turn >= b.turn).unwrap_or(true) {
             state.confirmed_unit_deaths = deaths.through(state.turn);
             best = Some(state);
+            best_start = start;
         }
     }
     if let (Some(state), Some(seat)) = (best.as_mut(), seat) {
@@ -3470,6 +3475,7 @@ pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<St
         state.refused_purchases = refused_purchases(path, state.turn);
         state.refused_promotions = refused_promotions_through(path, turn);
         state.refused_strikes = refused_strikes_on(path, state.turn);
+        state.refused_builder_sites = native_builder_denials::before(&raw, best_start, state);
         state.host_previews = host_previews_on(path, state.turn);
     }
     best
@@ -3860,7 +3866,7 @@ fn civvis_unit_name(civ6: &str) -> String {
     }
 }
 
-fn civvis_improvement_name(civ6: &str) -> String {
+pub(crate) fn civvis_improvement_name(civ6: &str) -> String {
     let base = civ6
         .strip_prefix("IMPROVEMENT_")
         .unwrap_or(civ6)
@@ -3869,6 +3875,7 @@ fn civvis_improvement_name(civ6: &str) -> String {
         // The shipped type ids predate the final Civilopedia names.
         "beach_resort" => "seaside_resort".to_string(),
         "mountain_road" => "qhapaq_nan".to_string(),
+        "pyramid" => "nubian_pyramid".to_string(),
         _ => base,
     }
 }
@@ -5066,6 +5073,7 @@ fn record_host_unit_facts(game: &mut crate::game::Game, uid: u32, unit: &StateUn
         || unit.religious_strength.is_some()
         || unit.max_moves.is_some()
         || unit.activity.is_some()
+        || unit.fortify_denied
         || unit.spy_operation.is_some()
         || unit.spy_operation_end_turn.is_some()
         || unit.spy_missions_available.is_some()
@@ -5153,6 +5161,20 @@ fn record_host_unit_facts(game: &mut crate::game::Game, uid: u32, unit: &StateUn
                 .map(|name| Name::new(&name))
                 .collect::<BTreeSet<Name>>()
         });
+    let fortify_denied_at = (unit.fortify_denied
+        && unit.activity.as_deref() == Some("awake")
+        && unit.x >= 0
+        && unit.y >= 0)
+        .then(|| game.units.get(&uid))
+        .flatten()
+        .filter(|live| live.owner == 0)
+        .map(|live| {
+            (
+                game.turn,
+                crate::hex::offset_to_axial(unit.x, unit.y),
+                live.kind,
+            )
+        });
     Arc::make_mut(&mut game.host_unit_facts).insert(
         uid,
         crate::game::HostUnitFacts {
@@ -5172,6 +5194,7 @@ fn record_host_unit_facts(game: &mut crate::game::Game, uid: u32, unit: &StateUn
             religious_strength: finite(unit.religious_strength),
             max_moves: finite(unit.max_moves),
             activity: unit.activity.clone(),
+            fortify_denied_at,
             spy_operation: unit.spy_operation.as_deref().map(civvis_spy_mission_kind),
             spy_operation_ends: unit
                 .spy_operation_end_turn
@@ -10269,6 +10292,9 @@ mod transient_refusal_tests;
 
 #[cfg(test)]
 mod host_fact_tests;
+
+#[cfg(test)]
+mod garrison_fortify_quote_tests;
 
 #[cfg(test)]
 mod host_resource_price_tests;
