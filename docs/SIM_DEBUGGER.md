@@ -1750,9 +1750,20 @@ path). these should alert on the top section out in the distance."
     the foot of the right third counts them. It draws nothing: its
     page asks the host before it draws (`strangeHeadlessFor`), and while
     time runs it does not count against the worlds drawn a frame
-    (`STRANGE_DRAWN_MOST`, `strangeDrawCost`). Given a box again it frames
-    its ground and draws at once (`strangePaneShown`). Its ✕ is in its row
-    of the table.
+    (`STRANGE_DRAWN_MOST`, `strangeDrawCost`). While time runs it is not
+    walked to each turn shown either (`strangeHeadlessHolds`,
+    `strangeHeadlessStep`): the page moves its turn on with the numbers its
+    engine read of that turn when it played it ahead (`pane.ahead`, the
+    seat's row of the standings: score, cities, population, yields, military
+    strength), as long as it holds turns past it, and keeps what only the
+    whole world says (the yields made over the game, its wars, who leads) as
+    it was last said. Every fifth turn (`STRANGE_HEADLESS_EVERY`, each world
+    on a turn of its own) it is walked there all the same, and when time
+    stops it is walked to the turn the worlds stand on; until it is there
+    the worlds are not idle (`strangeIdle`), so nothing branches from a world
+    still on its way. Given a box again it frames its ground and draws at
+    once (`strangePaneShown`), and is walked with the rest from the next
+    turn on. Its ✕ is in its row of the table.
   - *Each map shows the whole of its seat's ground, in the middle*
     (`strangeTerritoryGoal`). The camera is on the middle of the tiles the
     seat owns, at the zoom that just fits all of them in the box with a
