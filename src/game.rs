@@ -2463,6 +2463,9 @@ struct MovementProfile {
 struct StepTerms {
     /// A religious unit whose religion flattens every step to 1 MP.
     religious_flat_movement: bool,
+    /// Inherent movement from the unit rules, not a promotion or road.
+    ignores_terrain_movement_cost: bool,
+    ignores_river_movement_cost: bool,
     /// `unit_effect(unit, "woods_move_cost")`.
     woods_move_cost: f64,
     /// `unit_effect(unit, "hills_move_cost")`.
