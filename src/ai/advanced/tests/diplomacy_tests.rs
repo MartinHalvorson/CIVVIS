@@ -2548,7 +2548,10 @@ fn idle_envoys_pay_the_confederation_places_the_saved_envoy_when_the_card_pays()
 fn idle_envoys_pay_the_confederation_spends_the_pool_above_the_bank_reserve() {
     let board = || {
         let (mut g, states) = envoy_dividend_board(10);
-        g.players[0].envoys = vec![(states[0], 1), (states[1], 6), (states[2], 6)];
+        // Hattusa already holds its 3-tier; its 6-tier pays nothing without
+        // a Research Lab, and the 100-envoy rival is out of reach, so no
+        // package pays however large the pool.
+        g.players[0].envoys = vec![(states[0], 3), (states[1], 6), (states[2], 6)];
         g.players[1].envoys = vec![(states[0], 100)];
         g.players[0].envoys_free = BANKED_ENVOY_LIQUIDITY_RESERVE + 2;
         (g, states)
