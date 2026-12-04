@@ -2087,7 +2087,7 @@ class UserModsFolderInstallTest(unittest.TestCase):
         self.assertFalse(self.user.exists(), "never two copies of one mod id")
 
     def test_a_host_with_no_scanned_user_folder_installs_as_before(self) -> None:
-        self.mods = None  # Windows; a Mac whose documents folder the game has not made
+        self.mods = None  # Windows; a Mac sent back to the install by CIV6_USER_MODS=
         self.assertIsNone(install.user_install_dir())
         self.assertEqual(install.install(self.PERSON), self.dlc)
         self.assertEqual(self.drops.call_count, 1)

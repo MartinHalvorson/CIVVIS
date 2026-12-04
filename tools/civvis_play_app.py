@@ -98,6 +98,21 @@ QUICK_LATE_S = 40.0
 #: With that installed, how long after the game finished loading the window
 #: waits to hear the page was opened before it shows the by-hand steps.
 FRONT_LATE_S = 75.0
+#: Civilization VI's own start screen (its copyright notice, `IntroScreen.lua`)
+#: waits for the player's Continue until the running version has been accepted
+#: once: the first start ever, and the first after an update of the game. The
+#: game keeps the accepted version in `UserOptions.txt` under this name and
+#: goes on by itself when it matches. Only the player presses that button.
+#: Seen 2026-12-04 with the game started against an empty scratch home
+#: (`fresh-quick-20261204T1047Z`): five minutes on that screen while this
+#: window said "Set up your game" and listed the menu's steps.
+START_SCREEN_OPTION = "CopyrightAccept"
+#: When the version on record is merely an older one this window cannot know
+#: (the game's version string is its own), so the waiting screen adds the same
+#: advice as a hint once the page is this late. A quick game's page has opened
+#: within 30 s of loading in every game seen.
+START_SCREEN_HINT_S = 35.0
+START_SCREEN_HINT = "If Civilization VI is showing its start screen, press Continue there."
 #: How long after the game's process appears this window keeps asking macOS to
 #: put it in front (`bring_forward`). Live 2026-12-02, twice: started by this
 #: window, Civilization VI was still behind it 30 s on, and a hidden game loads
@@ -319,6 +334,9 @@ class Snapshot:
     front_opened_s: float | None = None
     #: Seconds since this window first saw the game finished loading.
     menu_ready_s: float | None = None
+    #: The game has no start screen on record as accepted (`start_screen_owed`):
+    #: it is waiting, or about to wait, for the player's Continue.
+    start_screen: bool = False
 
 
 @dataclass
@@ -600,9 +618,7 @@ def derive_screen(snapshot: Snapshot, want: Want) -> View:
                     "One moment.", busy=True)
     if not snapshot.harness_installed:
         return View("installing", "Adding CIVVIS to Civilization VI",
-                    "One moment. macOS may ask whether CIVVIS may change other apps: "
-                    "allow it." if sys.platform == "darwin" else "One moment.",
-                    secondary=stop, busy=True)
+                    "One moment.", secondary=stop, busy=True)
     if snapshot.lobby is None:
         since = None if want.launched_at is None else want.now - want.launched_at
         if not snapshot.civ_running:
@@ -632,14 +648,24 @@ def derive_screen(snapshot: Snapshot, want: Want) -> View:
             return View("wrong_mode", "That was not a Hot Seat game",
                         "CIVVIS plays only Hot Seat games. Go back to the main menu, then:",
                         steps=LOBBY_STEPS, secondary=stop, tone="warn")
+        if snapshot.start_screen and snapshot.front is None and snapshot.front_seated is None:
+            # Nothing of CIVVIS's runs until the main menu, and the main menu
+            # comes after this screen. Said for as long as the game has it on
+            # record as not accepted, however long the player takes.
+            return View("start_screen", "Press Continue in Civilization VI",
+                        "The first time it runs, Civilization VI stops on its own start "
+                        "screen. When you see it, press Continue there. CIVVIS carries on "
+                        "from the main menu by itself.", secondary=stop, busy=True)
         if (snapshot.front_installed and snapshot.front is None
                 and snapshot.front_seated is None
                 and (snapshot.menu_ready_s or 0.0) < FRONT_LATE_S):
             # The game's menu is not usable the moment its content is loaded
             # (live trace, 2026-12-01: the steps came 40 s early). With the
             # front lobby it says when it is: it opens the page.
+            late = (snapshot.menu_ready_s or 0.0) >= START_SCREEN_HINT_S
             return View("opening", "Opening the Hot Seat setup page",
-                        "Civilization VI goes there by itself. One moment.",
+                        "Civilization VI goes there by itself. One moment."
+                        + (" " + START_SCREEN_HINT if late else ""),
                         secondary=stop, busy=True)
         opened = snapshot.front == "opened"
         yours = snapshot.quick in ("confirm_yours", "start_yours")
@@ -721,6 +747,25 @@ def new_tag() -> str:
     return "hotseat-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
 
+def start_screen_owed(options: Path) -> bool:
+    """Whether the game will stop on its start screen for the player's Continue.
+
+    True when `UserOptions.txt` records no accepted version: the file is not
+    there yet (the game has never run) or its `CopyrightAccept` is empty. The
+    game writes the version the moment Continue is pressed. An older version on
+    record also stops the game, and reads False here: `START_SCREEN_HINT_S`.
+    """
+    try:
+        text = options.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return True
+    for line in text.splitlines():
+        name, _, value = line.partition(" ")
+        if name == START_SCREEN_OPTION:
+            return not value.strip()
+    return True
+
+
 def menu_ready(log: Path, markers: tuple[str, ...], since: float | None) -> bool:
     """Whether the running game finished loading: its Modding.log, written
     since `since` (when this window started the game; None: whenever), holds
@@ -791,11 +836,18 @@ class Reader:
             snapshot.menu_ready = menu_ready(env.logs_dir() / "Modding.log",
                                              launcher.MAIN_MENU_READY_MARKERS,
                                              self.launched_wall)
-        if snapshot.menu_ready:
+            # Asked only while it matters: the game is up and no lobby yet.
+            snapshot.start_screen = (snapshot.menu_ready
+                                     and start_screen_owed(env.user_dir() / "UserOptions.txt"))
+        if snapshot.menu_ready and not snapshot.start_screen:
+            # The wait for the page starts when the menu can be reached: once
+            # loaded, and past the start screen.
             now = time.monotonic()
             if self._menu_ready_at is None:
                 self._menu_ready_at = now
             snapshot.menu_ready_s = now - self._menu_ready_at
+        elif snapshot.menu_ready:
+            self._menu_ready_at = None
         else:
             # A game that is closed or still loading has said nothing yet.
             self._menu_ready_at, self._front, self._front_mine = None, (None, None), False
@@ -1772,6 +1824,8 @@ def sample_screens() -> list[tuple[str, Snapshot, Want]]:
          Want(playing=True, started=True, launched_at=0.0, now=LAUNCH_LATE_S + 1)),
         ("loading", Snapshot(**{**game, "menu_ready": False}), Want(**playing)),
         ("lobby", Snapshot(**game), Want(**playing)),
+        ("start_screen", Snapshot(**game, front_installed=True, start_screen=True),
+         Want(**playing)),
         ("opening", Snapshot(**game, front_installed=True, menu_ready_s=5.0), Want(**playing)),
         ("setup", Snapshot(**game, front_installed=True, front="opened", menu_ready_s=20.0),
          Want(**playing)),
