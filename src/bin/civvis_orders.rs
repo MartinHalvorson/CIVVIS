@@ -5243,13 +5243,20 @@ fn decide(
     let emergency_wall_adoptions = adopt_emergency_wall_production(ours, state);
     let (production_hints_consumed, production_hints_expired) =
         settle_deferred_production_hints(ours, state);
+    let late_first_pads = ai.native_first_pad_past_flight(&mirror_state.game, 0);
     let observed_first_pad = ai
         .native_first_pad_allowed_cities(&mirror_state.game, 0)
         .map(|allowed| {
             let native_cities = mirror_state
                 .cid_of
                 .iter()
-                .filter_map(|(native, model)| allowed.contains(model).then_some(*native))
+                .filter_map(|(native, model)| {
+                    (allowed.contains(model)
+                        && late_first_pads
+                            .as_ref()
+                            .is_none_or(|(_, late)| !late.contains_key(model)))
+                    .then_some(*native)
+                })
                 .collect::<std::collections::BTreeSet<_>>();
             (native_cities, ours.clone())
         });
@@ -5261,6 +5268,9 @@ fn decide(
     // board shown to the next decision is never a mixture of one real game and one
     // speculative CIVVIS turn.
     let mut planned_game = mirror_state.game.clone();
+    if let Some((deadline, late)) = &late_first_pads {
+        ai.native_plan_skips_late_first_pads(&mut planned_game, *deadline, late);
+    }
     planned_game.log.track_builder_work_sites();
     ai.observe_air_surge_city_owners(&mirror_state.game);
     // `phantom-capture-keeps-the-siege`: the host's cities as this frame opens.
@@ -5294,6 +5304,26 @@ fn decide(
     // trader from this throwaway planning board, otherwise a spare-capacity turn
     // can send the same real unit a second `TRADE_ROUTE` request.
     remove_active_route_traders_from_plan(&mut planned_game, mirror_state);
+    ai.observe_native_capital_ground_queue(&mirror_state.game, 0, |cid| {
+        state.cities.iter().any(|city| {
+            mirror_state.cid_of.get(&city.id) == Some(&cid)
+                && city
+                    .producing
+                    .as_deref()
+                    .is_some_and(|head| !head.is_empty())
+        })
+    });
+    if let Some(cid) = ai.native_capital_ground_cover_paid_host_queue(&mirror_state.game, 0) {
+        if let Some(city) = state
+            .cities
+            .iter()
+            .find(|city| mirror_state.cid_of.get(&city.id) == Some(&cid))
+        {
+            if let Some(head) = city.producing.as_ref().filter(|head| !head.is_empty()) {
+                ours.insert(city.id, head.clone());
+            }
+        }
+    }
     let released = release_foreign_production(&mut planned_game, &mirror_state.cid_of, state, ours);
     let before = planned_game.log.len();
     // `own-column-is-not-a-refusal`: the movement memory before this frame is

@@ -6179,6 +6179,14 @@ pub const GENES: &[Gene] = &[
     // three pads. Every pad the plan keeps holds its queue, under the first
     // pad's guards. Opt-in; see `advanced/every_pad_holds_its_queue.rs`.
     Gene { tag: "every-pad-holds-its-queue", field: "every_pad_holds_its_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_every_pad_holds_its_queue, disable: AdvancedAi::disable_every_pad_holds_its_queue },
+    // Live Deity duels, 2026-12-03/04 (24 games, the tactics ledger's frame-0
+    // states): healthy ranged units began 1,738 unit-turns with an at-war
+    // combat unit inside their range and fired on 1,119; 322 of the 493
+    // healthy idle ones were walked off by a MOVE_TO and 38 fortified. The
+    // ladder's non-tactical branches never look for a target. A shooter whose
+    // rehearsed pass would not strike takes its best legal shot first, when
+    // that is safe. Opt-in; see `advanced/free_shot.rs`.
+    Gene { tag: "free-shot-is-taken", field: "free_shot_is_taken", kind: Kind::OptIn, enable: AdvancedAi::enable_free_shot_is_taken, disable: AdvancedAi::disable_free_shot_is_taken },
     // ---- append: g-k ------------------------------------------------
     // `gutted-rival-passes-the-edge`: a Domination lane's staged declaration
     // passes the peak edge against a target at 60% or less of its 30-turn
@@ -7323,7 +7331,6 @@ pub(super) const OPERATOR_DEFAULT_ON: &[&str] = &[
 #[rustfmt::skip]
 pub(super) const OPERATOR_DEFAULT_OFF: &[&str] = &[
     "age-closer",
-    "anvil",
     "band-plays-what-it-can-reach",
     "barbarian-bargain",
     "blind-objective-strength",
@@ -7345,14 +7352,11 @@ pub(super) const OPERATOR_DEFAULT_OFF: &[&str] = &[
     "culture-seat-allies",
     "diplomatic-lane-forecast",
     "domination-ignores-city-states",
-    "doomed-blow-veto",
     "early-cities-keep-their-distance",
     "first-builder-reserve-2",
     "founder-defends-its-cities",
     "founder-keeps-two-sources",
     "friendship-spares-the-prey",
-    "housing-bound-city-builds-its-granary",
-    "industry-before-the-army-2",
     "lane-great-people",
     "launcher-war-fights-the-faster-racer",
     "launcher-war-ignores-the-edge",
@@ -7383,11 +7387,9 @@ pub(super) const OPERATOR_DEFAULT_OFF: &[&str] = &[
     "siege-tier-yields-to-the-bombers-2",
     "siege-train",
     "siege-train-scales-with-walls",
-    "strategic-deposit-prey",
     "tower-assault",
     "trade-production-to-launch",
     "walls-after-districts",
-    "walls-release-the-one-blow",
     "war-economy",
     "war-raids-the-pads",
 ];
