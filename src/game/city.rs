@@ -3211,6 +3211,17 @@ impl Game {
                 }
                 continue;
             }
+            // Two of the disqualifiers below need nothing but the spec and
+            // whether the tile is water, and between them they refuse about a
+            // third of the ruleset on any tile: the fifteen kinds no Builder
+            // makes (goody huts, barbarian camps, traps) and the water kinds
+            // on land or the land kinds on water. They are asked first, ahead
+            // of the strategic-deposit, governor and siting reads, which only
+            // ever `continue` too: the order of pure disqualifiers cannot
+            // change the answer, only the work.
+            if spec.unbuildable || water != spec.water {
+                continue;
+            }
             // A Builder works on bare ground. The host refuses to build over
             // another improvement: across 101 live logs (2026-11-10), 98 such
             // orders failed and 7 worked. Removing one first is a separate
@@ -3263,9 +3274,7 @@ impl Game {
             // Treating the underlying Hills as sufficient offered Mines on Woods;
             // the live engine refused both attempts in the turn-150 Poland trace.
             let incompatible_feature = t.feature.is_some() && !feature_route && !resource_route;
-            if spec.unbuildable
-                || water != spec.water
-                || t.improvement.as_deref() == Some(name)
+            if t.improvement.as_deref() == Some(name)
                 || (spec.requires_hills && !t.hills)
                 || (spec.hills_or_resource && !t.hills && visible_resource.is_none())
                 || (spec.hills_or_resource_or_feature
