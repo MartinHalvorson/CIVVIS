@@ -2921,6 +2921,29 @@ class DuelUnderYourNameTest(unittest.TestCase):
         self.assertEqual(self.started_with("--duel", "--agents", "tourist").agents, ["tourist"])
         self.assertEqual(self.started_with("--agents", "jack,strongest").agents, ["jack", "holy"])
 
+    def test_strongest_uses_the_rating_for_the_exact_game_settings(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            general = Path(tmp) / "strategy_elo.json"
+            profile = Path(tmp) / "strategy_elo_pangaea2_no_religion.json"
+            fit = {"protocol": 1, "setup": "pangaea2-no-religion",
+                   "map": "pangaea", "players": 2, "speed": "online", "turns": 250,
+                   "victory_conditions": ["science", "culture", "diplomatic", "domination", "score"],
+                   "ratings": {"swing": {"elo": 1400}, "holy": {"elo": 900},
+                               "civ6:prince": {"elo": 1500}, "forward": {"elo": 1450}}}
+            profile.write_text(json.dumps(fit))
+            with patch.object(hotseat, "PUBLISHED_ELO", general):
+                flags = ("--duel", "--victories-off", "VICTORY_RELIGIOUS")
+                self.assertEqual(self.started_with(*flags).agents, ["swing"])
+                self.assertEqual(self.started_with(*flags, "--agents", "holy").agents, ["holy"])
+                for other in (("--map", "Continents.lua"), ("--max-turns", "249"),
+                              ("--speed", "GAMESPEED_STANDARD"), ("--hold-start",),
+                              ("--difficulty", "DIFFICULTY_DEITY")):
+                    self.assertEqual(self.started_with(*flags, *other).agents, ["holy"], other)
+                self.assertEqual(self.started_with("--duel").agents, ["holy"])
+                profile.with_name("strategy_elo_duplicated_fit.json").write_text(json.dumps(fit))
+                self.assertEqual(self.started_with(*flags).agents, ["holy"],
+                                 "ambiguous matches cannot borrow a rating")
+
     def test_a_name_the_game_and_the_record_cannot_carry_is_refused(self) -> None:
         for bad in ("", " dev", "x" * 25, 'de"v', "dev\n", "<b>"):
             with patch.object(hotseat, "run") as run, \
@@ -3133,17 +3156,25 @@ class PersonsEndingTest(unittest.TestCase):
                    **hotseat.table_record(monitor, args, [1, 2, 3, 4, 5], dict(self.BEGAN))}
         (run_dir / "summary.json").write_text(json.dumps(summary, indent=2))
         lines: list[str] = []
+        documents: list[str] = []
 
         def run(command, **_):
             out, err = io.StringIO(), io.StringIO()
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 code = people_elo.main([*command[2:], "--dry-run"])
+            documents.append(out.getvalue())
+            # The real harness echoes stderr too (Python 3.14 can emit
+            # ResourceWarnings here). It is not part of the CLI's JSON.
+            err.write("dry-run diagnostic\n")
             return argparse.Namespace(returncode=code, stdout=out.getvalue(), stderr=err.getvalue())
 
         with patch.object(hotseat.subprocess, "run", side_effect=run):
             hotseat.record_person_game(run_dir, lines.append, resigned=resigned)
-        said = [line[len("[people] "):] for line in lines if line.startswith("[people] ")]
-        return json.loads("\n".join(said)), lines
+        self.assertEqual(len(documents), 1)
+        for line in documents[0].splitlines():
+            self.assertIn(f"[people] {line}", lines)
+        self.assertIn("[people] dry-run diagnostic", lines)
+        return json.loads(documents[0]), lines
 
     def test_a_civvis_seat_wins(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
