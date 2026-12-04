@@ -208,7 +208,7 @@ impl AdvancedAi {
                     && !g.same_team(pid, rival.id)
                     && g.has_met(pid, rival.id)
                     && !confirmed.contains(&rival.id)
-                    && !rival.techs.contains("rocketry")
+                    && !rival.techs.contains(&crate::name!("rocketry"))
                     && g.observed_public_empire_stats
                         .get(&rival.id)
                         .and_then(|s| s.techs)
