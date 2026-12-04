@@ -157,3 +157,82 @@ fn the_hunt_row_walks_into_the_racer_once_its_ground_is_open() {
         .find_capital_row(&game, 0)
         .is_none());
 }
+
+#[test]
+fn native_science_scouts_for_an_unseen_launch_pad_until_it_has_a_real_post() {
+    let (mut g, sites) = racer();
+    let on = seat(VictoryTarget::Science, true);
+    let home = g.player_city_ids(0)[0];
+    let rival_city = g.city_at(sites[1]).unwrap();
+    let spy_id = 9001;
+    g.players[0].explored.insert(sites[1]);
+    g.spies.insert(
+        spy_id,
+        crate::game::Spy {
+            id: spy_id,
+            owner: 0,
+            level: 0,
+            promotions: Default::default(),
+            city: Some(home),
+            ready_turn: g.turn,
+            mission: None,
+            sources_city: None,
+            sources_until: 0,
+            captured_by: None,
+        },
+    );
+    g.players[1].techs.insert(crate::name!("rocketry"));
+    assert_eq!(on.denial_racer(&g, 0), None, "the model is unchanged");
+    g.host_observed = std::sync::Arc::new([g.cities[&home].pos].into());
+    assert_eq!(
+        seat(VictoryTarget::Science, false).denial_racer(&g, 0),
+        None
+    );
+    assert_eq!(on.denial_racer(&g, 0), Some(1));
+    assert_eq!(
+        on.find_the_capital_passage_gold(&g, 0, 1),
+        Some(super::super::find_the_capital::FIND_CAPITAL_PASSAGE_GOLD)
+    );
+    assert!(
+        on.find_capital_row(&g, 0).is_none(),
+        "never walks through sealed borders"
+    );
+    let until = g.turn + 15;
+    g.players[1].open_borders_until.insert(0, until);
+    assert!(
+        on.find_capital_row(&g, 0).is_some(),
+        "uses the existing recon row"
+    );
+
+    g.spies.get_mut(&spy_id).unwrap().captured_by = Some(1);
+    assert_eq!(on.denial_racer(&g, 0), None, "no spy to use the post");
+    g.spies.get_mut(&spy_id).unwrap().captured_by = None;
+    g.players[0]
+        .science_projects
+        .insert("launch_earth_satellite".into());
+    assert_eq!(on.denial_racer(&g, 0), None, "we have already pulled ahead");
+    g.players[1]
+        .science_projects
+        .insert("launch_earth_satellite".into());
+    assert_eq!(on.denial_racer(&g, 0), Some(1));
+
+    g.spies.get_mut(&spy_id).unwrap().city = Some(rival_city);
+    std::sync::Arc::make_mut(&mut g.host_unit_facts)
+        .entry(spy_id)
+        .or_default()
+        .spy_missions = Some(["disrupt_rocketry".to_owned()].into());
+    assert_eq!(
+        on.denial_racer(&g, 0),
+        None,
+        "the host already quotes the launch pad"
+    );
+    std::sync::Arc::make_mut(&mut g.host_unit_facts).clear();
+    g.players[1]
+        .science_projects
+        .insert("exoplanet_expedition".into());
+    assert_eq!(
+        on.denial_racer(&g, 0),
+        None,
+        "too late to stop the expedition"
+    );
+}
