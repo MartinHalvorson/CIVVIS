@@ -359,7 +359,7 @@ impl AdvancedAi {
                 pool_member(g, pid, *uid) && g.wdist(g.units[uid].pos, city.pos) <= reach
             })
             .collect();
-        self.assault_corps_best(
+        self.assault_corps_after_air_breach(
             g,
             pid,
             cid,

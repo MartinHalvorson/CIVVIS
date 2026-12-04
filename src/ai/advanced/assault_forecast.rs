@@ -1213,6 +1213,12 @@ pub(crate) struct AssaultCorps {
     pub(crate) forecast: AssaultForecast,
 }
 
+struct CorpsGoal {
+    want_p: f32,
+    horizon: usize,
+    projected_air_breach: bool,
+}
+
 /// The board a reading plays: `g` itself at war, or a copy with the war
 /// declared.
 fn war_board(g: &Game, pid: usize, owner: usize) -> Option<Game> {
@@ -1631,7 +1637,17 @@ impl AdvancedAi {
         want_p: f32,
         horizon: usize,
     ) -> Option<AssaultCorps> {
-        let search = self.corps_search(g, pid, city, pool, want_p, horizon);
+        let search = self.corps_search(
+            g,
+            pid,
+            city,
+            pool,
+            CorpsGoal {
+                want_p,
+                horizon,
+                projected_air_breach: false,
+            },
+        );
         search.corps.filter(|_| search.reached)
     }
 
@@ -1651,7 +1667,43 @@ impl AdvancedAi {
         want_p: f32,
         horizon: usize,
     ) -> Option<AssaultCorps> {
-        self.corps_search(g, pid, city, pool, want_p, horizon).corps
+        self.corps_search(
+            g,
+            pid,
+            city,
+            pool,
+            CorpsGoal {
+                want_p,
+                horizon,
+                projected_air_breach: false,
+            },
+        )
+        .corps
+    }
+
+    /// A prepared wing's shadow board has a different city-health witness
+    /// from the land-only forecast, even with the same soldiers and turn.
+    pub(super) fn assault_corps_after_air_breach(
+        &self,
+        g: &Game,
+        pid: usize,
+        city: u32,
+        pool: &[u32],
+        want_p: f32,
+        horizon: usize,
+    ) -> Option<AssaultCorps> {
+        self.corps_search(
+            g,
+            pid,
+            city,
+            pool,
+            CorpsGoal {
+                want_p,
+                horizon,
+                projected_air_breach: true,
+            },
+        )
+        .corps
     }
 
     fn corps_search(
@@ -1660,10 +1712,10 @@ impl AdvancedAi {
         pid: usize,
         city: u32,
         pool: &[u32],
-        want_p: f32,
-        horizon: usize,
+        goal: CorpsGoal,
     ) -> CorpsSearch {
-        let horizon = horizon.clamp(1, HORIZON);
+        let want_p = goal.want_p;
+        let horizon = goal.horizon.clamp(1, HORIZON);
         let Some(target) = g.cities.get(&city).filter(|city| city.owner != pid) else {
             return CorpsSearch {
                 reached: false,
@@ -1697,7 +1749,12 @@ impl AdvancedAi {
                 ^ fnv(supports
                     .iter()
                     .map(|uid| u64::from(*uid))
-                    .chain([u64::from(want_p.to_bits()), horizon as u64])),
+                    .chain([u64::from(want_p.to_bits()), horizon as u64]))
+                ^ if goal.projected_air_breach {
+                    fnv([u64::MAX, target.hp as u64, target.wall_hp as u64])
+                } else {
+                    0
+                },
         );
         {
             let mut frame = self.assault_forecast_frame.borrow_mut();

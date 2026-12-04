@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::ai::advanced::{declaration_needs_a_capture::WALLED_WINDOW, CITY_MAX_HP};
+use std::collections::BTreeMap;
 
 const MAX_AIR_BREACH_TURNS: usize = 4;
 const MAX_PROOF_BOMBERS: usize = 4;
@@ -100,8 +101,41 @@ impl AdvancedAi {
         {
             return false;
         }
+        let mut fuels: BTreeMap<Name, (f64, f64, f64)> = BTreeMap::new();
+        for &uid in &wing {
+            let spec = &board.rules.units[board.units[&uid].kind];
+            if let Some(fuel) = spec
+                .requires_resource
+                .filter(|_| spec.resource_maintenance > 0.0)
+            {
+                fuels.entry(fuel).or_insert_with(|| {
+                    let demand = board
+                        .units
+                        .values()
+                        .filter(|unit| unit.owner == pid && !unit.free_upkeep)
+                        .map(|unit| &board.rules.units[unit.kind])
+                        .filter(|unit| unit.requires_resource == Some(fuel))
+                        .map(|unit| unit.resource_maintenance)
+                        .sum();
+                    (
+                        board.strategic_stockpile(pid, fuel),
+                        board.strategic_resource_rate(pid, fuel.as_str()),
+                        demand,
+                    )
+                });
+            }
+        }
         for rounds in 1..=MAX_AIR_BREACH_TURNS {
             if rounds > 1 {
+                // The present turn's aircraft already paid their upkeep.
+                // A later sortie needs fuel after all our other consumers.
+                for (bank, income, demand) in fuels.values_mut() {
+                    *bank =
+                        (*bank + *income).min(board.strategic_stockpile_capacity(pid)) - *demand;
+                    if *bank < 0.0 {
+                        return false;
+                    }
+                }
                 // Charge a turn for each volley, assume the city gets its
                 // usual heal, and keep the defenders and their interception.
                 // Do not conjure reinforcements, moves on the real board, or
@@ -290,10 +324,27 @@ mod tests {
         broke.players[0].gold = 1.0;
         broke.players[0].gold_per_turn = 10.0;
         assert!(!proves(&broke, &ai));
+        let mut dry = g.clone();
+        dry.players[0].strategic_resources.clear();
+        assert!(!proves(&dry, &ai));
         let mut covered = g.clone();
         let interceptor = covered.spawn_test_unit("mobile_sam", 1, TARGET);
         assert!(covered.rules.units[covered.units[&interceptor].kind].anti_air_strength > 0.0);
         assert!(!proves(&covered, &ai));
+    }
+
+    #[test]
+    fn two_projected_health_values_do_not_share_a_ground_forecast() {
+        let (mut g, ai, cid, _, _) = front();
+        g.at_war.insert((0, 1));
+        let city = g.cities.get_mut(&cid).unwrap();
+        city.wall_hp = 0;
+        city.hp = 10;
+        let _ = ai.declaration_land_finishes_air_breach(&g, 0, cid, 400, 7);
+        assert_eq!(ai.assault_forecasts_computed(&g), 1);
+        g.cities.get_mut(&cid).unwrap().hp = 60;
+        let _ = ai.declaration_land_finishes_air_breach(&g, 0, cid, 400, 7);
+        assert_eq!(ai.assault_forecasts_computed(&g), 2);
     }
 
     #[test]
