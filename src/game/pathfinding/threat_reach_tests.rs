@@ -139,3 +139,57 @@ fn a_sight_sweep_moves_the_seat_counter_but_not_the_one_beyond_sight() {
     assert_ne!(game.players.epoch_beyond_sight(), beyond);
     assert_eq!(game.threat_reach(mover), first);
 }
+
+#[test]
+fn a_kept_reachable_answer_outlives_a_far_step_and_not_a_move_of_its_own() {
+    let (mut game, center, far) = plains_game(64_813);
+    let mover = game.spawn_unit("warrior", 1, center);
+    let walker = game.spawn_unit("warrior", 0, far);
+    game.players[0].met.insert(1);
+    game.players[1].met.insert(0);
+    game.units.get_mut(&mover).unwrap().moves_left = 2.0;
+    let first = game.reachable(mover);
+    assert!(!first.is_empty());
+
+    let step = game
+        .nbrs(far)
+        .into_iter()
+        .find(|n| game.wdist(*n, center) >= 7)
+        .expect("a step that stays far");
+    game.relocate(walker, step);
+    let epoch = game.units.vision_epoch();
+    assert_eq!(game.reachable(mover), first);
+    let kept_at = game.query_memo.threat_reaches.borrow().stops[&mover].units_epoch;
+    assert_eq!(kept_at, epoch, "a far step leaves the answer kept");
+
+    let beside = game.nbrs(center).into_iter().next().expect("a neighbour");
+    game.spawn_unit("warrior", 1, beside);
+    let after = game.reachable(mover);
+    assert!(
+        !after.contains(&beside),
+        "one of its own on the stacking layer is no place to stop"
+    );
+    assert_ne!(after, first);
+
+    game.units.get_mut(&mover).unwrap().moves_left = 0.0;
+    let spent = game.reachable(mover);
+    let best = game.flow(mover, center, 0.0);
+    let fresh = game.stops_in(mover, center, best.into_iter().map(|(pos, _)| pos));
+    assert_eq!(spent, fresh, "a unit with no moves left asks afresh");
+}
+
+#[test]
+fn a_host_fact_the_flood_reads_drops_every_kept_flood() {
+    let (mut game, center, _) = plains_game(64_814);
+    let mover = game.spawn_unit("warrior", 1, center);
+    game.threat_reach(mover);
+    game.reachable(mover);
+    let beside = game.nbrs(center).into_iter().next().expect("a neighbour");
+    game.closed_borders.insert(beside);
+    game.threat_reach(mover);
+    let kept = game.query_memo.threat_reaches.borrow();
+    assert!(
+        kept.stops.is_empty(),
+        "a closed border the host reports leaves no kept answer standing"
+    );
+}

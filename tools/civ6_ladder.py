@@ -484,7 +484,8 @@ def combat_totals(events_path: Path) -> dict | None:
                     if isinstance(rival, dict)
                 ],
                 "units": [
-                    {key: unit.get(key) for key in ("id", "kind", "x", "y", "hp", "combat", "ranged")}
+                    {key: unit.get(key)
+                     for key in ("id", "kind", "x", "y", "hp", "combat", "ranged", "formation")}
                     for unit in (units if isinstance(units, list) else [])
                     if isinstance(unit, dict)
                 ],
@@ -492,7 +493,10 @@ def combat_totals(events_path: Path) -> dict | None:
     combat = civ6_tactics_ledger.combat_section(events, local_player)
     if combat is None:
         return None
-    roster = civ6_tactics_ledger.roster_section(events)
+    # The run's own orders tell a corps donor or an upgraded unit's retired id
+    # from a disappearance; without them both read as `no_visible_threat`.
+    unit_orders = civ6_tactics_ledger.read_unit_orders(Path(events_path).parent / "orders.sqlite")
+    roster = civ6_tactics_ledger.roster_section(events, unit_orders, local_player)
     evacuation = civ6_tactics_ledger.evacuation_section(events, local_player) or {}
     return {
         "kills": combat["kills"],
@@ -504,6 +508,10 @@ def combat_totals(events_path: Path) -> dict | None:
         "cities_lost": combat["cities_lost"],
         "military_units_gone": roster["military_units_gone"],
         "military_removal_context": roster["context_at_last_sight"],
+        # Removals neither a confirmed corps/army donor nor a confirmed
+        # upgrade (the host retires an upgraded unit's id): the potential
+        # losses. `military_units_gone` alone counted every upgrade.
+        "military_units_unattributed": roster["unattributed_removals"],
         # How many of those the seat saw coming; see
         # `civ6_tactics_ledger.SALVAGEABLE_HP`.
         "lost_when_salvageable": roster["lost_when_salvageable"],
