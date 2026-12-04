@@ -26,6 +26,7 @@ use native_wartime_trade::TraderDeparture;
 
 #[path = "coastal_capital_garrison.rs"]
 mod coastal_capital_garrison;
+mod native_apostle_foothold;
 
 impl AdvancedAi {
     pub(super) fn guard_is_bound_to_any_settler(&self, guard: u32) -> bool {
@@ -265,6 +266,17 @@ impl AdvancedAi {
         // See `founder_home_targets` (`founder-converts-its-own-cities`): a
         // founder's spreader converts our own cities before any foreign one.
         self.founder_home_targets(g, pid, &religion, &mut targets, |(_, _, _, pos)| *pos);
+        if offensive {
+            if let Some(index) = self.native_apostle_foothold(
+                g,
+                pid,
+                uid,
+                &religion,
+                targets.iter().map(|(_, _, _, pos)| *pos),
+            ) {
+                targets[..=index].rotate_right(1);
+            }
+        }
         if let Some(threat) = small_town_threat.as_deref() {
             if let Some(city) = targets
                 .first()
