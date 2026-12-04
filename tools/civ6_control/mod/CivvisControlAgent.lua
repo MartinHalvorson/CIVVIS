@@ -28175,7 +28175,7 @@ end;
 -- handing the production decision to the harness.
 CivvisFrames.repairProduction = function(player, pid, turn)
 	if not cfg.CivvisDecides or (CivvisFrames.productionRepairs or 0) >= 2 then return false; end
-	if CivvisQueue.parkingClosedTurn == turn then return false; end
+	if CivvisQueue.parkingClosedTurn == turn and CivvisQueue.congressHandoffTurn ~= turn then return false; end
 	-- A forced end can already be settling when an empty queue is noticed.
 	-- Wait only while our recent submission is still reported as sent. A
 	-- refusal clears that flag, and a stuck flag must not prevent repair.
@@ -30071,10 +30071,34 @@ CivvisQueue.noteEndTurnRequest = function(turn, now, forced)
 	end
 end;
 
+CivvisQueue.observeCongressHandback = function(turn, player)
+	if CivvisQueue.parkingClosedTurn ~= turn or CivvisQueue.congressHandoffTurn == turn then return; end
+	-- Congress can give the local player another active segment without
+	-- incrementing the game turn. Four native T9 logs had a fresh production
+	-- frame before their stage-one popup. A lingering IsTurnActive alone
+	-- cannot reopen a just-closed turn. Require a changed native segment as
+	-- well, and reopen only production and ready peeks, not unit parking.
+	local previous = CivvisQueue.closedNativeSegment;
+	if type(previous) ~= "number" then return; end
+	local segment = try(function() return Game.GetCurrentTurnSegment(); end, nil);
+	if type(segment) ~= "number" or segment == previous then return; end
+	if try(function()
+		return (segment == DB.MakeHash("TURNSEG_WORLDCONGRESS_1")
+				or segment == DB.MakeHash("TURNSEG_WORLDCONGRESS_2"))
+			and player:IsTurnActive() == true;
+	end, false) ~= true then return; end
+	CivvisQueue.congressHandoffTurn = turn;
+	emit("congress_turn_handback", { turn = turn, previous = previous, segment = segment });
+end;
+
 CivvisQueue.onLocalTurnEnd = function()
 	local w = CivvisQueue.endTurnWait;
 	local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
 	CivvisQueue.parkingClosedTurn = turn;
+	CivvisQueue.congressHandoffTurn = nil;
+	if cfg.CivvisDecides then
+		CivvisQueue.closedNativeSegment = try(function() return Game.GetCurrentTurnSegment(); end, nil);
+	end
 	if w == nil or w.turn ~= turn or w.emitted then return; end
 	w.emitted = true;
 	local now = CivvisClock.now();
@@ -32023,6 +32047,9 @@ local function tick()
 		if not try(function() return player:IsTurnActive(); end, false) then return; end
 
 		local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
+		if cfg.CivvisDecides and CivvisQueue.parkingClosedTurn == turn then
+			CivvisQueue.observeCongressHandback(turn, player);
+		end
 		if turn ~= lastTurnSeen then
 			-- See `movementNotYetRestored`: the board waits for the engine to
 			-- hand the units their turn's movement, not the previous turn's dregs.
@@ -32777,7 +32804,8 @@ CivvisQueue.peekSeconds = function()
 end;
 CivvisQueue.ordersLanded = function()
 	if cfg.Play == false or not cfg.CivvisDecides or awaiting.done
-			or awaiting.turn == nil or awaiting.turn < 0 or CivvisQueue.parkingClosedTurn == awaiting.turn then
+			or awaiting.turn == nil or awaiting.turn < 0
+			or (CivvisQueue.parkingClosedTurn == awaiting.turn and CivvisQueue.congressHandoffTurn ~= awaiting.turn) then
 		return false;
 	end
 	local now = CivvisClock.now();
@@ -32819,6 +32847,7 @@ end
 local function onLocalPlayerTurnBegin()
 	-- The host can unready and hand back the same numbered turn.
 	CivvisQueue.parkingClosedTurn = nil;
+	CivvisQueue.closedNativeSegment, CivvisQueue.congressHandoffTurn = nil, nil;
 	ensureStarted();
 	pcall(CivvisQueue.startPendingTimescale);
 	pcall(CivvisQueue.timescaleBlock, try(function() return Game.GetCurrentGameTurn(); end, nil));

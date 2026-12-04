@@ -8,6 +8,9 @@ local function extract(pattern)
 end
 
 local turn, now, sent, scanned, opened, reads, started, ticks
+local segment, active, handbacks
+local STAGE_1, STAGE_2 = -1255512453, 882149180
+local player = {IsTurnActive = function() return active; end};
 local closed = {}
 local queue = {startPendingTimescale = function() end, timescaleBlock = function() end,
                checkTimescaleClock = function() end};
@@ -23,7 +26,13 @@ local env = setmetatable({
         return sent;
     end},
     try = function(fn, fallback) local ok, v = pcall(fn); if ok then return v; end return fallback; end,
-    Game = {GetCurrentGameTurn = function() return turn; end},
+    Game = {GetCurrentGameTurn = function() return turn; end,
+            GetCurrentTurnSegment = function() return segment; end},
+    DB = {MakeHash = function(name)
+        if name == "TURNSEG_WORLDCONGRESS_1" then return STAGE_1; end
+        if name == "TURNSEG_WORLDCONGRESS_2" then return STAGE_2; end
+        error("unknown segment " .. name);
+    end},
     UserConfiguration = {IsQuickMovement = function() return true; end, IsQuickCombat = function() return true; end},
     CivvisClock = {now = function() return now; end, raw = function() return now; end, scale = 3},
     ordersReady = function(t, f) assert(t == waiting.turn and f == waiting.frame); reads = reads + 1; return 8; end,
@@ -31,7 +40,10 @@ local env = setmetatable({
         scanned = scanned + 1;
         fn({GetBuildQueue = function() return {GetCurrentProductionTypeHash = function() return 0; end}; end});
     end,
-    emit = function(kind, row) if kind == "end_turn_wait" then closed[#closed + 1] = row; end end,
+    emit = function(kind, row)
+        if kind == "end_turn_wait" then closed[#closed + 1] = row; end
+        if kind == "congress_turn_handback" then handbacks = handbacks + 1; end
+    end,
     ensureStarted = function() started = started + 1; end,
     tick = function() ticks = ticks + 1; end,
     CivvisTrade = {pollPeace = function() end},
@@ -39,6 +51,8 @@ local env = setmetatable({
 local code = table.concat({
     extract("(CivvisFrames%.repairProduction = function%(.-\nend;)"),
     extract("(CivvisQueue%.onLocalTurnEnd = function%(.-\nend;)"),
+    source:match("(CivvisQueue%.observeCongressHandback = function%(.-\nend;)")
+        or "CivvisQueue.observeCongressHandback = function() end;",
     extract("(CivvisQueue%.peekSeconds = function%(.-\nend;)"),
     extract("(CivvisQueue%.ordersLanded = function%(.-\nend;)"),
     extract("(local function onLocalPlayerTurnBegin%(.-\nend)\n"),
@@ -50,8 +64,10 @@ local onBegin = chunk();
 
 local function reset()
     turn, now, sent = 238, 20, false;
+    segment, active, handbacks = 13, true, 0;
     reads, scanned, opened, started, ticks = 0, 0, 0, 0, 0;
     queue.parkingClosedTurn, queue.ordersPeekAt = nil, nil;
+    queue.closedNativeSegment, queue.congressHandoffTurn = nil, nil;
     queue.endTurnWait, queue.endTurnSubmittedTurn, queue.endTurnSubmittedAt = nil, nil, nil;
     frame.productionRepairs = 0;
 end
@@ -72,6 +88,34 @@ onBegin();
 assert(started == 1 and ticks == 1 and queue.parkingClosedTurn == nil);
 assert(queue.ordersLanded() and reads == 2, "a same-numbered hand-back is not still closed");
 assert(frame.repairProduction({}, 0, turn) and opened == 1, "production can then be repaired");
+
+reset();
+queue.onLocalTurnEnd();
+now = 23;
+queue.observeCongressHandback(turn, player);
+assert(not queue.ordersLanded(), "a still-active flag in the same segment is not a hand-back");
+segment = STAGE_1; active = false;
+queue.observeCongressHandback(turn, player);
+assert(not queue.ordersLanded() and handbacks == 0, "our rival's Congress does not wake our queue");
+active = true;
+queue.observeCongressHandback(turn, player);
+assert(queue.ordersLanded() and handbacks == 1, "a new active native Congress phase can wake a same-number queue");
+assert(frame.repairProduction(player, 0, turn) and opened == 1, "Congress can accept a new production frame");
+assert(queue.parkingClosedTurn == turn, "Congress does not re-enable generic unit parking");
+queue.onLocalTurnEnd();
+now = 24;
+queue.observeCongressHandback(turn, player);
+assert(not queue.ordersLanded() and handbacks == 1, "each native close revokes the hand-back");
+segment = STAGE_2;
+queue.observeCongressHandback(turn, player);
+assert(queue.ordersLanded() and handbacks == 2, "an independently read stage two can reopen again");
+
+reset();
+segment = nil;
+queue.onLocalTurnEnd();
+segment = STAGE_1;
+queue.observeCongressHandback(turn, player);
+assert(not queue.ordersLanded() and handbacks == 0, "an unreadable previous segment is not a proved change");
 
 reset();
 queue.endTurnSubmittedTurn, queue.endTurnSubmittedAt = turn, now;
