@@ -10,6 +10,64 @@ fn rows(pop: i32, own: f64, others: &[f64], none: f64) -> FlipRows {
     }
 }
 
+/// The allocating largest-remainder sort, kept as an independent oracle for
+/// the two rows the planner now ranks directly.
+fn seats_by_sort(rows: &FlipRows) -> (i32, i32) {
+    let pressures: Vec<_> = std::iter::once(rows.own)
+        .chain(rows.others.iter().copied())
+        .chain(std::iter::once(rows.none))
+        .collect();
+    let total: f64 = pressures.iter().sum();
+    if rows.pop <= 0 || total <= f64::EPSILON {
+        return (0, 0);
+    }
+    let quotas: Vec<_> = pressures
+        .iter()
+        .map(|pressure| f64::from(rows.pop) * pressure / total)
+        .collect();
+    let mut seats: Vec<_> = quotas.iter().map(|quota| quota.floor() as i32).collect();
+    let left = (rows.pop - seats.iter().sum::<i32>()).max(0) as usize;
+    let mut order: Vec<_> = (0..pressures.len())
+        .filter(|&index| pressures[index] > 0.0)
+        .collect();
+    let remainder = |i: usize| quotas[i] - quotas[i].floor();
+    order.sort_by(|&a, &b| {
+        remainder(b)
+            .total_cmp(&remainder(a))
+            .then(pressures[b].total_cmp(&pressures[a]))
+            .then(a.cmp(&b))
+    });
+    for index in order.into_iter().take(left) {
+        seats[index] += 1;
+    }
+    (seats[0], seats[seats.len() - 1])
+}
+
+#[test]
+fn direct_remainder_ranks_match_every_sorted_seat_pair() {
+    let pressures = [0.0, 0.1, 1.0, 2.0, 5.0, 200.0];
+    for pop in 0..=20 {
+        for &own in &pressures {
+            for &none in &pressures {
+                for &rival in &pressures {
+                    for &other in &pressures {
+                        let forecast = rows(pop, own, &[rival, other, 5.0], none);
+                        assert_eq!(forecast.seats(), seats_by_sort(&forecast), "{forecast:?}");
+                    }
+                }
+            }
+        }
+    }
+    for pop in 0..=10 {
+        for &own in &pressures {
+            for &none in &pressures {
+                let forecast = rows(pop, own, &[], none);
+                assert_eq!(forecast.seats(), seats_by_sort(&forecast), "{forecast:?}");
+            }
+        }
+    }
+}
+
 /// City-turns the host showed in civvis-20261110T031523Z, our faith Buddhism:
 /// its `GetMajorityReligion()` beside the rows' lifetime pressure.
 #[test]
