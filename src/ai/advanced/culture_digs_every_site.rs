@@ -47,9 +47,12 @@
 //!   treasury buys it above the purchase floor.
 //! - **The walk.** The Archaeologist digs where it stands, else walks to its
 //!   own sites first, then unowned, then foreign ones, nearest first. When a
-//!   step toward a site fails, that site is barred for
+//!   step toward a site fails with a fresh movement budget, it is barred for
 //!   [`DEAD_SITE_STANDARD_TURNS`] standard turns (keyed by tile, not by any
-//!   live id) and the next site is tried in the same move.
+//!   live id) and the next site is tried in the same move. A partial budget
+//!   only proves the site could not be reached from that frame. In Seoul
+//!   052053Z the digger had 1.5 of 4 moves left after walking on t129, eight
+//!   sites went on cooldown, and it did not move again until t135.
 //!
 //! Off, or for another target, nothing changes.
 
@@ -349,9 +352,10 @@ impl AdvancedAi {
     /// barring each site whose step fails and trying the next. Replaces
     /// `BasicAi::archaeologist_step` while the gene acts.
     pub(super) fn dig_every_site_step(&mut self, g: &mut Game, pid: usize, uid: u32) -> bool {
-        let Some(current) = g.units.get(&uid).map(|unit| unit.pos) else {
+        let Some(unit) = g.units.get(&uid) else {
             return false;
         };
+        let (current, moves) = (unit.pos, unit.moves_left);
         if let Some(improvement) = g
             .valid_improvements(pid, current)
             .into_iter()
@@ -367,6 +371,14 @@ impl AdvancedAi {
                 )
                 .is_ok();
         }
+        if moves <= 0.0 {
+            return false;
+        }
+        // `route_step` plans across turns. The first step may require more
+        // movement than the actor has left, or this frame's path history may
+        // just disallow reversing a step. Neither writes the site off for a
+        // fresh digger. Still try the other candidates in the same frame.
+        let may_bar_site = moves + 1e-9 >= g.unit_max_moves(uid);
         let turn = g.turn;
         self.dig_dead_sites.retain(|_, until| *until > turn);
         let mut sites: Vec<(u8, i32, Pos)> = {
@@ -384,6 +396,9 @@ impl AdvancedAi {
         for (_, _, site) in sites {
             if self.base.step_toward(g, pid, uid, site) {
                 return true;
+            }
+            if !may_bar_site {
+                continue;
             }
             self.dig_dead_sites.insert(site, turn + barred_for);
             think!(self.journal(), Military, Detail,

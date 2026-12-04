@@ -545,6 +545,14 @@ fn routes_in(
     best
 }
 
+/// City damage confirmed by one round of speculative sorties. Wall damage
+/// never spills over into health if the ground force has already breached.
+#[derive(Clone, Copy)]
+pub(super) struct AirVolley {
+    pub(super) walls: i16,
+    pub(super) health: i16,
+}
+
 /// A siege laid out on the solver's board.
 struct Posed {
     board: Board,
@@ -1022,7 +1030,13 @@ fn place(sim: &mut Sim, posed: &Posed, i: usize) -> bool {
 
 /// [`ROLLOUTS`] sieges played forward from `posed`, with `extra` (a
 /// hypothetical's index and its entry round) on the board too.
-fn play_out(posed: &Posed, extra: Option<(usize, u8)>, seed: u64, rollouts: u32) -> Tally {
+fn play_out(
+    posed: &Posed,
+    extra: Option<(usize, u8)>,
+    seed: u64,
+    rollouts: u32,
+    air_volleys: &[AirVolley],
+) -> Tally {
     let objective = Objective::Capture(posed.city as u8);
     let weights = Weights {
         enemy_aggression: knobs().enemy_aggression,
@@ -1069,6 +1083,14 @@ fn play_out(posed: &Posed, extra: Option<(usize, u8)>, seed: u64, rollouts: u32)
                 }
             } else {
                 sim.begin_side(OURS);
+            }
+            // Sorties precede our ground actions. A bomber can strip walls
+            // or reduce a city to one health, but it cannot take it. The
+            // enemy still moves, heals, and shoots during every air round.
+            if let Some(volley) = air_volleys.get(usize::from(round) - 1) {
+                let city = posed.city;
+                sim.s.city_wall[city] = (sim.s.city_wall[city] - volley.walls).max(0);
+                sim.s.city_hp[city] = (sim.s.city_hp[city] - volley.health).max(1);
             }
             sim.side_turn(OURS, Posture::Press);
             if sim.s.city_side[posed.city] == OURS {
@@ -1213,6 +1235,12 @@ pub(crate) struct AssaultCorps {
     pub(crate) forecast: AssaultForecast,
 }
 
+struct CorpsGoal<'a> {
+    want_p: f32,
+    horizon: usize,
+    air_volleys: &'a [AirVolley],
+}
+
 /// The board a reading plays: `g` itself at war, or a copy with the war
 /// declared.
 fn war_board(g: &Game, pid: usize, owner: usize) -> Option<Game> {
@@ -1352,7 +1380,7 @@ fn forecast_curve(
     let mut posed = pose(g, pid, cid, members, hostiles, &[], arrive)?;
     posed.support = support;
     let seed = seed_for(g.cities[&cid].pos, g.turn);
-    Some(play_out(&posed, None, seed, rollouts).forecast(&posed))
+    Some(play_out(&posed, None, seed, rollouts, &[]).forecast(&posed))
 }
 
 /// The curve and what the force is short of: the same rollouts again with
@@ -1429,7 +1457,7 @@ fn forecast_short_of(
     let mut posed = pose(&board, pid, cid, members, hostiles, &extras, arrive)?;
     posed.support = support;
     let seed = seed_for(center, g.turn);
-    let base = play_out(&posed, None, seed, ROLLOUTS);
+    let base = play_out(&posed, None, seed, ROLLOUTS, &[]);
     let mut forecast = base.forecast(&posed);
     // A hypothetical arrives with the force: on the median member's round.
     let mut rounds: Vec<u8> = posed.enter[..posed.members].to_vec();
@@ -1438,7 +1466,8 @@ fn forecast_short_of(
     let mut short_of = (ShortOf::Nothing, 0.0f32);
     if base.p() < 1.0 {
         for (what, i) in &posed.extras {
-            let gain = play_out(&posed, Some((*i, with_the_force)), seed, ROLLOUTS).p() - base.p();
+            let gain =
+                play_out(&posed, Some((*i, with_the_force)), seed, ROLLOUTS, &[]).p() - base.p();
             if gain >= SHORT_OF_GAIN && gain > short_of.1 {
                 short_of = (*what, gain);
             }
@@ -1631,7 +1660,17 @@ impl AdvancedAi {
         want_p: f32,
         horizon: usize,
     ) -> Option<AssaultCorps> {
-        let search = self.corps_search(g, pid, city, pool, want_p, horizon);
+        let search = self.corps_search(
+            g,
+            pid,
+            city,
+            pool,
+            CorpsGoal {
+                want_p,
+                horizon,
+                air_volleys: &[],
+            },
+        );
         search.corps.filter(|_| search.reached)
     }
 
@@ -1651,7 +1690,48 @@ impl AdvancedAi {
         want_p: f32,
         horizon: usize,
     ) -> Option<AssaultCorps> {
-        self.corps_search(g, pid, city, pool, want_p, horizon).corps
+        self.corps_search(
+            g,
+            pid,
+            city,
+            pool,
+            CorpsGoal {
+                want_p,
+                horizon,
+                air_volleys: &[],
+            },
+        )
+        .corps
+    }
+
+    /// Read the same army while a prepared wing hits its city. Include all
+    /// volley rounds in the search, with the live wall tier and defenders.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "same corps query with a separate volley witness"
+    )]
+    pub(super) fn assault_corps_with_air(
+        &self,
+        g: &Game,
+        pid: usize,
+        city: u32,
+        pool: &[u32],
+        want_p: f32,
+        horizon: usize,
+        air_volleys: &[AirVolley],
+    ) -> Option<AssaultCorps> {
+        self.corps_search(
+            g,
+            pid,
+            city,
+            pool,
+            CorpsGoal {
+                want_p,
+                horizon,
+                air_volleys,
+            },
+        )
+        .corps
     }
 
     fn corps_search(
@@ -1660,10 +1740,10 @@ impl AdvancedAi {
         pid: usize,
         city: u32,
         pool: &[u32],
-        want_p: f32,
-        horizon: usize,
+        goal: CorpsGoal<'_>,
     ) -> CorpsSearch {
-        let horizon = horizon.clamp(1, HORIZON);
+        let want_p = goal.want_p;
+        let horizon = goal.horizon.clamp(1, HORIZON);
         let Some(target) = g.cities.get(&city).filter(|city| city.owner != pid) else {
             return CorpsSearch {
                 reached: false,
@@ -1697,7 +1777,16 @@ impl AdvancedAi {
                 ^ fnv(supports
                     .iter()
                     .map(|uid| u64::from(*uid))
-                    .chain([u64::from(want_p.to_bits()), horizon as u64])),
+                    .chain([u64::from(want_p.to_bits()), horizon as u64]))
+                ^ if goal.air_volleys.is_empty() {
+                    0
+                } else {
+                    fnv([u64::MAX, target.hp as u64, target.wall_hp as u64]
+                        .into_iter()
+                        .chain(goal.air_volleys.iter().map(|v| {
+                            (u64::from(v.walls as u16) << 16) | u64::from(v.health as u16)
+                        })))
+                },
         );
         {
             let mut frame = self.assault_forecast_frame.borrow_mut();
@@ -1722,7 +1811,7 @@ impl AdvancedAi {
             let support = support_rounds(board, pid, city, center, set, &[]);
             let mut posed = pose(board, pid, city, &soldiers, &hostiles, &[], &empty)?;
             posed.support = support;
-            Some(play_out(&posed, None, seed, rollouts).forecast(&posed))
+            Some(play_out(&posed, None, seed, rollouts, goal.air_volleys).forecast(&posed))
         };
         let mut chosen: Vec<u32> = Vec::new();
         let mut left: Vec<u32> = fighters.iter().chain(&supports).copied().collect();
