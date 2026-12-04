@@ -43,8 +43,14 @@ fn banked_amphitheater() -> (Game, u32, Item, Item) {
     game.turn = 54;
     let host = game.cities.get_mut(&city).unwrap();
     host.queue.clear();
-    host.production_progress
-        .insert(Game::item_progress_key(&amphitheater), 11.0);
+    game.replace_host_saved_work(
+        [(
+            city,
+            [(Game::item_progress_key(&amphitheater), 11.0)].into(),
+        )]
+        .into(),
+    );
+    assert_eq!(game.item_invested_production(city, &amphitheater), 0.0);
     game.replace_host_menus(
         [(
             city,
@@ -87,10 +93,19 @@ fn the_opening_floor_finishes_paid_first_writing_slots_with_a_settler_already_ou
     let mut walker = game;
     let pos = walker.cities[&city].pos;
     walker.spawn_test_unit("settler", 0, pos);
-    ai.claim_early_settler_floor(&mut walker, 0, &plan);
-    assert_eq!(walker.cities[&city].queue.first(), Some(&amphitheater));
-    assert_eq!(walker.item_invested_production(city, &amphitheater), 11.0);
-    assert!(ai.culture_theater_holds(&walker, 0, city, &plan, &amphitheater));
+    let mut imported = walker.clone();
+    imported
+        .cities
+        .get_mut(&city)
+        .unwrap()
+        .production_progress
+        .insert(Game::item_progress_key(&amphitheater), 11.0);
+    for mut board in [walker, imported] {
+        ai.claim_early_settler_floor(&mut board, 0, &plan);
+        assert_eq!(board.cities[&city].queue.first(), Some(&amphitheater));
+        assert_eq!(board.item_invested_production(city, &amphitheater), 11.0);
+        assert!(ai.culture_theater_holds(&board, 0, city, &plan, &amphitheater));
+    }
 }
 
 #[test]
@@ -111,9 +126,11 @@ fn a_fresh_unquoted_or_contested_build_does_not_take_the_repeat_settler_queue() 
         let host = g.cities.get_mut(&city).unwrap();
         match case {
             "no quote" => Arc::make_mut(&mut g.host_buildable).clear(),
-            "unpaid" => host.production_progress.clear(),
+            "unpaid" => Arc::make_mut(&mut g.host_saved_work).clear(),
             "paid settler" => {
-                host.production_progress
+                Arc::make_mut(&mut g.host_saved_work)
+                    .get_mut(&city)
+                    .unwrap()
                     .insert(Game::item_progress_key(&settler), 1.0);
             }
             "under attack" => host.last_attacked = g.turn - 1,

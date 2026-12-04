@@ -456,6 +456,19 @@ impl AdvancedAi {
         let settler = Self::early_settler_item();
         let city = &g.cities[&cid];
         let player = &g.players[pid];
+        let host_bank = g.host_saved_work.get(&cid);
+        let model_saved = g.item_invested_production(cid, &amphitheater);
+        // The mirror keeps paused native work separate unless the broad
+        // saved-work treatment is on. This one decision needs the receipt
+        // even if that treatment is off. An active head already has it.
+        let saved = if city.queue.first() == Some(&amphitheater) {
+            model_saved
+        } else {
+            host_bank
+                .and_then(|bank| bank.get(&Game::item_progress_key(&amphitheater)))
+                .copied()
+                .unwrap_or(0.0)
+        };
         if !self.theater_first_active()
             || self.active_victory_target(g) != Some(VictoryTarget::Culture)
             || plan.threatened_city.is_some()
@@ -466,7 +479,10 @@ impl AdvancedAi {
                 && player.gold < 100.0 + 25.0 * g.player_city_ids(pid).len() as f64)
             || city.queue.first().is_some_and(|head| head != &amphitheater)
             || g.item_invested_production(cid, &settler) > 0.0
-            || g.item_invested_production(cid, &amphitheater) <= 0.0
+            || host_bank
+                .and_then(|bank| bank.get(&Game::item_progress_key(&settler)))
+                .is_some_and(|paid| *paid > 0.0)
+            || !(saved.is_finite() && saved > 0.0)
             || !g.can_produce(pid, cid, &amphitheater)
             || !self.culture_needs_first_building(g, pid, building)
             || g.player_city_ids(pid)
@@ -500,6 +516,12 @@ impl AdvancedAi {
         {
             return false;
         }
+        // Produce already withdrew any model-bank copy of the receipt.
+        // Restore only the difference, and keep unassigned overflow intact.
+        g.cities
+            .get_mut(&cid)
+            .expect("produced in this city")
+            .production += saved - model_saved;
         think!(self.journal(), Cities, Decision,
             "{name} resumes its first Amphitheater";
             "culture-seat-theater-first: {turns:.1} turns left on paid Writing slots; the {settler_turns:.1}-turn repeat Settler can wait");
