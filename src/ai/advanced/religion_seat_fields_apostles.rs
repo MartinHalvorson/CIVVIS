@@ -355,16 +355,6 @@ impl AdvancedAi {
         let Some(religion) = g.players[pid].religion.clone() else {
             return;
         };
-        if let Some((city, item, turns)) = Self::first_native_temple_item(g, pid, plan) {
-            if only_city.is_none_or(|wanted| wanted == city)
-                && g.apply(pid, &Action::Produce { city, item }).is_ok()
-            {
-                think!(self.journal(), Faith, Decision,
-                    "{} opens the first Apostle Temple", g.cities[&city].name;
-                    "first-native-temple: the host quotes {turns:.0} turns, before another Shrine opens a second Missionary source");
-                return;
-            }
-        }
         let cities: Vec<u32> = g
             .player_city_ids(pid)
             .into_iter()
@@ -428,10 +418,30 @@ impl AdvancedAi {
         }
     }
 
-    /// A short host-quoted first Temple opens Apostles before the ordinary
-    /// Shrine-before-Temple loop. In native Mali 154132Z t70, idle Niani
-    /// had a five-turn quote while the order went to a Shrine elsewhere.
-    /// This changes which new job begins, not which defenses may be paused.
+    /// A short host-quoted first Temple opens Apostles. The ordinary Faith
+    /// pass can still open another city's Shrine in the same turn. In native
+    /// Mali 061129Z, the Faith pass chose a Temple at Niani on t52-53, but
+    /// it lost the actual order to back-to-back Monument and Granary claims.
+    /// Run after those claims and the opening Settlers, ahead of defence.
+    pub(super) fn claim_first_native_temple(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        if !self.religion_seat_builds_holy_sites
+            || self.base.book_pos < 4
+            || self.active_victory_target(g) != Some(VictoryTarget::Religion)
+        {
+            return;
+        }
+        let Some((city, item, turns)) = Self::first_native_temple_item(g, pid, plan) else {
+            return;
+        };
+        if g.apply(pid, &Action::Produce { city, item }).is_ok() {
+            think!(self.journal(), Faith, Decision,
+                "{} opens the first Apostle Temple", g.cities[&city].name;
+                "first-native-temple: the host quotes {turns:.0} turns; the final routine queue waits with its original production");
+        }
+    }
+
+    /// Earliest safe, host-quoted first Temple. Do not displace urgent or
+    /// nearly complete work, and do not start another copy in parallel.
     fn first_native_temple_item(
         g: &Game,
         pid: usize,
@@ -445,6 +455,7 @@ impl AdvancedAi {
             || g.map_script != crate::setup::MapScript::Continents
             || crate::mirror::modeled_major_player_count(g) != 6
             || !g.victory_conditions.religious
+            || g.players[pid].religion.is_none()
             || !g.players[pid].civics.contains(&crate::name!("theology"))
         {
             return None;
@@ -463,7 +474,8 @@ impl AdvancedAi {
         let cap = f64::from(g.standard_duration(12));
         cities.into_iter().filter_map(|cid| {
             let city = &g.cities[&cid];
-            if !Self::religion_seat_recovery_city_available(g, pid, cid, plan)
+            if city.hp < CITY_MAX_HP
+                || !Self::religion_seat_recovery_city_available(g, pid, cid, plan)
                 || !g.city_has_district_family(city, crate::name!("holy_site"))
                 || city.queue.first().is_some_and(|head| {
                     matches!(head, Item::Project { .. })
@@ -471,14 +483,21 @@ impl AdvancedAi {
                             if g.rules.buildings.get(building).is_some_and(|spec| spec.wonder))
                         || matches!(head, Item::District { district, .. }
                             if matches!(g.district_family(*district).as_str(), "spaceport" | "encampment" | "aerodrome"))
-                        || g.host_production_turns(cid, head).is_some_and(|turns| (0.0..=1.0).contains(&turns))
+                        || g.host_production_turns(cid, head).is_some_and(|turns| {
+                            (0.0..=1.0).contains(&turns)
+                                || (turns <= super::paused_district_finish::PAUSED_DISTRICT_FINISH_TURNS
+                                    && turns > 0.0 && g.item_invested_production(cid, head) > 0.0)
+                        })
                 })
             {
                 return None;
             }
             let item = BasicAi::civ_building(g, pid, cid, "temple")?;
             let turns = g.host_production_turns(cid, &item)?;
-            (turns > 0.0 && turns <= cap).then_some((cid, item, turns))
+            (turns > 0.0
+                && turns <= cap
+                && !Self::imminent_city_attack(g, pid, cid, &g.player_vision_frame(pid)))
+                .then_some((cid, item, turns))
         }).min_by(|a, b| a.2.total_cmp(&b.2).then(a.0.cmp(&b.0)))
     }
 

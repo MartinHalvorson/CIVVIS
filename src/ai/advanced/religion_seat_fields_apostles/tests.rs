@@ -49,7 +49,7 @@ fn founder_with_majors(
 }
 
 #[test]
-fn quoted_first_native_temple_goes_before_a_second_shrine() {
+fn quoted_first_native_temple_survives_a_later_granary_without_stopping_another_shrine() {
     let (mut g, mut ai, home) = founder_with_majors(1, VictoryTarget::Religion, 6);
     let second = g.found_city_for(0, (6, 15), None);
     install_test_district(&mut g, second, "holy_site");
@@ -124,8 +124,34 @@ fn quoted_first_native_temple_goes_before_a_second_shrine() {
     assert!(hint.cities[&home].queue.is_empty());
 
     ai.claim_religion_seat_faith_economy(&mut g, 0, &plan);
+    assert_eq!(g.cities[&second].queue.first(), Some(&shrine));
+    assert!(g.cities[&home].queue.is_empty());
+    let granary = Item::Building {
+        building: crate::name!("granary"),
+    };
+    g.cities.get_mut(&home).unwrap().queue = vec![granary.clone()];
+    g.cities.get_mut(&home).unwrap().production = 7.0;
+    let quote = |g: &mut Game, turns| {
+        Arc::make_mut(&mut g.host_buildable)
+            .entry(home)
+            .or_default()
+            .insert(
+                Game::production_block_key(&granary),
+                crate::game::HostMenuEntry {
+                    cost: Some(32.0),
+                    turns: Some(turns),
+                },
+            );
+    };
+    let mut near = g.clone();
+    quote(&mut near, 2.0);
+    ai.claim_first_native_temple(&mut near, 0, &plan);
+    assert_eq!(near.cities[&home].queue.first(), Some(&granary));
+    quote(&mut g, 3.0);
+    ai.claim_first_native_temple(&mut g, 0, &plan);
     assert_eq!(g.cities[&home].queue.first(), Some(&temple));
-    assert!(g.cities[&second].queue.is_empty());
+    assert_eq!(g.cities[&second].queue.first(), Some(&shrine));
+    assert_eq!(g.item_invested_production(home, &granary), 7.0);
     assert!(AdvancedAi::first_native_temple_item(&g, 0, &plan).is_none());
 }
 

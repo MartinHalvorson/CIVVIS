@@ -29013,6 +29013,9 @@ impl AdvancedAi {
         // Settler, before the band turn. Exact no-op while the gene is off.
         // See `advanced/religion_seat_third_city_first.rs`.
         self.claim_religion_seat_third_city(g, pid, &plan);
+        // The first native Temple must survive the ordinary construction
+        // claims. Early expansion, near finishes and defence keep precedence.
+        self.claim_first_native_temple(g, pid, &plan);
         // `capital-walls-before-the-surprise`: the original capital's Walls,
         // or its defender, after every ordinary writer (the opening book and
         // both governors), before the paused finishes and the defence
