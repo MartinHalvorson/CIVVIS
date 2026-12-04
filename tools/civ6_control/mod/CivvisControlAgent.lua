@@ -4889,6 +4889,33 @@ function CivvisReligionState.visibleCity(pid, city)
 end
 -- END visible foreign city religion
 
+-- BEGIN religious World Rankings totals
+-- WorldRankings.lua:2011-2070 and :2153 show the number of living majors
+-- whose GetReligionInMajorityOfCities equals a founder's religion, out of
+-- every living major. Walk the roster only once per export. Cross the two
+-- public totals for our seat and met rivals, never the hidden identities.
+function CivvisReligionState.victoryCounts(ids, players)
+	if type(ids) ~= "table" or #ids == 0 then return nil; end
+	return try(function()
+		local converted, founded, result = {}, {}, {};
+		for _, id in ipairs(ids) do
+			local religion = players[id]:GetReligion();
+			local majority = religion:GetReligionInMajorityOfCities();
+			local created = religion:GetReligionTypeCreated();
+			if type(majority) ~= "number" or type(created) ~= "number" then
+				return nil;
+			end
+			if majority >= 0 then converted[majority] = (converted[majority] or 0) + 1; end
+			if created >= 0 then founded[id] = created; end
+		end
+		for id, religion in pairs(founded) do
+			result[id] = { converted[religion] or 0, #ids };
+		end
+		return result;
+	end, nil);
+end
+-- END religious World Rankings totals
+
 -- BEGIN city banner faith rows
 -- The rows of a city banner's religion list: each faith's followers, its
 -- pressure per turn, and the lifetime pressure its tooltip prints.
@@ -9819,18 +9846,22 @@ local function exportState(player, pid, turn, frame, eventKind)
 
 	CivvisExportClock.mark("units");
 	local suzerainCounts = publicSuzerainCounts();
+	local aliveMajors = try(function() return PlayerManager.GetAliveMajorIDs(); end, {}) or {};
+	local religionVictory = CivvisReligionState.victoryCounts(aliveMajors, Players);
 	local publicStats = publicEmpireStats(player, suzerainCounts);
+	publicStats.religious_conversion = religionVictory ~= nil and religionVictory[pid] or nil;
 	CivvisExportClock.mark("public_stats");
 
 	-- Rivals: only what we have actually met, so the mirror never contains
 	-- knowledge the seat has not earned.
 	local rivals = {};
 	local diplomacy = try(function() return player:GetDiplomacy(); end);
-	for _, otherId in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, {})) do
+	for _, otherId in ipairs(aliveMajors) do
 		if otherId ~= pid and diplomacy ~= nil
 				and try(function() return diplomacy:HasMet(otherId); end, false) then
 			local other = Players[otherId];
 			local otherPublicStats = publicEmpireStats(other, suzerainCounts);
+			otherPublicStats.religious_conversion = religionVictory ~= nil and religionVictory[otherId] or nil;
 			local theirCities = {};
 			CivvisK.guard(function()
 				for _, city in other:GetCities():Members() do
