@@ -155,10 +155,11 @@ fn rocket_watch_board() -> (Game, u32, u32) {
     g.players[2]
         .techs
         .extend([crate::name!("radio"), crate::name!("chemistry")]);
-    g.observed_public_empire_stats.insert(
+    let techs = g.players[2].techs.len();
+    Arc::make_mut(&mut g.observed_public_empire_stats).insert(
         2,
         crate::game::ObservedPublicEmpireStats {
-            techs: Some(g.players[2].techs.len()),
+            techs: Some(techs),
             ..Default::default()
         },
     );
@@ -203,8 +204,7 @@ fn the_rocket_watch_needs_reliable_techs_a_live_spy_and_no_landed_project() {
     idle_spy(&mut g, first);
     assert!(ai.racer_spy_racers(&g, 0).contains(&2));
     let mut redacted = g.clone();
-    redacted
-        .observed_public_empire_stats
+    Arc::make_mut(&mut redacted.observed_public_empire_stats)
         .get_mut(&2)
         .unwrap()
         .techs = Some(43);
