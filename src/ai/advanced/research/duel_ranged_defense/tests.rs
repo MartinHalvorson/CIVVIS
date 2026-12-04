@@ -104,6 +104,35 @@ fn a_visible_prewar_column_prompts_the_short_native_archer_upgrade() {
 }
 
 #[test]
+fn nubias_pitati_line_prompts_research_at_its_own_upgrade_price() {
+    let (mut g, ai, plan, _, _, _) = native_peacetime_column();
+    g.players[0].civ = "Nubia".to_string();
+    for id in g.player_unit_ids(0) {
+        let pos = g.units[&id].pos;
+        g.remove_unit(id);
+        g.spawn_test_unit("pitati_archer", 0, pos);
+    }
+    let target = crate::name!("crossbowman");
+    let (pitati_gold, resources) = g
+        .unit_upgrade_price_to(0, crate::name!("pitati_archer"), target)
+        .unwrap();
+    let (archer_gold, _) = g
+        .unit_upgrade_price_to(0, crate::name!("archer"), target)
+        .unwrap();
+    assert_eq!(resources, 0.0);
+    assert!(pitati_gold < archer_gold);
+    g.players[0].gold = pitati_gold - 1.0;
+    assert_eq!(ai.native_duel_ranged_defense_goal(&g, 0), None);
+
+    // Enough for Nubia's actual Archer successor, not a generic Archer.
+    g.players[0].gold = pitati_gold;
+    assert_eq!(ai.native_duel_ranged_defense_goal(&g, 0), Some(tech()));
+    ai.advanced_research(&mut g, 0, &plan);
+    assert_eq!(g.players[0].research.as_deref(), Some(tech().as_str()));
+    assert_eq!(g.host_remaining_research_cost(0, incumbent()), Some(50.0));
+}
+
+#[test]
 fn ordinary_or_unfunded_research_and_a_near_complete_incumbent_keep_the_slot() {
     let (g, ai, _, _, _, _) = native_peacetime_column();
     for variant in 0..7 {
