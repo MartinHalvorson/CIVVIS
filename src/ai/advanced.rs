@@ -3431,6 +3431,9 @@ pub struct AdvancedAi {
     /// later turn that finds the Spy idle by the host's report spends it. See
     /// `advanced/spy_patience_reads_the_host.rs`.
     spy_order_turns: BTreeMap<u32, u32>,
+    /// Host-observed Gain Sources in progress, keyed by Spy id, with the
+    /// posted city and scheduled completion turn. Native match-point only.
+    host_spy_preparations: BTreeMap<u32, (u32, u32)>,
 
     /// Whether a seat playing under an assigned victory target may still
     /// mount a denial against a rival at MATCH POINT. `victory_denial` has

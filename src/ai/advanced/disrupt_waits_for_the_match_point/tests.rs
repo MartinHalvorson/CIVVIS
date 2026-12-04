@@ -302,3 +302,74 @@ fn a_ready_native_rome_spy_can_disrupt_a_covered_pad_before_mars() {
     g.map.tiles.get_mut(&pad).unwrap().pillaged = true;
     assert!(ai.disrupt_held_for_the_match_point(&g, spy));
 }
+
+#[test]
+fn a_native_recruit_uses_only_its_observed_sources_completion_window() {
+    use crate::game::{HostSpyTarget, HostUnitFacts};
+    use std::sync::Arc;
+
+    let (mut g, city, spy) = racer_with_a_pad_count(6, 74, 46);
+    land(&mut g, &["launch_moon_landing"]);
+    g.difficulty = "deity".into();
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.map_script = crate::setup::MapScript::Continents;
+    g.victory_conditions.science = true;
+    let at = g.cities[&city].pos;
+    let pad = g.cities[&city].districts[&crate::name!("spaceport")];
+    g.host_observed = Arc::new([at, pad].into_iter().collect());
+    assert_eq!(g.spies[&spy].level, 0);
+    let mut ai = live();
+    ai.enable_disrupt_waits_for_the_match_point();
+    ai.enable_disrupt_waits_for_the_sources();
+    ai.enable_seen_pad_starts_the_denial();
+
+    let finished = g.turn + 1;
+    Arc::make_mut(&mut g.host_unit_facts).insert(
+        spy,
+        HostUnitFacts {
+            spy_operation: Some("gain_sources".into()),
+            spy_operation_ends: Some(finished),
+            ..Default::default()
+        },
+    );
+    ai.remember_host_spy_preparations(&g, 0);
+    assert!(ai.disrupt_held_for_the_match_point(&g, spy));
+
+    g.turn = finished;
+    let menu = |success, fail| HostUnitFacts {
+        spy_targets: Some(
+            [(
+                "disrupt_rocketry".into(),
+                HostSpyTarget {
+                    pos: pad,
+                    success: Some(success),
+                    fail: Some(fail),
+                },
+            )]
+            .into_iter()
+            .collect(),
+        ),
+        ..Default::default()
+    };
+    Arc::make_mut(&mut g.host_unit_facts).insert(spy, menu(0.625, 0.277_344));
+    ai.remember_host_spy_preparations(&g, 0);
+    assert!(!ai.disrupt_held_for_the_match_point(&g, spy));
+
+    let mut unprepared = live();
+    unprepared.enable_disrupt_waits_for_the_match_point();
+    unprepared.enable_disrupt_waits_for_the_sources();
+    unprepared.enable_seen_pad_starts_the_denial();
+    unprepared.remember_host_spy_preparations(&g, 0);
+    assert!(unprepared.disrupt_held_for_the_match_point(&g, spy));
+
+    Arc::make_mut(&mut g.host_unit_facts).insert(spy, menu(0.371_094, 0.363_281));
+    assert!(ai.disrupt_held_for_the_match_point(&g, spy));
+    Arc::make_mut(&mut g.host_unit_facts).insert(spy, menu(0.625, 0.277_344));
+    g.map.tiles.get_mut(&pad).unwrap().pillaged = true;
+    assert!(ai.disrupt_held_for_the_match_point(&g, spy));
+    g.map.tiles.get_mut(&pad).unwrap().pillaged = false;
+    g.turn += 1;
+    ai.remember_host_spy_preparations(&g, 0);
+    assert!(ai.disrupt_held_for_the_match_point(&g, spy));
+    assert!(ai.host_spy_preparations.is_empty());
+}

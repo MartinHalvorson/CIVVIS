@@ -42,14 +42,69 @@
 //! the same host quote as the real order 12 turns later. Holding until
 //! Mars spent those ready turns on Listening Post. Let an experienced Spy
 //! use a safe native offer after Moon, only on an ordinarily covered pad.
-//! The recruit's stage floor and the risky or unprepared missions still wait.
+//! Theodora's recruit in Linköping got a 62.5% offer immediately after a
+//! host-confirmed Gain Sources on t170. Waiting instead spent that window
+//! on Listening Post. Use this exact preparation's completion turn too,
+//! but not the other recruit's unprepared 37.1% offer in Fukuoka on t168.
+//! The general recruit stage floor and risky or unprepared missions still wait.
 
 use super::*;
 
 /// A racer with this many space projects landed is at its match point.
 pub(crate) const MATCH_POINT_STAGES: usize = 3;
+const EARLY_EXPERIENCED_QUOTE: f64 = 0.70;
+const EARLY_FRESH_SOURCES_QUOTE: f64 = 0.625;
 
 impl AdvancedAi {
+    fn native_pre_mars_denial_profile(&self, g: &Game) -> bool {
+        self.disrupt_waits_for_the_sources
+            && self.seen_pad_starts_the_denial
+            && !g.host_observed.is_empty()
+            && !g.is_arena()
+            && g.difficulty == "deity"
+            && g.game_speed == crate::setup::GameSpeed::Online
+            && g.map_script == crate::setup::MapScript::Continents
+            && g.victory_conditions.science
+    }
+
+    /// A planned Gain Sources is not evidence of preparation. Remember only
+    /// an operation the host reported in progress on this agent and city.
+    /// The first ready turn is the only extra pre-Mars opening it can grant.
+    pub(super) fn remember_host_spy_preparations(&mut self, g: &Game, pid: usize) {
+        if pid != crate::game::MIRRORED_SEAT
+            || !self.disrupt_waits_for_the_match_point
+            || !self.native_pre_mars_denial_profile(g)
+        {
+            return;
+        }
+        self.host_spy_preparations.retain(|spy, (city, ends)| {
+            *ends >= g.turn
+                && g.spies.get(spy).is_some_and(|agent| {
+                    agent.owner == pid && agent.captured_by.is_none() && agent.city == Some(*city)
+                })
+                && g.host_unit_facts.get(spy).is_some_and(|facts| {
+                    facts
+                        .spy_operation
+                        .as_deref()
+                        .is_none_or(|op| op == "gain_sources")
+                })
+        });
+        for (&spy, agent) in &g.spies {
+            if agent.owner != pid || agent.captured_by.is_some() {
+                continue;
+            }
+            if let Some((city, ends)) = agent.city.zip(
+                g.host_unit_facts
+                    .get(&spy)
+                    .filter(|facts| facts.spy_operation.as_deref() == Some("gain_sources"))
+                    .and_then(|facts| facts.spy_operation_ends)
+                    .filter(|ends| *ends > g.turn),
+            ) {
+                self.host_spy_preparations.insert(spy, (city, ends));
+            }
+        }
+    }
+
     /// The broad stage gate, or the narrow host-quoted preparation fallback.
     pub(super) fn disrupt_held_for_the_match_point(&self, g: &Game, spy: u32) -> bool {
         self.broad_disrupt_hold(g, spy) || self.native_long_shot_waits_for_mars(g, spy)
@@ -69,22 +124,13 @@ impl AdvancedAi {
     /// planner already covers. An actual host quote, not an inferred success
     /// rate or hidden city production, lets that Spy use the early window.
     fn native_prepared_spy_can_open_before_mars(&self, g: &Game, spy: u32) -> bool {
-        if !self.disrupt_waits_for_the_sources
-            || !self.seen_pad_starts_the_denial
-            || g.host_observed.is_empty()
-            || g.is_arena()
-            || g.difficulty != "deity"
-            || g.game_speed != crate::setup::GameSpeed::Online
-            || g.map_script != crate::setup::MapScript::Continents
-            || !g.victory_conditions.science
-        {
+        if !self.native_pre_mars_denial_profile(g) {
             return false;
         }
         let Some(agent) = g.spies.get(&spy) else {
             return false;
         };
         if agent.owner != crate::game::MIRRORED_SEAT
-            || agent.level < 2
             || agent.captured_by.is_some()
             || agent.ready_turn > g.turn
             || agent.mission.is_some()
@@ -92,6 +138,13 @@ impl AdvancedAi {
             return false;
         }
         let Some(city) = agent.city.and_then(|id| g.cities.get(&id)) else {
+            return false;
+        };
+        let floor = if self.host_spy_preparations.get(&spy) == Some(&(city.id, g.turn)) {
+            EARLY_FRESH_SOURCES_QUOTE
+        } else if agent.level >= 2 {
+            EARLY_EXPERIENCED_QUOTE
+        } else {
             return false;
         };
         let racer = &g.players[city.owner];
@@ -104,6 +157,7 @@ impl AdvancedAi {
         let Some(targets) = g
             .host_unit_facts
             .get(&spy)
+            .filter(|facts| facts.spy_operation.is_none())
             .and_then(|facts| facts.spy_targets.as_ref())
         else {
             return false;
@@ -114,7 +168,7 @@ impl AdvancedAi {
         let Some((success, fail)) = quote.success.zip(quote.fail) else {
             return false;
         };
-        (0.70..=1.0).contains(&success)
+        (floor..=1.0).contains(&success)
             && (0.0..=1.0).contains(&fail)
             && (0.90..=1.0 + f64::EPSILON).contains(&(success + fail))
             && !targets
