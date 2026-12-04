@@ -96,3 +96,19 @@ fn rescue_waits_when_the_race_has_not_started_or_there_is_no_time_left() {
     state.frame = 0;
     assert!(append(&game, &state, &mut orders, 503.0));
 }
+
+#[test]
+fn a_recovery_cannot_reopen_a_war_peace_or_alliance_session() {
+    let (game, state) = mali_before_mars();
+    for (kind, subject) in [("war", 4), ("peace", 4), ("alliance", 2)] {
+        let mut existing = vec![Order {
+            kind,
+            subject: Some(subject),
+            verb: None,
+            pos: None,
+        }];
+        assert!(!append(&game, &state, &mut existing, 503.0));
+        assert_eq!(existing.len(), 1);
+        assert_eq!(existing[0].kind, kind);
+    }
+}

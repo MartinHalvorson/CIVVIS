@@ -6771,16 +6771,6 @@ fn decide(
         ));
     }
     orders.extend(deal_orders);
-    // Ordinary captive trades retain their own opt-in path. When the native
-    // launch-defense network is empty, try the fallback on the actual deal
-    // batch, not one containing a resource sale that the planner withdrew.
-    let native_spy_rescue = !ai.captives_come_home_enabled()
-        && launch_spy_rescue::append(
-            &mirror_state.game,
-            state,
-            &mut orders,
-            planned_game.players[0].gold,
-        );
     let session_conflicts = drop_deals_beside_war_or_peace(&mut orders);
     if session_conflicts > 0 {
         note_bits.push(format!(
@@ -6798,10 +6788,15 @@ fn decide(
     if held_beside_alliance > 0 {
         note_bits.push(format!("deals_held_beside_alliance={held_beside_alliance}"));
     }
-    if native_spy_rescue
-        && orders
-            .iter()
-            .any(|order| order.kind == "buy" && order.verb.as_deref() == Some("CAPTIVE"))
+    // Ask on the settled batch. Do not count the captive as defensive
+    // material, let a withdrawn sale hold it, or reopen a closed session.
+    if !ai.captives_come_home_enabled()
+        && launch_spy_rescue::append(
+            &mirror_state.game,
+            state,
+            &mut orders,
+            planned_game.players[0].gold,
+        )
     {
         note_bits.push("native_empty_network_ransom=1".to_owned());
     }

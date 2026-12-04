@@ -16,11 +16,27 @@ pub(super) fn append(
     orders: &mut Vec<Order>,
     planned_cash: f64,
 ) -> bool {
-    if !planned_cash.is_finite() || !wanted(game, state, orders) {
+    if !planned_cash.is_finite()
+        || orders.iter().any(|order| order.kind == "alliance")
+        || !wanted(game, state, orders)
+    {
         return false;
     }
-    append_captive_ransom_at_budget(state, orders, None, planned_cash.floor().max(0.0) as i64)
-        .is_none()
+    let prior = orders.len();
+    if append_captive_ransom_at_budget(state, orders, None, planned_cash.floor().max(0.0) as i64)
+        .is_some()
+    {
+        return false;
+    }
+    let subject = orders[prior].subject;
+    if orders[..prior]
+        .iter()
+        .any(|order| matches!(order.kind, "war" | "peace") && order.subject == subject)
+    {
+        orders.pop();
+        return false;
+    }
+    true
 }
 
 fn wanted(game: &Game, state: &StateSnapshot, orders: &[Order]) -> bool {
