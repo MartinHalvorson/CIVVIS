@@ -134,6 +134,10 @@ impl AdvancedAi {
             spec.effects.keys().any(|key| {
                 key.contains("science")
                     || key.contains("space_project")
+                    || key.starts_with("spaceport_")
+                    // Natural Philosophy and Five-Year Plan pay Science
+                    // through the Campus's adjacency rather than a Science key.
+                    || key == "campus_adjacency_pct"
                     // Raj pays Science through a shared yield effect.
                     || key == "suzerain_all_yields"
             })

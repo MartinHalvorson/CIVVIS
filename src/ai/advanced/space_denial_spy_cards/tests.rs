@@ -216,6 +216,14 @@ fn science_can_give_an_unwanted_wildcard_seat_to_cryptography() {
     assert!(may("after_action_reports"), "an unwanted wildcard donor");
     assert!(!may("international_space_agency"), "a wanted Science card");
     assert!(!may("natural_philosophy"), "even an unwanted Science card");
+    assert!(
+        !may("five_year_plan"),
+        "Campus adjacency still pays Science"
+    );
+    assert!(
+        !may("future_victory_science"),
+        "Spaceport power and Aluminum survive"
+    );
     assert!(!may("levee_en_masse"), "a wanted non-Diplomatic card");
 }
 
