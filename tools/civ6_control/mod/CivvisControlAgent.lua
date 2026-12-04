@@ -22673,8 +22673,9 @@ end
 -- resolution, if the host shows them before our ballot: `PlayerSelections` on
 -- the ballot's own row (the shipped popup never reads one there), else the
 -- review (`GetReview`, the "Last Results" tab) when its Diplomatic Victory
--- entry carries rival selections and none of ours -- last session's review
--- carries our vote, so a review without it would be this session's. Returns
+-- entry carries rival selections and none of our actual vote. An uncast
+-- row is still displayed with option -1, no target, and zero votes. Last
+-- session's review with our recorded ballot stays ineligible. Returns
 -- `{ [player] = { option, target, votes } }` or nil, the source, and for the
 -- record the review's Diplomatic Victory voters ("player:option:target:votes"),
 -- whether ours is among them, how many selections the ballot row carried and
@@ -22689,12 +22690,14 @@ CivvisDvCastSoFar = function(row, review, pid)
 				count = count + 1;
 				words[#words + 1] = tostring(who) .. ":" .. tostring(sel.OptionChosen) .. ":"
 					.. tostring(sel.ResolutionTarget) .. ":" .. tostring(sel.Votes);
+				local option, votes = tonumber(sel.OptionChosen), tonumber(sel.Votes);
+				local target = sel.ResolutionTarget;
 				if who == pid then
-					ours = true;
-				elseif who ~= nil then
+					local uncast = option == -1 and votes == 0 and (target == nil or target == "");
+					ours = ours or not uncast;
+				elseif who ~= nil and (option == 1 or option == 2) and votes ~= nil and votes > 0 then
 					cast = cast or {};
-					cast[who] = { option = tonumber(sel.OptionChosen),
-						target = tonumber(sel.ResolutionTarget), votes = tonumber(sel.Votes) or 0 };
+					cast[who] = { option = option, target = tonumber(target), votes = votes };
 				end
 			end
 		end
