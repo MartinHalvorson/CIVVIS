@@ -1750,9 +1750,26 @@ path). these should alert on the top section out in the distance."
     the foot of the right third counts them. It draws nothing: its
     page asks the host before it draws (`strangeHeadlessFor`), and while
     time runs it does not count against the worlds drawn a frame
-    (`STRANGE_DRAWN_MOST`, `strangeDrawCost`). Given a box again it frames
-    its ground and draws at once (`strangePaneShown`). Its ✕ is in its row
-    of the table.
+    (`STRANGE_DRAWN_MOST`, `strangeDrawCost`). While time runs it is not
+    walked to each turn shown either (`strangeHeadlessHolds`,
+    `strangeHeadlessStep`): the page moves its turn on with the numbers its
+    engine read of that turn when it played it ahead (`pane.ahead`, the
+    seat's row of the standings: score, cities, population, yields, military
+    strength), as long as it holds turns past it, and keeps what only the
+    whole world says (the yields made over the game, its wars, who leads) as
+    it was last said. Every fifth turn (`STRANGE_HEADLESS_EVERY`, each world
+    on a turn of its own) it is walked there all the same, and when time
+    stops it is walked to the turn the worlds stand on; until it is there
+    the worlds are not idle (`strangeIdle`), so nothing branches from a world
+    still on its way. A word it says late of a turn the page has moved it
+    past (`strangeMovedPast`) does not take it back. Given a box again it
+    frames its ground and draws at once (`strangePaneShown`); one the page
+    had moved on stays out of sight until it has been walked to its turn
+    with the rest (`boxWanted`, `strangeMovedThere`), so no box shows a turn
+    behind the others. With ten worlds under Send it on one pinned game this
+    took the run from about 62 s to about 55 s to the end, and the first 50
+    turns from 6.7 s to 5.6 s (2026-12-03, an 18-core M5 Max shared with
+    other work). Its ✕ is in its row of the table.
   - *Each map shows the whole of its seat's ground, in the middle*
     (`strangeTerritoryGoal`). The camera is on the middle of the tiles the
     seat owns, at the zoom that just fits all of them in the box with a

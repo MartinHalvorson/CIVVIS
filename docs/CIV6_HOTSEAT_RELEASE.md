@@ -196,8 +196,8 @@ option, named in brackets):
   VI's own AI. Each of the last three played a real game on 2026-12-04
   (section 2), and all four are in the download since that day's rebuild; an
   older download has the first two.
-- **While CIVVIS takes its turns**: hide the screen, or keep your own map on
-  screen (`--see-through`).
+- **While CIVVIS takes its turns**: keep your own map on screen (the
+  default), or hide the screen (`--no-see-through`).
 - **What you hear meanwhile**: music only, silence, or every sound
   (`--cover-sound`).
 - **Shorter waits**, on unless you switch it off (`--fast-turns
@@ -274,9 +274,10 @@ player wants.
   at once and one that runs long holds the count until the next seat starts.
   Until one seat's turn has been seen (the first seat of a session, or a wait
   you load into) it shows a moving bar and no number. `--no-cover-timer` hides it.
-- **Or keep your own map on screen** (`--see-through`, off by default). Instead
-  of the dark cover you go on looking at your own map, with your own fog,
-  while CIVVIS plays: the wheel zooms it, a left drag or the arrow keys move
+- **Your own map stays on screen** (the see-through wait: on by default since
+  2026-12-03, `--no-see-through` for the dark cover instead). Instead of the
+  dark cover you go on looking at your own map, with your own fog, while
+  CIVVIS and any Civ VI AI seats play: the wheel zooms it, a left drag or the arrow keys move
   it (and the screen edges, where you have edge panning on), and nothing can
   be clicked. A bar along the top says whose turn it is and about how long is
   left. Until your turn begins the game's panels, the city banners and the

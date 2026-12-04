@@ -727,6 +727,37 @@ class HowTheArmyFought(LedgerCase):
         self.assertEqual(totals["military_removal_context"],
                          {"full_hp_treasury_empty": 1, "hostile_within_2": 1})
 
+    def test_the_runs_orders_attribute_upgrades_and_corps_donors(self):
+        import sqlite3
+        events = self._events([
+            {"kind": "seat", "local_player": 0},
+            {"kind": "state", "turn": 1, "gold": 10, "units": [
+                {"id": 1, "kind": "UNIT_WARRIOR", "x": 0, "y": 0, "hp": 100,
+                 "combat": 20, "ranged": 0},
+                {"id": 3, "kind": "UNIT_ARCHER", "x": 4, "y": 4, "hp": 100,
+                 "combat": 15, "ranged": 25, "formation": 0},
+                {"id": 4, "kind": "UNIT_ARCHER", "x": 5, "y": 4, "hp": 100,
+                 "combat": 15, "ranged": 25, "formation": 0}]},
+            {"kind": "state", "turn": 2, "gold": 10, "units": [
+                {"id": 2, "kind": "UNIT_SWORDSMAN", "x": 0, "y": 0, "hp": 100,
+                 "combat": 35, "ranged": 0},
+                {"id": 3, "kind": "UNIT_ARCHER", "x": 4, "y": 4, "hp": 100,
+                 "combat": 15, "ranged": 25, "formation": 1}]},
+            {"kind": "combat", "attacker": {"player": 0}, "defender": {"player": 1}},
+        ])
+        con = sqlite3.connect(events.parent / "orders.sqlite")
+        con.execute("CREATE TABLE orders (run TEXT, turn INTEGER, seq INTEGER, kind TEXT, "
+                    "subject INTEGER, verb TEXT, x INTEGER, y INTEGER)")
+        con.executemany("INSERT INTO orders VALUES ('r', ?, ?, 'unit', ?, ?, ?, ?)", [
+            (1, 0, 1, "UPGRADE", None, None), (1, 1, 3, "FORM_CORPS", 0, 4)])
+        con.commit()
+        con.close()
+        totals = civ6_ladder.combat_totals(events)
+        self.assertEqual(totals["military_units_gone"], 2)
+        self.assertEqual(totals["military_units_unattributed"], 0)
+        self.assertEqual(totals["military_removal_context"],
+                         {"confirmed_upgrade": 1, "confirmed_formation": 1})
+
     def test_a_mod_that_never_wrote_a_combat_event_reads_as_silence(self):
         events = self._events([
             {"kind": "turn", "ctx": "agent", "turn": 1,

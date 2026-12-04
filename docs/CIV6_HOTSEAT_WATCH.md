@@ -65,8 +65,8 @@ below 0.35 s an action. A long walk takes as long as the walk itself, up to
   `orders_queue` rather than in `applied`.
 - **No cover.** With a person at the table, the CIVVIS turns are shown (their
   fog, their cities). Your own hand-over is still pressed for you.
-  `--fast-animations` and `--see-through` are set aside, because they hurry or
-  hide those turns.
+  `--fast-animations` and the see-through wait (on by default) are set aside,
+  because they hurry or hide those turns.
 - Ticks spent waiting on the pace do not count against `OrderQueueMaxTicks`,
   which bounds stalls, not pacing. Every wait the watch adds is bounded by a
   clock. If the overlay never clears its busy flag, it holds nothing past 20 s

@@ -3962,7 +3962,15 @@ window.addEventListener("message", event => {
   if (!letter) return;
   const other = letter === "a" ? "b" : "a";
   if (data.civvis === "pane-turn") {
-    debugSplit.panes[letter].turn = data.turn;
+    // Where the world's own page stands, which the page may have moved past
+    // without it (`strangeHeadlessStep`): what it says of a turn before the
+    // one it was moved to is of a walk time has gone on from since, said
+    // late, and does not take the world back.
+    const pane = debugSplit.panes[letter];
+    pane.own = data.turn;
+    if (strangeMovedPast(pane, data.turn)) return;
+    pane.turn = data.turn;
+    if (typeof pane.moved === "number") strangeMovedThere(letter);
     // A half that has just loaded is told how the split stands, and the
     // branch that it holds nothing past the turn it was made on.
     if (data.how === "boot") {
@@ -4014,7 +4022,7 @@ window.addEventListener("message", event => {
         if (name !== letter) debugSplitTell(name, {civvis: "pane-look", view: data.view});
   } else if (data.civvis === "pane-numbers") {
     const pane = debugSplit.panes[letter];
-    pane.numbers = data.numbers;
+    if (!strangeMovedPast(pane, data.turn)) pane.numbers = data.numbers;
     // A branch's own, once it is made (`strangeByScore`).
     if (!pane.born) pane.numbersOld = false;
     pane.first = data.first;
@@ -4041,8 +4049,17 @@ window.addEventListener("message", event => {
     else debugSplitTell(letter, {civvis: "pane-show"});
     drawDebugSplit();
   } else if (data.civvis === "pane-followed") {
-    debugSplit.panes[letter].settled = typeof data.turn === "number" && typeof data.wanted === "number"
+    const pane = debugSplit.panes[letter];
+    // A walk to a turn before the one the page moved the world to, said late.
+    if (strangeMovedPast(pane, data.wanted)) return;
+    pane.settled = typeof data.turn === "number" && typeof data.wanted === "number"
       ? {turn: data.turn, wanted: data.wanted} : null;
+    // Walked to the turn it was moved to (`strangeRunOver`), a world that
+    // could not go as far stands where it came to.
+    if (strangeMovedPast(pane, data.turn)) {
+      pane.own = pane.turn = data.turn;
+      strangeMovedThere(letter);
+    }
     drawDebugSplit();
   } else if (data.civvis === "pane-ran") {
     debugSplit.running = Math.max(0, debugSplit.running - 1);
@@ -5831,6 +5848,12 @@ const STRANGE_VERSUS_ROWS = [
   ["production", "Production", "Production"], ...DEBUG_VERSUS_ROWS.filter(([key]) => !["score", "cities", "population"].includes(key)),
 ];
 const STRANGE_TOTALS = ["production", "science", "culture", "gold", "faith"];
+// The worlds' table writes those totals whole, with commas: one formatter,
+// made once. `toLocaleString` makes one for each number it writes, and the
+// table, rewritten as each world says its numbers, wrote five a world: with
+// ten worlds that was about a twentieth of the thread every world shares
+// while time ran (measured 2026-12-03 on civvis.ai/test, Send it).
+const STRANGE_WHOLE = new Intl.NumberFormat("en-US");
 // The band's heads where it is narrow.
 const STRANGE_VERSUS_SHORT = {population: "Pop", production: "Prod", science: "Sci", culture: "Cul", military: "Mil"};
 
@@ -6624,7 +6647,10 @@ function strangeIdle() {
   if (!split || !split.shown || split.busy || split.running > 0 || strange.run || strange.lockWanted || strange.swan ||
     strange.planning) return false;
   const open = strangeOpen();
-  return open.length > 0 && open.every(letter => split.panes[letter].turn !== null && !split.panes[letter].born);
+  // A world the page moved on by itself while time ran is still being walked
+  // to where it stands (`strangeRunOver`): it is no world to branch from yet.
+  return open.length > 0 && open.every(letter => split.panes[letter].turn !== null && !split.panes[letter].born &&
+    typeof split.panes[letter].moved !== "number");
 }
 // The window, as the highway is laid out in it. The open turn is a line
 // across it: the climb is drawn over it (`strangePaint`), and the worlds'
@@ -7366,12 +7392,71 @@ function strangeAsk(run) {
   }
   run.asked = next;
   run.shown = false;
+  let told = 0;
   for (const letter of live) {
+    if (strangeHeadlessHolds(run, letter, next)) { strangeHeadlessStep(letter, next); continue; }
     split.panes[letter].settled = null;
     split.panes[letter].ready = null;
     debugSplitTell(letter, {civvis: "pane-follow", turn: run.asked, how: "travel", hold: true});
+    told++;
   }
   strangeDraw();
+  // Every world moved by the page alone: nothing will answer to say so.
+  if (told === 0) strangeStep();
+}
+// While time runs, a world with no box (`strangeHeadless`) is not walked to
+// each turn shown. Walking a world to a turn is a request to its engine,
+// which answers with the whole world, and the engine answers it only after
+// the turn it is playing ahead meanwhile: so each turn shown waited for
+// every world's engine to finish a turn of its future, the slowest of ten
+// that turn, and the page then read in the whole of each world, though six
+// of them draw nothing. Measured 2026-12-03 on civvis.ai/test, ten worlds
+// under Send it: every world held eleven turns ahead of the one shown and
+// none of the engines, nor the page's thread, was busy the whole time.
+// Such a world's turn is moved on by the page instead, with the numbers its
+// engine read of that turn when it played it (`pane.ahead`, `obs::standing`:
+// its score, cities, people, yields and military strength), as far as it
+// holds turns beyond it; what only the whole world says (the yields made
+// over the game, its wars, who leads) stands as it was last said. Every
+// `STRANGE_HEADLESS_EVERY`th turn (each world on a turn of its own) it is
+// walked there all the same and says all of it again, and when time stops it
+// is walked to the turn the worlds stand on (`strangeRunOver`). Given a box
+// meanwhile, it is walked with the rest from the next turn on.
+const STRANGE_HEADLESS_EVERY = 5;
+function strangeHeadlessHolds(run, letter, turn) {
+  const pane = debugSplit.panes[letter];
+  if (!pane || pane.headless !== true || pane.boxWanted || pane.born || !strangeBuffered(run) || turn !== run.at + 1) return false;
+  if ((turn + Math.max(0, STRANGE_LETTERS.indexOf(letter))) % STRANGE_HEADLESS_EVERY === 0) return false;
+  const reading = pane.ahead instanceof Map ? pane.ahead.get(turn) : null;
+  return !!reading && reading.alive !== false && typeof reading.score === "number" && strangeKept(letter) > turn;
+}
+// Whether a world the page moved on by itself (`moved`, `strangeHeadlessStep`)
+// is past `turn`: until the world's own page has come as far, what it says
+// of an earlier turn is of a walk time went on from, and arrives late (it is
+// said as the page draws the turn, after it was shown, and time may by then
+// have moved on without waiting for the world).
+function strangeMovedPast(pane, turn) {
+  return typeof pane.moved === "number" && typeof turn === "number" && turn < pane.moved;
+}
+// A world the page had moved on by itself whose own page has come to where
+// it stands: given a box meanwhile, it is shown it now (`strangeHeadless`).
+function strangeMovedThere(letter) {
+  const pane = debugSplit.panes[letter];
+  delete pane.moved;
+  if (pane.boxWanted) strangeHeadless(letter, false);
+}
+// A world with no box moved on to `turn` by the page alone, as though it had
+// walked there and said so (`pane-turn`, `pane-followed`, `pane-numbers`).
+function strangeHeadlessStep(letter, turn) {
+  const split = debugSplit, pane = split.panes[letter], reading = pane.ahead.get(turn), yields = reading.yields || {};
+  const numbers = {...(pane.numbers || {})};
+  for (const key of ["score", "cities", "population", "military"]) if (typeof reading[key] === "number") numbers[key] = reading[key];
+  for (const key of ["production", "science", "culture", "gold", "faith"]) if (typeof yields[key] === "number") numbers[key] = yields[key];
+  pane.turn = pane.moved = turn;
+  pane.ready = null;
+  pane.settled = {turn, wanted: turn};
+  pane.numbers = numbers;
+  split.history[letter].set(turn, numbers);
 }
 // The worlds holding a turn are shown it, at once. While time runs each is
 // asked in the same breath for the turn of its future that showing this one
@@ -7541,6 +7626,14 @@ function strangeRunOver(run, note = "") {
   if (strange.run !== run) return;
   strange.run = null;
   strangeShow();
+  // A world the page moved on by itself (`strangeHeadlessStep`) is walked
+  // to the turn it stands on now that time stands still.
+  // One being walked already says where it comes to when it gets there.
+  for (const letter of strangeOpen()) {
+    const pane = debugSplit.panes[letter];
+    if (pane.moved === pane.turn && pane.settled && !pane.born)
+      debugSplitTell(letter, {civvis: "pane-follow", turn: pane.turn, how: "travel"});
+  }
   strangeSay(note || (run.stop ? `Paused on turn ${run.at}` : run.said || ""));
   // The worlds stand still again: their futures are played out from here.
   strangeAheadNext();
@@ -8095,8 +8188,7 @@ function strangeOutcomesDraw(hud, ranked, tree) {
   const before = (one, other) => one.rank[0] - other.rank[0] || one.rank[1] - other.rank[1];
   const best = ranked.map(letter => ends[letter]).reduce((one, other) => before(other, one) < 0 ? other : one, ends[ranked[0]]);
   const even = ranked.every(letter => before(ends[letter], best) === 0);
-  const html = `<div class="hud-section-heading"><span>Outcome Tracker</span></div>` +
-    `<div class="strange-outcomes"><i></i><em>Current</em><em>Predicted</em>` + ranked.map((letter, place) => {
+  const rows = ranked.map((letter, place) => {
       const now = strangeCurrent(letter), end = ends[letter], name = `${strangeName(letter)} · ${strangeSeries(letter, tree)}`;
       const lit = !even && before(end, best) === 0;
       return `<div class="strange-outcome" data-outcome-world="${letter}" data-tier="${strangeTier(place)}">` +
@@ -8104,14 +8196,43 @@ function strangeOutcomesDraw(hud, ranked, tree) {
         `<span data-current-world="${letter}" data-outcome="${now.outcome}" title="${escapeAttr(`${name}, now: ${now.text}`)}">${escapeAttr(now.text)}</span>` +
         `<span data-end-world="${letter}" data-outcome="${end.outcome}" title="${escapeAttr(`${end.text}\n${end.title}`)}">` +
         `${lit ? `<span class="strange-lit">${escapeAttr(end.text)}</span>` : escapeAttr(end.text)}</span></div>`;
-    }).join("") + `</div>`;
-  if (card.dataset.drawn !== html) {
+    });
+  const html = `<div class="hud-section-heading"><span>Outcome Tracker</span></div>` +
+    `<div class="strange-outcomes"><i></i><em>Current</em><em>Predicted</em>` + rows.join("") + `</div>`;
+  if (card.strangeDrawn !== html) {
     const grew = card.dataset.rows !== String(ranked.length);
-    card.dataset.drawn = html;
+    card.strangeDrawn = html;
     card.dataset.rows = String(ranked.length);
-    card.innerHTML = html;
+    const grid = card.querySelector(".strange-outcomes");
+    if (!grid || !strangeWriteRows(grid, rows, 3)) {
+      card.innerHTML = html;
+      card.querySelector(".strange-outcomes").strangeParts = rows;
+    }
     if (grew) strange.stale = true;
   }
+}
+// The rows of a table the page draws again whenever a world says its
+// numbers: `parts` is each row's markup, written as the children of `box`
+// from its `from`th on. Only the rows whose markup changed are written
+// again; it says false, having written nothing it could not finish, when the
+// rows are not the ones it wrote last (another count, or none written yet),
+// and the caller writes the whole table. The worlds' table was written whole
+// about four times a turn, as world after world said its numbers, and reading
+// where it was scrolled to before each writing made the browser lay the page
+// out there and then: with ten worlds under Send it a sixth of the thread
+// every world shares (measured 2026-12-03 on civvis.ai/test).
+function strangeWriteRows(box, parts, from = 0) {
+  const held = box.strangeParts;
+  if (!Array.isArray(held) || held.length !== parts.length || box.children.length !== from + parts.length) return false;
+  for (let at = 0; at < parts.length; at++) {
+    if (held[at] === parts[at]) continue;
+    const made = document.createElement("template");
+    made.innerHTML = parts[at];
+    if (made.content.childElementCount !== 1) { box.strangeParts = null; return false; }
+    box.children[from + at].replaceWith(made.content.firstElementChild);
+    held[at] = parts[at];
+  }
+  return true;
 }
 // Where the signs stand: each over the far end of its own branch, in rows
 // between the cards at the top, as much of each as there is room for. Signs
@@ -8754,7 +8875,8 @@ function strangeLayout() {
     if (!plate) continue;
     // A world with no box is headless (`strangeHeadless`).
     strangeHeadless(letter, !at);
-    for (const held of [plate, pane.frame]) held.classList.toggle("strange-headless", !at);
+    plate.classList.toggle("strange-headless", !at);
+    pane.frame.classList.toggle("strange-headless", !at || pane.headless === true);
     if (!at) continue;
     for (const held of [plate, pane.frame]) {
       put(held, "--strange-tint", strange.tint[letter]);
@@ -8806,9 +8928,17 @@ function strangeLayout() {
 // `strangeHeadlessFor`), so it costs the thread the worlds share none of
 // the drawing a box does. Given a box again, it frames its seat's ground
 // and draws at once (`strangePaneShown`).
+//
+// One the page has moved on past where its own page stands, while time ran
+// (`strangeHeadlessStep`), would draw a turn behind the others there: it
+// stays out of sight (`boxWanted`), is walked with the rest from the next
+// turn on (`strangeHeadlessHolds`), and is shown when its own page has come
+// to its turn (`strangeMovedThere`).
 function strangeHeadless(letter, on) {
   const pane = debugSplit && debugSplit.panes[letter];
-  if (!pane || !!pane.headless === on) return;
+  if (!pane) return;
+  pane.boxWanted = !on && typeof pane.moved === "number";
+  if (pane.boxWanted || !!pane.headless === on) return;
   pane.headless = on;
   if (!on) try { pane.frame.contentWindow.strangePaneShown(); } catch (_) {}
 }
@@ -9045,7 +9175,7 @@ function strangeDraw() {
     return numbers(letter)[key] === top && values.some(other => other < top);
   };
   const lit = (on, text) => on ? `<span class="strange-lit">${text}</span>` : text;
-  const whole = value => typeof value === "number" && Number.isFinite(value) ? (Math.round(value) || 0).toLocaleString("en-US") : "–";
+  const whole = value => typeof value === "number" && Number.isFinite(value) ? STRANGE_WHOLE.format(Math.round(value) || 0) : "–";
   const cell = (key, label, letter) => {
     const value = numbers(letter)[key], summed = STRANGE_TOTALS.includes(key), made = numbers(letter)[`${key}_total`];
     const most = summed && lead(`${key}_total`, letter), top = lead(key, letter);
@@ -9082,13 +9212,16 @@ function strangeDraw() {
       `aria-sort="${on ? (down ? "descending" : "ascending") : "none"}" title="${escapeAttr(`${title}. Sort by it${on ? ", the other way" : ""}`)}">` +
       `<span class="strange-long">${label}</span><span class="strange-short">${short}</span></button>`;
   }).join("") + `</div>`;
-  const table = head + ranked.map(row).join("");
+  const parts = [head, ...ranked.map(row)], table = parts.join("");
   if (strange.drawn !== table) {
     strange.drawn = table;
     const card = hud.querySelector('[data-strange="numbers"]');
-    const scrolled = card.scrollTop;
-    card.innerHTML = table;
-    card.scrollTop = scrolled;
+    if (!strangeWriteRows(card, parts)) {
+      const scrolled = card.scrollTop;
+      card.innerHTML = table;
+      card.scrollTop = scrolled;
+      card.strangeParts = parts;
+    }
   }
   strangeOutcomesDraw(hud, ranked, tree);
   strangeHudsTell(ranked);
