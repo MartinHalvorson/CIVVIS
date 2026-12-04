@@ -484,6 +484,15 @@ impl AdvancedAi {
             return false;
         }
 
+        if let Some(city) = self.religion_seat_adjacent_holdout_flip(g, pid, uid, offensive) {
+            if g.apply(pid, &Action::Spread { unit: uid }).is_ok() {
+                think!(self.journal(), Faith, Decision,
+                    "Apostle takes the adjacent conversion in {}", g.cities[&city].name;
+                    "the last unconverted major has a city the host's observed pressure puts one charge away");
+                return true;
+            }
+        }
+
         // `last-charge-joins-the-army`: an Apostle on its kept charge, or a
         // Debater with prey in sight, hunts before anything is spread.
         if let Some(acted) = self.army_apostle_step(g, pid, uid) {
