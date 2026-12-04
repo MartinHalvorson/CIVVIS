@@ -23,7 +23,7 @@ pub(super) fn paid_scout<'a>(
     ai: &AdvancedAi,
     board: &LiveMirror,
     state: &'a StateSnapshot,
-) -> Option<(i64, &'a str)> {
+) -> Option<(&'a StateCity, &'a str)> {
     let city = state
         .cities
         .iter()
@@ -41,7 +41,22 @@ pub(super) fn paid_scout<'a>(
                 .then_with(|| a.id.cmp(&b.id))
         })?;
     ai.native_unlocated_launch_needs_contact_hull(&board.game, 0)
-        .then_some((city.id, city.producing.as_deref()?))
+        .then_some((city, city.producing.as_deref()?))
+}
+
+/// Do not set aside something the host can finish this turn, or a paid
+/// near-completion visible in its menu. Basil's t140 Amphitheater with 62
+/// production banked had two turns left, unlike its slow t147 Museum.
+pub(super) fn routine_work_can_wait(city: &StateCity, native_item: &str) -> bool {
+    !city.buildable.as_ref().is_some_and(|menu| {
+        menu.iter().any(|offer| {
+            offer.t == native_item
+                && offer.p > 0.0
+                && (offer.p <= 1.0
+                    || (offer.p <= 2.0
+                        && offer.pr.is_some_and(|work| work.is_finite() && work > 0.0)))
+        })
+    })
 }
 
 #[cfg(test)]
@@ -66,5 +81,26 @@ mod tests {
         city.production_turns = 9.0;
         city.producing = Some("BUILDING_MUSEUM_ART".to_string());
         assert!(!paid_soon(&city));
+    }
+
+    #[test]
+    fn the_order_filter_spares_quoted_short_finishes_but_not_fresh_routine_work() {
+        let city: StateCity = serde_json::from_value(serde_json::json!({
+            "buildable": [
+                {"t":"BUILDING_AMPHITHEATER","p":2,"pr":62},
+                {"t":"BUILDING_TEMPLE","p":2,"pr":40},
+                {"t":"BUILDING_MONUMENT","p":1,"pr":0},
+                {"t":"BUILDING_GRANARY","p":2,"pr":0},
+                {"t":"BUILDING_MUSEUM_ART","p":12,"pr":8},
+                {"t":"DISTRICT_COMMERCIAL_HUB","p":5,"pr":85}
+            ]
+        }))
+        .unwrap();
+        assert!(!routine_work_can_wait(&city, "BUILDING_AMPHITHEATER"));
+        assert!(!routine_work_can_wait(&city, "BUILDING_TEMPLE"));
+        assert!(!routine_work_can_wait(&city, "BUILDING_MONUMENT"));
+        assert!(routine_work_can_wait(&city, "BUILDING_GRANARY"));
+        assert!(routine_work_can_wait(&city, "BUILDING_MUSEUM_ART"));
+        assert!(routine_work_can_wait(&city, "DISTRICT_COMMERCIAL_HUB"));
     }
 }

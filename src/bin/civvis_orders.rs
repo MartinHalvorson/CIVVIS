@@ -5591,11 +5591,14 @@ fn decide(
                 // city id, which `translate` has already resolved.
                 if value.kind == "produce" {
                     if let Some((city, head)) = paid_contact_hull.filter(|(city, _)| {
-                        Some(*city) == value.subject
+                        Some(city.id) == value.subject
+                            && value.verb.as_deref().is_some_and(|next| {
+                                native_contact_hull::routine_work_can_wait(city, next)
+                            })
                             && matches!(action, Action::Produce { item, .. }
                                 if civvis::ai::AdvancedAi::routine_contact_hull_displacement(&mirror_state.game, item))
                     }) {
-                        ours.insert(city, head.to_string());
+                        ours.insert(city.id, head.to_string());
                         scout_queue_held = true;
                         continue;
                     }
