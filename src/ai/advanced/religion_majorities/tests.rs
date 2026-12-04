@@ -186,7 +186,7 @@ fn fragile_majority() -> (Game, AdvancedAi, u32, u32) {
     let unit = g.units.get_mut(&uid).unwrap();
     unit.religion = Some("Taoism".into());
     unit.charges = 1;
-    assert_eq!(g.majority_religion_of(0).as_deref(), Some("Taoism"));
+    assert_eq!(g.majority_religion_of(0), Some("Taoism"));
     (g, ai, city, uid)
 }
 

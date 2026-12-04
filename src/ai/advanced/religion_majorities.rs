@@ -71,7 +71,7 @@ impl AdvancedAi {
             || !g.victory_conditions.religious
             || g.host_observed.is_empty()
             || g.players[pid].religion.as_deref() != Some(faith)
-            || g.majority_religion_of(pid).as_deref() != Some(faith)
+            || g.majority_religion_of(pid) != Some(faith)
         {
             return None;
         }
