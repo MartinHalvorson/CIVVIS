@@ -676,7 +676,6 @@ fn a_quick_first_native_temple_keeps_its_claim_ahead_of_the_monument() {
                         crate::game::HostMenuEntry {
                             cost: Some(cost),
                             turns: Some(turns),
-                            ..Default::default()
                         },
                     )
                 })
