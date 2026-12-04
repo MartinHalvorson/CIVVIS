@@ -22,14 +22,42 @@ fn land_line(spec: &crate::rules::UnitSpec) -> bool {
 }
 
 impl AdvancedAi {
+    pub(super) fn claim_native_capital_elite_defense(&mut self, g: &mut Game, pid: usize) {
+        if g.host_observed.is_empty() {
+            return;
+        }
+        let Some(cid) = Self::capital_watch_city(g, pid) else {
+            return;
+        };
+        let Some(item) = self.native_capital_elite_defender(g, pid, cid) else {
+            return;
+        };
+        if self.live_war_economy_requires_recovery(g, pid, &self.counts(g, pid)) {
+            return;
+        }
+        if g.apply(
+            pid,
+            &Action::Produce {
+                city: cid,
+                item: item.clone(),
+            },
+        )
+        .is_ok()
+        {
+            self.clear_idle_production_streak(cid);
+            if self.journal().wants(crate::reasoning::Level::Decision) {
+                let city_name = g.cities[&cid].name.clone();
+                think!(self.journal(), Military, Decision,
+                    "{} starts {} against elite barbarian raiders",
+                    city_name, Self::plain_item(&item);
+                    "two visible raiders have a short land approach and the local guard cannot match them");
+            }
+        }
+    }
+
     /// Replace only an idle queue or an unpaid Settler and only with a legal,
     /// promptly trainable option from the same native production menu.
-    pub(super) fn native_capital_elite_defender(
-        &self,
-        g: &Game,
-        pid: usize,
-        cid: u32,
-    ) -> Option<Item> {
+    fn native_capital_elite_defender(&self, g: &Game, pid: usize, cid: u32) -> Option<Item> {
         let city = g.cities.get(&cid)?;
         if city.owner != pid
             || city.original_owner != pid
@@ -220,7 +248,7 @@ mod tests {
 
     #[test]
     fn weaker_headcount_does_not_make_the_capital_safe() {
-        let (mut g, cid, _, ai) = uruk();
+        let (mut g, cid, _, mut ai) = uruk();
         let pike = unit("pike_and_shot");
         assert!(g.can_produce(0, cid, &pike));
         assert_eq!(
@@ -228,7 +256,12 @@ mod tests {
             Some(pike.clone())
         );
         g.cities.get_mut(&cid).unwrap().queue = vec![unit("settler")];
-        assert_eq!(ai.native_capital_elite_defender(&g, 0, cid), Some(pike));
+        assert_eq!(
+            ai.native_capital_elite_defender(&g, 0, cid),
+            Some(pike.clone())
+        );
+        ai.claim_native_capital_elite_defense(&mut g, 0);
+        assert_eq!(g.cities[&cid].queue.first(), Some(&pike));
     }
 
     #[test]

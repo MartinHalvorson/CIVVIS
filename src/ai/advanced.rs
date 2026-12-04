@@ -22060,30 +22060,6 @@ impl AdvancedAi {
                     }
                 }
             }
-            if !economic_recovery {
-                if let Some(item) = self.native_capital_elite_defender(g, pid, cid) {
-                    if g.apply(
-                        pid,
-                        &Action::Produce {
-                            city: cid,
-                            item: item.clone(),
-                        },
-                    )
-                    .is_ok()
-                    {
-                        if self.journal().wants(crate::reasoning::Level::Decision) {
-                            let city_name = g.cities[&cid].name.clone();
-                            think!(self.journal(), Military, Decision,
-                                "{} starts {} against elite barbarian raiders",
-                                city_name, Self::plain_item(&item);
-                                "two visible raiders have a short land approach and the local guard cannot match them");
-                        }
-                        counts.add_item(g, &item);
-                        self.clear_idle_production_streak(cid);
-                        continue;
-                    }
-                }
-            }
             // A catch-up reservation can be rescored before its first hammer
             // lands, including on another observed frame in this same turn.
             // Keep the accepted Builder after siege handling, while allowing
@@ -28998,6 +28974,10 @@ impl AdvancedAi {
         // `raided-city-builds-its-walls`: see
         // `advanced/raided_city_builds_its_walls.rs`.
         self.claim_raided_city_walls(g, pid);
+        // Both production governors feed this handoff. Uruk's native turn
+        // delegated to the basic governor, even though the seat targeted
+        // Domination. Leave selected walls and paid work alone.
+        self.claim_native_capital_elite_defense(g, pid);
         // Make the declaration response the final authority over queues this
         // turn. Earlier governors can continue to express their peaceful
         // plan; switching banks that progress and this bounded pass reclaims
