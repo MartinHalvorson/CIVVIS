@@ -189,6 +189,24 @@ it, listed it as a target mod, ran its FrontEnd action and made the rest of the
 directory around it (`fresh-home-20261204T1025Z`). The scratch home is also how
 to see a first-ever start without touching anyone's saves.
 
+**What a first-ever start does stop on is the game's own start screen.**
+`FrontEnd/IntroScreen.lua` shows the copyright notice with a Continue button
+and goes on by itself only when `Options.GetUserOption("Interface",
+"CopyrightAccept")` equals `UI.GetAppVersion()`; pressing Continue writes that
+version to `UserOptions.txt` at once. So the game waits there on its first
+start ever and on the first start after an update of the game, and nothing of
+ours runs before the main menu behind it. A whole quick game through the
+window against a scratch home (`fresh-quick-20261204T1047Z`, nobody pressing
+anything) installed in the documents `Mods` folder, loaded the mod, and then
+sat on that screen for five minutes while the window said "Set up your game"
+and listed the menu's steps. Only the player presses that button; the harness
+does not, and must not, accept it for them. The window now reads the record
+(`civvis_play_app.start_screen_owed`) and says "Press Continue in Civilization
+VI" for as long as no version is on record, starts its wait for the Hot Seat
+page only once one is, and adds the same advice as a hint when a page is 35 s
+late (an older version on record stops the game too, and the game's version
+string is its own to know).
+
 Played 2026-12-04, three quick games through CI's bundle started in its own
 name (`open -n`, so no terminal's App Management stands behind it; tccd logged
 that this copy matched no grant): `own-usermods-20261204T0745Z`, `…T0806Z`,
