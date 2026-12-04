@@ -8111,14 +8111,17 @@ impl BasicAi {
     /// as it does for unique units.
     pub(crate) fn civ_district(g: &Game, pid: usize, family: &str) -> Name {
         let civ = g.players[pid].civ.as_str();
+        // Interned once: this took the registry lock for every district in
+        // the ruleset.
+        let family = Name::new(family);
         g.rules
             .districts
             .iter()
             .find(|(_, spec)| {
-                spec.replaces == Some(Name::new(family)) && spec.unique_to.as_deref() == Some(civ)
+                spec.replaces == Some(family) && spec.unique_to.as_deref() == Some(civ)
             })
             .map(|(name, _)| *name)
-            .unwrap_or_else(|| Name::new(family))
+            .unwrap_or(family)
     }
 
     /// The building this city should start in place of `family`: the stock
