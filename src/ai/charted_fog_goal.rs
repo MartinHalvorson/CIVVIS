@@ -57,7 +57,10 @@
 //!    city, founded on turn 22 before the seat knew of them, fell on turn 33.
 //!    Now [`BasicAi::charted_lead_goal`] keeps the goal the unit holds while
 //!    it is still a candidate, and picks a new one by the charted walk first
-//!    and the distance second.
+//!    and the distance second. And only fog that walk reaches is a lead: in
+//!    `settle-check-foge_10x` the same seat's one Scout stood from turn 19 to
+//!    turn 41 within three tiles of the Netherlands' shut border, sent to the
+//!    fog behind it, while the seat saw 18 new tiles in 20 turns.
 //!
 //! 4. **A walk round the water is progress.** A goal is retired when the unit
 //!    has not come closer to it for three turns, closer in a straight line.
@@ -207,20 +210,35 @@ impl BasicAi {
         uid: u32,
         candidates: &[Pos],
     ) -> Option<Pos> {
+        let charted = self.charted_fog_frontier(g, pid, uid);
+        // With a charted walk in hand only fog it reaches is a lead. Fog
+        // behind a border kept shut is the nearest in a straight line and the
+        // unit cannot go there: Macedon's one Scout stood from turn 19 to
+        // turn 41 at the Netherlands' border for such a lead
+        // (`settle-check-foge_10x-20261204T1430Z`). A unit whose charted walk
+        // touches no fog at all keeps every candidate, as before.
+        let reached = |pos: &Pos| {
+            charted
+                .as_ref()
+                .is_none_or(|frontier| frontier.contains_key(pos))
+        };
         let held = self.explore_goal.borrow().get(&uid).map(|(goal, _)| *goal);
-        if let Some(held) = held.filter(|held| candidates.contains(held)) {
+        if let Some(held) = held.filter(|held| candidates.contains(held) && reached(held)) {
             return Some(held);
         }
         let origin = g.units.get(&uid)?.pos;
-        let charted = self.charted_fog_frontier(g, pid, uid);
-        candidates.iter().copied().min_by_key(|pos| {
-            let walk = charted
-                .as_ref()
-                .and_then(|frontier| frontier.get(pos))
-                .copied()
-                .unwrap_or(i32::MAX);
-            (walk, g.wdist(origin, *pos), *pos)
-        })
+        candidates
+            .iter()
+            .copied()
+            .filter(&reached)
+            .min_by_key(|pos| {
+                let walk = charted
+                    .as_ref()
+                    .and_then(|frontier| frontier.get(pos))
+                    .copied()
+                    .unwrap_or(i32::MAX);
+                (walk, g.wdist(origin, *pos), *pos)
+            })
     }
 
     /// What `target` earns in the goal ranking for the charted walk onto it:

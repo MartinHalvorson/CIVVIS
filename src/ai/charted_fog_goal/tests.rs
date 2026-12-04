@@ -158,6 +158,36 @@ fn another_seats_city_closes_the_walk() {
 }
 
 #[test]
+fn fog_the_walk_cannot_reach_is_no_lead() {
+    let (mut g, scout, origin, gap) = bay_board();
+    let ai = explorer(true);
+    let frontier = ai.charted_fog_frontier(&g, 0, scout).unwrap();
+    // Fog across the charted water: candidates a lead's caller would offer.
+    let across: Vec<Pos> = g
+        .wring(origin, 4)
+        .into_iter()
+        .filter(|pos| !frontier.contains_key(pos))
+        .collect();
+    assert!(!across.is_empty());
+    assert_eq!(ai.charted_lead_goal(&g, 0, scout, &across), None);
+    // One tile the walk reaches among them is the lead.
+    let reached = *frontier.keys().min().unwrap();
+    let mut mixed = across.clone();
+    mixed.push(reached);
+    assert_eq!(ai.charted_lead_goal(&g, 0, scout, &mixed), Some(reached));
+    // A scout whose charted walk touches no fog keeps the nearest candidate.
+    for pos in gap {
+        g.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("coast");
+    }
+    assert!(ai.charted_fog_frontier(&g, 0, scout).is_none());
+    let nearest = across
+        .iter()
+        .copied()
+        .min_by_key(|pos| (g.wdist(origin, *pos), *pos));
+    assert_eq!(ai.charted_lead_goal(&g, 0, scout, &across), nearest);
+}
+
+#[test]
 fn the_rule_reads_land_units_on_land_with_the_flag_on() {
     let (mut g, scout, origin) = board(2);
     assert!(explorer(false).charted_fog_frontier(&g, 0, scout).is_none());
