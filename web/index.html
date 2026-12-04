@@ -1864,6 +1864,40 @@
     pointer-events: auto;
   }
   #skynav[hidden] { display: none; }
+  /* In the command deck the dock is the deck's foot: under the scrolling
+     sections, never scrolled away with them, and as wide as the deck. The
+     primary row shares that width out among its buttons, so it stays one
+     row in the narrowest deck; the sky's worlds and route flow together onto
+     as many lines as they need, with the scale on a line of its own. The overrides
+     are scoped to the slot, so the dock over the map (the deck collapsed)
+     keeps every rule above unchanged. Above `.side-scroll`'s z-index so the
+     spin speed bar opens over the sections. */
+  #side-map-controls { position: relative; z-index: 6; flex: 0 0 auto; min-width: 0; }
+  #side-map-controls > #map-controls-dock {
+    position: static; display: block; min-width: 0;
+    padding: 7px 11px max(9px, env(safe-area-inset-bottom));
+    border-top: 1px solid #ffffff12; pointer-events: auto;
+  }
+  body.overlay-controls-hidden #side-map-controls { display: none; }
+  #side-map-controls #zoomctl { width: auto; max-width: none; align-items: stretch; pointer-events: auto; }
+  #side-map-controls #zoomctl-main { flex-wrap: nowrap; gap: 2px; box-shadow: none; backdrop-filter: none; }
+  #side-map-controls #zoomctl-main > button, #side-map-controls #spin-wrap { flex: 1 1 0; min-width: 24px; width: auto; }
+  #side-map-controls #spin { width: 100%; }
+  #side-map-controls #zoomctl:has(#skynav:not([hidden])) #zoomctl-main { border-radius: 13px 13px 0 0; }
+  #side-map-controls #skynav {
+    width: auto; max-width: none; align-self: stretch; gap: 2px; border-radius: 0 0 13px 13px;
+    box-shadow: none; backdrop-filter: none;
+  }
+  #side-map-controls .skynav-group:not([hidden]):not(.skynav-rungs) { display: contents; }
+  #side-map-controls #skynav button { flex: 1 1 auto; height: 30px; padding: 0 5px; }
+  #side-map-controls .skynav-rungs {
+    flex: 1 1 100%; flex-wrap: nowrap; margin-left: 0; padding: 3px 0 0; border-left: 0;
+    border-top: 1px solid #ffffff14;
+  }
+  #side-map-controls #skyladder { flex: 1 1 auto; width: auto; min-width: 80px; }
+  /* The deck has its own Map lenses section; the play-time picker is for a
+     deck that is shut. */
+  #side-map-controls #lenspicker-toggle { display: none; }
   #skynav::-webkit-scrollbar { display: none; }
   .skynav-group { display: flex; flex: 0 0 auto; align-items: center; gap: 0; min-width: 0; }
   .skynav-group[hidden] { display: none; }
@@ -2770,12 +2804,13 @@
     font-size: var(--type-control); line-height: 1.6; backdrop-filter: blur(14px);
   }
   #buildmark {
-    /* The authored World minimap owns the lower-right corner at z-index 6.
-       Keep provenance above map chrome so its commit link stays clickable.
-       Let the live minimap geometry put the badge immediately to its left.
-       The declarations here are the
-       fallback when the minimap is hidden or has been moved too far left to
-       leave the badge useful room. */
+    /* The build tag holds the lower-right corner of the screen, under the
+       World minimap (operator, 2026-12-03: "build tag stuff to lower right
+       of screen, below minimap now"). `syncBuildMarkerPosition` lines it up
+       with the map area's margin and publishes its height as
+       --buildmark-clearance, which lifts the minimap and the tracker above
+       it. Kept above map chrome so its commit link stays clickable. The
+       declarations here are the fallback before the first measurement. */
     position: fixed; z-index: 16;
     right: max(7px, env(safe-area-inset-right)); bottom: max(5px, env(safe-area-inset-bottom));
     max-width: calc(100vw - 14px); padding: 3px 6px;
@@ -2829,7 +2864,8 @@
   /* The world minimap is anchored in the lower-right corner. Its top is the
      seam where the victory tracker ends. */
   .minimap-frame {
-    position: absolute; z-index: 6; left: auto; right: var(--panel-edge); bottom: var(--panel-edge);
+    position: absolute; z-index: 6; left: auto; right: var(--panel-edge);
+    bottom: calc(var(--panel-edge) + var(--buildmark-clearance, 0px));
     width: var(--world-minimap-width); height: var(--minimap-height);
     display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 6px; border-radius: 12px;
     container-type: inline-size;
@@ -4900,7 +4936,7 @@
     position: absolute; z-index: 7; right: 0; left: auto;
     right: var(--panel-edge);
     top: calc(var(--player-hud-top, var(--panel-edge)) + min(var(--player-hud-height, 106px), var(--player-hud-max-height)) + var(--panel-gap));
-    bottom: calc(var(--minimap-height) + var(--panel-gap) + var(--panel-edge));
+    bottom: calc(var(--minimap-height) + var(--panel-gap) + var(--panel-edge) + var(--buildmark-clearance, 0px));
     width: var(--victory-hud-width); height: auto;
     display: grid; grid-template-columns: minmax(0, 1fr);
     grid-template-rows: var(--sim-stats-height, auto) minmax(0, 1fr);
@@ -4912,7 +4948,7 @@
   }
   /* With no world minimap, the tracker takes the full right edge. */
   body.overlay-minimap-hidden #victoryhud {
-    bottom: var(--panel-edge); height: auto;
+    bottom: calc(var(--panel-edge) + var(--buildmark-clearance, 0px)); height: auto;
   }
   /* With no masthead across the top — hidden, or folded down to its turn
      box — the tracker climbs back to the corner. `:where` keeps this at the
@@ -7932,6 +7968,14 @@ Civ 6</a>
   <button id="side-resize-handle" type="button" role="separator" aria-orientation="vertical"
           aria-label="Resize the command deck from its right edge; use Left and Right Arrow keys or drag"
           title="Drag the command deck's right edge to resize · double-click to reset"></button>
+  <!-- The map controls' place while the command deck is open (operator,
+       2026-12-03: "lets move the map controls inside the left panel"). The
+       dock's markup stays in #maparea, which is where it goes while the deck
+       is collapsed, because the button that reopens the deck is one of them;
+       `placeMapControlsDock` in app.js moves the live nodes between the two.
+       After the resize handle, which is out of flow, so the slot is still
+       the deck's last row under `.side-scroll`. -->
+  <div id="side-map-controls"></div>
 </div>
 <div id="buildmark" hidden>
   <a id="buildmark-commit" target="_blank" rel="noopener noreferrer"></a><span id="buildmark-details"></span>
