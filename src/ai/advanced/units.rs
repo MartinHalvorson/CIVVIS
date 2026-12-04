@@ -2792,7 +2792,7 @@ impl AdvancedAi {
         let evacuated_aircraft = self.evacuate_air_bases(g, pid, plan);
         self.stage_culture_air_interception(g, pid, plan);
         let held_aircraft = self.hold_staged_culture_aircraft(g, pid, plan);
-        let coastal_garrison = self.hold_native_coastal_capital_garrison(g, pid);
+        let battery_garrison = self.hold_native_capital_battery_garrison(g, pid);
         let ground_air_cover = self.native_capital_ground_post(g, pid);
         self.execute_culture_air_interception(g, pid, plan);
         self.credit_orders(g, OrderStep::Air);
@@ -2801,7 +2801,7 @@ impl AdvancedAi {
         // no action, not an engine operation or a permanent readiness change.
         let mut held_readiness: Vec<_> = held_aircraft
             .iter()
-            .chain(coastal_garrison.iter())
+            .chain(battery_garrison.iter())
             .chain(ground_air_cover.iter())
             .filter_map(|uid| {
                 let unit = g.units.get_mut(uid)?;
@@ -2938,7 +2938,7 @@ impl AdvancedAi {
             }
         }
         air_assault_units.extend(held_aircraft);
-        air_assault_units.extend(coastal_garrison);
+        air_assault_units.extend(battery_garrison);
         // `falling-city-calls-the-takers`: a falling city is taken, or its
         // nearest fit bodies close in. Nothing with the gene off. See
         // `advanced/falling_city_takers.rs`.

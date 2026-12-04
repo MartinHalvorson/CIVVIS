@@ -1,6 +1,9 @@
-//! Preserve the sole original-capital garrison during a visible native fleet assault.
+//! Preserve a sole original-capital defender during a visible native battery assault.
 
 use super::*;
+
+#[path = "coastal_capital_garrison/native_land_siege.rs"]
+mod native_land_siege;
 
 /// Frigate or better, measured at the lowest useful naval ranged strength.
 const MIN_NAVAL_FIRE: f64 = 55.0;
@@ -8,9 +11,10 @@ const MIN_NAVAL_FIRE: f64 = 55.0;
 impl AdvancedAi {
     /// Native Pella (T9 20261203T123511Z t125) lost 8.63 defense when its only
     /// Hetairoi left a full-strength walled centre. Two Battleships, a Frigate
-    /// and a landing force then took it in one enemy turn. Hold the post only
-    /// against an observed in-range fleet and an adjacent land capture unit.
-    pub(super) fn hold_native_coastal_capital_garrison(&self, g: &Game, pid: usize) -> Option<u32> {
+    /// and a landing force then took it in one enemy turn. Hold for an
+    /// in-range fleet with an adjacent taker, or a separate heavy land siege
+    /// screen where the incumbent contributes to the city's defense.
+    pub(super) fn hold_native_capital_battery_garrison(&self, g: &Game, pid: usize) -> Option<u32> {
         let wins = &g.victory_conditions;
         if pid != crate::game::MIRRORED_SEAT
             || g.host_observed.is_empty()
@@ -81,7 +85,7 @@ impl AdvancedAi {
                 return Some(guard.id);
             }
         }
-        None
+        native_land_siege::land_siege_justifies_holding(g, pid, capital, guard).then_some(guard.id)
     }
 }
 
@@ -139,7 +143,7 @@ mod tests {
     #[test]
     fn native_fleet_and_adjacent_taker_hold_the_only_capital_guard() {
         let (mut g, mut ai, city, guard, _, _) = assault();
-        assert_eq!(ai.hold_native_coastal_capital_garrison(&g, 0), Some(guard));
+        assert_eq!(ai.hold_native_capital_battery_garrison(&g, 0), Some(guard));
         let plan = StrategicPlan {
             strategy: GrandStrategy::Recovery,
             target_player: None,
@@ -192,9 +196,92 @@ mod tests {
                 _ => unreachable!(),
             }
             assert_eq!(
-                ai.hold_native_coastal_capital_garrison(&g, 0),
+                ai.hold_native_capital_battery_garrison(&g, 0),
                 None,
                 "{control}"
+            );
+        }
+    }
+
+    fn land_assault() -> (Game, AdvancedAi, u32, u32, u32, u32) {
+        let (mut g, ai, city, guard, _, _) = assault();
+        for uid in g.player_unit_ids(1) {
+            g.remove_unit(uid);
+        }
+        g.units.get_mut(&guard).unwrap().kind = crate::name!("knight");
+        g.spawn_test_unit("musketman", 0, (12, 12));
+        let contact = g.spawn_test_unit("spec_ops", 1, LAND);
+        g.units.get_mut(&contact).unwrap().formation = 2;
+        let gun = g.spawn_test_unit("artillery", 1, (16, 10));
+        g.units.get_mut(&gun).unwrap().formation = 2;
+        Arc::make_mut(&mut g.observed_city_strength).insert(city, 60.0);
+        (g, ai, city, guard, contact, gun)
+    }
+
+    #[test]
+    fn useful_knight_holds_while_the_observed_land_battery_assembles() {
+        let (mut g, mut ai, city, guard, _, _) = land_assault();
+        assert_eq!(ai.hold_native_capital_battery_garrison(&g, 0), Some(guard));
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Recovery,
+            target_player: None,
+            target_city: None,
+            threatened_city: Some(city),
+            desired_cities: 3,
+            assessed_turn: g.turn,
+            rush: false,
+        };
+        let pre = (g.units[&guard].moves_left, g.units[&guard].attacks_left);
+        ai.advanced_units(&mut g, 0, &plan);
+        assert_eq!(g.units[&guard].pos, HOME);
+        assert_eq!(
+            (g.units[&guard].moves_left, g.units[&guard].attacks_left),
+            pre
+        );
+        assert!(!g.log.iter().any(|(_, action)| {
+            matches!(action, Action::Attack { unit, .. } | Action::Move { unit, .. } if *unit == guard)
+        }));
+    }
+
+    #[test]
+    fn visible_battery_cannot_freeze_a_weak_guard_or_unrelated_land_units() {
+        let (g, ai, city, guard, contact, gun) = land_assault();
+        for exception in [
+            "weaker guard",
+            "hurt guard",
+            "contact out",
+            "gun hidden",
+            "gun out",
+            "weak gun",
+            "no host defense",
+            "second defender",
+        ] {
+            let mut g = g.clone();
+            match exception {
+                "weaker guard" => g.units.get_mut(&guard).unwrap().kind = crate::name!("horseman"),
+                "hurt guard" => g.units.get_mut(&guard).unwrap().hp = 68,
+                "contact out" => g.units.get_mut(&contact).unwrap().pos = (14, 10),
+                "gun hidden" => {
+                    Arc::make_mut(&mut g.host_observed).remove(&(16, 10));
+                }
+                "gun out" => g.units.get_mut(&gun).unwrap().pos = (17, 10),
+                "weak gun" => {
+                    let unit = g.units.get_mut(&gun).unwrap();
+                    unit.kind = crate::name!("trebuchet");
+                    unit.formation = 0;
+                }
+                "no host defense" => {
+                    Arc::make_mut(&mut g.observed_city_strength).remove(&city);
+                }
+                "second defender" => {
+                    g.spawn_test_unit("archer", 0, HOME);
+                }
+                _ => unreachable!(),
+            }
+            assert_eq!(
+                ai.hold_native_capital_battery_garrison(&g, 0),
+                None,
+                "{exception}"
             );
         }
     }
