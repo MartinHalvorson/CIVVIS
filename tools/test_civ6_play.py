@@ -1788,22 +1788,52 @@ class Civ6PlayTest(unittest.TestCase):
         # the selector click the OCR-confirmed Jadwiga row.
         self.assertEqual(click.call_count, 3)
 
-    def test_leader_picker_open_requires_a_visible_roster_name(self) -> None:
-        observations = [
-            {"text": "Random Leader"},
-            {"text": "Alexander"},
-        ]
-        with patch.object(civ6_play, "_leader_ocr", return_value=observations):
-            self.assertTrue(civ6_play._leader_picker_open(
-                Path("picker.png"), (756, 33, 756, 480)
-            ))
+    def test_leader_picker_open_requires_separate_visible_roster_rows(self) -> None:
+        bounds = (0, 33, 864, 542)
+        closed = {"text": "Genghis Khan", "x": .233, "y": .1779, "width": .025, "height": .007}
+        lower = {**closed, "text": "Alexander", "y": .227}
+        cases = (([closed], False), ([{**closed, "text": "Random Leader"}], False),
+                 ([closed, {**lower, "text": "Genghis Khan"}], False),
+                 ([closed, {**lower, "y": .178}], False),
+                 ([closed, {**lower, "x": .733}], False),
+                 ([closed, lower], True), ([{**closed, "text": "Random Leader"}, lower], True))
+        for observations, accepted in cases:
+            with self.subTest(observations=observations), \
+                 patch.object(civ6_play, "desktop_size", return_value=(1728, 1117)), \
+                 patch.object(civ6_play, "_leader_ocr", return_value=observations):
+                self.assertEqual(civ6_play._leader_picker_open(Path("picker.png"), bounds), accepted)
 
-        with patch.object(
-            civ6_play, "_leader_ocr", return_value=[{"text": "Random Leader"}]
-        ):
-            self.assertFalse(civ6_play._leader_picker_open(
-                Path("picker.png"), (756, 33, 756, 480)
-            ))
+    def test_a_retried_closed_selection_is_not_scrolled_as_an_open_picker(self) -> None:
+        bounds = (0, 33, 864, 542)
+        closed = {"text": "Genghis Khan", "x": .233, "y": .1779, "width": .025, "height": .007}
+        with tempfile.TemporaryDirectory() as temporary, \
+             patch.object(civ6_play, "desktop_size", return_value=(1728, 1117)), \
+             patch.object(civ6_play, "screenshot", return_value=True), \
+             patch.object(civ6_play, "_leader_ocr", return_value=[closed]), \
+             patch.object(civ6_play, "_setup_current_leader", side_effect=[None, ("Genghis Khan", (423, 201))]), \
+             patch.object(civ6_play, "click_at") as click, \
+             patch.object(civ6_play.macos_input, "move"), \
+             patch.object(civ6_play.macos_input, "scroll") as scroll, \
+             patch.object(civ6_play.time, "sleep"):
+            self.assertTrue(civ6_play.select_requested_leader(bounds, "LEADER_GENGHIS_KHAN", Path(temporary)))
+        click.assert_not_called()
+        scroll.assert_not_called()
+
+    def test_exact_narrow_field_recovers_after_noisy_general_ocr(self) -> None:
+        bounds = (0, 33, 864, 542)
+        for expected, text in (("Genghis Khan", "Genghis Khan"), ("Simón Bolívar", "Slmon Bolivar")):
+            with self.subTest(expected=expected), \
+                 patch.object(civ6_play, "desktop_size", return_value=(1728, 1117)), \
+                 patch.object(civ6_play, "recognize_once", return_value=[]), \
+                 patch.object(civ6_play, "_menu_crop_ocr", return_value=[]), \
+                 patch.object(civ6_play, "_leader_ocr") as narrow:
+                selected = {"text": text, "x": .233, "y": .1779, "width": .025, "height": .007}
+                narrow.return_value = [selected]
+                result = civ6_play._setup_current_leader(Path("picker.png"), bounds, expected)
+                self.assertIsNotNone(result)
+                self.assertEqual(result[0], expected)
+                narrow.return_value = [{**selected, "y": .31}]
+                self.assertIsNone(civ6_play._setup_current_leader(Path("picker.png"), bounds, expected))
 
     def test_setup_leader_readback_uses_the_rendered_random_leader_row(self) -> None:
         observation = {
