@@ -264,6 +264,11 @@ fn native_defender_bank_fixture() -> (Game, BasicAi, u32) {
     ]);
     g.players[0].gold = 270.0;
     g.players[0].gold_per_turn = 42.0;
+    g.cities
+        .get_mut(&city)
+        .unwrap()
+        .buildings
+        .remove(&crate::name!("monument"));
     ai.obsolete_buys_read_our_techs = true;
     menu(&mut g, city, &[("heavy_chariot", 125.0)]);
     Arc::make_mut(&mut g.host_purchasable)
