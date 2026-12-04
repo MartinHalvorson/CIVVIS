@@ -2106,6 +2106,8 @@ struct BarbarianCaptureThreat {
 /// [`AdvancedAi::new`].
 #[derive(Clone, Default)]
 pub struct AdvancedAi {
+    native_space_chop: Option<chop_feeds_the_long_build::NativeSpaceChop>,
+    native_space_chop_spent_turn: Option<u32>,
     /// Current production players deliberate from an observation. Frozen
     /// historical evaluation anchors retain their original execution contract.
     observed_player: bool,
@@ -9989,6 +9991,12 @@ pub struct AdvancedAi {
     /// ahead of the wartime modernization chain. See
     /// `advanced/rival_launch_outranks_the_army_upgrade.rs`. Off by default.
     rival_launch_outranks_the_army_upgrade: bool,
+    /// `rocketry-before-the-landing`: a trailing Science seat opens the
+    /// Rocketry beeline before any rival lands (a seen rival pad, or an
+    /// Industrial-era technology lead), and the air surge's Advanced Flight
+    /// yields to it. See `advanced/rocketry_before_the_landing.rs`. Off by
+    /// default.
+    rocketry_before_the_landing: bool,
     /// `raided-city-builds-its-walls`: an unwalled city that barbarians have
     /// struck starts its Walls. See `advanced/raided_city_builds_its_walls.rs`.
     /// Off by default.
@@ -12055,6 +12063,9 @@ mod religious_seat_dedicates_to_the_evangelists;
 /// `rival-launch-outranks-the-army-upgrade`: see
 /// `advanced/rival_launch_outranks_the_army_upgrade.rs`.
 mod rival_launch_outranks_the_army_upgrade;
+/// `rocketry-before-the-landing`: see
+/// `advanced/rocketry_before_the_landing.rs`.
+mod rocketry_before_the_landing;
 /// `russia-settles-the-tundra`: see `advanced/russia_tundra.rs`.
 mod russia_tundra;
 /// `stalled-conquest-takes-science`: see
@@ -12862,6 +12873,7 @@ mod industrial_zone_claims_the_factory;
 /// `advanced/industrial_zone_claims_the_producer_queue.rs`.
 mod industrial_zone_claims_the_producer_queue;
 mod native_capital_campus_before_diplomacy;
+mod native_district_high_ground;
 mod native_duel_first_campus;
 /// Mongolia starts one affordable short Keshig before routine development.
 mod native_duel_first_keshig;
