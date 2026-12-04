@@ -335,7 +335,7 @@ fn science_research_keeps_priority_and_cannot_fund_a_spy_card() {
         &game.rules,
         "integrated_space_cell"
     ));
-    let protected = |card| AdvancedAi::denial_spy_card_spares_research(&game.rules, card);
+    let protected = |card: &str| AdvancedAi::denial_spy_card_spares_research(&game.rules, card);
     let mut desired = vec!["merchant_confederation", research, "gunboat_diplomacy"];
     AdvancedAi::place_denial_spy_cards(&game, &mut desired, &DENIAL_SPY_CARDS, &protected, Some(0));
     assert_eq!(
