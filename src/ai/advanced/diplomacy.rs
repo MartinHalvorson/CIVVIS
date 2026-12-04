@@ -3636,6 +3636,17 @@ impl AdvancedAi {
                     continue;
                 }
             }
+            let search_stages = self.first_prelaunch_search_stages(
+                g,
+                spy_id,
+                racer_spy_leader,
+                &racer_cover,
+                &legal,
+            );
+            let can_divert_to = |g: &Game, cid| {
+                search_stages == 0
+                    || Self::science_denial_stages(g, g.cities[&cid].owner) >= search_stages
+            };
             // `seen-pad-starts-the-denial`: a Spy outside every racer's seen
             // pad cities goes to the best-ranked racer's free one, ahead of
             // every other post. Never taken with the gene off.
@@ -3647,6 +3658,7 @@ impl AdvancedAi {
                 &seen_pad_racers,
                 culture_spy_keep,
                 &legal,
+                search_stages,
             ) {
                 if let Some(action) = legal.iter().find(
                     |action| matches!(action, Action::AssignSpy { city, .. } if *city == pad_city),
@@ -3669,14 +3681,16 @@ impl AdvancedAi {
             // foreign city that is no science threat's leaves for the leading
             // threat's free launch city. Never taken when the gene is off,
             // since `denial_leader` is `None` then.
-            if Self::science_denial_spy_reposts_to_the_leader(
-                g,
-                pid,
-                spy_id,
-                current_city,
-                denial_leader,
-                &denial_seats,
-            ) {
+            if denial_leader.is_some_and(|cid| can_divert_to(g, cid))
+                && Self::science_denial_spy_reposts_to_the_leader(
+                    g,
+                    pid,
+                    spy_id,
+                    current_city,
+                    denial_leader,
+                    &denial_seats,
+                )
+            {
                 if let Some(action) = legal.iter().find(|action| {
                     matches!(action, Action::AssignSpy { city, .. } if Some(*city) == denial_leader)
                 }) {
@@ -3707,7 +3721,7 @@ impl AdvancedAi {
             });
             if let Some(pad_city) =
                 Self::every_pad_repost(g, pid, spy_id, current_city, &every_pads)
-                    .filter(|_| !in_racer_leaders_city)
+                    .filter(|cid| !in_racer_leaders_city && can_divert_to(g, *cid))
             {
                 if let Some(action) = legal.iter().find(
                     |action| matches!(action, Action::AssignSpy { city, .. } if *city == pad_city),
