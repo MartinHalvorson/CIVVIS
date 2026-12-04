@@ -23,7 +23,6 @@ or a digit, and a page listed under a folder (Charts/) sits in that folder.
 
     Home                       /home/
     Charts/
-      AI Insights              /charts/ai-insights/
       Civ AI Interpretability  /charts/civ-ai-interpretability/
       Civ Analytics            /charts/civ-analytics/
       Win Analytics            /charts/win-analytics/
@@ -101,7 +100,10 @@ SIMULATOR = {
 
 #: The pages `publish.sh` publishes, found in the script rather than listed
 #: here: a page added to a lane is held to the rule the day it is added.
-SOURCES = sorted(set(re.findall(r'_page="\$source_tree/beta/([a-z_]+\.html)"', PUBLISH)))
+# A page `publish.sh` still publishes from a pinned revision that has it,
+# which main's tree no longer does (AI Insights since 2026-12-04), is not here.
+SOURCES = sorted(source for source in set(re.findall(r'_page="\$source_tree/beta/([a-z_]+\.html)"', PUBLISH))
+                 if (BETA / source).is_file())
 
 STATED = re.compile(r'<link rel="canonical" href="https://civvis\.ai/([^"]*)/">')
 LINK = re.compile(r'<a class="(site-link(?: sub-link)?)" href="([^"]*)"([^>]*)>([^<]+)</a>')
@@ -249,12 +251,14 @@ class Addresses(unittest.TestCase):
             for classes, href, _, name in site_list(read(source)):
                 if name.endswith("/"):
                     opens.setdefault(name, set()).add(lands(ADDRESS[source], href))
-        # AI Insights, Charts/'s first page since 2026-11-24 (operator: "we
-        # want a new ai insights"), and Edge of Tomorrow, the first of
-        # Minigames/ (operator, 2026-11-28: "the order in the minigames
-        # should be edge ..., doc...., moneyball...").
-        self.assertEqual(opens, {"Charts/": {"charts/ai-insights"}, "Minigames/": {"edge-of-tomorrow"}})
-        self.assertIn('href="/charts/ai-insights" target="_top">Charts/</a>', VIEWER)
+        # Civ AI Interpretability, Charts/'s first page again since AI
+        # Insights left the list on 2026-12-04 (operator: "move ai inishgt
+        # chart into unreviewed gen ai charts. scra the title and notes"), and
+        # Edge of Tomorrow, the first of Minigames/ (operator, 2026-11-28:
+        # "the order in the minigames should be edge ..., doc....,
+        # moneyball...").
+        self.assertEqual(opens, {"Charts/": {"charts/civ-ai-interpretability"}, "Minigames/": {"edge-of-tomorrow"}})
+        self.assertIn('href="/charts/civ-ai-interpretability" target="_top">Charts/</a>', VIEWER)
         self.assertRegex(VIEWER, r'<a class="home-link" id="gameslink" href="edge-of-tomorrow" target="_top"[^>]*>Minigames/</a>')
 
     def test_the_games_under_minigames_keep_their_addresses(self):
@@ -466,7 +470,12 @@ class Moved(unittest.TestCase):
             self.assertNotIn(old, {address.split("/")[0] for address in addresses}, old)
 
     def test_the_publish_check_knows_every_page_by_its_address(self):
-        self.assertEqual(set(verify.PAGES), set(ADDRESS.values()))
+        # And the pages main has retired, which only a pinned revision still
+        # has (AI Insights since 2026-12-04): known, so such a lane is checked,
+        # and in no page of the tree.
+        self.assertEqual(set(verify.PAGES) - verify.RETIRED, set(ADDRESS.values()))
+        self.assertLessEqual(verify.RETIRED, set(verify.PAGES))
+        self.assertFalse(verify.RETIRED & set(ADDRESS.values()))
         # Each by the bytes that prove the page answering is that page.
         for source, address in ADDRESS.items():
             self.assertIn(verify.PAGES[address], read(source).encode("utf-8"), source)
