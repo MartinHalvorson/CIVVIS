@@ -1,5 +1,4 @@
 use super::*;
-use crate::ai::advanced::AdvancedAi;
 
 /// A flat grass world, a Scout at `origin`, and player 0 having charted the
 /// disk of `charted` rings around it and nothing else.
@@ -138,14 +137,4 @@ fn the_bonus_pays_the_walk_and_earns_the_distance_from_home() {
         0
     );
     assert_eq!(BasicAi::charted_fog_bonus(&g, None, Some(origin), near), 0);
-}
-
-#[test]
-fn settle_sooner_carries_the_flag() {
-    let mut ai = AdvancedAi::new();
-    assert!(!ai.base.charted_fog_goal);
-    ai.enable_settle_sooner();
-    assert!(ai.settle_sooner && ai.base.charted_fog_goal);
-    ai.disable_settle_sooner();
-    assert!(!ai.settle_sooner && !ai.base.charted_fog_goal);
 }

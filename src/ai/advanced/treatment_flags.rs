@@ -6534,3 +6534,19 @@ mod guard {
         assert!(repeats.is_empty(), "toggles defined twice: {repeats:?}");
     }
 }
+
+#[cfg(test)]
+mod settle_sooner_tests {
+    use super::*;
+
+    /// `settle-sooner` carries the explorer's charted-walk rule, on and off.
+    #[test]
+    fn settle_sooner_carries_the_charted_fog_goal() {
+        let mut ai = AdvancedAi::new();
+        assert!(!ai.base.charted_fog_goal);
+        ai.enable_settle_sooner();
+        assert!(ai.settle_sooner && ai.base.charted_fog_goal);
+        ai.disable_settle_sooner();
+        assert!(!ai.settle_sooner && !ai.base.charted_fog_goal);
+    }
+}
