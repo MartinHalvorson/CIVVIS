@@ -2542,6 +2542,9 @@ struct MovementProfile {
 struct StepTerms {
     /// A religious unit whose religion flattens every step to 1 MP.
     religious_flat_movement: bool,
+    /// Inherent movement from the unit rules, not a promotion or road.
+    ignores_terrain_movement_cost: bool,
+    ignores_river_movement_cost: bool,
     /// `unit_effect(unit, "woods_move_cost")`.
     woods_move_cost: f64,
     /// `unit_effect(unit, "hills_move_cost")`.
@@ -5956,6 +5959,11 @@ pub struct ObservedPublicEmpireStats {
     /// `observed_military_power` is the ribbon figure with Gold folded in).
     #[serde(default)]
     pub cities_following_religion: Option<usize>,
+    /// Native World Rankings' converted major civilizations and living major
+    /// civilizations for this founder. Unlike city totals this is the victory
+    /// tally, including the aggregate contribution of unmet civilizations.
+    #[serde(default)]
+    pub religious_conversion: Option<[usize; 2]>,
     #[serde(default)]
     pub military_no_treasury: Option<f64>,
     /// Civilization VI's authoritative Science Victory Points from World

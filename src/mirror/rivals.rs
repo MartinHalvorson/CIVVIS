@@ -106,6 +106,11 @@ pub(super) fn apply_public_empire_stats(
     observed.thermonuclear_devices = source.thermonuclear_devices.filter(|value| *value >= 0);
     observed.unit_count = count(source.unit_count);
     observed.military_unit_count = count(source.military_unit_count);
+    observed.religious_conversion = source.religious_conversion.and_then(|[converted, total]| {
+        let converted = count(Some(converted))?;
+        let total = count(Some(total))?;
+        (total > 0 && converted <= total).then_some([converted, total])
+    });
 }
 
 /// Put a rival's tree by name on its seat, and let its border be derived

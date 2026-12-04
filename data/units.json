@@ -1122,6 +1122,7 @@
   "helicopter": {
     "class": "military", "cost": 600, "maintenance": 7, "moves": 4, "strength": 86,
     "sight": 3,
+    "ignores_terrain_movement_cost": true, "ignores_river_movement_cost": true,
     "tech": "synthetic_materials", "requires_resource": "aluminum", "resource_cost": 1, "resource_maintenance": 1, "cavalry": true,
     "promotion_class": "light_cavalry", "zone_of_control": true
   },

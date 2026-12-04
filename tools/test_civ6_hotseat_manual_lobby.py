@@ -786,7 +786,11 @@ CHILD = textwrap.dedent(r"""
     env.logs_dir = lambda: logs
     env.assets_dir = lambda: tmp / "Assets"
     (tmp / "Assets" / "DLC").mkdir(parents=True)
-    install._drop_mod_index = lambda: None
+    # The user Mods folder the game scans, as on a Mac (a person's game installs
+    # there, outside the app); "dlc" is the host with none, as on Windows.
+    env.scanned_user_mods_dir = lambda: None if scenario == "dlc" else tmp / "Mods"
+    index_drops = []
+    install._drop_mod_index = lambda: index_drops.append(1)
     install.check_syntax = lambda path: None
     pids = []
     def listed(*a, **k):
@@ -865,7 +869,7 @@ CHILD = textwrap.dedent(r"""
         # `--stop --resign`: its request, then the signal (stop_command).
         steps += [lambda: (hotseat.RUN_ROOT / TAG / "stop.json").write_text(
             json.dumps({"quit_game": False, "resign": True})), lambda: os.kill(os.getpid(), signal.SIGTERM)]
-    elif scenario in ("close", "stall", "won"):
+    elif scenario in ("close", "stall", "won", "dlc"):
         steps += [lambda: pids.clear()]
     else:
         steps += [lambda: None] * 6 + [lambda: os.kill(os.getpid(), signal.SIGTERM)]
@@ -916,7 +920,9 @@ CHILD = textwrap.dedent(r"""
         "rc": rc, "started": started, "lanes": lanes, "recorded": recorded, "spawned": spawned,
         "real": screen_free.loaded_for_real(),
         "pil": [m for m in sys.modules if m == "PIL" or m.startswith("PIL.")],
-        "installed": (tmp / "Assets" / "DLC" / "CivvisControl").exists(),
+        "installed": ((tmp / "Assets" / "DLC" / "CivvisControl").exists()
+                      or (tmp / "Mods" / "CivvisControl").exists()),
+        "index_drops": len(index_drops),
         "log": (run_dir / "hotseat.log").read_text(),
         "summary": json.loads((run_dir / "summary.json").read_text()),
         "harness_rows": rows, "counts": counts,
@@ -965,6 +971,14 @@ class ManualLobbyEndToEndTest(unittest.TestCase):
         self.assertFalse(result["installed"], "removed once Civ VI is not running")
         self.assertEqual(result["summary"]["civvis_seats"], [1, 2])
         self.assertEqual(result["summary"]["reason"], "Civ VI closed")
+        # A person's game on a Mac: the mod goes in the user Mods folder the
+        # game scans, outside the app (no App Management, no broken seal), and
+        # the game's mod index, which holds the player's own mod choices, is
+        # never dropped for it.
+        self.assertRegex(log, r"installed the CIVVIS mod for a Hot Seat game you set up, at "
+                              r"\S*/Mods/CivvisControl;")
+        self.assertNotIn("/Assets/DLC/CivvisControl", log)
+        self.assertEqual(result["index_drops"], 0)
         # Six logs relayed (the table's and seats 1-5's) 25 times a pass and
         # once at its start, against one beat a pass: a board reaches its
         # decider within 20 ms, not at the next pass (live 2026-11-28: 523 ms).
@@ -972,6 +986,17 @@ class ManualLobbyEndToEndTest(unittest.TestCase):
         self.assertGreater(counts["beats"], 5)
         self.assertGreaterEqual(counts["pumps"], 6 * 25 * (counts["beats"] - 2))
 
+
+    def test_without_a_scanned_user_folder_the_mod_goes_in_the_install(self) -> None:
+        """Windows, or a Mac whose documents folder the game has not made yet."""
+        result = self.run_child("dlc")
+        self.assertEqual(result["rc"], 0)
+        log = result["log"]
+        self.assertRegex(log, r"installed the CIVVIS mod for a Hot Seat game you set up, at "
+                              r"\S*/Assets/DLC/CivvisControl;")
+        self.assertIn("removed the CIVVIS mod", log)
+        self.assertFalse(result["installed"])
+        self.assertGreaterEqual(result["index_drops"], 2, "at install and at removal")
 
     def test_a_named_persons_game_reaches_the_peoples_record_at_its_ending(self) -> None:
         import people_elo  # noqa: PLC0415

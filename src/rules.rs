@@ -534,6 +534,12 @@ pub struct UnitSpec {
     /// with no Woods, Rainforest or Hills. The Chariot line carries it.
     #[serde(default)]
     pub clear_terrain_start_movement: f64,
+    /// Pay the ordinary one-point terrain cost even on rough ground.
+    #[serde(default)]
+    pub ignores_terrain_movement_cost: bool,
+    /// Do not add the unbridged river crossing surcharge.
+    #[serde(default)]
+    pub ignores_river_movement_cost: bool,
     #[serde(default)]
     pub strength: f64,
     #[serde(default)]
