@@ -5265,6 +5265,55 @@ fn a_civilizations_unique_unit_stands_in_for_the_upgrade_target() {
 }
 
 #[test]
+fn theodora_uses_stirrups_for_knights_and_not_divine_right_for_tagmata() {
+    let mut game = emergency_game_with_capitals(2, 5_515, 300);
+    game.players[0].civ = "Byzantium".to_owned();
+    game.players[0].techs.clear();
+    game.players[0].civics.insert(crate::name!("divine_right"));
+    game.players[0]
+        .strategic_resources
+        .insert(crate::name!("iron"), 100.0);
+    let city = game.player_city_ids(0)[0];
+    let tagma = Item::Unit {
+        unit: crate::name!("tagma"),
+    };
+    let knight = Item::Unit {
+        unit: crate::name!("knight"),
+    };
+    std::sync::Arc::make_mut(&mut game.observed_leader_types).insert(0, "LEADER_BASIL".to_owned());
+    assert!(game.can_produce(0, city, &tagma));
+    assert_eq!(
+        game.unit_upgrade_target(0, crate::name!("heavy_chariot")),
+        Some(crate::name!("tagma"))
+    );
+
+    std::sync::Arc::make_mut(&mut game.observed_leader_types)
+        .insert(0, "LEADER_THEODORA".to_owned());
+    assert!(game.has_ability(0, "taxis"));
+    assert!(!game.can_produce(0, city, &tagma));
+    assert!(!game.can_produce(0, city, &knight));
+    assert_eq!(
+        game.unit_upgrade_target(0, crate::name!("heavy_chariot")),
+        None
+    );
+    game.players[0].techs.insert(crate::name!("stirrups"));
+    assert!(game.can_produce(0, city, &knight));
+    assert_eq!(
+        game.unit_upgrade_target(0, crate::name!("heavy_chariot")),
+        Some(crate::name!("knight"))
+    );
+    game.grant_heavy_cavalry(0, city);
+    assert!(game
+        .units
+        .values()
+        .any(|unit| unit.owner == 0 && unit.kind == "knight"));
+    assert!(game
+        .units
+        .values()
+        .all(|unit| unit.owner != 0 || unit.kind != "tagma"));
+}
+
+#[test]
 fn tagma_replaces_knights_buffs_its_formation_and_is_the_hippodrome_reward() {
     let mut game = emergency_game_with_capitals(2, 5_505, 300);
     game.players[0].civ = "Byzantium".to_string();
