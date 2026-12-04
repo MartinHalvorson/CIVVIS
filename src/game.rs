@@ -2030,6 +2030,27 @@ impl KeptThreatReach {
     }
 }
 
+/// A trade deal as [`Game::has_open_borders`] reads it: who offers, who
+/// asks, when it ends, and whether each side grants open borders.
+type OpenBorderDeal = (usize, usize, u32, bool, bool);
+
+/// The deals of `g` that grant open borders either way, in order. A deal
+/// granting none never opens a border, so it is no input to a flood.
+fn open_border_deals(g: &Game) -> impl Iterator<Item = OpenBorderDeal> + '_ {
+    g.active_trade_deals
+        .iter()
+        .filter(|deal| deal.offer.open_borders || deal.request.open_borders)
+        .map(|deal| {
+            (
+                deal.from,
+                deal.to,
+                deal.ends,
+                deal.offer.open_borders,
+                deal.request.open_borders,
+            )
+        })
+}
+
 /// Everything [`Game::threat_reach`] reads but the units, as
 /// [`ThreatReaches`] keeps it. See [`KeptThreatReach`] for those.
 struct ThreatReachStamp {
@@ -2043,7 +2064,11 @@ struct ThreatReachStamp {
     plays_to_the_last_civ: bool,
     barb_pid: Option<usize>,
     at_war: BTreeSet<(usize, usize)>,
-    active_trade_deals: Vec<ActiveTradeDeal>,
+    /// Of the trade deals, only the open-border grants: the flood reads deals
+    /// through [`Game::has_open_borders`] alone, which asks who grants whom
+    /// open borders and until when. Comparing every deal in full (luxury
+    /// names, Great Works, gold) at each ask cost 0.4% of a gene-screen game.
+    open_border_deals: Vec<OpenBorderDeal>,
     active_emergencies: Vec<Emergency>,
     /// What a live host says about the board that the flood reads: closed
     /// borders, Great Person plots, Music Censorship, Builders kept off
@@ -2069,7 +2094,7 @@ impl ThreatReachStamp {
             plays_to_the_last_civ: g.plays_to_the_last_civ(),
             barb_pid: g.barb_pid,
             at_war: g.at_war.clone(),
-            active_trade_deals: g.active_trade_deals.clone(),
+            open_border_deals: open_border_deals(g).collect(),
             active_emergencies: g.active_emergencies.clone(),
             closed_borders: g.closed_borders.clone(),
             great_person_plots: g.great_person_plots.clone(),
@@ -2092,7 +2117,7 @@ impl ThreatReachStamp {
             && self.plays_to_the_last_civ == g.plays_to_the_last_civ()
             && self.map_script == g.map_script
             && self.at_war == g.at_war
-            && self.active_trade_deals == g.active_trade_deals
+            && open_border_deals(g).eq(self.open_border_deals.iter().copied())
             && self.active_emergencies == g.active_emergencies
             && self.closed_borders == g.closed_borders
             && self.great_person_plots == g.great_person_plots
@@ -6671,6 +6696,11 @@ pub struct Player {
     /// this ledger prevents directed bursts from affecting every rival.
     #[serde(default)]
     pub targeted_tourism: BTreeMap<usize, f64>,
+    /// Adjusted one-time grants before first contact, kept apart from old
+    /// saves' passive pressure on unmet seats. Moved into the regular ledger
+    /// when the source meets that target.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pre_contact_tourism_pressure: BTreeMap<usize, f64>,
     /// Lifetime Tourism pressure after per-civilization international
     /// modifiers. Entries are accumulated when Tourism is generated, so a
     /// later border, route, religion, or government change is not retroactive.
@@ -6822,6 +6852,7 @@ impl Player {
             culture_lifetime: 0.0,
             tourism_lifetime: 0.0,
             targeted_tourism: BTreeMap::new(),
+            pre_contact_tourism_pressure: BTreeMap::new(),
             tourism_pressure: BTreeMap::new(),
             religious_tourism_lifetime: 0.0,
             science_projects: BTreeSet::new(),
@@ -8005,6 +8036,10 @@ pub struct HostMirror {
     /// units may carry different subsets. See [`HostUnitFacts`] for which
     /// decision reads each. Empty in native games.
     pub host_unit_facts: Arc<BTreeMap<u32, HostUnitFacts>>,
+    /// Foreign postings covered by a mirrored seat's confirmed native Spy
+    /// departure. A traveling Spy is off the host unit list until arrival.
+    /// These are reservations, not units or legal mission offers.
+    pub host_inbound_spy_posts: Arc<BTreeSet<u32>>,
     /// The host treasury's bill by source for mirrored seats, read by
     /// [`Game::unit_gold_maintenance`] and
     /// [`Game::infrastructure_gold_maintenance`] in place of the board's own
@@ -9196,6 +9231,8 @@ struct GameSer {
     observed_military_power: BTreeMap<usize, f64>,
     #[serde(default)]
     host_unit_facts: BTreeMap<u32, HostUnitFacts>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    host_inbound_spy_posts: BTreeSet<u32>,
     #[serde(default)]
     host_maintenance: BTreeMap<usize, HostMaintenance>,
     #[serde(default)]
@@ -9505,6 +9542,7 @@ impl From<GameSer> for Game {
             host: Arc::new(HostMirror {
                 observed_military_power: Arc::new(s.observed_military_power),
                 host_unit_facts: Arc::new(s.host_unit_facts),
+                host_inbound_spy_posts: Arc::new(s.host_inbound_spy_posts),
                 host_maintenance: Arc::new(s.host_maintenance),
                 observed_score: Arc::new(s.observed_score),
                 observed_rival_wars: Arc::new(s.observed_rival_wars),
@@ -9752,6 +9790,7 @@ impl From<Game> for GameSer {
             at_war: g.at_war.into_iter().collect(),
             observed_military_power: Arc::unwrap_or_clone(host.observed_military_power),
             host_unit_facts: Arc::unwrap_or_clone(host.host_unit_facts),
+            host_inbound_spy_posts: Arc::unwrap_or_clone(host.host_inbound_spy_posts),
             host_maintenance: Arc::unwrap_or_clone(host.host_maintenance),
             observed_score: Arc::unwrap_or_clone(host.observed_score),
             observed_rival_wars: Arc::unwrap_or_clone(host.observed_rival_wars),
@@ -10324,6 +10363,7 @@ impl Game {
             host: Arc::new(HostMirror {
                 observed_military_power: Arc::new(BTreeMap::new()),
                 host_unit_facts: Arc::new(BTreeMap::new()),
+                host_inbound_spy_posts: Arc::new(BTreeSet::new()),
                 host_maintenance: Arc::new(BTreeMap::new()),
                 observed_score: Arc::new(BTreeMap::new()),
                 observed_rival_wars: Arc::new(BTreeSet::new()),
@@ -14752,6 +14792,7 @@ impl Game {
                     && target.alive
                     && !target.is_minor
                     && !target.is_barbarian
+                    && self.has_met(pid, target.id)
             })
             .map(|target| {
                 let modern_target = self.player_era(target.id) >= 5;

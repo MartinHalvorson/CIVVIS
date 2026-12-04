@@ -165,7 +165,22 @@ impl Game {
     }
 
     pub fn tourism_pressure_against(&self, source: usize, target: usize) -> f64 {
-        self.players[source]
+        let player = &self.players[source];
+        if !self.has_met(source, target) {
+            // The old mixed ledger could include passive pressure from before
+            // contact. Keep only explicit grants, such as Rock Band spillover.
+            return player
+                .pre_contact_tourism_pressure
+                .get(&target)
+                .copied()
+                .or_else(|| {
+                    player.targeted_tourism.get(&target).map(|raw| {
+                        raw * self.international_tourism_multiplier(source, target, false)
+                    })
+                })
+                .unwrap_or(0.0);
+        }
+        player
             .tourism_pressure
             .get(&target)
             .copied()
