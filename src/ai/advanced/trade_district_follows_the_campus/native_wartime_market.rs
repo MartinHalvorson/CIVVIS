@@ -57,7 +57,7 @@ impl AdvancedAi {
                     && city.queue.is_empty()
                     && city.hp == 200
                     && city.loyalty >= 75.0
-                    && !g.city_has_district_family(city, "theater_square")
+                    && !g.city_has_district_family(city, crate::name!("theater_square"))
                     && !((city.pop as f64) + 1.0 >= g.city_housing(city)
                         && BasicAi::civ_building(g, pid, cid, "granary").is_some())
             }) else {
