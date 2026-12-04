@@ -333,6 +333,8 @@ class TournamentsPage(unittest.TestCase):
              "Lv 8 Deity, Diplomatic and Religious off", "civvis-t7-20261127T063345Z"),
             ("2P Pangaea Online, only Domination, Score (T9)",
              "2P Pangaea Online, only Domination, Score (T9)", "civvis-t9-"),
+            ("3P Pangaea Online, only Domination, Score (T10)",
+             "3P Pangaea Online, only Domination, Score (T10)", "civvis-t9-20261203T214704Z"),
         ])
         # Operator 2026-11-26: "please add a tournament with 100 lv 8 deity
         # games, no diplo." The definition after the benchmark's is
@@ -927,13 +929,18 @@ class TournamentsPage(unittest.TestCase):
         # The benchmark's are on its definition, all thirteen, and so are
         # its third category's.
         (bench,) = [spec for spec in defined["tournaments"] if spec.get("benchmark")]
-        third, duel = bench["categories"]
+        third, duel, trio = bench["categories"]
         self.assertEqual(tuple(bench["hyperparameters"]), tournaments_page.HYPERPARAMETERS)
         self.assertEqual(tuple(third["hyperparameters"]), tournaments_page.HYPERPARAMETERS)
         self.assertEqual(tuple(duel["hyperparameters"]), tournaments_page.HYPERPARAMETERS)
         self.assertEqual(duel["match"], {"players": 2, "map": "Pangaea.lua"})
         self.assertTrue(duel["strict_victories"])
         self.assertEqual(duel["victories"], research_page.DUEL_VICTORIES)
+        # T10: three civilizations on the Duel map, the same victories, apart by player count.
+        self.assertEqual(tuple(trio["hyperparameters"]), tournaments_page.HYPERPARAMETERS)
+        self.assertEqual(trio["match"], {"players": 3, "map": "Pangaea.lua"})
+        self.assertTrue(trio["strict_victories"])
+        self.assertEqual(trio["victories"], research_page.DUEL_VICTORIES)
         # What the ledger shows, spelled out where it differs from the rest.
         hp = {**defined["hyperparameters"], "benchmark": bench["hyperparameters"], "third": third["hyperparameters"]}
         self.assertEqual({n: hp[n]["Map"] for n in hp}, {n: "Continents, Small, 9 city-states, a new map each game" for n in hp})

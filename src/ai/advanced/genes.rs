@@ -6179,6 +6179,14 @@ pub const GENES: &[Gene] = &[
     // three pads. Every pad the plan keeps holds its queue, under the first
     // pad's guards. Opt-in; see `advanced/every_pad_holds_its_queue.rs`.
     Gene { tag: "every-pad-holds-its-queue", field: "every_pad_holds_its_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_every_pad_holds_its_queue, disable: AdvancedAi::disable_every_pad_holds_its_queue },
+    // Live Deity duels, 2026-12-03/04 (24 games, the tactics ledger's frame-0
+    // states): healthy ranged units began 1,738 unit-turns with an at-war
+    // combat unit inside their range and fired on 1,119; 322 of the 493
+    // healthy idle ones were walked off by a MOVE_TO and 38 fortified. The
+    // ladder's non-tactical branches never look for a target. A shooter whose
+    // rehearsed pass would not strike takes its best legal shot first, when
+    // that is safe. Opt-in; see `advanced/free_shot.rs`.
+    Gene { tag: "free-shot-is-taken", field: "free_shot_is_taken", kind: Kind::OptIn, enable: AdvancedAi::enable_free_shot_is_taken, disable: AdvancedAi::disable_free_shot_is_taken },
     // ---- append: g-k ------------------------------------------------
     // `gutted-rival-passes-the-edge`: a Domination lane's staged declaration
     // passes the peak edge against a target at 60% or less of its 30-turn
