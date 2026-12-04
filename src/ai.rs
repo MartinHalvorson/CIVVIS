@@ -2671,6 +2671,10 @@ pub struct BasicAi {
     /// a charted walk reaches, nearer and outward first. See
     /// `ai/charted_fog_goal.rs`. Set through `AdvancedAi::enable_settle_sooner`.
     pub(crate) charted_fog_goal: bool,
+    /// Inside `settle-sooner`: the city sites the lead scout surveys, as read
+    /// for one (turn, player, tiles charted). See
+    /// `ai/advanced/scout_distance/site_survey.rs`.
+    pub(crate) site_survey_memo: RefCell<Option<((u32, usize, usize), Vec<Pos>)>>,
     /// Per unit: the exploration goal it was last sent at, where it stood, how
     /// many consecutive turns it has stood there aiming at that goal, the last
     /// game turn observed, the closest it has come to that goal, and how many
@@ -4518,6 +4522,7 @@ impl BasicAi {
             last_path_step_from: RefCell::new(HashMap::new()),
             explore_dead_targets: false,
             charted_fog_goal: false,
+            site_survey_memo: RefCell::new(None),
             explore_last: RefCell::new(HashMap::new()),
             explore_dead: RefCell::new(HashMap::new()),
             explore_commit: false,
