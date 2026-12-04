@@ -4133,6 +4133,8 @@ impl AdvancedAi {
         let mut placed = 0u32;
         let mut paced = 0u32;
         let floor = plan.pace_floor.map(|(floor, _)| floor);
+        let mut relief = floor.and_then(|_| self.native_capital_relief_anchor(g, pid, plan.group));
+        let mut staged = None;
         for placement in &plan.placements {
             let uid = placement.unit;
             let Some(unit) = g.units.get(&uid).cloned() else {
@@ -4173,6 +4175,24 @@ impl AdvancedAi {
             }
             let (end, held) =
                 self.position_end_tile(g, field, uid, placement.tile, &reserved, plan);
+            if held && placement.role == Some(SlotRole::Front) {
+                if let Some(stage) = relief.and_then(|center| {
+                    Self::native_capital_relief_step(g, field, uid, center, end, &reserved)
+                }) {
+                    if self.base.path_walk_to(g, pid, uid, stage) {
+                        reserved.insert(stage);
+                        self.battle_planner_ordered.insert(uid);
+                        staged = Some(uid);
+                        relief = None;
+                        placed += 1;
+                        think!(self.journal(), Military, Decision,
+                            "Battle plan: the {} stages to relieve its capital", unit.kind;
+                            "the column's pace would stop it farther from the threatened city; the known staging tile {:?} has no predicted reply",
+                            stage; stage);
+                        continue;
+                    }
+                }
+            }
             if end == unit.pos {
                 // Nothing nearer the slot is open this turn: hold here.
                 self.base.fortify_or_stop(g, pid, uid);
@@ -4200,7 +4220,8 @@ impl AdvancedAi {
             let Some(unit) = g.units.get(&uid) else {
                 continue;
             };
-            if !self.battle_planner_ordered.contains(&uid)
+            if staged == Some(uid)
+                || !self.battle_planner_ordered.contains(&uid)
                 || unit.pos == placement.tile
                 || unit.moves_left <= 0.0
                 || floor.is_some_and(|floor| g.wdist(placement.tile, plan.target) < floor)
@@ -4213,6 +4234,8 @@ impl AdvancedAi {
         (placed, paced)
     }
 }
+
+mod native_capital_relief;
 
 #[cfg(test)]
 mod healing_tests;
