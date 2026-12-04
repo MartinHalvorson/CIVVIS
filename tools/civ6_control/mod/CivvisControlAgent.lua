@@ -16310,7 +16310,30 @@ end;
 
 -- Called from `applyOrder` before a strike is requested: emit the preview and
 -- remember it, so the combat this strike produces can carry it.
-CivvisLedger.strike = function(unit, subject, verb, x, y, turn, moveModifiers, preview, previewRead)
+CivvisLedger.strike = function(unit, subject, verb, x, y, turn, moveModifiers, preview, previewRead, cappedApproach)
+	local meleePath;
+	if verb == "ATTACK" and cappedApproach == true and cfg.CivvisDecides == true and cfg.Hotseat ~= true then
+		meleePath = {};
+		CivvisLedger.annotateMeleePath(unit, x, y, moveModifiers, meleePath);
+		local first = meleePath.native_move_path_first_step;
+		local stop = meleePath.native_move_path_this_turn_end;
+		-- A cap can still leave a valid alternative approach. Refuse only a
+		-- matching, fresh host route that cannot even take its first step
+		-- this turn, and never veto a melee target already adjacent.
+		if meleePath.native_move_path_destination_matches_order == true
+				and first ~= nil and first.turn > 1
+				and stop ~= nil and stop.x == meleePath.unit_x and stop.y == meleePath.unit_y
+				and try(function()
+					local distance = Map.GetPlotDistance(stop.x, stop.y, x, y);
+					return type(distance) == "number" and distance > 1 and distance < math.huge;
+				end, false) == true then
+			emit("strike_capped_path_future", {
+				turn = turn, unit = subject, x = x, y = y, from = { stop.x, stop.y },
+				first_step_turn = first.turn, target_turn = meleePath.native_move_path_destination.turn,
+			});
+			return "capped_melee_path_future";
+		end
+	end
 	if CivvisFrames ~= nil then CivvisFrames.noteStrike(); end
 	-- Reuse a preflight read, even when the result was unavailable. Otherwise
 	-- the requested sortie would simulate the same engagement twice.
@@ -16324,7 +16347,11 @@ CivvisLedger.strike = function(unit, subject, verb, x, y, turn, moveModifiers, p
 	};
 	local payload = { turn = turn, unit = subject, unit_kind = kind, verb = verb,
 	                  x = x, y = y, hp = hp, preview = preview };
-	if verb == "ATTACK" then CivvisLedger.annotateMeleePath(unit, x, y, moveModifiers, payload); end
+	if meleePath ~= nil then
+		for key, value in pairs(meleePath) do payload[key] = value; end
+	elseif verb == "ATTACK" then
+		CivvisLedger.annotateMeleePath(unit, x, y, moveModifiers, payload);
+	end
 	emit("strike", payload);
 end;
 
@@ -16955,7 +16982,7 @@ CivvisWmd.fromSilo = function(pid, subject, verb, x, y, turn)
 	return ok, ok and "WMD_STRIKE" or "wmd_strike_throw";
 end;
 
-local function applyOrder(player, pid, row, turn)
+local function applyOrder(player, pid, row, turn, cappedApproach)
 	-- Build and submit a major-civilization peace proposal without opening a
 	-- diplomacy session.  A session displays `DiplomacyDealView`, whose only safe
 	-- automatic exit is refusal; it therefore cannot carry an outbound peace offer
@@ -20230,7 +20257,9 @@ local function applyOrder(player, pid, row, turn)
 				if verb == "ATTACK" then
 					local survivalRefusal = CivvisLedger.refuseLethalPreview(unit, subject, verb, x, y, turn, row);
 					if survivalRefusal ~= nil then return false, survivalRefusal; end
-					CivvisLedger.strike(unit, subject, verb, x, y, turn, modifiers);
+					local pathRefusal = CivvisLedger.strike(unit, subject, verb, x, y, turn,
+						modifiers, nil, nil, cappedApproach);
+					if pathRefusal ~= nil then return false, pathRefusal; end
 				end
 			else
 				-- Civ6Common.lua:151-152 permits movement toward an unexplored
@@ -21229,9 +21258,9 @@ end
 -- A request can enqueue asynchronous work, so these are issue-time readings,
 -- never an assertion that movement/combat has settled.
 CivvisTransitions = { sequence = 0, apply = applyOrder };
-applyOrder = function(player, pid, row, turn)
+applyOrder = function(player, pid, row, turn, cappedApproach)
 	if cfg.ActionTransitions ~= true then
-		return CivvisTransitions.apply(player, pid, row, turn);
+		return CivvisTransitions.apply(player, pid, row, turn, cappedApproach);
 	end
 	CivvisTransitions.sequence = CivvisTransitions.sequence + 1;
 	local sequence = CivvisTransitions.sequence;
@@ -21239,7 +21268,9 @@ applyOrder = function(player, pid, row, turn)
 	emit("action_transition_begin", { sequence = sequence, turn = turn, frame = frame,
 		order = { kind = row.kind, subject = row.subject, verb = row.verb, x = row.x, y = row.y } });
 	local before = CivvisK.attempt(function() exportState(player, pid, turn, frame, "action_transition_before"); end);
-	local safe, accepted, why = pcall(function() return CivvisTransitions.apply(player, pid, row, turn); end);
+	local safe, accepted, why = pcall(function()
+		return CivvisTransitions.apply(player, pid, row, turn, cappedApproach);
+	end);
 	local after = CivvisK.attempt(function() exportState(player, pid, turn, frame, "action_transition_after"); end);
 	emit("action_transition_end", { sequence = sequence, turn = turn, frame = frame,
 		accepted = safe and accepted == true, why = tostring(why or ""),
@@ -24447,7 +24478,12 @@ CivvisQueue.expectFor = function(row)
 	-- MOVE_TO carries for its destination; a REBASE lands the aircraft on
 	-- its new base plot.
 	if (verb == "MOVE_TO" or verb == "SWAP" or verb == "REBASE") and x ~= nil and y ~= nil then
-		return { x = x, y = y };
+		local expected = { x = x, y = y };
+		local requested = row._civvis_move_want;
+		if verb == "MOVE_TO" and requested ~= nil and (requested[1] ~= x or requested[2] ~= y) then
+			expected.capped = true;
+		end
+		return expected;
 	end
 	return nil;
 end;
@@ -25598,7 +25634,7 @@ CivvisQueue.drain = function(player, pid, turn)
 							end
 							local ok, why = false, "throw";
 							local safe, res1, res2 = pcall(function()
-								return applyOrder(player, pid, row, turn);
+								return applyOrder(player, pid, row, turn, entry.expect ~= nil and entry.expect.capped == true);
 							end);
 							if safe then ok, why = res1, res2;
 							else CivvisK.orderThrew(res1, row, turn, "queued_order"); end
@@ -25639,7 +25675,16 @@ CivvisQueue.drain = function(player, pid, turn)
 							-- or sent it nothing. Before the column wait existed
 							-- (075925Z) there were none.
 							local landing = nil;
-							if entry.next > #entry.rows then
+							if not ok and entry.next <= #entry.rows
+									and cfg.CivvisDecides == true and cfg.Hotseat ~= true
+									and CivvisQueue.expectFor(row) ~= nil then
+								-- A refused waypoint leaves the unit on the prior plot.
+								-- Clearing expect would let its dependent attack or work
+								-- run there. End only this unit's sequence so the next
+								-- board can choose from the actual position.
+								CivvisQueue.noteRefused(pid, row, turn, why);
+								CivvisQueue.refuseRest(subject, entry, "queue_prior_refused");
+							elseif entry.next > #entry.rows then
 								if ok and verb == "MOVE_TO" then landing = CivvisQueue.expectFor(row); end
 								if landing ~= nil and (ux ~= landing.x or uy ~= landing.y) then
 									q.pending[subject] = {
