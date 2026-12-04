@@ -18,6 +18,7 @@ mod duel_ground_recovery;
 mod duel_land_tech;
 mod duel_ranged_defense;
 mod host_offer;
+mod native_three_seat_defender;
 mod walls_interrupt;
 
 /// `spies-steal-the-lead`: the civic value Diplomatic Service (Spy capacity)
@@ -515,6 +516,7 @@ impl AdvancedAi {
             // above it passes. See the arm below.
             let old_techs = std::cell::OnceCell::new();
             let air_research = std::cell::OnceCell::new();
+            let native_line_defense = self.native_three_seat_defender_goal(g, pid);
             let forced_goal = match objective {
                 // `city-state-before-the-first-capital`: Mining, then Masonry
                 // for the stepping stone's Battering Ram, ahead of every other
@@ -541,6 +543,9 @@ impl AdvancedAi {
                 _ if duel_capital_walls_goal.is_some() => duel_capital_walls_goal.as_deref(),
                 _ if ranged_duel_defense.is_some() => ranged_duel_defense.as_deref(),
                 _ if stone_research_goal.is_some() => stone_research_goal.as_deref(),
+                _ if native_line_defense.is_some() => {
+                    native_line_defense.map(|defender| defender.tech.as_str())
+                }
                 _ if first_capital_army_goal.is_some() => first_capital_army_goal.as_deref(),
                 // `edge-unit-takes-the-soft-city`: behind the walls, the
                 // opening Archery and the openings above, ahead of every lane
@@ -1016,7 +1021,11 @@ impl AdvancedAi {
             // The recovery handoff has a direct, already-confirmed native
             // offer. It does not need an era-window detour or another route.
             let recovery_ground_pick = air_research.get().and_then(|decision| decision.0);
-            let direct_pick = recovery_ground_pick
+            let native_line_pick =
+                native_line_defense.filter(|defender| forced_goal == Some(defender.tech.as_str()));
+            let direct_pick = native_line_pick
+                .map(|defender| defender.tech)
+                .or(recovery_ground_pick)
                 .or(science_milestone_pick)
                 .or(production_step_pick);
             let goal_pick = direct_pick.or_else(|| {
@@ -1049,7 +1058,7 @@ impl AdvancedAi {
             // game has not revealed is reached by opening the hidden tree,
             // not by the simulator's own drawn prerequisites. `None` with the
             // gene off. See `advanced/hidden_goal_opens_the_tree.rs`.
-            let hidden_goal = if recovery_ground_pick.is_none() {
+            let hidden_goal = if recovery_ground_pick.is_none() && native_line_pick.is_none() {
                 forced_goal.and_then(|goal| self.hidden_goal_step(g, pid, goal))
             } else {
                 None
@@ -1157,6 +1166,8 @@ impl AdvancedAi {
                                 "native duel ranged defense: a visible gun and assault unit are near our cities, and our Archer line can reach and afford a quick upgrade".to_string()
                             } else if recovery_ground_pick.as_deref() == Some(goal) {
                                 "native duel recovery: fund a nearby standing-army upgrade before the longer Industrialization path".to_string()
+                            } else if let Some(defender) = native_line_pick {
+                                defender.reason()
                             } else if foundation_goal == Some(goal) {
                                 format!("science-foundation-before-backlog: the {step} step toward {}, opening usable labs and the first Spaceport before advanced backlog", plain(goal))
                             } else if let Some(reason) = self

@@ -167,6 +167,72 @@ impl AdvancedAi {
         }
     }
 
+    /// Finish one inexpensive, paid first Workshop before using its queue
+    /// for a spare Trader. Native Meroë t103 already had two routes running
+    /// and six turns left on its first Workshop. The Trader took that slot,
+    /// then in turn yielded it to a second, slower peacetime siege gun.
+    /// This is only a Trader priority: later defense and siege still run.
+    fn first_workshop_keeps_trade_queue(
+        &self,
+        g: &Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        city_ids: &[u32],
+        at_major_war: bool,
+    ) -> Option<u32> {
+        let victories = &g.victory_conditions;
+        if at_major_war
+            || pid != crate::game::MIRRORED_SEAT
+            || g.host_observed.is_empty()
+            || g.difficulty != "deity"
+            || g.game_speed != crate::setup::GameSpeed::Online
+            || g.map_script != crate::setup::MapScript::Pangaea
+            || crate::mirror::modeled_major_player_count(g) != 3
+            || !victories.domination
+            || !victories.score
+            || victories.science
+            || victories.culture
+            || victories.religious
+            || victories.diplomatic
+            || !self.conquest_or_score_seat(g)
+            || g.players[pid].gold_per_turn < 0.0
+            || g.active_routes(pid) == 0
+        {
+            return None;
+        }
+        let is_workshop = |building: Name| {
+            building == "workshop"
+                || g.rules
+                    .buildings
+                    .get(building)
+                    .is_some_and(|spec| spec.replaces == Some(crate::name!("workshop")))
+        };
+        if city_ids
+            .iter()
+            .any(|cid| g.cities[cid].buildings.iter().copied().any(is_workshop))
+        {
+            return None;
+        }
+        city_ids
+            .iter()
+            .filter_map(|&cid| {
+                let item = g.cities[&cid].queue.first()?;
+                let Item::Building { building } = item else {
+                    return None;
+                };
+                if !is_workshop(*building)
+                    || g.item_invested_production(cid, item) <= 0.0
+                    || !self.producer_zone_claim_holds(g, pid, cid, plan, item)
+                {
+                    return None;
+                }
+                let turns = g.host_production_turns(cid, item)?;
+                (turns > 0.0 && turns <= 6.0).then_some((turns, cid))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+            .map(|(_, cid)| cid)
+    }
+
     /// See the module: while a trade slot stands empty, the safe origin that
     /// trains a Trader soonest puts one at the head of its queue, idle or
     /// over a deferrable item. One claim a turn. Exact no-op with the gene
@@ -190,11 +256,13 @@ impl AdvancedAi {
         let city_ids = g.player_city_ids(pid);
         let n_cities = city_ids.len();
         let settlers = self.counts(g, pid).settlers;
+        let workshop_city =
+            self.first_workshop_keeps_trade_queue(g, pid, plan, &city_ids, at_major_war);
         let mut best: Option<(f64, u32, Item)> = None;
         for cid in city_ids {
             // `rear-cities-grow-through-the-war-hold`: under the war's hold,
             // only a rear city. Always open while the gene is off.
-            if !self.claim_open_behind_the_front(cid) {
+            if workshop_city == Some(cid) || !self.claim_open_behind_the_front(cid) {
                 continue;
             }
             let Some((trader, turns)) = self.idle_route_trader_item(g, pid, cid, plan) else {

@@ -132,36 +132,44 @@ The question a player asks first, so the answer with its evidence:
    **macOS: the game may stay behind your other windows.** macOS does not
    bring a program forward because another started it (seen 2026-12-03: 30
    seconds after the start the window was still the program in front). Click
-   Civilization VI in the Dock. Two changes are in `main` and **not in the
-   published download yet**. Since #6288 the window hands its place on the
-   screen to the game it started, which macOS honoured in one run of three
-   (section 2). Since #6367 the window says so when the game is hidden, above
-   its own title: "Civilization VI is running behind your other windows.
-   Click it in the Dock.", from six seconds after the game appears until it
-   is in front. So the click stays in these steps.
-3. **A quick game** (#6367; in `main`, **not in the published download
-   yet**). The window's first choice, "Quick game: it starts by itself", is
-   the default, and with it there is nothing more to press: Civilization VI
-   opens its Hot Seat setup page, confirms its own standard settings, seats
-   CIVVIS in the five rows under yours and starts. The game you get is said
-   under the choice before you press Play: 6 players on a Small Pangaea map
-   at Online speed, with a random leader for you (and Prince difficulty,
+   Civilization VI in the Dock. Two things help, both in the download since
+   the rebuild of 2026-12-04. The window hands its place on the screen to the
+   game it started (#6288), which macOS honoured in six runs of twelve, with
+   no pattern found (section 2). And the window says so when the game is
+   hidden, above its own title (#6367): "Civilization VI is running behind
+   your other windows. Click it in the Dock.", from six seconds after the
+   game appears until it is in front. So the click stays in these steps.
+3. **A quick game** (#6367; in the download since the rebuild of
+   2026-12-04). The window's first choice, "Quick game: it starts by itself",
+   is the default, and with it there is nothing more to press: Civilization
+   VI opens its Hot Seat setup page, confirms its own standard settings,
+   seats CIVVIS in the five rows under yours and starts. The game you get is
+   said under the choice before you press Play: 6 players on a Small Pangaea
+   map at Online speed, with a random leader for you (and Prince difficulty,
    Gathering Storm rules). The window says "Starting your game" meanwhile.
-   Seen twice in the real game, starting 42 and 52 seconds after Play
-   (section 2). A key or a mouse button of yours on the setup page or in the
-   staging room stops the game pressing for you, and whatever it did not
-   press the window shows as a step under "Set up your game".
+   Seen nine times in the real game, starting 41 to 52 seconds after Play
+   (section 2). **To take the setup back, press a key** in Civilization VI
+   while its setup page is up: the game then presses nothing more and the
+   window shows what is left as steps under "Set up your game" (seen live
+   2026-12-04 with Return; a key in the staging room is tested only). A mouse
+   click does not do it: the game's own panels take every click before
+   CIVVIS can hear it (one live try: two clicks, and the game started all the
+   same). Simpler is to choose the other line before Play.
 
    **Your own map and leader**: the window's other choice, "I choose the map
-   and my leader in Civ VI", and the only way in the published download.
-   Civilization VI opens its Hot Seat setup page by itself (#6226; seen 23 to
-   45 seconds after the game started, the window saying "Opening the Hot Seat
-   setup page" meanwhile). The window then shows two steps:
+   and my leader in Civ VI", and the only way in a download older than
+   2026-12-04. Civilization VI opens its Hot Seat setup page by itself
+   (#6226; seen 23 to 45 seconds after the game started, the window saying
+   "Opening the Hot Seat setup page" meanwhile). The window then shows two
+   steps:
    - Choose the map, speed and anything else you like, then **Confirm Settings**.
    - In the staging room the **first row is you**, and the rows the game had
      filled with its own AI (up to five) are already Human and named CIVVIS 1
-     to 5. To have Civ VI's own AI in a row, switch that row back to AI; a row
-     can be closed as well. **Start Game.**
+     to 5, or after the agents you chose ("CIVVIS HolyRoller", numbered when
+     two rows share one). To have Civ VI's own AI in a row, switch that row
+     back to AI; a row can be closed as well. **Start Game.** A row keeps its
+     name in the game (#6384); in a download older than 2026-12-04 every
+     CIVVIS seat renames itself "CIVVIS jack 1" and up on its first turn.
 
    If the game has not opened the page after about 75 seconds (a main menu
    script CIVVIS does not recognise, or a start more than 20 minutes after
@@ -177,18 +185,17 @@ The question a player asks first, so the answer with its evidence:
 The choices under the Play button, kept for next time (each is a harness
 option, named in brackets):
 
-- **The game** (`main` since #6367, **not in the published download yet**):
-  a quick game (`--quick-game`), the default, or your own map and leader;
-  step 3 above.
-- **CIVVIS plays as**: the all-rounder in every seat, or a mix of specialists
-  (`--agents jack,holy,tourist,moonshot,siege`, in row order). Two more are in
-  `main` since #6273 and **not in the published download yet**: the highest
-  rated agent in every seat (`--agents strongest`, by the ELO Rankings page's
-  ratings), and **Choose each seat**, which opens a line for each of the five
-  rows, a click stepping a row through the agents, highest rated first, and
-  then to Civ VI's own AI. Neither has been through a real game (2026-12-03:
-  tests and a drawn window only), so the download is rebuilt with them once
-  one has.
+- **The game** (#6367): a quick game (`--quick-game`), the default, or your
+  own map and leader; step 3 above.
+- **CIVVIS plays as** (the last two since #6273): the all-rounder in every
+  seat; a mix of specialists (`--agents jack,holy,tourist,moonshot,siege`, in
+  row order); the highest rated agent in every seat (`--agents strongest`, by
+  the ELO Rankings page's ratings; on 2026-12-04 that was HolyRoller); or
+  **Choose each seat**, which opens a line for each of the five rows, a click
+  stepping a row through the agents, highest rated first, and then to Civ
+  VI's own AI. Each of the last three played a real game on 2026-12-04
+  (section 2), and all four are in the download since that day's rebuild; an
+  older download has the first two.
 - **While CIVVIS takes its turns**: hide the screen, or keep your own map on
   screen (`--see-through`).
 - **What you hear meanwhile**: music only, silence, or every sound
@@ -196,7 +203,7 @@ option, named in brackets):
 - **Shorter waits**, on unless you switch it off (`--fast-turns
   --fast-animations`).
 
-In `main` since #6367 the last three sit under one line, **More options**,
+Since #6367 the last three sit under one line, **More options**,
 which shows what is chosen ("Hide the screen · Music only · Shorter waits")
 and opens them; on a display too short for every choice the list scrolls.
 
@@ -530,16 +537,17 @@ by the unpacked download, not a checkout, opened as in section 1.
   and it played only once the stand-in had raised it (2 minutes 15 seconds).
   In both runs the two-step lobby held: the Hot Seat page open with no click,
   the rows CIVVIS 1 to 5, and the stand-in pressing only Confirm Settings and
-  Start Game. **It did not hold in the next two runs** the same day (the
-  quick games below, later frozen builds with the change, started from a
-  shell): Google Chrome in one and Finder in the other was the program in
-  front at all seven looks and still was after the game had begun, and the
-  game played its 8 turns behind it. By the account of the session that ran
-  them, the difference is which program was in front at the start: the
-  window can hand over its own place, and macOS refuses when another program
-  holds it; a shell start does not decide which. **Not covered:** a start in
-  the application's own name (a double click), where the window is the
-  program in front. It has not been run with the change, because a rebuilt
+  Start Game. **It does not always hold.** Of the twelve runs of 2026-12-03
+  and 12-04 with the change in the build (this one and the eleven below, all
+  started from a shell), the game came forward by itself in six and stayed
+  behind Google Chrome or Finder in six. Which program was in front before
+  the start did not decide it: Chrome was before one run that came forward
+  and three that did not, Finder before three that came forward and two that
+  did not, Terminal before one that came forward (two runs did not record
+  it).
+  **Not covered:** a start in the
+  application's own name (a double click), where the window is the program
+  in front. It has not been run with the change, because a rebuilt
   application needs its owner at the App Management switch.
 
 - **2026-12-03, the quick game** (#6367; run by the session that wrote it: a
@@ -558,11 +566,86 @@ by the unpacked download, not a checkout, opened as in section 1.
   seconds after the game appeared until CIVVIS stopped. After the second,
   Civ VI quit from its menu, the mod was removed and `codesign -v Civ6.app`
   reported it valid; after the first the stand-in could not quit the hidden
-  game from its menu ("Civ VI did not quit"). **Not covered:** a
-  person's hands; a start in the application's own name; a key or a click
-  during the game's own presses and the steps the window then shows, and the
-  notice going away once the game is in front (all three tests only); the
-  seat choices of #6273 together with a quick game.
+  game from its menu ("Civ VI did not quit"). A third, with the application
+  built from `main` at the merge (`d1cf9747`;
+  `app-quick-main-20261203T1835Z`): the game starting 44 seconds after Play,
+  turn 8 done at 1 minute 4 seconds, the notice in the trace from 9 seconds
+  after Play, Civ VI quit from its menu, the mod removed, the signature
+  valid. **Not covered:** a person's hands; a start in the application's own
+  name.
+
+- **2026-12-03, a row keeps its name** (#6384; the same no-touch quick game,
+  `app-names-20261203T1908Z`): the harness's log has each seat claim the name
+  its row had in the staging room, "seat 1 is 'CIVVIS 1'" to "seat 5 is
+  'CIVVIS 5'", each applied. Before the change every seat renamed itself
+  "CIVVIS jack N" on its first turn.
+
+- **2026-12-04, the seat choices** (#6273; run by the session that wrote the
+  window, the application built from `main` at `2eeed443`, started from a
+  shell with Play, a quick game, a stand-in that pressed nothing; each
+  stopped at "reached turn 8" with the mod removed and the signature valid
+  afterwards). Read from each run's stored choice, the harness's config and
+  log and its lobby record:
+  - **The highest rated agent in every seat**
+    (`picker-strongest-20261204T0017Z`): five seats of `holy`, named CIVVIS
+    HolyRoller 1 to 5 in the staging room and the game, 8 turns each.
+  - **A mix of specialists** (`picker-mix-20261204T0028Z`): `jack`, `holy`,
+    `tourist`, `moonshot`, `siege` in row order, named CIVVIS
+    JackOfAllTrades, HolyRoller, TouristTrap, MoonshotMaven and SiegeTheDay,
+    8 turns each.
+  - **Choose each seat** (`picker-each-20261204T0033Z`; stored as holy, holy,
+    Civ VI's AI, siege, Civ VI's AI): the game was made with 4 human and 2 AI
+    players; rows 2, 3 and 5 were CIVVIS HolyRoller 1, CIVVIS HolyRoller 2
+    and CIVVIS SiegeTheDay and took 8 turns each as Hot Seat humans; rows 4
+    and 6 were Civ VI's own AI (`computer` in the lobby record). This game
+    ran behind Finder throughout with the notice in the window's trace; the
+    stand-in could not quit the hidden game from its menu and the wrapper
+    closed it.
+
+  **Not covered:** a person choosing the seats by hand in the window (the
+  stored choice was written to its options file); more than 8 turns.
+
+- **2026-12-04, a click during a quick game's setup** (the same build;
+  `app-touch-20261204T0023Z`): **it did not hand the setup back.** With the
+  game in front, the stand-in clicked twice on the staging room's background
+  after the game had confirmed its settings; the game still wrote `start
+  ok=true` and started. The reason is in the game's own files: the staging
+  room's column is a box that consumes the mouse, so the page's input
+  handler, where CIVVIS listens, never hears a click on it; the setup page
+  listens for keys only.
+
+- **2026-12-04, a key during a quick game's setup** (the same build;
+  `app-key-20261204T0101Z`): **it handed the setup back.** With the game in
+  front, the stand-in pressed Return twice once the game had opened its
+  setup page; 0.8 seconds later the game wrote "confirm declined: the player
+  is at the screen" and pressed nothing more, and the window went from
+  "Starting your game" to "Set up your game" in a second. The page still
+  showed Confirm Settings; the stand-in pressed it, the staging room's rows
+  were CIVVIS 1 to 5, it pressed Start Game, and the game played to turn 8.
+  The mod removed, the signature valid. A key in the staging room is tested
+  only.
+
+- **2026-12-04, your own map and leader on the new build** (the same build,
+  the stored choice "I choose the map and my leader in Civ VI";
+  `picker-mine-20261204T0049Z`): the harness ran without `--quick-game`, the
+  Hot Seat page opened by itself, the stand-in pressed only Confirm Settings
+  and Start Game, the seats claimed CIVVIS 1 to CIVVIS 5, 8 turns for every
+  seat. Google Chrome was in front at all seven looks; the window showed the
+  hidden-game notice from 8 seconds after Play and dropped it once the
+  stand-in had brought the game forward, the first time the notice was seen
+  to go.
+
+- **2026-12-04, CI's own bundle of `main`** (the macOS archive built by
+  `hotseat-bundle` run 47237945752 from `4287aac9`, 48 commits and four
+  changes to the control mod after the build above; unpacked, self-check 11
+  of 11, started from a shell with Play, a stand-in that pressed nothing;
+  `ci-main-4287aac9-20261204T0056Z`): the default first run, a quick game
+  against the all-rounder. The game started by itself 41 seconds after Play
+  and was the program in front from the first look; the seats claimed
+  CIVVIS 1 to CIVVIS 5; six players, Small, Pangaea, Online, Prince; 8 turns
+  for every seat, done 1 minute 8 seconds after Play; Civ VI quit from its
+  menu, the mod removed, `codesign -v Civ6.app` valid. This was the check
+  before the rebuild of 2026-12-04 was published.
 
 Left: Open Anyway pressed on a copy a browser really downloaded; a person
 playing a game through the window by hand; whether a newer build needs the
