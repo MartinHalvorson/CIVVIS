@@ -164,6 +164,19 @@ impl Game {
         self.majority_religion_of(pid) == Some(religion)
     }
 
+    /// The public Religious Victory tally on a native solo seat. Team
+    /// victory uses a union of team religions, not a single founder's count.
+    pub(crate) fn religious_conversion_from_host(&self, pid: usize) -> Option<(usize, usize)> {
+        if self.players.get(pid)?.team.is_some() {
+            return None;
+        }
+        let [converted, total] = self
+            .observed_public_empire_stats
+            .get(&pid)?
+            .religious_conversion?;
+        (total > 0 && converted <= total).then_some((converted, total))
+    }
+
     /// Cities anywhere following `pid`'s religion — the religion lane's own
     /// number on the shipped World Rankings overview
     /// (`GetNumCitiesFollowingReligion`, WorldRankings.lua:44): the host's
@@ -265,30 +278,34 @@ impl Game {
         }
         .clamp(0.0, 100.0);
 
-        let team_religions = self
-            .team_members(pid)
-            .into_iter()
-            .filter_map(|member| self.players[member].religion.as_deref())
-            .collect::<Vec<_>>();
-        let religious_rivals = living_majors
-            .iter()
-            .copied()
-            .filter(|candidate| player.team.is_none() || !self.same_team(pid, *candidate))
-            .collect::<Vec<_>>();
         // A civilization is converted when a majority of its cities follow
         // the religion. `civ_follows_religion` asks the host's own majority
         // answer where the mirror recorded one — a rival's unseen cities
         // count there and cannot on the board — and the board's cities
         // otherwise, by the same `following * 2 > cities` rule as before.
-        let converted_civs = religious_rivals
-            .iter()
-            .filter(|candidate| {
-                team_religions
-                    .iter()
-                    .any(|religion| self.civ_follows_religion(**candidate, religion))
-            })
-            .count();
-        let religious_target = religious_rivals.len();
+        let (converted_civs, religious_target) =
+            self.religious_conversion_from_host(pid).unwrap_or_else(|| {
+                let team_religions = self
+                    .team_members(pid)
+                    .into_iter()
+                    .filter_map(|member| self.players[member].religion.as_deref())
+                    .collect::<Vec<_>>();
+                let mut converted = 0;
+                let mut total = 0;
+                for &other in &living_majors {
+                    if player.team.is_some() && self.same_team(pid, other) {
+                        continue;
+                    }
+                    total += 1;
+                    if team_religions
+                        .iter()
+                        .any(|religion| self.civ_follows_religion(other, religion))
+                    {
+                        converted += 1;
+                    }
+                }
+                (converted, total)
+            });
         let religious = if religious_target > 0 {
             100.0 * converted_civs as f64 / religious_target as f64
         } else {
