@@ -134,7 +134,7 @@ The question a player asks first, so the answer with its evidence:
    seconds after the start the window was still the program in front). Click
    Civilization VI in the Dock. Two things help, both in the download since
    the rebuild of 2026-12-04. The window hands its place on the screen to the
-   game it started (#6288), which macOS honoured in four runs of nine, with
+   game it started (#6288), which macOS honoured in five runs of ten, with
    no pattern found (section 2). And the window says so when the game is
    hidden, above its own title (#6367): "Civilization VI is running behind
    your other windows. Click it in the Dock.", from six seconds after the
@@ -147,7 +147,7 @@ The question a player asks first, so the answer with its evidence:
    said under the choice before you press Play: 6 players on a Small Pangaea
    map at Online speed, with a random leader for you (and Prince difficulty,
    Gathering Storm rules). The window says "Starting your game" meanwhile.
-   Seen eight times in the real game, starting 41 to 52 seconds after Play
+   Seen nine times in the real game, starting 41 to 52 seconds after Play
    (section 2). **A mouse click does not hand the setup back to you**: the
    staging room's own panel takes every click before CIVVIS can hear it (one
    live try, 2026-12-04: two clicks, and the game started all the same). A
@@ -537,13 +537,14 @@ by the unpacked download, not a checkout, opened as in section 1.
   and it played only once the stand-in had raised it (2 minutes 15 seconds).
   In both runs the two-step lobby held: the Hot Seat page open with no click,
   the rows CIVVIS 1 to 5, and the stand-in pressing only Confirm Settings and
-  Start Game. **It does not always hold.** Of the nine runs of 2026-12-03
-  and 12-04 with the change in the build (this one and the eight below, all
-  started from a shell), the game came forward by itself in four and stayed
+  Start Game. **It does not always hold.** Of the ten runs of 2026-12-03
+  and 12-04 with the change in the build (this one and the nine below, all
+  started from a shell), the game came forward by itself in five and stayed
   behind Google Chrome or Finder in five, playing its 8 turns there. Which
   program was in front before the start did not decide it: Chrome was before
   one run that came forward and three that did not, Finder before two that
-  came forward and two that did not (the first run's was not recorded).
+  came forward and two that did not, Terminal before one that came forward
+  (the first run's was not recorded).
   **Not covered:** a start in the
   application's own name (a double click), where the window is the program
   in front. It has not been run with the change, because a rebuilt
@@ -613,6 +614,18 @@ by the unpacked download, not a checkout, opened as in section 1.
   handler, where CIVVIS listens, never hears a click on it; the setup page
   listens for keys only. A key during the setup is the hand-back that can
   work; it is tested and has not been run in the game.
+
+- **2026-12-04, CI's own bundle of `main`** (the macOS archive built by
+  `hotseat-bundle` run 47237945752 from `4287aac9`, 48 commits and four
+  changes to the control mod after the build above; unpacked, self-check 11
+  of 11, started from a shell with Play, a stand-in that pressed nothing;
+  `ci-main-4287aac9-20261204T0056Z`): the default first run, a quick game
+  against the all-rounder. The game started by itself 41 seconds after Play
+  and was the program in front from the first look; the seats claimed
+  CIVVIS 1 to CIVVIS 5; six players, Small, Pangaea, Online, Prince; 8 turns
+  for every seat, done 1 minute 8 seconds after Play; Civ VI quit from its
+  menu, the mod removed, `codesign -v Civ6.app` valid. This was the check
+  before the rebuild of 2026-12-04 was published.
 
 Left: Open Anyway pressed on a copy a browser really downloaded; a person
 playing a game through the window by hand; whether a newer build needs the
