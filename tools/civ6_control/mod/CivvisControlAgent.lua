@@ -10482,8 +10482,9 @@ local function exportState(player, pid, turn, frame, eventKind)
 				foreign_tourists = try(function()
 					return other:GetCulture():GetTouristsTo();
 				end, -1),
-				domestic_tourists = cultureRanks ~= nil and cultureRanks.domestic[otherId] or try(function()
-					return other:GetCulture():GetStaycationers();
+				domestic_tourists = try(function()
+					return (cultureRanks ~= nil and cultureRanks.domestic[otherId])
+						or other:GetCulture():GetStaycationers();
 				end, -1),
 				culture_tourists_required = cultureRanks ~= nil and cultureRanks.required[otherId] or nil,
 				-- And the engine's own culture-victory clock for them, read the way
