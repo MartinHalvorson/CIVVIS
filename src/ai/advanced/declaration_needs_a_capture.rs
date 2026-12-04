@@ -230,7 +230,7 @@ impl AdvancedAi {
     /// trade, prospective routes or cash the army might loot. For a native
     /// route without a yield witness do not make up a number. Self-play can
     /// use its own route's modeled base yield.
-    fn declaration_capture_runway_shortfall(
+    pub(super) fn declaration_capture_runway_shortfall(
         &self,
         g: &Game,
         pid: usize,
@@ -335,6 +335,39 @@ impl AdvancedAi {
             };
         }
         CaptureVerdict::Hold(best)
+    }
+
+    /// Read only the land finish, after a prepared air wing has paid for a
+    /// full breach inside the declaration window. Keep the original wall
+    /// tier's calibration and give the army only the remaining turns.
+    pub(super) fn declaration_land_finishes_air_breach(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        original_walls: i32,
+        window: usize,
+    ) -> bool {
+        let Some(city) = g.cities.get(&cid).filter(|city| city.wall_hp <= 0) else {
+            return false;
+        };
+        let pool: Vec<_> = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .filter(|uid| {
+                let reach = (POOL_TURNS * g.unit_max_moves(*uid).max(1.0)).ceil() as i32;
+                pool_member(g, pid, *uid) && g.wdist(g.units[uid].pos, city.pos) <= reach
+            })
+            .collect();
+        self.assault_corps_best(
+            g,
+            pid,
+            cid,
+            &pool,
+            raw_for(DECLARE_P, original_walls),
+            window,
+        )
+        .is_some_and(|corps| corps.forecast.calibrated_within(window, original_walls) >= DECLARE_P)
     }
 
     fn capture_reading(

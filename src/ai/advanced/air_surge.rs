@@ -3081,13 +3081,21 @@ impl AdvancedAi {
         {
             return true;
         }
-        let Some(action) = self.preferred_war_opening(g, pid, target) else {
+        let Some(action) = self.preferred_war_opening_ungated(g, pid, target) else {
             return true;
         };
         let declares = matches!(
             action,
             Action::DeclareWar { .. } | Action::DeclareWarWithCasusBelli { .. }
         );
+        if declares
+            && self.declaration_lacks_a_capture(g, pid, target)
+            && !(status.metal_ready
+                && !status.denial_elsewhere
+                && self.air_surge_proves_capture(g, pid, &plan, &action))
+        {
+            return true;
+        }
         if g.apply(pid, &action).is_err() || !declares {
             return true;
         }
@@ -3174,3 +3182,5 @@ mod open_foothold_tests;
 
 #[cfg(test)]
 mod air_base_range_tests;
+
+mod declaration_capture;
