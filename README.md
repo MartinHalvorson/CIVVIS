@@ -2,11 +2,9 @@
 
 On a quest to fix Civ 6 AI.
 
-[Better than Deity AI](https://www.youtube.com/watch?v=HgqxiWQKCqc) that plays by all the same rules as human players.
+**Latest: CIVVIS has won on Deity (Lv 8) on all six victory types:** Science, Culture, Religious, Diplomatic, Domination (2P), and score (2P). [Lv 8 Wins Playlist](#deity-wins).
 
-**Latest: CIVVIS has won on Deity (Lv 8) by five of the six victory types:** Science, Culture, Religious, Diplomatic and Domination. Only Score is left. [Watch the wins](#deity-wins).
-
-**And you can play against it** in your own copy of Civ 6: [setup steps for Windows, Mac and Linux](#battle-civvis-ai-in-civ-6).
+Playable today
 
 All for fun. Everything is free, open source, and runs locally. Only ask is don't use AI against other players in multiplayer online.
 
