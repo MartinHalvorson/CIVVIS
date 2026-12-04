@@ -141,7 +141,7 @@ impl AdvancedAi {
             g.host_inbound_spy_posts
                 .iter()
                 .filter(|cid| {
-                    g.cities.get(*cid).is_some_and(|city| city.owner == racer)
+                    g.cities.get(cid).is_some_and(|city| city.owner == racer)
                         && Self::spy_holding(g, pid, **cid).is_none_or(|holder| holder == spy)
                 })
                 .count()

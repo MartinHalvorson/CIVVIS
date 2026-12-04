@@ -149,4 +149,5 @@ impl Posts {
 }
 
 #[cfg(test)]
+#[path = "spy_travel_posts/tests.rs"]
 mod tests;
