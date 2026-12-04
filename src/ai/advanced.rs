@@ -6882,6 +6882,8 @@ pub struct AdvancedAi {
     /// `chop-feeds-the-long-build` alone. A Builder clears into a space-race
     /// project or the Spaceport and into nothing else. Opt-in.
     chop_feeds_the_space_race: bool,
+    native_space_chop: Option<chop_feeds_the_long_build::NativeSpaceChop>,
+    native_space_chop_spent_turn: Option<u32>,
     /// `cold-war-before-conservation`: a Culture target on a six-slot
     /// government takes only the road to Cold War until it is known. See
     /// `advanced/cold_war_before_conservation.rs`. Opt-in.

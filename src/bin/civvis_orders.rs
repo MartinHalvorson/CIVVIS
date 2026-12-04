@@ -5237,6 +5237,7 @@ fn decide(
         std::process::exit(2);
     }
     ai.observe_native_duel_aluminum_offer(state);
+    ai.observe_native_space_chop(&mirror_state.game, 0);
     // `unseen-capital-is-unseen`: the board's capital and founder facts are
     // the host's by now; the seat's city memory, taken earlier in the
     // rebuild, still crowns each rival's first planted city. Re-take it
