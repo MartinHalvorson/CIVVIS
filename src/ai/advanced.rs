@@ -12171,6 +12171,7 @@ mod foothold_faces_the_capital;
 /// `advanced/forcing_reply.rs`.
 mod forcing_reply;
 mod formation_refusals;
+mod native_capital_formation;
 mod siege_resource_purchase;
 mod strategic_deposit_prey;
 
@@ -26806,12 +26807,19 @@ impl AdvancedAi {
             }
         }
         pairs.sort_unstable();
+        let capital_formation = if native_rules && max_combinations > 0 && !pairs.is_empty() {
+            Self::native_capital_formation_anchor(g, pid)
+        } else {
+            None
+        };
         let mut used = HashSet::new();
         let mut combined = 0;
         for (_, unit, with) in pairs {
             if combined >= max_combinations || !used.insert(unit) || !used.insert(with) {
                 continue;
             }
+            let (unit, with) =
+                Self::native_capital_formation_order(g, capital_formation, unit, with);
             if g.apply(pid, &Action::CombineUnits { unit, with }).is_ok() {
                 combined += 1;
             }
