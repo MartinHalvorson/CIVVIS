@@ -27963,10 +27963,11 @@ end;
 
 -- Open the next frame: export the board again, stamped, and re-arm the
 -- handshake so `settleTurn` waits for this frame's answer.
-CivvisFrames.begin = function(player, pid, turn, requestedReason)
+CivvisFrames.begin = function(player, pid, turn, requestedReason, observeAfterSettlement)
 	-- Every export boundary, including production repair after the normal
 	-- combat cap, uses this gate. A held frame changes no handshake or budget.
 	if not CivvisFrames.strikesSettled(turn) then return false; end
+	if observeAfterSettlement then CivvisFrames.observe(player, pid, turn); end
 	local reason = requestedReason or CivvisFrames.why() or "strike";
 	CivvisFrames.current = CivvisFrames.current + 1;
 	CivvisFrames.reason = reason;
@@ -29461,6 +29462,14 @@ local function settleTurn(player, pid, turn, playFallback)
 		-- enabled, open the next one: the brain re-plans the same turn on the
 		-- board as it now stands. See CivvisFrames.
 		if not CivvisFrames.settled then
+			-- A known strike frame already has a reason to open. Wait for its
+			-- combat before sweeping the map, not after a whole scan on every
+			-- blocked tick. The single final sweep sends the delta before the
+			-- state and keeps the marker's revealed count for the same board.
+			if CivvisFrames.strikes > 0 and CivvisFrames.why() == "strike" then
+				CivvisFrames.begin(player, pid, turn, "strike", true);
+				return false;
+			end
 			CivvisFrames.observe(player, pid, turn);
 			if CivvisFrames.wanted() then
 				CivvisFrames.begin(player, pid, turn);
