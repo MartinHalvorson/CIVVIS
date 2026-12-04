@@ -67,15 +67,40 @@ fn assert_same(game: &Game, stage: &str) -> f64 {
     total
 }
 
-/// Two capitals whose land is covered in every improvement of the ruleset
-/// (the sweep reads no terrain), some of them pillaged, out to beyond the three rings the
-/// sweep counts, asked without the housing civics and with all of them, on a
-/// flat map and on a globe.
+/// Two capitals that split the whole map, each plot going to the nearer one
+/// and carrying, from the capital outwards, every improvement of the ruleset
+/// in turn (the sweep reads no terrain). Every seventh is pillaged. The
+/// plots run far beyond the three rings the sweep counts, and are asked
+/// without the housing civics and with all of them, on a flat map and on a
+/// globe.
 #[test]
 fn the_sweep_adds_what_the_old_sweep_added() {
+    // The improvements a housing civic adds to come first, so each city's
+    // nearest plots carry them.
     let improvements: Vec<Name> = {
         let game = Game::new_full(2, 28, 18, 1, 300, 0, false);
-        game.rules.improvements.keys().copied().collect()
+        let civic_bonus = |spec: &crate::rules::ImprovementSpec| {
+            [
+                "housing_after_colonialism",
+                "housing_after_cultural_heritage",
+                "housing_after_civil_service",
+                "housing_after_civil_engineering",
+            ]
+            .iter()
+            .any(|key| spec.effects.contains_key(*key))
+        };
+        let ordered = |bonus: bool| {
+            game.rules
+                .improvements
+                .iter()
+                .filter(move |(_, spec)| civic_bonus(spec) == bonus)
+                .map(|(name, _)| *name)
+        };
+        assert!(
+            ordered(true).next().is_some(),
+            "the ruleset has improvements a civic houses more"
+        );
+        ordered(true).chain(ordered(false)).collect()
     };
     for (seed, globe) in [(71_331_u64, false), (71_332, true)] {
         let mut game = Game::new_full(2, 28, 18, seed, 300, 0, false);
@@ -88,16 +113,27 @@ fn the_sweep_adds_what_the_old_sweep_added() {
         for city in [first, second] {
             game.cities.get_mut(&city).unwrap().owned_tiles.clear();
         }
-        for (at, pos) in positions.iter().enumerate() {
-            let city = if at % 2 == 0 { first } else { second };
-            if game.cities[&city].pos == *pos {
+        // Each plot goes to the nearer capital, and each capital's plots
+        // take the improvements in turn from its nearest outwards.
+        let centres = [game.cities[&first].pos, game.cities[&second].pos];
+        let mut plots: [Vec<(i32, Pos)>; 2] = [Vec::new(), Vec::new()];
+        for pos in &positions {
+            if centres.contains(pos) {
                 continue;
             }
-            let tile = game.map.tiles.get_mut(pos).unwrap();
-            tile.owner_city = Some(city);
-            tile.improvement = Some(improvements[at % improvements.len()]);
-            tile.pillaged = at % 7 == 3;
-            game.cities.get_mut(&city).unwrap().owned_tiles.push(*pos);
+            let near = [game.wdist(centres[0], *pos), game.wdist(centres[1], *pos)];
+            let side = usize::from(near[1] < near[0]);
+            plots[side].push((near[side], *pos));
+        }
+        for (side, city) in [first, second].into_iter().enumerate() {
+            plots[side].sort_unstable();
+            for (at, (_, pos)) in plots[side].iter().enumerate() {
+                let tile = game.map.tiles.get_mut(pos).unwrap();
+                tile.owner_city = Some(city);
+                tile.improvement = Some(improvements[at % improvements.len()]);
+                tile.pillaged = at % 7 == 3;
+                game.cities.get_mut(&city).unwrap().owned_tiles.push(*pos);
+            }
         }
         let without = assert_same(&game, "no civics");
         assert!(
