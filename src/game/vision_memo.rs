@@ -247,7 +247,7 @@ impl Game {
                     .all(|tile| self.wdist_capped(*origin, *tile, reach) > reach)
             })
         };
-        let keep: Option<&dyn Fn(&Pos, i32) -> bool> = changed.is_some().then_some(&keep);
+        let keep: Option<KeepRay<'_>> = changed.is_some().then_some(&keep);
         let geometry = SightGeometry {
             map: sum,
             rest,

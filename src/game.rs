@@ -1742,6 +1742,10 @@ struct SightGeometry {
     cities: Arc<Vec<CitySightSpots>>,
 }
 
+/// Whether the ray cast from a position at a radius may be kept across a
+/// [`VisionCache::rebase`].
+type KeepRay<'a> = &'a dyn Fn(&Pos, i32) -> bool;
+
 /// One city's sight facts, folded, and the tiles they stand on: its centre,
 /// its districts and its defended districts. By city id.
 struct CitySightSpots {
@@ -2641,12 +2645,7 @@ impl VisionCache {
     /// accepts; `None` keeps none, as [`Self::reset`] does. Each unit's own
     /// entry is dropped either way: a unit whose ray was kept finds it again
     /// in `rays_at`.
-    fn rebase(
-        &mut self,
-        stamp: u64,
-        geometry: SightGeometry,
-        keep: Option<&dyn Fn(&Pos, i32) -> bool>,
-    ) {
+    fn rebase(&mut self, stamp: u64, geometry: SightGeometry, keep: Option<KeepRay<'_>>) {
         let rays = match keep {
             Some(keep) => {
                 let mut rays = std::mem::take(&mut self.rays_at.rays);
