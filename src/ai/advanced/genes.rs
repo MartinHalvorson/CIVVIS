@@ -6249,6 +6249,12 @@ pub const GENES: &[Gene] = &[
     // at 36 hp unable to heal t164-179 for want of its fuel. Opt-in; see
     // `advanced/guns_keep_the_oil.rs`.
     Gene { tag: "guns-keep-the-oil", field: "guns_keep_the_oil", kind: Kind::OptIn, enable: AdvancedAi::enable_guns_keep_the_oil, disable: AdvancedAi::disable_guns_keep_the_oil },
+    // Live Lv 8 culture seats logged "Saving envoys for a paying threshold"
+    // for 100-230 turns (8 of 40 reviewed games): the dividend scorer gave a
+    // slotted Merchant Confederation's Gold no value and its save ran before
+    // bank-envoys' reserve cap. Opt-in; see
+    // `advanced/idle_envoys_pay_the_confederation.rs`.
+    Gene { tag: "idle-envoys-pay-the-confederation", field: "idle_envoys_pay_the_confederation", kind: Kind::OptIn, enable: AdvancedAi::enable_idle_envoys_pay_the_confederation, disable: AdvancedAi::disable_idle_envoys_pay_the_confederation },
     // The future era's tree is drawn per game and shown a node at a time.
     // While Smart Materials or Offworld Mission was hidden the forced goal
     // walked the cheapest technology that leads to it in the simulator's own

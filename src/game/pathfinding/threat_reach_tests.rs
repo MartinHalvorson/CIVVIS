@@ -178,6 +178,78 @@ fn a_kept_reachable_answer_outlives_a_far_step_and_not_a_move_of_its_own() {
     assert_eq!(spent, fresh, "a unit with no moves left asks afresh");
 }
 
+/// A live deal between the two seats, offering `offer` for nothing.
+fn deal(game: &Game, id: u32, offer: DealItems) -> ActiveTradeDeal {
+    ActiveTradeDeal {
+        id,
+        from: 0,
+        to: 1,
+        offer,
+        request: DealItems::default(),
+        started: game.turn,
+        ends: game.turn + 30,
+    }
+}
+
+/// ★ The flood reads trade deals only through `has_open_borders`. A deal
+/// that grants no open borders (Gold, luxuries, Great Works) leaves every
+/// kept flood standing; one that opens borders drops them all. Either way
+/// the answer is the one a fresh flood draws.
+#[test]
+fn only_a_deal_that_opens_borders_drops_the_kept_floods() {
+    let (mut game, center, _) = plains_game(64_815);
+    let mover = game.spawn_unit("warrior", 1, center);
+    game.threat_reach(mover);
+    game.reachable(mover);
+
+    let mut luxuries = DealItems {
+        gold_per_turn: 3.0,
+        ..DealItems::default()
+    };
+    luxuries.resources.insert("silk".to_string(), 1);
+    luxuries.great_works.insert("great_work_1".to_string(), 1);
+    let trade = deal(&game, 90, luxuries);
+    game.active_trade_deals.push(trade);
+    assert_eq!(
+        game.threat_reach(mover),
+        game.threat_reach_flood(mover, center)
+    );
+    assert!(
+        game.query_memo
+            .threat_reaches
+            .borrow()
+            .stops
+            .contains_key(&mover),
+        "a deal that opens no border is no input to the flood"
+    );
+
+    let opened = deal(
+        &game,
+        91,
+        DealItems {
+            open_borders: true,
+            ..DealItems::default()
+        },
+    );
+    game.active_trade_deals.push(opened);
+    assert_eq!(
+        game.threat_reach(mover),
+        game.threat_reach_flood(mover, center)
+    );
+    assert!(
+        game.query_memo.threat_reaches.borrow().stops.is_empty(),
+        "open borders granted leave no kept answer standing"
+    );
+
+    game.reachable(mover);
+    game.active_trade_deals[1].ends += 1;
+    game.threat_reach(mover);
+    assert!(
+        game.query_memo.threat_reaches.borrow().stops.is_empty(),
+        "nor does a grant whose end moved"
+    );
+}
+
 #[test]
 fn a_host_fact_the_flood_reads_drops_every_kept_flood() {
     let (mut game, center, _) = plains_game(64_814);
