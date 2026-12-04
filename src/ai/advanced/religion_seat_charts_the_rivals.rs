@@ -315,31 +315,45 @@ impl AdvancedAi {
         {
             return false;
         }
-        let Some(goal) = self.base.exploration_goal(g, pid, uid, false) else {
-            return false;
-        };
-        let Some(next) = g.route_step(uid, goal, 0) else {
-            return false;
-        };
+        let goal = self.base.exploration_goal(g, pid, uid, false);
         // This is charting, not an attack through the danger envelope. Ask
         // the engine's visible move-and-strike forecast for the actual stop.
         // A safe large-scale destination does not justify an unsafe step.
         let max_reply = f64::from((unit.hp - 60).min(20));
         let mut danger = self.danger_field(g, pid, true);
-        let next = if danger.danger(next, uid) <= max_reply {
-            next
-        } else {
+        let mut safe = |next| g.can_move(uid, next) && danger.danger(next, uid) <= max_reply;
+        let next = goal.and_then(|goal| {
+            let next = g.route_step(uid, goal, 0)?;
+            if safe(next) {
+                return Some(next);
+            }
             // Check only this step's possible endpoints. A safe detour is
             // re-priced on every subsequent step as vision changes.
             let avoid = g
                 .nbrs(unit.pos)
                 .into_iter()
-                .filter(|pos| g.can_move(uid, *pos) && danger.danger(*pos, uid) > max_reply)
+                .filter(|pos| !safe(*pos))
                 .collect();
-            let Some(safe) = g.route_step_avoiding_tiles(uid, goal, &avoid) else {
-                return false;
-            };
-            safe
+            g.route_step_avoiding_tiles(uid, goal, &avoid)
+                .filter(|pos| safe(*pos))
+        });
+        // The best global landfall may have no route across the visible
+        // coast. The Russian Caravel's t101 plan stopped here and fell
+        // through to combat. If the long route cannot start, search for any
+        // reachable fog in a bounded local horizon before spending the hull.
+        let next = next.or_else(|| {
+            let radius = g.unit_max_moves(uid).ceil().clamp(1.0, 8.0) as i32 + 3;
+            let frontier: std::collections::HashSet<_> = g
+                .wdisk(unit.pos, radius)
+                .into_iter()
+                .filter(|pos| {
+                    !g.players[pid].explored.contains(pos) && g.unit_can_traverse(uid, *pos)
+                })
+                .collect();
+            g.route_step_to_any(uid, &frontier).filter(|pos| safe(*pos))
+        });
+        let Some(next) = next else {
+            return false;
         };
         if !self.base.path_move(g, pid, uid, next) {
             return false;
