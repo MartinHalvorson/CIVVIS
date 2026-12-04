@@ -43,6 +43,7 @@ mod defensive_apostle;
 /// `fortify-waits-a-turn`: see `advanced/fortify_waits_a_turn.rs`.
 mod fortify_waits_a_turn;
 mod native_capital_air_cover;
+mod native_capital_workshop_commitment;
 /// `purchases-and-founds-go-once-a-turn`: see
 /// `advanced/purchases_and_founds_go_once_a_turn.rs`.
 mod purchases_and_founds_go_once_a_turn;
@@ -2154,8 +2155,9 @@ pub struct AdvancedAi {
     /// `advanced/chokepoints.rs`.
     narrows_atlas: RefCell<chokepoints::NarrowsAtlas>,
     builder_targets: BTreeMap<u32, Pos>,
-    /// Host clearing-operation cooldowns, replaced for each fresh Native frame.
-    refused_builder_operations: BTreeMap<u32, BTreeSet<Name>>,
+    /// Host work denials per Builder and exact plot, replaced per Native frame.
+    /// A legacy operation with no plot applies to all sites for that Builder.
+    refused_builder_operations: BTreeMap<u32, BTreeMap<Option<Pos>, BTreeSet<Name>>>,
     /// The decisions above, tracked to completion. See `advanced/commitments.rs`.
     commitments: commitments::CommitmentLedger,
     /// `(last observed turn, consecutive idle-turn count)` for cities whose
@@ -11963,6 +11965,7 @@ mod air_resource_colony;
 mod air_resource_settlement;
 mod air_surge;
 mod native_air_assault;
+mod native_capital_elite_raiders;
 mod native_production_contract;
 pub use air_city_assault::AirCityAssault;
 
@@ -12815,6 +12818,7 @@ mod industrial_zone_claims_the_factory;
 /// Industrial Zone or Workshop claims its city's queue. See
 /// `advanced/industrial_zone_claims_the_producer_queue.rs`.
 mod industrial_zone_claims_the_producer_queue;
+mod native_capital_campus_before_diplomacy;
 mod native_duel_first_campus;
 /// Mongolia starts one affordable short Keshig before routine development.
 mod native_duel_first_keshig;
@@ -28510,6 +28514,7 @@ impl AdvancedAi {
         // projects join the saved-work bank before any production writer
         // prices an item. Exact no-op while the gene is off.
         self.see_host_saved_work(g, pid);
+        let capital_workshop = self.observe_native_capital_workshop(g, pid, &plan);
         // `near-done-work-finishes`: every city's head before any production
         // writer runs. Empty while the gene is off.
         let near_done_heads = self.near_done_heads(g, pid);
@@ -28932,6 +28937,10 @@ impl AdvancedAi {
         // `paused-district-finishes`: after every ordinary writer, before the
         // declaration response and the defence handoffs below.
         self.claim_paused_district_finishes(g, pid);
+        // A zero-investment diplomatic foundation may be called paused by
+        // the mirror. Give the short first Campus the final say over that
+        // one rival queue; paid work and defence still keep their own gates.
+        self.native_capital_campus_before_diplomacy(g, pid, &plan);
         // `near-done-work-finishes`: a head displaced this turn that finishes
         // within two turns goes back to the head, after every ordinary writer
         // and before the pad holds and the defence handoffs below. Exact
@@ -28967,12 +28976,17 @@ impl AdvancedAi {
         // handoffs below, which keep the last word. Exact no-op while the
         // gene is off. See `advanced/score_sprints_to_the_tally.rs`.
         self.claim_score_sprint_queues(g, pid, &plan);
+        self.keep_native_capital_workshop(g, pid, capital_workshop);
         self.claim_frontier_walls_before_the_surprise(g, pid);
         // `walls-for-the-war-front`: see `advanced/walls_for_the_war_front.rs`.
         self.claim_walls_for_the_war_front(g, pid);
         // `raided-city-builds-its-walls`: see
         // `advanced/raided_city_builds_its_walls.rs`.
         self.claim_raided_city_walls(g, pid);
+        // Both production governors feed this handoff. Uruk's native turn
+        // delegated to the basic governor, even though the seat targeted
+        // Domination. Leave selected walls and paid work alone.
+        self.claim_native_capital_elite_defense(g, pid);
         // Make the declaration response the final authority over queues this
         // turn. Earlier governors can continue to express their peaceful
         // plan; switching banks that progress and this bounded pass reclaims

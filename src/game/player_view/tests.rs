@@ -434,3 +434,78 @@ fn replacing_a_seat_is_the_assignment_without_the_copy() {
         );
     }
 }
+
+#[test]
+fn observed_foreign_spaceports_enable_only_the_observed_spy_target() {
+    let mut game = Game::new_full(2, 40, 24, 774_260, 100, 0, false);
+    for pid in [0, 1] {
+        for uid in game.player_unit_ids(pid) {
+            game.remove_unit(uid);
+        }
+    }
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+    }
+    game.record_contact(0, 1);
+    let target = game.found_city_for(1, (18, 10), None);
+    let location = (19, 10);
+    let pad = crate::name!("spaceport");
+    let tile = game.map.tiles.get_mut(&location).unwrap();
+    tile.owner_city = Some(target);
+    tile.district = Some(pad);
+    game.cities
+        .get_mut(&target)
+        .unwrap()
+        .districts
+        .insert(pad, location);
+    assert!(!game.player_can_see(0, location));
+    let unseen = game.player_decision_view(0);
+    assert_ne!(unseen.map.get(location).unwrap().district, Some(pad));
+    assert!(!unseen.cities.contains_key(&target));
+
+    let spy = game.next_id;
+    game.next_id += 1;
+    game.spies.insert(
+        spy,
+        Spy {
+            id: spy,
+            owner: 0,
+            level: 0,
+            promotions: BTreeSet::new(),
+            city: Some(target),
+            ready_turn: game.turn,
+            mission: None,
+            sources_city: None,
+            sources_until: 0,
+            captured_by: None,
+        },
+    );
+    let offers = |view: &Game| {
+        view.legal_spy_actions(0, spy).iter().any(|action| {
+            matches!(action, Action::SpyMission { mission, target, .. }
+                if mission == "disrupt_rocketry" && *target == location)
+        })
+    };
+    // The established Spy itself grants sight. Record that sight before
+    // temporarily taking the operative out of action.
+    assert!(offers(&game));
+    assert!(game.player_can_see(0, location));
+    game.refresh_player_visibility(0);
+    let view = game.player_decision_view(0);
+    assert!(view.cities[&target].districts.contains_key(pad));
+    assert!(offers(&view), "visible pad");
+
+    game.spies.get_mut(&spy).unwrap().captured_by = Some(1);
+    assert!(!game.player_can_see(0, location));
+    game.map.tiles.get_mut(&location).unwrap().pillaged = true;
+    let remembered = game.player_decision_view(0);
+    assert!(remembered.cities[&target].districts.contains_key(pad));
+    assert!(!remembered.map.get(location).unwrap().pillaged);
+
+    game.spies.get_mut(&spy).unwrap().captured_by = None;
+    assert!(game.player_can_see(0, location));
+    let seen_again = game.player_decision_view(0);
+    assert!(seen_again.map.get(location).unwrap().pillaged);
+    assert!(!offers(&seen_again), "visibly pillaged");
+}
