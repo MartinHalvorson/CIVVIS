@@ -137,6 +137,7 @@ fn posted_science_spy(projects: usize) -> (Game, AdvancedAi) {
         .unwrap();
     let pos = game.units[&settler].pos;
     let city = game.found_city_for(1, pos, None);
+    let turn = game.turn;
     game.spies.insert(
         SCIENCE_SPY,
         crate::game::Spy {
@@ -145,20 +146,15 @@ fn posted_science_spy(projects: usize) -> (Game, AdvancedAi) {
             level: 1,
             promotions: Default::default(),
             city: Some(city),
-            ready_turn: game.turn,
+            ready_turn: turn,
             mission: None,
             sources_city: None,
             sources_until: 0,
             captured_by: None,
         },
     );
-    game.host_policy_windows.insert(
-        0,
-        crate::game::HostPolicyWindow {
-            turn: game.turn,
-            open: true,
-        },
-    );
+    game.host_policy_windows
+        .insert(0, crate::game::HostPolicyWindow { turn, open: true });
     ai.enable_space_denial_slots_the_spy_cards();
     (game, ai)
 }
