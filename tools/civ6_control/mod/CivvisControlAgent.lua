@@ -20344,12 +20344,14 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			local fromX = tonumber(try(function() return unit:GetX(); end, nil));
 			local fromY = tonumber(try(function() return unit:GetY(); end, nil));
 			local movesBefore = tonumber(try(function() return unit:GetMovesRemaining(); end, nil));
-			-- Only large, identified land volleys enroll melee in the same
-			-- settlement receipts ranged requests already use. Single attacks,
-			-- city sieges and the hotseat path retain their present timing.
+			-- Identified land volleys enroll melee in the same settlement
+			-- receipts as ranged requests. The last native duel frame also
+			-- watches an adjacent city blow before it can let the turn end.
 			local strikeTicket;
 			if verb == "ATTACK" and row._civvis_strike_group ~= nil and row._civvis_strike_reserve ~= true then
 				strikeTicket = CivvisFrames.startStrike(pid, subject, turn, x, y, row._civvis_strike_group, true);
+			elseif verb == "ATTACK" and type(cfg.RunTag) == "string" and cfg.RunTag:match("^civvis%-t9%-") then
+				strikeTicket = CivvisFrames.startCityBlow(pid, subject, turn, fromX, fromY, x, y);
 			end
 			local moved = operate(unit, OP["UNITOPERATION_MOVE_TO"], params);
 			if not moved and strikeTicket ~= nil then CivvisFrames.finishStrike(strikeTicket); end
@@ -28016,7 +28018,9 @@ end;
 CivvisFrames.releaseKilledTarget = function(turn, x, y)
 	local released = 0;
 	for ticket, shot in pairs(CivvisFrames.pendingStrikes or {}) do
-		if shot.turn == turn and shot.x == x and shot.y == y then
+		-- A unit killed on a city tile is not the city's capture. Only
+		-- the tracked attacker's own combat releases that city receipt.
+		if shot.turn == turn and shot.x == x and shot.y == y and shot.city_blow_at == nil then
 			CivvisFrames.pendingStrikes[ticket] = nil;
 			released = released + 1;
 		end
@@ -28136,6 +28140,62 @@ CivvisFrames.repairProduction = function(player, pid, turn)
 	-- The caller also holds the turn when a repair is waiting for combat;
 	-- only an opened frame spends a lease. The same grace bounds this wait.
 	return true;
+end;
+
+-- Deity T9 Rome 195257Z t238.2: the adjacent Robot's attack on Lugdunum
+-- went out before the forced end, but combat ended after the host had
+-- already committed the turn. The city did open a production frame; the
+-- answer reached SQLite but not the game. With the regular frame cap spent,
+-- only this adjacent host city blow reserves a short settlement window.
+-- The native CombatVisEnd attacker+target receipt (shipped code reads the
+-- components after combat) releases it. A refused request reserves nothing.
+CivvisFrames.CITY_BLOW_SETTLE_SECONDS = 1.25;
+CivvisFrames.startCityBlow = function(pid, subject, turn, fromX, fromY, x, y)
+	if cfg.CivvisDecides ~= true or cfg.Hotseat == true
+			or cfg.Difficulty ~= "DIFFICULTY_DEITY" or cfg.MapScript ~= "Pangaea.lua"
+			or cfg.MapSize ~= "MAPSIZE_DUEL" or cfg.GameSpeed ~= "GAMESPEED_ONLINE"
+			or CivvisFrames.current < CivvisFrames.max() then return nil; end
+	if not try(function()
+		if UI.HasSentTurnComplete() == true or Map.GetPlotDistance(fromX, fromY, x, y) ~= 1
+				or #PlayerManager.GetAliveMajorIDs() ~= 2
+				or Game.IsVictoryEnabled("VICTORY_CONQUEST") ~= true
+				or Game.IsVictoryEnabled("VICTORY_SCORE") ~= true
+				or Game.IsVictoryEnabled("VICTORY_TECHNOLOGY") ~= false
+				or Game.IsVictoryEnabled("VICTORY_CULTURE") ~= false
+				or Game.IsVictoryEnabled("VICTORY_RELIGIOUS") ~= false
+				or Game.IsVictoryEnabled("VICTORY_DIPLOMATIC") ~= false then return false; end
+		local plot = Map.GetPlot(x, y);
+		if plot:IsCity() ~= true then return false; end
+		local owner = plot:GetOwner();
+		return type(owner) == "number" and owner >= 0 and owner ~= pid;
+	end, false) then return nil; end
+	local now = CivvisClock.now();
+	if type(now) ~= "number" or not (now >= 0 and now < math.huge) then return nil; end
+	local ticket = CivvisFrames.startStrike(pid, subject, turn, x, y);
+	CivvisFrames.pendingStrikes[ticket].city_blow_at = now;
+	CivvisFrames.cityBlowTurn = turn;
+	return ticket;
+end;
+
+CivvisFrames.awaitCityBlow = function(turn)
+	if CivvisFrames.cityBlowTurn ~= turn then return false; end
+	local pending = false;
+	local now = CivvisClock.now();
+	for ticket, shot in pairs(CivvisFrames.pendingStrikes) do
+		if shot.turn == turn and shot.city_blow_at ~= nil then
+			if type(now) == "number" and now >= shot.city_blow_at
+					and now - shot.city_blow_at < CivvisFrames.CITY_BLOW_SETTLE_SECONDS then
+				pending = true;
+			else
+				CivvisFrames.finishStrike(ticket);
+				emit("city_blow_wait_timeout", { turn = turn, frame = CivvisFrames.current,
+					unit = shot.unit, x = shot.x, y = shot.y });
+			end
+		end
+	end
+	CivvisFrames.cityBlowTurn = pending and turn or nil;
+	CivvisFrames.wakeCityBlow = CivvisFrames.cityBlowTurn;
+	return pending;
 end;
 
 -- ★★ HOTSEAT: A TURN THAT FOUNDS A CITY WAITS FOR THE CITY BEFORE IT ENDS.
@@ -29548,6 +29608,7 @@ local function beginTurn(player, pid, turn)
 	awaiting.source = "pending";
 	awaiting.frame = 0;
 	CivvisFrames.reset();
+	CivvisFrames.cityBlowTurn, CivvisFrames.wakeCityBlow = nil, nil;
 	-- Per turn, like everything else in this handshake: a queue that outlived
 	-- its turn is reported and dropped, never carried into a board CIVVIS has
 	-- not seen.
@@ -32001,6 +32062,11 @@ local function tick()
 			return;
 		end
 
+		-- The final adjacent native city blow may add an empty production
+		-- queue. Wait before either checking it or dismissing any blocker.
+		if cfg.CivvisDecides and CivvisFrames.awaitCityBlow(turn) then
+			return;
+		end
 		if cfg.CivvisDecides and CivvisFrames.repairProduction(player, pid, turn) then
 			return;
 		end
@@ -32944,10 +33010,9 @@ CivvisQueue.onPeekPulse = function()
 		tick();
 		return;
 	end
-	-- A turn held for its new city or its production frame
-	-- (`CivvisFrames.awaitFounding`, `CivvisFrames.awaitProduction`): the
-	-- same, one peek per held tick, until the hold ends or its bound runs out.
-	if CivvisFrames.wakeHeld then
+	-- A turn held for founding, production or the last native city blow:
+	-- one peek per held tick, until the host settles or the bound runs out.
+	if CivvisFrames.wakeHeld or CivvisFrames.wakeCityBlow == awaiting.turn then
 		CivvisFrames.wakeHeld = false;
 		tick();
 		return;
