@@ -33,7 +33,10 @@
 //! `Kind::OptIn`; with the gene off nothing is read or remembered.
 use super::siege_train::SiegeStage;
 use super::{AdvancedAi, GrandStrategy, StrategicPlan};
-use crate::game::Game;
+use crate::game::{Game, Item};
+use crate::think;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 /// Turns a Recovery reading holds the muster: the reading's own turn and
 /// the next two, so a plan that flips to its lane for a turn or two between
@@ -43,7 +46,76 @@ pub(crate) const HOLD_TURNS: u32 = 3;
 /// A falling city's health ceiling: walls gone and at most half of its 200.
 const FALLING_CITY_HP: i32 = 100;
 
+type HeldProduction = Arc<BTreeMap<u32, BTreeSet<String>>>;
+
 impl AdvancedAi {
+    /// Keep the city's fresh breach-equipment choices consistent with the
+    /// military board. Delegated production otherwise sees the same enemy
+    /// walls and queues a Ram even though the only useful siege stood down.
+    /// The native turn-80 Jenne order did this while both home cities fought.
+    /// This does not clear any existing queue or withhold defensive units.
+    pub(super) fn reserve_recovery_breach_production(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        plan: &StrategicPlan,
+    ) -> Option<HeldProduction> {
+        if !self.recovery_muster_held(g, plan) {
+            return None;
+        }
+        let mut keys = Vec::new();
+        for unit in [crate::name!("battering_ram"), crate::name!("siege_tower")] {
+            let mut has_paused_target = false;
+            let mut has_active_target = false;
+            for city in g.cities.values().filter(|city| {
+                city.owner != pid && city.wall_hp > 0 && g.is_at_war(pid, city.owner)
+            }) {
+                if !g.city_allows_siege_support(city.id, unit.as_str()) {
+                    continue;
+                }
+                if self.recovery_holds_the_siege(g, city.id) {
+                    has_paused_target = true;
+                } else {
+                    has_active_target = true;
+                    break;
+                }
+            }
+            if has_paused_target && !has_active_target {
+                keys.push(Game::production_block_key(&Item::Unit { unit }));
+            }
+        }
+        if keys.is_empty() {
+            return None;
+        }
+        let previous = Arc::clone(&g.blocked_production);
+        let mut blocked = (*previous).clone();
+        for city in g.player_city_ids(pid) {
+            let current_breach = g.cities[&city]
+                .queue
+                .first()
+                .filter(|item| {
+                    matches!(item, Item::Unit { unit }
+                    if matches!(unit.as_str(), "battering_ram" | "siege_tower"))
+                })
+                .map(Game::production_block_key);
+            blocked.entry(city).or_default().extend(
+                keys.iter()
+                    .filter(|key| Some(*key) != current_breach.as_ref())
+                    .cloned(),
+            );
+        }
+        g.replace_blocked_production(blocked);
+        think!(self.journal(), Military, Detail, "Breach production stands down";
+            "recovery-holds-the-muster: no current eligible offensive siege for {}", keys.join(", "));
+        Some(previous)
+    }
+
+    pub(super) fn restore_recovery_breach_production(g: &mut Game, held: Option<HeldProduction>) {
+        if let Some(held) = held {
+            g.replace_blocked_production((*held).clone());
+        }
+    }
+
     /// `recovery-holds-the-muster`: note this assessment's plan and return
     /// whether the muster is held this turn. False with the gene off and on
     /// an arena.

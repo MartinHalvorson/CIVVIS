@@ -177,3 +177,44 @@ fn an_invested_siege_or_a_falling_city_keeps_the_row() {
     assert!(siege_row(&g, &mut on, target, GrandStrategy::Recovery));
     assert!(!on.recovery_holds_the_siege(&g, target));
 }
+
+#[test]
+fn a_held_muster_does_not_start_new_breach_equipment() {
+    let (mut g, target) = board();
+    let home = g.player_city_ids(0)[0];
+    let wall = g.cities.get_mut(&target).unwrap();
+    wall.buildings.push(name!("walls"));
+    wall.wall_hp = 100;
+    g.players[0].techs.insert(name!("masonry"));
+    let ram = crate::game::Item::Unit {
+        unit: name!("battering_ram"),
+    };
+    let ram_key = Game::production_block_key(&ram);
+    assert!(g.can_produce(0, home, &ram));
+    let recovery = plan(&g, target, GrandStrategy::Recovery);
+    g.replace_blocked_production([(home, ["unchanged-host-refusal".to_owned()].into())].into());
+    let previous = g.blocked_production.clone();
+    let mut on = ai(true);
+    assert!(ai(false)
+        .reserve_recovery_breach_production(&mut g, 0, &recovery)
+        .is_none());
+    let held = on.reserve_recovery_breach_production(&mut g, 0, &recovery);
+    assert!(g.blocked_production[&home].contains(&ram_key));
+    assert!(!g.can_produce(0, home, &ram));
+    assert!(g.cities[&home].queue.is_empty());
+    AdvancedAi::restore_recovery_breach_production(&mut g, held);
+    assert_eq!(g.blocked_production, previous);
+    assert!(g.can_produce(0, home, &ram));
+    g.cities.get_mut(&home).unwrap().queue.push(ram.clone());
+    let running = on.reserve_recovery_breach_production(&mut g, 0, &recovery);
+    assert!(g.can_produce(0, home, &ram));
+    assert_eq!(g.cities[&home].queue.first(), Some(&ram));
+    AdvancedAi::restore_recovery_breach_production(&mut g, running);
+    g.cities.get_mut(&home).unwrap().queue.clear();
+    on.sieges
+        .insert(target, siege_at(SiegeStage::Invest, g.turn));
+    assert!(on
+        .reserve_recovery_breach_production(&mut g, 0, &recovery)
+        .is_none());
+    assert!(g.can_produce(0, home, &ram));
+}

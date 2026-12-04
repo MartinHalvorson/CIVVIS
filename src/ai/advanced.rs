@@ -23265,6 +23265,7 @@ impl AdvancedAi {
         preview.snapshot_bulldoze_sites(&board, pid);
         // `culture-faith-site-per-theater-3`: the hint keeps the same slot for
         // the Holy Site as the main path; the board is thrown away after.
+        let _ = preview.reserve_recovery_breach_production(&mut board, pid, &plan);
         let _ = preview.culture_faith_hold_the_slots(&mut board, pid);
         if !incoming_settler {
             preview.reserve_air_resource_colony(&mut board, pid, &plan);
@@ -28564,6 +28565,7 @@ impl AdvancedAi {
         // slot from every production writer below, released before the
         // defence handoff. Nothing is held with the gene off.
         let held_field_slot = self.surge_hold_field_slot(g, pid);
+        let held_recovery_breach = self.reserve_recovery_breach_production(g, pid, &plan);
         // `culture-faith-site-per-theater-3`: a Theater city's last free
         // district slot waits for its Holy Site through the same pass,
         // released just before the field slot. Nothing is held with the gene
@@ -28916,6 +28918,7 @@ impl AdvancedAi {
             }
         }
         Self::culture_faith_release_the_slots(g, held_faith_slots);
+        Self::restore_recovery_breach_production(g, held_recovery_breach);
         Self::surge_release_field_slot(g, held_field_slot);
         // Start only over a fresh Monument or keep an observed first
         // Campus active through a routine Monument or extra Trader claim.
