@@ -5294,6 +5294,12 @@ fn decide(
     // trader from this throwaway planning board, otherwise a spare-capacity turn
     // can send the same real unit a second `TRADE_ROUTE` request.
     remove_active_route_traders_from_plan(&mut planned_game, mirror_state);
+    ai.observe_native_capital_ground_queue(&mirror_state.game, 0, |cid| {
+        state.cities.iter().any(|city| {
+            mirror_state.cid_of.get(&city.id) == Some(&cid)
+                && city.producing.as_deref().is_some_and(|head| !head.is_empty())
+        })
+    });
     let released = release_foreign_production(&mut planned_game, &mirror_state.cid_of, state, ours);
     let before = planned_game.log.len();
     // `own-column-is-not-a-refusal`: the movement memory before this frame is
