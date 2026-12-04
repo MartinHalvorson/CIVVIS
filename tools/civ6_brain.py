@@ -22,6 +22,7 @@ which one actually drove the game.
 from __future__ import annotations
 
 import argparse
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
@@ -836,22 +837,83 @@ def write_turn(conn: sqlite3.Connection, run: str, turn: int,
     and names the newest frame answered, which is the one the mod is waiting
     on (an earlier frame's answer was consumed before the next frame opened).
     """
-    conn.execute("DELETE FROM orders WHERE run = ? AND turn = ? AND frame = ?",
-                 (run, turn, frame))
-    base = FRAME_SEQ_STRIDE * frame
-    conn.executemany(
-        "INSERT OR REPLACE INTO orders (run, turn, seq, kind, subject, verb, x, y, frame) "
-        "VALUES (?,?,?,?,?,?,?,?,?)",
-        [(run, turn, base + i, k, s, v, x, y, frame)
-         for i, (k, s, v, x, y) in enumerate(rows)],
-    )
-    conn.commit()
-    # LAST, and in its own commit: this is the mod's signal that the turn above is
-    # complete. Any other order lets a partial turn be actuated.
-    conn.execute("INSERT OR REPLACE INTO ready (run, turn, count, frame) VALUES (?,?,?,?)",
-                 (run, turn, len(rows), frame))
-    conn.commit()
+    # Publish the rows and their ready marker in the same transaction. The
+    # game's separate reader must never observe a partly replaced frame or
+    # rows left over from a transaction whose ready write failed.
+    with conn:
+        conn.execute("DELETE FROM orders WHERE run = ? AND turn = ? AND frame = ?",
+                     (run, turn, frame))
+        base = FRAME_SEQ_STRIDE * frame
+        conn.executemany(
+            "INSERT OR REPLACE INTO orders (run, turn, seq, kind, subject, verb, x, y, frame) "
+            "VALUES (?,?,?,?,?,?,?,?,?)",
+            [(run, turn, base + i, k, s, v, x, y, frame)
+             for i, (k, s, v, x, y) in enumerate(rows)],
+        )
+        conn.execute("INSERT OR REPLACE INTO ready (run, turn, count, frame) VALUES (?,?,?,?)",
+                     (run, turn, len(rows), frame))
     return len(rows)
+
+
+def sqlite_disk_full(exc: sqlite3.OperationalError) -> bool:
+    code = getattr(exc, "sqlite_errorcode", None)
+    if code is not None:
+        return code & 0xff == getattr(sqlite3, "SQLITE_FULL", 13)
+    # The system Python on native seats can predate sqlite_errorcode.
+    return str(exc) == "database or disk is full"
+
+
+def pending_frame_needed(raw_events: list[str], run: str, turn: int, frame: int) -> bool:
+    """An unanswered board is retryable only while it is still the host's board."""
+    for raw in raw_events:
+        try:
+            event = json.loads(raw)
+        except ValueError:
+            continue
+        if not isinstance(event, dict) or event.get("run") not in (None, run):
+            continue
+        kind = event.get("kind")
+        if kind == "loaded" and event.get("ctx") in (None, "agent"):
+            return False
+        if kind in ("victory", "retire", "fatal", "game_over"):
+            return False
+        if kind == "defeat" and event.get("ours") is True:
+            return False
+        try:
+            seen_turn = int(event.get("turn"))
+        except (TypeError, ValueError):
+            continue
+        seen_frame = board_frame(event)
+        if kind == "state" and (seen_turn, seen_frame) > (turn, frame):
+            return False
+        if kind == "turn" and seen_turn >= turn:
+            return False
+        if kind in ("orders", "orders_stale", "combat_frame_timeout"):
+            if (seen_turn, seen_frame) >= (turn, frame):
+                return False
+    return True
+
+
+def write_turn_with_retry(conn: sqlite3.Connection, run: str, turn: int,
+                          rows: list[tuple], frame: int,
+                          still_needed: Callable[[], bool]) -> int | None:
+    """Keep the existing decision in memory if SQLite temporarily cannot commit."""
+    delay = 0.25
+    while True:
+        try:
+            return write_turn(conn, run, turn, rows, frame)
+        except sqlite3.OperationalError as exc:
+            if not sqlite_disk_full(exc):
+                raise
+            if delay == 0.25:
+                print(f"[brain] turn {turn} frame {frame}: orders disk is full; "
+                      "waiting to publish the existing decision", flush=True)
+        time.sleep(delay)
+        if not still_needed():
+            print(f"[brain] turn {turn} frame {frame}: no longer waiting; "
+                  "discarding the unpublished decision", flush=True)
+            return None
+        delay = min(delay * 2, 2.0)
 
 
 def completed_turns(conn: sqlite3.Connection, run: str) -> set[int]:
@@ -1469,7 +1531,7 @@ def main() -> int:
                       if not ledger.answered(board[1], board[2])]
             for _, turn, frame in boards:
                 ledger.mark(turn, frame)
-        for event, turn, frame in boards:
+        for index, (event, turn, frame) in enumerate(boards):
             runtime = updater.take_ready() if updater is not None else None
             if runtime is not None:
                 previous = runtime_revision
@@ -1537,7 +1599,18 @@ def main() -> int:
             if len(rows) != before:
                 print(f"[brain] turn {turn}: bisect dropped {before - len(rows)} "
                       f"of {before} orders", flush=True)
-            count = write_turn(conn, run_tag, turn, rows, frame)
+            def still_needed() -> bool:
+                if (index + 1 < len(boards) or not clock.running(time.time())
+                        or not events.exists()):
+                    return False
+                # Peek at host progress without consuming these journal rows.
+                # The normal loop still needs them for reload/turn tracking.
+                recent, _ = read_event_lines(events, offset)
+                return pending_frame_needed(recent, run_tag, turn, frame)
+
+            count = write_turn_with_retry(conn, run_tag, turn, rows, frame, still_needed)
+            if count is None:
+                continue
             answered = datetime.now(timezone.utc)
             age = board_age_seconds(event, answered)
             print(f"[brain] turn {turn}{f' frame {frame}' if frame else ''}: {count} orders in "
