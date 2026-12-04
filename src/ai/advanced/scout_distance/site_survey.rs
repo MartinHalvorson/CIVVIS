@@ -32,9 +32,11 @@
 //! With `settle-sooner` on, the one lead scout (the unit that would follow a
 //! rival lead) takes the fog round a city site before any other goal:
 //!
-//! - the sites are each walking Settler's destination, then, while the seat
-//!   has fewer than [`SITE_SURVEY_CITY_LIMIT`] cities, the best site its
-//!   capital's next Settler would be given that the Loyalty forecast passes;
+//! - the sites are each walking Settler's destination, then the best site
+//!   the capital's next Settler would be given that the Loyalty forecast
+//!   passes ([`AdvancedAi::site_survey_plans`]: while the capital stands
+//!   alone, and after that while a city has a Settler in its queue, up to
+//!   [`SITE_SURVEY_CITY_LIMIT`] cities);
 //! - the goal is fog within [`SITE_SURVEY_RADIUS`] tiles of the site that
 //!   borders ground a charted walk reaches (`BasicAi::charted_fog_frontier`),
 //!   held while it stands and picked by that walk
@@ -44,14 +46,30 @@
 //!
 //! Nothing holds the Settler: what the scout uncovers reaches the forecast
 //! the Settler already asks every turn.
+//!
+//! ## What it costs
+//!
+//! The first build read five tiles round the site and planned a survey
+//! whenever the seat had fewer than four cities. The real game from the
+//! turn-10 save (`settle-check-fogd_10x`): the Scout looked south on turns 10
+//! to 16, the Settler refused the three southern sites on turn 19, and
+//! Macedon held three cities at +17 Loyalty on turn 34. A fog-honest engine
+//! screen (64 maps, 256 seat-openings of 40 turns, against the same rules
+//! without the survey) read that build at 16.8 fewer tiles seen by turn 40
+//! (-23.2 to -10.7) and 0.30 fewer majors met (-0.4 to -0.1), with the third
+//! city 1.0 turns sooner (-1.8 to -0.1): a scout that surveys site after site
+//! does not leave home. So the disk is three tiles (the scout sees two past
+//! the fog it walks to, and a rival city four to six tiles from the site has
+//! ground inside that), and after the second city a survey is planned only
+//! while a Settler is due.
 
 use super::*;
 
-/// How far round a city site the survey reads. A rival city this close
-/// presses a new city from its first turn (the forecast's own
-/// `UNRESOLVED_MAJOR_BORDER_RADIUS`), and the scout sees two tiles past the
-/// fog it walks to.
-pub(super) const SITE_SURVEY_RADIUS: i32 = 5;
+/// How far round a city site the survey reads. The scout sees two tiles past
+/// the fog it walks to, so the ground within five tiles of the site is seen:
+/// the forecast's own `UNRESOLVED_MAJOR_BORDER_RADIUS`, inside which a rival
+/// city presses a new city from its first turn.
+pub(super) const SITE_SURVEY_RADIUS: i32 = 3;
 
 /// The seat plans a survey for its first cities only: past them its own
 /// cities press every near site and its neighbours are on the board. A
@@ -72,10 +90,10 @@ impl AdvancedAi {
             .filter(|(uid, _)| g.units.get(uid).is_some_and(|unit| unit.owner == pid))
             .map(|(_, site)| *site)
             .collect();
-        let cities = g.player_city_ids(pid);
-        if cities.len() >= SITE_SURVEY_CITY_LIMIT {
+        if !Self::site_survey_plans(g, pid) {
             return sites;
         }
+        let cities = g.player_city_ids(pid);
         let Some(capital) = cities
             .iter()
             .find(|cid| g.cities[cid].is_capital)
@@ -104,6 +122,21 @@ impl AdvancedAi {
             }
         }
         sites
+    }
+
+    /// Whether the seat surveys a site for a Settler that is not yet walking:
+    /// while its capital stands alone (the scout is at home and the first
+    /// Settler is the next thing the capital trains), and after that while a
+    /// city has a Settler in its queue, below [`SITE_SURVEY_CITY_LIMIT`].
+    pub(super) fn site_survey_plans(g: &Game, pid: usize) -> bool {
+        let cities = g.player_city_ids(pid);
+        let training = |cid: &u32| {
+            g.cities[cid]
+                .queue
+                .iter()
+                .any(|item| matches!(item, Item::Unit { unit } if *unit == "settler"))
+        };
+        cities.len() < SITE_SURVEY_CITY_LIMIT && (cities.len() == 1 || cities.iter().any(training))
     }
 
     /// The fog the lead scout walks to next round a city site, if a site is

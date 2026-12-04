@@ -82,22 +82,34 @@ fn the_survey_is_one_scouts_and_settle_sooners() {
 }
 
 #[test]
-fn a_seat_of_four_cities_plans_no_survey() {
+fn a_survey_is_planned_for_the_first_settler_and_for_one_in_a_queue() {
     let (mut g, mut ai, _scout, home, site) = board();
     ai.enable_settle_sooner();
-    // The walking Settler's site, and at most one planned behind it.
+    // The capital alone: the walking Settler's site, and at most one planned
+    // behind it.
+    assert!(AdvancedAi::site_survey_plans(&g, 0));
     let sites = ai.site_survey_sites(&g, 0);
     assert_eq!(sites.first(), Some(&site));
     assert!(sites.len() <= 2);
-    // Without the Settler only a planned site is left, while the seat is small.
     ai.settler_targets.clear();
     assert!(ai.site_survey_sites(&g, 0).len() <= 1);
-    for column in [3, 9, 24] {
+    // Two cities and no Settler due: the scout is free.
+    g.found_city_for(0, crate::hex::offset_to_axial(3, 3), None);
+    assert!(!AdvancedAi::site_survey_plans(&g, 0));
+    assert!(ai.site_survey_sites(&g, 0).is_empty());
+    // A Settler in a queue plans one again.
+    let capital = g.city_at(home).unwrap();
+    g.cities.get_mut(&capital).unwrap().queue = vec![Item::Unit {
+        unit: crate::name!("settler"),
+    }];
+    assert!(AdvancedAi::site_survey_plans(&g, 0));
+    // Not at four cities.
+    for column in [9, 24] {
         g.found_city_for(0, crate::hex::offset_to_axial(column, 3), None);
     }
     assert_eq!(g.player_city_ids(0).len(), SITE_SURVEY_CITY_LIMIT);
+    assert!(!AdvancedAi::site_survey_plans(&g, 0));
     assert!(ai.site_survey_sites(&g, 0).is_empty());
-    let _ = home;
 }
 
 #[test]
