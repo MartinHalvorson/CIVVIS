@@ -13,15 +13,35 @@
 //! 1.25 times the city's own strength: that second comparison otherwise masks
 //! the field gap. Priority ordering, upgrade paths, resource requirements,
 //! production and Gold reserves retain their own rules. No new sticky goal.
+//!
+//! Native Gaul 172312Z t109 had a real Field Cannon problem, but the
+//! alarm sent it toward Rifling through four prerequisites. At the host's
+//! current rate the remaining 1,688 Science was about 43 turns. The five
+//! choices through Rifling occupied t109–139 while the Galley could not
+//! yet cross Ocean. Price the entire upgrade path, not just its next step.
+//! Short first replies stay eligible, with extra time when a barbarian
+//! can still strike an already damaged City Center. The production and
+//! purchase answers still fight the current incursion.
 
 use super::*;
 use crate::ai::{BARBARIAN_MILITARY_GAP_MARGIN, BARBARIAN_MILITARY_GAP_RATIO, HOME_THREAT_RADIUS};
 use crate::game::{effective_strength, Unit};
 
+/// Enough time to deliver a meaningful regional upgrade, not to finish a
+/// second research branch. These are twelve and sixteen turns on Online.
+const FIELD_REPLY_STANDARD_TURNS: u32 = 24;
+const DAMAGED_CITY_REPLY_STANDARD_TURNS: u32 = 32;
+
 impl AdvancedAi {
     pub(super) fn barbarian_field_attack_is_imminent(g: &Game, pid: usize) -> bool {
+        Self::barbarian_field_reaches_cities(g, pid, &g.player_city_ids(pid))
+    }
+
+    fn barbarian_field_reaches_cities(g: &Game, pid: usize, cities: &[u32]) -> bool {
         let Some(barb) = g.barb_pid else { return false };
-        let cities = g.player_city_ids(pid);
+        if cities.is_empty() {
+            return false;
+        }
         g.units.values().any(|unit| {
             unit.owner == barb
                 && BasicAi::is_barbarian_raider(g, unit)
@@ -84,9 +104,55 @@ impl AdvancedAi {
         if !self.barbarian_research_prices_the_field {
             return BasicAi::barbarian_military_research_goal(g, pid);
         }
-        Self::barbarian_field_quality_gap(g, pid)
-            .then(|| BasicAi::barbarian_military_upgrade_goal(g, pid))
-            .flatten()
+        if !Self::barbarian_field_quality_gap(g, pid) {
+            return None;
+        }
+        if pid != crate::game::MIRRORED_SEAT
+            || g.host_observed.is_empty()
+            || !g.host_research_quotes.contains_key(&pid)
+        {
+            return BasicAi::barbarian_military_upgrade_goal(g, pid);
+        }
+
+        let science = Self::empire_science(g, pid);
+        if !science.is_finite() || science <= 0.0 {
+            return BasicAi::barbarian_military_upgrade_goal(g, pid);
+        }
+        let ordinary = f64::from(g.standard_duration(FIELD_REPLY_STANDARD_TURNS)) * science;
+        let under_fire =
+            f64::from(g.standard_duration(DAMAGED_CITY_REPLY_STANDARD_TURNS)) * science;
+        let can_hit_damaged_city = std::cell::OnceCell::new();
+        BasicAi::barbarian_military_upgrade_goal_where(g, pid, |tech| {
+            let cost = Self::observed_barbarian_reply_cost(g, pid, tech);
+            cost <= ordinary
+                || (cost <= under_fire
+                    && *can_hit_damaged_city.get_or_init(|| {
+                        let damaged = g
+                            .player_city_ids(pid)
+                            .into_iter()
+                            .filter(|cid| g.cities[cid].hp <= super::CITY_MAX_HP * 3 / 4)
+                            .collect::<Vec<_>>();
+                        Self::barbarian_field_reaches_cities(g, pid, &damaged)
+                    }))
+        })
+    }
+
+    /// A lower bound from the quoted remaining cost of the upgrade and each
+    /// unlearned prerequisite. Unknown nodes do not justify a veto. Quotes
+    /// already include speed, achieved boosts and retained progress.
+    fn observed_barbarian_reply_cost(g: &Game, pid: usize, goal: Name) -> f64 {
+        std::iter::once(goal)
+            .chain(
+                g.rules
+                    .tech_ancestors
+                    .get(goal.as_str())
+                    .into_iter()
+                    .flatten()
+                    .map(|tech| Name::new(tech)),
+            )
+            .filter(|tech| !g.players[pid].techs.contains(tech))
+            .filter_map(|tech| g.host_remaining_research_cost(pid, tech))
+            .sum()
     }
 }
 

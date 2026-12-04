@@ -1,5 +1,6 @@
 use super::*;
 use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
+use crate::game::HostResearchQuote;
 
 fn board() -> (Game, AdvancedAi, u32, u32, u32) {
     let mut g = Game::new_full(1, 24, 16, 96_170, 250, 0, true);
@@ -170,4 +171,76 @@ fn a_visible_raider_that_cannot_reach_a_city_does_not_preempt_science() {
     };
     ai.advanced_research(&mut g, 0, &plan);
     assert_ne!(g.players[0].research.as_deref(), Some("machinery"));
+}
+
+fn native_quote(g: &mut Game, tech: &str, cost: f64, progress: f64) {
+    g.game_speed = crate::setup::GameSpeed::Online;
+    Arc::make_mut(&mut g.host_observed).insert((5, 5));
+    Arc::make_mut(&mut g.host_research_quotes)
+        .entry(0)
+        .or_default()
+        .insert(
+            Name::new(tech),
+            HostResearchQuote {
+                cost: Some(cost),
+                progress: Some(progress),
+            },
+        );
+}
+
+#[test]
+fn a_longer_upgrade_path_cannot_hide_a_timely_native_reply() {
+    let (mut g, ai, _, _, raider) = board();
+    g.remove_unit(raider);
+    g.spawn_test_unit("line_infantry", g.barb_pid.unwrap(), (6, 5));
+    for _ in 0..4 {
+        g.spawn_test_unit("crossbowman", 0, (5, 5));
+    }
+    assert_eq!(
+        ai.barbarian_research_upgrade_goal(&g, 0).as_deref(),
+        Some("ballistics")
+    );
+
+    let rate = AdvancedAi::empire_science(&g, 0);
+    assert!(rate > 0.0);
+    native_quote(&mut g, "ballistics", 2.0 * rate, 0.0);
+    native_quote(&mut g, "metal_casting", 24.0 * rate, 0.0);
+    native_quote(&mut g, "machinery", 9.0 * rate, 4.0 * rate);
+    assert_eq!(
+        ai.barbarian_research_upgrade_goal(&g, 0).as_deref(),
+        Some("machinery")
+    );
+
+    // Incomplete observations cannot charge the cost of a missing node.
+    Arc::make_mut(&mut g.host_research_quotes)
+        .get_mut(&0)
+        .unwrap()
+        .remove(&crate::name!("metal_casting"));
+    assert_eq!(
+        ai.barbarian_research_upgrade_goal(&g, 0).as_deref(),
+        Some("ballistics")
+    );
+}
+
+#[test]
+fn a_damaged_city_still_under_fire_can_use_a_medium_native_reply() {
+    let (mut g, ai, city, _, raider) = board();
+    let rate = AdvancedAi::empire_science(&g, 0);
+    assert!(rate > 0.0);
+    native_quote(&mut g, "machinery", 19.0 * rate, 5.0 * rate);
+    assert!(ai.barbarian_research_upgrade_goal(&g, 0).is_none());
+    g.cities.get_mut(&city).unwrap().hp = 120;
+    assert!(AdvancedAi::barbarian_field_attack_is_imminent(&g, 0));
+    assert_eq!(
+        ai.barbarian_research_upgrade_goal(&g, 0).as_deref(),
+        Some("machinery")
+    );
+
+    g.relocate(raider, (10, 5));
+    g.spawn_test_unit("scout", 0, (10, 6));
+    assert!(AdvancedAi::barbarian_field_quality_gap(&g, 0));
+    assert!(ai.barbarian_research_upgrade_goal(&g, 0).is_none());
+    g.relocate(raider, (6, 5));
+    native_quote(&mut g, "machinery", 21.0 * rate, 0.0);
+    assert!(ai.barbarian_research_upgrade_goal(&g, 0).is_none());
 }
