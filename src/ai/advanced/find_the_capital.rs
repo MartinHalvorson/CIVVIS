@@ -175,16 +175,6 @@ impl AdvancedAi {
     /// last fog inside Kongo's eight known cities was a pocket in their
     /// middle.
     pub(super) fn find_capital_goal(&self, g: &Game, pid: usize, rival: usize) -> Option<Pos> {
-        self.find_capital_goal_where(g, pid, rival, |_| true)
-    }
-
-    pub(super) fn find_capital_goal_where(
-        &self,
-        g: &Game,
-        pid: usize,
-        rival: usize,
-        allows: impl Fn(Pos) -> bool,
-    ) -> Option<Pos> {
         let ground = Self::rival_known_ground(g, rival);
         let centre = ground.iter().copied().min_by_key(|pos| {
             (
@@ -206,7 +196,6 @@ impl AdvancedAi {
                     .iter()
                     .any(|known| g.wdist(*known, *pos) <= FIND_CAPITAL_FOG_REACH)
             })
-            .filter(|pos| allows(*pos))
             .min_by_key(|pos| (g.wdist(centre, *pos), *pos))
     }
 

@@ -103,7 +103,19 @@ impl AdvancedAi {
         let goal = if usable(force.aimed_at) {
             Some(force.aimed_at)
         } else if native_denial {
-            self.find_capital_goal_where(g, pid, rival, usable)
+            // Keep the replacement within the named route's local search
+            // area. A dead sea-facing medoid must not stall it or steal a
+            // scout for a different rival's frontier.
+            g.wdisk(force.aimed_at, 2)
+                .into_iter()
+                .filter(|pos| usable(*pos))
+                .min_by_key(|pos| {
+                    (
+                        g.wdist(force.aimed_at, *pos),
+                        g.wdist(g.units[&uid].pos, *pos),
+                        *pos,
+                    )
+                })
         } else {
             self.find_capital_goal(g, pid, rival)
                 .filter(|pos| usable(*pos))
