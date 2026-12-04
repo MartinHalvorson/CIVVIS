@@ -195,7 +195,7 @@ impl Game {
         let integrate_industry =
             self.governor_effect(city.owner, city.id, crate::name!("regional_industry_all")) > 0.0;
         for slot in self.regional_slots(city.owner).iter() {
-            if self.wdist(slot.origin, city.pos) > slot.range {
+            if self.wdist_capped(slot.origin, city.pos, slot.range) > slot.range {
                 continue;
             }
             let source = &self.cities[&slot.source];

@@ -129,7 +129,7 @@ impl AdvancedAi {
                         .religion
                         .as_deref()
                         .is_some_and(|religion| religion != faith)
-                    && g.wdist(rival.pos, ours) <= THREAT_HORIZON
+                    && g.wdist_capped(rival.pos, ours, THREAT_HORIZON) <= THREAT_HORIZON
                     && self.battlefront_unit_visible(g, pid, rival.id)
             })
             .map(|rival| {
@@ -169,7 +169,7 @@ impl AdvancedAi {
         threat
             .strike_from
             .iter()
-            .any(|from| *from != position && game.wdist(*from, position) <= 1)
+            .any(|from| *from != position && game.wdist_capped(*from, position, 1) <= 1)
             && Self::rival_wins_the_exchange(game, threat.rival, ours, position, threat.lethal_only)
     }
 
@@ -202,10 +202,9 @@ impl AdvancedAi {
         let mut blows: Vec<f64> = threats
             .iter()
             .filter(|threat| {
-                threat
-                    .strike_from
-                    .iter()
-                    .any(|from| *from != pos && g.wdist(*from, pos) <= 1 + REACH_MARGIN)
+                threat.strike_from.iter().any(|from| {
+                    *from != pos && g.wdist_capped(*from, pos, 1 + REACH_MARGIN) <= 1 + REACH_MARGIN
+                })
             })
             .filter_map(|threat| {
                 g.theological_exchange_preview_with_defender_at(threat.rival, ours, pos)

@@ -160,7 +160,7 @@ impl Game {
         for pos in city
             .owned_tiles
             .iter()
-            .filter(|p| self.wdist(city.pos, **p) <= 3)
+            .filter(|p| self.wdist_capped(city.pos, **p, 3) <= 3)
         {
             // ⚠ A PILLAGED IMPROVEMENT GIVES NOTHING UNTIL IT IS REPAIRED, AND
             // THIS LOOP USED TO IGNORE THAT. The building loop below has always
