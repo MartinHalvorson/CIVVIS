@@ -757,6 +757,74 @@ CivvisTradeableLuxuries = function(player, pid, otherId)
 end;
 
 
+-- BEGIN own city building and Great Work reads
+-- Both records use the same HasBuilding answer for this city and frame.
+-- Retain real rows, including Wonders, without another catalog sweep.
+CivvisK.readOwnedBuildingRoster = function(blds)
+	local built = {};
+	if blds == nil then return built, nil, nil; end
+	local pillaged, rows = {}, {};
+	for row in GameInfo.Buildings() do
+		if try(function() return blds:HasBuilding(row.Index); end, false) then
+			built[#built + 1] = row.BuildingType;
+			rows[#rows + 1] = row;
+			if try(function() return blds:IsPillaged(row.Index); end, false) then
+				pillaged[#pillaged + 1] = row.BuildingType;
+			end
+		end
+	end
+	return built, pillaged, rows;
+end;
+
+CivvisK.readOwnedBuildingGreatWorks = function(blds, rows)
+	if rows == nil then return nil, nil; end
+	local greatWorks = {};
+	-- nil, never an empty table: the row's map must not cross as a list.
+	local greatWorkTurns = nil;
+	for _, buildingInfo in ipairs(rows) do
+		local slots = try(function()
+			return blds:GetNumGreatWorkSlots(buildingInfo.Index);
+		end, 0) or 0;
+		for slot = 0, slots - 1 do
+			local workIndex = try(function()
+				return blds:GetGreatWorkInSlot(buildingInfo.Index, slot);
+			end, -1);
+			if workIndex ~= nil and workIndex >= 0 then
+				local workType = try(function()
+					return blds:GetGreatWorkTypeFromIndex(workIndex);
+				end, -1);
+				local info = workType ~= nil and workType >= 0
+					and GameInfo.GreatWorks[workType] or nil;
+				local instance = try(function()
+					return Game.GetGreatWorkDataFromIndex(workIndex);
+				end);
+				if info ~= nil then
+					greatWorks[#greatWorks + 1] = {
+						type = info.GreatWorkType,
+						object = info.GreatWorkObjectType,
+						era = info.EraType,
+						creator = instance and instance.CreatorName or "",
+						building = buildingInfo.BuildingType,
+						slot = slot,
+					};
+					-- The turn it was created, which starts the ten-turn
+					-- art lock (GreatWorksOverview.lua:782-799): the
+					-- decider holds a swap back until it has run out.
+					local made = tonumber(try(function()
+						return blds:GetTurnFromIndex(workIndex);
+					end, nil));
+					if made ~= nil then
+						greatWorkTurns = greatWorkTurns or {};
+						greatWorkTurns[info.GreatWorkType] = made;
+					end
+				end
+			end
+		end
+	end
+	return greatWorks, greatWorkTurns;
+end;
+-- END own city building and Great Work reads
+
 -- Our Spies a rival holds captive: the CAPTIVE items the shipped deal screen
 -- puts on the captor's side (DiplomacyDealView.lua `PopulateAvailableCaptives`:
 -- `DealManager.GetPossibleDealItems(captor, other, DealItemTypes.CAPTIVE,
@@ -8870,7 +8938,6 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- What this city has ALREADY built. Same reason as `im` in the tiles export: a
 		-- city whose buildings are invisible looks empty forever, so CIVVIS keeps
 		-- ordering the granary it finished twenty turns ago.
-		local built = {};
 		-- ★★★★★ AND WHICH OF THEM ARE PILLAGED. `HasBuilding` stays true for a
 		-- pillaged Library, and a pillaged building pays nothing until it is
 		-- repaired. Districts already cross with their pillage bit; buildings
@@ -8882,19 +8949,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- reads for the same fact. nil, not an empty list, when the collection
 		-- cannot be read — "could not ask" must stay distinguishable from
 		-- "nothing pillaged".
-		local pillagedBuildings = nil;
 		local blds = try(function() return city:GetBuildings(); end);
-		if blds ~= nil then
-			pillagedBuildings = {};
-			for row in GameInfo.Buildings() do
-				if try(function() return blds:HasBuilding(row.Index); end, false) then
-					built[#built + 1] = row.BuildingType;
-					if try(function() return blds:IsPillaged(row.Index); end, false) then
-						pillagedBuildings[#pillagedBuildings + 1] = row.BuildingType;
-					end
-				end
-			end
-		end
+		local built, pillagedBuildings, ownedBuildingRows = CivvisK.readOwnedBuildingRoster(blds);
 		CivvisExportClock.lap("buildings");
 		-- ★★★★★ AND WHAT IT HAS DISTRICTED, WITH THE PLOT.
 		--
@@ -9095,54 +9151,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- state.  Export the occupied slots exactly so the next reconstruction does
 		-- not forget the yield, Tourism, theming identity, or consumed slot.
 		CivvisExportClock.lap("plots");
-		local greatWorks = nil;
-		-- nil, never an empty table: the row's map must not cross as a list.
-		local greatWorkTurns = nil;
-		if blds ~= nil then
-			greatWorks = {};
-			for buildingInfo in GameInfo.Buildings() do
-				if try(function() return blds:HasBuilding(buildingInfo.Index); end, false) then
-					local slots = try(function()
-						return blds:GetNumGreatWorkSlots(buildingInfo.Index);
-					end, 0) or 0;
-					for slot = 0, slots - 1 do
-						local workIndex = try(function()
-							return blds:GetGreatWorkInSlot(buildingInfo.Index, slot);
-						end, -1);
-						if workIndex ~= nil and workIndex >= 0 then
-							local workType = try(function()
-								return blds:GetGreatWorkTypeFromIndex(workIndex);
-							end, -1);
-							local info = workType ~= nil and workType >= 0
-								and GameInfo.GreatWorks[workType] or nil;
-							local instance = try(function()
-								return Game.GetGreatWorkDataFromIndex(workIndex);
-							end);
-							if info ~= nil then
-								greatWorks[#greatWorks + 1] = {
-									type = info.GreatWorkType,
-									object = info.GreatWorkObjectType,
-									era = info.EraType,
-									creator = instance and instance.CreatorName or "",
-									building = buildingInfo.BuildingType,
-									slot = slot,
-								};
-								-- The turn it was created, which starts the ten-turn
-								-- art lock (GreatWorksOverview.lua:782-799): the
-								-- decider holds a swap back until it has run out.
-								local made = tonumber(try(function()
-									return blds:GetTurnFromIndex(workIndex);
-								end, nil));
-								if made ~= nil then
-									greatWorkTurns = greatWorkTurns or {};
-									greatWorkTurns[info.GreatWorkType] = made;
-								end
-							end
-						end
-					end
-				end
-			end
-		end
+		local greatWorks, greatWorkTurns = CivvisK.readOwnedBuildingGreatWorks(blds, ownedBuildingRows);
 		local exactYields = try(function()
 			return {
 				food = city:GetYield(YieldTypes.FOOD),
