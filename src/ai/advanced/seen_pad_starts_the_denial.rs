@@ -76,6 +76,9 @@
 //!    launches past the Moon split their first Spies before an already
 //!    covered rival gets another. This needs a seen, legal, vacant pad at
 //!    the uncovered co-leader; it never leaves a standing pad to do it.
+//!    The same native handoff keeps an agent on the leading uncovered Mars
+//!    rival's legal vacant pad instead of adding another agent at a slower
+//!    Moon rival already covered. It does not turn on the broad pad search.
 //! 2. **Release.** A Spy whose order is still running (`spy-mission-patience`)
 //!    gives way to the post when that order is only a Listening Post or Gain
 //!    Sources, the operations `racer-keeps-the-spies` already lets go.
@@ -307,6 +310,29 @@ impl AdvancedAi {
         {
             let stages = Self::science_denial_stages(g, stock.1);
             if stages >= 2 && Self::racer_cover_spies(g, pid, spy, stock.1) != 0 {
+                // A science-output edge can put a Moon racer ahead in the
+                // seen-pad order even after its rival has landed on Mars.
+                // Keep a free Spy off a covered rival when the actual
+                // progress leader has a legal open pad and has not launched.
+                let leader = co_leaders[0];
+                if leader != stock.1
+                    && Self::science_denial_stages(g, leader) > stages
+                    && g.players[leader]
+                        .science_projects
+                        .contains("launch_mars_colony")
+                    && !g.players[leader]
+                        .science_projects
+                        .contains("exoplanet_expedition")
+                    && Self::racer_cover_spies(g, pid, spy, leader) == 0
+                {
+                    if let Some(uncovered) = racers
+                        .iter()
+                        .find(|entry| entry.racer == leader)
+                        .and_then(post)
+                    {
+                        return Some(uncovered);
+                    }
+                }
                 if let Some(uncovered) = racers
                     .iter()
                     .filter(|entry| {
