@@ -1,4 +1,4 @@
-//! Stress-test a native duel's frontier settlement through an imminent new age.
+//! Price measured native frontier pressure and a duel's imminent age transition.
 
 use super::*;
 
@@ -11,6 +11,78 @@ const MIN_NORMAL_AGE_GAP: i64 = 5;
 const MAX_TURNS_FROM_TRANSITION_TO_REVOLT: f64 = 16.0;
 
 impl AdvancedAi {
+    /// The ordinary, relaxed and watchdog arrivals share the same native
+    /// protections. Neither rule interprets an absent host reading as zero.
+    pub(super) fn native_settlement_risk_verdict(
+        &self,
+        g: &Game,
+        pid: usize,
+        site: Pos,
+    ) -> Option<String> {
+        self.measured_three_player_frontier_risk(g, pid, site)
+            .or_else(|| self.duel_settlement_age_verdict(g, pid, site))
+    }
+
+    /// The Firaxis seat saw -5 on the Caracas founding plot before settlement
+    /// at turn 63. Home and Mali both had a city four hexes away. No age timer
+    /// had started yet, so the duel countdown scenario could not help. The
+    /// city revolted on turn 81 despite sending a Governor later.
+    fn measured_three_player_frontier_risk(
+        &self,
+        g: &Game,
+        pid: usize,
+        site: Pos,
+    ) -> Option<String> {
+        use crate::setup::{GameSpeed, MapScript};
+
+        let v = &g.victory_conditions;
+        if !self.frontier_loyalty
+            || pid != crate::game::MIRRORED_SEAT
+            || g.host_observed.is_empty()
+            || g.game_speed != GameSpeed::Online
+            || g.map_script != MapScript::Pangaea
+            || g.difficulty != "deity"
+            || crate::mirror::modeled_major_player_count(g) != 3
+            || !v.domination
+            || !v.score
+            || v.science
+            || v.culture
+            || v.diplomatic
+            || v.religious
+            || g.max_turns.saturating_sub(g.turn) <= 20
+        {
+            return None;
+        }
+        let pressure = g
+            .native_settlement_pressure(pid, site)
+            .filter(|rate| *rate <= -4.0)?;
+        let closest_own = g
+            .player_city_ids(pid)
+            .into_iter()
+            .map(|id| g.wdist(site, g.cities[&id].pos))
+            .min()?;
+        let rival_distance = g
+            .cities
+            .values()
+            .filter(|city| {
+                let player = &g.players[city.owner];
+                city.owner != pid
+                    && player.alive
+                    && !player.is_minor
+                    && !player.is_barbarian
+                    && !player.is_free_city
+                    && !g.same_team(pid, city.owner)
+            })
+            .map(|city| g.wdist_capped(site, city.pos, 9))
+            .min()?;
+        (rival_distance <= 9 && rival_distance <= closest_own).then(|| {
+            format!(
+                "the host measures {pressure:+.1} nearby-city Loyalty pressure here, \
+                 and a known rival city is at least as close as our own"
+            )
+        })
+    }
+
     /// Montezuma's native t62 Xochicalco was gaining 0.8 Loyalty on founding.
     /// A counted transition nine turns away took it to -10.1, then it was
     /// lost before war. The rival's next-age threshold is not exported: an
@@ -167,6 +239,87 @@ mod tests {
                 ai.duel_settlement_age_verdict(&changed, 0, FRONTIER)
                     .is_none(),
                 "variant {variant}"
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod measured_pressure_tests {
+    use super::*;
+    use crate::game::{NativeSettlementPressure, VictoryConditions};
+    use crate::setup::{GameSpeed, MapScript};
+    use std::sync::Arc;
+
+    const SITE: Pos = (14, 10);
+
+    fn board() -> (Game, AdvancedAi) {
+        let mut g = Game::new_full(3, 40, 24, 6357, 250, 0, false);
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+        }
+        g.found_city_for(0, (10, 10), None);
+        g.found_city_for(1, (18, 10), None);
+        g.found_city_for(2, (28, 14), None);
+        g.turn = 63;
+        g.difficulty = "deity".into();
+        g.game_speed = GameSpeed::Online;
+        g.map_script = MapScript::Pangaea;
+        g.victory_conditions = VictoryConditions::parse("domination,score").unwrap();
+        g.host_observed = Arc::new(g.wdisk(SITE, 10).into_iter().collect());
+        g.observed_settlement_loyalty = Some(Arc::new(NativeSettlementPressure {
+            player: 0,
+            turn: g.turn,
+            plots: vec![(SITE, -5.0)],
+        }));
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+        ai.frontier_loyalty = true;
+        (g, ai)
+    }
+
+    #[test]
+    fn negative_native_pressure_and_a_rival_equally_close_reject_the_site() {
+        let (g, ai) = board();
+        assert!(g.world_era_countdown_end.is_none());
+        let expected = ai.native_settlement_risk_verdict(&g, 0, SITE).unwrap();
+        assert!(expected.contains("-5.0 nearby-city Loyalty pressure"));
+        assert_eq!(
+            ai.settle_site_loyalty_verdict(&g, 0, SITE),
+            Some(expected.clone())
+        );
+        assert_eq!(ai.relaxed_arrival_verdict(&g, 0, SITE), Some(expected));
+    }
+
+    #[test]
+    fn this_rule_does_not_claim_unknown_positive_home_or_irrelevant_pressure() {
+        let (g, ai) = board();
+        for case in 0..7 {
+            let mut g = g.clone();
+            match case {
+                0 => g.observed_settlement_loyalty = None,
+                1 => g.turn += 1,
+                2 => {
+                    Arc::make_mut(g.observed_settlement_loyalty.as_mut().unwrap()).plots[0].1 = -3.0
+                }
+                3 => {
+                    g.found_city_for(0, (13, 10), None);
+                }
+                4 => {
+                    g.victory_conditions.science = true;
+                }
+                5 => {
+                    g.host_observed = Arc::default();
+                }
+                6 => {
+                    g.turn = 230;
+                    Arc::make_mut(g.observed_settlement_loyalty.as_mut().unwrap()).turn = 230;
+                }
+                _ => unreachable!(),
+            }
+            assert!(
+                ai.native_settlement_risk_verdict(&g, 0, SITE).is_none(),
+                "case {case}"
             );
         }
     }

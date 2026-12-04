@@ -25770,7 +25770,7 @@ impl AdvancedAi {
                 ));
             }
         }
-        self.duel_settlement_age_verdict(g, pid, site)
+        self.native_settlement_risk_verdict(g, pid, site)
     }
 
     /// The narrow, default-on frontier floor only prices a rival major city
