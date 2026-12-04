@@ -72,8 +72,7 @@ impl AdvancedAi {
             // `culture-routes-reach-every-rival`: a rival without a route of
             // ours first. `None` while the gene is off. See
             // `advanced/culture_routes.rs`.
-            if let Some(city) = self.trader_departure_destination(g, pid, origin, strategy)
-            {
+            if let Some(city) = self.trader_departure_destination(g, pid, origin, strategy) {
                 return g
                     .apply(pid, &Action::TradeRoute { unit: uid, city })
                     .is_ok();
@@ -110,8 +109,7 @@ impl AdvancedAi {
         let Some(origin) = g.city_at(current).filter(|cid| g.cities[cid].owner == pid) else {
             return false;
         };
-        let Some(city) = self.trader_departure_destination(g, pid, origin, strategy)
-        else {
+        let Some(city) = self.trader_departure_destination(g, pid, origin, strategy) else {
             return false;
         };
         g.apply(pid, &Action::TradeRoute { unit: uid, city })
