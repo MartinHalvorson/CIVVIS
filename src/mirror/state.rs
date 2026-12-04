@@ -1353,6 +1353,9 @@ pub struct StatePublicEmpireStats {
     pub unit_count: Option<i64>,
     #[serde(default)]
     pub military_unit_count: Option<i64>,
+    /// World Rankings' converted living majors and total living majors.
+    #[serde(default)]
+    pub religious_conversion: Option<[i64; 2]>,
 }
 
 /// The World Congress diplomatic standing as of the last session, and the turn

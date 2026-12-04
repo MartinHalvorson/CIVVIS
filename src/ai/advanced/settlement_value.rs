@@ -923,6 +923,9 @@ impl AdvancedAi {
                 .is_some_and(|tile| g.rules.is_water(tile))
         });
         let mut risk = 0.0;
+        // Each owner's war state once: the walk below asks it of every unit
+        // in sight, and the owners are a handful.
+        let mut war = crate::ai::WarMemo::new(g, pid);
         for unit in g.units.values() {
             if unit.owner == pid || !g.sees(visible, unit.pos) {
                 continue;
@@ -930,7 +933,7 @@ impl AdvancedAi {
             // `person-units-threaten-civilians`: a person's soldier counts at
             // any war state, priced at capture reach below. Off, exactly
             // `is_at_war`. See `advanced/person_units_threaten_civilians.rs`.
-            let at_war = g.is_at_war(pid, unit.owner);
+            let at_war = war.at_war_with(unit.owner);
             let threat = at_war
                 || (!matches!(read, SettlementRiskRead::RetreatFromWarOnly)
                     && self.person_threatens_civilians(g, pid, unit.owner));
