@@ -983,7 +983,35 @@ impl Game {
             let owner_city = self.map.tiles[&position].owner_city;
             let district = self.map.tiles[&position].district;
             let wonder = self.map.tiles[&position].wonder;
+            let foundation = self.map.tiles[&position]
+                .district_foundation
+                .as_ref()
+                .map(|foundation| foundation.district);
             if let Some(city_id) = owner_city {
+                if let Some(district) = foundation {
+                    // Once the land is gone, this is not paid work that can
+                    // resume. A retained foundation would make district_sites
+                    // offer the old land district on Coast and reserve a slot.
+                    let drowned = Item::District {
+                        district,
+                        pos: position,
+                    };
+                    let city = self.cities.get_mut(&city_id).unwrap();
+                    let active = city.queue.first() == Some(&drowned);
+                    city.queue.retain(|item| *item != drowned);
+                    city.production_progress
+                        .remove(&Self::item_progress_key(&drowned));
+                    if active {
+                        // No overflow from drowned work. The next item keeps
+                        // only its own banked production.
+                        city.production = city
+                            .queue
+                            .first()
+                            .map(Self::item_progress_key)
+                            .and_then(|key| city.production_progress.remove(&key))
+                            .unwrap_or(0.0);
+                    }
+                }
                 if let Some(district) = district.as_deref() {
                     let removed_buildings: Vec<Name> = self.cities[&city_id]
                         .buildings
@@ -1021,6 +1049,7 @@ impl Game {
             tile.improvement = None;
             tile.pillaged = false;
             tile.district = None;
+            tile.district_foundation = None;
             tile.wonder = None;
             tile.road = 0;
             tile.continent = None;

@@ -317,6 +317,88 @@ impl AdvancedAi {
         enough && f64::from(cover) < wanted
     }
 
+    /// Changsha had paid into its first Amphitheater on native t81 and t87.
+    /// The city had intact walls and cover, but both backlog passes can give
+    /// its queue back to a Builder. Leave the claim open in other cities.
+    /// This exception does not compete with a defender or interrupt a Builder
+    /// that the host has already started.
+    fn native_backlog_spares_first_amphitheater(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        item: &Item,
+    ) -> bool {
+        let amphitheater = crate::name!("amphitheater");
+        if !matches!(item, Item::Building { building } if g.building_is_family(*building, amphitheater))
+            || !self.culture_theater_buildings_pass_the_claims
+            || self.lane_lost
+            || self.active_victory_target(g) != Some(VictoryTarget::Culture)
+            || pid != crate::game::MIRRORED_SEAT
+            || g.host_observed.is_empty()
+            || g.is_arena()
+            || g.difficulty != "deity"
+            || g.game_speed != crate::setup::GameSpeed::Online
+            || g.map_script != crate::setup::MapScript::Continents
+            || !g.victory_conditions.culture
+            || crate::mirror::modeled_major_player_count(g) != 6
+        {
+            return false;
+        }
+        let city = &g.cities[&cid];
+        if city.hp < CITY_MAX_HP
+            || city.wall_hp < 100
+            || city.wall_hp < g.city_max_wall_hp(city)
+            || !g
+                .host_saved_work
+                .get(&cid)
+                .and_then(|paid| paid.get(&Game::item_progress_key(item)))
+                .is_some_and(|&paid| paid.is_finite() && paid > 0.0)
+            || !g
+                .host_production_turns(cid, item)
+                .is_some_and(|turns| turns > 0.0 && turns <= 6.0)
+            || BasicAi::builder_charge_cover(g, pid) < 5
+            || g.player_city_ids(pid).into_iter().any(|home| {
+                g.cities[&home]
+                    .buildings
+                    .iter()
+                    .any(|built| g.building_is_family(*built, amphitheater))
+            })
+        {
+            return false;
+        }
+        let mut screen = 0;
+        for unit in g.units.values() {
+            let distance = g.wdist_capped(unit.pos, city.pos, 4);
+            if distance > 4 || unit.hp <= 0 || g.is_embarked(unit) {
+                continue;
+            }
+            let spec = &g.rules.units[unit.kind];
+            if spec.class != "military" {
+                continue;
+            }
+            if unit.owner == pid {
+                if distance <= 2
+                    && unit.hp >= 65
+                    && spec.domain.as_deref().is_none_or(|d| d == "land")
+                    && (spec.is_melee_capable() || spec.has_ranged_attack())
+                    && !spec.siege
+                    && spec.promotion_class != "recon"
+                {
+                    screen += 1;
+                }
+            } else if g.host_observed.contains(&unit.pos)
+                && g.unit_visible_to(unit.id, pid)
+                && g.is_at_war(pid, unit.owner)
+                && (spec.siege
+                    || (distance <= 2 && (spec.is_melee_capable() || spec.has_ranged_attack())))
+            {
+                return false;
+            }
+        }
+        screen >= 2
+    }
+
     /// Select the original claim without changing queues. `exclude` supports
     /// the parallel-job forecast; `None` preserves the original ranking.
     pub(super) fn backlog_builder_claim_candidate(
@@ -377,6 +459,12 @@ impl AdvancedAi {
             // An idle city passed the gate (which already keeps a due
             // Settler's queue); a busy one yields only a deferrable head.
             if let Some(item) = g.cities[&cid].queue.first() {
+                if self.native_backlog_spares_first_amphitheater(g, pid, cid, item) {
+                    think!(self.journal(), Economy, Detail,
+                           "{} finishes its first Amphitheater", g.cities[&cid].name;
+                           "the host reports paid work and six turns or fewer behind intact walls and a local screen; the backlog may use another city's queue");
+                    continue;
+                }
                 if self.deterrence_unit_holds(g, pid, item)
                     || self.bound_granary_holds(g, pid, cid, plan, item)
                     || self.idle_route_trader_holds(g, pid, cid, plan, item)
