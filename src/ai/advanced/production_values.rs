@@ -1728,6 +1728,69 @@ impl AdvancedAi {
         })
     }
 
+    /// Let a substantially faster, equally short city finish its last turn
+    /// of paid work before committing the empire's first amenity foundation.
+    /// Deity Pericles t155: Miletos took the sole reservation at 33 turns
+    /// while Pergamon had one turn on its Aqueduct and a 10-turn quote for the
+    /// same district. Deity Lady Six Sky t114 had the same split between
+    /// Coba and Palenque. The simulator and missing native menus keep the
+    /// ordinary idle-city decision.
+    fn quicker_native_entertainment_after_queue(
+        &self,
+        g: &Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        shortfalls: &[(u32, i64)],
+        selected: (u32, i64, &Item),
+    ) -> Option<(u32, f64, f64)> {
+        let (city, need, item) = selected;
+        let quoted_turns = |cid, item: &Item| {
+            g.host_production_turns(cid, item)
+                .filter(|turns| turns.is_finite() && *turns > 0.0)
+        };
+        let now = quoted_turns(city, item)?;
+        // Do not use this handoff to sideline a paid or already sited
+        // foundation. Four turns makes the comparison material even when a
+        // very productive city is on a small project.
+        if g.item_invested_production(city, item) > 0.0 || now < 6.0 {
+            return None;
+        }
+        shortfalls
+            .iter()
+            .filter_map(|&(candidate, shortfall)| {
+                let next = &g.cities[&candidate];
+                let [head] = next.queue.as_slice() else {
+                    return None;
+                };
+                if candidate == city
+                    || shortfall < need
+                    || plan.threatened_city == Some(candidate)
+                    || (next.last_attacked > 0 && g.turn.saturating_sub(next.last_attacked) <= 4)
+                    || self.campus_first_veto(g, next, "entertainment_complex")
+                    || g.item_invested_production(candidate, head) <= 0.0
+                    || quoted_turns(candidate, head)? > 1.0
+                {
+                    return None;
+                }
+                let foundation_turns = g
+                    .producible_items(pid, candidate)
+                    .iter()
+                    .filter(|item| {
+                        matches!(item, Item::District { district, .. }
+                            if g.district_family(*district) == "entertainment_complex")
+                    })
+                    .filter_map(|item| quoted_turns(candidate, item))
+                    .min_by(f64::total_cmp)?;
+                let finish = 1.0 + foundation_turns;
+                (finish <= now * 0.5 && now - finish >= 4.0).then_some((candidate, finish, now))
+            })
+            .min_by(|left, right| {
+                left.1
+                    .total_cmp(&right.1)
+                    .then_with(|| left.0.cmp(&right.0))
+            })
+    }
+
     /// Give one idle city the next Entertainment Complex stage when a
     /// host-observed deficit is widespread. The existing crisis handoff
     /// intentionally leaves Conquest and active wars alone because it would
@@ -1882,9 +1945,23 @@ impl AdvancedAi {
             }
         }
 
-        let Some((_, _, _, _, city, _, item)) = best else {
+        let Some((stage, need, _, _, city, _, item)) = best else {
             return;
         };
+        if stage == 0 {
+            if let Some((next, finish, now)) = self.quicker_native_entertainment_after_queue(
+                g,
+                pid,
+                plan,
+                &shortfalls,
+                (city, need, &item),
+            ) {
+                think!(self.journal(), Economy, Decision,
+                       "{} waits for {} to open the quicker Entertainment Complex", g.cities[&city].name, g.cities[&next].name;
+                       "next turn opens a paid queue; native foundation finish in {finish:.0} turns including the wait, versus {now:.0} here");
+                return;
+            }
+        }
         let recovery = if g.players[pid].gold_per_turn < -0.5
             && g.players[pid].gold < 100.0 + 25.0 * city_ids.len() as f64
         {
