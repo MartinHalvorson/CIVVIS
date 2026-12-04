@@ -22,10 +22,30 @@ def run(cmd):
 
 open('/tmp/live-genome.base', 'w').write(LIVE)
 run(['cargo', 'build', '--profile', 'ci', '--features', 'developer-tools', '--bin', 'gene_screen', '--locked'])
-for mix, seed, out in (('culture', '26120417', '/tmp/fires-culture'),):
-    run(['target/ci/gene_screen', '--games', '16', '--jobs', '4', '--difficulty', 'emperor',
-         '--live-genome', '/tmp/live-genome.base',
-         '--target-mix', mix, '--genes', TAG, '--start-seed', seed, '--quiet', '--out', out + '.jsonl'])
+SEEDS = ','.join(str(26120417 + i) for i in range(16))
+run(['target/ci/gene_screen', '--games', '16', '--jobs', '4', '--difficulty', 'emperor',
+     '--live-genome', '/tmp/live-genome.base', '--journal', SEEDS,
+     '--target-mix', 'culture', '--genes', TAG, '--start-seed', '26120417', '--quiet',
+     '--out', '/tmp/journal-culture.jsonl'])
+import collections
+counts = collections.Counter()
+per_seed = collections.Counter()
+for line in open('/tmp/journal-culture.jsonl', errors='replace'):
+    for key in ('Passage stays open for the racer chart', 'Withholding passage from',
+                'their military', 'Hunting ', 'Disrupting the Spaceport', 'declares war', 'declared war'):
+        n = line.count(key)
+        counts[key] += n
+    if 'Passage stays open for the racer chart' in line:
+        try:
+            per_seed[json.loads(line).get('seed')] += line.count('Passage stays open for the racer chart')
+        except Exception:
+            pass
+print('JOURNAL-COUNTS', json.dumps(dict(counts)))
+print('JOURNAL-PER-SEED', json.dumps({str(k): v for k, v in per_seed.items()}))
+import os
+print('JOURNAL-SIZE', os.path.getsize('/tmp/journal-culture.jsonl'))
+for mix, seed, out in ():
+    pass
     run(['target/ci/gene_screen', '--analyze', out + '.jsonl', '--json', out + '.json'])
     try:
         data = json.load(open(out + '.json'))
