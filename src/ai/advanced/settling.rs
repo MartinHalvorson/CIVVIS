@@ -915,35 +915,74 @@ impl AdvancedAi {
                 Some((*position, *site_value - movement_cost * 0.8 - risk))
             })
             .collect::<Vec<_>>();
-        if routed.is_empty() {
-            return BasicAi::first_reachable_settle_site(g, uid, &candidates);
-        }
         routed.sort_by_shared(|a, b| b.1.partial_cmp(&a.1).unwrap().then(a.0.cmp(&b.0)));
         let near = routed.first().copied();
         // `settler-walks-to-the-better-site`: the one-turn pick yields to a
-        // far better ranked site beyond this turn's walk. `None` with the
-        // gene off. See `advanced/far_settle_site.rs`.
-        let preferred = near
-            .and_then(|near| self.better_site_beyond_the_turn(g, uid, &candidates, &paths, near))
-            .or(near)?;
-        // Price Mutal only after ordinary routing. Applying its premium to
-        // distant targets made a Science Settler abandon a legal founding
-        // for another walk (044706Z t70). The native ring may now win only
-        // with a safe site reachable in this turn's actual movement flood.
-        // Never reject a legal founding on the current tile over the ring.
+        // far better ranked site beyond this turn's walk. When no qualifying
+        // ground is in the movement flood, use the ordinary route fallback.
+        let preferred = if let Some(near) = near {
+            self.better_site_beyond_the_turn(g, uid, &candidates, &paths, near)
+                .unwrap_or(near)
+        } else {
+            BasicAi::first_reachable_settle_site(g, uid, &candidates)?
+        };
+        // The current-turn-only bonus did not change any orders in 278
+        // captured boards. Settlers just leaving a city often have no legal
+        // site in that flood at all. Consider a short verified road too, but
+        // never displace a legal founding underfoot for the ring (044706Z t70).
+        const MAYA_RING_WALK_STEPS: i32 = 6;
         if let Some(capital) = Self::native_maya_capital(g, pid) {
             if g.wdist_capped(capital, from, 7) <= 7
                 && Self::native_maya_ring_credit(g, capital, preferred.0) == 0.0
                 && !g.can_found_city(uid)
             {
-                for &(site, value) in &routed {
+                let timed = candidates.iter().filter_map(|&(site, value)| {
                     let credit = Self::native_maya_ring_credit(g, capital, site);
-                    if credit > 0.0
-                        && value + credit > preferred.1
-                        && !self.settler_destination_over_risk_limit(g, pid, uid, site, &visible)
+                    if credit == 0.0
+                        || value + credit <= preferred.1
+                        || g.wdist_capped(from, site, MAYA_RING_WALK_STEPS) > MAYA_RING_WALK_STEPS
+                        || self.settler_destination_over_risk_limit(g, pid, uid, site, &visible)
                     {
-                        return Some((site, value + credit));
+                        return None;
                     }
+                    let cost = if let Some(path) = paths.get(&site) {
+                        let (movement, risk) =
+                            self.settlement_route_risk(g, pid, uid, path, &visible);
+                        movement * 0.8 + risk
+                    } else {
+                        let steps = g.route_distance(uid, site, 0)?;
+                        if steps > MAYA_RING_WALK_STEPS as usize {
+                            return None;
+                        }
+                        let first = g.route_step(uid, site, 0)?;
+                        if !g.can_move(uid, first)
+                            || !Self::settler_detour_site_is_surveyed(g, first)
+                        {
+                            return None;
+                        }
+                        let risk = self.settlement_tile_risk_with_support(
+                            g,
+                            pid,
+                            Some(uid),
+                            first,
+                            &visible,
+                            false,
+                        );
+                        if risk > SETTLER_STEP_RISK_LIMIT {
+                            return None;
+                        }
+                        let extra_turn = if paths.contains_key(&preferred.0) {
+                            super::far_settle_site::FAR_SITE_MARGIN
+                        } else {
+                            0.0
+                        };
+                        steps as f64 * 0.8 + risk + extra_turn
+                    };
+                    let net = value + credit - cost;
+                    (net > preferred.1).then_some((site, net))
+                });
+                if let Some(inner) = timed.max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0))) {
+                    return Some(inner);
                 }
             }
         }
