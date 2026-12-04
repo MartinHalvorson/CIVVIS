@@ -2664,8 +2664,12 @@ impl VisionCache {
 
     /// At most this many rays are kept by position; the table is emptied
     /// when it is full. A ray is a few hundred bytes on a ladder map and a
-    /// few kilobytes on the site's largest worlds.
-    const RAYS_AT_CAP: usize = 256;
+    /// few kilobytes on the site's largest worlds, so a full table is a few
+    /// megabytes at most. Rays now outlive a change of stamp
+    /// ([`VisionCache::rebase`]), so the table fills where a reset used to
+    /// empty it first: at 256 a 250-turn site game (seed 7) emptied it 298
+    /// times.
+    const RAYS_AT_CAP: usize = 1024;
 
     fn ray_at(&mut self, stamp: u64, at: &RayAt) -> Option<Arc<TileBits>> {
         if self.stamp != stamp {
