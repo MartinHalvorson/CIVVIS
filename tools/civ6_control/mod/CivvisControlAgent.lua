@@ -19991,6 +19991,9 @@ local function applyOrder(player, pid, row, turn)
 			local ok = CivvisK.attempt(function()
 				UnitManager.RequestCommand(unit, hash, params);
 			end);
+			if ok and x == pid then
+				CivvisFrames.noteFormation(pid, turn, subject, y, verb == "FORM_ARMY" and 2 or 1);
+			end
 			return ok, ok and verb or "throw";
 		end
 		-- FOUND_CITY, MOVE_TO and RANGE_ATTACK are the three that decide a game.
@@ -27829,6 +27832,9 @@ CivvisFrames.reset = function()
 	CivvisFrames.pendingStrikes = {};
 	CivvisFrames.strikeSequence = 0;
 	CivvisFrames.strikeWait = 0;
+	CivvisFrames.pendingFormations = nil;
+	CivvisFrames.formationWait = nil;
+	CivvisFrames.formationFrameReason = nil;
 end;
 
 -- Called from CivvisLedger.strike for every strike issued, opening or queued.
@@ -27940,6 +27946,60 @@ CivvisFrames.strikesSettled = function(turn)
 	return true;
 end;
 
+-- RequestCommand returns before a native combine is necessarily visible in
+-- UI state. In 13 archived Deity duels, 21 accepted combines were retried
+-- from replan or combat frames showing both old units. The export preceded
+-- partner removal by 1-77 ms. Wait only at an actual export boundary, never
+-- at ordinary turn end. Hotseat keeps its existing timing.
+CivvisFrames.noteFormation = function(pid, turn, actor, partner, tier)
+	if cfg.Hotseat == true or (CivvisFrames.max() <= 0 and cfg.CivvisDecides ~= true) then return; end
+	local key = actor .. ":" .. partner .. ":" .. tier;
+	local pending = CivvisFrames.pendingFormations or {};
+	pending[key] = { pid = pid, turn = turn, actor = actor, partner = partner, tier = tier };
+	CivvisFrames.pendingFormations = pending;
+end;
+
+CivvisFrames.formationsSettled = function(pid, turn)
+	local pending = CivvisFrames.pendingFormations;
+	if pending == nil then return true; end
+	local remaining = 0;
+	for key, formation in pairs(pending) do
+		if formation.turn ~= turn or formation.pid ~= pid then
+			pending[key] = nil;
+		else
+			local actor = liveUnit(pid, formation.actor);
+			local raised = actor ~= nil and CivvisMilitaryFormation(actor) >= formation.tier;
+			-- A later combine can raise the same actor again before this poll.
+			-- Either way the old partner must really disappear; a lookup error
+			-- is not evidence of consumption.
+			local gone = false;
+			if raised then
+				local ok, partner = pcall(function() return UnitManager.GetUnit(pid, formation.partner); end);
+				gone = ok and partner == nil;
+			end
+			if gone then pending[key] = nil; else remaining = remaining + 1; end
+		end
+	end
+	if remaining > 0 then
+		local now = CivvisClock.now();
+		local wait = CivvisFrames.formationWait;
+		if wait == nil then
+			wait = { since = now, polls = 0 };
+			CivvisFrames.formationWait = wait;
+			emit("formation_frame_wait", { turn = turn, frame = CivvisFrames.current, pending = remaining });
+		end
+		wait.polls = wait.polls + 1;
+		local elapsed = now ~= nil and wait.since ~= nil and now - wait.since or nil;
+		-- A dropped command or unavailable/stalled clock must not wedge a frame.
+		if wait.polls < 24 and (elapsed == nil or elapsed < 0.20) then return false; end
+		emit("formation_frame_timeout", { turn = turn, frame = CivvisFrames.current,
+			pending = remaining, polls = wait.polls });
+	end
+	CivvisFrames.pendingFormations = nil;
+	CivvisFrames.formationWait = nil;
+	return true;
+end;
+
 -- Look at the settled board once, before asking `wanted`: how many plots this
 -- seat revealed since the last board went out (sent as a `tiles` delta in the
 -- same breath, so the frame's re-plan has them), and how many units could
@@ -27984,8 +28044,23 @@ CivvisFrames.begin = function(player, pid, turn, requestedReason, observeAfterSe
 	-- Every export boundary, including production repair after the normal
 	-- combat cap, uses this gate. A held frame changes no handshake or budget.
 	if not CivvisFrames.strikesSettled(turn) then return false; end
-	if observeAfterSettlement then CivvisFrames.observe(player, pid, turn); end
 	local reason = requestedReason or CivvisFrames.why() or "strike";
+	if not CivvisFrames.formationsSettled(pid, turn) then
+		if reason == "revealed" or reason == "air_assault" then
+			CivvisFrames.formationFrameReason = reason;
+		end
+		return false;
+	end
+	if CivvisFrames.formationFrameReason == reason then
+		-- The first sweep already sent its delta for this frame. Retain its
+		-- reveal count but refresh movers and pick up late reveals exactly once.
+		local revealed = CivvisFrames.revealed;
+		CivvisFrames.observe(player, pid, turn);
+		CivvisFrames.revealed = CivvisFrames.revealed + revealed;
+	elseif observeAfterSettlement then
+		CivvisFrames.observe(player, pid, turn);
+	end
+	CivvisFrames.formationFrameReason = nil;
 	CivvisFrames.current = CivvisFrames.current + 1;
 	CivvisFrames.reason = reason;
 	CivvisFrames.settled = false;
@@ -28026,8 +28101,8 @@ CivvisFrames.repairProduction = function(player, pid, turn)
 	if CivvisFrames.begin(player, pid, turn, "production") then
 		CivvisFrames.productionRepairs = (CivvisFrames.productionRepairs or 0) + 1;
 	end
-	-- The caller also holds the turn when a repair is waiting for combat;
-	-- only an opened frame spends a lease. The same grace bounds this wait.
+	-- The caller also holds the turn when a repair is waiting for settlement;
+	-- only an opened frame spends a lease. Each settlement wait is bounded.
 	return true;
 end;
 
@@ -29479,6 +29554,12 @@ local function settleTurn(player, pid, turn, playFallback)
 		-- enabled, open the next one: the brain re-plans the same turn on the
 		-- board as it now stands. See CivvisFrames.
 		if not CivvisFrames.settled then
+			-- A held reveal frame already spent the previous observation's
+			-- delta. Retry its export directly rather than losing the trigger.
+			if CivvisFrames.formationFrameReason ~= nil then
+				CivvisFrames.begin(player, pid, turn, CivvisFrames.formationFrameReason);
+				return false;
+			end
 			-- A known strike frame already has a reason to open. Wait for its
 			-- combat before sweeping the map, not after a whole scan on every
 			-- blocked tick. The single final sweep sends the delta before the
