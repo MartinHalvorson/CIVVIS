@@ -14,6 +14,7 @@ import io
 import json
 import math
 from pathlib import Path
+import re
 
 import civ6_captured_read_replay as replay
 from civ6_decision_trace import exact_fact, validate_input_capture
@@ -28,6 +29,7 @@ class TerminalHistory:
     ledger: str
     archive_sha256: str
     revision: str
+    binary_sha256: str
     last_turn: int
     result: dict
     acknowledged: tuple[tuple[int, int], ...]
@@ -47,6 +49,17 @@ def inspect_history(row: dict, summary: dict, journal: bytes, ledger: str) -> Te
     if (not isinstance(revisions, list) or len(revisions) != 1
             or not isinstance(revisions[0], str) or not revisions[0]):
         raise ValueError("published terminal replay requires one original decider revision")
+    binaries = summary.get("decider_binaries")
+    if not isinstance(binaries, list) or len(binaries) != 1 or not isinstance(binaries[0], dict):
+        raise ValueError("published terminal replay requires one original decider executable")
+    binary = binaries[0]
+    # The harness revision and the frozen decider revision can differ. Only
+    # the publisher's executable identity pins actual planner bytes.
+    revision = binary.get("binary_revision")
+    digest = binary.get("binary_sha256")
+    if (binary.get("revision") != revisions[0] or not isinstance(revision, str) or not revision
+            or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)):
+        raise ValueError("published original executable identity is incomplete or inconsistent")
     seat, terminal = False, None
     frames = []
     with gzip.GzipFile(fileobj=io.BytesIO(journal)) as stream:
@@ -74,7 +87,7 @@ def inspect_history(row: dict, summary: dict, journal: bytes, ledger: str) -> Te
         raise ValueError("journal has no matching native terminal event")
     if not frames or not 1 <= frames[0][0] <= 5 or frames[-1][0] != row["turns"]:
         raise ValueError("journal does not acknowledge the opening through the last playable turn")
-    return TerminalHistory(tag, ledger, replay.sha(journal), revisions[0], row["turns"], terminal, tuple(frames))
+    return TerminalHistory(tag, ledger, replay.sha(journal), revision, digest, row["turns"], terminal, tuple(frames))
 
 
 def load_history(repo: Path, ref: str, tag: str) -> TerminalHistory:
@@ -100,9 +113,12 @@ def load_history(repo: Path, ref: str, tag: str) -> TerminalHistory:
 def select_terminal_records(path: Path, history: TerminalHistory, context: dict) -> tuple[list[dict], bool]:
     """Validate the entire local journal against the immutable native boundary."""
     processes = context.get("processes", [])
+    provenance = context.get("provenance", {})
     if (len(processes) != 1 or not processes[0].get("argv")
-            or context.get("provenance", {}).get("revision") != history.revision):
+            or provenance.get("revision") != history.revision):
         raise ValueError("observed process does not match the published original revision")
+    if context.get("binary_sha256") != history.binary_sha256 or provenance.get("sha256") != history.binary_sha256:
+        raise ValueError("observed bytes do not match the published original executable")
     original = processes[0]["argv"][0]
     selected = []
     orphan = False
@@ -112,7 +128,7 @@ def select_terminal_records(path: Path, history: TerminalHistory, context: dict)
             if not isinstance(record, dict) or record.get("run") != history.tag:
                 raise ValueError("decision receipt belongs to a different run")
             if (record.get("binary") != original
-                    or record.get("binary_on_disk_sha256") != context.get("binary_sha256")):
+                    or record.get("binary_on_disk_sha256") != history.binary_sha256):
                 raise ValueError("decision receipt uses a different executable")
             unsigned = {k: v for k, v in record.items() if k != "sha256"}
             digest = replay.sha(json.dumps(unsigned, sort_keys=True, separators=(",", ":"), allow_nan=False).encode())
@@ -161,6 +177,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         history = load_history(args.repo, args.ledger_ref, args.tag)
         context = json.loads(args.context.read_text(encoding="utf-8"))
+        records, orphan = select_terminal_records(args.decisions, history, context)
         replay.replay_command(context, out / "preflight")
         groups = None
         if args.compare_pins:
@@ -171,9 +188,9 @@ def main(argv: list[str] | None = None) -> int:
             for arms in groups.values():
                 for paired in arms.values():
                     replay.replay_command(paired, out / "preflight")
-        records, orphan = select_terminal_records(args.decisions, history, context)
         report["terminal"] = {"tag": history.tag, "ledger": history.ledger, "archive_sha256": history.archive_sha256,
-                              "revision": history.revision, "result": history.result, "last_turn": history.last_turn,
+                              "revision": history.revision, "binary_sha256": history.binary_sha256,
+                              "result": history.result, "last_turn": history.last_turn,
                               "last_ack": history.acknowledged[-1], "acknowledged_requests": len(records),
                               "ignored_legacy_scoreboard_request": orphan}
         (out / "observed-context.json").write_text(json.dumps(context, indent=2) + "\n", encoding="utf-8")

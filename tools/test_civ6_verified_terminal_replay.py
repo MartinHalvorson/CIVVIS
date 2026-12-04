@@ -15,6 +15,7 @@ TAG = "civvis-t9-20261203T181627Z"
 LEADER = "LEADER_GILGAMESH"
 REVISION = "b" * 40
 ORIGIN = "a" * 40
+ORIGINAL_SHA = "1" * 64
 
 
 def facts(victory="VICTORY_SCORE"):
@@ -25,7 +26,9 @@ def facts(victory="VICTORY_SCORE"):
     summary = {"seat": {**live_t9_status.PROFILE, **agent, "kind": "seat", "leader": LEADER},
                "outcome": {**agent, "kind": "victory", "won": True, "victory_type": victory,
                            "turn": last + (victory == "VICTORY_SCORE"), "turns_played": last},
-               "last_turn": last, "decider_revisions": [REVISION]}
+               "last_turn": last, "decider_revisions": [REVISION],
+               "decider_binaries": [{"revision": REVISION, "binary_revision": REVISION,
+                                     "binary_sha256": ORIGINAL_SHA}]}
     ack = [{**agent, "kind": "orders", "source": "civvis", "turn": t, "frame": f}
            for t, f in ((1, 0), (last, 0), (last, 1))]
     return row, summary, [summary["seat"], *ack, {**agent, "kind": "state", "terminal_snapshot": True,
@@ -36,8 +39,8 @@ def archive(events):
     return gzip.compress("".join(json.dumps(e) + "\n" for e in events).encode())
 
 
-def observed():
-    return {"provenance": {"revision": REVISION}, "binary_sha256": "x" * 64,
+def observed(digest=ORIGINAL_SHA, revision=REVISION):
+    return {"provenance": {"revision": revision, "sha256": digest}, "binary_sha256": digest,
             "processes": [{"argv": ["/exact/decider"]}]}
 
 
@@ -45,7 +48,7 @@ def receipt(turn, frame, **updates):
     capture = {"schema": 1, "complete": True, "error": None,
                "archive": "bytes.bin", "index": "snapshots.jsonl", "directory": "/capture", "source": "/journal",
                "reads": [{"count": 1, "snapshot_id": 0}]}
-    row = {"run": TAG, "binary": "/exact/decider", "binary_on_disk_sha256": "x" * 64,
+    row = {"run": TAG, "binary": "/exact/decider", "binary_on_disk_sha256": ORIGINAL_SHA,
            "decision": {"turn": turn, "frame": frame}, "orders": [], "input_capture": capture, **updates}
     row["sha256"] = terminal.replay.sha(json.dumps(row, sort_keys=True, separators=(",", ":")).encode())
     return row
@@ -80,6 +83,46 @@ class VerifiedTerminalReplayTests(unittest.TestCase):
         self.assertEqual(self.select(decisions, history), (decisions, False))
         with self.assertRaisesRegex(ValueError, "differs"):
             self.select([*decisions, receipt(89, 0)], history)
+
+    def test_agreeing_local_receipts_do_not_attest_a_different_build_of_same_revision(self):
+        other_sha = "e" * 64
+        changed = [receipt(*key, binary_on_disk_sha256=other_sha) for key in self.history.acknowledged]
+        with self.assertRaisesRegex(ValueError, "published original executable"):
+            self.select(changed, context=observed(other_sha))
+
+    def test_terminal_requires_one_verified_published_binary_identity(self):
+        good, = self.summary["decider_binaries"]
+        for bad in (None, [], [{**good, "binary_sha256": "?"}], [{**good, "binary_revision": None}],
+                    [{**good, "revision": "not_the_runtime_revision"}],
+                    [good, {**good, "binary_sha256": "e" * 64}]):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "published.*(?:executable|binary)"):
+                terminal.inspect_history(self.row, {**self.summary, "decider_binaries": bad},
+                                         archive(self.events), ORIGIN)
+
+    def test_explicit_binary_revision_can_differ_from_the_controller_revision(self):
+        self.summary["decider_binaries"][0]["binary_revision"] = "f" * 40
+        history = self.inspect(self.events)
+        self.assertEqual(history.binary_sha256, ORIGINAL_SHA)
+        self.assertEqual(self.select(self.records, history, observed(revision="f" * 40)), (self.records, False))
+        with self.assertRaisesRegex(ValueError, "original revision"):
+            self.select(self.records, history)
+
+    def test_cli_rejects_build_mismatch_before_opening_the_local_executable(self):
+        other_sha = "e" * 64
+        self.path.write_text("".join(json.dumps(receipt(*key, binary_on_disk_sha256=other_sha)) + "\n"
+                                    for key in self.history.acknowledged), encoding="utf-8")
+        context = self.folder / "other-build.json"
+        context.write_text(json.dumps(observed(other_sha)), encoding="utf-8")
+        out = self.folder / "rejected"
+        with mock.patch.object(terminal, "load_history", return_value=self.history), \
+             mock.patch.object(terminal.replay, "replay_command") as preflight, \
+             mock.patch.object(terminal.replay, "run_control", return_value={"passed": True}) as control:
+            result = terminal.main(["--tag", TAG, "--context", str(context), "--decisions", str(self.path),
+                                    "--out", str(out)])
+        self.assertEqual(result, 2)
+        preflight.assert_not_called()
+        control.assert_not_called()
+        self.assertIn("published original executable", json.loads((out / "qualification.json").read_text())["error"])
 
     def test_incomplete_or_corrupted_local_histories_are_refused(self):
         context = observed()
@@ -130,6 +173,7 @@ class VerifiedTerminalReplayTests(unittest.TestCase):
         resolve.assert_called_once_with(self.folder, "HEAD")
         self.assertEqual(got.ledger, commit)
         self.assertEqual(got.acknowledged, self.history.acknowledged)
+        self.assertEqual(got.binary_sha256, ORIGINAL_SHA)
         with self.assertRaisesRegex(ValueError, "original, canonical"):
             terminal.load_history(self.folder, "HEAD", TAG + "-cont1")
         with self.assertRaisesRegex(ValueError, "resolve"):
