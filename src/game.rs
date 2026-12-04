@@ -1830,14 +1830,27 @@ type NationalParksByPlayer = crate::fast_map::FastMap<usize, Vec<(u32, [Pos; 4])
 type RegionalSlotsByPlayer = crate::fast_map::FastMap<usize, Arc<Vec<RegionalSlot>>>;
 
 /// One active regional building of an empire and the ground it reaches, in
-/// the empire's city then building order. What it sends is still read per
-/// receiving city, from the ruleset and the source's Power.
+/// the empire's city then building order, with what it sends every city in
+/// reach. The slots are kept for one memo scope, inside which nothing is
+/// written, so the source's Power read when the slot is made is the Power
+/// each receiving city would read.
 #[derive(Clone, Copy, Debug)]
 struct RegionalSlot {
     source: u32,
     building: Name,
     origin: Pos,
     range: i32,
+    /// The place of its non-stacking group (`regional_group`) in the text
+    /// order of the empire's groups: the order the receiving city sums the
+    /// groups' answers in.
+    group: u32,
+    /// An Industrial Zone building, whose production Magnus's Vertical
+    /// Integration adds up instead of taking the best of.
+    industrial: bool,
+    /// The building's yields and Amenities, with its Power bonus when the
+    /// source city is powered.
+    yields: Yields,
+    amenity: f64,
 }
 
 /// Memoized `unit_purchase_cost_for_formation` answers for one `QueryMemo`

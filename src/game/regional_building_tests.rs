@@ -222,3 +222,158 @@ fn local_mall_amenities_follow_power_pillage_and_repair() {
         }
     }
 }
+
+fn effect_bits((yields, amenities): (Yields, f64)) -> [u64; 7] {
+    [
+        yields.food.to_bits(),
+        yields.production.to_bits(),
+        yields.gold.to_bits(),
+        yields.science.to_bits(),
+        yields.culture.to_bits(),
+        yields.faith.to_bits(),
+        amenities.to_bits(),
+    ]
+}
+
+/// Many sources and groups at once. The slots carry what each source sends
+/// (its Power read once) and its group's place in text order, so every city
+/// in reach of several groups and several sources of one group must still
+/// get the original loop's answer, bit for bit: with every power pattern,
+/// with and without Mexico City's range, and with Magnus adding up the
+/// Industrial Zone's production in one city.
+#[test]
+fn several_sources_and_groups_sum_as_the_original_loop_did() {
+    let (mut game, _, _, targets) = board();
+    let regional: Vec<Name> = game
+        .rules
+        .buildings
+        .iter()
+        .filter(|(_, spec)| spec.regional_range > 0)
+        .map(|(name, _)| *name)
+        .collect();
+    let groups: BTreeSet<&str> = regional
+        .iter()
+        .map(|name| {
+            let spec = &game.rules.buildings[name];
+            if spec.regional_group.is_empty() {
+                spec.replaces.unwrap_or(*name).as_str()
+            } else {
+                spec.regional_group.as_str()
+            }
+        })
+        .collect();
+    assert!(groups.len() >= 4, "several regional groups: {groups:?}");
+    // Every city has a Factory, so a group has several sources; and three of
+    // the other regional buildings in turn, so the cities reach different
+    // sets of groups.
+    for (at, &cid) in targets.iter().enumerate() {
+        let centre = game.cities[&cid].pos;
+        let buildings: Vec<Name> = std::iter::once(crate::name!("factory"))
+            .chain((0..3).map(|step| regional[(at * 2 + step) % regional.len()]))
+            .collect::<BTreeSet<Name>>()
+            .into_iter()
+            .collect();
+        let families: BTreeSet<Name> = buildings
+            .iter()
+            .filter_map(|name| game.rules.buildings[name].district)
+            .collect();
+        let near = game.nbrs(centre);
+        let city = game.cities.get_mut(&cid).unwrap();
+        city.buildings = buildings;
+        city.pillaged_buildings.clear();
+        city.districts.clear();
+        for (family, position) in families.into_iter().zip(near) {
+            city.districts.insert(family, position);
+        }
+    }
+    let magnus_city = targets[1];
+    game.turn = 10;
+    game.players[0].governor_roster.insert(
+        "magnus".to_string(),
+        GovernorState {
+            city: Some(magnus_city),
+            assigned_turn: 0,
+            disabled_until: 0,
+            promotions: ["industrialist", "black_marketeer", "vertical_integration"]
+                .iter()
+                .map(|promotion| promotion.to_string())
+                .collect(),
+        },
+    );
+    game.sync_governor_cities(0);
+    assert!(
+        game.governor_effect(0, magnus_city, crate::name!("regional_industry_all")) > 0.0,
+        "Magnus integrates in the fixture"
+    );
+    let minor = game.players.len();
+    game.players.push(Player::new(minor, "Mexico City", true));
+
+    let mut reached_two_groups = false;
+    let mut integrated = false;
+    for suzerain in [false, true] {
+        game.players[0].envoys = if suzerain { vec![(minor, 3)] } else { vec![] };
+        for pattern in 0..4_usize {
+            for (at, &cid) in targets.iter().enumerate() {
+                let powered = match pattern {
+                    0 => false,
+                    1 => true,
+                    2 => at % 2 == 0,
+                    _ => at % 2 == 1,
+                };
+                game.players[0]
+                    .city_power
+                    .insert(cid, if powered { 1000.0 } else { 0.0 });
+            }
+            let expected: Vec<[u64; 7]> = targets
+                .iter()
+                .map(|cid| effect_bits(original_regional_effects(&game, &game.cities[cid])))
+                .collect();
+            for (&cid, want) in targets.iter().zip(&expected) {
+                let city = &game.cities[&cid];
+                assert_eq!(
+                    effect_bits(game.regional_building_effects_uncached(city)),
+                    *want,
+                    "city {cid}, suzerain {suzerain}, power pattern {pattern}"
+                );
+                let slots = game.regional_slots(0);
+                let reached: BTreeSet<u32> = slots
+                    .iter()
+                    .filter(|slot| game.wdist(slot.origin, city.pos) <= slot.range)
+                    .map(|slot| slot.group)
+                    .collect();
+                reached_two_groups |= reached.len() >= 2;
+            }
+            {
+                let _memo = game.query_memo();
+                for _ in 0..2 {
+                    for (&cid, want) in targets.iter().zip(&expected) {
+                        assert_eq!(
+                            effect_bits(game.regional_building_effects(&game.cities[&cid])),
+                            *want,
+                            "in a scope: city {cid}, suzerain {suzerain}, power pattern {pattern}"
+                        );
+                    }
+                }
+            }
+            // Without Vertical Integration the Magnus city takes the best
+            // Factory instead of adding them up.
+            let mut plain = game.clone();
+            plain.players[0]
+                .governor_roster
+                .get_mut("magnus")
+                .unwrap()
+                .promotions
+                .remove("vertical_integration");
+            let city = &game.cities[&magnus_city];
+            integrated |= original_regional_effects(&plain, &plain.cities[&magnus_city])
+                .0
+                .production
+                < original_regional_effects(&game, city).0.production;
+        }
+    }
+    assert!(reached_two_groups, "some city is reached by several groups");
+    assert!(
+        integrated,
+        "Vertical Integration changes the fixture's answer"
+    );
+}

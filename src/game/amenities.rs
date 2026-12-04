@@ -72,6 +72,7 @@ impl Game {
         // running samples on its own.
         let mexico_city_regional_range = self.grants_city_state_unique_bonus(pid, "Mexico City");
         let mut slots = Vec::new();
+        let mut groups: Vec<&str> = Vec::new();
         for source in self.cities.values().filter(|source| source.owner == pid) {
             for building in &source.buildings {
                 if source.pillaged_buildings.contains(building) {
@@ -89,13 +90,44 @@ impl Game {
                     .district
                     .and_then(|district| self.city_district_family_position(source, district))
                     .unwrap_or(source.pos);
+                // ★ WHAT IT SENDS, READ ONCE. Every receiving city looked the
+                // building up by name, asked whether its source is powered and
+                // read the Power bonuses by text, once per slot in reach; a
+                // luxury split derives every city of the empire. A source is
+                // always in reach of itself, so each source's Power was asked
+                // within the scope anyway.
+                let mut yields = spec.yields;
+                let mut amenity = spec.amenity;
+                if self.city_is_powered(source) {
+                    Self::add_powered_building_yields(spec, &mut yields);
+                    amenity += spec.effects.get("powered_amenity").copied().unwrap_or(0.0);
+                }
+                groups.push(regional_group(*building, spec));
                 slots.push(RegionalSlot {
                     source: source.id,
                     building: *building,
                     origin,
                     range,
+                    group: 0,
+                    industrial: spec.district.is_some_and(|district| {
+                        self.district_is_family(district, crate::name!("industrial_zone"))
+                    }),
+                    yields,
+                    amenity,
                 });
             }
+        }
+        // Each group's place in the text order its answers are summed in (the
+        // order of the `&str`-keyed map this replaced).
+        let order: BTreeMap<&str, u32> = groups
+            .iter()
+            .copied()
+            .collect::<BTreeSet<&str>>()
+            .into_iter()
+            .zip(0..)
+            .collect();
+        for (slot, group) in slots.iter_mut().zip(&groups) {
+            slot.group = order[group];
         }
         slots
     }
@@ -174,45 +206,33 @@ impl Game {
     }
 
     pub(super) fn regional_building_effects_uncached(&self, city: &City) -> (Yields, f64) {
-        // ⭐ BORROWED KEYS, NOT OWNED ONES. This map was keyed by `String` and
-        // every active building allocated one to look its group up: either
-        // `spec.regional_group.clone()` or `building.to_string()`. The function
-        // runs once per city per amenity derivation, over every building of
-        // every city, so that is one allocation and one copy per building per
-        // call, feeding the allocator and `memmove` leaves that a batch profile
-        // shows at roughly 17% and 3.5% of running samples.
+        // ⚠⚠ THE GROUPS KEEP THEIR TEXT ORDER. The fold at the end of this
+        // function sums `f64` yields group by group, so the order the groups
+        // are walked in is part of the answer. They were the keys of a
+        // `BTreeMap<&str, _>` (`String` order, byte for byte), and before that
+        // of a `BTreeMap<String, _>` that allocated a key per building per
+        // call. Each slot now carries its group's place in that same text
+        // order (`regional_slots_uncached`), so a group is an entry of a small
+        // vector, and the fold walks the groups that were reached in the
+        // order the map walked them: the sum is bit-identical.
         //
-        // ⚠⚠ THE KEY TYPE HAD TO KEEP ITS ORDER. The fold at the end of this
-        // function sums `f64` yields over `groups.values()`, so the map's
-        // iteration order is part of the answer -- switching to a `Name` id key
-        // would reorder the summation and perturb the result. `Ord for &str` is
-        // `Ord for String`'s own implementation, byte for byte, so a
-        // `BTreeMap<&str, _>` holds these keys in exactly the same order and the
-        // fold is bit-identical. `Name::as_str` returns `&'static str` (the
-        // interning registry leaks its text) and `spec.regional_group` lives as
-        // long as the `&self` borrow, so both sources outlive the map.
-        let mut groups: BTreeMap<&str, (Yields, f64)> = BTreeMap::new();
+        // The slots also carry what they send, with the source's Power
+        // applied, so nothing here looks a building up by name.
+        let mut groups: Vec<Option<(Yields, f64)>> = Vec::new();
         let integrate_industry =
             self.governor_effect(city.owner, city.id, crate::name!("regional_industry_all")) > 0.0;
         for slot in self.regional_slots(city.owner).iter() {
             if self.wdist(slot.origin, city.pos) > slot.range {
                 continue;
             }
-            let source = &self.cities[&slot.source];
-            let building = &slot.building;
-            let spec = &self.rules.buildings[building];
-            let group = regional_group(*building, spec);
-            let integrate_this_group = integrate_industry
-                && spec.district.is_some_and(|district| {
-                    self.district_is_family(district, crate::name!("industrial_zone"))
-                });
-            let entry = groups.entry(group).or_default();
-            let mut source_yields = spec.yields;
-            let mut source_amenity = spec.amenity;
-            if self.city_is_powered(source) {
-                Self::add_powered_building_yields(spec, &mut source_yields);
-                source_amenity += spec.effects.get("powered_amenity").copied().unwrap_or(0.0);
+            let at = slot.group as usize;
+            if groups.len() <= at {
+                groups.resize(at + 1, None);
             }
+            let integrate_this_group = integrate_industry && slot.industrial;
+            let entry = groups[at].get_or_insert_with(Default::default);
+            let source_yields = slot.yields;
+            let source_amenity = slot.amenity;
             entry.0.food = entry.0.food.max(source_yields.food);
             if integrate_this_group {
                 entry.0.production += source_yields.production;
@@ -225,7 +245,7 @@ impl Game {
             entry.0.faith = entry.0.faith.max(source_yields.faith);
             entry.1 = entry.1.max(source_amenity);
         }
-        groups.values().fold(
+        groups.iter().flatten().fold(
             (Yields::default(), 0.0),
             |(mut yields, amenities), (group_yields, group_amenities)| {
                 yields.add(*group_yields);
