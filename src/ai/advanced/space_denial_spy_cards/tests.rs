@@ -162,10 +162,36 @@ fn posted_science_spy(projects: usize) -> (Game, AdvancedAi) {
 #[test]
 fn trailing_science_uses_a_free_native_window_with_a_posted_spy() {
     let (mut game, ai) = posted_science_spy(2);
-    assert_eq!(ai.denial_spy_cards(&game, 0), DENIAL_SPY_CARDS);
+    game.players[0].civics.remove(&crate::name!("cold_war"));
+    game.players[0]
+        .policies
+        .remove(&crate::name!("cryptography"));
+    assert_eq!(ai.denial_spy_cards(&game, 0), ["machiavellianism"]);
     deck(&mut game, &ai);
-    assert!(slotted(&game, "machiavellianism") && slotted(&game, "cryptography"));
-    assert!(!slotted(&game, "gunboat_diplomacy"));
+    assert!(slotted(&game, "machiavellianism"));
+    assert!(!slotted(&game, "cryptography"));
+}
+
+#[test]
+fn trailing_science_prefers_cryptography_when_the_host_offers_it() {
+    let (mut game, ai) = posted_science_spy(2);
+    game.players[0]
+        .policies
+        .remove(&crate::name!("cryptography"));
+    game.players[0]
+        .policies
+        .insert(crate::name!("machiavellianism"));
+    assert_eq!(ai.denial_spy_cards(&game, 0), ["cryptography"]);
+    assert!(AdvancedAi::denial_spy_card_may_displace(
+        &game,
+        &["cryptography"],
+        0,
+        "cryptography",
+        "machiavellianism",
+        &|_: &str| false,
+    ));
+    deck(&mut game, &ai);
+    assert!(slotted(&game, "cryptography"));
 }
 
 #[test]
@@ -228,7 +254,7 @@ fn science_needs_a_rival_ahead_in_projects_or_in_observed_flight_time() {
             },
         );
     }
-    assert_eq!(ai.denial_spy_cards(&game, 0), DENIAL_SPY_CARDS);
+    assert_eq!(ai.denial_spy_cards(&game, 0), ["cryptography"]);
     std::sync::Arc::make_mut(&mut game.observed_public_empire_stats)
         .get_mut(&1)
         .unwrap()

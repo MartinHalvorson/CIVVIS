@@ -25,9 +25,10 @@
 //! card ranked after them (Gunboat Diplomacy, Merchant Confederation). At a
 //! confirmed free native policy window, a trailing Science seat with a Spy
 //! already in the racer's territory can likewise fund its denial network.
-//! The Science and space-program cards keep priority in that lane. Religion
-//! and headless Science keep their decks unchanged. Exact no-op while the
-//! gene is off.
+//! The Science and space-program cards keep priority in that lane, and
+//! Machiavellianism does not crowd out a usable Cryptography. Religion and
+//! headless Science keep their decks unchanged. Exact no-op while the gene
+//! is off.
 
 use super::*;
 
@@ -59,13 +60,25 @@ impl AdvancedAi {
             return Vec::new();
         }
         let available = g.available_policies(pid);
+        let offered = |card: &str| {
+            let name = Name::new(card);
+            g.rules.policies.contains_key(name)
+                && (g.players[pid].policies.contains(&name) || available.contains(&name))
+        };
+        if target == Some(VictoryTarget::Science) {
+            // The policy pass may start with Machiavellianism already in a
+            // wildcard after changing governments. Marking it wanted can
+            // lock out Cryptography, as in Pericles t184 against Kongo's
+            // launched expedition. Preserve the mission-level bonus.
+            return ["cryptography", "machiavellianism"]
+                .into_iter()
+                .find(|card| offered(card))
+                .into_iter()
+                .collect();
+        }
         DENIAL_SPY_CARDS
             .into_iter()
-            .filter(|card| {
-                let name = Name::new(card);
-                g.rules.policies.contains_key(&name)
-                    && (g.players[pid].policies.contains(&name) || available.contains(&name))
-            })
+            .filter(|card| offered(card))
             .collect()
     }
 
@@ -179,7 +192,8 @@ impl AdvancedAi {
     /// Whether a denial spy card `card`, at `rank` in `desired`, may take
     /// `current`'s slot: a Diplomatic card the portfolio ranks after it (or
     /// does not want), never a protected one, one paying Culture or Tourism,
-    /// or another spy card.
+    /// or another wanted spy card. A Science deck can upgrade an unneeded
+    /// Machiavellianism to Cryptography.
     pub(super) fn denial_spy_card_may_displace(
         g: &Game,
         desired: &[&str],
@@ -188,8 +202,10 @@ impl AdvancedAi {
         current: &str,
         protected: &dyn Fn(&str) -> bool,
     ) -> bool {
+        let upgrading_spy_card =
+            card == "cryptography" && current == "machiavellianism" && !desired.contains(&current);
         DENIAL_SPY_CARDS.contains(&card)
-            && !DENIAL_SPY_CARDS.contains(&current)
+            && (!DENIAL_SPY_CARDS.contains(&current) || upgrading_spy_card)
             && !protected(current)
             && !Self::denial_spy_card_spares(g, current)
             && g.rules
