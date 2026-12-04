@@ -54,6 +54,8 @@
 
 use super::*;
 
+mod first_university;
+
 /// `culture-faith-opens-at-the-theaters`: standing Theater Squares that open
 /// the Faith sources without waiting for an Amphitheater. Live Deity Pericles
 /// 2026-11-08 (45 games) earned a median of 15 Faith a turn at t120, and the
@@ -716,6 +718,10 @@ impl AdvancedAi {
                         Self::plain_item(&item)
                     ),
                 );
+                continue;
+            }
+            if self.culture_first_university_beats_fresh_site(g, pid, cid, &item, quote) {
+                skip(cid, "keeps its first quick University".into());
                 continue;
             }
             if best.as_ref().is_none_or(|(old_city, _, old_turns)| {
