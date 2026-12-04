@@ -2060,25 +2060,34 @@ impl Session {
     /// (`obs::standing`), which is all that something playing a world
     /// forward to see how it comes out reads of the turns on the way.
     pub fn debug_play(&mut self, turns: u32) -> Vec<Value> {
-        self.debug_play_read(turns).0
+        self.debug_play_read(turns, false).0
     }
 
     /// [`Session::debug_play`], with what each turn read for the terms of the
     /// objective a search set (`autosearch::Objective::read`), and the turn a
     /// Must Avoid broken for good ended the play on, if one did. A turn that
     /// breaks one is still played and read: it is where the line ends.
+    ///
+    /// With `docs`, also the state document of each turn as it opened
+    /// ([`Session::state`]), built while the world is there: see
+    /// [`Session::debug_ahead`].
     fn debug_play_read(
         &mut self,
         turns: u32,
-    ) -> (Vec<Value>, Vec<super::autosearch::Reading>, Option<Value>) {
+        docs: bool,
+    ) -> (Vec<Value>, Vec<super::autosearch::Reading>, Option<Value>, Vec<Value>) {
         let mut readings = Vec::new();
         let mut terms = Vec::new();
         let mut killed = None;
+        let mut documents = Vec::new();
         for _ in 0..turns {
             if !self.debug_step() {
                 break;
             }
             readings.push(crate::obs::standing(&self.game, 0));
+            if docs {
+                documents.push(self.state());
+            }
             if let Some(objective) = &self.debugger.objective {
                 let reading = objective.read(&self.game);
                 if let Some(at) = objective.kills(&reading) {
@@ -2094,7 +2103,7 @@ impl Session {
                 break;
             }
         }
-        (readings, terms, killed)
+        (readings, terms, killed, documents)
     }
 
     /// Play on from the end of what the seated Civ AI has played, `turns` of
@@ -2109,7 +2118,22 @@ impl Session {
     /// would undo. The answer is how the seat stood as each of those turns
     /// opened, and what happened on the way that is worth seeing coming
     /// (`debug_alerts`).
-    pub fn debug_ahead(&mut self, turns: u32) -> Result<(Vec<Value>, Vec<Value>), String> {
+    ///
+    /// With `docs` the answer also carries the state document of each turn
+    /// played (`docs`), built as the turn opened. Doctor Strange shows a
+    /// world in a box from them while time runs (`assets/app_debugger.js`,
+    /// `debugAheadDocs`): walked to each turn instead, the world's engine
+    /// answered the walk only once the turn it was playing ahead was done,
+    /// so every turn shown waited on the slowest world's turn ahead (measured
+    /// 2026-12-03, ten worlds under Send it: a turn ahead of the busiest world
+    /// took 226 ms and the walk 23 ms, and the turns shown came every 350 ms).
+    /// Built here the document costs what the walk's did, and nothing waits
+    /// on it.
+    pub fn debug_ahead(
+        &mut self,
+        turns: u32,
+        docs: bool,
+    ) -> Result<(Vec<Value>, Vec<Value>, Vec<Value>), String> {
         let here = self.game.turn;
         if !self.debugger_turn_stands() {
             return Err(
@@ -2134,7 +2158,7 @@ impl Session {
             }
         }
         let from = self.game.turn;
-        let (played, _, _) = self.debug_play_read(turns);
+        let (played, _, _, documents) = self.debug_play_read(turns, docs);
         let alerts = self.debug_alerts(from);
         // And are kept as they sit on the last turn they opened. A game that
         // keeps its agents with every mark has them there already.
@@ -2155,7 +2179,7 @@ impl Session {
         // Why the play ahead stopped is not why the open turn would.
         self.debugger.stopped = None;
         self.debugger.read = None;
-        Ok((played, alerts))
+        Ok((played, alerts, documents))
     }
 
     /// Play the world's future on towards the end of its game, `turns` of
@@ -2667,8 +2691,10 @@ impl Session {
         let mut readings: Option<Vec<Value>> = None;
         let mut terms: Option<Vec<super::autosearch::Reading>> = None;
         let mut killed: Option<Value> = None;
-        // What a play ahead of the open turn saw coming (`debug_ahead`).
+        // What a play ahead of the open turn saw coming (`debug_ahead`), and
+        // the state document of each turn it played, where it was asked to.
         let mut alerts: Option<Vec<Value>> = None;
+        let mut docs: Option<Vec<Value>> = None;
         // The black swan that struck (`debug_black_swan`).
         let mut swan: Option<BlackSwan> = None;
         // What the world's future, played on, has shown (`debug_foresee`).
@@ -2747,7 +2773,7 @@ impl Session {
                     .filter(|turns| (1..=u64::from(PLAY_MOST)).contains(turns))
                 {
                     Some(turns) => {
-                        let (played, read, ended) = self.debug_play_read(turns as u32);
+                        let (played, read, ended, _) = self.debug_play_read(turns as u32, false);
                         let moved = !played.is_empty();
                         readings = Some(played);
                         if self.debugger.objective.is_some() {
@@ -2768,10 +2794,15 @@ impl Session {
                     .as_u64()
                     .filter(|turns| (1..=u64::from(PLAY_MOST)).contains(turns))
                 {
-                    Some(turns) => self.debug_ahead(turns as u32).map(|(played, seen)| {
-                        readings = Some(played);
-                        alerts = Some(seen);
-                    }),
+                    Some(turns) => self
+                        .debug_ahead(turns as u32, request["docs"] == json!(true))
+                        .map(|(played, seen, documents)| {
+                            readings = Some(played);
+                            alerts = Some(seen);
+                            if request["docs"] == json!(true) {
+                                docs = Some(documents);
+                            }
+                        }),
                     None => Err(format!("ahead needs turns, 1 to {PLAY_MOST}")),
                 },
                 // The world's future played on towards the end of its game,
@@ -2900,6 +2931,9 @@ impl Session {
         }
         if let Some(alerts) = alerts {
             out["alerts"] = json!(alerts);
+        }
+        if let Some(docs) = docs {
+            out["docs"] = json!(docs);
         }
         if let Some(swan) = swan {
             out["black_swan"] = swan.json(self.game.turn);

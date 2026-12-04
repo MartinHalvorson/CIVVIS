@@ -703,6 +703,40 @@ fn ahead_plays_the_turns_to_come_and_comes_back_to_the_open_turn() {
         .is_some_and(|error| error.contains("played in")));
 }
 
+/// Goal 2026-12-03 ("max out doc strange throughput for this cpu"): asked
+/// for `docs`, `ahead` answers with the state document of each turn it
+/// played, the one a walk to that turn is answered with, so Doctor Strange
+/// shows a world in a box from it instead of walking the world there. What
+/// the debugger holds (`debug`) is told of the turn the world was on when
+/// it was built, which the page does not take from it.
+#[test]
+fn ahead_with_docs_answers_the_document_a_walk_to_each_turn_does() {
+    let mut run = played();
+    step_as(&mut run, "jack");
+    let open = world(&run);
+    let answer = run.debug(
+        &json!({"op": "ahead", "turns": 3, "strategy": "jack", "lean": true, "docs": true}),
+    );
+    assert_eq!(answer["error"], Value::Null);
+    assert_eq!(world(&run), open, "the open turn stands as it stood");
+    let docs = answer["docs"].as_array().expect("a document a turn").clone();
+    assert_eq!(docs.len(), 3);
+    // Not asked for, there are none.
+    let plain = run.debug(&json!({"op": "ahead", "turns": 1, "strategy": "jack", "lean": true}));
+    assert_eq!(plain["error"], Value::Null);
+    assert!(plain["docs"].is_null());
+    for (at, doc) in docs.iter().enumerate() {
+        let turn = 3 + at as u32;
+        assert_eq!(doc["turn"], json!(turn));
+        assert_eq!(run.debug_jump(turn), Ok(turn));
+        let mut walked = run.state();
+        let mut told = doc.clone();
+        walked.as_object_mut().expect("a document").remove("debug");
+        told.as_object_mut().expect("a document").remove("debug");
+        assert_eq!(told, walked, "turn {turn}");
+    }
+}
+
 /// Operator 2026-11-24: "Right now Doctor Strange's Civ 6 goes 4 turns and
 /// pauses. This should not happen. It should be a continuous effort. and
 /// blazingly fast."
