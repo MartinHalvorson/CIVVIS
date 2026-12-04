@@ -59,9 +59,8 @@ fn the_lead_scout_takes_the_fog_round_a_walking_settlers_site() {
     assert_eq!(ai.site_survey_goal(&g, 0, scout), Some(goal));
     // With the ground round the site charted the site is surveyed: whatever
     // is asked next lies round another site.
-    g.players[0]
-        .explored
-        .extend(g.wdisk(site, SITE_SURVEY_RADIUS + 1));
+    let round_the_site = g.wdisk(site, SITE_SURVEY_RADIUS + 1);
+    g.players[0].explored.extend(round_the_site);
     let next = ai.site_survey_goal(&g, 0, scout);
     assert!(next.is_none_or(|pos| g.wdist(site, pos) > SITE_SURVEY_RADIUS));
 }

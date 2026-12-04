@@ -422,6 +422,11 @@ mod capital_keeps_its_governor;
 /// Inside `settle-sooner`: a land explorer's fog goal must border ground a
 /// charted walk reaches. See `ai/charted_fog_goal.rs`.
 mod charted_fog_goal;
+
+/// What `ai/advanced/scout_distance/site_survey.rs` keeps between a scout's
+/// steps: the (turn, player, tiles charted) the sites were read for, and the
+/// sites.
+pub(crate) type SiteSurveyMemo = ((u32, usize, usize), Vec<Pos>);
 mod commercial_hub;
 mod deck_queue;
 #[cfg(test)]
@@ -2674,7 +2679,7 @@ pub struct BasicAi {
     /// Inside `settle-sooner`: the city sites the lead scout surveys, as read
     /// for one (turn, player, tiles charted). See
     /// `ai/advanced/scout_distance/site_survey.rs`.
-    pub(crate) site_survey_memo: RefCell<Option<((u32, usize, usize), Vec<Pos>)>>,
+    pub(crate) site_survey_memo: RefCell<Option<SiteSurveyMemo>>,
     /// Per unit: the exploration goal it was last sent at, where it stood, how
     /// many consecutive turns it has stood there aiming at that goal, the last
     /// game turn observed, the closest it has come to that goal, and how many
