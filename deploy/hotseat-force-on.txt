@@ -15,6 +15,10 @@
 gold-buys-the-opening-builder
 # Our civilians are kept from the person's soldiers at any war state: holy's Settler was
 # taken by a Scout and a surprise war at turn 12 (hotseat-gated; #6031).
+# Also, inside this gene: a site the game's Settler lens gives no reading is refused beside a
+# plot it reads -15 or worse (or two from a -20), and a marching Settler drops such a target
+# at once instead of on arrival. Macedon's Settler in the owner's five-player game walked to
+# three sites behind a -20 row from turn 34 and had founded nothing by turn 45 (#6534).
 person-units-threaten-civilians
 # ...and that Settler was never struck for or taken back (holy, turns 12-16; #6022).
 taken-settler-is-retaken

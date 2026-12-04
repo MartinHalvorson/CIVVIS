@@ -12617,6 +12617,10 @@ mod governor_dividends;
 mod higher_level_strategy;
 /// `land-grab-outlasts-the-opening`: see `advanced/land_grab_outlasts.rs`.
 mod land_grab_outlasts;
+/// The Settler lens beside an unread site, inside
+/// `person-units-threaten-civilians`: see
+/// `advanced/lens_reads_beside_the_site.rs`.
+mod lens_reads_beside_the_site;
 /// `naval-crossing-keeps-going`: see `advanced/naval_crossing.rs`.
 mod naval_crossing;
 /// `near-done-work-finishes`: see `advanced/near_done_work_finishes.rs`.
