@@ -36,9 +36,13 @@ fn diplomat(contact_fleet: bool) -> AdvancedAi {
 /// the Barbary Corsair did to 003455Z's t84 Quadrireme). Every starting unit
 /// is gone and the turn is past the opening.
 fn coastal_seat() -> (Game, u32) {
+    coastal_seat_with_barbarians(false)
+}
+
+fn coastal_seat_with_barbarians(barbarians: bool) -> (Game, u32) {
     let mut refusals = Vec::new();
     for seed in 0..60u64 {
-        let mut game = Game::new_full(2, 40, 24, 431_700 + seed, 250, 0, false);
+        let mut game = Game::new_full(2, 40, 24, 431_700 + seed, 250, 0, barbarians);
         for uid in game.units.keys().copied().collect::<Vec<_>>() {
             game.remove_unit(uid);
         }
@@ -614,7 +618,7 @@ fn a_religion_founders_charting_ship_is_left_off_the_board() {
 
 #[test]
 fn a_healthy_contact_ship_can_continue_charting_without_taking_a_blow() {
-    let (mut game, home) = coastal_seat();
+    let (mut game, home) = coastal_seat_with_barbarians(true);
     game.players[0].religion = Some("Buddhism".into());
     let origin = game
         .map
@@ -631,7 +635,9 @@ fn a_healthy_contact_ship_can_continue_charting_without_taking_a_blow() {
         tile.feature = None;
         tile.owner_city = None;
     }
-    let goal = game.nbrs(origin)[0];
+    let neighbors = game.nbrs(origin);
+    let (goal, berth) = (neighbors[0], neighbors[1]);
+    let slow = game.spawn_test_unit("quadrireme", 0, berth);
     let ship = game.spawn_test_unit("caravel", 0, origin);
     game.players[0]
         .explored
@@ -642,10 +648,17 @@ fn a_healthy_contact_ship_can_continue_charting_without_taking_a_blow() {
     let mut inactive = game.clone();
     assert!(!scout.charting_ship_sails_past_the_skirmish(&mut inactive, 0, ship));
     scout.enable_religion_seat_charts_the_rivals();
+    assert!(game.unit_max_moves(ship) > game.unit_max_moves(slow));
+    assert_eq!(scout.religion_seat_charting_ship(&game, 0), Some(ship));
     let mut wounded = game.clone();
     wounded.units.get_mut(&ship).unwrap().hp = 69;
+    assert_eq!(scout.religion_seat_charting_ship(&wounded, 0), Some(slow));
     assert!(!scout.charting_ship_sails_past_the_skirmish(&mut wounded, 0, ship));
     assert_eq!(wounded.units[&ship].pos, origin);
+
+    let mut major_war = game.clone();
+    major_war.at_war.insert((0, 1));
+    assert!(!scout.charting_ship_sails_past_the_skirmish(&mut major_war, 0, ship));
 
     let gun_post = game
         .nbrs(goal)
@@ -653,8 +666,7 @@ fn a_healthy_contact_ship_can_continue_charting_without_taking_a_blow() {
         .find(|pos| game.wdist(origin, *pos) == 2)
         .unwrap();
     let mut covered = game.clone();
-    covered.at_war.insert((0, 1));
-    covered.spawn_test_unit("battleship", 1, gun_post);
+    covered.spawn_test_unit("battleship", covered.barb_pid.unwrap(), gun_post);
     assert!(covered.can_move(ship, goal));
     assert!(scout.danger_field(&covered, 0, true).danger(goal, ship) > 20.0);
     assert!(!scout.charting_ship_sails_past_the_skirmish(&mut covered, 0, ship));

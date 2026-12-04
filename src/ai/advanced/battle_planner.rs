@@ -2788,6 +2788,20 @@ impl AdvancedAi {
             let Some(unit) = g.units.get(&blow.unit) else {
                 continue;
             };
+            // The battle plan can reserve a ship before its own turn sees
+            // the fog. Let the appointed Religion scout sail here as well,
+            // but leave a finishing blow or a coordinated volley intact.
+            if !blow.finishes
+                && g.rules.units[unit.kind].domain.as_deref() == Some("sea")
+                && g.units.get(&blow.defender).is_some_and(|enemy| {
+                    Some(enemy.owner) == g.barb_pid && blow.expected * 1.2 < f64::from(enemy.hp)
+                })
+                && blows.iter().filter(|b| b.target == blow.target).count() == 1
+                && self.charting_ship_sails_past_the_skirmish(g, pid, blow.unit)
+            {
+                self.battle_planner_ordered.insert(blow.unit);
+                continue;
+            }
             if unit.pos != blow.from
                 && (!self.base.path_walk_to(g, pid, blow.unit, blow.from)
                     || g.units
