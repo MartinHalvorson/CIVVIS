@@ -25,6 +25,9 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 
+/// Each tile a movement flood improved, with the tile it was improved from.
+type FloodParents = crate::fast_map::FastMap<Pos, Pos>;
+
 impl Game {
     pub fn can_move(&self, uid: u32, pos: Pos) -> bool {
         self.can_move_step(uid, pos, true)
@@ -1235,16 +1238,16 @@ impl Game {
         {
             return None;
         }
-        let mut candidates: Vec<(i32, Pos)> = self
-            .reachable(uid)
+        let (reachable, mut flood) = self.reachable_with_parents(uid);
+        let mut candidates: Vec<(i32, Pos)> = reachable
             .into_iter()
             .map(|pos| (self.wdist(pos, target), pos))
             .filter(|(distance, _)| *distance < here && *distance >= stop_range)
             .collect();
         candidates.sort_unstable();
         // One flood for every candidate: the unit and the board are the same
-        // for each, and only the walk back from the candidate differs.
-        let mut flood = None;
+        // for each, and only the walk back from the candidate differs. It is
+        // the flood `reachable` just ran, when it ran one.
         candidates
             .into_iter()
             .find(|(_, pos)| {
@@ -1277,20 +1280,70 @@ impl Game {
             Some(u) => (u.pos, u.moves_left),
             None => return vec![],
         };
-        if let Some(stops) = self.kept_flood_answer(uid, KeptFloodKind::Stops) {
-            if Self::threat_reach_audit_enabled() {
-                let best = self.flow(uid, start, moves);
-                let fresh = self.stops_in(uid, start, best.into_iter().map(|(pos, _)| pos));
-                assert_eq!(
-                    stops, fresh,
-                    "CIVVIS_THREAT_REACH_AUDIT: unit {uid}'s kept reachable tiles \
-                     differ from a fresh flood on turn {}",
-                    self.turn
-                );
-            }
+        if let Some(stops) = self.kept_stops(uid, start, moves) {
             return stops;
         }
         let best = self.flow(uid, start, moves);
+        self.keep_stops(uid, start, best)
+    }
+
+    /// [`Self::reachable`], and the parents of the flood it ran to answer, for
+    /// a caller about to walk back from the tiles it offers. `None` when the
+    /// answer was kept and nothing was flooded.
+    ///
+    /// The flood is `flow`'s, with each improved arrival's parent recorded as
+    /// [`Self::path_to_in`] records them: the same relaxation from the same
+    /// unit, movement and passer, and the relaxation does not read what it
+    /// records. So the parents are the ones `path_to_in` would flood again
+    /// for, and seeding its `flood` with them answers every path the same.
+    fn reachable_with_parents(&self, uid: u32) -> (Vec<Pos>, Option<FloodParents>) {
+        let Some((start, moves)) = self.units.get(&uid).map(|u| (u.pos, u.moves_left)) else {
+            return (vec![], None);
+        };
+        if let Some(stops) = self.kept_stops(uid, start, moves) {
+            return (stops, None);
+        }
+        let mut parent = FloodParents::default();
+        let mut best = Vec::new();
+        // `flow_past_into`'s guard and scope; a locked formation floods
+        // nothing, and `path_to_in` refuses it before reading any parent.
+        if !self.formation_movement_locked_by_zoc(uid) {
+            let _memo = self.query_memo();
+            self.relax_movement_into::<f64, _, _, _>(
+                uid,
+                start,
+                moves,
+                self.neighbor_passer(uid, false),
+                |n, cur| {
+                    parent.insert(n, cur);
+                },
+                &mut best,
+            );
+        }
+        // `flow_past`'s order.
+        best.sort_unstable_by_key_shared(|(pos, _)| *pos);
+        (self.keep_stops(uid, start, best), Some(parent))
+    }
+
+    /// The kept answer [`Self::reachable`] gives for a unit at `start` with
+    /// `moves` left, checked against a fresh flood under the audit.
+    fn kept_stops(&self, uid: u32, start: Pos, moves: f64) -> Option<Vec<Pos>> {
+        let stops = self.kept_flood_answer(uid, KeptFloodKind::Stops)?;
+        if Self::threat_reach_audit_enabled() {
+            let best = self.flow(uid, start, moves);
+            let fresh = self.stops_in(uid, start, best.into_iter().map(|(pos, _)| pos));
+            assert_eq!(
+                stops, fresh,
+                "CIVVIS_THREAT_REACH_AUDIT: unit {uid}'s kept reachable tiles \
+                 differ from a fresh flood on turn {}",
+                self.turn
+            );
+        }
+        Some(stops)
+    }
+
+    /// [`Self::reachable`]'s answer from `flow`'s flood `best`, kept.
+    fn keep_stops(&self, uid: u32, start: Pos, best: Vec<(Pos, f64)>) -> Vec<Pos> {
         let flooded: Vec<Pos> = best.iter().map(|(pos, _)| *pos).collect();
         let stops = self.stops_in(uid, start, best.into_iter().map(|(pos, _)| pos));
         let entry = self.kept_flood(uid, start, &stops, &flooded);
@@ -1620,6 +1673,35 @@ impl Game {
             None => cache.kept.push(kept),
         }
         zones
+    }
+
+    /// Take the region labels `probe` drew and this game can use as they
+    /// stand: a planner that forks several probes from one game (each with a
+    /// unit spawned for it) otherwise draws the same labels in every probe and
+    /// drops them with it.
+    ///
+    /// Exact by construction. A labeling is taken only when it was drawn under
+    /// this game's rules and at this grid's write chain, and
+    /// [`Self::kept_routing_zones`] still checks the rules, the chain and the
+    /// city slots before it answers from one, re-reading what moved; a
+    /// labeling it cannot vouch for is drawn afresh, as it would have been.
+    pub(crate) fn adopt_routing_zones_of(&self, probe: &Game) {
+        let chain = self.map.tiles.write_chain();
+        let drawn: Vec<KeptZones> = probe
+            .routing
+            .borrow()
+            .kept
+            .iter()
+            .filter(|kept| kept.chain == chain && Arc::ptr_eq(&kept.rules, &self.rules))
+            .cloned()
+            .collect();
+        let mut cache = self.routing.borrow_mut();
+        for kept in drawn {
+            match cache.kept.iter_mut().find(|slot| slot.class == kept.class) {
+                Some(slot) => *slot = kept,
+                None => cache.kept.push(kept),
+            }
+        }
     }
 
     /// `kept` brought up to the board, re-reading only the tiles written

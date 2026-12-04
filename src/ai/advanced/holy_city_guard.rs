@@ -33,6 +33,15 @@
 //!   covers it.
 //!
 //! Off: unchanged.
+//!
+//! The existing religious veto also has an emergency assignment for a
+//! Missionary with no Inquisitor covering the founder's last purchase city.
+//! Egypt's Memphis was threatened while its Missionary was still one turn
+//! short of casting range. It spent its charges elsewhere and could not buy
+//! one with its own faith after the city flipped. On the matched Tiny table,
+//! staging that Missionary let Memphis buy again at turn 74. Rome's Religious
+//! win at 114 became its Science win at 195. The ordinary Holy City guard's
+//! warning memory, purchase behavior and spread cooldown are independent.
 
 use super::*;
 
@@ -49,6 +58,12 @@ pub(crate) const HOLY_CITY_SPREAD_GAP_STANDARD: u32 = 6;
 /// within which one counts as cover against buying another.
 pub(crate) const HOLY_CITY_GUARD_REACH: i32 = 8;
 
+/// Only a nearby Missionary can answer this before a likely conversion.
+const LAST_SOURCE_MISSIONARY_REACH: i32 = 4;
+const LAST_SOURCE_WARNING_REACH: i32 = 6;
+const LAST_SOURCE_OPPOSING_SHARE: f64 = 0.25;
+const LAST_SOURCE_MARGIN_GAIN: f64 = 60.0;
+
 /// The gene's memory, by the Holy City's position (live city ids churn).
 #[derive(Clone, Debug, Default)]
 pub(crate) struct HolyCityGuard {
@@ -63,6 +78,210 @@ pub(crate) struct HolyCityGuard {
 }
 
 impl AdvancedAi {
+    /// Locate the only working city that can recruit defenders of this faith.
+    /// A hostile banner alone is not enough. We need actual pressure from a
+    /// competing faith and a charged, visible spreader of that faith nearby.
+    fn last_recruiting_city_at_risk(g: &Game, pid: usize, religion: &str) -> Option<(u32, String)> {
+        let works = |city: &crate::game::City| {
+            g.city_religion(city) == Some(religion)
+                && city.districts.iter().any(|(district, pos)| {
+                    g.district_family(*district) == "holy_site"
+                        && g.map.get(*pos).is_some_and(|tile| !tile.pillaged)
+                })
+                && city.buildings.iter().any(|building| {
+                    !city.pillaged_buildings.contains(building)
+                        && (g.building_is_family(building, crate::name!("shrine"))
+                            || g.building_is_family(building, crate::name!("temple")))
+                })
+        };
+        let mut sources = g
+            .player_city_ids(pid)
+            .into_iter()
+            .filter(|cid| works(&g.cities[cid]));
+        let cid = sources.next()?;
+        if sources.next().is_some() || g.observed_city_religion_markers.contains(&cid) {
+            return None;
+        }
+        let city = &g.cities[&cid];
+        // Native majority labels are not pressure. When playing a host board,
+        // demand a real banner reading as well as the real spreader sighting.
+        let (own, threat, pressure) = if g.host_observed.is_empty() {
+            let own = city.pressure.get(religion).copied()?;
+            let (threat, pressure) = city
+                .pressure
+                .iter()
+                .filter(|(name, _)| name.as_str() != religion)
+                .max_by(|a, b| a.1.total_cmp(b.1))?;
+            (own, threat.as_str(), *pressure)
+        } else {
+            let rows = g.observed_city_faiths.get(&cid)?;
+            let own = rows
+                .iter()
+                .find(|row| row.religion.as_deref() == Some(religion))?
+                .pressure;
+            let (threat, pressure) = rows
+                .iter()
+                .filter_map(|row| {
+                    let faith = row.religion.as_deref()?;
+                    (faith != religion).then_some((faith, row.pressure))
+                })
+                .max_by(|a, b| a.1.total_cmp(&b.1))?;
+            (own, threat, pressure)
+        };
+        if !own.is_finite()
+            || !pressure.is_finite()
+            || own <= 0.0
+            || pressure < own * LAST_SOURCE_OPPOSING_SHARE
+        {
+            return None;
+        }
+        g.units
+            .values()
+            .any(|unit| {
+                unit.owner != pid
+                    && !g.same_team(pid, unit.owner)
+                    && unit.charges > 0
+                    && unit.religion.as_deref() == Some(threat)
+                    && g.rules.units[unit.kind].religious_spread > 0.0
+                    && g.wdist(unit.pos, city.pos) <= LAST_SOURCE_WARNING_REACH
+                    && g.unit_visible_to(unit.id, pid)
+            })
+            .then(|| (cid, threat.to_string()))
+    }
+
+    /// Secure a recruiting source by spending a charge there, or by taking
+    /// only this turn's safe steps into next turn's spread range. The ordinary
+    /// raid and Apostle evasion checks already ran before this pass.
+    fn rally_the_last_source_missionary(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+        religion: &str,
+    ) -> Option<bool> {
+        if !self.religious_veto_defence
+            || !g.victory_conditions.religious
+            || (self.victory_target.is_some() && !self.religion_seat_or_domination(g))
+            || g.players[pid].religion.as_deref() != Some(religion)
+        {
+            return None;
+        }
+        let unit = g.units.get(&uid)?;
+        if unit.owner != pid
+            || unit.kind != "missionary"
+            || unit.charges <= 0
+            || unit.moves_left <= 0.0
+            || unit.religion.as_deref() != Some(religion)
+        {
+            return None;
+        }
+        let (cid, threat) = Self::last_recruiting_city_at_risk(g, pid, religion)?;
+        let city = &g.cities[&cid];
+        let start = unit.pos;
+        let distance = g.wdist(start, city.pos);
+        if distance > LAST_SOURCE_MISSIONARY_REACH {
+            return None;
+        }
+        // One defender is enough to make this assignment. An Inquisitor
+        // already protecting it is better at removing the rival pressure.
+        if g.units.values().any(|u| {
+            if u.id == uid
+                || u.owner != pid
+                || u.charges <= 0
+                || u.religion.as_deref() != Some(religion)
+            {
+                return false;
+            }
+            let away = g.wdist(u.pos, city.pos);
+            (u.kind == "inquisitor" && away <= 2)
+                || (u.kind == "missionary" && (away, u.id) < (distance, uid) && u.moves_left > 0.0)
+        }) {
+            return None;
+        }
+        let danger = self.religious_field_threats(g, pid, uid);
+        let margin = |board: &Game| {
+            let c = &board.cities[&cid];
+            c.pressure.get(religion).copied().unwrap_or_default()
+                - c.pressure.get(&threat).copied().unwrap_or_default()
+        };
+        let before = margin(g);
+        let mut chosen: Option<(u32, Vec<Pos>)> = None;
+        for target in std::iter::once(city.pos).chain(g.nbrs(city.pos)) {
+            // The engine's Spread action targets the city at the unit or
+            // the first neighboring city. Don't reserve a route to a square
+            // that would actually cast into somebody else's city.
+            if g.city_at(target)
+                .or_else(|| g.nbrs(target).into_iter().find_map(|p| g.city_at(p)))
+                != Some(cid)
+            {
+                continue;
+            }
+            let route = if target == start {
+                Vec::new()
+            } else if let Some(route) = g.route_preview(uid, target) {
+                route
+            } else {
+                continue;
+            };
+            let eta = route.last().map_or(0, |step| step.1);
+            if eta > 1 || route.len() > 4 {
+                continue;
+            }
+            let steps: Vec<_> = route
+                .iter()
+                .take_while(|step| step.1 == 0)
+                .map(|step| step.0)
+                .collect();
+            if (eta > 0 && steps.is_empty())
+                || route.iter().any(|(pos, _)| {
+                    !g.player_can_see(pid, *pos)
+                        || Self::religious_tile_in_reach(g, pid, *pos, &danger)
+                        || g.map.get(*pos).is_none_or(|tile| {
+                            tile.owner_city
+                                .and_then(|owner| g.cities.get(&owner))
+                                .is_some_and(|owner| owner.owner != pid)
+                        })
+                })
+            {
+                continue;
+            }
+            if chosen
+                .as_ref()
+                .is_some_and(|(best, path)| (*best, path.len()) <= (eta, steps.len()))
+            {
+                continue;
+            }
+            let mut probe = g.speculative_clone();
+            if !steps
+                .iter()
+                .all(|&to| probe.apply(pid, &Action::Move { unit: uid, to }).is_ok())
+            {
+                continue;
+            }
+            if eta == 0
+                && (probe.apply(pid, &Action::Spread { unit: uid }).is_err()
+                    || margin(&probe) <= before + LAST_SOURCE_MARGIN_GAIN)
+            {
+                continue;
+            }
+            chosen = Some((eta, steps));
+        }
+        let (eta, steps) = chosen?;
+        let mut moved = false;
+        for to in steps {
+            if g.apply(pid, &Action::Move { unit: uid, to }).is_err() {
+                return Some(moved);
+            }
+            moved = true;
+        }
+        let spread = eta == 0 && g.apply(pid, &Action::Spread { unit: uid }).is_ok();
+        think!(self.journal(), Faith, Decision,
+            "{} Missionary rallies to {}", religion, g.cities[&cid].name;
+            "religious-veto-defence: our last working source of {} units, with a charged {} spreader nearby; {}",
+            religion, threat, if spread { "strengthening the city now" } else { "taking the approach for next turn" });
+        Some(moved || spread)
+    }
+
     /// The Holy City while the gene guards it: ours, on our faith, and a rival
     /// faith named as its next majority (or the shipped pressure test asking
     /// for support) within [`HOLY_CITY_WARNING_STANDARD`] standard turns.
@@ -114,6 +333,9 @@ impl AdvancedAi {
     ) -> Option<bool> {
         if g.players[pid].religion.as_deref() != Some(religion) {
             return None;
+        }
+        if let Some(acted) = self.rally_the_last_source_missionary(g, pid, uid, religion) {
+            return Some(acted);
         }
         let cid = self.holy_city_at_risk(g, pid)?;
         let (pos, name) = {

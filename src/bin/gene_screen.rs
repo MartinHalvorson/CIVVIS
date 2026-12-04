@@ -92,6 +92,15 @@
 //! priced against a field that never threatens the thing the gene denies.
 //! `--analyze --denial` is the axis those genes are actually read on.
 //!
+//! Those shares are the fieldless screen of August and September 2026. Since
+//! the ledger batches draw a lane for each measured seat (`--target-mix`,
+//! `player::TRAINING_TARGETS`, one seat in seven per lane) the standard screen
+//! itself ends about a quarter of its games diplomatically: 24-26% Diplomatic,
+//! 23-27% Culture, 4-8% Religious and 38-43% Science in the seven batches of
+//! 2026-11-23 to 12-01 (`endings.by_kind` in each `docs/gene_screens` batch
+//! file). So a lane gene's row in the ranking is a reading, at one seat in
+//! seven: read the batch's `endings` before calling the screen blind to a lane.
+//!
 //! ⭐ ONE SCREEN, and the bare defaults are it: six majors on 74x46 Continents
 //! with nine city-states, Online speed to its own 250-turn clock, all six
 //! victory lanes, every seat carrying its own drawn genome, civilizations
@@ -521,6 +530,10 @@ const P_DEFAULT_ON: f64 = 0.75;
 /// | diplomatic | 0–1% | **32 of 74 rival wins** — 19.6% of terminal games |
 /// | culture | 11–18% | **27 of 74** |
 /// | religious | 28–48% | 8 |
+///
+/// (The standard screen's column is its shares at that date. With the per-seat
+/// lane draw of `--target-mix` it ends 24-26% of its games diplomatically; see
+/// the module note above and `endings.by_kind` in a batch file.)
 ///
 /// Diplomatic and culture are **83% of every early loss on the live seat** and
 /// barely happen here, so every DENIAL gene in the tables has been priced

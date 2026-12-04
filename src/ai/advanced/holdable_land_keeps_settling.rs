@@ -50,7 +50,9 @@
 //! - the city's queue head may give way: by the early floor's own test, or
 //!   because it is a district at most half built (its progress is kept and
 //!   `paused-district-finishes` resumes it), except the empire's first
-//!   Campus while no Campus-family district stands.
+//!   Campus while no Campus-family district stands. The Science University
+//!   claim also keeps a quick, paid first University once a Settler is
+//!   already walking and at least five cities stand.
 //!
 //! **Holdable** is the existing `settler-site-gate` verdict (an unclaimed
 //! seat, outside every visible rival's Loyalty sphere, worth at least the
@@ -459,6 +461,7 @@ impl AdvancedAi {
         // `no-city-limit`: a war or a Recovery stops the Settlers only while
         // the army is short of a soldier for every city.
         let fighting = at_major_war || plan.strategy == GrandStrategy::Recovery;
+        let core_is_settling_in_peace = n_cities >= 5 && walkers > 0 && !fighting;
         if fighting && (wide.is_none() || self.counts(g, pid).military < n_cities) {
             self.journal_holdable_land_decline(
                 g,
@@ -527,6 +530,8 @@ impl AdvancedAi {
             } {
                 Some("a raider in its ring")
             } else if self.science_campus_holds_repeat_settler(g, pid, cid, plan)
+                || (core_is_settling_in_peace
+                    && self.first_religion_temple_holds_queue(g, pid, cid, plan))
                 // `score-seat-expands-hard`: the Ancestral Hall its claim
                 // raised is not this claim's to displace either.
                 || (self.score_expands_hard_now(g) && Self::score_expands_keeps_the_hall(g, cid))
@@ -545,6 +550,12 @@ impl AdvancedAi {
             };
             if let Some(why) = skip {
                 *passed.entry(why).or_default() += 1;
+                continue;
+            }
+            if core_is_settling_in_peace
+                && self.science_first_paid_university_holds_settler(g, pid, cid, plan, &city_ids)
+            {
+                *passed.entry("finishing its first University").or_default() += 1;
                 continue;
             }
             let turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {

@@ -2221,7 +2221,8 @@ path). these should alert on the top section out in the distance."
   shadow (`clamp(17px, 2.5vw, 25px)`), the card to 360 px (`--strange-card`,
   which the cards beside it stand clear of) so it stays one line; and New
   game became two buttons under the title. Home, Charts/ and CIVVIS are
-  relative links (`home`, `charts/ai-insights/`, `./`), so the `/test` lane
+  relative links (`home`, `charts/civ-ai-interpretability/`, `./`; Charts/
+  opened AI Insights until it left the list on 2026-12-04), so the `/test` lane
   keeps its own. 2P Pangaea New Game and 6P Continents New Game load the
   page again at its own address without `?game=` and with `players` and
   `map` set (`strangeNewGame`, `strangeNewGameAddress`), which the page

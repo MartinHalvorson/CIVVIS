@@ -309,7 +309,8 @@ fn the_racer_ahead_comes_first_and_one_two_behind_not_at_all() {
             &racers,
             &BTreeSet::new(),
             &legal,
-            0
+            0,
+            &[],
         ),
         Some((rival, 2))
     );
@@ -351,19 +352,19 @@ fn a_held_pad_and_a_culture_racers_city_keep_their_spies() {
     let none = BTreeSet::new();
     let legal = g.legal_spy_actions(0, first);
     assert_eq!(
-        AdvancedAi::seen_pad_post(&g, 0, first, Some(second), &racers, &none, &legal, 0),
+        AdvancedAi::seen_pad_post(&g, 0, first, Some(second), &racers, &none, &legal, 0, &[]),
         None,
         "a Spy at the pad stays to disrupt it"
     );
     let legal = g.legal_spy_actions(0, other);
     assert_eq!(
-        AdvancedAi::seen_pad_post(&g, 0, other, Some(rival), &racers, &none, &legal, 0),
+        AdvancedAi::seen_pad_post(&g, 0, other, Some(rival), &racers, &none, &legal, 0, &[]),
         None,
         "the pad is held: no second Spy"
     );
     g.spies.remove(&first);
     assert_eq!(
-        AdvancedAi::seen_pad_post(&g, 0, other, Some(rival), &racers, &none, &legal, 0),
+        AdvancedAi::seen_pad_post(&g, 0, other, Some(rival), &racers, &none, &legal, 0, &[]),
         Some((second, 1))
     );
     assert_eq!(
@@ -376,9 +377,79 @@ fn a_held_pad_and_a_culture_racers_city_keep_their_spies() {
             &BTreeSet::from([2]),
             &legal,
             0,
+            &[],
         ),
         None,
         "a culture racer's city keeps its Spy for the heist"
+    );
+}
+
+#[test]
+fn native_seen_pad_posts_fill_an_uncovered_equal_racer_before_a_second_post() {
+    let (mut g, primary_home, primary_pad, other_pad) = board();
+    give_pad(&mut g, primary_pad);
+    give_pad(&mut g, other_pad);
+    land(&mut g, 1, 3);
+    land(&mut g, 2, 3);
+    let home = g.player_city_ids(0)[0];
+    g.host_observed = Arc::new([g.cities[&home].pos].into());
+    let agent = spy(&mut g, home, true);
+    let ai = seat(true);
+    let racers = ai.seen_pad_racers(&g, 0);
+    assert_eq!(racers.iter().map(|r| r.racer).collect::<Vec<_>>(), [1, 2]);
+    let both = [
+        Action::AssignSpy {
+            spy: agent,
+            city: primary_pad,
+        },
+        Action::AssignSpy {
+            spy: agent,
+            city: other_pad,
+        },
+    ];
+    let none = BTreeSet::new();
+    let pick = |g: &Game, legal: &[Action], cover: &[usize], min_stages| {
+        AdvancedAi::seen_pad_post(
+            g,
+            0,
+            agent,
+            Some(home),
+            &racers,
+            &none,
+            legal,
+            min_stages,
+            cover,
+        )
+    };
+    let preferred = Some((primary_pad, 1));
+    assert_eq!(pick(&g, &both, &[1, 2], 0), preferred);
+    Arc::make_mut(&mut g.host_inbound_spy_posts).insert(primary_home);
+    assert_eq!(pick(&g, &both, &[1, 2], 0), Some((other_pad, 2)));
+    assert_eq!(pick(&g, &both, &[], 0), preferred, "gene off");
+    assert_eq!(
+        pick(&g, &both[..1], &[1, 2], 0),
+        preferred,
+        "no legal second post"
+    );
+    g.players[2].science_projects.remove("launch_mars_colony");
+    assert_eq!(
+        pick(&g, &both, &[1, 2], 0),
+        preferred,
+        "different launch stage"
+    );
+    land(&mut g, 2, 3);
+    Arc::make_mut(&mut g.host_inbound_spy_posts).insert(other_pad);
+    assert_eq!(
+        pick(&g, &both, &[1, 2], 0),
+        preferred,
+        "both already covered"
+    );
+    Arc::make_mut(&mut g.host_inbound_spy_posts).remove(&other_pad);
+    g.host_observed = Arc::new(BTreeSet::new());
+    assert_eq!(
+        pick(&g, &both, &[1, 2], 0),
+        preferred,
+        "model behavior unchanged"
     );
 }
 
