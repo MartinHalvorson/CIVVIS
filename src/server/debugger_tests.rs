@@ -739,6 +739,62 @@ fn ahead_with_docs_answers_the_document_a_walk_to_each_turn_does() {
     }
 }
 
+/// Goal 2026-12-03: while time runs, Doctor Strange shows a world in a box
+/// from the documents its engine built as it played the turns ahead, and
+/// leaves its engine on the open turn instead of walking it to each turn
+/// shown. Neither changes the game: the future played so is the one played
+/// walked to each turn without documents, which is the one a run plays.
+#[test]
+fn documents_and_walks_change_nothing_in_the_future_played_ahead() {
+    fn ahead(half: &mut Session, docs: bool) {
+        let answer = half.debug(
+            &json!({"op": "ahead", "turns": 1, "strategy": "jack", "lean": true, "docs": docs}),
+        );
+        assert_eq!(answer["error"], Value::Null);
+        assert_eq!(answer["docs"].as_array().map(Vec::len), docs.then_some(1));
+    }
+    let mut session = played();
+    for _ in 0..24 {
+        step_as(&mut session, "jack");
+    }
+    let open = session.game.turn;
+    let mut run = session.fork();
+    let mut ways: Vec<(&str, bool, bool, Session)> = vec![
+        ("walked", true, false, session.fork()),
+        ("walked, with documents", true, true, session.fork()),
+        ("left on the open turn", false, false, session.fork()),
+        (
+            "left on the open turn, with documents",
+            false,
+            true,
+            session.fork(),
+        ),
+    ];
+    for (_, _, docs, half) in &mut ways {
+        for _ in 0..4 {
+            ahead(half, *docs);
+        }
+    }
+    for turn in open + 1..=open + 8 {
+        for (_, walked, docs, half) in &mut ways {
+            if *walked {
+                assert_eq!(half.debug_jump(turn), Ok(turn));
+            }
+            ahead(half, *docs);
+        }
+    }
+    for _ in 0..12 {
+        step_as(&mut run, "jack");
+    }
+    let played = prints(&run);
+    let apart: Vec<&str> = ways
+        .iter()
+        .filter(|(_, _, _, half)| prints(half) != played)
+        .map(|(name, _, _, _)| *name)
+        .collect();
+    assert!(apart.is_empty(), "played another game: {apart:?}");
+}
+
 /// Operator 2026-11-24: "Right now Doctor Strange's Civ 6 goes 4 turns and
 /// pauses. This should not happen. It should be a continuous effort. and
 /// blazingly fast."

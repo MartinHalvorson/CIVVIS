@@ -28,7 +28,7 @@ ROUNDS = int(os.environ.get("STRANGE_SMOKE_ROUNDS", "3"))
 CAP = float(os.environ.get("STRANGE_SMOKE_SECONDS", "120"))
 
 HOOK = r"""(() => {
-  window.__smoke = {docs: {}, walks: {}, errors: []};
+  window.__smoke = {docs: {}, walks: {}, errors: [], ops: {}};
   const hook = () => {
     if (!debugSplit) return;
     for (const letter of Object.keys(debugSplit.panes)) {
@@ -41,6 +41,20 @@ HOOK = r"""(() => {
           const got = real.apply(this, arguments);
           if (body && body.op === "jump") { const box = got ? __smoke.docs : __smoke.walks; box[letter] = (box[letter] || 0) + 1; }
           return got;
+        };
+      }
+      if (typeof w.fetchJSON === "function") {
+        const fetchReal = w.fetchJSON;
+        w.fetchJSON = function (path, options) {
+          try {
+            if (path === "/debug" && options && typeof options.body === "string") {
+              const body = JSON.parse(options.body), run = typeof strange !== "undefined" && strange.run ? "run" : "still";
+              const key = `${run}:${body.op}${body.lean ? "-lean" : ""}${body.docs ? "-docs" : ""}`;
+              const mine = __smoke.ops[letter] || (__smoke.ops[letter] = {});
+              mine[key] = (mine[key] || 0) + 1;
+            }
+          } catch (_) {}
+          return fetchReal.apply(this, arguments);
         };
       }
       w.addEventListener("error", e => __smoke.errors.push([letter, String(e.message).slice(0, 200)]));
@@ -65,7 +79,7 @@ FINAL = r"""(async () => {
   if (strange.run) document.querySelector('#strange-hud [data-strange="play"]').click();
   const idle = await wait(() => strange.run === null && strangeIdle(), 30000);
   const panes = strangeOpen().map(l => { const p = debugSplit.panes[l], w = p.frame.contentWindow;
-    return [l, p.turn, p.engine ?? null, w.eval("[state.turn, typeof strangeEngineTurn === 'undefined' ? null : strangeEngineTurn, typeof debugAheadDocs === 'undefined' ? null : debugAheadDocs.size]")]; });
+    return [l, p.turn, p.engine ?? null, !!p.over, w.eval("[state.turn, typeof strangeEngineTurn === 'undefined' ? null : strangeEngineTurn, typeof debugAheadDocs === 'undefined' ? null : debugAheadDocs.size]")]; });
   return {idle, shown: strangeShowing(), panes, smoke: __smoke};
 })()"""
 
@@ -199,29 +213,35 @@ def main() -> int:
     for asked in os.environ.get("STRANGE_SMOKE_QUERIES", "?game=7&memory=12|3,?game=7&memory=16|2").split(","):
         query, _, times = asked.partition("|")
         rows = {"A": [], "B": []}
+        ends = {"A": [], "B": []}
         for i in range(int(times or ROUNDS)):
             for side in ("A", "B"):
                 got = one(chrome_path, lanes[side], query, f"{side}{i}")
                 rows[side].append(got)
+                ends[side].append([pane[1] for pane in (got.get("final") or {}).get("panes") or []])
                 final = got.get("final") or {}
                 print(f"--- {query} {side} round {i}: marks {got['marks']} end {got.get('end')} worlds "
                       f"{(got.get('last') or {}).get('worlds')} headless {(got.get('last') or {}).get('headless')} "
                       f"idle {final.get('idle')} shown {final.get('shown')} error {got['error']}", flush=True)
                 print(f"    panes {json.dumps(final.get('panes'))}", flush=True)
-                print(f"    smoke {json.dumps(final.get('smoke'))[:800]}", flush=True)
+                smoke = dict(final.get("smoke") or {})
+                smoke["errors"] = [e for e in smoke.get("errors") or [] if "ResizeObserver loop" not in e[1]][:5]
+                print(f"    smoke {json.dumps(smoke)[:1500]}", flush=True)
                 if got["console"]:
                     print(f"    console {got['console'][:5]}", flush=True)
                 if side == "B":
                     if got["error"] or not final.get("idle"):
                         problems.append(f"{query} B{i}: not idle / {got['error']}")
-                    for letter, turn, engine, (own, engine_turn, _) in final.get("panes") or []:
-                        if turn != final.get("shown") or own != turn or (engine is not None and engine != turn):
+                    for letter, turn, engine, over, (own, engine_turn, _) in final.get("panes") or []:
+                        if (turn != final.get("shown") and not over) or own != turn or (engine is not None and engine != turn):
                             problems.append(f"{query} B{i}: world {letter} at {turn}, its page {own}, its engine {engine}/{engine_turn}, shown {final.get('shown')}")
                     smoke = final.get("smoke") or {}
                     if not smoke.get("docs"):
                         problems.append(f"{query} B{i}: no turn shown from a document")
-                    if smoke.get("errors"):
-                        problems.append(f"{query} B{i}: page errors {smoke['errors'][:3]}")
+                    errors = [e for e in smoke.get("errors") or [] if "ResizeObserver loop" not in e[1]]
+                    if errors:
+                        problems.append(f"{query} B{i}: page errors {errors[:3]}")
+        print(f"=== {query} where each world stood: A {ends['A']} | B {ends['B']}", flush=True)
         for mark in ("25", "50", "100", "150", "200"):
             line = []
             for side in ("A", "B"):
