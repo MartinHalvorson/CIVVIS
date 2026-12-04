@@ -265,7 +265,7 @@ impl AdvancedAi {
 
     /// What one spread by `uid` adds to its faith in a foreign city and the
     /// share of every other faith's pressure it removes (`Game::do_spread`).
-    fn spreader_strength(g: &Game, uid: u32) -> (f64, f64) {
+    pub(super) fn spreader_strength(g: &Game, uid: u32) -> (f64, f64) {
         let unit = &g.units[&uid];
         let spread = g.rules.units[unit.kind].religious_spread
             * (1.0 + g.promotion_effect(unit, "foreign_spread_pct") / 100.0)
