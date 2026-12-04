@@ -31,7 +31,10 @@ fn plains_game(seed: u64) -> (Game, Pos, Pos) {
         .keys()
         .find(|position| {
             game.wdist(**position, center) >= 8
-                && game.nbrs(**position).any(|n| game.wdist(n, center) >= 7)
+                && game
+                    .nbrs(**position)
+                    .into_iter()
+                    .any(|n| game.wdist(n, center) >= 7)
         })
         .expect("the map has a far tile");
     (game, center, far)
@@ -60,6 +63,7 @@ fn a_kept_threat_reach_outlives_a_step_far_away_and_not_one_beside_it() {
 
     let step = game
         .nbrs(far)
+        .into_iter()
         .find(|n| game.wdist(*n, center) >= 7)
         .expect("a step that stays far");
     game.relocate(walker, step);
@@ -73,7 +77,8 @@ fn a_kept_threat_reach_outlives_a_step_far_away_and_not_one_beside_it() {
 
     let beside = game
         .nbrs(center)
-        .flat_map(|n| game.nbrs(n).collect::<Vec<_>>())
+        .into_iter()
+        .flat_map(|n| game.nbrs(n))
         .find(|n| game.wdist(*n, center) == 2)
         .expect("a tile two steps out");
     game.relocate(walker, beside);
