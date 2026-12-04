@@ -253,6 +253,47 @@ fn a_laser_disruption_does_not_tie_up_a_second_agent_on_the_same_pad() {
 }
 
 #[test]
+#[ignore = "read-only Gaul capture-board validation; requires an external events prefix"]
+fn the_native_gaul_post_has_one_actionable_spy_before_the_acceleration() {
+    let directory = std::path::PathBuf::from(std::env::var("CIVVIS_LASER_REPLAY_DIR").unwrap());
+    let mut ai = every_pad();
+    ai.enable_racer_keeps_the_spies();
+    ai.enable_seen_pad_starts_the_denial();
+    for turn in [160, 166, 168, 169, 170, 176] {
+        let events = directory.join(format!("t{turn}f0/events.jsonl"));
+        let snapshot = crate::mirror::snapshot_from_events(&events).unwrap();
+        let state = crate::mirror::state_from_events(&events, None).unwrap();
+        assert_eq!((state.turn, state.frame), (turn, 0));
+        let mirror = crate::mirror::LiveMirror::new(&snapshot, &state, 6, 1, 250, 6);
+        let g = &mirror.game;
+        let actionable: Vec<_> = mirror
+            .uid_of
+            .iter()
+            .filter_map(|(&native, &spy)| {
+                ai.native_active_laser_disruption(g, 0, spy, &g.legal_spy_actions(0, spy))
+                    .map(|action| (native, action))
+            })
+            .collect();
+        if turn == 169 {
+            let spy = mirror.uid_of[&7274503];
+            assert_eq!(
+                actionable,
+                vec![(
+                    7274503,
+                    Action::SpyMission {
+                        spy,
+                        mission: "disrupt_rocketry".into(),
+                        target: crate::hex::offset_to_axial(22, 31),
+                    },
+                )],
+            );
+        } else {
+            assert!(actionable.is_empty(), "t{turn}: {actionable:?}");
+        }
+    }
+}
+
+#[test]
 fn every_pad_is_opt_in() {
     opt_in_off_in_both_controllers("science-denial-every-pad", |ai| ai.science_denial_every_pad);
 }
