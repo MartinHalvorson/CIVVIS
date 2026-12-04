@@ -24,7 +24,7 @@ control mod, and the window over them (`tools/civvis_play_app.py`), frozen by
 | | macOS (Apple silicon) | Windows (x86-64) |
 |---|---|---|
 | The harness with the game | **measured** from a checkout: the project plays on it | **unmeasured**: nobody has run it with the game |
-| The download | **measured**: the release's own zip played a game on a Mac (2026-12-01, and again on 2026-12-04 with the archive that is published now), and a copy in Applications was given App Management by its owner and, started in its own name, played 8 turns (2026-12-03); section 2 | built and self-checked in CI only |
+| The download | **measured**: the release's own zip played a game on a Mac (2026-12-01, and again on 2026-12-04 with the archive that is published now), and a copy in Applications was given App Management by its owner and, started in its own name, played 8 turns (2026-12-03). The archive published now needs no such permission: started in its own name with none, it played 8 turns (2026-12-04); section 2 | built and self-checked in CI only |
 | Supported | as a pre-release: it is not signed, so macOS stops a browser download the first time (section 3) | not yet: see section 2 |
 
 Steam installs only. Epic Games installs and Linux (native or Proton) are out
@@ -116,12 +116,12 @@ The question a player asks first, so the answer with its evidence:
    carries on by itself when you have (the game looks for mods only when it
    starts). Then it adds the CIVVIS mod to the game.
    **macOS asks you nothing here** (#6531; in the download since its third
-   rebuild of 2026-12-04). The mod goes in your own Civilization VI `Mods`
+   rebuild of 2026-12-04, from `82a54add`). The mod goes in your own Civilization VI `Mods`
    folder, beside your saves (`~/Library/Application Support/Sid Meier's
    Civilization VI/Sid Meier's Civilization VI/Mods`), and the game's own
-   files are not touched. Seen in three games started the way a person starts
-   the application, with no permission given to it: no question, the mod in
-   within a second (section 2).
+   files are not touched. Seen in five games started the way a person starts
+   the application, with no permission given to it, the last with the
+   published download: no question, the mod in within a second (section 2).
    **The window says "macOS needs your permission" in three cases only**: an
    older download; a Mac where Civilization VI has never been started (the
    game makes its folders at its first start; starting it once and quitting
@@ -147,8 +147,8 @@ The question a player asks first, so the answer with its evidence:
    it, so the window hands its place on the screen to the game it started
    (#6288; in the download since the first rebuild of 2026-12-04). With the
    application opened the way a person opens it, so that its window was the
-   program in front, the game was in front within four seconds in three runs
-   of three (2026-12-04, section 2; Play was asked for at the start, nobody
+   program in front, the game was in front within four seconds in five runs
+   of five (2026-12-04, section 2; Play was asked for at the start, nobody
    clicked). With another program in front at that moment, as in every run
    started from a terminal, macOS honoured it in six runs of sixteen, with
    no pattern found. For that case the window says so above its own title
@@ -163,7 +163,7 @@ The question a player asks first, so the answer with its evidence:
    said under the choice before you press Play: 6 players on a Small Pangaea
    map at Online speed, with a random leader for you (and Prince difficulty,
    Gathering Storm rules). The window says "Starting your game" meanwhile.
-   Seen sixteen times in the real game, starting 41 to 52 seconds after Play
+   Seen eighteen times in the real game, starting 41 to 52 seconds after Play
    (section 2). **To take the setup back, press a key** in Civilization VI
    while its setup page is up: the game then presses nothing more and the
    window shows what is left as steps under "Set up your game" (seen live
@@ -298,10 +298,11 @@ player wants.
   ⚠ Its parts were seen in gated live games on macOS (2026-11-28: the fog, the
   bar, the hidden panels, a script's wheel, drag and keys, and the camera
   holding still between them, also with `--fast-animations`), and as the
-  window's default it ran through 8 turns of a quick game three times on
-  2026-12-04, the last with the published download, by its records only:
-  the game was behind another program each time, so nobody saw the picture
-  (section 2). Nobody has had their own hands on it yet. Not seen on
+  window's default it ran through 8 turns of a quick game eight times on
+  2026-12-04, twice with a published download, by its records only: the
+  game was behind another program in three of them, and in the five where it
+  was in front no picture was taken during the wait, so nobody has looked at
+  it from the download (section 2). Nobody has had their own hands on it yet. Not seen on
   Windows.
 - **Esc on the cover** opens the game menu (save, load, quit).
 - **The cover is quiet.** While it is up, CIVVIS's unit and combat sounds,
@@ -586,7 +587,7 @@ by the unpacked download, not a checkout, opened as in section 1.
   runs did not record it).
   A start in the application's own name, where the window is the program
   in front, was not covered by any of these: it was run on 2026-12-04 (the
-  entry on the `Mods` folder below), and the game came forward in three runs
+  entries on the `Mods` folder below), and the game came forward in five runs
   of three.
 
 - **2026-12-03, the quick game** (#6367; run by the session that wrote it: a
@@ -762,6 +763,38 @@ by the unpacked download, not a checkout, opened as in section 1.
   **Not covered:** a person's hands; a Mac where the game has never been
   started; a copy of the mod left inside the game by an older download;
   Windows, which this does not change.
+
+- **2026-12-04, the same with CI's bundle of `main`** (run 47300390924 from
+  `ef7cfd91`, the commit that merged #6531; unpacked, signature valid,
+  self-check 11 of 11, started in its own name by the same script, the
+  window on its own defaults; `ci-main-ef7cfd91-default-20261204T0901Z`): no
+  permission screen; the mod in the user `Mods` folder; no CIVVIS folder
+  inside `Civ6.app` and `codesign -v Civ6.app` valid at all four looks; the
+  game in front four seconds after it appeared; started 46 seconds after
+  Play, turn 8 at 1 minute 8 seconds, the see-through wait on. This was the
+  check before the third rebuild was published.
+
+- **2026-12-04, the published download with no permission asked** (the
+  macOS archive at the release's public address, sha256
+  `53215e96...f1d6d5c74`, built from `82a54add` by run 47303454549; the
+  Windows archive is `baaa5db6...cdce364c`; fetched with `curl`, both sums
+  checked against `SHA256SUMS.txt`, unpacked, signature valid, self-check 11
+  of 11, the guide inside it the one with #6558, started in its own name
+  (`open -n`, the window's parent the system) with Play on the window's own
+  defaults and a stand-in that pressed nothing;
+  `public-82a54add-20261204T0937Z`): no permission screen (checking,
+  installing and launching within two seconds); the mod installed at
+  `.../Sid Meier's Civilization VI/Sid Meier's Civilization VI/Mods/
+  CivvisControl` and loaded by the game from there; no CIVVIS folder inside
+  `Civ6.app` and `codesign -v Civ6.app` valid before Play, at the install,
+  during play and after; the user `Mods` folder empty again afterwards. The
+  game was the program in front four seconds after it appeared. A quick game
+  against the all-rounder started by itself 47 seconds after Play; six
+  players, Small, Pangaea, Online; turn 8 reached 1 minute 13 seconds after
+  Play; the see-through wait on. `releases/latest` still answered `v0.6.1`.
+  That copy had never been given App Management, and this Mac's Civilization
+  VI had been started many times before: the first game on a Mac that has
+  never run it is still not covered.
 
 Left: Open Anyway pressed on a copy a browser really downloaded; a person
 playing a game through the window by hand.
