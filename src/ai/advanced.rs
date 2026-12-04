@@ -11963,6 +11963,7 @@ mod air_resource_colony;
 mod air_resource_settlement;
 mod air_surge;
 mod native_air_assault;
+mod native_capital_elite_raiders;
 mod native_production_contract;
 pub use air_city_assault::AirCityAssault;
 
@@ -22056,6 +22057,30 @@ impl AdvancedAi {
                             self.clear_idle_production_streak(cid);
                             continue;
                         }
+                    }
+                }
+            }
+            if !economic_recovery {
+                if let Some(item) = self.native_capital_elite_defender(g, pid, cid) {
+                    if g.apply(
+                        pid,
+                        &Action::Produce {
+                            city: cid,
+                            item: item.clone(),
+                        },
+                    )
+                    .is_ok()
+                    {
+                        if self.journal().wants(crate::reasoning::Level::Decision) {
+                            let city_name = g.cities[&cid].name.clone();
+                            think!(self.journal(), Military, Decision,
+                                "{} starts {} against elite barbarian raiders",
+                                city_name, Self::plain_item(&item);
+                                "two visible raiders have a short land approach and the local guard cannot match them");
+                        }
+                        counts.add_item(g, &item);
+                        self.clear_idle_production_streak(cid);
+                        continue;
                     }
                 }
             }
