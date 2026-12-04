@@ -52,6 +52,8 @@ use capital_walls_before_the_surprise::{
 };
 use std::collections::VecDeque;
 
+mod native_statue_screen;
+
 /// The watched major's power over ours at which the capital trains its own
 /// defender. The live games read 2.9-7.4x before the war.
 pub(crate) const WATCHED_CAPITAL_TRAIN_RATIO: f64 = 2.5;
@@ -349,6 +351,7 @@ impl AdvancedAi {
         if self.base.minor
             || self.base.barb
             || self.rearm_watched_native_capital(g, pid)
+            || self.screen_native_statue_before_war(g, pid)
             || !self.watched_capital_trains_its_defender
         {
             return;

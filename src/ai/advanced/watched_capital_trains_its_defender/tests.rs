@@ -457,3 +457,120 @@ fn the_claim_lapses_with_a_garrison_walls_a_low_ratio_or_no_sighting() {
         "fixture: the same board without them claims"
     );
 }
+
+fn maya_statue_screen() -> (Game, u32, Item, Item, u32) {
+    let (mut g, capital) = watched().unwrap();
+    g.difficulty = "deity".into();
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.map_script = crate::setup::MapScript::Continents;
+    g.victory_conditions = crate::game::VictoryConditions::parse("science,diplomatic").unwrap();
+    g.turn = 136;
+    g.players[0].dvp = 9;
+    g.players[0].techs.insert(crate::name!("metal_casting"));
+    g.players[1]
+        .observed_diplomatic_state
+        .insert(0, "DIPLO_STATE_FRIENDLY".into());
+    power(&mut g, 0, 376.0);
+    power(&mut g, 1, 587.0);
+    Arc::make_mut(&mut g.observed_city_strength).insert(capital, 59.0);
+    let here = g.cities[&capital].pos;
+    for pos in g.wdisk(here, 5) {
+        if let Some(tile) = g.map.tiles.get_mut(&pos) {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.hills = false;
+        }
+    }
+    let tank_at = ground(&g, capital, 3);
+    let gun_at = ground(&g, capital, 4);
+    g.spawn_test_unit("tank", 1, tank_at);
+    let gun = g.spawn_test_unit("artillery", 1, gun_at);
+    let statue = Item::Wonder {
+        wonder: crate::name!("statue_of_liberty"),
+        pos: g.nbrs(here).into_iter().next().unwrap(),
+    };
+    let pike = Item::Unit {
+        unit: crate::name!("pike_and_shot"),
+    };
+    let city = g.cities.get_mut(&capital).unwrap();
+    city.hp = 200;
+    city.wall_hp = 100;
+    city.buildings.push(crate::name!("walls"));
+    city.queue = vec![statue.clone()];
+    city.production = 57.0;
+    let menu = Arc::make_mut(&mut g.host_buildable)
+        .entry(capital)
+        .or_default();
+    for (item, cost, turns) in [(&statue, 620.0, 12.0), (&pike, 125.0, 3.0)] {
+        menu.insert(
+            Game::production_block_key(item),
+            crate::game::HostMenuEntry {
+                cost: Some(cost),
+                turns: Some(turns),
+            },
+        );
+    }
+    (g, capital, statue, pike, gun)
+}
+
+#[test]
+fn native_maya_screens_a_long_statue_quote_without_losing_paid_production() {
+    let (mut g, capital, statue, pike, _) = maya_statue_screen();
+    assert!(g.can_produce(0, capital, &pike));
+    assert!(!g.are_friends(0, 1));
+    assert!(armed().screen_native_statue_before_war(&mut g, 0));
+    assert_eq!(head(&g, capital), Some(pike));
+    assert_eq!(g.item_invested_production(capital, &statue), 57.0);
+}
+
+#[test]
+fn native_maya_screen_does_not_delay_a_safe_statue_or_a_match_point() {
+    let (base, capital, statue, pike, gun) = maya_statue_screen();
+    for control in [
+        "no siege",
+        "friendship",
+        "match point",
+        "short wonder",
+        "no quote",
+        "ready guard",
+        "water approach",
+    ] {
+        let mut g = base.clone();
+        match control {
+            "no siege" => g.remove_unit(gun),
+            "friendship" => {
+                g.players[0].friends_until.insert(1, 145);
+            }
+            "match point" => g.players[0].dvp = 16,
+            "short wonder" => {
+                Arc::make_mut(&mut g.host_buildable)
+                    .get_mut(&capital)
+                    .unwrap()
+                    .get_mut(&Game::production_block_key(&statue))
+                    .unwrap()
+                    .turns = Some(4.0);
+            }
+            "no quote" => {
+                Arc::make_mut(&mut g.host_buildable)
+                    .get_mut(&capital)
+                    .unwrap()
+                    .remove(&Game::production_block_key(&pike));
+            }
+            "ready guard" => {
+                let at = ground(&g, capital, 2);
+                g.spawn_test_unit("pike_and_shot", 0, at);
+            }
+            "water approach" => {
+                for at in g.nbrs(g.cities[&capital].pos) {
+                    g.map.tiles.get_mut(&at).unwrap().terrain = crate::name!("coast");
+                }
+            }
+            _ => unreachable!(),
+        }
+        assert!(
+            !armed().screen_native_statue_before_war(&mut g, 0),
+            "{control}"
+        );
+        assert_eq!(head(&g, capital), Some(statue.clone()), "{control}");
+    }
+}
