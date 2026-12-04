@@ -178,6 +178,35 @@ mods), and `uninstall` removes both. `CIV6_USER_MODS=` (empty) in the
 environment sends a person's game back to the `DLC` tree; a path there names
 another folder. Windows is unchanged and unmeasured.
 
+**A Mac where Civilization VI has never been started is no exception.** It has
+no documents directory yet, and the installer makes the folder itself. Measured
+2026-12-04 with the game started against an empty scratch home (`HOME` and
+`CFFIXED_USER_HOME` set to it, Steam's folder linked in; the real user tree's
+log was not written): with nothing there, the first start made
+`HallofFame.sqlite`, `Mods` and `ModUserData` in the documents directory; with
+only `Mods/<mod>` made beforehand, that first start logged `Loading Mod` for
+it, listed it as a target mod, ran its FrontEnd action and made the rest of the
+directory around it (`fresh-home-20261204T1025Z`). The scratch home is also how
+to see a first-ever start without touching anyone's saves.
+
+**What a first-ever start does stop on is the game's own start screen.**
+`FrontEnd/IntroScreen.lua` shows the copyright notice with a Continue button
+and goes on by itself only when `Options.GetUserOption("Interface",
+"CopyrightAccept")` equals `UI.GetAppVersion()`; pressing Continue writes that
+version to `UserOptions.txt` at once. So the game waits there on its first
+start ever and on the first start after an update of the game, and nothing of
+ours runs before the main menu behind it. A whole quick game through the
+window against a scratch home (`fresh-quick-20261204T1047Z`, nobody pressing
+anything) installed in the documents `Mods` folder, loaded the mod, and then
+sat on that screen for five minutes while the window said "Set up your game"
+and listed the menu's steps. Only the player presses that button; the harness
+does not, and must not, accept it for them. The window now reads the record
+(`civvis_play_app.start_screen_owed`) and says "Press Continue in Civilization
+VI" for as long as no version is on record, starts its wait for the Hot Seat
+page only once one is, and adds the same advice as a hint when a page is 35 s
+late (an older version on record stops the game too, and the game's version
+string is its own to know).
+
 Played 2026-12-04, three quick games through CI's bundle started in its own
 name (`open -n`, so no terminal's App Management stands behind it; tccd logged
 that this copy matched no grant): `own-usermods-20261204T0745Z`, `…T0806Z`,
