@@ -20,6 +20,7 @@ use crate::shared_sort::SharedSort;
 
 mod capital_sortie;
 mod garrison_firepower;
+mod native_paid_garrison;
 
 impl AdvancedAi {
     pub(super) fn culture_preserves_resort_site(
@@ -1370,6 +1371,7 @@ impl AdvancedAi {
                     .is_none_or(|item| !Self::active_queue_answers_siege(g, item))
             {
                 self.firepower_for_garrison(g, pid, city, &defence)
+                    .or_else(|| Self::native_paid_capital_garrison(g, pid, city, &defence))
                     .unwrap_or(defence)
             } else {
                 defence
@@ -1426,8 +1428,15 @@ impl AdvancedAi {
                 // A fresh defensive head can be refined, but only after all
                 // existing unsafe-queue rescues. Keep the same damage/city
                 // priority among retained defensive reservations.
-                if let Some(counter) = counter.filter(|_| Self::active_queue_answers_siege(g, item))
-                {
+                let retrofit = counter
+                    .or_else(|| {
+                        // Routine scoring can replace one defender with another
+                        // before this pass. Keep the faster native paid answer
+                        // eligible here too, after any dedicated horse counter.
+                        Self::native_paid_capital_garrison(g, pid, city, item)
+                    })
+                    .filter(|_| Self::active_queue_answers_siege(g, item));
+                if let Some(counter) = retrofit {
                     if counter_rescue
                         .as_ref()
                         .is_none_or(|(old_damage, old_city, _, _)| {

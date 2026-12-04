@@ -179,3 +179,59 @@ fn the_apostle_unlock_selects_theology_when_its_prerequisites_are_done() {
     ai.advanced_research(&mut g, 0, &plan);
     assert_eq!(g.players[0].civic.as_deref(), Some("theology"));
 }
+
+#[test]
+fn byzantium_follows_its_assigned_lane_before_the_tagma_window() {
+    let (mut g, mut ai) = before_theology();
+    g.players[0].civ = "Byzantium".into();
+    // At this branch point a known inspiration makes the military step
+    // cheaper than Drama. Both are legal, but only Drama reaches Theology.
+    g.players[0]
+        .civics
+        .extend([crate::name!("games_recreation"), crate::name!("mysticism")]);
+    g.players[0].boosted_civics.clear();
+    g.players[0]
+        .boosted_civics
+        .insert(crate::name!("defensive_tactics"));
+    ai.disable_beeline_orders_by_value();
+    ai.enable_chase_every_boost();
+    assert!(
+        ai.beeline_step_cost(&g, 0, "defensive_tactics", false)
+            < ai.beeline_step_cost(&g, 0, "drama_poetry", false)
+    );
+    assert!(g.has_ability(0, "taxis"));
+    let plan = ai.assess(&g, 0);
+    let mut control = g.clone();
+    ai.disable_religion_seat_fields_apostles();
+    ai.advanced_research(&mut control, 0, &plan);
+    let old = control.players[0].civic.as_deref().unwrap();
+    assert!(ai.civic_leads_to(&g, old, "divine_right"));
+    assert!(!ai.civic_leads_to(&g, old, "theology"), "{old}");
+
+    ai.enable_religion_seat_fields_apostles();
+    let mut religious = g.clone();
+    ai.advanced_research(&mut religious, 0, &plan);
+    let step = religious.players[0].civic.as_deref().unwrap();
+    assert!(ai.civic_leads_to(&g, step, "theology"), "{step}");
+
+    for already_unlocked in [false, true] {
+        let mut board = g.clone();
+        let mut controller = ai.clone();
+        if already_unlocked {
+            board.players[0].civics.extend([
+                crate::name!("drama_poetry"),
+                crate::name!("mysticism"),
+                crate::name!("theology"),
+            ]);
+        } else {
+            controller.victory_target = Some(VictoryTarget::Domination);
+        }
+        controller.advanced_research(&mut board, 0, &plan);
+        let step = board.players[0].civic.as_deref().unwrap();
+        assert!(
+            controller.civic_leads_to(&g, step, "divine_right"),
+            "{step}"
+        );
+        assert!(!controller.civic_leads_to(&g, step, "theology"), "{step}");
+    }
+}
