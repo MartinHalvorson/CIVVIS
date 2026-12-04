@@ -30,8 +30,12 @@
 //!      held here anyway), unless the unit is under `FREE_SHOT_RESTING_HP`
 //!      and has not moved or struck this turn (it is resting, and a blow
 //!      costs it the heal);
-//!    - the rehearsal walked, the unit is not a bound civilian guard, it
-//!      stands at `FREE_SHOT_RESTING_HP` or more, and it survives the worst
+//!    - the rehearsal walked, and all of these hold: the walk is not one a
+//!      shot may replace (a bound civilian guard's, a siege engine's, a
+//!      civilian's capture, or the withdrawal of a unit the baseline holds
+//!      in recovery, `BasicAi::recovering_units`: 45 HP in, 80 out); the
+//!      unit stands at `FREE_SHOT_RESTING_HP` or more; the shot deals
+//!      `FREE_SHOT_WALK_DAMAGE` or more; and the unit survives the worst
 //!      reply on its tile after the shot. A strike spends the unit's
 //!      movement (`Game::consume_unit_attack`), so this shot costs it the
 //!      turn's walk: a march arrives a turn later with the blow dealt.
@@ -48,6 +52,9 @@ use super::*;
 /// shooter under this does not give up its walk for a shot that does not
 /// kill.
 pub(super) const FREE_SHOT_RESTING_HP: i32 = 50;
+
+/// A shot under this is not worth a turn's walk: a third of an even blow.
+pub(super) const FREE_SHOT_WALK_DAMAGE: i32 = 10;
 
 /// One priced shot.
 struct PricedShot {
@@ -71,8 +78,12 @@ pub(super) struct Standing {
     pub(super) hp: i32,
     /// The unit has neither moved nor struck this turn.
     pub(super) rested: bool,
-    /// A Builder's or Settler's bound guard.
-    pub(super) guard: bool,
+    /// The walk is one a shot does not replace: a Builder's or Settler's
+    /// bound guard, a siege engine on its march, a civilian's capture, the
+    /// withdrawal of a unit in the baseline's recovery.
+    pub(super) bound: bool,
+    /// What the shot takes off the units on its tile.
+    pub(super) damage: i32,
 }
 
 /// Whether the shot is fired. The module comment's three cases.
@@ -84,7 +95,7 @@ pub(super) fn free_shot_verdict(standing: Standing) -> bool {
     if standing.holds {
         return standing.kills || healthy || !standing.rested;
     }
-    !standing.guard && healthy && standing.survives
+    !standing.bound && healthy && standing.survives && standing.damage >= FREE_SHOT_WALK_DAMAGE
 }
 
 impl AdvancedAi {
@@ -173,7 +184,7 @@ impl AdvancedAi {
             return None;
         }
         let (stood, hp, rested) = (unit.pos, unit.hp, !unit.moved && !unit.acted);
-        let kind = unit.kind;
+        let (kind, siege) = (unit.kind, spec.siege);
         let shots = Self::free_shots_on_offer(g, pid, uid);
         if shots.is_empty() {
             return None;
@@ -200,21 +211,33 @@ impl AdvancedAi {
         let holds = board.units.get(&uid).is_some_and(|unit| unit.pos == stood);
         let shot = Self::best_free_shot(g, pid, shots)?;
         let survives = self.finisher_survives_reach(&shot.after, pid, uid);
-        let guard = self.builder_guard_reserved(uid) || self.guard_is_bound_to_any_settler(uid);
+        let bound = siege
+            || intent.step == OrderStep::CivilianCapture
+            || self.base.recovering_units.contains(&uid)
+            || self.builder_guard_reserved(uid)
+            || self.guard_is_bound_to_any_settler(uid);
         if !free_shot_verdict(Standing {
             kills: shot.kills > 0,
             survives,
             holds,
             hp,
             rested,
-            guard,
+            bound,
+            damage: shot.damage,
         }) {
             return None;
         }
         g.apply(pid, &shot.action).ok()?;
         self.force_groups_dirty = true;
         self.ordering(OrderStep::TacticalAttack);
-        census_shot(g, pid, kind.as_str(), shot.kills > 0, holds, guard);
+        census_shot(
+            g,
+            pid,
+            kind.as_str(),
+            shot.kills > 0,
+            if holds { "holds" } else { intent.step.as_str() },
+            shot.damage,
+        );
         think!(self.journal(), Military, Detail,
                "Free shot: {kind} {uid} at {:?} fires on {:?} for {} ({})",
                stood, shot.target, shot.damage,
@@ -244,17 +267,16 @@ pub(super) struct ShotChance {
     kill_on_offer: bool,
 }
 
-/// One line for a shot the gene took.
-fn census_shot(g: &Game, pid: usize, kind: &str, kill: bool, holds: bool, guard: bool) {
+/// One line for a shot the gene took: `walk` is `holds`, or the step whose
+/// walk the shot replaced.
+fn census_shot(g: &Game, pid: usize, kind: &str, kill: bool, walk: &str, damage: i32) {
     use std::io::Write;
     let Some(path) = census_path() else {
         return;
     };
     let line = format!(
-        "{pid},{},on,gene_shot,{},{kind},{},{}\n",
+        "{pid},{},on,gene_shot,{walk},{kind},{damage},{}\n",
         g.turn,
-        if holds { "holds" } else { "walks" },
-        if guard { "guard" } else { "free" },
         if kill { "kill" } else { "nokill" },
     );
     if let Ok(mut file) = std::fs::OpenOptions::new()

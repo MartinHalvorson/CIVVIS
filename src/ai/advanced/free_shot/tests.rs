@@ -211,13 +211,14 @@ fn the_verdict_reads_the_three_cases() {
         holds: false,
         hp: 100,
         rested: true,
-        guard: false,
+        bound: false,
+        damage: 30,
     };
     // A kill the shooter survives is always taken.
     assert!(free_shot_verdict(Standing {
         kills: true,
         hp: 10,
-        guard: true,
+        bound: true,
         ..base
     }));
     // A kill that gets a walking shooter killed is not.
@@ -226,45 +227,58 @@ fn the_verdict_reads_the_three_cases() {
         survives: false,
         ..base
     }));
-    // Holding here anyway: the shot is free whatever the reply.
+    // Holding here anyway: the shot is free whatever the reply or its size.
     assert!(free_shot_verdict(Standing {
         holds: true,
         survives: false,
+        damage: 1,
         ..base
     }));
     assert!(free_shot_verdict(Standing {
         holds: true,
-        guard: true,
+        bound: true,
         ..base
     }));
     // ...unless the unit is resting under the line.
     assert!(!free_shot_verdict(Standing {
         holds: true,
-        hp: 49,
+        hp: FREE_SHOT_RESTING_HP - 1,
         ..base
     }));
     assert!(free_shot_verdict(Standing {
         holds: true,
-        hp: 49,
+        hp: FREE_SHOT_RESTING_HP - 1,
         rested: false,
         ..base
     }));
     assert!(free_shot_verdict(Standing {
         holds: true,
-        hp: 49,
+        hp: FREE_SHOT_RESTING_HP - 1,
         kills: true,
         survives: false,
         ..base
     }));
-    // Before a walk: healthy, safe and not a bound guard.
+    // In place of a walk: healthy, safe, a real blow, and a walk a shot may
+    // replace.
     assert!(free_shot_verdict(base));
     assert!(!free_shot_verdict(Standing {
         survives: false,
         ..base
     }));
-    assert!(!free_shot_verdict(Standing { hp: 49, ..base }));
     assert!(!free_shot_verdict(Standing {
-        guard: true,
+        hp: FREE_SHOT_RESTING_HP - 1,
+        ..base
+    }));
+    assert!(!free_shot_verdict(Standing {
+        bound: true,
+        ..base
+    }));
+    assert!(!free_shot_verdict(Standing {
+        damage: FREE_SHOT_WALK_DAMAGE - 1,
+        ..base
+    }));
+    assert!(free_shot_verdict(Standing {
+        damage: FREE_SHOT_WALK_DAMAGE,
         ..base
     }));
 }

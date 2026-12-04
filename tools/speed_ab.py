@@ -16,19 +16,29 @@ import threading
 import time
 
 T0 = time.time()
-BUDGET = float(os.environ.get("LAB_BUDGET_S", 32 * 60))
+BUDGET = float(os.environ.get("LAB_BUDGET_S", 31 * 60))
 GENE = "free-shot-is-taken"
-OUT = "/tmp/lab"
+OUT = os.environ.get("LAB_OUT", "/tmp/lab")
 BIN = os.environ.get("LAB_BIN", "target/ci/gene_screen")
 SHAPE = (
     "--players 3 --width 44 --height 26 --city-states 3 --map pangaea --speed online "
     "--victories domination,score --difficulty deity --rivals firaxis-faithful "
     "--handicap rivals --rival-chairs 2 --rival-war-pace 100 --trace "
-    "--live-genome docs/lab_live_treatments.txt"
+    + os.environ.get("LAB_EXTRA", "--target-mix domination")
 ).split()
-FIRST_SEED = 81204000
+# name=p_on@genome-file[@lab-mode]; every arm is compared with `off` over the same seeds.
+ARMS = [
+    (spec.split("=")[0], spec.split("=")[1].split("@")[0], spec.split("@")[1],
+     (spec.split("@") + [""])[2])
+    for spec in os.environ.get(
+        "LAB_ARMS",
+        "off=0.0001@docs/lab_live_treatments.txt,on=0.9999@docs/lab_live_treatments.txt,"
+        "B=0.0001@docs/lab_live_treatments_b.txt,C=0.0001@docs/lab_live_treatments_c.txt",
+    ).split(",")
+]
+FIRST_SEED = int(os.environ.get("LAB_FIRST_SEED", 81320000))
 PAIRS = int(os.environ.get("LAB_PAIRS", 60))
-WORKERS = 4
+WORKERS = int(os.environ.get("LAB_WORKERS", 4))
 
 
 def log(*parts):
@@ -54,7 +64,10 @@ def census_of(path):
         seat = seats[pid]
         seat["gene"][gene] += 1
         if outcome == "gene_shot":
-            seat["gene_shots"][f"{step}|{health}|{kill}"] += 1
+            # step = `holds` or the walk the shot replaced; health = its damage.
+            seat["gene_shots"][f"{step}|{kill}"] += 1
+            if health.lstrip("-").isdigit():
+                seat["gene_damage"]["holds" if step == "holds" else "walks"] += int(health)
             continue
         seat["outcomes"][f"{outcome}|{health}|{kill}"] += 1
         if outcome in ("spare", "walked", "held") and health == "healthy":
@@ -69,9 +82,9 @@ def play(seed, arm):
     census = f"{OUT}/{tag}.census"
     command = [
         BIN, "--games", "1", "--jobs", "1", "--start-seed", str(seed), "--genes", GENE,
-        "--p-on", "0.9999" if arm == "on" else "0.0001", "--out", out, "--quiet",
+        "--p-on", P_ON[arm], "--live-genome", GENOME[arm], "--out", out, "--quiet",
     ] + SHAPE
-    env = dict(os.environ, CIVVIS_FREE_SHOT_CENSUS=census)
+    env = dict(os.environ, CIVVIS_FREE_SHOT_CENSUS=census, CIVVIS_FREE_SHOT_LAB=MODE[arm])
     started = time.time()
     with open(f"{OUT}/{tag}.err", "w") as err:
         process = subprocess.Popen(command, env=env, stdout=err, stderr=err)
@@ -90,8 +103,16 @@ def play(seed, arm):
             row = json.loads(line)
             if "seat" not in row or "score" not in row:
                 continue
-            rows.append({key: value for key, value in row.items()
-                         if len(json.dumps(value)) <= 60})
+            kept = {key: value for key, value in row.items()
+                    if len(json.dumps(value)) <= 60}
+            for sample in row.get("trace") or []:
+                if sample.get("turn") in (30, 50, 100, 150, 200):
+                    for name, key in (("alive", "alive"), ("cities", "cities"),
+                                      ("pop", "population"), ("prod", "production"),
+                                      ("science", "science"), ("districts", "districts"),
+                                      ("killed", "units_killed"), ("lost", "units_lost")):
+                        kept[f"{name}@{sample['turn']}"] = sample.get(key)
+            rows.append(kept)
     except (OSError, ValueError) as error:
         log("LABERR", tag, "rows", repr(error))
     if code != 0 or not rows:
@@ -105,6 +126,11 @@ def play(seed, arm):
     log("LAB", json.dumps({"seed": seed, "arm": arm, "exit": code, "secs": round(took),
                            "rows": rows, "census": census_of(census)}, sort_keys=True))
     return rows
+
+
+def seat_of(rows):
+    """The measured seat's row: the one that is not a rival chair's."""
+    return next((row for row in rows if row.get("kind") != "rival"), rows[0])
 
 
 def worker():
@@ -142,8 +168,8 @@ def main():
         if GENE in line:
             log("LAB gene row:", " ".join(line.split()))
     for index in range(PAIRS):
-        TASKS.put((FIRST_SEED + index, "on"))
-        TASKS.put((FIRST_SEED + index, "off"))
+        for name, _, _, _ in ARMS:
+            TASKS.put((FIRST_SEED + index, name))
     threads = [threading.Thread(target=worker) for _ in range(WORKERS)]
     for thread in threads:
         thread.start()
@@ -151,29 +177,36 @@ def main():
         thread.join()
     log("LAB done after", round(elapsed()), "s;", len(RESULTS), "games;",
         "durations", sorted(round(value) for value in DURATIONS))
-    summary = collections.defaultdict(list)
-    for index in range(PAIRS):
-        seed = FIRST_SEED + index
-        on, off = RESULTS.get((seed, "on")), RESULTS.get((seed, "off"))
-        if not on or not off:
+    for name, _, _, _ in ARMS:
+        if name == "off":
             continue
-        for key in ("win", "score", "score_share", "cities", "units_killed", "units_lost",
-                    "units_lost_to_majors", "cities_taken_100", "cities_lost_100", "turn"):
-            a, b = on[0].get(key), off[0].get(key)
-            if isinstance(a, (int, float)) and isinstance(b, (int, float)):
-                summary[key].append((float(a), float(b)))
-    for key, pairs in summary.items():
-        n = len(pairs)
-        mean_on = sum(a for a, _ in pairs) / n
-        mean_off = sum(b for _, b in pairs) / n
-        diffs = [a - b for a, b in pairs]
-        mean = sum(diffs) / n
-        sd = (sum((d - mean) ** 2 for d in diffs) / max(1, n - 1)) ** 0.5
-        log(f"LABSUM {key}: pairs {n} on {mean_on:.3f} off {mean_off:.3f} "
-            f"diff {mean:+.3f} se {sd / max(1, n) ** 0.5:.3f}")
+        summary = collections.defaultdict(list)
+        for index in range(PAIRS):
+            seed = FIRST_SEED + index
+            on, off = RESULTS.get((seed, name)), RESULTS.get((seed, "off"))
+            if not on or not off:
+                continue
+            for key in ("win", "alive", "capital_held", "turn", "score", "score_share",
+                        "cities", "cities_taken", "cities_lost", "units_killed", "units_lost",
+                        "units_lost_to_majors", "techs"):
+                a, b = seat_of(on).get(key), seat_of(off).get(key)
+                if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+                    summary[key].append((float(a), float(b)))
+        for key, pairs in summary.items():
+            n = len(pairs)
+            mean_on = sum(a for a, _ in pairs) / n
+            mean_off = sum(b for _, b in pairs) / n
+            diffs = [a - b for a, b in pairs]
+            mean = sum(diffs) / n
+            sd = (sum((d - mean) ** 2 for d in diffs) / max(1, n - 1)) ** 0.5
+            log(f"LABSUM {name} vs off, {key}: pairs {n} {name} {mean_on:.3f} off {mean_off:.3f} "
+                f"diff {mean:+.3f} se {sd / max(1, n) ** 0.5:.3f}")
     return 0
 
 
+P_ON = {name: p_on for name, p_on, _, _ in ARMS}
+GENOME = {name: genome for name, _, genome, _ in ARMS}
+MODE = {name: mode for name, _, _, mode in ARMS}
 TASKS = queue.Queue()
 RESULTS = {}
 RUNNING = {}
