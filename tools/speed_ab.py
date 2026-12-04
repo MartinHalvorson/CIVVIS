@@ -28,22 +28,34 @@ run(['target/ci/gene_screen', '--games', '16', '--jobs', '4', '--difficulty', 'e
      '--target-mix', 'culture', '--genes', TAG, '--start-seed', '26120417', '--quiet',
      '--out', '/tmp/journal-culture.jsonl'])
 import collections
+import glob
+import re
 counts = collections.Counter()
-per_seed = collections.Counter()
-for line in open('/tmp/journal-culture.jsonl', errors='replace'):
-    for key in ('Passage stays open for the racer chart', 'Withholding passage from',
-                'their military', 'Hunting ', 'Disrupting the Spaceport', 'declares war', 'declared war'):
-        n = line.count(key)
-        counts[key] += n
-    if 'Passage stays open for the racer chart' in line:
-        try:
-            per_seed[json.loads(line).get('seed')] += line.count('Passage stays open for the racer chart')
-        except Exception:
-            pass
+games = collections.Counter()
+players = collections.defaultdict(set)
+files = sorted(glob.glob('/tmp/journal-culture*.journal.*.txt'))
+print('JOURNAL-FILES', len(files), files[:2])
+for path in files:
+    seen = set()
+    for line in open(path, errors='replace'):
+        for key in ('Passage stays open for the racer chart', 'Withholding passage from',
+                    'their military', 'Disrupting the Spaceport', 'declares war', 'Open Borders'):
+            if key in line:
+                counts[key] += 1
+                seen.add(key)
+                m = re.match(r't(\d+) p(\d+) ', line)
+                if m:
+                    players[key].add((path, m.group(2)))
+    for key in seen:
+        games[key] += 1
 print('JOURNAL-COUNTS', json.dumps(dict(counts)))
-print('JOURNAL-PER-SEED', json.dumps({str(k): v for k, v in per_seed.items()}))
-import os
-print('JOURNAL-SIZE', os.path.getsize('/tmp/journal-culture.jsonl'))
+print('JOURNAL-GAMES', json.dumps(dict(games)))
+print('JOURNAL-SEATS', json.dumps({k: len(v) for k, v in players.items()}))
+for path in files[:16]:
+    for line in open(path, errors='replace'):
+        if 'Passage stays open for the racer chart' in line:
+            print('JOURNAL-SAMPLE', path.rsplit('.', 2)[-2], line.strip()[:300])
+            break
 for mix, seed, out in ():
     pass
     run(['target/ci/gene_screen', '--analyze', out + '.jsonl', '--json', out + '.json'])
