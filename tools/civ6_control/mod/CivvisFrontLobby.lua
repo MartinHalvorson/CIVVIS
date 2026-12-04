@@ -27,8 +27,11 @@
 --          `OnReadyButton`).
 -- Each press is made only if a person could make it (the button is there and
 -- enabled), once, and only in the chain this launch began: a page the player
--- opens by hand later is theirs. A player who presses a key or a mouse button
--- on the screen while a press is waiting is not raced: the chain ends there.
+-- opens by hand later is theirs. A player who presses a key on the screen
+-- while a press is waiting is not raced: the chain ends there (seen live on
+-- the setup page, 2026-12-04). A click is NOT such a sign in practice: both
+-- pages are a ShellBGBox, which consumes the mouse, so their input handler
+-- only hears a mouse button from outside the page's column.
 -- Whatever is not done is said, and the window shows that step to the player.
 --
 -- ★ IT ACTS ONLY ON A LAUNCH THAT FOLLOWS THE INSTALL. The mod is removed when

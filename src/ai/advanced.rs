@@ -11965,6 +11965,7 @@ mod air_resource_colony;
 mod air_resource_settlement;
 mod air_surge;
 mod native_air_assault;
+mod native_capital_elite_raiders;
 mod native_production_contract;
 pub use air_city_assault::AirCityAssault;
 
@@ -28982,6 +28983,10 @@ impl AdvancedAi {
         // `raided-city-builds-its-walls`: see
         // `advanced/raided_city_builds_its_walls.rs`.
         self.claim_raided_city_walls(g, pid);
+        // Both production governors feed this handoff. Uruk's native turn
+        // delegated to the basic governor, even though the seat targeted
+        // Domination. Leave selected walls and paid work alone.
+        self.claim_native_capital_elite_defense(g, pid);
         // Make the declaration response the final authority over queues this
         // turn. Earlier governors can continue to express their peaceful
         // plan; switching banks that progress and this bounded pass reclaims
