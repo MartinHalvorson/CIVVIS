@@ -82,16 +82,17 @@ use super::*;
 /// What one step of the charted walk costs a fog goal, in the ranking's own
 /// points (a tile the goal would uncover is 4).
 ///
-/// 6. Fog-honest engine screens (64 maps, 256 seat-openings of 40 turns, each
-/// paired with the same opening played with the rule off; 95% intervals over
-/// maps). Rules 1 and 2 alone: unpriced, 12.3 fewer tiles seen by turn 20
-/// (-16.1 to -9.1); at 2 a step, 6.3 fewer (-9.8 to -3.0). All five rules: at
-/// 4 a step level with the rule off (-1.6 by turn 20, -4.9 to +1.6); at 6
-/// level by turn 20 and 7.2 more by turn 40 (-0.1 to +14.1), and against 4 a
-/// step 0.14 more cities at turn 30 (+0.1 to +0.2) and the third city 1.1
-/// turns sooner (-2.0 to -0.2); at 8 the second city 1.2 turns later (+0.5 to
-/// +1.8). The fog a turn away is worth more than a richer patch four turns
-/// away, and the patch at the door is not worth everything.
+/// The price comes from fog-honest engine screens (64 maps, 256 seat-openings
+/// of 40 turns, each paired with the same opening played with the rule off;
+/// 95% intervals over maps). Rules 1 and 2 alone: unpriced, 12.3 fewer tiles
+/// seen by turn 20 (-16.1 to -9.1); at 2 a step, 6.3 fewer (-9.8 to -3.0). All
+/// five rules: at 4 a step level with the rule off (-1.6 by turn 20, -4.9 to
+/// +1.6); at 6 a step level by turn 20 and 7.2 more by turn 40 (-0.1 to
+/// +14.1), and against 4 a step 0.14 more cities at turn 30 (+0.1 to +0.2)
+/// and the third city 1.1 turns sooner (-2.0 to -0.2); at 8 a step the second
+/// city 1.2 turns later (+0.5 to +1.8). The fog a turn away is worth more
+/// than a richer patch four turns away, and the patch at the door is not
+/// worth everything.
 pub(super) const CHARTED_WALK_STEP_PRICE: i32 = 6;
 
 /// What one tile of distance from home earns a fog goal, in the same points.
