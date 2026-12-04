@@ -1622,6 +1622,35 @@ impl Game {
         zones
     }
 
+    /// Take the region labels `probe` drew and this game can use as they
+    /// stand: a planner that forks several probes from one game (each with a
+    /// unit spawned for it) otherwise draws the same labels in every probe and
+    /// drops them with it.
+    ///
+    /// Exact by construction. A labeling is taken only when it was drawn under
+    /// this game's rules and at this grid's write chain, and
+    /// [`Self::kept_routing_zones`] still checks the rules, the chain and the
+    /// city slots before it answers from one, re-reading what moved; a
+    /// labeling it cannot vouch for is drawn afresh, as it would have been.
+    pub(crate) fn adopt_routing_zones_of(&self, probe: &Game) {
+        let chain = self.map.tiles.write_chain();
+        let drawn: Vec<KeptZones> = probe
+            .routing
+            .borrow()
+            .kept
+            .iter()
+            .filter(|kept| kept.chain == chain && Arc::ptr_eq(&kept.rules, &self.rules))
+            .cloned()
+            .collect();
+        let mut cache = self.routing.borrow_mut();
+        for kept in drawn {
+            match cache.kept.iter_mut().find(|slot| slot.class == kept.class) {
+                Some(slot) => *slot = kept,
+                None => cache.kept.push(kept),
+            }
+        }
+    }
+
     /// `kept` brought up to the board, re-reading only the tiles written
     /// since and the tiles whose city changed. `None` when that cannot be
     /// told: another ruleset, another grid, or a write log that no longer
