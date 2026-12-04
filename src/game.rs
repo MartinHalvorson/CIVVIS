@@ -13816,7 +13816,11 @@ impl Game {
     /// go through that, so it runs hundreds of millions of times in a long
     /// game. Both questions — whether, and where — are answered from one
     /// lookup rather than from two of the same one.
-    fn established_governor_at(&self, pid: usize, governor: &str) -> Option<u32> {
+    fn established_governor_at(
+        &self,
+        pid: usize,
+        governor: impl crate::specmap::SpecKey,
+    ) -> Option<u32> {
         let (governor_name, state) = self
             .players
             .get(pid)?
@@ -13861,12 +13865,16 @@ impl Game {
         self.established_governor_at(pid, governor).is_some()
     }
 
-    fn established_governor_city(&self, pid: usize, governor: &str) -> Option<u32> {
+    fn established_governor_city(
+        &self,
+        pid: usize,
+        governor: impl crate::specmap::SpecKey,
+    ) -> Option<u32> {
         self.established_governor_at(pid, governor)
     }
 
     fn amani_city_state_for_effect(&self, pid: usize, effect: &str) -> Option<(u32, usize)> {
-        let city_id = self.established_governor_city(pid, "amani")?;
+        let city_id = self.established_governor_city(pid, crate::name!("amani"))?;
         let city = self.cities.get(&city_id)?;
         (self.players[city.owner].is_minor
             && !self.players[city.owner].is_barbarian
