@@ -98,9 +98,14 @@ fn rescue_waits_when_the_race_has_not_started_or_there_is_no_time_left() {
 }
 
 #[test]
-fn a_recovery_cannot_reopen_a_war_peace_or_alliance_session() {
+fn a_recovery_cannot_reopen_a_war_peace_alliance_or_favor_market_session() {
     let (game, state) = mali_before_mars();
-    for (kind, subject) in [("war", 4), ("peace", 4), ("alliance", 2)] {
+    for (kind, subject) in [
+        ("war", 4),
+        ("peace", 4),
+        ("alliance", 2),
+        ("favor_market", 2),
+    ] {
         let mut existing = vec![Order {
             kind,
             subject: Some(subject),

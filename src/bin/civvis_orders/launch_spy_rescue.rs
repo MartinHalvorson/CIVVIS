@@ -17,7 +17,9 @@ pub(super) fn append(
     planned_cash: f64,
 ) -> bool {
     if !planned_cash.is_finite()
-        || orders.iter().any(|order| order.kind == "alliance")
+        || orders
+            .iter()
+            .any(|order| matches!(order.kind, "alliance" | "favor_market"))
         || !wanted(game, state, orders)
     {
         return false;

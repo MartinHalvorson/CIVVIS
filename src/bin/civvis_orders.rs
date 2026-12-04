@@ -6788,8 +6788,12 @@ fn decide(
     if held_beside_alliance > 0 {
         note_bits.push(format!("deals_held_beside_alliance={held_beside_alliance}"));
     }
+    if prepare_favor_market(state, &mut orders) {
+        note_bits.push("favor_market=1".to_string());
+    }
     // Ask on the settled batch. Do not count the captive as defensive
     // material, let a withdrawn sale hold it, or reopen a closed session.
+    // A Quick Deals market may send an offer to its listed alternates.
     if !ai.captives_come_home_enabled()
         && launch_spy_rescue::append(
             &mirror_state.game,
@@ -6799,9 +6803,6 @@ fn decide(
         )
     {
         note_bits.push("native_empty_network_ransom=1".to_owned());
-    }
-    if prepare_favor_market(state, &mut orders) {
-        note_bits.push("favor_market=1".to_string());
     }
     if let Some((target, needed)) = envoy_reclaim {
         let submitted = orders
