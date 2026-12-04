@@ -6409,6 +6409,14 @@ pub const GENES: &[Gene] = &[
     // it, and a lone soldier then holds the one city. Opt-in; see
     // `advanced/opening_escort_stays_with_the_settler.rs`.
     Gene { tag: "opening-escort-stays-with-the-settler", field: "opening_escort_stays_with_the_settler", kind: Kind::OptIn, enable: AdvancedAi::enable_opening_escort_stays_with_the_settler, disable: AdvancedAi::disable_opening_escort_stays_with_the_settler },
+    // Tourney 2026-12-04, mistake army-far-below-deity-neighbor-before-war
+    // (3 of 40 reviewed games): near-rival-deterrence stopped at t69-79 and
+    // the neighbour's army doubled before it declared (225 / 288 at t77 to
+    // 297 / 652 at t122, war t136; 126 / 617 to 194 / 1213, war t89). Version
+    // 2 of near-rival-deterrence-holds-late: its late claim, answered only
+    // while a near neighbour at peace outgrows our army. Opt-in; see
+    // `advanced/near_rival_deterrence_holds_late_2.rs`.
+    Gene { tag: "near-rival-deterrence-holds-late-2", field: "near_rival_deterrence_holds_late_2", kind: Kind::OptIn, enable: AdvancedAi::enable_near_rival_deterrence_holds_late_2, disable: AdvancedAi::disable_near_rival_deterrence_holds_late_2 },
     // ---- append: p-r ------------------------------------------------
     // Hotseat records 2026-11-28 (283 CIVVIS seat-games): 32 Gold purchases
     // were sent from a later frame whose board still showed the Gold from

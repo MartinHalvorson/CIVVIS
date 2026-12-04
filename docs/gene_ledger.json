@@ -8073,6 +8073,15 @@
           "naval-recon-3": null
         }
       },
+      "near-rival-deterrence-holds-late": {
+        "rule_on": [],
+        "head": null,
+        "ships": null,
+        "versions": {
+          "near-rival-deterrence-holds-late": null,
+          "near-rival-deterrence-holds-late-2": null
+        }
+      },
       "never-an-empty-queue": {
         "rule_on": [],
         "head": null,
