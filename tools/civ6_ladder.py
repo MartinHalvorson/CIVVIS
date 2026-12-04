@@ -1949,8 +1949,28 @@ def open_events(events_path: Path):
     return events_path.open()
 
 
-#: The one parse `events_of` keeps: ((path, size, mtime_ns), values).
+#: The one parse `events_of` keeps: (file identity, values, no replacement characters).
 _EVENTS_PARSED: tuple | None = None
+
+
+def _event_cache_key(path: Path) -> tuple:
+    stat = path.stat()
+    return (str(path.resolve()), stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+
+
+def _cached_observation_rows(path: Path | None) -> list[dict] | None:
+    """Borrow matching already-decoded observations without warming a cold cache."""
+    cached = _EVENTS_PARSED
+    if path is None or cached is None or not cached[2]:
+        return None
+    try:
+        if cached[0] != _event_cache_key(path):
+            return None
+    except OSError:
+        return None  # let the original streaming reader handle the file
+    # The three observation readers used the dict-only streaming view, not
+    # the broader set of JSON values in `events_of`.
+    return [row for row in cached[1] if isinstance(row, dict)]
 
 
 def events_of(events_path: Path) -> list:
@@ -1962,7 +1982,7 @@ def events_of(events_path: Path) -> list:
     -- and each one decoded every line of it again: 0.25-0.5 s apiece on a
     58 MB late-game log (G64, civvis-20261004T153748Z), 4.4 s between Civ
     exiting and `summary.json` while the next game waits to launch. The
-    cache is keyed on path, size and mtime, so an appended or replaced log is
+    cache is keyed on the file version, so an appended or replaced log is
     read afresh, and it holds a single file, so a sweep over the whole ledger
     never keeps more than one run in memory (281 MB for that log).
 
@@ -1974,11 +1994,11 @@ def events_of(events_path: Path) -> list:
     read these values; none may mutate them.
     """
     global _EVENTS_PARSED
-    stat = events_path.stat()
-    key = (str(events_path.resolve()), stat.st_size, stat.st_mtime_ns)
+    key = _event_cache_key(events_path)
     if _EVENTS_PARSED is not None and _EVENTS_PARSED[0] == key:
         return _EVENTS_PARSED[1]
     values = []
+    safe_to_share = True
     if events_path.suffix == ".gz":
         import gzip
         handle = gzip.open(events_path, "rt", encoding="utf-8", errors="replace")
@@ -1986,11 +2006,16 @@ def events_of(events_path: Path) -> list:
         handle = events_path.open(encoding="utf-8", errors="replace")
     with handle:
         for line in handle:
+            # These callers tolerate decoding replacements. The separate
+            # streaming readers used by the ledger do not. Never substitute
+            # the tolerant parse when it could have changed the input text.
+            if safe_to_share and "\ufffd" in line:
+                safe_to_share = False
             try:
                 values.append(json.loads(line))
             except ValueError:
                 continue
-    _EVENTS_PARSED = (key, values)
+    _EVENTS_PARSED = (key, values, safe_to_share)
     return values
 
 
@@ -2424,7 +2449,7 @@ def with_bridge_health(summary: dict, summary_path: Path) -> dict:
     }
 
 
-def with_air_supply(summary: dict, summary_path: Path) -> dict:
+def with_air_supply(summary: dict, summary_path: Path, *, rows: list[dict] | None = None) -> dict:
     """Fill absent native supply observations without rewriting raw records."""
     from civ6_air_supply import air_supply_totals
     from civ6_race_audit import event_path
@@ -2432,11 +2457,11 @@ def with_air_supply(summary: dict, summary_path: Path) -> dict:
     if "air_supply" not in summary:
         evidence = event_path(Path(summary_path).parent)
         if evidence is not None:
-            enriched["air_supply"] = air_supply_totals(evidence)
+            enriched["air_supply"] = air_supply_totals(evidence, rows=rows)
     return enriched
 
 
-def with_conquest(summary: dict, summary_path: Path) -> dict:
+def with_conquest(summary: dict, summary_path: Path, *, rows: list[dict] | None = None) -> dict:
     """Preserve native ownership milestones on live and backfilled rows."""
     from civ6_conquest import conquest_totals, recovered_conquest
     from civ6_race_audit import event_path
@@ -2445,7 +2470,7 @@ def with_conquest(summary: dict, summary_path: Path) -> dict:
     if "conquest" not in summary:
         evidence = event_path(directory)
         if evidence is not None:
-            enriched["conquest"] = conquest_totals(evidence)
+            enriched["conquest"] = conquest_totals(evidence, rows=rows)
     if "game_conquest" not in summary:
         recovered = recovered_conquest(directory)
         if recovered is not None:
@@ -2854,14 +2879,15 @@ def record_summary(summary_path: Path, ledger: Path | None = None) -> bool:
     if "diagnostic" in summary:
         return False
     summary = with_bridge_health(summary, summary_path)
-    summary = with_conquest(summary, summary_path)
-    summary = with_air_supply(summary, summary_path)
     from civ6_race_audit import event_path, game_key, race_totals
+    evidence = event_path(summary_path.parent)
+    rows = _cached_observation_rows(evidence)
+    summary = with_conquest(summary, summary_path, rows=rows)
+    summary = with_air_supply(summary, summary_path, rows=rows)
     summary = dict(summary)
     summary.setdefault("game_id", game_key(summary))
-    evidence = event_path(summary_path.parent)
     if "race" not in summary and evidence is not None:
-        summary["race"] = race_totals(evidence)
+        summary["race"] = race_totals(evidence, rows=rows)
     # Load INSIDE the lock. Reading first and locking second would reintroduce
     # exactly the lost update the lock exists to prevent.
     with ledger_lock(ledger):

@@ -4371,6 +4371,46 @@ class OneParseServesEveryScan(unittest.TestCase):
                                      "score": 60, "rival_best": 58}) + "\n")
         self.assertEqual(civ6_ladder.final_standing(self.path), (60, 58))
 
+    def test_an_atomic_same_size_replacement_invalidates_observation_rows(self) -> None:
+        self.assertEqual(civ6_ladder.final_standing(self.path), (40, 55))
+        self.assertIsNotNone(civ6_ladder._cached_observation_rows(self.path))
+        old = self.path.stat()
+        replacement = self.path.with_suffix(".new")
+        replacement.write_bytes(self.path.read_bytes().replace(b'"score": 40', b'"score": 60'))
+        os.utime(replacement, ns=(old.st_atime_ns, old.st_mtime_ns))
+        replacement.replace(self.path)
+        self.assertEqual((self.path.stat().st_size, self.path.stat().st_mtime_ns), (old.st_size, old.st_mtime_ns))
+        self.assertIsNone(civ6_ladder._cached_observation_rows(self.path))
+        self.assertEqual(civ6_ladder.final_standing(self.path), (60, 55))
+
+    def test_warm_finalization_matches_cold_without_rereading_for_observations(self) -> None:
+        import civ6_air_supply
+        import civ6_conquest
+        import civ6_race_audit
+
+        run = Path(self.tmp.name)
+        native = [
+            {"kind": "seat", "ctx": "agent", "local_player": 0},
+            {"kind": "state", "turn": 5, "gold": 20, "gold_per_turn": 3,
+             "techs": ["TECH_WRITING"], "cities": [], "units": [], "rivals": []},
+            7,
+        ]
+        self.path.write_text("\n".join(json.dumps(row) for row in native) + "\n{\n", encoding="utf-8")
+        summary_path = run / "summary.json"
+        summary_path.write_text(json.dumps(summary("recorded", orders_reported_seen=0, orders_reported=0)))
+        cold, warm = run / "cold.json", run / "warm.json"
+        for ledger in (cold, warm):
+            ledger.write_text('{"attempts":[],"wins":{}}')
+        self.assertIsNone(civ6_ladder._cached_observation_rows(self.path))
+        self.assertTrue(civ6_ladder.record_summary(summary_path, ledger=cold))
+        self.assertEqual(civ6_ladder.events_of(self.path), native)
+        fail = AssertionError("already parsed native events were reopened")
+        with patch.object(civ6_conquest, "events", side_effect=fail), \
+                patch.object(civ6_air_supply, "events", side_effect=fail), \
+                patch.object(civ6_race_audit, "events", side_effect=fail):
+            self.assertTrue(civ6_ladder.record_summary(summary_path, ledger=warm))
+        self.assertEqual(warm.read_bytes(), cold.read_bytes())
+
     def test_a_gzipped_log_is_read_the_same_way(self) -> None:
         import gzip
         packed = Path(self.tmp.name) / "events.jsonl.gz"
@@ -4382,3 +4422,4 @@ class OneParseServesEveryScan(unittest.TestCase):
         with self.path.open("ab") as handle:
             handle.write(b'{"kind": "turn", "ctx": "agent", "score": 1, "rival_best": 2, "x": "\xff"}\n')
         self.assertEqual(civ6_ladder.final_standing(self.path), (1, 2))
+        self.assertIsNone(civ6_ladder._cached_observation_rows(self.path))
