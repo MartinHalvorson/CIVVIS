@@ -61,7 +61,7 @@ impl AdvancedAi {
     /// One journal line for a turn whose racer chart waived the military
     /// clause for `waived` (the rivals it would otherwise have held).
     pub(super) fn journal_racer_chart_waiver(&self, g: &Game, racer: usize, waived: &[usize]) {
-        if waived.is_empty() || !self.journal().wants(crate::reasoning::Level::Detail) {
+        if waived.is_empty() || !self.journal().wants(crate::reasoning::Level::Decision) {
             return;
         }
         let civ = |pid: usize| {
@@ -71,7 +71,7 @@ impl AdvancedAi {
                 .unwrap_or_default()
         };
         let names: Vec<String> = waived.iter().map(|&pid| civ(pid)).collect();
-        think!(self.journal(), Diplomacy, Detail,
+        think!(self.journal(), Diplomacy, Decision,
                "Passage stays open for the racer chart";
                "racer-chart-buys-the-passage: {}'s cities are not all known, so the passage \
                 gate's military hold is waived for {}",
