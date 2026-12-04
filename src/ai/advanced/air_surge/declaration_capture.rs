@@ -1,7 +1,9 @@
 //! A prepared air surge can prove a breach to the land-only war gate.
 
 use super::*;
-use crate::ai::advanced::{declaration_needs_a_capture::WALLED_WINDOW, CITY_MAX_HP};
+use crate::ai::advanced::{
+    assault_forecast::AirVolley, declaration_needs_a_capture::WALLED_WINDOW, CITY_MAX_HP,
+};
 use std::collections::BTreeMap;
 
 const MAX_AIR_BREACH_TURNS: usize = 4;
@@ -25,6 +27,12 @@ impl AdvancedAi {
         plan: &AirSurge,
         opening: &Action,
     ) -> bool {
+        let decline = |detail: &str| {
+            think!(self.journal(), Military, Detail,
+                   "The combined air and land forecast holds";
+                   "{detail}"; plan.objective_pos);
+            false
+        };
         if !self.air_surge_2
             || self.active_victory_target(g) != Some(VictoryTarget::Domination)
             || plan.phase != AirSurgePhase::Strike
@@ -33,11 +41,14 @@ impl AdvancedAi {
                 opening,
                 Action::DeclareWar { .. } | Action::DeclareWarWithCasusBelli { .. }
             )
-            || self
-                .declaration_capture_runway_shortfall(g, pid, plan.target_player, WALLED_WINDOW)
-                .is_some()
         {
-            return false;
+            return decline("the prepared front is not an available declaration");
+        }
+        if self
+            .declaration_capture_runway_shortfall(g, pid, plan.target_player, WALLED_WINDOW)
+            .is_some()
+        {
+            return decline("the war does not pay through its capture window");
         }
         let Some(city) = g.cities.get(&plan.objective_city).filter(|city| {
             city.owner == plan.target_player
@@ -45,7 +56,7 @@ impl AdvancedAi {
                 && city.wall_hp > 0
                 && g.player_visibility(pid).contains(&city.pos)
         }) else {
-            return false;
+            return decline("the appointed walled city is not visible");
         };
         let (cid, target, walls) = (
             city.id,
@@ -67,7 +78,7 @@ impl AdvancedAi {
             })
             .collect();
         if wing.len() < AIR_SURGE_LAUNCH_BOMBERS {
-            return false;
+            return decline("fewer than two healthy aircraft can strike this turn");
         }
         wing.sort_by(|left, right| {
             let strength = |uid: &u32| {
@@ -84,22 +95,24 @@ impl AdvancedAi {
         if board.apply(pid, opening).is_err()
             || !board.is_at_war(pid, plan.target_player)
             || Self::native_revolt_retaking_would_not_hold(&board, pid, cid)
-            || !board.player_unit_ids(pid).into_iter().any(|uid| {
-                let unit = &board.units[&uid];
-                let spec = &board.rules.units[unit.kind];
-                unit.hp >= MIN_SORTIE_HP
-                    && spec.class == "military"
-                    && spec.is_melee_capable()
-                    && !matches!(spec.domain.as_deref(), Some("air" | "sea"))
-                    && !board.is_embarked(unit)
-                    && unit.linked_to.is_none()
-                    && board.wdist(unit.pos, target) <= TAKER_REACH
-                    && board.route_distance(uid, target, 1).is_some_and(|steps| {
-                        steps as f64 <= TAKER_TRAVEL_TURNS * board.unit_max_moves(uid).max(1.0)
-                    })
-            })
         {
-            return false;
+            return decline("the declaration is refused or the objective would not hold");
+        }
+        if !board.player_unit_ids(pid).into_iter().any(|uid| {
+            let unit = &board.units[&uid];
+            let spec = &board.rules.units[unit.kind];
+            unit.hp >= MIN_SORTIE_HP
+                && spec.class == "military"
+                && spec.is_melee_capable()
+                && !matches!(spec.domain.as_deref(), Some("air" | "sea"))
+                && !board.is_embarked(unit)
+                && unit.linked_to.is_none()
+                && board.wdist(unit.pos, target) <= TAKER_REACH
+                && board.route_distance(uid, target, 1).is_some_and(|steps| {
+                    steps as f64 <= TAKER_TRAVEL_TURNS * board.unit_max_moves(uid).max(1.0)
+                })
+        }) {
+            return decline("no healthy taker has a short road after the border opens");
         }
         let mut fuels: BTreeMap<Name, (f64, f64, f64)> = BTreeMap::new();
         for &uid in &wing {
@@ -125,6 +138,8 @@ impl AdvancedAi {
                 });
             }
         }
+        let ground = board.speculative_clone();
+        let mut air_volleys = Vec::with_capacity(MAX_AIR_BREACH_TURNS);
         for rounds in 1..=MAX_AIR_BREACH_TURNS {
             if rounds > 1 {
                 // The present turn's aircraft already paid their upkeep.
@@ -133,7 +148,9 @@ impl AdvancedAi {
                     *bank =
                         (*bank + *income).min(board.strategic_stockpile_capacity(pid)) - *demand;
                     if *bank < 0.0 {
-                        return false;
+                        return decline(&format!(
+                            "the wing runs short of fuel for volley {rounds}"
+                        ));
                     }
                 }
                 // Charge a turn for each volley, assume the city gets its
@@ -149,7 +166,7 @@ impl AdvancedAi {
                     unit.acted = false;
                 }
             }
-            let before = board.cities[&cid].wall_hp;
+            let before = (board.cities[&cid].wall_hp, board.cities[&cid].hp);
             for &unit in &wing {
                 if board
                     .apply(pid, &Action::AirStrike { unit, target })
@@ -159,37 +176,45 @@ impl AdvancedAi {
                         .get(&unit)
                         .is_none_or(|plane| plane.hp < MIN_RETURN_HP)
                 {
-                    return false;
+                    return decline(&format!("a sortie was refused or the aircraft could not return fit on volley {rounds}"));
                 }
             }
-            if board.cities[&cid].wall_hp >= before {
-                return false;
+            think!(self.journal(), Military, Detail,
+                   "The combined forecast prices a bomber volley";
+                   "{rounds}: {} to {} wall strength and {} city health", before.0,
+                   board.cities[&cid].wall_hp, board.cities[&cid].hp; target);
+            let after = &board.cities[&cid];
+            if after.wall_hp >= before.0 {
+                return decline("the sorties did not damage the walls");
             }
-            if board.cities[&cid].wall_hp == 0 {
-                if !self.declaration_land_finishes_air_breach(
-                    &board,
-                    pid,
-                    cid,
-                    walls,
-                    WALLED_WINDOW - rounds,
-                ) {
-                    return false;
+            // Only credit losses actually observed on the air-only board.
+            // Do not transfer unused damage from the wall to the city when
+            // the ground force gets there earlier in a rollout.
+            air_volleys.push(AirVolley {
+                walls: (before.0 - after.wall_hp) as i16,
+                health: (before.1 - after.hp).max(0) as i16,
+            });
+            if after.wall_hp == 0 {
+                if !self.declaration_land_and_air_take_city(&ground, pid, cid, walls, &air_volleys)
+                {
+                    return decline("the army and wing cannot take the city in the shared window");
                 }
                 think!(self.journal(), Military, Decision,
                        "The prepared wing proves the capture of {}", city.name;
-                       "{} bombers breach in {rounds} modeled turns; the land force passes the remaining {}-turn capture window and the war budget",
-                       wing.len(), WALLED_WINDOW - rounds;
+                       "{} bombers breach in {rounds} modeled turns; the army advances during those volleys and passes the {WALLED_WINDOW}-turn capture window and war budget",
+                       wing.len();
                        target);
                 return true;
             }
         }
-        false
+        decline("the walls still stand at the end of the air window")
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ai::Ai;
     use crate::game::{ObservedWarTypes, TradeRoute};
     use crate::rules::Yields;
     use std::collections::BTreeMap;
@@ -335,16 +360,22 @@ mod tests {
     }
 
     #[test]
-    fn two_projected_health_values_do_not_share_a_ground_forecast() {
+    fn two_volley_schedules_do_not_share_a_ground_forecast() {
         let (mut g, ai, cid, _, _) = front();
         g.at_war.insert((0, 1));
-        let city = g.cities.get_mut(&cid).unwrap();
-        city.wall_hp = 0;
-        city.hp = 10;
-        let _ = ai.declaration_land_finishes_air_breach(&g, 0, cid, 400, 7);
+        let early = AirVolley {
+            walls: 201,
+            health: 50,
+        };
+        let late = AirVolley {
+            walls: 199,
+            health: 20,
+        };
+        let _ = ai.declaration_land_and_air_take_city(&g, 0, cid, 400, &[early, late]);
         assert_eq!(ai.assault_forecasts_computed(&g), 1);
-        g.cities.get_mut(&cid).unwrap().hp = 60;
-        let _ = ai.declaration_land_finishes_air_breach(&g, 0, cid, 400, 7);
+        let _ = ai.declaration_land_and_air_take_city(&g, 0, cid, 400, &[late, early]);
+        assert_eq!(ai.assault_forecasts_computed(&g), 2);
+        let _ = ai.declaration_land_and_air_take_city(&g, 0, cid, 400, &[early, late]);
         assert_eq!(ai.assault_forecasts_computed(&g), 2);
     }
 
@@ -365,6 +396,8 @@ mod tests {
         let g = &board.game;
         let city = g.cities.values().find(|city| city.name == name).unwrap();
         let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+        let journal = crate::reasoning::Journal::recording();
+        ai.attach_journal(journal.handle());
         ai.enable_air_surge_2();
         ai.enable_declaration_needs_a_capture();
         let (body_unit, body_is_cavalry) = AdvancedAi::air_surge_body(g, 0).unwrap();
@@ -388,9 +421,16 @@ mod tests {
         let proof = opening
             .as_ref()
             .is_some_and(|action| ai.air_surge_proves_capture(g, 0, &plan, action));
+        let mut planned = g.speculative_clone();
+        ai.air_surge_plan = Some(plan);
+        ai.air_surge_opening(&mut planned, 0, city.owner);
+        let declared = planned.is_at_war(0, city.owner);
         eprintln!(
-            "t{turn} {name}: proof {proof}; stock {stock:?}; status {status:?}; legal {opening:?}; visible {}",
+            "t{turn} {name}: proof {proof}; stock {stock:?}; status {status:?}; legal {opening:?}; visible {}; declares {declared}",
             g.player_visibility(0).contains(&city.pos)
         );
+        for thought in journal.since(0).thoughts {
+            eprintln!("{} | {}", thought.headline, thought.detail);
+        }
     }
 }

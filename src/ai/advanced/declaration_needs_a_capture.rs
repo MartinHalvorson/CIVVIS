@@ -337,18 +337,17 @@ impl AdvancedAi {
         CaptureVerdict::Hold(best)
     }
 
-    /// Read only the land finish, after a prepared air wing has paid for a
-    /// full breach inside the declaration window. Keep the original wall
-    /// tier's calibration and give the army only the remaining turns.
-    pub(super) fn declaration_land_finishes_air_breach(
+    /// Read the land force and the confirmed volleys on the same turn clock.
+    /// Keep the original wall tier's calibration and declaration window.
+    pub(super) fn declaration_land_and_air_take_city(
         &self,
         g: &Game,
         pid: usize,
         cid: u32,
         original_walls: i32,
-        window: usize,
+        air_volleys: &[super::assault_forecast::AirVolley],
     ) -> bool {
-        let Some(city) = g.cities.get(&cid).filter(|city| city.wall_hp <= 0) else {
+        let Some(city) = g.cities.get(&cid).filter(|_| !air_volleys.is_empty()) else {
             return false;
         };
         let pool: Vec<_> = g
@@ -359,15 +358,24 @@ impl AdvancedAi {
                 pool_member(g, pid, *uid) && g.wdist(g.units[uid].pos, city.pos) <= reach
             })
             .collect();
-        self.assault_corps_after_air_breach(
+        self.assault_corps_with_air(
             g,
             pid,
             cid,
             &pool,
             raw_for(DECLARE_P, original_walls),
-            window,
+            WALLED_WINDOW,
+            air_volleys,
         )
-        .is_some_and(|corps| corps.forecast.calibrated_within(window, original_walls) >= DECLARE_P)
+        .is_some_and(|corps| {
+            let chance = corps.forecast.calibrated_within(WALLED_WINDOW, original_walls);
+            think!(self.journal(), Military, Detail,
+                   "The combined forecast checks the ground finish";
+                   "{:.1}% calibrated (raw {:.1}%) within {WALLED_WINDOW} turns; {} corps, {} available",
+                   100.0 * chance, 100.0 * corps.forecast.within(WALLED_WINDOW),
+                   corps.members.len(), pool.len(); city.pos);
+            chance >= DECLARE_P
+        })
     }
 
     fn capture_reading(
