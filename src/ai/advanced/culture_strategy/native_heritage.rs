@@ -1,8 +1,9 @@
 //! Native Culture can double the Tourism from its existing museum inventory
 //! before studying another government that supplies no new policy slots yet.
 
-use super::super::{BasicAi, StrategicPlan};
-use super::*;
+use super::super::BasicAi;
+use super::{AdvancedAi, Game, Name, StrategicPlan, VictoryTarget};
+use crate::{reasoning::plain, think};
 
 const FILLED_MUSEUMS_WORTH: usize = 6;
 const MAX_RESEARCH_STANDARD: u32 = 20;
