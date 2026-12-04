@@ -611,3 +611,55 @@ fn a_religion_founders_charting_ship_is_left_off_the_board() {
         assert!(founder(true).board_pool(&closed, 0).contains(&first));
     }
 }
+
+#[test]
+fn a_healthy_contact_ship_can_continue_charting_without_taking_a_blow() {
+    let (mut game, home) = coastal_seat();
+    game.players[0].religion = Some("Buddhism".into());
+    let origin = game
+        .map
+        .tiles
+        .values()
+        .find(|tile| {
+            game.wdist(game.cities[&home].pos, tile.pos) >= 9 && game.wdisk(tile.pos, 4).len() == 61
+        })
+        .unwrap()
+        .pos;
+    for pos in game.wdisk(origin, 4) {
+        let tile = game.map.tiles.get_mut(&pos).unwrap();
+        tile.terrain = crate::name!("ocean");
+        tile.feature = None;
+        tile.owner_city = None;
+    }
+    let goal = game.nbrs(origin)[0];
+    let ship = game.spawn_test_unit("caravel", 0, origin);
+    game.players[0]
+        .explored
+        .extend(game.map.tiles.values().map(|tile| tile.pos));
+    game.players[0].explored.remove(&goal);
+    let mut scout = AdvancedAi::targeting(VictoryTarget::Religion);
+    scout.enable_contact_fleet();
+    let mut inactive = game.clone();
+    assert!(!scout.charting_ship_sails_past_the_skirmish(&mut inactive, 0, ship));
+    scout.enable_religion_seat_charts_the_rivals();
+    let mut wounded = game.clone();
+    wounded.units.get_mut(&ship).unwrap().hp = 69;
+    assert!(!scout.charting_ship_sails_past_the_skirmish(&mut wounded, 0, ship));
+    assert_eq!(wounded.units[&ship].pos, origin);
+
+    let gun_post = game
+        .nbrs(goal)
+        .into_iter()
+        .find(|pos| game.wdist(origin, *pos) == 2)
+        .unwrap();
+    let mut covered = game.clone();
+    covered.at_war.insert((0, 1));
+    covered.spawn_test_unit("battleship", 1, gun_post);
+    assert!(covered.can_move(ship, goal));
+    assert!(scout.danger_field(&covered, 0, true).danger(goal, ship) > 20.0);
+    assert!(!scout.charting_ship_sails_past_the_skirmish(&mut covered, 0, ship));
+    assert_eq!(covered.units[&ship].pos, origin);
+
+    assert!(scout.charting_ship_sails_past_the_skirmish(&mut game, 0, ship));
+    assert_eq!(game.units[&ship].pos, goal);
+}

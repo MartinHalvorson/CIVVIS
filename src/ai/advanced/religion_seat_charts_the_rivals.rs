@@ -67,6 +67,11 @@
 //!     objective board's pool and is not bound as a Settler's naval guard,
 //!     so the sea scout's turn has it. One ship: the rest of the fleet
 //!     fights as before, and an embarked Settler waits for another hull.
+//!     A healthy charting ship in open water also takes a safe step toward
+//!     unexplored water before a non-finishing swing at a barbarian, while
+//!     there is still a major to meet, locate or chart. Russia 094623Z's Caravel
+//!     took two swings at a Galley on t101–102 and traded 21 health. It
+//!     met Georgia on t102 but still knew none of its cities at t125.
 //! - **Across the water.** The charting goal was dry ground beside a rival
 //!   city we know, or dry fog within reach of the unit, so a rival overseas
 //!   with no city seen drew nobody. Six live games of 2026-11-10 on the armed
@@ -257,6 +262,68 @@ impl AdvancedAi {
                 && unit.linked_to.is_none()
                 && BasicAi::naval_recon_ship_can_chart(g, pid, *uid)
         })
+    }
+
+    /// A free, healthy charting hull can take a safe step toward its fog
+    /// rather than spend the turn on a non-finishing barbarian attack.
+    /// The tactical caller keeps urgent home defense, recovery, and kills.
+    pub(super) fn charting_ship_sails_past_the_skirmish(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+    ) -> bool {
+        let unit = &g.units[&uid];
+        if !self.religion_seat_charts_the_rivals_active(g, pid)
+            || !self.base.contact_fleet
+            || unit.hp < 70
+            || !BasicAi::naval_recon_can_cross_ocean(g, pid)
+            || g.player_city_ids(pid)
+                .into_iter()
+                .any(|city| g.wdist(unit.pos, g.cities[&city].pos) <= 3)
+        {
+            return false;
+        }
+        let (unmet, unlocated) = BasicAi::contact_fleet_missing_majors(g, pid);
+        let under_charted = BasicAi::under_charted_majors(g, pid);
+        if unmet + unlocated + under_charted == 0
+            || self.religion_seat_charting_ship(g, pid) != Some(uid)
+        {
+            return false;
+        }
+        let Some(goal) = self.base.exploration_goal(g, pid, uid, false) else {
+            return false;
+        };
+        let Some(next) = g.route_step(uid, goal, 0) else {
+            return false;
+        };
+        // This is charting, not an attack through the danger envelope. Ask
+        // the engine's visible move-and-strike forecast for the actual stop.
+        // A safe large-scale destination does not justify an unsafe step.
+        let max_reply = f64::from((unit.hp - 60).min(20));
+        let mut danger = self.danger_field(g, pid, true);
+        let next = if danger.danger(next, uid) <= max_reply {
+            next
+        } else {
+            // Check only this step's possible endpoints. A safe detour is
+            // re-priced on every subsequent step as vision changes.
+            let avoid = g
+                .nbrs(unit.pos)
+                .into_iter()
+                .filter(|pos| g.can_move(uid, *pos) && danger.danger(*pos, uid) > max_reply)
+                .collect();
+            let Some(safe) = g.route_step_avoiding_tiles(uid, goal, &avoid) else {
+                return false;
+            };
+            safe
+        };
+        if !self.base.path_move(g, pid, uid, next) {
+            return false;
+        }
+        think!(self.journal(), Military, Decision,
+               "The charting {} keeps sailing", plain(g.units[&uid].kind.as_str());
+               "a safe step toward unexplored water before a non-finishing barbarian attack, with {unmet} major(s) unmet, {unlocated} unlocated and {under_charted} under-charted"; next);
+        true
     }
 
     /// Whether the sea scout's queue claim may lay a hull down before a ship
