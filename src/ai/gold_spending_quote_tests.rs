@@ -150,7 +150,8 @@ fn native_t9() -> (Game, u32, u32) {
     g.game_speed = crate::setup::GameSpeed::Online;
     g.map_script = crate::setup::MapScript::Pangaea;
     g.victory_conditions = crate::game::VictoryConditions::parse("domination,score").unwrap();
-    Arc::make_mut(&mut g.host_observed).insert(g.cities[&capital].pos);
+    let capital_pos = g.cities[&capital].pos;
+    Arc::make_mut(&mut g.host_observed).insert(capital_pos);
     g.players[0].civics.insert(crate::name!("foreign_trade"));
     (g, capital, second)
 }
