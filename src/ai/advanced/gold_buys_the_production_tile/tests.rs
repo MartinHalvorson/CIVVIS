@@ -136,3 +136,61 @@ fn the_purchase_needs_the_gold_and_the_opening() {
     let plan = ai.assess(&late, 0);
     assert_eq!(ai.production_tile_choice(&late, 0, &plan), None);
 }
+
+/// `gold-buys-the-opening-builder` armed beside the tile (owner's hot seat
+/// game `p5-pericles-20261204T0221Z` p2, turns 10-16): a bank that pays the
+/// tile and not the Builder as well is left for the Builder, Gold over the
+/// Builder's price buys the tile, and a Builder afield ends the saving.
+#[test]
+fn the_opening_builder_keeps_its_price_ahead_of_the_tile() {
+    let Some((mut game, capital)) = grassland_capital(500.0) else {
+        panic!("fixture: a young empire");
+    };
+    let Some(hill) = forested_hill(&mut game, capital) else {
+        panic!("fixture: a buyable border tile");
+    };
+    let tile_only = armed();
+    let mut both = armed();
+    both.enable_gold_buys_the_opening_builder();
+    let plan = both.assess(&game, 0);
+    let Some((cost, _, _)) = tile_only.production_tile_choice(&game, 0, &plan) else {
+        panic!("fixture: the tile gene buys the hill from a full bank");
+    };
+    let Some(price) = game.unit_purchase_cost(0, capital, "builder", "gold") else {
+        panic!("fixture: the capital can buy a Builder");
+    };
+    assert!(
+        both.opening_builder_purchase_open(&game, 0, &plan),
+        "fixture: no Builder afield and work for one"
+    );
+    assert_eq!(both.opening_builder_reserve(&game, 0, &plan), price);
+    assert_eq!(
+        tile_only.opening_builder_reserve(&game, 0, &plan),
+        0.0,
+        "that gene off: nothing is kept"
+    );
+    let floor = both.purchase_upkeep_floor(&game, 0, 0.0);
+    let chosen = |ai: &AdvancedAi, game: &Game| {
+        let plan = ai.assess(game, 0);
+        ai.production_tile_choice(game, 0, &plan)
+            .map(|(_, _, pos)| pos)
+    };
+
+    game.players[0].gold = floor + cost + price - 1.0;
+    assert_eq!(chosen(&tile_only, &game), Some(hill), "alone, it buys");
+    assert_eq!(chosen(&both, &game), None, "the Builder's price stays");
+
+    game.players[0].gold = floor + cost + price;
+    assert_eq!(chosen(&both, &game), Some(hill), "Gold over the price buys");
+
+    game.players[0].gold = floor + cost;
+    let center = game.cities[&capital].pos;
+    game.spawn_test_unit("builder", 0, center);
+    let plan = both.assess(&game, 0);
+    assert_eq!(both.opening_builder_reserve(&game, 0, &plan), 0.0);
+    assert_eq!(
+        chosen(&both, &game),
+        Some(hill),
+        "a Builder afield: as before"
+    );
+}

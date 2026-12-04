@@ -25,6 +25,18 @@
 //!
 //! Called in the purchase phase after the city-saving and breaker purchases,
 //! ahead of `gold-buys-the-idle-trader`. Off, nothing runs.
+//!
+//! **The Builder's price stays in the bank (owner's hot seat game
+//! `p5-pericles-20261204T0221Z`, seat p2, Macedon, 2026-12-03).** Being
+//! called first gave the Builder first refusal of each turn's Gold and
+//! nothing more: a bank short of the Builder's 100 Gold was spent the same
+//! turn by `gold-buys-the-production-tile`, whose tiles cost 35-40. Pella
+//! held 58, 43 and 43 Gold on turns 10, 12 and 16, bought a tile each time
+//! (`why.log`: "Pella buys the tile at ... 3 Gold left") and had no Builder
+//! at turn 23, at 10 Gold a turn and with a Builder 23/25 trained in its
+//! queue behind two Settlers. While this purchase is open and has not
+//! bought, the tile purchase now leaves the Builder's price
+//! ([`AdvancedAi::opening_builder_reserve`]).
 
 use super::*;
 
@@ -71,6 +83,49 @@ impl AdvancedAi {
             .into_iter()
             .any(|uid| g.units[&uid].kind == "builder");
         !afield && BasicAi::has_builder_work(g, pid)
+    }
+
+    /// The Gold the opening's other discretionary purchases leave in the bank
+    /// for the Builder this one has still to buy: the cheapest Gold price of a
+    /// Builder among our cities while the window is open. Zero with the gene
+    /// off, outside the window, once a Builder is afield, when no city sells
+    /// one, and while a city finishes the Builder at the head of its queue
+    /// next turn (the purchase stands down for that one too). A raided or
+    /// lately attacked city still counts: the purchase waits there for the
+    /// raid to pass, and the Gold has to be there when it has.
+    pub(in crate::ai::advanced) fn opening_builder_reserve(
+        &self,
+        g: &Game,
+        pid: usize,
+        plan: &StrategicPlan,
+    ) -> f64 {
+        if !self.opening_builder_purchase_open(g, pid, plan) {
+            return 0.0;
+        }
+        let builder = Item::Unit {
+            unit: crate::name!("builder"),
+        };
+        let mut cheapest: Option<f64> = None;
+        for cid in g.player_city_ids(pid) {
+            let city = &g.cities[&cid];
+            let rate = g.city_yields(cid).production;
+            if matches!(city.queue.first(), Some(Item::Unit { unit }) if *unit == "builder")
+                && rate > 0.0
+                && g.item_cost_for_city(pid, cid, &builder) - city.production <= rate + 1e-9
+            {
+                return 0.0;
+            }
+            if !g.can_produce(pid, cid, &builder) || g.purchase_is_blocked(cid, &builder) {
+                continue;
+            }
+            let Some(price) = g.unit_purchase_cost(pid, cid, "builder", "gold") else {
+                continue;
+            };
+            if cheapest.is_none_or(|old| price < old) {
+                cheapest = Some(price);
+            }
+        }
+        cheapest.unwrap_or(0.0)
     }
 
     /// See the module. True when a Builder was bought. Exact no-op with the
