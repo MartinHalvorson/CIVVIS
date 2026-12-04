@@ -217,6 +217,58 @@ class SavedEleanorFrameTests(unittest.TestCase):
         self.assertTrue(0.40 <= (left + end) / 2 <= 0.62)
 
 
+class SavedLudwigFrameTests(unittest.TestCase):
+    """Both Dec 4 frames read "' Ludwig11" or "Ludwig Il" in the leader column."""
+
+    LABEL = "Ludwig II"
+    DESKTOP = (1728, 1117)
+    WINDOW = (0, 32, 864, 542)
+
+    @classmethod
+    def witness(cls, text: str = "' Ludwig11", *, y_shift: float = 0.0) -> dict:
+        x, y, w, h = cls.WINDOW
+        sw, sh = cls.DESKTOP
+        return {
+            "text": text,
+            "confidence": 0.5,
+            "x": (x + (0.40 + 0.22 * 0.298026) * w) / sw,
+            "y": (y + (0.15 + 0.65 * 0.239716 + y_shift) * h) / sh,
+            "width": 0.22 * 0.141447 * w / sw,
+            "height": 0.65 * 0.017376 * h / sh,
+        }
+
+    def test_the_selected_leader_is_verified_without_opening_the_picker(self) -> None:
+        with contextlib.ExitStack() as stack:
+            tmp = stack.enter_context(tempfile.TemporaryDirectory())
+            stack.enter_context(mock.patch.object(civ6_play, "desktop_size", return_value=self.DESKTOP))
+            stack.enter_context(mock.patch.object(civ6_play, "recognize_once", return_value=[]))
+            stack.enter_context(mock.patch.object(civ6_play, "_menu_crop_ocr", return_value=[]))
+            narrow = stack.enter_context(mock.patch.object(
+                civ6_play, "_leader_ocr", return_value=[self.witness()]))
+            screenshot = stack.enter_context(mock.patch.object(civ6_play, "screenshot"))
+            click = stack.enter_context(mock.patch.object(civ6_play, "click_at"))
+            panel = Path(tmp) / "leader-picker-closed.png"
+            panel.touch()
+            self.assertTrue(civ6_play.select_requested_leader(
+                self.WINDOW, "LEADER_LUDWIG", Path(tmp), panel=panel))
+        narrow.assert_called_once_with(panel, self.WINDOW, top=0.15, bottom=0.80)
+        screenshot.assert_not_called()
+        click.assert_not_called()
+
+    def test_digit_aliases_do_not_relax_the_row_or_a_different_leader(self) -> None:
+        with mock.patch.object(civ6_play, "desktop_size", return_value=self.DESKTOP):
+            self.assertIsNone(civ6_play._leader_observation(
+                [self.witness(y_shift=0.22)], self.LABEL, self.WINDOW, selected=True))
+            self.assertIsNone(civ6_play._leader_observation(
+                [self.witness("Ludwig 1")], self.LABEL, self.WINDOW, selected=True))
+            self.assertIsNone(civ6_play._leader_observation(
+                [self.witness("Philip 11")], "Philip II", self.WINDOW, selected=True))
+            self.assertIsNotNone(civ6_play._leader_observation(
+                [self.witness("Ludwig Il")], self.LABEL, self.WINDOW, selected=True))
+            self.assertIsNotNone(civ6_play._leader_observation(
+                [self.witness(y_shift=0.22)], self.LABEL, self.WINDOW))
+
+
 class SplitLabelTests(unittest.TestCase):
     """One rendered line returned as neighbouring observations is still one label."""
 
