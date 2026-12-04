@@ -7160,195 +7160,6 @@ Civ 6</a>
          most one of them open: opening a section closes the one that was, and
          closing the open one leaves the column folded. `initSidebarSections`
          holds the same rule where the attribute is not understood yet. -->
-    <details class="sidebar-section" data-section="display-settings" name="deck-section">
-      <summary class="section-label" id="display-settings-header">
-        <span class="section-title"><span class="section-icon" aria-hidden="true">◈</span><span>Display Settings</span></span>
-        <span class="section-meta"><span class="rule"></span><span class="section-chevron" aria-hidden="true"></span></span>
-      </summary>
-      <div class="sec settings-sec" id="display-settings">
-      <div class="utility-group">
-        <div class="observer-settings" id="observer-settings">
-          <div class="view-row"><span>Watch as</span>
-            <select id="viewplayer" aria-label="Observation perspective">
-              <option value="spectator">Spectator - Full Map Visablity</option>
-            </select>
-          </div>
-          <div class="speed-row"><span>Max Speed</span>
-            <select id="specspeed" title="The fastest the simulation may play: Max is unpaced, every other choice caps the turns per second">
-              <option value="0" selected>Max</option>
-              <option value="200">5 turns/s</option>
-              <option value="500">2 turns/s</option>
-              <option value="1000">1 turn/s</option>
-              <option value="2000">0.5 turns/s</option>
-              <option value="4000">0.25 turns/s</option>
-              <option value="10000">0.1 turns/s</option>
-            </select>
-          </div>
-          <div class="speed-row"><span>Unit Tail (Turns)</span>
-            <select id="unittail" aria-label="Unit tail turns"
-                    title="How many turns each unit's walked tile route stays traced on the map — 0 draws no tail">
-              <option value="0">0 (no tail)</option>
-              <option value="1" selected>1</option>
-              <option value="2">2</option>
-              <option value="3">3</option>
-              <option value="4">4</option>
-              <option value="5">5</option>
-            </select>
-          </div>
-          <div class="speed-row"><span>Between-game countdown</span>
-            <select id="between-game-countdown"
-                    title="How long to show a completed game before the next one begins"
-                    aria-label="Between-game countdown">
-              <option value="0">None</option>
-              <option value="3000">3s</option>
-              <option value="5000" selected>5s</option>
-              <option value="10000">10s</option>
-            </select>
-          </div>
-        </div>
-        <details class="display-settings-group" id="map-overlays-settings" data-advanced-settings="display-overlays">
-          <summary><span class="advanced-settings-summary">Map overlays<small>Information panels shown over the map</small></span></summary>
-          <div class="display-settings-group-body">
-            <div class="overlay-options overlay-menus" role="group" aria-labelledby="overlay-options-title">
-              <h2 id="overlay-options-title">Overlays</h2>
-              <details class="overlay-menu" data-overlay-menu="players" data-advanced-settings="display-overlay-players">
-                <summary>
-                  <input type="checkbox" data-overlay="players" checked
-                         title="Show or hide the player standings" aria-label="Show the player standings overlay">
-                  <span class="overlay-menu-title">Player standings<small>Roster, ratings &amp; per-civ metrics</small></span>
-                </summary>
-                <div class="overlay-menu-body">
-                  <div class="small overlay-menu-help">Check a column to show it; drag a row here — or a column heading in the table itself — to reorder. Headings sort, and the thin bar between two headings resizes them. A column that cannot be read at this window's width steps aside until there is room.</div>
-                  <div class="hud-column-list" id="hud-column-list" role="group" aria-label="Player standings columns"></div>
-                  <button class="ghost overlay-menu-reset" id="reset-hud-columns" type="button">Reset columns, order &amp; widths</button>
-                </div>
-              </details>
-              <details class="overlay-menu" data-overlay-menu="victory" data-advanced-settings="display-overlay-victory">
-                <summary>
-                  <input type="checkbox" data-overlay="victory" checked
-                         title="Show or hide the victory tracker" aria-label="Show the victory tracker overlay">
-                  <span class="overlay-menu-title">Victory tracker<small>Progress toward each victory path</small></span>
-                </summary>
-                <div class="overlay-menu-body">
-                  <div class="small overlay-menu-help">Drag its title bar to move it, any edge or corner to resize; the layout saves automatically.</div>
-                  <button class="ghost overlay-menu-reset" type="button" data-hud-widget-reset="victory">Reset position &amp; size</button>
-                </div>
-              </details>
-              <details class="overlay-menu" data-overlay-menu="minimap" data-advanced-settings="display-overlay-minimap">
-                <summary>
-                  <input type="checkbox" data-overlay="minimap" checked
-                         title="Show or hide the world minimap" aria-label="Show the world minimap overlay">
-                  <span class="overlay-menu-title">World minimap<small>The whole world at a glance</small></span>
-                </summary>
-                <div class="overlay-menu-body">
-                  <div class="small overlay-menu-help">Drag its title bar to move it, any edge or corner to resize. Render resolution under Performance options changes its sharpness.</div>
-                  <button class="ghost overlay-menu-reset" type="button" data-hud-widget-reset="minimap">Reset position &amp; size</button>
-                </div>
-              </details>
-              <details class="overlay-menu" data-overlay-menu="controls" data-advanced-settings="display-overlay-controls">
-                <summary>
-                  <input type="checkbox" data-overlay="controls" checked
-                         title="Show or hide the map controls" aria-label="Show the map controls overlay">
-                  <span class="overlay-menu-title">Map controls<small>Zoom, bearing &amp; framing</small></span>
-                </summary>
-                <div class="overlay-menu-body">
-                  <div class="small overlay-menu-help">The dock under the map with zoom, bearing and framing controls. Hide it here or with its ✕; keyboard shortcuts keep working either way.</div>
-                </div>
-              </details>
-              <details class="overlay-menu" data-overlay-menu="lenses" data-advanced-settings="display-overlay-lenses">
-                <summary>
-                  <input type="checkbox" data-overlay="lenses" checked
-                         title="Show or hide the Map lenses menu item" aria-label="Show the Map lenses menu item">
-                  <span class="overlay-menu-title">Map lenses<small>Specialised map readings</small></span>
-                </summary>
-                <div class="overlay-menu-body">
-                  <div class="small overlay-menu-help">Map lenses recolor the map by a single reading. Hiding the menu item also switches any active lens off.</div>
-                </div>
-              </details>
-              <div class="small overlay-layout-help">Drag a title bar to move an overlay, any edge or corner to resize; the layout saves automatically.</div>
-              <div class="small overlay-layout-help">In the standings, drag the thin bar between two column headings to rebalance them; double-click it to fit the column to its contents. ◉ locks a row in view, and locks carry into the next game.</div>
-              <button class="ghost overlay-layout-reset" id="reset-overlay-layout" type="button">Reset overlay positions, sizes &amp; columns</button>
-            </div>
-          </div>
-        </details>
-        <details class="display-settings-group" id="map-options-settings" data-advanced-settings="display-map">
-          <summary><span class="advanced-settings-summary">Map options<small>Tile detail, animations &amp; map edges</small></span></summary>
-          <div class="display-settings-group-body">
-            <label class="setting-row"><span><input type="checkbox" id="gridchk"> Show the hex grid</span></label>
-            <label class="setting-row"><span><input type="checkbox" id="reschk"> Show resource markers</span></label>
-            <div class="speed-row resource-display-setting">
-              <span>Resource mode</span>
-              <select id="resourcedisplay" aria-label="Resource display" title="Show each resource as a symbol and word, or as the existing symbol only">
-                <option value="symbol_word" selected>Symbol &amp; word</option>
-                <option value="symbol">Symbol</option>
-              </select>
-            </div>
-            <label class="setting-row"><span><input type="checkbox" id="yieldchk"> Show yields per tile</span></label>
-            <label class="setting-row"><span><input type="checkbox" id="artifactchk"> Show artifact sites &amp; shipwrecks</span></label>
-            <label class="setting-row"><span><input type="checkbox" id="rocketanimchk" checked> Show rocket &amp; satellite animations</span></label>
-            <label class="setting-row"><span><input type="checkbox" id="inertiachk" checked> Enable world pan inertia</span></label>
-          </div>
-        </details>
-        <details class="display-settings-group" id="performance-options-settings" data-advanced-settings="display-performance">
-          <summary><span class="advanced-settings-summary">Performance options<small>Resolution, viewer timing &amp; workload</small></span></summary>
-          <div class="display-settings-group-body">
-            <div class="speed-row render-resolution-row"><span>Performance</span>
-              <select id="performancepreset" aria-label="Overall performance preset"
-                      title="One control for the quality-versus-speed trade; it picks the render resolution below">
-                <option value="quality" selected>High quality</option>
-                <option value="balanced">Balanced</option>
-                <option value="fast">Fast</option>
-                <option value="custom" disabled hidden>Custom</option>
-              </select>
-            </div>
-            <div class="speed-row render-resolution-row"><span>Render resolution</span>
-              <select id="renderresolution" aria-label="Map render resolution"
-                      title="Changes map and minimap sharpness; does not change simulation speed">
-                <option value="native" selected>Native · this display</option>
-                <option value="4320">8K · 4320p</option>
-                <option value="2160">4K UHD · 2160p</option>
-                <option value="1440">QHD · 1440p</option>
-                <option value="1080">FHD · 1080p</option>
-                <option value="720">HD · 720p</option>
-                <option value="480">SD · 480p</option>
-              </select>
-            </div>
-            <div class="small render-resolution-help">A resolution is the picture's height; its width follows the window's shape. Choices above this display's own pixels render at native.</div>
-            <div class="performance-stats" id="performance-stats" aria-label="Viewer performance statistics">
-              <div class="performance-stat-row"><span class="performance-stat-name">Canvas</span><output class="performance-stat-value" id="performance-canvas-value">Sampling…</output></div>
-              <div class="performance-stat-row"><span class="performance-stat-name">Workload</span><output class="performance-stat-value" id="performance-workload-value">Waiting for a map…</output></div>
-              <div class="performance-stat-row"><span class="performance-stat-name">Render</span><output class="performance-stat-value" id="performance-render-value">Sampling…</output></div>
-              <div class="performance-stat-row"><span class="performance-stat-name">Slow frames</span><output class="performance-stat-value" id="performance-slow-value">Sampling…</output></div>
-              <div class="performance-stat-row performance-stat-band"><span class="performance-stat-name">Turn cost</span><output class="performance-stat-value" id="performance-simulation-value">Not available</output></div>
-              <div class="performance-stat-row"><span class="performance-stat-name">Full sim</span><output class="performance-stat-value" id="performance-fullsim-value">Not available</output></div>
-              <div class="performance-stat-row"><span class="performance-stat-name">This sim</span><output class="performance-stat-value" id="performance-thissim-value">Waiting for a world…</output></div>
-              <div class="performance-stat-row"><span class="performance-stat-name">Last sim</span><output class="performance-stat-value" id="performance-lastsim-value">None finished yet</output></div>
-              <div class="performance-stat-row"><span class="performance-stat-name">Finished</span><output class="performance-stat-value" id="performance-simcount-value">None yet this session</output></div>
-              <div class="performance-stat-note" id="performance-recommendation" role="status" aria-live="polite">Measuring viewer performance…</div>
-            </div>
-            <details class="performance-host-telemetry" id="host-resource-details" data-advanced-settings="display-host">
-              <summary><span class="advanced-settings-summary">Host telemetry<small>Native server only · optional context</small></span></summary>
-              <div class="machine-loads" id="machine-loads" aria-label="Host resource usage">
-                <div class="machine-load-row" id="cpu-load-row">
-                  <span class="machine-load-name" id="cpu-load-name" title="Host-wide CPU usage on the machine serving this viewer">CPU</span>
-                  <div class="machine-load-meter" id="cpu-load-meter" role="progressbar" aria-labelledby="cpu-load-name" aria-valuemin="0" aria-valuemax="100"><span id="cpu-load-fill"></span></div>
-                  <output class="machine-load-value" id="cpu-load-value">Sampling…</output>
-                  <label class="machine-load-cap"><span>Warn</span><select id="cpu-load-cap" aria-label="CPU usage warning threshold"><option value="10">10%</option><option value="20">20%</option><option value="30">30%</option><option value="40">40%</option><option value="50">50%</option><option value="60">60%</option><option value="70" selected>70%</option><option value="80">80%</option><option value="90">90%</option></select></label>
-                </div>
-                <div class="machine-load-row" id="memory-load-row">
-                  <span class="machine-load-name" id="memory-load-name" title="Host-wide memory usage on the machine serving this viewer">Memory</span>
-                  <div class="machine-load-meter" id="memory-load-meter" role="progressbar" aria-labelledby="memory-load-name" aria-valuemin="0" aria-valuemax="100"><span id="memory-load-fill"></span></div>
-                  <output class="machine-load-value" id="memory-load-value">Sampling…</output>
-                  <label class="machine-load-cap"><span>Warn</span><select id="memory-load-cap" aria-label="Memory usage warning threshold"><option value="10">10%</option><option value="20">20%</option><option value="30">30%</option><option value="40">40%</option><option value="50">50%</option><option value="60">60%</option><option value="70" selected>70%</option><option value="80">80%</option><option value="90">90%</option></select></label>
-                </div>
-                <div class="display-load-advice" id="display-load-advice" role="status" aria-live="polite">Sampling the machine serving this viewer…</div>
-              </div>
-            </details>
-          </div>
-        </details>
-      </div>
-      </div>
-    </details>
     <details class="sidebar-section" id="setupsec" data-section="game-settings" name="deck-section">
       <summary class="section-label">
         <span class="section-title"><span class="section-icon" aria-hidden="true">⚙</span><span>Game setup</span></span>
@@ -7826,6 +7637,199 @@ Civ 6</a>
       <div class="sec"><div id="gov"></div></div>
     </details>
 
+    <!-- Display Settings stands just above Map lenses (operator, 2026-12-03:
+         "move display settings down above map lenses"): the two map-facing
+         sections sit together near the foot of the deck, under the game's own
+         record. -->
+    <details class="sidebar-section" data-section="display-settings" name="deck-section">
+      <summary class="section-label" id="display-settings-header">
+        <span class="section-title"><span class="section-icon" aria-hidden="true">◈</span><span>Display Settings</span></span>
+        <span class="section-meta"><span class="rule"></span><span class="section-chevron" aria-hidden="true"></span></span>
+      </summary>
+      <div class="sec settings-sec" id="display-settings">
+      <div class="utility-group">
+        <div class="observer-settings" id="observer-settings">
+          <div class="view-row"><span>Watch as</span>
+            <select id="viewplayer" aria-label="Observation perspective">
+              <option value="spectator">Spectator - Full Map Visablity</option>
+            </select>
+          </div>
+          <div class="speed-row"><span>Max Speed</span>
+            <select id="specspeed" title="The fastest the simulation may play: Max is unpaced, every other choice caps the turns per second">
+              <option value="0" selected>Max</option>
+              <option value="200">5 turns/s</option>
+              <option value="500">2 turns/s</option>
+              <option value="1000">1 turn/s</option>
+              <option value="2000">0.5 turns/s</option>
+              <option value="4000">0.25 turns/s</option>
+              <option value="10000">0.1 turns/s</option>
+            </select>
+          </div>
+          <div class="speed-row"><span>Unit Tail (Turns)</span>
+            <select id="unittail" aria-label="Unit tail turns"
+                    title="How many turns each unit's walked tile route stays traced on the map — 0 draws no tail">
+              <option value="0">0 (no tail)</option>
+              <option value="1" selected>1</option>
+              <option value="2">2</option>
+              <option value="3">3</option>
+              <option value="4">4</option>
+              <option value="5">5</option>
+            </select>
+          </div>
+          <div class="speed-row"><span>Between-game countdown</span>
+            <select id="between-game-countdown"
+                    title="How long to show a completed game before the next one begins"
+                    aria-label="Between-game countdown">
+              <option value="0">None</option>
+              <option value="3000">3s</option>
+              <option value="5000" selected>5s</option>
+              <option value="10000">10s</option>
+            </select>
+          </div>
+        </div>
+        <details class="display-settings-group" id="map-overlays-settings" data-advanced-settings="display-overlays">
+          <summary><span class="advanced-settings-summary">Map overlays<small>Information panels shown over the map</small></span></summary>
+          <div class="display-settings-group-body">
+            <div class="overlay-options overlay-menus" role="group" aria-labelledby="overlay-options-title">
+              <h2 id="overlay-options-title">Overlays</h2>
+              <details class="overlay-menu" data-overlay-menu="players" data-advanced-settings="display-overlay-players">
+                <summary>
+                  <input type="checkbox" data-overlay="players" checked
+                         title="Show or hide the player standings" aria-label="Show the player standings overlay">
+                  <span class="overlay-menu-title">Player standings<small>Roster, ratings &amp; per-civ metrics</small></span>
+                </summary>
+                <div class="overlay-menu-body">
+                  <div class="small overlay-menu-help">Check a column to show it; drag a row here — or a column heading in the table itself — to reorder. Headings sort, and the thin bar between two headings resizes them. A column that cannot be read at this window's width steps aside until there is room.</div>
+                  <div class="hud-column-list" id="hud-column-list" role="group" aria-label="Player standings columns"></div>
+                  <button class="ghost overlay-menu-reset" id="reset-hud-columns" type="button">Reset columns, order &amp; widths</button>
+                </div>
+              </details>
+              <details class="overlay-menu" data-overlay-menu="victory" data-advanced-settings="display-overlay-victory">
+                <summary>
+                  <input type="checkbox" data-overlay="victory" checked
+                         title="Show or hide the victory tracker" aria-label="Show the victory tracker overlay">
+                  <span class="overlay-menu-title">Victory tracker<small>Progress toward each victory path</small></span>
+                </summary>
+                <div class="overlay-menu-body">
+                  <div class="small overlay-menu-help">Drag its title bar to move it, any edge or corner to resize; the layout saves automatically.</div>
+                  <button class="ghost overlay-menu-reset" type="button" data-hud-widget-reset="victory">Reset position &amp; size</button>
+                </div>
+              </details>
+              <details class="overlay-menu" data-overlay-menu="minimap" data-advanced-settings="display-overlay-minimap">
+                <summary>
+                  <input type="checkbox" data-overlay="minimap" checked
+                         title="Show or hide the world minimap" aria-label="Show the world minimap overlay">
+                  <span class="overlay-menu-title">World minimap<small>The whole world at a glance</small></span>
+                </summary>
+                <div class="overlay-menu-body">
+                  <div class="small overlay-menu-help">Drag its title bar to move it, any edge or corner to resize. Render resolution under Performance options changes its sharpness.</div>
+                  <button class="ghost overlay-menu-reset" type="button" data-hud-widget-reset="minimap">Reset position &amp; size</button>
+                </div>
+              </details>
+              <details class="overlay-menu" data-overlay-menu="controls" data-advanced-settings="display-overlay-controls">
+                <summary>
+                  <input type="checkbox" data-overlay="controls" checked
+                         title="Show or hide the map controls" aria-label="Show the map controls overlay">
+                  <span class="overlay-menu-title">Map controls<small>Zoom, bearing &amp; framing</small></span>
+                </summary>
+                <div class="overlay-menu-body">
+                  <div class="small overlay-menu-help">The dock under the map with zoom, bearing and framing controls. Hide it here or with its ✕; keyboard shortcuts keep working either way.</div>
+                </div>
+              </details>
+              <details class="overlay-menu" data-overlay-menu="lenses" data-advanced-settings="display-overlay-lenses">
+                <summary>
+                  <input type="checkbox" data-overlay="lenses" checked
+                         title="Show or hide the Map lenses menu item" aria-label="Show the Map lenses menu item">
+                  <span class="overlay-menu-title">Map lenses<small>Specialised map readings</small></span>
+                </summary>
+                <div class="overlay-menu-body">
+                  <div class="small overlay-menu-help">Map lenses recolor the map by a single reading. Hiding the menu item also switches any active lens off.</div>
+                </div>
+              </details>
+              <div class="small overlay-layout-help">Drag a title bar to move an overlay, any edge or corner to resize; the layout saves automatically.</div>
+              <div class="small overlay-layout-help">In the standings, drag the thin bar between two column headings to rebalance them; double-click it to fit the column to its contents. ◉ locks a row in view, and locks carry into the next game.</div>
+              <button class="ghost overlay-layout-reset" id="reset-overlay-layout" type="button">Reset overlay positions, sizes &amp; columns</button>
+            </div>
+          </div>
+        </details>
+        <details class="display-settings-group" id="map-options-settings" data-advanced-settings="display-map">
+          <summary><span class="advanced-settings-summary">Map options<small>Tile detail, animations &amp; map edges</small></span></summary>
+          <div class="display-settings-group-body">
+            <label class="setting-row"><span><input type="checkbox" id="gridchk"> Show the hex grid</span></label>
+            <label class="setting-row"><span><input type="checkbox" id="reschk"> Show resource markers</span></label>
+            <div class="speed-row resource-display-setting">
+              <span>Resource mode</span>
+              <select id="resourcedisplay" aria-label="Resource display" title="Show each resource as a symbol and word, or as the existing symbol only">
+                <option value="symbol_word" selected>Symbol &amp; word</option>
+                <option value="symbol">Symbol</option>
+              </select>
+            </div>
+            <label class="setting-row"><span><input type="checkbox" id="yieldchk"> Show yields per tile</span></label>
+            <label class="setting-row"><span><input type="checkbox" id="artifactchk"> Show artifact sites &amp; shipwrecks</span></label>
+            <label class="setting-row"><span><input type="checkbox" id="rocketanimchk" checked> Show rocket &amp; satellite animations</span></label>
+            <label class="setting-row"><span><input type="checkbox" id="inertiachk" checked> Enable world pan inertia</span></label>
+          </div>
+        </details>
+        <details class="display-settings-group" id="performance-options-settings" data-advanced-settings="display-performance">
+          <summary><span class="advanced-settings-summary">Performance options<small>Resolution, viewer timing &amp; workload</small></span></summary>
+          <div class="display-settings-group-body">
+            <div class="speed-row render-resolution-row"><span>Performance</span>
+              <select id="performancepreset" aria-label="Overall performance preset"
+                      title="One control for the quality-versus-speed trade; it picks the render resolution below">
+                <option value="quality" selected>High quality</option>
+                <option value="balanced">Balanced</option>
+                <option value="fast">Fast</option>
+                <option value="custom" disabled hidden>Custom</option>
+              </select>
+            </div>
+            <div class="speed-row render-resolution-row"><span>Render resolution</span>
+              <select id="renderresolution" aria-label="Map render resolution"
+                      title="Changes map and minimap sharpness; does not change simulation speed">
+                <option value="native" selected>Native · this display</option>
+                <option value="4320">8K · 4320p</option>
+                <option value="2160">4K UHD · 2160p</option>
+                <option value="1440">QHD · 1440p</option>
+                <option value="1080">FHD · 1080p</option>
+                <option value="720">HD · 720p</option>
+                <option value="480">SD · 480p</option>
+              </select>
+            </div>
+            <div class="small render-resolution-help">A resolution is the picture's height; its width follows the window's shape. Choices above this display's own pixels render at native.</div>
+            <div class="performance-stats" id="performance-stats" aria-label="Viewer performance statistics">
+              <div class="performance-stat-row"><span class="performance-stat-name">Canvas</span><output class="performance-stat-value" id="performance-canvas-value">Sampling…</output></div>
+              <div class="performance-stat-row"><span class="performance-stat-name">Workload</span><output class="performance-stat-value" id="performance-workload-value">Waiting for a map…</output></div>
+              <div class="performance-stat-row"><span class="performance-stat-name">Render</span><output class="performance-stat-value" id="performance-render-value">Sampling…</output></div>
+              <div class="performance-stat-row"><span class="performance-stat-name">Slow frames</span><output class="performance-stat-value" id="performance-slow-value">Sampling…</output></div>
+              <div class="performance-stat-row performance-stat-band"><span class="performance-stat-name">Turn cost</span><output class="performance-stat-value" id="performance-simulation-value">Not available</output></div>
+              <div class="performance-stat-row"><span class="performance-stat-name">Full sim</span><output class="performance-stat-value" id="performance-fullsim-value">Not available</output></div>
+              <div class="performance-stat-row"><span class="performance-stat-name">This sim</span><output class="performance-stat-value" id="performance-thissim-value">Waiting for a world…</output></div>
+              <div class="performance-stat-row"><span class="performance-stat-name">Last sim</span><output class="performance-stat-value" id="performance-lastsim-value">None finished yet</output></div>
+              <div class="performance-stat-row"><span class="performance-stat-name">Finished</span><output class="performance-stat-value" id="performance-simcount-value">None yet this session</output></div>
+              <div class="performance-stat-note" id="performance-recommendation" role="status" aria-live="polite">Measuring viewer performance…</div>
+            </div>
+            <details class="performance-host-telemetry" id="host-resource-details" data-advanced-settings="display-host">
+              <summary><span class="advanced-settings-summary">Host telemetry<small>Native server only · optional context</small></span></summary>
+              <div class="machine-loads" id="machine-loads" aria-label="Host resource usage">
+                <div class="machine-load-row" id="cpu-load-row">
+                  <span class="machine-load-name" id="cpu-load-name" title="Host-wide CPU usage on the machine serving this viewer">CPU</span>
+                  <div class="machine-load-meter" id="cpu-load-meter" role="progressbar" aria-labelledby="cpu-load-name" aria-valuemin="0" aria-valuemax="100"><span id="cpu-load-fill"></span></div>
+                  <output class="machine-load-value" id="cpu-load-value">Sampling…</output>
+                  <label class="machine-load-cap"><span>Warn</span><select id="cpu-load-cap" aria-label="CPU usage warning threshold"><option value="10">10%</option><option value="20">20%</option><option value="30">30%</option><option value="40">40%</option><option value="50">50%</option><option value="60">60%</option><option value="70" selected>70%</option><option value="80">80%</option><option value="90">90%</option></select></label>
+                </div>
+                <div class="machine-load-row" id="memory-load-row">
+                  <span class="machine-load-name" id="memory-load-name" title="Host-wide memory usage on the machine serving this viewer">Memory</span>
+                  <div class="machine-load-meter" id="memory-load-meter" role="progressbar" aria-labelledby="memory-load-name" aria-valuemin="0" aria-valuemax="100"><span id="memory-load-fill"></span></div>
+                  <output class="machine-load-value" id="memory-load-value">Sampling…</output>
+                  <label class="machine-load-cap"><span>Warn</span><select id="memory-load-cap" aria-label="Memory usage warning threshold"><option value="10">10%</option><option value="20">20%</option><option value="30">30%</option><option value="40">40%</option><option value="50">50%</option><option value="60">60%</option><option value="70" selected>70%</option><option value="80">80%</option><option value="90">90%</option></select></label>
+                </div>
+                <div class="display-load-advice" id="display-load-advice" role="status" aria-live="polite">Sampling the machine serving this viewer…</div>
+              </div>
+            </details>
+          </div>
+        </details>
+      </div>
+      </div>
+    </details>
     <details class="sidebar-section" id="maplensessec" data-section="map-lenses" name="deck-section">
       <summary class="section-label">
         <span class="section-title"><span class="section-icon" aria-hidden="true">◎</span><span>Map lenses</span></span>

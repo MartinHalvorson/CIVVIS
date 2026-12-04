@@ -152,6 +152,11 @@ impl AdvancedAi {
         if let Some(item) = &head {
             if !Self::capital_monument_may_defer(g, pid, cid, item)
                 || self.first_capital_land_recon_holds(g, pid, cid, plan, item)
+                || (self.first_religion_temple_holds_queue(g, pid, cid, plan)
+                    && g.player_city_ids(pid).len() >= 5
+                    && g.player_unit_ids(pid)
+                        .into_iter()
+                        .any(|uid| g.units[&uid].kind == "settler"))
             {
                 return;
             }
