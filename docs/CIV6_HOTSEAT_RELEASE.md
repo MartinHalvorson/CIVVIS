@@ -24,7 +24,7 @@ control mod, and the window over them (`tools/civvis_play_app.py`), frozen by
 | | macOS (Apple silicon) | Windows (x86-64) |
 |---|---|---|
 | The harness with the game | **measured** from a checkout: the project plays on it | **unmeasured**: nobody has run it with the game |
-| The download | **measured**: the release's own zip played a game on a Mac (2026-12-01, and again on 2026-12-04 with the archive that is published now), and a copy in Applications was given App Management by its owner and, started in its own name, played 8 turns (2026-12-03); section 2 | built and self-checked in CI only |
+| The download | **measured**: the release's own zip played a game on a Mac (2026-12-01, and again on 2026-12-04 with the archive that is published now), and a copy in Applications was given App Management by its owner and, started in its own name, played 8 turns (2026-12-03). The archive published now needs no such permission: started in its own name with none, it played 8 turns (2026-12-04); section 2 | built and self-checked in CI only |
 | Supported | as a pre-release: it is not signed, so macOS stops a browser download the first time (section 3) | not yet: see section 2 |
 
 Steam installs only. Epic Games installs and Linux (native or Proton) are out
@@ -59,9 +59,11 @@ The question a player asks first, so the answer with its evidence:
   then nine lines of the form `Loading Mod - .../steamapps/workshop/content/
   289070/871712879/MoreLenses.modinfo`, beside the 38 it loaded from
   `../../../DLC` (`civvis-hotseat doctor` prints all three places). A
-  subscribed copy would need neither of the two costs of today's install, which
-  writes inside `Civ6.app`: the App Management permission and the game's broken
-  code signature (below). Two things stand between here and that, and neither
+  subscribed copy would need no install step at all. (Until 2026-12-04 the
+  install on macOS wrote inside `Civ6.app`, at the cost of the App Management
+  permission and the game's broken code signature; a person's game no longer
+  does, see "What the mod changes" below.) Two things stand between here and
+  that, and neither
   is built: the mod is written per run today (its run name and the path of the
   orders file are prepended to its scripts, `tools/civ6_control/install.py`),
   so a Workshop copy needs a mod that finds the program at a fixed place
@@ -113,32 +115,46 @@ The question a player asks first, so the answer with its evidence:
 1. **Play.** If Civilization VI is open the window asks you to quit it and
    carries on by itself when you have (the game looks for mods only when it
    starts). Then it adds the CIVVIS mod to the game.
-   **macOS only:** the mod goes inside the game's application bundle, and
-   macOS lets one application change another only when its owner has said so.
-   The first time, it refuses quietly and the window says "macOS needs your
-   permission". Press Open System Settings in the window, go to Privacy &
-   Security -> App Management and switch CIVVIS on. macOS then says ""CIVVIS"
-   will not be able to update or delete other applications until it is quit":
-   choose **Quit & Reopen**, and press **Play** in the window that comes back.
-   (Measured 2026-12-03 by the owner on macOS 27.2: two seconds after that
-   Play the mod was in and the window was starting the game.) The switch
-   belongs to that copy of the application: an unsigned build is known to
-   macOS by its exact contents, so a newer download may need it switched on
-   again (not yet measured).
+   **macOS asks you nothing here** (#6531; in the download since its third
+   rebuild of 2026-12-04, from `82a54add`). The mod goes in your own Civilization VI `Mods`
+   folder, beside your saves (`~/Library/Application Support/Sid Meier's
+   Civilization VI/Sid Meier's Civilization VI/Mods`), and the game's own
+   files are not touched. Seen in seven games started the way a person starts
+   the application, with no permission given to it, two of them with a
+   published download: no question, the mod in within a second (section 2).
+   **The window says "macOS needs your permission" in three cases only**: an
+   older download; a Mac where Civilization VI has never been started (the
+   game makes its folders at its first start; starting it once and quitting
+   it first should avoid the question, not tried); or a copy of the mod left
+   inside the game's application by an older download, which has to be
+   removed first. In those the mod goes in, or comes out of,
+   the game's application bundle, and macOS lets one application change
+   another only when its owner has said so. Press Open System Settings in the
+   window, go to Privacy & Security -> App Management and switch CIVVIS on.
+   macOS then says ""CIVVIS" will not be able to update or delete other
+   applications until it is quit": choose **Quit & Reopen**, and press
+   **Play** in the window that comes back. (Measured 2026-12-03 by the owner
+   on macOS 27.2: two seconds after that Play the mod was in and the window
+   was starting the game.) The switch belongs to that copy of the
+   application: an unsigned build is known to macOS by its exact contents, so
+   another download may need it switched on again (not measured).
 2. The window starts Civilization VI. On macOS, with Steam running, it starts
    the game directly; otherwise Steam is asked to, and if the game's launcher
    window appears you press PLAY in it. Starting the game yourself from Steam
    works as well: the window waits for it either way.
-   **macOS: the game may stay behind your other windows.** macOS does not
-   bring a program forward because another started it (seen 2026-12-03: 30
-   seconds after the start the window was still the program in front). Click
-   Civilization VI in the Dock. Two things help, both in the download since
-   the rebuild of 2026-12-04. The window hands its place on the screen to the
-   game it started (#6288), which macOS honoured in six runs of sixteen, with
-   no pattern found (section 2). And the window says so when the game is
-   hidden, above its own title (#6367): "Civilization VI is running behind
-   your other windows. Click it in the Dock.", from six seconds after the
-   game appears until it is in front. So the click stays in these steps.
+   **macOS: the game comes to the front when the CIVVIS window was in
+   front.** macOS does not bring a program forward because another started
+   it, so the window hands its place on the screen to the game it started
+   (#6288; in the download since the first rebuild of 2026-12-04). With the
+   application opened the way a person opens it, so that its window was the
+   program in front, the game was in front within four seconds in seven runs
+   of seven (2026-12-04, section 2; Play was asked for at the start, nobody
+   clicked). With another program in front at that moment, as in every run
+   started from a terminal, macOS honoured it in six runs of sixteen, with
+   no pattern found. For that case the window says so above its own title
+   (#6367): "Civilization VI is running behind your other windows. Click it
+   in the Dock.", from six seconds after the game appears until it is in
+   front.
 3. **A quick game** (#6367; in the download since the rebuild of
    2026-12-04). The window's first choice, "Quick game: it starts by itself",
    is the default, and with it there is nothing more to press: Civilization
@@ -147,7 +163,7 @@ The question a player asks first, so the answer with its evidence:
    said under the choice before you press Play: 6 players on a Small Pangaea
    map at Online speed, with a random leader for you (and Prince difficulty,
    Gathering Storm rules). The window says "Starting your game" meanwhile.
-   Seen thirteen times in the real game, starting 41 to 52 seconds after Play
+   Seen twenty times in the real game, starting 41 to 52 seconds after Play
    (section 2). **To take the setup back, press a key** in Civilization VI
    while its setup page is up: the game then presses nothing more and the
    window shows what is left as steps under "Set up your game" (seen live
@@ -282,10 +298,11 @@ player wants.
   ⚠ Its parts were seen in gated live games on macOS (2026-11-28: the fog, the
   bar, the hidden panels, a script's wheel, drag and keys, and the camera
   holding still between them, also with `--fast-animations`), and as the
-  window's default it ran through 8 turns of a quick game three times on
-  2026-12-04, the last with the published download, by its records only:
-  the game was behind another program each time, so nobody saw the picture
-  (section 2). Nobody has had their own hands on it yet. Not seen on
+  window's default it ran through 8 turns of a quick game ten times on
+  2026-12-04, three times with a published download, by its records only:
+  the game was behind another program in three of them, and in the seven
+  where it was in front no picture was taken during the wait, so nobody has looked at
+  it from the download (section 2). Nobody has had their own hands on it yet. Not seen on
   Windows.
 - **Esc on the cover** opens the game menu (save, load, quit).
 - **The cover is quiet.** While it is up, CIVVIS's unit and combat sounds,
@@ -327,24 +344,35 @@ window); the window's choices are in `player-app.json` beside the runs.
 
 Tell anyone who plays with it:
 
-- **Your own mod setup is rebuilt from defaults.** Installing and uninstalling
-  both delete `Mods.sqlite`, or the game would not notice the mod (it indexes
-  mod folders by time). Civ VI rebuilds it at its next start, and it holds your
-  mod groups (`ModGroups`, `ModGroupItems`): those come back as the defaults.
+- **Your own mod setup: kept on macOS, rebuilt from defaults elsewhere.**
+  With the mod in your `Mods` folder (macOS, #6531) the game's mod index,
+  `Mods.sqlite`, is left alone, so which of your own mods are switched on
+  survives a CIVVIS game (seen live 2026-12-04: the same file before, during
+  and after a game). On Windows, with an older download, and in the three
+  permission cases of step 1, installing and uninstalling both delete
+  `Mods.sqlite`, or the game would not notice the mod (it indexes mod folders
+  by time). Civ VI rebuilds it at its next start, and it holds your mod
+  groups (`ModGroups`, `ModGroupItems`): those come back as the defaults.
 - **Your own interface mods may be pushed aside.** The mod replaces about 30 of
   the game's screens (popups, the hand-over, the top panel) with the shipped
   script plus its own hooks. Civ VI loads one replacement per screen, so a UI
   mod of yours for one of those screens does not load while this one is
   installed.
-- **macOS asks for App Management**, because the mod goes inside the game's
-  application bundle (`Civ6.app/Contents/Assets/DLC/CivvisControl`: of the
-  places this build scans, the one a program can write to; the user `Mods`
-  folder is never scanned, and the Workshop folder holds only what Steam says
-  is subscribed). Installing also breaks the bundle's code signature, and
-  removing the mod restores it. On a Mac where macOS then calls Civilization
-  VI "damaged", press Cancel and choose Open Anyway under System Settings ->
-  Privacy & Security; Steam's "Verify integrity of game files" also clears it,
-  and removes the mod.
+- **macOS: nothing is written inside the game** (#6531; in the download
+  since its third rebuild of 2026-12-04). Of the three folders named `Mods`
+  under the game's user tree the game scans one, the one beside your saves
+  (measured 2026-12-04, `docs/CIV6_COMPUTER_CONTROL.md`), and a game you
+  play has its mod there: no App Management question, and the game's code
+  signature stays valid (`codesign -v Civ6.app` valid before, during and
+  after three games, with no CIVVIS folder inside the application at any
+  look). The mod is removed from there when CIVVIS stops.
+  **The old place, in the three permission cases of step 1**: inside the
+  game's application bundle (`Civ6.app/Contents/Assets/DLC/CivvisControl`).
+  There macOS asks for App Management, and installing breaks the bundle's
+  code signature until the mod is removed. On a Mac where macOS then calls
+  Civilization VI "damaged", press Cancel and choose Open Anyway under System
+  Settings -> Privacy & Security; Steam's "Verify integrity of game files"
+  also clears it, and removes the mod.
 - Five CIVVIS seat contexts load in every game, single player included. They
   stay dormant outside Hot Seat, but they are parsed.
 
@@ -400,12 +428,12 @@ on a runner with no game.
 | what the window's Play and Stop buttons do, against a real frozen harness with no game (`selfcheck`'s last step: ready -> installing -> launching -> stopping -> stopped, the game asked for once, the mod gone after Stop) | measured, from the unpacked archive on a Mac (2026-11-30, beside somebody's running game) and in CI | measured, in CI |
 | a person at the window: its buttons pressed by hand | the owner pressed Open System Settings and, after macOS reopened the window, Play (2026-12-03); a whole game by hand is **unmeasured** | **unmeasured** |
 | the window starting Civilization VI | measured, the direct start with Steam running: 2026-12-01 (the release's zip, the game up 2 s after the install) and twice on 2026-12-03 from Applications; asking Steam is **unmeasured** | **unmeasured** |
-| macOS asking for App Management in CIVVIS's own name (opened the way Finder opens it, not started from a terminal) | measured 2026-12-03 on macOS 27.2: macOS refuses without asking, the window says "macOS needs your permission", CIVVIS is listed under App Management, switching it on brings "will not be able to update or delete other applications until it is quit" with Quit & Reopen, and Play in the reopened window installs in 2 s; a second start asked nothing. Whether a newer build keeps the switch is **unmeasured** | not applicable |
+| macOS asking for App Management in CIVVIS's own name (opened the way Finder opens it, not started from a terminal) | measured 2026-12-03 on macOS 27.2: macOS refuses without asking, the window says "macOS needs your permission", CIVVIS is listed under App Management, switching it on brings "will not be able to update or delete other applications until it is quit" with Quit & Reopen, and Play in the reopened window installs in 2 s; a second start asked nothing. Whether a newer build keeps the switch is **unmeasured**. Since #6531 a game a person plays does not need the switch: three games started in the application's own name by a copy with no grant, no permission screen (2026-12-04, section 2) | not applicable |
 | `--help`, `--status`, `--stop`, `doctor` from the unpacked archive | measured | measured, in CI |
 | `selfcheck`: screen-free from the first import; the `--manual-lobby` install (five seat agents, the cover, `RequireHarness` in every prelude, no `FrontEndActions`) from the bundle into a scratch install tree; the `Automation.log` relay; a frozen worker answers a recorded board into SQLite with a `ready` row; the bundled decider takes every gene of the bundled live list and every mod arm is known (since 2026-11-28; tests only until the first CI run of it); the worker is recognised and stopped; a stale game lock is taken over; a child of the program inherits screen-free mode; the frozen `--manual-lobby` harness installs, `--status` sees it, `--stop` ends it and its beat and mod go | measured | measured, in CI |
 | Steam install and user folder resolution | measured | unit-tested over fake trees (`tools/test_civ6_env.py`); on the runner, with no game, `doctor` reports the install not found and the user folder as `C:\Users\runneradmin\Documents\My Games\Sid Meier's Civilization VI` |
 | reading the process table and a process's command line | measured (`ps`) | measured, in CI: the Toolhelp table names the program, and PowerShell's command line lets `--status` recognise it |
-| the game discovers the mod | measured: install `DLC` only, never the user `Mods` | **unmeasured** |
+| the game discovers the mod | measured: the install's `DLC` tree, and one user `Mods` folder, the one beside the saves (2026-12-04; the two other folders named `Mods` are not scanned) | **unmeasured** |
 | `Automation.Log` writes, and where | measured: `<user dir>/Logs/Automation.log`, newline-terminated | **unmeasured** |
 | `DB.Query("ATTACH DATABASE ...")` reaches our SQLite file | measured | **unmeasured** |
 | paths in the mod's SQL | measured for macOS paths | **unmeasured** (see below) |
@@ -557,10 +585,10 @@ by the unpacked download, not a checkout, opened as in section 1.
   that came forward and six that did not, Finder before three that came
   forward and three that did not, Terminal before one that came forward (two
   runs did not record it).
-  **Not covered:** a start in the
-  application's own name (a double click), where the window is the program
-  in front. It has not been run with the change, because a rebuilt
-  application needs its owner at the App Management switch.
+  A start in the application's own name, where the window is the program
+  in front, was not covered by any of these: it was run on 2026-12-04 (the
+  entries on the `Mods` folder below), and the game came forward in seven runs
+  of three.
 
 - **2026-12-03, the quick game** (#6367; run by the session that wrote it: a
   frozen build of the change started from a shell, and a stand-in that
@@ -710,10 +738,87 @@ by the unpacked download, not a checkout, opened as in section 1.
   seconds after Play. Civ VI quit from its menu, the mod removed, `codesign
   -v Civ6.app` valid. `releases/latest` still answered `v0.6.1`.
 
+- **2026-12-04, the mod in the user `Mods` folder, started in the
+  application's own name** (#6531; run by the session that wrote it and read
+  here from its evidence: CI's bundle of that change, run 47286917247,
+  opened with `open -n` so that macOS judges CIVVIS itself, Play and nothing
+  else, a stand-in that pressed nothing; `own-usermods-20261204T0745Z`,
+  `...T0806Z`, `...T0811Z`): three quick games, each to turn 8. No
+  permission screen in any (the window went checking, installing, launching
+  with no permission step). No terminal's permission stood behind it (the
+  window's parent was the system), and the copy was a fresh build with no
+  App Management grant of its own (the session that ran it reports macOS's
+  log refusing it one at each start; that line is not in the evidence
+  folders). The mod was installed
+  within a second at `.../Sid Meier's Civilization VI/Sid Meier's
+  Civilization VI/Mods/CivvisControl` and the game logged loading it from
+  there. At four looks per game (before Play, at the install, during play,
+  after) there was no CIVVIS folder inside `Civ6.app` and `codesign -v
+  Civ6.app` was valid; after each game the `Mods` folder was empty again.
+  The third game began with the mod index the second had left and it was the
+  same file throughout. The game was the program in front four seconds after
+  it appeared, in all three, with the CIVVIS window in front before it. The
+  games started 47 to 50 seconds after Play and reached turn 8 at 1 minute
+  12 to 17 seconds; the see-through wait was on in each.
+  **Not covered:** a person's hands; a Mac where the game has never been
+  started; a copy of the mod left inside the game by an older download;
+  Windows, which this does not change.
+
+- **2026-12-04, the same with CI's bundle of `main`** (run 47300390924 from
+  `ef7cfd91`, the commit that merged #6531; unpacked, signature valid,
+  self-check 11 of 11, started in its own name by the same script, the
+  window on its own defaults; `ci-main-ef7cfd91-default-20261204T0901Z`): no
+  permission screen; the mod in the user `Mods` folder; no CIVVIS folder
+  inside `Civ6.app` and `codesign -v Civ6.app` valid at all four looks; the
+  game in front four seconds after it appeared; started 46 seconds after
+  Play, turn 8 at 1 minute 8 seconds, the see-through wait on. This was the
+  check before the third rebuild was published.
+
+- **2026-12-04, the published download with no permission asked** (the
+  macOS archive at the release's public address, sha256
+  `53215e96...f1d6d5c74`, built from `82a54add` by run 47303454549; the
+  Windows archive is `baaa5db6...cdce364c`; fetched with `curl`, both sums
+  checked against `SHA256SUMS.txt`, unpacked, signature valid, self-check 11
+  of 11, the guide inside it the one with #6558, started in its own name
+  (`open -n`, the window's parent the system) with Play on the window's own
+  defaults and a stand-in that pressed nothing;
+  `public-82a54add-20261204T0937Z`): no permission screen (checking,
+  installing and launching within two seconds); the mod installed at
+  `.../Sid Meier's Civilization VI/Sid Meier's Civilization VI/Mods/
+  CivvisControl` and loaded by the game from there; no CIVVIS folder inside
+  `Civ6.app` and `codesign -v Civ6.app` valid before Play, at the install,
+  during play and after; the user `Mods` folder empty again afterwards. The
+  game was the program in front four seconds after it appeared. A quick game
+  against the all-rounder started by itself 47 seconds after Play; six
+  players, Small, Pangaea, Online; turn 8 reached 1 minute 13 seconds after
+  Play; the see-through wait on. `releases/latest` still answered `v0.6.1`.
+  That copy had never been given App Management, and this Mac's Civilization
+  VI had been started many times before: the first game on a Mac that has
+  never run it is still not covered.
+
+- **2026-12-04, the fourth rebuild: the settling fixes** (the download is
+  rebuilt when the CIVVIS seats' play changes too, not only when a player's
+  steps do; this one carries #6534, which makes a seat finish a banked
+  Builder or Settler first and arms three settling genes for hot seat games,
+  and the decider and mod changes merged since `82a54add`). Before
+  publishing, CI's bundle of `1e747ca9` (run 47316073997) played a game
+  started in its own name (`ci-main-1e747ca9-default-20261204T1039Z`: no
+  permission screen, turn 8). Then the published archive (sha256
+  `b8cce414...4b93f5157`, built from `0931c387` by run 47318494082,
+  published 11:19Z; the Windows archive is `b6b49a62...41d0d38f4`; fetched
+  with `curl`, both sums checked against `SHA256SUMS.txt`, signature valid,
+  self-check 11 of 11, started in its own name on the window's own defaults
+  by a stand-in that pressed nothing; `public-0931c387-20261204T1140Z`): no
+  permission screen; the mod in the user `Mods` folder; no CIVVIS folder
+  inside `Civ6.app` and `codesign -v Civ6.app` valid at all four looks; the
+  game in front four seconds after it appeared; the harness armed 308 of 308
+  listed genes, 18 of them the hot seat list's; a quick game started 47
+  seconds after Play and reached turn 8 at 1 minute 8 seconds, the
+  see-through wait on. `releases/latest` still answered `v0.6.1`. Eight
+  turns show that the build plays, not how it settles.
+
 Left: Open Anyway pressed on a copy a browser really downloaded; a person
-playing a game through the window by hand; whether a newer build needs the
-App Management switch again; the game coming forward by itself when the
-application is started in its own name.
+playing a game through the window by hand.
 
 ### What must be measured on a Windows machine with Civilization VI
 
