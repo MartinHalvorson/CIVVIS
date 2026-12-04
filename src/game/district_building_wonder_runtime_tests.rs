@@ -1438,6 +1438,10 @@ fn rock_band_probabilities_match_the_six_stock_performance_tables() {
 #[test]
 fn targeted_tourism_only_pressures_its_intended_rival_and_survives_saves() {
     let mut game = Game::new_full(3, 24, 16, 774_4062, 120, 0, false);
+    // Compare two contacted rivals: the shared passive total should reach
+    // both, while the targeted grant should only reach its intended subject.
+    game.record_contact(0, 1);
+    game.record_contact(0, 2);
     game.players[0].tourism_lifetime = 2_000.0;
     game.players[0].targeted_tourism.insert(1, 1_000.0);
     assert_eq!(game.foreign_tourists(0), 4);
