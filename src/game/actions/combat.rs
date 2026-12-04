@@ -877,7 +877,7 @@ impl Game {
                 // siege tower: only melee/anti-cavalry pour through the walls
                 let (ram, tower) =
                     self.siege_support_effects(pid, cid, target, &spec.promotion_class);
-                let basil_cavalry = self.has_ability(pid, "taxis")
+                let basil_cavalry = self.byzantium_uses_basil_kit(pid)
                     && spec.cavalry
                     && self.players[pid]
                         .religion

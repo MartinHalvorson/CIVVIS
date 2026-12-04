@@ -1,4 +1,4 @@
-//! Prefer an equally productive host-quoted rear destination over an exposed domestic trade route.
+//! Keep native Traders off occupied departures and prefer equally productive rear routes.
 
 use super::*;
 use crate::game::MIRRORED_SEAT;
@@ -7,6 +7,13 @@ use crate::setup::{GameSpeed, MapScript};
 const THREATENED_ENDPOINT: i32 = 3;
 const REAR_ENDPOINT_BUFFER: i32 = 5;
 
+#[derive(Debug, Eq, PartialEq)]
+pub(super) enum TraderDeparture {
+    To(u32),
+    NoRoute,
+    HoldInCity,
+}
+
 impl AdvancedAi {
     pub(super) fn trader_departure_destination(
         &self,
@@ -14,14 +21,130 @@ impl AdvancedAi {
         pid: usize,
         origin: u32,
         strategy: GrandStrategy,
-    ) -> Option<u32> {
-        let (_, chosen) = self
+    ) -> TraderDeparture {
+        let Some((_, chosen)) = self
             .culture_route_claim(g, pid, origin, strategy)
-            .or_else(|| self.best_trade_route_destination(g, pid, origin, strategy))?;
-        Some(
-            self.equal_rear_native_route(g, pid, origin, chosen, strategy)
-                .unwrap_or(chosen),
-        )
+            .or_else(|| self.best_trade_route_destination(g, pid, origin, strategy))
+        else {
+            return TraderDeparture::NoRoute;
+        };
+        let chosen = self
+            .equal_rear_native_route(g, pid, origin, chosen, strategy)
+            .unwrap_or(chosen);
+        self.departure_around_the_war_party(g, pid, origin, chosen, strategy)
+    }
+
+    /// At Mycenae on t39 of Deity Gorgo 053446Z, the host put the Trader
+    /// straight onto (29,33), where a Georgian Spearman already stood. It
+    /// died and the empire ran without a route until the t84 order. The
+    /// host offered two domestic routes in other directions. Its quotes
+    /// prove the endpoints are available, not the exact course a route takes.
+    fn departure_around_the_war_party(
+        &self,
+        g: &Game,
+        pid: usize,
+        origin: u32,
+        chosen: u32,
+        strategy: GrandStrategy,
+    ) -> TraderDeparture {
+        let from = g.cities[&origin].pos;
+        if !self.trader_fills_the_idle_route
+            || pid != MIRRORED_SEAT
+            || !g.host_observed.contains(&from)
+        {
+            return TraderDeparture::To(chosen);
+        }
+        let mut army = Vec::new();
+        for tile in g.wdisk(from, 2) {
+            if !g.host_observed.contains(&tile) {
+                continue;
+            }
+            if g.unit_ids_at(tile).iter().any(|uid| {
+                let enemy = &g.units[uid];
+                let owner = &g.players[enemy.owner];
+                let kind = &g.rules.units[enemy.kind];
+                owner.id != pid
+                    && owner.alive
+                    && !owner.is_barbarian
+                    && !owner.is_minor
+                    && !owner.is_free_city
+                    && g.is_at_war(pid, owner.id)
+                    && kind.class == "military"
+                    && kind.promotion_class != "recon"
+                    && kind.domain.as_deref().is_none_or(|domain| domain == "land")
+                    && !g.is_embarked(enemy)
+                    && g.unit_visible_to(*uid, pid)
+            }) {
+                army.push(tile);
+            }
+        }
+        let adjacent = g.nbrs(from);
+        let advancing = |goal: Pos, step: Pos| {
+            g.wdist(step, goal) < g.wdist(from, goal)
+                && g.map
+                    .get(step)
+                    .is_some_and(|tile| g.rules.is_passable(tile))
+        };
+        let goal = g.cities[&chosen].pos;
+        let mut exits = adjacent
+            .iter()
+            .copied()
+            .filter(|&step| advancing(goal, step));
+        // Do not discard a route based on a guessed wandering enemy or on
+        // one blocked direction when another direct exit is open.
+        if army.is_empty()
+            || !exits.next().is_some_and(|step| army.contains(&step))
+            || !exits.all(|step| army.contains(&step))
+        {
+            return TraderDeparture::To(chosen);
+        }
+
+        let _memo = g.query_memo();
+        let rear = g
+            .player_city_ids(pid)
+            .into_iter()
+            .filter(|cid| *cid != origin && *cid != chosen)
+            .filter(|&cid| {
+                if !g.observed_route_options.contains_key(&(origin, cid))
+                    || !g.can_establish_trade_route(pid, origin, cid)
+                {
+                    return false;
+                }
+                let mut exits = adjacent
+                    .iter()
+                    .copied()
+                    .filter(|&step| advancing(g.cities[&cid].pos, step));
+                let open = |step| {
+                    g.host_observed.contains(&step)
+                        && !army.iter().any(|&at| g.wdist(at, step) <= 1)
+                };
+                exits.next().is_some_and(open) && exits.all(open)
+            })
+            .map(|cid| {
+                (
+                    self.trade_route_destination_value_from(
+                        g,
+                        pid,
+                        Some(origin),
+                        &g.cities[&cid],
+                        strategy,
+                    ),
+                    cid,
+                )
+            })
+            .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))
+            .map(|(_, cid)| cid);
+        if let Some(cid) = rear {
+            think!(self.journal(), Economy, Decision,
+                "Trader leaves for {} by the open side", g.cities[&cid].name;
+                "visible enemy troops occupy every direct exit toward {}; the host quotes a domestic alternative", g.cities[&chosen].name);
+            TraderDeparture::To(cid)
+        } else {
+            think!(self.journal(), Economy, Decision,
+                "Trader waits in {} for an open exit", g.cities[&origin].name;
+                "visible enemy troops occupy every direct exit toward {} and no quoted domestic route has a clear direction", g.cities[&chosen].name);
+            TraderDeparture::HoldInCity
+        }
     }
 
     /// On t51 the Bogotá Trader chose Panamá while the Khmer column was
@@ -214,6 +337,72 @@ mod tests {
             assert!(
                 ai.equal_rear_native_route(&g, 0, origin, front, GrandStrategy::Conquest)
                     .is_none(),
+                "case {case}"
+            );
+        }
+    }
+
+    fn blocked_departure() -> (Game, AdvancedAi, u32, u32, u32, u32) {
+        let (mut g, mut ai, origin, front, rear, _) = board();
+        g.victory_conditions.science = true;
+        g.players[0].civics.insert(crate::name!("foreign_trade"));
+        ai.enable_trader_fills_the_idle_route();
+        Arc::make_mut(&mut g.observed_route_options)
+            .get_mut(&(origin, front))
+            .unwrap()
+            .gold = 10.0;
+        let enemy = g.spawn_test_unit("spearman", 1, (13, 10));
+        (g, ai, origin, front, rear, enemy)
+    }
+
+    #[test]
+    fn an_occupied_departure_uses_another_host_quoted_direction() {
+        let (g, ai, origin, front, rear, _) = blocked_departure();
+        assert_eq!(
+            ai.best_trade_route_destination(&g, 0, origin, GrandStrategy::Expansion)
+                .map(|(_, city)| city),
+            Some(front)
+        );
+        assert_eq!(
+            ai.trader_departure_destination(&g, 0, origin, GrandStrategy::Expansion),
+            TraderDeparture::To(rear)
+        );
+    }
+
+    #[test]
+    fn a_trader_stays_in_the_city_without_an_open_quote() {
+        let (mut g, ai, origin, front, rear, enemy) = blocked_departure();
+        Arc::make_mut(&mut g.observed_route_options).remove(&(origin, rear));
+        let uid = g.spawn_test_unit("trader", 0, g.cities[&origin].pos);
+        assert_eq!(
+            ai.trader_departure_destination(&g, 0, origin, GrandStrategy::Expansion),
+            TraderDeparture::HoldInCity
+        );
+        assert!(!ai.advanced_trader_step(&mut g, 0, uid, GrandStrategy::Expansion));
+        assert_eq!(g.units[&uid].pos, g.cities[&origin].pos);
+        g.remove_unit(enemy);
+        assert_eq!(
+            ai.trader_departure_destination(&g, 0, origin, GrandStrategy::Expansion),
+            TraderDeparture::To(front)
+        );
+    }
+
+    #[test]
+    fn peaceful_unseen_and_unarmed_departures_keep_the_original_route() {
+        for case in 0..3 {
+            let (mut g, mut ai, origin, front, _, enemy) = blocked_departure();
+            match case {
+                0 => g.at_war.clear(),
+                1 => {
+                    let at = g.units[&enemy].pos;
+                    Arc::make_mut(&mut g.host_observed).remove(&at);
+                }
+                2 => ai.disable_trader_fills_the_idle_route(),
+                _ => unreachable!(),
+            }
+            assert_eq!(
+                ai.trader_departure_destination(&g, 0, origin, GrandStrategy::Expansion),
+                TraderDeparture::To(front),
                 "case {case}"
             );
         }
