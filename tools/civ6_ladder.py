@@ -2987,6 +2987,32 @@ def parse_results(text: str) -> dict[str, dict]:
     return rows
 
 
+T9_CONTINUATION = re.compile(r"(civvis-t9-[0-9]{8}T[0-9]{6}Z)-cont[0-9]+")
+
+
+def preserve_t9_player_counts(rows: dict[str, dict]) -> None:
+    """A resumed 3P game with two surviving majors is not an original duel.
+
+    `players` feeds the benchmark's profile filter. For T9 continuations use
+    the initial row's count, or no count if the initial seat is unverified.
+    Keep the continuation's own count separately for its native telemetry.
+    """
+    for tag, row in rows.items():
+        match = T9_CONTINUATION.fullmatch(tag)
+        if not match:
+            continue
+        root_tag = match[1]
+        root = rows.get(root_tag, {})
+        initial_players = root.get("players")
+        if (row.get("game") != root_tag or root.get("game") != root_tag
+                or type(initial_players) is not int or not 2 <= initial_players <= 4
+                or any(not row.get(field) or row.get(field) != root.get(field)
+                       for field in ("leader", "map", "difficulty"))):
+            initial_players = None
+        rows[tag] = {**row, "players": initial_players,
+                     "alive_players": row.get("alive_players", row.get("players"))}
+
+
 def results_text(rows: dict[str, dict]) -> str:
     """The results file for these rows: oldest first, one compact line each,
     so the same rows are always the same bytes."""
@@ -3081,6 +3107,7 @@ def results_entry(repo: Path, tip: str | None, tag: str, summary: dict,
         merge_result(rows, result_row(result_entry(_tagged(tag, summary))))
         if tip:
             add_branch_results(rows, repo, tip, env=env, skip=frozenset(rows))
+        preserve_t9_player_counts(rows)
         return [(RESULTS_PATH, results_text(rows).encode())]
     except Exception as exc:  # noqa: BLE001 - the run itself must still publish
         print(f"results line for {tag} not written ({exc!r}); "
@@ -3167,6 +3194,7 @@ def publish_results(ledger: Path, *, remote: str = "origin",
             # Every summary, not only the ones without a line: a summary
             # carries the seat that this ledger's oldest entries predate.
             add_branch_results(rows, repo, tip, env=env)
+        preserve_t9_player_counts(rows)
         text = results_text(rows)
         if text == before:
             return "already"

@@ -5027,6 +5027,7 @@ const spinSpeedBar = document.getElementById("spin-speed-bar");
 // turning world would carry that empire off the stage. WORLD_SPIN is left as it
 // was, so going back to All picks the turn up again.
 function spinAvailable() {
+  if (tetraNetIsOpen()) return false;
   if (state && !SPEC) return false;
   if (REDUCED_MOTION_QUERY.matches) return false;
   if (Number.isInteger(state?.view_player)) return false;
@@ -5051,6 +5052,7 @@ function updateSpinButton() {
     ? "Reduced motion is on, so the world holds still"
     : state && !SPEC
     ? "World rotation is available only in AI simulations"
+    : tetraNetIsOpen() ? "Fold the map to turn the tetrahedron"
     : Number.isInteger(state?.view_player)
     ? "The world holds still while you watch one civilization"
     : !available
@@ -5197,12 +5199,12 @@ function updateZoomOut() {
   if (!button) return;
   const unknownChart = planetMap() && !knowsGlobe();
   const swappedChart = mapProjectionsSwapped();
-  const title = unknownChart
+  const title = tetraNetIsOpen() ? "Zoom out · fit all four faces" : unknownChart
     ? `Zoom out · held to what is charted, widening as you explore — ${globeDiscoveryLabel()} proves the world round`
     : swappedChart ? "Zoom out · at the azimuthal chart limit" : "Zoom out";
   if (button.title === title) return;
   button.title = title;
-  button.setAttribute("aria-label", unknownChart
+  button.setAttribute("aria-label", tetraNetIsOpen() ? "Zoom out to fit all four faces" : unknownChart
     ? "Zoom out; limited by what is charted"
     : swappedChart ? "Zoom out; at the azimuthal chart limit" : "Zoom out");
 }
@@ -5942,6 +5944,7 @@ function axialRound(wx, wy) {
   return [rx, rz];
 }
 function pixelToHex(sx, sy) {
+  if (tetraNetIsOpen()) return tetraNetHit(sx, sy);
   if (planetMap()) {
     // Cells are already clipped at the globe limb and stored in painter order.
     // Search front-to-back so a tile at the horizon never steals a click from
@@ -16718,12 +16721,14 @@ function planetMap() {
 // main-map and overview renderers; there is no second planet projection to
 // exchange on them.
 function mapProjectionsCanSwap() {
+  if (tetrahedronMap()) return false;
   return planetMap() && knowsGlobe();
 }
 function mapProjectionsSwapped() {
   return mapProjectionsCanSwap() && MAP_PROJECTIONS_SWAPPED;
 }
 function planetMainUsesChart() {
+  if (tetraNetIsOpen()) return true;
   return !knowsGlobe() || mapProjectionsSwapped();
 }
 function planetMiniUsesGlobe() {
@@ -16731,7 +16736,11 @@ function planetMiniUsesGlobe() {
 }
 function syncMapProjectionSwapControl() {
   const button = document.getElementById("swapmaps");
-  if (!button || mobiusSyncSwapControl(button)) return;
+  if (!button) return;
+  button.closest(".minimap-frame")?.classList.toggle("minimap-tetra-net", tetrahedronMap());
+  if (tetraNetSyncSwapControl(button)) return;
+  button.textContent = "Swap maps";
+  if (mobiusSyncSwapControl(button)) return;
   const available = mapProjectionsCanSwap();
   const swapped = available && mapProjectionsSwapped();
   button.closest(".minimap-frame")?.classList.toggle("minimap-can-swap", available);
@@ -19512,6 +19521,7 @@ function skyZoomPace(scale = cam.scale, pan = SKY_PAN) {
 // from the spread of the fingers and is absolute, so it is geared at its own
 // site against the spread it started from.
 function skyZoomStep(f) {
+  if (tetraNetIsOpen()) return f;
   if (!planetMap()) return f;
   const pending = cameraZoom?.kind === "planet" ? cameraZoom : null;
   return Math.pow(f, skyZoomPace(pending?.scale || cam.scale,
@@ -24911,6 +24921,16 @@ function retirePlanetEffects(now) {
   live(anim.floats, () => 700);
   if (anim.strike && now - anim.strike.t0 >= 220) anim.strike = null;
 }
+// The globe and its unfolded net share the flag, glyph and selection ink.
+function drawPlanetUnitFlag(unit, x, y, r, outline) {
+  const style = civ6UnitFlagStyle(unit);
+  const tokenInk = unitTokenInk(unit.owner);
+  drawStrategicUnitCounter(x, y, r, style, pcol(unit.owner),
+                           sel?.id === unit.id ? "#fff2a8" : tokenInk, outline);
+  const seat = strategicUnitGlyphSeat(x, y, r, style);
+  drawUnitPictogram(unit.type, seat.x, seat.y, seat.size, tokenInk);
+  return style;
+}
 function drawPlanetMap() {
   cityPlateBoxes = [];
   if (!planetMap()) { planetGpuHide(); return false; }
@@ -24926,6 +24946,7 @@ function drawPlanetMap() {
     cx.setTransform(1, 0, 0, 1, 0, 0);
     return true;
   }
+  if (tetraNetIsOpen()) return drawTetraNet();
   const camera = planetCamera();
   const scale = cam.scale;
   const now = performance.now();
@@ -25221,16 +25242,11 @@ function drawPlanetMap() {
     const lunge = showEffects ? planetStrikeLunge(unit, cellByKey, onSheet, now) : null;
     const ux = (walking?.x ?? cell.center.x) + stack.x + (lunge?.x ?? 0);
     const uy = (walking?.y ?? cell.center.y) + stack.y + (lunge?.y ?? 0);
-    const tokenInk = unitTokenInk(unit.owner);
     cx.save();
     cx.globalAlpha = unitAlpha;
     const commandTokenClip = !stack.stacked && !walking && !lunge;
     if (commandTokenClip) { cx.save(); planetPath(cx, cell.points); cx.clip(); }
-    const style = civ6UnitFlagStyle(unit);
-    drawStrategicUnitCounter(ux, uy, r, style, pcol(unit.owner),
-                             sel?.id === unit.id ? "#fff2a8" : tokenInk, outline);
-    const seat = strategicUnitGlyphSeat(ux, uy, r, style);
-    drawUnitPictogram(unit.type, seat.x, seat.y, seat.size, tokenInk);
+    const style = drawPlanetUnitFlag(unit, ux, uy, r, outline);
     if (unitHasHealth(unit))
       drawStrategicUnitHealth(ux, uy, r, unit.hp, now, style);
     if (commandTokenClip) cx.restore();
@@ -26966,6 +26982,7 @@ function paintMiniViewportFootprint(points, clip = null) {
 // clamped to the limb, so a zoomed-out view reads as the visible hemisphere
 // instead of losing its corners.
 function drawPlanetMiniViewportFootprint(projection) {
+  if (tetraNetIsOpen()) return;
   // An azimuthal main chart reaches beyond the hemisphere a globe thumbnail
   // can display. Its boundary is not one honest closed shape on that globe,
   // so the swapped view leaves the misleading footprint off.
@@ -27418,7 +27435,7 @@ mini.addEventListener("click", ev => {
   } else cameraFlight = {x, y, scale:cam.scale};
 });
 document.getElementById("swapmaps")?.addEventListener("click", () =>
-  mobiusSwap() || setMapProjectionsSwapped(!mapProjectionsSwapped()));
+  tetraNetSwap() || mobiusSwap() || setMapProjectionsSwapped(!mapProjectionsSwapped()));
 
 // ---------------------------------------------------------------- panels
 function victoryMetric(player, victory) {
@@ -36324,6 +36341,7 @@ function cameraCenterForWorld(wx, wy, scale = cam.scale, focus = mapFocusPoint()
           wy - (-SINR * vx + COSR * vy)];
 }
 function currentMapFocusWorld() {
+  if (tetraNetIsOpen()) return null;
   if (!state || cameraFlight || cameraZoom || !MAPW || !MAPH) return null;
   const focus = mapFocusPoint();
   return screenToWorld(focus.x, focus.y);
@@ -36360,7 +36378,7 @@ function applyCameraAnchor(wx, wy, sx, sy, scale = cam.scale) {
   cam.y = clampCameraY(wy - (-SINR * vx + COSR * vy));
 }
 function flyCameraTo(pos, scale = cam.scale) {
-  if (!Array.isArray(pos)) return;
+  if (!Array.isArray(pos) || tetraNetCenterOn(pos)) return;
   if (planetMap()) scale = planetScaleClamp(scale);
   mobiusCameraCut(pos);
   const [x, y] = cameraTargetFor(pos, scale);
@@ -36379,6 +36397,7 @@ function flyCameraTo(pos, scale = cam.scale) {
   if (cell) cameraFlight.greatCircle = cell.center;
 }
 function orbitCamera(deltaRot = 0, deltaTilt = 0) {
+  if (tetraNetIsOpen()) return;
   takeCameraControl();
   const tilt = clampCameraTilt(cam.tilt + deltaTilt);
   if (REDUCED_MOTION_QUERY.matches) {
@@ -36389,6 +36408,11 @@ function orbitCamera(deltaRot = 0, deltaTilt = 0) {
                   rot:cam.rot + deltaRot, tilt};
 }
 function zoomAt(f, sx, sy, skyAnchor = null) {
+  if (tetraNetIsOpen()) {
+    tetraNetZoomTo(TETRA_NET.zoom * f, sx, sy);
+    draw(); drawMini();
+    return;
+  }
   if (planetMap()) {
     const pending = cameraZoom?.kind === "planet" ? cameraZoom : null;
     const base = pending?.scale || cam.scale;
@@ -36630,6 +36654,7 @@ function advanceCameraFollow(now = performance.now()) {
   return Math.abs(dx) + Math.abs(dy) > .35 || Math.abs(cameraFollowScale - cam.scale) > .001;
 }
 function centerWorld(pos, immediate = false) {
+  if (immediate && tetraNetCenterOn(pos)) return;
   if (!immediate) { flyCameraTo(pos); return; }
   const [x, y] = cameraTargetFor(pos);
   if (planetMap()) skyReturnHome();
@@ -36838,7 +36863,9 @@ window.addEventListener("pointermove", ev => {
     if (dragMoved && !dragState.controlled) {
       takeCameraControl(); stopWorldSpin(); dragState.controlled = true;
     }
-    if (dragMoved && dragState.rotate) {
+    if (dragMoved && tetraNetDrag(dragState, dx, dy)) {
+      draw(); drawMini();
+    } else if (dragMoved && dragState.rotate) {
       // Option/Alt-drag is the map's camera gesture: horizontal motion turns
       // the bearing; vertical motion pitches the ground down toward a horizon.
       setRot(dragState.rot0 - dx * 0.008);
@@ -36910,7 +36937,7 @@ function endMapPointer(ev) {
     if (dragState && ev.pointerId !== dragState.pointerId) return;
     const released = dragState;
     dragState = null;
-    if (released && dragMoved && WORLD_PAN_INERTIA &&
+    if (released && dragMoved && !tetraNetIsOpen() && WORLD_PAN_INERTIA &&
         performance.now() - released.lastT < 90 &&
         !REDUCED_MOTION_QUERY.matches) {
       // Each captured surface keeps the motion it actually received: Earth
@@ -36963,14 +36990,15 @@ function beginTouchTransform() {
   const [wx, wy] = screenToWorld(mx, my);
   // Whatever the pinch started on stays its subject for the whole gesture, so
   // fingers passing over another world do not hand the camera to it.
-  const skyAnchor = planetMap()
+  const skyAnchor = planetMap() && !tetraNetIsOpen()
     ? skyZoomAim(mx, my, Math.max(.001, planetEarthRadius())) : null;
   // The gearing is taken once, where the fingers land, and held for the whole
   // gesture. Re-reading it every move would change what the hand's own spread
   // means halfway through one pinch, and the scale would stop tracking the
   // fingers it is supposed to be following.
-  const pace = planetMap() ? Math.min(SKY_PINCH_PACE, skyZoomPace()) : 1;
+  const pace = skyAnchor ? Math.min(SKY_PINCH_PACE, skyZoomPace()) : 1;
   touchGesture = {mode:"transform", mx, my, wx, wy, distance:Math.hypot(dx, dy),
+                  netZoom:tetraNetIsOpen() ? TETRA_NET.zoom : null,
                   angle:Math.atan2(dy, dx), scale:cam.scale, rot:cam.rot,
                   basis:planetBasisNow(), skyAnchor, pace, controlled:false};
   clearCameraInertia(); cameraFlight = null; cameraZoom = null;
@@ -37008,7 +37036,13 @@ cv.addEventListener("pointermove", ev => {
       takeCameraControl(); stopWorldSpin();
       touchGesture.controlled = true; dragMoved = true;
     }
-    if (touchGesture.controlled) {
+    if (touchGesture.controlled && tetraNetIsOpen()) {
+      const spread = distance / Math.max(12, touchGesture.distance);
+      tetraNetZoomTo((touchGesture.netZoom ?? TETRA_NET.zoom) * spread, mx, my,
+                     touchGesture.lastMX ?? touchGesture.mx, touchGesture.lastMY ?? touchGesture.my);
+      touchGesture.lastMX = mx; touchGesture.lastMY = my;
+      draw(); drawMini();
+    } else if (touchGesture.controlled) {
       const turn = Math.atan2(Math.sin(angle - touchGesture.angle), Math.cos(angle - touchGesture.angle));
       setRot(touchGesture.rot + turn);
       // A pinch is absolute: the scale follows the spread of the fingers rather
@@ -37044,7 +37078,7 @@ cv.addEventListener("pointermove", ev => {
       takeCameraControl(); stopWorldSpin(); touchGesture.controlled = true;
       touchGesture.moved = true; dragMoved = true;
     }
-    if (touchGesture.controlled && skyDragApply(touchGesture, dx, dy)) {
+    if (touchGesture.controlled && (tetraNetDrag(touchGesture, dx, dy) || skyDragApply(touchGesture, dx, dy))) {
       draw(); drawMini();
     } else if (touchGesture.controlled && touchGesture.basis) {
       const [turnX, turnY] = planetGroundDrag(dx, dy);
@@ -37077,7 +37111,7 @@ function endMapTouch(ev) {
   const released = touchGesture;
   mapTouches.delete(ev.pointerId);
   if (!mapTouches.size) {
-    if (released?.mode === "pan" && released.controlled && WORLD_PAN_INERTIA &&
+    if (released?.mode === "pan" && released.controlled && !tetraNetIsOpen() && WORLD_PAN_INERTIA &&
         !REDUCED_MOTION_QUERY.matches)
       cameraInertia = released.skyMotion?.kind === "pan"
         ? stoppedCameraInertia({skyPan:{vx:released.skyMotion.vx,

@@ -3,7 +3,11 @@ use super::*;
 /// A founded capital and a second city four or more tiles away, both idle at
 /// population 4, every unit removed, so no Settler walks and none is queued.
 fn two_idle_cities() -> (Game, u32, u32) {
-    let mut game = Game::new_full(1, 32, 20, 936_221, 200, 0, false);
+    idle_cities_with_players(1)
+}
+
+fn idle_cities_with_players(players: usize) -> (Game, u32, u32) {
+    let mut game = Game::new_full(players, 32, 20, 936_221, 200, 0, false);
     let settler = game
         .player_unit_ids(0)
         .into_iter()
@@ -205,4 +209,138 @@ fn the_open_conquest_reservation_keeps_the_capital() {
         vec![second],
         "only the non-capital city takes the Settler"
     );
+}
+
+fn watched_wall_wing() -> (Game, AdvancedAi, u32, u32, u32, u32, Item) {
+    let (mut g, capital, wing) = idle_cities_with_players(3);
+    // Give the second city a genuine nearby enemy as well as a host quote.
+    for pid in [1, 2] {
+        for unit in g.player_unit_ids(pid) {
+            g.remove_unit(unit);
+        }
+    }
+    g.difficulty = "deity".into();
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.map_script = crate::setup::MapScript::Pangaea;
+    g.victory_conditions = crate::game::VictoryConditions::parse("domination,score").unwrap();
+    g.turn = 24;
+    g.players[0].met.insert(1);
+    g.players[1].met.insert(0);
+    g.players[0]
+        .techs
+        .extend([crate::name!("archery"), crate::name!("masonry")]);
+    let home = g.cities[&capital].pos;
+    g.host_observed = std::sync::Arc::new(g.map.tiles.keys().copied().collect());
+    std::sync::Arc::make_mut(&mut g.observed_military_power).extend([(0, 52.0), (1, 158.0)]);
+    let near = g
+        .nbrs(home)
+        .into_iter()
+        .find(|p| g.map.get(*p).is_some_and(|tile| !g.rules.is_water(tile)))
+        .unwrap();
+    let rival = g.spawn_unit("warrior", 1, near);
+    let walker = g.spawn_unit("settler", 0, g.cities[&wing].pos);
+    let wall = Item::Building {
+        building: crate::name!("walls"),
+    };
+    let archer = Item::Unit {
+        unit: crate::name!("archer"),
+    };
+    g.cities.get_mut(&capital).unwrap().queue = vec![wall.clone()];
+    std::sync::Arc::make_mut(&mut g.host_buildable).insert(
+        wing,
+        [
+            (
+                Game::production_block_key(&archer),
+                crate::game::HostMenuEntry {
+                    cost: Some(30.0),
+                    turns: Some(4.0),
+                },
+            ),
+            (
+                Game::production_block_key(&AdvancedAi::early_settler_item()),
+                crate::game::HostMenuEntry {
+                    cost: Some(70.0),
+                    turns: Some(11.0),
+                },
+            ),
+        ]
+        .into_iter()
+        .collect(),
+    );
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.enable_early_settler_floor();
+    ai.enable_near_rival_deterrence();
+    ai.enable_near_rival_deterrence_opens_early();
+    ai.enable_deterrence_stops_at_a_garrison();
+    ai.remember_capital_watch_sightings(&g, 0);
+    (g, ai, capital, wing, rival, walker, wall)
+}
+
+#[test]
+fn a_quick_wing_archer_supports_the_capital_without_touching_its_walls_or_existing_settler() {
+    let (mut g, ai, capital, wing, rival, walker, wall) = watched_wall_wing();
+    let mut plan = ai.assess(&g, 0);
+    plan.strategy = GrandStrategy::Expansion;
+    plan.threatened_city = None;
+    plan.desired_cities = 6;
+    plan.rush = false;
+    assert!(ai.base.has_practical_settle_site(&g, 0));
+    assert!(g.can_produce(0, wing, &AdvancedAi::early_settler_item()));
+    let archer = Item::Unit {
+        unit: crate::name!("archer"),
+    };
+    assert_eq!(
+        ai.repeat_settler_yields_to_capital_shooter(&g, 0, wing, &plan, 11.0),
+        Some((archer.clone(), 4.0))
+    );
+
+    let mut quiet = g.clone();
+    quiet.remove_unit(rival);
+    ai.claim_early_settler_floor(&mut quiet, 0, &plan);
+    assert_eq!(settlers_queued(&quiet), vec![wing]);
+
+    let mut first = g.clone();
+    first.remove_unit(walker);
+    ai.claim_early_settler_floor(&mut first, 0, &plan);
+    assert_eq!(settlers_queued(&first), vec![wing]);
+
+    let mut garrisoned = g.clone();
+    garrisoned.spawn_unit("archer", 0, g.cities[&capital].pos);
+    ai.claim_early_settler_floor(&mut garrisoned, 0, &plan);
+    assert_eq!(settlers_queued(&garrisoned), vec![wing]);
+
+    let mut slow = g.clone();
+    std::sync::Arc::make_mut(&mut slow.host_buildable)
+        .get_mut(&wing)
+        .unwrap()
+        .get_mut(&Game::production_block_key(&archer))
+        .unwrap()
+        .turns = Some(6.0);
+    ai.claim_early_settler_floor(&mut slow, 0, &plan);
+    assert_eq!(settlers_queued(&slow), vec![wing]);
+
+    let mut paid = g.clone();
+    paid.cities
+        .get_mut(&wing)
+        .unwrap()
+        .production_progress
+        .insert(
+            Game::production_block_key(&AdvancedAi::early_settler_item()),
+            1.0,
+        );
+    ai.claim_early_settler_floor(&mut paid, 0, &plan);
+    assert_eq!(settlers_queued(&paid), vec![wing]);
+
+    ai.claim_early_settler_floor(&mut g, 0, &plan);
+    assert!(g.cities[&wing].queue.is_empty());
+    ai.claim_deterrence_unit(&mut g, 0, &plan);
+    assert_eq!(g.cities[&wing].queue.first(), Some(&archer));
+    assert_eq!(g.cities[&capital].queue.first(), Some(&wall));
+    assert!(g
+        .units
+        .get(&walker)
+        .is_some_and(|unit| unit.kind == "settler"));
+    // A fresh pass never puts the displaced repeat Settler over that Archer.
+    ai.claim_early_settler_floor(&mut g, 0, &plan);
+    assert_eq!(g.cities[&wing].queue.first(), Some(&archer));
 }

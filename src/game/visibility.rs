@@ -1557,9 +1557,9 @@ impl Game {
             self.remembered_under
                 .resize(self.players.len(), MemoryUnder::default());
         }
-        // A move reveals over a wider set than the refresh that follows it, so
-        // the second of the pair is the common case rather than a corner of
-        // one: everything it would record was recorded a moment ago.
+        // A refresh that follows another over the same sight, with nothing it
+        // reads moved since, has nothing to record: everything it would
+        // record was recorded a moment ago.
         let stamp = self.memory_stamp_with_world(pid, memory_world);
         // When the stamp still matches, every tile the last pass covered was
         // reconciled then and nothing it reads has moved since — the stamp is
@@ -1584,7 +1584,10 @@ impl Game {
         // turn. When it was not, the pass marks all of `visible`.
         let mut marked_this_turn = true;
         if let Some(under) = self.remembered_under.get(pid) {
-            if under.stamp == stamp && visible.is_subset_of(&under.covered) {
+            // ⚠ The last pass's *sight*, not everything it covered: cities are
+            // remembered only while in sight, so a hex seen earlier this turn
+            // but not at the last pass may hold a city that changed since.
+            if under.stamp == stamp && visible.is_subset_of(&under.sight) {
                 return;
             }
             if under.tiles == tile_stamp {
@@ -1632,11 +1635,29 @@ impl Game {
         // Record the world as it stands *after* the snapshot: taking one grows
         // what the seat has explored, which is itself part of the stamp the
         // next call will compute.
+        // ★ What stays reconciled is everything this turn's passes covered
+        // and nobody has written since, not only this pass's sight. A step's
+        // `reveal` passes the one ray it cast, and the team refresh after the
+        // action passes the seat's whole sight: keeping only the ray sent
+        // that refresh back over every hex in sight but the ray's, after
+        // every step. A hex kept from an earlier pass was reconciled then,
+        // and since then neither the hex (the write log) nor what its memory
+        // is read from (the tile stamp) has moved, or `reconciled` would be
+        // `None`. Only within a turn, because each kept hex must already be
+        // marked seen on `turn`.
+        let covered = match reconciled {
+            Some(mut kept) if marked_this_turn => {
+                kept.union_with(&taken);
+                kept
+            }
+            _ => taken.clone(),
+        };
         let settled = MemoryUnder {
             stamp: self.memory_stamp_with_world(pid, memory_world),
             tiles: self.tile_memory_stamp(pid),
             chain: self.map.tiles.write_chain(),
-            covered: taken,
+            covered,
+            sight: taken,
             turn: self.turn,
         };
         if let Some(slot) = self.remembered_under.get_mut(pid) {

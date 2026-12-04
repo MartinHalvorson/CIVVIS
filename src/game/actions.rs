@@ -1480,6 +1480,8 @@ impl Game {
             reactor_age: 0,
             great_person_foreign_route_gold: 0.0,
         };
+        // A newly founded city receives any Urban Defenses already unlocked.
+        city.wall_hp = self.city_max_wall_hp(&city);
         if !is_minor
             && self.dedication_active(pid, "hic_sunt_dracones")
             && self.on_foreign_continent(pid, pos)

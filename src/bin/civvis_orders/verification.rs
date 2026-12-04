@@ -19,6 +19,7 @@ use super::*;
 
 pub(super) struct VerificationContext<'a> {
     later_great_person: bool,
+    later_states: &'a [civvis::mirror::StateSnapshot],
     pub(super) same_turn_orders: &'a [IssuedOrder],
     later_fortified: bool,
     /// The decider moved this unit in a later frame of the same turn, so any
@@ -84,6 +85,61 @@ fn verify_order_with_context(
     evidence: &[serde_json::Value],
     context: VerificationContext<'_>,
 ) -> Verdict {
+    if order.kind == "levy" {
+        let Some(target) = order.subject else {
+            return Verdict::Unverifiable;
+        };
+        // The host can spend Gold on upgrades or hire another army between
+        // these frames. Only this exact request and an observed increase of
+        // OUR units leased from its source prove that this levy took effect.
+        let submissions = evidence.iter().filter_map(|event| {
+            if event["kind"] != "levy"
+                || event["source"] != "civvis"
+                || event["turn"].as_u64() != Some(u64::from(turn))
+                || event["target"].as_i64() != Some(target)
+            {
+                return None;
+            }
+            event["frame"].as_u64()
+        });
+        let frame = u64::from(before.frame);
+        let mut matching = 0;
+        let mut next_submission = None;
+        for submitted in submissions {
+            if submitted == frame {
+                matching += 1;
+            } else if submitted > frame {
+                next_submission =
+                    Some(next_submission.map_or(submitted, |next: u64| next.min(submitted)));
+            }
+        }
+        if matching != 1 {
+            return Verdict::Unverifiable;
+        }
+        let borrowed = |state: &civvis::mirror::StateSnapshot| {
+            state
+                .units
+                .iter()
+                .filter(|unit| unit.levy.is_some_and(|lease| lease.from == target))
+                .count()
+        };
+        let old = borrowed(before);
+        // Readback can appear mid-turn and disappear by the opponent's phase
+        // (Kandy t102). Do not attribute a later request for the same source
+        // to this one: that frame's board precedes its own submission.
+        let arrived = context.later_states.iter().any(|state| {
+            let later = u64::from(state.frame);
+            state.turn == turn
+                && later > frame
+                && next_submission.is_none_or(|next| later <= next)
+                && borrowed(state) > old
+        });
+        return if arrived || (next_submission.is_none() && borrowed(after) > old) {
+            Verdict::Verified
+        } else {
+            Verdict::Unverifiable
+        };
+    }
     if unverifiable_kind(&order.kind) {
         return Verdict::Unverifiable;
     }
@@ -528,6 +584,7 @@ pub(super) fn verify_order(
         evidence,
         VerificationContext {
             later_great_person: false,
+            later_states: &[],
             same_turn_orders: &[],
             later_fortified: false,
             later_moved: false,
@@ -610,6 +667,7 @@ fn verify_orders_with_arrivals(
                 tiles,
                 evidence,
                 VerificationContext {
+                    later_states: later.states,
                     later_great_person: matches!(
                         order.kind.as_str(),
                         "gp_recruit" | "gp_patronize" | "gp_patronize_faith"
@@ -730,8 +788,12 @@ pub(super) fn settle_pending_orders(
             .iter()
             .any(|order| order.kind == "unit" && order.verb.as_deref() == Some("REPAIR"))
     });
+    let verifying_levies = answered
+        .iter()
+        .flat_map(|frame| &frame.orders)
+        .any(|order| order.kind == "levy");
     let (evidence, states, arrivals) =
-        ledger_evidence_and_states(events, &turns, verifying_builder_repairs);
+        ledger_evidence_and_states(events, &turns, verifying_builder_repairs, verifying_levies);
     let mut rows = Vec::new();
     let mut same_turn_orders: std::collections::BTreeMap<u32, Vec<IssuedOrder>> =
         Default::default();
