@@ -8,6 +8,10 @@
 # (2026-11-28, the gameplay lanes' recommendations). None seen in a live game.
 
 # No seat built a Builder by turn 16 while holding 80-117 Gold (gameplay-report item 3).
+# Also, inside this gene: a Builder a turn from done finishes before the held Settler
+# (#6476), and a Builder a turn from done or a Settler two turns from done takes the head
+# from routine work in any safe city. Macedon in the owner's five-player game had a Builder
+# 23 of 25 paid from turn 9 and no Builder or improved tile at turn 45 (#6534).
 gold-buys-the-opening-builder
 # Our civilians are kept from the person's soldiers at any war state: holy's Settler was
 # taken by a Scout and a surprise war at turn 12 (hotseat-gated; #6031).

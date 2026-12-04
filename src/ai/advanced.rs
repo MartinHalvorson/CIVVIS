@@ -2700,6 +2700,10 @@ pub struct AdvancedAi {
     /// exhaustion search is not repeated every turn from the same tile. See
     /// `STRANDED_RECHECK_TURNS`.
     settler_stranded_at: BTreeMap<u32, (Pos, u32)>,
+    /// The turn and the paid amount at which a banked Builder or Settler was
+    /// last put back at the head of a city's queue, by (city, item): one try
+    /// per paid amount. See `advanced/banked_work_finishes_first.rs`.
+    banked_work_tried: BTreeMap<(u32, String), (u32, f64)>,
     /// The target each Settler took from the exhaustion search, so its
     /// arrival is judged by the same relaxed verdict that chose it. See
     /// `relaxed_arrival_verdict`.
@@ -12575,6 +12579,10 @@ mod victory_conversion;
 mod victory_lane;
 pub mod victory_portfolio;
 
+/// A Builder a turn from done and a Settler two turns from done finish first,
+/// inside `gold-buys-the-opening-builder`: see
+/// `advanced/banked_work_finishes_first.rs`.
+mod banked_work_finishes_first;
 /// `each-civ-draws-its-width`: a drawn city width past the shared ten. See
 /// `advanced/each_civ_draws_its_width.rs`.
 mod each_civ_draws_its_width;
@@ -28978,6 +28986,12 @@ impl AdvancedAi {
         // A confirmed one-turn Builder may reclaim an unpaid civic build.
         // The wartime and local emergency handoffs below still own defense.
         self.resume_banked_first_backlog_builder(g, pid, banked_builder);
+        // `gold-buys-the-opening-builder` (a person's game): a Builder a turn
+        // from done and a Settler two turns from done take the head from
+        // routine work, after every ordinary writer and before the defence
+        // handoffs below. Exact no-op while the gene is off. See
+        // `advanced/banked_work_finishes_first.rs`.
+        self.claim_banked_work_finishes_first(g, pid, &plan);
         // `score-seat-raises-wonders`: a standing race a later writer displaced
         // with routine work goes back to the head, before the defence handoffs
         // below, which keep the last word. Starts nothing. Exact no-op while
