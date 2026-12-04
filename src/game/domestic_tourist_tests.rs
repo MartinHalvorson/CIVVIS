@@ -63,18 +63,22 @@ fn feudalism_inspiration_counts_before_the_civic_is_selected_and_only_once() {
         .collect();
     g.cities.get_mut(&city).unwrap().owned_tiles = fields.clone();
     for &pos in &fields[..5] {
-        let tile = g.map.get_mut(&pos).unwrap();
+        let tile = g.map.tiles.get_mut(&pos).unwrap();
         tile.owner_city = Some(city);
         tile.improvement = Some(crate::name!("farm"));
     }
     g.check_boosts(0);
     assert_eq!(g.domestic_tourists(0), 15);
-    assert!(!g.players[0].boosted_civics.contains("feudalism"));
-    let last = g.map.get_mut(&fields[5]).unwrap();
+    assert!(!g.players[0]
+        .boosted_civics
+        .contains(&crate::name!("feudalism")));
+    let last = g.map.tiles.get_mut(&fields[5]).unwrap();
     last.owner_city = Some(city);
     last.improvement = Some(crate::name!("farm"));
     g.check_boosts(0);
-    assert!(g.players[0].boosted_civics.contains("feudalism"));
+    assert!(g.players[0]
+        .boosted_civics
+        .contains(&crate::name!("feudalism")));
     assert!(g.players[0].civic.is_none());
     assert_eq!(g.players[0].culture_lifetime, 1_610.0);
     assert_eq!(g.domestic_tourists(0), 16);
@@ -82,8 +86,10 @@ fn feudalism_inspiration_counts_before_the_civic_is_selected_and_only_once() {
     assert!(g.players[0].civic_progress > 0.0);
     g.check_boosts(0);
     g.complete_random_nodes(0, 1, false);
-    assert!(g.players[0].civics.contains("feudalism"));
-    assert!(!g.players[0].boosted_civics.contains("feudalism"));
+    assert!(g.players[0].civics.contains(&crate::name!("feudalism")));
+    assert!(!g.players[0]
+        .boosted_civics
+        .contains(&crate::name!("feudalism")));
     assert_eq!(g.players[0].culture_lifetime, 1_610.0);
     assert_eq!(g.domestic_tourists(0), 16);
 }
