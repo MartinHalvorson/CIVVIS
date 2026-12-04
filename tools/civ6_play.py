@@ -40,6 +40,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "civ6_control"))
 import civ6_env as env  # noqa: E402
 import window_layout  # noqa: E402
 from civ6_control import install as modinstall  # noqa: E402
+from civ6_control import intro_probe_artifacts  # noqa: E402
 from civ6_control import operator_presence  # noqa: E402
 from civ6_control import (capture_budget, gamelock, host_health, launcher,
                           macos_capture, macos_input, macos_ocr, macos_window,
@@ -4442,7 +4443,7 @@ def _leader_intro_button_ocr(path: Path,
         )
         crop = image.crop(rect)
         crop = crop.resize((crop.width * 8, crop.height * 8))
-        crop_path = path.with_name(path.stem + "-begin-game-crop.png")
+        crop_path = intro_probe_artifacts.button_crop(path)
         crop.save(crop_path)
         observations = macos_ocr.recognize(crop_path)
     except (ImportError, OSError, ValueError):
@@ -4489,6 +4490,7 @@ def advance_leader_intro(bounds: tuple[int, int, int, int],
     the screen to fail the intro proof.
     """
     x, y, w, h = bounds
+    artifacts = intro_probe_artifacts.IntroProbeArtifacts(run_dir, attempt)
     lock = threading.Lock()
     seen = [False]
     stop = threading.Event()
@@ -4549,9 +4551,10 @@ def advance_leader_intro(bounds: tuple[int, int, int, int],
             # gone, so stop and let the caller's startup failure path run.
             if exited_during_load():
                 return False
-            shot = run_dir / f"leader-intro-attempt{attempt}-{retry}.png"
-            screenshot(shot)
-            if _leader_intro_visible(shot, bounds, leader):
+            with artifacts.probe(retry) as shot:
+                screenshot(shot)
+                intro_visible = _leader_intro_visible(shot, bounds, leader)
+            if intro_visible:
                 click_at(int(x + w * LEADER_INTRO_BEGIN[0]),
                          int(y + h * LEADER_INTRO_BEGIN[1]))
                 print(f"[setup] verified {leader_display_name(leader or '')} intro; "
@@ -4567,6 +4570,7 @@ def advance_leader_intro(bounds: tuple[int, int, int, int],
         if pump is not None:
             stop.set()
             pump.join(timeout=2.0)
+        artifacts.close()
 
 
 def read_leader_hint(hint_dir: Path | None, leader: str | None) -> int:
