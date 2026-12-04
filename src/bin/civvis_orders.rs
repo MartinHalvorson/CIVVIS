@@ -113,6 +113,8 @@ mod hotseat_deals;
 mod kristina_fills_to_theme;
 #[path = "civvis_orders/native_aluminum_barter.rs"]
 mod native_aluminum_barter;
+#[path = "civvis_orders/native_district_high_ground.rs"]
+mod native_district_high_ground;
 #[path = "civvis_orders/native_industrial_repair.rs"]
 mod native_industrial_repair;
 #[path = "civvis_orders/native_laser_power.rs"]
@@ -6558,6 +6560,10 @@ fn decide(
     let safer_pads = spaceport_above_sea::retarget(ai, mirror_state, &mut orders);
     if safer_pads > 0 {
         note_bits.push(format!("spaceport_above_the_sea={safer_pads}"));
+    }
+    let high_districts = native_district_high_ground::retarget(ai, mirror_state, &mut orders);
+    if high_districts > 0 {
+        note_bits.push(format!("native_district_high_ground={high_districts}"));
     }
     if let Some((allowed, previous_ours)) = &observed_first_pad {
         let held = keep_observed_first_pad_floor(&mut orders, allowed, previous_ours, ours);
