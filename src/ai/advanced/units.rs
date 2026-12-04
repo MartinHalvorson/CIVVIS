@@ -154,6 +154,11 @@ impl AdvancedAi {
         if let Some(acted) = self.wounded_preacher_goes_home(g, pid, uid) {
             return acted;
         }
+        if offensive {
+            if let Some(acted) = self.reinforce_fragile_majority_before_scout(g, pid, uid) {
+                return acted;
+            }
+        }
         // `last-charge-joins-the-army`: the kept charge hunts or scouts and
         // never reaches the spread below.
         if let Some(acted) = self

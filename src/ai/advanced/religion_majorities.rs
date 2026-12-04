@@ -28,6 +28,11 @@ fn spread_city_at(g: &Game, pos: Pos) -> Option<u32> {
         .or_else(|| g.nbrs(pos).into_iter().find_map(|p| g.city_at(p)))
 }
 
+struct FragileForeignSpread {
+    city: u32,
+    step: Option<Action>,
+}
+
 impl AdvancedAi {
     /// How soon a current native banner could lose its lead to another faith
     /// under the two reported passive rates. This is not a forecast of rival
@@ -53,13 +58,13 @@ impl AdvancedAi {
     /// Keep a just-won native majority when an exact target is in range from
     /// here or after one legal move. Home defense and ordinary religious
     /// safety have already had first call on the Missionary.
-    pub(super) fn reinforce_fragile_foreign_majority(
+    fn plan_fragile_foreign_majority(
         &self,
-        g: &mut Game,
+        g: &Game,
         pid: usize,
         uid: u32,
         faith: &str,
-    ) -> bool {
+    ) -> Option<FragileForeignSpread> {
         const PRESSURE_HORIZON: f64 = 8.0;
         if !self.religion_finishes_majorities
             || self.active_victory_target(g) != Some(VictoryTarget::Religion)
@@ -68,18 +73,16 @@ impl AdvancedAi {
             || g.players[pid].religion.as_deref() != Some(faith)
             || g.majority_religion_of(pid).as_deref() != Some(faith)
         {
-            return false;
+            return None;
         }
-        let Some(unit) = g.units.get(&uid) else {
-            return false;
-        };
+        let unit = g.units.get(&uid)?;
         if unit.owner != pid
             || unit.kind != "missionary"
             || unit.religion.as_deref() != Some(faith)
             || unit.charges <= 0
             || unit.moves_left <= 0.0
         {
-            return false;
+            return None;
         }
         let start = unit.pos;
         let mut choices: Vec<_> = g
@@ -121,7 +124,7 @@ impl AdvancedAi {
             })
             .collect();
         if choices.is_empty() {
-            return false;
+            return None;
         }
         choices.sort_by_shared(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         let threats = self.religious_field_threats(g, pid, uid);
@@ -158,19 +161,78 @@ impl AdvancedAi {
                 {
                     continue;
                 }
-                if step.as_ref().is_some_and(|a| g.apply(pid, a).is_err()) {
-                    continue;
-                }
-                if g.apply(pid, &spread).is_ok() {
-                    think!(self.journal(), Faith, Decision,
-                        "{} Missionary shores up {}", faith, g.cities[&cid].name;
-                        "religion-finishes-majorities: the host shows a one-city majority and this banner's lead is shrinking, so reinforce once before traveling on");
-                    return true;
-                }
-                return step.is_some();
+                return Some(FragileForeignSpread { city: cid, step });
             }
         }
-        false
+        None
+    }
+
+    fn apply_fragile_foreign_majority(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+        faith: &str,
+        plan: FragileForeignSpread,
+    ) -> bool {
+        if plan
+            .step
+            .as_ref()
+            .is_some_and(|action| g.apply(pid, action).is_err())
+        {
+            return false;
+        }
+        if g.apply(pid, &Action::Spread { unit: uid }).is_ok() {
+            think!(self.journal(), Faith, Decision,
+                "{} Missionary shores up {}", faith, g.cities[&plan.city].name;
+                "religion-finishes-majorities: the host shows a one-city majority and this banner's lead is shrinking, so reinforce once before traveling on");
+            return true;
+        }
+        plan.step.is_some()
+    }
+
+    pub(super) fn reinforce_fragile_foreign_majority(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+        faith: &str,
+    ) -> bool {
+        let Some(plan) = self.plan_fragile_foreign_majority(g, pid, uid, faith) else {
+            return false;
+        };
+        self.apply_fragile_foreign_majority(g, pid, uid, faith, plan)
+    }
+
+    /// In Arabia's Cumae capture, the Missionary's last-charge scout order
+    /// returned before the normal spread phase. Only a concrete safe native
+    /// reinforcement may interrupt that scouting instruction. Let the
+    /// home guard and ordinary first aid keep their room even in that case.
+    pub(super) fn reinforce_fragile_majority_before_scout(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+    ) -> Option<bool> {
+        if !self.religion_finishes_majorities
+            || g.host_observed.is_empty()
+            || g.units
+                .get(&uid)
+                .is_none_or(|u| u.kind != "missionary" || u.charges != 1)
+            || !self.keeps_its_last_charge(g, pid, uid)
+        {
+            return None;
+        }
+        let faith = g.players[pid].religion.clone()?;
+        let order = self.plan_fragile_foreign_majority(g, pid, uid, &faith)?;
+        if self.religious_unit_holds_to_heal(g, pid, uid) {
+            return None;
+        }
+        if let Some(acted) = self.holy_city_guard_step(g, pid, uid, &faith) {
+            return Some(acted);
+        }
+        self.apply_fragile_foreign_majority(g, pid, uid, &faith, order)
+            .then_some(true)
     }
 
     pub(super) fn religion_campaign_needs_city(

@@ -192,7 +192,9 @@ fn fragile_majority() -> (Game, AdvancedAi, u32, u32) {
 
 #[test]
 fn one_legal_step_and_charge_can_protect_the_narrow_native_majority() {
-    let (mut g, ai, city, uid) = fragile_majority();
+    let (mut g, mut ai, city, uid) = fragile_majority();
+    ai.enable_last_charge_joins_the_army();
+    assert!(ai.keeps_its_last_charge(&g, 0, uid));
     assert!(!ai.religion_campaign_needs_city(&g, 0, &g.cities[&city], "Taoism"));
     let before = g.log.len();
     assert!(ai.advanced_missionary_step(&mut g, 0, uid, true));
@@ -209,7 +211,10 @@ fn one_legal_step_and_charge_can_protect_the_narrow_native_majority() {
 
 #[test]
 fn no_reinforcement_from_an_incomplete_roster_or_stable_pressure() {
-    let (mut g, ai, city, uid) = fragile_majority();
+    let (mut g, mut ai, city, uid) = fragile_majority();
+    ai.enable_last_charge_joins_the_army();
+    assert!(ai.keeps_its_last_charge(&g, 0, uid));
+    let before = g.log.len();
     Arc::make_mut(&mut g.observed_public_empire_stats)
         .get_mut(&1)
         .unwrap()
@@ -225,4 +230,8 @@ fn no_reinforcement_from_an_incomplete_roster_or_stable_pressure() {
         .per_turn = 20.0;
     assert!(!ai.reinforce_fragile_foreign_majority(&mut g, 0, uid, "Taoism"));
     assert_eq!(g.units[&uid].charges, 1);
+    assert!(ai
+        .reinforce_fragile_majority_before_scout(&mut g, 0, uid)
+        .is_none());
+    assert_eq!(g.log.len(), before, "normal scouting keeps its turn");
 }
