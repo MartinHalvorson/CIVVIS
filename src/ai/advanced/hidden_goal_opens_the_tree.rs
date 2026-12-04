@@ -58,7 +58,10 @@
 //!   technology and an unknown gateway (Nanotechnology, Nuclear Fusion,
 //!   Robotics);
 //! - toward Smart Materials: the cheaper of a revealed first-column
-//!   technology and an unknown gateway.
+//!   technology and an unknown gateway. If the host's quoted cost places
+//!   Smart Materials in the first column, go straight to a gateway instead.
+//!   Researching another first-column technology only reveals second-column
+//!   nodes; it cannot reveal Smart Materials in that case.
 //!
 //! "Cheapest" is the host's remaining cost of the whole road, so a boost in
 //! hand counts. Only technologies the host says can be researched now are
@@ -141,6 +144,53 @@ impl AdvancedAi {
             .then_some(road)
     }
 
+    /// The host prices a tech at its actual randomized-column cost, even
+    /// before showing the prerequisites. Normalize with Offworld Mission's
+    /// same-era quote so the native speed and era adjustment cancel. Require
+    /// a revealed first-column quote to corroborate the rounded price. This
+    /// distinguishes columns, not the hidden parents of any technology.
+    fn hidden_goal_first_column_quoted(
+        g: &Game,
+        pid: usize,
+        goal: Name,
+        openers: &[(Name, HiddenGoalOpening)],
+    ) -> bool {
+        let spec = &g.rules.techs[goal.as_str()];
+        let [first, second] = spec.random_costs.as_slice() else {
+            return false;
+        };
+        let endcap = crate::name!("offworld_mission");
+        let Some(endcap_spec) = g.rules.techs.get(endcap.as_str()) else {
+            return false;
+        };
+        if endcap_spec.era != spec.era
+            || !endcap_spec.random_costs.is_empty()
+            || endcap_spec.cost <= 0.0
+        {
+            return false;
+        }
+        let Some(quotes) = g.host_research_quotes.get(&pid) else {
+            return false;
+        };
+        let price = |tech| {
+            quotes
+                .get(&tech)?
+                .cost
+                .filter(|cost| cost.is_finite() && *cost > 0.0)
+        };
+        let (Some(goal_price), Some(endcap_price)) = (price(goal), price(endcap)) else {
+            return false;
+        };
+        let era_scale = endcap_price / endcap_spec.cost;
+        let first_price = era_scale * first;
+        let second_price = era_scale * second;
+        (goal_price - first_price).abs() <= 1.0
+            && (goal_price - second_price).abs() > 1.0
+            && openers
+                .iter()
+                .any(|(tech, _)| price(*tech).is_some_and(|cost| (cost - first_price).abs() <= 1.0))
+    }
+
     /// See the module. `None` with the gene off, for any goal but the two
     /// future technologies of the Science chain, once the goal is revealed,
     /// on a board without the host's tree, or when nothing can be opened.
@@ -203,8 +253,14 @@ impl AdvancedAi {
                 first.push((*name, HiddenGoalOpening::FirstColumn));
             }
         }
+        let gateways = Self::future_tree_gateways(g);
+        if gateways.iter().any(|tech| !known.contains(tech))
+            && Self::hidden_goal_first_column_quoted(g, pid, goal_name, &first)
+        {
+            first.clear();
+        }
         first.extend(
-            Self::future_tree_gateways(g)
+            gateways
                 .into_iter()
                 .filter(|tech| !known.contains(tech))
                 .map(|tech| (tech, HiddenGoalOpening::Gateway)),
