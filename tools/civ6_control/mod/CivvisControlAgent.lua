@@ -24625,9 +24625,23 @@ end;
 -- deactivated. Mark it ready; the drain on the next tick issues its next order.
 CivvisQueue.noteUnitEvent = function(pid, player, unitId)
 	local q = CivvisQueue;
-	if q.count <= 0 or player ~= pid then return false; end
-	local entry = q.pending[tonumber(unitId) or -1];
+	if player ~= pid or CivvisQueue.pendingCount() <= 0 then return false; end
+	local subject = tonumber(unitId) or -1;
+	local entry = q.pending[subject];
 	if entry == nil then return false; end
+	if q.count == 0 then
+		-- With no follow-up rows, a native MOVE_TO still owns a landing watch.
+		-- Wake only for its final, confirmed arrival. An operation-ended event
+		-- can precede the plot update. Do not advance any other walk or strike
+		-- grace on this extra tick, and leave the hotseat pacing alone.
+		if cfg.CivvisDecides ~= true or cfg.Hotseat == true or q.watching ~= 1
+				or entry.opening_verb ~= "MOVE_TO" or entry.expect == nil
+				or next(CivvisFrames.pendingStrikes or {}) ~= nil then return false; end
+		local unit = liveUnit(pid, subject);
+		if unit == nil or not try(function()
+			return unit:GetX() == entry.expect.x and unit:GetY() == entry.expect.y;
+		end, false) then return false; end
+	end
 	entry.ready = true;
 	return true;
 end;
@@ -27963,10 +27977,11 @@ end;
 
 -- Open the next frame: export the board again, stamped, and re-arm the
 -- handshake so `settleTurn` waits for this frame's answer.
-CivvisFrames.begin = function(player, pid, turn, requestedReason)
+CivvisFrames.begin = function(player, pid, turn, requestedReason, observeAfterSettlement)
 	-- Every export boundary, including production repair after the normal
 	-- combat cap, uses this gate. A held frame changes no handshake or budget.
 	if not CivvisFrames.strikesSettled(turn) then return false; end
+	if observeAfterSettlement then CivvisFrames.observe(player, pid, turn); end
 	local reason = requestedReason or CivvisFrames.why() or "strike";
 	CivvisFrames.current = CivvisFrames.current + 1;
 	CivvisFrames.reason = reason;
@@ -29461,6 +29476,14 @@ local function settleTurn(player, pid, turn, playFallback)
 		-- enabled, open the next one: the brain re-plans the same turn on the
 		-- board as it now stands. See CivvisFrames.
 		if not CivvisFrames.settled then
+			-- A known strike frame already has a reason to open. Wait for its
+			-- combat before sweeping the map, not after a whole scan on every
+			-- blocked tick. The single final sweep sends the delta before the
+			-- state and keeps the marker's revealed count for the same board.
+			if CivvisFrames.strikes > 0 and CivvisFrames.why() == "strike" then
+				CivvisFrames.begin(player, pid, turn, "strike", true);
+				return false;
+			end
 			CivvisFrames.observe(player, pid, turn);
 			if CivvisFrames.wanted() then
 				CivvisFrames.begin(player, pid, turn);

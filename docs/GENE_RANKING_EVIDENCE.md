@@ -185,6 +185,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
 | `every-lane-fights-the-conversion` | off (unmeasured) | Opt-in gene `every-lane-fights-the-conversion`: the faith war, the heretic hunt and the religious interception answer on every victory lane, not the Domination lane alone; see `advanced/every_lane_fights_the_conversion.rs`. | 1 \| 1 |
+| `free-shot-is-taken` | off (unmeasured) | Opt-in gene `free-shot-is-taken`: a shooter the ladder would walk or hold past a legal shot takes it first; see `advanced/free_shot.rs`. | 1 \| 1 |
 
 ## Removed from the code
 
