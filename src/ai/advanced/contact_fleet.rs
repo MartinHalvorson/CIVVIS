@@ -185,6 +185,112 @@ impl BasicAi {
 }
 
 impl AdvancedAi {
+    /// Whether an unfinished, unlocated space race still needs an ocean eye.
+    /// The host's paid queue is handled by the native bridge. This does not
+    /// ask production for another ship or raise the existing fleet target.
+    pub fn native_unlocated_launch_needs_contact_hull(&self, g: &Game, pid: usize) -> bool {
+        if pid != crate::game::MIRRORED_SEAT
+            || g.host_observed.is_empty()
+            || g.is_arena()
+            || g.difficulty != "deity"
+            || g.game_speed != crate::setup::GameSpeed::Online
+            || g.map_script != crate::setup::MapScript::Continents
+            || crate::mirror::modeled_major_player_count(g) != 6
+            || !g.victory_conditions.science
+            || !self.denial_charts_the_racer
+            || !self.base.contact_fleet
+            || !self.base.naval_recon_on()
+            || !BasicAi::naval_recon_can_cross_ocean(g, pid)
+            || !g
+                .spies
+                .values()
+                .any(|spy| spy.owner == pid && spy.captured_by.is_none())
+        {
+            return false;
+        }
+        let rival = |other: &crate::game::Player| {
+            other.id != pid
+                && other.alive
+                && !other.is_minor
+                && !other.is_barbarian
+                && !other.is_free_city
+                && !g.same_team(pid, other.id)
+        };
+        let rivals: Vec<_> = g.players.iter().filter(|other| rival(other)).collect();
+        if rivals.iter().any(|other| g.is_at_war(pid, other.id)) {
+            return false;
+        }
+        let own = Self::science_denial_stages(g, pid);
+        let frontier = rivals
+            .iter()
+            .filter(|other| g.has_met(pid, other.id))
+            .map(|other| Self::science_denial_stages(g, other.id))
+            .max()
+            .unwrap_or(0);
+        if frontier <= own
+            || !rivals.iter().any(|other| {
+                g.has_met(pid, other.id)
+                    && Self::science_denial_stages(g, other.id) == frontier
+                    && !other.science_projects.contains("exoplanet_expedition")
+                    && !BasicAi::contact_fleet_city_known(g, pid, other.id)
+            })
+        {
+            return false;
+        }
+        // Version two asks for two ships in peace. Its second paid hull must
+        // be able to finish even though the first one is already charting.
+        let wanted = if self.base.naval_recon_2 { 2 } else { 1 };
+        let sailing = g.units.values().filter(|unit| {
+            unit.owner == pid
+                && unit.linked_to.is_none()
+                && BasicAi::naval_recon_ship_can_chart(g, pid, unit.id)
+        });
+        sailing.take(wanted).count() < wanted
+    }
+
+    /// Apply the ordinary launch, legality and city-safety checks to a host
+    /// queue the bridge has confirmed is already paid.
+    pub fn native_contact_hull_has_safe_launch(&self, g: &Game, pid: usize, cid: u32) -> bool {
+        let Some(plan) = self.current_plan() else {
+            return false;
+        };
+        g.cities
+            .get(&cid)
+            .and_then(|city| city.queue.first())
+            .is_some_and(|item| self.contact_fleet_hull_may_hold(g, pid, cid, plan, item))
+    }
+
+    /// Infrastructure can wait for this one hull. Defense, military units,
+    /// wonders and projects keep their normal right to replace the head.
+    pub fn routine_contact_hull_displacement(g: &Game, item: &Item) -> bool {
+        match item {
+            Item::Building { building } => g.rules.buildings.get(building).is_some_and(|spec| {
+                !spec.wonder
+                    && spec.outer_defense == 0
+                    && !spec.district.is_some_and(|district| {
+                        matches!(
+                            g.district_family(district).as_str(),
+                            "encampment" | "aerodrome" | "spaceport"
+                        )
+                    })
+            }),
+            Item::District { district, .. } => matches!(
+                g.district_family(*district).as_str(),
+                "campus"
+                    | "theater_square"
+                    | "holy_site"
+                    | "commercial_hub"
+                    | "harbor"
+                    | "aqueduct"
+                    | "neighborhood"
+                    | "industrial_zone"
+                    | "entertainment_complex"
+                    | "water_park"
+            ),
+            _ => false,
+        }
+    }
+
     /// Whether `item` is a sea military unit `cid` may keep at the head of its
     /// queue for the contact gap: legal, unthreatened, launching into water
     /// that still hides something, with no charting ship of ours afloat.

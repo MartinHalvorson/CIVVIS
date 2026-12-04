@@ -4691,6 +4691,8 @@ impl Order {
     }
 }
 
+#[path = "civvis_orders/native_contact_hull.rs"]
+mod native_contact_hull;
 #[path = "civvis_orders/production_hints.rs"]
 mod production_hints;
 
@@ -5549,6 +5551,8 @@ fn decide(
     // See `walk_steps`: a one-order walk crosses with the steps it took.
     let mut walk_reader = walk_steps::Reader::default();
     let mut bound_work = builder_work_sites::BoundSites::default();
+    let paid_contact_hull = native_contact_hull::paid_scout(ai, mirror_state, state);
+    let mut scout_queue_held = false;
     for (index, (seat, action)) in
         (ai_actions_begin..).zip(planned_game.log.since(ai_actions_begin))
     {
@@ -5586,6 +5590,15 @@ fn decide(
                 // tell our own plan from the ladder's. Keyed on the Civilization VI
                 // city id, which `translate` has already resolved.
                 if value.kind == "produce" {
+                    if let Some((city, head)) = paid_contact_hull.filter(|(city, _)| {
+                        Some(*city) == value.subject
+                            && matches!(action, Action::Produce { item, .. }
+                                if civvis::ai::AdvancedAi::routine_contact_hull_displacement(&mirror_state.game, item))
+                    }) {
+                        ours.insert(city, head.to_string());
+                        scout_queue_held = true;
+                        continue;
+                    }
                     if let (Some(civ6), Some(name)) = (value.subject, value.verb.clone()) {
                         ours.insert(civ6, name);
                     }
@@ -5680,6 +5693,10 @@ fn decide(
                 deferred.join(",")
             ));
         }
+    }
+
+    if scout_queue_held {
+        note_bits.push("native_paid_contact_hull_kept=1".to_string());
     }
 
     let production_hints =
