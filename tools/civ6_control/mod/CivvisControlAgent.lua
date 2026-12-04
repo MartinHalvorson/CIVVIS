@@ -24625,9 +24625,23 @@ end;
 -- deactivated. Mark it ready; the drain on the next tick issues its next order.
 CivvisQueue.noteUnitEvent = function(pid, player, unitId)
 	local q = CivvisQueue;
-	if q.count <= 0 or player ~= pid then return false; end
-	local entry = q.pending[tonumber(unitId) or -1];
+	if player ~= pid or CivvisQueue.pendingCount() <= 0 then return false; end
+	local subject = tonumber(unitId) or -1;
+	local entry = q.pending[subject];
 	if entry == nil then return false; end
+	if q.count == 0 then
+		-- With no follow-up rows, a native MOVE_TO still owns a landing watch.
+		-- Wake only for its final, confirmed arrival. An operation-ended event
+		-- can precede the plot update. Do not advance any other walk or strike
+		-- grace on this extra tick, and leave the hotseat pacing alone.
+		if cfg.CivvisDecides ~= true or cfg.Hotseat == true or q.watching ~= 1
+				or entry.opening_verb ~= "MOVE_TO" or entry.expect == nil
+				or next(CivvisFrames.pendingStrikes or {}) ~= nil then return false; end
+		local unit = liveUnit(pid, subject);
+		if unit == nil or not try(function()
+			return unit:GetX() == entry.expect.x and unit:GetY() == entry.expect.y;
+		end, false) then return false; end
+	end
 	entry.ready = true;
 	return true;
 end;
