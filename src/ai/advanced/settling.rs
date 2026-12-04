@@ -173,9 +173,6 @@ impl AdvancedAi {
         if self.defensible_sites {
             value += self.defensibility(g, pid, pos);
         }
-        if let Some(capital) = Self::native_maya_capital(g, pid) {
-            value += Self::native_maya_ring_credit(g, capital, pos);
-        }
         value
     }
 
@@ -512,7 +509,6 @@ impl AdvancedAi {
         // The seat's kept prefilter scores, valid for this board and economy;
         // see `settlement_prefilter_memo`. Released before any site is valued.
         let mut kept_prefilter = prefilter_limit.map(|_| self.settlement_prefilter_memo(g, pid));
-        let maya_capital = prefilter_limit.and_then(|_| Self::native_maya_capital(g, pid));
         let mut candidates = g
             .wdisk(from, radius)
             .into_iter()
@@ -550,13 +546,7 @@ impl AdvancedAi {
                             None => self
                                 .settlement_prefilter_score_with_water_science_wonder(g, pid, pos),
                         };
-                        let mut score = base + self.contested_land_credit(g, pid, pos);
-                        // Keep the leader's economic ring on the shortlist
-                        // under the same current Palace as the full score.
-                        // The persistent ground-only memo holds no Palace data.
-                        if let Some(capital) = maya_capital {
-                            score += Self::native_maya_ring_credit(g, capital, pos);
-                        }
+                        let score = base + self.contested_land_credit(g, pid, pos);
                         if let Some(cache) = prefilter_cache.as_deref_mut() {
                             cache.insert(pos, score);
                         }
@@ -929,16 +919,35 @@ impl AdvancedAi {
             return BasicAi::first_reachable_settle_site(g, uid, &candidates);
         }
         routed.sort_by_shared(|a, b| b.1.partial_cmp(&a.1).unwrap().then(a.0.cmp(&b.0)));
-        let near = routed.into_iter().next();
+        let near = routed.first().copied();
         // `settler-walks-to-the-better-site`: the one-turn pick yields to a
         // far better ranked site beyond this turn's walk. `None` with the
         // gene off. See `advanced/far_settle_site.rs`.
-        if let Some(far) = near
+        let preferred = near
             .and_then(|near| self.better_site_beyond_the_turn(g, uid, &candidates, &paths, near))
-        {
-            return Some(far);
+            .or(near)?;
+        // Price Mutal only after ordinary routing. Applying its premium to
+        // distant targets made a Science Settler abandon a legal founding
+        // for another walk (044706Z t70). The native ring may now win only
+        // with a safe site reachable in this turn's actual movement flood.
+        // Never reject a legal founding on the current tile over the ring.
+        if let Some(capital) = Self::native_maya_capital(g, pid) {
+            if g.wdist_capped(capital, from, 7) <= 7
+                && Self::native_maya_ring_credit(g, capital, preferred.0) == 0.0
+                && !g.can_found_city(uid)
+            {
+                for &(site, value) in &routed {
+                    let credit = Self::native_maya_ring_credit(g, capital, site);
+                    if credit > 0.0
+                        && value + credit > preferred.1
+                        && !self.settler_destination_over_risk_limit(g, pid, uid, site, &visible)
+                    {
+                        return Some((site, value + credit));
+                    }
+                }
+            }
         }
-        near
+        Some(preferred)
     }
 
     /// Remember the capital that existed when a live Settler was first

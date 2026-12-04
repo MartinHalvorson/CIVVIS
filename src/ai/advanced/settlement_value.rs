@@ -725,11 +725,6 @@ impl AdvancedAi {
         // return 0.0 with their gene off. See `advanced/chokepoints.rs`.
         value += self.chokepoint_site_bonus(g, pid, pos);
         value += self.canal_city_bonus(g, pid, pos);
-        // Read the current Palace outside the static atlas. A captured or
-        // moved Palace must change the credited ring on the next read.
-        if let Some(capital) = Self::native_maya_capital(g, pid) {
-            value += Self::native_maya_ring_credit(g, capital, pos);
-        }
         value
     }
 

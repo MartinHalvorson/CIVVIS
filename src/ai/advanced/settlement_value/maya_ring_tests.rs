@@ -38,9 +38,10 @@ fn maya_ring_prices_exactly_six_without_banning_the_outside() {
     let before_outside = ai.settle_value(&g, 0, outside);
     assert_eq!(AdvancedAi::native_maya_capital(&g, 0), None);
     Arc::make_mut(&mut g.observed_city_palaces).insert(capital, true);
+    assert_eq!(ai.settle_value(&g, 0, inside), before_inside);
     assert_eq!(
-        ai.settle_value(&g, 0, inside),
-        before_inside + MAYA_CAPITAL_RING_CREDIT
+        AdvancedAi::native_maya_ring_credit(&g, centre, inside),
+        MAYA_CAPITAL_RING_CREDIT
     );
     assert_eq!(ai.settle_value(&g, 0, outside), before_outside);
     assert_eq!(AdvancedAi::native_maya_ring_credit(&g, centre, centre), 0.0);
