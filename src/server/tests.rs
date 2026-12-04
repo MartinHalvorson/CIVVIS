@@ -7807,10 +7807,11 @@ fn browser_orders_controls_interface_setup_and_logs() {
     let visible_tile_search = EMBEDDED_INDEX
         .find("<div id=\"map-search\"")
         .expect("visible tile search");
-    // The controls must be ready before the settings they act on: first
-    // the buttons, then the interface controls, then the game setup.
+    // The controls come first, then the game setup. Display Settings stands
+    // just above Map lenses (operator, 2026-12-03: "move display settings
+    // down above map lenses"), the two map-facing sections together.
     assert!(title < sidebar && sidebar < simulation_controls);
-    assert!(simulation_controls < interface_settings && interface_settings < game_settings);
+    assert!(simulation_controls < game_settings);
     assert!(game_settings < strategy);
     // The column runs deepest-cause first — a civilization's active plan
     // and its decision factors, then wars, then the world's record of what
@@ -7820,11 +7821,12 @@ fn browser_orders_controls_interface_setup_and_logs() {
         strategy < war_log
             && war_log < event_log
             && event_log < government
-            && government < map_lenses
+            && government < interface_settings
+            && interface_settings < map_lenses
             && map_lenses < keyboard_shortcuts
             && keyboard_shortcuts < visible_tile_search,
-        "left panel should show controls, display settings, game setup, the AI strategy dossier, \
-             world logs, government, map lenses, keyboard shortcuts and then map search"
+        "left panel should show controls, game setup, the AI strategy dossier, world logs, \
+             government, display settings, map lenses, keyboard shortcuts and then map search"
     );
     assert!(EMBEDDED_INDEX.contains("<span>Display Settings</span>"));
     assert!(!EMBEDDED_INDEX.contains("<span>Interface Settings</span>"));
@@ -9069,8 +9071,18 @@ fn browser_orders_controls_interface_setup_and_logs() {
                     .unwrap(),
         "the wraparound choices belong to the game setup panel, not Display Settings"
     );
+    // Display Settings now stands below Game setup, so "not in Display
+    // Settings" is asked of the section itself rather than of its order.
+    let display_settings = EMBEDDED_INDEX
+        .split_once("<details class=\"sidebar-section\" data-section=\"display-settings\"")
+        .expect("the Display Settings section")
+        .1
+        .split_once("\n    </details>\n")
+        .expect("the end of the Display Settings section")
+        .0;
+    assert!(display_settings.contains("id=\"map-options-settings\""));
     assert!(
-        EMBEDDED_INDEX.find("id=\"map-options-settings\"").unwrap() < wraparound,
+        !display_settings.contains("id=\"flat-map-wrap-settings\""),
         "the wraparound choices must not be back in Display Settings"
     );
     // A viewer preference inside `#newgame-options` must not stage an
