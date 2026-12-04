@@ -168,8 +168,15 @@ def scanned_user_mods_dir() -> Path | None:
     and `mod_install_candidates` lists it), and None when the install or the
     user directory is named by the environment: a caller pointing the tools at
     a tree of its own (the self-check, a test) gets nothing outside that tree.
-    The folder itself need not exist; its parent, which the game makes on its
-    first run, must.
+
+    Neither the folder nor the documents directory need exist. On a Mac where
+    the game has never been started there is no documents directory yet, and a
+    mod written there beforehand is loaded by that first start (measured
+    2026-12-04 with the game started against an empty scratch home,
+    `fresh-home-20261204T1025Z`: with nothing there the first start makes
+    `HallofFame.sqlite`, `Mods` and `ModUserData` in it; with only `Mods/<mod>`
+    made beforehand it logs `Loading Mod`, lists the mod as a target mod, runs
+    its FrontEnd action and makes the rest around it).
     """
     if USER_MODS_ENV in os.environ:
         named = os.environ[USER_MODS_ENV]
@@ -178,7 +185,7 @@ def scanned_user_mods_dir() -> Path | None:
         return None
     if os.environ.get("CIV6_USER_DIR") or any(os.environ.get(name) for name in INSTALL_ENV_VARS):
         return None
-    return MACOS_DOCUMENTS_DIR / "Mods" if MACOS_DOCUMENTS_DIR.is_dir() else None
+    return MACOS_DOCUMENTS_DIR / "Mods"
 
 
 def saves_dir() -> Path:
