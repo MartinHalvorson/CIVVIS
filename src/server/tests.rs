@@ -2491,7 +2491,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "href=\"/battle-civvis-ai-in-civ-6\" ",
         "target=\"_top\" title=\"Play a Hot Seat game in your own copy of Civilization VI ",
         "against CIVVIS AI agents: the setup steps for Windows, Mac and Linux.\" ",
-        "aria-label=\"Battle CIVVIS AI in Civ 6\">Battle CIVVIS AI\nin ⚔️\nCiv 6</a>\n",
+        "aria-label=\"Battle CIVVIS AI in Civ 6\">Battle CIVVIS AI in ⚔️ Civ 6</a>\n",
         "        <div class=\"home-folder\" id=\"gamesfolder\">\n",
         "          <a class=\"home-link\" id=\"gameslink\" href=\"edge-of-tomorrow\" target=\"_top\" ",
         "title=\"Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.\">Minigames/</a>\n",
@@ -2912,12 +2912,11 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // column's height leaves. The list is still the last thing in the
     // lockup's markup, so each is given its track by name. It applies only
     // while the list is showing, so a desktop build's lockup keeps the whole
-    // band. The column is 100px, which with its type holds every name on
-    // one line or two (below).
+    // band. The 132px rail leaves room for the single-line Battle label.
     assert!(EMBEDDED_INDEX.contains(concat!(
         "  @container (min-width: 233px) {\n",
         "    #side .brand:has(> .head-links:not([hidden])) {\n",
-        "      --site-rail: 100px; --site-mark: clamp(56px, 29cqw, 96px);\n",
+        "      --site-rail: 132px; --site-mark: clamp(56px, 29cqw, 96px);\n",
         "      display: grid; grid-template-columns: var(--site-rail) minmax(0, 1fr);\n",
         "      grid-template-rows: 1fr auto auto 1fr auto;\n",
         "      align-items: center; gap: 6px 7px;\n",
@@ -2940,13 +2939,6 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     );
     // The column is not on the right any more.
     assert!(!EMBEDDED_INDEX.contains("auto minmax(0, 1fr) var(--site-rail)"));
-    // Every name in the column stands on one line or two (operator,
-    // 2026-11-26: "make the vertical rows of buttons (home... civ 6) a bit
-    // wider. wide enough that all button text fits on 2 lines"). At 92px,
-    // the size it took for STRAT DEBUGGER, DOCTOR STRANGE'S CIVVIS took
-    // three lines; from 94px it takes two, and the column is 100px so a
-    // slightly wider face keeps it there: 8.5px type at .02em and 7px
-    // gutters. Neither width at which the lockup changes shape has moved.
     // Each link is one track in the column wherever it stands two by two.
     assert!(EMBEDDED_INDEX.contains(concat!(
         "    #side .brand:has(> .head-links:not([hidden])) .home-link {\n",
@@ -2977,7 +2969,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // the wordmark, and the column then runs the whole height of the
     // lockup.
     assert!(EMBEDDED_INDEX.contains(concat!(
-        "  @container (min-width: 246px) {\n",
+        "  @container (min-width: 278px) {\n",
         "    #side .brand:has(> .head-links:not([hidden])) { grid-template-rows: 1fr auto auto auto 1fr; }\n",
         "    #side .brand:has(> .head-links:not([hidden])) .tagline { grid-column: 2; grid-row: 4; }\n",
         "    #side .brand:has(> .head-links:not([hidden])) .head-links { grid-row: 1 / -1; }\n",

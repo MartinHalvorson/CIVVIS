@@ -382,7 +382,7 @@ class Simulator(unittest.TestCase):
             ("watchlink", "CIVVIS"),
             ("playlink", "AI Debugger"),
             ("civ6link", "Civ 6"),
-            ("civ6betalink", 'Battle CIVVIS AI\nin ⚔️\nCiv 6'),
+            ("civ6betalink", 'Battle CIVVIS AI in ⚔️ Civ 6'),
             ("gameslink", "Minigames/"),
             ("tomorrowlink", "CIVVIS: Edge of Tomorrow"),
             ("strangelink", "Doctor Strange's CIVVIS"),
