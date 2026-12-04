@@ -23,7 +23,8 @@ fn athens() -> (Game, u32, Item) {
         .unwrap()
         .buildings
         .push(crate::name!("coal_power_plant"));
-    Arc::make_mut(&mut g.host_observed).insert(g.cities[&cid].pos);
+    let center = g.cities[&cid].pos;
+    Arc::make_mut(&mut g.host_observed).insert(center);
     set_fuel(&mut g, "coal", 0.0, 6.0);
     set_fuel(&mut g, "uranium", 0.0, 0.0);
     let item = Item::Project {
