@@ -1955,6 +1955,15 @@ impl BasicAi {
         if self.explore_commit {
             if let Some(goal) = chosen {
                 self.explore_goal.borrow_mut().insert(uid, (goal, g.turn));
+                if let Some(walk) = charted.as_ref().and_then(|frontier| frontier.get(&goal)) {
+                    think!(self.journal, Military, Detail,
+                           "{} {uid} aims at the fog at {goal:?}", g.units[&uid].kind;
+                           "a charted walk of {walk} reaches it, {} from home, and it uncovers \
+                            {} tiles",
+                           home.map_or(0, |home| g.wdist(home, goal)),
+                           Self::frontier_reveal_value(g, pid, uid, goal);
+                           goal);
+                }
             }
         }
         chosen

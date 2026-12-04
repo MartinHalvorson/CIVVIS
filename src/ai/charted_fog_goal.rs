@@ -81,7 +81,14 @@ use super::*;
 
 /// What one step of the charted walk costs a fog goal, in the ranking's own
 /// points (a tile the goal would uncover is 4).
-pub(super) const CHARTED_WALK_STEP_PRICE: i32 = 2;
+///
+/// 4, not 2. A fog-honest engine screen of rules 1 and 2 (64 maps, 256
+/// seat-openings of 40 turns, each paired with the same opening played with
+/// the rule off; tiles seen by turn 20, 95% interval): unpriced -12.3
+/// (-16.1 to -9.1), at 2 a step -6.3 (-9.8 to -3.0), at 4 a step -1.5 (-4.9
+/// to +2.0). The fog a turn away is worth more than a richer patch four turns
+/// away.
+pub(super) const CHARTED_WALK_STEP_PRICE: i32 = 4;
 
 /// What one tile of distance from home earns a fog goal, in the same points.
 pub(super) const CHARTED_OUTWARD_WEIGHT: i32 = 2;
