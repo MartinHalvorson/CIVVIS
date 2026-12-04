@@ -189,6 +189,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `idle-envoys-pay-the-confederation` | off (unmeasured) | Opt-in gene `idle-envoys-pay-the-confederation`; see `advanced/idle_envoys_pay_the_confederation.rs`. | 1 \| 1 |
 | `rocketry-before-the-landing` | off (unmeasured) | Opt-in gene `rocketry-before-the-landing`: a trailing Science seat opens the Rocketry beeline before any rival lands, ahead of a further army tier and the bombers; see `advanced/rocketry_before_the_landing.rs`. | 1 \| 1 |
 | `scout-scout-opening` | off (unmeasured) | `scout-scout-opening`: the capital's build after its first Scout is a second Scout. | 1 \| 1 |
+| `stuck-trade-slot-reclaims-the-market` | off (unmeasured) | Opt-in gene `stuck-trade-slot-reclaims-the-market`: while trade capacity stands below one slot per three cities, a standing Hub's Market or Harbor's Lighthouse takes its queue back after the routine writers; see `advanced/stuck_trade_slot_reclaims_the_market.rs`. | 1 \| 1 |
 
 ## Removed from the code
 
