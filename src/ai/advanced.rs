@@ -28943,7 +28943,6 @@ impl AdvancedAi {
         // the mirror. Give the short first Campus the final say over that
         // one rival queue; paid work and defence still keep their own gates.
         self.native_capital_campus_before_diplomacy(g, pid, &plan);
-        self.claim_screened_first_campus(g, pid, &plan, screened_first_campus);
         // `near-done-work-finishes`: a head displaced this turn that finishes
         // within two turns goes back to the head, after every ordinary writer
         // and before the pad holds and the defence handoffs below. Exact
@@ -29113,6 +29112,10 @@ impl AdvancedAi {
         // confirmed defender and the live upgrades commit theirs before
         // diverting a quiet city's routine development to the first Keshig.
         self.claim_native_duel_first_keshig(g, pid, &plan, &first_keshig_queues);
+        // Keep the native first Campus from becoming a speculative movement
+        // objective. The final queue and the projected post-movement screen
+        // still have to qualify, so the claim cannot displace a defender.
+        self.claim_screened_first_campus(g, pid, &plan, screened_first_campus);
         // `fresh-war-holds-the-home`: the majors at peace with us once our
         // own declarations are made. Exact no-op with the gene off.
         self.note_fresh_war_peace(g, pid);

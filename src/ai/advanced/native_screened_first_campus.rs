@@ -360,6 +360,18 @@ mod tests {
     }
 
     #[test]
+    fn a_screening_archer_that_leaves_before_the_claim_blocks_the_campus() {
+        let (mut g, ai, plan, cid, _) = opening();
+        let seen = ai.observe_screened_first_campus(&g, 0, &plan);
+        assert_eq!(seen.idle, vec![cid]);
+        let guard = g.player_unit_ids(0)[0];
+        g.units.get_mut(&guard).unwrap().pos = (20, 8);
+        g.cities.get_mut(&cid).unwrap().queue = vec![monument()];
+        ai.claim_screened_first_campus(&mut g, 0, &plan, seen);
+        assert_eq!(g.cities[&cid].queue.first(), Some(&monument()));
+    }
+
+    #[test]
     fn no_campus_when_local_safety_loyalty_or_host_quote_changes() {
         let (base, ai, plan, cid, _) = opening();
         for case in 0..5 {
