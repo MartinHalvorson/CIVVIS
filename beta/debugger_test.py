@@ -5004,6 +5004,41 @@ def check_doctor_strange_headless_skips(bar: Bar, address: str) -> None:
         got_follows = bar.ev(f"{win(boxed[0])}.eval({json.dumps(follows)})")
         assert got_follows == [[stand + 2, stand + 3], 4, True], (stand, got_follows)
         bar.until("strangeIdle()", "the world is back where it stood", seconds=30)
+        # A turn shown from what was played ahead is drawn with the world's
+        # line as its engine tells it once the host shows it: turns played
+        # ahead while it was held make the line longer, and the turn asked
+        # for next can be the one just played (time runs as fast as the
+        # slowest engine, its turns ahead few). Drawn with the line as it was
+        # when the turn was taken, that turn was not on it, and the world
+        # played it again from where it stood instead of walking to it: on
+        # the real page each such world went on to another game.
+        longer = """(async () => {
+          const turn = state.turn, stood = {debug: state.debug, latest: strangeLatestDebug};
+          const line = stood.debug, last = line.last, print = strangePrintOf(line, turn + 1);
+          strangeLatestDebug = line;
+          debugAheadDocs.clear(), debugAheadDocs.set(turn + 1, {...state, turn: turn + 1, debug: line});
+          const walk = debugFollow(turn + 1, 'travel', true);
+          for (let waited = 0; waited < 300 && !debugShow; waited++) await new Promise(go => setTimeout(go, 10));
+          const held = !!debugShow;
+          strangeLatestDebug = {...line, last: last + 1, turns: [...line.turns, last + 1], worlds: [...line.worlds, 7]};
+          if (debugShow) debugShow(0);
+          await walk;
+          const drawn = [state.turn - turn, state.debug.last - last];
+          // And the line's end is the engine's latest word of it, where the
+          // world shown has not been drawn since (`strangeLineLast`), but not
+          // where the engine's line is another one.
+          state.debug = {...state.debug, last};
+          drawn.push(strangeLineLast() - last);
+          strangeLatestDebug = {...strangeLatestDebug, worlds: strangeLatestDebug.worlds.map((p, at) => strangeLatestDebug.turns[at] === turn + 1 ? -1 : p)};
+          const other = strangeLineLast() - last;
+          strangeLatestDebug = stood.latest;
+          clearTimeout(strangeEngineTimer), strangeEngineWanted = strangeEngineTurn;
+          await debugFollow(turn, 'travel', false);
+          return [typeof print === 'number', held, ...drawn, other, state.turn === turn];
+        })()"""
+        got_longer = bar.ev(f"{win(boxed[0])}.eval({json.dumps(longer)})")
+        assert got_longer == [True, True, 1, 1, 1, 0, True], got_longer
+        bar.until("strangeIdle()", "the world is back where it stood", seconds=30)
         assert not bar.dev.console, f"the page complained: {bar.dev.console}"
     finally:
         bar.ev("window.strangeLooking = false, window.strangeStepReal && (window.strangeHeadlessStep = window.strangeStepReal), "

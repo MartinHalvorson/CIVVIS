@@ -1784,14 +1784,21 @@ path). these should alert on the top section out in the distance."
     23 ms a walk, and the turns came every 350 ms, that engine idle a third
     of the time). Its engine stays on its open turn while time runs, as a
     play ahead goes on from the end of the line and comes back to it all the
-    same, and is walked there, lean, when time stops (`pane-settle`), after a
-    second with no turn shown (`STRANGE_ENGINE_LATER_MS`), and before
+    same, and is walked there, lean, when time stops (`pane-settle`), after
+    five seconds with no turn shown (`STRANGE_ENGINE_LATER_MS`), and before
     anything else is asked of it but a walk; until then the worlds are not
     idle (`pane.engine`, `strangeIdle`). A document is used only while its
     turn is the same world on the world's line, as the engine last told it
     and as the world shown holds it (the print of each marked turn,
     `debug.worlds`), and the page keeps at most `STRANGE_DOCS_MOST` (16) of
-    them; a world with no box asks for none and keeps none. A world given a
+    them; a world with no box asks for none and keeps none. A turn so shown
+    is drawn, and played on from, with the line as the engine tells it once
+    the host shows the turn, and a walk reads the line's end from the
+    engine's latest word of it where that is the same line
+    (`strangeLineLast`): turns played ahead while the turn was held make the
+    line longer, and with the line as it was taken, a turn just played
+    ahead was not on it and was played again instead of walked to (the first
+    real-page run of this, 2026-12-04, played other games that way). A world given a
     box while time runs is walked to each turn it holds already and is shown
     from documents from the turns it plays after. Whether a world's page
     holds a turn for the host to show is the follow request's own, so a world

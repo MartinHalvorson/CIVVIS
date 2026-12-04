@@ -958,6 +958,14 @@ async function debugOp(body, timeoutMs = 20000, run = null) {
       // ahead (`debugPlayAhead`): the engine does that while this page draws
       // the turn, where it used to wait for the drawing to be done.
       const ahead = await debugHoldTurn(next.turn);
+      // A turn shown from what was played ahead is drawn, and played on
+      // from, with the world's line as its engine tells it now, which turns
+      // played ahead while the turn was held have made longer. With the line
+      // as it was when the turn was taken, a turn asked for next that was
+      // played meanwhile is not on it, and is played again instead of walked
+      // to (`debugFollow`), and the readings of the turns played meanwhile
+      // are dropped as being of a future gone (`strangeAheadDone`, `from`).
+      if (held && strangeLatestDebug) next.debug = strangeDebugAt(strangeLatestDebug, next.turn);
       if (ahead > 0) debugPlayAhead(ahead, next, strangeDocsWanted);
     }
     if (DEBUG_TRAVEL_OPS.has(body.op) || body.op === "step" || body.op === "step_action" ||
@@ -4335,7 +4343,7 @@ let debugHolding = false, debugShow = null, strangeDrawBack = false;
 // world's line and comes back to it all the same (`debug_ahead`). It is
 // walked to the turn shown, with a walk that answers lean
 // (`strangeEngineMove`), once time stops (`pane-settle`), once no turn has
-// been shown for a while (`STRANGE_ENGINE_LATER_MS`), and before anything
+// been shown for five seconds (`STRANGE_ENGINE_LATER_MS`), and before anything
 // else is asked of it but a walk (`debugOp`). Walked there instead, the
 // engine answered the walk only once the turn of its future it was playing
 // meanwhile was done, and every turn shown waited on the slowest world's
@@ -4345,7 +4353,7 @@ let debugHolding = false, debugShow = null, strangeDrawBack = false;
 // A document is used only while the turn it is of is still the same world
 // on this world's line (the print the engine gives each marked turn,
 // `debug.worlds`): a world gone another way since is walked as before.
-const debugAheadDocs = new Map(), STRANGE_DOCS_MOST = 16, STRANGE_ENGINE_LATER_MS = 1000;
+const debugAheadDocs = new Map(), STRANGE_DOCS_MOST = 16, STRANGE_ENGINE_LATER_MS = 5000;
 let strangeDocsWanted = false, strangeLatestDebug = null;
 let strangeEngineTurn = null, strangeEngineWanted = null, strangeEngineMoving = false, strangeEngineTimer = null;
 function strangeKeepDocs(docs) {
@@ -4374,6 +4382,17 @@ function strangePaneDoc(body) {
   strangeEngineWanted = body.turn;
   strangeEngineLater();
   return {...held, error: null, debug: strangeDebugAt(known, body.turn)};
+}
+// The last turn of the world's line: what the world shown holds, or what
+// its engine has told since, where that is the same line (the print of the
+// turn shown is the same in both). Turns played ahead are told the moment
+// they are, and the world shown is told of them only as it is drawn again
+// (`debugPlayAhead`, `strangePaneDoc`).
+function strangeLineLast() {
+  const held = state && state.debug ? state.debug.last ?? state.turn : 0, known = strangeLatestDebug;
+  if (!STRANGE_PANE || !known || !state || !state.debug) return held;
+  const print = strangePrintOf(state.debug, state.turn);
+  return print !== undefined && strangePrintOf(known, state.turn) === print ? Math.max(held, known.last ?? 0) : held;
 }
 function strangeDebugAt(known, turn) {
   return {...known, turn, last: Math.max(known.last ?? turn, turn)};
@@ -4488,7 +4507,7 @@ async function debugFollow(turn, how, hold = false) {
         continue;
       }
       const before = state.turn;
-      if (state.turn > wanted.turn || (wanted.how === "travel" && state.debug.last >= wanted.turn)) {
+      if (state.turn > wanted.turn || (wanted.how === "travel" && strangeLineLast() >= wanted.turn)) {
         // A walk lands on the nearest marked turn, and that is where it stays.
         await debugOp({op: "jump", turn: wanted.turn});
         if (debugFollowWanted === wanted) debugFollowWanted = null;

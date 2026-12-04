@@ -242,6 +242,16 @@ def main() -> int:
                     if errors:
                         problems.append(f"{query} B{i}: page errors {errors[:3]}")
         print(f"=== {query} where each world stood: A {ends['A']} | B {ends['B']}", flush=True)
+        # One game, one engine: a world whose game ended does so on the same
+        # turn on both sides (a world still playing when a run was cut short
+        # stands wherever it had come to).
+        over = lambda got: {pane[0]: pane[1] for pane in (got.get("final") or {}).get("panes") or [] if pane[3]}
+        if rows["A"]:
+            ref = over(rows["A"][0])
+            for i, got in enumerate(rows["B"]):
+                apart = {k: (ref[k], v) for k, v in over(got).items() if k in ref and ref[k] != v}
+                if apart:
+                    problems.append(f"{query} B{i}: games ended elsewhere than A's (A, B): {apart}")
         for mark in ("25", "50", "100", "150", "200"):
             line = []
             for side in ("A", "B"):
