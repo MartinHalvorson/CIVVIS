@@ -1834,27 +1834,102 @@ type RouteWalks = crate::fast_map::FastMap<(Pos, Pos), std::sync::Arc<[Pos]>>;
 /// 8.2% of the game.
 ///
 /// A flood reads the map, the units, the players, the cities, who is at war,
-/// the open-borders deals, the emergencies and the turn. The first four are
-/// wrappers whose every write route moves a counter, the same counters the
-/// sight frames and `Game::units_fold_kept` already trust; the rest are
-/// public fields with no counter, so they are kept by value and compared
-/// whole. Kept by value rather than hashed: a stamp that matches names the
-/// same board, not merely a probably-same one.
+/// the open-borders deals, the emergencies and the turn. The map, the
+/// players and the cities are wrappers whose every write route moves a
+/// counter, the same counters the sight frames and `Game::units_fold_kept`
+/// already trust; the rest are public fields with no counter, so they are
+/// kept by value and compared whole. Kept by value rather than hashed: a
+/// stamp that matches names the same board, not merely a probably-same one.
+///
+/// ★★ THE UNITS ARE ANSWERED PER FLOOD, AND THE PLAYERS WITHOUT THEIR
+/// SIGHT. Every flood runs inside a decision view, where the seat steps its
+/// own units between asks: each step moved the roster's counter, and its
+/// sight sweep moved the players' counter, so a site-bench game threw away
+/// 90 thousand floods that a fresh flood then answered with the same tiles,
+/// 98% of all it took. A flood reads the units in exactly three ways (see
+/// [`KeptThreatReach`]), so each keeps those units and is answered again
+/// while they stand as they stood; and it reads no seat's sight memory, so
+/// the players are compared by [`Players::epoch_beyond_sight`].
 ///
 /// Lives in [`QueryCache`], so a clone (every speculative branch) starts with
 /// nothing kept and can never be answered from its parent's history.
 #[derive(Default)]
 pub(crate) struct ThreatReaches {
     stamp: Option<ThreatReachStamp>,
-    reaches: crate::fast_map::FastMap<u32, Arc<[Pos]>>,
+    reaches: crate::fast_map::FastMap<u32, KeptThreatReach>,
 }
 
-/// Everything [`Game::threat_reach`] reads, as [`ThreatReaches`] keeps it.
+/// One kept flood, and every unit it read.
+///
+/// A flood of unit `u` from where it stands reads other units in three
+/// ways, and only these:
+/// - `u` itself and the unit linked to it, in full (its kind, moves,
+///   promotions, formation, zone-of-control state);
+/// - the occupants of tiles near the flood: `in_enemy_zoc_for` reads the
+///   neighbours of each tile the flood tries to enter, which are within two
+///   tiles of a tile it reached, and the movement terms (`move_terms`,
+///   `adjacent_support_effect`) read the tiles next to `u`;
+/// - the fighters flying a patrol, wherever they are (`air_patrols`).
+///
+/// With `through_units`, which every threat flood passes, the step test
+/// returns before it reads who stands on the tile entered.
+struct KeptThreatReach {
+    reach: Arc<[Pos]>,
+    /// [`Units::vision_epoch`] when the units below were last found as kept,
+    /// so a second ask between two writes compares one number.
+    units_epoch: u64,
+    /// `u`, then the unit linked to it if any, as the flood read them.
+    movers: Vec<Arc<Unit>>,
+    /// Every tile within two of `u`'s tile or of a tile the flood reached,
+    /// in map order.
+    region: Box<[Pos]>,
+    /// The occupants of `region`, tile by tile in its order.
+    occupants: Vec<Arc<Unit>>,
+    patrols: AirPatrols,
+}
+
+impl KeptThreatReach {
+    /// Whether every unit this flood read still stands as it was read. A unit
+    /// is the same when it is the very value read, which a write cannot
+    /// change in place while this keeps it, or an equal one.
+    fn units_hold_for(&self, g: &Game, uid: u32) -> bool {
+        let same = |kept: &Arc<Unit>, now: &Arc<Unit>| Arc::ptr_eq(kept, now) || **kept == **now;
+        let Some(mover) = g.units.get_shared(&uid) else {
+            return false;
+        };
+        let peer = mover.linked_to.and_then(|peer| g.units.get_shared(&peer));
+        let movers_hold = match (self.movers.as_slice(), peer) {
+            ([kept], None) => same(kept, mover),
+            ([kept, kept_peer], Some(peer)) => same(kept, mover) && same(kept_peer, peer),
+            _ => false,
+        };
+        if !movers_hold {
+            return false;
+        }
+        let mut kept = self.occupants.iter();
+        for position in self.region.iter() {
+            for id in g.unit_ids_at(*position) {
+                let Some(now) = g.units.get_shared(id) else {
+                    return false;
+                };
+                if !kept.next().is_some_and(|kept| same(kept, now)) {
+                    return false;
+                }
+            }
+        }
+        kept.next().is_none() && {
+            let patrols = g.air_patrols();
+            Arc::ptr_eq(&patrols, &self.patrols) || *patrols == *self.patrols
+        }
+    }
+}
+
+/// Everything [`Game::threat_reach`] reads but the units, as
+/// [`ThreatReaches`] keeps it. See [`KeptThreatReach`] for those.
 struct ThreatReachStamp {
     rules: Arc<Rules>,
     turn: u32,
     tiles: (u64, u64),
-    units: u64,
     players: u64,
     cities: u64,
     map_script: MapScript,
@@ -1872,8 +1947,7 @@ impl ThreatReachStamp {
             rules: Arc::clone(&g.rules),
             turn: g.turn,
             tiles: (g.map.tiles.epoch(), g.map.tiles.write_chain()),
-            units: g.units.vision_epoch(),
-            players: g.players.epoch(),
+            players: g.players.epoch_beyond_sight(),
             cities: g.cities.generation(),
             map_script: g.map_script,
             game_speed: g.game_speed,
@@ -1888,9 +1962,8 @@ impl ThreatReachStamp {
     /// Whether `g` is still the board this stamp was taken on. The counters
     /// are compared first: they are what moves between most asks.
     fn holds_for(&self, g: &Game) -> bool {
-        self.units == g.units.vision_epoch()
-            && self.tiles == (g.map.tiles.epoch(), g.map.tiles.write_chain())
-            && self.players == g.players.epoch()
+        self.tiles == (g.map.tiles.epoch(), g.map.tiles.write_chain())
+            && self.players == g.players.epoch_beyond_sight()
             && self.cities == g.cities.generation()
             && self.turn == g.turn
             && Arc::ptr_eq(&self.rules, &g.rules)
@@ -2944,6 +3017,10 @@ pub struct Players(
     /// reads the roster. `Game::suzerain_input_map` and
     /// `Game::visibility_viewers` key their per-ask caches off this.
     u64,
+    /// The same counter, except that [`Players::sight_mut`] leaves it alone:
+    /// it moves for every write but those to a seat's sight memory. See
+    /// [`Players::epoch_beyond_sight`].
+    u64,
 );
 
 impl Players {
@@ -2957,7 +3034,14 @@ impl Players {
 
     pub fn push(&mut self, player: Player) {
         self.0.push(Arc::new(player));
+        self.mark_written();
+    }
+
+    /// Move both counters: every write route but [`Self::sight_mut`].
+    #[inline]
+    fn mark_written(&mut self) {
         self.1 = self.1.wrapping_add(1);
+        self.2 = self.2.wrapping_add(1);
     }
 
     pub fn get(&self, index: usize) -> Option<&Player> {
@@ -2965,8 +3049,29 @@ impl Players {
     }
 
     pub fn get_mut(&mut self, index: usize) -> Option<&mut Player> {
-        self.1 = self.1.wrapping_add(1);
+        self.mark_written();
         self.0.get_mut(index).map(Arc::make_mut)
+    }
+
+    /// What a sight sweep writes on seat `index`, and nothing else of it: the
+    /// ground it has explored and, through [`PlayerSight::memory`], what it
+    /// saw this turn, the units it last saw, and the tiles and cities it
+    /// remembers.
+    ///
+    /// Moves [`Self::epoch`] like every write, but not
+    /// [`Self::epoch_beyond_sight`], which is the whole point: every move a
+    /// unit makes sweeps its owner's sight, and a cache of something that
+    /// reads none of these fields need not be dropped for it. The borrow
+    /// hands out these fields alone, so the narrower counter cannot miss a
+    /// write to any other.
+    ///
+    /// Panics when `index` is out of range, as indexing does.
+    pub(crate) fn sight_mut(&mut self, index: usize) -> PlayerSight<'_> {
+        self.1 = self.1.wrapping_add(1);
+        let Player {
+            explored, aside, ..
+        } = Arc::make_mut(&mut self.0[index]);
+        PlayerSight { explored, aside }
     }
 
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &Player> + ExactSizeIterator {
@@ -2974,7 +3079,7 @@ impl Players {
     }
 
     pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut Player> {
-        self.1 = self.1.wrapping_add(1);
+        self.mark_written();
         self.0.iter_mut().map(Arc::make_mut)
     }
 
@@ -2990,7 +3095,7 @@ impl Players {
     ///
     /// Panics when `index` is out of range, as the assignment does.
     pub fn replace(&mut self, index: usize, player: Player) {
-        self.1 = self.1.wrapping_add(1);
+        self.mark_written();
         self.0[index] = Arc::new(player);
     }
 
@@ -2999,6 +3104,46 @@ impl Players {
     fn epoch(&self) -> u64 {
         self.1
     }
+
+    /// [`Self::epoch`] without the writes [`Self::sight_mut`] makes: equal
+    /// on two reads when no seat changed anything but its sight memory.
+    #[inline]
+    fn epoch_beyond_sight(&self) -> u64 {
+        self.2
+    }
+}
+
+/// What [`Players::sight_mut`] lends: one seat's sight memory, and only it.
+pub(crate) struct PlayerSight<'a> {
+    pub(crate) explored: &'a mut crate::explored_set::ExploredSet,
+    aside: &'a mut SharedAside,
+}
+
+impl<'a> PlayerSight<'a> {
+    /// The whole of the seat's sight memory. A seat whose memory another
+    /// branch still shares copies it here, as `Player`'s `DerefMut` does, so
+    /// a sweep that only adds explored ground never asks for this.
+    pub(crate) fn memory(self) -> SightMemory<'a> {
+        let aside = Arc::make_mut(&mut self.aside.0);
+        SightMemory {
+            explored: self.explored,
+            turn_visible: &mut aside.turn_visible,
+            turn_visible_bits: &mut aside.turn_visible_bits,
+            turn_units: &mut aside.turn_units,
+            remembered_tiles: &mut aside.remembered_tiles,
+            remembered_cities: &mut aside.remembered_cities,
+        }
+    }
+}
+
+/// One seat's sight memory, written: see [`PlayerSight::memory`].
+pub(crate) struct SightMemory<'a> {
+    pub(crate) explored: &'a mut crate::explored_set::ExploredSet,
+    pub(crate) turn_visible: &'a mut BTreeSet<Pos>,
+    pub(crate) turn_visible_bits: &'a mut TurnSightBits,
+    pub(crate) turn_units: &'a mut BTreeMap<u32, Unit>,
+    pub(crate) remembered_tiles: &'a mut TileMemory,
+    pub(crate) remembered_cities: &'a mut BTreeMap<u32, RememberedCity>,
 }
 
 impl std::ops::Index<usize> for Players {
@@ -3013,7 +3158,7 @@ impl std::ops::Index<usize> for Players {
 impl std::ops::IndexMut<usize> for Players {
     #[inline]
     fn index_mut(&mut self, index: usize) -> &mut Player {
-        self.1 = self.1.wrapping_add(1);
+        self.mark_written();
         Arc::make_mut(&mut self.0[index])
     }
 }
@@ -3030,7 +3175,7 @@ impl<'a> IntoIterator for &'a Players {
 
 impl From<Vec<Player>> for Players {
     fn from(players: Vec<Player>) -> Players {
-        Players(players.into_iter().map(Arc::new).collect(), 0)
+        Players(players.into_iter().map(Arc::new).collect(), 0, 0)
     }
 }
 
@@ -3046,7 +3191,7 @@ impl From<Players> for Vec<Player> {
 
 impl FromIterator<Player> for Players {
     fn from_iter<I: IntoIterator<Item = Player>>(players: I) -> Players {
-        Players(players.into_iter().map(Arc::new).collect(), 0)
+        Players(players.into_iter().map(Arc::new).collect(), 0, 0)
     }
 }
 
@@ -3360,6 +3505,13 @@ impl Units {
     #[inline]
     pub fn get(&self, id: &u32) -> Option<&Unit> {
         self.0.get(id).map(Arc::as_ref)
+    }
+
+    /// [`Self::get`] as the shared value itself, for a reader that keeps it
+    /// to tell later whether the unit was written (see `KeptThreatReach`).
+    #[inline]
+    pub(crate) fn get_shared(&self, id: &u32) -> Option<&Arc<Unit>> {
+        self.0.get(id)
     }
 
     /// Enter the branch delta for one unit.  The map is copied at most once,
