@@ -1834,7 +1834,8 @@ type RouteWalks = crate::fast_map::FastMap<(Pos, Pos), std::sync::Arc<[Pos]>>;
 /// 8.2% of the game.
 ///
 /// A flood reads the map, the units, the players, the cities, who is at war,
-/// the open-borders deals, the emergencies and the turn. The map, the
+/// the open-borders deals, the emergencies, the turn and a few facts a live
+/// host reports (see [`ThreatReachStamp`]). The map, the
 /// players and the cities are wrappers whose every write route moves a
 /// counter, the same counters the sight frames and `Game::units_fold_kept`
 /// already trust; the rest are public fields with no counter, so they are
@@ -1857,6 +1858,32 @@ type RouteWalks = crate::fast_map::FastMap<(Pos, Pos), std::sync::Arc<[Pos]>>;
 pub(crate) struct ThreatReaches {
     stamp: Option<ThreatReachStamp>,
     reaches: crate::fast_map::FastMap<u32, KeptThreatReach>,
+    /// [`Game::reachable`]'s answers, kept the same way. Its flood reads the
+    /// board exactly as a threat flood does and, without `through_units`,
+    /// also the occupants of each tile it tries to enter and of each tile it
+    /// may stop on; every such tile is in the kept region, which reaches two
+    /// past the flood. On a site-bench game 37% of all `reachable` asks
+    /// were answered again on a board that had not moved for them.
+    stops: crate::fast_map::FastMap<u32, KeptThreatReach>,
+}
+
+/// Which of [`ThreatReaches`]' two tables an ask reads.
+#[derive(Clone, Copy)]
+enum KeptFloodKind {
+    Threat,
+    Stops,
+}
+
+impl ThreatReaches {
+    fn floods(
+        &mut self,
+        kind: KeptFloodKind,
+    ) -> &mut crate::fast_map::FastMap<u32, KeptThreatReach> {
+        match kind {
+            KeptFloodKind::Threat => &mut self.reaches,
+            KeptFloodKind::Stops => &mut self.stops,
+        }
+    }
 }
 
 /// One kept flood, and every unit it read.
@@ -1939,6 +1966,15 @@ struct ThreatReachStamp {
     at_war: BTreeSet<(usize, usize)>,
     active_trade_deals: Vec<ActiveTradeDeal>,
     active_emergencies: Vec<Emergency>,
+    /// What a live host says about the board that the flood reads: closed
+    /// borders, Great Person plots, Music Censorship, Builders kept off
+    /// Mountains and per-unit facts (`HostMirror`). Empty in self-play, so
+    /// kept by value at no cost there.
+    closed_borders: BTreeSet<Pos>,
+    great_person_plots: BTreeMap<Pos, usize>,
+    rock_band_barred_hosts: BTreeSet<(usize, usize)>,
+    observed_builders_avoid_mountains: bool,
+    host_unit_facts: Arc<BTreeMap<u32, HostUnitFacts>>,
 }
 
 impl ThreatReachStamp {
@@ -1956,6 +1992,11 @@ impl ThreatReachStamp {
             at_war: g.at_war.clone(),
             active_trade_deals: g.active_trade_deals.clone(),
             active_emergencies: g.active_emergencies.clone(),
+            closed_borders: g.closed_borders.clone(),
+            great_person_plots: g.great_person_plots.clone(),
+            rock_band_barred_hosts: g.rock_band_barred_hosts.clone(),
+            observed_builders_avoid_mountains: g.observed_builders_avoid_mountains,
+            host_unit_facts: Arc::clone(&g.host_unit_facts),
         }
     }
 
@@ -1974,6 +2015,12 @@ impl ThreatReachStamp {
             && self.at_war == g.at_war
             && self.active_trade_deals == g.active_trade_deals
             && self.active_emergencies == g.active_emergencies
+            && self.closed_borders == g.closed_borders
+            && self.great_person_plots == g.great_person_plots
+            && self.rock_band_barred_hosts == g.rock_band_barred_hosts
+            && self.observed_builders_avoid_mountains == g.observed_builders_avoid_mountains
+            && (Arc::ptr_eq(&self.host_unit_facts, &g.host_unit_facts)
+                || *self.host_unit_facts == *g.host_unit_facts)
     }
 }
 

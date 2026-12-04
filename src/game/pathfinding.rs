@@ -1269,13 +1269,33 @@ impl Game {
     /// [`Game::can_stop`] then drops it. That is the Civilization VI rule, and
     /// it is why this is not simply the flood's key set — see
     /// [`Game::entry_at`].
+    ///
+    /// Kept, like [`Self::threat_reach`], while nothing the flood read has
+    /// moved: see `ThreatReaches`.
     pub fn reachable(&self, uid: u32) -> Vec<Pos> {
         let (start, moves) = match self.units.get(&uid) {
             Some(u) => (u.pos, u.moves_left),
             None => return vec![],
         };
+        if let Some(stops) = self.kept_flood_answer(uid, KeptFloodKind::Stops) {
+            if Self::threat_reach_audit_enabled() {
+                let best = self.flow(uid, start, moves);
+                let fresh = self.stops_in(uid, start, best.into_iter().map(|(pos, _)| pos));
+                assert_eq!(
+                    stops, fresh,
+                    "CIVVIS_THREAT_REACH_AUDIT: unit {uid}'s kept reachable tiles \
+                     differ from a fresh flood on turn {}",
+                    self.turn
+                );
+            }
+            return stops;
+        }
         let best = self.flow(uid, start, moves);
-        self.stops_in(uid, start, best.into_iter().map(|(pos, _)| pos))
+        let flooded: Vec<Pos> = best.iter().map(|(pos, _)| *pos).collect();
+        let stops = self.stops_in(uid, start, best.into_iter().map(|(pos, _)| pos));
+        let entry = self.kept_flood(uid, start, &stops, &flooded);
+        self.keep_flood(uid, KeptFloodKind::Stops, entry);
+        stops
     }
 
     /// [`Self::reachable`], and every tile its flood relaxed (the start
@@ -1326,56 +1346,75 @@ impl Game {
         let Some(start) = self.units.get(&uid).map(|u| u.pos) else {
             return vec![];
         };
-        {
-            let mut kept = self.query_memo.threat_reaches.borrow_mut();
-            if kept
-                .stamp
-                .as_ref()
-                .is_some_and(|stamp| stamp.holds_for(self))
-            {
-                let units_epoch = self.units.vision_epoch();
-                let held = kept.reaches.get_mut(&uid).and_then(|entry| {
-                    let holds = entry.units_epoch == units_epoch || entry.units_hold_for(self, uid);
-                    holds.then(|| {
-                        entry.units_epoch = units_epoch;
-                        entry.reach.to_vec()
-                    })
-                });
-                if let Some(reach) = held {
-                    drop(kept);
-                    if Self::threat_reach_audit_enabled() {
-                        let fresh = self.threat_reach_flood(uid, start);
-                        assert_eq!(
-                            reach, fresh,
-                            "CIVVIS_THREAT_REACH_AUDIT: unit {uid}'s kept threat reach \
-                             differs from a fresh flood on turn {}",
-                            self.turn
-                        );
-                    }
-                    return reach;
-                }
-                kept.reaches.remove(&uid);
-            } else {
-                kept.stamp = None;
-                kept.reaches.clear();
+        if let Some(reach) = self.kept_flood_answer(uid, KeptFloodKind::Threat) {
+            if Self::threat_reach_audit_enabled() {
+                let fresh = self.threat_reach_flood(uid, start);
+                assert_eq!(
+                    reach, fresh,
+                    "CIVVIS_THREAT_REACH_AUDIT: unit {uid}'s kept threat reach \
+                     differs from a fresh flood on turn {}",
+                    self.turn
+                );
             }
+            return reach;
         }
         let reach = self.threat_reach_flood(uid, start);
-        let entry = self.threat_reach_kept(uid, start, &reach);
+        let entry = self.kept_flood(uid, start, &reach, &reach);
+        self.keep_flood(uid, KeptFloodKind::Threat, entry);
+        reach
+    }
+
+    /// The kept answer of `kind` for `uid`, if the board still answers it the
+    /// same; otherwise `None`, and whatever no longer holds is let go.
+    fn kept_flood_answer(&self, uid: u32, kind: KeptFloodKind) -> Option<Vec<Pos>> {
+        let mut kept = self.query_memo.threat_reaches.borrow_mut();
+        if !kept
+            .stamp
+            .as_ref()
+            .is_some_and(|stamp| stamp.holds_for(self))
+        {
+            kept.stamp = None;
+            kept.reaches.clear();
+            kept.stops.clear();
+            return None;
+        }
+        let units_epoch = self.units.vision_epoch();
+        let floods = kept.floods(kind);
+        let held = floods.get_mut(&uid).and_then(|entry| {
+            let holds = entry.units_epoch == units_epoch || entry.units_hold_for(self, uid);
+            holds.then(|| {
+                entry.units_epoch = units_epoch;
+                entry.reach.to_vec()
+            })
+        });
+        if held.is_none() {
+            floods.remove(&uid);
+        }
+        held
+    }
+
+    /// Keep a flood just taken under the board's stamp, taking the stamp
+    /// first if nothing is kept.
+    fn keep_flood(&self, uid: u32, kind: KeptFloodKind, entry: Option<KeptThreatReach>) {
         let mut kept = self.query_memo.threat_reaches.borrow_mut();
         if kept.stamp.is_none() {
             kept.stamp = Some(ThreatReachStamp::of(self));
         }
         if let Some(entry) = entry {
-            kept.reaches.insert(uid, entry);
+            kept.floods(kind).insert(uid, entry);
         }
-        reach
     }
 
-    /// What [`Self::threat_reach`] keeps of a flood of `uid` from `start`:
-    /// the answer and every unit it read (see `KeptThreatReach`). `None` for
-    /// a unit not on the board.
-    fn threat_reach_kept(&self, uid: u32, start: Pos, reach: &[Pos]) -> Option<KeptThreatReach> {
+    /// What is kept of a flood of `uid` from `start` that reached `flooded`:
+    /// `answer` and every unit the flood read (see `KeptThreatReach`). `None`
+    /// for a unit not on the board.
+    fn kept_flood(
+        &self,
+        uid: u32,
+        start: Pos,
+        answer: &[Pos],
+        flooded: &[Pos],
+    ) -> Option<KeptThreatReach> {
         let mover = self.units.get_shared(&uid)?;
         let mut movers = vec![Arc::clone(mover)];
         if let Some(peer) = mover
@@ -1387,7 +1426,7 @@ impl Game {
         let tiles = &self.map.tiles;
         let mut region = TileBits::with_capacity(tiles.len());
         let mut ring: Vec<Pos> = std::iter::once(start)
-            .chain(reach.iter().copied())
+            .chain(flooded.iter().copied())
             .collect();
         for position in &ring {
             if let Some(index) = tiles.index_of(*position) {
@@ -1415,7 +1454,7 @@ impl Game {
             .filter_map(|id| self.units.get_shared(id).map(Arc::clone))
             .collect();
         Some(KeptThreatReach {
-            reach: Arc::from(reach),
+            reach: Arc::from(answer),
             units_epoch: self.units.vision_epoch(),
             movers,
             region,
@@ -1434,9 +1473,9 @@ impl Game {
     }
 
     /// ⚠ DIAGNOSTIC ONLY. With `CIVVIS_THREAT_REACH_AUDIT` set, every kept
-    /// threat reach is flooded again and compared, and a difference panics
-    /// naming the unit: the way to find an input [`ThreatReachStamp`] does
-    /// not hold.
+    /// threat reach and kept [`Self::reachable`] answer is flooded again and
+    /// compared, and a difference panics naming the unit: the way to find an
+    /// input [`ThreatReachStamp`] or `KeptThreatReach` does not hold.
     fn threat_reach_audit_enabled() -> bool {
         static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         *ENABLED.get_or_init(|| std::env::var_os("CIVVIS_THREAT_REACH_AUDIT").is_some())
