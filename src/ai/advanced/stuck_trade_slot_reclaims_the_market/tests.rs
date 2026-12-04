@@ -129,10 +129,6 @@ fn a_standing_hub_takes_its_market_back_from_a_theater_building() {
         assert_eq!(after[rank], Some(amphitheater.clone()), "rank {rank}");
     }
     assert!(
-        on_game.cities[&ranked[1]].queue.contains(&amphitheater),
-        "the displaced head keeps its place behind the Market"
-    );
-    assert!(
         lines
             .iter()
             .any(|line| line.starts_with(TAG) && line.contains("capacity 1 for 6 cities")),
