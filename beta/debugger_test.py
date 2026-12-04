@@ -326,7 +326,7 @@ function engineState(error = null) {
       swan_kinds: Object.entries(SWANS).map(([id, [name, about]]) => ({id, name, about})),
       saves: engine.saves.map(save => ({...save}))}};
 }
-// A request asked to be answered lean is answered with no state document
+// A walk asked to be answered lean is answered with no state document
 // (`debug_lean`): where the world stands, every major's score (met or not),
 // the played seat's row of the standings and what the debugger holds.
 function engineLean(error = null) {
@@ -749,7 +749,9 @@ function engineDebug(body) {
   // as the real engine puts the whole world back: what a search reads.
   if (engine.scores && ["jump", "back", "forward", "walk", "goto_save"].includes(body.op) &&
       engine.scores[engine.turn] !== undefined) engine.score = engine.scores[engine.turn];
-  const answer = body.lean === true ? engineLean(error) : engineState(error);
+  // Only a walk is answered lean here, which is all a page asks lean of a
+  // world's own engine in the checks; the rest keep the state document.
+  const answer = body.lean === true && body.op === "jump" ? engineLean(error) : engineState(error);
   if (readings !== null) answer.readings = readings;
   if (alerts !== null) answer.alerts = alerts;
   if (swan !== null) answer.black_swan = swan;
