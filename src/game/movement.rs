@@ -1330,13 +1330,28 @@ mod helicopter_native_movement_tests {
         shore_tile.hills = true;
         shore_tile.feature = Some(crate::name!("forest"));
         game.map.tiles.get_mut(&ring).unwrap().hills = true;
-        game.players[0].techs.insert(crate::name!("shipbuilding"));
+        // Amsterdam's late-game embarked allowance is six. The three naval
+        // upgrades keep the first water step from clipping it to the early
+        // game's two-point cap before it reaches the wooded shore.
+        for tech in [
+            crate::name!("shipbuilding"),
+            crate::name!("square_rigging"),
+            crate::name!("steam_power"),
+            crate::name!("combustion"),
+        ] {
+            game.players[0].techs.insert(tech);
+        }
         let uid = game.spawn_test_unit("helicopter", 0, a);
-        game.units.get_mut(&uid).unwrap().moves_left = 6.0;
+        let embarked_allowance = game.unit_max_moves_at(uid, a);
+        assert_eq!(embarked_allowance, 6.0);
+        assert_eq!(game.unit_max_moves_at(uid, water), 6.0);
+        assert_eq!(game.unit_max_moves_at(uid, shore), 4.0);
+        game.units.get_mut(&uid).unwrap().moves_left = embarked_allowance;
         assert!(game.is_embarked(&game.units[&uid]));
         assert_eq!(game.unit_step_cost(uid, a, water), 1.0);
         assert_eq!(game.unit_step_cost(uid, water, shore), 3.0);
         assert_eq!(game.unit_step_cost(uid, shore, ring), 1.0);
+        assert_eq!(game.path_to(uid, shore), Some(vec![water, shore]));
         game.apply(
             0,
             &Action::MoveTo {
