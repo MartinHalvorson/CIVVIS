@@ -456,6 +456,9 @@ mod prod_tiles_call_the_builders;
 /// What a city builds next: `pick_item`, its items, gold purchases and the
 /// Trader decision. See `ai/production_choice.rs`.
 mod production_choice;
+/// Inside `settle-sooner`: a raid asks a city whose Settler is due for two
+/// local bodies, not four. See `ai/raid_yields_to_a_due_settler.rs`.
+mod raid_yields_to_a_due_settler;
 mod retainers_garrison;
 mod scout_first;
 mod scout_inference;
@@ -1474,6 +1477,10 @@ pub struct BasicAi {
     /// proof of siege that fog cannot suppress, and it self-clears because
     /// Civ 6 city health regenerates once the siege lifts.
     pub(crate) garrison_under_fire: bool,
+    /// Inside `settle-sooner`: a raid asks a city whose Settler is due for
+    /// two local bodies, not four. See `ai/raid_yields_to_a_due_settler.rs`.
+    /// Set through `AdvancedAi::enable_settle_sooner`.
+    pub(crate) raid_yields_to_a_due_settler: bool,
     /// `weather-damage-is-not-a-siege`: lost city health proves no siege
     /// while the seat is at war with no major or city-state and no soldier
     /// or barbarian camp near the city could have dealt it (a river flood
@@ -4396,6 +4403,7 @@ impl BasicAi {
             barbarian_tactics: true,
             amenity_districts: false,
             garrison_under_fire: false,
+            raid_yields_to_a_due_settler: false,
             weather_damage_is_not_a_siege: false,
             reserve_floor: 0.0,
             legacy_defender_purchases: false,
