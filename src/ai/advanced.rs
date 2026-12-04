@@ -27955,6 +27955,7 @@ impl AdvancedAi {
         // An earlier planning pass may write a different local queue. Read
         // the paid native commitment before pricing a secondary wall.
         let observed_frontier_queues = self.take_frontier_wall_production(g, pid);
+        let observed_continents_shooter = self.observed_native_continents_shooter(g, pid);
         // See `last_civ_standing`: "one more turn" leaves one lane.
         self.plays_for_the_last_civ(g, pid);
         // `culture-keeps-pingala-home`: both Loyalty passes read the runway.
@@ -29040,6 +29041,7 @@ impl AdvancedAi {
         // while the gene is off. See
         // `advanced/threatened_capital_trains_its_shooters.rs`.
         self.claim_threatened_capital_shooters(g, pid);
+        self.claim_native_continents_shooter(g, pid, observed_continents_shooter);
         self.reapply_confirmed_defense_queue(g, pid, frontier_wall_queue.as_ref());
         // `score-seat-plays-for-points`: observes the queues every writer
         // above has settled and journals what the gene changed. Exact no-op
