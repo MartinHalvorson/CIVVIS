@@ -178,6 +178,14 @@ mods), and `uninstall` removes both. `CIV6_USER_MODS=` (empty) in the
 environment sends a person's game back to the `DLC` tree; a path there names
 another folder. Windows is unchanged and unmeasured.
 
+Played 2026-12-04, three quick games through CI's bundle started in its own
+name (`open -n`, so no terminal's App Management stands behind it; tccd logged
+that this copy matched no grant): `own-usermods-20261204T0745Z`, `…T0806Z`,
+`…T0811Z`. Each installed in a second with no permission screen and reached
+turn 8; `Civ6.app/Contents/Assets/DLC` held nothing of ours and `codesign -v
+Civ6.app` passed at every sample, the game running included. The third began
+with the index the second had left, and its inode never changed.
+
 `Civ6_Exe` is not the game: asked for `steam://rungameid/289070`, Steam started
 only that launcher stub on this Mac and no `Civ6_Exe_Child` followed, so a
 probe that starts the game that way reads the previous launch's `Modding.log`
