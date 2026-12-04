@@ -17165,7 +17165,7 @@ fn the_map_controls_ride_in_the_open_deck() {
     assert!(
         EMBEDDED_INDEX.contains("#side-map-controls > #map-controls-dock {\n    position: static;")
     );
-    assert!(EMBEDDED_INDEX.contains("#side-map-controls #zoomctl-main { flex-wrap: wrap;"));
+    assert!(EMBEDDED_INDEX.contains("#side-map-controls #zoomctl-main { flex-wrap: nowrap;"));
 }
 
 /// only while there is a sky to cross.
