@@ -3303,6 +3303,17 @@ pub struct BasicAi {
     /// time the empire holds or queues a Builder, so the step fires at most
     /// once a game and never after a Builder spends its last charge.
     pub(crate) opening_builder_paid: bool,
+    /// A Builder the capital finishes this turn keeps its queue ahead of the
+    /// opening book's held Settler, and one banked that close takes an empty
+    /// queue ahead of the next Settler. See `ai/opening_builder.rs`. Copied
+    /// each turn from `AdvancedAi`'s `gold-buys-the-opening-builder`, a gene
+    /// of a person's game: off on the ladder.
+    pub(crate) builder_finishes_before_the_settler: bool,
+    /// The turn `resume_nearly_done_builder` put a banked Builder back at the
+    /// head of the capital's queue. A Builder still banked on a later turn
+    /// was not taken by the host, and the rule does not ask again until the
+    /// bank is seen empty.
+    pub(crate) banked_builder_resumed: Option<u32>,
     /// `first-pad-in-the-forge`: while no Spaceport of ours is committed, a
     /// city may start the first one only within `FIRST_PAD_FORGE_SHARE` of
     /// the best placing producer. See `ai/first_pad_in_the_forge.rs`. Set
@@ -4567,6 +4578,8 @@ impl BasicAi {
             capital_settler_after_completion: false,
             opening_builder_after_the_first_settler: false,
             opening_builder_paid: false,
+            builder_finishes_before_the_settler: false,
+            banked_builder_resumed: None,
             first_pad_in_the_forge: false,
             scout_first_opening: false,
             opening_scout_comes_back: false,
@@ -6055,6 +6068,13 @@ impl BasicAi {
             // `opening-builder-after-the-first-settler`: the capital's first
             // Builder follows its first Settler. See `opening_builder.rs`.
             if self.play_opening_builder(g, pid, *cid, n_cities, active_settlers, builders) {
+                builders += 1;
+                continue;
+            }
+            // A Builder banked within a turn of done finishes before the
+            // Settler below takes the queue. Off outside a person's game.
+            // See `opening_builder.rs`.
+            if self.resume_nearly_done_builder(g, pid, *cid) {
                 builders += 1;
                 continue;
             }
