@@ -109,3 +109,140 @@ fn the_empire_clock_holds_a_settler_no_unit_clock_saw() {
     off.note_settlers_out(&game, 0);
     assert_eq!(off.settlers_out_since, None);
 }
+
+/// Open land and an empty capital with a mature three-city settlement clock.
+/// The spare Settler stays our known unit as the stock picker considers a new one.
+fn ready_delegate() -> (Game, u32, u32) {
+    let mut g = Game::new_full(2, 32, 20, 127_023, 250, 0, false);
+    g.turn = 110;
+    for pid in 0..2 {
+        for unit in g.player_unit_ids(pid) {
+            g.remove_unit(unit);
+        }
+    }
+    let grass = crate::name!("grassland");
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = grass;
+        tile.feature = None;
+        tile.hills = false;
+    }
+    let mut centres: Vec<Pos> = Vec::new();
+    while centres.len() < 3 {
+        let pos = g
+            .map
+            .tiles
+            .keys()
+            .copied()
+            .filter(|&p| centres.iter().all(|&c| g.wdist(c, p) >= 6))
+            .min()
+            .unwrap();
+        centres.push(pos);
+    }
+    let capital = g.found_city_for(0, centres[0], None);
+    for &pos in &centres[1..] {
+        g.found_city_for(0, pos, None);
+    }
+    for cid in g.player_city_ids(0) {
+        g.cities.get_mut(&cid).unwrap().pop = 4;
+    }
+    g.players[0].explored.extend(g.map.tiles.keys().copied());
+    let walk = g.spawn_unit("settler", 0, centres[0]);
+    (g, capital, walk)
+}
+
+fn culture_plan() -> StrategicPlan {
+    StrategicPlan {
+        strategy: GrandStrategy::Culture,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 8,
+        assessed_turn: 110,
+        rush: false,
+    }
+}
+
+fn delegated_stock(g: &Game, enabled: bool, fast: bool, plan_target: bool) -> AdvancedAi {
+    let mut ai = seat(enabled);
+    ai.plan_city_target = plan_target;
+    ai.base.w.city_target = 8.0;
+    ai.base.w.settler_min_pop = 2.0;
+    ai.base.w.settler_stop_turn = 180.0;
+    ai.base.w.mil_per_city = 0.0;
+    ai.base.w.builder_per_city = 0.0;
+    ai.base.parallel_settlers = true;
+    if fast {
+        ai.enable_capital_settler_after_completion();
+    }
+    assert!(ai.base.has_practical_settle_site(g, 0));
+    ai
+}
+
+fn new_capital_head(g: &Game, capital: u32) -> Option<Item> {
+    g.cities[&capital].queue.first().cloned()
+}
+
+#[test]
+fn the_delegate_lends_the_empire_brake_to_both_fast_and_ordinary_admission() {
+    let (base, capital, uid) = ready_delegate();
+    let settler = Item::Unit {
+        unit: crate::name!("settler"),
+    };
+    for plan_target in [false, true] {
+        for fast in [false, true] {
+            let run = |enabled| {
+                let mut g = base.clone();
+                let mut ai = delegated_stock(&g, enabled, fast, plan_target);
+                if enabled {
+                    ai.settlers_out_since =
+                        Some((g.turn - WANDERER_TURNS, g.player_city_ids(0).len()));
+                }
+                ai.delegated_cities(&mut g, 0, &culture_plan());
+                assert!(
+                    !ai.base.delegated_wanderer_hold,
+                    "call-local hold must restore"
+                );
+                assert!(g.units.contains_key(&uid), "existing Settler is unchanged");
+                new_capital_head(&g, capital)
+            };
+            assert_eq!(
+                run(false),
+                Some(settler.clone()),
+                "stock starts the extra Settler"
+            );
+            let replacement = run(true).expect("a useful alternate queue still runs");
+            assert_ne!(
+                replacement, settler,
+                "the delegated branch must respect the backlog"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_delegated_founding_observation_reopens_the_pipeline() {
+    let (mut g, capital, _) = ready_delegate();
+    let mut ai = delegated_stock(&g, true, true, false);
+    ai.settlers_out_since = Some((g.turn - WANDERER_TURNS, g.player_city_ids(0).len() - 1));
+    ai.delegated_cities(&mut g, 0, &culture_plan());
+    assert_eq!(ai.settlers_out_since, Some((g.turn, 3)));
+    assert_eq!(
+        new_capital_head(&g, capital),
+        Some(Item::Unit {
+            unit: crate::name!("settler")
+        }),
+        "a productive founding still opens the existing fast expansion path"
+    );
+}
+
+#[test]
+fn the_delegated_hold_changes_new_admission_not_the_queue_width() {
+    let (g, _, _) = ready_delegate();
+    let mut ai = delegated_stock(&g, true, false, false);
+    let width = ai.base.settler_pipeline_width(&g, 3, 1);
+    let eligible = ai.base.settler_gates(&g, 0, 4, 3, 1);
+    assert!(eligible.none_in_flight);
+    ai.base.delegated_wanderer_hold = true;
+    assert_eq!(ai.base.settler_pipeline_width(&g, 3, 1), width);
+    assert!(!ai.base.settler_gates(&g, 0, 4, 3, 1).none_in_flight);
+}

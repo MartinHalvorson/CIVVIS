@@ -16709,6 +16709,16 @@ impl AdvancedAi {
     /// it. The speed-aware deadline similarly extends the raw turn-150 gene on
     /// slower or longer games without removing the endgame reserve.
     fn delegated_cities(&mut self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        // The delegated governor otherwise sees only its parked-unit clock.
+        // Korea held seven cities from t113 to t134, had two Settlers out on
+        // both frames and throughout, and Gongju still started another from
+        // an empty slot. It was a 175-Production host order at zero progress.
+        // Read the same existing empire/individual clock as the strategic
+        // scorer and lend only the admission decision to the delegate.
+        self.note_settlers_out(g, pid);
+        let restore_wanderer_hold = self.base.delegated_wanderer_hold;
+        self.base.delegated_wanderer_hold =
+            self.wanderer_closes_the_pipeline(g, pid, g.player_city_ids(pid).len());
         // `front-weighted-floor`: the front for the floor's arrival test in
         // `BasicAi::pick_item`. The live siege the most land bodies are
         // assigned to, else the campaign's target city: the plan's target can
@@ -16784,6 +16794,7 @@ impl AdvancedAi {
         }
         if !self.plan_city_target && !self.rapid_city_expansion_2 {
             self.culture_budgeted_base_cities(g, pid);
+            self.base.delegated_wanderer_hold = restore_wanderer_hold;
             self.base.reserve_floor = restore_reserve_floor;
             self.base.prefers_priced_melee = restore_priced_melee;
             self.base.exclude_space_race = restore_space_race;
@@ -16825,6 +16836,7 @@ impl AdvancedAi {
             self.base.w.builder_per_city = restore_builders.max(PRODUCTION_BUILDERS_PER_CITY);
         }
         self.culture_budgeted_base_cities(g, pid);
+        self.base.delegated_wanderer_hold = restore_wanderer_hold;
         self.base.reserve_floor = restore_reserve_floor;
         self.base.prefers_priced_melee = restore_priced_melee;
         self.base.exclude_space_race = restore_space_race;
