@@ -45,10 +45,12 @@ fn fixture() -> (Game, AdvancedAi, u32, u32) {
     city(&mut game, 2);
     game.victory_conditions.religious = true;
     game.players[0].religion = Some(FAITH.into());
-    game.players[0].religion_beliefs = ["holy_order", "mosque", "pilgrimage", "work_ethic"]
-        .into_iter()
-        .map(str::to_string)
-        .collect();
+    game.players[0].religion_beliefs = vec![
+        crate::name!("holy_order"),
+        crate::name!("mosque"),
+        crate::name!("pilgrimage"),
+        crate::name!("work_ethic"),
+    ];
     game.players[0].counters.insert("inquisition".into(), 1);
     let majorities = Arc::make_mut(&mut game.observed_majority_religion);
     majorities.insert(0, FAITH.into());
