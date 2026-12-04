@@ -124,7 +124,7 @@ fn observed_pairwise_visitors_stay_authoritative_in_a_native_mirror() {
     game.add_passive_tourism(0, 800.0, 0.0, 0.0, 0.0);
     assert_eq!(game.tourism_pressure_against(0, 1), 0.0);
     assert_eq!(game.foreign_tourists(0), 0);
-    game.observed_visiting_tourists.insert((0, 1), 2);
+    std::sync::Arc::make_mut(&mut game.observed_visiting_tourists).insert((0, 1), 2);
     assert_eq!(game.foreign_tourists(0), 2);
     assert_eq!(game.domestic_tourists(1), 3);
 }
