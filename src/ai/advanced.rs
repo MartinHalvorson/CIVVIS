@@ -3659,6 +3659,10 @@ pub struct AdvancedAi {
     pub capital_settler_after_completion: bool,
     /// Build one opening Scout when the capital is safe and lacks recon.
     pub scout_first_opening: bool,
+    /// `scout-scout-opening`: the idle capital follows the empire's first
+    /// Scout with a second one in the opening, once a game. See
+    /// `ai/scout_scout.rs`.
+    pub scout_scout_opening: bool,
     /// The pantheon that founds a city, and the Faith to reach it.
     ///
     /// ★★★★ THE LIVE SEAT'S ONLY EARLY FAITH IS A POLICY CARD IT THROWS AWAY.
