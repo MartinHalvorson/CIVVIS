@@ -713,6 +713,11 @@ impl AdvancedAi {
         /// landed launch puts Rocketry ahead of the wartime modernization
         /// chain; see `advanced/rival_launch_outranks_the_army_upgrade.rs`.
         rival_launch_outranks_the_army_upgrade => enable_rival_launch_outranks_the_army_upgrade, disable_rival_launch_outranks_the_army_upgrade;
+        /// Opt-in gene `rocketry-before-the-landing`: a trailing Science seat
+        /// opens the Rocketry beeline before any rival lands, ahead of a
+        /// further army tier and the bombers; see
+        /// `advanced/rocketry_before_the_landing.rs`.
+        rocketry_before_the_landing => enable_rocketry_before_the_landing, disable_rocketry_before_the_landing;
         /// Opt-in gene `raided-city-builds-its-walls`: an unwalled city that
         /// barbarians have struck starts its Walls; see
         /// `advanced/raided_city_builds_its_walls.rs`.

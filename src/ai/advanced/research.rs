@@ -426,6 +426,16 @@ impl AdvancedAi {
             let wartime_modernization_goal = self
                 .wartime_modernization_tech(g, pid)
                 .filter(|tech| !self.modernization_yields_to_the_breaker(g, pid, *tech));
+            // `rocketry-before-the-landing`: the same Rocketry goal before any
+            // landing (a seen rival pad, an Industrial-era technology lead),
+            // with a one-step army upgrade keeping its slot. `None` with the
+            // gene off. See `advanced/rocketry_before_the_landing.rs`.
+            let rocketry_race_goal = self.rocketry_before_the_landing_goal(
+                g,
+                pid,
+                wartime_modernization_goal.as_deref(),
+            );
+            let rival_launch_goal = rival_launch_goal.or(rocketry_race_goal);
             let production_technology_goal = self.named_production_technology_goal(g, pid, plan);
             let domination_siege_goal = self.domination_siege_research_goal(g, pid, plan);
             let domination_campus_goal = self.domination_campus_unlock_goal(g, pid);
@@ -516,6 +526,11 @@ impl AdvancedAi {
             // above it passes. See the arm below.
             let old_techs = std::cell::OnceCell::new();
             let air_research = std::cell::OnceCell::new();
+            let air_research_init = || {
+                let air = self.air_surge_research_goal(g, pid);
+                let ground = self.native_duel_ground_recovery_goal(g, pid, plan, air);
+                (ground, ground.map(Name::as_str).or(air))
+            };
             let native_line_defense = self.native_three_seat_defender_goal(g, pid);
             let forced_goal = match objective {
                 // `city-state-before-the-first-capital`: Mining, then Masonry
@@ -664,15 +679,18 @@ impl AdvancedAi {
                         .flatten()
                         .map(|pick| self.old_tech_pick(g, &pick))
                 }
-                _ if air_research
-                    .get_or_init(|| {
-                        let air = self.air_surge_research_goal(g, pid);
-                        let ground = self.native_duel_ground_recovery_goal(g, pid, plan, air);
-                        (ground, ground.map(Name::as_str).or(air))
-                    })
-                    .1
-                    .is_some() =>
+                // `rocketry-before-the-landing`: an open Rocketry goal takes
+                // the air surge's Advanced Flight slot (never a ground
+                // recovery hand-off). See `advanced/rocketry_before_the_landing.rs`.
+                _ if rocketry_race_goal.is_some()
+                    && Self::rocketry_outranks_the_air_goal(
+                        rocketry_race_goal,
+                        *air_research.get_or_init(air_research_init),
+                    ) =>
                 {
+                    rocketry_race_goal
+                }
+                _ if air_research.get_or_init(air_research_init).1.is_some() => {
                     air_research.get().and_then(|decision| decision.1)
                 }
                 // An ancient rush rides. `rush_census` measures **0% of
@@ -1262,6 +1280,10 @@ impl AdvancedAi {
                                     "the {step} step toward {}, needed to unlock production on currently worked tiles",
                                     plain(goal)
                                 )
+                            } else if rival_launch_goal == Some(goal)
+                                && self.rival_launch_rocketry_goal(g, pid).is_none()
+                            {
+                                self.rocketry_before_the_landing_reason(g, pid, step)
                             } else if rival_launch_goal == Some(goal) {
                                 self.rival_launch_research_reason(g, pid, step)
                             } else if wartime_modernization_goal.as_deref() == Some(goal) {

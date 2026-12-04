@@ -637,6 +637,14 @@ impl Game {
         &self,
         pid: usize,
     ) -> BTreeMap<u32, i64> {
+        // ★ One memo scope over the whole split. Ranking the cities by need
+        // derives every city's local Amenities, and each of those walks the
+        // empire's regional slots and asks whether their source cities are
+        // powered: facts of the empire, not of the city. With no scope open
+        // (a caller asking for one city's share, outside any decision) each
+        // city derived them again. Nothing is written while `&self` is held,
+        // so an answer kept for one city is the one the next would derive.
+        let _memo = self.query_memo();
         let cities: Vec<&City> = self
             .cities
             .values()
