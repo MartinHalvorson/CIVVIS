@@ -25639,7 +25639,16 @@ CivvisQueue.drain = function(player, pid, turn)
 							-- or sent it nothing. Before the column wait existed
 							-- (075925Z) there were none.
 							local landing = nil;
-							if entry.next > #entry.rows then
+							if not ok and entry.next <= #entry.rows
+									and cfg.CivvisDecides == true and cfg.Hotseat ~= true
+									and CivvisQueue.expectFor(row) ~= nil then
+								-- A refused waypoint leaves the unit on the prior plot.
+								-- Clearing expect would let its dependent attack or work
+								-- run there. End only this unit's sequence so the next
+								-- board can choose from the actual position.
+								CivvisQueue.noteRefused(pid, row, turn, why);
+								CivvisQueue.refuseRest(subject, entry, "queue_prior_refused");
+							elseif entry.next > #entry.rows then
 								if ok and verb == "MOVE_TO" then landing = CivvisQueue.expectFor(row); end
 								if landing ~= nil and (ux ~= landing.x or uy ~= landing.y) then
 									q.pending[subject] = {
