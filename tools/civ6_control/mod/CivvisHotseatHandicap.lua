@@ -89,9 +89,14 @@ local function turnStarted(pid)
 	place(pid, player, opening);
 end
 
-if GameConfiguration.IsHotseat() then
-	GameEvents.PlayerTurnStarted.Add(function(pid)
-		local ok, problem = pcall(turnStarted, pid);
-		if not ok then report(pid, "failed: " .. tostring(problem)); end
-	end);
+if not GameConfiguration.IsHotseat() then return; end
+-- GameEvents belongs to the gameplay context, unlike the UI's Events.
+-- Report an unavailable hook rather than letting the script die at load.
+if GameEvents == nil or GameEvents.PlayerTurnStarted == nil then
+	report("all", "not applied: no gameplay turn hook");
+	return;
 end
+GameEvents.PlayerTurnStarted.Add(function(pid)
+	local ok, problem = pcall(turnStarted, pid);
+	if not ok then report(pid, "failed: " .. tostring(problem)); end
+end);
