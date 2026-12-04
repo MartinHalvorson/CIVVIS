@@ -662,7 +662,12 @@ fn a_quick_first_native_temple_keeps_its_claim_ahead_of_the_monument() {
     };
     let mut plan = ai.assess(&g, 0);
     plan.threatened_city = None;
-    g.cities.get_mut(&home).unwrap().queue = vec![temple.clone()];
+    let city = g.cities.get_mut(&home).unwrap();
+    // The fixture founds its home before assigning Arabia, so a starting
+    // Roman leader can already have granted its automatic Monument.
+    city.buildings.retain(|building| *building != "monument");
+    city.building_eras.remove(&crate::name!("monument"));
+    city.queue = vec![temple.clone()];
     // A model ETA isn't a witness for this particular choice.
     assert!(!ai.first_religion_temple_holds_queue(&g, 0, home, &plan));
     g.replace_host_menus(
@@ -686,6 +691,11 @@ fn a_quick_first_native_temple_keeps_its_claim_ahead_of_the_monument() {
         Default::default(),
     );
     assert!(ai.first_religion_temple_holds_queue(&g, 0, home, &plan));
+    assert!(g.can_produce(0, home, &monument));
+    assert_eq!(
+        ai.capital_monument_item(&g, 0, home, &plan),
+        Some((monument.clone(), 2.0))
+    );
     let mut no_walker = g.clone();
     ai.claim_capital_monument(&mut no_walker, 0, &plan);
     assert_eq!(no_walker.cities[&home].queue.first(), Some(&monument));
