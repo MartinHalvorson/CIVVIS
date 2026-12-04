@@ -110,6 +110,36 @@ impl AdvancedAi {
         Some(previous)
     }
 
+    /// Could a short defender finish and act before our original capital's
+    /// latest native damage trend takes it? Keep one extra turn in hand for
+    /// a new build, when choosing it costs this turn's existing alternative.
+    /// The stress factor leaves room for a worsening siege, not a promise
+    /// that the capital lives this long.
+    fn recovery_capital_defender_can_arrive(
+        &self,
+        g: &Game,
+        cid: u32,
+        plan: &StrategicPlan,
+        contact: i32,
+        turns: f64,
+        paid: bool,
+    ) -> bool {
+        let city = &g.cities[&cid];
+        if plan.threatened_city != Some(cid)
+            || city.original_owner != city.owner
+            || !city.is_capital
+            || contact > 2
+            || (!paid && city.wall_hp <= 0)
+        {
+            return false;
+        }
+        let Some(rate) = self.observed_city_damage_since_last_turn(g, cid) else {
+            return false;
+        };
+        let runway = f64::from(city.hp.max(0) + city.wall_hp.max(0)) / (1.5 * rate);
+        turns + if paid { 0.0 } else { 1.0 } < runway
+    }
+
     /// The native Jenne replay fell through from the held Ram to a Campus,
     /// even though a two-turn Archer was legal and the enemy was at the
     /// gates. The held breach budget can start one locally useful shooter.
@@ -117,8 +147,11 @@ impl AdvancedAi {
     /// handoff while the threat remains. Athens verified its Crossbowman
     /// after turn 74, but the next assessment switched to a six-turn
     /// Industrial Zone with just one host-quoted turn left on the defender.
-    /// Other existing production, unthreatened cities and unquoted units
-    /// stay out.
+    /// Angkor Thom's three-turn Crossbowman was normally one turn too slow
+    /// for this picker, even though it still had time to field it before
+    /// choosing a Campus. Under current native fire at a standing original
+    /// capital, admit one more turn if the observed siege still has runway.
+    /// A later urgent repair or fortification still retains the handoff.
     pub(super) fn claim_recovery_breach_defender(
         &self,
         g: &mut Game,
@@ -155,9 +188,14 @@ impl AdvancedAi {
                     };
                     shooter_strength(unit)?;
                     let turns = g.host_production_turns(cid, head)?;
+                    let finish_soon = turns <= 1.0
+                        || (turns <= deadline
+                            && self.recovery_capital_defender_can_arrive(
+                                g, cid, plan, incoming, turns, true,
+                            ));
                     return (turns > 0.0
-                        && turns <= 1.0
                         && g.item_invested_production(cid, head) > 0.0
+                        && finish_soon
                         && g.can_produce(pid, cid, head))
                     .then(|| (true, incoming, cid, turns, head.clone()));
                 }
@@ -169,7 +207,12 @@ impl AdvancedAi {
                         let strength = shooter_strength(unit)?;
                         let item = Item::Unit { unit };
                         let turns = g.host_production_turns(cid, &item)?;
-                        (turns > 0.0 && turns <= deadline && g.can_produce(pid, cid, &item))
+                        let can_arrive = turns <= deadline
+                            || (turns <= deadline + 1.0
+                                && self.recovery_capital_defender_can_arrive(
+                                    g, cid, plan, incoming, turns, false,
+                                ));
+                        (turns > 0.0 && can_arrive && g.can_produce(pid, cid, &item))
                             .then_some((strength, turns, unit, item))
                     })
                     .max_by(|a, b| {
@@ -190,7 +233,7 @@ impl AdvancedAi {
         if already_building {
             think!(self.journal(), Military, Decision,
                 "{} keeps its nearly finished {}", g.cities[&city].name, unit;
-                "recovery-holds-the-muster: a host-quoted one-turn defender is already paid in part and a hostile is {range} tiles away");
+                "recovery-holds-the-muster: a host-quoted {turns:.0}-turn defender is already paid in part and a hostile is {range} tiles away");
             return Some((city, item));
         }
         g.apply(
