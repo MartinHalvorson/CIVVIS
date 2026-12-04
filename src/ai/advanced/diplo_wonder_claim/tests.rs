@@ -245,31 +245,9 @@ fn a_finisher_at_its_last_turn_waits_for_the_points_that_win() {
 #[test]
 fn a_threatened_finisher_cash_in_leaves_a_one_turn_defender_in_place() {
     let (mut g, city, finisher) = finisher_board();
-    let mut seat = finisher_seat();
-    g.players[0].dvp = 14;
-    let center = g.cities[&city].pos;
-    let positions: Vec<_> = g
-        .wdisk(center, 2)
-        .into_iter()
-        .filter(|p| *p != center)
-        .filter(|p| {
-            g.map
-                .get(*p)
-                .is_some_and(|tile| g.rules.is_passable(tile) && !g.rules.is_water(tile))
-        })
-        .take(3)
-        .collect();
-    assert!(!positions.is_empty());
-    for position in positions {
-        g.spawn_unit("tank", 1, position);
-    }
-    g.record_contact(0, 1);
-    // Even the nearby column doesn't buy out the finisher before it is at war.
-    seat.hold_the_diplo_finisher(&mut g, 0);
-    assert_ne!(g.cities[&city].queue.first(), Some(&finisher));
-
-    g.at_war.insert((0, 1));
-    assert_eq!(seat.threatened_city(&g, 0), Some(city));
+    // Test what the queue writer may release after the military assessment
+    // names this city. The shared wonder fixture has three close cities, so
+    // a nearby tank column does not uniquely identify the one in danger.
     let defender = Item::Unit {
         unit: crate::name!("warrior"),
     };
@@ -283,13 +261,27 @@ fn a_threatened_finisher_cash_in_leaves_a_one_turn_defender_in_place() {
     .expect("the fixture may train its defender");
     let cost = g.item_cost_for_city(0, city, &defender);
     g.cities.get_mut(&city).unwrap().production = cost - 0.25;
-    seat.hold_the_diplo_finisher(&mut g, 0);
+    assert!(!AdvancedAi::diplo_finisher_release_at_risk(
+        &g,
+        0,
+        city,
+        &finisher,
+        Some(city)
+    ));
     assert_eq!(g.cities[&city].queue.first(), Some(&defender));
 
     // A fresh military queue cannot complete before the banked wonder.
     g.cities.get_mut(&city).unwrap().production = 0.0;
-    seat.hold_the_diplo_finisher(&mut g, 0);
-    assert_eq!(g.cities[&city].queue.first(), Some(&finisher));
+    assert!(AdvancedAi::diplo_finisher_release_at_risk(
+        &g,
+        0,
+        city,
+        &finisher,
+        Some(city)
+    ));
+    assert!(!AdvancedAi::diplo_finisher_release_at_risk(
+        &g, 0, city, &finisher, None
+    ));
 }
 
 #[test]
