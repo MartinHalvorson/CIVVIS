@@ -168,12 +168,10 @@ impl BasicAi {
         // between two asks: kept while no unit is written.
         mix(g.units_fold_kept(skip_owner, || Self::envelope_units_fold(g, skip_owner)));
         mix(g.cities.len() as u64);
-        for city in g.cities.values() {
-            mix(u64::from(city.id));
-            mix(city.owner as u64);
-            mix(city.pos.0 as u64);
-            mix(city.pos.1 as u64);
-        }
+        // The cities' part, kept with the roster until a city is written:
+        // every ask walked every city in the world, and between two asks
+        // (one unit's retreat and the next) usually only units have moved.
+        mix(Self::envelope_city_fingerprint(g));
         hash
     }
 
@@ -565,9 +563,18 @@ impl BasicAi {
     }
 
     /// The cities as `attack_reach` sees them: identity, owner and place.
+    ///
+    /// Folded once per roster state (`Cities::envelope_stamp`): the fold reads
+    /// only the cities, so the value kept for a roster is the one a fresh
+    /// fold of it gives, until a city is next written.
     pub(crate) fn envelope_city_fingerprint(g: &Game) -> u64 {
+        g.cities.envelope_stamp(Self::envelope_city_fold)
+    }
+
+    /// The fold [`Self::envelope_city_fingerprint`] keeps.
+    pub(crate) fn envelope_city_fold(cities: &crate::idmap::IdMap<crate::game::City>) -> u64 {
         let mut hash = FINGERPRINT_SEED;
-        for city in g.cities.values() {
+        for city in cities.values() {
             for value in [
                 u64::from(city.id),
                 city.owner as u64,
@@ -750,6 +757,8 @@ impl BasicAi {
 
 #[cfg(test)]
 mod air_reach_tests;
+#[cfg(test)]
+mod cities_stamp_tests;
 #[cfg(test)]
 mod exactness_tests;
 #[cfg(test)]
