@@ -277,6 +277,48 @@ local function reset()
 	queue.reset(7)
 end
 
+-- No queued rows: only the landing of the last watched walk may wake the
+-- native controller. A completion can arrive before the unit's plot updates.
+do
+	reset()
+	local config
+	for i = 1, 60 do
+		local name, value = debug.getupvalue(applyOrders, i)
+		if name == nil then break end
+		if name == "cfg" then config = value; break end
+	end
+	assert(type(config) == "table")
+	local prev_decides, prev_hotseat = rawget(config, "CivvisDecides"), rawget(config, "Hotseat")
+	rawset(config, "CivvisDecides", true)
+	rawset(config, "Hotseat", false)
+	host.units[10] = { id = 10, kind = "UNIT_ARCHER", x = 1, y = 1, moves = 2 }
+	queue.watch(10, { x = 3, y = 1 }, { x = 1, y = 1 }, "MOVE_TO")
+	check("watch-only completion at the old plot does not wake", queue.noteUnitEvent(PID, PID, 10), false)
+	check("the early completion leaves the watch unready", queue.pending[10].ready, false)
+	host.units[10].x = 2
+	check("watch-only completion at an intermediate plot does not wake", queue.noteUnitEvent(PID, PID, 10), false)
+	host.units[10].x = 3
+	check("a rival's same-id completion does not wake", queue.noteUnitEvent(PID, PID + 1, 10), false)
+	queue.watch(11, { x = 3, y = 2 }, { x = 1, y = 2 }, "MOVE_TO")
+	check("a different unresolved watch prevents the extra tick", queue.noteUnitEvent(PID, PID, 10), false)
+	queue.dropWatch(11, queue.pending[11])
+	local prev_strikes = CivvisFrames.pendingStrikes
+	CivvisFrames.pendingStrikes = { { turn = 7, unit = 12 } }
+	check("an unresolved strike prevents the extra tick", queue.noteUnitEvent(PID, PID, 10), false)
+	CivvisFrames.pendingStrikes = prev_strikes
+	rawset(config, "Hotseat", true)
+	check("a hotseat watch keeps its original pacing", queue.noteUnitEvent(PID, PID, 10), false)
+	rawset(config, "Hotseat", false)
+	check("the final landed watch wakes without queued rows", queue.noteUnitEvent(PID, PID, 10), true)
+	check("the matching completion marks the watch ready", queue.pending[10].ready, true)
+	queue.drain(player, PID, 7)
+	check("the woken drain releases the landed watch", queue.pendingCount(), 0)
+	check("an already retired watch cannot wake again", queue.noteUnitEvent(PID, PID, 10), false)
+	check("a landing-only wake issues no order", ops(10), "")
+	rawset(config, "CivvisDecides", prev_decides)
+	rawset(config, "Hotseat", prev_hotseat)
+end
+
 -- 1 + 2. Walk then strike: the strike waits for the walk, then fires.
 reset()
 host.units[10] = { id = 10, kind = "UNIT_ARCHER", x = 1, y = 1, moves = 2 }
