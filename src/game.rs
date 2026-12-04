@@ -6696,6 +6696,11 @@ pub struct Player {
     /// this ledger prevents directed bursts from affecting every rival.
     #[serde(default)]
     pub targeted_tourism: BTreeMap<usize, f64>,
+    /// Adjusted one-time grants before first contact, kept apart from old
+    /// saves' passive pressure on unmet seats. Moved into the regular ledger
+    /// when the source meets that target.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pre_contact_tourism_pressure: BTreeMap<usize, f64>,
     /// Lifetime Tourism pressure after per-civilization international
     /// modifiers. Entries are accumulated when Tourism is generated, so a
     /// later border, route, religion, or government change is not retroactive.
@@ -6847,6 +6852,7 @@ impl Player {
             culture_lifetime: 0.0,
             tourism_lifetime: 0.0,
             targeted_tourism: BTreeMap::new(),
+            pre_contact_tourism_pressure: BTreeMap::new(),
             tourism_pressure: BTreeMap::new(),
             religious_tourism_lifetime: 0.0,
             science_projects: BTreeSet::new(),
@@ -14786,6 +14792,7 @@ impl Game {
                     && target.alive
                     && !target.is_minor
                     && !target.is_barbarian
+                    && self.has_met(pid, target.id)
             })
             .map(|target| {
                 let modern_target = self.player_era(target.id) >= 5;
