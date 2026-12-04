@@ -173,7 +173,7 @@ impl AdvancedAi {
         if self.defensible_sites {
             value += self.defensibility(g, pid, pos);
         }
-        value
+        value + Self::menelik_hill_site_credit(g, pid, pos)
     }
 
     pub(super) fn settle_value(&self, g: &Game, pid: usize, pos: Pos) -> f64 {
@@ -546,7 +546,11 @@ impl AdvancedAi {
                             None => self
                                 .settlement_prefilter_score_with_water_science_wonder(g, pid, pos),
                         };
-                        let score = base + self.contested_land_credit(g, pid, pos);
+                        // The cheaper shortlist must see the same native
+                        // site bonus that the full settlement score reads.
+                        let score = base
+                            + self.contested_land_credit(g, pid, pos)
+                            + Self::menelik_hill_site_credit(g, pid, pos);
                         if let Some(cache) = prefilter_cache.as_deref_mut() {
                             cache.insert(pos, score);
                         }

@@ -459,6 +459,9 @@ mod production_choice;
 mod retainers_garrison;
 mod scout_first;
 mod scout_inference;
+/// `scout-scout-opening`: the capital's second build is a second Scout.
+/// See `ai/scout_scout.rs`.
+mod scout_scout;
 /// Settlers: when the empire wants one, where it goes, and walking it there.
 /// See `ai/settlers.rs`.
 mod settlers;
@@ -3337,6 +3340,13 @@ pub struct BasicAi {
     /// `opening-scout-comes-back`: the one replacement of a lost early Scout
     /// has been ordered.
     pub(crate) opening_scout_replaced: bool,
+    /// `scout-scout-opening`: the idle capital follows the empire's first
+    /// Scout with a second one, before the second city and turn 25 at Online,
+    /// once a game. See `ai/scout_scout.rs`. Set through
+    /// `AdvancedAi::enable_scout_scout_opening`.
+    pub(crate) scout_scout_opening: bool,
+    /// `scout-scout-opening`: the second Scout has been ordered.
+    pub(crate) second_scout_ordered: bool,
     /// Opt-in first-slot ranged support; later recon behavior stays enabled.
     pub(crate) opening_ranged_support: bool,
     /// Take the pantheon that founds a city. Civilization VI's Religious
@@ -4586,6 +4596,8 @@ impl BasicAi {
             opening_scout_owed_at: None,
             opening_recon_fielded: false,
             opening_scout_replaced: false,
+            scout_scout_opening: false,
+            second_scout_ordered: false,
             opening_ranged_support: false,
             expansion_pantheon: false,
             pantheon_for_the_prophet_race: false,
@@ -6063,6 +6075,11 @@ impl BasicAi {
                 continue;
             }
             if self.play_scout_first_opening(g, pid, *cid) {
+                continue;
+            }
+            // `scout-scout-opening`: the second Scout follows the first, ahead
+            // of the book's next slot. See `ai/scout_scout.rs`.
+            if self.play_scout_scout_opening(g, pid, *cid) {
                 continue;
             }
             // `opening-builder-after-the-first-settler`: the capital's first

@@ -1554,6 +1554,44 @@ struct MapGeometry {
     tiles: Arc<Vec<u64>>,
     /// The wrapping sum of `tiles`.
     sum: u64,
+    /// The tiles whose key a refold changed, each with `sum` just after, most
+    /// recent last; at most [`MAP_GEOMETRY_CHANGES`]. Empty in a fold built
+    /// afresh. See [`MapGeometry::changed_since`].
+    changes: Arc<Vec<(u64, Pos)>>,
+    /// `sum` just before the first of `changes`: the sum the fold was built
+    /// at, or the one left by the last change it has since forgotten.
+    changes_base: u64,
+}
+
+/// How many changed tiles [`MapGeometry`] remembers.
+const MAP_GEOMETRY_CHANGES: usize = 256;
+
+impl MapGeometry {
+    /// The tiles whose sight key changed since `sum` was this fold's sum, if
+    /// this fold remembers it: an empty list when it is the sum now, `None`
+    /// when it is not in the remembered changes (the fold was rebuilt, or
+    /// more has changed than it keeps).
+    fn changed_since(&self, sum: u64) -> Option<Vec<Pos>> {
+        if sum == self.sum {
+            return Some(Vec::new());
+        }
+        let from = match self.changes.iter().rposition(|(after, _)| *after == sum) {
+            Some(at) => at + 1,
+            None if sum == self.changes_base => 0,
+            None => return None,
+        };
+        Some(self.changes[from..].iter().map(|(_, tile)| *tile).collect())
+    }
+
+    /// Remember that `tile`'s key changed, leaving the sum at `sum`.
+    fn note_change(&mut self, sum: u64, tile: Pos) {
+        let changes = Arc::make_mut(&mut self.changes);
+        if changes.len() >= MAP_GEOMETRY_CHANGES {
+            self.changes_base = changes[MAP_GEOMETRY_CHANGES / 2 - 1].0;
+            changes.drain(..MAP_GEOMETRY_CHANGES / 2);
+        }
+        changes.push((sum, tile));
+    }
 }
 
 impl Clone for VisionFrameCache {
@@ -1672,7 +1710,48 @@ pub struct VisionCache {
     /// [`Game::reveal`] and a unit whose own entry missed. See
     /// [`Game::rays_from`]. Branch-local, as `built_wonders` is, so a clone
     /// never copies it.
-    rays_at: crate::fast_map::FastMap<RayAt, Arc<TileBits>>,
+    rays_at: RaysAt,
+}
+
+/// [`VisionCache::rays_at`]: the rays, and the sight geometry they answer for.
+#[derive(Default)]
+struct RaysAt {
+    rays: crate::fast_map::FastMap<RayAt, Arc<TileBits>>,
+    /// The parts of `VisionCache::stamp`, when the cache was moved to it by
+    /// [`VisionCache::rebase`]. `None` after a plain reset, and in a fresh
+    /// clone: the next change of stamp then has nothing to compare with and
+    /// drops every ray, as every change of stamp once did.
+    geometry: Option<SightGeometry>,
+}
+
+/// The sight geometry's stamp, in the parts a ray reads differently.
+///
+/// `map` is the sum of every tile's own sight key that
+/// `Game::map_vision_geometry_stamp` keeps ([`MapGeometry::sum`]); the fold
+/// can say which tiles changed since an earlier sum, and a ray reads only the
+/// tiles within its reach of where it was cast. `rest` is everything else the
+/// stamp folds: the map's size and shape, arena and fog, any change to which
+/// can reach every ray, and last the cities' sight stamp. `cities` is what
+/// that stamp folds, city by city and with where each fact stands
+/// ([`Game::city_sight_spots`]): a ray reads a city only through the tiles it
+/// stands on, so a city's change reaches only rays near them.
+#[derive(Clone)]
+struct SightGeometry {
+    map: u64,
+    rest: [u64; 6],
+    cities: Arc<Vec<CitySightSpots>>,
+}
+
+/// Whether the ray cast from a position at a radius may be kept across a
+/// [`VisionCache::rebase`].
+type KeepRay<'a> = &'a dyn Fn(&Pos, i32) -> bool;
+
+/// One city's sight facts, folded, and the tiles they stand on: its centre,
+/// its districts and its defended districts. By city id.
+struct CitySightSpots {
+    city: u32,
+    key: u64,
+    tiles: Vec<Pos>,
 }
 
 /// Everything [`Game::visible_tiles_from`] reads besides the sight geometry,
@@ -2164,6 +2243,11 @@ pub struct QueryCache {
     /// every origin and destination pair, and each pair asks for the whole
     /// empire's Tourism.
     tourism: std::cell::RefCell<Option<crate::fast_map::FastMap<usize, (f64, f64)>>>,
+    /// `tree_effect` per player and effect (the effect's interned id). Tile
+    /// yields, traversal classes and formation checks ask the same few
+    /// effects of the same seat over and over, and each answer walks the
+    /// effect's source nodes through the seat's technology and civic sets.
+    tree_effects: std::cell::RefCell<Option<crate::fast_map::FastMap<(usize, u32), f64>>>,
     /// The air-patrol list from the last unit-roster epoch it was built on.
     /// Every route search is its own memo scope, and on a 250-seat world each
     /// one walked every unit in the game to learn that nobody is patrolling.
@@ -2463,6 +2547,9 @@ struct MovementProfile {
 struct StepTerms {
     /// A religious unit whose religion flattens every step to 1 MP.
     religious_flat_movement: bool,
+    /// Inherent movement from the unit rules, not a promotion or road.
+    ignores_terrain_movement_cost: bool,
+    ignores_river_movement_cost: bool,
     /// `unit_effect(unit, "woods_move_cost")`.
     woods_move_cost: f64,
     /// `unit_effect(unit, "hills_move_cost")`.
@@ -2545,6 +2632,7 @@ impl Drop for QueryMemo<'_> {
             *self.game.query_memo.regional_slots.borrow_mut() = None;
             *self.game.query_memo.wonder_effects.borrow_mut() = None;
             *self.game.query_memo.tourism.borrow_mut() = None;
+            *self.game.query_memo.tree_effects.borrow_mut() = None;
             *self.game.query_memo.domestic_tourists.borrow_mut() = None;
         }
     }
@@ -2554,29 +2642,58 @@ impl VisionCache {
     fn reset(&mut self, stamp: u64) {
         self.stamp = stamp;
         self.entries = Arc::new(VisionCacheEntries::default());
-        self.rays_at.clear();
+        self.rays_at = RaysAt::default();
+    }
+
+    /// The geometry the kept rays were cast under, when it is known.
+    fn ray_geometry(&self) -> Option<SightGeometry> {
+        self.rays_at.geometry.clone()
+    }
+
+    /// Move to `stamp`, whose parts are `geometry`, keeping the rays `keep`
+    /// accepts; `None` keeps none, as [`Self::reset`] does. Each unit's own
+    /// entry is dropped either way: a unit whose ray was kept finds it again
+    /// in `rays_at`.
+    fn rebase(&mut self, stamp: u64, geometry: SightGeometry, keep: Option<KeepRay<'_>>) {
+        let rays = match keep {
+            Some(keep) => {
+                let mut rays = std::mem::take(&mut self.rays_at.rays);
+                rays.retain(|at, _| keep(&at.origin, at.radius));
+                rays
+            }
+            None => Default::default(),
+        };
+        self.reset(stamp);
+        self.rays_at = RaysAt {
+            rays,
+            geometry: Some(geometry),
+        };
     }
 
     /// At most this many rays are kept by position; the table is emptied
     /// when it is full. A ray is a few hundred bytes on a ladder map and a
-    /// few kilobytes on the site's largest worlds.
-    const RAYS_AT_CAP: usize = 256;
+    /// few kilobytes on the site's largest worlds, so a full table is a few
+    /// megabytes at most. Rays now outlive a change of stamp
+    /// ([`VisionCache::rebase`]), so the table fills where a reset used to
+    /// empty it first: at 256 a 250-turn site game (seed 7) emptied it 298
+    /// times.
+    const RAYS_AT_CAP: usize = 1024;
 
     fn ray_at(&mut self, stamp: u64, at: &RayAt) -> Option<Arc<TileBits>> {
         if self.stamp != stamp {
             return None;
         }
-        self.rays_at.get(at).cloned()
+        self.rays_at.rays.get(at).cloned()
     }
 
     fn put_ray_at(&mut self, stamp: u64, at: RayAt, seen: Arc<TileBits>) {
         if self.stamp != stamp {
             self.reset(stamp);
         }
-        if self.rays_at.len() >= Self::RAYS_AT_CAP {
-            self.rays_at.clear();
+        if self.rays_at.rays.len() >= Self::RAYS_AT_CAP {
+            self.rays_at.rays.clear();
         }
-        self.rays_at.insert(at, seen);
+        self.rays_at.rays.insert(at, seen);
     }
 
     fn wonders(&mut self, stamp: u64, build: impl FnOnce() -> BTreeSet<Name>) -> &BTreeSet<Name> {
@@ -5848,6 +5965,11 @@ pub struct ObservedPublicEmpireStats {
     /// `observed_military_power` is the ribbon figure with Gold folded in).
     #[serde(default)]
     pub cities_following_religion: Option<usize>,
+    /// Native World Rankings' converted major civilizations and living major
+    /// civilizations for this founder. Unlike city totals this is the victory
+    /// tally, including the aggregate contribution of unmet civilizations.
+    #[serde(default)]
+    pub religious_conversion: Option<[usize; 2]>,
     #[serde(default)]
     pub military_no_treasury: Option<f64>,
     /// Civilization VI's authoritative Science Victory Points from World
@@ -11760,9 +11882,29 @@ impl Game {
     }
 
     /// Sum global abilities from every researched technology and civic.
+    ///
+    /// ★★ KEPT FOR THE MEMO SCOPE. The answer reads nothing but the ruleset
+    /// and this seat's technologies and civics, and an open scope holds the
+    /// game borrowed, so neither can change under it. One site game asked
+    /// this 1.5% of its time, mostly the same few effects of the same seat
+    /// from every tile of every city.
     pub fn tree_effect(&self, pid: usize, effect: &str) -> f64 {
+        match self.rules.tree_effects.get_key_value(effect) {
+            Some((name, sources)) => {
+                crate::game::remembered(&self.query_memo.tree_effects, (pid, name.id()), || {
+                    self.tree_effect_from(pid, Some(sources))
+                })
+            }
+            None => self.tree_effect_from(pid, None),
+        }
+    }
+
+    fn tree_effect_from(
+        &self,
+        pid: usize,
+        sources: Option<&crate::rules::TreeEffectSources>,
+    ) -> f64 {
         let player = &self.players[pid];
-        let sources = self.rules.tree_effects.get(effect);
         let researched = sources
             .into_iter()
             .flat_map(|sources| sources.techs.iter())
@@ -11832,6 +11974,17 @@ impl Game {
             .get(pid)
             .is_some_and(|player| player.civ == civilization)
             && self.uses_civ6_content(pid)
+    }
+
+    /// Taxis belongs to Byzantium, but Porphyrogennetos and the Tagma
+    /// belong to Basil. Keep the historical simulator's Basil rules where
+    /// no native leader was observed, and trust an explicit host identity.
+    pub(crate) fn byzantium_uses_basil_kit(&self, pid: usize) -> bool {
+        self.has_ability(pid, "taxis")
+            && self
+                .observed_leader_types
+                .get(&pid)
+                .is_none_or(|leader| leader == "LEADER_BASIL")
     }
 
     /// Leader/civ ability check (data in civs.json, effects keyed by name).
