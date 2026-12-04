@@ -4029,6 +4029,10 @@ window.addEventListener("message", event => {
     if (pane.strategy === undefined) pane.strategy = data.strategy;
     else if (pane.strategy !== data.strategy) debugSplitTell(letter, {civvis: "pane-strategy", name: pane.strategy});
     pane.agreed = pane.strategy === data.strategy;
+    // A world's page that has not heard whether its box shows its standings
+    // (it loaded after it was told) is told again (`strangeHudsTell`).
+    if (STRANGE && typeof data.huds === "boolean" && typeof strange.huds[letter] === "boolean" && data.huds !== strange.huds[letter])
+      debugSplitTell(letter, {civvis: "pane-huds", on: strange.huds[letter]});
     drawDebugSplit();
     debugSplitReady();
   } else if (data.civvis === "pane-ready") {
@@ -4144,6 +4148,26 @@ function debugInTurn(work) {
 }
 // What this half says about its seat, for the host to set beside the other's.
 let debugNumbersSaid = "";
+// Where the seat stands now among the civilizations still in the game, for
+// Doctor Strange's Outcome Tracker (`strangeCurrent`): its place by score
+// (a civilization whose score this seat cannot see does not count against
+// it), how many are still in, who leads, the wars the seat is in, and
+// whether it is out.
+function debugPaneStanding(seat) {
+  const players = Array.isArray(state.players) ? state.players : [];
+  const majors = players.filter(player => !player.is_minor && !player.is_barbarian && player.alive !== false);
+  const score = player => typeof player.score === "number" && Number.isFinite(player.score) ? player.score : null;
+  const mine = score(seat);
+  const ahead = mine === null ? [] : majors.filter(player => player.id !== 0 && score(player) !== null && score(player) > mine);
+  const top = majors.filter(player => score(player) !== null).sort((one, other) => score(other) - score(one))[0];
+  const open = value => value === null || value === undefined;
+  const wars = (Array.isArray(state.wars) ? state.wars : []).filter(war => open(war.ended) &&
+    (Array.isArray(war.parties) && war.parties.length > 0
+      ? war.parties.some(party => party.player === 0 && open(party.exited))
+      : war.aggressor === 0 || war.defender === 0)).length;
+  return {place: mine === null ? null : ahead.length + 1, majors: majors.length, leader: top ? top.civ || null : null,
+    wars, out: seat.alive === false};
+}
 // How many copies this half has been told to make that have yet to land.
 let debugCopying = 0;
 function debugPaneNumbers() {
@@ -4157,14 +4181,17 @@ function debugPaneNumbers() {
     science: yields.science, culture: yields.culture, gold: yields.gold, faith: yields.faith,
     military: seat.military,
     production_total: totals.production, science_total: totals.science, culture_total: totals.culture,
-    gold_total: totals.gold, faith_total: totals.faith};
+    gold_total: totals.gold, faith_total: totals.faith, ...debugPaneStanding(seat)};
   const last = Math.max((state.debug || {}).last ?? state.turn, state.turn);
   const first = Math.min((state.debug || {}).first ?? state.turn, state.turn);
-  const said = JSON.stringify([state.turn, first, last, numbers, debugStrategy() || ""]);
+  // Whether this world's box shows its standings, in Doctor Strange
+  // (`strangePaneHuds`).
+  const huds = typeof strangePaneHudsOn === "boolean" ? strangePaneHudsOn : false;
+  const said = JSON.stringify([state.turn, first, last, numbers, debugStrategy() || "", huds]);
   if (said === debugNumbersSaid) return;
   debugNumbersSaid = said;
   window.parent.postMessage({civvis: "pane-numbers", pane: DEBUG_PANE, numbers, turn: state.turn, first, last,
-    strategy: debugStrategy() || ""}, location.origin);
+    strategy: debugStrategy() || "", huds}, location.origin);
 }
 // A world of Doctor Strange's whose game is over says so in its own box, in a
 // short card, and time runs on for the other worlds (operator 2026-11-26:
@@ -4387,6 +4414,7 @@ if (DEBUG_PANE !== null) {
     if (!data || typeof data.civvis !== "string") return;
     if (data.civvis === "pane-follow") debugInTurn(() => debugFollow(data.turn, data.how, data.hold));
     else if (data.civvis === "pane-show") { strangeDrawBack = data.back === true && !!debugShow; if (debugShow) debugShow(data.ahead); }
+    else if (data.civvis === "pane-huds") strangePaneHuds(data.on === true);
     else if (data.civvis === "pane-lock") {
       debugPaneLocked = data.on === true;
       debugTwin = typeof data.twin === "string" ? data.twin : null;
@@ -5324,8 +5352,8 @@ function debugDrawSearch(bar) {
   // line is played from the top of the turn.
   const acted = !debugSplit && (debugTimeline().acted || 0) > 0;
   text("dbg-search-about", from === null ? "The branch has no turn open yet."
-    : STRANGE ? `From the timeline followed, ${letter.toUpperCase()}, on turn ${from}: which player strategies should hold the seat, and when, ` +
-      `to meet these lists by turn ${from + turns}. Each core plays paths on a copy of ${letter.toUpperCase()}, so the worlds are left as they are, ` +
+    : STRANGE ? `From the timeline followed, ${strangeName(letter)}, on turn ${from}: which player strategies should hold the seat, and when, ` +
+      `to meet these lists by turn ${from + turns}. Each core plays paths on a copy of ${strangeName(letter)}, so the worlds are left as they are, ` +
       "and the best path found can be made a branch."
     : `From ${acted ? "the top of " : ""}turn ${from}${letter ? ` of ${letter.toUpperCase()}` : ""}: which Civ AIs should hold the seat, and when, ` +
       `to meet these lists by turn ${from + turns}. This game is left as it is while the cores search.`);
@@ -5647,6 +5675,20 @@ const STRANGE_PANE = (() => {
   try { return DEBUG_PANE !== null && window.parent.CIVVIS_PAGE_MODE === "strange"; }
   catch (_) { return false; }
 })();
+// Doctor Strange's own address opens straight into Send it (operator
+// 2026-12-03: "lest make this send it mode the default mode in doc strange.
+// lets change the send it button to the Doctor Stranger's Debugger and have
+// that link to the present default screen"): at `/doctor-strange` the best
+// player strategies are branched up to twelve worlds and every world runs
+// to the end as soon as its worlds are open (`strangeSendsOnce`), and where
+// Send it stood is a link to Doctor Strange's Debugger,
+// `/doctor-strange-debugger`: the same page, its two worlds played by hand,
+// with Send it, as Doctor Strange was until then. An old link's
+// `?mode=strange`, which the site forwards to `/doctor-strange`, is the
+// Debugger where nothing forwards it (a desktop build's own address, the
+// test page).
+const STRANGE_DEBUGGER_ADDRESS = "doctor-strange-debugger";
+const STRANGE_SENDS = STRANGE && window.location.pathname.replace(/\/(?:index\.html)?$/, "").split("/").pop() === "doctor-strange";
 // Whether this page is Edge of Tomorrow (`/edge-of-tomorrow`, the last
 // section of this file). It is said here, before anything is drawn: the page
 // is the Civilization VI screen from its first frame, whatever view the AI
@@ -5712,7 +5754,10 @@ const STRANGE_SPARE_STILL_MS = 1500, STRANGE_SPARE_EVERY_MS = 1000;
 // How tall a world's name plate is, the least room a box is left, and the
 // strip left clear under the line of the open turn where no column between
 // the boxes shows where the worlds stand on it.
-const STRANGE_HEAD = 34, STRANGE_BOX_LEAST = 120, STRANGE_SILL = 30;
+const STRANGE_HEAD = 34, STRANGE_BOX_LEAST = 120;
+// How high the note at the foot of the right third is that says how many
+// worlds run headless (`strangeGeometry`).
+const STRANGE_HEADLESS_NOTE = 26;
 // The longest a branch's name is written on the tree, where room is short.
 const STRANGE_NAME_MOST = 36;
 // Send it (`strangeSendIt`): how many worlds it fills the page up to
@@ -5725,10 +5770,11 @@ const STRANGE_SEND_WORLDS = 12, STRANGE_SEND_WAIT_MS = 90000;
 // this share of that one's score (and by a point at least), so two worlds
 // neck and neck do not change places, and boxes, every turn.
 const STRANGE_PASS_BY = .01;
-// How many worlds have a box: the best two each a big one, the next four a
-// small one in the row under them (`strangeGeometry`). The rest are
-// headless: their worlds play on, and are not drawn.
-const STRANGE_BOXES_MOST = 6;
+// How many worlds have a box: the first two in the table's order a third of
+// the width each, the next two the last third, one over the other
+// (`strangeGeometry`). The rest are headless: their worlds play on, and are
+// not drawn.
+const STRANGE_BOXES_MOST = 4;
 // The most a world's own camera zooms in on its seat's ground (the viewer's
 // own for one empire, `observedViewGoal`).
 const STRANGE_FIT_MOST = 1.12;
@@ -5807,8 +5853,8 @@ const STRANGE_STYLE = `
   }
   /* A world of the split's own two that is closed is still there, unseen. */
   html.strange #debugsplit iframe.strange-shut { visibility: hidden; pointer-events: none; }
-  /* A world with no box (past the sixth by score) plays on unseen, and its
-     name plate is put away with its map (strangeLayout). */
+  /* A world with no box (past the fourth in the table's order) plays on
+     unseen, and its name plate is put away with its map (strangeLayout). */
   html.strange #debugsplit iframe.strange-headless { visibility: hidden; pointer-events: none; }
   #strange-hud .strange-world.strange-headless { display: none; }
   html.strange #debugsplit.strange-dragging iframe { pointer-events: none; }
@@ -5821,19 +5867,14 @@ const STRANGE_STYLE = `
     --strange-card: min(360px, 36vw);
   }
   #strange-hud > * { pointer-events: auto; }
-  /* The highway's own controls. The simulator's standings and victory
-     tracker, which stand on it (\`strangeStandingsMount\`), keep theirs as
-     the simulator draws them, and the simulator's type. */
-  #strange-hud button:where(:not(:is(.strange-standings, .strange-victory) *)), #strange-hud select:where(:not(:is(.strange-standings, .strange-victory) *)) {
+  /* The highway's own controls. */
+  #strange-hud button, #strange-hud select {
     height: 26px; padding: 0 8px; border-radius: 8px; font: inherit; line-height: 1; cursor: pointer;
     color: inherit; background: #14231f; border: 1px solid #35504a;
   }
-  #strange-hud select:where(:not(:is(.strange-standings, .strange-victory) *)) { min-width: 0; max-width: 100%; background: #060d0b; }
-  #strange-hud button:where(:not(:is(.strange-standings, .strange-victory) *)):hover:not(:disabled) { border-color: ${STRANGE_GOLD}; }
-  #strange-hud button:where(:not(:is(.strange-standings, .strange-victory) *)):disabled { opacity: .38; cursor: default; }
-  #strange-hud :is(.strange-standings, .strange-victory) {
-    font: var(--type-body)/1.5 var(--font-ui); color: var(--text); letter-spacing: .005em; user-select: text;
-  }
+  #strange-hud select { min-width: 0; max-width: 100%; background: #060d0b; }
+  #strange-hud button:hover:not(:disabled) { border-color: ${STRANGE_GOLD}; }
+  #strange-hud button:disabled { opacity: .38; cursor: default; }
   #strange-hud .strange-card { border: 1px solid #35504a; border-radius: 12px; background: #07110fd9; }
   #strange-hud .strange-title {
     position: absolute; left: 14px; top: 12px; box-sizing: border-box; width: var(--strange-card); padding: 10px 12px 10px;
@@ -5911,125 +5952,106 @@ const STRANGE_STYLE = `
     max-height: calc(var(--strange-line) - 24px); display: flex; flex-direction: column; gap: 8px;
     overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
   }
+  /* The worlds' table (operator 2026-12-03: "swap x and y axis in doc
+     strange number hud (below the player hud). first col is now elo. then
+     player name then score (and sort by score descending by default)"): a
+     row a world, a column a number, under heads that sort it. Elo is the
+     player strategy's, as the pickers write it; the player is the world's
+     number in its colour with the strategy that holds its seat now, and an
+     ✕ that deletes the world. The number columns share what room is left.
+     A yield's total made so far stands beside what it makes a turn where
+     the table is wide enough, and is in each cell's words on the pointer.
+     It is never more than under half the room over the line, so the climb
+     under it keeps the rest; past that its rows scroll. */
   #strange-hud .strange-versus {
-    position: absolute; top: var(--strange-versus-top, 12px); left: calc(14px + var(--strange-card) + 12px);
-    right: calc(14px + ${STRANGE_RIGHT_WIDE}px + 12px); box-sizing: border-box; max-height: 34vh; overflow: auto;
-    padding: 8px 12px 9px; display: grid; gap: 3px 0; align-items: baseline; font-variant-numeric: tabular-nums;
-  }
-  #strange-hud .strange-versus { container-type: inline-size; }
-  #strange-hud .strange-versus em { font-style: normal; font-size: 11px; color: #9fb3ab; text-align: right; padding-left: 10px; white-space: nowrap; }
-  #strange-hud .strange-versus em .strange-short { display: none; }
-  @container (max-width: 760px) {
-    #strange-hud .strange-versus em .strange-long { display: none; }
-    #strange-hud .strange-versus em .strange-short { display: inline; }
-  }
-  /* A yield's total beside what it makes a turn, not under it: a row a
-     number is one line high, and the band leaves the tree its room. */
-  #strange-hud .strange-versus b small { display: inline; margin-left: .7em; font-size: 10.5px; font-weight: 400; color: #8fa39b; }
-  #strange-hud .strange-versus b small.lead { color: ${STRANGE_GOLD}; font-weight: 700; }
-  /* The world followed, as the simulator shows a world (operator 2026-11-27:
-     "in doc stranges civvis, i can't actually tell what civ we are. please
-     add the player hud in for the "Following" game. we can have this player
-     hud above the path hud that has all the paths listed. lets add the
-     victory track to the right as well"): the page's own standings over the
-     worlds' numbers, and its own victory tracker in the column on the right,
-     both drawn from the world followed (\`strangeStandingsDraw\`). The seat
-     the worlds play is the standings' gold row. The turn is the line's, so
-     the standings leave out their turn box; the tracker leaves out the
-     record of games; and neither keeps what moves, sizes or hides a panel,
-     because the highway says where these two stand. */
-  #strange-hud .strange-standings {
     position: absolute; top: 12px; left: calc(14px + var(--strange-card) + 12px);
-    right: calc(14px + ${STRANGE_RIGHT_WIDE}px + 12px);
+    right: calc(14px + ${STRANGE_RIGHT_WIDE}px + 12px); box-sizing: border-box; max-height: min(34vh, calc(var(--strange-line) * .45 - 12px)); overflow: auto;
+    padding: 0 8px 6px; display: grid; gap: 1px 0; align-items: baseline; font-variant-numeric: tabular-nums;
+    grid-template-columns: max-content minmax(7em, max-content) repeat(${STRANGE_VERSUS_ROWS.length}, minmax(max-content, 1fr));
+    container-type: inline-size;
   }
-  #strange-hud .strange-standings:empty, #strange-hud .strange-victory:empty { display: none; }
-  html.strange #strange-hud #playerhud {
-    position: relative !important; inset: auto !important; width: auto !important; height: auto !important;
-    max-height: 30vh; display: grid !important; grid-template-columns: minmax(0, 1fr) !important;
+  #strange-hud .strange-versus :is(.strange-head, .strange-world-row) { display: contents; }
+  /* A head sorts the table by its column; pressed again, the other way. The
+     column sorted by is gold, with which way it runs. The heads stay at the
+     top while the rows scroll under them. */
+  #strange-hud .strange-versus .strange-sort {
+    all: unset; box-sizing: border-box; position: sticky; top: 0; z-index: 1; cursor: pointer;
+    padding: 6px 5px 3px; text-align: right; white-space: nowrap; background: #07110f;
+    font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: #7f958d; border-bottom: 1px solid #22332e;
   }
-  html.strange #strange-hud #playerhud > :is(.victory-turn, .turn-plate-seam, .turn-plate-restore, .standings-restore, .overlay-close, .widget-resize-handle) { display: none !important; }
-  html.strange #strange-hud #playerhud > .player-standings { grid-column: 1 !important; display: flex !important; }
-  #strange-hud .strange-victory { flex: 1 1 auto; min-height: 250px; display: flex; }
-  html.strange #strange-hud #victoryhud {
-    position: relative !important; inset: auto !important; width: auto !important; height: auto !important;
-    flex: 1 1 auto; min-height: 0; display: grid !important; grid-template-rows: minmax(0, 1fr) !important;
+  #strange-hud .strange-versus .strange-sort[data-sort-key="player"] { text-align: left; }
+  #strange-hud .strange-versus .strange-sort:hover { color: #e8e3d2; }
+  #strange-hud .strange-versus .strange-sort:focus-visible { outline: 1px solid ${STRANGE_GOLD}; outline-offset: -1px; }
+  #strange-hud .strange-versus .strange-sort.on { color: ${STRANGE_GOLD}; font-weight: 700; }
+  #strange-hud .strange-versus .strange-sort.on::after { content: " ▼"; font-size: 9px; }
+  #strange-hud .strange-versus .strange-sort.on.up::after { content: " ▲"; }
+  #strange-hud .strange-versus .strange-short { display: none; }
+  @container (max-width: 820px) {
+    #strange-hud .strange-versus .strange-long { display: none; }
+    #strange-hud .strange-versus .strange-short { display: inline; }
   }
-  html.strange #strange-hud #victoryhud > :is(.sim-stats-region, .sim-stats-seam, .overlay-close, .widget-resize-handle) { display: none !important; }
-  html.strange #strange-hud #victoryhud > .victory-region { grid-row: 1 !important; }
-  /* A civilization's name flies the simulator's own map to it, and that map
-     is not shown here; a panel's heading drags the panel. */
-  html.strange #strange-hud :is(#playerhud, #victoryhud) :is([data-hud-action="capital"], [data-widget-drag]) { pointer-events: none; cursor: default; }
-  /* Under each column's letters, the player strategy that holds the seat
-     there now (operator 2026-11-27: "add the names of the active strategy to
-     the header of the paths hud"). */
-  #strange-hud .strange-versus .strange-who {
-    padding: 0 6px 3px; text-align: center; font-size: 11px; font-weight: 700;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
-  /* End outcome, the last row (operator 2026-11-27: "lets merge the
-     predicted paths into the path hud. make another row that is end outcome:
-     and list the XXX wins, turnXXX, no wars, no nuclear wars"): how each
-     world's future ends, as it has been played out to the end of its game
-     (\`strangeEndOutcome\`). Worlds that share a column each have a line,
-     led by the letter. The best is lit as the most of a row is. */
-  /* The row is two lines high whatever it says, so the band, and the line
-     of the open turn under it, stay where they are while the words change
-     and while worlds share a column and part: a world alone in its column
-     has both lines, two worlds sharing one have a line each, and past two
-     the first world's line is followed by how many more there are. What is
-     cut short is said whole on the pointer. */
-  #strange-hud .strange-versus .strange-end {
-    align-self: start; box-sizing: border-box; min-width: 0; height: 30px; padding: 2px 6px 0; overflow: hidden;
-    text-align: center; font-size: 11px; line-height: 14px; color: #dfe8e3;
-  }
-  #strange-hud .strange-versus .strange-end > span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #strange-hud .strange-versus .strange-end > span:only-child {
-    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal;
-  }
-  #strange-hud .strange-versus .strange-end [data-outcome="won"] { color: ${STRANGE_GOLD}; }
-  #strange-hud .strange-versus .strange-end [data-outcome="lost"] { color: #ff8a80; }
-  #strange-hud .strange-versus .strange-end b { font-weight: 700; }
-  #strange-hud .strange-versus em.strange-end-head { align-self: start; padding-top: 3px; }
-  /* The outcomes are listed there now, not signed over each branch. */
-  #strange-hud .strange-fate { display: none !important; }
-  /* The defeat tracker (operator 2026-11-26: "add an inverse victory tracker
-     - track progress to a nuclear war and losing. Same format as the victory
-     track. we can call this defeat tracker. track turns away from a nuclear
-     war"): the victory tracker's own paths, rows and meters, one row a world,
-     beside the worlds' numbers, on the line, so the line stands no lower for
-     it. A meter fills as the world nears it. */
-  #strange-hud .strange-defeat { flex: none; box-sizing: border-box; padding: 6px 9px 7px; }
-  #strange-hud .strange-defeat:empty { display: none; }
-  #strange-hud .strange-defeat .hud-section-heading { margin: 0 0 3px; color: #e8e3d2; font-weight: 800; font-size: 11px;
-    letter-spacing: .12em; text-transform: uppercase; }
-  #strange-hud .strange-defeat .victory-track { padding: 4px 2px 5px; }
-  #strange-hud .strange-defeat .victory-civ { pointer-events: none; }
-  #strange-hud .strange-defeat .victory-meter { height: 4.5px; margin: 1px 0 0 10px; border-radius: 3px; }
-  #strange-hud .strange-versus i { font-style: normal; color: #9fb3ab; }
-  #strange-hud .strange-versus b { font-weight: 400; text-align: center; min-width: 3.2em; padding: 0 6px; }
-  #strange-hud .strange-versus b.strange-total { min-width: 3.6em; padding-left: 8px; color: #bccac4; }
-  #strange-hud .strange-versus .strange-pair { padding-left: 20px; }
-  #strange-hud .strange-versus b.lead { font-weight: 700; color: ${STRANGE_GOLD}; }
-  #strange-hud .strange-versus .strange-lit {
-    padding: 1px 5px; margin-right: -5px; border-radius: 5px;
-    background: color-mix(in srgb, ${STRANGE_GOLD} 22%, transparent);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, ${STRANGE_GOLD} 45%, transparent);
-  }
+  #strange-hud .strange-versus .strange-world-row > * { box-sizing: border-box; padding: 1px 5px; text-align: right; white-space: nowrap; font-weight: 400; color: #d6dcd8; }
+  #strange-hud .strange-versus .strange-player { min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left !important; }
+  #strange-hud .strange-versus .strange-num { margin-right: 5px; font-weight: 700; }
+  /* Each row's ✕ deletes its world, as the ✕ on its box does. */
   #strange-hud .strange-versus .strange-row-exit {
-    width: 15px; height: 15px; margin-right: 3px; padding: 0; border-radius: 4px; vertical-align: 1px;
-    font-size: 9px; color: #9fb3ab; background: transparent; border-color: #35504a;
+    width: 15px; height: 15px; margin-right: 5px; padding: 0; border-radius: 4px; vertical-align: 1px;
+    font-size: 9px; line-height: 13px; color: #9fb3ab; background: transparent; border: 1px solid #35504a; opacity: 1;
   }
   #strange-hud .strange-versus .strange-row-exit::before { content: "✕"; }
   #strange-hud .strange-versus .strange-row-exit:hover:not(:disabled) { color: #10140f; background: ${STRANGE_GOLD}; }
   #strange-hud .strange-versus .strange-row-exit:disabled { opacity: .35; cursor: default; }
-  #strange-hud .strange-versus .strange-letter { font-weight: 700; text-align: center; padding: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #strange-hud .strange-versus .strange-letter.strange-pair { padding-left: 20px; }
-  #strange-hud .strange-versus em {
-    font-style: normal; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; text-align: left;
-    color: #7f958d; padding: 0 10px 0 0;
+  #strange-hud .strange-versus .strange-same { margin-left: 5px; font-size: 10px; color: #8fa39b; font-weight: 400; }
+  #strange-hud .strange-versus b small { margin-left: .5em; font-size: 10.5px; font-weight: 400; color: #8fa39b; }
+  #strange-hud .strange-versus b small.lead { color: ${STRANGE_GOLD}; font-weight: 700; }
+  @container (max-width: 1080px) { #strange-hud .strange-versus b small { display: none; } }
+  /* How much a row stands out goes by its place (operator 2026-12-03: "show
+     top 2 most bold, then top 3-6, then the rest maybe fainter or
+     lighter?", \`strangeTier\`): the first two bold and bright, the next four
+     as they are, the rest faint. */
+  #strange-hud .strange-versus .strange-world-row[data-tier="1"] > * { font-weight: 700; color: #f6f1e2; }
+  #strange-hud .strange-versus .strange-world-row[data-tier="3"] > * { opacity: .5; }
+  #strange-hud .strange-versus .strange-world-row.strange-over > * { background: color-mix(in srgb, var(--strange-tint) 20%, transparent); opacity: 1; }
+  /* The most of a column is lit, in gold on a chip of gold (operator
+     2026-11-26: "we should highlight the top value in each row"). */
+  #strange-hud .strange-versus .strange-world-row > b.lead { color: ${STRANGE_GOLD}; font-weight: 700; }
+  #strange-hud :is(.strange-versus, .strange-outcomes) .strange-lit {
+    padding: 1px 5px; margin-right: -5px; border-radius: 5px;
+    background: color-mix(in srgb, ${STRANGE_GOLD} 22%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, ${STRANGE_GOLD} 45%, transparent);
   }
-  #strange-hud .strange-versus em.strange-total { padding-left: 8px; }
-  #strange-hud .strange-versus em.strange-pair { padding-left: 20px; }
+  #strange-hud .strange-versus .strange-world-row-exit {
+    width: 15px; height: 15px; margin-right: 5px; padding: 0; border-radius: 4px; vertical-align: 1px;
+    font-size: 9px; color: #9fb3ab; background: transparent; border-color: #35504a;
+  }
+  #strange-hud .strange-versus .strange-world-row-exit::before { content: "✕"; }
+  #strange-hud .strange-versus .strange-world-row-exit:hover:not(:disabled) { color: #10140f; background: ${STRANGE_GOLD}; }
+  #strange-hud .strange-versus .strange-world-row-exit:disabled { opacity: .35; cursor: default; }
+  /* The outcomes are in the Outcome Tracker now, not signed over each branch. */
+  #strange-hud .strange-fate { display: none !important; }
+  /* The Outcome Tracker (operator 2026-12-03: "change defeat tracker to
+     Outcome Tracker (Current 2nd col, predicted 3rd col)"), where the defeat
+     tracker stood: a row a world, in the table's order, its number, then
+     where its game stands now and how it ends (\`strangeOutcomesDraw\`). A
+     cell is two lines at most, and says itself whole on the pointer. The
+     rows stand out as the table's do. */
+  #strange-hud .strange-outcomes-card { flex: none; box-sizing: border-box; padding: 6px 9px 7px; }
+  #strange-hud .strange-outcomes-card:empty { display: none; }
+  #strange-hud .strange-outcomes-card .hud-section-heading { margin: 0 0 4px; color: #e8e3d2; font-weight: 800; font-size: 11px;
+    letter-spacing: .12em; text-transform: uppercase; }
+  #strange-hud .strange-outcomes {
+    display: grid; grid-template-columns: max-content minmax(0, 1fr) minmax(0, 1.3fr); gap: 3px 8px; align-items: start;
+    font-size: 11px; line-height: 14px; color: #dfe8e3;
+  }
+  #strange-hud .strange-outcome { display: contents; }
+  #strange-hud .strange-outcomes > i { font-style: normal; }
+  #strange-hud .strange-outcomes > em { font-style: normal; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: #7f958d; }
+  #strange-hud .strange-outcome > b { font: 700 12px/14px Georgia, serif; text-align: center; }
+  #strange-hud .strange-outcome > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  #strange-hud .strange-outcome [data-outcome="won"] { color: ${STRANGE_GOLD}; }
+  #strange-hud .strange-outcome [data-outcome="lost"] { color: #ff8a80; }
+  #strange-hud .strange-outcome[data-tier="1"] > span { font-weight: 700; }
+  #strange-hud .strange-outcome[data-tier="3"] > * { opacity: .5; }
   /* All 14,000,605 (operator 2026-11-26: "add a button to the left side top
      half but the bottom of it"): at the foot of the tree on the left, where
      the worlds' numbers stand on the right, and over the turn written on the
@@ -6048,6 +6070,9 @@ const STRANGE_STYLE = `
     box-shadow: 0 0 10px rgba(255, 138, 30, .6);
   }
   #strange-hud .strange-send.on, #strange-hud .strange-send.on:disabled { opacity: 1; cursor: progress; box-shadow: 0 0 18px rgba(255, 138, 30, .9); }
+  /* At \`/doctor-strange\`, which sends it by itself, the button is a link to
+     Doctor Strange's Debugger (\`STRANGE_SENDS\`), in the same colours. */
+  #strange-hud a.strange-send { display: flex; align-items: center; justify-content: center; text-decoration: none; border-radius: 8px; font-size: 14px; }
   /* The divide between the tree and the boxes is the line of the open turn,
      and is taken hold of there. */
   #strange-hud .strange-divide {
@@ -6070,12 +6095,16 @@ const STRANGE_STYLE = `
     background: color-mix(in srgb, var(--strange-tint) 13%, #0a1512);
   }
   #strange-hud .strange-world.strange-over { background: color-mix(in srgb, var(--strange-tint) 30%, #0a1512); }
-  /* One box has no column beside it for the trunk to come down, so its name
-     plate is cut away around where the world stands on the line. */
-  #strange-hud .strange-world.strange-notch {
-    -webkit-mask: radial-gradient(circle 32px at 50% 0, transparent 30px, #000 31px);
-    mask: radial-gradient(circle 32px at 50% 0, transparent 30px, #000 31px);
+  /* A world past the fourth runs headless (\`strangeGeometry\`): its page is
+     laid out under the sky, where it plays on unseen, and it has no plate. */
+  #strange-hud .strange-world.strange-headless { display: none; }
+  #strange-hud .strange-headless-note {
+    position: absolute; bottom: 0; box-sizing: border-box; padding: 0 10px; display: flex; align-items: center;
+    justify-content: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    font-size: 11px; font-weight: 700; letter-spacing: .04em; color: #bccac4;
+    background: #07110fe6; border-top: 1px solid #35504a;
   }
+  #strange-hud .strange-headless-note[hidden] { display: none; }
   #strange-hud .strange-world > b { font: 700 17px Georgia, serif; color: var(--strange-tint); }
   /* The branch's name: the player strategies that played it, in order. */
   #strange-hud .strange-world .strange-name {
@@ -6254,11 +6283,33 @@ const STRANGE_STYLE = `
 // The world minimap and the map's controls (deck, compass, lenses, zoom) are
 // put away too: a world's box is its map alone, still moved by drag and wheel.
 const STRANGE_PANE_STYLE = `
-  html.strange-pane #playerhud, html.strange-pane #victoryhud, html.strange-pane #livepause,
+  html.strange-pane:not(.strange-huds) #playerhud, html.strange-pane:not(.strange-huds) #victoryhud, html.strange-pane #livepause,
   html.strange-pane #moments, html.strange-pane #site-pick, html.strange-pane #buildmark,
   html.strange-pane #debugbar, html.strange-pane #humanfooter,
   html.strange-pane .minimap-frame, html.strange-pane #map-controls-dock,
   html.strange-pane #lens-picker, html.strange-pane #winner { display: none !important; }
+  /* In the two large boxes, the world's own standings and victory tracker
+     stand over its map (operator 2026-12-03: "player hud and victory tracker
+     should show on the top 2 large screens", \`strangePaneHuds\`), as the
+     simulator draws them, without the turn box (the turn is the line's), the
+     record of games, or what moves, sizes or hides a panel. The standings
+     are as tall as their rows (no room kept for the turn box), up to what
+     leaves the tracker its room, and scroll past that; the tracker stands
+     at the foot of the box, as tall as its rows, so the map shows between. */
+  html.strange-pane.strange-huds #playerhud {
+    grid-template-columns: minmax(0, 1fr) !important; height: auto !important;
+    max-height: calc(100% - 2 * var(--panel-edge, 6px) - 100px) !important;
+  }
+  html.strange-pane.strange-huds #playerhud > .player-standings { height: auto !important; min-height: 0; }
+  html.strange-pane.strange-huds #victoryhud {
+    top: auto !important; bottom: var(--panel-edge, 6px) !important; height: auto !important; max-height: none !important;
+  }
+  html.strange-pane.strange-huds #victoryhud > .victory-region { height: auto !important; }
+  html.strange-pane.strange-huds #playerhud > :is(.victory-turn, .turn-plate-seam, .turn-plate-restore, .standings-restore, .overlay-close, .widget-resize-handle) { display: none !important; }
+  html.strange-pane.strange-huds #playerhud > .player-standings { grid-column: 1 !important; display: flex !important; }
+  html.strange-pane.strange-huds #victoryhud > :is(.sim-stats-region, .sim-stats-seam, .overlay-close, .widget-resize-handle) { display: none !important; }
+  html.strange-pane.strange-huds #victoryhud > .victory-region { grid-row: 1 !important; }
+  html.strange-pane.strange-huds :is(#playerhud, #victoryhud) [data-widget-drag] { pointer-events: none; cursor: default; }
   #strange-result {
     position: fixed; left: 50%; top: 50%; z-index: 40; transform: translate(-50%, -50%);
     width: min(290px, calc(100vw - 24px)); display: grid; gap: 4px; justify-items: center;
@@ -6322,6 +6373,17 @@ const strange = {
   divide: null, floor: 0, cards: [], stale: true, shape: "", watch: null, resized: false,
   // The world whose box the pointer is over.
   over: null,
+  // The column the worlds' table is sorted by, and whether the most of it
+  // comes first (operator 2026-12-03: "sort by score descending by
+  // default"). The climb over the line and the boxes under it go by the
+  // same column ("all sort by same", `strangeRanks`).
+  sort: {key: "score", down: true},
+  // Whether each world's box was last told to show its own standings and
+  // victory tracker, which the two large boxes do (`strangeHudsTell`).
+  huds: {},
+  // Where the climb was last drawn, for the pointer to read a turn off it
+  // (`strangeClimbTurn`), and the ranges it eases between.
+  climb: null, climbRange: null,
   // Whether each world's future is played ahead of the open turn, and the
   // worlds being asked for more of their own now, by name: {turns, since}.
   // Every world is asked at once, and none for more while it has yet to
@@ -6444,6 +6506,73 @@ function strangeRankBy(order, scores) {
 }
 // A player strategy as a branch's name carries it: its name as one word.
 function strangeHandle(id) { return id ? debugAgentName(id).replace(/[^A-Za-z0-9]+/g, "") : "ByHand"; }
+// A world as the page names it: a number, 1 for the first world, 2 for the
+// second and so on (operator 2026-12-03: "switch the letter numbering to
+// numbering number (1, 2, 3, 4, etc)"). The page keeps a letter for each
+// world underneath, and a world's number is its letter's place.
+function strangeName(letter) {
+  const at = STRANGE_LETTERS.indexOf(letter);
+  return at < 0 ? String(letter || "").toUpperCase() : String(at + 1);
+}
+// The Elo of the player strategy that holds a world's seat now, as the
+// pickers write it (`strategyElo`), from the page's roster of strategies;
+// null when nothing has rated it.
+function strangeElo(letter) {
+  const id = debugSplit && debugSplit.panes[letter] ? debugSplit.panes[letter].strategy : null;
+  const roster = typeof RULES !== "undefined" && RULES && Array.isArray(RULES.strategies) ? RULES.strategies : [];
+  const entry = id ? roster.find(held => held && held.name === id) : null;
+  if (!entry || !Number.isFinite(Number(entry.elo)) || entry.elo === null) return null;
+  return {value: Number(entry.elo), text: typeof strategyElo === "function" ? strategyElo(entry) : String(Math.round(Number(entry.elo)))};
+}
+// What a world's table row is sorted by in a column: a number, or the
+// player's name.
+function strangeSortValue(letter, key) {
+  if (key === "elo") { const elo = strangeElo(letter); return elo ? elo.value : null; }
+  if (key === "player") return strangeHandle(debugSplit.panes[letter].strategy).toLowerCase();
+  const value = (debugSplit.panes[letter].numbers || {})[key];
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+// Which way a column sorts when it is first picked: the most first, but a
+// name from A.
+function strangeSortDown(key) { return key !== "player"; }
+// The open worlds in the order of the column the table is sorted by
+// (`strange.sort`): what a world has none of goes last, and worlds that come
+// out even stand as their lines do. The table's rows, the boxes under the
+// line and which lines of the climb stand out all go by this order.
+function strangeRanks(open = strangeOpen()) {
+  const {key, down} = strange.sort, place = letter => strange.order.indexOf(letter);
+  // By score, the most first, the worlds keep the steady order of their
+  // scores (`strangeByScore`): weighed on a turn they have all said, and a
+  // world passes another only once it is clearly ahead.
+  if (key === "score" && down) return strangeByScore(open);
+  const values = Object.fromEntries(open.map(letter => [letter, strangeSortValue(letter, key)]));
+  return [...open].sort((one, other) => {
+    const a = values[one], b = values[other];
+    if (a === null || b === null) return a === null && b === null ? place(one) - place(other) : a === null ? 1 : -1;
+    const by = typeof a === "string" ? a.localeCompare(b) : a - b;
+    return (by === 0 ? 0 : down ? -by : by) || place(one) - place(other);
+  });
+}
+// A head of the table pressed: its column is sorted by, the way it runs
+// first (`strangeSortDown`), or the other way when it already was.
+function strangeSortBy(key) {
+  const known = key === "elo" || key === "player" || STRANGE_VERSUS_ROWS.some(([held]) => held === key);
+  if (!known) return;
+  strange.sort = strange.sort.key === key ? {key, down: !strange.sort.down} : {key, down: strangeSortDown(key)};
+  strange.climbRange = null;
+  strangeDraw();
+}
+// How much a world stands out, by its place in that order (operator
+// 2026-12-03: "show top 2 most bold, then top 3-6, then the rest maybe
+// fainter or lighter?"): 1 for the first two, 2 for the next four, 3 for
+// the rest.
+function strangeTier(place) { return place < 2 ? 1 : place < 6 ? 2 : 3; }
+// The number the climb draws over the turns: the column the table is
+// sorted by, or the score when that column is not a number a turn has.
+function strangeClimbKey() {
+  const key = strange.sort.key;
+  return STRANGE_VERSUS_ROWS.some(([held]) => held === key) ? key : "score";
+}
 // A branch's name: the player strategies that played it, in order, with the
 // turn each took the seat on between them. MoonshotMaven-150-JackOfAllTrades
 // is MoonshotMaven up to turn 149 and JackOfAllTrades from turn 150.
@@ -6498,56 +6627,47 @@ function strangeIdle() {
   return open.length > 0 && open.every(letter => split.panes[letter].turn !== null && !split.panes[letter].born);
 }
 // The window, as the highway is laid out in it. The open turn is a line
-// across it. `up` and `down` are how far the highway runs from it, and each
-// `tau` how many turns it takes to cover most of that: a turn near the line
-// is tall and one far from it thin, so the whole game is on the board and
-// the turns about to be played are the ones with room.
+// across it: the climb is drawn over it (`strangePaint`), and the worlds'
+// boxes stand under it. `up` and `down` are how far the board runs from it.
 //
-// The line is also the divide between the tree and the boxes, which stand
-// under it in the order of the worlds' scores (`strangeByScore`). One world
-// has the width, and two share it with the trunk's column between them.
-// From three on the boxes stand on a grid four across and three down
-// (operator 2026-12-03: "we want the biggest screens for our top
-// startegies, maybe the top 1 or 2 or 3. i guess not every strategy has to
-// show. maybe in a 4 sacross 3 down setup, top strat in the game can be
-// 1,2,5,6 second strat can be 3,4,7,8 and 9-12 can each be 3-6. others can
-// be headless"): the best world has the left half of the two rows on top,
-// the second the right half, and the third to the sixth a cell each in the
-// row under them, left to right, centred while that row is not full. A
-// world past the sixth has no box (`STRANGE_BOXES_MOST`, `strangeLayout`).
-// A window too short for three rows of boxes of the least height under the
-// cards at the top has the best two side by side, and the rest headless.
-// Left to the page the line gives a cell the shape of a map, three high to
-// five wide, within a share of the window, so one box is taller than two
-// and takes the line up with it, and the grid takes no more than two thirds
-// of the window. The line stays under the cards at the top, and leaves a box
-// some room. From three boxes a strip is left clear under the line where the
-// worlds stand on it; with one box its plate is cut away there.
+// The boxes go by the column the table is sorted by (operator 2026-12-03:
+// "on bottom lets show the top 1 in the left third, the second in the
+// middle third, and the third third split hoirzontally with 3 on top and 4
+// below", `strangeRanks`): one box takes the width, two share it, three
+// take a third each, and from four the first two take the left and middle
+// thirds and the third and fourth share the right third, one over the
+// other. Past four, a world has no box of its own and runs headless: its
+// page stands under the fourth, out of sight under the sky (`strange-
+// headless`), so it is laid out and plays on as the others do, and a note
+// at the foot of the right third says how many there are ("maybe at the
+// bottom of the third col we can note how many headless games are
+// running"). Left to the page the line gives a box the shape of a map, three
+// high to five wide, within a share of the window. The line stays under the
+// cards at the top, and leaves a box some room.
 function strangeGeometry() {
   const W = window.innerWidth, H = window.innerHeight;
   const lane = Math.max(170, Math.min(240, W * .13));
-  const least = Math.min(strange.floor, H * .6), roomy = (H - least - STRANGE_SILL) / 3 >= STRANGE_BOX_LEAST;
-  const open = strangeOpen(), ranked = strangeByScore(open), shown = ranked.slice(0, roomy ? STRANGE_BOXES_MOST : 2);
-  const count = Math.max(1, shown.length), grid = count >= 3;
-  const rows = grid ? 3 : 1, cols = grid ? 4 : count;
-  const gutter = count === 2 ? lane : 0, sill = grid ? STRANGE_SILL : 0;
-  const wide = (W - gutter) / cols;
-  const tall = rows === 1 ? STRANGE_HEAD + Math.max(H * .36, Math.min(H * .56, wide * .6))
-    : Math.max(STRANGE_BOX_LEAST, Math.min((H * .66 - sill) / rows, STRANGE_HEAD + wide * .6));
-  const wanted = strange.divide === null ? H - sill - rows * tall : strange.divide * H;
-  const most = Math.max(least, H - sill - rows * STRANGE_BOX_LEAST);
+  const open = strangeOpen(), ranked = strangeRanks(open), shown = ranked.slice(0, STRANGE_BOXES_MOST);
+  const cols = Math.min(3, Math.max(1, shown.length)), headless = ranked.length - shown.length;
+  const stacked = shown.length > 3, note = headless > 0 ? STRANGE_HEADLESS_NOTE : 0;
+  const wide = W / cols;
+  const tall = STRANGE_HEAD + Math.max(H * .36, Math.min(H * .56, wide * .6));
+  const wanted = strange.divide === null ? H - tall : strange.divide * H;
+  const least = Math.min(strange.floor, H * .6), most = Math.max(least, H - (stacked ? 2 : 1) * STRANGE_BOX_LEAST - note);
   const cy = Math.round(Math.max(least, Math.min(most, wanted)));
-  // Where each box stands, `wide` and `high` being a cell.
-  const boxes = {}, high = (H - cy - sill) / rows, top = cy + sill, small = shown.length - 2;
-  shown.forEach((letter, at) => {
-    if (!grid) boxes[letter] = {x: at * wide + (gutter && at === 1 ? gutter : 0), y: top, w: wide, h: high};
-    else if (at < 2) boxes[letter] = {x: at * 2 * wide, y: top, w: 2 * wide, h: 2 * high};
-    else boxes[letter] = {x: ((cols - small) / 2 + at - 2) * wide, y: top + 2 * high, w: wide, h: high};
+  const boxes = {}, high = H - cy;
+  shown.forEach((letter, place) => {
+    if (!stacked || place < 2) boxes[letter] = {x: place * wide, y: cy, w: wide, h: high};
+    else {
+      const each = (high - note) / (shown.length - 2);
+      boxes[letter] = {x: 2 * wide, y: cy + (place - 2) * each, w: W - 2 * wide, h: each};
+    }
   });
   // How far to either side of the followed world the others stand, in lanes.
-  const mine = Math.max(0, ranked.indexOf(strange.follow));
-  const reach = Math.max(1, mine, ranked.length - 1 - mine);
-  return {W, H, gutter, lane, sill, boxes, reach, cx: W / 2, cy, up: Math.max(60, cy - (strange.treeTop ?? 16)), down: H - cy - 12, tauUp: 26, tauDown: 20,
+  const mine = Math.max(0, open.indexOf(strange.follow));
+  const reach = Math.max(1, mine, open.length - 1 - mine);
+  return {W, H, gutter: 0, lane, sill: 0, boxes, headless, note: stacked && note ? {x: 2 * wide, y: H - note, w: W - 2 * wide, h: note} : null,
+    reach, cx: W / 2, cy, up: Math.max(60, cy - (strange.treeTop ?? 16)), down: H - cy - 12, tauUp: 26, tauDown: 20,
     // How far apart two lanes stand: on the line, and at the far end.
     near: Math.min(42, lane / 2 - 34, (W * .44) / reach), far: Math.min(300, W * .15, (W / 2 - 90) / reach)};
 }
@@ -6579,19 +6699,6 @@ function strangeTurnPlace(g, wide = strange.turnWide || 0, column = strange.turn
   if (right <= most) return {left: Math.round(right)};
   return {left: Math.round(Math.max(12, most))};
 }
-function strangeY(g, turn, cam) {
-  const ahead = turn - cam;
-  return ahead >= 0 ? g.cy - g.up * (1 - Math.exp(-ahead / g.tauUp)) : g.cy + g.down * (1 - Math.exp(ahead / g.tauDown));
-}
-// The turn a height of the window stands for.
-function strangeTurnAt(g, y, cam) {
-  if (y <= g.cy) return cam - g.tauUp * Math.log(Math.max(1e-4, 1 - (g.cy - y) / g.up));
-  return cam + g.tauDown * Math.log(Math.max(1e-4, 1 - (y - g.cy) / g.down));
-}
-function strangeSpread(g, y) {
-  return y >= g.cy ? g.near : g.near + (g.far - g.near) * Math.pow(Math.min(1, (g.cy - y) / g.up), 1.5);
-}
-function strangeRamp(x) { return x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x); }
 
 // The tree of the open worlds. Which worlds are the same is the engine's to
 // say, as it is for the split's two (`debugSplitFork`): each world tells the
@@ -6697,7 +6804,7 @@ function strangeNewGame(players = null, map = null) {
 // keeps as it keeps A's and B's. A new page begins as the game the split was
 // made from, and is made what it is to be once it is there (`born`).
 function strangeWorldOpen(letter, born = null) {
-  const split = debugSplit, hud = strange.hud, name = letter.toUpperCase();
+  const split = debugSplit, hud = strange.hud, name = strangeName(letter);
   const pane = split.panes[letter] || strangeFrame(letter, born);
   pane.frame.classList.remove("strange-shut");
   pane.alerts = []; pane.ahead = new Map(); pane.spent = null; pane.over = null;
@@ -6732,7 +6839,7 @@ function strangeWorldOpen(letter, born = null) {
 function strangeFrame(letter, born = null) {
   const split = debugSplit, frame = document.createElement("iframe");
   frame.dataset.dbgFrame = letter;
-  frame.title = `Simulator ${letter.toUpperCase()}`;
+  frame.title = `Simulator ${strangeName(letter)}`;
   split.host.insertBefore(frame, strange.hud);
   const pane = split.panes[letter] = {frame, id: `${letter}-${split.panes.a.id.slice(2)}`, turn: null, first: null, last: null,
     deck: null, told: null, strategy: born ? born.name : undefined, agreed: false, painted: false, born};
@@ -6920,7 +7027,7 @@ function strangeBranch(name, from = strange.follow, plan = null) {
   if (!strangeIdle() || !name) return null;
   const letter = strangeMake(name, from, from, plan);
   if (!letter) { strangeSay(`${strangeFullWords()}. Delete one to branch again`); return null; }
-  strangeSay(`Branch ${debugSplit.panes[from].turn}-${strangeHandle(name)} is world ${letter.toUpperCase()}, from ${from.toUpperCase()}`);
+  strangeSay(`Branch ${debugSplit.panes[from].turn}-${strangeHandle(name)} is world ${strangeName(letter)}, from ${strangeName(from)}`);
   return letter;
 }
 // A branch's world is made, in a box beside `after`: the next free letter,
@@ -7034,11 +7141,19 @@ function strangeNext(count) {
     letters.push(letter);
   }
   const short = names.length - letters.length;
-  const made = letters.map((letter, at) => `${letter.toUpperCase()} ${turn}-${strangeHandle(names[at])}`).join(", ");
+  const made = letters.map((letter, at) => `${strangeName(letter)} ${turn}-${strangeHandle(names[at])}`).join(", ");
   strangeSay(count === 1 && letters.length === 1
-    ? `Branch ${turn}-${strangeHandle(names[0])} is world ${letters[0].toUpperCase()}, from ${base.toUpperCase()}: the best player strategy without a world there`
-    : `Branch ${count} Next Best: ${made}, from ${base.toUpperCase()}${short > 0 ? `. ${short} more did not fit: ${strangeFullWords(undefined, false)}` : ""}`);
+    ? `Branch ${turn}-${strangeHandle(names[0])} is world ${strangeName(letters[0])}, from ${strangeName(base)}: the best player strategy without a world there`
+    : `Branch ${count} Next Best: ${made}, from ${strangeName(base)}${short > 0 ? `. ${short} more did not fit: ${strangeFullWords(undefined, false)}` : ""}`);
   return letters;
+}
+// At `/doctor-strange`, Send it once, by itself, as soon as every world open
+// stands on a turn and time is still (`STRANGE_SENDS`).
+function strangeSendsOnce(idle, open) {
+  if (!STRANGE_SENDS || strange.sentOnce || strange.send || strange.run !== null || !idle || open.length === 0) return;
+  if (!open.every(letter => Number.isFinite(debugSplit.panes[letter].turn) && debugSplit.panes[letter].numbers)) return;
+  strange.sentOnce = true;
+  setTimeout(strangeSendIt, 0);
 }
 function strangeSendIt() {
   const split = debugSplit;
@@ -7082,7 +7197,7 @@ function strangeSendSpawn(base) {
     }
   } finally { send.making = false; }
   send.short = names.length - send.letters.length;
-  if (send.letters.length) strangeSay(`Send it: ${send.letters.length} world${send.letters.length === 1 ? "" : "s"} branch ${base.toUpperCase()} on turn ${turn}…`);
+  if (send.letters.length) strangeSay(`Send it: ${send.letters.length} world${send.letters.length === 1 ? "" : "s"} branch ${strangeName(base)} on turn ${turn}…`);
   strangeSendWatch();
 }
 // Each time the split is drawn, and now and then besides: once time has
@@ -7115,7 +7230,7 @@ function strangeSendWatch() {
   const runs = split.running > 0 || strange.run !== null;
   const left = send.short > 0 ? ` ${send.short} more did not fit: ${strangeFullWords(undefined, false)}.` : "";
   const why = send.none && open < STRANGE_SEND_WORLDS ? `Every player strategy has a world of its own on turn ${send.turn}` : "";
-  const what = made > 0 ? `Send it: ${made} branch${made === 1 ? "" : "es"} of ${send.base.toUpperCase()} from turn ${send.turn}` : why || "Send it";
+  const what = made > 0 ? `Send it: ${made} branch${made === 1 ? "" : "es"} of ${strangeName(send.base)} from turn ${send.turn}` : why || "Send it";
   strangeSay(runs ? `${what}${made > 0 ? ", and" : ":"} time runs on for all ${open} worlds, to the end.${left}`
     : `${what}.${left}`);
 }
@@ -7219,7 +7334,7 @@ function strangeAsk(run) {
       run.said = `The ${debugEraName(began)} era began on turn ${began.turn}`;
     } else if (!split.panes[run.era.letter] || strangeEnded(run.era.letter, run.at + 1)) {
       run.end = run.at;
-      run.said = `${run.era.letter.toUpperCase()}'s game is over`;
+      run.said = `${strangeName(run.era.letter)}'s game is over`;
     }
   }
   if (run.stop || run.at === run.end || run.letters.length === 0) { strangeRunOver(run); return; }
@@ -7395,7 +7510,7 @@ function strangeOverNote() {
   const open = strangeOpen();
   if (open.length === 1) {
     const over = debugSplit.panes[open[0]].over;
-    return `${open[0].toUpperCase()}'s game is over${over ? ` on turn ${over.turn}` : ""}`;
+    return `${strangeName(open[0])}'s game is over${over ? ` on turn ${over.turn}` : ""}`;
   }
   return "Every world's game is over";
 }
@@ -7448,7 +7563,7 @@ function strangeStep() {
     if (rest.every(letter => split.panes[letter].turn === turn)) { strange.lockWanted = false; strange.locked = true; }
     else if (short) {
       strange.lockWanted = false;
-      strangeSay(`${short.toUpperCase()} could not come to turn ${turn}, so the worlds stay unlocked`);
+      strangeSay(`${strangeName(short)} could not come to turn ${turn}, so the worlds stay unlocked`);
     }
   }
   if (strange.send) strangeSendWatch();
@@ -7501,7 +7616,7 @@ function strangeStep() {
     pane.ready = null;
     debugSplitTell(letter, {civvis: "pane-show"});
   }
-  const stopped = letters => letters.map(letter => `${letter.toUpperCase()} stopped on turn ${split.panes[letter].stood}`).join(", ");
+  const stopped = letters => letters.map(letter => `${strangeName(letter)} stopped on turn ${split.panes[letter].stood}`).join(", ");
   if (shorts.length === letters.length) {
     // Every world left in the run stands short: they are named, with any
     // that stood earlier in it, as their answers came one at a time.
@@ -7868,7 +7983,7 @@ function strangeFate(letter) {
   const pace = sight.pace > 0 ? ` at ${(1000 / sight.pace).toFixed(sight.pace > 100 ? 1 : 0)} turns a second` : "";
   const path = "On current path,";
   const said = head.replace(/^[☢☮] /, "");
-  const title = [`World ${letter.toUpperCase()}: ${path.toLowerCase()} ${said.charAt(0).toLowerCase()}${said.slice(1)}`,
+  const title = [`World ${strangeName(letter)}: ${path.toLowerCase()} ${said.charAt(0).toLowerCase()}${said.slice(1)}`,
     ...sight.seen.filter(seen => seen.kind === "nuclear" && seen.turn >= turn).slice(0, 6).map(seen => `☢ Turn ${seen.turn}: ${seen.text}`),
     ...(coming.length > 0 ? coming.slice(0, 8).map(seen => `⚔ Turn ${seen.turn}: ${seen.text}`)
       : [sight.done ? "No wars ahead" : wars]),
@@ -7878,40 +7993,6 @@ function strangeFate(letter) {
       : `Its future is played to turn ${sight.turn}${limit ? ` of ${limit}` : ""}${pace}, and is being played on`]
     .filter(Boolean).join("\n");
   return {state, path, head, line, word, wars, seen: share, title};
-}
-// How near a world is to defeat, read from the same future as its sign: the
-// turns until a nuclear war and until the game is lost (another civilization
-// wins it or the seat is out of it). `fill` is how near, against the turns
-// the game has left: full when it is here, empty when none is coming.
-function strangeDefeat(letter) {
-  const pane = debugSplit.panes[letter], sight = pane.sight, turn = pane.turn;
-  const turns = count => `${count} turn${count === 1 ? "" : "s"}`;
-  if (!strange.futures && !sight) {
-    const off = {value: "Off", fill: 0, title: "Futures are off: this world's future is not being played out"};
-    return {nuclear: off, losing: off};
-  }
-  if (!sight || typeof turn !== "number" || typeof sight.turn !== "number") {
-    const looking = {value: "…", fill: 0, title: "This world's future is being played out to the end of its game"};
-    return {nuclear: looking, losing: looking};
-  }
-  const limit = sight.limit ?? strangeLimit(), left = limit ? Math.max(1, limit - turn) : null;
-  const near = away => left ? Math.max(0, Math.min(1, 1 - away / left)) : 0;
-  const reach = Math.max(0, sight.turn - turn);
-  const first = sight.seen.find(seen => seen.kind === "nuclear") || null;
-  const end = sight.done ? [...sight.seen].reverse().find(seen => seen.kind === "won" || seen.kind === "over") || null : null;
-  const nuclear = first && first.turn < turn
-    ? {value: "Now", fill: 1, title: `A nuclear war since turn ${first.turn}`}
-    : first ? {value: `${first.turn - turn}t`, fill: near(first.turn - turn),
-      title: `A nuclear war ${first.turn === turn ? "this turn" : `in ${turns(first.turn - turn)}`}, turn ${first.turn}: ${first.text}`}
-    : sight.done ? {value: "None", fill: 0, title: "No nuclear war before the game ends"}
-    : {value: `>${reach}t`, fill: 0, title: `No nuclear war in the next ${turns(reach)}, as far as its future is played`};
-  const lost = end && end.kind === "over" && end.text !== "The game ends";
-  const losing = lost ? {value: `${end.turn - turn}t`, fill: near(end.turn - turn),
-      title: `Lost ${end.turn === turn ? "this turn" : `in ${turns(end.turn - turn)}`}: ${end.text}, turn ${end.turn}`}
-    : end && end.kind === "won" ? {value: "Wins", fill: 0, title: `Not lost: ${end.text}, turn ${end.turn}`}
-    : end ? {value: "None", fill: 0, title: `Not lost: ${end.text}, turn ${end.turn}`}
-    : {value: `>${reach}t`, fill: 0, title: `Not lost in the next ${turns(reach)}, as far as its future is played`};
-  return {nuclear, losing};
 }
 // A world's predicted path, from the same future as its sign: what it
 // comes to, and where it stands among the others. Best first: the seat
@@ -7963,70 +8044,71 @@ function strangeEndOutcome(letter) {
     !first ? `no nuclear wars${yet}` : first.turn < turn ? `nuclear war since turn ${first.turn}` : `nuclear war turn ${first.turn}`].join(", ");
   return {...told, text};
 }
-// The standings and the victory tracker of the world followed (operator
-// 2026-11-27: "i can't actually tell what civ we are. please add the player
-// hud in for the "Following" game"). They are the simulator's own two
-// panels, which the highway covers where they stand: they are moved onto it
-// (`strangeStandingsMount`), and the simulator draws them as it always
-// does, reading the world followed in place of its own (`drawPlayerHud`,
-// wrapped where this page is made). Each world hands over the world it holds
-// (`strangeWorldNow`, said in each world's page), and they are drawn again
-// when that world has another turn to show or another world is followed.
-// The panels are kept here, so that a highway made again takes them up, and
-// a highway gone hands them back to the map they came from.
-let strangePanels = null;
-function strangeStandingsMount(hud) {
-  const players = strangePanels ? strangePanels.players : document.getElementById("playerhud");
-  const victory = strangePanels ? strangePanels.victory : document.getElementById("victoryhud");
-  strange.standings = typeof drawPlayerHud === "function" && !!players && !!victory;
-  strange.standingsWorld = null;
-  if (!strange.standings) return;
-  strangePanels = {players, victory};
-  hud.querySelector(".strange-standings").append(players);
-  hud.querySelector(".strange-victory").append(victory);
+// The standings and the victory tracker (operator 2026-11-27: "i can't
+// actually tell what civ we are. please add the player hud in for the
+// "Following" game"; 2026-12-03: "player hud and victory tracker should show
+// on the top 2 large screens", "and not up top at all"): each of the two
+// large boxes under the line shows its own world's, as the simulator draws
+// them, over the world's map, and the smaller boxes show the map alone. Each
+// world's page is told whether its box is one of the two (`pane-huds`,
+// `strangePaneHuds`), and told again when it says otherwise: a page that
+// has just loaded has not heard (`pane-numbers` carries what it shows).
+function strangeHudsTell(ranked = strangeRanks()) {
+  if (!debugSplit) return;
+  const large = new Set(ranked.slice(0, 2));
+  for (const letter of strangeOpen()) {
+    const on = large.has(letter);
+    if (strange.huds[letter] === on) continue;
+    strange.huds[letter] = on;
+    debugSplitTell(letter, {civvis: "pane-huds", on});
+  }
 }
-function strangeStandingsHome() {
-  const area = document.getElementById("maparea");
-  if (!strangePanels || !area) return;
-  for (const panel of [strangePanels.players, strangePanels.victory]) if (!panel.isConnected) area.prepend(panel);
+// Where a world's game stands now, as the Outcome Tracker's Current says it
+// (operator 2026-12-03: "change defeat tracker to Outcome Tracker (Current
+// 2nd col, predicted 3rd col)"): the seat's place by score among the
+// civilizations still in the game, who leads when that is not the seat, and
+// the wars it is in now. Each world's page says these with its numbers
+// (`debugPaneNumbers`).
+function strangeCurrent(letter) {
+  const numbers = debugSplit.panes[letter].numbers || {};
+  if (numbers.out === true) return {text: "Out of the game", outcome: "lost"};
+  if (typeof numbers.place !== "number" || typeof numbers.majors !== "number" || numbers.place < 1)
+    return {text: "…", outcome: "unknown"};
+  const nth = count => `${count}${count % 100 >= 11 && count % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][count % 10] || "th"}`;
+  const wars = Number(numbers.wars) || 0;
+  const parts = [`${nth(numbers.place)} of ${numbers.majors}`];
+  if (numbers.place > 1 && numbers.leader) parts.push(`${numbers.leader} leads`);
+  parts.push(wars === 0 ? "at peace" : wars === 1 ? "at war" : `${wars} wars`);
+  return {text: parts.join(", "), outcome: numbers.place === 1 ? "won" : "clear"};
 }
-function strangeFollowedWorld() {
-  try {
-    const pane = debugSplit && debugSplit.panes[strange.follow], frame = pane && pane.frame;
-    const world = frame && frame.contentWindow && typeof frame.contentWindow.strangeWorldNow === "function"
-      ? frame.contentWindow.strangeWorldNow() : null;
-    return world && Array.isArray(world.players) ? world : null;
-  } catch (_) { return null; }
-}
-function strangeStandingsDraw() {
-  if (!strange.standings) return;
-  const world = strangeFollowedWorld();
-  if (!world || world === strange.standingsWorld) return;
-  strange.standingsWorld = world;
-  try { drawPlayerHud(); } catch (error) { console.error("doctor strange standings", error); }
-}
-// The defeat tracker: the victory tracker's format, with a path for a
-// nuclear war and one for losing, each counting the turns away.
-const STRANGE_DEFEAT_PATHS = [["nuclear", "Nuclear war", "#ff8a3d"], ["losing", "Losing", "#e2574c"]];
-function strangeDefeatDraw(hud, open, tree) {
-  const card = hud.querySelector("[data-strange-defeat]");
+// The Outcome Tracker, in the column on the right where the defeat tracker
+// stood (operator 2026-12-03: "change defeat tracker to Outcome Tracker
+// (Current 2nd col, predicted 3rd col)"): a row a world, in the table's
+// order, its number first, then where its game stands now
+// (`strangeCurrent`) and how it ends as its future has been played out to
+// the end (`strangeEndOutcome`, which the table's End outcome row said
+// before). The best end is lit, unless every world comes to the same.
+function strangeOutcomesDraw(hud, ranked, tree) {
+  const card = hud.querySelector("[data-strange-outcomes]");
   if (!card) return;
-  const read = Object.fromEntries(open.map(letter => [letter, strangeDefeat(letter)]));
-  const html = `<div class="hud-section-heading"><span>Defeat tracker</span></div>` +
-    STRANGE_DEFEAT_PATHS.map(([key, label, colour]) =>
-      `<section class="victory-track" data-defeat="${key}" style="--track:${colour}" aria-label="${label}: turns away, each world">` +
-      `<div class="victory-heading"><b>${label}</b><div class="victory-subheading"><span>Turns away</span></div></div>` +
-      `<div class="victory-body"><div class="victory-list">` + open.map(letter => {
-        const at = read[letter][key], name = `${letter.toUpperCase()} · ${strangeSeries(letter, tree)}`;
-        return `<div class="victory-entry" data-defeat-world="${letter}" style="--civ:${strange.tint[letter]}" title="${escapeAttr(`${name}: ${at.title}`)}">` +
-          `<div class="victory-line"><span class="victory-civ-dot"></span><span class="victory-civ">${escapeAttr(name)}</span>` +
-          `<span class="victory-value">${escapeAttr(at.value)}</span></div>` +
-          `<div class="victory-meter"><b style="width:${Math.round(at.fill * 100)}%"></b></div></div>`;
-      }).join("") + `</div></div></section>`).join("");
+  const ends = Object.fromEntries(ranked.map(letter => [letter, strangeEndOutcome(letter)]));
+  const before = (one, other) => one.rank[0] - other.rank[0] || one.rank[1] - other.rank[1];
+  const best = ranked.map(letter => ends[letter]).reduce((one, other) => before(other, one) < 0 ? other : one, ends[ranked[0]]);
+  const even = ranked.every(letter => before(ends[letter], best) === 0);
+  const html = `<div class="hud-section-heading"><span>Outcome Tracker</span></div>` +
+    `<div class="strange-outcomes"><i></i><em>Current</em><em>Predicted</em>` + ranked.map((letter, place) => {
+      const now = strangeCurrent(letter), end = ends[letter], name = `${strangeName(letter)} · ${strangeSeries(letter, tree)}`;
+      const lit = !even && before(end, best) === 0;
+      return `<div class="strange-outcome" data-outcome-world="${letter}" data-tier="${strangeTier(place)}">` +
+        `<b style="color:${strange.tint[letter]}" title="${escapeAttr(name)}">${strangeName(letter)}</b>` +
+        `<span data-current-world="${letter}" data-outcome="${now.outcome}" title="${escapeAttr(`${name}, now: ${now.text}`)}">${escapeAttr(now.text)}</span>` +
+        `<span data-end-world="${letter}" data-outcome="${end.outcome}" title="${escapeAttr(`${end.text}\n${end.title}`)}">` +
+        `${lit ? `<span class="strange-lit">${escapeAttr(end.text)}</span>` : escapeAttr(end.text)}</span></div>`;
+    }).join("") + `</div>`;
   if (card.dataset.drawn !== html) {
-    const grew = card.dataset.rows !== String(open.length);
+    const grew = card.dataset.rows !== String(ranked.length);
     card.dataset.drawn = html;
-    card.dataset.rows = String(open.length);
+    card.dataset.rows = String(ranked.length);
     card.innerHTML = html;
     if (grew) strange.stale = true;
   }
@@ -8197,7 +8279,7 @@ function strangeSearchPath(plan, last) {
 // pressed when it cannot. The search was of one world on one turn, so that
 // world has to be open and on that turn still.
 function strangeSearchOffer(search, best, live) {
-  const split = debugSplit, base = split ? split.panes[search.letter] : null, name = String(search.letter || "").toUpperCase();
+  const split = debugSplit, base = split ? split.panes[search.letter] : null, name = strangeName(search.letter || "");
   const gone = !base || base.id !== search.pane || !strangeOpen().includes(search.letter);
   const moved = !gone && base.turn !== search.from;
   const same = !gone && best.plan.length === 1 && best.plan[0][1] === base.strategy;
@@ -8232,8 +8314,8 @@ function strangeSearchBranch() {
   if (!letter) return;
   strange.planning = {letter, from: search.from, path, search};
   search.playing = letter;
-  search.said = `World ${letter.toUpperCase()} is playing ${path} from turn ${search.from}…`;
-  strangeSay(`World ${letter.toUpperCase()} is the path found from ${search.letter.toUpperCase()}: ${path}. Playing it from turn ${search.from}…`);
+  search.said = `World ${strangeName(letter)} is playing ${path} from turn ${search.from}…`;
+  strangeSay(`World ${strangeName(letter)} is the path found from ${strangeName(search.letter)}: ${path}. Playing it from turn ${search.from}…`);
   drawDebugBar(false);
 }
 // The branch has played the path (`pane-planned`, from the split's
@@ -8247,7 +8329,7 @@ function strangeSearchPlanned(letter, done) {
   const search = planning.search, split = debugSplit, pane = split ? split.panes[letter] : null;
   if (search === debugSearch) debugSearchPlayed(search, done);
   if (!pane) return;
-  const name = letter.toUpperCase(), played = !!(done && done.ok), end = played && typeof done.turn === "number" ? done.turn : null;
+  const name = strangeName(letter), played = !!(done && done.ok), end = played && typeof done.turn === "number" ? done.turn : null;
   const behind = end === null ? [] : strangeOpen().filter(other => other !== letter && (split.panes[other].turn ?? end) < end);
   const said = played ? `World ${name} is the path found, ${planning.path}. ${done.note}`
     : `World ${name} did not play the path out: ${(done && done.note) || "its page did not say why"}`;
@@ -8328,7 +8410,7 @@ function strangeSwanOver(swanning) {
   if (struck.length > 0) {
     strange.omen = {swan: struck[0].swan, letters: struck.map(held => held.letter), since: performance.now()};
     const spared = failed.length === 0 ? ""
-      : `. ${failed.map(held => held.letter.toUpperCase()).join(", ")} ${failed.length === 1 ? "was" : "were"} spared: ${failed[0].error}`;
+      : `. ${failed.map(held => strangeName(held.letter)).join(", ")} ${failed.length === 1 ? "was" : "were"} spared: ${failed[0].error}`;
     strangeSay(`${STRANGE_SWAN} Black swan on turn ${struck[0].swan.turn}: ${struck[0].swan.name}${spared}`);
   } else strangeSay(`No black swan struck: ${failed.length > 0 ? failed[0].error : "no world answered"}`);
   // Each world's future is played again, from the world it now is.
@@ -8492,15 +8574,16 @@ function strangeMount() {
         <button class="strange-swan" data-strange="swan"></button>
         <select data-strange="swan-kind" aria-label="Which black swan"></select>
       </div>
-      <div class="strange-victory" data-strange-victory></div>
-      <section class="strange-defeat strange-card" data-strange-defeat aria-label="Defeat tracker: how near each world is to a nuclear war and to losing the game"></section>
+      <section class="strange-outcomes-card strange-card" data-strange-outcomes aria-label="Outcome Tracker: where each world's game stands now, and how it ends"></section>
     </div>
-    <div class="strange-standings" data-strange-standings></div>
     <div class="strange-versus strange-card" data-strange="numbers"></div>
-    <button class="strange-send" data-strange="send">Send it</button>
+    ${STRANGE_SENDS
+      ? `<a class="strange-send strange-debugger-link" data-strange="debugger" href="${STRANGE_DEBUGGER_ADDRESS}" target="_top" title="Doctor Strange's Debugger: the two worlds, played by hand a turn, an era or a branch at a time, with Send it there">Doctor Strange's Debugger</a>`
+      : `<button class="strange-send" data-strange="send">Send it</button>`}
     <div class="strange-omen" data-strange="omen" role="alert" title="Click to put away" hidden></div>
     <div class="strange-divide" title="Drag to give the tree or the worlds more room. Double-click to let the page place it"></div>
-    <div class="strange-now strange-turn"><span class="strange-era" data-strange="era"></span><span>TURN</span><b data-strange="turn"></b><span data-strange="limit"></span></div>`;
+    <div class="strange-now strange-turn"><span class="strange-era" data-strange="era"></span><span>TURN</span><b data-strange="turn"></b><span data-strange="limit"></span></div>
+    <div class="strange-headless-note" data-strange-headless role="status" hidden></div>`;
   hud.addEventListener("click", event => {
     const button = event.target.closest("[data-strange]");
     if (button && button.dataset.players) { strangeNewGame(Number(button.dataset.players), button.dataset.map); return; }
@@ -8522,7 +8605,17 @@ function strangeMount() {
     else if (action === "omen") { strange.omen = null; strangeDraw(); }
     else if (action.startsWith("follow-")) { strange.follow = action.slice(7); strangeDraw(); }
     else if (action.startsWith("close-")) strangeClose(action.slice(6));
+    else if (action.startsWith("sort-")) strangeSortBy(action.slice(5));
   });
+  // The pointer over a world's row in the table picks out its line and its
+  // box, as the pointer over its box does.
+  const numbersCard = hud.querySelector('[data-strange="numbers"]');
+  numbersCard.addEventListener("mouseover", event => {
+    const held = event.target.closest("[data-row-world]");
+    const letter = held ? held.dataset.rowWorld : null;
+    if (letter !== null && strange.over !== letter) { strange.over = letter; strangeDraw(); }
+  });
+  numbersCard.addEventListener("mouseleave", () => { if (strange.over !== null) { strange.over = null; strangeDraw(); } });
   hud.addEventListener("change", event => {
     if (!debugSplit) return;
     // The base timeline picked is the world followed: Branch branches from it.
@@ -8564,13 +8657,13 @@ function strangeMount() {
   canvas.addEventListener("pointerleave", () => { strange.hover = null; });
   canvas.addEventListener("click", event => {
     if (strange.cam === null) return;
-    strangeGoTo(strangeTurnAt(strangeGeometry(), event.clientY, strange.cam));
+    const turn = strangeClimbTurn(event.clientX, event.clientY);
+    if (turn !== null) strangeGoTo(turn);
   });
   split.host.prepend(canvas);
   split.host.appendChild(hud);
   strange.canvas = canvas; strange.hud = hud;
   strange.then = 0;
-  strangeStandingsMount(hud);
   for (const letter of strange.order) strangeWorldOpen(letter);
   // A card that has changed its size is measured once the browser has laid
   // the page out, which is when it says so.
@@ -8605,15 +8698,10 @@ function strangeMount() {
 // The turn on the line is not one of them: left of the tree it is placed
 // by its right edge (`strangeTurnPlace`), which needs no width, and its
 // width changes nearly every turn.
-const STRANGE_CARDS = [".strange-title", ".strange-right", ".strange-standings", ".strange-versus", ".strange-omen", ".strange-send"];
+const STRANGE_CARDS = [".strange-title", ".strange-right", ".strange-versus", ".strange-omen", ".strange-send"];
 function strangeCards() {
   const hud = strange.hud;
   const box = name => hud.querySelector(name).getBoundingClientRect();
-  // The worlds' numbers stand under the standings of the world followed,
-  // where those are shown.
-  const standings = hud.querySelector(".strange-standings"), shown = standings.childElementCount > 0;
-  const under = shown ? Math.ceil(standings.getBoundingClientRect().bottom + 8) : 12;
-  if (hud.style.getPropertyValue("--strange-versus-top") !== `${under}px`) hud.style.setProperty("--strange-versus-top", `${under}px`);
   const title = box(".strange-title"), versus = box(".strange-versus"), column = box(".strange-right");
   // The tree is drawn under the worlds' numbers, and the line stands low
   // enough to leave it room.
@@ -8633,10 +8721,6 @@ function strangeCards() {
   strange.cards = [{left: title.left, right: title.right, top: title.top, bottom: title.bottom, side: -1},
     {left: column.left, right: column.right, top: column.top, bottom: column.bottom, side: 1},
     {left: versus.left, right: versus.right, top: versus.top, bottom: versus.bottom, side: 1}];
-  if (shown) {
-    const held = standings.getBoundingClientRect();
-    strange.cards.push({left: held.left, right: held.right, top: held.top, bottom: held.bottom, side: 1});
-  }
   // And off what the black swan says while it says it.
   for (const held of [hud.querySelector(".strange-omen")]) {
     if (held.hidden) continue;
@@ -8681,7 +8765,24 @@ function strangeLayout() {
     put(plate, "top", `${Math.round(at.y)}px`);
     put(pane.frame, "top", `${Math.round(at.y) + STRANGE_HEAD}px`);
     put(pane.frame, "height", `${Math.max(0, Math.round(at.y + at.h) - Math.round(at.y) - STRANGE_HEAD)}px`);
-    plate.classList.toggle("strange-notch", open.length === 1);
+  }
+  // How many worlds run headless, at the foot of the right third, and how
+  // many futures are being played out beside them.
+  const note = hud.querySelector("[data-strange-headless]");
+  if (note) {
+    const headless = strangeRanks(open).slice(STRANGE_BOXES_MOST), futures = Object.keys(strange.seeing).length;
+    note.hidden = !g.note;
+    if (g.note) {
+      put(note, "left", `${Math.round(g.note.x)}px`);
+      put(note, "width", `${Math.round(g.note.w)}px`);
+      put(note, "height", `${g.note.h}px`);
+      const text = `${headless.length} more game${headless.length === 1 ? "" : "s"} running headless` +
+        (futures > 0 ? ` · ${futures} future${futures === 1 ? "" : "s"} playing out` : "");
+      if (note.textContent !== text) note.textContent = text;
+      note.title = `Worlds with no box of their own, which play on unseen: ${headless.map(letter =>
+        `${strangeName(letter)} · ${strangeHandle(split.panes[letter].strategy)}`).join(", ")}. Each is a row in the table, a line in the climb and a row in the Outcome Tracker; a world that rises to the top four takes a box` +
+        (futures > 0 ? `. Each world's future is also being played out to the end of its game on an engine of its own: ${futures} now` : "");
+    }
   }
   // The sign over the far end of each branch.
   const fates = strangeFates(g, open);
@@ -8754,8 +8855,8 @@ function strangeDraw() {
   const swan = set("swan", strange.swan ? `${STRANGE_SWAN} Striking…` : `${STRANGE_SWAN} Generate Black Swan`);
   swan.disabled = !idle;
   swan.title = struck.length > 1
-    ? `An event nothing saw coming strikes every world on turn ${turn}, the same one on each, and changes the game from there. Unlock to strike ${follow.toUpperCase()} alone`
-    : `An event nothing saw coming strikes world ${follow.toUpperCase()} on turn ${turn} and changes the game from there`;
+    ? `An event nothing saw coming strikes every world on turn ${turn}, the same one on each, and changes the game from there. Unlock to strike ${strangeName(follow)} alone`
+    : `An event nothing saw coming strikes world ${strangeName(follow)} on turn ${turn} and changes the game from there`;
   const kinds = hud.querySelector('[data-strange="swan-kind"]');
   const sorts = `<option value="" title="One drawn at random, among those the world has something for">Any</option>` +
     (((state || {}).debug || {}).swan_kinds || []).map(kind =>
@@ -8772,7 +8873,7 @@ function strangeDraw() {
   const omen = hud.querySelector('[data-strange="omen"]'), news = strange.omen;
   const told = !news ? "" : (() => {
     const text = String(news.swan.text || ""), name = String(news.swan.name || "Black swan");
-    const letters = news.letters.map(letter => letter.toUpperCase());
+    const letters = news.letters.map(letter => strangeName(letter));
     const where = letters.length === 1 ? `World ${letters[0]}`
       : `Worlds ${letters.slice(0, -1).join(", ")} and ${letters[letters.length - 1]}, the same on each`;
     return `<b>${STRANGE_SWAN} Black swan · turn ${news.swan.turn}</b><strong>${escapeAttr(name)}</strong>` +
@@ -8790,12 +8891,12 @@ function strangeDraw() {
   hud.querySelector('[data-strange="first"]').title = first > 1 ? `The worlds go back to turn ${first}, the first every world holds, as they stood`
     : "The worlds go back to turn 1, as they stood";
   hud.querySelector('[data-strange="era-back"]').title = eraBack
-    ? `Era back: the worlds go back to turn ${eraBack.turn}, where the ${debugEraName(eraBack)} era began for ${follow.toUpperCase()}. Pressed there, to the start of the era before`
+    ? `Era back: the worlds go back to turn ${eraBack.turn}, where the ${debugEraName(eraBack)} era began for ${strangeName(follow)}. Pressed there, to the start of the era before`
     : "Era back: to the start of this era, then the era before. This is the first turn of the first era";
   hud.querySelector('[data-strange="era-on"]').title = eraNext
-    ? `Era forward: the worlds go on to turn ${eraNext.turn}, where the ${debugEraName(eraNext)} era begins for ${follow.toUpperCase()}`
-    : lastEra ? `Era forward: ${follow.toUpperCase()} is in the last era`
-    : `Era forward: the worlds play on, each with its own player strategy, until ${follow.toUpperCase()} comes into a new era`;
+    ? `Era forward: the worlds go on to turn ${eraNext.turn}, where the ${debugEraName(eraNext)} era begins for ${strangeName(follow)}`
+    : lastEra ? `Era forward: ${strangeName(follow)} is in the last era`
+    : `Era forward: the worlds play on, each with its own player strategy, until ${strangeName(follow)} comes into a new era`;
   // Before Branch, the base timeline: the world the branch is made from
   // (operator 2026-11-25: "the option to branch in the simulator should be
   // preceded by a selection of the base timeline"). Every open world is on
@@ -8803,12 +8904,12 @@ function strangeDraw() {
   // the colour of the one picked. The base is the followed world: picking
   // one here is Follow, and Follow on a box picks it here.
   const base = hud.querySelector('[data-strange="base"]');
-  const bases = open.map(letter => `<option value="${letter}">${letter.toUpperCase()} · ${escapeAttr(strangeSeries(letter, tree))}</option>`).join("");
+  const bases = open.map(letter => `<option value="${letter}">${strangeName(letter)} · ${escapeAttr(strangeSeries(letter, tree))}</option>`).join("");
   if (base.dataset.drawn !== bases && document.activeElement !== base) { base.dataset.drawn = bases; base.innerHTML = bases; }
   if (base.value !== follow && [...base.options].some(option => option.value === follow)) base.value = follow;
   if (base.style.getPropertyValue("--strange-base") !== strange.tint[follow]) base.style.setProperty("--strange-base", strange.tint[follow]);
-  base.title = many ? `Following ${follow.toUpperCase()}: Create Branch makes its branch from it, as it stands on turn ${turn}. Pick another world to follow and branch from it`
-    : `Following ${follow.toUpperCase()}, the one world open: Create Branch makes its branch from it`;
+  base.title = many ? `Following ${strangeName(follow)}: Create Branch makes its branch from it, as it stands on turn ${turn}. Pick another world to follow and branch from it`
+    : `Following ${strangeName(follow)}, the one world open: Create Branch makes its branch from it`;
   // Branch is a picker of who plays the branch, and picking makes it. Each
   // choice is what the branch's name gains: the open turn and the strategy.
   // The one the base timeline seats is not offered: that is the same world.
@@ -8823,24 +8924,25 @@ function strangeDraw() {
   }
   branch.disabled = !idle || full;
   branch.title = full ? `${strangeFullWords(budget)}. Delete one to branch again`
-    : `Create a branch of the timeline followed, ${follow.toUpperCase()}, on turn ${turn}: pick the player strategy that plays the branch from here, and it is made, a world of its own in a box of its own`;
+    : `Create a branch of the timeline followed, ${strangeName(follow)}, on turn ${turn}: pick the player strategy that plays the branch from here, and it is made, a world of its own in a box of its own`;
   // Send it: the best player strategies without a world there, each
   // branched from the base timeline on this turn, up to twelve worlds, and
   // time run on for every world to the end (`strangeSendIt`). Time running
   // is stopped for it first, so it can be pressed then too.
-  const send = hud.querySelector('[data-strange="send"]'), {room, wanted} = strangeSendRoom(budget, open.length);
+  const send = hud.querySelector('[data-strange="send"]') || document.createElement("button"), {room, wanted} = strangeSendRoom(budget, open.length);
   const fresh = strangeNextNames(follow).slice(0, wanted), take = fresh.slice(0, room), waiting = !!strange.send;
   const ended = limit !== null && turn >= limit, fast = !!(strange.run && strange.run.fast);
+  strangeSendsOnce(idle, open);
   send.classList.toggle("on", waiting || fast);
   send.setAttribute("aria-busy", waiting ? "true" : "false");
   send.disabled = waiting || split.busy || !!(strange.run && strange.run.stop) || (going ? room <= 0 && (fast || !strange.run) : !idle || ended);
   const all = open.length + take.length, short = fresh.length - take.length;
   send.title = waiting ? "Spawning the branches, then every world runs out to the end"
     : going && room <= 0 ? (fast ? `Running all ${open.length} worlds out to the end` : `Run all ${open.length} worlds out to the end, as fast as they are played`)
-    : going ? `Stop time, spawn branches of ${follow.toUpperCase()} on the turn it stops on, up to ${STRANGE_SEND_WORLDS} worlds, and run all out to the end`
+    : going ? `Stop time, spawn branches of ${strangeName(follow)} on the turn it stops on, up to ${STRANGE_SEND_WORLDS} worlds, and run all out to the end`
     : ended ? "The game is over in every world"
     : take.length === 0 ? `${room <= 0 ? strangeFullWords(budget) : `Every player strategy has a world of its own on turn ${turn}`}: run all ${open.length} worlds out to the end`
-    : `Spawn ${take.length} branch${take.length === 1 ? "" : "es"} of ${follow.toUpperCase()} and run all ${all} worlds out to the end` +
+    : `Spawn ${take.length} branch${take.length === 1 ? "" : "es"} of ${strangeName(follow)} and run all ${all} worlds out to the end` +
       (short > 0 ? ` (${short} more do not fit: ${strangeFullWords(budget, false)})`
         : all < STRANGE_SEND_WORLDS ? `: every player strategy has a world then` : "");
   // Branch Next Best and Branch 5 Next Best, over Branch (`strangeNext`): the
@@ -8851,19 +8953,19 @@ function strangeDraw() {
     button.disabled = !idle || full || waiting || nextBest.length === 0;
     button.title = full ? `${strangeFullWords(budget)}. Delete one to branch again`
       : nextBest.length === 0 ? `Every player strategy has a world of its own on turn ${turn} already`
-      : `Branch the timeline followed, ${follow.toUpperCase()}, on turn ${turn} for the ` +
+      : `Branch the timeline followed, ${strangeName(follow)}, on turn ${turn} for the ` +
         (count === 1 ? "best player strategy without a world of its own there, a world" : `${count} best player strategies without a world of their own there, each a world`) +
         ` in a box of its own: ${take.map(name => `${turn}-${strangeHandle(name)}`).join(", ")}` +
         (take.length < Math.min(count, nextBest.length) ? ` (room for ${take.length})` : "");
   }
   const seats = new Set(open.map(letter => panes[letter].strategy));
-  set("say", strange.said || (!many ? `World ${open[0].toUpperCase()} is the one open. Branch opens another beside it`
+  set("say", strange.said || (!many ? `World ${strangeName(open[0])} is the one open. Branch opens another beside it`
     : one ? (seats.size === 1 ? "The worlds seat the same player strategy: they are one world until one is given another"
       : "One world so far. Play, and each player strategy takes it its own way")
-    : open.length === 2 ? `${open[0].toUpperCase()} and ${open[1].toUpperCase()} parted on turn ${tree.splits}`
+    : open.length === 2 ? `${strangeName(open[0])} and ${strangeName(open[1])} parted on turn ${tree.splits}`
     : `The worlds first parted on turn ${tree.splits}`));
   for (const letter of open) {
-    const pane = panes[letter], numbers = pane.numbers || {}, name = letter.toUpperCase();
+    const pane = panes[letter], numbers = pane.numbers || {}, name = strangeName(letter);
     const picker = hud.querySelector(`[data-strange-agent="${letter}"]`);
     if (!picker) continue;
     debugOfferAgents(picker, pane.strategy);
@@ -8911,93 +9013,91 @@ function strangeDraw() {
     const share = `${Math.round(fate.seen * 100)}%`;
     if (sign.style.getPropertyValue("--strange-seen") !== share) sign.style.setProperty("--strange-seen", share);
   }
-  // The worlds' numbers across the top (operator 2026-11-26: "swap the x and
-  // y for the top table. cols should roughly align in order with the below
-  // lines. can merge equivalent states. mabye notation A,B"): a column a
-  // world, left to right as the worlds' lines stand under it, and a row a
-  // number. Each says where the world stands now (for a yield, what it
-  // makes a turn) and, beside a yield, what it has made so far, in whole
-  // numbers, while there are three columns or fewer. Worlds that are the
-  // same world, on the same turn (`strangeSame`), are one column headed
-  // "A,B". The most of a row is lit, in gold on a chip of gold (operator
-  // 2026-11-26: "in doctor strange hud, we should highlight the top value
-  // in each row. so the branch with the top score, most cities, etc."):
-  // every column that has it, unless every column has the same. Each world
-  // in a column's head has an ✕ that deletes it, as the ✕ on its box does
-  // ("we should also be able to exit branches. maybe from the top, have an
-  // option to close branches").
-  // By score, the best on the left (`strangeByScore`).
-  const columns = strangeSame(strangeByScore(open));
-  const wide = columns.length <= 3;
-  const numbers = group => group.map(letter => panes[letter].numbers).find(Boolean) || {};
-  const lead = (key, group) => {
-    const values = columns.map(other => numbers(other)[key]);
+  // The worlds' table across the top (operator 2026-12-03: "swap x and y
+  // axis in doc strange number hud (below the player hud). first col is now
+  // elo. then player name then score (and sort by score descending by
+  // default)"): a row a world, in the order of the column it is sorted by
+  // (`strangeRanks`), and a column a number. Elo is the player strategy's
+  // that holds the world's seat now, as the pickers write it
+  // (`strangeElo`); the player is the world's number, in its colour, and
+  // that strategy's name, with an ✕ that deletes the world ("we should also
+  // be able to exit branches"). A yield's cell says what it makes a turn and,
+  // where the table has the room, beside it what it has made so far, which
+  // its words on the pointer always say. A head sorts the table by its
+  // column, and pressed again the other way; the boxes under the line and
+  // the climb go by the same column ("all sort by same"). The most of a
+  // column is lit, in gold on a chip of gold (2026-11-26: "we should
+  // highlight the top value in each row. so the branch with the top score,
+  // most cities, etc."), in every row that has it, unless every row has the
+  // same. The first two rows stand out and the rows past the sixth stand
+  // back (2026-12-03: "show top 2 most bold, then top 3-6, then the rest
+  // maybe fainter or lighter?", `strangeTier`). Worlds that are still the
+  // same world (`strangeSame`) keep a row each, so the table stays the same
+  // height while they part, and a later one notes which it is the same as.
+  const ranked = strangeRanks(open);
+  const sameAs = {};
+  for (const group of strangeSame(open)) for (const letter of group.slice(1)) sameAs[letter] = group[0];
+  const numbers = letter => panes[letter].numbers || {};
+  const lead = (key, letter) => {
+    const values = open.map(other => numbers(other)[key]);
     if (values.length < 2 || !values.every(other => typeof other === "number")) return false;
     const top = Math.max(...values);
-    return numbers(group)[key] === top && values.some(other => other < top);
+    return numbers(letter)[key] === top && values.some(other => other < top);
   };
   const lit = (on, text) => on ? `<span class="strange-lit">${text}</span>` : text;
-  const cell = (key, group) => {
-    const value = numbers(group)[key], made = numbers(group)[`${key}_total`], most = lead(`${key}_total`, group);
-    const total = !wide || !STRANGE_TOTALS.includes(key) ? ""
-      : `<small${most ? ' class="lead"' : ""}>${lit(most, typeof made === "number" && Number.isFinite(made) ? (Math.round(made) || 0).toLocaleString("en-US") : "–")}</small>`;
-    return `<b${lead(key, group) ? ' class="lead"' : ""}>${lit(lead(key, group), debugVersusNumber(value))}${total}</b>`;
+  const whole = value => typeof value === "number" && Number.isFinite(value) ? (Math.round(value) || 0).toLocaleString("en-US") : "–";
+  const cell = (key, label, letter) => {
+    const value = numbers(letter)[key], summed = STRANGE_TOTALS.includes(key), made = numbers(letter)[`${key}_total`];
+    const most = summed && lead(`${key}_total`, letter), top = lead(key, letter);
+    const said = `${strangeName(letter)} · ${label}: ${debugVersusNumber(value)}${summed ? ` a turn, ${whole(made)} made so far${key === "gold" ? " (net of upkeep)" : ""}` : ""}`;
+    const total = summed ? `<small${most ? ' class="lead"' : ""}>${lit(most, whole(made))}</small>` : "";
+    return `<b data-cell="${key}"${top ? ' class="lead"' : ""} title="${escapeAttr(said)}">${lit(top, debugVersusNumber(value))}${total}</b>`;
   };
-  const exit = letter => {
-    const can = strangeCanClose(letter), name = strangeSeries(letter, tree);
-    return `<button class="strange-row-exit" data-strange="close-${letter}"${can ? "" : " disabled"} ` +
-      `title="${escapeAttr(many ? `Delete ${name}: its line goes from the tree and its box from the window` : "The last world stays open")}" ` +
-      `aria-label="Delete ${escapeAttr(name)}"></button>`;
+  const elos = Object.fromEntries(open.map(letter => [letter, strangeElo(letter)]));
+  const eloTop = Math.max(...open.map(letter => elos[letter] ? elos[letter].value : -Infinity));
+  const eloLead = letter => open.length > 1 && !!elos[letter] && elos[letter].value === eloTop &&
+    open.some(other => !elos[other] || elos[other].value < eloTop);
+  const row = (letter, place) => {
+    const name = strangeName(letter), held = strangeHandle(panes[letter].strategy), series = strangeSeries(letter, tree);
+    const can = strangeCanClose(letter), elo = elos[letter];
+    const same = sameAs[letter] ? `<span class="strange-same" title="${escapeAttr(`${name} is the same world as ${strangeName(sameAs[letter])} on turn ${panes[letter].turn ?? turn}`)}">= ${strangeName(sameAs[letter])}</span>` : "";
+    return `<div class="strange-world-row${strange.over === letter ? " strange-over" : ""}" data-row-world="${letter}" data-rank="${place + 1}" data-tier="${strangeTier(place)}" style="--strange-tint:${strange.tint[letter]}">` +
+      `<b data-cell="elo"${eloLead(letter) ? ' class="lead"' : ""} title="${escapeAttr(elo ? `${held}'s Elo: ${elo.text}` : `${held} has no Elo yet`)}">${lit(eloLead(letter), elo ? escapeAttr(elo.text) : "–")}</b>` +
+      `<span class="strange-player" data-cell="player" title="${escapeAttr(`${name} · ${series}: ${held} holds the seat now`)}">` +
+      `<button class="strange-row-exit" data-strange="close-${letter}"${can ? "" : " disabled"} ` +
+      `title="${escapeAttr(many ? `Delete ${name}: its line goes from the climb and its box from the window` : "The last world stays open")}" ` +
+      `aria-label="Delete ${escapeAttr(name)}"></button>` +
+      `<span class="strange-num" style="color:${strange.tint[letter]}">${name}</span>` +
+      `<span class="strange-who" style="color:${strange.tint[letter]}">${escapeAttr(held)}</span>${same}</span>` +
+      STRANGE_VERSUS_ROWS.map(([key, label]) => cell(key, label, letter)).join("") + `</div>`;
   };
-  const head = group => {
-    const names = group.map(letter => letter.toUpperCase());
-    const said = group.length > 1 ? ` title="${names.slice(0, -1).join(", ")} and ${names[names.length - 1]} are the same world on turn ${panes[group[0]].turn ?? turn}"` : "";
-    return `<span class="strange-letter"${said}>` +
-      group.map(letter => `${exit(letter)}<span style="color:${strange.tint[letter]}">${letter.toUpperCase()}</span>`).join(",") + "</span>";
-  };
-  const who = group => `<span class="strange-who">` + group.map(letter => {
-    const held = strangeHandle(panes[letter].strategy);
-    return `<span style="color:${strange.tint[letter]}" title="${escapeAttr(`${letter.toUpperCase()} · ${strangeSeries(letter, tree)}: ${held} holds the seat now`)}">${escapeAttr(held)}</span>`;
-  }).join(", ") + `</span>`;
-  // End outcome, each world's own (`strangeEndOutcome`): the best is lit,
-  // unless every world comes to the same.
-  const ends = Object.fromEntries(open.map(letter => [letter, strangeEndOutcome(letter)]));
-  const before = (one, other) => one.rank[0] - other.rank[0] || one.rank[1] - other.rank[1];
-  const best = open.map(letter => ends[letter]).reduce((one, other) => before(other, one) < 0 ? other : one, ends[open[0]]);
-  const even = open.every(letter => before(ends[letter], best) === 0);
-  const end = group => {
-    const shown = group.length > 2 ? group.slice(0, 1) : group, more = group.slice(shown.length);
-    return `<span class="strange-end">` + shown.map(letter => {
-      const at = ends[letter], line = escapeAttr(at.text);
-      const lead = group.length > 1 ? `<b style="color:${strange.tint[letter]}">${letter.toUpperCase()}:</b> ` : "";
-      return `<span data-end-world="${letter}" data-outcome="${at.outcome}" title="${escapeAttr(`${at.text}\n${at.title}`)}">${lead}` +
-        `${lit(!even && before(at, best) === 0, line)}</span>`;
-    }).join("") + (more.length === 0 ? "" : `<span class="strange-end-more" title="${escapeAttr(more.map(letter =>
-      `${letter.toUpperCase()}: ${ends[letter].text}`).join("\n"))}">+${more.length} more: ${more.map(letter => letter.toUpperCase()).join(", ")}</span>`) +
-      `</span>`;
-  };
-  const table = `<i></i>` + columns.map(head).join("") + `<i></i>` + columns.map(who).join("") + STRANGE_VERSUS_ROWS.map(([key, label, title]) => {
-    const summed = STRANGE_TOTALS.includes(key);
-    const short = STRANGE_VERSUS_SHORT[key] || label;
-    return `<em title="${summed && wide ? `${title}: a turn, and beside it made over the game so far${key === "gold" ? " (net of upkeep)" : ""}` : title}">` +
-      `<span class="strange-long">${label}</span><span class="strange-short">${short}</span></em>` +
-      columns.map(group => cell(key, group)).join("");
-  }).join("") + `<em class="strange-end-head" title="How each world's game ends, as its future has been played out to the end: who wins and on what turn, then the wars and nuclear wars still to come"><span class="strange-long">End outcome</span><span class="strange-short">Outcome</span></em>` +
-    columns.map(end).join("");
+  const {key: sorted, down} = strange.sort;
+  const heads = [["elo", "Elo", "Elo", "The Elo of the player strategy that holds each world's seat now"],
+    ["player", "Player", "Player", "Each world's number, and the player strategy that holds its seat now"],
+    ...STRANGE_VERSUS_ROWS.map(([key, label, title]) => [key, label, STRANGE_VERSUS_SHORT[key] || label,
+      STRANGE_TOTALS.includes(key) ? `${title}: a turn, and beside it what has been made over the game so far` : title])];
+  const head = `<div class="strange-head">` + heads.map(([key, label, short, title]) => {
+    const on = key === sorted;
+    return `<button class="strange-sort${on ? " on" : ""}${on && !down ? " up" : ""}" data-strange="sort-${key}" data-sort-key="${key}" ` +
+      `aria-sort="${on ? (down ? "descending" : "ascending") : "none"}" title="${escapeAttr(`${title}. Sort by it${on ? ", the other way" : ""}`)}">` +
+      `<span class="strange-long">${label}</span><span class="strange-short">${short}</span></button>`;
+  }).join("") + `</div>`;
+  const table = head + ranked.map(row).join("");
   if (strange.drawn !== table) {
     strange.drawn = table;
     const card = hud.querySelector('[data-strange="numbers"]');
-    card.style.gridTemplateColumns = `auto repeat(${columns.length}, minmax(0, 1fr))`;
+    const scrolled = card.scrollTop;
     card.innerHTML = table;
+    card.scrollTop = scrolled;
   }
-  strangeDefeatDraw(hud, open, tree);
-  strangeStandingsDraw();
+  strangeOutcomesDraw(hud, ranked, tree);
+  strangeHudsTell(ranked);
   const count = `${open.length} world${open.length === 1 ? "" : "s"} open`;
   const said = hud.querySelector("[data-strange-worlds]");
   if (said.textContent !== count) said.textContent = count;
-  // What gives a card another shape: the worlds on the worlds' card, what
-  // the title's card says, and a black swan's news.
-  const shape = `${columns.map(group => group.join("")).join(",")}|${wide}|${hud.querySelector('[data-strange="say"]').textContent}|${omen.dataset.drawn}|` +
+  // What gives a card another shape: the worlds in the table, what the
+  // title's card says, and a black swan's news.
+  const shape = `${ranked.join("")}|${hud.querySelector('[data-strange="say"]').textContent}|${omen.dataset.drawn}|` +
     `${String(turn).length}|${hud.querySelector('[data-strange="era"]').textContent}`;
   if (shape !== strange.shape) { strange.shape = shape; strange.stale = true; }
   strangeLayout();
@@ -9005,9 +9105,54 @@ function strangeDraw() {
   if (debugSearchShown || (debugSearch && debugSearch.live)) debugSearchDrawSoon();
 }
 
-// One frame of the highway.
+// Where the climb is drawn: under the cards at the top, between the cards
+// down the left and the column on the right where they come that low, and
+// over the line, clear of the turn written on it and of Send it. Room is
+// kept on the left for the numbers up the side and under it for the turns.
+function strangeClimbPlot(g) {
+  const top = Math.max(16, strange.treeTop ?? 16) + 6, bottom = g.cy - 58;
+  let left = 14, right = g.W - 14;
+  for (const card of strange.cards) {
+    if (card.bottom <= top || card.top >= bottom) continue;
+    if (card.right <= g.W / 2) left = Math.max(left, card.right + 12);
+    else if (card.left >= g.W / 2) right = Math.min(right, card.left - 12);
+  }
+  return {left: left + 46, right: right - 8, top, bottom};
+}
+// Round steps for an axis: about `count` of them from `low` to `high`, in
+// whole steps when `whole` (turns).
+function strangeTicks(low, high, count, whole = false) {
+  const span = high - low;
+  if (!(span > 0)) return [low];
+  const rough = span / Math.max(1, count), size = 10 ** Math.floor(Math.log10(rough));
+  const found = (whole && size <= 1 ? [1, 2, 5, 10] : [1, 2, 2.5, 5, 10]).map(times => times * size).find(held => held >= rough) || size * 10;
+  const step = whole ? Math.max(1, Math.round(found)) : found;
+  const ticks = [];
+  for (let at = Math.ceil(low / step) * step; at <= high + step * 1e-9; at += step) ticks.push(+at.toFixed(6));
+  return ticks;
+}
+// The turn the pointer is on in the climb, or null off it.
+function strangeClimbTurn(x, y) {
+  const climb = strange.climb;
+  if (!climb || x < climb.plot.left - 20 || x > climb.plot.right + 20 || y < climb.plot.top - 10 || y > climb.line) return null;
+  const share = Math.max(0, Math.min(1, (x - climb.plot.left) / Math.max(1, climb.plot.right - climb.plot.left)));
+  return Math.round(climb.low + share * (climb.high - climb.low));
+}
+
+// One frame of the highway: the climb over the line (operator 2026-12-03:
+// "the path movement instead of a serac in to the future can be a climb of
+// x acis turn and y axis score (or whatever category is selected. all sort
+// by same)"). Each world's line runs across the turns, as high as the number
+// the table is sorted by stands on each (`strangeClimbKey`): the trunk from
+// the first turn, and a branch from the turn it parts on, out of the line it
+// branches from. The turns a world holds ahead of the open one are drawn
+// fainter, as played but not yet shown. Lines stand out as the table's rows
+// do (`strangeTier`), the open turn is a gold line down the climb, and a
+// press on the climb goes to the turn under it.
 function strangePaint(time) {
   const split = debugSplit, canvas = strange.canvas;
+  // A frame that carries no time (a stand-in for the browser's) is timed here.
+  if (!Number.isFinite(time)) time = performance.now();
   if (!split || !canvas || !canvas.isConnected) { strange.canvas = null; clearInterval(strange.meterTimer); return; }
   requestAnimationFrame(strangePaint);
   if (document.hidden) return;
@@ -9036,41 +9181,15 @@ function strangePaint(time) {
   const turnOf = letter => split.panes[letter].turn ?? tree.from;
   const since = Math.min(.1, strange.then ? (time - strange.then) / 1000 : 0);
   strange.then = time;
-  // The line follows the followed world's turn, and each branch its lane:
-  // as many lanes to the side of the followed one as its column in the band
-  // is columns away, by score (`strangeByScore`).
+  // The open turn on the climb follows the followed world's turn, easing.
   const ease = 1 - Math.exp(-since * 7), want = turnOf(follow);
   if (strange.cam === null || Math.abs(want - strange.cam) > 60) strange.cam = want;
   strange.cam += (want - strange.cam) * ease;
   if (Math.abs(want - strange.cam) < .003) strange.cam = want;
-  const ranked = strangeByScore(open);
-  for (const letter of open) {
-    const lane = ranked.indexOf(letter) - ranked.indexOf(follow);
-    const now = strange.lanes[letter] ?? lane;
-    strange.lanes[letter] = now + (lane - now) * ease;
-  }
-  const cam = strange.cam, limit = strangeLimit();
+  const cam = strange.cam, limit = strangeLimit(), end = limit ?? Infinity;
   const first = Math.max(1, tree.first);
-  const y = turn => strangeY(g, turn, cam);
-  // The lane a world's line is in on a turn. The trunk stands in the middle
-  // until it first forks; a branch leaves the line it branches from on the
-  // turn it does, from where that line stood then, for its own lane.
-  const laneAt = (letter, turn) => {
-    const world = worlds[letter];
-    if (world.parent === null) return strange.lanes[letter] * strangeRamp((turn - tree.splits) / 4);
-    if (!world.parted || turn <= world.fork) return laneAt(world.parent, turn);
-    const left = laneAt(world.parent, world.fork);
-    return left + (strange.lanes[letter] - left) * strangeRamp((turn - world.fork) / 4);
-  };
-  const x = (letter, turn) => g.cx + laneAt(letter, turn) * strangeSpread(g, y(turn));
-  const colour = strange.tint;
-  // The pointer over a world's box picks out its line, and the rest stand back.
-  const over = strange.over !== null && open.includes(strange.over) ? strange.over : null;
-  const quiet = letter => over === null || over === letter ? .95 : .4;
-  const low = Math.max(first, Math.floor(cam - 5 * g.tauDown)), high = Math.ceil(cam + 5 * g.tauUp);
-  const end = limit ?? Infinity;
 
-  // The sky: darker away from the line, with a glow where the turn is open.
+  // The sky, with a glow over the line.
   const glow = pen.createRadialGradient(g.cx, g.cy, 10, g.cx, g.cy, Math.max(g.W, g.H) * .62);
   glow.addColorStop(0, "#12312b"); glow.addColorStop(.35, "#081712"); glow.addColorStop(1, "#03070a");
   pen.fillStyle = glow;
@@ -9084,318 +9203,303 @@ function strangePaint(time) {
     pen.globalAlpha = 1;
   }
 
-  // The board: a fret for every turn, heavier on every fifth and tenth, as
-  // wide as the tree is at that height.
-  const fan = Math.max(2.7, g.reach * 2 + .7);
-  const half = at => at >= g.cy ? g.lane / 2 - 10 : Math.min(g.W / 2 - 12, strangeSpread(g, at) * fan + 40);
-  pen.lineCap = "round"; pen.lineJoin = "round";
-  pen.textBaseline = "middle";
-  pen.font = "600 11px system-ui, sans-serif";
-  for (let turn = low; turn <= Math.min(high, end); turn++) {
-    const at = y(turn), room = Math.abs(y(turn + 1) - at);
-    const tenth = turn % 10 === 0, fifth = turn % 5 === 0;
-    if (room < (tenth ? .6 : fifth ? 2 : 5)) continue;
-    const wide = half(at);
-    pen.strokeStyle = STRANGE_GOLD;
-    pen.globalAlpha = Math.min(1, room / 9) * (tenth ? .34 : fifth ? .17 : .08);
-    pen.lineWidth = tenth ? 1.5 : 1;
-    pen.beginPath(); pen.moveTo(g.cx - wide, at); pen.lineTo(g.cx + wide, at); pen.stroke();
-    if (tenth && room > 1.6) {
-      pen.globalAlpha = Math.min(.8, room / 5);
-      pen.fillStyle = "#bccac4";
-      pen.textAlign = at >= g.cy ? "left" : "right";
-      pen.fillText(String(turn), at >= g.cy ? g.cx - wide + 2 : g.cx - wide - 8, at >= g.cy ? at - 8 : at);
+  // What each world's line is drawn from: the number on each turn it has
+  // played, from what it has shown and what it holds ahead.
+  const key = strangeClimbKey(), label = (STRANGE_VERSUS_ROWS.find(([held]) => held === key) || [key, key])[1];
+  const ranked = strangeRanks(open), place = Object.fromEntries(ranked.map((letter, at) => [letter, at]));
+  const valueAt = (letter, turn) => {
+    const pane = split.panes[letter], ahead = pane.ahead || new Map();
+    const held = turn > turnOf(letter) ? ahead.get(turn) || split.history[letter].get(turn) : split.history[letter].get(turn) || ahead.get(turn);
+    const value = held ? held[key] : undefined;
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
+  };
+  // The worlds that have a line of their own: the trunk, and each that has
+  // parted from the line it branches from.
+  const lined = open.filter(letter => worlds[letter].parent === null || worlds[letter].parted);
+  const begins = letter => worlds[letter].parent === null ? first : worlds[letter].fork;
+  const points = {};
+  let top = -Infinity, bottom = Infinity, furthest = cam + 3;
+  for (const letter of open) {
+    const from = lined.includes(letter) ? begins(letter) : turnOf(letter), to = Math.min(worlds[letter].last, end);
+    const held = [];
+    for (let turn = Math.max(first, from); turn <= to; turn++) {
+      const value = valueAt(letter, turn);
+      if (value === null) continue;
+      held.push([turn, value]);
+      top = Math.max(top, value); bottom = Math.min(bottom, value);
     }
+    points[letter] = held;
+    furthest = Math.max(furthest, to);
   }
-  // Its two edges, from the far end to the line.
-  pen.globalAlpha = .22; pen.strokeStyle = STRANGE_GOLD; pen.lineWidth = 1.5;
-  for (const side of [-1, 1]) {
-    pen.beginPath();
-    for (let at = g.cy - g.up; at <= g.cy; at += 6) {
-      const px = g.cx + side * half(Math.min(at, g.cy - .01));
-      if (at === g.cy - g.up) pen.moveTo(px, at); else pen.lineTo(px, at);
-    }
-    pen.stroke();
+  if (!Number.isFinite(top)) { top = 1; bottom = 0; }
+  // The axes ease to what is on them, so a turn's numbers do not jolt it.
+  const aim = {high: Math.min(end, furthest), top: top + Math.max(1, (top - Math.min(0, bottom)) * .08), bottom: Math.min(0, bottom)};
+  const range = strange.climbRange && strange.climbRange.key === key ? strange.climbRange : (strange.climbRange = {key, ...aim});
+  for (const name of ["high", "top", "bottom"]) {
+    range[name] += (aim[name] - range[name]) * ease;
+    if (Math.abs(aim[name] - range[name]) < 1e-3) range[name] = aim[name];
   }
-  // The game's last turn, under its flag.
-  if (limit !== null && limit <= high) {
-    const at = y(limit), wide = half(at);
-    pen.globalAlpha = .9; pen.strokeStyle = "#e8e3d2"; pen.lineWidth = 2; pen.setLineDash([6, 6]);
-    pen.beginPath(); pen.moveTo(g.cx - wide, at); pen.lineTo(g.cx + wide, at); pen.stroke();
-    pen.setLineDash([]);
-    pen.fillStyle = "#e8e3d2"; pen.textAlign = "left";
-    pen.fillText(`🏁 ${limit}`, g.cx + wide + 8, at);
-  }
-  // The eras the followed world has been through, each named on its first turn.
-  for (const era of (split.panes[follow].marks || {}).eras || []) {
-    if (!Number.isFinite(era.turn) || era.turn < low || era.turn > high || era.turn <= first) continue;
-    const at = y(era.turn), wide = half(at);
-    pen.globalAlpha = .75; pen.strokeStyle = STRANGE_GOLD; pen.lineWidth = 1.5;
-    pen.beginPath(); pen.moveTo(g.cx - wide, at); pen.lineTo(g.cx + wide, at); pen.stroke();
-    if (at < g.cy - 14) {
-      pen.fillStyle = STRANGE_GOLD; pen.textAlign = "left";
-      pen.fillText(debugEraName(era).toUpperCase(), g.cx + wide + 8, at);
-    }
-  }
-  pen.globalAlpha = 1;
+  const plot = strangeClimbPlot(g), low = first, high = Math.max(low + 1, range.high);
+  strange.climb = {plot, low, high, line: g.cy};
+  const px = turn => plot.left + (turn - low) / (high - low) * (plot.right - plot.left);
+  const py = value => plot.bottom - (value - range.bottom) / Math.max(1e-9, range.top - range.bottom) * (plot.bottom - plot.top);
+  const tall = plot.bottom - plot.top > 30 && plot.right - plot.left > 60;
+  pen.lineCap = "round"; pen.lineJoin = "round"; pen.textBaseline = "middle";
 
-  // A stretch of one line of the tree, from one turn to another.
-  const path = (from, to, where) => {
-    const begin = Math.max(from, low), stop = Math.min(to, high);
-    if (stop <= begin) return false;
-    pen.beginPath();
-    for (let turn = begin, at = 0; ; turn = Math.min(stop, turn + .25), at++) {
-      const [px, py] = where(turn);
-      if (at === 0) pen.moveTo(px, py); else pen.lineTo(px, py);
-      if (turn >= stop) break;
-    }
-    return true;
-  };
-  const stroke = (tint, width, alpha) => {
-    pen.strokeStyle = tint;
-    pen.globalAlpha = alpha * .3; pen.lineWidth = width + 8; pen.stroke();
-    pen.globalAlpha = alpha; pen.lineWidth = width; pen.stroke();
-    pen.globalAlpha = 1;
-  };
-  // Words on the tree, beside a point of it: to the left of the point or to
-  // the right, off the cards and off what is written already, and cut short
-  // when long: a name keeps its end, which is who plays now, and anything
-  // else its beginning.
+  // Words beside a point: off the cards and off what is written already.
   const written = [];
-  const write = (words, px, at, side, tint, alpha, name = true) => {
+  const write = (words, x, at, side, tint, alpha, name = true) => {
     const text = words.length <= STRANGE_NAME_MOST ? words
       : name ? `…${words.slice(1 - STRANGE_NAME_MOST)}` : `${words.slice(0, STRANGE_NAME_MOST - 1)}…`;
     const wide = pen.measureText(text).width;
-    let left = side > 0 ? px + 10 : px - 10 - wide, py = at;
+    let left = side > 0 ? x + 10 : x - 10 - wide, y = at;
     for (const card of strange.cards)
-      if (py > card.top - 8 && py < card.bottom + 8 && left < card.right + 8 && left + wide > card.left - 8)
+      if (y > card.top - 8 && y < card.bottom + 8 && left < card.right + 8 && left + wide > card.left - 8)
         left = card.side < 0 ? card.right + 8 : card.left - 8 - wide;
     left = Math.max(6, Math.min(g.W - 6 - wide, left));
-    for (let moved = 0; moved < 8 && written.some(([from, to, level]) => left < to + 6 && left + wide > from - 6 && Math.abs(level - py) < 13); moved++)
-      py -= 13;
-    written.push([left, left + wide, py]);
+    for (let moved = 0; moved < 8 && written.some(([from, to, level]) => left < to + 6 && left + wide > from - 6 && Math.abs(level - y) < 13); moved++)
+      y -= 13;
+    written.push([left, left + wide, y]);
     pen.globalAlpha = alpha; pen.textAlign = "left";
-    pen.lineWidth = 3; pen.strokeStyle = "#03070a"; pen.strokeText(text, left, py);
-    pen.fillStyle = tint; pen.fillText(text, left, py);
+    pen.lineWidth = 3; pen.strokeStyle = "#03070a"; pen.strokeText(text, left, y);
+    pen.fillStyle = tint; pen.fillText(text, left, y);
     pen.globalAlpha = 1;
   };
-  // The worlds that have a line of their own: the trunk, and each that has
-  // parted from the line it branches from. The followed one is drawn last.
-  const lined = open.filter(letter => worlds[letter].parent === null || worlds[letter].parted)
-    .sort((one, other) => (one === follow) - (other === follow));
-  const where = letter => turn => [x(letter, turn), y(turn)];
-  const begins = letter => worlds[letter].parent === null ? first : worlds[letter].fork;
 
-  // What has not been played is not drawn as if it had been (operator
-  // 2026-11-24: "we should also not spew random lines on the timeline").
-  // From each world's last turn there is only the way straight on, dashed.
-  // Between the two is what was foreseen: the world's future as it has been
-  // played out so far on a copy (`strangeForesee`), a thin line as far as
-  // that has come, which stops where the game ends in it.
-  for (const letter of lined) {
-    const tip = worlds[letter].last, sight = split.panes[letter].sight;
-    const seen = sight && typeof sight.turn === "number" ? Math.max(tip, Math.min(sight.turn, end)) : tip;
-    if (seen > tip && path(tip, Math.min(seen, high), where(letter))) {
-      pen.strokeStyle = colour[letter]; pen.lineWidth = 1.75; pen.globalAlpha = over === null || over === letter ? .7 : .3;
-      pen.stroke();
-      pen.globalAlpha = 1;
+  if (tall) {
+    // The board: the numbers up the side, the turns along the foot, and a
+    // faint rule for each.
+    pen.font = "600 10.5px system-ui, sans-serif";
+    for (const value of strangeTicks(range.bottom, range.top, Math.max(2, Math.floor((plot.bottom - plot.top) / 34)))) {
+      const y = py(value);
+      if (y < plot.top - 1 || y > plot.bottom + 1) continue;
+      pen.globalAlpha = value === 0 ? .3 : .12; pen.strokeStyle = STRANGE_GOLD; pen.lineWidth = 1;
+      pen.beginPath(); pen.moveTo(plot.left, y); pen.lineTo(plot.right, y); pen.stroke();
+      pen.globalAlpha = .75; pen.fillStyle = "#9fb3ab"; pen.textAlign = "right";
+      pen.fillText(debugVersusNumber(value), plot.left - 6, y);
     }
-    if ((sight && sight.done) || seen >= end || seen > high) continue;
-    pen.setLineDash([3, 7]);
-    pen.lineDashOffset = -(time / 60) % 10;
-    if (path(seen, Math.min(end, high), where(letter))) stroke(colour[letter], 1.5, over === null || over === letter ? .55 : .25);
-    pen.setLineDash([]);
-  }
-
-  // The tree as played: the trunk, and a branch for each world from the
-  // turn it parts on. A turn ahead of the open one that a world holds is
-  // played, its future as its player strategy makes it, and is drawn so.
-  for (const letter of lined)
-    if (path(begins(letter), worlds[letter].last, where(letter))) stroke(colour[letter], letter === follow ? 4.5 : 3.5, quiet(letter));
-  // The line of the world under the pointer, from the first turn to its
-  // last: up the trunk and out along its branch, lit.
-  if (over !== null && path(first, worlds[over].last, where(over))) {
-    pen.strokeStyle = colour[over];
-    pen.globalAlpha = .28; pen.lineWidth = 20; pen.stroke();
-    pen.globalAlpha = 1; pen.lineWidth = 6.5; pen.stroke();
-    pen.strokeStyle = "#ffffff"; pen.globalAlpha = .85; pen.lineWidth = 1.5; pen.stroke();
+    for (const turn of strangeTicks(low, high, Math.max(2, Math.floor((plot.right - plot.left) / 80)), true)) {
+      if (turn < low || turn > high) continue;
+      const x = px(turn);
+      pen.globalAlpha = .1; pen.strokeStyle = STRANGE_GOLD; pen.lineWidth = 1;
+      pen.beginPath(); pen.moveTo(x, plot.top); pen.lineTo(x, plot.bottom); pen.stroke();
+      pen.globalAlpha = .75; pen.fillStyle = "#9fb3ab"; pen.textAlign = "center";
+      pen.fillText(String(Math.round(turn)), x, plot.bottom + 11);
+    }
+    pen.globalAlpha = .8; pen.fillStyle = "#9fb3ab"; pen.textAlign = "right";
+    pen.fillText("TURN", plot.right, plot.bottom + 24);
+    // What the climb is of, in the corner: the column the table is sorted by.
+    pen.font = "800 11px system-ui, sans-serif"; pen.textAlign = "left"; pen.fillStyle = STRANGE_GOLD; pen.globalAlpha = .95;
+    pen.fillText(`${label.toUpperCase()}${key === strange.sort.key ? (strange.sort.down ? " ▼" : " ▲") : ""}`, plot.left + 6, plot.top + 8);
+    // The eras the followed world has been through, each named where it began.
+    pen.font = "600 10px system-ui, sans-serif";
+    for (const era of (split.panes[follow].marks || {}).eras || []) {
+      if (!Number.isFinite(era.turn) || era.turn <= low || era.turn > high) continue;
+      const x = px(era.turn);
+      pen.globalAlpha = .45; pen.strokeStyle = STRANGE_GOLD; pen.lineWidth = 1; pen.setLineDash([2, 4]);
+      pen.beginPath(); pen.moveTo(x, plot.top); pen.lineTo(x, plot.bottom); pen.stroke(); pen.setLineDash([]);
+      pen.globalAlpha = .8; pen.fillStyle = STRANGE_GOLD; pen.textAlign = "left";
+      pen.fillText(debugEraName(era).toUpperCase(), x + 4, plot.top + 22);
+    }
+    // The game's last turn, under its flag.
+    if (limit !== null && limit <= high + .5) {
+      const x = px(limit);
+      pen.globalAlpha = .9; pen.strokeStyle = "#e8e3d2"; pen.lineWidth = 1.5; pen.setLineDash([6, 6]);
+      pen.beginPath(); pen.moveTo(x, plot.top); pen.lineTo(x, plot.bottom); pen.stroke(); pen.setLineDash([]);
+      pen.fillStyle = "#e8e3d2"; pen.textAlign = "right"; pen.font = "600 11px system-ui, sans-serif";
+      pen.fillText(`🏁 ${limit}`, x - 4, plot.top + 8);
+    }
+    // The open turn, down the climb.
+    if (cam >= low && cam <= high) {
+      const x = px(cam);
+      pen.globalAlpha = .85; pen.strokeStyle = STRANGE_GOLD; pen.lineWidth = 1.5;
+      pen.beginPath(); pen.moveTo(x, plot.top); pen.lineTo(x, plot.bottom); pen.stroke();
+    }
     pen.globalAlpha = 1;
-  }
-  // Each line is named where it ends, when that is ahead of the open turn,
-  // with the score its world has there. On the open turn its name is on its
-  // box, under the line.
-  pen.font = "700 11px system-ui, sans-serif";
-  for (const letter of lined) {
-    const tip = Math.min(worlds[letter].last, high), py = y(tip);
-    if (py > g.cy - 30) continue;
-    const there = (split.panes[letter].ahead || new Map()).get(worlds[letter].last) || split.history[letter].get(worlds[letter].last);
-    const score = there && typeof there.score === "number" ? ` · ${Math.round(there.score)}` : "";
-    const side = strange.lanes[letter] > 0 ? 1 : -1;
-    write(`${strangeSeries(letter, tree)}${score}`, x(letter, tip), py - 12, side, colour[letter], quiet(letter));
-    // Over the name, how many turns of this line are played ahead of its
-    // world's open turn (operator 2026-11-26: "add precomputed notes to the
-    // map above holy roller (17 precomputed)").
-    const ahead = worlds[letter].last - (split.panes[letter].turn ?? tree.from);
-    if (ahead > 0) {
-      pen.font = "600 10px system-ui, sans-serif";
-      write(`${ahead} precomputed`, x(letter, tip), py - 25, side, colour[letter], quiet(letter) * .8, false);
-      pen.font = "700 11px system-ui, sans-serif";
-    }
-  }
-  // A city founded is a gem on the line that founded it.
-  for (const letter of lined) {
-    let before = null;
-    for (const turn of [...split.history[letter].keys()].sort((one, other) => one - other)) {
-      const cities = (split.history[letter].get(turn) || {}).cities;
-      if (typeof cities !== "number") continue;
-      if (before !== null && cities > before && turn >= low && turn <= high && turn > begins(letter) && turn <= worlds[letter].last) {
-        pen.save();
-        pen.translate(x(letter, turn), y(turn)); pen.rotate(Math.PI / 4);
-        pen.fillStyle = "#fff6d8"; pen.strokeStyle = "#7a5a18"; pen.lineWidth = 1;
-        pen.fillRect(-4, -4, 8, 8); pen.strokeRect(-4, -4, 8, 8);
-        pen.restore();
+
+    // What stands on the board is kept to it while the axes ease out to it.
+    pen.save();
+    pen.beginPath(); pen.rect(plot.left - 14, plot.top - 22, plot.right - plot.left + 28, plot.bottom - plot.top + 36); pen.clip();
+    // The lines, the faint first and the first two last, so they are on top.
+    // The pointer over a world, here or on its box or row, picks out its line.
+    const over = strange.over !== null && open.includes(strange.over) ? strange.over : null;
+    const look = {1: [3.5, 1], 2: [2.25, .85], 3: [1.25, .4]};
+    const order = [...lined].sort((one, other) => (place[other] ?? 99) - (place[one] ?? 99) || (one === over) - (other === over));
+    const trace = held => { pen.beginPath(); held.forEach(([turn, value], at) => at === 0 ? pen.moveTo(px(turn), py(value)) : pen.lineTo(px(turn), py(value))); };
+    for (const letter of order) {
+      const held = points[letter];
+      if (held.length === 0) continue;
+      const [width, alpha] = look[strangeTier(place[letter] ?? 99)], quiet = over === null || over === letter ? 1 : .45;
+      const now = turnOf(letter), shown = held.filter(([turn]) => turn <= now), ahead = held.filter(([turn]) => turn >= now);
+      // A lone point is a short dash, so a world on its first turn shows.
+      if (shown.length === 1) shown.push([shown[0][0] + .25, shown[0][1]]);
+      if (letter === over) {
+        trace(held);
+        pen.strokeStyle = strange.tint[letter]; pen.globalAlpha = .3; pen.lineWidth = width + 12; pen.stroke();
       }
-      before = cities;
-    }
-  }
-  // What is coming, on the line it is coming on, at the turn it happens: a
-  // sign that comes down the board as the turns are played. A nuclear
-  // detonation is always named; the rest are named where there is room.
-  pen.font = "700 11px system-ui, sans-serif";
-  const named = [];
-  for (const letter of open) {
-    const tip = worlds[letter].last, sight = split.panes[letter].sight;
-    // What the turns it holds saw, and past them what its future played out
-    // to the end has seen (`strangeForesee`). Far off, where the turns are
-    // close together, a sign that would stand on the last of its kind is
-    // left out: a nuclear detonation never is.
-    const coming = [...(split.panes[letter].alerts || []).filter(alert => alert.turn < tip),
-      ...(sight ? sight.seen.filter(seen => seen.turn >= tip) : [])];
-    // Up at the top of the tree, under the worlds' numbers, nothing is
-    // named: the predicted paths say what is to come, and the rest is named
-    // as it comes down the board.
-    const band = (strange.treeTop ?? STRANGE_FATE_TOP) + 10;
-    const stood = {};
-    for (const alert of coming) {
-      if (alert.turn < cam - .5 || alert.turn > high) continue;
-      const at = alert.turn + .5, px = x(letter, at), py = y(at);
-      if (py > g.cy - 6 || py < (strange.treeTop ?? 14)) continue;
-      const [sign, tint] = STRANGE_SIGNS[alert.kind] || ["!", STRANGE_GOLD], grave = alert.kind === "nuclear";
-      if (stood[alert.kind] !== undefined && Math.abs(stood[alert.kind] - py) < (grave ? 3 : 16)) continue;
-      stood[alert.kind] = py;
-      if (grave) {
-        pen.strokeStyle = tint; pen.lineWidth = 2; pen.globalAlpha = .25 + .35 * (.5 + .5 * Math.sin(time / 220));
-        pen.beginPath(); pen.arc(px, py, 15 + 3 * Math.sin(time / 220), 0, Math.PI * 2); pen.stroke();
+      if (shown.length > 1) {
+        trace(shown);
+        pen.strokeStyle = strange.tint[letter]; pen.globalAlpha = alpha * quiet; pen.lineWidth = width; pen.stroke();
       }
-      pen.globalAlpha = quiet(letter);
+      if (ahead.length > 1) {
+        trace(ahead);
+        pen.strokeStyle = strange.tint[letter]; pen.globalAlpha = alpha * quiet * .45; pen.lineWidth = Math.max(1, width - 1); pen.stroke();
+      }
+      pen.globalAlpha = 1;
+    }
+    // A city founded is a gem on the line that founded it.
+    for (const letter of lined) {
+      let before = null;
+      for (const [turn] of points[letter]) {
+        const there = split.history[letter].get(turn) || (split.panes[letter].ahead || new Map()).get(turn) || {};
+        if (typeof there.cities !== "number") continue;
+        if (before !== null && there.cities > before && turn > begins(letter)) {
+          const value = valueAt(letter, turn);
+          if (value !== null) {
+            pen.save();
+            pen.globalAlpha = strangeTier(place[letter] ?? 99) === 3 ? .4 : 1;
+            pen.translate(px(turn), py(value)); pen.rotate(Math.PI / 4);
+            pen.fillStyle = "#fff6d8"; pen.strokeStyle = "#7a5a18"; pen.lineWidth = 1;
+            pen.fillRect(-3, -3, 6, 6); pen.strokeRect(-3, -3, 6, 6);
+            pen.restore();
+          }
+        }
+        before = there.cities;
+      }
+    }
+    // What a world has seen on the turns it holds, on its line at that turn:
+    // wars and nuclear detonations. A nuclear detonation is always named.
+    pen.font = "700 10px system-ui, sans-serif";
+    for (const letter of open) {
+      const tip = worlds[letter].last;
+      for (const alert of (split.panes[letter].alerts || []).filter(held => held.turn <= tip && held.turn >= low)) {
+        const value = valueAt(letter, alert.turn);
+        if (value === null) continue;
+        const [sign, tint] = STRANGE_SIGNS[alert.kind] || ["!", STRANGE_GOLD], grave = alert.kind === "nuclear";
+        const x = px(alert.turn), y = py(value);
+        if (grave) {
+          pen.strokeStyle = tint; pen.lineWidth = 2; pen.globalAlpha = .25 + .35 * (.5 + .5 * Math.sin(time / 220));
+          pen.beginPath(); pen.arc(x, y, 11 + 2 * Math.sin(time / 220), 0, Math.PI * 2); pen.stroke();
+        }
+        pen.globalAlpha = strangeTier(place[letter] ?? 99) === 3 ? .5 : 1;
+        pen.fillStyle = "#07110f"; pen.strokeStyle = tint; pen.lineWidth = 1.5;
+        pen.beginPath(); pen.arc(x, y, 7, 0, Math.PI * 2); pen.fill(); pen.stroke();
+        pen.fillStyle = tint; pen.textAlign = "center"; pen.fillText(sign, x, y + .5);
+        if (grave) write(`Turn ${alert.turn} · ${alert.text || alert.kind}`, x, y, 1, tint, 1, false);
+        pen.globalAlpha = 1;
+      }
+    }
+    // A black swan is a black disc over the line it struck, on that turn.
+    // One still going on beats, and one that has just struck rings out.
+    pen.font = "700 12px system-ui, sans-serif";
+    const flagged = [];
+    for (const letter of open) {
+      for (const swan of strangeSwans(letter)) {
+        if (swan.turn < low || swan.turn > high || swan.turn > worlds[letter].last) continue;
+        const value = valueAt(letter, swan.turn);
+        if (value === null) continue;
+        const x = px(swan.turn), y = py(value), fy = y - 20;
+        if (flagged.some(([fx, held]) => Math.abs(fx - x) < 3 && Math.abs(held - fy) < 3)) continue;
+        flagged.push([x, fy]);
+        const fresh = !!news && struckFor < 2600 && news.swan.turn === swan.turn && news.letters.includes(letter);
+        pen.strokeStyle = STRANGE_SWAN_INK; pen.lineWidth = 1.5; pen.globalAlpha = .9;
+        pen.beginPath(); pen.moveTo(x, y); pen.lineTo(x, fy); pen.stroke();
+        if (fresh) {
+          const out = struckFor / 2600;
+          pen.globalAlpha = (1 - out) * .8; pen.lineWidth = 2.5;
+          pen.beginPath(); pen.arc(x, fy, 10 + out * 60, 0, Math.PI * 2); pen.stroke();
+        } else if (swan.ongoing) {
+          pen.globalAlpha = .25 + .3 * (.5 + .5 * Math.sin(time / 320)); pen.lineWidth = 2;
+          pen.beginPath(); pen.arc(x, fy, 14 + 2 * Math.sin(time / 320), 0, Math.PI * 2); pen.stroke();
+        }
+        pen.globalAlpha = 1;
+        pen.fillStyle = "#000"; pen.lineWidth = 2;
+        pen.beginPath(); pen.arc(x, fy, 10, 0, Math.PI * 2); pen.fill(); pen.stroke();
+        pen.fillStyle = STRANGE_SWAN_INK; pen.textAlign = "center";
+        pen.fillText(STRANGE_SWAN, x, fy + 1);
+      }
+    }
+    // Where each world stands on the open turn, with its number; worlds that
+    // are one world so far stand as one. The followed one is ringed.
+    pen.font = "700 11px Georgia, serif"; pen.textAlign = "center";
+    const stands = [];
+    for (const letter of ranked) {
+      const value = valueAt(letter, turnOf(letter));
+      if (value === null) continue;
+      const x = px(turnOf(letter)), y = py(value);
+      const held = stands.find(stand => Math.abs(stand.x - x) < 3 && Math.abs(stand.y - y) < 3);
+      if (held) held.letters.push(letter); else stands.push({x, y, letters: [letter]});
+    }
+    for (const {x, y, letters} of stands.reverse()) {
+      const mine = letters.includes(follow), tint = strange.tint[letters[0]];
+      const text = letters.map(strangeName).sort((one, other) => one - other).join(",");
+      const shown = text.length > 4 ? `${text.split(",")[0]}+` : text, radius = shown.length > 2 ? 11 : 9;
+      if (mine) {
+        pen.strokeStyle = STRANGE_GOLD; pen.globalAlpha = .75; pen.lineWidth = 1.5; pen.setLineDash([2, 4]);
+        pen.lineDashOffset = time / 1000 * 18;
+        pen.beginPath(); pen.arc(x, y, radius + 5, 0, Math.PI * 2); pen.stroke();
+        pen.setLineDash([]); pen.globalAlpha = 1;
+      }
+      pen.globalAlpha = strangeTier(Math.min(...letters.map(letter => place[letter]))) === 3 ? .55 : 1;
       pen.fillStyle = "#07110f"; pen.strokeStyle = tint; pen.lineWidth = 2;
-      pen.beginPath(); pen.arc(px, py, 10, 0, Math.PI * 2); pen.fill(); pen.stroke();
-      pen.fillStyle = tint; pen.textAlign = "center";
-      pen.fillText(sign, px, py + .5);
-      const side = strange.lanes[letter] > 0 || (strange.lanes[letter] === 0 && named.length % 2 === 1) ? 1 : -1;
-      if (py > band && (grave || !named.some(([taken, sided]) => sided === side && Math.abs(taken - py) < 14))) {
-        named.push([py, side]);
-        const said = alert.kind === "war" ? `War: ${String(alert.text || "").replace(" declares war on ", " on ")}` : alert.text || alert.kind;
-        write(`Turn ${alert.turn} · ${said}`, px + side * 4, py, side, tint, quiet(letter), false);
-      }
+      pen.beginPath(); pen.arc(x, y, radius, 0, Math.PI * 2); pen.fill(); pen.stroke();
+      pen.fillStyle = tint; pen.fillText(shown, x, y + .5);
       pen.globalAlpha = 1;
+    }
+    pen.restore();
+    // Each line is named at its far end with the number it has there, and
+    // how many of its turns are played ahead of the open one.
+    pen.font = "700 11px system-ui, sans-serif";
+    for (const letter of [...lined].sort((one, other) => (place[one] ?? 99) - (place[other] ?? 99))) {
+      const held = points[letter];
+      if (held.length === 0) continue;
+      const [turn, value] = held[held.length - 1], x = Math.min(plot.right, px(turn)), y = Math.max(plot.top, Math.min(plot.bottom, py(value)));
+      const ahead = turn - turnOf(letter), side = x > plot.right - 160 ? -1 : 1;
+      const alpha = strangeTier(place[letter] ?? 99) === 3 ? .5 : 1;
+      write(`${strangeName(letter)} ${strangeHandle(split.panes[letter].strategy)} · ${debugVersusNumber(value)}${ahead > 0 ? ` (+${ahead})` : ""}`,
+        x + side * 6, y, side, strange.tint[letter], alpha);
+    }
+    // Under the pointer: the turn it is on, and what a press does.
+    const hover = strange.hover, turn = hover && strangeIdle() ? strangeClimbTurn(hover.x, hover.y) : null;
+    if (turn !== null) {
+      const at = Math.max(first, Math.min(end, turn)), played = Math.max(...open.map(letter => worlds[letter].last));
+      if (at !== turnOf(follow)) {
+        const x = px(Math.min(high, at));
+        pen.globalAlpha = .9; pen.strokeStyle = "#ffffff"; pen.lineWidth = 1;
+        pen.beginPath(); pen.moveTo(x, plot.top); pen.lineTo(x, plot.bottom); pen.stroke();
+        pen.font = "600 11px system-ui, sans-serif"; pen.textAlign = x > plot.right - 90 ? "right" : "left"; pen.fillStyle = "#ffffff";
+        pen.fillText(at > played ? `Play to turn ${at}` : `Go to turn ${at}`, x + (x > plot.right - 90 ? -6 : 6), plot.bottom - 10);
+        pen.globalAlpha = 1;
+      }
     }
   }
 
-  // A black swan is a mark on the line it struck, on the turn it struck: a
-  // black disc flagged out to the side of the line, clear of the world
-  // standing there. Worlds that were one world when it struck share the
-  // mark. One that is still going on beats, and one that has just struck
-  // rings out. Ahead of the open turn, where there is room, it is named.
-  pen.font = "700 13px system-ui, sans-serif";
-  const flagged = [];
-  for (const letter of [...open].sort((one, other) => (other === follow) - (one === follow))) {
-    for (const swan of strangeSwans(letter)) {
-      if (swan.turn < low || swan.turn > high || swan.turn > worlds[letter].last || swan.turn < worlds[letter].first) continue;
-      const px = x(letter, swan.turn), py = y(swan.turn);
-      if (py < 14 || py > g.H - 14 || flagged.some(([fx, fy]) => Math.abs(fx - px) < 3 && Math.abs(fy - py) < 3)) continue;
-      flagged.push([px, py]);
-      const side = strange.lanes[letter] > 0 ? 1 : -1, fx = px + side * (Math.abs(py - g.cy) < 34 ? 46 : 24);
-      const fresh = !!news && struckFor < 2600 && news.swan.turn === swan.turn && news.letters.includes(letter);
-      pen.globalAlpha = quiet(letter);
-      pen.strokeStyle = STRANGE_SWAN_INK; pen.lineWidth = 1.5;
-      pen.beginPath(); pen.moveTo(px, py); pen.lineTo(fx, py); pen.stroke();
-      if (fresh) {
-        const out = struckFor / 2600;
-        pen.globalAlpha = (1 - out) * .8; pen.lineWidth = 2.5;
-        pen.beginPath(); pen.arc(fx, py, 12 + out * 70, 0, Math.PI * 2); pen.stroke();
-      } else if (swan.ongoing) {
-        pen.globalAlpha = .25 + .3 * (.5 + .5 * Math.sin(time / 320)); pen.lineWidth = 2;
-        pen.beginPath(); pen.arc(fx, py, 17 + 2 * Math.sin(time / 320), 0, Math.PI * 2); pen.stroke();
-      }
-      pen.globalAlpha = quiet(letter);
-      pen.fillStyle = "#000"; pen.lineWidth = 2;
-      pen.beginPath(); pen.arc(fx, py, 12, 0, Math.PI * 2); pen.fill(); pen.stroke();
-      pen.fillStyle = STRANGE_SWAN_INK; pen.textAlign = "center";
-      pen.fillText(STRANGE_SWAN, fx, py + 1);
-      pen.font = "700 11px system-ui, sans-serif";
-      if (py < g.cy - 20) write(`Turn ${swan.turn} · ${swan.name}`, fx + side * 8, py, side, STRANGE_SWAN_INK, quiet(letter), false);
-      pen.font = "700 13px system-ui, sans-serif";
-      pen.globalAlpha = 1;
-    }
-  }
-
-  // The line of the open turn, across the window.
+  // The line of the open turn, across the window: the divide between the
+  // climb and the boxes.
   const line = pen.createLinearGradient(0, 0, g.W, 0);
-  line.addColorStop(0, colour[ranked[0]]); line.addColorStop(.5, STRANGE_GOLD); line.addColorStop(1, colour[ranked[ranked.length - 1]]);
+  line.addColorStop(0, strange.tint[ranked[0]]); line.addColorStop(.5, STRANGE_GOLD); line.addColorStop(1, strange.tint[ranked[ranked.length - 1]]);
   pen.strokeStyle = line; pen.globalAlpha = .28; pen.lineWidth = 7;
   pen.beginPath(); pen.moveTo(0, g.cy); pen.lineTo(g.W, g.cy); pen.stroke();
   pen.globalAlpha = .95; pen.lineWidth = 1.5;
   pen.beginPath(); pen.moveTo(0, g.cy); pen.lineTo(g.W, g.cy); pen.stroke();
   pen.globalAlpha = 1;
-
-  // Where each world stands. Worlds that are one world so far stand as one.
-  // The followed one has the circle of the spell about it, turning.
-  pen.font = "700 12px Georgia, serif"; pen.textAlign = "center";
-  const stands = [];
-  for (const letter of [...open].sort((one, other) => (one === follow) - (other === follow))) {
-    const turn = turnOf(letter), px = x(letter, turn), py = y(turn);
-    const held = stands.find(stand => Math.abs(stand.px - px) < 3 && Math.abs(stand.py - py) < 3);
-    if (held) held.letters.push(letter); else stands.push({px, py, letters: [letter]});
-  }
-  for (const {px, py, letters} of stands) {
-    const mine = letters.includes(follow), tint = colour[mine ? follow : letters[0]];
-    if (over !== null && letters.includes(over)) {
-      pen.strokeStyle = colour[over]; pen.globalAlpha = .5 + .3 * Math.sin(time / 180); pen.lineWidth = 3;
-      pen.beginPath(); pen.arc(px, py, 15, 0, Math.PI * 2); pen.stroke();
-      pen.globalAlpha = 1;
-    }
-    if (mine) {
-      pen.strokeStyle = STRANGE_GOLD;
-      for (const [radius, dash, speed] of [[19, [2, 5], 1], [26, [9, 4, 2, 4], -.6]]) {
-        pen.globalAlpha = .75; pen.lineWidth = 1.5; pen.setLineDash(dash); pen.lineDashOffset = time / 1000 * 18 * speed;
-        pen.beginPath(); pen.arc(px, py, radius, 0, Math.PI * 2); pen.stroke();
-      }
-      pen.setLineDash([]); pen.globalAlpha = 1;
-    }
-    const text = letters.slice().sort().join("").toUpperCase();
-    pen.fillStyle = "#07110f"; pen.strokeStyle = tint; pen.lineWidth = 2.5;
-    pen.beginPath(); pen.arc(px, py, text.length > 2 ? 14 : 11, 0, Math.PI * 2); pen.fill(); pen.stroke();
-    pen.fillStyle = tint;
-    pen.fillText(text.length > 3 ? `${text.slice(0, 2)}+` : text, px, py + .5);
-  }
-
-  // Under the pointer: the turn that height stands for, and what a press does.
-  const hover = strange.hover;
-  if (hover && strangeIdle()) {
-    const turn = Math.max(first, Math.min(end, Math.round(strangeTurnAt(g, hover.y, cam)))), at = y(turn);
-    const played = Math.max(...open.map(letter => worlds[letter].last));
-    if (turn !== turnOf(follow) && at > 8 && at < g.H - 8) {
-      const wide = half(at);
-      pen.globalAlpha = .9; pen.strokeStyle = "#ffffff"; pen.lineWidth = 1;
-      pen.beginPath(); pen.moveTo(g.cx - wide, at); pen.lineTo(g.cx + wide, at); pen.stroke();
-      pen.font = "600 11px system-ui, sans-serif"; pen.textAlign = "center"; pen.fillStyle = "#ffffff";
-      pen.fillText(turn > played ? `Play to turn ${turn}` : `Go to turn ${turn}`, g.cx, at - 10);
-      pen.globalAlpha = 1;
-    }
-  }
 }
 
+// A world's page shows its own standings and victory tracker over its map
+// while its box is one of the two large ones (operator 2026-12-03: "player
+// hud and victory tracker should show on the top 2 large screens"), and the
+// map alone otherwise (`STRANGE_PANE_STYLE`). The host says which
+// (`pane-huds`, `strangeHudsTell`); the page says back what it shows with
+// its numbers, so a page that loads after being told is told again.
+let strangePaneHudsOn = false, strangePaneStandings = null;
+function strangePaneHuds(on) {
+  strangePaneHudsOn = on === true;
+  document.documentElement.classList.toggle("strange-huds", strangePaneHudsOn);
+  if (strangePaneHudsOn && strangePaneStandings && typeof state !== "undefined" && state) {
+    try { strangePaneStandings(); } catch (error) { console.error("doctor strange standings", error); }
+  }
+  debugPaneNumbers();
+}
 // Where a world's camera stands to show the whole of its seat's ground in
 // the middle of its box (operator 2026-12-03: "center each screen on our
 // territory. all our territory should fit in the map"): the middle of the
@@ -9509,11 +9613,12 @@ if (STRANGE_PANE) {
   // these, every turn.
   // (The viewer's own, where the page has them.)
   debugDock = () => {};
-  if (typeof drawPlayerHud === "function") drawPlayerHud = () => {};
-  // The page that holds the worlds draws the standings and the victory
-  // tracker of the one it follows, from the world as this page holds it
-  // (`strangeStandingsDraw`).
-  window.strangeWorldNow = () => state;
+  // The standings and the victory tracker are drawn only in the two large
+  // boxes, when the host says this is one of them (`strangePaneHuds`).
+  if (typeof drawPlayerHud === "function") {
+    strangePaneStandings = drawPlayerHud;
+    drawPlayerHud = function (...given) { if (strangePaneHudsOn) return strangePaneStandings.apply(this, given); };
+  }
   // A world whose game is over is not started again on a countdown: that
   // would end the world (`strangeWorldFate`).
   if (typeof finaleHoldsForTheReader === "function") finaleHoldsForTheReader = () => true;
@@ -9597,27 +9702,6 @@ if (STRANGE) {
     return opened;
   };
   setInterval(() => { try { strangeSpare(); } catch (error) { console.error("doctor strange", error); } }, STRANGE_SPARE_EVERY_MS);
-  // The standings and the victory tracker are the world followed
-  // (`strangeStandingsDraw`): the simulator's own drawing, given that world
-  // to read for as long as it draws. Until a world can be read it draws the
-  // page's own, which is the same game.
-  // Watch as is not a column of them here: it turns the simulator's own map
-  // to a civilization's eyes, and that map is not shown.
-  if (typeof playerHudColumnExists === "function") {
-    const exists = playerHudColumnExists;
-    playerHudColumnExists = column => column.key !== "watch" && exists(column);
-  }
-  if (typeof drawPlayerHud === "function") {
-    const drawStandings = drawPlayerHud;
-    drawPlayerHud = function () {
-      if (strangePanels && !strangePanels.players.isConnected) strangeStandingsHome();
-      const world = strange.standings && strangePanels && strangePanels.players.isConnected ? strangeFollowedWorld() : null;
-      if (!world) return drawStandings();
-      const own = state;
-      state = world;
-      try { return drawStandings(); } finally { state = own; }
-    };
-  }
   // What the worlds do next is worked out at once, every time; the split
   // and the highway are drawn once a frame. Each world says several things
   // a turn (its turn, its marks, its numbers, that it followed, that it is

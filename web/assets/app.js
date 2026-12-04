@@ -26,17 +26,14 @@ const PLANET_GPU_MAP_STATS = {frames:0, nearFrames:0, fullBakes:0, faceBakes:0, 
 // the profiles that ever moved a HUD panel. Declared here, at the top, where
 // no load-time path can run first.
 let PLANET_GPU = null;
-// The command deck's scrolling sections — Display Settings, Game setup, World
-// politics, AI strategy, War log, Game event log, Government — are one
-// accordion: at most one is open at a time, and none is fine. Every section
-// starts closed; the reader's saved choice wins after that. Opening a section closes whichever
-// other one was open, so two long logs never stack and push a third off the
-// bottom of the deck. The markup asks the browser for the same rule natively
-// (one `name="deck-section"` shared by their `<details>` tags); this closes
-// the others where that attribute is not understood yet, and lets a scripted
+// The command deck's scrolling sections are one accordion: at most one is
+// open at a time, and none is fine. Every section starts closed unless the
+// reader left a page open. Opening one closes whichever other one was open.
+// The markup asks the browser for the same rule with a shared
+// `name="deck-section"` on the details tags. This closes the others where that
+// attribute is not understood yet, and lets a scripted
 // open — a notification sending the player to Government — settle the layout
-// before it scrolls to the section. The lens dock and shortcut drawer below
-// the scroller are not sections of the deck; they keep their own state.
+// before it scrolls to the section.
 const SIDEBAR_SECTIONS = "#side details.sidebar-section";
 // A closed section of the deck is a panel nobody is reading. What it reports
 // keeps accumulating in memory, and its rows are built when somebody opens it.
@@ -108,9 +105,6 @@ function initSidebarSections() {
   let opened = false;
   // A section the reader left open outranks the one the markup opens.
   const keptOpen = [...document.querySelectorAll(SIDEBAR_SECTIONS)].some(s => saved[s.dataset.section] === true);
-  // The lens dock is a fixed panel at the deck's lower edge now, so it needs
-  // no scroll-into-view choreography — only the same saved disclosure state
-  // as the scrolling sections above it.
   for (const section of document.querySelectorAll("#side details[data-section]")) {
     const key = section.dataset.section;
     let open = section.open && !(keptOpen && section.classList.contains("sidebar-section"));
@@ -1096,7 +1090,11 @@ function setOverlayVisibility(name, visible) {
   const priorFocus = currentMapFocusWorld();
   OVERLAY_VISIBILITY[name] = visible;
   applyOverlayVisibility();
-  if (name === "lenses" && !visible && mapLens) setMapLens(null);
+  if (name === "lenses" && !visible) {
+    if (mapLens) setMapLens(null);
+    // Return to the menu when its currently open page is dismissed.
+    document.getElementById("maplensessec").open = false;
+  }
   const checkbox = document.querySelector(`[data-overlay="${name}"]`);
   if (checkbox) checkbox.checked = visible;
   try { localStorage.setItem(OVERLAY_STORAGE_KEY, JSON.stringify(OVERLAY_VISIBILITY)); }
@@ -35769,6 +35767,7 @@ function syncMapSearchStatus(matches = mapSearchMatches()) {
   status.setAttribute("aria-label", message);
   status.title = message;
   search.classList.toggle("no-match", active && count === 0);
+  search.classList.toggle("has-filters", !!mapSearchCivId || !!normalizeMapSearch(mapSearchExclude));
 }
 function refreshMapSearch() {
   mapSearchQuery = document.getElementById("map-search-input").value;
@@ -35900,9 +35899,9 @@ mapSearchInput.addEventListener("keydown", event => {
 });
 syncMapSearchCivilizations();
 syncMapSearchStatus();
-// The lens dock offers two sets — the global whole-map lenses and the
+// The Map lenses page offers two sets — the global whole-map lenses and the
 // district adjacency forecasts — and shows one at a time, switched by the
-// tab row beneath them. Expanding the dock starts on the global set.
+// tab row beneath them.
 let mapLensSet = "global";
 function syncMapLensSets() {
   const strip = document.getElementById("map-lens-strip");
@@ -36000,7 +35999,7 @@ function setMapLens(next) {
 }
 for (const button of document.querySelectorAll("[data-map-lens]"))
   button.onclick = () => setMapLens(button.dataset.mapLens);
-// The same lenses from the map's own controls. The dock above lives in the
+// The same lenses from the map's own controls. The lenses page lives in the
 // command deck, which a played game keeps closed, so during play the lenses
 // could only be reached by anyone who already knew the Settler lens's key.
 function drawLensPicker() {
