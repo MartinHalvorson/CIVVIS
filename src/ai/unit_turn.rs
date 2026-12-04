@@ -2148,7 +2148,11 @@ impl BasicAi {
             if let Some(target) = goal {
                 let (stuck, stale) = {
                     let mut last = self.explore_last.borrow_mut();
-                    let distance = g.wdist(upos, target);
+                    // Inside `settle-sooner`, a goal a charted walk reaches is
+                    // measured along that walk. See `charted_fog_goal.rs`.
+                    let distance = self
+                        .charted_walk_measure(g, pid, uid, target)
+                        .unwrap_or_else(|| g.wdist(upos, target));
                     match last.get_mut(&uid) {
                         // The same goal on a later turn. Standing on the same
                         // tile is one more turn of proof the order went

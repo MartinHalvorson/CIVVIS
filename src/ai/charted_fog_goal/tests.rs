@@ -117,6 +117,47 @@ fn retired_charted_fog_leaves_the_old_candidates() {
 }
 
 #[test]
+fn a_walk_round_the_water_counts_as_progress() {
+    let (mut g, scout, origin, gap) = bay_board();
+    let ai = explorer(true);
+    let frontier = ai.charted_fog_frontier(&g, 0, scout).unwrap();
+    let goal = *frontier.keys().min().unwrap();
+    let from_home = ai.charted_walk_measure(&g, 0, scout, goal).unwrap();
+    assert_eq!(from_home, 4 - CHARTED_WALK_MEASURE_BASE);
+    assert!(from_home < g.wdist(origin, goal));
+    // A step toward the gap is a step along the walk, wherever the goal lies.
+    let door = *gap.iter().find(|pos| g.wdist(**pos, goal) == 1).unwrap();
+    let toward = g
+        .wring(origin, 1)
+        .into_iter()
+        .min_by_key(|pos| (g.wdist(*pos, door), *pos))
+        .unwrap();
+    g.units.get_mut(&scout).unwrap().pos = toward;
+    assert!(ai.charted_walk_measure(&g, 0, scout, goal).unwrap() < from_home);
+    // A goal no charted walk reaches keeps the straight line, and so does
+    // every goal with the flag off.
+    assert_eq!(ai.charted_walk_measure(&g, 0, scout, origin), None);
+    assert_eq!(
+        explorer(false).charted_walk_measure(&g, 0, scout, goal),
+        None
+    );
+}
+
+#[test]
+fn another_seats_city_closes_the_walk() {
+    let (mut g, scout, _origin, gap) = bay_board();
+    // One tile of land leads out, and a rival founds a city on it.
+    for pos in [gap[0], gap[2]] {
+        g.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("coast");
+    }
+    assert!(explorer(true)
+        .charted_fog_frontier(&g, 0, scout)
+        .is_some_and(|frontier| frontier.values().all(|steps| *steps == 4)));
+    g.found_city_for(1, gap[1], None);
+    assert!(explorer(true).charted_fog_frontier(&g, 0, scout).is_none());
+}
+
+#[test]
 fn the_rule_reads_land_units_on_land_with_the_flag_on() {
     let (mut g, scout, origin) = board(2);
     assert!(explorer(false).charted_fog_frontier(&g, 0, scout).is_none());

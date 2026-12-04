@@ -59,8 +59,22 @@
 //!    it is still a candidate, and picks a new one by the charted walk first
 //!    and the distance second.
 //!
-//! A goal held from before and the wonder ring are not touched; neither is
-//! the retirement of a goal the host will not walk the unit to. Off, nothing
+//! 4. **A walk round the water is progress.** A goal is retired when the unit
+//!    has not come closer to it for three turns, closer in a straight line.
+//!    The first build of this rule, played from the same turn-10 save
+//!    (`settle-check-fog_10-20261204T1128Z`), gave Egypt's Scout a goal a
+//!    charted walk did reach, south-west round the bay, through hills under
+//!    jungle at one tile a turn; three turns north and west of the capital
+//!    brought it no closer in a straight line, the goal was retired on turn
+//!    14 as before, and the Scout turned east into a peninsula it left on
+//!    turn 31. Now [`BasicAi::charted_walk_measure`] counts the steps of the
+//!    charted walk left, for a goal that has one.
+//! 5. **Another seat's city is not ground to walk.** That peninsula ends at a
+//!    city-state's city on its only land bridge (civ6 (49, 16)); the fog
+//!    behind it was "beside ground a charted walk reaches" for ten turns. The
+//!    walk does not cross another seat's city or a border it keeps shut.
+//!
+//! A goal held from before and the wonder ring are not touched. Off, nothing
 //! here runs.
 
 use super::*;
@@ -71,6 +85,10 @@ pub(super) const CHARTED_WALK_STEP_PRICE: i32 = 2;
 
 /// What one tile of distance from home earns a fog goal, in the same points.
 pub(super) const CHARTED_OUTWARD_WEIGHT: i32 = 2;
+
+/// Taken from a charted walk's steps in [`BasicAi::charted_walk_measure`]:
+/// more than any distance on a board.
+pub(super) const CHARTED_WALK_MEASURE_BASE: i32 = 1_000_000;
 
 impl BasicAi {
     /// The fog tiles beside charted land `uid` can walk to, each with the
@@ -94,12 +112,28 @@ impl BasicAi {
         }
         let class = g.unit_traversal(uid)?;
         let explored = &g.players[pid].explored;
+        // Not another seat's city, nor ground behind a border it keeps shut.
+        let open = |pos: Pos| {
+            let owner = |cid: u32| g.cities.get(&cid).map(|city| city.owner);
+            g.city_at(pos)
+                .and_then(owner)
+                .is_none_or(|held| held == pid)
+                && !g.closed_borders.contains(&pos)
+                && g.map
+                    .get(pos)
+                    .and_then(|tile| tile.owner_city)
+                    .and_then(owner)
+                    .is_none_or(|held| {
+                        held == pid || g.is_at_war(pid, held) || g.has_open_borders(pid, held)
+                    })
+        };
         let charted_ground = |pos: Pos| {
             explored.contains(&pos)
                 && g.map
                     .get(pos)
                     .is_some_and(|tile| !g.rules.is_unknown(tile) && !g.rules.is_water(tile))
                 && g.class_can_enter(class, pos)
+                && open(pos)
         };
         let origin = unit.pos;
         if !g
@@ -123,13 +157,31 @@ impl BasicAi {
                 if charted_ground(next) {
                     steps.insert(next, here + 1);
                     queue.push_back(next);
-                } else if !explored.contains(&next) && g.class_can_enter(class, next) {
+                } else if !explored.contains(&next) && g.class_can_enter(class, next) && open(next)
+                {
                     // Breadth first: the first walk to reach it is a shortest.
                     frontier.entry(next).or_insert(here + 1);
                 }
             }
         }
         (!frontier.is_empty()).then_some(frontier)
+    }
+
+    /// How far `uid` still is from `target` for the explorer's no-progress
+    /// count: the steps of its charted walk there, set below every
+    /// straight-line distance so the first turn the walk is known counts as
+    /// progress. `None` (the straight line, as before) for a goal no charted
+    /// walk reaches.
+    pub(super) fn charted_walk_measure(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        target: Pos,
+    ) -> Option<i32> {
+        self.charted_fog_frontier(g, pid, uid)?
+            .get(&target)
+            .map(|steps| steps - CHARTED_WALK_MEASURE_BASE)
     }
 
     /// The lead scout's goal among `candidates`, the fog beside a met rival's
