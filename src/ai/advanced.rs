@@ -19415,6 +19415,13 @@ impl AdvancedAi {
         // for. See `advanced/camp_buyout.rs`.
         let bought_out_an_outpost =
             self.camp_tile_buyout && self.camp_tile_buyout_purchase(g, pid, reserve);
+        // A short native Library fund keeps the existing reserve and does
+        // not replace the capital's production queue.
+        let reserve = match self.native_first_library_fund(g, pid, plan, reserve) {
+            gold_and_cards::native_library_fund::NativeLibraryFund::Off => reserve,
+            gold_and_cards::native_library_fund::NativeLibraryFund::Saving(fund) => fund,
+            gold_and_cards::native_library_fund::NativeLibraryFund::Bought => return true,
+        };
         // `treasury-at-work-2`: one under-bought compounding asset — the
         // empire's first Builder, then a Monument where a city has none —
         // is bought ahead of the argmax below, out of the same reserve, and
