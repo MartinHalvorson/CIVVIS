@@ -70,22 +70,26 @@ impl AdvancedAi {
                 city,
                 head: head.clone(),
                 ready,
+                pick: None,
             });
         }
     }
 
     /// Called in the ordinary Builder priority chain, after retreats, escorts,
     /// harvests for Settlers and Royal Society contributions.
-    pub(super) fn native_ready_space_chop(
+    /// Do not clear it on the planning clone: other Builders still need to
+    /// make their ordinary decisions on the existing terrain.
+    pub(super) fn note_native_ready_space_chop(
         &mut self,
-        g: &mut Game,
+        g: &Game,
         pid: usize,
         uid: u32,
-    ) -> Option<bool> {
+    ) -> Option<()> {
         let observed = self.native_space_chop.as_ref()?;
         let city = g.cities.get(&observed.city)?;
         let pos = g.units.get(&uid)?.pos;
         if observed.turn != g.turn || self.native_space_chop_spent_turn == Some(g.turn)
+            || observed.pick.is_some()
             || observed.ready.get(&uid) != Some(&pos)
             || g.map.get(pos)?.owner_city != Some(observed.city)
             || city.queue.first() != Some(&observed.head)
@@ -115,20 +119,31 @@ impl AdvancedAi {
                     .total_cmp(&right.1)
                     .then_with(|| right.0.cmp(&left.0))
             })?;
-        let city_name = city.name.clone();
-        g.apply(
-            pid,
-            &Action::Improve {
-                unit: uid,
-                improvement: Name::new(&operation),
-            },
-        )
-        .ok()?;
-        self.builder_targets.remove(&uid);
-        self.native_space_chop_spent_turn = Some(g.turn);
+        self.native_space_chop.as_mut()?.pick = Some((uid, Name::new(&operation), pos));
         think!(self.journal(), Economy, Decision,
-               "A ready Builder chops for {city_name}'s observed space queue";
+               "A ready Builder can chop for {}'s observed space queue", city.name;
                "{payout:.0} Production, about {:.1} turns of output, with no Builder travel", payout / per_turn; pos);
-        Some(true)
+        Some(())
+    }
+
+    /// Return a ready chop only to the turn and city that proved it. The
+    /// bridge may trade the Builder's ordinary order for it after planning.
+    pub fn native_space_chop_choice(&self, turn: u32) -> Option<(u32, u32, Name, Pos)> {
+        let observed = self.native_space_chop.as_ref()?;
+        if observed.turn != turn || self.native_space_chop_spent_turn == Some(turn) {
+            return None;
+        }
+        let (uid, op, pos) = observed.pick?;
+        Some((observed.city, uid, op, pos))
+    }
+
+    pub fn note_native_space_chop_order(&mut self, turn: u32, uid: u32) {
+        if self
+            .native_space_chop_choice(turn)
+            .is_some_and(|(_, planned, _, _)| planned == uid)
+        {
+            self.native_space_chop_spent_turn = Some(turn);
+            self.builder_targets.remove(&uid);
+        }
     }
 }

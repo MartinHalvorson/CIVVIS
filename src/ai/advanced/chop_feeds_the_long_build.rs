@@ -106,6 +106,7 @@ pub(super) struct NativeSpaceChop {
     city: u32,
     head: Item,
     ready: BTreeMap<u32, Pos>,
+    pick: Option<(u32, Name, Pos)>,
 }
 
 /// A district or wonder is a long build when its city needs at least this
@@ -286,7 +287,8 @@ impl AdvancedAi {
             return None;
         }
         if self.native_space_chop_is_scoped(g, pid) {
-            return self.native_ready_space_chop(g, pid, uid);
+            self.note_native_ready_space_chop(g, pid, uid);
+            return None;
         }
         let from = g.units.get(&uid)?.pos;
         let best = self.best_long_build_chop(g, pid, from, strategy)?;
@@ -431,14 +433,28 @@ mod tests {
         let funded = g.cities[&city].production;
         assert_eq!(
             ai.chop_feeds_the_long_build_step(&mut g, 0, builder, GrandStrategy::Science),
-            Some(true)
+            None
         );
-        assert!(g.cities[&city].production > funded);
-        assert_eq!(g.map.tiles[&woods].feature, None);
+        assert_eq!(g.cities[&city].production, funded);
+        assert_eq!(g.map.tiles[&woods].feature, Some(crate::name!("forest")));
         assert_eq!(
             ai.chop_feeds_the_long_build_step(&mut g, 0, second, GrandStrategy::Science),
             None
         );
+        let (recipient, uid, operation, location) = ai.native_space_chop_choice(g.turn).unwrap();
+        assert_eq!((recipient, uid, location), (city, builder, woods));
+        ai.note_native_space_chop_order(g.turn, uid);
+        assert!(ai.native_space_chop_choice(g.turn).is_none());
+        g.apply(
+            0,
+            &Action::Improve {
+                unit: uid,
+                improvement: operation,
+            },
+        )
+        .unwrap();
+        assert!(g.cities[&city].production > funded);
+        assert_eq!(g.map.tiles[&woods].feature, None);
         assert_eq!(
             g.map.tiles[&second_woods].feature,
             Some(crate::name!("forest"))
@@ -456,6 +472,7 @@ mod tests {
             ai.chop_feeds_the_long_build_step(&mut g, 0, builder, GrandStrategy::Science),
             None
         );
+        assert!(ai.native_space_chop_choice(g.turn).is_none());
         ai.observe_native_space_chop(&g, 0);
         let walls = Item::Building {
             building: crate::name!("ancient_walls"),
@@ -465,6 +482,7 @@ mod tests {
             ai.chop_feeds_the_long_build_step(&mut g, 0, builder, GrandStrategy::Science),
             None
         );
+        assert!(ai.native_space_chop_choice(g.turn).is_none());
         assert_eq!(g.map.tiles[&woods].feature, Some(crate::name!("forest")));
     }
 
