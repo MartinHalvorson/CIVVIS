@@ -19,6 +19,119 @@ fn theaters_without_writing_slots() -> (Game, Vec<u32>, Item) {
     (game, cities, amphitheater)
 }
 
+fn banked_amphitheater() -> (Game, u32, Item, Item) {
+    let (mut game, cities, amphitheater) = theaters_without_writing_slots();
+    let city = cities[0];
+    let settler = unit("settler");
+    let free = game
+        .map
+        .tiles
+        .values()
+        .filter(|tile| {
+            game.rules.is_passable(tile)
+                && !game.rules.is_water(tile)
+                && game
+                    .cities
+                    .values()
+                    .all(|c| game.wdist(c.pos, tile.pos) >= 5)
+        })
+        .map(|tile| tile.pos)
+        .min()
+        .unwrap();
+    let fourth = game.found_city_for(0, free, None);
+    game.cities.get_mut(&fourth).unwrap().queue = vec![unit("warrior")];
+    game.turn = 54;
+    let host = game.cities.get_mut(&city).unwrap();
+    host.queue.clear();
+    host.production_progress
+        .insert(Game::item_progress_key(&amphitheater), 11.0);
+    game.replace_host_menus(
+        [(
+            city,
+            [(&amphitheater, 75.0, 6.0), (&settler, 100.0, 8.0)]
+                .into_iter()
+                .map(|(item, cost, turns)| {
+                    (
+                        Game::production_block_key(item),
+                        crate::game::HostMenuEntry {
+                            cost: Some(cost),
+                            turns: Some(turns),
+                        },
+                    )
+                })
+                .collect(),
+        )]
+        .into(),
+        BTreeMap::new(),
+        BTreeMap::new(),
+    );
+    assert!(game.can_produce(0, city, &amphitheater));
+    assert!(game.can_produce(0, city, &settler));
+    (game, city, amphitheater, settler)
+}
+
+#[test]
+fn the_opening_floor_finishes_paid_first_writing_slots_with_a_settler_already_out() {
+    let (game, city, amphitheater, settler) = banked_amphitheater();
+    let mut ai = seat(VictoryTarget::Culture, true);
+    ai.enable_early_settler_floor();
+    let mut plan = ai.assess(&game, 0);
+    plan.desired_cities = 8;
+    plan.threatened_city = None;
+    plan.rush = false;
+    assert!(ai.base.has_practical_settle_site(&game, 0));
+    let mut no_walker = game.clone();
+    ai.claim_early_settler_floor(&mut no_walker, 0, &plan);
+    assert_eq!(no_walker.cities[&city].queue.first(), Some(&settler));
+
+    let mut walker = game;
+    let pos = walker.cities[&city].pos;
+    walker.spawn_test_unit("settler", 0, pos);
+    ai.claim_early_settler_floor(&mut walker, 0, &plan);
+    assert_eq!(walker.cities[&city].queue.first(), Some(&amphitheater));
+    assert_eq!(walker.item_invested_production(city, &amphitheater), 11.0);
+    assert!(ai.culture_theater_holds(&walker, 0, city, &plan, &amphitheater));
+}
+
+#[test]
+fn a_fresh_unquoted_or_contested_build_does_not_take_the_repeat_settler_queue() {
+    let (game, city, amphitheater, settler) = banked_amphitheater();
+    let ai = seat(VictoryTarget::Culture, true);
+    let mut plan = ai.assess(&game, 0);
+    plan.threatened_city = None;
+    plan.rush = false;
+    for case in [
+        "no quote",
+        "unpaid",
+        "paid settler",
+        "under attack",
+        "already built",
+    ] {
+        let mut g = game.clone();
+        let host = g.cities.get_mut(&city).unwrap();
+        match case {
+            "no quote" => Arc::make_mut(&mut g.host_buildable).clear(),
+            "unpaid" => host.production_progress.clear(),
+            "paid settler" => {
+                host.production_progress
+                    .insert(Game::item_progress_key(&settler), 1.0);
+            }
+            "under attack" => host.last_attacked = g.turn - 1,
+            "already built" => host.buildings.push(crate::name!("amphitheater")),
+            _ => unreachable!(),
+        }
+        assert!(
+            !ai.claim_banked_first_amphitheater(&mut g, 0, city, &plan, 8.0),
+            "{case}"
+        );
+        assert!(g.cities[&city].queue.is_empty());
+    }
+    let mut otherwise = game;
+    assert!(!ai.claim_banked_first_amphitheater(&mut otherwise, 0, city, &plan, 7.0));
+    assert!(otherwise.cities[&city].queue.is_empty());
+    assert!(otherwise.can_produce(0, city, &amphitheater));
+}
+
 #[test]
 fn theaters_without_slots_claim_exactly_one_first_amphitheater() {
     let (mut game, cities, amphitheater) = theaters_without_writing_slots();
