@@ -20,7 +20,5 @@ city=nil
 assert(read(plot,0)==nil)
 env.Cities.GetPlotPurchaseCity=function() error("not ready") end
 assert(read(plot,0)==nil, "an unavailable host API leaves an unknown observation")
-assert(source:find('oc = CivvisTiles.owningCity(plot, pid)',1,true), "wire the observation into the tile payload")
-local signature=assert(source:match('(mark = %(owner %* 1024.-)\n\t\t\t\tend'))
-assert(signature:find('tostring(CivvisTiles.owningCity(plot, pid))',1,true), "same-player swaps must invalidate the delta signature")
+-- The production signature and payload are exercised in tile_export_reads_test.lua.
 print("native plot city ownership checks passed")

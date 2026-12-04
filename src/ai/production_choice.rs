@@ -845,6 +845,7 @@ impl BasicAi {
         // slot; this gene only changes that queue choice after the previous
         // item has completed.
         if (self.capital_settler_after_completion || self.rapid_city_expansion_2)
+            && !self.delegated_wanderer_hold
             && !self.minor
             && !self.barb
             && !at_major_war
@@ -1357,7 +1358,9 @@ impl BasicAi {
                     why.push("already at the city target");
                 }
                 if !none_in_flight {
-                    why.push(if parked_brake {
+                    why.push(if self.delegated_wanderer_hold {
+                        "a long-wandering settler holds the delegated pipeline"
+                    } else if parked_brake {
                         "a parked settler holds the pipeline"
                     } else if pipeline > 1 {
                         "the settler pipeline is full"
