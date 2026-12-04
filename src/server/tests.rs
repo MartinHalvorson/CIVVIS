@@ -2373,7 +2373,7 @@ fn runtime_identity_is_a_small_successor_probe() {
 }
 
 #[test]
-fn viewer_marks_the_selected_revision_and_its_compact_ages_above_the_minimap() {
+fn viewer_marks_the_selected_revision_and_its_compact_ages_under_the_minimap() {
     assert!(EMBEDDED_INDEX.contains("id=\"buildmark\""));
     assert!(EMBEDDED_INDEX.contains("function updateBuildMarker(st = state)"));
     assert!(EMBEDDED_INDEX.contains("st?.server_commit_time"));
@@ -2395,7 +2395,7 @@ fn viewer_marks_the_selected_revision_and_its_compact_ages_above_the_minimap() {
     ));
     assert!(EMBEDDED_INDEX.contains("View commit ${shortCommit} on GitHub"));
     // The age is one unit at one decimal ("1.5h", "2.3d"), never a
-    // two-unit chain — the marker has to fit beside the minimap.
+    // two-unit chain — the marker has to stay one short line.
     assert!(EMBEDDED_INDEX.contains("if (totalMinutes < 60) return `${Math.floor(totalMinutes)}m`"));
     assert!(
         EMBEDDED_INDEX.contains("${Number.isInteger(tenths) ? tenths : tenths.toFixed(1)}${unit}")
@@ -2403,9 +2403,29 @@ fn viewer_marks_the_selected_revision_and_its_compact_ages_above_the_minimap() {
     assert!(EMBEDDED_INDEX.contains("Commit is ${formatBuildAge(commitDate)} old"));
     assert!(EMBEDDED_INDEX.contains("Build is ${formatBuildAge(buildDate)} old"));
     assert!(EMBEDDED_INDEX.contains(
-        "#buildmark {\n    /* The authored World minimap owns the lower-right corner at z-index 6."
+        "#buildmark {\n    /* The build tag holds the lower-right corner of the screen, under the\n       World minimap"
     ));
     assert!(EMBEDDED_INDEX.contains("position: fixed; z-index: 16;\n    right:"));
+    // Lower right of the screen, under the minimap (operator, 2026-12-03:
+    // "build tag stuff to lower right of screen, below minimap now"). The tag
+    // publishes its height, and the minimap's default place and the
+    // tracker's foot both stand on it. It no longer reads the minimap's
+    // frame to sit beside it.
+    let sync = EMBEDDED_INDEX
+        .split_once("function syncBuildMarkerPosition() {")
+        .expect("the build tag placement")
+        .1
+        .split_once("\nfunction ")
+        .expect("the end of the build tag placement")
+        .0;
+    assert!(sync.contains("area.style.setProperty(\"--buildmark-clearance\", clearance);"));
+    assert!(sync.contains("!document.body.classList.contains(\"civ6-frame\")"));
+    assert!(!sync.contains(".minimap-frame"));
+    assert!(EMBEDDED_INDEX
+        .contains("bottom: calc(var(--panel-edge) + var(--buildmark-clearance, 0px));"));
+    assert!(EMBEDDED_INDEX.contains(
+        "bottom: calc(var(--minimap-height) + var(--panel-gap) + var(--panel-edge) + var(--buildmark-clearance, 0px));"
+    ));
 }
 
 /// The site is five pages, Home, Charts, Tournaments, CIVVIS and AI
@@ -8218,8 +8238,10 @@ fn browser_orders_controls_interface_setup_and_logs() {
     }
     assert!(EMBEDDED_INDEX
         .contains("width: var(--world-minimap-width); height: var(--minimap-height);"));
-    assert!(EMBEDDED_INDEX
-        .contains("bottom: calc(var(--minimap-height) + var(--panel-gap) + var(--panel-edge));"));
+    // The tracker ends at the minimap's top, which stands on the build tag.
+    assert!(EMBEDDED_INDEX.contains(
+        "bottom: calc(var(--minimap-height) + var(--panel-gap) + var(--panel-edge) + var(--buildmark-clearance, 0px));"
+    ));
     assert!(EMBEDDED_INDEX.contains("width: var(--victory-hud-width); height: auto;"));
     assert!(EMBEDDED_INDEX.contains("const WORLD_MINIMAP_DIAGONAL_SHARE = .17;"));
     assert!(EMBEDDED_INDEX.contains("const WORLD_MINIMAP_REFERENCE = {"));
@@ -17111,6 +17133,70 @@ fn a_watched_landing_settles_where_it_can_be_seen() {
 /// sky carries its own way about: the places the gearing already calls
 /// arrivals, the shots that hold a whole scale, and the zoom laid out end
 /// to end as a ladder — one complete route inside the map controls, up
+/// The map controls ride at the foot of the command deck while it is open
+/// (operator, 2026-12-03: "lets move the map controls inside the left
+/// panel"), and over the map's corner only while the deck is collapsed,
+/// because the button that reopens the deck is one of them. The markup
+/// keeps the dock in `#maparea`; the page moves the live nodes, and a dock
+/// in the deck holds no strip of the map's bottom edge.
+#[test]
+fn the_map_controls_ride_in_the_open_deck() {
+    let deck_foot = EMBEDDED_INDEX
+        .split_once("<button id=\"side-resize-handle\"")
+        .expect("the deck's resize handle")
+        .1
+        .split_once("<div id=\"buildmark\"")
+        .expect("the end of the deck")
+        .0;
+    assert!(deck_foot.contains("<div id=\"side-map-controls\"></div>"));
+    let place = EMBEDDED_INDEX
+        .split_once("function placeMapControlsDock() {")
+        .expect("the dock's placement")
+        .1
+        .split_once("\nfunction ")
+        .expect("the end of the dock's placement")
+        .0;
+    for piece in [
+        "const inDeck = !document.body.classList.contains(\"sidebar-hidden\");",
+        "if (inDeck) slot.appendChild(dock);",
+        "else area.insertBefore(dock, document.getElementById(\"map-area-editor\"));",
+        "new MutationObserver(() => { if (placeMapControlsDock()) resize(); })",
+    ] {
+        assert!(
+            place.contains(piece),
+            "the dock placement is missing {piece}"
+        );
+    }
+    let toggle = EMBEDDED_INDEX
+        .split_once("function togglePanel(force, persist = true) {")
+        .expect("the deck toggle")
+        .1
+        .split_once("\n}")
+        .expect("the end of the deck toggle")
+        .0;
+    let class_at = toggle
+        .find("document.body.classList.toggle(\"sidebar-hidden\", hide);")
+        .expect("the deck class");
+    let placed_at = toggle
+        .find("placeMapControlsDock();")
+        .expect("the toggle places the dock");
+    let measured_at = toggle
+        .find("syncSidebarGeometry();")
+        .expect("the deck geometry");
+    assert!(class_at < placed_at && placed_at < measured_at);
+    assert!(EMBEDDED_INDEX
+        .contains("const controlClearance = controlsOverMap ? edge + controlHeight + gap : edge + buildMarkClearance();"));
+    assert!(EMBEDDED_INDEX.contains(
+        "const clearance = overMap ? edge + height + gap : edge + buildMarkClearance();"
+    ));
+    assert!(EMBEDDED_INDEX.contains("  if (!mapControlsOverMap()) return 0;"));
+    assert!(EMBEDDED_INDEX.contains("if (!controls || !mapControlsOverMap()) return null;"));
+    assert!(
+        EMBEDDED_INDEX.contains("#side-map-controls > #map-controls-dock {\n    position: static;")
+    );
+    assert!(EMBEDDED_INDEX.contains("#side-map-controls #zoomctl-main { flex-wrap: nowrap;"));
+}
+
 /// only while there is a sky to cross.
 #[test]
 fn the_sky_carries_its_own_way_about() {
@@ -17661,13 +17747,14 @@ fn the_map_area_is_a_rectangle_the_viewer_can_set() {
     // Every place a panel or an overlay moves refits a fitted area.
     assert_eq!(
         EMBEDDED_INDEX.matches("refitMapAreaToChrome();").count(),
-        8,
+        9,
         "a fitted map area follows the standings, the overlay switches, \
-             both HUD layout paths, a HUD section fold, and — the two the \
-             Civ 6 arrangement adds — taking that arrangement up or putting \
-             it down, and opening or closing the rankings report behind it: \
-             eight call sites; a ninth means a new one belongs in this count, \
-             a seventh means one was dropped"
+             both HUD layout paths, a HUD section fold, the two the Civ 6 \
+             arrangement adds — taking that arrangement up or putting it \
+             down, and opening or closing the rankings report behind it — \
+             and the build tag lifting the minimap it stands under: nine \
+             call sites; a tenth means a new one belongs in this count, an \
+             eighth means one was dropped"
     );
 }
 
