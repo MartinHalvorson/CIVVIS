@@ -4878,7 +4878,7 @@ def check_doctor_strange_headless_lean(bar: Bar, address: str) -> None:
         # A headless one, lean, but for one turn in five, its own.
         for letter in headless:
             walked = walks(letter)
-            spread = bar.ev(f"[...{win(letter)}.DEBUG_PANE].reduce((sum, letter) => sum + letter.charCodeAt(0), 0)")
+            spread = bar.ev(f"[...{win(letter)}.eval('DEBUG_PANE')].reduce((sum, letter) => sum + letter.charCodeAt(0), 0)")
             assert len(walked) >= 12, (letter, walked)
             assert all(lean == ((turn + spread) % 5 != 0) for turn, lean in walked), (letter, spread, walked)
             # Its page stands on the turn the host has it on, says the score
@@ -4892,11 +4892,11 @@ def check_doctor_strange_headless_lean(bar: Bar, address: str) -> None:
             assert said == [True] * 6, (letter, said)
         # Given a box again, a world told its turn lean is told the whole
         # world before it draws.
-        stale = [letter for letter in headless if bar.ev(f"{win(letter)}.strangeLeanStale === true")]
+        stale = [letter for letter in headless if bar.ev(f"{win(letter)}.eval('strangeLeanStale') === true")]
         assert stale, headless
         letter = stale[0]
         bar.ev(f"{win(letter)}.eval('engine.sent.length = 0'), debugSplit.panes['{letter}'].headless = false, {win(letter)}.strangePaneShown(), true")
-        bar.until(f"{win(letter)}.strangeLeanStale === false", "a world given a box is told the whole world")
+        bar.until(f"{win(letter)}.eval('strangeLeanStale') === false", "a world given a box is told the whole world")
         assert "/state" in bar.ev(f"{win(letter)}.eval('engine.sent.map(call => call.path)')"), bar.ev(f"{win(letter)}.eval('engine.sent')")
         assert bar.ev(f"{win(letter)}.eval('state.turn') === debugSplit.panes['{letter}'].turn && {win(letter)}.eval('state.lean') === undefined")
         assert not bar.dev.console, f"the page complained: {bar.dev.console}"
