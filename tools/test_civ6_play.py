@@ -1821,7 +1821,10 @@ class Civ6PlayTest(unittest.TestCase):
 
     def test_exact_narrow_field_recovers_after_noisy_general_ocr(self) -> None:
         bounds = (0, 33, 864, 542)
-        for expected, text in (("Genghis Khan", "Genghis Khan"), ("Simón Bolívar", "Slmon Bolivar")):
+        for expected, text in (("Genghis Khan", "Genghis Khan"), ("Simón Bolívar", "Slmon Bolivar"),
+                               ("Ambiorix", "Ambiorlx"), ("Gilgamesh", "Gllgamesh"),
+                               ("Matthias Corvinus", "Matthias Corvlnus"),
+                               ("Suleiman (Kanuni)", "Sulelman (Kanuni)"), ("Tomyris", "Tomyrls")):
             with self.subTest(expected=expected), \
                  patch.object(civ6_play, "desktop_size", return_value=(1728, 1117)), \
                  patch.object(civ6_play, "recognize_once", return_value=[]), \
@@ -1834,6 +1837,33 @@ class Civ6PlayTest(unittest.TestCase):
                 self.assertEqual(result[0], expected)
                 narrow.return_value = [{**selected, "y": .31}]
                 self.assertIsNone(civ6_play._setup_current_leader(Path("picker.png"), bounds, expected))
+
+    def test_omitted_ambiorix_gets_a_distinct_selected_field_crop(self) -> None:
+        bounds = (0, 33, 864, 542)
+        shot = Path("picker.png")
+        ambiguous = {"text": "Ambiorlx", "x": .233, "y": .1779, "width": .025, "height": .007}
+        for candidate, found in ((ambiguous, True), ({**ambiguous, "y": .31}, False),
+                                 ({**ambiguous, "text": "Amanitore"}, False)):
+            with self.subTest(candidate=candidate), \
+                 patch.object(civ6_play, "desktop_size", return_value=(1728, 1117)), \
+                 patch.object(civ6_play, "recognize_once", return_value=[]), \
+                 patch.object(civ6_play, "_leader_ocr", return_value=[]), \
+                 patch.object(civ6_play, "_menu_crop_ocr", side_effect=[[], [candidate]]) as menu:
+                value = civ6_play._setup_current_leader(shot, bounds, "Ambiorix")
+                self.assertEqual(value and value[0], "Ambiorix" if found else None)
+                self.assertEqual(menu.call_count, 2)
+                self.assertEqual(menu.call_args.kwargs, {
+                    "strip": (0.40, 0.20, 0.62, 0.36), "tag": "leader-selected-field",
+                })
+
+    def test_suleiman_cpu_alias_cannot_stand_in_for_a_different_persona(self) -> None:
+        bounds = (0, 33, 864, 542)
+        selected = {"text": "Sulelman (Kanuni)", "x": .233, "y": .1779, "width": .025, "height": .007}
+        with patch.object(civ6_play, "desktop_size", return_value=(1728, 1117)):
+            self.assertIsNotNone(civ6_play._leader_observation(
+                [selected], "Suleiman (Kanuni)", bounds, selected=True))
+            for wrong in ("Suleiman", "Suleiman (Muhteşem)"):
+                self.assertIsNone(civ6_play._leader_observation([selected], wrong, bounds, selected=True))
 
     def test_setup_leader_readback_uses_the_rendered_random_leader_row(self) -> None:
         observation = {

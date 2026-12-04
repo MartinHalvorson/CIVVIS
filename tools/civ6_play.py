@@ -4112,11 +4112,17 @@ def _joined_label_observations(observations: list[dict], wanted,
 # both showed Ludwig II selected. Vision's leader-column crop transcribed
 # the two strokes as "Ludwig11" or "Ludwig Il", depending on the CPU reader.
 # Six native T9 closed-field captures show Simón Bolívar, but the CPU reader
-# transcribes the lowercase i as an l in the column crop. Keep only the
-# witnessed substitutions, not a general fuzzy match for leader personas.
+# transcribes the lowercase i as an l in the column crop. Five more original
+# Deity T9 setup captures show that same substitution on the labels below.
+# Keep only these witnessed spellings, not a general fuzzy match for personas.
 _LEADER_OCR_ALIASES = {
+    "ambiorix": frozenset({"ambiorlx"}),
+    "gilgamesh": frozenset({"gllgamesh"}),
     "ludwigii": frozenset({"ludwig11", "ludwigil"}),
+    "matthiascorvinus": frozenset({"matthiascorvlnus"}),
     "simonbolivar": frozenset({"slmonbolivar"}),
+    "suleimankanuni": frozenset({"sulelmankanuni"}),
+    "tomyris": frozenset({"tomyrls"}),
 }
 
 
@@ -4183,6 +4189,14 @@ def _setup_current_leader(path: Path, bounds: tuple[int, int, int, int],
         if witness is None:
             witness = _leader_observation(
                 _leader_ocr(path, bounds, top=0.15, bottom=0.80),
+                expected, bounds, selected=True,
+            )
+        if witness is None and _normalized_label(expected) in _LEADER_OCR_ALIASES:
+            # Fast Vision read Ambiorix only when the crop excluded the rest
+            # of the setup controls. Keep the broader roster capture intact.
+            witness = _leader_observation(
+                _menu_crop_ocr(path, bounds, strip=(0.40, 0.20, 0.62, 0.36),
+                               tag="leader-selected-field"),
                 expected, bounds, selected=True,
             )
         point = _observation_point(witness) if witness is not None else None
