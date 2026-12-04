@@ -31,10 +31,11 @@ fn fixture() -> (Game, AdvancedAi, u32, u32, Item, Item) {
     g.victory_conditions.religious = false;
     g.turn = 74;
     g.host_observed = Arc::new(g.map.tiles.keys().copied().collect());
+    let rival_techs = g.players[0].techs.len() + 8;
     Arc::make_mut(&mut g.observed_public_empire_stats).insert(
         1,
         ObservedPublicEmpireStats {
-            techs: Some(g.players[0].techs.len() + 8),
+            techs: Some(rival_techs),
             ..Default::default()
         },
     );
