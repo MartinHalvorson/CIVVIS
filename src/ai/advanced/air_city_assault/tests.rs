@@ -38,6 +38,98 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan, u32, Vec<u32>) {
     (g, ai, plan, cavalry, bombers)
 }
 
+fn native_stalled_foothold() -> (Game, AdvancedAi, StrategicPlan, u32) {
+    let (mut g, mut ai, plan, cavalry, wing) = fixture();
+    let cid = plan.target_city.unwrap();
+    let target = g.cities[&cid].pos;
+    let city = g.cities.get_mut(&cid).unwrap();
+    city.hp = 1;
+    city.wall_hp = 0;
+    g.remove_unit(cavalry);
+    let cavalry = g.spawn_test_unit("cavalry", 0, (14, 10));
+    g.units.get_mut(&cavalry).unwrap().moves_left = 1.0;
+    // A longer route exists around the crest but no next step this frame
+    // reduces the distance. A civilian spots the city, and cannot take it.
+    g.map.tiles.get_mut(&(15, 10)).unwrap().terrain = crate::name!("mountain");
+    g.spawn_test_unit("builder", 0, (21, 10));
+    // Use a stationary battery: a mobile Archer can follow the cavalry's
+    // remaining moves, so it may price both the origin and the exit alike.
+    let battery = g.found_city_for(1, (12, 10), None);
+    g.cities.get_mut(&battery).unwrap().wall_hp = 50;
+    for bomber in wing {
+        let unit = g.units.get_mut(&bomber).unwrap();
+        unit.moves_left = 0.0;
+        unit.attacks_left = 0;
+        unit.acted = true;
+    }
+    ai.air_surge_2 = true;
+    ai.observe_air_assault_frame(BTreeSet::from([target]), 0);
+    (g, ai, plan, cavalry)
+}
+
+#[test]
+fn a_spent_native_wing_keeps_a_safe_route_to_the_observed_breach() {
+    let (mut g, mut ai, plan, cavalry) = native_stalled_foothold();
+    let cid = plan.target_city.unwrap();
+    let target = g.cities[&cid].pos;
+    let origin = g.units[&cavalry].pos;
+    assert!(g.player_can_see(0, target));
+    assert!(g.route_distance(cavalry, target, 1).is_some());
+    assert!(ai
+        .air_assault_advance(&mut g.clone(), 0, cavalry, target, false)
+        .is_none());
+    assert!(
+        ai.air_assault_withdraw(&mut g.clone(), 0, cavalry)
+            .is_some(),
+        "the old fallback can spend the last move retreating from a nonzero but safe threat"
+    );
+
+    let before = g.log.len();
+    assert_eq!(
+        ai.plan_air_city_assault(&mut g, 0, &plan),
+        BTreeSet::from([cavalry])
+    );
+    assert_eq!(g.units[&cavalry].pos, origin);
+    assert_eq!(g.log.len(), before);
+    assert!(
+        ai.planned_air_city_assault().is_none(),
+        "a hold is not a spotting or strike frame"
+    );
+}
+
+#[test]
+fn a_native_breach_foothold_is_not_held_when_stale_unbreached_or_unsafe() {
+    let (g, ai, plan, cavalry) = native_stalled_foothold();
+    let cid = plan.target_city.unwrap();
+    let target = g.cities[&cid].pos;
+    assert!(ai.native_breach_foothold(&g, 0, cavalry, cid).is_some());
+    let mut blind = ai.clone();
+    blind.observe_air_assault_frame(BTreeSet::new(), 0);
+    assert!(blind.native_breach_foothold(&g, 0, cavalry, cid).is_none());
+    let mut walled = g.clone();
+    walled.cities.get_mut(&cid).unwrap().wall_hp = 10;
+    assert!(ai
+        .native_breach_foothold(&walled, 0, cavalry, cid)
+        .is_none());
+    let mut recovered = g.clone();
+    recovered.cities.get_mut(&cid).unwrap().hp = 21;
+    assert!(ai
+        .native_breach_foothold(&recovered, 0, cavalry, cid)
+        .is_none());
+    let mut dangerous = g.clone();
+    dangerous.spawn_test_unit("giant_death_robot", 1, (13, 10));
+    assert!(ai.air_assault_danger(&dangerous, 0, g.units[&cavalry].pos, cavalry) >= 50.0);
+    assert!(ai
+        .native_breach_foothold(&dangerous, 0, cavalry, cid)
+        .is_none());
+    let mut simulator_only = ai.clone();
+    simulator_only.air_assault_observation = None;
+    assert!(simulator_only
+        .native_breach_foothold(&g, 0, cavalry, cid)
+        .is_none());
+    assert_eq!(g.cities[&cid].pos, target);
+}
+
 fn opening_delivery_fixture() -> (Game, AdvancedAi, StrategicPlan, u32, u32, Vec<u32>) {
     use crate::ai::advanced::air_surge::{AirSurge, AirSurgePhase};
 
