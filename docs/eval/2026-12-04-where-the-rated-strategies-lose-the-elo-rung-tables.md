@@ -117,6 +117,16 @@ ten-turn mark.
 The gene keeps the faith war and the interception closed on the Religion
 lane.
 
+Opening both on the Religion lane as well (a study switch on the four genes,
+commit `7c55cc1a25` of #6568; second seed, the 116 rung tables `holy` sits at
+among 140 Emperor, 140 Immortal and 100 Deity) changes what `holy` does and
+not what it wins: 33 tables with the lane closed and 33 with it open (+0.0 pp
+± 4.8; gained 4, lost 4; Emperor 19 → 20 of 41, Immortal 11 → 10 of 45,
+Deity 3 → 3 of 30). It was at war with the stand-in in 45 tables against 8
+and ended holding the stand-in's faith in 37 against 48, and it lost 100
+cities against 58. With the lane closed the stand-in's wins on those 116
+tables were 49 Culture, 18 Religious and 8 Science.
+
 **What this does not measure.** The fleet's screen gives a gene to one seat in
 four, alone; these tables give it to every Deployment seat at once. A seat
 that fights the converter pays for a war the other seats also profit from, so
@@ -137,6 +147,8 @@ losses (`live_status.py`), so none of this is expected in the live win rate.
   price each gene by itself and decide the deployment genome.
 - **Withheld:** the Monument claim. It raised Culture and moved the first
   wave, and it did not raise wins.
+- **Left as it is:** the Religion lane stays out of the gene's faith war and
+  interception. Opening them gained `holy` nothing and cost it cities.
 - **Unresolved:** Deity. Denying the Religious clock hands the stand-in the
   Culture or Science one (Religious 27 → 12, Culture 30 → 39 on 64 tables),
   and our own victories still come after turn 135. The first Culture wave is

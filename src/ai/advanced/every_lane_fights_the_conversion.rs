@@ -92,12 +92,8 @@ impl AdvancedAi {
     /// Whether the gene opens the faith war and the religious interception
     /// to this seat's lane: on, and the lane is not Religion.
     pub(super) fn every_lane_fights(&self, g: &Game) -> bool {
-        // WIP study switch, removed before this pull request is ready.
-        static RELIGION_FIGHTS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        let religion_fights = *RELIGION_FIGHTS
-            .get_or_init(|| std::env::var("ELO_RELIGION_FIGHTS").is_ok_and(|on| !on.is_empty()));
         self.every_lane_fights_the_conversion
-            && (religion_fights || self.active_victory_target(g) != Some(VictoryTarget::Religion))
+            && self.active_victory_target(g) != Some(VictoryTarget::Religion)
     }
 
     /// Whether the religious interception answers this seat's lane: the
