@@ -248,3 +248,95 @@ fn an_obsolete_defender_is_measured_against_our_own_technology() {
     assert!(!ai.buy_gold_military(&mut aged, 0, &[city], 110.0, false));
     assert!(bought(&aged).is_empty());
 }
+
+fn native_defender_bank_fixture() -> (Game, BasicAi, u32) {
+    let (mut g, mut ai, city) = fixture();
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.map_script = crate::setup::MapScript::Continents;
+    g.difficulty = "deity".to_string();
+    g.at_war.insert((0, 1));
+    Arc::make_mut(&mut g.host_observed).insert(g.cities[&city].pos);
+    g.players[0].techs.extend([
+        crate::name!("wheel"),
+        crate::name!("machinery"),
+        crate::name!("banking"),
+    ]);
+    g.players[0].gold = 270.0;
+    g.players[0].gold_per_turn = 42.0;
+    ai.obsolete_buys_read_our_techs = true;
+    menu(&mut g, city, &[("heavy_chariot", 125.0)]);
+    Arc::make_mut(&mut g.host_purchasable)
+        .get_mut(&city)
+        .unwrap()
+        .insert(
+            "building:monument".to_string(),
+            HostPurchaseEntry {
+                gold: Some(140.0),
+                faith: None,
+            },
+        );
+    Arc::make_mut(&mut g.host_buildable).insert(
+        city,
+        [
+            ("unit:heavy_chariot", 32.0),
+            ("unit:crossbowman", 90.0),
+            ("building:monument", 40.0),
+        ]
+        .into_iter()
+        .map(|(key, cost)| {
+            (
+                key.to_string(),
+                crate::game::HostMenuEntry {
+                    cost: Some(cost),
+                    turns: Some(9.0),
+                },
+            )
+        })
+        .collect(),
+    );
+    assert!(BasicAi::obsolete_by_our_techs(&g, 0, "heavy_chariot"));
+    assert!(!BasicAi::obsolete_by_our_techs(&g, 0, "crossbowman"));
+    (g, ai, city)
+}
+
+#[test]
+fn a_stale_native_chariot_does_not_turn_the_defender_bank_into_a_monument() {
+    let (mut g, ai, city) = native_defender_bank_fixture();
+    assert!(!ai.spend_gold(&mut g, 0, &[city], 0, 0, 0, 0, 0, 0));
+    assert_eq!(g.players[0].gold, 270.0);
+    assert!(bought(&g).is_empty());
+    assert!(!g.cities[&city].buildings.contains("monument"));
+
+    // A real host offer releases the bank to the unit, not the building.
+    Arc::make_mut(&mut g.host_purchasable)
+        .get_mut(&city)
+        .unwrap()
+        .insert(
+            "unit:crossbowman".to_string(),
+            HostPurchaseEntry {
+                gold: Some(210.0),
+                faith: None,
+            },
+        );
+    assert!(ai.spend_gold(&mut g, 0, &[city], 0, 0, 0, 0, 0, 0));
+    assert_eq!(bought(&g), vec![(city, crate::name!("crossbowman"))]);
+    assert_eq!(g.players[0].gold, 60.0);
+}
+
+#[test]
+fn the_defender_bank_does_not_wait_on_unfundable_or_unoffered_strength() {
+    let (g, ai, city) = native_defender_bank_fixture();
+    let mut slow = g.clone();
+    slow.players[0].gold_per_turn = 3.0;
+    let mut no_unit = g.clone();
+    Arc::make_mut(&mut no_unit.host_buildable)
+        .get_mut(&city)
+        .unwrap()
+        .remove("unit:crossbowman");
+    let mut peace = g;
+    peace.at_war.clear();
+    for mut control in [slow, no_unit, peace] {
+        assert!(ai.spend_gold(&mut control, 0, &[city], 0, 0, 0, 0, 0, 0));
+        assert!(control.cities[&city].buildings.contains("monument"));
+    }
+}
