@@ -62,10 +62,11 @@ impl Fixture {
         g.players[0].techs.insert(crate::name!("education"));
         g.players[0].met.insert(1);
         g.players[1].met.insert(0);
+        let rival_techs = g.players[0].techs.len() + 8;
         Arc::make_mut(&mut g.observed_public_empire_stats).insert(
             1,
             ObservedPublicEmpireStats {
-                techs: Some(g.players[0].techs.len() + 8),
+                techs: Some(rival_techs),
                 ..Default::default()
             },
         );
@@ -139,10 +140,11 @@ fn paid_site_and_buildings_have_priority_over_the_hold() {
 fn flight_completed_university_and_pillaged_only_site_release_the_hold() {
     let mut flight = Fixture::new();
     flight.g.players[0].techs.insert(crate::name!("flight"));
+    let rival_techs = flight.g.players[0].techs.len() + 8;
     Arc::make_mut(&mut flight.g.observed_public_empire_stats)
         .get_mut(&1)
         .unwrap()
-        .techs = Some(flight.g.players[0].techs.len() + 8);
+        .techs = Some(rival_techs);
     assert!(!flight.holds(Some(5.0)));
     let mut finished = Fixture::new();
     finished
@@ -179,9 +181,10 @@ fn keep_the_old_priority_without_native_facts_science_clock_or_a_large_public_ga
     assert!(!f.holds(Some(5.0)));
     f.g.players[0].met.insert(1);
     f.g.players[1].met.insert(0);
+    let rival_techs = f.g.players[0].techs.len() + 7;
     Arc::make_mut(&mut f.g.observed_public_empire_stats)
         .get_mut(&1)
         .unwrap()
-        .techs = Some(f.g.players[0].techs.len() + 7);
+        .techs = Some(rival_techs);
     assert!(!f.holds(Some(5.0)));
 }
