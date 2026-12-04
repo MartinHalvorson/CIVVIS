@@ -1365,14 +1365,14 @@ impl AdvancedAi {
             // arm below. `None` with the gene off.
             let spy_civic_goal = self.rival_science_run_spy_civic_goal(g, pid, plan);
             let religion_civic_goal = self.religion_seat_civic_goal(g, pid);
-            let taxis = g.has_ability(pid, "taxis");
+            let basil_kit = g.byzantium_uses_basil_kit(pid);
             // An assigned Religion seat needs Temples now, even though
             // Theology also belongs to the Tagma's longer Divine Right road.
             // Its other branch spent Byzantium t52-t71 on Games and
             // Recreation and Defensive Tactics in t8-20261126T101919Z.
-            let tagma_waits_for_theology = taxis && religion_civic_goal == Some("theology");
+            let tagma_waits_for_theology = basil_kit && religion_civic_goal == Some("theology");
             let forced_goal = match objective {
-                _ if taxis
+                _ if basil_kit
                     && !tagma_waits_for_theology
                     && !g.players[pid]
                         .civics
