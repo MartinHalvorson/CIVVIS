@@ -4732,17 +4732,30 @@ impl Game {
             .ok_or_else(|| "units cannot form a Corps or Army".to_string())?;
         let ua = self.units[&a].clone();
         let ub = self.units[&b].clone();
-        // The most experienced constituent keeps the identity, level and XP;
-        // Gathering Storm unions both promotion trees and keeps the highest
-        // training-city XP modifier.
+        let native = pid == super::MIRRORED_SEAT && !self.host_observed.is_empty();
         let a_key = (ua.xp, ua.level, ua.promotions.len(), Reverse(ua.id));
         let b_key = (ub.xp, ub.level, ub.promotions.len(), Reverse(ub.id));
-        let (survivor, consumed) = if a_key >= b_key { (a, b) } else { (b, a) };
-        let destination = ub.pos;
-        let a_constituents = ua.formation as i32 + 1;
-        let b_constituents = ub.formation as i32 + 1;
-        let hp =
-            (ua.hp * a_constituents + ub.hp * b_constituents) / (a_constituents + b_constituents);
+        // On all 473 archived native Corps/Army combines with two distinct
+        // starting plots and no movement callback, Firaxis kept the command's
+        // actor on its own plot, including when the consumed partner had more
+        // XP. At Ulundi t111 the old target-plot projection invented a garrison.
+        // The standalone resolver keeps its older veteran and target plot.
+        let (survivor, consumed, destination) = if native {
+            (a, b, ua.pos)
+        } else if a_key >= b_key {
+            (a, b, ub.pos)
+        } else {
+            (b, a, ub.pos)
+        };
+        let hp = if native {
+            // All 453 same-turn native readbacks use the two current HP
+            // values, not constituent weights, and round a half upward.
+            (ua.hp + ub.hp + 1) / 2
+        } else {
+            let a_constituents = ua.formation as i32 + 1;
+            let b_constituents = ub.formation as i32 + 1;
+            (ua.hp * a_constituents + ub.hp * b_constituents) / (a_constituents + b_constituents)
+        };
         let promotions = ua.promotions.union(&ub.promotions).cloned().collect();
         let xp_bonus_pct = ua.xp_bonus_pct.max(ub.xp_bonus_pct);
         let damage_dealt = ua.damage_dealt.saturating_add(ub.damage_dealt);
@@ -4753,6 +4766,11 @@ impl Game {
         }
         let unit = self.units.get_mut(&survivor).unwrap();
         unit.formation = formation;
+        if native {
+            // Veteran experience transfers even though the actor's ID lives on.
+            unit.xp = ua.xp.max(ub.xp);
+            unit.level = ua.level.max(ub.level);
+        }
         unit.damage_dealt = damage_dealt;
         unit.production_cost = production_cost;
         unit.hp = hp;
@@ -7260,3 +7278,6 @@ mod builder_operation_refusal_tests;
 #[cfg(test)]
 #[path = "found_city_movement_tests.rs"]
 mod found_city_movement_tests;
+
+#[cfg(test)]
+mod native_formation_actor_tests;

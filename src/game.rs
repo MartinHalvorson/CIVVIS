@@ -2243,6 +2243,11 @@ pub struct QueryCache {
     /// every origin and destination pair, and each pair asks for the whole
     /// empire's Tourism.
     tourism: std::cell::RefCell<Option<crate::fast_map::FastMap<usize, (f64, f64)>>>,
+    /// `tree_effect` per player and effect (the effect's interned id). Tile
+    /// yields, traversal classes and formation checks ask the same few
+    /// effects of the same seat over and over, and each answer walks the
+    /// effect's source nodes through the seat's technology and civic sets.
+    tree_effects: std::cell::RefCell<Option<crate::fast_map::FastMap<(usize, u32), f64>>>,
     /// The air-patrol list from the last unit-roster epoch it was built on.
     /// Every route search is its own memo scope, and on a 250-seat world each
     /// one walked every unit in the game to learn that nobody is patrolling.
@@ -2542,6 +2547,9 @@ struct MovementProfile {
 struct StepTerms {
     /// A religious unit whose religion flattens every step to 1 MP.
     religious_flat_movement: bool,
+    /// Inherent movement from the unit rules, not a promotion or road.
+    ignores_terrain_movement_cost: bool,
+    ignores_river_movement_cost: bool,
     /// `unit_effect(unit, "woods_move_cost")`.
     woods_move_cost: f64,
     /// `unit_effect(unit, "hills_move_cost")`.
@@ -2624,6 +2632,7 @@ impl Drop for QueryMemo<'_> {
             *self.game.query_memo.regional_slots.borrow_mut() = None;
             *self.game.query_memo.wonder_effects.borrow_mut() = None;
             *self.game.query_memo.tourism.borrow_mut() = None;
+            *self.game.query_memo.tree_effects.borrow_mut() = None;
             *self.game.query_memo.domestic_tourists.borrow_mut() = None;
         }
     }
@@ -11882,9 +11891,29 @@ impl Game {
     }
 
     /// Sum global abilities from every researched technology and civic.
+    ///
+    /// ★★ KEPT FOR THE MEMO SCOPE. The answer reads nothing but the ruleset
+    /// and this seat's technologies and civics, and an open scope holds the
+    /// game borrowed, so neither can change under it. One site game asked
+    /// this 1.5% of its time, mostly the same few effects of the same seat
+    /// from every tile of every city.
     pub fn tree_effect(&self, pid: usize, effect: &str) -> f64 {
+        match self.rules.tree_effects.get_key_value(effect) {
+            Some((name, sources)) => {
+                crate::game::remembered(&self.query_memo.tree_effects, (pid, name.id()), || {
+                    self.tree_effect_from(pid, Some(sources))
+                })
+            }
+            None => self.tree_effect_from(pid, None),
+        }
+    }
+
+    fn tree_effect_from(
+        &self,
+        pid: usize,
+        sources: Option<&crate::rules::TreeEffectSources>,
+    ) -> f64 {
         let player = &self.players[pid];
-        let sources = self.rules.tree_effects.get(effect);
         let researched = sources
             .into_iter()
             .flat_map(|sources| sources.techs.iter())
@@ -11954,6 +11983,17 @@ impl Game {
             .get(pid)
             .is_some_and(|player| player.civ == civilization)
             && self.uses_civ6_content(pid)
+    }
+
+    /// Taxis belongs to Byzantium, but Porphyrogennetos and the Tagma
+    /// belong to Basil. Keep the historical simulator's Basil rules where
+    /// no native leader was observed, and trust an explicit host identity.
+    pub(crate) fn byzantium_uses_basil_kit(&self, pid: usize) -> bool {
+        self.has_ability(pid, "taxis")
+            && self
+                .observed_leader_types
+                .get(&pid)
+                .is_none_or(|leader| leader == "LEADER_BASIL")
     }
 
     /// Leader/civ ability check (data in civs.json, effects keyed by name).
