@@ -242,10 +242,11 @@ impl AdvancedAi {
         let here = g.units[&uid].pos;
         let visible = self.battlefront_visibility(g, pid);
         let chased = self.settlement_retreat_risk(g, pid, uid, here, &visible);
-        if chased <= SETTLER_STEP_RISK_LIMIT
-            || self.settlement_retreat_risk_at_war(g, pid, uid, here, &visible)
-                > SETTLER_STEP_RISK_LIMIT
-        {
+        if chased <= SETTLER_STEP_RISK_LIMIT {
+            return false;
+        }
+        let at_war = self.settlement_retreat_risk_at_war(g, pid, uid, here, &visible);
+        if at_war > SETTLER_STEP_RISK_LIMIT {
             return false;
         }
         let target = self.settler_targets.get(&uid).copied();
@@ -282,7 +283,10 @@ impl AdvancedAi {
         self.settler_retreats.remove(&uid);
         think!(self.journal(), Expansion, Decision,
                "Settler founds past a person's soldiers at {here:?}";
-               "person-units-threaten-civilians: the site is worth {worth:.1} and the                 tile's risk is {chased:.0}, all but the share of the units we are at war                 with from a person at peace; a city is not taken by walking in, so                 founding beats stepping away"; here);
+               "person-units-threaten-civilians: the site is worth {worth:.1}; the tile reads \
+                risk {chased:.0}, {at_war:.0} of it from units we are at war with and the rest \
+                from a person's soldiers at peace, who cannot take a city by walking in";
+               here);
         true
     }
 }
