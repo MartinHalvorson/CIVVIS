@@ -10,7 +10,13 @@ local b = assert(source:find("-- END own city building and Great Work reads", a,
 local try = assert(source:match("local function try%(fn, fallback%)\n.-\nend"))
 local failures = {}
 CivvisK = { noteError = function(_, message) failures[#failures + 1] = message; end }
-assert(loadstring(try .. "\n" .. source:sub(a, b - 1)))()
+local workStart = assert(source:find("-- BEGIN own city works from roster", b, true))
+local workEnd = assert(source:find("-- END own city works from roster", workStart, true))
+local workBody = source:sub(workStart, workEnd - 1)
+local loaded = assert(loadstring(try .. "\n" .. source:sub(a, b - 1)
+	.. "\nreturn function(blds, ownedBuildingRows)\n" .. workBody
+	.. "\nreturn greatWorks, greatWorkTurns\nend"))
+local readWorks = loaded()
 local function check(label, actual, expected)
 	assert(actual == expected, label .. ": " .. tostring(actual) .. " != " .. tostring(expected))
 end
@@ -62,7 +68,7 @@ local blds = {
 local built, damaged, rows = CivvisK.readOwnedBuildingRoster(blds)
 check("known building order", table.concat(built, ","), "BUILDING_MARKET,BUILDING_LIBRARY,BUILDING_APADANA")
 check("pillaged Library", table.concat(damaged), "BUILDING_LIBRARY")
-local works, turns = CivvisK.readOwnedBuildingGreatWorks(blds, rows)
+local works, turns = readWorks(blds, rows)
 check("one catalog sweep", scans, 1)
 for i, calls in ipairs(ownershipCalls) do check("one ownership read for " .. i, calls, 1); end
 check("slot reads use just the owned buildings", table.concat(queriedSlots, ","), "1,2,3")
@@ -83,13 +89,13 @@ local unknown, unknownPillage, unknownRows = CivvisK.readOwnedBuildingRoster(nil
 check("legacy unknown buildings shape", #unknown, 0)
 check("unknown pillage", unknownPillage, nil)
 check("unknown roster", unknownRows, nil)
-local unknownWorks, unknownTurns = CivvisK.readOwnedBuildingGreatWorks(nil, unknownRows)
+local unknownWorks, unknownTurns = readWorks(nil, unknownRows)
 check("unknown works", unknownWorks, nil)
 check("unknown turns", unknownTurns, nil)
 
 ownership = {};
 local empty, emptyPillage, emptyRows = CivvisK.readOwnedBuildingRoster(blds)
-local emptyWorks, emptyTurns = CivvisK.readOwnedBuildingGreatWorks(blds, emptyRows)
+local emptyWorks, emptyTurns = readWorks(blds, emptyRows)
 check("observed empty buildings", #empty, 0)
 check("observed empty pillage", #emptyPillage, 0)
 check("observed empty works", #emptyWorks, 0)
@@ -97,5 +103,4 @@ check("no creation turn map serialized as list", emptyTurns, nil)
 
 local export = assert(source:find("local function exportState", b, true))
 local rosterCall = assert(source:find("CivvisK.readOwnedBuildingRoster(blds)", export, true))
-local workCall = assert(source:find("CivvisK.readOwnedBuildingGreatWorks(blds, ownedBuildingRows)", rosterCall, true))
-check("roster carried from the city pass", rosterCall < workCall, true)
+check("roster carried from the city pass", rosterCall < workStart, true)

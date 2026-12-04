@@ -776,53 +776,6 @@ CivvisK.readOwnedBuildingRoster = function(blds)
 	return built, pillaged, rows;
 end;
 
-CivvisK.readOwnedBuildingGreatWorks = function(blds, rows)
-	if rows == nil then return nil, nil; end
-	local greatWorks = {};
-	-- nil, never an empty table: the row's map must not cross as a list.
-	local greatWorkTurns = nil;
-	for _, buildingInfo in ipairs(rows) do
-		local slots = try(function()
-			return blds:GetNumGreatWorkSlots(buildingInfo.Index);
-		end, 0) or 0;
-		for slot = 0, slots - 1 do
-			local workIndex = try(function()
-				return blds:GetGreatWorkInSlot(buildingInfo.Index, slot);
-			end, -1);
-			if workIndex ~= nil and workIndex >= 0 then
-				local workType = try(function()
-					return blds:GetGreatWorkTypeFromIndex(workIndex);
-				end, -1);
-				local info = workType ~= nil and workType >= 0
-					and GameInfo.GreatWorks[workType] or nil;
-				local instance = try(function()
-					return Game.GetGreatWorkDataFromIndex(workIndex);
-				end);
-				if info ~= nil then
-					greatWorks[#greatWorks + 1] = {
-						type = info.GreatWorkType,
-						object = info.GreatWorkObjectType,
-						era = info.EraType,
-						creator = instance and instance.CreatorName or "",
-						building = buildingInfo.BuildingType,
-						slot = slot,
-					};
-					-- The turn it was created, which starts the ten-turn
-					-- art lock (GreatWorksOverview.lua:782-799): the
-					-- decider holds a swap back until it has run out.
-					local made = tonumber(try(function()
-						return blds:GetTurnFromIndex(workIndex);
-					end, nil));
-					if made ~= nil then
-						greatWorkTurns = greatWorkTurns or {};
-						greatWorkTurns[info.GreatWorkType] = made;
-					end
-				end
-			end
-		end
-	end
-	return greatWorks, greatWorkTurns;
-end;
 -- END own city building and Great Work reads
 
 -- Our Spies a rival holds captive: the CAPTIVE items the shipped deal screen
@@ -9151,7 +9104,54 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- state.  Export the occupied slots exactly so the next reconstruction does
 		-- not forget the yield, Tourism, theming identity, or consumed slot.
 		CivvisExportClock.lap("plots");
-		local greatWorks, greatWorkTurns = CivvisK.readOwnedBuildingGreatWorks(blds, ownedBuildingRows);
+		-- BEGIN own city works from roster
+		local greatWorks = nil;
+		-- nil, never an empty table: the row's map must not cross as a list.
+		local greatWorkTurns = nil;
+		if ownedBuildingRows ~= nil then
+			greatWorks = {};
+			for _, buildingInfo in ipairs(ownedBuildingRows) do
+				local slots = try(function()
+					return blds:GetNumGreatWorkSlots(buildingInfo.Index);
+				end, 0) or 0;
+				for slot = 0, slots - 1 do
+					local workIndex = try(function()
+						return blds:GetGreatWorkInSlot(buildingInfo.Index, slot);
+					end, -1);
+					if workIndex ~= nil and workIndex >= 0 then
+						local workType = try(function()
+							return blds:GetGreatWorkTypeFromIndex(workIndex);
+						end, -1);
+						local info = workType ~= nil and workType >= 0
+							and GameInfo.GreatWorks[workType] or nil;
+						local instance = try(function()
+							return Game.GetGreatWorkDataFromIndex(workIndex);
+						end);
+						if info ~= nil then
+							greatWorks[#greatWorks + 1] = {
+								type = info.GreatWorkType,
+								object = info.GreatWorkObjectType,
+								era = info.EraType,
+								creator = instance and instance.CreatorName or "",
+								building = buildingInfo.BuildingType,
+								slot = slot,
+							};
+							-- The turn it was created, which starts the ten-turn
+							-- art lock (GreatWorksOverview.lua:782-799): the
+							-- decider holds a swap back until it has run out.
+							local made = tonumber(try(function()
+								return blds:GetTurnFromIndex(workIndex);
+							end, nil));
+							if made ~= nil then
+								greatWorkTurns = greatWorkTurns or {};
+								greatWorkTurns[info.GreatWorkType] = made;
+							end
+						end
+					end
+				end
+			end
+		end
+		-- END own city works from roster
 		local exactYields = try(function()
 			return {
 				food = city:GetYield(YieldTypes.FOOD),
