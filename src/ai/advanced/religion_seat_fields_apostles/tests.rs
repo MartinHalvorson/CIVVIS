@@ -640,6 +640,72 @@ fn faith_building_reservation_keeps_its_safety_and_scope_gates() {
 }
 
 #[test]
+fn a_quick_first_native_temple_keeps_its_claim_ahead_of_the_monument() {
+    let (mut g, mut ai, home) = founder(1, VictoryTarget::Religion);
+    g.players[0].civ = "Arabia".into();
+    g.game_speed = crate::setup::GameSpeed::Online;
+    for pos in [(6, 14), (6, 20), (12, 14), (12, 20)] {
+        g.found_city_for(0, pos, None);
+    }
+    assert_eq!(g.player_city_ids(0).len(), 5);
+    ai.skip_opening_book();
+    ai.enable_religion_seat_builds_holy_sites();
+    ai.enable_capital_monument_after_the_second_city();
+    g.players[0].techs.insert(crate::name!("astrology"));
+    g.players[0].civics.insert(crate::name!("theology"));
+    build_temple(&mut g, home, "shrine");
+    let temple = Item::Building {
+        building: crate::name!("temple"),
+    };
+    let monument = Item::Building {
+        building: crate::name!("monument"),
+    };
+    let mut plan = ai.assess(&g, 0);
+    plan.threatened_city = None;
+    g.cities.get_mut(&home).unwrap().queue = vec![temple.clone()];
+    // A model ETA isn't a witness for this particular choice.
+    assert!(!ai.first_religion_temple_holds_queue(&g, 0, home, &plan));
+    g.replace_host_menus(
+        [(
+            home,
+            [(&temple, 60.0, 4.0), (&monument, 28.0, 2.0)]
+                .into_iter()
+                .map(|(item, cost, turns)| {
+                    (
+                        Game::production_block_key(item),
+                        crate::game::HostMenuEntry {
+                            cost: Some(cost),
+                            turns: Some(turns),
+                            ..Default::default()
+                        },
+                    )
+                })
+                .collect(),
+        )]
+        .into(),
+        Default::default(),
+        Default::default(),
+    );
+    assert!(ai.first_religion_temple_holds_queue(&g, 0, home, &plan));
+    let mut no_walker = g.clone();
+    ai.claim_capital_monument(&mut no_walker, 0, &plan);
+    assert_eq!(no_walker.cities[&home].queue.first(), Some(&monument));
+    g.spawn_test_unit("settler", 0, (8, 11));
+    ai.claim_capital_monument(&mut g, 0, &plan);
+    assert_eq!(g.cities[&home].queue.first(), Some(&temple));
+    let mut threatened = plan.clone();
+    threatened.threatened_city = Some(home);
+    assert!(!ai.first_religion_temple_holds_queue(&g, 0, home, &threatened));
+    let other = g
+        .player_city_ids(0)
+        .into_iter()
+        .find(|city| *city != home)
+        .unwrap();
+    build_temple(&mut g, other, "temple");
+    assert!(!ai.first_religion_temple_holds_queue(&g, 0, home, &plan));
+}
+
+#[test]
 fn faith_hint_claims_only_the_requested_city() {
     let (mut g, mut ai, home) = founder(1, VictoryTarget::Religion);
     let second = g.found_city_for(0, (6, 15), None);
