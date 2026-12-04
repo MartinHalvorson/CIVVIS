@@ -2116,6 +2116,16 @@ impl AdvancedAi {
         {
             let required_margin = if unit.hp < 55 { 12.0 } else { 0.0 };
             if lethal_kill || score > required_margin {
+                if self.victory_planning
+                    && !lethal_kill
+                    && !holding_threatened_city
+                    && barbarian_only.is_some()
+                    && spec.domain.as_deref() == Some("sea")
+                    && self.charting_ship_sails_past_the_skirmish(g, pid, uid)
+                {
+                    self.ordering(OrderStep::Explorer);
+                    return true;
+                }
                 if self.journal().wants(crate::reasoning::Level::Detail) {
                     let verb = match &action {
                         Action::Ranged { .. } => "shells",
