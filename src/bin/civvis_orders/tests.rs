@@ -623,39 +623,52 @@ fn the_usage_line_names_every_treatment_the_binary_accepts() {
 /// The host says why a step did not happen; the checks now say it back.
 #[test]
 fn a_refused_step_carries_the_hosts_own_reason() {
+    let reason = |evidence: &[serde_json::Value], turn, unit, from, to| {
+        host_move_refusal::reason(
+            evidence,
+            host_move_refusal::Key {
+                turn,
+                frame: 0,
+                unit,
+                to,
+            },
+            from,
+            true,
+        )
+    };
     let evidence = vec![
         serde_json::json!({
             "kind": "move_refused", "turn": 42, "unit": 7,
-            "x": 3, "y": 4, "dest_impassable": true
+            "x": 3, "y": 4, "from_x": 2, "from_y": 4, "dest_impassable": true
         }),
         serde_json::json!({
             "kind": "move_refused", "turn": 42, "unit": 9,
-            "x": 5, "y": 6, "dest_water": true
+            "x": 5, "y": 6, "from_x": 4, "from_y": 6, "dest_water": true
         }),
         serde_json::json!({
-            "kind": "move_refused", "turn": 42, "unit": 11, "x": 1, "y": 1
+            "kind": "move_refused", "turn": 42, "unit": 11, "x": 1, "y": 1, "from_x": 0, "from_y": 1
         }),
     ];
     assert_eq!(
-        super::move_refusal_reason(&evidence, 42, 7).as_deref(),
+        reason(&evidence, 42, 7, (2, 4), (3, 4)).as_deref(),
         Some("host_refused_impassable")
     );
     assert_eq!(
-        super::move_refusal_reason(&evidence, 42, 9).as_deref(),
+        reason(&evidence, 42, 9, (4, 6), (5, 6)).as_deref(),
         Some("host_refused_water")
     );
     assert_eq!(
-        super::move_refusal_reason(&evidence, 42, 11).as_deref(),
+        reason(&evidence, 42, 11, (0, 1), (1, 1)).as_deref(),
         Some("host_refused_move")
     );
     assert_eq!(
-        super::move_refusal_reason(&evidence, 43, 7),
+        reason(&evidence, 43, 7, (2, 4), (3, 4)),
         None,
         "a refusal belongs to the turn it happened on"
     );
-    assert_eq!(super::move_refusal_reason(&evidence, 42, 8), None);
+    assert_eq!(reason(&evidence, 42, 8, (2, 4), (3, 4)), None);
     assert_eq!(
-        super::move_refusal_reason(&[], 42, 7),
+        reason(&[], 42, 7, (2, 4), (3, 4)),
         None,
         "and a run whose mod says nothing keeps the position diff"
     );
@@ -683,11 +696,11 @@ fn a_refused_step_carries_the_hosts_own_reason() {
         }),
     ];
     assert_eq!(
-        super::move_refusal_reason(&noop, 42, 7).as_deref(),
+        reason(&noop, 42, 7, (3, 4), (4, 4)).as_deref(),
         Some("host_noop_zoc")
     );
     assert_eq!(
-        super::move_refusal_reason(&noop, 42, 9).as_deref(),
+        reason(&noop, 42, 9, (1, 1), (2, 1)).as_deref(),
         Some("host_noop_unknown"),
         "a no-op with no reason is still a no-op, not a position diff"
     );
@@ -1580,18 +1593,27 @@ fn a_frontier_plot_the_host_will_not_walk_onto_stops_being_traversable() {
 
     // A second frame on the SAME turn cannot judge the move yet and must not
     // forget it.
-    refusals.observe(&state, &[]);
+    refusals.observe(&state, &host_move_refusal::Readbacks::new());
     assert_eq!(refusals.sent.len(), 1, "a same-turn frame keeps the memory");
     assert!(refusals.dead.is_empty());
 
-    // Next turn, still on the tile it was ordered from: the destination is dead.
+    // Next turn, the host explicitly ruled out this exact frontier plot.
     state.turn = 14;
-    refusals.observe(&state, &[]);
+    refusals.observe(
+        &state,
+        &movement_feedback(
+            13,
+            0,
+            900,
+            dead_dest,
+            host_move_refusal::Feedback::Impassable,
+        ),
+    );
     assert!(refusals.sent.is_empty(), "a judged move is consumed");
     assert_eq!(
         refusals.dead.iter().copied().collect::<Vec<_>>(),
         vec![dead_dest],
-        "a unit that never left its tile proves the destination unwalkable"
+        "only the exact impassable receipt proves this plot unwalkable"
     );
 
     let mut mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 4, 1, 250, 2);
@@ -1627,7 +1649,7 @@ fn a_frontier_plot_the_host_will_not_walk_onto_stops_being_traversable() {
     );
     state.turn = 15;
     state.units[0].x = 5;
-    refusals.observe(&state, &[]);
+    refusals.observe(&state, &host_move_refusal::Readbacks::new());
     assert_eq!(
         refusals.dead.len(),
         1,
@@ -1650,13 +1672,31 @@ fn a_frontier_plot_the_host_will_not_walk_onto_stops_being_traversable() {
         .is_passable(&mirror.game.map.tiles[&seen_pos]));
 }
 
+fn movement_feedback(
+    turn: u32,
+    frame: u32,
+    unit: i64,
+    to: civvis::Pos,
+    feedback: host_move_refusal::Feedback,
+) -> host_move_refusal::Readbacks {
+    host_move_refusal::Readbacks::from([(
+        host_move_refusal::Key {
+            turn,
+            frame,
+            unit,
+            to,
+        },
+        feedback,
+    )])
+}
+
 /// A current host tells us when an accepted move could not start. That is
 /// not a terrain observation: moving allowances, a temporary ZoC, and
 /// stacked units can all produce the same answer. The live run ending at
 /// turn 207 had 80 of these, so turning each one into a dead fog tile made
 /// later routes less accurate rather than more accurate.
 #[test]
-fn a_named_transient_move_noop_does_not_retire_frontier_ground() {
+fn an_unattributed_move_denial_does_not_retire_frontier_ground() {
     let (_snapshot, mut state) = production_board();
     state.turn = 13;
     state.units = vec![StateUnit {
@@ -1681,16 +1721,11 @@ fn a_named_transient_move_noop_does_not_retire_frontier_ground() {
     state.turn = 14;
     refusals.observe(
         &state,
-        &[Order {
-            kind: "order_failed",
-            subject: Some(900),
-            verb: Some("unit:MOVE_TO host_noop_cannot_start".to_string()),
-            pos: Some((13, -1)),
-        }],
+        &movement_feedback(13, 0, 900, (8, 6), host_move_refusal::Feedback::Impassable),
     );
     assert!(
         refusals.dead.is_empty(),
-        "a temporary host operation failure must not invent impassable terrain"
+        "even an impassable receipt for a different tile is not proof"
     );
     assert!(
         refusals.pending_probes.is_empty(),
@@ -1703,28 +1738,19 @@ fn a_named_transient_move_noop_does_not_retire_frontier_ground() {
     state.turn = 15;
     refusals.observe(
         &state,
-        &[Order {
-            kind: "order_failed",
-            subject: Some(900),
-            verb: Some("unit:MOVE_TO host_noop_no_path".to_string()),
-            pos: Some((14, -1)),
-        }],
+        &movement_feedback(
+            14,
+            0,
+            900,
+            destination,
+            host_move_refusal::Feedback::NoopNoPath,
+        ),
     );
     assert_eq!(
         refusals.dead.iter().copied().collect::<Vec<_>>(),
         vec![destination],
         "a named no-path answer still retires the exact frontier step"
     );
-    assert!(HostMoveRefusals::exact_probe_proves_dead(
-        &[Order {
-            kind: "order_failed",
-            subject: Some(900),
-            verb: Some("unit:MOVE_TO host_refused_impassable".to_string()),
-            pos: Some((15, -1)),
-        }],
-        15,
-        900,
-    ));
 }
 
 /// A coalesced `MOVE_TO` keeps the host fast, but the failure feedback must
@@ -1766,7 +1792,7 @@ fn a_stalled_coalesced_walk_probes_then_retires_its_first_unknown_step() {
     let mut refusals = HostMoveRefusals::default();
     refusals.record(&orders, &state, &probes);
     state.turn = 14;
-    refusals.observe(&state, &[]);
+    refusals.observe(&state, &host_move_refusal::Readbacks::new());
     assert!(
         refusals.dead.is_empty(),
         "a long route has not proved which unknown hop blocked it"
@@ -1790,7 +1816,10 @@ fn a_stalled_coalesced_walk_probes_then_retires_its_first_unknown_step() {
     assert_eq!(retry[0].pos, Some((8, 5)));
     refusals.record(&retry, &state, &std::collections::BTreeMap::new());
     state.turn = 15;
-    refusals.observe(&state, &[]);
+    refusals.observe(
+        &state,
+        &movement_feedback(14, 0, 900, (8, 5), host_move_refusal::Feedback::NoopNoPath),
+    );
     assert_eq!(
         refusals.dead.iter().copied().collect::<Vec<_>>(),
         vec![(8, 5)],
@@ -2061,12 +2090,13 @@ fn no_path_feedback_retries_local_steps_for_one_turn_only() {
     state.turn += 1;
     refusals.observe(
         &state,
-        &[Order {
-            kind: "order_failed",
-            subject: Some(unit),
-            verb: Some("unit:MOVE_TO host_noop_no_path".into()),
-            pos: Some((turn as i32, -1)),
-        }],
+        &movement_feedback(
+            turn,
+            state.frame,
+            unit,
+            (from.0 + 3, from.1),
+            host_move_refusal::Feedback::NoopNoPath,
+        ),
     );
     assert_eq!(refusals.local_retry.get(&unit), Some(&(state.turn, from)));
     let retry_steps = vec![
@@ -2079,10 +2109,10 @@ fn no_path_feedback_retries_local_steps_for_one_turn_only() {
     assert_eq!(coalesced, 0);
     assert_eq!(orders.len(), 2);
     state.frame = 1;
-    refusals.observe(&state, &[]);
+    refusals.observe(&state, &host_move_refusal::Readbacks::new());
     assert_eq!(refusals.local_retry.len(), 1);
     state.turn += 1;
-    refusals.observe(&state, &[]);
+    refusals.observe(&state, &host_move_refusal::Readbacks::new());
     assert!(refusals.local_retry.is_empty());
 }
 
