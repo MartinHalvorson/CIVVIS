@@ -133,7 +133,7 @@
   // reads the same (`CIVVIS_PAGE_MODE`, web/index.html), after this has run,
   // and beta/_worker.js serves the viewer at those addresses; the three hold
   // one table (`SIMULATOR_PAGES`).
-  const SIMULATOR_PAGES = {debugger: "play", "doctor-strange": "strange", "edge-of-tomorrow": "tomorrow", moneyball: "moneyball", "three-fronts": "fronts", "at-worlds-end": "worldsend"};
+  const SIMULATOR_PAGES = {debugger: "play", "doctor-strange": "strange", "doctor-strange-debugger": "strange", "edge-of-tomorrow": "tomorrow", moneyball: "moneyball", "three-fronts": "fronts", "at-worlds-end": "worldsend"};
   const PAGE_MODE = (() => {
     const page = window.location.pathname.replace(/\/(?:index\.html)?$/, "").split("/").pop();
     if (Object.hasOwn(SIMULATOR_PAGES, page)) return SIMULATOR_PAGES[page];
