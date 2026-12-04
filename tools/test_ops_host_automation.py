@@ -893,7 +893,9 @@ class FinishedWorktreesHaveBoundedRetention(unittest.TestCase):
                 "Path(os.environ['CIVVIS_WORKTREE_PRUNE_CAPTURE']).write_text('\\n'.join(sys.argv[1:]))\n"
             )
             capture = Path(raw) / "arguments"
-            done = zsh(script, env=clean_env(CIVVIS_WORKTREE_PRUNE_CAPTURE=str(capture)))
+            # A pressure line of 0 GB is never crossed, whatever this host's disk.
+            done = zsh(script, env=clean_env(CIVVIS_WORKTREE_PRUNE_CAPTURE=str(capture),
+                                             CIVVIS_WORKTREE_PRUNE_PRESSURE_GB="0"))
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
             self.assertEqual(capture.read_text().splitlines(), [
                 "--repo", str(repo.resolve()), "--reap", "--apply", "--idle-minutes", "1440", "--no-scan",
@@ -911,6 +913,76 @@ class FinishedWorktreesHaveBoundedRetention(unittest.TestCase):
             done = zsh(script, env=clean_env(CIVVIS_WORKTREE_PRUNE_MINUTES="0"))
             self.assertEqual(done.returncode, 64, done.stdout + done.stderr)
             self.assertIn("positive integer", done.stderr)
+
+
+@unittest.skipUnless(HAS_ZSH, "the worktree prune job is zsh; this runner has no zsh")
+class DiskPressureShortensTheRetentionWindow(unittest.TestCase):
+    """Under the free-space line the same audit runs with the shorter window.
+
+    The tests move the line rather than the disk: a line no volume can clear
+    (10^9 GB) always reads as pressure, a line of 0 GB never does.
+    """
+
+    def run_prune(self, raw: str, **extra: str):
+        repo = Path(raw) / "repo"
+        ops = repo / "tools" / "ops"
+        ops.mkdir(parents=True)
+        script = ops / WORKTREE_PRUNE.name
+        shutil.copy2(WORKTREE_PRUNE, script)
+        (repo / "tools" / "civvis_worktree_audit.py").write_text(
+            "import os\n"
+            "import sys\n"
+            "from pathlib import Path\n"
+            "Path(os.environ['CIVVIS_WORKTREE_PRUNE_CAPTURE']).write_text('\\n'.join(sys.argv[1:]))\n"
+        )
+        capture = Path(raw) / "arguments"
+        done = zsh(script, env=clean_env(CIVVIS_WORKTREE_PRUNE_CAPTURE=str(capture), **extra))
+        window = None
+        if capture.exists():
+            arguments = capture.read_text().splitlines()
+            window = arguments[arguments.index("--idle-minutes") + 1]
+        return done, window
+
+    def test_under_the_line_the_window_is_twelve_hours(self):
+        with TemporaryDirectory() as raw:
+            done, window = self.run_prune(raw, CIVVIS_WORKTREE_PRUNE_PRESSURE_GB="1000000000")
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertEqual(window, "720")
+            self.assertIn("disk pressure", done.stdout)
+            self.assertIn("instead of 1440", done.stdout)
+
+    def test_the_pressure_window_and_line_are_settable(self):
+        with TemporaryDirectory() as raw:
+            done, window = self.run_prune(raw, CIVVIS_WORKTREE_PRUNE_PRESSURE_GB="1000000000",
+                                          CIVVIS_WORKTREE_PRUNE_PRESSURE_MINUTES="180")
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertEqual(window, "180")
+
+    def test_pressure_never_lengthens_a_shorter_window(self):
+        with TemporaryDirectory() as raw:
+            done, window = self.run_prune(raw, CIVVIS_WORKTREE_PRUNE_MINUTES="600",
+                                          CIVVIS_WORKTREE_PRUNE_PRESSURE_GB="1000000000")
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertEqual(window, "600")
+            self.assertNotIn("disk pressure", done.stdout)
+
+    def test_above_the_line_nothing_changes(self):
+        with TemporaryDirectory() as raw:
+            done, window = self.run_prune(raw, CIVVIS_WORKTREE_PRUNE_PRESSURE_GB="0")
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertEqual(window, "1440")
+            self.assertNotIn("disk pressure", done.stdout)
+
+    def test_an_invalid_pressure_setting_refuses_before_running_the_audit(self):
+        for key, value, words in (
+            ("CIVVIS_WORKTREE_PRUNE_PRESSURE_GB", "lots", "whole number"),
+            ("CIVVIS_WORKTREE_PRUNE_PRESSURE_MINUTES", "0", "positive integer"),
+        ):
+            with self.subTest(key=key), TemporaryDirectory() as raw:
+                done, window = self.run_prune(raw, **{key: value})
+                self.assertEqual(done.returncode, 64, done.stdout + done.stderr)
+                self.assertIn(words, done.stderr)
+                self.assertIsNone(window)
 
 
 if __name__ == "__main__":
