@@ -69,7 +69,7 @@ impl AdvancedAi {
             .iter()
             .filter_map(|(key, &paid)| {
                 let unit = Name::new(key.strip_prefix("unit:")?);
-                let spec = g.rules.units.get(&unit)?;
+                let spec = g.rules.units.get(unit)?;
                 if !land_defender(spec)
                     || !spec.is_melee_capable()
                     || spec.strength + NATIVE_GARRISON_POWER_GAP < fallback_power
