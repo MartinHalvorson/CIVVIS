@@ -8330,9 +8330,9 @@ fn browser_orders_controls_interface_setup_and_logs() {
     assert!(
         EMBEDDED_INDEX.contains(
             ".filter(column => playerHudColumnExists(column) &&\n      \
-             !playerHudHiddenColumns.has(column.key));"
+             (PLAYER_HUD_ALWAYS_SHOWN_COLUMNS.has(column.key) || !playerHudHiddenColumns.has(column.key)));"
         ),
-        "the table shows the columns that exist and that the viewer keeps"
+        "the table shows the columns that exist and that the viewer keeps, and the war column always"
     );
     assert!(
         EMBEDDED_INDEX.contains("if (!playerHudColumnExists(column)) return \"\";"),
@@ -10029,6 +10029,32 @@ fn browser_player_rows_use_relationship_color_only_for_active_wars() {
     // bright red instead, whatever colours the row itself wears.
     assert!(EMBEDDED_INDEX.contains("#playerhud .diplomacy-card.at-war .watch-as-link {"));
     assert!(!EMBEDDED_INDEX.contains("#playerhud .diplomacy-card.jersey-row.at-war"));
+    // That button is the standings' only mark of a war, so its column is
+    // always on screen (operator, 2026-12-03: "we should always hvae the war
+    // col visible so we know if theres a war"): never hidden, never shed for
+    // room, and a layout saved with it hidden gets it back. Its Display
+    // Settings box stays checked and cannot be unchecked; it still reorders.
+    assert!(
+        EMBEDDED_INDEX.contains("const PLAYER_HUD_ALWAYS_SHOWN_COLUMNS = new Set([\"watch\"]);")
+    );
+    assert!(EMBEDDED_INDEX.contains(
+        "for (const key of PLAYER_HUD_ALWAYS_SHOWN_COLUMNS) playerHudHiddenColumns.delete(key);"
+    ));
+    assert!(EMBEDDED_INDEX.contains(
+        "(PLAYER_HUD_ALWAYS_SHOWN_COLUMNS.has(column.key) || !playerHudHiddenColumns.has(column.key)));"
+    ));
+    assert!(EMBEDDED_INDEX.contains("if (PLAYER_HUD_ALWAYS_SHOWN_COLUMNS.has(key)) continue;"));
+    assert!(EMBEDDED_INDEX.contains("if (!visible && PLAYER_HUD_ALWAYS_SHOWN_COLUMNS.has(key)) {"));
+    assert!(EMBEDDED_INDEX
+        .contains("${locked ? \" disabled\" : \"\"}> ${column.label}</label></div>`;"));
+    assert!(!EMBEDDED_INDEX
+        .split_once("const PLAYER_HUD_SHED_ORDER = [")
+        .expect("the shed order")
+        .1
+        .split_once("];")
+        .expect("the end of the shed order")
+        .0
+        .contains("\"watch\""));
 }
 
 /// A defeated civilization all but disappears from the masthead — its row
