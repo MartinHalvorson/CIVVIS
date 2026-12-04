@@ -3524,7 +3524,17 @@ impl AdvancedAi {
             }
             // `disrupt-waits-for-the-match-point`: no Disrupt Rocketry before
             // the racer's last projects. See `advanced/disrupt_waits_for_the_match_point.rs`.
-            let legal = self.withhold_early_disrupts(g, spy_id, g.legal_spy_actions(pid, spy_id));
+            let mut legal =
+                self.withhold_early_disrupts(g, spy_id, g.legal_spy_actions(pid, spy_id));
+            if !g.host_inbound_spy_posts.is_empty() {
+                // Both special posts and the fallback scorer choose from this
+                // same plan menu. A confirmed inbound Spy is not an available
+                // assignment or a unit that can run missions.
+                legal.retain(|action| {
+                    !matches!(action, Action::AssignSpy { city, .. }
+                        if Self::host_spy_inbound(g, pid, *city))
+                });
+            }
             if legal.is_empty() {
                 continue;
             }

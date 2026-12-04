@@ -8030,6 +8030,10 @@ pub struct HostMirror {
     /// units may carry different subsets. See [`HostUnitFacts`] for which
     /// decision reads each. Empty in native games.
     pub host_unit_facts: Arc<BTreeMap<u32, HostUnitFacts>>,
+    /// Foreign postings covered by a mirrored seat's confirmed native Spy
+    /// departure. A traveling Spy is off the host unit list until arrival.
+    /// These are reservations, not units or legal mission offers.
+    pub host_inbound_spy_posts: Arc<BTreeSet<u32>>,
     /// The host treasury's bill by source for mirrored seats, read by
     /// [`Game::unit_gold_maintenance`] and
     /// [`Game::infrastructure_gold_maintenance`] in place of the board's own
@@ -9221,6 +9225,8 @@ struct GameSer {
     observed_military_power: BTreeMap<usize, f64>,
     #[serde(default)]
     host_unit_facts: BTreeMap<u32, HostUnitFacts>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    host_inbound_spy_posts: BTreeSet<u32>,
     #[serde(default)]
     host_maintenance: BTreeMap<usize, HostMaintenance>,
     #[serde(default)]
@@ -9530,6 +9536,7 @@ impl From<GameSer> for Game {
             host: Arc::new(HostMirror {
                 observed_military_power: Arc::new(s.observed_military_power),
                 host_unit_facts: Arc::new(s.host_unit_facts),
+                host_inbound_spy_posts: Arc::new(s.host_inbound_spy_posts),
                 host_maintenance: Arc::new(s.host_maintenance),
                 observed_score: Arc::new(s.observed_score),
                 observed_rival_wars: Arc::new(s.observed_rival_wars),
@@ -9777,6 +9784,7 @@ impl From<Game> for GameSer {
             at_war: g.at_war.into_iter().collect(),
             observed_military_power: Arc::unwrap_or_clone(host.observed_military_power),
             host_unit_facts: Arc::unwrap_or_clone(host.host_unit_facts),
+            host_inbound_spy_posts: Arc::unwrap_or_clone(host.host_inbound_spy_posts),
             host_maintenance: Arc::unwrap_or_clone(host.host_maintenance),
             observed_score: Arc::unwrap_or_clone(host.observed_score),
             observed_rival_wars: Arc::unwrap_or_clone(host.observed_rival_wars),
@@ -10349,6 +10357,7 @@ impl Game {
             host: Arc::new(HostMirror {
                 observed_military_power: Arc::new(BTreeMap::new()),
                 host_unit_facts: Arc::new(BTreeMap::new()),
+                host_inbound_spy_posts: Arc::new(BTreeSet::new()),
                 host_maintenance: Arc::new(BTreeMap::new()),
                 observed_score: Arc::new(BTreeMap::new()),
                 observed_rival_wars: Arc::new(BTreeSet::new()),

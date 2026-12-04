@@ -520,12 +520,13 @@ impl AdvancedAi {
             .find(|cid| g.cities[cid].is_capital)
             .map(|cid| g.cities[&cid].pos);
         let held = |cid: u32| {
-            g.spies.values().any(|other| {
-                other.owner == pid
-                    && other.id != spy
-                    && other.captured_by.is_none()
-                    && other.city == Some(cid)
-            })
+            Self::host_spy_inbound(g, pid, cid)
+                || g.spies.values().any(|other| {
+                    other.owner == pid
+                        && other.id != spy
+                        && other.captured_by.is_none()
+                        && other.city == Some(cid)
+                })
         };
         let seen_pad = |cid: u32| {
             Self::racer_spy_seen_pad(g, pid, cid)
@@ -669,6 +670,7 @@ impl AdvancedAi {
         };
         g.player_city_ids(leader).into_iter().any(|cid| {
             cid != city
+                && !Self::host_spy_inbound(g, pid, cid)
                 && !g.spies.values().any(|other| {
                     other.owner == pid
                         && other.id != spy
