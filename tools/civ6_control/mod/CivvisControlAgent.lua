@@ -31289,6 +31289,16 @@ local function tick()
 						-- nothing is spent; from there each session spends its share
 						-- of the bank (`CivvisCongressBallotBank`).
 						local floor = cfg.DiploVictoryVoteFloor or 12;
+						-- A leader can get two points for winning this motion and
+						-- another for matching it. At seventeen, banking for next
+						-- Congress, or spending on our ordinary motions, can end
+						-- the game before those votes matter.
+						local urgentDenial = cfg.DiploVictoryGuardLeader == true
+							and leader ~= nil and leader ~= pid and option == 2
+							and tonumber(targets[selection]) == leader
+							and (tonumber(leaderPoints) or 0)
+								>= (tonumber(cfg.DiploVictoryMatchPoint) or 18) - 1
+							and (tonumber(envoyTally.racer_points) or 0) < 18;
 						local maxVotes = tonumber(costs.MaxVotes) or 1;
 						-- Use the active game's host prices. Retain the Standard
 						-- comparison in the verdict for diagnosing pricing, without
@@ -31296,7 +31306,7 @@ local function tick()
 						-- See `CivvisCongressBallotBank`: the share of the
 						-- bank this session may spend.
 						local budget, budgetHost, budgetStandard = CivvisCongressVoteBudget(
-							CivvisCongressBallotBank(favor, leaderPoints, cfg,
+							urgentDenial and favor or CivvisCongressBallotBank(favor, leaderPoints, cfg,
 								tonumber(envoyTally.wc_review_favor) ~= nil
 									and favor < tonumber(envoyTally.wc_review_favor)),
 							costs, maxVotes);
@@ -31460,7 +31470,7 @@ local function tick()
 						-- games none decided a session; the free vote keeps the
 						-- participation point when the rivals gang.
 						if mode == "deny" and CivvisCongressRacer(cfg)
-								and not CivvisDiploRacer(cfg) then
+								and not urgentDenial and not CivvisDiploRacer(cfg) then
 							n, mode = 1, "free";
 						end
 						-- See `CivvisDvPredict`: who takes the +2, from the rivals'

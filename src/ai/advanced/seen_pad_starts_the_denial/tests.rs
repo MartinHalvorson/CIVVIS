@@ -301,7 +301,16 @@ fn the_racer_ahead_comes_first_and_one_two_behind_not_at_all() {
     let racers = ai.seen_pad_racers(&g, 0);
     let legal = g.legal_spy_actions(0, agent);
     assert_eq!(
-        AdvancedAi::seen_pad_post(&g, 0, agent, Some(home), &racers, &BTreeSet::new(), &legal),
+        AdvancedAi::seen_pad_post(
+            &g,
+            0,
+            agent,
+            Some(home),
+            &racers,
+            &BTreeSet::new(),
+            &legal,
+            0
+        ),
         Some((rival, 2))
     );
 }
@@ -342,19 +351,19 @@ fn a_held_pad_and_a_culture_racers_city_keep_their_spies() {
     let none = BTreeSet::new();
     let legal = g.legal_spy_actions(0, first);
     assert_eq!(
-        AdvancedAi::seen_pad_post(&g, 0, first, Some(second), &racers, &none, &legal),
+        AdvancedAi::seen_pad_post(&g, 0, first, Some(second), &racers, &none, &legal, 0),
         None,
         "a Spy at the pad stays to disrupt it"
     );
     let legal = g.legal_spy_actions(0, other);
     assert_eq!(
-        AdvancedAi::seen_pad_post(&g, 0, other, Some(rival), &racers, &none, &legal),
+        AdvancedAi::seen_pad_post(&g, 0, other, Some(rival), &racers, &none, &legal, 0),
         None,
         "the pad is held: no second Spy"
     );
     g.spies.remove(&first);
     assert_eq!(
-        AdvancedAi::seen_pad_post(&g, 0, other, Some(rival), &racers, &none, &legal),
+        AdvancedAi::seen_pad_post(&g, 0, other, Some(rival), &racers, &none, &legal, 0),
         Some((second, 1))
     );
     assert_eq!(
@@ -365,7 +374,8 @@ fn a_held_pad_and_a_culture_racers_city_keep_their_spies() {
             Some(rival),
             &racers,
             &BTreeSet::from([2]),
-            &legal
+            &legal,
+            0,
         ),
         None,
         "a culture racer's city keeps its Spy for the heist"
@@ -387,4 +397,74 @@ fn a_racer_a_project_behind_with_the_science_edge_comes_first() {
     // Level on projects, Science decides.
     land(&mut g, 1, 1);
     assert_eq!(racers(&ai, &g), [1, 2]);
+}
+
+fn launch_leader_search_board() -> (Game, u32, u32, u32) {
+    let (mut g, _, lead_city, slower_pad) = board();
+    give_pad(&mut g, slower_pad);
+    land(&mut g, 1, 3);
+    land(&mut g, 2, 2);
+    // The slower rival can show us a pad, but the only legal path to the
+    // leader's unseen pad starts by searching its observed cities.
+    let home = g.player_city_ids(0)[0];
+    let agent = spy(&mut g, home, true);
+    (g, agent, lead_city, slower_pad)
+}
+
+fn launch_leader_search_seat() -> AdvancedAi {
+    let mut ai = seat(true);
+    ai.enable_racer_keeps_the_spies();
+    ai.enable_denial_spies_cover_every_racer();
+    ai.enable_racer_spies_search_for_the_pad();
+    ai.enable_science_denial_every_pad();
+    ai
+}
+
+#[test]
+fn the_first_spy_searches_the_uncovered_leader_before_a_slower_seen_pad() {
+    let (g, agent, _, slower_pad) = launch_leader_search_board();
+    let mut control = g.clone();
+    let mut old_priority = launch_leader_search_seat();
+    old_priority.disable_racer_spies_search_for_the_pad();
+    old_priority.advanced_spies(&mut control, 0, &religion_plan());
+    assert_eq!(control.spies[&agent].city, Some(slower_pad));
+
+    let mut g = g;
+    launch_leader_search_seat().advanced_spies(&mut g, 0, &religion_plan());
+    let city = g.spies[&agent].city.expect("the Spy was posted");
+    assert_eq!(g.cities[&city].owner, 1);
+    assert_eq!(g.players[0].counters.get("racer_cover_posts"), Some(&1));
+}
+
+#[test]
+fn the_only_spy_searching_the_leader_is_not_pulled_to_the_slower_pad() {
+    let (mut g, agent, lead_city, _) = launch_leader_search_board();
+    g.spies.get_mut(&agent).unwrap().city = Some(lead_city);
+    launch_leader_search_seat().advanced_spies(&mut g, 0, &religion_plan());
+    let city = g.spies[&agent].city.expect("the Spy keeps searching");
+    assert_eq!(g.cities[&city].owner, 1);
+    assert_eq!(g.players[0].counters.get("racer_spy_searches"), Some(&1));
+}
+
+#[test]
+fn visible_slower_pad_still_takes_a_spare_spy_or_one_without_a_legal_search() {
+    let (g, agent, lead_city, slower_pad) = launch_leader_search_board();
+    let mut covered = g.clone();
+    spy(&mut covered, lead_city, true);
+    launch_leader_search_seat().advanced_spies(&mut covered, 0, &religion_plan());
+    assert_eq!(covered.spies[&agent].city, Some(slower_pad));
+
+    let mut unlocated = g.clone();
+    for cid in unlocated.player_city_ids(1) {
+        unlocated.players[0]
+            .explored
+            .remove(&unlocated.cities[&cid].pos);
+    }
+    launch_leader_search_seat().advanced_spies(&mut unlocated, 0, &religion_plan());
+    assert_eq!(unlocated.spies[&agent].city, Some(slower_pad));
+
+    let mut launched = g;
+    land(&mut launched, 1, 4);
+    launch_leader_search_seat().advanced_spies(&mut launched, 0, &religion_plan());
+    assert_eq!(launched.spies[&agent].city, Some(slower_pad));
 }

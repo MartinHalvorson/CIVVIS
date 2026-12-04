@@ -2050,6 +2050,25 @@ impl Game {
         }
     }
 
+    /// City Center strengths against a selected military target. The action
+    /// still owns visibility, legality and target selection.
+    pub(crate) fn city_unit_strike_strengths(&self, cid: u32, uid: u32) -> Option<(f64, f64)> {
+        let city = self.cities.get(&cid)?;
+        let d = self.units.get(&uid)?;
+        let def = effective_strength(
+            self.unit_strength(d, true) + self.ranged_defense_bonus(d, true),
+            d.hp,
+        ) + self.tile_defense_bonus(d.pos);
+        let naval = self.rules.units[d.kind].domain.as_deref() == Some("sea");
+        let emergency_bonus = self.players[city.owner]
+            .counters
+            .get(&format!("emergency_city_strike_vs:{}", d.owner))
+            .copied()
+            .unwrap_or(0) as f64;
+        let att = self.city_ranged_strength(cid) + emergency_bonus - if naval { 17.0 } else { 0.0 };
+        Some((att, def))
+    }
+
     pub(in crate::game) fn do_city_strike(
         &mut self,
         pid: usize,
@@ -2120,17 +2139,7 @@ impl Game {
             .unwrap();
         let d = self.units[&did].clone();
         self.record_war_unit_participation(&d, pid);
-        let ds = effective_strength(
-            self.unit_strength(&d, true) + self.ranged_defense_bonus(&d, true),
-            d.hp,
-        ) + self.tile_defense_bonus(target);
-        let naval = self.rules.units[d.kind].domain.as_deref() == Some("sea");
-        let emergency_bonus = self.players[pid]
-            .counters
-            .get(&format!("emergency_city_strike_vs:{}", d.owner))
-            .copied()
-            .unwrap_or(0) as f64;
-        let att = self.city_ranged_strength(cid) + emergency_bonus - if naval { 17.0 } else { 0.0 };
+        let (att, ds) = self.city_unit_strike_strengths(cid, did).unwrap();
         let dmg = damage(att, ds, &mut self.rng);
         self.units.get_mut(&did).unwrap().hp -= dmg;
         let defender_dead = self.units[&did].hp <= 0;

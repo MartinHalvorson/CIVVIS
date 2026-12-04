@@ -5,7 +5,11 @@ use super::*;
 /// within nine tiles in sight, Archery and Masonry known. Returns the game
 /// and our capital.
 fn board() -> (Game, u32) {
-    let mut game = Game::new_full(2, 32, 20, 936_221, 200, 0, false);
+    board_with_majors(2)
+}
+
+fn board_with_majors(majors: usize) -> (Game, u32) {
+    let mut game = Game::new_full(majors, 32, 20, 936_221, 200, 0, false);
     let settler = game
         .player_unit_ids(0)
         .into_iter()
@@ -13,7 +17,7 @@ fn board() -> (Game, u32) {
         .expect("fixture: a Settler");
     game.apply(0, &Action::FoundCity { unit: settler })
         .expect("fixture: the capital");
-    for pid in [0, 1] {
+    for pid in 0..majors {
         for uid in game.player_unit_ids(pid) {
             game.remove_unit(uid);
         }
@@ -227,4 +231,83 @@ fn the_claim_holds_three_turns_after_the_party_steps_back() {
     game.turn = 41 + THREAT_HOLD_TURNS;
     assert_eq!(ai.claim_threatened_capital_shooters(&mut game, 0), None);
     assert_eq!(head(&game, capital), Some(monument()));
+}
+
+fn native_three_seat_siege() -> (Game, u32, Item) {
+    let (mut g, cid) = board_with_majors(3);
+    g.difficulty = "deity".into();
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.map_script = crate::setup::MapScript::Pangaea;
+    g.victory_conditions = crate::game::VictoryConditions::parse("domination,score").unwrap();
+    g.at_war.insert((0, 1));
+    for kind in ["warrior", "heavy_chariot"] {
+        let tile = ground(&g, cid, 2);
+        g.spawn_test_unit(kind, 1, tile);
+    }
+    let tile = ground(&g, cid, 1);
+    g.spawn_test_unit("archer", 0, tile);
+    let settler = Item::Unit {
+        unit: crate::name!("settler"),
+    };
+    g.cities.get_mut(&cid).unwrap().queue = vec![settler.clone()];
+    for (item, turns) in [
+        (&settler, 5.0),
+        (&archer(), 2.0),
+        (&monument(), 3.0),
+        (&walls(), 3.0),
+    ] {
+        Arc::make_mut(&mut g.host_buildable)
+            .entry(cid)
+            .or_default()
+            .insert(
+                Game::production_block_key(item),
+                crate::game::HostMenuEntry {
+                    cost: Some(60.0),
+                    turns: Some(turns),
+                },
+            );
+    }
+    (g, cid, settler)
+}
+
+#[test]
+fn native_invasion_banks_the_slow_settler_for_one_short_shooter() {
+    let (mut g, cid, settler) = native_three_seat_siege();
+    g.cities.get_mut(&cid).unwrap().production = 20.0;
+    let ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    assert_eq!(ai.native_short_reserve_shooter(&g, 0, cid), Some(archer()));
+    assert_eq!(
+        ai.claim_threatened_capital_shooters(&mut g, 0),
+        Some(archer())
+    );
+    assert_eq!(head(&g, cid), Some(archer()));
+    assert!(g.item_invested_production(cid, &settler) > 0.0);
+}
+
+#[test]
+fn native_short_reserve_keeps_near_finished_work_and_fortifications() {
+    let (mut g, cid, settler) = native_three_seat_siege();
+    let ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    let items = Arc::make_mut(&mut g.host_buildable).get_mut(&cid).unwrap();
+    items
+        .get_mut(&Game::production_block_key(&settler))
+        .unwrap()
+        .turns = Some(1.0);
+    assert_eq!(ai.claim_threatened_capital_shooters(&mut g, 0), None);
+    g.cities.get_mut(&cid).unwrap().queue = vec![walls()];
+    assert_eq!(ai.claim_threatened_capital_shooters(&mut g, 0), None);
+    assert_eq!(head(&g, cid), Some(walls()));
+}
+
+#[test]
+fn native_reserve_does_not_chase_a_lone_soldier_or_add_a_third_ready_shooter() {
+    let (mut g, cid, _) = native_three_seat_siege();
+    let ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    let tile = ground(&g, cid, 1);
+    let next = g.spawn_test_unit("archer", 0, tile);
+    assert_eq!(ai.claim_threatened_capital_shooters(&mut g, 0), None);
+    g.remove_unit(next);
+    let enemy = g.player_unit_ids(1)[0];
+    g.remove_unit(enemy);
+    assert_eq!(ai.claim_threatened_capital_shooters(&mut g, 0), None);
 }

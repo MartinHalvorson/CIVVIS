@@ -339,5 +339,54 @@ config.CultureEmbargo = nil
 for id = 1, 3 do Players[id].GetCulture = nil end
 config.CounterResolutions = false
 
+-- Portugal, Deity, civvis-20261118T084012Z t171: the leader was on
+-- 17 and the Science racer spent its Favor on other proposals. Its one
+-- World Leader denial left A ahead 27-21. The 161-Favor bank buys nine
+-- votes on the host table, giving B 29 with the other ballots held fixed.
+local function science_denial(label, points, guard, expected, expectedMode)
+    requests, submits = {}, 0
+    bank, leaderPoints = 161, points
+    config.VictoryLane = "science"
+    config.ScienceCongressRacer = true
+    config.DiploVictoryGuardLeader = guard
+    local count, spent, _, leader, _, _, mode = vote(0)
+    check(label .. " votes on each resolution", count, 3)
+    check(label .. " keeps one submission", submits, 1)
+    check(label .. " keeps the lead target", leader, 3)
+    check(label .. " takes option B", requests[1].option, 2)
+    check(label .. " names the leader", requests[1].selection, 3)
+    check(label .. " host-priced votes", requests[1].votes, expected)
+    check(label .. " mode", mode, expectedMode)
+    check(label .. " does not overdraw Favor", spent <= bank, true)
+end
+science_denial("Science leaves the old twelve-to-sixteen banking window", 16, true, 1, "free")
+science_denial("unguarded Science keeps its free vote at seventeen", 17, false, 1, "free")
+science_denial("guarded Science denies the decisive ballot at seventeen", 17, true, 9, "deny")
+check("the archived vote changes from 27-21 to 27-29", 20 + requests[1].votes, 29)
+science_denial("guarded Science also funds denial at eighteen", 18, true, 9, "deny")
+
+-- When our own Congress racer can finish, do not replace its existing
+-- offense or brace. Compare the actual two submissions on the same menu.
+Players[0].GetStats = function()
+    return { GetDiplomaticVictoryPoints = function() return 19 end }
+end
+bank, leaderPoints = 161, 17
+config.DiploVictoryGuardLeader = false
+requests, submits = {}, 0
+vote(0)
+local ourMatchPointBallot = requests[1]
+config.DiploVictoryGuardLeader = true
+requests, submits = {}, 0
+vote(0)
+check("our own match-point ballot keeps its option", requests[1].option, ourMatchPointBallot.option)
+check("our own match-point ballot keeps its target", requests[1].selection, ourMatchPointBallot.selection)
+check("our own match-point ballot keeps its votes", requests[1].votes, ourMatchPointBallot.votes)
+Players[0].GetStats = nil
+config.VictoryLane = nil
+config.ScienceCongressRacer = nil
+config.DiploVictoryGuardLeader = true
+ballot("non-Science guard recognizes seventeen", 161, 17, nil, 2, "deny", 9)
+config.DiploVictoryGuardLeader = nil
+
 if failures > 0 then os.exit(1) end
 print("all Congress claim/denial checks passed")

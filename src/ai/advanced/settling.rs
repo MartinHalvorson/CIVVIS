@@ -2282,6 +2282,12 @@ impl AdvancedAi {
         if self.settler_founds_for_shelter(g, pid, uid) {
             return true;
         }
+        // `person-units-threaten-civilians`: a person's soldiers at peace do
+        // not chase a Settler off ground that takes a city. `false` with the
+        // gene off and on a board with no person.
+        if self.settler_founds_past_a_person(g, pid, uid) {
+            return true;
+        }
         // ★★★★ A SETTLER ON A THREATENED TILE RETREATS BEFORE IT DOES ANYTHING
         // ELSE. Every hold in this routine — waiting out a forecast, a
         // safe-step guard that refuses every neighbour, a guard that has not
