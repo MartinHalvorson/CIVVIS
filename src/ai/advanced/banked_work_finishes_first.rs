@@ -18,8 +18,8 @@
 //! same turn.
 //!
 //! **The rule.** After every ordinary production writer and before the
-//! defence handoffs, a city of ours that is not threatened, attacked within
-//! four turns or about to be struck, outside Recovery:
+//! defence handoffs, a city of ours at full health that is not threatened,
+//! attacked within four turns or about to be struck, outside Recovery:
 //!
 //! * a Builder with at least half its cost paid that finishes this turn takes
 //!   the head from anything that does not itself finish this turn, while the
@@ -107,6 +107,7 @@ impl AdvancedAi {
             let attacked = city.last_attacked > 0
                 && g.turn.saturating_sub(city.last_attacked) <= BANKED_ATTACK_MEMORY;
             if attacked
+                || city.hp < CITY_MAX_HP
                 || plan.threatened_city == Some(cid)
                 || Self::imminent_city_attack(g, pid, cid, &visible)
             {

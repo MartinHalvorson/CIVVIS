@@ -156,9 +156,9 @@ fn a_builder_more_than_a_turn_from_done_waits() {
 }
 
 #[test]
-fn a_threatened_or_struck_city_and_a_recovery_keep_their_heads() {
+fn a_threatened_struck_or_damaged_city_and_a_recovery_keep_their_heads() {
     let builder = unit("builder");
-    for case in ["threatened", "struck", "recovery"] {
+    for case in ["threatened", "struck", "damaged", "recovery"] {
         let (mut g, city) = empire();
         let (cost, _) = builder_cost_and_rate(&g, city);
         bank(&mut g, city, unit("warrior"), &builder, cost - 1.0);
@@ -166,6 +166,7 @@ fn a_threatened_or_struck_city_and_a_recovery_keep_their_heads() {
         match case {
             "threatened" => plan.threatened_city = Some(city),
             "struck" => g.cities.get_mut(&city).unwrap().last_attacked = g.turn - 2,
+            "damaged" => g.cities.get_mut(&city).unwrap().hp -= 5,
             _ => plan.strategy = GrandStrategy::Recovery,
         }
         armed().claim_banked_work_finishes_first(&mut g, 0, &plan);
