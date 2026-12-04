@@ -18,6 +18,7 @@ use super::last_orders::OrderStep;
 use super::*;
 
 mod native_frontier_prewar;
+mod native_holdout_missionary;
 mod native_prewar_capital_posts;
 mod native_wartime_trade;
 use crate::shared_sort::SharedSort;
@@ -2741,6 +2742,7 @@ impl AdvancedAi {
         }
         self.force_groups_dirty = false;
         let religious_offensive = self.religious_offensive_posture(g, pid, plan.strategy);
+        self.spend_native_holdout_missionary_charge(g, pid, religious_offensive);
         // Settlement feasibility is an empire/map question, not a unit
         // question. It used to rescan the known world and recompute empire
         // counts up to eight times for every military unit in the same turn.
