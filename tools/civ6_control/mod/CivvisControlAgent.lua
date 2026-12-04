@@ -25262,6 +25262,32 @@ CivvisQueue.settleReciprocal = function(pid, turn, grace)
 	if #q.reciprocal == 0 then q.reciprocal = nil; end
 end;
 
+-- A path can still read legal after the host has dropped a move. The
+-- native Score win's t249 Robot waited 30 ticks for such a path, but a
+-- different archived Llanero reached the old target only after a new batch.
+-- Record the earlier host evidence for the next verification runs without
+-- treating an idle activity as permission to release or cancel a move.
+CivvisQueue.observeNativeIdleWatch = function(entry, attempt, unit, subject, turn, ux, uy, moves, pathEnd, destination)
+	if cfg.CivvisDecides ~= true or cfg.Hotseat == true
+			or entry.native_idle_probe ~= nil or pathEnd ~= tonumber(destination)
+			or attempt == nil or attempt.turn ~= turn or attempt.fallback == true
+			or attempt.fromX ~= ux or attempt.fromY ~= uy
+			or attempt.wantX ~= entry.expect.x or attempt.wantY ~= entry.expect.y
+			or moves == nil or moves <= 0 or attempt.moves ~= moves
+			or try(function() return UI.IsGameCoreBusy(); end, nil) ~= false then
+		return;
+	end
+	local activity = try(function() return UnitManager.GetActivityType(unit); end, nil);
+	if activity == nil or (activity ~= ActivityTypes.ACTIVITY_AWAKE
+			and activity ~= ActivityTypes.ACTIVITY_SENTRY) then return; end
+	entry.native_idle_probe = { tick = entry.wait, frame = attempt.frame, moves = moves };
+	emit("native_idle_move_probe", {
+		turn = turn, frame = attempt.frame, unit = subject, unit_kind = unitTypeName(unit),
+		tick = entry.wait, moves = moves, activity = CivvisBoard.activityName(activity),
+		from = { ux, uy }, want = { entry.expect.x, entry.expect.y }, released = false,
+	});
+end;
+
 CivvisQueue.drain = function(player, pid, turn)
 	local q = CivvisQueue;
 	if q.count + q.watching <= 0 then return 0; end
@@ -25361,10 +25387,12 @@ CivvisQueue.drain = function(player, pid, turn)
 					local path = destination ~= nil and try(function()
 						return UnitManager.GetMoveToPathEx(unit, destination);
 					end, nil) or nil;
+					local pathEnd;
 					if not spentNow and type(path) == "table" and type(path.plots) == "table" then
 						local n = 0;
 						for _ in pairs(path.plots) do n = n + 1; end
 						unpathed = n <= 1;
+						if n > 1 then pathEnd = tonumber(path.plots[n]); end
 					end
 					-- RECORD-ONLY: does a stalled operation ever step? G77
 					-- (civvis-20261004T201619Z): 22 of the 23 no-ops that held
@@ -25418,6 +25446,21 @@ CivvisQueue.drain = function(player, pid, turn)
 							unit_kind = unitTypeName(unit), tick = entry.wait, moves = moves,
 							from = { ux, uy }, want = { entry.expect.x, entry.expect.y },
 							released = true, awake = true });
+					end
+					if probeTick and not unpathed and pathEnd ~= nil then
+						CivvisQueue.observeNativeIdleWatch(entry, attempt, unit, subject, turn, ux, uy, moves, pathEnd, destination);
+					end
+				end
+				local idleProbe = entry.native_idle_probe;
+				if idleProbe ~= nil and not entry.native_idle_resolved
+						and entry.origin ~= nil then
+					local stepped = ux ~= entry.origin.x or uy ~= entry.origin.y;
+					local spent_after = moves ~= nil and moves < idleProbe.moves;
+					if stepped or spent_after then
+						entry.native_idle_resolved = true;
+						emit("native_idle_move_probe_resolved", { turn = turn, unit = subject,
+							outcome = stepped and "stepped" or "spent", frame = idleProbe.frame,
+							probe_tick = idleProbe.tick, tick = entry.wait });
 					end
 				end
 				if entry.stall_probe ~= nil and not entry.stall_resolved and entry.origin ~= nil then
@@ -26503,6 +26546,8 @@ CivvisBoard.moveNoop = function(player, pid, subject, unit, entry, turn, ux, uy,
 	CivvisBoard.stats.move_noop = CivvisBoard.stats.move_noop + 1;
 	local stalled = not entry.stall_resolved and entry.stall_probe or nil;
 	if stalled ~= nil then entry.stall_resolved = true; end
+	local idleProbe = not entry.native_idle_resolved and entry.native_idle_probe or nil;
+	if idleProbe ~= nil then entry.native_idle_resolved = true; end
 	-- A queued leg can be observed in a later frame, and its watch can be for
 	-- a capped plot. Only the matching original accepted request owns the fact.
 	local issuingFrame;
@@ -26519,6 +26564,7 @@ CivvisBoard.moveNoop = function(player, pid, subject, unit, entry, turn, ux, uy,
 		ticks = entry.wait, why = why, after_fallback = afterFallback,
 		native = native,
 		stall_probe = stalled,
+		native_idle_probe = idleProbe and idleProbe.tick or nil,
 	});
 	if afterFallback then return false; end
 	local sent = CivvisBoard.fallbackStep(player, pid, unit, subject, ux, uy, wantX, wantY, turn, why);
