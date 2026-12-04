@@ -79,6 +79,21 @@ impl Game {
                     }
                 }
             }
+            if between_majors {
+                let player = &self.players[observer];
+                if player.tourism_lifetime > 0.0
+                    || player.tourism_pressure.contains_key(&subject)
+                    || player.targeted_tourism.contains_key(&subject)
+                {
+                    // Freeze what could actually reach this rival before contact.
+                    // Otherwise the lifetime fallback would backfill the passive
+                    // Tourism the next time this pair is read.
+                    let pressure = self.tourism_pressure_against(observer, subject);
+                    self.players[observer]
+                        .tourism_pressure
+                        .insert(subject, pressure);
+                }
+            }
             self.players[observer].met.insert(subject);
             if between_majors {
                 self.add_historic_moment(observer, "MOMENT_PLAYER_MET_MAJOR");

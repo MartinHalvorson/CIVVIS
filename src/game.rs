@@ -14720,12 +14720,19 @@ impl Game {
     /// source generates Tourism against the target.
     fn legacy_tourism_pressure(&self, source: usize, target: usize) -> f64 {
         let player = &self.players[source];
+        let targeted = player.targeted_tourism.get(&target).copied().unwrap_or(0.0);
+        if !self.has_met(source, target) {
+            return if targeted > 0.0 {
+                targeted * self.international_tourism_multiplier(source, target, false)
+            } else {
+                0.0
+            };
+        }
         let religious = player
             .religious_tourism_lifetime
             .clamp(0.0, player.tourism_lifetime.max(0.0));
         let targeted_total = player.targeted_tourism.values().copied().sum::<f64>();
         let secular = (player.tourism_lifetime - religious - targeted_total).max(0.0);
-        let targeted = player.targeted_tourism.get(&target).copied().unwrap_or(0.0);
         (secular + targeted) * self.international_tourism_multiplier(source, target, false)
             + religious * self.international_tourism_multiplier(source, target, true)
     }
@@ -14752,6 +14759,7 @@ impl Game {
                     && target.alive
                     && !target.is_minor
                     && !target.is_barbarian
+                    && self.has_met(pid, target.id)
             })
             .map(|target| {
                 let modern_target = self.player_era(target.id) >= 5;

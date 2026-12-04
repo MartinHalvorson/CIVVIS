@@ -165,7 +165,13 @@ impl Game {
     }
 
     pub fn tourism_pressure_against(&self, source: usize, target: usize) -> f64 {
-        self.players[source]
+        let player = &self.players[source];
+        // Old saves could bank passive pressure on unmet seats. An explicit
+        // grant (such as a Court Festival) can still target an unmet seat.
+        if !self.has_met(source, target) && !player.targeted_tourism.contains_key(&target) {
+            return 0.0;
+        }
+        player
             .tourism_pressure
             .get(&target)
             .copied()
