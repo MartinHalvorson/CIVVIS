@@ -12815,6 +12815,7 @@ mod industrial_zone_claims_the_factory;
 /// Industrial Zone or Workshop claims its city's queue. See
 /// `advanced/industrial_zone_claims_the_producer_queue.rs`.
 mod industrial_zone_claims_the_producer_queue;
+mod native_capital_campus_before_diplomacy;
 mod native_duel_first_campus;
 /// Mongolia starts one affordable short Keshig before routine development.
 mod native_duel_first_keshig;
@@ -28932,6 +28933,10 @@ impl AdvancedAi {
         // `paused-district-finishes`: after every ordinary writer, before the
         // declaration response and the defence handoffs below.
         self.claim_paused_district_finishes(g, pid);
+        // A zero-investment diplomatic foundation may be called paused by
+        // the mirror. Give the short first Campus the final say over that
+        // one rival queue; paid work and defence still keep their own gates.
+        self.native_capital_campus_before_diplomacy(g, pid, &plan);
         // `near-done-work-finishes`: a head displaced this turn that finishes
         // within two turns goes back to the head, after every ordinary writer
         // and before the pad holds and the defence handoffs below. Exact
