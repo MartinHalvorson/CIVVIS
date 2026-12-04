@@ -771,6 +771,29 @@ fn version_three_keeps_the_last_slot_for_the_holy_site() {
 }
 
 #[test]
+fn version_three_reads_empire_faith_only_for_locally_eligible_slots() {
+    let (mut g, mut ai, _, cities) = fixture(3);
+    let city = ready_cities(&g, &cities)[0];
+    ai.enable_culture_faith_site_per_theater_3();
+    assert!(!ai.culture_faith_keeps_the_slot(&g, 0, city, || {
+        panic!("two open slots do not need the empire budget")
+    }));
+    assert!(ai.culture_faith_hold_the_slots(&mut g, 0).is_none());
+
+    g.cities.get_mut(&city).unwrap().pop = 4;
+    let read = std::cell::Cell::new(false);
+    assert!(!ai.culture_faith_keeps_the_slot(&g, 0, city, || {
+        read.set(true);
+        false
+    }));
+    assert!(
+        read.get(),
+        "a real last slot still checks the empire budget"
+    );
+    assert!(ai.culture_faith_slot_is_kept(&g, 0, city));
+}
+
+#[test]
 fn version_three_releases_the_slot_once_the_holy_site_is_laid() {
     let (mut g, mut ai, _, cities) = fixture(3);
     let kept = ready_cities(&g, &cities)[0];
@@ -786,7 +809,7 @@ fn version_three_releases_the_slot_once_the_holy_site_is_laid() {
     )
     .unwrap();
     assert!(
-        !ai.culture_faith_keeps_the_slot(&g, 0, kept),
+        !ai.culture_faith_keeps_the_slot(&g, 0, kept, || true),
         "the Holy Site's foundation fills the slot"
     );
 }
@@ -798,7 +821,7 @@ fn version_three_keeps_the_slot_before_astrology() {
     g.cities.get_mut(&kept).unwrap().pop = 4;
     g.players[0].techs.remove(&crate::name!("astrology"));
     ai.enable_culture_faith_site_per_theater_3();
-    assert!(ai.culture_faith_keeps_the_slot(&g, 0, kept));
+    assert!(ai.culture_faith_keeps_the_slot(&g, 0, kept, || true));
     let held = ai.culture_faith_hold_the_slots(&mut g, 0);
     assert!(
         !menu_families(&g, kept).contains(&crate::name!("campus")),
@@ -877,7 +900,7 @@ fn version_three_keeps_the_slot_through_an_attack() {
     city.pop = 4;
     city.last_attacked = turn;
     ai.enable_culture_faith_site_per_theater_3();
-    assert!(ai.culture_faith_keeps_the_slot(&g, 0, kept));
+    assert!(ai.culture_faith_keeps_the_slot(&g, 0, kept, || true));
     assert!(
         ai.culture_faith_source_target(&g, 0, &plan)
             .is_none_or(|(city, _, _)| city != kept),

@@ -264,27 +264,23 @@ impl AdvancedAi {
             .saturating_sub(used)
     }
 
-    /// `culture-faith-site-per-theater-3`: whether `cid` keeps its last free
-    /// specialty district slot for its Holy Site. A city of ours with a
-    /// standing Theater Square (or Acropolis), no Holy Site standing, queued
-    /// or laid, and exactly one free slot, where the Holy Site can go: on the
-    /// menu within the claim's turn cap once Astrology is known, or on some
-    /// plot before. The caller checks that the Faith sources are open. Safety
-    /// is the claim's rule, not the slot's: a city under threat or beside an
-    /// enemy keeps the slot and claims the Holy Site once the danger passes.
-    /// Live 232642Z placed Eretria's Commercial Hub at t88 while the plan
-    /// named a threatened home city; its Holy Site waited until t104.
-    fn culture_faith_keeps_the_slot(&self, g: &Game, pid: usize, cid: u32) -> bool {
+    /// Reject cities that could never reserve a slot before reading every
+    /// city's Faith income or finding a legal plot. A theater city can hold
+    /// exactly its last free slot and only if its Holy Site is still missing.
+    fn culture_faith_slot_candidate(g: &Game, pid: usize, cid: u32) -> bool {
         let Some(city) = g.cities.get(&cid) else {
             return false;
         };
-        if city.owner != pid
-            || !g.city_has_district_family(city, crate::name!("theater_square"))
-            || Self::culture_faith_site_held(g, cid)
-            || Self::culture_faith_free_slots(g, city) != 1
-        {
-            return false;
-        }
+        city.owner == pid
+            && g.city_has_district_family(city, crate::name!("theater_square"))
+            && !Self::culture_faith_site_held(g, cid)
+            && Self::culture_faith_free_slots(g, city) == 1
+    }
+
+    /// Find a Holy Site on the menu within the claim's turn cap after
+    /// Astrology, or a possible plot before that. Safety is the claim's
+    /// rule, not the reservation's: a threatened city keeps the slot.
+    fn culture_faith_slot_has_site(&self, g: &Game, pid: usize, cid: u32) -> bool {
         if !g.players[pid].techs.contains(&crate::name!("astrology")) {
             let site = BasicAi::civ_district(g, pid, "holy_site");
             return !g.district_sites(cid, site).is_empty();
@@ -296,14 +292,27 @@ impl AdvancedAi {
             })
     }
 
+    fn culture_faith_keeps_the_slot(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        sources_open: impl FnOnce() -> bool,
+    ) -> bool {
+        Self::culture_faith_slot_candidate(g, pid, cid)
+            && sources_open()
+            && self.culture_faith_slot_has_site(g, pid, cid)
+    }
+
     /// Whether [`Self::culture_faith_hold_the_slots`] keeps `cid`'s last free
     /// slot for its Holy Site this turn: the gene on, the Faith sources open
     /// and the city's own test. Read by `culture-seat-fills-its-district-slots`
     /// (`advanced/culture_fills_its_slots.rs`), which never takes that slot.
     pub(super) fn culture_faith_slot_is_kept(&self, g: &Game, pid: usize, cid: u32) -> bool {
         self.culture_faith_site_per_theater_3
-            && self.culture_faith_source_budget(g, pid).is_some()
-            && self.culture_faith_keeps_the_slot(g, pid, cid)
+            && self.culture_faith_keeps_the_slot(g, pid, cid, || {
+                self.culture_faith_source_budget(g, pid).is_some()
+            })
     }
 
     /// `culture-faith-site-per-theater-3`: refuse every other specialty
@@ -324,11 +333,15 @@ impl AdvancedAi {
         if !self.culture_faith_site_per_theater_3 {
             return None;
         }
-        self.culture_faith_source_budget(g, pid)?;
-        let kept: Vec<u32> = g
+        let mut candidates = g
             .player_city_ids(pid)
             .into_iter()
-            .filter(|cid| self.culture_faith_keeps_the_slot(g, pid, *cid))
+            .filter(|cid| Self::culture_faith_slot_candidate(g, pid, *cid))
+            .peekable();
+        candidates.peek()?;
+        self.culture_faith_source_budget(g, pid)?;
+        let kept: Vec<u32> = candidates
+            .filter(|cid| self.culture_faith_slot_has_site(g, pid, *cid))
             .collect();
         if kept.is_empty() {
             return None;
