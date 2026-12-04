@@ -53,8 +53,10 @@ impl AdvancedAi {
         if gold <= 0.0 {
             return 0;
         }
-        let mut yields = Yields::default();
-        yields.gold = gold;
+        let yields = Yields {
+            gold,
+            ..Yields::default()
+        };
         // At least 2, so the one-point step for a settled city-state stays
         // positive.
         ((self.yield_value(yields, strategy) * 14.0).round() as i64).max(2)
