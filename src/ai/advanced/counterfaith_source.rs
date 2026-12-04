@@ -183,10 +183,134 @@ impl AdvancedAi {
         true
     }
 
-    /// Recover the founder's lost Holy City only when the Missionary can
-    /// reopen recruitment with one actual charge. A working source elsewhere
-    /// frees the unit to convert its ordinary targets. The host mirror's
-    /// pressure markers cannot prove that one charge will restore a majority.
+    /// A recoverable founder needs an actual Holy Site, a usable Shrine and
+    /// no other city already supplying this faith. Host majorities cannot
+    /// certify the model's next-spread pressure or purchase legality.
+    fn lost_founder_recruitment_city(&self, g: &Game, pid: usize, faith: &str) -> Option<u32> {
+        if !self.founder_holds_the_holy_city
+            || !self.religion_seat_or_domination(g)
+            || !g.victory_conditions.religious
+            || !g.host_observed.is_empty()
+            || g.players[pid].religion.as_deref() != Some(faith)
+        {
+            return None;
+        }
+        let cid = g.players[pid].holy_city?;
+        let city = g.cities.get(&cid)?;
+        if city.owner != pid
+            || g.city_religion(city) == Some(faith)
+            || g.observed_city_religion_markers.contains(&cid)
+            || !Self::city_equipped_to_recruit_missionaries(g, city)
+            || g.player_city_ids(pid).into_iter().any(|other| {
+                let other = &g.cities[&other];
+                g.city_religion(other) == Some(faith)
+                    && Self::city_equipped_to_recruit_missionaries(g, other)
+            })
+        {
+            return None;
+        }
+        Some(cid)
+    }
+
+    fn exact_founder_recovery_spread(
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        uid: u32,
+        faith: &str,
+    ) -> Option<Action> {
+        let unit = g.units.get(&uid)?;
+        if unit.owner != pid
+            || unit.kind != "missionary"
+            || unit.religion.as_deref() != Some(faith)
+            || unit.charges <= 0
+            || unit.moves_left <= 0.0
+        {
+            return None;
+        }
+        // Spread targets the unit's city first, then the first adjacent city.
+        // Being beside the Holy City is not proof this action would hit it.
+        let target = g
+            .city_at(unit.pos)
+            .or_else(|| g.nbrs(unit.pos).into_iter().find_map(|pos| g.city_at(pos)));
+        if target != Some(cid) {
+            return None;
+        }
+        let spread = Action::Spread { unit: uid };
+        let mut probe = g.speculative_clone();
+        (probe.apply(pid, &spread).is_ok()
+            && probe.city_religion(&probe.cities[&cid]) == Some(faith)
+            && probe
+                .unit_purchase_cost(pid, cid, "missionary", "faith")
+                .is_some())
+        .then_some(spread)
+    }
+
+    fn apply_founder_recovery(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        cid: u32,
+        faith: &str,
+        spread: &Action,
+        before_planning: bool,
+    ) -> bool {
+        if g.apply(pid, spread).is_err() {
+            return false;
+        }
+        let timing = if before_planning {
+            "before planning"
+        } else {
+            "in the unit phase"
+        };
+        think!(self.journal(), Faith, Decision, "{} Missionary reopens recruitment in {}", faith, g.cities[&cid].name;
+            "founder-holds-the-holy-city: no city recruits our faith and one charge restores a working Shrine city {timing}");
+        true
+    }
+
+    /// If a Religion founder can restore its only source without moving, do
+    /// it on the real model board before the rest of the turn is planned. In
+    /// the matched Chengdu opening, the same legal spreads at the end of the
+    /// unit passes reopened recruitment but changed the city's growth and
+    /// Temple timing. Planning against the restored source held it through
+    /// the later Buddhist wave. The normal unit pass still handles movement
+    /// and situations where early flight, combat, or healing has priority.
+    pub(super) fn founder_reopens_before_planning(&self, g: &mut Game, pid: usize) -> bool {
+        if g.current != pid
+            || g.winner.is_some()
+            || !g.host_observed.is_empty()
+            || self.active_victory_target(g) != Some(VictoryTarget::Religion)
+        {
+            return false;
+        }
+        let Some(faith) = g.players[pid].religion.clone() else {
+            return false;
+        };
+        let Some(cid) = self.lost_founder_recruitment_city(g, pid, &faith) else {
+            return false;
+        };
+        for uid in g.player_unit_ids(pid) {
+            let Some(spread) = Self::exact_founder_recovery_spread(g, pid, cid, uid, &faith) else {
+                continue;
+            };
+            let pos = g.units[&uid].pos;
+            let raiders = self.religious_field_threats(g, pid, uid);
+            let apostles = self.theological_threats(g, pid, uid);
+            if Self::religious_tile_in_reach(g, pid, pos, &raiders)
+                || Self::theological_threats_reaching(g, uid, pos, &apostles) > 0
+                || self.religious_unit_holds_to_heal(g, pid, uid)
+                || self.keeps_its_last_charge(g, pid, uid)
+            {
+                continue;
+            }
+            self.journal().begin_turn(g.turn, pid);
+            return self.apply_founder_recovery(g, pid, cid, &faith, &spread, true);
+        }
+        false
+    }
+
+    /// Tactical fallback when the unit phase has already started. It uses the
+    /// same exact legal restoration, not a second pressure model.
     pub(super) fn founder_reopens_lost_holy_city(
         &self,
         g: &mut Game,
@@ -194,65 +318,13 @@ impl AdvancedAi {
         uid: u32,
         faith: &str,
     ) -> bool {
-        if !self.founder_holds_the_holy_city
-            || !self.religion_seat_or_domination(g)
-            || !g.victory_conditions.religious
-            || !g.host_observed.is_empty()
-            || g.players[pid].religion.as_deref() != Some(faith)
-        {
-            return false;
-        }
-        let Some(cid) = g.players[pid].holy_city else {
+        let Some(cid) = self.lost_founder_recruitment_city(g, pid, faith) else {
             return false;
         };
-        let Some(city) = g.cities.get(&cid) else {
+        let Some(spread) = Self::exact_founder_recovery_spread(g, pid, cid, uid, faith) else {
             return false;
         };
-        let Some(unit) = g.units.get(&uid) else {
-            return false;
-        };
-        if city.owner != pid
-            || g.city_religion(city) == Some(faith)
-            || g.observed_city_religion_markers.contains(&cid)
-            || !Self::city_equipped_to_recruit_missionaries(g, city)
-            || unit.owner != pid
-            || unit.kind != "missionary"
-            || unit.religion.as_deref() != Some(faith)
-            || unit.charges <= 0
-            || unit.moves_left <= 0.0
-        {
-            return false;
-        }
-        // Spread targets the unit's city first, then the first adjacent city.
-        // Being beside the Holy City is not proof this action would hit it.
-        let target = g
-            .city_at(unit.pos)
-            .or_else(|| g.nbrs(unit.pos).into_iter().find_map(|pos| g.city_at(pos)));
-        if target != Some(cid)
-            || g.player_city_ids(pid).into_iter().any(|other| {
-                let other = &g.cities[&other];
-                g.city_religion(other) == Some(faith)
-                    && Self::city_equipped_to_recruit_missionaries(g, other)
-            })
-        {
-            return false;
-        }
-        let spread = Action::Spread { unit: uid };
-        let mut probe = g.speculative_clone();
-        if probe.apply(pid, &spread).is_err()
-            || probe.city_religion(&probe.cities[&cid]) != Some(faith)
-            || probe
-                .unit_purchase_cost(pid, cid, "missionary", "faith")
-                .is_none()
-        {
-            return false;
-        }
-        if g.apply(pid, &spread).is_err() {
-            return false;
-        }
-        think!(self.journal(), Faith, Decision, "{} Missionary reopens recruitment in {}", faith, g.cities[&cid].name;
-            "founder-holds-the-holy-city: no city recruits our faith and one charge restores a working Shrine city; use it before converting other towns");
-        true
+        self.apply_founder_recovery(g, pid, cid, faith, &spread, false)
     }
 
     /// When conversion closes our last source of a defensive faith, the

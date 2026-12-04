@@ -383,3 +383,32 @@ fn a_threatened_sole_source_or_unusable_shrine_keeps_the_guard() {
     assert!(!ai.founder_opens_second_recruitment_source(&mut g, 0, uid, "Confucianism"));
     assert_eq!(g.units[&uid].charges, 1);
 }
+
+#[test]
+fn certain_restore_is_the_first_real_action_on_the_authoritative_turn() {
+    let (mut g, mut ai, source, _, uid) = holy_city_recovery_fixture();
+    g.turn = 62;
+    let start = g.log.len();
+    ai.take_turn(&mut g, 0);
+    assert!(matches!(
+        g.log.since(start).find(|(pid, _)| *pid == 0),
+        Some((0, Action::Spread { unit })) if *unit == uid
+    ));
+    assert_eq!(g.city_religion(&g.cities[&source]), Some("Confucianism"));
+}
+
+#[test]
+fn early_pass_never_moves_or_acts_for_a_native_or_other_lane_seat() {
+    let (mut g, mut ai, source, _, uid) = holy_city_recovery_fixture();
+    let start = g.log.len();
+    g.host_observed = std::sync::Arc::new([g.cities[&source].pos].into_iter().collect());
+    assert!(!ai.founder_reopens_before_planning(&mut g, 0));
+    g.host_observed = std::sync::Arc::new(Default::default());
+    ai.victory_target = Some(VictoryTarget::Science);
+    assert!(!ai.founder_reopens_before_planning(&mut g, 0));
+    ai.victory_target = Some(VictoryTarget::Religion);
+    g.units.get_mut(&uid).unwrap().moves_left = 0.0;
+    assert!(!ai.founder_reopens_before_planning(&mut g, 0));
+    assert_eq!(g.log.len(), start);
+    assert_eq!(g.units[&uid].charges, 3);
+}
