@@ -268,7 +268,7 @@ fn native_defender_bank_fixture() -> (Game, BasicAi, u32) {
         .get_mut(&city)
         .unwrap()
         .buildings
-        .remove(&crate::name!("monument"));
+        .retain(|building| *building != crate::name!("monument"));
     ai.obsolete_buys_read_our_techs = true;
     menu(&mut g, city, &[("heavy_chariot", 125.0)]);
     Arc::make_mut(&mut g.host_purchasable)
