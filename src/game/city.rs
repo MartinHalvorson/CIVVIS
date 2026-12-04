@@ -1702,6 +1702,7 @@ impl Game {
             *self.query_memo.regional_slots.borrow_mut() = Some(Default::default());
             *self.query_memo.wonder_effects.borrow_mut() = Some(Default::default());
             *self.query_memo.tourism.borrow_mut() = Some(Default::default());
+            *self.query_memo.tree_effects.borrow_mut() = Some(Default::default());
             *self.query_memo.domestic_tourists.borrow_mut() = Some(Default::default());
         }
         QueryMemo {
