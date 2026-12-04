@@ -3137,17 +3137,25 @@ class PersonsEndingTest(unittest.TestCase):
                    **hotseat.table_record(monitor, args, [1, 2, 3, 4, 5], dict(self.BEGAN))}
         (run_dir / "summary.json").write_text(json.dumps(summary, indent=2))
         lines: list[str] = []
+        documents: list[str] = []
 
         def run(command, **_):
             out, err = io.StringIO(), io.StringIO()
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 code = people_elo.main([*command[2:], "--dry-run"])
+            documents.append(out.getvalue())
+            # The real harness echoes stderr too (Python 3.14 can emit
+            # ResourceWarnings here). It is not part of the CLI's JSON.
+            err.write("dry-run diagnostic\n")
             return argparse.Namespace(returncode=code, stdout=out.getvalue(), stderr=err.getvalue())
 
         with patch.object(hotseat.subprocess, "run", side_effect=run):
             hotseat.record_person_game(run_dir, lines.append, resigned=resigned)
-        said = [line[len("[people] "):] for line in lines if line.startswith("[people] ")]
-        return json.loads("\n".join(said)), lines
+        self.assertEqual(len(documents), 1)
+        for line in documents[0].splitlines():
+            self.assertIn(f"[people] {line}", lines)
+        self.assertIn("[people] dry-run diagnostic", lines)
+        return json.loads(documents[0]), lines
 
     def test_a_civvis_seat_wins(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
