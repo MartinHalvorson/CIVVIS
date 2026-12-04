@@ -475,10 +475,6 @@ impl AdvancedAi {
         /// victory lane, not the Domination lane alone; see
         /// `advanced/every_lane_fights_the_conversion.rs`.
         every_lane_fights_the_conversion => enable_every_lane_fights_the_conversion, disable_every_lane_fights_the_conversion;
-        /// Opt-in gene `every-lane-claims-its-monument`: every seat's
-        /// unthreatened cities claim their Monument from the third city, on
-        /// the Science seat's holds; see `advanced/culture_monuments.rs`.
-        every_lane_claims_its_monument => enable_every_lane_claims_its_monument, disable_every_lane_claims_its_monument;
         /// Opt-in gene `every-pad-holds-its-queue`: every unfinished
         /// Spaceport the Science plan keeps holds the head of its city's
         /// queue; see `advanced/every_pad_holds_its_queue.rs`.

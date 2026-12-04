@@ -90,35 +90,6 @@
 //!
 //! Off, or for any other victory target, nothing changes; a Culture seat
 //! plays as before with the gene on.
-//!
-//! **`every-lane-claims-its-monument`: the same claim for every seat (the
-//! strategy Elo tables, traced 2026-12-04: 112 tables, 84 Deployment seats
-//! at the Deity tables).** The Monument claim was opened one lane at a time
-//! (the capital, the Culture seat, the Science seat, the Domination seat),
-//! each time on the same reading, and the genome the rated strategies play
-//! holds only the capital's. Every Deployment agent, whatever its lane, held
-//! a median 12 / 30 / 64 / 137 / 248 lifetime Culture at t10 / t20 / t30 /
-//! t40 / t50, which is what the agents with no opt-in gene held (10 / 30 /
-//! 75 / 139 / 239) with five cities against their two; the Deity stand-in
-//! held 21 / 106 / 258 / 508 / 938 with four. Eight civics at t50 against
-//! its fifteen.
-//! - That Culture is also the seat's only defence against a Culture victory:
-//!   the bar a rival's foreign tourists must pass is our domestic tourists,
-//!   one per hundred lifetime Culture. The Deity stand-in wins on Culture in
-//!   1,701 of the 2,880 published Deity tables at a median turn of 58, with
-//!   three foreign tourists, because the best challenger holds two domestic
-//!   tourists at t50. By t80 the challengers' median is eight against its
-//!   six, so the window is the turns before the cities' Monuments stand.
-//! - For a seat no lane's own gene serves (a Culture seat without
-//!   `culture-seat-monuments`, a Science seat without
-//!   `science-seat-monuments`, and every other target or none), this
-//!   module's claim runs on the Science seat's holds, unchanged: from
-//!   [`SCIENCE_MONUMENT_MIN_CITIES`] cities, a Settler, Walls, a wonder, a
-//!   project, a Holy Site, a Shrine, a Temple and science keep their queue,
-//!   a soldier keeps it at war, and the war holds the claim only in a
-//!   threatened city. No threshold is added or moved.
-//!
-//! Off, nothing changes; a seat whose lane's own gene is on plays that gene.
 
 use super::capital_monument::{CAPITAL_MONUMENT_MAX_STANDARD, CAPITAL_MONUMENT_MIN_CITIES};
 use super::*;
@@ -141,40 +112,22 @@ pub(crate) const SCIENCE_MONUMENT_MIN_CITIES: usize = 3;
 impl AdvancedAi {
     /// The victory target whose Monument claim this seat plays: Culture with
     /// `culture-seat-monuments` (or `-2`), Science with
-    /// `science-seat-monuments`, and the Science seat's claim for any other
-    /// seat with `every-lane-claims-its-monument`. `None` otherwise.
+    /// `science-seat-monuments`. `None` otherwise.
     fn culture_monument_lane(&self, g: &Game) -> Option<VictoryTarget> {
         if !(self.culture_seat_monuments
             || self.culture_seat_monuments_2
-            || self.science_seat_monuments
-            || self.every_lane_claims_its_monument)
+            || self.science_seat_monuments)
         {
             return None;
         }
-        match self.active_victory_target(g) {
-            Some(VictoryTarget::Culture)
+        match self.active_victory_target(g)? {
+            VictoryTarget::Culture
                 if self.culture_seat_monuments || self.culture_seat_monuments_2 =>
             {
                 Some(VictoryTarget::Culture)
             }
-            Some(VictoryTarget::Science) if self.science_seat_monuments => {
-                Some(VictoryTarget::Science)
-            }
-            // `every-lane-claims-its-monument`: a seat its own lane's gene
-            // does not serve claims on the Science seat's holds.
-            _ if self.every_lane_claims_its_monument => Some(VictoryTarget::Science),
+            VictoryTarget::Science if self.science_seat_monuments => Some(VictoryTarget::Science),
             _ => None,
-        }
-    }
-
-    /// The gene a claim on the Science seat's holds is journalled under.
-    fn civics_monument_tag(&self, g: &Game) -> &'static str {
-        if self.science_seat_monuments
-            && self.active_victory_target(g) == Some(VictoryTarget::Science)
-        {
-            "science-seat-monuments"
-        } else {
-            "every-lane-claims-its-monument"
         }
     }
 
@@ -319,8 +272,7 @@ impl AdvancedAi {
     }
 
     /// See the module: every eligible city of a Culture seat (or, with
-    /// `science-seat-monuments`, a Science seat; with
-    /// `every-lane-claims-its-monument`, any seat) claims its Monument. Exact
+    /// `science-seat-monuments`, a Science seat) claims its Monument. Exact
     /// no-op with the genes off or for another target.
     pub(super) fn claim_culture_monuments(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         let Some(lane) = self.culture_monument_lane(g) else {
@@ -393,7 +345,7 @@ impl AdvancedAi {
                 } else if science {
                     think!(self.journal(), Cities, Decision,
                            "{name} claims its Monument for the civics";
-                           "{}: {turns:.1} turns, ahead of {ahead}", self.civics_monument_tag(g));
+                           "science-seat-monuments: {turns:.1} turns, ahead of {ahead}");
                 } else {
                     think!(self.journal(), Cities, Decision,
                            "{name} claims its Monument for the Culture victory";
