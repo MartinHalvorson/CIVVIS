@@ -4395,7 +4395,11 @@ function strangeEngineMove() {
     .then(answer => {
       if (answer && answer.debug) strangeLatestDebug = answer.debug;
       if (answer && typeof answer.turn === "number") strangeEngineTurn = answer.turn;
-      if (answer && answer.error) strangeEngineTurn = strangeEngineWanted = state ? state.turn : null;
+      // Refused, the world is shown where its engine stands, read in whole.
+      if (answer && answer.error) {
+        strangeEngineWanted = strangeEngineTurn;
+        debugInTurn(() => debugRefresh());
+      }
     })
     .catch(() => { strangeEngineTurn = null; strangeEngineWanted = null; })
     .finally(() => {

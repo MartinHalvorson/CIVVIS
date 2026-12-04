@@ -1758,7 +1758,9 @@ path). these should alert on the top section out in the distance."
     strength), as long as it holds turns past it, and keeps what only the
     whole world says (the yields made over the game, its wars, who leads) as
     it was last said. Every fifth turn (`STRANGE_HEADLESS_EVERY`, each world
-    on a turn of its own) it is walked there all the same, and when time
+    on a turn of its own) it is walked there all the same, in the background
+    with time not waiting for it, and what it says then stands for what only
+    the whole world says (`pane.whole`); when time
     stops it is walked to the turn the worlds stand on; until it is there
     the worlds are not idle (`strangeIdle`), so nothing branches from a world
     still on its way. A word it says late of a turn the page has moved it
@@ -1770,6 +1772,31 @@ path). these should alert on the top section out in the distance."
     took the run from about 62 s to about 55 s to the end, and the first 50
     turns from 6.7 s to 5.6 s (2026-12-03, an 18-core M5 Max shared with
     other work). Its ✕ is in its row of the table.
+  - *A world in a box is shown its turns from what it played ahead*
+    (`debugAheadDocs`, `strangePaneDoc`). While time runs with the futures
+    played ahead, a world in a box asks its engine for the state document of
+    each turn it plays ahead (`ahead` with `docs`, `debug_ahead`), which the
+    engine builds as the turn opens, and each turn shown it is drawn from
+    that document: its engine is not walked there. Walked, the engine
+    answered only once the turn of its future it was playing meanwhile was
+    done, so each turn shown waited on the slowest world's turn ahead
+    (2026-12-03: the busiest world's engine took 226 ms a turn ahead and
+    23 ms a walk, and the turns came every 350 ms, that engine idle a third
+    of the time). Its engine stays on its open turn while time runs, as a
+    play ahead goes on from the end of the line and comes back to it all the
+    same, and is walked there, lean, when time stops (`pane-settle`), after a
+    second with no turn shown (`STRANGE_ENGINE_LATER_MS`), and before
+    anything else is asked of it but a walk; until then the worlds are not
+    idle (`pane.engine`, `strangeIdle`). A document is used only while its
+    turn is the same world on the world's line, as the engine last told it
+    and as the world shown holds it (the print of each marked turn,
+    `debug.worlds`), and the page keeps at most `STRANGE_DOCS_MOST` (16) of
+    them; a world with no box asks for none and keeps none. A world given a
+    box while time runs is walked to each turn it holds already and is shown
+    from documents from the turns it plays after. Whether a world's page
+    holds a turn for the host to show is the follow request's own, so a world
+    walked in the background that is given a box meanwhile holds its next
+    turn (`debugFollow`).
   - *Each map shows the whole of its seat's ground, in the middle*
     (`strangeTerritoryGoal`). The camera is on the middle of the tiles the
     seat owns, at the zoom that just fits all of them in the box with a
