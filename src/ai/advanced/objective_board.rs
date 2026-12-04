@@ -91,6 +91,7 @@ use crate::game::{effective_strength, Game};
 use crate::think;
 use crate::Pos;
 
+mod native_breached_capital_clock;
 mod native_duel_robot_pressure;
 mod recovery_capital_contact;
 
@@ -1216,6 +1217,7 @@ impl AdvancedAi {
             // hostile beside it keeps its row through the pressure gate. Off,
             // `under_fire` reads false.
             let under_fire = self.city_under_fire(g, pid, *cid, visible);
+            let breached_capital = Self::native_breached_capital_has_taker(g, pid, *cid);
             // `capital-keeps-its-defender-2`: an early city with a hostile
             // soldier in relief range has its row before the pressure gate.
             let early_defence =
@@ -1237,6 +1239,7 @@ impl AdvancedAi {
                 && !under_fire
                 && !early_threat
                 && !robot_screen
+                && !breached_capital
             {
                 continue;
             }
@@ -1295,6 +1298,9 @@ impl AdvancedAi {
             } else {
                 deadline
             };
+            // A capture attempt can end the game on the next enemy turn
+            // even when the recorded bombardment trend just slowed down.
+            let deadline = if breached_capital { 1 } else { deadline };
             let value = city_value(g, *cid, lane).max(POP_VALUE);
             rows.push(Objective {
                 kind: ObjectiveKind::Defend,
@@ -1308,7 +1314,8 @@ impl AdvancedAi {
                 land: true,
                 sea: false,
                 label: city.name.clone(),
-                urgent: capital_under_attack
+                urgent: breached_capital
+                    || capital_under_attack
                     || under_fire
                     || robot_screen
                     || self.first_capital_defense_is_urgent(g, pid, *cid, plan),
