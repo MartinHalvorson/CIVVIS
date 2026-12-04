@@ -1258,6 +1258,15 @@ struct TraceSample {
     treasury: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     net_gold: Option<f64>,
+    // WIP LAB (scout-scout-opening), removed before ready: contacts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    met_majors: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    met_minors: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    suzerainties: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    recon: Option<usize>,
 }
 
 impl TraceSample {
@@ -1351,6 +1360,33 @@ impl TraceSample {
             route_other_yields: Some(route_yields.total() - route_yields.gold),
             treasury: Some(g.players[pid].gold),
             net_gold: Some(g.players[pid].gold_per_turn),
+            met_majors: Some(
+                (0..g.players.len())
+                    .filter(|o| {
+                        *o != pid
+                            && !g.players[*o].is_minor
+                            && !g.players[*o].is_barbarian
+                            && !g.players[*o].is_free_city
+                            && g.has_met(pid, *o)
+                    })
+                    .count(),
+            ),
+            met_minors: Some(
+                (0..g.players.len())
+                    .filter(|o| g.players[*o].is_minor && g.has_met(pid, *o))
+                    .count(),
+            ),
+            suzerainties: Some(
+                (0..g.players.len())
+                    .filter(|o| g.players[*o].is_minor && g.suzerain_of(*o) == Some(pid))
+                    .count(),
+            ),
+            recon: Some(
+                g.player_unit_ids(pid)
+                    .into_iter()
+                    .filter(|uid| g.rules.units[&g.units[uid].kind].promotion_class == "recon")
+                    .count(),
+            ),
         }
     }
 }
@@ -10532,6 +10568,10 @@ mod tests {
             route_other_yields: Some(4.0),
             treasury: Some(120.5),
             net_gold: Some(-3.5),
+            met_majors: None,
+            met_minors: None,
+            suzerainties: None,
+            recon: None,
         }];
         let text = serde_json::to_string(&traced).expect("serializes");
         let back: Row = serde_json::from_str(&text).expect("parses");

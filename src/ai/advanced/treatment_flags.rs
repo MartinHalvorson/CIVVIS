@@ -3877,6 +3877,19 @@ impl AdvancedAi {
         self.base.scout_first_opening = false;
     }
 
+    /// `scout-scout-opening`: the capital's build after its first Scout is a
+    /// second Scout. See `ai/scout_scout.rs`.
+    pub fn enable_scout_scout_opening(&mut self) {
+        self.scout_scout_opening = true;
+        self.base.scout_scout_opening = true;
+    }
+
+    /// Restore the one-Scout opening without changing its progress.
+    pub fn disable_scout_scout_opening(&mut self) {
+        self.scout_scout_opening = false;
+        self.base.scout_scout_opening = false;
+    }
+
     /// Replace the capital's first opening slot with legal ranged support.
     pub fn enable_opening_ranged_support(&mut self) {
         self.opening_ranged_support = true;
