@@ -36,18 +36,27 @@
 //! The march (`religious_step_toward_range`) never steps into a threat's
 //! reach either: with a dangerous neighbour it takes the route's own next
 //! tile when that is safe, else a safe neighbour that still closes on the
-//! target, else holds; with none it walks as it always did.
+//! target. A native Religion seat can also take a short observed side route
+//! to a safe spread tile at a city it still owes. Otherwise it holds.
 //!
 //! Exactly the shipped behaviour with the gene off or no threat in sight.
 
-use super::AdvancedAi;
+use super::{AdvancedAi, VictoryTarget};
 use crate::game::{Action, Game};
 use crate::shared_sort::SharedSort;
 use crate::Pos;
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
 
 /// How far off a rival is read at all: its full turn's reach plus ours, with
 /// slack for roads.
 const THREAT_HORIZON: i32 = 12;
+
+/// Price a side route only after the direct steps fail. Bound both its
+/// stretch beyond map distance and the amount of map the probe may read.
+const SPREAD_DETOUR_MAX_STEPS: i32 = 20;
+const SPREAD_DETOUR_SLACK: i32 = 4;
+const SPREAD_DETOUR_MAX_VISITS: usize = 120;
 
 /// A rival religious unit able to open a theological fight: every tile it can
 /// strike from on a fresh turn, its own tile included. Whether it wins is read
@@ -377,10 +386,105 @@ impl AdvancedAi {
             })
     }
 
+    /// Find the first legal step of a short, currently safe route to a
+    /// spread position. Require observed terrain throughout, and do not add
+    /// the temporary danger envelope to the ordinary route cache.
+    fn native_spreader_detour(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        target: Pos,
+        stop_range: i32,
+        safe: impl Fn(Pos) -> bool,
+    ) -> Option<Pos> {
+        let unit = g.units.get(&uid)?;
+        let city = g.city_at(target)?;
+        let owner = g.cities[&city].owner;
+        let faith = g.players[pid].religion.as_deref()?;
+        if stop_range != 1
+            || pid != crate::game::MIRRORED_SEAT
+            || g.host_observed.is_empty()
+            || self.active_victory_target(g) != Some(VictoryTarget::Religion)
+            || !g.victory_conditions.religious
+            || unit.owner != pid
+            || !matches!(unit.kind.as_str(), "apostle" | "missionary")
+            || unit.charges <= 0
+            || unit.moves_left <= 0.0
+            || unit.religion.as_deref() != Some(faith)
+            || owner == pid
+            || !g.players[owner].alive
+            || g.players[owner].is_minor
+            || g.players[owner].is_barbarian
+            || g.players[owner].is_free_city
+            || g.same_team(pid, owner)
+            || g.is_at_war(pid, owner)
+            || g.city_religion(&g.cities[&city]) == Some(faith)
+            || g.civ_follows_religion(owner, faith)
+        {
+            return None;
+        }
+        let start = unit.pos;
+        let distance = g.wdist(start, target) - stop_range;
+        if !(1..=SPREAD_DETOUR_MAX_STEPS).contains(&distance) {
+            return None;
+        }
+        let budget = (distance + SPREAD_DETOUR_SLACK).min(SPREAD_DETOUR_MAX_STEPS);
+        let passable = g.road_plan_passable(uid);
+        let mut best = crate::fast_map::FastMap::default();
+        let mut refused = crate::fast_map::FastSet::default();
+        let mut frontier = BinaryHeap::from([Reverse((distance, 0, start, start))]);
+        best.insert(start, 0);
+        let mut visits = 0;
+        while let Some(Reverse((_, steps, pos, first))) = frontier.pop() {
+            if best[&pos] != steps {
+                continue;
+            }
+            // Spread chooses the city on the unit or the first adjacent
+            // city, not whichever destination the march intended.
+            if steps > 0 && g.wdist(pos, target) <= stop_range {
+                let reaches = g
+                    .city_at(pos)
+                    .or_else(|| g.nbrs(pos).into_iter().find_map(|tile| g.city_at(tile)));
+                if reaches == Some(city) {
+                    return Some(first);
+                }
+            }
+            if visits == SPREAD_DETOUR_MAX_VISITS {
+                break;
+            }
+            visits += 1;
+            for next in g.nbrs(pos) {
+                let left = (g.wdist(next, target) - stop_range).max(0);
+                let cost = steps + 1;
+                if cost + left > budget
+                    || best.get(&next).is_some_and(|prior| *prior <= cost)
+                    || refused.contains(&next)
+                    || (pos == start && !g.can_move(uid, next))
+                {
+                    continue;
+                }
+                if !g.host_observed.contains(&next) || !passable(next) || !safe(next) {
+                    refused.insert(next);
+                    continue;
+                }
+                best.insert(next, cost);
+                frontier.push(Reverse((
+                    cost + left,
+                    cost,
+                    next,
+                    if pos == start { next } else { first },
+                )));
+            }
+        }
+        None
+    }
+
     /// `spreader-steps-out-of-the-apostle`, the march. `None` when the gene
     /// is off or no threat is in sight, so the caller walks as it always did;
     /// otherwise the route's next tile when no threat reaches it, else a safe
-    /// neighbour that still closes on `target`, else a hold.
+    /// neighbour that still closes on `target`, then a proven native detour
+    /// before the final hold.
     pub(super) fn apostle_aware_step(
         &self,
         g: &mut Game,
@@ -409,11 +513,14 @@ impl AdvancedAi {
         // `corps-comes-home-alive`: nor into the reach of a soldier at war
         // with us, who condemns the unit. Empty with that gene off.
         let soldiers = self.condemners_near(g, pid, uid);
+        let safe = |position| {
+            Self::theological_tile_is_safe(g, uid, position, &threats)
+                && !Self::religious_tile_in_reach(g, pid, position, &soldiers)
+        };
         let route = g
             .route_step(uid, target, stop_range)
             .filter(|next| g.can_move(uid, *next))
-            .filter(|next| Self::theological_tile_is_safe(g, uid, *next, &threats))
-            .filter(|next| !Self::religious_tile_in_reach(g, pid, *next, &soldiers));
+            .filter(|next| safe(*next));
         if let Some(next) = route {
             return Some(self.base.path_move(g, pid, uid, next));
         }
@@ -421,13 +528,22 @@ impl AdvancedAi {
             .nbrs(current)
             .into_iter()
             .filter(|position| g.can_move(uid, *position))
-            .filter(|position| Self::theological_tile_is_safe(g, uid, *position, &threats))
-            .filter(|position| !Self::religious_tile_in_reach(g, pid, *position, &soldiers))
+            .filter(|position| safe(*position))
             .map(|position| (g.wdist(position, target), position))
             .filter(|(distance, _)| *distance < here)
             .min();
         if let Some((_, position)) = sidestep {
             return Some(self.base.path_move(g, pid, uid, position));
+        }
+        if let Some(next) = self.native_spreader_detour(g, pid, uid, target, stop_range, safe) {
+            let acted = self.base.path_move(g, pid, uid, next);
+            if acted {
+                crate::think!(self.journal(), Faith, Decision,
+                    "A spreader takes a safe route around the rival Apostles";
+                    "spreader-steps-out-of-the-apostle: a bounded route through observed tiles reaches a safe spread position for an unconverted major";
+                    next);
+            }
+            return Some(acted);
         }
         let kind = g.units[&uid].kind.as_str().to_string();
         self.record_spreader_hold(g, uid);
