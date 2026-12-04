@@ -8651,7 +8651,10 @@ CivvisSpyMenu = {
 };
 -- END CivvisSpyMenu.read
 
-local function exportState(player, pid, turn, frame, eventKind, terminalSnapshot)
+local function exportState(player, pid, turn, frame, eventKind)
+	-- Victory uses a marked state export rather than a separate event type.
+	local terminalSnapshot = eventKind == "terminal_snapshot";
+	if terminalSnapshot then eventKind = nil; end
 	-- Keep export-only helpers inside this function: the main chunk is near
 	-- Lua's local-variable ceiling.
 	local function cityRangedStrength(pid, city)
@@ -33038,7 +33041,7 @@ local function onTeamVictory(team, victoryType, eventID)
 	-- Capture the post-resolution counters before stopping the controller.
 	local exported, exportError = pcall(function()
 		if pid ~= nil and pid >= 0 and Players[pid] ~= nil then
-			exportState(Players[pid], pid, Game.GetCurrentGameTurn(), 0, nil, true);
+			exportState(Players[pid], pid, Game.GetCurrentGameTurn(), 0, "terminal_snapshot");
 		end
 	end);
 	if not exported then emit("final_state_error", {error = tostring(exportError)}); end

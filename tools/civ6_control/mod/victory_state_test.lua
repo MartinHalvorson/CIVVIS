@@ -14,12 +14,12 @@ for _, fail in ipairs({false, true}) do
         GameInfo = {Victories = {[0] = {VictoryType = "VICTORY_SCORE"}}},
         CivvisQueue = {resetTimescale = function() end},
         turnsPlayed = 250,
-        exportState = function(_, pid, turn, frame, kind, terminalSnapshot)
+        exportState = function(_, pid, turn, frame, kind)
             assert(pid == 0 and turn == 251 and frame == 0);
-            assert(kind == nil and terminalSnapshot == true);
+            assert(kind == "terminal_snapshot");
             if fail then error("export unavailable"); end
             exported = true;
-            rows[#rows + 1] = {"state", {terminal_snapshot = terminalSnapshot}};
+            rows[#rows + 1] = {"state", {terminal_snapshot = true}};
         end,
         emit = function(kind, row) rows[#rows + 1] = {kind, row}; end,
     }, {__index = _G});
