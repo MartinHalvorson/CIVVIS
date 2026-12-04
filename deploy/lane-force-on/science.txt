@@ -90,3 +90,6 @@ launch-pad-holds-its-queue  # the unfinished first Spaceport goes back to the he
 
 # The Diplomatic Victory, on the tables that leave it on: how this lane has won.
 favor-bought-before-congress  # the bridge buys a peaceful rival's Diplomatic Favor before a World Congress session while a contender stands and our bank is low
+
+# Native replans keep the first diplomatic request, deal, or trade route.
+asks-go-once-a-turn
