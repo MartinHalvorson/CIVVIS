@@ -321,10 +321,26 @@ def foreign_run(tag: str | None) -> str | None:
     """
     import civ6_env as env  # noqa: PLC0415 - avoids a cycle at import time
 
+    # The mod is in one of two places (`install.install_dir`): the scanned user
+    # Mods folder for a game a person plays on a Mac, the install's DLC tree
+    # for everything else. Named here rather than imported, to keep this
+    # module free of the installer.
+    places: list[Path] = []
+    mods = env.scanned_user_mods_dir()
+    if mods is not None:
+        places.append(mods / "CivvisControl" / "config.json")
     try:
-        config = env.assets_dir() / "DLC" / "CivvisControl" / "config.json"
-        settings = json.loads(config.read_text())
-    except (OSError, ValueError, SystemExit):
+        places.append(env.assets_dir() / "DLC" / "CivvisControl" / "config.json")
+    except SystemExit:
+        pass
+    settings = None
+    for config in places:
+        try:
+            settings = json.loads(config.read_text())
+            break
+        except (OSError, ValueError):
+            continue
+    if settings is None:
         return None
     installed = settings.get("RunTag") if isinstance(settings, dict) else None
     if not isinstance(installed, str) or not installed or installed == tag:

@@ -2919,6 +2919,7 @@ const PUBLIC_STATS_KEYS: &[&str] = &[
     "thermonuclear_devices",
     "unit_count",
     "military_unit_count",
+    "religious_conversion",
 ];
 
 /// Every key a met rival's export may carry. `state_schema_gaps` reports
