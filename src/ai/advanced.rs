@@ -8490,6 +8490,11 @@ pub struct AdvancedAi {
     /// oil-burning ships spend only the Oil its siege guns do not need. See
     /// `advanced/guns_keep_the_oil.rs`. Opt-in.
     guns_keep_the_oil: bool,
+    /// `idle-envoys-pay-the-confederation`: with `envoy-building-dividends`,
+    /// a slotted Merchant Confederation's Gold counts in every placement, and
+    /// a pool above `bank-envoys`' reserve is spent, not saved. See
+    /// `advanced/idle_envoys_pay_the_confederation.rs`. Opt-in.
+    idle_envoys_pay_the_confederation: bool,
     /// `hidden-goal-opens-the-future-tree`: research toward a future-era
     /// goal the live game has not revealed opens the hidden tree. See
     /// `advanced/hidden_goal_opens_the_tree.rs`. Off by default.
@@ -12251,6 +12256,9 @@ mod culture_seat_allies;
 /// `hidden-border-yields-to-our-pressure`: see `advanced/hidden_border_reach.rs`.
 mod hidden_border_reach;
 
+/// `idle-envoys-pay-the-confederation`: see
+/// `advanced/idle_envoys_pay_the_confederation.rs`.
+mod idle_envoys_pay_the_confederation;
 /// `immortal-skips-the-prophet-race`: see `advanced/immortal_prophet_race.rs`.
 mod immortal_prophet_race;
 /// `trade-quotes-pay-the-lump`: see `advanced/trade_quotes_lump.rs`.
