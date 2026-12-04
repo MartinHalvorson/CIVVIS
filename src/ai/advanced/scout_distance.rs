@@ -211,20 +211,13 @@ impl AdvancedAi {
         // so its routing, threat checks and dead-goal retirement still apply.
         // `first-capital-strikes-the-open-window`: with no lead, the search
         // for a first capital is held the same way (see that module).
-        // Inside `settle-sooner`: the fog round the next city site comes
-        // first. See `scout_distance/site_survey.rs`.
-        let survey = self.site_survey_goal(g, pid, uid);
-        let lead = if survey.is_none() {
-            self.rival_lead_goal(g, pid, uid)
-        } else {
-            None
-        };
-        let search = if survey.is_none() && lead.is_none() {
+        let lead = self.rival_lead_goal(g, pid, uid);
+        let search = if lead.is_none() {
             self.first_capital_search_goal(g, pid, uid)
         } else {
             None
         };
-        if let Some(goal) = survey.or(lead).or(search) {
+        if let Some(goal) = lead.or(search) {
             let fresh = self
                 .base
                 .explore_goal
@@ -235,12 +228,6 @@ impl AdvancedAi {
                 .explore_goal
                 .borrow_mut()
                 .insert(uid, (goal, g.turn));
-            if fresh && survey.is_some() {
-                think!(self.journal(), Military, Detail,
-                    "{} {uid} surveys the next city site", g.units[&uid].kind;
-                    "the fog at {goal:?} lies within {} tiles of it, where a rival city would press a new city from its first turn; the Settler's Loyalty forecast reads only ground the seat has seen",
-                    site_survey::SITE_SURVEY_RADIUS; goal);
-            }
             if fresh && lead.is_some() {
                 think!(self.journal(), Military, Detail,
                     "{} {uid} looks for an unseen rival's cities", g.units[&uid].kind;
@@ -257,8 +244,6 @@ impl AdvancedAi {
         Some(acted)
     }
 }
-
-mod site_survey;
 
 #[cfg(test)]
 mod tests;

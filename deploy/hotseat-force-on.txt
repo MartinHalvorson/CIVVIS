@@ -111,12 +111,12 @@ settler-keeps-its-named-site
 # Also, inside this gene: a land explorer's fog goal must border ground a charted
 # walk reaches, nearer and outward first (src/ai/charted_fog_goal.rs, #6586). A
 # Scout no longer aims at fog across charted water and gives the goal up 3 turns on.
-# And the lead Scout first charts the ground round the next city site
-# (src/ai/advanced/scout_distance/site_survey.rs): the Settler's Loyalty forecast reads
-# only ground the seat has seen. Macedon, the owner's turn-10 save: its second city
-# founded four tiles from a Dutch city nobody had looked for read -17 Loyalty a turn
-# on turn 31; with the survey the Settler refused that site on turn 19 and the seat
-# held three cities at +17 on turn 34.
+# And a site the game's own Settler lens warns on, or beside a plot it warns -3 or
+# worse on, is refused (src/ai/advanced/lens_reads_beside_the_site.rs): all 8 recorded
+# hot seat sites founded there lost Loyalty or the city, against 5 of 490 founded
+# clear of a warning. Macedon, the owner's turn-10 save: the lens read -1 on the
+# Settler's site and -6 beside it three turns before it founded the city that stood
+# at -17 Loyalty a turn on turn 31.
 settle-sooner
 # Each unimproved worked tile a Mine, Lumber Mill or Quarry fits asks a Builder charge.
 prod-tiles-call-the-builders
