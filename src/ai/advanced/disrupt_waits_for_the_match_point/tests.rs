@@ -315,7 +315,10 @@ fn a_native_recruit_uses_only_its_observed_sources_completion_window() {
     g.map_script = crate::setup::MapScript::Continents;
     g.victory_conditions.science = true;
     let at = g.cities[&city].pos;
-    let pad = g.cities[&city].districts[&crate::name!("spaceport")];
+    let pad = *g.cities[&city]
+        .districts
+        .get(crate::name!("spaceport"))
+        .expect("the fixture has a Spaceport");
     g.host_observed = Arc::new([at, pad].into_iter().collect());
     assert_eq!(g.spies[&spy].level, 0);
     let mut ai = live();
