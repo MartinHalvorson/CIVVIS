@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import sys
 import time
@@ -266,7 +267,49 @@ def describe() -> str:
             f"tag={held.get('tag')} since {held.get('since')}")
 
 
-def foreign_run(tag: str) -> str | None:
+_HOTSEAT_PROGRAM = re.compile(
+    r'(?:^|[/\\\s"])(civ6_hotseat\.py|civvis_hotseat_app\.py|civvis-hotseat(?:\.exe)?)(?=["\s]|$)',
+    re.IGNORECASE,
+)
+_PYTHON_PROGRAM = re.compile(r'(?:^|[/\\])python[0-9.]*(?:\.exe)?$', re.IGNORECASE)
+
+
+def _live_hotseat_setup(tag: str) -> bool:
+    """Recognize the owner before its native game process has appeared."""
+    root = Path(os.environ.get("CIVVIS_HOTSEAT_RUNS")
+                or Path.home() / "civvis-civ6-runs" / "hotseat")
+    try:
+        current = json.loads((root / "current.json").read_text())
+    except (OSError, ValueError):
+        current = None
+    pid_for_tag = (current.get("pid") if isinstance(current, dict)
+                   and current.get("tag") == tag else None)
+    rows = _processes()
+    if not rows:
+        return True  # The installation was marked Hot Seat; ownership is unknown.
+    for pid, command in rows:
+        if pid in (os.getpid(), os.getppid()) or "civ6_brain.py" in command:
+            continue
+        match = _HOTSEAT_PROGRAM.search(command)
+        if match is None:
+            continue
+        # `current.json` names this exact process even on a GUI launch where
+        # the harness picked a tag after startup rather than taking --tag.
+        if type(pid_for_tag) is int and pid == pid_for_tag:
+            return True
+        words = command.split()
+        executable = words[0].strip('"')
+        if not (_PYTHON_PROGRAM.search(executable) or _HOTSEAT_PROGRAM.search(executable)):
+            continue  # A shell, editor or log reader may merely name the script.
+        for i, word in enumerate(words[1:], 1):
+            if word == "--tag" and i + 1 < len(words) and words[i + 1].strip("\"'") == tag:
+                return True
+            if word.startswith("--tag=") and word[6:].strip("\"'") == tag:
+                return True
+    return False
+
+
+def foreign_run(tag: str | None) -> str | None:
     """A description of somebody else's run in progress, or None.
 
     The lock only binds harnesses that take it. A run started before the lock
@@ -278,16 +321,26 @@ def foreign_run(tag: str) -> str | None:
     """
     import civ6_env as env  # noqa: PLC0415 - avoids a cycle at import time
 
-    if not env.game_pids():
-        return None
-    config = env.assets_dir() / "DLC" / "CivvisControl" / "config.json"
-    if not config.is_file():
-        return None
     try:
-        installed = json.loads(config.read_text()).get("RunTag")
-    except (json.JSONDecodeError, OSError):
+        config = env.assets_dir() / "DLC" / "CivvisControl" / "config.json"
+        settings = json.loads(config.read_text())
+    except (OSError, ValueError, SystemExit):
         return None
-    if installed in (None, tag):
+    installed = settings.get("RunTag") if isinstance(settings, dict) else None
+    if not isinstance(installed, str) or not installed or installed == tag:
+        return None
+    game_up = bool(env.game_pids())
+    if settings.get("Hotseat") is True:
+        # `hotseat --stop` can intentionally leave the board in the player's
+        # hands. It is still their game after its automation exits, unlike a
+        # dead unattended verification run. Conversely, the menu harness
+        # reserves the installation even while the game's child is starting.
+        if game_up:
+            return f"a Hot Seat game is open under run tag {installed!r}"
+        if _live_hotseat_setup(installed):
+            return f"Hot Seat setup is active under run tag {installed!r}"
+        return None
+    if not game_up:
         return None
     # ⚠⚠ A TAG IS NOT AN OWNER. Every other path in this module treats a holder
     # whose process is gone as stale and takes it over -- the module docstring
@@ -309,6 +362,15 @@ def foreign_run(tag: str) -> str | None:
     if not _tag_has_live_owner(installed):
         return None
     return f"a game is running under run tag {installed!r}"
+
+
+def verification_owner() -> str | None:
+    """Read-only preflight. Never clear another controller's installation lock."""
+    held = _holder()
+    pid = held.get("pid") if isinstance(held, dict) else None
+    if type(pid) is int and pid > 0 and _alive(pid):
+        return f"pid {pid} holds the installation for {held.get('tag')!r}"
+    return foreign_run(None)
 
 
 def acquire(
@@ -454,6 +516,8 @@ if __name__ == "__main__":
     actions.add_argument("--halt-status", action="store_true",
                          help="print the explicit, durable operator halt and exit 0, "
                               "else exit 1 (a live lock holder is not a halt)")
+    actions.add_argument("--verification-owner", action="store_true",
+                         help="print the existing game owner and exit 0, else exit 1")
     ap.add_argument("--reason", default="",
                     help="optional note recorded with --halt")
     ap.add_argument("--status", action="store_true")
@@ -494,6 +558,12 @@ if __name__ == "__main__":
         if explicit is None:
             sys.exit(1)
         print(explicit)
+        sys.exit(0)
+    if args.verification_owner:
+        owner = verification_owner()
+        if owner is None:
+            sys.exit(1)
+        print(owner)
         sys.exit(0)
 
     print(describe())

@@ -420,12 +420,11 @@
   .bt-copy:hover { background: #315d7e; }
   .bt-copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-  /* Then play: four presses in a row, with an arrow between each. */
+  /* Then play: one press and what follows it, with an arrow between each. */
   .bt-play { margin: 22px 0 0; padding: 16px 18px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
   .bt-play-title { margin: 0 0 12px; color: #fff; font-size: 19px; font-weight: 800; }
-  .bt-flow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 26px; margin: 0; padding: 0; list-style: none; }
-  @media (max-width: 899px) { .bt-flow { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  @media (max-width: 479px) { .bt-flow { grid-template-columns: minmax(0, 1fr); } }
+  .bt-flow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 26px; margin: 0; padding: 0; list-style: none; }
+  @media (max-width: 899px) { .bt-flow { grid-template-columns: minmax(0, 1fr); gap: 10px; } }
   .bt-flow li {
     position: relative; display: flex; flex-direction: column; gap: 5px; min-width: 0;
     padding: 12px 13px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel-raised);
@@ -741,42 +740,41 @@
     </section>
 
     <!-- Then play: the same on every system. These are the steps of the
-         download as it is published now (the `hotseat` release). -->
+         download as it is published now (the `hotseat` release): the quick
+         game, in the CIVVIS window's own words (tools/civvis_play_app.py). -->
     <section class="bt-play" aria-labelledby="bt-play-title">
       <h3 class="bt-play-title" id="bt-play-title"><span class="bt-num is-small" aria-hidden="true">▶</span> Then play</h3>
       <ol class="bt-flow">
         <li>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5.5v13l10.5-6.5z"/></svg>
           <b>Press <span class="bt-ui">Play</span></b>
-          <span>in the CIVVIS window. If Civ 6 is open, it asks you to quit it first.</span>
+          <span>in the CIVVIS window. That is the only press. If Civ 6 is open, it asks you to quit it first.</span>
         </li>
         <li>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M3.5 5h17v12h-17zM8 20h8"/><path fill="currentColor" d="M10 8.5v5l4-2.5z"/></svg>
-          <b>Civ 6 starts</b>
-          <span>and opens its Hot Seat setup page by itself, within a minute. Behind other windows? Click it in the Dock or taskbar.</span>
-        </li>
-        <li>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M5 7h14M5 12h14M5 17h9"/><circle cx="17.5" cy="17" r="2" fill="currentColor"/></svg>
-          <b>Pick a map</b>
-          <span>and any settings, then <span class="bt-ui">Confirm Settings</span>.</span>
+          <b>Civ 6 starts and sets the game up by itself</b>
+          <span>A quick game is Civ 6&#8217;s standard Hot Seat game: 6 players on a Small Pangaea map at Online speed, with a random leader for you. Nothing to press.</span>
         </li>
         <li>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" d="M4 4l11 11M20 4 9 15M13 17l4 4M11 17l-4 4M15.5 13.5l4 4M8.5 13.5l-4 4"/></svg>
-          <b><span class="bt-ui is-battle">Start Game</span></b>
-          <span>The first row is you. The rows under it, CIVVIS 1 and up, are the agents (up to five). Switch a row to AI for Civ 6&#8217;s own.</span>
+          <b>Your first turn</b>
+          <span>comes up in about a minute. You are the first player; the five others, their names starting with CIVVIS, are the agents.</span>
         </li>
       </ol>
+      <p class="bt-after">Can&#8217;t see the game? On a Mac the CIVVIS window tells you: <q>Civilization VI is running behind your other windows. Click it in the Dock.</q> On Windows, click it in the taskbar.</p>
+      <p class="bt-after"><b>Your own map and leader?</b> Choose <span class="bt-ui">I choose the map and my leader in Civ VI</span> before <span class="bt-ui">Play</span>. Civ 6 waits on its Hot Seat setup page: set it up, <span class="bt-ui">Confirm Settings</span>, <span class="bt-ui">Start Game</span>. Rows named CIVVIS are the agents.</p>
       <p class="bt-after">Your turns play like single player. A cover hides the screen while CIVVIS takes its turns. <span class="bt-ui">Stop CIVVIS</span>, or closing its window, stops the agents and leaves your game alone.</p>
     </section>
 
     <details class="bt-more">
       <summary>Good to know</summary>
       <ul class="bt-list">
-        <li>Under <span class="bt-ui">Play</span> you pick your opponents: the all-rounder in every seat, or a mix of specialists.</li>
-        <li>If the setup page doesn&#8217;t open by itself: <b>Multiplayer → Hot Seat</b>, with a player set to <b>Human</b> for each seat CIVVIS should play.</li>
+        <li>Above <span class="bt-ui">Play</span> you pick your opponents: <span class="bt-ui">The all-rounder in every seat</span>, <span class="bt-ui">The highest rated agent in every seat</span>, <span class="bt-ui">A mix of specialists</span> (religion, culture, science, conquest), or <span class="bt-ui">Choose each seat</span>, where a seat can also go to Civ 6&#8217;s own AI. A picked agent plays under its own name, such as CIVVIS HolyRoller.</li>
+        <li>Changed your mind while a quick game is setting itself up? Press a key in Civ 6 and the setup is yours: the CIVVIS window shows the buttons left to press. A click doesn&#8217;t do this.</li>
+        <li>If Civ 6 stays on its main menu: <b>Multiplayer → Hot Seat</b>, with a player set to <b>Human</b> for each seat CIVVIS should play, then <span class="bt-ui">Confirm Settings</span> and <span class="bt-ui">Start Game</span>.</li>
         <li>While the mod is in, your Civ 6 mod groups are back at their defaults, and a UI mod of yours that replaces one of the same screens won&#8217;t load.</li>
         <li>Steam only, on an Apple silicon Mac or 64-bit Windows: not Epic, Linux or Intel Macs yet.</li>
-        <li>From source instead of the download (Apple&#8217;s Command Line Tools and <a href="https://rustup.rs" target="_blank" rel="noopener">Rust</a>): <code>git clone --depth 1 https://github.com/MartinHalvorson/CIVVIS</code>, then in that folder <code>cargo build --release --locked --bin civvis_orders</code> and <code>python3 tools/civ6_hotseat.py --manual-lobby --front-lobby</code>. Start Civ 6 and pick up at <b>Pick a map</b>. Ctrl-C stops CIVVIS.</li>
+        <li>From source instead of the download (Apple&#8217;s Command Line Tools and <a href="https://rustup.rs" target="_blank" rel="noopener">Rust</a>): <code>git clone --depth 1 https://github.com/MartinHalvorson/CIVVIS</code>, then in that folder <code>cargo build --release --locked --bin civvis_orders</code> and <code>python3 tools/civ6_hotseat.py --manual-lobby --front-lobby --quick-game</code>. Start Civ 6 and the game sets itself up. Ctrl-C stops CIVVIS.</li>
         <li>What has and hasn&#8217;t been tested, and everything else: <a href="https://github.com/MartinHalvorson/CIVVIS/blob/main/docs/CIV6_HOTSEAT_RELEASE.md" target="_blank" rel="noopener">the full guide</a>.</li>
         <li>All for fun: free, open source, and it runs on your own computer. Only ask: don&#8217;t use AI against other players in multiplayer online.</li>
       </ul>

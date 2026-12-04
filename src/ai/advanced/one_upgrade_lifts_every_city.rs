@@ -53,9 +53,12 @@
 //!    pass reaches it with the Gold, and the edge gene counts the Legion in
 //!    its force either way (it counts the units it owns).
 //!
-//! Off, the pass returns before it reads anything.
+//! The opt-in search is skipped while off. The native first-Archer exception
+//! is a separate, scoped check and does not turn on the broader treatment.
 
 use super::*;
+
+mod native_frontier_archer;
 
 /// Strength one upgrade must add to every city's defence or ranged strike
 /// before it goes ahead of the treasury floor.
@@ -113,19 +116,20 @@ impl AdvancedAi {
     /// `one-upgrade-lifts-every-city`: take every Gold upgrade that lifts
     /// each city's defence or ranged strike by [`CITY_LIFT_MIN`] or more,
     /// down to an empty treasury, while the seat's income is not negative.
-    /// Returns the upgrades taken; 0 with the gene off.
+    /// Also checks the separate native early frontier exception. Returns the upgrades taken.
     pub(super) fn upgrades_that_lift_every_city(&self, g: &mut Game, pid: usize) -> usize {
+        let native = usize::from(self.upgrade_native_frontier_slinger(g, pid));
         if !self.one_upgrade_lifts_every_city
             || g.players[pid].is_barbarian
             || g.player_city_ids(pid).is_empty()
         {
-            return 0;
+            return native;
         }
         let income = g.players[pid].gold_per_turn;
         if !income.is_finite() || income < 0.0 {
-            return 0;
+            return native;
         }
-        let mut taken = 0;
+        let mut taken = native;
         loop {
             let (melee, ranged) = Self::city_lift_basis(g, pid);
             let treasury = g.players[pid].gold;

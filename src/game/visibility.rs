@@ -1696,7 +1696,7 @@ impl Game {
             }
         }
         let tiles = &self.map.tiles;
-        let player = &mut self.players[pid];
+        let player = self.players.sight_mut(pid).memory();
         player.turn_units.retain(|id, unit| {
             let position = unit.air_patrol_pos.unwrap_or(unit.pos);
             !tiles
@@ -1711,8 +1711,7 @@ impl Game {
         // of it is in the union already: each hex of it used to be looked up
         // in the ordered set once an action. The bits answer that instead, so
         // only the hexes the union lacks are added.
-        let aside: &mut PlayerAside = player;
-        let (union, known) = (&mut aside.turn_visible, &mut aside.turn_visible_bits);
+        let (union, known) = (player.turn_visible, player.turn_visible_bits);
         if known.len != union.len() {
             known.bits = TileBits::with_capacity(tiles.len());
             for index in union
@@ -1891,7 +1890,7 @@ impl Game {
             }
             let live_city_ids: BTreeSet<u32> = self.cities.keys().copied().collect();
             let grid = &self.map.tiles;
-            let player = &mut self.players[pid];
+            let player = self.players.sight_mut(pid).memory();
             // Only reach for the memory mutably when a stamp actually has to
             // move: taking it mutably is what copies it, and after the first
             // refresh of a turn every visible tile already carries this turn.
@@ -1920,7 +1919,8 @@ impl Game {
             // Explored ground is kept for every seat either way: minor
             // civilizations steer their own exploration by it, and it decides
             // Natural-Wonder discovery.
-            self.players[pid]
+            self.players
+                .sight_mut(pid)
                 .explored
                 .extend(newly_explored.iter().copied());
         }
