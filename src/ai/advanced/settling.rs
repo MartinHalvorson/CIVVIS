@@ -929,11 +929,13 @@ impl AdvancedAi {
         // The current-turn-only bonus did not change any orders in 278
         // captured boards. Settlers just leaving a city often have no legal
         // site in that flood at all. Consider a short verified road too, but
-        // never displace a legal founding underfoot for the ring (044706Z t70).
+        // never displace a legal founding underfoot (044706Z t70) or a stock
+        // site reachable in this very turn (022808Z t75) for the ring.
         const MAYA_RING_WALK_STEPS: i32 = 6;
         if let Some(capital) = Self::native_maya_capital(g, pid) {
             if g.wdist_capped(capital, from, 7) <= 7
                 && Self::native_maya_ring_credit(g, capital, preferred.0) == 0.0
+                && !paths.contains_key(&preferred.0)
                 && !g.can_found_city(uid)
             {
                 let timed = candidates.iter().filter_map(|&(site, value)| {
@@ -971,12 +973,7 @@ impl AdvancedAi {
                         if risk > SETTLER_STEP_RISK_LIMIT {
                             return None;
                         }
-                        let extra_turn = if paths.contains_key(&preferred.0) {
-                            super::far_settle_site::FAR_SITE_MARGIN
-                        } else {
-                            0.0
-                        };
-                        steps as f64 * 0.8 + risk + extra_turn
+                        steps as f64 * 0.8 + risk
                     };
                     let net = value + credit - cost;
                     (net > preferred.1).then_some((site, net))
