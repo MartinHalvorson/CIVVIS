@@ -564,6 +564,7 @@ mod tests {
         g.turn = 200;
         g.players[0].civics.insert(crate::name!("cold_war"));
         for rival in 1..4 {
+            g.record_contact(0, rival);
             g.players[rival].culture_lifetime = 10_000.0;
             g.players[0]
                 .tourism_pressure
