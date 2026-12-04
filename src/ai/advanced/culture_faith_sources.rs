@@ -331,6 +331,27 @@ impl AdvancedAi {
         if kept.is_empty() {
             return None;
         }
+        // Leave one exactly qualified Campus open in the same reservation
+        // that would otherwise hide it from the later Faith claim.
+        let campus_slot = if self.native_research_due_before_extra_faith(g, pid) {
+            kept.iter()
+                .filter_map(|&cid| {
+                    if !Self::culture_faith_city_ground_safe(g, pid, cid, false) {
+                        return None;
+                    }
+                    let faith = self.culture_faith_site_item(g, pid, cid)?;
+                    let time = Self::culture_faith_source_turns(g, pid, cid, &faith);
+                    let (Item::District { district, .. }, quote) =
+                        self.native_campus_before_extra_faith(g, pid, cid, &faith, time)?
+                    else {
+                        return None;
+                    };
+                    Some((cid, district, quote))
+                })
+                .min_by(|a, b| a.2.total_cmp(&b.2).then(a.0.cmp(&b.0)))
+        } else {
+            None
+        };
         let held = (
             Arc::clone(&g.blocked_production),
             Arc::clone(&g.blocked_districts),
@@ -352,6 +373,7 @@ impl AdvancedAi {
                     || ["holy_site", "theater_square", "government_plaza"]
                         .contains(&family.as_str())
                     || laid.contains(&family)
+                    || campus_slot.is_some_and(|(city, kind, _)| cid == city && *district == kind)
                 {
                     continue;
                 }
@@ -536,9 +558,18 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         braves_barbarians: bool,
     ) -> bool {
+        plan.threatened_city != Some(cid)
+            && Self::culture_faith_city_ground_safe(g, pid, cid, braves_barbarians)
+    }
+
+    fn culture_faith_city_ground_safe(
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        braves_barbarians: bool,
+    ) -> bool {
         let city = &g.cities[&cid];
         city.owner == pid
-            && plan.threatened_city != Some(cid)
             && (city.last_attacked == 0 || g.turn.saturating_sub(city.last_attacked) > 4)
             && !g.units.values().any(|unit| {
                 unit.owner != pid
@@ -665,6 +696,17 @@ impl AdvancedAi {
                     skip(cid, "is building its source".into());
                     continue;
                 }
+                if matches!(head, Item::District { district, .. }
+                    if g.district_family(*district) == "campus")
+                    && self.native_research_due_before_extra_faith(g, pid)
+                    && g.host_production_turns(cid, head).is_some_and(|turns| {
+                        turns > 0.0 && turns <= f64::from(g.standard_duration(10).max(1))
+                    })
+                    && Self::culture_has_another_standing_faith_site(g, pid, cid)
+                {
+                    skip(cid, "keeps its short Campus".into());
+                    continue;
+                }
                 let passes = self.culture_faith_parallel_on()
                     && !self.early_settler_floor_holds(g, pid, cid, plan)
                     && Self::culture_faith_passes_the_head(g, pid, cid, head);
@@ -750,6 +792,41 @@ impl AdvancedAi {
         }
     }
 
+    fn native_research_due_before_extra_faith(&self, g: &Game, pid: usize) -> bool {
+        if pid != crate::game::MIRRORED_SEAT
+            || !self.culture_faith_site_per_theater_3
+            || self.active_victory_target(g) != Some(VictoryTarget::Culture)
+            || !g.victory_conditions.science
+            || g.host_observed.is_empty()
+            || g.turn > g.standard_duration(200)
+            || g.max_turns.saturating_sub(g.turn) < g.standard_duration(50)
+        {
+            return false;
+        }
+        let ours = g.players[pid].techs.len();
+        g.observed_public_empire_stats
+            .iter()
+            .any(|(&seat, public)| {
+                seat != pid
+                    && g.has_met(pid, seat)
+                    && !g.same_team(pid, seat)
+                    && g.players.get(seat).is_some_and(|rival| {
+                        rival.alive && !rival.is_minor && !rival.is_barbarian && !rival.is_free_city
+                    })
+                    && public.techs.is_some_and(|techs| techs >= ours + 8)
+            })
+    }
+
+    fn culture_has_another_standing_faith_site(g: &Game, pid: usize, cid: u32) -> bool {
+        g.cities.values().any(|city| {
+            city.id != cid
+                && city.owner == pid
+                && g.city_district_family_position(city, crate::name!("holy_site"))
+                    .and_then(|position| g.map.get(position))
+                    .is_some_and(|tile| !tile.pillaged)
+        })
+    }
+
     /// One cheap, host-quoted science district before a second Holy Site.
     /// The first Faith source stays on schedule, as do Shrines, Temples, and
     /// paid sites. This only trades a new district in a city the ordinary
@@ -762,33 +839,12 @@ impl AdvancedAi {
         faith: &Item,
         faith_turns: f64,
     ) -> Option<(Item, f64)> {
-        if pid != crate::game::MIRRORED_SEAT
-            || !self.culture_faith_site_per_theater_3
-            || self.active_victory_target(g) != Some(VictoryTarget::Culture)
-            || !g.victory_conditions.science
-            || g.host_observed.is_empty()
-            || g.turn > g.standard_duration(200)
-            || g.max_turns.saturating_sub(g.turn) < g.standard_duration(50)
-            || !matches!(faith, Item::District { district, .. }
+        if !matches!(faith, Item::District { district, .. }
                 if g.district_family(*district) == "holy_site")
             || g.item_invested_production(cid, faith) != 0.0
+            || !self.native_research_due_before_extra_faith(g, pid)
+            || !Self::culture_has_another_standing_faith_site(g, pid, cid)
         {
-            return None;
-        }
-        let ours = g.players[pid].techs.len();
-        let behind = g
-            .observed_public_empire_stats
-            .iter()
-            .any(|(&seat, public)| {
-                seat != pid
-                    && g.has_met(pid, seat)
-                    && !g.same_team(pid, seat)
-                    && g.players.get(seat).is_some_and(|rival| {
-                        rival.alive && !rival.is_minor && !rival.is_barbarian && !rival.is_free_city
-                    })
-                    && public.techs.is_some_and(|techs| techs >= ours + 8)
-            });
-        if !behind {
             return None;
         }
         let budget = f64::from(g.standard_duration(10).max(1)).min(faith_turns);
@@ -797,7 +853,6 @@ impl AdvancedAi {
         if !quote.is_finite() || quote <= 0.0 || quote > budget {
             return None;
         }
-        let mut has_faith_elsewhere = false;
         let family = crate::name!("campus");
         for city in g.cities.values().filter(|city| city.owner == pid) {
             if g.city_has_district_family(city, family)
@@ -814,12 +869,9 @@ impl AdvancedAi {
             {
                 return None;
             }
-            has_faith_elsewhere |= city.id != cid
-                && g.city_district_family_position(city, crate::name!("holy_site"))
-                    .and_then(|position| g.map.get(position))
-                    .is_some_and(|tile| !tile.pillaged);
         }
-        (has_faith_elsewhere && self.religious_veto_engaged(g, pid).is_none())
+        self.religious_veto_engaged(g, pid)
+            .is_none()
             .then_some((campus, quote))
     }
 

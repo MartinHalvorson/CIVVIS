@@ -115,3 +115,30 @@ fn the_first_faith_source_paid_work_and_missing_host_quotes_are_not_displaced() 
         .native_campus_before_extra_faith(&slow, 0, city, &faith, 9.0)
         .is_none());
 }
+
+#[test]
+fn the_last_slot_reservation_leaves_the_qualified_campus_visible() {
+    let (mut g, mut ai, city, _, faith, campus) = fixture();
+    ai.enable_culture_seat_theater_first();
+    ai.enable_culture_faith_opens_at_the_theaters();
+    g.cities.get_mut(&city).unwrap().pop = 4;
+    Arc::make_mut(&mut g.host_buildable)
+        .get_mut(&city)
+        .unwrap()
+        .insert(
+            Game::production_block_key(&faith),
+            HostMenuEntry {
+                cost: Some(72.0),
+                turns: Some(9.0),
+            },
+        );
+    assert!(ai.culture_faith_slot_is_kept(&g, 0, city));
+    let prior = ai.culture_faith_hold_the_slots(&mut g, 0);
+    let blocked = &g.blocked_districts[&city];
+    let Item::District { district, .. } = campus else {
+        unreachable!()
+    };
+    assert!(!blocked.contains(&district));
+    assert!(blocked.contains(&crate::name!("commercial_hub")));
+    AdvancedAi::culture_faith_release_the_slots(&mut g, prior);
+}
