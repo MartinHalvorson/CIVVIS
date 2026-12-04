@@ -21,6 +21,7 @@ mod native_frontier_prewar;
 mod native_prewar_capital_posts;
 mod native_wartime_trade;
 use crate::shared_sort::SharedSort;
+use native_wartime_trade::TraderDeparture;
 
 #[path = "coastal_capital_garrison.rs"]
 mod coastal_capital_garrison;
@@ -73,10 +74,14 @@ impl AdvancedAi {
             // `culture-routes-reach-every-rival`: a rival without a route of
             // ours first. `None` while the gene is off. See
             // `advanced/culture_routes.rs`.
-            if let Some(city) = self.trader_departure_destination(g, pid, origin, strategy) {
-                return g
-                    .apply(pid, &Action::TradeRoute { unit: uid, city })
-                    .is_ok();
+            match self.trader_departure_destination(g, pid, origin, strategy) {
+                TraderDeparture::To(city) => {
+                    return g
+                        .apply(pid, &Action::TradeRoute { unit: uid, city })
+                        .is_ok();
+                }
+                TraderDeparture::HoldInCity => return false,
+                TraderDeparture::NoRoute => {}
             }
         }
         let Some((_, origin)) = self.best_trade_route_origin(g, pid, current, strategy) else {
@@ -110,7 +115,8 @@ impl AdvancedAi {
         let Some(origin) = g.city_at(current).filter(|cid| g.cities[cid].owner == pid) else {
             return false;
         };
-        let Some(city) = self.trader_departure_destination(g, pid, origin, strategy) else {
+        let TraderDeparture::To(city) = self.trader_departure_destination(g, pid, origin, strategy)
+        else {
             return false;
         };
         g.apply(pid, &Action::TradeRoute { unit: uid, city })
