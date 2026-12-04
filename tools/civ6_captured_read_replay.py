@@ -125,7 +125,7 @@ def read_sha256(reads):
 
 
 class FifoReads:
-    """Serve one immutable byte string per open, with a distinct next inode."""
+    """Serve one immutable byte string per consuming read, then advance the inode."""
 
     def __init__(self, path, reads, timeout, terminal_snapshot=None):
         if not reads or any(not data for data in reads):
@@ -184,7 +184,6 @@ class FifoReads:
                         following.write_bytes(self.terminal_snapshot)
                     else:
                         os.mkfifo(following)
-                    os.replace(following, self.path)
                     self.phase = "writing"
                     remaining = memoryview(data)
                     while remaining:
@@ -205,6 +204,11 @@ class FifoReads:
                         if queued[0] == 0:
                             break
                         self.cancelled.wait(0.001)
+                    # A transient open can rendezvous with the writer and
+                    # close without reading. Keep those queued bytes at the
+                    # current path until a reader consumes them. Publish the
+                    # next inode before closing the writer and exposing EOF.
+                    os.replace(following, self.path)
                     self.prefix_served += 1
                     self.phase = "closing"
                 finally:

@@ -7,6 +7,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -168,6 +169,41 @@ class FifoTests(unittest.TestCase):
                 self.assertEqual(feeder.served, len(reads))
             finally:
                 feeder.close()
+
+    def test_a_probe_that_consumes_no_bytes_cannot_advance_to_the_tail(self):
+        program = """
+import json, os, pathlib, sys
+path = pathlib.Path(sys.argv[1])
+probe = os.open(path, os.O_RDONLY)
+print(json.dumps({"probe_opened": True}), flush=True)
+sys.stdin.readline()
+os.close(probe)
+print(json.dumps([path.read_bytes().decode(), path.read_bytes().decode()]), flush=True)
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "events.jsonl"
+            feeder = replay.FifoReads(path, [b"prefix"], 8, terminal_snapshot=b"tail")
+            process = subprocess.Popen([sys.executable, "-c", program, str(path)],
+                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+            try:
+                self.assertEqual(replay.request_reply(process, 3), {"probe_opened": True})
+                deadline = time.monotonic() + 3
+                while feeder.phase != "draining" and time.monotonic() < deadline:
+                    feeder.done.wait(.002)
+                self.assertEqual(feeder.phase, "draining")
+                self.assertEqual(feeder.bytes_sent, len(b"prefix"))
+                process.stdin.write("close probe\n")
+                process.stdin.flush()
+                self.assertEqual(replay.request_reply(process, 3), ["prefix", "tail"])
+                feeder.finish()
+                self.assertEqual(feeder.prefix_served, 1)
+            finally:
+                feeder.close()
+                if process.poll() is None:
+                    process.terminate()
+                process.wait(timeout=3)
+                process.stdin.close()
+                process.stdout.close()
 
     def test_fewer_opens_fail_without_leaving_a_writer(self):
         with tempfile.TemporaryDirectory() as directory:
