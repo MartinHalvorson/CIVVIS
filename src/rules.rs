@@ -1188,6 +1188,8 @@ pub struct CivSpec {
     /// `happy_campus_scientist_gpp`, and `happy_industrial_engineer_gpp` are
     /// Scotland's Happy-city effects, which double in Ecstatic cities;
     /// `combat_strength` and `unit_xp_pct` belong to its units;
+    /// `levied_unit_combat_strength` and `levied_unit_movement` belong only
+    /// to city-state units under that civilization's temporary control;
     /// `free_trading_posts` and `own_trading_post_route_gold` are Rome's
     /// All Roads Lead to Rome — every city holds a Trading Post from founding
     /// and a route pays that many Gold per own city it passes through

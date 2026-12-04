@@ -191,7 +191,12 @@ impl Game {
         let spec = &self.rules.units[unit.kind];
         let terms = MoveTerms {
             promotion_movement: self.promotion_effect(unit, crate::name!("movement")),
-            civilization_movement: self.civ_effect(unit.owner, crate::name!("unit_movement")),
+            civilization_movement: self.civ_effect(unit.owner, crate::name!("unit_movement"))
+                + if unit.levied_from.is_some() {
+                    self.civ_effect(unit.owner, crate::name!("levied_unit_movement"))
+                } else {
+                    0.0
+                },
             guru_adjacent: spec.class == "religious"
                 // The tile and its neighbours, without building the disk's Vec.
                 && std::iter::once(unit.pos).chain(self.nbrs(unit.pos)).any(|position| {
