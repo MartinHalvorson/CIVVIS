@@ -5956,6 +5956,11 @@ pub struct ObservedPublicEmpireStats {
     /// `observed_military_power` is the ribbon figure with Gold folded in).
     #[serde(default)]
     pub cities_following_religion: Option<usize>,
+    /// Native World Rankings' converted major civilizations and living major
+    /// civilizations for this founder. Unlike city totals this is the victory
+    /// tally, including the aggregate contribution of unmet civilizations.
+    #[serde(default)]
+    pub religious_conversion: Option<[usize; 2]>,
     #[serde(default)]
     pub military_no_treasury: Option<f64>,
     /// Civilization VI's authoritative Science Victory Points from World
