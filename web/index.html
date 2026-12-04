@@ -2458,6 +2458,8 @@
   .save-entry button { margin: 0 0 0 auto; padding: 4px 8px; font-size: var(--type-small); }
   /* Leader and difficulty only mean anything with somebody at the keyboard. */
   body.spectating .human-setting { display: none; }
+  /* Who plays is no longer asked in the panel; the select is kept as state. */
+  .human-players-setting { display: none !important; }
   #setup-start { width: 100%; margin-top: 12px; }
   #setup-start[hidden] { display: none; }
   body.watching-sim #saves-group .save-row { display: none; }
@@ -7328,7 +7330,13 @@ Civ 6</a>
           <option value="civ" selected>Civvis</option>
           <option value="tactics">Tactics</option>
         </select></label>
-        <label class="small">Human players<select id="humanplayers" style="margin-top:4px">
+        <!-- The Human players choice is gone from the panel (operator,
+             2026-12-03: "Remove the human players selectoin"). The select
+             stays, hidden, because it is still the page's record of who
+             plays the next game: it opens on the AI-only simulation, the
+             front door's Play and civvis.ai/debugger set the Sim debugger
+             from code, and the restart control reads it. -->
+        <label class="small human-players-setting" hidden>Human players<select id="humanplayers" style="margin-top:4px">
           <option value="ai_sim" selected>AI-only simulation</option>
           <option value="single">Sim debugger - WIP</option>
           <option value="civ6" hidden>Play Firaxis Civ 6 with computer control</option>
