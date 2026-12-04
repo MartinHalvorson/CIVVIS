@@ -15002,7 +15002,9 @@ impl AdvancedAi {
             .filter_map(|uid| {
                 let (target, _, _) = g.unit_gold_upgrade_offer(pid, uid)?;
                 let from = &g.rules.units[g.units[&uid].kind];
-                if from.class != "military" {
+                if from.class != "military"
+                    || Self::native_quiet_lake_holds_upgrade(g, pid, uid, target)
+                {
                     return None;
                 }
                 let to = &g.rules.units[target];
