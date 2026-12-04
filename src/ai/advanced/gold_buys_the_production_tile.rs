@@ -23,8 +23,10 @@
 //! [`PRODUCTION_TILE_MIN_PRODUCTION`] Production and one Food, and the owning
 //! city's citizen plan works a tile at least one Production poorer that the
 //! new tile would replace. Highest Production first, then Food, then the
-//! cheaper tile. Called right after `gold-buys-the-opening-builder`, so the
-//! opening Builder keeps its claim on the same Gold. Off, nothing runs.
+//! cheaper tile. Called right after `gold-buys-the-opening-builder`, and with
+//! that gene on the Builder it has still to buy keeps its price in the bank
+//! (`opening_builder_reserve`): first refusal alone let a tile of 35-40 Gold
+//! spend every bank short of the Builder's 100. Off, nothing runs.
 
 use super::*;
 
@@ -96,9 +98,12 @@ impl AdvancedAi {
         }
         // `watched-capital-keeps-its-defender-gold`: the capital's missing
         // defenders keep their price in the bank. Zero with the gene off.
+        // `gold-buys-the-opening-builder`: the Builder that purchase has not
+        // bought yet keeps its price too. Zero with that gene off.
         let budget = g.players[pid].gold
             - self.purchase_upkeep_floor(g, pid, 0.0)
-            - self.watched_capital_defender_reserve(g, pid);
+            - self.watched_capital_defender_reserve(g, pid)
+            - self.opening_builder_reserve(g, pid, plan);
         if budget <= 0.0 {
             return None;
         }

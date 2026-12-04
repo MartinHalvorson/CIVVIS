@@ -16,7 +16,7 @@ impl AdvancedAi {
     /// A warning, not an enemy order prediction. Require a confirmed short
     /// land approach and a plausible surviving melee blow. A ranged unit
     /// alone cannot make the same claim on the deadline.
-    pub(super) fn native_breached_capital_has_taker(g: &Game, pid: usize, cid: u32) -> bool {
+    pub(in crate::ai) fn native_breached_capital_has_taker(g: &Game, pid: usize, cid: u32) -> bool {
         let Some(city) = g.cities.get(&cid) else {
             return false;
         };

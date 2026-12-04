@@ -23,8 +23,14 @@ use crate::game::adjacency::PlotAdjacencies;
 use crate::shared_sort::SharedSort;
 
 enum SettlementRiskRead {
-    Route { discount_support: bool },
+    Route {
+        discount_support: bool,
+    },
     NativeScoutRetreat,
+    /// The retreat read without the soldiers of a person at peace: what is
+    /// left when only units we are at war with count. See
+    /// `advanced/person_units_threaten_civilians.rs`.
+    RetreatFromWarOnly,
 }
 
 impl AdvancedAi {
@@ -748,6 +754,27 @@ impl AdvancedAi {
         )
     }
 
+    /// [`Self::settlement_retreat_risk`] counting only the units we are at
+    /// war with: a person's soldiers at peace are left out. The two readings
+    /// are equal wherever `person-units-threaten-civilians` prices nothing.
+    pub(super) fn settlement_retreat_risk_at_war(
+        &self,
+        g: &Game,
+        pid: usize,
+        settler: u32,
+        pos: Pos,
+        visible: &TileBits,
+    ) -> f64 {
+        self.settlement_tile_risk_for(
+            g,
+            pid,
+            Some(settler),
+            pos,
+            visible,
+            SettlementRiskRead::RetreatFromWarOnly,
+        )
+    }
+
     fn settlement_tile_risk_for(
         &self,
         g: &Game,
@@ -759,8 +786,16 @@ impl AdvancedAi {
     ) -> f64 {
         let discount_support = match read {
             SettlementRiskRead::Route { discount_support } => discount_support,
-            SettlementRiskRead::NativeScoutRetreat => true,
+            SettlementRiskRead::NativeScoutRetreat | SettlementRiskRead::RetreatFromWarOnly => true,
         };
+        let scout_retreat = matches!(
+            read,
+            SettlementRiskRead::NativeScoutRetreat | SettlementRiskRead::RetreatFromWarOnly
+        );
+        // `person-units-threaten-civilians`: whether the mover's bound guard
+        // shares its tile and outlasts the person's soldiers in reach. Asked
+        // at most once, and only when such a soldier is met below.
+        let mut guard_outlasts_persons: Option<bool> = None;
         let escorted = discount_support
             && uid
                 .and_then(|unit| g.units.get(&unit))
@@ -865,8 +900,21 @@ impl AdvancedAi {
             // any war state, priced at capture reach below. Off, exactly
             // `is_at_war`. See `advanced/person_units_threaten_civilians.rs`.
             let at_war = g.is_at_war(pid, unit.owner);
-            let threat = at_war || self.person_threatens_civilians(g, pid, unit.owner);
+            let threat = at_war
+                || (!matches!(read, SettlementRiskRead::RetreatFromWarOnly)
+                    && self.person_threatens_civilians(g, pid, unit.owner));
             if !threat || !g.unit_visible_to(unit.id, pid) {
+                continue;
+            }
+            // A person at peace takes a civilian by declaring and walking in,
+            // which a guard on the tile stops for as long as it stands.
+            if !at_war
+                && uid.is_some_and(|mover| {
+                    *guard_outlasts_persons.get_or_insert_with(|| {
+                        self.guard_outlasts_persons_at_peace(g, pid, mover, pos, visible)
+                    })
+                })
+            {
                 continue;
             }
             let spec = &g.rules.units[unit.kind];
@@ -903,7 +951,7 @@ impl AdvancedAi {
                 // even across a river or other movement blocker. Keep an
                 // approach cost there, but let the movement flood decide
                 // whether this particular Scout can actually enter the tile.
-                let radius_only_scout = matches!(read, SettlementRiskRead::NativeScoutRetreat)
+                let radius_only_scout = scout_retreat
                     && civilian_mover
                     && self.live_barbarian_scouts_capture
                     && g.players[unit.owner].is_barbarian

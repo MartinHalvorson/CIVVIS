@@ -325,7 +325,25 @@ fn the_leader_is_the_racer_with_the_most_projects() {
         AdvancedAi::racer_spy_leader(&g, &BTreeSet::from([1, 2])),
         Some(2)
     );
+    assert_eq!(
+        AdvancedAi::racer_spy_leader(&g, &BTreeSet::from([1])),
+        Some(1)
+    );
     assert_eq!(AdvancedAi::racer_spy_leader(&g, &BTreeSet::new()), None);
+}
+
+#[test]
+fn tied_project_counts_still_use_production_without_a_chaser() {
+    let (mut g, _, _, _) = board();
+    land(&mut g, 1, 2);
+    land(&mut g, 2, 2);
+    two_racers(&mut g, 400.0, 260.0);
+    set_production(&mut g, 1, 300.0);
+    set_production(&mut g, 2, 460.0);
+    assert_eq!(
+        AdvancedAi::racer_spy_leader(&g, &BTreeSet::from([1, 2])),
+        Some(2)
+    );
 }
 
 #[test]
