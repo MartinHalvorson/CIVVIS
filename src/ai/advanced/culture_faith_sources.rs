@@ -750,6 +750,79 @@ impl AdvancedAi {
         }
     }
 
+    /// One cheap, host-quoted science district before a second Holy Site.
+    /// The first Faith source stays on schedule, as do Shrines, Temples, and
+    /// paid sites. This only trades a new district in a city the ordinary
+    /// Culture Faith scan has already judged safe and ready to build.
+    fn native_campus_before_extra_faith(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        faith: &Item,
+        faith_turns: f64,
+    ) -> Option<(Item, f64)> {
+        if pid != crate::game::MIRRORED_SEAT
+            || !self.culture_faith_site_per_theater_3
+            || self.active_victory_target(g) != Some(VictoryTarget::Culture)
+            || !g.victory_conditions.science
+            || g.host_observed.is_empty()
+            || g.turn > g.standard_duration(200)
+            || g.max_turns.saturating_sub(g.turn) < g.standard_duration(50)
+            || !matches!(faith, Item::District { district, .. }
+                if g.district_family(*district) == "holy_site")
+            || g.item_invested_production(cid, faith) != 0.0
+        {
+            return None;
+        }
+        let ours = g.players[pid].techs.len();
+        let behind = g
+            .observed_public_empire_stats
+            .iter()
+            .any(|(&seat, public)| {
+                seat != pid
+                    && g.has_met(pid, seat)
+                    && !g.same_team(pid, seat)
+                    && g.players.get(seat).is_some_and(|rival| {
+                        rival.alive && !rival.is_minor && !rival.is_barbarian && !rival.is_free_city
+                    })
+                    && public.techs.is_some_and(|techs| techs >= ours + 8)
+            });
+        if !behind {
+            return None;
+        }
+        let budget = f64::from(g.standard_duration(10).max(1)).min(faith_turns);
+        let campus = BasicAi::first_campus_item_with_budget(g, pid, cid, budget)?;
+        let quote = g.host_production_turns(cid, &campus)?;
+        if !quote.is_finite() || quote <= 0.0 || quote > budget {
+            return None;
+        }
+        let mut has_faith_elsewhere = false;
+        let family = crate::name!("campus");
+        for city in g.cities.values().filter(|city| city.owner == pid) {
+            if g.city_has_district_family(city, family)
+                || city.queue.iter().any(|item| {
+                    matches!(item, Item::District { district, .. }
+                        if g.district_family(*district) == family)
+                })
+                || city.owned_tiles.iter().any(|&pos| {
+                    g.map
+                        .get(pos)
+                        .and_then(|tile| tile.district_foundation.as_ref())
+                        .is_some_and(|foundation| g.district_family(foundation.district) == family)
+                })
+            {
+                return None;
+            }
+            has_faith_elsewhere |= city.id != cid
+                && g.city_district_family_position(city, crate::name!("holy_site"))
+                    .and_then(|position| g.map.get(position))
+                    .is_some_and(|tile| !tile.pillaged);
+        }
+        (has_faith_elsewhere && self.religious_veto_engaged(g, pid).is_none())
+            .then_some((campus, quote))
+    }
+
     /// One claim of [`Self::claim_culture_faith_source`]: true when it put a
     /// new source at the head of a queue.
     fn claim_one_culture_faith_source(
@@ -778,6 +851,25 @@ impl AdvancedAi {
             }
             return false;
         };
+        if let Some((campus, quote)) =
+            self.native_campus_before_extra_faith(g, pid, city, &item, turns)
+        {
+            if g.apply(
+                pid,
+                &Action::Produce {
+                    city,
+                    item: campus.clone(),
+                },
+            )
+            .is_ok()
+            {
+                think!(self.journal(), Cities, Decision,
+                    "{} opens its {} before another Faith site",
+                    g.cities[&city].name, Self::plain_item(&campus);
+                    "the host quotes {quote:.1} turns and the empire is at least eight technologies behind; its first Holy Site is already standing");
+                return true;
+            }
+        }
         if g.cities[&city].queue.first() == Some(&item) {
             return false;
         }
@@ -947,5 +1039,7 @@ impl AdvancedAi {
     }
 }
 
+#[cfg(test)]
+mod first_campus_tests;
 #[cfg(test)]
 mod tests;
