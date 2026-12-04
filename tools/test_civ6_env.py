@@ -485,6 +485,50 @@ class WindowsUserDirectory(unittest.TestCase):
         self.assertTrue(all("UNMEASURED" in evidence for _, _, evidence in rows))
 
 
+class ScannedUserModsFolder(unittest.TestCase):
+    """The one user Mods folder the macOS build scans (measured 2026-12-04)."""
+
+    def clean(self, **extra):
+        kept = {k: v for k, v in os.environ.items()
+                if k not in ("CIV6_INSTALL", "CIV6_DIR", "CIV6_USER_DIR", civ6_env.USER_MODS_ENV)}
+        return mock.patch.dict(os.environ, {**kept, **extra}, clear=True)
+
+    def test_it_is_the_documents_directorys_folder_on_a_mac(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            documents = Path(temporary) / "Sid Meier's Civilization VI"
+            with self.clean(), mock.patch.object(civ6_env.sys, "platform", "darwin"), \
+                    mock.patch.object(civ6_env, "MACOS_DOCUMENTS_DIR", documents):
+                self.assertIsNone(civ6_env.scanned_user_mods_dir(),
+                                  "the game has not run: it has made no documents directory")
+                documents.mkdir()
+                self.assertEqual(civ6_env.scanned_user_mods_dir(), documents / "Mods")
+                rows = {name: path for name, path, _ in civ6_env.mod_install_candidates()
+                        if name != "install DLC"}
+                self.assertEqual(rows["documents Mods"], documents / "Mods")
+        self.assertEqual(civ6_env.MACOS_DOCUMENTS_DIR.parent, civ6_env.LEGACY_USER_DIR)
+        self.assertNotEqual(civ6_env.MACOS_DOCUMENTS_DIR, civ6_env.NESTED_USER_DIR)
+
+    def test_a_tree_named_by_the_environment_gets_nothing_outside_it(self):
+        with tempfile.TemporaryDirectory() as temporary, \
+                mock.patch.object(civ6_env.sys, "platform", "darwin"), \
+                mock.patch.object(civ6_env, "MACOS_DOCUMENTS_DIR", Path(temporary)):
+            for name in ("CIV6_INSTALL", "CIV6_DIR", "CIV6_USER_DIR"):
+                with self.subTest(named=name), self.clean(**{name: temporary}):
+                    self.assertIsNone(civ6_env.scanned_user_mods_dir())
+            with self.clean(**{civ6_env.USER_MODS_ENV: temporary, "CIV6_INSTALL": temporary}):
+                self.assertEqual(civ6_env.scanned_user_mods_dir(), Path(temporary))
+            with self.clean(**{civ6_env.USER_MODS_ENV: ""}):
+                self.assertIsNone(civ6_env.scanned_user_mods_dir())
+
+    def test_windows_and_linux_have_none(self):
+        with tempfile.TemporaryDirectory() as temporary, self.clean(), \
+                mock.patch.object(civ6_env, "MACOS_DOCUMENTS_DIR", Path(temporary)):
+            with mock.patch.object(civ6_env, "on_windows", return_value=True):
+                self.assertIsNone(civ6_env.scanned_user_mods_dir())
+            with mock.patch.object(civ6_env.sys, "platform", "linux"):
+                self.assertIsNone(civ6_env.scanned_user_mods_dir())
+
+
 class WindowsProcesses(unittest.TestCase):
     def test_the_game_is_found_by_its_executable_names(self):
         table = [(4, "System"), (88, "civilizationvi_dx12.exe"), (90, "CivilizationVI.exe"),

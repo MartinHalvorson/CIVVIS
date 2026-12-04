@@ -142,10 +142,46 @@ Two Lua contexts, installed by `tools/civ6_control/install.py`:
 | FrontEnd | `CivvisControlSetup.lua` | write the exact game settings into `GameConfiguration`/`MapConfiguration` and call `Network.HostGame` |
 | InGame | `CivvisControlAgent.lua` | hold the seat: issue every order, answer every prompt, end every turn |
 
-Both are installed into the **install's `DLC` tree**. No user `Mods` directory
-is scanned on this build, so a mod placed in one is never discovered and
-nothing logs why. `Mods.sqlite` is an mtime index, so it is dropped on install
-or the new folder is not noticed.
+Both are installed into the **install's `DLC` tree**. `Mods.sqlite` is an
+mtime index of that tree, so it is dropped on install or the new folder is not
+noticed.
+
+**One user `Mods` folder is scanned on macOS, and a person's game installs
+there.** Three folders are named `Mods` under the game's user tree. Measured
+2026-12-04 (Civ VI 1.0.12.54, one probe mod in each, the game started to its
+main menu; `Modding.log` and `Mods.sqlite` of each launch are kept in
+`~/civvis-civ6-runs/hotseat/app-live/mods-probe-20261204T0643Z` and
+`mods-probe2-20261204T0701Z`):
+
+| folder (under `~/Library/Application Support/Sid Meier's Civilization VI/`) | scanned |
+|---|---|
+| `Mods` (the legacy root's) | no |
+| `Firaxis Games/Sid Meier's Civilization VI/Mods` (the live options directory, `civ6_env.mods_dir()`) | no |
+| `Sid Meier's Civilization VI/Mods` (the documents directory, beside `Saves` and `HallofFame.sqlite`; the game made it) | **yes**: `Loading Mod - …/Mods/CivvisModsProbe2/CivvisModsProbe2.modinfo` |
+
+In that folder a mod with `EnabledByDefault` was a target mod at the main menu
+and its FrontEnd action ran with nothing pressed; rewritten (a new name, one
+more file) it was reloaded by the next launch with `Mods.sqlite` left in place
+(`Deleted 1 mods. Discovered 1 mods.`). The earlier statement here, that no
+user `Mods` directory is scanned, rested on the first two folders. A mod in
+either is still never discovered, and still nothing logs why.
+
+So `install.install_dir(config)` puts the mod of a game a person plays
+(`RequireHarness`: `civ6_hotseat.py --manual-lobby`, the hot seat window) in
+the documents directory's folder (`civ6_env.scanned_user_mods_dir()`): nothing
+inside `Civ6.app` is written, so macOS has no App Management permission to
+ask a player for and the game's signature stays valid, and the index is not
+dropped, so which of the player's own mods are on survives a CIVVIS game. An
+unattended run still installs into the `DLC` tree. An install removes a copy
+left at the other location first (one mod id in two scanned folders is two
+mods), and `uninstall` removes both. `CIV6_USER_MODS=` (empty) in the
+environment sends a person's game back to the `DLC` tree; a path there names
+another folder. Windows is unchanged and unmeasured.
+
+`Civ6_Exe` is not the game: asked for `steam://rungameid/289070`, Steam started
+only that launcher stub on this Mac and no `Civ6_Exe_Child` followed, so a
+probe that starts the game that way reads the previous launch's `Modding.log`
+(the first probe did). `launcher.launch` starts `Civ6_Exe_Child` itself.
 
 The run's settings are **prepended** to each script rather than `include`d: a
 file listed under `<Files>` in a `.modinfo` is not on the include path unless an
