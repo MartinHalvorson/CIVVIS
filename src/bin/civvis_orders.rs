@@ -9455,6 +9455,20 @@ fn verify_builder_repair(
     unsettled
 }
 
+/// The host's strict FORTIFY gate refused this exact submitted unit order.
+/// Requests from a different frame or a queue abort carry no such proof.
+fn host_refused_fortify(evidence: &[serde_json::Value], turn: u32, frame: u32, id: i64) -> bool {
+    evidence.iter().any(|event| {
+        event["kind"] == "order_refused"
+            && event["ctx"] == "agent"
+            && event["verb"] == "FORTIFY"
+            && event["why"] == "cannot_FORTIFY"
+            && event["turn"].as_u64() == Some(u64::from(turn))
+            && event["frame"].as_u64() == Some(u64::from(frame))
+            && event["unit"].as_i64() == Some(id)
+    })
+}
+
 fn verify_unit_order(
     order: &IssuedOrder,
     turn: u32,
@@ -9643,6 +9657,12 @@ fn verify_unit_order(
             }
         }
         "FORTIFY" => {
+            // A different request or the unit's existing fortification can
+            // explain a later positive state. Neither proves this refused
+            // submission ever started.
+            if host_refused_fortify(evidence, turn, before.frame, id) {
+                return Verdict::Failed("host_refused_fortify".to_string());
+            }
             // Fortify is a transient host state: a later same-turn queued move
             // can clear it before the next turn's opening frame, even though
             // the FORTIFY operation did land. Require the unit to have been
