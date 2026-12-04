@@ -215,7 +215,10 @@ class HarnessWordsTest(unittest.TestCase):
                         flags = window.Options(opponents, wait, sound, fast).flags()
                         named = [flag for flag in flags if flag.startswith("--")]
                         self.assertLessEqual(set(named), known, flags)
-                        self.assertEqual("--see-through" in flags, wait == "map")
+                        # Your own map is the harness's default; only the
+                        # dark cover is asked for by name.
+                        self.assertNotIn("--see-through", flags)
+                        self.assertEqual("--no-see-through" in flags, wait == "cover")
                         self.assertEqual("--fast-animations" in flags, fast)
                         if sound != hotseat.COVER_SOUND:
                             self.assertEqual(flags[flags.index("--cover-sound") + 1], sound)
@@ -228,6 +231,9 @@ class HarnessWordsTest(unittest.TestCase):
                                  "one agent for each seat the install can play")
         self.assertEqual(tuple(key for key, _ in window.SOUNDS), hotseat.COVER_SOUNDS)
         self.assertEqual(window.Options().sound, hotseat.COVER_SOUND)
+        # Owner 2026-12-03: by default the player keeps their own map during
+        # the other seats' turns.
+        self.assertEqual(window.Options().wait, "map")
         command = window.harness_command(window.Options(), "tag-1")
         self.assertEqual(command[-8:], [hotseat.SCREEN_FREE_FLAG, "--tag", "tag-1", "--no-notify",
                                         window.FRONT_LOBBY, window.QUICK_GAME,

@@ -825,9 +825,12 @@ it said so of (`CivvisHotseatCover.slow`; `confirm-deals-1210Z` seat 1 played
 night was under 10 s). The bar keeps its rule. `hotseat_cover_test.lua` 9b. ⚠ Tests
 only, not seen in a live game (2026-11-28).
 
-**The person can keep their own map instead** (`--see-through`, off by default;
+**The person keeps their own map instead** (the see-through wait,
 `HotseatSeeThrough`; asked for by the owner 2026-11-27: "continue looking at my
-civ and move the map around and just have the ai take its turn in the fog").
+civ and move the map around and just have the ai take its turn in the fog"; on
+by default in every person's covered game since 2026-12-03, owner: "default for
+playing against civvis should be me being able to see my map during the opps
+turns"; `--no-see-through` gives the dark cover).
 The cover stays up exactly as above, same place in the queue, same clocks and
 stand-asides, and draws one bar over the game's top bar; the rest of the screen
 is the game's own map, made the person's. What the engine does, each seen in a
@@ -836,7 +839,7 @@ live game on 2026-11-28 (`~/civvis-civ6-runs/hotseat/see-through-20261128T2226Z/
 - *Whose fog.* The map is drawn for the engine's "local observer", which is not
   the local player. A UI context can only read it; the setter is the gameplay
   side's (`PlayerManager.SetLocalObserverTo`, Debug/Map.ltp:54), offered through
-  `ExposedMembers` by a gameplay script installed only with the flag
+  `ExposedMembers` by a gameplay script installed only with the see-through wait
   (`CivvisHotseatObserver.lua`). Fog, minimap and unit flags follow it at once.
   The engine makes the next seat the observer at every seat change (by the time
   `LocalPlayerTurnEnd` is raised) and it then holds for that seat's turn, so the
