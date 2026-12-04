@@ -700,7 +700,7 @@ impl AdvancedAi {
                     if g.district_family(*district) == "campus")
                     && self.native_research_due_before_extra_faith(g, pid)
                     && g.host_production_turns(cid, head).is_some_and(|turns| {
-                        turns > 0.0 && turns <= f64::from(g.standard_duration(10).max(1))
+                        turns > 0.0 && turns <= Self::culture_first_campus_turn_cap(g)
                     })
                     && Self::culture_has_another_standing_faith_site(g, pid, cid)
                 {
@@ -827,6 +827,12 @@ impl AdvancedAi {
         })
     }
 
+    /// Scale a construction quote by the build cost curve, not the
+    /// game's diplomacy and modifier durations. Online gets five turns.
+    fn culture_first_campus_turn_cap(g: &Game) -> f64 {
+        g.game_speed.scale(10.0).ceil().max(1.0)
+    }
+
     /// One cheap, host-quoted science district before a second Holy Site.
     /// The first Faith source stays on schedule, as do Shrines, Temples, and
     /// paid sites. This only trades a new district in a city the ordinary
@@ -847,7 +853,7 @@ impl AdvancedAi {
         {
             return None;
         }
-        let budget = f64::from(g.standard_duration(10).max(1)).min(faith_turns);
+        let budget = Self::culture_first_campus_turn_cap(g).min(faith_turns);
         let campus = BasicAi::first_campus_item_with_budget(g, pid, cid, budget)?;
         let quote = g.host_production_turns(cid, &campus)?;
         if !quote.is_finite() || quote <= 0.0 || quote > budget {
@@ -916,7 +922,7 @@ impl AdvancedAi {
             .is_ok()
             {
                 think!(self.journal(), Cities, Decision,
-                    "{} opens its {} before another Faith site",
+                    "{} prefers its {} before another Faith site",
                     g.cities[&city].name, Self::plain_item(&campus);
                     "the host quotes {quote:.1} turns and the empire is at least eight technologies behind; its first Holy Site is already standing");
                 return true;
