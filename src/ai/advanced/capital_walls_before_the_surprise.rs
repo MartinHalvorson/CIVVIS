@@ -36,6 +36,8 @@
 //! The native local warning uses the existing garrison's evidence with the
 //! six-tile door radius, so construction can begin before the declaration.
 
+mod native_contact_archer;
+
 use super::*;
 
 /// A watched major's military power over ours that arms the walls.
@@ -538,7 +540,7 @@ impl AdvancedAi {
             return true;
         }
         let Some((rival, ratio, soldiers)) = self.capital_door_threat(g, pid, capital) else {
-            return false;
+            return self.native_contact_archer(g, pid, capital);
         };
         let garrison = Self::capital_garrison(g, pid, capital);
         if garrison >= CAPITAL_GARRISON {
