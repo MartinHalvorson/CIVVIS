@@ -1,4 +1,5 @@
 use super::*;
+use crate::ai::GrandStrategy;
 use crate::rules::Yields;
 use crate::setup::GameSpeed;
 use std::collections::BTreeMap;
@@ -58,7 +59,7 @@ fn goal(ai: &AdvancedAi, g: &Game, plan: &StrategicPlan) -> Option<&'static str>
 
 #[test]
 fn native_heritage_names_the_card_or_its_single_legal_prerequisite() {
-    let (mut g, mut ai, plan) = board();
+    let (mut g, ai, plan) = board();
     assert_eq!(goal(&ai, &g, &plan), Some("cultural_heritage"));
     let mut pick = g.clone();
     ai.advanced_research(&mut pick, 0, &plan);
