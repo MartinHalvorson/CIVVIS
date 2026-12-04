@@ -2167,6 +2167,13 @@ pub const GENES: &[Gene] = &[
     Gene { tag: "boost-first-research-2", field: "boost_first_research_2", kind: Kind::OptIn, enable: AdvancedAi::enable_boost_first_research_2, disable: AdvancedAi::disable_boost_first_research_2 },
     // One safe first-slot Scout, independent of later recon replacement.
     Gene { tag: "scout-first-opening", field: "scout_first_opening", kind: Kind::OptIn, enable: AdvancedAi::enable_scout_first_opening, disable: AdvancedAi::disable_scout_first_opening },
+    // Operator 2026-12-04: "why never lead scout scout? try this and collect
+    // data on it". None of 1,863 recorded Lv 8 capitals finished Scout then
+    // Scout: the book has one Scout slot and the scorer prices a second Scout
+    // at -2000 while one exists. The idle capital follows its first Scout
+    // with a second, before city two and turn 25 at Online, once a game.
+    // Opt-in; see `ai/scout_scout.rs`.
+    Gene { tag: "scout-scout-opening", field: "scout_scout_opening", kind: Kind::OptIn, enable: AdvancedAi::enable_scout_scout_opening, disable: AdvancedAi::disable_scout_scout_opening },
     Gene { tag: "amani-follows-suzerainty", field: "amani_follows_suzerainty", kind: Kind::OptIn, enable: AdvancedAi::enable_amani_follows_suzerainty, disable: AdvancedAi::disable_amani_follows_suzerainty },
     Gene { tag: "liang-follows-builders", field: "liang_follows_builders", kind: Kind::OptIn, enable: AdvancedAi::enable_liang_follows_builders, disable: AdvancedAi::disable_liang_follows_builders },
     Gene { tag: "magnus-follows-settlers", field: "magnus_follows_settlers", kind: Kind::OptIn, enable: AdvancedAi::enable_magnus_follows_settlers, disable: AdvancedAi::disable_magnus_follows_settlers },
@@ -6170,6 +6177,16 @@ pub const GENES: &[Gene] = &[
     // off the city against an owner at 2x our power or more stands down for
     // twenty. Opt-in; see `advanced/futile_siege.rs`.
     Gene { tag: "futile-siege-stands-down", field: "futile_siege_stands_down", kind: Kind::OptIn, enable: AdvancedAi::enable_futile_siege_stands_down, disable: AdvancedAi::disable_futile_siege_stands_down },
+    // Strategy Elo tables, 2026-11-24..28 (2,880 four-major pool tables): a
+    // Religious Victory ends 49% of them at a median turn of 123, HolyRoller
+    // wins 83% of the tables it sits at, and beside it the other Deployment
+    // agents win 3-17% of theirs against 21-60% without it. The faith war,
+    // the heretic hunt and the religious interception each answer the
+    // Domination lane alone, so no other seat's soldiers condemn the
+    // spreaders converting it. The three answer on every lane (the faith war
+    // and the interception on every lane but Religion), under their own
+    // gates. Opt-in; see `advanced/every_lane_fights_the_conversion.rs`.
+    Gene { tag: "every-lane-fights-the-conversion", field: "every_lane_fights_the_conversion", kind: Kind::OptIn, enable: AdvancedAi::enable_every_lane_fights_the_conversion, disable: AdvancedAi::disable_every_lane_fights_the_conversion },
     // Live Deity, Science lane, 2026-11-22..28: the second Spaceport stood at
     // a median t186 in 38 games. 123605Z wanted Trier's from t150 and the
     // Factory and Neighborhood claims took the queue "ahead of spaceport"
@@ -6232,6 +6249,12 @@ pub const GENES: &[Gene] = &[
     // at 36 hp unable to heal t164-179 for want of its fuel. Opt-in; see
     // `advanced/guns_keep_the_oil.rs`.
     Gene { tag: "guns-keep-the-oil", field: "guns_keep_the_oil", kind: Kind::OptIn, enable: AdvancedAi::enable_guns_keep_the_oil, disable: AdvancedAi::disable_guns_keep_the_oil },
+    // Live Lv 8 culture seats logged "Saving envoys for a paying threshold"
+    // for 100-230 turns (8 of 40 reviewed games): the dividend scorer gave a
+    // slotted Merchant Confederation's Gold no value and its save ran before
+    // bank-envoys' reserve cap. Opt-in; see
+    // `advanced/idle_envoys_pay_the_confederation.rs`.
+    Gene { tag: "idle-envoys-pay-the-confederation", field: "idle_envoys_pay_the_confederation", kind: Kind::OptIn, enable: AdvancedAi::enable_idle_envoys_pay_the_confederation, disable: AdvancedAi::disable_idle_envoys_pay_the_confederation },
     // The future era's tree is drawn per game and shown a node at a time.
     // While Smart Materials or Offworld Mission was hidden the forced goal
     // walked the cheapest technology that leads to it in the simulator's own
@@ -6632,6 +6655,16 @@ pub const GENES: &[Gene] = &[
     // wall claim skips barbarians. An unwalled city they struck starts its
     // Walls. Opt-in; see `advanced/raided_city_builds_its_walls.rs`.
     Gene { tag: "raided-city-builds-its-walls", field: "raided_city_builds_its_walls", kind: Kind::OptIn, enable: AdvancedAi::enable_raided_city_builds_its_walls, disable: AdvancedAi::disable_raided_city_builds_its_walls },
+    // `rocketry-before-the-landing`: 7 of 40 tourney games (2026-12-04) still
+    // lost the Technology race with the first Spaceport late although
+    // `rival-launch-outranks-the-army-upgrade` was on and fired: it opens only
+    // at a rival's first landing (t134-t154), after the wartime modernization
+    // chain had spent ~10,000 (102701Z) and ~5,000 (053446Z) Science off the
+    // Rocketry path against a 10-17 technology deficit, and an air surge took
+    // Advanced Flight between Radio and Rocketry in both. This one opens the
+    // goal at a seen rival pad or an Industrial-era lead of 6 technologies.
+    // Opt-in; see `advanced/rocketry_before_the_landing.rs`.
+    Gene { tag: "rocketry-before-the-landing", field: "rocketry_before_the_landing", kind: Kind::OptIn, enable: AdvancedAi::enable_rocketry_before_the_landing, disable: AdvancedAi::disable_rocketry_before_the_landing },
     // ---- append: s-s ------------------------------------------------
     // Kristina Deity 11-10 reached Nationalism at t122 with 8 cities on three
     // terrain classes and built no Open-Air Museum by t150 (+48 Culture and

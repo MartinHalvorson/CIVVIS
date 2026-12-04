@@ -470,6 +470,11 @@ impl AdvancedAi {
         /// Opt-in gene `futile-siege-stands-down`: a futile staging siege
         /// leaves the board; see `advanced/futile_siege.rs`.
         futile_siege_stands_down => enable_futile_siege_stands_down, disable_futile_siege_stands_down;
+        /// Opt-in gene `every-lane-fights-the-conversion`: the faith war, the
+        /// heretic hunt and the religious interception answer on every
+        /// victory lane, not the Domination lane alone; see
+        /// `advanced/every_lane_fights_the_conversion.rs`.
+        every_lane_fights_the_conversion => enable_every_lane_fights_the_conversion, disable_every_lane_fights_the_conversion;
         /// Opt-in gene `every-pad-holds-its-queue`: every unfinished
         /// Spaceport the Science plan keeps holds the head of its city's
         /// queue; see `advanced/every_pad_holds_its_queue.rs`.
@@ -502,6 +507,9 @@ impl AdvancedAi {
         /// Opt-in gene `guns-keep-the-oil`; see
         /// `advanced/guns_keep_the_oil.rs`.
         guns_keep_the_oil => enable_guns_keep_the_oil, disable_guns_keep_the_oil;
+        /// Opt-in gene `idle-envoys-pay-the-confederation`; see
+        /// `advanced/idle_envoys_pay_the_confederation.rs`.
+        idle_envoys_pay_the_confederation => enable_idle_envoys_pay_the_confederation, disable_idle_envoys_pay_the_confederation;
         /// Opt-in gene `hidden-goal-opens-the-future-tree`: research toward
         /// Smart Materials or Offworld Mission, while the live game hides it,
         /// opens the future tree; see
@@ -705,6 +713,11 @@ impl AdvancedAi {
         /// landed launch puts Rocketry ahead of the wartime modernization
         /// chain; see `advanced/rival_launch_outranks_the_army_upgrade.rs`.
         rival_launch_outranks_the_army_upgrade => enable_rival_launch_outranks_the_army_upgrade, disable_rival_launch_outranks_the_army_upgrade;
+        /// Opt-in gene `rocketry-before-the-landing`: a trailing Science seat
+        /// opens the Rocketry beeline before any rival lands, ahead of a
+        /// further army tier and the bombers; see
+        /// `advanced/rocketry_before_the_landing.rs`.
+        rocketry_before_the_landing => enable_rocketry_before_the_landing, disable_rocketry_before_the_landing;
         /// Opt-in gene `raided-city-builds-its-walls`: an unwalled city that
         /// barbarians have struck starts its Walls; see
         /// `advanced/raided_city_builds_its_walls.rs`.
@@ -3875,6 +3888,19 @@ impl AdvancedAi {
     pub fn disable_scout_first_opening(&mut self) {
         self.scout_first_opening = false;
         self.base.scout_first_opening = false;
+    }
+
+    /// `scout-scout-opening`: the capital's build after its first Scout is a
+    /// second Scout. See `ai/scout_scout.rs`.
+    pub fn enable_scout_scout_opening(&mut self) {
+        self.scout_scout_opening = true;
+        self.base.scout_scout_opening = true;
+    }
+
+    /// Restore the one-Scout opening without changing its progress.
+    pub fn disable_scout_scout_opening(&mut self) {
+        self.scout_scout_opening = false;
+        self.base.scout_scout_opening = false;
     }
 
     /// Replace the capital's first opening slot with legal ranged support.

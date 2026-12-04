@@ -2004,6 +2004,120 @@ class ProtectedInstallTest(unittest.TestCase):
                 self.assertFalse(install.clear_run_tag(), "tag already clear")
 
 
+class UserModsFolderInstallTest(unittest.TestCase):
+    """A person's game installs outside the app on a Mac (measured 2026-12-04:
+    the documents directory's `Mods` folder is scanned); everything else, and
+    every host without such a folder, installs into the install's DLC tree."""
+
+    PERSON = {"RunTag": "p", "RequireHarness": True, "HarnessRun": "p", "HotseatSeats": [1]}
+    UNATTENDED = {"RunTag": "u", "Play": True}
+
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        self.user = self.root / "Documents" / "Mods" / install.MOD_NAME
+        self.dlc = self.root / "Assets" / "DLC" / install.MOD_NAME
+        (self.root / "Assets" / "DLC").mkdir(parents=True)
+        self.mods = self.root / "Documents" / "Mods"
+        self.drops = Mock()
+
+        def write(target: Path, config: dict) -> None:
+            target.mkdir(parents=True, exist_ok=True)
+            (target / "CivvisControl.modinfo").write_text("<Mod/>")
+            (target / "config.json").write_text(json.dumps(config))
+
+        for patcher in (
+                patch.object(install.env, "scanned_user_mods_dir", side_effect=lambda: self.mods),
+                patch.object(install.env, "assets_dir", return_value=self.root / "Assets"),
+                patch.object(install, "_write_mod", side_effect=write),
+                patch.object(install, "_drop_mod_index", self.drops),
+                patch.object(install, "_finder_delete",
+                             side_effect=AssertionError("nothing here needs Finder"))):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_a_persons_game_goes_in_the_user_folder_and_keeps_the_index(self) -> None:
+        self.assertEqual(install.install_dir(self.PERSON), self.user)
+        self.assertEqual(install.install(self.PERSON), self.user)
+        self.assertTrue(install.mod_present())
+        self.assertFalse(self.dlc.exists(), "nothing was written inside the app")
+        self.assertEqual(install.install_dir(), self.user, "asked with no config: where it is")
+        self.assertEqual(install.installed_config()["RunTag"], "p")
+        self.assertTrue(install.clear_run_tag())
+        self.assertIsNone(json.loads((self.user / "config.json").read_text())["RunTag"])
+        self.assertTrue(install.uninstall())
+        self.assertFalse(self.user.exists())
+        self.assertFalse(install.mod_present())
+        self.assertFalse(install.uninstall(), "nothing left to remove")
+        self.drops.assert_not_called()  # the player's own mod choices live in that index
+
+    def test_an_unattended_run_still_goes_in_the_install_and_drops_the_index(self) -> None:
+        self.assertEqual(install.install_dir(self.UNATTENDED), self.dlc)
+        self.assertEqual(install.install(self.UNATTENDED), self.dlc)
+        self.assertFalse(self.user.exists())
+        self.assertEqual(install.install_dir(), self.dlc)
+        self.assertEqual(self.drops.call_count, 1)
+        self.assertTrue(install.uninstall())
+        self.assertEqual(self.drops.call_count, 2)
+        self.assertFalse(self.dlc.exists())
+
+    def test_one_mod_id_is_never_left_in_two_scanned_folders(self) -> None:
+        install.install(self.UNATTENDED)  # an older build's install, or an unattended run's
+        self.drops.reset_mock()
+        self.assertEqual(install.install(self.PERSON), self.user)
+        self.assertFalse(self.dlc.exists(), "the install's copy was removed first")
+        self.assertEqual(self.drops.call_count, 1, "for the copy taken out of the install's tree")
+        self.drops.reset_mock()
+        self.assertEqual(install.install(self.UNATTENDED), self.dlc)
+        self.assertFalse(self.user.exists(), "and the other way round")
+        # Both present at once (a crash between the two steps): uninstall takes both.
+        (self.user).mkdir(parents=True)
+        (self.user / "CivvisControl.modinfo").write_text("<Mod/>")
+        self.assertTrue(install.uninstall())
+        self.assertFalse(self.user.exists() or self.dlc.exists())
+
+    def test_a_copy_that_cannot_be_removed_stops_the_install(self) -> None:
+        install.install(self.UNATTENDED)
+        with patch.object(install.shutil, "rmtree", side_effect=PermissionError("TCC")), \
+                patch.object(install, "_finder_delete",
+                             side_effect=PermissionError("Finder could not remove")):
+            with self.assertRaises(PermissionError):
+                install.install(self.PERSON)
+        self.assertFalse(self.user.exists(), "never two copies of one mod id")
+
+    def test_a_host_with_no_scanned_user_folder_installs_as_before(self) -> None:
+        self.mods = None  # Windows; a Mac sent back to the install by CIV6_USER_MODS=
+        self.assertIsNone(install.user_install_dir())
+        self.assertEqual(install.install(self.PERSON), self.dlc)
+        self.assertEqual(self.drops.call_count, 1)
+        self.assertTrue(install.uninstall())
+
+    def test_the_seal_asked_about_is_the_bundles_wherever_the_mod_is(self) -> None:
+        app = self.root / "Civ6.app" / "Contents" / "Assets"
+        (app / "DLC").mkdir(parents=True)
+        done = Mock(returncode=0, stderr="", stdout="")
+        with patch.object(install.env, "assets_dir", return_value=app), \
+                patch.object(install.subprocess, "run", return_value=done) as run:
+            install.install(self.PERSON)
+            self.assertEqual(install.install_dir(), self.user)
+            self.assertEqual(install.bundle_dir(), self.root / "Civ6.app")
+            self.assertEqual(install.signature_report()["state"], "valid")
+        self.assertEqual(run.call_args[0][0][-1], str(self.root / "Civ6.app"))
+
+    def test_a_scratch_target_stands_alone(self) -> None:
+        """A caller's own tree (a test, the self-check): the two real locations
+        are not looked at, so a live game's mod is never removed from under it."""
+        for place in (self.user, self.dlc):
+            place.mkdir(parents=True)
+            (place / "CivvisControl.modinfo").write_text("<Mod/>")
+        scratch = self.root / "elsewhere" / install.MOD_NAME
+        with patch.object(install, "install_dir", return_value=scratch):
+            self.assertEqual(install.install(self.PERSON), scratch)
+            self.assertTrue(install.uninstall())
+        self.assertTrue(self.user.is_dir() and self.dlc.is_dir())
+
+
 class SealAttributionTest(unittest.TestCase):
     """Issue #1342: installing the mod unsigns `Civ6.app`, and nothing said so.
 

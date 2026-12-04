@@ -38,7 +38,10 @@ import unittest
 
 BETA = pathlib.Path(__file__).resolve().parent
 PUBLISH = (BETA / "publish.sh").read_text(encoding="utf-8")
-SOURCES = sorted(set(re.findall(r'_page="\$source_tree/beta/([a-z_]+\.html)"', PUBLISH)))
+# A page `publish.sh` still publishes from a pinned revision that has it,
+# which main's tree no longer does (AI Insights since 2026-12-04), is not here.
+SOURCES = sorted(source for source in set(re.findall(r'_page="\$source_tree/beta/([a-z_]+\.html)"', PUBLISH))
+                 if (BETA / source).is_file())
 
 #: Charts/'s pages, in the order its list gives them, by address (operator,
 #: 2026-11-24: "move ai interpretablity to the top of the charts/ then civ
@@ -46,9 +49,10 @@ SOURCES = sorted(set(re.findall(r'_page="\$source_tree/beta/([a-z_]+\.html)"', P
 #: that day, "we want a new ai insights", which is listed over them; and,
 #: 2026-11-26, "please add another chart to the end of charts/ called random
 #: ai charts"; and, 2026-11-28, "add a project chronology to charts/ at the
-#: end for now", the last).
+#: end for now", the last). AI Insights left the list on 2026-12-04, when its
+#: one chart moved to Unreviewed Gen AI Charts (operator: "move ai inishgt
+#: chart into unreviewed gen ai charts. scra the title and notes").
 CHARTS = [
-    ("ai-insights", "AI Insights"),
     ("civ-ai-interpretability", "Civ AI Interpretability"),
     ("civ-analytics", "Civ Analytics"),
     ("win-analytics", "Win Analytics"),
@@ -89,7 +93,7 @@ class Row(unittest.TestCase):
         # Discovered, so an empty glob fails rather than passes.
         self.assertGreaterEqual(set(headed()), {
             "landing.html", "tournaments.html", "research.html", "elo.html",
-            "civs.html", "performance.html", "interpretability.html", "insights.html",
+            "civs.html", "performance.html", "interpretability.html",
             "random.html", "chronology.html", "battle.html",
         })
 

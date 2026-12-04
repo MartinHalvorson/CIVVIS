@@ -79,6 +79,25 @@ impl Game {
                     }
                 }
             }
+            if between_majors {
+                let player = &self.players[observer];
+                if player.tourism_lifetime > 0.0
+                    || player.tourism_pressure.contains_key(&subject)
+                    || player.targeted_tourism.contains_key(&subject)
+                    || player.pre_contact_tourism_pressure.contains_key(&subject)
+                {
+                    // Freeze what could actually reach this rival before contact.
+                    // Otherwise the lifetime fallback would backfill the passive
+                    // Tourism the next time this pair is read.
+                    let pressure = self.tourism_pressure_against(observer, subject);
+                    self.players[observer]
+                        .tourism_pressure
+                        .insert(subject, pressure);
+                    self.players[observer]
+                        .pre_contact_tourism_pressure
+                        .remove(&subject);
+                }
+            }
             self.players[observer].met.insert(subject);
             if between_majors {
                 self.add_historic_moment(observer, "MOMENT_PLAYER_MET_MAJOR");
@@ -851,6 +870,7 @@ impl Game {
             see_through_woods as u64,
             flying as u64,
         ]);
+        self.rebase_ray_cache(heights.stamp);
         {
             let mut cache = self.vision.borrow_mut();
             if let Some(seen) = cache.lookup(heights.stamp, uid, key) {
@@ -899,7 +919,7 @@ impl Game {
     /// rebuilt after the action then missed that unit's own entry, because
     /// its position moved, and cast the very same rays again. Both now read
     /// one table.
-    fn rays_from(
+    pub(super) fn rays_from(
         &self,
         heights: &mut HeightField,
         origin: Pos,
@@ -915,6 +935,7 @@ impl Game {
             see_through_woods,
             flying,
         };
+        self.rebase_ray_cache(heights.stamp);
         let kept = self.vision.borrow_mut().ray_at(heights.stamp, &at);
         if let Some(seen) = kept {
             if Self::ray_cache_audit_enabled() {
@@ -2185,6 +2206,9 @@ impl Game {
             });
 
             let vision_stamp = self.vision_geometry_stamp();
+            // Move the authoritative cache to this stamp keeping the rays the
+            // change cannot reach, before a merge would reset it plainly.
+            self.rebase_ray_cache(vision_stamp);
             for (_, cache) in &mut computed {
                 if let Some(cache) = cache.take() {
                     self.vision.borrow_mut().merge_current(cache, vision_stamp);
