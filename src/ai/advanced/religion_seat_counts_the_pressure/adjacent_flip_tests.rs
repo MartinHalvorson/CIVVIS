@@ -45,6 +45,11 @@ fn fixture() -> (Game, AdvancedAi, u32, u32) {
     city(&mut game, 2);
     game.victory_conditions.religious = true;
     game.players[0].religion = Some(FAITH.into());
+    game.players[0].religion_beliefs = ["holy_order", "mosque", "pilgrimage", "work_ethic"]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+    game.players[0].counters.insert("inquisition".into(), 1);
     let majorities = Arc::make_mut(&mut game.observed_majority_religion);
     majorities.insert(0, FAITH.into());
     majorities.insert(HOLDOUT, "Islam".into());
@@ -83,6 +88,29 @@ fn adjacent_one_charge_flip_is_taken_on_the_last_major() {
     assert!(ai.advanced_religious_step(&mut g, 0, uid, true));
     assert_eq!(g.units[&uid].charges, 2);
     assert_eq!(g.city_religion(&g.cities[&cid]), Some(FAITH));
+}
+
+#[test]
+fn an_adjacent_winnable_fight_still_uses_no_spread_charge() {
+    let (mut g, ai, uid, _) = fixture();
+    let pos = g
+        .nbrs(g.units[&uid].pos)
+        .into_iter()
+        .find(|pos| g.theological_target_open(uid, *pos))
+        .expect("a legal adjacent combat tile");
+    let enemy = g.spawn_test_unit("missionary", HOLDOUT, pos);
+    let foe = g.units.get_mut(&enemy).unwrap();
+    foe.religion = Some("Islam".into());
+    foe.hp = 1;
+    assert!(g
+        .legal_religious_unit_actions(0, uid)
+        .contains(&Action::TheologicalAttack {
+            unit: uid,
+            target: pos
+        }));
+    assert!(ai.advanced_religious_step(&mut g, 0, uid, true));
+    assert!(!g.units.contains_key(&enemy));
+    assert_eq!(g.units[&uid].charges, 3);
 }
 
 #[test]
