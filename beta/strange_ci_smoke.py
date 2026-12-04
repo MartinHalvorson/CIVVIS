@@ -210,7 +210,7 @@ def main() -> int:
           f"B {(lanes['B'] / 'assets' / 'app_debugger.js').stat().st_size} bytes, minified {minify}", flush=True)
     print(f"==> strange smoke: {os.cpu_count()} cores; A = {BASE[:9]}'s page script, B = this branch's", flush=True)
     problems = []
-    for asked in os.environ.get("STRANGE_SMOKE_QUERIES", "?game=7&memory=12|3,?game=7&memory=16|2").split(","):
+    for asked in os.environ.get("STRANGE_SMOKE_QUERIES", "?game=7&memory=8|4,?game=7&memory=12|3,?game=7&memory=16|2").split(","):
         query, _, times = asked.partition("|")
         rows = {"A": [], "B": []}
         ends = {"A": [], "B": []}
