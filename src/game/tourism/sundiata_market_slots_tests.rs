@@ -31,6 +31,6 @@ fn native_sundiata_adds_two_usable_writing_slots_to_an_active_market() {
         .unwrap()
         .pillaged_buildings
         .remove(&market);
-    game.map.get_mut(suguba).unwrap().pillaged = true;
+    game.map.tiles.get_mut(&suguba).unwrap().pillaged = true;
     assert_eq!(game.great_work_slots(0), baseline);
 }
