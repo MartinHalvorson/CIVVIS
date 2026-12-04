@@ -5,7 +5,15 @@ use crate::game::install_test_district;
 /// Our founder with one Holy Site city of its own faith, and one major rival
 /// holding `rival_cities` cities on another faith.
 fn founder(rival_cities: usize, target: VictoryTarget) -> (Game, AdvancedAi, u32) {
-    let mut g = Game::new_full(2, 60, 24, 936_312, 250, 0, false);
+    founder_with_majors(rival_cities, target, 2)
+}
+
+fn founder_with_majors(
+    rival_cities: usize,
+    target: VictoryTarget,
+    majors: usize,
+) -> (Game, AdvancedAi, u32) {
+    let mut g = Game::new_full(majors, 60, 24, 936_312, 250, 0, false);
     for uid in g.units.keys().copied().collect::<Vec<_>>() {
         g.remove_unit(uid);
     }
@@ -38,6 +46,87 @@ fn founder(rival_cities: usize, target: VictoryTarget) -> (Game, AdvancedAi, u32
     g.current = 0;
     g.turn = 80;
     (g, AdvancedAi::targeting(target), home)
+}
+
+#[test]
+fn quoted_first_native_temple_goes_before_a_second_shrine() {
+    let (mut g, mut ai, home) = founder_with_majors(1, VictoryTarget::Religion, 6);
+    let second = g.found_city_for(0, (6, 15), None);
+    install_test_district(&mut g, second, "holy_site");
+    g.cities
+        .get_mut(&second)
+        .unwrap()
+        .pressure
+        .insert("Buddhism".into(), 500.0);
+    g.players[0].civ = "Arabia".into();
+    g.players[0].faith = 0.0;
+    g.players[0].techs.insert(crate::name!("astrology"));
+    g.players[0].civics.insert(crate::name!("theology"));
+    build_temple(&mut g, home, "shrine");
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.map_script = crate::setup::MapScript::Continents;
+    g.difficulty = "deity".into();
+    g.victory_conditions.religious = true;
+    g.host_observed = std::sync::Arc::new(
+        [g.cities[&home].pos, g.cities[&second].pos]
+            .into_iter()
+            .collect(),
+    );
+    ai.skip_opening_book();
+    ai.enable_religion_seat_builds_holy_sites();
+    let mut plan = ai.assess(&g, 0);
+    plan.threatened_city = None;
+    let temple = Item::Building {
+        building: crate::name!("temple"),
+    };
+    let shrine = Item::Building {
+        building: crate::name!("shrine"),
+    };
+    assert!(AdvancedAi::first_native_temple_item(&g, 0, &plan).is_none());
+
+    g.replace_host_menus(
+        [(home, &temple), (second, &shrine)]
+            .into_iter()
+            .map(|(cid, item)| {
+                (
+                    cid,
+                    [(
+                        Game::production_block_key(item),
+                        crate::game::HostMenuEntry {
+                            cost: Some(60.0),
+                            turns: Some(5.0),
+                        },
+                    )]
+                    .into(),
+                )
+            })
+            .collect(),
+        Default::default(),
+        Default::default(),
+    );
+    assert_eq!(
+        AdvancedAi::first_native_temple_item(&g, 0, &plan),
+        Some((home, temple.clone(), 5.0))
+    );
+
+    let mut defending = g.clone();
+    defending.cities.get_mut(&home).unwrap().queue = vec![Item::Unit {
+        unit: crate::name!("archer"),
+    }];
+    assert!(AdvancedAi::first_native_temple_item(&defending, 0, &plan).is_none());
+    let mut threatened = plan.clone();
+    threatened.threatened_city = Some(home);
+    assert!(AdvancedAi::first_native_temple_item(&g, 0, &threatened).is_none());
+
+    let mut hint = g.clone();
+    ai.claim_religion_seat_faith_hint(&mut hint, 0, &plan, second);
+    assert_eq!(hint.cities[&second].queue.first(), Some(&shrine));
+    assert!(hint.cities[&home].queue.is_empty());
+
+    ai.claim_religion_seat_faith_economy(&mut g, 0, &plan);
+    assert_eq!(g.cities[&home].queue.first(), Some(&temple));
+    assert!(g.cities[&second].queue.is_empty());
+    assert!(AdvancedAi::first_native_temple_item(&g, 0, &plan).is_none());
 }
 
 fn build_temple(g: &mut Game, city: u32, building: &str) {
