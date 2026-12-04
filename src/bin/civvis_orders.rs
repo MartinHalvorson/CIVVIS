@@ -5300,6 +5300,17 @@ fn decide(
                 && city.producing.as_deref().is_some_and(|head| !head.is_empty())
         })
     });
+    if let Some(cid) = ai.native_capital_ground_cover_paid_host_queue(&mirror_state.game, 0) {
+        if let Some(city) = state
+            .cities
+            .iter()
+            .find(|city| mirror_state.cid_of.get(&city.id) == Some(&cid))
+        {
+            if let Some(head) = city.producing.as_ref().filter(|head| !head.is_empty()) {
+                ours.insert(city.id, head.clone());
+            }
+        }
+    }
     let released = release_foreign_production(&mut planned_game, &mirror_state.cid_of, state, ours);
     let before = planned_game.log.len();
     // `own-column-is-not-a-refusal`: the movement memory before this frame is

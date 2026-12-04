@@ -99,6 +99,10 @@ fn the_adapter_cannot_offer_an_active_host_queue_as_an_idle_interceptor_slot() {
     let city = g.cities.get_mut(&cid).unwrap();
     city.queue.push(bomber);
     city.production = 81.0;
+    assert_eq!(
+        ai.native_capital_ground_cover_paid_host_queue(&g, 0),
+        Some(cid)
+    );
     ai.observe_native_capital_ground_queue(&g, 0, |active| active == cid);
 
     assert!(g.pause_city_production(cid));

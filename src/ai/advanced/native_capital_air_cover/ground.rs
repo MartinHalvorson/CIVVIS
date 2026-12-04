@@ -40,6 +40,15 @@ impl AdvancedAi {
             };
     }
 
+    /// Keep the authoritative queue visible to ordinary scoring as well as
+    /// the interceptor reservation. If the bridge drops a paid host Bomber,
+    /// generic city production can try to start a SAM in the apparent vacancy.
+    pub fn native_capital_ground_cover_paid_host_queue(&self, g: &Game, pid: usize) -> Option<u32> {
+        let cid = self.wartime_air_cover_capital(g, pid)?;
+        let head = g.cities[&cid].queue.first()?;
+        (g.item_invested_production(cid, head) > 0.0).then_some(cid)
+    }
+
     fn wartime_air_cover_capital(&self, g: &Game, pid: usize) -> Option<u32> {
         if !g.is_at_war(pid, 1) {
             return None;
