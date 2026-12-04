@@ -668,6 +668,8 @@ mod city_trade_tests;
 
 #[cfg(test)]
 mod great_person_runtime_tests;
+#[cfg(test)]
+mod interned_lookup_tests;
 
 #[cfg(test)]
 mod mass_driver_tests;
@@ -11961,8 +11963,10 @@ impl Game {
     fn city_has_established_governor(&self, pid: usize, cid: u32) -> bool {
         self.players[pid]
             .governor_roster
-            .keys()
-            .any(|governor| self.established_governor_city(pid, governor) == Some(cid))
+            .iter()
+            .any(|(governor, state)| {
+                self.established_roster_governor(pid, *governor, state) == Some(cid)
+            })
     }
 
     pub(crate) fn process_spies(&mut self, pid: usize) {
@@ -13818,7 +13822,23 @@ impl Game {
             .get(pid)?
             .governor_roster
             .get_key_value(governor)?;
-        let spec = self.rules.governors.get_interned(*governor_name)?;
+        self.established_roster_governor(pid, *governor_name, state)
+    }
+
+    /// [`Game::established_governor_at`] for a roster entry already in hand.
+    ///
+    /// ★ The roster walks (`governor_effect`, `city_has_established_governor`)
+    /// held each entry and passed its name on as text, to be hashed and
+    /// found in the same roster again; `governor_effect` is asked for every
+    /// tile a city works. A roster holds each governor once, so the entry in
+    /// hand is the one that lookup found.
+    fn established_roster_governor(
+        &self,
+        pid: usize,
+        governor: Name,
+        state: &GovernorState,
+    ) -> Option<u32> {
+        let spec = self.rules.governors.get_interned(governor)?;
         let city_id = state.city?;
         let city = self.cities.get(&city_id)?;
         // Capturing or razing a Governor's city displaces that Governor. Amani
@@ -13827,7 +13847,7 @@ impl Game {
         // assignment time so old saves with a stale city id cannot reactivate
         // an aura or panic a turn after the city is gone.
         let valid_assignment = city.owner == pid
-            || (governor == "amani"
+            || (governor == crate::name!("amani")
                 && self.players[city.owner].is_minor
                 && !self.players[city.owner].is_barbarian);
         (valid_assignment
@@ -13836,6 +13856,7 @@ impl Game {
             .then_some(city_id)
     }
 
+    #[cfg(test)]
     fn governor_established(&self, pid: usize, governor: &str) -> bool {
         self.established_governor_at(pid, governor).is_some()
     }
@@ -13868,7 +13889,10 @@ impl Game {
             .governor_roster
             .iter()
             .filter(|(governor, state)| {
-                state.city == Some(cid) && self.governor_established(pid, governor)
+                state.city == Some(cid)
+                    && self
+                        .established_roster_governor(pid, **governor, state)
+                        .is_some()
             })
             .map(|(governor, state)| {
                 let spec = &self.rules.governors[governor];
