@@ -1290,7 +1290,23 @@ the game puts on Start Game holds), only in the chain this launch's menu began
 (a page the person opens again is theirs), and only within the same 20 minutes.
 Whatever is not pressed is said (`confirm declined`, `start declined`) and the
 window shows that step; a game that says nothing for 40 s gets the steps too.
-The window's other choice, "I set it up in Civ VI", is the plain front lobby.
+The window's other choice, "I choose the map and my leader in Civ VI", is the
+plain front lobby (played on the same build, `picker-mine-20261204T0049Z`).
+
+**A player at the screen is not raced, by a key.** While a press is waiting
+(1.0 s on the setup page, 1.5 s in the staging room) the copy listens on the
+page's own input handler, and a key ends the chain there: `confirm declined:
+the player is at the screen` (or `start declined`), nothing pressed, the window
+on its steps. Seen in the real game on the setup page (2026-12-04,
+`app-key-20261204T0101Z`: Return pressed as the page opened, the window on "Set
+up your game" a second later, the rows still seated, the two buttons by hand,
+8 turns). **A mouse click does not do this, and cannot from inside the page**:
+both pages are a `ShellBGBox`, which `Civ6_Styles.xml` gives `ConsumeMouse="1"`,
+so the box keeps every mouse message and the page's handler never hears it
+(`app-touch-20261204T0023Z`: two clicks on the staging room's background after
+`confirm ok=true`, and the game still started itself). The room copy asks for
+mouse buttons too, which only a click outside the 1024-wide column can deliver;
+the setup copy asks for keys alone. Nothing a player reads may promise a click.
 
 `--front-seats 1,2,4` (the window's "Choose each seat" passes it when a row is
 given to Civ VI's own AI) limits the rows it turns Human to those seats; the
