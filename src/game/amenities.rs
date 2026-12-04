@@ -13,6 +13,14 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 
+fn regional_group(building: Name, spec: &crate::rules::BuildingSpec) -> &str {
+    if spec.regional_group.is_empty() {
+        spec.replaces.unwrap_or(building).as_str()
+    } else {
+        &spec.regional_group
+    }
+}
+
 impl Game {
     /// Montezuma: he approves of luxuries he already enjoys, and covets the
     /// ones he does not.
@@ -70,21 +78,7 @@ impl Game {
                     continue;
                 }
                 let spec = &self.rules.buildings[building];
-                let range = spec.regional_range
-                    + if mexico_city_regional_range
-                        && spec.district.is_some_and(|district| {
-                            self.district_is_family(district, crate::name!("industrial_zone"))
-                                || self.district_is_family(
-                                    district,
-                                    crate::name!("entertainment_complex"),
-                                )
-                                || self.district_is_family(district, crate::name!("water_park"))
-                        })
-                    {
-                        3
-                    } else {
-                        0
-                    };
+                let range = self.regional_building_range(spec, mexico_city_regional_range);
                 // Most buildings have no regional effect. Include Mexico
                 // City's range bonus before rejecting them, then resolve
                 // activity and the origin only for buildings that can reach.
@@ -104,6 +98,79 @@ impl Game {
             }
         }
         slots
+    }
+
+    fn regional_building_range(
+        &self,
+        spec: &crate::rules::BuildingSpec,
+        mexico_city_regional_range: bool,
+    ) -> i32 {
+        spec.regional_range
+            + if mexico_city_regional_range
+                && spec.district.is_some_and(|district| {
+                    self.district_is_family(district, crate::name!("industrial_zone"))
+                        || self.district_is_family(district, crate::name!("entertainment_complex"))
+                        || self.district_is_family(district, crate::name!("water_park"))
+                })
+            {
+                3
+            } else {
+                0
+            }
+    }
+
+    /// How many other cities in the supplied deficit snapshot receive new
+    /// Amenities from this legal build. Use the actual district origin and
+    /// active regional copies. Credit only the candidate's guaranteed,
+    /// unpowered amount, even if it may be powered when it finishes.
+    pub(crate) fn short_cities_reached_by_regional_amenity(
+        &self,
+        source: &City,
+        building: Name,
+        shortfalls: &[(u32, i64)],
+    ) -> usize {
+        let spec = &self.rules.buildings[&building];
+        if spec.regional_range <= 0 || spec.amenity <= 0.0 {
+            return 0;
+        }
+        let range = self.regional_building_range(
+            spec,
+            self.grants_city_state_unique_bonus(source.owner, "Mexico City"),
+        );
+        let origin = spec
+            .district
+            .and_then(|district| self.city_district_family_position(source, district))
+            .unwrap_or(source.pos);
+        let group = regional_group(building, spec);
+        let slots = self.regional_slots(source.owner);
+        shortfalls
+            .iter()
+            .filter(|&&(cid, need)| {
+                if cid == source.id || need <= 0 {
+                    return false;
+                }
+                let target = self.cities[&cid].pos;
+                self.wdist(origin, target) <= range
+                    && !slots.iter().any(|slot| {
+                        let existing = &self.rules.buildings[&slot.building];
+                        if regional_group(slot.building, existing) != group
+                            || self.wdist(slot.origin, target) > slot.range
+                        {
+                            return false;
+                        }
+                        let powered = if self.city_is_powered(&self.cities[&slot.source]) {
+                            existing
+                                .effects
+                                .get("powered_amenity")
+                                .copied()
+                                .unwrap_or(0.0)
+                        } else {
+                            0.0
+                        };
+                        existing.amenity + powered >= spec.amenity
+                    })
+            })
+            .count()
     }
 
     pub(super) fn regional_building_effects_uncached(&self, city: &City) -> (Yields, f64) {
@@ -134,12 +201,7 @@ impl Game {
             let source = &self.cities[&slot.source];
             let building = &slot.building;
             let spec = &self.rules.buildings[building];
-            let group: &str = if !spec.regional_group.is_empty() {
-                spec.regional_group.as_str()
-            } else {
-                spec.replaces
-                    .map_or_else(|| building.as_str(), |name| name.as_str())
-            };
+            let group = regional_group(*building, spec);
             let integrate_this_group = integrate_industry
                 && spec.district.is_some_and(|district| {
                     self.district_is_family(district, crate::name!("industrial_zone"))

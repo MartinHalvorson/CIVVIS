@@ -4108,6 +4108,13 @@ def _joined_label_observations(observations: list[dict], wanted,
     return joined
 
 
+# Two saved native setup frames (civvis-t7-20261204T044042Z and 044253Z)
+# both showed Ludwig II selected. Vision's leader-column crop transcribed
+# the two strokes as "Ludwig11" or "Ludwig Il", depending on the CPU reader.
+# Keep the exact match for other leaders, especially numbered personas.
+_LEADER_OCR_ALIASES = {"ludwigii": frozenset({"ludwig11", "ludwigil"})}
+
+
 def _setup_current_leader(path: Path, bounds: tuple[int, int, int, int],
                           expected: str | None = None
                           ) -> tuple[str, tuple[int, int]] | None:
@@ -4163,6 +4170,19 @@ def _setup_current_leader(path: Path, bounds: tuple[int, int, int, int],
         if 0.38 <= rx <= 0.62 and (
                 in_civilization_row or 0.12 <= ry <= 0.34):
             return label, (px, py)
+    if expected and _normalized_label(expected) in _LEADER_OCR_ALIASES:
+        # The full window and general menu crop missed this small label on
+        # both archived launches. Read the existing narrow column only on a
+        # failed read of a known alias, and still require the selected row.
+        witness = _leader_observation(observations, expected, bounds, selected=True)
+        if witness is None:
+            witness = _leader_observation(
+                _leader_ocr(path, bounds, top=0.15, bottom=0.80),
+                expected, bounds, selected=True,
+            )
+        point = _observation_point(witness) if witness is not None else None
+        if point is not None:
+            return expected, (int(point[0] * screen_w), int(point[1] * screen_h))
     return None
 
 
@@ -4249,10 +4269,11 @@ def _leader_observation(observations: list[dict], label: str,
     screen_w, screen_h = screen
     x, y, w, h = bounds
     wanted = _normalized_label(label)
+    accepted = {wanted} | _LEADER_OCR_ALIASES.get(wanted, frozenset())
     # A label Vision returned in pieces is judged whole, by its joined box.
-    joined = _joined_label_observations(observations, {wanted}, screen)
+    joined = _joined_label_observations(observations, accepted, screen)
     for observation in (*observations, *joined):
-        if _normalized_label(str(observation.get("text", ""))) != wanted:
+        if _normalized_label(str(observation.get("text", ""))) not in accepted:
             continue
         point = _observation_point(observation)
         if point is None:
