@@ -166,6 +166,32 @@ fn with_eras(mut timeline: Timeline, dawns: &[u32]) -> Timeline {
 }
 
 #[test]
+fn the_open_turn_is_kept_when_turns_are_thinned_while_played_ahead_of_it() {
+    // The newest sixty and as many again: behind those sixty, turn 7 is one
+    // of the first to go, unless turns are being played ahead of it.
+    let mut ahead = timeline_of(1..=200, 2 * DENSE_MARKS);
+    let mut done = ahead.clone();
+    ahead.stand = Some(7);
+    ahead.thin();
+    done.thin();
+    assert!(turns_of(&ahead).contains(&7));
+    assert!(!turns_of(&done).contains(&7));
+    assert_eq!(
+        ahead.marks.len(),
+        2 * DENSE_MARKS,
+        "and the room still holds"
+    );
+    assert_eq!(
+        turns_of(&ahead)
+            .into_iter()
+            .filter(|&turn| turn != 7)
+            .count()
+            + 1,
+        turns_of(&done).len()
+    );
+}
+
+#[test]
 fn the_first_turn_of_each_era_is_kept_when_turns_are_thinned() {
     // Operator 2026-11-27: "lets add era back and era forward to the
     // controls. lets add a turn 1 option too ... we should make sure to save
@@ -793,6 +819,45 @@ fn documents_and_walks_change_nothing_in_the_future_played_ahead() {
         .map(|(name, _, _, _)| *name)
         .collect();
     assert!(apart.is_empty(), "played another game: {apart:?}");
+}
+
+/// Goal 2026-12-03: Doctor Strange leaves a world's engine on its open turn
+/// while time runs, and plays its future on from the end of the line a turn
+/// at a time for as long as the run goes. The marks are thinned under it all
+/// that while, and the open turn's stays: each play ahead comes back to it.
+/// On the real page (2026-12-04) one that was let go left the next play
+/// ahead nowhere to come back to, and the world played another game.
+#[test]
+fn turns_ahead_play_on_from_an_open_turn_the_marks_have_left_far_behind() {
+    let mut session = played();
+    // An odd turn, the first sort the marks let go of.
+    while session.game.turn < 5 || session.game.turn % 2 == 0 {
+        step_as(&mut session, "jack");
+    }
+    let open = u64::from(session.game.turn);
+    let mut run = session.fork();
+    session.debugger.room = Some(2 * MIN_MARKS);
+    for _ in 0..40 {
+        let answer =
+            session.debug(&json!({"op": "ahead", "turns": 1, "strategy": "jack", "lean": true}));
+        assert_eq!(answer["error"], Value::Null);
+    }
+    assert_eq!(u64::from(session.game.turn), open);
+    let kept = marked(&session);
+    assert!(kept.contains(&open), "the open turn is kept: {kept:?}");
+    assert!(
+        kept.len() <= 2 * MIN_MARKS,
+        "in the room there is: {kept:?}"
+    );
+    assert_eq!(kept.last(), Some(&(open + 40)));
+    for _ in 0..40 {
+        step_as(&mut run, "jack");
+    }
+    assert_eq!(
+        prints(&session).last(),
+        prints(&run).last(),
+        "the same game"
+    );
 }
 
 /// Operator 2026-11-24: "Right now Doctor Strange's Civ 6 goes 4 turns and

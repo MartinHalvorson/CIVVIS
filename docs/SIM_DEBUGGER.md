@@ -1787,7 +1787,11 @@ path). these should alert on the top section out in the distance."
     same, and is walked there, lean, when time stops (`pane-settle`), after
     five seconds with no turn shown (`STRANGE_ENGINE_LATER_MS`), and before
     anything else is asked of it but a walk; until then the worlds are not
-    idle (`pane.engine`, `strangeIdle`). A document is used only while its
+    idle (`pane.engine`, `strangeIdle`). The marks are thinned around that
+    open turn while turns are played ahead of it (`Timeline::stand`): let go
+    once the line had gone sixty turns past it, the next play ahead had
+    nowhere to come back to, and the world played another game from the
+    turn shown (2026-12-04, the first real-page run). A document is used only while its
     turn is the same world on the world's line, as the engine last told it
     and as the world shown holds it (the print of each marked turn,
     `debug.worlds`), and the page keeps at most `STRANGE_DOCS_MOST` (16) of

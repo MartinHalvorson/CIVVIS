@@ -791,6 +791,9 @@ pub struct Timeline {
     /// The agents left at the end of the turns played ahead of the open one
     /// (`Session::debug_ahead`), for the next of them to be played by.
     scouts: Option<Scouts>,
+    /// The open turn while turns are played ahead of it
+    /// (`Session::debug_ahead`), which the marks are thinned around (`thin`).
+    stand: Option<u32>,
     /// The world being played on to the end of its game to see how it comes
     /// out (`Session::debug_foresee`).
     seer: Foresight,
@@ -1245,10 +1248,20 @@ impl Timeline {
     /// 2026-11-27: "we should make sure to save these turns for fast
     /// jumping"). They go only in a last pass, oldest first, when the room
     /// is smaller than they are.
+    ///
+    /// So does the open turn while turns are played ahead of it (`stand`):
+    /// the play comes back to it, and the next play ahead starts from its
+    /// mark. Doctor Strange leaves a world's engine on its open turn the
+    /// whole time a run goes and plays on from the end of the line a turn or
+    /// two at a time (goal 2026-12-03), and with the open turn let go once
+    /// the line had gone sixty turns past it, the next play ahead could not
+    /// come back, and the world played another game from the turn it showed
+    /// (measured on the real page, 2026-12-04).
     fn thin(&mut self) {
         if let Some(in_use) = memory_in_use() {
             self.squeeze(in_use);
         }
+        let stand = self.stand;
         let room = self.room();
         let dense = DENSE_MARKS.min(room / 2);
         let mut over = self.marks.len().saturating_sub(room);
@@ -1262,7 +1275,12 @@ impl Timeline {
             self.marks.retain(|mark| {
                 let kept_by_stride = !last_pass && mark.turn % stride == 0;
                 let kept_by_era = !eras_go && dawns[index];
-                let goes = over > 0 && index > 0 && index < old && !kept_by_stride && !kept_by_era;
+                let goes = over > 0
+                    && index > 0
+                    && index < old
+                    && !kept_by_stride
+                    && !kept_by_era
+                    && Some(mark.turn) != stand;
                 index += 1;
                 if goes {
                     over -= 1;
@@ -2159,7 +2177,9 @@ impl Session {
             }
         }
         let from = self.game.turn;
+        self.debugger.stand = Some(here);
         let (played, _, _, documents) = self.debug_play_read(turns, docs);
+        self.debugger.stand = None;
         let alerts = self.debug_alerts(from);
         // And are kept as they sit on the last turn they opened. A game that
         // keeps its agents with every mark has them there already.
@@ -2172,8 +2192,8 @@ impl Session {
             }),
             _ => None,
         };
-        // Home: the open turn's own mark where it is still kept, and the
-        // world it held where the marks ahead have thinned it away.
+        // Home: the open turn's own mark, which the marks ahead are thinned
+        // around (`Timeline::stand`), or the world it held.
         let home = self.debugger.mark(here).cloned().unwrap_or(home);
         self.debug_put(home.game, home.minds);
         self.debugger.scouts = scouts;
