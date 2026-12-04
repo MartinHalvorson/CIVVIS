@@ -79,6 +79,10 @@
 //! - At Deity (32 tables, all four genes) the stand-in's Religious wins fell
 //!   from 14 to 6 and it won on Culture or Science instead (13 to 20); the
 //!   agents won 6 against 5.
+//! - 48 pool tables (four roster agents at Prince): `holy`, which wins by
+//!   conversion, won 16 of the 20 it sat at with the gene off, 12 with it on
+//!   and 10 with all four; the other six Deployment agents won 31, 36 and
+//!   38. Religious endings: 23, 16 and 13.
 //!
 //! Off: unchanged.
 
