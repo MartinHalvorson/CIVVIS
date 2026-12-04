@@ -129,13 +129,14 @@ class CommandLineTest(unittest.TestCase):
 
 
 class SupervisorHoldTest(unittest.TestCase):
-    """The supervisor asks before every launch, and before quitting a failed one."""
+    """A known host fault still holds new launches before preparing the build."""
 
-    def test_the_hold_comes_before_the_failed_start_recycle(self) -> None:
+    def test_the_hold_comes_before_preparing_a_new_launch(self) -> None:
         script = (TOOLS / "ops" / "civvis-game-supervisor.sh").read_text()
         hold = script.index('host_health.py" --hold')
         self.assertLess(script.index("verification_intent_running; then"), hold)
-        self.assertLess(hold, script.index("if (( consecutive_failures > 0 )); then"))
+        self.assertLess(hold, script.index('  PIN=$(cat "$PINFILE"'))
+        self.assertLess(hold, script.index("  LAUNCH_UNOWNED_PID="))
         block = script[hold:script.index("# <<< host fault hold")]
         self.assertIn("HOST NEEDS AN OPERATOR", block)
         self.assertIn("continue", block)

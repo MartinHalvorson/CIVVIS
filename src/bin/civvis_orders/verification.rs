@@ -168,6 +168,7 @@ fn verify_order_with_context(
                 fortified: context.later_fortified,
                 moved: context.later_moved,
                 move_reached: context.later_move_reached,
+                same_turn_orders: context.same_turn_orders,
             },
         ),
         "museum_swap" | "writing_evacuation" => {
@@ -764,6 +765,7 @@ pub(super) fn append_rows_to_reply(reply: &str, rows: &[Order]) -> String {
 
 /// The verdict rows for every pending frame the new frame answers, and the
 /// pending list trimmed to what is still waiting.
+#[cfg(test)]
 pub(super) fn settle_pending_orders(
     pending: &mut Vec<PendingOrders>,
     events: &Path,
@@ -771,6 +773,16 @@ pub(super) fn settle_pending_orders(
     tiles: &civvis::mirror::Snapshot,
     refusals: &mut HostOrderRefusals,
 ) -> Vec<Order> {
+    settle_pending_orders_with_moves(pending, events, after, tiles, refusals).0
+}
+
+pub(super) fn settle_pending_orders_with_moves(
+    pending: &mut Vec<PendingOrders>,
+    events: &Path,
+    after: &civvis::mirror::StateSnapshot,
+    tiles: &civvis::mirror::Snapshot,
+    refusals: &mut HostOrderRefusals,
+) -> (Vec<Order>, host_move_refusal::Readbacks) {
     let answered: Vec<PendingOrders> = {
         let (done, waiting): (Vec<_>, Vec<_>) = std::mem::take(pending)
             .into_iter()
@@ -779,7 +791,7 @@ pub(super) fn settle_pending_orders(
         done
     };
     if answered.is_empty() {
-        return Vec::new();
+        return (Vec::new(), host_move_refusal::Readbacks::new());
     }
     let turns: Vec<u32> = answered.iter().flat_map(|p| [p.turn, p.turn + 1]).collect();
     let verifying_builder_repairs = answered.iter().any(|frame| {
@@ -795,6 +807,7 @@ pub(super) fn settle_pending_orders(
     let (evidence, states, arrivals) =
         ledger_evidence_and_states(events, &turns, verifying_builder_repairs, verifying_levies);
     let mut rows = Vec::new();
+    let mut move_readbacks = host_move_refusal::Readbacks::new();
     let mut same_turn_orders: std::collections::BTreeMap<u32, Vec<IssuedOrder>> =
         Default::default();
     for frame in &answered {
@@ -827,6 +840,7 @@ pub(super) fn settle_pending_orders(
             Some(&arrivals),
         );
         super::friendship_refusals::observe_opinions(&frame.before, &checks, refusals);
+        host_move_refusal::collect(&mut move_readbacks, frame.turn, frame.frame, &checks);
         by_turn.entry(frame.turn).or_default().extend(checks);
     }
     for (turn, checks) in by_turn {
@@ -837,7 +851,7 @@ pub(super) fn settle_pending_orders(
         refusals.observe(&checks, turn);
         rows.extend(verdict_rows(turn, &checks));
     }
-    rows
+    (rows, move_readbacks)
 }
 
 /// Replay a recorded run's orders against its own frames.

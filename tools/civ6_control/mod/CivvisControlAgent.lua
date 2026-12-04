@@ -20150,6 +20150,8 @@ local function applyOrder(player, pid, row, turn)
 		end
 		if verb == "MOVE_TO" or verb == "ATTACK" or verb == "CAPTURE" then
 			if x == nil or y == nil then return false, "no_dest"; end
+			local requestedX, requestedY = x, y;
+			local issuingFrame = tonumber(row.frame);
 			-- ★★★★★ SEND THIS TURN'S LEG, NOT A PATH THE HOST WALKS NEXT TURN.
 			-- A melee ATTACK is a MOVE_TO onto the defender and is never capped.
 			-- The row's own x/y are rewritten so the queue expects the capped
@@ -20196,6 +20198,7 @@ local function applyOrder(player, pid, row, turn)
 					emit("move_capped", { turn = turn, unit = subject,
 					                      want = { x, y }, sent = { capped.x, capped.y },
 					                      turns = capped.turns });
+					row._civvis_move_want = { requestedX, requestedY };
 					x, y = capped.x, capped.y;
 					row.x, row.y = x, y;
 				end
@@ -20260,7 +20263,8 @@ local function applyOrder(player, pid, row, turn)
 			local moved = operate(unit, OP["UNITOPERATION_MOVE_TO"], params);
 			if not moved and strikeTicket ~= nil then CivvisFrames.finishStrike(strikeTicket); end
 			if moved and verb == "MOVE_TO" then
-				CivvisBoard.noteMoveAttempt(subject, turn, fromX, fromY, x, y, movesBefore);
+				CivvisBoard.noteMoveAttempt(subject, turn, fromX, fromY, x, y, movesBefore,
+					issuingFrame, requestedX, requestedY);
 			end
 			if not moved then
 				-- ★★★★ NAME THE UNIT AND WHERE IT WOULD NOT GO. `refusals` is
@@ -20282,6 +20286,8 @@ local function applyOrder(player, pid, row, turn)
 					operation_failure = refusalReason(unit, OP["UNITOPERATION_MOVE_TO"], params),
 					turn = turn,
 					unit = subject,
+					verb = verb, issued_frame = issuingFrame,
+					issued_want = issuingFrame ~= nil and { requestedX, requestedY } or nil,
 					-- ⚠ `unit_kind`, NOT `kind`. `emit` sets `payload.kind = <event kind>`
 					-- on line 105, so a field named `kind` here is CLOBBERED — the
 					-- first run with this event reported `kinds: [('move_refused', 22)]`
@@ -24883,8 +24889,12 @@ CivvisQueue.noteRefused = function(pid, row, turn, why)
 	pcall(function()
 		local subject = tonumber(row.subject);
 		local unit = subject ~= nil and liveUnit(pid, subject) or nil;
+		local frame = row.verb == "MOVE_TO" and tonumber(row.frame) or nil;
 		emit("order_refused", {
 			turn = turn, frame = (CivvisFrames ~= nil and CivvisFrames.current) or 0,
+			issued_frame = frame,
+			issued_want = frame ~= nil and
+				(row._civvis_move_want or { tonumber(row.x), tonumber(row.y) }) or nil,
 			unit = subject, unit_kind = unit ~= nil and unitTypeName(unit) or nil,
 			verb = tostring(row.verb or ""), x = tonumber(row.x), y = tonumber(row.y),
 			why = tostring(why),
@@ -26018,13 +26028,14 @@ end;
 -- `MoveFallback = false` in the mod config keeps every part of this off (the
 -- A/B arm; `mod_arms.MoveFallback` on the run summary says which it was).
 
-CivvisBoard.noteMoveAttempt = function(subject, turn, fromX, fromY, wantX, wantY, moves)
+CivvisBoard.noteMoveAttempt = function(subject, turn, fromX, fromY, wantX, wantY, moves, frame, requestedX, requestedY)
 	if subject == nil then return; end
 	local previous = CivvisBoard.moveAttempts[subject];
 	local fallback = previous ~= nil and previous.turn == turn and previous.fallback == true;
 	CivvisBoard.moveAttempts[subject] = {
 		turn = turn, fromX = fromX, fromY = fromY, wantX = wantX, wantY = wantY,
 		moves = moves, fallback = fallback,
+		frame = frame, requestedX = requestedX, requestedY = requestedY,
 	};
 end;
 
@@ -26300,9 +26311,19 @@ CivvisBoard.moveNoop = function(player, pid, subject, unit, entry, turn, ux, uy,
 	CivvisBoard.stats.move_noop = CivvisBoard.stats.move_noop + 1;
 	local stalled = not entry.stall_resolved and entry.stall_probe or nil;
 	if stalled ~= nil then entry.stall_resolved = true; end
+	-- A queued leg can be observed in a later frame, and its watch can be for
+	-- a capped plot. Only the matching original accepted request owns the fact.
+	local issuingFrame;
+	if not afterFallback and attempt ~= nil and attempt.turn == turn
+			and attempt.fromX == ux and attempt.fromY == uy
+			and attempt.wantX == wantX and attempt.wantY == wantY then
+		issuingFrame = attempt.frame;
+	end
 	emit("move_noop", {
 		turn = turn, unit = subject, unit_kind = unitTypeName(unit),
 		from = { ux, uy }, want = { wantX, wantY }, moves = moves,
+		issued_frame = issuingFrame,
+		issued_want = issuingFrame ~= nil and { attempt.requestedX, attempt.requestedY } or nil,
 		ticks = entry.wait, why = why, after_fallback = afterFallback,
 		native = native,
 		stall_probe = stalled,

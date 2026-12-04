@@ -119,4 +119,54 @@ do
     board.moveNoop({}, 0, 7, {}, entry, 40, 6, 9, 3)
     assert(#state.emitted == 2 and state.emitted[2][2].why == "occupied", "a new answer is news")
 end
+
+-- The queue may watch a shortened landing plot in a later frame. Its no-op
+-- must still identify the submitted leg, not whichever row resends later.
+do
+    local captured;
+    local env = setmetatable({
+        cfg = { MoveFallback = true },
+        emit = function(kind, payload) assert(kind == "move_noop"); captured = payload end,
+        unitTypeName = function() return "UNIT_ARCHER" end,
+    }, { __index = _G })
+    local board = {
+        moveAttempts = {}, stats = { move_noop = 0 },
+        classifyNoop = function() return "no_path" end,
+        noopEvidence = function() return {} end,
+        fallbackStep = function() return nil end,
+    }
+    env.CivvisBoard = board
+    for _, name in ipairs({ "noteMoveAttempt", "moveNoop" }) do
+        local chunk = assert(loadstring(assert(source:match("(CivvisBoard%." .. name .. " = function.-\nend;)"))))
+        setfenv(chunk, env); chunk()
+    end
+    local entry = function(x, y) return { expect = { x = x, y = y }, wait = 9 } end
+    board.noteMoveAttempt(7, 40, 6, 9, 8, 9, 3, 1, 10, 10)
+    assert(board.moveNoop({}, 0, 7, {}, entry(8, 9), 40, 6, 9, 3) == false)
+    assert(captured.want[1] == 8 and captured.want[2] == 9)
+    assert(captured.issued_frame == 1 and captured.issued_want[1] == 10 and captured.issued_want[2] == 10)
+    assert(board.moveNoop({}, 0, 7, {}, entry(9, 8), 40, 6, 9, 3) == false)
+    assert(captured.issued_frame == nil and captured.issued_want == nil,
+        "another watched leg never inherits the old accepted request")
+    board.moveAttempts[7].fallback = true
+    assert(board.moveNoop({}, 0, 7, {}, entry(8, 9), 40, 6, 9, 3) == false)
+    assert(captured.after_fallback == true and captured.issued_frame == nil)
+end
+
+do
+    local captured
+    local env = setmetatable({
+        CivvisQueue = { REFUSED_ROWS_PER_TURN = 80 },
+        CivvisFrames = { current = 2 },
+        liveUnit = function() return nil end,
+        emit = function(kind, payload) assert(kind == "order_refused"); captured = payload end,
+    }, { __index = _G })
+    local chunk = assert(loadstring(assert(source:match("(CivvisQueue%.noteRefused = function.-\nend;)"))))
+    setfenv(chunk, env); chunk()
+    env.CivvisQueue.noteRefused(0, {
+        frame = 1, verb = "MOVE_TO", subject = 7, x = 8, y = 9, _civvis_move_want = { 10, 10 },
+    }, 40, "move_no_path")
+    assert(captured.frame == 2 and captured.x == 8 and captured.y == 9)
+    assert(captured.issued_frame == 1 and captured.issued_want[1] == 10 and captured.issued_want[2] == 10)
+end
 print("native move refusal detail checks passed")

@@ -24,7 +24,7 @@ control mod, and the window over them (`tools/civvis_play_app.py`), frozen by
 | | macOS (Apple silicon) | Windows (x86-64) |
 |---|---|---|
 | The harness with the game | **measured** from a checkout: the project plays on it | **unmeasured**: nobody has run it with the game |
-| The download | **measured**: the release's own zip played a game on a Mac (2026-12-01), and a copy in Applications was given App Management by its owner and, started in its own name, played 8 turns (2026-12-03); section 2 | built and self-checked in CI only |
+| The download | **measured**: the release's own zip played a game on a Mac (2026-12-01, and again on 2026-12-04 with the archive that is published now), and a copy in Applications was given App Management by its owner and, started in its own name, played 8 turns (2026-12-03); section 2 | built and self-checked in CI only |
 | Supported | as a pre-release: it is not signed, so macOS stops a browser download the first time (section 3) | not yet: see section 2 |
 
 Steam installs only. Epic Games installs and Linux (native or Proton) are out
@@ -134,7 +134,7 @@ The question a player asks first, so the answer with its evidence:
    seconds after the start the window was still the program in front). Click
    Civilization VI in the Dock. Two things help, both in the download since
    the rebuild of 2026-12-04. The window hands its place on the screen to the
-   game it started (#6288), which macOS honoured in six runs of twelve, with
+   game it started (#6288), which macOS honoured in six runs of thirteen, with
    no pattern found (section 2). And the window says so when the game is
    hidden, above its own title (#6367): "Civilization VI is running behind
    your other windows. Click it in the Dock.", from six seconds after the
@@ -147,7 +147,7 @@ The question a player asks first, so the answer with its evidence:
    said under the choice before you press Play: 6 players on a Small Pangaea
    map at Online speed, with a random leader for you (and Prince difficulty,
    Gathering Storm rules). The window says "Starting your game" meanwhile.
-   Seen nine times in the real game, starting 41 to 52 seconds after Play
+   Seen ten times in the real game, starting 41 to 52 seconds after Play
    (section 2). **To take the setup back, press a key** in Civilization VI
    while its setup page is up: the game then presses nothing more and the
    window shows what is left as steps under "Set up your game" (seen live
@@ -537,12 +537,12 @@ by the unpacked download, not a checkout, opened as in section 1.
   and it played only once the stand-in had raised it (2 minutes 15 seconds).
   In both runs the two-step lobby held: the Hot Seat page open with no click,
   the rows CIVVIS 1 to 5, and the stand-in pressing only Confirm Settings and
-  Start Game. **It does not always hold.** Of the twelve runs of 2026-12-03
-  and 12-04 with the change in the build (this one and the eleven below, all
-  started from a shell), the game came forward by itself in six and stayed
-  behind Google Chrome or Finder in six. Which program was in front before
-  the start did not decide it: Chrome was before one run that came forward
-  and three that did not, Finder before three that came forward and two that
+  Start Game. **It does not always hold.** Of the thirteen runs of
+  2026-12-03 and 12-04 with the change in the build (this one and the twelve
+  below, all started from a shell), the game came forward by itself in six
+  and stayed behind Google Chrome or Finder in seven. Which program was in
+  front before the start did not decide it: Chrome was before one run that
+  came forward and four that did not, Finder before three that came forward and two that
   did not, Terminal before one that came forward (two runs did not record
   it).
   **Not covered:** a start in the
@@ -646,6 +646,18 @@ by the unpacked download, not a checkout, opened as in section 1.
   for every seat, done 1 minute 8 seconds after Play; Civ VI quit from its
   menu, the mod removed, `codesign -v Civ6.app` valid. This was the check
   before the rebuild of 2026-12-04 was published.
+
+- **2026-12-04, the published download itself** (the macOS archive at the
+  release's public address, sha256 `2d985801...8430ff7`, built from
+  `562642b3` by run 47243407665; fetched with `curl`, its sum checked against
+  `SHA256SUMS.txt`, unpacked, signature valid, self-check 11 of 11, started
+  from a shell with Play, a stand-in that pressed nothing;
+  `public-562642b3-20261204T0159Z`): a quick game against the all-rounder
+  started by itself 43 seconds after Play; seats CIVVIS 1 to CIVVIS 5; Small,
+  Pangaea, Online; turn 8 reached 1 minute 7 seconds after Play. Google
+  Chrome was in front throughout and the window showed the hidden-game
+  notice from 8 seconds after Play. Civ VI quit from its menu, the mod
+  removed, `codesign -v Civ6.app` valid.
 
 Left: Open Anyway pressed on a copy a browser really downloaded; a person
 playing a game through the window by hand; whether a newer build needs the

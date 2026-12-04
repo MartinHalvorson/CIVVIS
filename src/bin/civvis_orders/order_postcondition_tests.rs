@@ -320,6 +320,63 @@ fn a_move_superseded_by_a_later_same_turn_replan_is_not_a_host_noop() {
 }
 
 #[test]
+fn a_native_first_waypoint_refusal_does_not_name_the_unattempted_tail() {
+    // Verified Gilgamesh duel 181627Z t57. Cart 1507338 had two
+    // ordered steps, once the first one was blocked the second never ran.
+    let mut before = frame(57);
+    before.units = vec![unit(1507338, "UNIT_SUMERIAN_WAR_CART", 25, 13)];
+    let mut after = before.clone();
+    after.turn = 58;
+    let rejected = order("unit", Some(1507338), Some("MOVE_TO"), Some((25, 14)));
+    let tail = order("unit", Some(1507338), Some("MOVE_TO"), Some((24, 15)));
+    let evidence = [serde_json::json!({
+        "kind":"order_refused","turn":57,"frame":0,"unit":1507338,
+        "verb":"MOVE_TO","why":"move_no_path","x":25,"y":14,"at":[25,13]
+    })];
+    assert_eq!(
+        check(&rejected, &before, &after, &evidence),
+        failed("host_refused_no_path")
+    );
+    assert_eq!(
+        check(&tail, &before, &after, &evidence),
+        failed("did_not_move")
+    );
+    before.frame = 1;
+    assert_eq!(
+        check(&rejected, &before, &after, &evidence),
+        failed("did_not_move")
+    );
+}
+
+#[test]
+fn a_queued_capped_native_noop_retains_its_issuing_frame_and_original_target() {
+    let mut before = frame(57);
+    before.frame = 1;
+    before.units = vec![unit(7, "UNIT_SCOUT", 10, 10)];
+    let mut after = before.clone();
+    after.turn = 58;
+    let issued = order("unit", Some(7), Some("MOVE_TO"), Some((13, 10)));
+    let other = order("unit", Some(7), Some("MOVE_TO"), Some((11, 10)));
+    let evidence = [serde_json::json!({
+        "kind":"move_noop","turn":57,"frame":2,"unit":7,"why":"no_path",
+        "from":[10,10],"want":[11,10],"issued_frame":1,"issued_want":[13,10]
+    })];
+    assert_eq!(
+        check(&issued, &before, &after, &evidence),
+        failed("host_noop_capped_no_path")
+    );
+    assert_eq!(
+        check(&other, &before, &after, &evidence),
+        failed("did_not_move")
+    );
+    before.frame = 2;
+    assert_eq!(
+        check(&issued, &before, &after, &evidence),
+        failed("did_not_move")
+    );
+}
+
+#[test]
 fn a_settler_safety_rewrite_verifies_the_host_sent_leg() {
     let mut before = frame(50);
     before.units = vec![unit(7, "UNIT_SETTLER", 21, 21)];

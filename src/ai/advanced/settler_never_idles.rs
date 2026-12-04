@@ -197,7 +197,7 @@ impl AdvancedAi {
                 ));
             }
         }
-        self.duel_settlement_age_verdict(g, pid, site)
+        self.native_settlement_risk_verdict(g, pid, site)
     }
 
     /// Why the exhaustion search may not take `site` under `frontier-loyalty`.
@@ -774,7 +774,7 @@ impl AdvancedAi {
             let refusal = if self.science_targeted(g) {
                 self.settle_site_loyalty_verdict(g, pid, current)
             } else {
-                self.duel_settlement_age_verdict(g, pid, current)
+                self.native_settlement_risk_verdict(g, pid, current)
             };
             if let Some(why) = refusal {
                 think!(self.journal(), Expansion, Detail,
