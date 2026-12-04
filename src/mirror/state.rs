@@ -1069,6 +1069,10 @@ pub struct StateUnit {
     pub fortified: bool,
     #[serde(default)]
     pub fortify_turns: i32,
+    /// A strict native refusal for this ready garrison in this export.
+    /// Missing, unreadable and allowed observations leave this false.
+    #[serde(default)]
+    pub fortify_denied: bool,
     /// ★★★★★ THE MERGE TIER, AND WHY `FORM_ARMY` COULD NEVER BE SENT LIVE.
     ///
     /// 0 = standard, 1 = Corps/Fleet, 2 = Army/Armada — Firaxis's own
@@ -2444,6 +2448,11 @@ pub struct StateSnapshot {
     /// ⚠ `#[serde(default)]` is load-bearing here for the same reason as above.
     #[serde(default)]
     pub refused_strikes: std::collections::BTreeSet<(i64, i32, i32)>,
+    /// Exact same-turn Builder denials already known at this board's export.
+    /// The identity is (native unit id, offset plot, verb).
+    #[serde(default)]
+    pub refused_builder_sites:
+        std::collections::BTreeSet<(i64, crate::Pos, super::BuilderWorkVerb)>,
     /// The host's answers to this turn's `preview` orders, keyed
     /// `(unit, x, y, verb)` in Civilization VI ids and offset plots. Per turn:
     /// a simulation is a reading of the board as it stood when it was asked.
