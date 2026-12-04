@@ -35,8 +35,7 @@ impl AdvancedAi {
                     && !p.is_free_city
                     && g.is_at_war(pid, p.id)
             })
-            || self.urgent_victory_threat(g, rival)
-            || self.domination_siege_is_progressing(g, pid, rival, plan)
+            || self.home_front_truce_bars_peace(g, pid, rival)
             || self
                 .domination_finish_front(g, pid)
                 .is_some_and(|(target, _)| target == rival)
@@ -76,6 +75,24 @@ impl AdvancedAi {
             })
             .min()
             .map(|(_, city)| city)
+    }
+
+    /// An urgent named finish is different from the time-limit scoreboard.
+    /// In a Domination/Score lobby the latter may read urgent just because
+    /// an empire is ahead with a few dozen turns left. That by itself does
+    /// not make a counterattack possible while one of our cities is falling.
+    /// A real siege already within reach still gets its existing grace.
+    fn home_front_truce_bars_peace(&self, g: &Game, pid: usize, rival: usize) -> bool {
+        let victories = &g.victory_conditions;
+        let only_score_alarm = victories.domination
+            && victories.score
+            && !victories.science
+            && !victories.culture
+            && !victories.religious
+            && !victories.diplomatic
+            && self.rival_pressure(g, rival).0 == GrandStrategy::Expansion;
+        self.domination_siege_has_grace(g, pid, rival)
+            || (!only_score_alarm && self.urgent_victory_threat(g, rival))
     }
 }
 

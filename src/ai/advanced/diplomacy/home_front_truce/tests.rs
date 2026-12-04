@@ -30,6 +30,9 @@ fn two_fronts(target: VictoryTarget) -> (Game, AdvancedAi, StrategicPlan, u32, u
         g.at_war.insert((0, other));
     }
     g.turn = 219;
+    g.max_turns = 250;
+    g.victory_conditions = crate::game::VictoryConditions::parse("domination,score").unwrap();
+    g.observed_score = Arc::new(BTreeMap::from([(0, 1036), (1, 2012), (2, 897)]));
     let plan = StrategicPlan {
         strategy: GrandStrategy::Recovery,
         target_player: Some(1),
@@ -51,6 +54,8 @@ fn a_host_ask_survives_apparent_global_recovery_without_ending_either_war() {
         g.cities[&city].pos,
         g.units[&attacker].pos,
     ]));
+    assert!(ai.denial_is_urgent(&g, 1));
+    assert_eq!(ai.rival_pressure(&g, 1).0, GrandStrategy::Expansion);
     ai.plan = Some(plan.clone());
     ai.advanced_diplomacy(&mut g, 0, &plan);
     let report = ai.plan_report().unwrap();
@@ -105,5 +110,15 @@ fn an_intact_wall_or_a_shooter_without_a_capturer_keeps_the_attack_open() {
     let from = g.units[&attacker].pos;
     g.remove_unit(attacker);
     g.spawn_test_unit("archer", 1, from);
+    assert_eq!(ai.home_front_truce_city(&g, 0, 1, &plan), None);
+}
+
+#[test]
+fn an_urgent_alternate_victory_still_blocks_the_truce() {
+    let (mut g, ai, plan, _city, _) = two_fronts(VictoryTarget::Domination);
+    g.victory_conditions.diplomatic = true;
+    g.players[1].dvp = 20;
+    assert!(ai.denial_is_urgent(&g, 1));
+    assert_eq!(ai.rival_pressure(&g, 1).0, GrandStrategy::Diplomacy);
     assert_eq!(ai.home_front_truce_city(&g, 0, 1, &plan), None);
 }
