@@ -243,8 +243,13 @@ impl Game {
                     ));
                 }
             }
+            // A building with no slots adds nothing however its district
+            // stands, so it is passed over before its district is asked about:
+            // most of a city's buildings hold no Great Work, and that question
+            // walks the city's districts.
             for building in city.buildings.iter().filter(|building| {
-                !city.pillaged_buildings.contains(*building)
+                !self.rules.buildings[*building].great_work_slots.is_empty()
+                    && !city.pillaged_buildings.contains(*building)
                     && self.building_district_is_active(city, building)
             }) {
                 for (kind, count) in &self.rules.buildings[building].great_work_slots {
@@ -365,7 +370,23 @@ impl Game {
             *available.entry(kind.to_string()).or_insert(0) += count;
         }
 
-        let mut used = BTreeSet::<usize>::new();
+        // ★★ EACH SLOT PRICED ONCE, NOT AT BOTH ENDS OF EVERY COMPARISON.
+        // This runs once per seat in every fresh memo scope that asks for a
+        // city's yields (2% of a site game and of a gene screen), and its
+        // sorts asked `great_work_local_multiplier` — a building-effect and a
+        // belief-effect read — twice per comparison, and the Tourism of a
+        // kind, which is the seat's and the same in every city, twice per
+        // comparison per open slot. Each is now asked once and the same
+        // comparator reads the kept number, so every comparison answers as
+        // before and every sort orders as before.
+        //
+        // Two passes are skipped outright, because neither can change what is
+        // housed: a kind with no work to place (nothing is taken from its
+        // candidates), and a sort whose candidates all receive a work anyway
+        // (`housed` and `used` are keyed, so the order they are filled in is
+        // not visible).
+        let mut used = vec![false; slots.len()];
+        let mut multiplier = vec![0.0; slots.len()];
         let compatible = |work: &str, slot: &str| {
             work == slot
                 || (matches!(work, "art" | "religious_art")
@@ -379,24 +400,31 @@ impl Game {
             "artifact",
             "writing",
         ] {
+            let count = available.get(work).copied().unwrap_or(0);
+            if count == 0 {
+                continue;
+            }
             let mut candidates: Vec<usize> = slots
                 .iter()
                 .enumerate()
-                .filter(|(index, (_, slot))| !used.contains(index) && compatible(work, slot))
+                .filter(|(index, (_, slot))| !used[*index] && compatible(work, slot))
                 .map(|(index, _)| index)
                 .collect();
-            candidates.sort_by_shared(|left, right| {
-                let left_city = &self.cities[&slots[*left].0];
-                let right_city = &self.cities[&slots[*right].0];
-                self.great_work_local_multiplier(right_city, work)
-                    .partial_cmp(&self.great_work_local_multiplier(left_city, work))
-                    .unwrap_or(std::cmp::Ordering::Equal)
-                    .then_with(|| slots[*left].0.cmp(&slots[*right].0))
-                    .then_with(|| left.cmp(right))
-            });
-            let count = available.get(work).copied().unwrap_or(0);
+            if candidates.len() > count {
+                for &index in &candidates {
+                    multiplier[index] =
+                        self.great_work_local_multiplier(&self.cities[&slots[index].0], work);
+                }
+                candidates.sort_by_shared(|left, right| {
+                    multiplier[*right]
+                        .partial_cmp(&multiplier[*left])
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                        .then_with(|| slots[*left].0.cmp(&slots[*right].0))
+                        .then_with(|| left.cmp(right))
+                });
+            }
             for index in candidates.into_iter().take(count) {
-                used.insert(index);
+                used[index] = true;
                 *housed
                     .entry(slots[index].0)
                     .or_default()
@@ -409,26 +437,51 @@ impl Game {
         let mut any_slots: Vec<usize> = slots
             .iter()
             .enumerate()
-            .filter(|(index, (_, slot))| !used.contains(index) && slot == "any")
+            .filter(|(index, (_, slot))| !used[*index] && slot == "any")
             .map(|(index, _)| index)
             .collect();
         any_slots.sort_by_key_shared(|index| (slots[*index].0, *index));
+        let mut kind_tourism: Vec<(String, f64)> = Vec::new();
         for index in any_slots {
             let city = &self.cities[&slots[index].0];
-            let best = available
-                .iter()
-                .filter(|(_, count)| **count > 0)
-                .max_by(|(left, _), (right, _)| {
-                    let left_value = self.great_work_tourism(pid, left)
-                        * self.great_work_local_multiplier(city, left);
-                    let right_value = self.great_work_tourism(pid, right)
-                        * self.great_work_local_multiplier(city, right);
-                    left_value
-                        .partial_cmp(&right_value)
-                        .unwrap_or(std::cmp::Ordering::Equal)
-                        .then_with(|| right.cmp(left))
-                })
-                .map(|(kind, _)| kind.clone());
+            let best = {
+                let live: Vec<&String> = available
+                    .iter()
+                    .filter(|(_, count)| **count > 0)
+                    .map(|(kind, _)| kind)
+                    .collect();
+                match live.as_slice() {
+                    [] => None,
+                    // One kind left: `max_by` hands it back without comparing.
+                    [only] => Some((*only).clone()),
+                    _ => live
+                        .iter()
+                        .map(|kind| {
+                            let tourism =
+                                match kind_tourism.iter().find(|(known, _)| known == *kind) {
+                                    Some((_, tourism)) => *tourism,
+                                    None => {
+                                        let tourism = self.great_work_tourism(pid, kind);
+                                        kind_tourism.push(((*kind).clone(), tourism));
+                                        tourism
+                                    }
+                                };
+                            (
+                                *kind,
+                                tourism * self.great_work_local_multiplier(city, kind),
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .into_iter()
+                        .max_by(|(left, left_value), (right, right_value)| {
+                            left_value
+                                .partial_cmp(right_value)
+                                .unwrap_or(std::cmp::Ordering::Equal)
+                                .then_with(|| right.cmp(left))
+                        })
+                        .map(|(kind, _)| kind.clone()),
+                }
+            };
             let Some(kind) = best else { break };
             *available.get_mut(&kind).unwrap() -= 1;
             *housed.entry(city.id).or_default().entry(kind).or_insert(0) += 1;
@@ -1157,3 +1210,6 @@ impl Game {
         (themed, culture, tourism)
     }
 }
+
+#[cfg(test)]
+mod housed_works_tests;
