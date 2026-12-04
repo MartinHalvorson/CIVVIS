@@ -10,12 +10,14 @@ Run: python3 -m unittest tools/civ6_control/test_gamelock.py
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -78,13 +80,19 @@ class ForeignRun(unittest.TestCase):
         self.addCleanup(lambda: setattr(env, "assets_dir", self._assets))
         self.addCleanup(lambda: setattr(gamelock, "_processes", self._procs))
         self.env = env
+        self.scratch = TemporaryDirectory()
+        self.addCleanup(self.scratch.cleanup)
+        self.root = Path(self.scratch.name)
+        self.hotseat = self.root / "hotseat"
+        self.hotseat.mkdir()
+        settings = patch.dict(os.environ, {"CIVVIS_HOTSEAT_RUNS": str(self.hotseat)})
+        settings.start()
+        self.addCleanup(settings.stop)
 
-    def install(self, tmp: Path, tag: str | None) -> None:
+    def install(self, tmp: Path, tag: str | None, **settings) -> None:
         cfg = tmp / "DLC" / "CivvisControl"
         cfg.mkdir(parents=True, exist_ok=True)
-        import json
-
-        (cfg / "config.json").write_text(json.dumps({"RunTag": tag}))
+        (cfg / "config.json").write_text(json.dumps({"RunTag": tag, **settings}))
         self.env.assets_dir = lambda *a, **k: tmp
 
     def test_a_dead_tag_does_not_block_a_new_run(self) -> None:
@@ -127,6 +135,71 @@ class ForeignRun(unittest.TestCase):
             self.install(Path(td), "civvis-DEAD")
             self.env.game_pids = lambda: []
             self.assertIsNone(gamelock.foreign_run("civvis-NEW"))
+
+    def test_hotseat_setup_blocks_verification_before_the_native_child_exists(self) -> None:
+        self.install(self.root, "handicap-holy-smoke", Hotseat=True)
+        self.env.game_pids = lambda: []
+        gamelock._processes = lambda: [
+            (237, "/usr/bin/python3 tools/civ6_hotseat.py --tag handicap-holy-smoke"),
+        ]
+        lock = self.root / "lock"
+        with patch.object(gamelock, "LOCK", lock), patch.object(
+                gamelock, "OPERATOR_HALT", self.root / "halt"):
+            self.assertFalse(gamelock.acquire("civvis-t9-NEW"))
+            self.assertFalse(lock.exists(), "a refused launch must not create a lock")
+            self.assertIn("Hot Seat setup", gamelock.verification_owner() or "")
+
+    def test_gui_setup_may_write_its_tag_after_process_start(self) -> None:
+        self.install(self.root, "hotseat-PERSON", Hotseat=True)
+        self.env.game_pids = lambda: []
+        gamelock._processes = lambda: [
+            (237, '"/Applications/CIVVIS Hot Seat.app/Contents/MacOS/civvis-hotseat" --manual-lobby'),
+        ]
+        (self.hotseat / "current.json").write_text(json.dumps({"tag": "hotseat-PERSON", "pid": 237}))
+        self.assertIn("hotseat-PERSON", gamelock.foreign_run("civvis-t9-NEW") or "")
+
+    def test_an_open_hotseat_is_protected_after_the_player_stops_its_workers(self) -> None:
+        self.install(self.root, "hotseat-PERSON", Hotseat=True)
+        self.env.game_pids = lambda: [1234]
+        gamelock._processes = lambda: [(1, "/sbin/launchd")]
+        self.assertIn("Hot Seat game is open", gamelock.foreign_run("civvis-t9-NEW") or "")
+        self.assertIsNone(gamelock.foreign_run("hotseat-PERSON"), "allow the same Hot Seat to reattach")
+
+    def test_a_closed_hotseat_with_a_stale_config_and_a_different_run_is_not_busy(self) -> None:
+        self.install(self.root, "hotseat-A", Hotseat=True)
+        self.env.game_pids = lambda: []
+        gamelock._processes = lambda: [
+            (237, "/usr/bin/python3 tools/civ6_hotseat.py --tag=hotseat-AB"),
+            (238, "tail tools/civ6_hotseat.py --tag hotseat-A"),
+        ]
+        self.assertIsNone(gamelock.foreign_run("civvis-t9-NEW"))
+
+    def test_verification_owner_reports_a_live_shared_holder_without_touching_it(self) -> None:
+        lock = self.root / "lock"
+        lock.mkdir()
+        holder = lock / "holder.json"
+        content = json.dumps({"pid": os.getpid(), "tag": "hotseat-PERSON"})
+        holder.write_text(content)
+        with patch.object(gamelock, "LOCK", lock), patch.object(gamelock, "foreign_run") as fallback:
+            self.assertIn("hotseat-PERSON", gamelock.verification_owner() or "")
+            fallback.assert_not_called()
+        self.assertEqual(holder.read_text(), content)
+
+    def test_a_dead_holder_is_reclaimed_by_the_next_acquirer(self) -> None:
+        self.install(self.root, "hotseat-ENDED", Hotseat=True)
+        self.env.game_pids = lambda: []
+        gamelock._processes = lambda: [(1, "/sbin/launchd")]
+        lock = self.root / "lock"
+        lock.mkdir()
+        holder = lock / "holder.json"
+        stale = json.dumps({"pid": 1999, "tag": "hotseat-ENDED"})
+        holder.write_text(stale)
+        with patch.object(gamelock, "LOCK", lock), patch.object(gamelock, "_alive", return_value=False), patch.object(
+                gamelock, "OPERATOR_HALT", self.root / "halt"):
+            self.assertIsNone(gamelock.verification_owner())
+            self.assertEqual(holder.read_text(), stale)
+            self.assertTrue(gamelock.acquire("civvis-t9-NEW"))
+            self.assertEqual(json.loads(holder.read_text())["tag"], "civvis-t9-NEW")
 
 
 class ExplicitOperatorHalt(unittest.TestCase):
