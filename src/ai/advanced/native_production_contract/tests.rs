@@ -1,4 +1,6 @@
 use super::*;
+use crate::game::{HostMenuEntry, ObservedPublicEmpireStats};
+use std::sync::Arc;
 
 fn board() -> Game {
     let mut g = Game::new_full(
@@ -132,4 +134,131 @@ fn a_discarded_planned_pad_cannot_relax_the_observed_producer_floor() {
         allowed,
         "native eligibility must still come from the unmutated observation"
     );
+}
+
+fn quoted_race() -> (Game, AdvancedAi, u32, u32, Item) {
+    let mut g = board();
+    g.record_contact(0, 1);
+    g.players[1]
+        .science_projects
+        .insert("exoplanet_expedition".into());
+    Arc::make_mut(&mut g.observed_public_empire_stats).insert(
+        1,
+        ObservedPublicEmpireStats {
+            science_victory_points: Some(10.0),
+            science_victory_points_needed: Some(25.0),
+            science_victory_points_per_turn: Some(3.0),
+            ..Default::default()
+        },
+    );
+    let cities: Vec<_> = g
+        .player_city_ids(0)
+        .into_iter()
+        .filter_map(|cid| {
+            let pad = crate::name!("spaceport");
+            g.district_sites(cid, pad)
+                .into_iter()
+                .map(|pos| Item::District { district: pad, pos })
+                .find(|item| g.can_produce(0, cid, item))
+                .map(|item| (cid, item))
+        })
+        .collect();
+    let (slow, pad) = cities[0].clone();
+    let fast = cities[1].0;
+    let options = Arc::make_mut(&mut g.host_buildable);
+    for (cid, turns) in [(slow, 20.0), (fast, 16.0)] {
+        let menu = options.entry(cid).or_default();
+        menu.insert(
+            SPACEPORT_MENU_KEY.to_string(),
+            HostMenuEntry {
+                cost: Some(900.0),
+                turns: Some(turns),
+            },
+        );
+        menu.insert(
+            "unit:builder".to_string(),
+            HostMenuEntry {
+                cost: Some(65.0),
+                turns: Some(3.0),
+            },
+        );
+    }
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_first_pad_in_the_forge();
+    (g, ai, slow, fast, pad)
+}
+
+#[test]
+fn a_native_pad_past_the_slowest_flight_releases_only_its_planning_slot() {
+    let (g, ai, slow, fast, pad) = quoted_race();
+    let (deadline, late) = ai.native_first_pad_past_flight(&g, 0).unwrap();
+    assert_eq!(deadline, 15.0, "laser acceleration may be lost");
+    assert_eq!(late, [(slow, 20.0)].into());
+    assert!(g.can_produce(0, slow, &pad));
+    let mut planned = g.clone();
+    ai.native_plan_skips_late_first_pads(&mut planned, deadline, &late);
+    assert!(!planned.can_produce(0, slow, &pad));
+    assert!(planned.can_produce(
+        0,
+        slow,
+        &Item::Unit {
+            unit: crate::name!("builder")
+        }
+    ));
+    assert!(
+        g.can_produce(0, slow, &pad),
+        "real host evidence stays untouched"
+    );
+    assert!(!planned.blocked_production.contains_key(&fast));
+}
+
+#[test]
+fn missing_quotes_or_clocks_and_paid_or_placed_work_keep_their_turn() {
+    let (g, ai, slow, _, pad) = quoted_race();
+    let mut missing = g.clone();
+    Arc::make_mut(&mut missing.host_buildable)
+        .get_mut(&slow)
+        .unwrap()
+        .get_mut(SPACEPORT_MENU_KEY)
+        .unwrap()
+        .turns = None;
+    assert!(ai.native_first_pad_past_flight(&missing, 0).is_none());
+    let mut unknown = g.clone();
+    Arc::make_mut(&mut unknown.observed_public_empire_stats)
+        .get_mut(&1)
+        .unwrap()
+        .science_victory_points_needed = None;
+    assert!(ai.native_first_pad_past_flight(&unknown, 0).is_none());
+    let mut paid = g.clone();
+    Arc::make_mut(&mut paid.host_saved_work)
+        .entry(slow)
+        .or_default()
+        .insert(SPACEPORT_MENU_KEY.to_string(), 70.0);
+    assert!(ai.native_first_pad_past_flight(&paid, 0).is_none());
+    let mut placed = g.clone();
+    placed
+        .apply(
+            0,
+            &Action::Produce {
+                city: slow,
+                item: pad,
+            },
+        )
+        .unwrap();
+    assert!(ai.native_first_pad_past_flight(&placed, 0).is_none());
+}
+
+#[test]
+fn another_lane_or_unarmed_controller_does_not_mask_native_build_choices() {
+    let (g, mut ai, _, _, _) = quoted_race();
+    ai.victory_target = Some(VictoryTarget::Culture);
+    assert!(ai.native_first_pad_past_flight(&g, 0).is_none());
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    assert!(ai.native_first_pad_past_flight(&g, 0).is_none());
+    ai.enable_first_pad_in_the_forge();
+    let mut after_launch = g.clone();
+    after_launch.players[0]
+        .science_projects
+        .insert("launch_earth_satellite".into());
+    assert!(ai.native_first_pad_past_flight(&after_launch, 0).is_none());
 }

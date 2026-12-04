@@ -96,6 +96,58 @@ fn macedon_continents_profile_matches_the_level_eight_verification_seat() {
 }
 
 #[test]
+fn duel_profiles_match_the_tournament_nine_table() {
+    for (name, players) in [("gran-colombia-duel", 2), ("gran-colombia-duel-3", 3)] {
+        let config = parse(&args(&["--profile", name])).unwrap();
+        assert_eq!(config.difficulty, Some("deity"), "{name}");
+        let setup = options(
+            91_200_000,
+            config.difficulty,
+            config.max_turns,
+            config.setup,
+        );
+        assert_eq!(
+            (setup.players, setup.width, setup.height, setup.city_states),
+            (players, 44, 26, 3),
+            "{name}: the shipped Duel map"
+        );
+        assert_eq!(setup.map_script, MapScript::Pangaea);
+        let on = setup.victory_conditions;
+        assert!(on.domination && on.score, "{name}");
+        assert!(
+            !(on.science || on.culture || on.religious || on.diplomatic),
+            "{name}: Tournament 9 switches the other four off"
+        );
+        let game = Game::new_with(setup);
+        assert_eq!(game.players[0].civ, "Gran Colombia");
+        assert_eq!(game.handicap_yield_pct(0).science, 0.0, "{name}");
+        for pid in 1..players {
+            assert_eq!(game.handicap_yield_pct(pid).science, 32.0, "{name}");
+        }
+        let report = profile(
+            91_200_000,
+            config.difficulty,
+            config.max_turns,
+            config.setup,
+        );
+        assert_eq!(report["players"], players);
+        assert_eq!(report["difficulty"], "deity");
+    }
+    let king = parse(&args(&[
+        "--profile",
+        "gran-colombia-duel",
+        "--difficulty",
+        "king",
+    ]))
+    .unwrap();
+    assert_eq!(king.difficulty, Some("king"));
+    // The default profile keeps its table and every victory switched on.
+    let stock = options(1, None, 250, ProbeProfile::default());
+    assert_eq!((stock.players, stock.width, stock.height), (4, 60, 38));
+    assert!(stock.victory_conditions.science && stock.victory_conditions.culture);
+}
+
+#[test]
 fn supplied_bundle_is_validated_and_replaces_the_compiled_bundle() {
     let path = std::env::temp_dir().join(format!("domination-bundle-{}.txt", std::process::id()));
     std::fs::write(
