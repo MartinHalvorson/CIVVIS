@@ -252,12 +252,40 @@ civvis-hotseat\civvis-hotseat.exe doctor                           # Windows (Co
 Options named below are the terminal's; the window's choices cover the ones a
 player wants.
 
-- **Your turn plays like single player.** When you end it, a cover ("CIVVIS is
-  taking its turn", with the seat and turn and nothing about that empire) hides
-  the screen until your next turn begins. Then your hand-over "Start Turn" is
-  pressed for you, the cover lifts, and you are back on your own map where you
-  left it, with no hand-over dialog. `--no-cover` shows CIVVIS's turns as they
-  play; `--keep-handover` leaves the hand-over screen for you to press.
+- **Your turn plays like single player.** When you end it, CIVVIS's seats
+  take their turns and you never see their screens: your own map stays in
+  view (next point) until your next turn begins. Then your hand-over "Start
+  Turn" is pressed for you and you are back in control where you left off,
+  with no hand-over dialog. `--no-see-through` (the window's "Hide the
+  screen") puts a dark cover over the wait instead ("CIVVIS is taking its
+  turn", with the seat and turn and nothing about that empire); `--no-cover`
+  shows CIVVIS's turns as they play; `--keep-handover` leaves the hand-over
+  screen for you to press.
+- **Your own map stays on screen** (the see-through wait: the default since
+  2026-12-03, #6466, and in the download since its second rebuild of
+  2026-12-04; an older download shows the dark cover unless you choose "Keep
+  my own map on screen"). You go on looking at your own map, with your own
+  fog, while CIVVIS and any Civ VI AI seats play: the wheel zooms it, a left
+  drag or the arrow keys move it (and the screen edges, where you have edge
+  panning on), and nothing can be clicked. A bar along the top says whose
+  turn it is and about how long is left. Until your turn begins the game's
+  panels, the city banners and the unit flags are hidden (they would be the
+  CIVVIS seat's), so what you see is the land, the cities and the units
+  themselves. As your turn ends the view
+  settles on the tile under its centre (at most half a tile), and after you
+  have moved it yourself it settles again when the next seat starts. CIVVIS's
+  announcements are kept off the screen; a leader screen a CIVVIS seat raises
+  turns the cover dark while it is up. The game's "auto unit cycle" option is
+  switched off for the wait and back to your own setting before your turn.
+  It is the cover below drawn see-through, so what is said there about Esc,
+  the sound and the bar holds for it too.
+  ⚠ Its parts were seen in gated live games on macOS (2026-11-28: the fog, the
+  bar, the hidden panels, a script's wheel, drag and keys, and the camera
+  holding still between them, also with `--fast-animations`), and as the
+  window's default it ran through 8 turns of a quick game on 2026-12-04, by
+  its records only: the game was behind another program, so nobody saw the
+  picture (section 2). Nobody has had their own hands on it yet. Not seen on
+  Windows.
 - **Esc on the cover** opens the game menu (save, load, quit).
 - **The cover is quiet.** While it is up, CIVVIS's unit and combat sounds,
   notification chimes and voice lines are silenced, and the soundtrack plays
@@ -274,24 +302,6 @@ player wants.
   at once and one that runs long holds the count until the next seat starts.
   Until one seat's turn has been seen (the first seat of a session, or a wait
   you load into) it shows a moving bar and no number. `--no-cover-timer` hides it.
-- **Your own map stays on screen** (the see-through wait: on by default since
-  2026-12-03, `--no-see-through` for the dark cover instead). Instead of the
-  dark cover you go on looking at your own map, with your own fog, while
-  CIVVIS and any Civ VI AI seats play: the wheel zooms it, a left drag or the arrow keys move
-  it (and the screen edges, where you have edge panning on), and nothing can
-  be clicked. A bar along the top says whose turn it is and about how long is
-  left. Until your turn begins the game's panels, the city banners and the
-  unit flags are hidden (they would be the CIVVIS seat's), so what you see is
-  the land, the cities and the units themselves. As your turn ends the view
-  settles on the tile under its centre (at most half a tile), and after you
-  have moved it yourself it settles again when the next seat starts. CIVVIS's
-  announcements are kept off the screen; a leader screen a CIVVIS seat raises
-  turns the cover dark while it is up. The game's "auto unit cycle" option is
-  switched off for the wait and back to your own setting before your turn.
-  ⚠ Its parts were seen in gated live games on macOS (2026-11-28: the fog, the
-  bar, the hidden panels, a script's wheel, drag and keys, and the camera
-  holding still between them, also with `--fast-animations`). Nobody has had
-  their own hands on it yet. Not seen on Windows.
 - **A CIVVIS turn that stalls is not hidden for good.** The cover stands aside
   for the rest of that turn after 90 s of a quiet CIVVIS seat (180 s with no
   seat active), and the harness window says what you can do: close a screen
@@ -659,6 +669,22 @@ by the unpacked download, not a checkout, opened as in section 1.
   Chrome was in front throughout and the window showed the hidden-game
   notice from 8 seconds after Play. Civ VI quit from its menu, the mod
   removed, `codesign -v Civ6.app` valid.
+
+- **2026-12-04, your own map as the default** (#6466; the macOS archive
+  built by `hotseat-bundle` run 47254008783 from `a998ddb7`; unpacked,
+  signature valid, self-check 11 of 11, started from a shell with Play, the
+  window's stored choices moved aside so that it ran on its own defaults, a
+  stand-in that pressed nothing;
+  `ci-main-a998ddb7-default-20261204T0356Z`): a quick game against the
+  all-rounder started by itself 45 seconds after Play; seats CIVVIS 1 to
+  CIVVIS 5; Small, Pangaea, Online, Prince; turn 8 reached 1 minute 14
+  seconds after Play. The run's settings had the see-through wait on with no
+  option asking for it, and the game recorded it going on at the end of each
+  of the stand-in's turns and off at the start of the next (16 records over
+  8 turns). Google Chrome was in front throughout, so the map during the
+  wait was not looked at, and the window showed the hidden-game notice from
+  8 seconds after Play. Civ VI quit from its menu, the mod removed,
+  `codesign -v Civ6.app` valid.
 
 Left: Open Anyway pressed on a copy a browser really downloaded; a person
 playing a game through the window by hand; whether a newer build needs the
