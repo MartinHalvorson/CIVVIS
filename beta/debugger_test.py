@@ -4814,6 +4814,128 @@ def check_doctor_strange_send_it(bar: Bar, address: str) -> None:
         bar.ev("localStorage.removeItem('civvis-toy-strategies'), true")
 
 
+def check_doctor_strange_headless_skips(bar: Bar, address: str) -> None:
+    """While time runs, Doctor Strange moves each world with no box on to the turn shown from the numbers its engine read of that turn when it played it, walks it there itself every fifth turn, and walks it to where it stands when time stops.
+
+    Goal 2026-12-03: "max out doc strange throughput for this cpu". Each
+    turn shown used to walk every world to it, a request to each world's
+    engine that it answered only after the turn of its future it was
+    playing meanwhile, so the turn waited on the slowest of ten engines, and
+    the page then read in the whole world of each, though past the four boxes
+    they draw nothing.
+    """
+    more = [[f"s{rank}", 1000 - 10 * (rank - 2)] for rank in range(3, 14)]
+    ready = "typeof drawDebugBar === 'function' && typeof engineState === 'function'"
+    turns = "strange.order.map(letter => debugSplit.panes[letter].turn)"
+    together = lambda turn: f"strange.order.every(letter => debugSplit.panes[letter].turn >= {turn})"
+    win = lambda letter: f"debugSplit.panes['{letter}'].frame.contentWindow"
+    bar.ev(f"localStorage.setItem('civvis-toy-strategies', {json.dumps(json.dumps(more))}), true")
+    try:
+        bar.dev.call("Page.navigate", {"url": f"{address}?mode=strange"})
+        bar.until(f"{ready} && location.search === '?mode=strange' && state === null", "Doctor Strange's CIVVIS, with thirteen strategies")
+        bar.ev("engine.scores = {1: 0}, strange.futures = false, render(engineState()), true")
+        bar.settled()
+        bar.until("debugSplit && debugSplit.shown && debugSplit.panes.a.turn === 1 && debugSplit.panes.b.turn === 1 && strangeIdle()",
+                  "its two worlds are there")
+        bar.click('#strange-hud [data-strange="send"]')
+        bar.until("strange.order.length === 12 && strange.send === null && strange.run !== null", "twelve worlds, and time runs",
+                  seconds=60)
+        bar.until(together(bar.ev(f"Math.max(...{turns})") + 2), "time carries forward for all twelve", seconds=60)
+        bar.click('#strange-hud [data-strange="play"]')
+        bar.until("strange.run === null && strangeIdle()", "Pause stops the worlds", seconds=30)
+        stood = bar.ev(f"{turns}[0]")
+        bar.ev("strange.futures = true, strangeAheadNext(), true")
+        bar.until("Object.keys(strange.peeks).length === 0 && strangeOpen().every(letter => strangeKept(letter) - debugSplit.panes[letter].turn >= STRANGE_AHEAD)",
+                  "each world holds its future ahead", seconds=60)
+        bar.ev("strangeOpen().forEach(letter => debugSplit.panes[letter].frame.contentWindow.eval('engine.sent.length = 0')), true")
+        # What a world with no box says of a turn it was walked to comes once
+        # it was shown it, and time does not wait for that: on a busy page it
+        # can come after the page has moved the world on (the first real run
+        # of this stalled on turn 7, a world's late word of its walk to the
+        # turn before taken for where it stood). Here each world the page
+        # moves on says it late, as it would there.
+        bar.ev("""window.strangeStepReal = strangeHeadlessStep, window.strangeHeadlessStep = (letter, turn) => {
+          const pane = debugSplit.panes[letter], stood = pane.own ?? pane.turn, from = pane.frame.contentWindow;
+          strangeStepReal(letter, turn);
+          const late = data => window.dispatchEvent(new MessageEvent('message', {data, origin: location.origin, source: from}));
+          setTimeout(() => {
+            late({civvis: 'pane-turn', pane: letter, turn: stood, how: 'follow'});
+            late({civvis: 'pane-followed', pane: letter, turn: stood, wanted: stood});
+          }, 5);
+        }, true""")
+        bar.click('#strange-hud [data-strange="send"]')
+        bar.until(f"strange.run !== null && strange.run.fast && {together(stood + 16)}", "Send it runs time on", seconds=60)
+        bar.click('#strange-hud [data-strange="play"]')
+        bar.until("strange.run === null && strangeIdle()", "Pause stops the worlds", seconds=30)
+        end = bar.ev(f"{turns}[0]")
+        assert bar.ev(turns) == [end] * 12, bar.ev(turns)
+        ranked = bar.ev("strangeRanks()")
+        boxed, headless = ranked[:4], ranked[4:]
+        assert len(headless) == 8 and all(bar.ev(f"debugSplit.panes['{letter}'].headless === true") for letter in headless), ranked
+        # Each world's own page comes to the turn the worlds stopped on.
+        bar.until(f"strange.order.every(letter => debugSplit.panes[letter].frame.contentWindow.eval('state.turn') === {end})",
+                  "every world is walked to the turn time stopped on", seconds=30)
+        walks = lambda letter: bar.ev(f"{win(letter)}.eval('engine.sent.filter(call => call.path === \"/debug\" && call.body.op === \"jump\")"
+                                      f".map(call => call.body.turn)')")
+        # A boxed world is walked to every turn it is shown.
+        for letter in boxed:
+            walked = walks(letter)
+            assert walked == list(range(stood + 1, end + 1)), (letter, walked)
+        for letter in headless:
+            # One with no box only on a fifth of them, its own, and to the
+            # turn time stopped on.
+            index = "abcdefghijkl".index(letter)
+            walked = walks(letter)
+            own = [turn for turn in range(stood + 1, end + 1) if (turn + index) % 5 == 0]
+            assert walked in (own, own + [end]), (letter, walked, own)
+            # Its turn moved on with the rest all the same, with the numbers
+            # its engine read of each turn, which stand in the table, the
+            # climb and the order of the worlds; stopped, it says its own.
+            said = bar.ev(f"""(() => {{ const pane = debugSplit.panes['{letter}'], held = {win(letter)};
+              return [pane.own === {end}, pane.numbers.score === held.eval('engine.score'),
+                Array.from({{length: {end} - {stood}}}, (_, at) => {stood} + 1 + at).every(turn => debugSplit.history['{letter}'].has(turn)),
+                Array.from({{length: {end} - {stood}}}, (_, at) => {stood} + 1 + at).every(turn =>
+                  debugSplit.history['{letter}'].get(turn).score === pane.ahead.get(turn).score)]; }})()""")
+            assert said == [True] * 4, (letter, said)
+        # A world the page moved on that is given a box while time runs (the
+        # boxes go by the column the table is sorted by) is not seen on the
+        # turn its own page stood on: no world in sight is one the page has
+        # moved past its own page, and each stands on the turn shown or a
+        # turn either side of it (a world shown a turn takes it as it draws
+        # it, and is walked to the next before the turn after is shown).
+        bar.ev("""window.strangeSeen = [], window.strangeLooking = true, (function look() {
+          if (!window.strangeLooking) return;
+          const run = strange.run, shown = strangeShowing();
+          if (run && strangeBuffered(run)) for (const letter of strangeOpen()) {
+            const pane = debugSplit.panes[letter];
+            if (pane.frame.classList.contains('strange-headless')) continue;
+            const turn = pane.frame.contentWindow.eval('state.turn');
+            if (typeof pane.moved === 'number' || Math.abs(turn - shown) > 1) strangeSeen.push([letter, turn, shown, pane.moved ?? null]);
+          }
+          requestAnimationFrame(look);
+        })(), true""")
+        bar.click('#strange-hud [data-strange="send"]')
+        bar.until(f"strange.run !== null && strange.run.fast && {together(end + 8)}", "Send it runs time on again", seconds=60)
+        before = bar.ev("strangeRanks().slice(0, 4)")
+        bar.ev("strangeSortBy('player'), true")
+        bar.until(f"{together(end + 16)}", "time runs on with the worlds boxed by name", seconds=60)
+        after = bar.ev("strangeRanks().slice(0, 4)")
+        assert set(after) != set(before), (before, after)
+        bar.ev("strangeSortBy('score'), true")
+        bar.until(f"{together(end + 24)}", "time runs on with the worlds boxed by score again", seconds=60)
+        bar.click('#strange-hud [data-strange="play"]')
+        bar.until("strange.run === null && strangeIdle()", "Pause stops the worlds", seconds=30)
+        assert bar.ev("window.strangeLooking = false, strangeSeen") == [], bar.ev("strangeSeen.slice(0, 12)")
+        last = bar.ev(f"{turns}[0]")
+        assert bar.ev(turns) == [last] * 12, bar.ev(turns)
+        bar.until(f"strange.order.every(letter => debugSplit.panes[letter].frame.contentWindow.eval('state.turn') === {last})",
+                  "every world is walked to the turn time stopped on", seconds=30)
+        assert not bar.dev.console, f"the page complained: {bar.dev.console}"
+    finally:
+        bar.ev("window.strangeLooking = false, window.strangeStepReal && (window.strangeHeadlessStep = window.strangeStepReal), "
+               "localStorage.removeItem('civvis-toy-strategies'), true")
+
+
 def check_doctor_strange_sends_by_default(bar: Bar, address: str) -> None:
     """Doctor Strange's CIVVIS at its own address sends it by itself, and where Send it stood is a link to Doctor Strange's Debugger, the two worlds played by hand.
 
@@ -6079,6 +6201,10 @@ def main() -> int:
         print("Doctor Strange's CIVVIS at its own address sends it by itself, up to twelve worlds run to the end, and where Send it "
               "stood is a link to Doctor Strange's Debugger, the two worlds played by hand with Send it, as the page was.")
         check_doctor_strange_sends_by_default(bar, f"http://127.0.0.1:{port}/")
+        check_doctor_strange_headless_skips(bar, f"http://127.0.0.1:{port}/")
+        print("Doctor Strange's CIVVIS, while time runs, moves each world with no box on to the turn shown with the "
+              "numbers its engine read of that turn as it played it, walks it there itself every fifth turn, and walks "
+              "it to the turn the worlds stand on when time stops.")
         check_doctor_strange_eras(bar, f"http://127.0.0.1:{port}/")
         check_doctor_strange_world_ends(bar, f"http://127.0.0.1:{port}/")
         check_doctor_strange_time_runs_on(bar, f"http://127.0.0.1:{port}/")
