@@ -151,3 +151,78 @@ fn home_defense_and_other_lanes_keep_their_spreads() {
     assert!(ai.religion_campaign_needs_city(&g, 0, &g.cities[&home], "Taoism"));
     assert!(ai.religion_campaign_needs_city(&g, 0, &g.cities[&city], "Catholicism"));
 }
+
+fn fragile_majority() -> (Game, AdvancedAi, u32, u32) {
+    let (mut g, mut ai, city, old) = campaign();
+    ai.enable_religion_finishes_majorities();
+    g.record_contact(0, 1);
+    let second = g.found_city_for(1, (14, 15), None);
+    let third = g.found_city_for(1, (21, 15), None);
+    for (id, religion) in [(city, "Taoism"), (second, "Taoism"), (third, "Orthodoxy")] {
+        let c = g.cities.get_mut(&id).unwrap();
+        c.atheist_pressure = 0.0;
+        c.pressure.clear();
+        c.pressure.insert(religion.into(), 1000.0);
+    }
+    g.observed_majority_religion = Arc::new([(1, "Taoism".into())].into_iter().collect());
+    Arc::make_mut(&mut g.observed_public_empire_stats)
+        .entry(1)
+        .or_default()
+        .city_count = Some(3);
+    g.observed_city_religion_markers = Arc::new([city, second, third].into_iter().collect());
+    g.host_observed = Arc::new(g.map.tiles.keys().copied().collect());
+    let row = |religion: &str, pressure, per_turn| crate::game::ObservedCityFaith {
+        religion: Some(religion.into()),
+        followers: 1,
+        pressure,
+        per_turn,
+    };
+    Arc::make_mut(&mut g.observed_city_faiths).insert(
+        city,
+        vec![row("Taoism", 284.0, 6.0), row("Orthodoxy", 204.0, 18.0)],
+    );
+    g.remove_unit(old);
+    let uid = g.spawn_test_unit("missionary", 0, (12, 8));
+    let unit = g.units.get_mut(&uid).unwrap();
+    unit.religion = Some("Taoism".into());
+    unit.charges = 1;
+    assert_eq!(g.majority_religion_of(0).as_deref(), Some("Taoism"));
+    (g, ai, city, uid)
+}
+
+#[test]
+fn one_legal_step_and_charge_can_protect_the_narrow_native_majority() {
+    let (mut g, ai, city, uid) = fragile_majority();
+    assert!(!ai.religion_campaign_needs_city(&g, 0, &g.cities[&city], "Taoism"));
+    let before = g.log.len();
+    assert!(ai.advanced_missionary_step(&mut g, 0, uid, true));
+    assert!(!g.units.contains_key(&uid));
+    let plan: Vec<_> = g.log.since(before).collect();
+    assert!(
+        matches!(plan.as_slice(), [(0, Action::Move { unit, to }), (0, Action::Spread { unit: used })]
+        if *unit == uid && *used == uid && spread_city_at(&g,*to)==Some(city))
+    );
+    let extra = g.spawn_test_unit("missionary", 0, (14, 9));
+    g.units.get_mut(&extra).unwrap().religion = Some("Taoism".into());
+    assert!(!ai.reinforce_fragile_foreign_majority(&mut g, 0, extra, "Taoism"));
+}
+
+#[test]
+fn no_reinforcement_from_an_incomplete_roster_or_stable_pressure() {
+    let (mut g, ai, city, uid) = fragile_majority();
+    Arc::make_mut(&mut g.observed_public_empire_stats)
+        .get_mut(&1)
+        .unwrap()
+        .city_count = Some(4);
+    assert!(!ai.reinforce_fragile_foreign_majority(&mut g, 0, uid, "Taoism"));
+    Arc::make_mut(&mut g.observed_public_empire_stats)
+        .get_mut(&1)
+        .unwrap()
+        .city_count = Some(3);
+    Arc::make_mut(&mut g.observed_city_faiths)
+        .get_mut(&city)
+        .unwrap()[0]
+        .per_turn = 20.0;
+    assert!(!ai.reinforce_fragile_foreign_majority(&mut g, 0, uid, "Taoism"));
+    assert_eq!(g.units[&uid].charges, 1);
+}

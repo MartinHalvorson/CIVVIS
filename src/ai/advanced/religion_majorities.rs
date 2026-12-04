@@ -17,10 +17,162 @@
 //!
 //! Home religious support is selected outside this offensive-only filter.
 //! The gene is off by default and changes no other target or adopted faith.
+//! A confirmed foreign majority one city above a tie can get one nearby
+//! Missionary's charge before it falls, if native pressure rows show the loss
+//! approaching. Otherwise a converted major continues to release the corps.
 
 use super::*;
 
+fn spread_city_at(g: &Game, pos: Pos) -> Option<u32> {
+    g.city_at(pos)
+        .or_else(|| g.nbrs(pos).into_iter().find_map(|p| g.city_at(p)))
+}
+
 impl AdvancedAi {
+    /// How soon a current native banner could lose its lead to another faith
+    /// under the two reported passive rates. This is not a forecast of rival
+    /// actions, and invalid or missing rows cannot authorize a charge.
+    fn native_majority_city_runway(g: &Game, cid: u32, faith: &str) -> Option<f64> {
+        let rows = g.observed_city_faiths.get(&cid)?;
+        let own = rows.iter().find(|r| r.religion.as_deref() == Some(faith))?;
+        if !own.pressure.is_finite() || !own.per_turn.is_finite() || own.pressure <= 0.0 {
+            return None;
+        }
+        rows.iter()
+            .filter(|r| {
+                r.religion.as_deref().is_some_and(|f| f != faith)
+                    && r.pressure.is_finite()
+                    && r.pressure > 0.0
+                    && r.per_turn.is_finite()
+                    && r.per_turn > own.per_turn
+            })
+            .map(|r| ((own.pressure - r.pressure) / (r.per_turn - own.per_turn)).max(0.0))
+            .min_by(f64::total_cmp)
+    }
+
+    /// Keep a just-won native majority when an exact target is in range from
+    /// here or after one legal move. Home defense and ordinary religious
+    /// safety have already had first call on the Missionary.
+    pub(super) fn reinforce_fragile_foreign_majority(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+        faith: &str,
+    ) -> bool {
+        const PRESSURE_HORIZON: f64 = 8.0;
+        if !self.religion_finishes_majorities
+            || self.active_victory_target(g) != Some(VictoryTarget::Religion)
+            || !g.victory_conditions.religious
+            || g.host_observed.is_empty()
+            || g.players[pid].religion.as_deref() != Some(faith)
+            || g.majority_religion_of(pid).as_deref() != Some(faith)
+        {
+            return false;
+        }
+        let Some(unit) = g.units.get(&uid) else {
+            return false;
+        };
+        if unit.owner != pid
+            || unit.kind != "missionary"
+            || unit.religion.as_deref() != Some(faith)
+            || unit.charges <= 0
+            || unit.moves_left <= 0.0
+        {
+            return false;
+        }
+        let start = unit.pos;
+        let mut choices: Vec<_> = g
+            .wdisk(start, 2)
+            .into_iter()
+            .filter_map(|pos| {
+                let cid = g.city_at(pos)?;
+                let city = &g.cities[&cid];
+                let owner = city.owner;
+                if owner == pid
+                    || g.same_team(pid, owner)
+                    || g.is_at_war(pid, owner)
+                    || g.city_religion(city) != Some(faith)
+                    || g.observed_majority_religion.get(&owner).map(String::as_str) != Some(faith)
+                    || !g.host_observed.contains(&pos)
+                {
+                    return None;
+                }
+                let runway = Self::native_majority_city_runway(g, cid, faith)?;
+                if runway > PRESSURE_HORIZON {
+                    return None;
+                }
+                let cities = g.player_city_ids(owner);
+                let count = g.observed_public_empire_stats.get(&owner)?.city_count?;
+                if count < 2
+                    || cities.len() != count
+                    || !cities
+                        .iter()
+                        .all(|id| g.observed_city_religion_markers.contains(id))
+                    || cities
+                        .iter()
+                        .filter(|id| g.city_religion(&g.cities[*id]) == Some(faith))
+                        .count()
+                        != count / 2 + 1
+                {
+                    return None;
+                }
+                Some((runway, cid))
+            })
+            .collect();
+        if choices.is_empty() {
+            return false;
+        }
+        choices.sort_by_shared(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let threats = self.religious_field_threats(g, pid, uid);
+        let theological = self.theological_threats(g, pid, uid);
+        let spread = Action::Spread { unit: uid };
+        for (_, cid) in choices {
+            // A native plan cannot advance the observed banner after a
+            // hypothetical spread. Don't reserve a second charge to the same
+            // city on that stale reading, including an already-consumed unit.
+            if g.log
+                .since(g.log.len().saturating_sub(128))
+                .rev()
+                .take_while(|(_, action)| !matches!(action, Action::EndTurn))
+                .any(|(owner, action)| {
+                    *owner == pid
+                        && matches!(action, Action::Spread { unit } if
+                        g.units.get(unit).is_none_or(|u| spread_city_at(g, u.pos) == Some(cid)))
+                })
+            {
+                continue;
+            }
+            for pos in std::iter::once(start).chain(g.nbrs(start)) {
+                if spread_city_at(g, pos) != Some(cid)
+                    || !g.host_observed.contains(&pos)
+                    || Self::religious_tile_in_reach(g, pid, pos, &threats)
+                    || Self::theological_threats_reaching(g, uid, pos, &theological) > 0
+                {
+                    continue;
+                }
+                let step = (pos != start).then_some(Action::Move { unit: uid, to: pos });
+                let mut probe = g.speculative_clone();
+                if step.as_ref().is_some_and(|a| probe.apply(pid, a).is_err())
+                    || probe.apply(pid, &spread).is_err()
+                {
+                    continue;
+                }
+                if step.as_ref().is_some_and(|a| g.apply(pid, a).is_err()) {
+                    continue;
+                }
+                if g.apply(pid, &spread).is_ok() {
+                    think!(self.journal(), Faith, Decision,
+                        "{} Missionary shores up {}", faith, g.cities[&cid].name;
+                        "religion-finishes-majorities: the host shows a one-city majority and this banner's lead is shrinking, so reinforce once before traveling on");
+                    return true;
+                }
+                return step.is_some();
+            }
+        }
+        false
+    }
+
     pub(super) fn religion_campaign_needs_city(
         &self,
         g: &Game,
