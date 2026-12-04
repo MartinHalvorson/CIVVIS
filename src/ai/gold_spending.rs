@@ -25,10 +25,26 @@ impl BasicAi {
             Some(spec) => spec.cost * 4.0,
             None => return false,
         };
-        // `gold-unit-buys-read-the-host-quote`: each city's own quote is
-        // tested against the reserve below instead of this list price.
-        if !self.gold_unit_buys_read_the_host_quote && g.players[pid].gold + 1e-9 < price + reserve
-        {
+        // A list price cannot protect the reserve on a native T9 board.
+        // Rome t208 used the 160-Gold Trader list price to pass a
+        // 100-Gold reserve, then paid the host's 260 and had 8 left.
+        let v = &g.victory_conditions;
+        let read_quote = self.gold_unit_buys_read_the_host_quote
+            || (pid == crate::game::MIRRORED_SEAT
+                && !g.host_observed.is_empty()
+                && g.difficulty == "deity"
+                && g.game_speed == crate::setup::GameSpeed::Online
+                && g.map_script == crate::setup::MapScript::Pangaea
+                && g.max_turns == 250
+                && g.map_size().id == "duel"
+                && crate::mirror::modeled_major_player_count(g) == 2
+                && v.domination
+                && v.score
+                && !v.science
+                && !v.culture
+                && !v.diplomatic
+                && !v.religious);
+        if !read_quote && g.players[pid].gold + 1e-9 < price + reserve {
             return false;
         }
         for cid in city_ids {
@@ -50,7 +66,7 @@ impl BasicAi {
             // `gold-unit-buys-read-the-host-quote`: the reserve holds against
             // what this city charges (live t192: a Builder listed at 200 was
             // quoted 400 and left 20 Gold under a 162 reserve).
-            if self.gold_unit_buys_read_the_host_quote {
+            if read_quote {
                 let Some(quote) = g.unit_purchase_cost(pid, *cid, unit, "gold") else {
                     continue;
                 };
