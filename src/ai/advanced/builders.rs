@@ -427,9 +427,8 @@ impl AdvancedAi {
         // improvements valued a tile's appeal and resource close to sixty
         // times instead of eight. Same order, same ties.
         let mut choices: Vec<(f64, Name)> = g
-            .valid_improvements(pid, pos)
+            .valid_builder_improvements(pid, pos)
             .into_iter()
-            .filter(|improvement| g.rules.improvements[improvement].builder_buildable)
             .map(|improvement| {
                 let value =
                     self.improvement_value_with_appeal(g, pos, &improvement, strategy, appeal)

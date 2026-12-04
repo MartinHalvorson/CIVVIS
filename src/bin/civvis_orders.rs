@@ -127,6 +127,8 @@ mod palace_makes_room_for_the_music;
 mod purchases_and_founds_once_a_turn;
 #[path = "civvis_orders/spaceport_above_sea.rs"]
 mod spaceport_above_sea;
+#[path = "civvis_orders/spy_travel_posts.rs"]
+mod spy_travel_posts;
 #[path = "civvis_orders/unit_identity.rs"]
 mod unit_identity;
 #[path = "civvis_orders/verification.rs"]
@@ -10370,6 +10372,7 @@ fn main() {
     // `denial-spies-count-their-losses`: our Spies the host reported lost,
     // read from the run's own log as it grows. See `SpyLossLedger`.
     let mut spy_losses = SpyLossLedger::default();
+    let mut spy_travel_posts = spy_travel_posts::Posts::default();
     // `luxury-asks-pay-in-strategics-2`: partners our barter could not reach.
     let mut barter_shorts = BarterShortLedger::default();
     // `mobilization-hears-the-declaration`: surprise declarations on us.
@@ -10433,10 +10436,14 @@ fn main() {
                 // because ids are reassigned when the board is rebuilt. Bounded: it
                 // misdirects one settler, and CIVVIS re-targets next turn. Worth
                 // watching if settlers start wandering.
-                if ai.denial_spies_count_their_losses_enabled() {
+                if ai.denial_spies_count_their_losses_enabled() || spy_travel_posts.needs_readback()
+                {
                     spy_losses.refresh(&events);
+                }
+                if ai.denial_spies_count_their_losses_enabled() {
                     ai.observe_spy_losses(spy_losses.through(state.turn));
                 }
+                spy_travel_posts.observe(&state, &spy_losses);
                 if ai.luxury_asks_pay_in_strategics_2_enabled() {
                     barter_shorts.refresh(&events);
                     ai.observe_luxury_barter_shorts(barter_shorts.through(state.turn));
@@ -10545,6 +10552,7 @@ fn main() {
                     host_air_strikes.apply(&mut board, state.turn);
                     host_move_refusals.apply(&mut board);
                     closed_ground.apply(&mut board, state.turn);
+                    spy_travel_posts.apply(&mut board.game);
                     let reply = decide(
                         &mut board,
                         &mut ai,
@@ -10581,6 +10589,7 @@ fn main() {
                             host_city_strikes.apply(&mut fresh, state.turn);
                             host_air_strikes.apply(&mut fresh, state.turn);
                             host_move_refusals.apply(&mut fresh);
+                            spy_travel_posts.apply(&mut fresh.game);
                             closed_ground.apply(&mut fresh, state.turn);
                             let reply = decide(
                                 &mut fresh,
@@ -10611,6 +10620,7 @@ fn main() {
                             host_air_strikes.apply(existing, state.turn);
                             host_move_refusals.apply(existing);
                             closed_ground.apply(existing, state.turn);
+                            spy_travel_posts.apply(&mut existing.game);
                             // `--fresh-ai` isolates the two halves of persistence: keep the
                             // mirror, throw away the agent. If orders come back, the empty
                             // turns are the AGENT's carried state; if they stay empty, they
@@ -10661,6 +10671,7 @@ fn main() {
                     }
                 };
                 let orders = IssuedOrder::from_reply(&reply);
+                spy_travel_posts.note_orders(&state, &orders);
                 host_city_strikes.observe(state.turn, &orders);
                 host_air_strikes.observe(state.turn, &orders);
                 pending_orders.push(PendingOrders {

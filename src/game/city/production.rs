@@ -1070,6 +1070,50 @@ impl Game {
         }
     }
 
+    /// The `Item::Repair`s of [`Game::producible_items`], in its order,
+    /// without deciding the rest of the menu.
+    ///
+    /// ★ Every production pick (`pick_item_unprotected`) opened by building
+    /// the whole menu (every unit and formation, every wonder's sites, every
+    /// district's ranked sites) only to look for a repair in it. The repairs
+    /// are the menu's one part read from the city's own districts, and this
+    /// is the very loop the menu adds them with.
+    pub fn producible_repairs(&self, pid: usize, cid: u32) -> Vec<Item> {
+        let mut repairs = Vec::new();
+        self.push_producible_repairs(pid, cid, &mut repairs);
+        repairs
+    }
+
+    fn push_producible_repairs(&self, pid: usize, cid: u32, items: &mut Vec<Item>) {
+        let city = &self.cities[&cid];
+        for (_, pos) in &city.districts {
+            let district = self.map.tiles[pos].district.unwrap_or(crate::name!(""));
+            let district_repair = Item::Repair {
+                repair: crate::name!("district"),
+                pos: *pos,
+            };
+            if self.can_produce(pid, cid, &district_repair) {
+                items.push(district_repair);
+            }
+            for building in &city.pillaged_buildings {
+                let matches_district = self.rules.buildings.get(building).is_some_and(|spec| {
+                    spec.district
+                        .as_ref()
+                        .is_some_and(|family| self.district_is_family(district, family))
+                });
+                if matches_district {
+                    let repair = Item::Repair {
+                        repair: Name::new(building),
+                        pos: *pos,
+                    };
+                    if self.can_produce(pid, cid, &repair) {
+                        items.push(repair);
+                    }
+                }
+            }
+        }
+    }
+
     pub fn producible_items(&self, pid: usize, cid: u32) -> Vec<Item> {
         if let Some(items) = self
             .query_memo
@@ -1120,32 +1164,7 @@ impl Game {
             }
         }
         let city = &self.cities[&cid];
-        for (_, pos) in &city.districts {
-            let district = self.map.tiles[pos].district.unwrap_or(crate::name!(""));
-            let district_repair = Item::Repair {
-                repair: crate::name!("district"),
-                pos: *pos,
-            };
-            if self.can_produce(pid, cid, &district_repair) {
-                items.push(district_repair);
-            }
-            for building in &city.pillaged_buildings {
-                let matches_district = self.rules.buildings.get(building).is_some_and(|spec| {
-                    spec.district
-                        .as_ref()
-                        .is_some_and(|family| self.district_is_family(district, family))
-                });
-                if matches_district {
-                    let repair = Item::Repair {
-                        repair: Name::new(building),
-                        pos: *pos,
-                    };
-                    if self.can_produce(pid, cid, &repair) {
-                        items.push(repair);
-                    }
-                }
-            }
-        }
+        self.push_producible_repairs(pid, cid, &mut items);
         for name in self.rules.projects.keys() {
             let it = Item::Project { project: *name };
             if self.can_produce(pid, cid, &it) {
@@ -1241,3 +1260,7 @@ impl Game {
         items
     }
 }
+
+#[cfg(test)]
+#[path = "producible_repairs_tests.rs"]
+mod producible_repairs_tests;

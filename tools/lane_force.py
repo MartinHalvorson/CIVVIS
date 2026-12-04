@@ -26,7 +26,9 @@ At launch (`additions`, then `armed`), a lane tag is NOT added when the run
 already forces it, when the run's `--without` names it (the host's
 `CIVVIS_WITHOUT` or the run's own: a withhold wins), when it is the run's
 screen gene (the screen's coin wins), or when the run already plays another
-version of its gene family. The decider is then asked with the whole list on
+version of its gene family, except a declared additive pair. An explicit
+screen or withhold of either arm protects the additive pair's baseline.
+The decider is then asked with the whole list on
 an empty board (about 30 ms): a tag it does not know or cannot force is
 dropped with a ⚠ line, never a refused launch. CI holds the shipped files to
 the registry first (`tools/test_lane_force.py`), so that drop is a stale
@@ -56,6 +58,9 @@ OFF_VALUES = ("0", "off", "false", "no")
 REFUSED_TAG = re.compile(r'--with treatment "([^"]+)"')
 #: The most tags one launch drops before it adds none.
 MOST_REFUSED = 40
+#: Additive science Embassy extension: v2 keeps v1's Domination path and adds
+#: the Science path. A host can keep its v1 arm while only Science seats opt in.
+ADDITIVE_LANE_PAIRS = {"embassy-finds-the-capital-2": "embassy-finds-the-capital"}
 
 
 def lane_file(lane: str, directory: Path | None = None) -> Path:
@@ -128,8 +133,14 @@ def additions(tags: list[str], with_: list[str], without: list[str] = (),
         if screen_gene and tag == screen_gene:
             notes.append(f"{tag}: it is this run's screen gene")
             continue
+        base = ADDITIVE_LANE_PAIRS.get(tag)
+        if base is not None and (base in withheld or base == screen_gene):
+            notes.append(f"{tag}: the run screens or withholds its base arm {base}")
+            continue
         other = families.get(family(tag))
-        if other is not None:
+        beside_base = other == base and base in forced and not any(
+            forced_tag != base and family(forced_tag) == base for forced_tag in forced)
+        if other is not None and not beside_base:
             notes.append(f"{tag}: the run already plays {other}")
             continue
         families[family(tag)] = tag

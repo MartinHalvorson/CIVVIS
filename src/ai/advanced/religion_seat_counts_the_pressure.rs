@@ -282,6 +282,81 @@ impl AdvancedAi {
         )
     }
 
+    /// Cash a known single-charge conversion in the last holdout before an
+    /// Apostle marches off to fight. Native Mali 20261127T183030Z t190 had
+    /// four rival majorities and walked a healthy Debater away from a cheap
+    /// Ottoman city. Keep adjacent combat first in the caller.
+    pub(super) fn religion_seat_adjacent_holdout_flip(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        offensive: bool,
+    ) -> Option<u32> {
+        if !offensive
+            || pid != crate::game::MIRRORED_SEAT
+            || !self.religion_seat_counts_the_pressure
+            || self.active_victory_target(g) != Some(VictoryTarget::Religion)
+            || !g.victory_conditions.religious
+            || g.host_observed.is_empty()
+            || g.players[pid].team.is_some()
+        {
+            return None;
+        }
+        let unit = g.units.get(&uid)?;
+        let faith = g.players[pid].religion.as_deref()?;
+        if unit.owner != pid
+            || unit.kind != "apostle"
+            || unit.religion.as_deref() != Some(faith)
+            || unit.moves_left <= 0.0
+            || unit.charges <= 0
+            || g.is_embarked(unit)
+        {
+            return None;
+        }
+        // Spread has no target parameter. Read the same center/neighbor
+        // selection that the modeled order will use.
+        let cid = g
+            .city_at(unit.pos)
+            .or_else(|| g.nbrs(unit.pos).into_iter().find_map(|pos| g.city_at(pos)))?;
+        let city = &g.cities[&cid];
+        let major = |seat: &crate::game::Player| {
+            seat.alive && !seat.is_minor && !seat.is_barbarian && !seat.is_free_city
+        };
+        if city.owner == pid
+            || !major(&g.players[city.owner])
+            || g.is_at_war(pid, city.owner)
+            || g.civ_follows_religion(city.owner, faith)
+            || g.city_religion(city) == Some(faith)
+            || g.governor_effect(
+                city.owner,
+                cid,
+                crate::name!("ignore_foreign_religious_pressure"),
+            ) > 0.0
+        {
+            return None;
+        }
+        let (spread, eviction) = Self::spreader_strength(g, uid);
+        if FlipRows::observed(g, city, faith)?.charges(spread, eviction) != 1
+            || !g.civ_follows_religion(pid, faith)
+        {
+            return None;
+        }
+        // A partial map must not certify a majority for the other majors.
+        let mut converted = 0;
+        for rival in g
+            .players
+            .iter()
+            .filter(|seat| seat.id != pid && seat.id != city.owner && major(seat))
+        {
+            if !g.civ_follows_religion(rival.id, faith) {
+                return None;
+            }
+            converted += 1;
+        }
+        (converted > 0).then_some(cid)
+    }
+
     /// The adjustment to the spreader's target score for each rival major's
     /// city that carries the host's rows, by city. Empty with the gene off,
     /// on another target, or for another faith's spreader. See the module.
@@ -383,5 +458,7 @@ impl AdvancedAi {
     }
 }
 
+#[cfg(test)]
+mod adjacent_flip_tests;
 #[cfg(test)]
 mod tests;

@@ -507,6 +507,9 @@ impl AdvancedAi {
         /// Opt-in gene `guns-keep-the-oil`; see
         /// `advanced/guns_keep_the_oil.rs`.
         guns_keep_the_oil => enable_guns_keep_the_oil, disable_guns_keep_the_oil;
+        /// Opt-in gene `idle-envoys-pay-the-confederation`; see
+        /// `advanced/idle_envoys_pay_the_confederation.rs`.
+        idle_envoys_pay_the_confederation => enable_idle_envoys_pay_the_confederation, disable_idle_envoys_pay_the_confederation;
         /// Opt-in gene `hidden-goal-opens-the-future-tree`: research toward
         /// Smart Materials or Offworld Mission, while the live game hides it,
         /// opens the future tree; see
