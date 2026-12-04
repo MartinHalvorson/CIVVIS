@@ -4899,8 +4899,10 @@ def check_doctor_strange_headless_skips(bar: Bar, address: str) -> None:
             assert said == [True] * 4, (letter, said)
         # A world the page moved on that is given a box while time runs (the
         # boxes go by the column the table is sorted by) is not seen on the
-        # turn its own page stood on: every world in sight stands on the turn
-        # shown, or on the one it is being walked to.
+        # turn its own page stood on: no world in sight is one the page has
+        # moved past its own page, and each stands on the turn shown or a
+        # turn either side of it (a world shown a turn takes it as it draws
+        # it, and is walked to the next before the turn after is shown).
         bar.ev("""window.strangeSeen = [], window.strangeLooking = true, (function look() {
           if (!window.strangeLooking) return;
           const run = strange.run, shown = strangeShowing();
@@ -4908,7 +4910,7 @@ def check_doctor_strange_headless_skips(bar: Bar, address: str) -> None:
             const pane = debugSplit.panes[letter];
             if (pane.frame.classList.contains('strange-headless')) continue;
             const turn = pane.frame.contentWindow.eval('state.turn');
-            if (turn < shown || turn > shown + 1) strangeSeen.push([letter, turn, shown]);
+            if (typeof pane.moved === 'number' || Math.abs(turn - shown) > 1) strangeSeen.push([letter, turn, shown, pane.moved ?? null]);
           }
           requestAnimationFrame(look);
         })(), true""")
