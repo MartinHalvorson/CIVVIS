@@ -22,6 +22,14 @@ use super::*;
 use crate::game::adjacency::PlotAdjacencies;
 use crate::shared_sort::SharedSort;
 
+/// Lady Six Sky's nearby noncapital cities gain 10% yields and a free
+/// Builder, while cities seven or more tiles away lose 15% yields. In
+/// the score of a roughly 100-point site, credit that 25-point swing
+/// and a small part of the Builder. A good frontier site remains legal
+/// and keeps its full ordinary score.
+const MAYA_CAPITAL_RING: i32 = 6;
+const MAYA_CAPITAL_RING_CREDIT: f64 = 28.0;
+
 enum SettlementRiskRead {
     Route {
         discount_support: bool,
@@ -34,6 +42,29 @@ enum SettlementRiskRead {
 }
 
 impl AdvancedAi {
+    /// Native only: the standalone Maya economy does not model the Mutal
+    /// modifiers. The current Palace, not a capital lost to conquest, is
+    /// the centre of the host's `REQUIREMENT_PLOT_NEAR_CAPITAL`.
+    pub(super) fn native_maya_capital(g: &Game, pid: usize) -> Option<Pos> {
+        if g.players.get(pid)?.civ != "Maya" {
+            return None;
+        }
+        g.observed_city_palaces
+            .iter()
+            .filter(|(_, current)| **current)
+            .filter_map(|(id, _)| g.cities.get(id))
+            .find(|city| city.owner == pid)
+            .map(|city| city.pos)
+    }
+
+    pub(super) fn native_maya_ring_credit(g: &Game, capital: Pos, site: Pos) -> f64 {
+        if (1..=MAYA_CAPITAL_RING).contains(&g.wdist_capped(capital, site, MAYA_CAPITAL_RING)) {
+            MAYA_CAPITAL_RING_CREDIT
+        } else {
+            0.0
+        }
+    }
+
     pub(super) fn settlement_base_housing(g: &Game, pid: usize, pos: Pos) -> f64 {
         let (fresh, coastal) = g.city_site_water(pid, pos);
         if fresh {
@@ -694,6 +725,11 @@ impl AdvancedAi {
         // return 0.0 with their gene off. See `advanced/chokepoints.rs`.
         value += self.chokepoint_site_bonus(g, pid, pos);
         value += self.canal_city_bonus(g, pid, pos);
+        // Read the current Palace outside the static atlas. A captured or
+        // moved Palace must change the credited ring on the next read.
+        if let Some(capital) = Self::native_maya_capital(g, pid) {
+            value += Self::native_maya_ring_credit(g, capital, pos);
+        }
         value
     }
 
@@ -1357,6 +1393,8 @@ impl SettlementAtlas {
 
 #[cfg(test)]
 mod atlas_keeping_tests;
+#[cfg(test)]
+mod maya_ring_tests;
 #[cfg(test)]
 mod native_scout_retreat_tests;
 

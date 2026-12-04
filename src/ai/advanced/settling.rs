@@ -173,6 +173,9 @@ impl AdvancedAi {
         if self.defensible_sites {
             value += self.defensibility(g, pid, pos);
         }
+        if let Some(capital) = Self::native_maya_capital(g, pid) {
+            value += Self::native_maya_ring_credit(g, capital, pos);
+        }
         value
     }
 
@@ -509,6 +512,7 @@ impl AdvancedAi {
         // The seat's kept prefilter scores, valid for this board and economy;
         // see `settlement_prefilter_memo`. Released before any site is valued.
         let mut kept_prefilter = prefilter_limit.map(|_| self.settlement_prefilter_memo(g, pid));
+        let maya_capital = prefilter_limit.and_then(|_| Self::native_maya_capital(g, pid));
         let mut candidates = g
             .wdisk(from, radius)
             .into_iter()
@@ -546,7 +550,13 @@ impl AdvancedAi {
                             None => self
                                 .settlement_prefilter_score_with_water_science_wonder(g, pid, pos),
                         };
-                        let score = base + self.contested_land_credit(g, pid, pos);
+                        let mut score = base + self.contested_land_credit(g, pid, pos);
+                        // Keep the leader's economic ring on the shortlist
+                        // under the same current Palace as the full score.
+                        // The persistent ground-only memo holds no Palace data.
+                        if let Some(capital) = maya_capital {
+                            score += Self::native_maya_ring_credit(g, capital, pos);
+                        }
                         if let Some(cache) = prefilter_cache.as_deref_mut() {
                             cache.insert(pos, score);
                         }
