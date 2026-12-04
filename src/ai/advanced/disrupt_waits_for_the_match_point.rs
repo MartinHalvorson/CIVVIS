@@ -36,6 +36,13 @@
 //! the host offered 15.6% and 37.1% disruption odds, no Gain Sources for
 //! these agents, and a sure Listening Post. One early blanket hold would
 //! also have erased Ethiopia's 62.5% attempt that pillaged Gaul's pad.
+//!
+//! Rome met the opposite case in `civvis-t7-20261204T082003Z`: the
+//! level-three Isidora could already Disrupt Mbanza Kongo at 73.8% on t145,
+//! the same host quote as the real order 12 turns later. Holding until
+//! Mars spent those ready turns on Listening Post. Let an experienced Spy
+//! use a safe native offer after Moon, only on an ordinarily covered pad.
+//! The recruit's stage floor and the risky or unprepared missions still wait.
 
 use super::*;
 
@@ -50,11 +57,80 @@ impl AdvancedAi {
 
     fn broad_disrupt_hold(&self, g: &Game, spy: u32) -> bool {
         self.disrupt_waits_for_the_match_point
+            && !self.native_prepared_spy_can_open_before_mars(g, spy)
             && g.spies
                 .get(&spy)
                 .and_then(|agent| agent.city)
                 .and_then(|city| g.cities.get(&city))
                 .is_some_and(|city| Self::science_denial_stages(g, city.owner) < MATCH_POINT_STAGES)
+    }
+
+    /// Before Mars, a prepared agent may act on a pad the ordinary denial
+    /// planner already covers. An actual host quote, not an inferred success
+    /// rate or hidden city production, lets that Spy use the early window.
+    fn native_prepared_spy_can_open_before_mars(&self, g: &Game, spy: u32) -> bool {
+        if !self.disrupt_waits_for_the_sources
+            || !self.seen_pad_starts_the_denial
+            || g.host_observed.is_empty()
+            || g.is_arena()
+            || g.difficulty != "deity"
+            || g.game_speed != crate::setup::GameSpeed::Online
+            || g.map_script != crate::setup::MapScript::Continents
+            || !g.victory_conditions.science
+        {
+            return false;
+        }
+        let Some(agent) = g.spies.get(&spy) else {
+            return false;
+        };
+        if agent.owner != crate::game::MIRRORED_SEAT
+            || agent.level < 2
+            || agent.captured_by.is_some()
+            || agent.ready_turn > g.turn
+            || agent.mission.is_some()
+        {
+            return false;
+        }
+        let Some(city) = agent.city.and_then(|id| g.cities.get(&id)) else {
+            return false;
+        };
+        let racer = &g.players[city.owner];
+        if !racer.science_projects.contains("launch_moon_landing")
+            || racer.science_projects.contains("launch_mars_colony")
+            || racer.science_projects.contains("exoplanet_expedition")
+        {
+            return false;
+        }
+        let Some(targets) = g
+            .host_unit_facts
+            .get(&spy)
+            .and_then(|facts| facts.spy_targets.as_ref())
+        else {
+            return false;
+        };
+        let Some(quote) = targets.get("disrupt_rocketry") else {
+            return false;
+        };
+        let Some((success, fail)) = quote.success.zip(quote.fail) else {
+            return false;
+        };
+        (0.70..=1.0).contains(&success)
+            && (0.0..=1.0).contains(&fail)
+            && (0.90..=1.0 + f64::EPSILON).contains(&(success + fail))
+            && !targets
+                .get("gain_sources")
+                .and_then(|q| q.success)
+                .is_some_and(|odds| (0.999..=1.0).contains(&odds))
+            && city.districts.iter().any(|(district, pos)| {
+                *pos == quote.pos
+                    && g.district_family(*district) == "spaceport"
+                    && g.map.get(*pos).is_some_and(|tile| !tile.pillaged)
+            })
+            && crate::mirror::modeled_major_player_count(g) == 6
+            && self
+                .seen_pad_racers(g, agent.owner)
+                .iter()
+                .any(|target| target.racer == city.owner && target.pads.contains(&city.id))
     }
 
     /// Native preparation has run out. Leave the agent on a sure mission

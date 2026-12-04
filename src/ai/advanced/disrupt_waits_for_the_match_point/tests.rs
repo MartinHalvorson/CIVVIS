@@ -225,3 +225,80 @@ fn native_long_shot_holds_only_before_mars_and_without_source_preparation() {
     land(&mut g, &["launch_mars_colony"]);
     assert!(!on.disrupt_held_for_the_match_point(&g, spy));
 }
+
+#[test]
+fn a_ready_native_rome_spy_can_disrupt_a_covered_pad_before_mars() {
+    use crate::game::{HostSpyTarget, HostUnitFacts};
+    use std::sync::Arc;
+
+    let (mut g, city, spy) = racer_with_a_pad_count(6, 74, 46);
+    land(&mut g, &["launch_moon_landing"]);
+    g.difficulty = "deity".into();
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.map_script = crate::setup::MapScript::Continents;
+    g.victory_conditions.science = true;
+    g.spies.get_mut(&spy).unwrap().level = 2;
+    let at = g.cities[&city].pos;
+    let pad = *g.cities[&city]
+        .districts
+        .get(crate::name!("spaceport"))
+        .expect("the fixture has a Spaceport");
+    g.host_observed = Arc::new([at, pad].into_iter().collect());
+    let quote = |pos, success, fail| HostSpyTarget {
+        pos,
+        success: Some(success),
+        fail: Some(fail),
+    };
+    let set_menu = |g: &mut Game, spot, success, fail, can_prepare| {
+        let mut menu = [("disrupt_rocketry".into(), quote(spot, success, fail))]
+            .into_iter()
+            .collect::<std::collections::BTreeMap<_, _>>();
+        if can_prepare {
+            menu.insert("gain_sources".into(), quote(at, 1.0, 0.0));
+        }
+        Arc::make_mut(&mut g.host_unit_facts).insert(
+            spy,
+            HostUnitFacts {
+                spy_targets: Some(menu),
+                ..Default::default()
+            },
+        );
+    };
+    let mut ai = live();
+    ai.enable_disrupt_waits_for_the_match_point();
+    ai.enable_disrupt_waits_for_the_sources();
+    ai.enable_seen_pad_starts_the_denial();
+    set_menu(&mut g, pad, 0.738_281, 0.207_031, false);
+    assert!(ai
+        .seen_pad_racers(&g, 0)
+        .iter()
+        .any(|r| r.pads.contains(&city)));
+    assert!(!ai.disrupt_held_for_the_match_point(&g, spy));
+    let action = Action::SpyMission {
+        spy,
+        mission: "disrupt_rocketry".into(),
+        target: pad,
+    };
+    assert!(matches!(
+        ai.withhold_early_disrupts(&g, spy, vec![action]).as_slice(),
+        [Action::SpyMission { spy: id, mission, target }]
+            if *id == spy && mission == "disrupt_rocketry" && *target == pad
+    ));
+    assert_eq!(ai.disrupt_from_stages(), MATCH_POINT_STAGES);
+
+    for (spot, success, fail, can_prepare) in [
+        (pad, 0.625, 0.277_344, false),
+        (pad, 0.738_281, 0.10, false),
+        (at, 0.738_281, 0.207_031, false),
+        (pad, 0.738_281, 0.207_031, true),
+    ] {
+        set_menu(&mut g, spot, success, fail, can_prepare);
+        assert!(ai.disrupt_held_for_the_match_point(&g, spy));
+    }
+    set_menu(&mut g, pad, 0.738_281, 0.207_031, false);
+    g.spies.get_mut(&spy).unwrap().level = 1;
+    assert!(ai.disrupt_held_for_the_match_point(&g, spy));
+    g.spies.get_mut(&spy).unwrap().level = 2;
+    g.map.tiles.get_mut(&pad).unwrap().pillaged = true;
+    assert!(ai.disrupt_held_for_the_match_point(&g, spy));
+}
