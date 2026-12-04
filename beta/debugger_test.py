@@ -326,6 +326,17 @@ function engineState(error = null) {
       swan_kinds: Object.entries(SWANS).map(([id, [name, about]]) => ({id, name, about})),
       saves: engine.saves.map(save => ({...save}))}};
 }
+// A request asked to be answered lean is answered with no state document
+// (`debug_lean`): where the world stands, every major's score (met or not),
+// the played seat's row of the standings and what the debugger holds.
+function engineLean(error = null) {
+  const full = engineState(error), seat = full.players.find(player => player.id === 0);
+  return {lean: true, error, turn: full.turn, current: full.current, seed: full.seed, finished: full.finished === true,
+    draw: false, winner: full.winner ?? null,
+    scores: full.players.filter(player => !player.is_minor && !player.is_barbarian)
+      .map(player => ({id: player.id, alive: player.alive !== false, score: player.id === 0 ? full.seat.score : 7})),
+    seat: {...full.seat, alive: seat.alive !== false}, debug: full.debug};
+}
 // ---- a search's lists, as the engine reads them (`src/server/autosearch.rs`)
 function engineNumber(key) {
   if (key === "won" || key === "lost") return 0;
@@ -738,7 +749,7 @@ function engineDebug(body) {
   // as the real engine puts the whole world back: what a search reads.
   if (engine.scores && ["jump", "back", "forward", "walk", "goto_save"].includes(body.op) &&
       engine.scores[engine.turn] !== undefined) engine.score = engine.scores[engine.turn];
-  const answer = engineState(error);
+  const answer = body.lean === true ? engineLean(error) : engineState(error);
   if (readings !== null) answer.readings = readings;
   if (alerts !== null) answer.alerts = alerts;
   if (swan !== null) answer.black_swan = swan;
@@ -4814,6 +4825,83 @@ def check_doctor_strange_send_it(bar: Bar, address: str) -> None:
         bar.ev("localStorage.removeItem('civvis-toy-strategies'), true")
 
 
+def check_doctor_strange_headless_lean(bar: Bar, address: str) -> None:
+    """Doctor Strange's worlds with no box are walked to each turn lean, told the whole world every fifth turn and again when given a box, and say their turns and numbers all the same.
+
+    Goal 2026-12-03: "max out doc strange throughput for this cpu". Past the
+    four boxes the worlds run headless and draw nothing, but each was still
+    told the whole world every turn shown: written out by its engine, on the
+    one thread that also plays its turns ahead, and read back in by the page's
+    one thread, which all the worlds share. Such a world is now walked to the
+    turn it holds with the engine's lean answer, and the page carries its
+    score, its numbers and its line forward from that.
+    """
+    more = [[f"s{rank}", 1000 - 10 * (rank - 2)] for rank in range(3, 14)]
+    ready = "typeof drawDebugBar === 'function' && typeof engineState === 'function'"
+    turns = "strange.order.map(letter => debugSplit.panes[letter].turn)"
+    together = lambda turn: f"strange.order.every(letter => debugSplit.panes[letter].turn >= {turn})"
+    win = lambda letter: f"debugSplit.panes['{letter}'].frame.contentWindow"
+    bar.ev(f"localStorage.setItem('civvis-toy-strategies', {json.dumps(json.dumps(more))}), true")
+    try:
+        bar.dev.call("Page.navigate", {"url": f"{address}?mode=strange"})
+        bar.until(f"{ready} && location.search === '?mode=strange' && state === null", "Doctor Strange's CIVVIS, with thirteen strategies")
+        bar.ev("engine.scores = {1: 0}, strange.futures = false, render(engineState()), true")
+        bar.settled()
+        bar.until("debugSplit && debugSplit.shown && debugSplit.panes.a.turn === 1 && debugSplit.panes.b.turn === 1 && strangeIdle()",
+                  "its two worlds are there")
+        bar.click('#strange-hud [data-strange="send"]')
+        bar.until("strange.order.length === 12 && strange.send === null && strange.run !== null", "twelve worlds, and time runs",
+                  seconds=60)
+        bar.until(together(bar.ev(f"Math.max(...{turns})") + 2), "time carries forward for all twelve", seconds=60)
+        bar.click('#strange-hud [data-strange="play"]')
+        bar.until("strange.run === null && strangeIdle()", "Pause stops the worlds", seconds=30)
+        stood = bar.ev(f"{turns}[0]")
+        bar.ev("strange.futures = true, strangeAheadNext(), true")
+        bar.until("Object.keys(strange.peeks).length === 0 && strangeOpen().every(letter => strangeKept(letter) - debugSplit.panes[letter].turn >= STRANGE_AHEAD)",
+                  "each world holds its future ahead", seconds=60)
+        bar.ev("strangeOpen().forEach(letter => debugSplit.panes[letter].frame.contentWindow.eval('engine.sent.length = 0')), true")
+        bar.click('#strange-hud [data-strange="send"]')
+        bar.until(f"strange.run !== null && strange.run.fast && {together(stood + 12)}", "Send it runs time on", seconds=60)
+        bar.click('#strange-hud [data-strange="play"]')
+        bar.until("strange.run === null && strangeIdle()", "Pause stops the worlds", seconds=30)
+        ranked = bar.ev("strangeRanks()")
+        boxed, headless = ranked[:4], ranked[4:]
+        assert len(headless) == 8 and all(bar.ev(f"debugSplit.panes['{letter}'].headless === true") for letter in headless), ranked
+        walks = lambda letter: bar.ev(f"{win(letter)}.eval('engine.sent.filter(call => call.path === \"/debug\" && call.body.op === \"jump\")"
+                                      f".map(call => [call.body.turn, call.body.lean === true])')")
+        # A boxed world is told the whole world of every turn it is shown.
+        for letter in boxed:
+            walked = walks(letter)
+            assert len(walked) >= 12 and not any(lean for _, lean in walked), (letter, walked)
+        # A headless one, lean, but for one turn in five, its own.
+        for letter in headless:
+            walked = walks(letter)
+            spread = bar.ev(f"[...{win(letter)}.DEBUG_PANE].reduce((sum, letter) => sum + letter.charCodeAt(0), 0)")
+            assert len(walked) >= 12, (letter, walked)
+            assert all(lean == ((turn + spread) % 5 != 0) for turn, lean in walked), (letter, spread, walked)
+            # Its page stands on the turn the host has it on, says the score
+            # its engine has there, and every turn of the run is in what the
+            # host keeps of it for the table, the climb and the order.
+            said = bar.ev(f"""(() => {{ const pane = debugSplit.panes['{letter}'], held = {win(letter)};
+              return [held.eval('state.turn') === pane.turn, held.eval('state.debug.turn') === pane.turn,
+                pane.numbers.score === held.eval('engine.score'), held.eval('state.players[0].score') === held.eval('engine.score'),
+                held.eval('state.players[1].score') === undefined,
+                Array.from({{length: pane.turn - {stood}}}, (_, at) => {stood} + 1 + at).every(turn => debugSplit.history['{letter}'].has(turn))]; }})()""")
+            assert said == [True] * 6, (letter, said)
+        # Given a box again, a world told its turn lean is told the whole
+        # world before it draws.
+        stale = [letter for letter in headless if bar.ev(f"{win(letter)}.strangeLeanStale === true")]
+        assert stale, headless
+        letter = stale[0]
+        bar.ev(f"{win(letter)}.eval('engine.sent.length = 0'), debugSplit.panes['{letter}'].headless = false, {win(letter)}.strangePaneShown(), true")
+        bar.until(f"{win(letter)}.strangeLeanStale === false", "a world given a box is told the whole world")
+        assert "/state" in bar.ev(f"{win(letter)}.eval('engine.sent.map(call => call.path)')"), bar.ev(f"{win(letter)}.eval('engine.sent')")
+        assert bar.ev(f"{win(letter)}.eval('state.turn') === debugSplit.panes['{letter}'].turn && {win(letter)}.eval('state.lean') === undefined")
+        assert not bar.dev.console, f"the page complained: {bar.dev.console}"
+    finally:
+        bar.ev("localStorage.removeItem('civvis-toy-strategies'), true")
+
+
 def check_doctor_strange_sends_by_default(bar: Bar, address: str) -> None:
     """Doctor Strange's CIVVIS at its own address sends it by itself, and where Send it stood is a link to Doctor Strange's Debugger, the two worlds played by hand.
 
@@ -6079,6 +6167,10 @@ def main() -> int:
         print("Doctor Strange's CIVVIS at its own address sends it by itself, up to twelve worlds run to the end, and where Send it "
               "stood is a link to Doctor Strange's Debugger, the two worlds played by hand with Send it, as the page was.")
         check_doctor_strange_sends_by_default(bar, f"http://127.0.0.1:{port}/")
+        check_doctor_strange_headless_lean(bar, f"http://127.0.0.1:{port}/")
+        print("Doctor Strange's CIVVIS walks each world with no box to its turn on the engine's lean answer, the whole "
+              "world every fifth turn and again when the world is given a box, and the world says its turn and numbers "
+              "as before.")
         check_doctor_strange_eras(bar, f"http://127.0.0.1:{port}/")
         check_doctor_strange_world_ends(bar, f"http://127.0.0.1:{port}/")
         check_doctor_strange_time_runs_on(bar, f"http://127.0.0.1:{port}/")
