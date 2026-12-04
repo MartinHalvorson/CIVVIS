@@ -6180,6 +6180,16 @@ pub const GENES: &[Gene] = &[
     // and the interception on every lane but Religion), under their own
     // gates. Opt-in; see `advanced/every_lane_fights_the_conversion.rs`.
     Gene { tag: "every-lane-fights-the-conversion", field: "every_lane_fights_the_conversion", kind: Kind::OptIn, enable: AdvancedAi::enable_every_lane_fights_the_conversion, disable: AdvancedAi::disable_every_lane_fights_the_conversion },
+    // Strategy Elo tables, traced 2026-12-04 (84 Deployment seats at the
+    // Deity tables): every agent held a median 248 lifetime Culture at t50,
+    // the no-gene agents' 239, against the Deity stand-in's 938, and two
+    // domestic tourists; the stand-in wins on Culture at a median t58 with
+    // three foreign tourists (1,701 of 2,880 published Deity tables). The
+    // Monument claim serves the capital, the Culture seat, the Science seat
+    // and the Domination seat by separate genes; this one runs the Science
+    // seat's claim, on its holds, for every seat its own gene does not serve.
+    // Opt-in; see `advanced/culture_monuments.rs`.
+    Gene { tag: "every-lane-claims-its-monument", field: "every_lane_claims_its_monument", kind: Kind::OptIn, enable: AdvancedAi::enable_every_lane_claims_its_monument, disable: AdvancedAi::disable_every_lane_claims_its_monument },
     // Live Deity, Science lane, 2026-11-22..28: the second Spaceport stood at
     // a median t186 in 38 games. 123605Z wanted Trier's from t150 and the
     // Factory and Neighborhood claims took the queue "ahead of spaceport"

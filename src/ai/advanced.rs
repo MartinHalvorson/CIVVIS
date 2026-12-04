@@ -8104,6 +8104,10 @@ pub struct AdvancedAi {
     /// Domination lane alone. See
     /// `advanced/every_lane_fights_the_conversion.rs`. Off by default.
     every_lane_fights_the_conversion: bool,
+    /// `every-lane-claims-its-monument`: the Science seat's Monument claim
+    /// for every seat its own lane's gene does not serve. See
+    /// `advanced/culture_monuments.rs`. Off by default.
+    every_lane_claims_its_monument: bool,
     /// `every-pad-holds-its-queue`: every unfinished Spaceport the Science
     /// plan keeps goes back to the head of its city's queue. See
     /// `advanced/every_pad_holds_its_queue.rs`. Off by default.
