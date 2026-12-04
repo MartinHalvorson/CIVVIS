@@ -290,8 +290,8 @@ fn a_paid_one_turn_native_shooter_keeps_the_confirmed_defensive_queue() {
     let archer = Item::Unit {
         unit: name!("archer"),
     };
-    let monument = Item::Building {
-        building: name!("monument"),
+    let builder = Item::Unit {
+        unit: name!("builder"),
     };
     g.players[0].techs.insert(name!("archery"));
     g.host_observed = Arc::new(g.map.tiles.keys().copied().collect());
@@ -331,7 +331,7 @@ fn a_paid_one_turn_native_shooter_keeps_the_confirmed_defensive_queue() {
         .get_mut(&home)
         .unwrap()
         .insert(
-            Game::production_block_key(&monument),
+            Game::production_block_key(&builder),
             crate::game::HostMenuEntry {
                 cost: Some(25.0),
                 turns: Some(2.0),
@@ -341,11 +341,11 @@ fn a_paid_one_turn_native_shooter_keeps_the_confirmed_defensive_queue() {
         0,
         &Action::Produce {
             city: home,
-            item: monument.clone(),
+            item: builder.clone(),
         },
     )
     .unwrap();
-    assert_eq!(g.cities[&home].queue.first(), Some(&monument));
+    assert_eq!(g.cities[&home].queue.first(), Some(&builder));
     on.reapply_confirmed_defense_queue(&mut g, 0, confirmation.as_ref());
     assert_eq!(g.cities[&home].queue.first(), Some(&archer));
     assert_eq!(g.item_invested_production(home, &archer), 15.0);
