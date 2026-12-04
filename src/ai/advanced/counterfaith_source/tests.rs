@@ -302,3 +302,84 @@ fn native_majority_markers_are_not_model_pressure() {
     assert!(!ai.founder_reopens_lost_holy_city(&mut g, 0, uid, "Confucianism"));
     assert_eq!(g.units[&uid].charges, 3);
 }
+
+fn second_source_fixture() -> (Game, AdvancedAi, u32, u32, u32) {
+    let (mut g, _, home, backup, old) = holy_city_recovery_fixture();
+    g.remove_unit(old);
+    let uid = g.spawn_unit("missionary", 0, (8, 4));
+    let unit = g.units.get_mut(&uid).unwrap();
+    unit.religion = Some("Confucianism".into());
+    unit.charges = 1;
+    g.turn = 69;
+    g.players[0].faith = 75.9;
+    let primary = g.cities.get_mut(&home).unwrap();
+    primary.pop = 7;
+    primary.atheist_pressure = 0.0;
+    primary.pressure.insert("Confucianism".into(), 1342.840081);
+    primary.pressure.insert("Buddhism".into(), 915.9673);
+    crate::game::install_test_district(&mut g, backup, "holy_site");
+    let secondary = g.cities.get_mut(&backup).unwrap();
+    secondary.pop = 6;
+    secondary.buildings.push(crate::name!("shrine"));
+    secondary.atheist_pressure = 460.0;
+    secondary.pressure.insert("Confucianism".into(), 419.0);
+    secondary.pressure.insert("Buddhism".into(), 3.8);
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    ai.enable_founder_holds_the_holy_city();
+    ai.enable_founder_keeps_two_sources();
+    ai.enable_religion_seat_defends_its_faith();
+    assert_eq!(g.city_religion(&g.cities[&home]), Some("Confucianism"));
+    assert_ne!(g.city_religion(&g.cities[&backup]), Some("Confucianism"));
+    assert_eq!(ai.holy_city_at_risk(&g, 0), Some(home));
+    (g, ai, home, backup, uid)
+}
+
+#[test]
+fn a_spare_charge_crosses_to_the_second_working_shrine() {
+    let (mut g, ai, home, backup, uid) = second_source_fixture();
+    let before = g.log.len();
+    let home_pressure = g.cities[&home].pressure.clone();
+    assert!(ai.advanced_missionary_step(&mut g, 0, uid, true));
+    assert!(!g.units.contains_key(&uid));
+    assert_eq!(g.city_religion(&g.cities[&backup]), Some("Confucianism"));
+    assert_eq!(g.cities[&home].pressure, home_pressure);
+    assert!(g
+        .unit_purchase_cost(0, backup, "missionary", "faith")
+        .is_some());
+    assert_eq!(g.players[0].faith, 75.9);
+    assert!(g
+        .log
+        .since(before)
+        .any(|(_, a)| matches!(a, Action::Move { unit, .. } if *unit == uid)));
+}
+
+#[test]
+fn a_threatened_sole_source_or_unusable_shrine_keeps_the_guard() {
+    let (mut g, ai, home, backup, uid) = second_source_fixture();
+    let original = g.cities[&home].pressure["Confucianism"];
+    g.cities
+        .get_mut(&home)
+        .unwrap()
+        .pressure
+        .insert("Confucianism".into(), 1100.0);
+    assert!(!ai.founder_opens_second_recruitment_source(&mut g, 0, uid, "Confucianism"));
+    g.cities
+        .get_mut(&home)
+        .unwrap()
+        .pressure
+        .insert("Confucianism".into(), original);
+    g.cities
+        .get_mut(&backup)
+        .unwrap()
+        .pillaged_buildings
+        .insert(crate::name!("shrine"));
+    assert!(!ai.founder_opens_second_recruitment_source(&mut g, 0, uid, "Confucianism"));
+    g.cities
+        .get_mut(&backup)
+        .unwrap()
+        .pillaged_buildings
+        .clear();
+    g.host_observed = std::sync::Arc::new([g.cities[&home].pos].into_iter().collect());
+    assert!(!ai.founder_opens_second_recruitment_source(&mut g, 0, uid, "Confucianism"));
+    assert_eq!(g.units[&uid].charges, 1);
+}
