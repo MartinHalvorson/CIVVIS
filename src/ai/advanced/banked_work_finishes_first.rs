@@ -22,14 +22,24 @@
 //! attacked within four turns or about to be struck, outside Recovery:
 //!
 //! * a Builder with at least half its cost paid that finishes this turn takes
-//!   the head from anything that does not itself finish this turn, while the
-//!   empire has land left to improve;
+//!   the head from anything but a Settler that does not itself finish this
+//!   turn, while the empire has land left to improve;
 //! * a Settler with at least half its cost paid that finishes within
 //!   [`BANKED_SETTLER_MAX_TURNS`] turns takes the head from an ordinary item
 //!   (never a soldier, a defence, a Wonder, a Shrine or a project), while no
 //!   Settler of ours is walking or training and the plan still wants cities.
 //!
 //! The displaced head keeps its progress and follows a turn or two later.
+//!
+//! **A Settler in training is never displaced (real game
+//! `settle-check-v2_10-20261204T0759Z`, the same seat from the owner's turn-10
+//! save).** The first version put the Builder ahead of the opening book's
+//! Settler on turn 10. The host kept the Settler (`order_failed`,
+//! `producing=UNIT_SETTLER`), and on turn 11 the decider read that Settler as
+//! a head it had not ordered, released it and trained a Slinger over it: the
+//! Settler came out a turn later than with no rule at all and the second
+//! city two turns later. The paid first Builder's own rule already orders a
+//! Builder and a held Settler (`BasicAi::resume_nearly_done_builder`, #6476).
 //! One try per paid amount: a bank the host still shows unchanged on a later
 //! turn was not taken, and the city is left to its other writers until the
 //! amount moves.
@@ -136,7 +146,10 @@ impl AdvancedAi {
                     continue;
                 };
                 let wanted = if is_builder {
-                    turns <= 1.0 && BasicAi::has_builder_work(g, pid)
+                    // A Settler in training keeps its head: see the module note.
+                    turns <= 1.0
+                        && head.as_ref() != Some(&settler)
+                        && BasicAi::has_builder_work(g, pid)
                 } else {
                     turns <= BANKED_SETTLER_MAX_TURNS
                         && head

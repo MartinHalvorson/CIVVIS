@@ -318,3 +318,23 @@ fn a_mirrored_board_reads_the_hosts_saved_work_and_quote() {
     armed().claim_banked_work_finishes_first(&mut g, 0, &plan);
     assert_eq!(g.cities[&city].queue.first(), Some(&monument));
 }
+
+#[test]
+fn a_settler_in_training_keeps_its_head_from_a_banked_builder() {
+    let (mut g, city) = empire();
+    let builder = unit("builder");
+    let (cost, _) = builder_cost_and_rate(&g, city);
+    bank(&mut g, city, unit("settler"), &builder, cost - 1.0);
+    let mut ai = armed();
+    let plan = plan(g.turn);
+    ai.claim_banked_work_finishes_first(&mut g, 0, &plan);
+    assert_eq!(
+        g.cities[&city].queue.first(),
+        Some(&unit("settler")),
+        "the Settler keeps the head"
+    );
+    assert!(
+        ai.banked_work_tried.is_empty(),
+        "nothing was tried, so a later head is still asked"
+    );
+}
