@@ -113,6 +113,8 @@ mod hotseat_deals;
 mod kristina_fills_to_theme;
 #[path = "civvis_orders/native_aluminum_barter.rs"]
 mod native_aluminum_barter;
+#[path = "civvis_orders/native_district_high_ground.rs"]
+mod native_district_high_ground;
 #[path = "civvis_orders/native_industrial_repair.rs"]
 mod native_industrial_repair;
 #[path = "civvis_orders/native_laser_power.rs"]
@@ -125,6 +127,8 @@ mod palace_makes_room_for_the_music;
 /// shows the last one paid; a Settler's FOUND at a site goes once a turn.
 #[path = "civvis_orders/purchases_and_founds_once_a_turn.rs"]
 mod purchases_and_founds_once_a_turn;
+#[path = "civvis_orders/rear_trade_route.rs"]
+mod rear_trade_route;
 #[path = "civvis_orders/spaceport_above_sea.rs"]
 mod spaceport_above_sea;
 #[path = "civvis_orders/spy_travel_posts.rs"]
@@ -6464,6 +6468,9 @@ fn decide(
             "trader_routes_wait_for_movement={held_trader_routes}"
         ));
     }
+    if rear_trade_route::apply(ai, mirror_state, &mut orders, ours) {
+        note_bits.push("rear_second_trade_slot=1".to_owned());
+    }
 
     // Keep the first speculative local step before a whole walk is compressed
     // into one host operation. `HostMoveRefusals` uses it only if Firaxis then
@@ -6553,6 +6560,10 @@ fn decide(
     let safer_pads = spaceport_above_sea::retarget(ai, mirror_state, &mut orders);
     if safer_pads > 0 {
         note_bits.push(format!("spaceport_above_the_sea={safer_pads}"));
+    }
+    let high_districts = native_district_high_ground::retarget(ai, mirror_state, &mut orders);
+    if high_districts > 0 {
+        note_bits.push(format!("native_district_high_ground={high_districts}"));
     }
     if let Some((allowed, previous_ours)) = &observed_first_pad {
         let held = keep_observed_first_pad_floor(&mut orders, allowed, previous_ours, ours);
