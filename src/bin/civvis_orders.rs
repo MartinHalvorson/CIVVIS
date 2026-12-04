@@ -8442,9 +8442,9 @@ const UNVERIFIABLE_ORDER_KINDS: &[(&str, &str)] = &[
         "favor_market",
         "quote scan may validly make no trade; native quotes and acceptance requests are logged separately",
     ),
-    // Levied units keep the city-state's ids and the frame does not mark them
-    // as levied, so a levy cannot be told from the minor's own army.
-    ("levy", "levied units are not marked in the frame"),
+    // A disappearing or omitted unit doesn't prove the purchase was refused.
+    // verification.rs can confirm positive transfers on a newer host export.
+    ("levy", "no attributable transfer in the available frames"),
     // A question, not an act: the mod answers it at issue time with a
     // `preview` event (the host's `SimulateAttackInto` reading, filed on the
     // board as `Game::host_previews`) and changes nothing the next frame
@@ -8525,6 +8525,7 @@ const EVIDENCE_KINDS: &[&str] = &[
     "peace_response",
     "peace_result",
     "improved",
+    "levy",
     "repair_result",
     // The host safety pass may replace the planner's Settler destination. Its
     // `sent` plot is the postcondition the ordinary distance check cannot see.
@@ -8587,6 +8588,7 @@ fn ledger_evidence_and_states(
     path: &Path,
     turns: &[u32],
     verifying_builder_repairs: bool,
+    verifying_levies: bool,
 ) -> (
     Vec<serde_json::Value>,
     Vec<civvis::mirror::StateSnapshot>,
@@ -8617,7 +8619,9 @@ fn ledger_evidence_and_states(
     {
         // Most turns have no repair request. Do not search the growing log
         // for another event kind unless this settlement can use it.
-        if *kind == "repair_result" && !verifying_builder_repairs {
+        if (*kind == "repair_result" && !verifying_builder_repairs)
+            || (*kind == "levy" && !verifying_levies)
+        {
             continue;
         }
         lines.extend(civvis::mirror::line_ranges_containing(
@@ -9451,6 +9455,20 @@ fn verify_builder_repair(
     unsettled
 }
 
+/// The host's strict FORTIFY gate refused this exact submitted unit order.
+/// Requests from a different frame or a queue abort carry no such proof.
+fn host_refused_fortify(evidence: &[serde_json::Value], turn: u32, frame: u32, id: i64) -> bool {
+    evidence.iter().any(|event| {
+        event["kind"] == "order_refused"
+            && event["ctx"] == "agent"
+            && event["verb"] == "FORTIFY"
+            && event["why"] == "cannot_FORTIFY"
+            && event["turn"].as_u64() == Some(u64::from(turn))
+            && event["frame"].as_u64() == Some(u64::from(frame))
+            && event["unit"].as_i64() == Some(id)
+    })
+}
+
 fn verify_unit_order(
     order: &IssuedOrder,
     turn: u32,
@@ -9639,6 +9657,12 @@ fn verify_unit_order(
             }
         }
         "FORTIFY" => {
+            // A different request or the unit's existing fortification can
+            // explain a later positive state. Neither proves this refused
+            // submission ever started.
+            if host_refused_fortify(evidence, turn, before.frame, id) {
+                return Verdict::Failed("host_refused_fortify".to_string());
+            }
             // Fortify is a transient host state: a later same-turn queued move
             // can clear it before the next turn's opening frame, even though
             // the FORTIFY operation did land. Require the unit to have been

@@ -2563,7 +2563,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // Which page it is, the address says: the head script reads the
     // simulator's page off it, or an old link's `?mode=`, and the shim, which
     // runs before it, reads the same table.
-    let table = "const SIMULATOR_PAGES = {debugger: \"play\", \"doctor-strange\": \"strange\", \"edge-of-tomorrow\": \"tomorrow\", moneyball: \"moneyball\", \"three-fronts\": \"fronts\", \"at-worlds-end\": \"worldsend\"};";
+    let table = "const SIMULATOR_PAGES = {debugger: \"play\", \"doctor-strange\": \"strange\", \"doctor-strange-debugger\": \"strange\", \"edge-of-tomorrow\": \"tomorrow\", moneyball: \"moneyball\", \"three-fronts\": \"fronts\", \"at-worlds-end\": \"worldsend\"};";
     assert!(EMBEDDED_INDEX.contains(table));
     assert!(include_str!("../../beta/shim.js").contains(table));
     assert!(include_str!("../../beta/_worker.js").contains(table));
@@ -12670,6 +12670,7 @@ fn the_simulators_pages_route_to_the_embedded_page() {
     for page in [
         "/debugger",
         "/doctor-strange",
+        "/doctor-strange-debugger",
         "/edge-of-tomorrow",
         "/moneyball",
         "/three-fronts",
