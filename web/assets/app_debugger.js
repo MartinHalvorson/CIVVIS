@@ -938,26 +938,8 @@ async function debugOp(body, timeoutMs = 20000, run = null) {
       body: JSON.stringify(led && debugTwin ? {...body, twin: debugTwin} : body),
     }, timeoutMs);
     if (run) run.ahead = null;
-    // A world of Doctor Strange's with no box walked to a turn it holds is
-    // answered lean (`strangePaneLean`), and is told the whole world only if
-    // the lean answer says something it cannot carry.
-    const lean = !ahead && strangePaneLean(body);
-    let next = await (ahead || (lean ? fetchJSON("/debug", {method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({...body, lean: true})}, timeoutMs) : ask()));
-    if (lean && !next.error && next.lean === true && !strangePaneLeanFits(next))
-      next = await fetchJSON("/debug", {method: "POST", headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({op: "status"})}, timeoutMs);
+    const next = await (ahead || ask());
     if (next.error) { debugSay(next.error); return next; }
-    if (next.lean === true) {
-      if (debugHolding && next.turn !== before) {
-        const owed = await debugHoldTurn(next.turn);
-        if (owed > 0) debugPlayAhead(owed, next);
-      }
-      sel = null; selCity = null;
-      if (next.turn !== before) debugForgetStandingOrders(next.turn);
-      strangePaneLeanTake(next);
-      return next;
-    }
     if (run && run.more(next)) run.ahead = ask();
     debugTwinned = led && !!(next.debug && next.debug.twinned);
     if (debugHolding && next.turn !== before) {
@@ -3981,6 +3963,9 @@ window.addEventListener("message", event => {
   const other = letter === "a" ? "b" : "a";
   if (data.civvis === "pane-turn") {
     debugSplit.panes[letter].turn = data.turn;
+    // Where the world's own page stands, which the page may have moved past
+    // without it (`strangeHeadlessStep`).
+    debugSplit.panes[letter].own = data.turn;
     // A half that has just loaded is told how the split stands, and the
     // branch that it holds nothing past the turn it was made on.
     if (data.how === "boot") {
@@ -4061,6 +4046,11 @@ window.addEventListener("message", event => {
   } else if (data.civvis === "pane-followed") {
     debugSplit.panes[letter].settled = typeof data.turn === "number" && typeof data.wanted === "number"
       ? {turn: data.turn, wanted: data.wanted} : null;
+    // A world the page had moved on by itself that could not be walked as
+    // far once time stopped (`strangeRunOver`) stands where it came to.
+    const pane = debugSplit.panes[letter];
+    if (STRANGE && !strange.run && typeof data.turn === "number" && typeof pane.own === "number" && pane.own !== pane.turn)
+      pane.own = pane.turn = data.turn;
     drawDebugSplit();
   } else if (data.civvis === "pane-ran") {
     debugSplit.running = Math.max(0, debugSplit.running - 1);
@@ -4302,64 +4292,6 @@ function strangeResultDraw(fate) {
 // each hold the turn it is given, unshown, until the other has its own: then
 // both are shown at once. A half is never held for ever.
 let debugHolding = false, debugShow = null, strangeDrawBack = false;
-// A world of Doctor Strange's with no box (`strangeHeadless`) draws nothing,
-// but each turn time showed every world, it was told the whole world all the
-// same: the map as its seat sees it, every city and unit, 140 to 550 KB that
-// its engine wrote out (9 ms at turn 80, on the engine's one thread, which
-// is meanwhile playing the world's turns ahead) and the page's one thread
-// read back in and went through, for each of the worlds out of sight. Such
-// a world is walked to the turn it holds lean instead (the engine's `lean`
-// answer: its turn, the debugger's line, every seat's score and the played
-// seat's row of the standings), and the page puts that into the world it
-// holds (`strangePaneLeanTake`) and says its turn and numbers to the host as
-// ever. Every `STRANGE_LEAN_FULL`th turn (each world on a turn of its own)
-// it is told the whole world after all, so what only that carries (the wars
-// for the Outcome Tracker, the yields made over the game, a civilization
-// newly met) is never more than a few turns old; a lean answer that says
-// the game is over, or that the seat is out, is followed by the whole world
-// too. Given a box again, a world that was told lean is told the whole
-// world before it draws (`strangePaneShown`).
-const STRANGE_LEAN_FULL = 5;
-let strangeLeanStale = false;
-function strangePaneLean(body) {
-  if (!STRANGE_PANE || DEBUG_PANE === null || !debugHolding || !body || body.op !== "jump" || !state || SPEC) return false;
-  if (!Array.isArray(state.players) || !state.debug) return false;
-  let headless = false;
-  try { headless = window.parent.strangeHeadlessFor(window) === true; } catch (_) {}
-  if (!headless) return false;
-  const turn = Number(body.turn);
-  if (!Number.isInteger(turn)) return false;
-  let spread = 0;
-  for (const letter of String(DEBUG_PANE)) spread += letter.charCodeAt(0);
-  return (turn + spread) % STRANGE_LEAN_FULL !== 0;
-}
-// Whether a lean answer is all this world needs to be told of its turn.
-function strangePaneLeanFits(next) {
-  if (!next || next.lean !== true || !next.debug || !next.seat || next.seat.alive === false) return false;
-  return !gameFinished(next) && !next.draw && Array.isArray(next.scores);
-}
-// The lean answer put into the world this page holds: its turn and line,
-// every civilization's score this seat can see and who is still in, and the
-// played seat's numbers. The rest of the world stays as it was last told.
-function strangePaneLeanTake(next) {
-  state.turn = next.turn;
-  state.current = next.current;
-  state.debug = next.debug;
-  for (const told of next.scores) {
-    const player = state.players.find(one => one.id === told.id);
-    if (!player) continue;
-    if (typeof told.alive === "boolean") player.alive = told.alive;
-    if (typeof player.score === "number" && typeof told.score === "number") player.score = told.score;
-  }
-  const seat = state.players.find(one => one.id === 0), standing = next.seat;
-  if (seat) {
-    for (const key of ["score", "cities", "population", "gold_per_turn", "military"])
-      if (typeof standing[key] === "number") seat[key] = standing[key];
-    if (standing.yields && typeof standing.yields === "object") seat.yields = {...(seat.yields || {}), ...standing.yields};
-  }
-  strangeLeanStale = true;
-  try { drawDebugBar(); debugPaneReport(); debugPaneNumbers(); strangePaneResult(); } catch (error) { console.error("debugger bar", error); }
-}
 function debugHoldTurn(turn) {
   return new Promise(go => {
     const shown = ahead => { if (debugShow === shown) debugShow = null; go(+ahead || 0); };
@@ -6706,7 +6638,10 @@ function strangeIdle() {
   if (!split || !split.shown || split.busy || split.running > 0 || strange.run || strange.lockWanted || strange.swan ||
     strange.planning) return false;
   const open = strangeOpen();
-  return open.length > 0 && open.every(letter => split.panes[letter].turn !== null && !split.panes[letter].born);
+  // A world the page moved on by itself while time ran is still being walked
+  // to where it stands (`strangeRunOver`): it is no world to branch from yet.
+  return open.length > 0 && open.every(letter => split.panes[letter].turn !== null && !split.panes[letter].born &&
+    !(typeof split.panes[letter].own === "number" && split.panes[letter].own !== split.panes[letter].turn));
 }
 // The window, as the highway is laid out in it. The open turn is a line
 // across it: the climb is drawn over it (`strangePaint`), and the worlds'
@@ -7448,12 +7383,56 @@ function strangeAsk(run) {
   }
   run.asked = next;
   run.shown = false;
+  let told = 0;
   for (const letter of live) {
+    if (strangeHeadlessHolds(run, letter, next)) { strangeHeadlessStep(letter, next); continue; }
     split.panes[letter].settled = null;
     split.panes[letter].ready = null;
     debugSplitTell(letter, {civvis: "pane-follow", turn: run.asked, how: "travel", hold: true});
+    told++;
   }
   strangeDraw();
+  // Every world moved by the page alone: nothing will answer to say so.
+  if (told === 0) strangeStep();
+}
+// While time runs, a world with no box (`strangeHeadless`) is not walked to
+// each turn shown. Walking a world to a turn is a request to its engine,
+// which answers with the whole world, and the engine answers it only after
+// the turn it is playing ahead meanwhile: so each turn shown waited for
+// every world's engine to finish a turn of its future, the slowest of ten
+// that turn, and the page then read in the whole of each world, though six
+// of them draw nothing. Measured 2026-12-03 on civvis.ai/test, ten worlds
+// under Send it: every world held eleven turns ahead of the one shown and
+// none of the engines, nor the page's thread, was busy the whole time.
+// Such a world's turn is moved on by the page instead, with the numbers its
+// engine read of that turn when it played it (`pane.ahead`, `obs::standing`:
+// its score, cities, people, yields and military strength), as far as it
+// holds turns beyond it; what only the whole world says (the yields made
+// over the game, its wars, who leads) stands as it was last said. Every
+// `STRANGE_HEADLESS_EVERY`th turn (each world on a turn of its own) it is
+// walked there all the same and says all of it again, and when time stops it
+// is walked to the turn the worlds stand on (`strangeRunOver`). Given a box
+// meanwhile, it is walked with the rest from the next turn on.
+const STRANGE_HEADLESS_EVERY = 5;
+function strangeHeadlessHolds(run, letter, turn) {
+  const pane = debugSplit.panes[letter];
+  if (!pane || pane.headless !== true || pane.born || !strangeBuffered(run) || turn !== run.at + 1) return false;
+  if ((turn + Math.max(0, STRANGE_LETTERS.indexOf(letter))) % STRANGE_HEADLESS_EVERY === 0) return false;
+  const reading = pane.ahead instanceof Map ? pane.ahead.get(turn) : null;
+  return !!reading && reading.alive !== false && typeof reading.score === "number" && strangeKept(letter) > turn;
+}
+// A world with no box moved on to `turn` by the page alone, as though it had
+// walked there and said so (`pane-turn`, `pane-followed`, `pane-numbers`).
+function strangeHeadlessStep(letter, turn) {
+  const split = debugSplit, pane = split.panes[letter], reading = pane.ahead.get(turn), yields = reading.yields || {};
+  const numbers = {...(pane.numbers || {})};
+  for (const key of ["score", "cities", "population", "military"]) if (typeof reading[key] === "number") numbers[key] = reading[key];
+  for (const key of ["production", "science", "culture", "gold", "faith"]) if (typeof yields[key] === "number") numbers[key] = yields[key];
+  pane.turn = turn;
+  pane.ready = null;
+  pane.settled = {turn, wanted: turn};
+  pane.numbers = numbers;
+  split.history[letter].set(turn, numbers);
 }
 // The worlds holding a turn are shown it, at once. While time runs each is
 // asked in the same breath for the turn of its future that showing this one
@@ -7623,6 +7602,13 @@ function strangeRunOver(run, note = "") {
   if (strange.run !== run) return;
   strange.run = null;
   strangeShow();
+  // A world the page moved on by itself (`strangeHeadlessStep`) is walked
+  // to the turn it stands on now that time stands still.
+  for (const letter of strangeOpen()) {
+    const pane = debugSplit.panes[letter];
+    if (typeof pane.own === "number" && typeof pane.turn === "number" && pane.own !== pane.turn && !pane.born)
+      debugSplitTell(letter, {civvis: "pane-follow", turn: pane.turn, how: "travel"});
+  }
   strangeSay(note || (run.stop ? `Paused on turn ${run.at}` : run.said || ""));
   // The worlds stand still again: their futures are played out from here.
   strangeAheadNext();
@@ -9706,18 +9692,8 @@ if (STRANGE_PANE) {
     };
   }
   // Given a box again, a headless world frames its ground and draws at once.
-  // One that was told its turns lean (`strangePaneLean`) is told the whole
-  // world first, after whatever it is doing: walked to a turn, it is
-  // answered in full anyway now that it has a box.
   window.strangePaneShown = () => {
     if (!state) return;
-    if (strangeLeanStale) {
-      debugInTurn(async () => {
-        if (strangeLeanStale) await debugRefresh();
-        if (!strangeLeanStale && window.strangePaneShown) window.strangePaneShown();
-      });
-      return;
-    }
     if (typeof watchedEmpireAutoFrame !== "undefined" && watchedEmpireAutoFrame && typeof setObservedPlayersView === "function")
       setObservedPlayersView(false);
     if (typeof draw === "function") draw();
@@ -9867,8 +9843,6 @@ if (STRANGE) {
 {
   const drawState = render;
   render = function (st, ...rest) {
-    // The whole world told: nothing of it is a lean answer's any longer.
-    if (st && st.lean !== true) strangeLeanStale = false;
     const drawn = drawState(st, ...rest);
     try { drawDebugBar(); debugPaneReport(); debugPaneNumbers(); strangePaneResult(); debugOpenTheGame(); } catch (error) { console.error("debugger bar", error); }
     return drawn;

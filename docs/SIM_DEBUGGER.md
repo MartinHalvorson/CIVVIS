@@ -1750,20 +1750,9 @@ path). these should alert on the top section out in the distance."
     the foot of the right third counts them. It draws nothing: its
     page asks the host before it draws (`strangeHeadlessFor`), and while
     time runs it does not count against the worlds drawn a frame
-    (`STRANGE_DRAWN_MOST`, `strangeDrawCost`). Nor is it told the whole
-    world of each turn it is walked to: it asks its engine to answer lean
-    (`strangePaneLean`; the turn, the debugger's line, every seat's score
-    and the played seat's row of the standings) and carries that into the
-    world it holds (`strangePaneLeanTake`), so its row, its line on the
-    climb and its place stay those of the turn shown. Every fifth turn
-    (`STRANGE_LEAN_FULL`, each world on a turn of its own) it is told the
-    whole world after all, which keeps what only that carries (its wars for
-    the Outcome Tracker, the yields made over the game, a civilization newly
-    met) no more than a few turns old; a lean answer that says the game is
-    over or the seat is out is followed by the whole world too. Given a box
-    again it is told the whole world if it was told lean, then frames its
-    ground and draws at once (`strangePaneShown`). Its ✕ is in its row of
-    the table.
+    (`STRANGE_DRAWN_MOST`, `strangeDrawCost`). Given a box again it frames
+    its ground and draws at once (`strangePaneShown`). Its ✕ is in its row
+    of the table.
   - *Each map shows the whole of its seat's ground, in the middle*
     (`strangeTerritoryGoal`). The camera is on the middle of the tiles the
     seat owns, at the zoom that just fits all of them in the box with a
