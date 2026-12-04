@@ -37,8 +37,5 @@ shown = false
 assert(read(plot, 0, 24, 21) == nil)
 plot.GetImprovementType = function() return -1 end
 assert(read(plot, 0, 24, 21) == nil, "bare ground has no improvement owner")
-assert(source:find('io = CivvisTiles.improvementOwner(plot, pid, x, y)', 1, true))
-local signature = assert(source:match('(mark = %(owner %* 1024.-)\n\t\t\t\tend'))
-assert(signature:find('tostring(CivvisTiles.improvementOwner(plot, pid, x, y))', 1, true),
-    "an owner-only change must invalidate the tile delta")
+-- The production signature and payload are exercised in tile_export_reads_test.lua.
 print("native improvement owner export checks passed")
