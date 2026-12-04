@@ -146,6 +146,75 @@ fn the_racers_are_read_only_under_the_gene() {
     assert_eq!(keeps().racer_spy_racers(&g, 0), BTreeSet::from([1]));
 }
 
+/// Native evidence for a second racer close enough to post to, but not yet
+/// entitled to the Rocketry trigger for training or disrupting.
+fn rocket_watch_board() -> (Game, u32, u32) {
+    let (mut g, first_racer, _, approaching) = board();
+    let position = g.cities[&approaching].pos;
+    Arc::make_mut(&mut g.host_observed).insert(position);
+    g.players[2]
+        .techs
+        .extend([crate::name!("radio"), crate::name!("chemistry")]);
+    g.observed_public_empire_stats.insert(
+        2,
+        crate::game::ObservedPublicEmpireStats {
+            techs: Some(g.players[2].techs.len()),
+            ..Default::default()
+        },
+    );
+    Arc::make_mut(&mut g.observed_yield_adjustments).insert(
+        2,
+        crate::rules::Yields {
+            science: 175.0,
+            ..Default::default()
+        },
+    );
+    (g, first_racer, approaching)
+}
+
+#[test]
+fn the_first_rocket_does_not_empty_the_next_racers_post() {
+    let (mut g, first, next) = rocket_watch_board();
+    let first_spy = idle_spy(&mut g, first);
+    let second_spy = idle_spy(&mut g, next);
+    let mut ai = keeps();
+    assert_eq!(ai.racer_spy_racers(&g, 0), BTreeSet::from([1]));
+    ai.enable_denial_spies_cover_every_racer();
+    let watches = ai.racer_spy_racers(&g, 0);
+    assert_eq!(watches, BTreeSet::from([1, 2]));
+    assert_eq!(ai.denial_spy_racers(&g, 0), BTreeSet::from([1]));
+    let co_leaders = ai.racer_cover_co_leaders(&g, &watches);
+    assert_eq!(
+        AdvancedAi::racer_cover_target(&g, first_spy, Some(1), &co_leaders, &[], &BTreeSet::new()),
+        Some(1)
+    );
+    assert_eq!(
+        AdvancedAi::racer_cover_target(&g, second_spy, Some(1), &co_leaders, &[], &BTreeSet::new()),
+        Some(2)
+    );
+}
+
+#[test]
+fn the_rocket_watch_needs_reliable_techs_a_live_spy_and_no_landed_project() {
+    let mut ai = keeps();
+    ai.enable_denial_spies_cover_every_racer();
+    let (mut g, first, _) = rocket_watch_board();
+    assert!(!ai.racer_spy_racers(&g, 0).contains(&2));
+    idle_spy(&mut g, first);
+    assert!(ai.racer_spy_racers(&g, 0).contains(&2));
+    let mut redacted = g.clone();
+    redacted
+        .observed_public_empire_stats
+        .get_mut(&2)
+        .unwrap()
+        .techs = Some(43);
+    assert!(!ai.racer_spy_racers(&redacted, 0).contains(&2));
+    g.players[1]
+        .science_projects
+        .insert("launch_earth_satellite".into());
+    assert!(!ai.racer_spy_racers(&g, 0).contains(&2));
+}
+
 #[test]
 fn a_spy_in_the_war_targets_city_goes_to_the_racer_before_a_pad_is_seen() {
     // 050758Z's shape: Conquest on England (seat 2), Gaul (seat 1) holds
