@@ -52,7 +52,10 @@ fn native_stalled_foothold() -> (Game, AdvancedAi, StrategicPlan, u32) {
     // reduces the distance. A civilian spots the city, and cannot take it.
     g.map.tiles.get_mut(&(15, 10)).unwrap().terrain = crate::name!("mountain");
     g.spawn_test_unit("builder", 0, (21, 10));
-    g.spawn_test_unit("archer", 1, (12, 10));
+    // Use a stationary battery: a mobile Archer can follow the cavalry's
+    // remaining moves, so it may price both the origin and the exit alike.
+    let battery = g.found_city_for(1, (12, 10), None);
+    g.cities.get_mut(&battery).unwrap().wall_hp = 50;
     for bomber in wing {
         let unit = g.units.get_mut(&bomber).unwrap();
         unit.moves_left = 0.0;
