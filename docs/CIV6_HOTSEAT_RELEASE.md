@@ -134,7 +134,7 @@ The question a player asks first, so the answer with its evidence:
    seconds after the start the window was still the program in front). Click
    Civilization VI in the Dock. Two things help, both in the download since
    the rebuild of 2026-12-04. The window hands its place on the screen to the
-   game it started (#6288), which macOS honoured in five runs of ten, with
+   game it started (#6288), which macOS honoured in six runs of twelve, with
    no pattern found (section 2). And the window says so when the game is
    hidden, above its own title (#6367): "Civilization VI is running behind
    your other windows. Click it in the Dock.", from six seconds after the
@@ -148,13 +148,13 @@ The question a player asks first, so the answer with its evidence:
    map at Online speed, with a random leader for you (and Prince difficulty,
    Gathering Storm rules). The window says "Starting your game" meanwhile.
    Seen nine times in the real game, starting 41 to 52 seconds after Play
-   (section 2). **A mouse click does not hand the setup back to you**: the
-   staging room's own panel takes every click before CIVVIS can hear it (one
-   live try, 2026-12-04: two clicks, and the game started all the same). A
-   key pressed during the automatic setup is meant to stop it, the window
-   then showing what is left as steps under "Set up your game"; that is
-   tested and not yet seen in the game. To set the game up yourself, choose
-   the other line before Play.
+   (section 2). **To take the setup back, press a key** in Civilization VI
+   while its setup page is up: the game then presses nothing more and the
+   window shows what is left as steps under "Set up your game" (seen live
+   2026-12-04 with Return; a key in the staging room is tested only). A mouse
+   click does not do it: the game's own panels take every click before
+   CIVVIS can hear it (one live try: two clicks, and the game started all the
+   same). Simpler is to choose the other line before Play.
 
    **Your own map and leader**: the window's other choice, "I choose the map
    and my leader in Civ VI", and the only way in a download older than
@@ -537,14 +537,14 @@ by the unpacked download, not a checkout, opened as in section 1.
   and it played only once the stand-in had raised it (2 minutes 15 seconds).
   In both runs the two-step lobby held: the Hot Seat page open with no click,
   the rows CIVVIS 1 to 5, and the stand-in pressing only Confirm Settings and
-  Start Game. **It does not always hold.** Of the ten runs of 2026-12-03
-  and 12-04 with the change in the build (this one and the nine below, all
-  started from a shell), the game came forward by itself in five and stayed
-  behind Google Chrome or Finder in five, playing its 8 turns there. Which
-  program was in front before the start did not decide it: Chrome was before
-  one run that came forward and three that did not, Finder before two that
-  came forward and two that did not, Terminal before one that came forward
-  (the first run's was not recorded).
+  Start Game. **It does not always hold.** Of the twelve runs of 2026-12-03
+  and 12-04 with the change in the build (this one and the eleven below, all
+  started from a shell), the game came forward by itself in six and stayed
+  behind Google Chrome or Finder in six. Which program was in front before
+  the start did not decide it: Chrome was before one run that came forward
+  and three that did not, Finder before three that came forward and two that
+  did not, Terminal before one that came forward (two runs did not record
+  it).
   **Not covered:** a start in the
   application's own name (a double click), where the window is the program
   in front. It has not been run with the change, because a rebuilt
@@ -572,7 +572,7 @@ by the unpacked download, not a checkout, opened as in section 1.
   turn 8 done at 1 minute 4 seconds, the notice in the trace from 9 seconds
   after Play, Civ VI quit from its menu, the mod removed, the signature
   valid. **Not covered:** a person's hands; a start in the application's own
-  name; the notice going away once the game is in front (tests only).
+  name.
 
 - **2026-12-03, a row keeps its name** (#6384; the same no-touch quick game,
   `app-names-20261203T1908Z`): the harness's log has each seat claim the name
@@ -612,8 +612,28 @@ by the unpacked download, not a checkout, opened as in section 1.
   ok=true` and started. The reason is in the game's own files: the staging
   room's column is a box that consumes the mouse, so the page's input
   handler, where CIVVIS listens, never hears a click on it; the setup page
-  listens for keys only. A key during the setup is the hand-back that can
-  work; it is tested and has not been run in the game.
+  listens for keys only.
+
+- **2026-12-04, a key during a quick game's setup** (the same build;
+  `app-key-20261204T0101Z`): **it handed the setup back.** With the game in
+  front, the stand-in pressed Return twice once the game had opened its
+  setup page; 0.8 seconds later the game wrote "confirm declined: the player
+  is at the screen" and pressed nothing more, and the window went from
+  "Starting your game" to "Set up your game" in a second. The page still
+  showed Confirm Settings; the stand-in pressed it, the staging room's rows
+  were CIVVIS 1 to 5, it pressed Start Game, and the game played to turn 8.
+  The mod removed, the signature valid. A key in the staging room is tested
+  only.
+
+- **2026-12-04, your own map and leader on the new build** (the same build,
+  the stored choice "I choose the map and my leader in Civ VI";
+  `picker-mine-20261204T0049Z`): the harness ran without `--quick-game`, the
+  Hot Seat page opened by itself, the stand-in pressed only Confirm Settings
+  and Start Game, the seats claimed CIVVIS 1 to CIVVIS 5, 8 turns for every
+  seat. Google Chrome was in front at all seven looks; the window showed the
+  hidden-game notice from 8 seconds after Play and dropped it once the
+  stand-in had brought the game forward, the first time the notice was seen
+  to go.
 
 - **2026-12-04, CI's own bundle of `main`** (the macOS archive built by
   `hotseat-bundle` run 47237945752 from `4287aac9`, 48 commits and four
@@ -630,8 +650,7 @@ by the unpacked download, not a checkout, opened as in section 1.
 Left: Open Anyway pressed on a copy a browser really downloaded; a person
 playing a game through the window by hand; whether a newer build needs the
 App Management switch again; the game coming forward by itself when the
-application is started in its own name; a key pressed during a quick
-game's setup.
+application is started in its own name.
 
 ### What must be measured on a Windows machine with Civilization VI
 
