@@ -717,6 +717,26 @@ local function try(fn, fallback)
 	return fallback;
 end
 
+-- BEGIN single rival research walk
+-- A rival's count and names come from the same host ownership reads.
+-- Keep the two trees independently guarded and do not cache across frames.
+CivvisK.readRivalTree = function(subject, getter, rows, predicate, field)
+	return try(function()
+		local tree = subject[getter](subject);
+		if tree == nil then return nil; end
+		local hasNode = tree[predicate];
+		local names, count = {}, 0;
+		for row in rows() do
+			if hasNode(tree, row.Index) then
+				count = count + 1;
+				names[#names + 1] = row[field];
+			end
+		end
+		return { names = names, count = count };
+	end, nil);
+end;
+-- END single rival research walk
+
 -- The resource types the shipped diplomacy screen currently puts on a
 -- rival's side of a working deal, narrowed to luxuries this seat actually
 -- lacks. Kept as a bare global because the control agent is already at the
@@ -4888,6 +4908,33 @@ function CivvisReligionState.visibleCity(pid, city)
 	return true, row.ReligionType;
 end
 -- END visible foreign city religion
+
+-- BEGIN religious World Rankings totals
+-- WorldRankings.lua:2011-2070 and :2153 show the number of living majors
+-- whose GetReligionInMajorityOfCities equals a founder's religion, out of
+-- every living major. Walk the roster only once per export. Cross the two
+-- public totals for our seat and met rivals, never the hidden identities.
+function CivvisReligionState.victoryCounts(ids, players)
+	if type(ids) ~= "table" or #ids == 0 then return nil; end
+	return try(function()
+		local converted, founded, result = {}, {}, {};
+		for _, id in ipairs(ids) do
+			local religion = players[id]:GetReligion();
+			local majority = religion:GetReligionInMajorityOfCities();
+			local created = religion:GetReligionTypeCreated();
+			if type(majority) ~= "number" or type(created) ~= "number" then
+				return nil;
+			end
+			if majority >= 0 then converted[majority] = (converted[majority] or 0) + 1; end
+			if created >= 0 then founded[id] = created; end
+		end
+		for id, religion in pairs(founded) do
+			result[id] = { converted[religion] or 0, #ids };
+		end
+		return result;
+	end, nil);
+end
+-- END religious World Rankings totals
 
 -- BEGIN city banner faith rows
 -- The rows of a city banner's religion list: each faith's followers, its
@@ -9819,18 +9866,22 @@ local function exportState(player, pid, turn, frame, eventKind)
 
 	CivvisExportClock.mark("units");
 	local suzerainCounts = publicSuzerainCounts();
+	local aliveMajors = try(function() return PlayerManager.GetAliveMajorIDs(); end, {}) or {};
+	local religionVictory = CivvisReligionState.victoryCounts(aliveMajors, Players);
 	local publicStats = publicEmpireStats(player, suzerainCounts);
+	publicStats.religious_conversion = religionVictory ~= nil and religionVictory[pid] or nil;
 	CivvisExportClock.mark("public_stats");
 
 	-- Rivals: only what we have actually met, so the mirror never contains
 	-- knowledge the seat has not earned.
 	local rivals = {};
 	local diplomacy = try(function() return player:GetDiplomacy(); end);
-	for _, otherId in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, {})) do
+	for _, otherId in ipairs(aliveMajors) do
 		if otherId ~= pid and diplomacy ~= nil
 				and try(function() return diplomacy:HasMet(otherId); end, false) then
 			local other = Players[otherId];
 			local otherPublicStats = publicEmpireStats(other, suzerainCounts);
+			otherPublicStats.religious_conversion = religionVictory ~= nil and religionVictory[otherId] or nil;
 			local theirCities = {};
 			CivvisK.guard(function()
 				for _, city in other:GetCities():Members() do
@@ -9947,6 +9998,10 @@ local function exportState(player, pid, turn, frame, eventKind)
 					end);
 				end
 			end);
+			local theirTechs = CivvisK.readRivalTree(
+				other, "GetTechs", GameInfo.Technologies, "HasTech", "TechnologyType");
+			local theirCivics = CivvisK.readRivalTree(
+				other, "GetCulture", GameInfo.Civics, "HasCivic", "CivicType");
 			rivals[#rivals + 1] = {
 				player = otherId,
 				-- Who they actually are. The reconstruction seats rivals from
@@ -10171,29 +10226,10 @@ local function exportState(player, pid, turn, frame, eventKind)
 				-- and nothing else. "We score a quarter" could not become "we score a
 				-- quarter BECAUSE X".
 				--
-				-- Counts, not name lists: the question is how far ahead they are, and
-				-- a name list per rival per turn would be tens of kilobytes of export
-				-- for an answer a single integer gives. `-1` on failure, the same
-				-- sentinel every other guarded accessor here uses, so a build without
-				-- these APIs reads as UNKNOWN rather than as zero.
-				techs = try(function()
-					local t = other:GetTechs();
-					if t == nil then return -1; end
-					local n = 0;
-					for row in GameInfo.Technologies() do
-						if t:HasTech(row.Index) then n = n + 1; end
-					end
-					return n;
-				end, -1),
-				civics = try(function()
-					local c = other:GetCulture();
-					if c == nil then return -1; end
-					local n = 0;
-					for row in GameInfo.Civics() do
-						if c:HasCivic(row.Index) then n = n + 1; end
-					end
-					return n;
-				end, -1),
+				-- Counts are retained for readers that need just a total. An
+				-- unavailable tree is still -1, not a counted zero.
+				techs = theirTechs ~= nil and theirTechs.count or -1,
+				civics = theirCivics ~= nil and theirCivics.count or -1,
 				-- ★★★★ THE RIVAL'S TREE BY NAME, NOT ONLY BY COUNT. The counts say
 				-- how far ahead a rival is; the names say WHAT it holds, which is
 				-- what the board needs to derive its era (`player_era` reads the
@@ -10201,29 +10237,10 @@ local function exportState(player, pid, turn, frame, eventKind)
 				-- whether its border is enforced at all (Early Empire —
 				-- `enforces_borders` above exports that one civic as one bit; with
 				-- the tree on the seat the board derives it natively and keeps the
-				-- bit as the override). Same `HasTech`/`HasCivic` loops as the
-				-- counts, collected instead of summed: ~70 + ~50 names of ~20
-				-- bytes per met rival, a few kilobytes per export. nil (absent)
-				-- when the host cannot be asked; an empty list is a real "nothing
-				-- yet", which serialises as `[]` and reads as an empty list.
-				tech_names = try(function()
-					local t = other:GetTechs();
-					if t == nil then return nil; end
-					local names = {};
-					for row in GameInfo.Technologies() do
-						if t:HasTech(row.Index) then names[#names + 1] = row.TechnologyType; end
-					end
-					return names;
-				end, nil),
-				civic_names = try(function()
-					local c = other:GetCulture();
-					if c == nil then return nil; end
-					local names = {};
-					for row in GameInfo.Civics() do
-						if c:HasCivic(row.Index) then names[#names + 1] = row.CivicType; end
-					end
-					return names;
-				end, nil),
+				-- bit as the override). Collect both outputs from that one walk.
+				-- nil is unreadable; an empty list means nothing was researched.
+				tech_names = theirTechs ~= nil and theirTechs.names or nil,
+				civic_names = theirCivics ~= nil and theirCivics.names or nil,
 				-- The shipped World Rankings overview's own lane numbers for this
 				-- rival (`g_victoryData`, WorldRankings.lua:27,44,55): the science
 				-- lane's `GetNumTechsResearched`, the domination lane's
@@ -16310,7 +16327,30 @@ end;
 
 -- Called from `applyOrder` before a strike is requested: emit the preview and
 -- remember it, so the combat this strike produces can carry it.
-CivvisLedger.strike = function(unit, subject, verb, x, y, turn, moveModifiers, preview, previewRead)
+CivvisLedger.strike = function(unit, subject, verb, x, y, turn, moveModifiers, preview, previewRead, cappedApproach)
+	local meleePath;
+	if verb == "ATTACK" and cappedApproach == true and cfg.CivvisDecides == true and cfg.Hotseat ~= true then
+		meleePath = {};
+		CivvisLedger.annotateMeleePath(unit, x, y, moveModifiers, meleePath);
+		local first = meleePath.native_move_path_first_step;
+		local stop = meleePath.native_move_path_this_turn_end;
+		-- A cap can still leave a valid alternative approach. Refuse only a
+		-- matching, fresh host route that cannot even take its first step
+		-- this turn, and never veto a melee target already adjacent.
+		if meleePath.native_move_path_destination_matches_order == true
+				and first ~= nil and first.turn > 1
+				and stop ~= nil and stop.x == meleePath.unit_x and stop.y == meleePath.unit_y
+				and try(function()
+					local distance = Map.GetPlotDistance(stop.x, stop.y, x, y);
+					return type(distance) == "number" and distance > 1 and distance < math.huge;
+				end, false) == true then
+			emit("strike_capped_path_future", {
+				turn = turn, unit = subject, x = x, y = y, from = { stop.x, stop.y },
+				first_step_turn = first.turn, target_turn = meleePath.native_move_path_destination.turn,
+			});
+			return "capped_melee_path_future";
+		end
+	end
 	if CivvisFrames ~= nil then CivvisFrames.noteStrike(); end
 	-- Reuse a preflight read, even when the result was unavailable. Otherwise
 	-- the requested sortie would simulate the same engagement twice.
@@ -16324,7 +16364,11 @@ CivvisLedger.strike = function(unit, subject, verb, x, y, turn, moveModifiers, p
 	};
 	local payload = { turn = turn, unit = subject, unit_kind = kind, verb = verb,
 	                  x = x, y = y, hp = hp, preview = preview };
-	if verb == "ATTACK" then CivvisLedger.annotateMeleePath(unit, x, y, moveModifiers, payload); end
+	if meleePath ~= nil then
+		for key, value in pairs(meleePath) do payload[key] = value; end
+	elseif verb == "ATTACK" then
+		CivvisLedger.annotateMeleePath(unit, x, y, moveModifiers, payload);
+	end
 	emit("strike", payload);
 end;
 
@@ -16955,7 +16999,7 @@ CivvisWmd.fromSilo = function(pid, subject, verb, x, y, turn)
 	return ok, ok and "WMD_STRIKE" or "wmd_strike_throw";
 end;
 
-local function applyOrder(player, pid, row, turn)
+local function applyOrder(player, pid, row, turn, cappedApproach)
 	-- Build and submit a major-civilization peace proposal without opening a
 	-- diplomacy session.  A session displays `DiplomacyDealView`, whose only safe
 	-- automatic exit is refusal; it therefore cannot carry an outbound peace offer
@@ -20230,7 +20274,9 @@ local function applyOrder(player, pid, row, turn)
 				if verb == "ATTACK" then
 					local survivalRefusal = CivvisLedger.refuseLethalPreview(unit, subject, verb, x, y, turn, row);
 					if survivalRefusal ~= nil then return false, survivalRefusal; end
-					CivvisLedger.strike(unit, subject, verb, x, y, turn, modifiers);
+					local pathRefusal = CivvisLedger.strike(unit, subject, verb, x, y, turn,
+						modifiers, nil, nil, cappedApproach);
+					if pathRefusal ~= nil then return false, pathRefusal; end
 				end
 			else
 				-- Civ6Common.lua:151-152 permits movement toward an unexplored
@@ -21229,9 +21275,9 @@ end
 -- A request can enqueue asynchronous work, so these are issue-time readings,
 -- never an assertion that movement/combat has settled.
 CivvisTransitions = { sequence = 0, apply = applyOrder };
-applyOrder = function(player, pid, row, turn)
+applyOrder = function(player, pid, row, turn, cappedApproach)
 	if cfg.ActionTransitions ~= true then
-		return CivvisTransitions.apply(player, pid, row, turn);
+		return CivvisTransitions.apply(player, pid, row, turn, cappedApproach);
 	end
 	CivvisTransitions.sequence = CivvisTransitions.sequence + 1;
 	local sequence = CivvisTransitions.sequence;
@@ -21239,7 +21285,9 @@ applyOrder = function(player, pid, row, turn)
 	emit("action_transition_begin", { sequence = sequence, turn = turn, frame = frame,
 		order = { kind = row.kind, subject = row.subject, verb = row.verb, x = row.x, y = row.y } });
 	local before = CivvisK.attempt(function() exportState(player, pid, turn, frame, "action_transition_before"); end);
-	local safe, accepted, why = pcall(function() return CivvisTransitions.apply(player, pid, row, turn); end);
+	local safe, accepted, why = pcall(function()
+		return CivvisTransitions.apply(player, pid, row, turn, cappedApproach);
+	end);
 	local after = CivvisK.attempt(function() exportState(player, pid, turn, frame, "action_transition_after"); end);
 	emit("action_transition_end", { sequence = sequence, turn = turn, frame = frame,
 		accepted = safe and accepted == true, why = tostring(why or ""),
@@ -24447,7 +24495,12 @@ CivvisQueue.expectFor = function(row)
 	-- MOVE_TO carries for its destination; a REBASE lands the aircraft on
 	-- its new base plot.
 	if (verb == "MOVE_TO" or verb == "SWAP" or verb == "REBASE") and x ~= nil and y ~= nil then
-		return { x = x, y = y };
+		local expected = { x = x, y = y };
+		local requested = row._civvis_move_want;
+		if verb == "MOVE_TO" and requested ~= nil and (requested[1] ~= x or requested[2] ~= y) then
+			expected.capped = true;
+		end
+		return expected;
 	end
 	return nil;
 end;
@@ -25598,7 +25651,7 @@ CivvisQueue.drain = function(player, pid, turn)
 							end
 							local ok, why = false, "throw";
 							local safe, res1, res2 = pcall(function()
-								return applyOrder(player, pid, row, turn);
+								return applyOrder(player, pid, row, turn, entry.expect ~= nil and entry.expect.capped == true);
 							end);
 							if safe then ok, why = res1, res2;
 							else CivvisK.orderThrew(res1, row, turn, "queued_order"); end
@@ -25639,7 +25692,16 @@ CivvisQueue.drain = function(player, pid, turn)
 							-- or sent it nothing. Before the column wait existed
 							-- (075925Z) there were none.
 							local landing = nil;
-							if entry.next > #entry.rows then
+							if not ok and entry.next <= #entry.rows
+									and cfg.CivvisDecides == true and cfg.Hotseat ~= true
+									and CivvisQueue.expectFor(row) ~= nil then
+								-- A refused waypoint leaves the unit on the prior plot.
+								-- Clearing expect would let its dependent attack or work
+								-- run there. End only this unit's sequence so the next
+								-- board can choose from the actual position.
+								CivvisQueue.noteRefused(pid, row, turn, why);
+								CivvisQueue.refuseRest(subject, entry, "queue_prior_refused");
+							elseif entry.next > #entry.rows then
 								if ok and verb == "MOVE_TO" then landing = CivvisQueue.expectFor(row); end
 								if landing ~= nil and (ux ~= landing.x or uy ~= landing.y) then
 									q.pending[subject] = {

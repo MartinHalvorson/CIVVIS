@@ -17,9 +17,11 @@
 use super::last_orders::OrderStep;
 use super::*;
 
+mod native_frontier_prewar;
 mod native_prewar_capital_posts;
 mod native_wartime_trade;
 use crate::shared_sort::SharedSort;
+use native_wartime_trade::TraderDeparture;
 
 #[path = "coastal_capital_garrison.rs"]
 mod coastal_capital_garrison;
@@ -72,10 +74,14 @@ impl AdvancedAi {
             // `culture-routes-reach-every-rival`: a rival without a route of
             // ours first. `None` while the gene is off. See
             // `advanced/culture_routes.rs`.
-            if let Some(city) = self.trader_departure_destination(g, pid, origin, strategy) {
-                return g
-                    .apply(pid, &Action::TradeRoute { unit: uid, city })
-                    .is_ok();
+            match self.trader_departure_destination(g, pid, origin, strategy) {
+                TraderDeparture::To(city) => {
+                    return g
+                        .apply(pid, &Action::TradeRoute { unit: uid, city })
+                        .is_ok();
+                }
+                TraderDeparture::HoldInCity => return false,
+                TraderDeparture::NoRoute => {}
             }
         }
         let Some((_, origin)) = self.best_trade_route_origin(g, pid, current, strategy) else {
@@ -109,7 +115,8 @@ impl AdvancedAi {
         let Some(origin) = g.city_at(current).filter(|cid| g.cities[cid].owner == pid) else {
             return false;
         };
-        let Some(city) = self.trader_departure_destination(g, pid, origin, strategy) else {
+        let TraderDeparture::To(city) = self.trader_departure_destination(g, pid, origin, strategy)
+        else {
             return false;
         };
         g.apply(pid, &Action::TradeRoute { unit: uid, city })
@@ -2109,6 +2116,16 @@ impl AdvancedAi {
         {
             let required_margin = if unit.hp < 55 { 12.0 } else { 0.0 };
             if lethal_kill || score > required_margin {
+                if self.victory_planning
+                    && !lethal_kill
+                    && !holding_threatened_city
+                    && barbarian_only.is_some()
+                    && spec.domain.as_deref() == Some("sea")
+                    && self.charting_ship_sails_past_the_skirmish(g, pid, uid)
+                {
+                    self.ordering(OrderStep::Explorer);
+                    return true;
+                }
                 if self.journal().wants(crate::reasoning::Level::Detail) {
                     let verb = match &action {
                         Action::Ranged { .. } => "shells",
@@ -2861,6 +2878,16 @@ impl AdvancedAi {
                 unit.attacks_left = 0;
             }
         }
+        // The capital's posts get first choice. One unclaimed frontier
+        // defender can then walk early enough to meet a visible prewar mass.
+        let frontier_post = self.owned_pass(g, pid, OrderStep::CentreGarrison, |ai, g| {
+            ai.stage_native_frontier_prewar(g, pid, &held_readiness)
+        });
+        if let Some(unit) = frontier_post.and_then(|uid| g.units.get_mut(&uid)) {
+            held_readiness.push((unit.id, unit.moves_left, unit.attacks_left));
+            unit.moves_left = 0.0;
+            unit.attacks_left = 0;
+        }
         // `defend-force-holds-the-city-2`: the soldiers this turn's posts may
         // take, before the planner's positions plan. Nothing with the version
         // off. See `advanced/defend_force_holds_the_city.rs`.
@@ -2909,6 +2936,7 @@ impl AdvancedAi {
             ai.plan_air_city_assault(g, pid, plan)
         });
         air_assault_units.extend(manning.iter().copied());
+        air_assault_units.extend(frontier_post);
         // The early pass zeros readiness only until it is restored below.
         // A keeper must also skip the later tactical claims and unit loop:
         // even a melee attack can empty the centre if it kills its target.

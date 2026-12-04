@@ -2700,6 +2700,10 @@ pub struct AdvancedAi {
     /// exhaustion search is not repeated every turn from the same tile. See
     /// `STRANDED_RECHECK_TURNS`.
     settler_stranded_at: BTreeMap<u32, (Pos, u32)>,
+    /// The turn and the paid amount at which a banked Builder or Settler was
+    /// last put back at the head of a city's queue, by (city, item): one try
+    /// per paid amount. See `advanced/banked_work_finishes_first.rs`.
+    banked_work_tried: BTreeMap<(u32, String), (u32, f64)>,
     /// The target each Settler took from the exhaustion search, so its
     /// arrival is judged by the same relaxed verdict that chose it. See
     /// `relaxed_arrival_verdict`.
@@ -3659,6 +3663,10 @@ pub struct AdvancedAi {
     pub capital_settler_after_completion: bool,
     /// Build one opening Scout when the capital is safe and lacks recon.
     pub scout_first_opening: bool,
+    /// `scout-scout-opening`: the idle capital follows the empire's first
+    /// Scout with a second one in the opening, once a game. See
+    /// `ai/scout_scout.rs`.
+    pub scout_scout_opening: bool,
     /// The pantheon that founds a city, and the Faith to reach it.
     ///
     /// ★★★★ THE LIVE SEAT'S ONLY EARLY FAITH IS A POLICY CARD IT THROWS AWAY.
@@ -8099,6 +8107,11 @@ pub struct AdvancedAi {
     /// `futile-siege-stands-down`: by city tile, the run of futile Stage
     /// readings. Empty with the gene off.
     futile_sieges: BTreeMap<Pos, futile_siege::FutileRun>,
+    /// `every-lane-fights-the-conversion`: the faith war, the heretic hunt
+    /// and the religious interception answer on every victory lane, not the
+    /// Domination lane alone. See
+    /// `advanced/every_lane_fights_the_conversion.rs`. Off by default.
+    every_lane_fights_the_conversion: bool,
     /// `every-pad-holds-its-queue`: every unfinished Spaceport the Science
     /// plan keeps goes back to the head of its city's queue. See
     /// `advanced/every_pad_holds_its_queue.rs`. Off by default.
@@ -12575,6 +12588,10 @@ mod victory_conversion;
 mod victory_lane;
 pub mod victory_portfolio;
 
+/// A Builder a turn from done and a Settler two turns from done finish first,
+/// inside `gold-buys-the-opening-builder`: see
+/// `advanced/banked_work_finishes_first.rs`.
+mod banked_work_finishes_first;
 /// `each-civ-draws-its-width`: a drawn city width past the shared ten. See
 /// `advanced/each_civ_draws_its_width.rs`.
 mod each_civ_draws_its_width;
@@ -12609,6 +12626,10 @@ mod governor_dividends;
 mod higher_level_strategy;
 /// `land-grab-outlasts-the-opening`: see `advanced/land_grab_outlasts.rs`.
 mod land_grab_outlasts;
+/// The Settler lens beside an unread site, inside
+/// `person-units-threaten-civilians`: see
+/// `advanced/lens_reads_beside_the_site.rs`.
+mod lens_reads_beside_the_site;
 /// `naval-crossing-keeps-going`: see `advanced/naval_crossing.rs`.
 mod naval_crossing;
 /// `near-done-work-finishes`: see `advanced/near_done_work_finishes.rs`.
@@ -12992,6 +13013,9 @@ mod domination_research;
 /// `domination-target-gets-its-breaker`: the Domination lane's breaker for
 /// its target. See `advanced/domination_target_gets_its_breaker.rs`.
 mod domination_target_gets_its_breaker;
+/// `every-lane-fights-the-conversion`: see
+/// `advanced/every_lane_fights_the_conversion.rs`.
+mod every_lane_fights_the_conversion;
 /// `every-pad-holds-its-queue`: see `advanced/every_pad_holds_its_queue.rs`.
 mod every_pad_holds_its_queue;
 mod government_plaza;
@@ -14861,7 +14885,7 @@ impl AdvancedAi {
             || g.emergency_objective(pid).is_some()
             || self.victory_denial(g, pid).is_some()
             || self.early_rush_victim(g, pid).is_some()
-            || (g.has_ability(pid, "taxis")
+            || (g.byzantium_uses_basil_kit(pid)
                 && (g.players[pid].religion.is_some()
                     || g.players[pid]
                         .civics
@@ -23468,6 +23492,9 @@ impl AdvancedAi {
             self.religious_production(g, pid);
             return;
         }
+        if !g.byzantium_uses_basil_kit(pid) {
+            return;
+        }
         let divine_right = g.players[pid]
             .civics
             .contains(&crate::name!("divine_right"));
@@ -27974,6 +28001,7 @@ impl AdvancedAi {
         // An earlier planning pass may write a different local queue. Read
         // the paid native commitment before pricing a secondary wall.
         let observed_frontier_queues = self.take_frontier_wall_production(g, pid);
+        let observed_continents_shooter = self.observed_native_continents_shooter(g, pid);
         // See `last_civ_standing`: "one more turn" leaves one lane.
         self.plays_for_the_last_civ(g, pid);
         // `culture-keeps-pingala-home`: both Loyalty passes read the runway.
@@ -28989,6 +29017,12 @@ impl AdvancedAi {
         // A confirmed one-turn Builder may reclaim an unpaid civic build.
         // The wartime and local emergency handoffs below still own defense.
         self.resume_banked_first_backlog_builder(g, pid, banked_builder);
+        // `gold-buys-the-opening-builder` (a person's game): a Builder a turn
+        // from done and a Settler two turns from done take the head from
+        // routine work, after every ordinary writer and before the defence
+        // handoffs below. Exact no-op while the gene is off. See
+        // `advanced/banked_work_finishes_first.rs`.
+        self.claim_banked_work_finishes_first(g, pid, &plan);
         // `score-seat-raises-wonders`: a standing race a later writer displaced
         // with routine work goes back to the head, before the defence handoffs
         // below, which keep the last word. Starts nothing. Exact no-op while
@@ -29059,6 +29093,7 @@ impl AdvancedAi {
         // while the gene is off. See
         // `advanced/threatened_capital_trains_its_shooters.rs`.
         self.claim_threatened_capital_shooters(g, pid);
+        self.claim_native_continents_shooter(g, pid, observed_continents_shooter);
         self.reapply_confirmed_defense_queue(g, pid, frontier_wall_queue.as_ref());
         // `score-seat-plays-for-points`: observes the queues every writer
         // above has settled and journals what the gene changed. Exact no-op

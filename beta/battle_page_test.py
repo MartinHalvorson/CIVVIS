@@ -31,7 +31,10 @@ PAGE = (BETA / "battle.html").read_text(encoding="utf-8")
 README = (ROOT / "README.md").read_text(encoding="utf-8")
 VIEWER = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
 PUBLISH = (BETA / "publish.sh").read_text(encoding="utf-8")
-SOURCES = sorted(set(re.findall(r'_page="\$source_tree/beta/([a-z_]+\.html)"', PUBLISH)))
+# A page `publish.sh` still publishes from a pinned revision that has it,
+# which main's tree no longer does (AI Insights since 2026-12-04), is not here.
+SOURCES = sorted(source for source in set(re.findall(r'_page="\$source_tree/beta/([a-z_]+\.html)"', PUBLISH))
+                 if (BETA / source).is_file())
 
 ADDRESS = "battle-civvis-ai-in-civ-6"
 URL = f"https://civvis.ai/{ADDRESS}/"

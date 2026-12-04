@@ -1702,6 +1702,7 @@ impl Game {
             *self.query_memo.regional_slots.borrow_mut() = Some(Default::default());
             *self.query_memo.wonder_effects.borrow_mut() = Some(Default::default());
             *self.query_memo.tourism.borrow_mut() = Some(Default::default());
+            *self.query_memo.tree_effects.borrow_mut() = Some(Default::default());
             *self.query_memo.domestic_tourists.borrow_mut() = Some(Default::default());
         }
         QueryMemo {
@@ -3163,23 +3164,33 @@ impl Game {
             .as_deref()
             .filter(|resource| self.resource_visible_to(pid, resource));
         let water = self.rules.is_water(t);
-        // Whether a strategic deposit here would be connected by `candidate`
+        // Whether a strategic deposit here would be connected by a candidate
         // and is not by whatever stands on it now: the one replacement the
         // agent can carry out (`improvement_replacement_started`).
-        let connects_strategic = |candidate: &str| {
-            visible_resource.is_some_and(|resource| {
-                let deposit = &self.rules.resources[resource];
-                let connects = |improvement: &str| {
-                    deposit.improvement == improvement
-                        || self
-                            .rules
-                            .improvements
-                            .get(improvement)
-                            .is_some_and(|spec| spec.resources.iter().any(|r| r == resource))
-                };
-                deposit.class == "strategic"
-                    && connects(candidate)
-                    && !t.improvement.as_deref().is_some_and(connects)
+        //
+        // ★ Two of its three terms are the tile's, not the candidate's: that
+        // the deposit is strategic, and that what stands on it does not
+        // connect it. They were asked again for every improvement in the
+        // ruleset, the second through a lookup of the standing improvement by
+        // name each time. Both are settled once here, and only where an
+        // improvement stands, which is the only place the loop asks. The
+        // candidate's own term reads the spec the loop already holds; looking
+        // the candidate up by its name found that same spec.
+        let replaceable_deposit = t.improvement.as_deref().and_then(|current| {
+            let resource = visible_resource?;
+            let deposit = &self.rules.resources[resource];
+            let connected_by_current = deposit.improvement == current
+                || self
+                    .rules
+                    .improvements
+                    .get(current)
+                    .is_some_and(|spec| spec.resources.iter().any(|r| r == resource));
+            (deposit.class == "strategic" && !connected_by_current)
+                .then_some((resource, deposit.improvement.as_str()))
+        });
+        let connects_strategic = |candidate: &str, spec: &crate::rules::ImprovementSpec| {
+            replaceable_deposit.is_some_and(|(resource, deposit_improvement)| {
+                deposit_improvement == candidate || spec.resources.iter().any(|r| r == resource)
             })
         };
         // Whether another Artifact has a slot anywhere in the empire — an
@@ -3211,11 +3222,22 @@ impl Game {
                 }
                 continue;
             }
+            // Two of the disqualifiers below need nothing but the spec and
+            // whether the tile is water, and between them they refuse about a
+            // third of the ruleset on any tile: the fifteen kinds no Builder
+            // makes (goody huts, barbarian camps, traps) and the water kinds
+            // on land or the land kinds on water. They are asked first, ahead
+            // of the strategic-deposit, governor and siting reads, which only
+            // ever `continue` too: the order of pure disqualifiers cannot
+            // change the answer, only the work.
+            if spec.unbuildable || water != spec.water {
+                continue;
+            }
             // A Builder works on bare ground. The host refuses to build over
             // another improvement: across 101 live logs (2026-11-10), 98 such
             // orders failed and 7 worked. Removing one first is a separate
             // operation, which the agent performs only for a strategic deposit.
-            if t.improvement.is_some() && !connects_strategic(name.as_str()) {
+            if t.improvement.is_some() && !connects_strategic(name.as_str(), spec) {
                 continue;
             }
             if (*name == crate::name!("fishery") || *name == crate::name!("city_park"))
@@ -3263,9 +3285,7 @@ impl Game {
             // Treating the underlying Hills as sufficient offered Mines on Woods;
             // the live engine refused both attempts in the turn-150 Poland trace.
             let incompatible_feature = t.feature.is_some() && !feature_route && !resource_route;
-            if spec.unbuildable
-                || water != spec.water
-                || t.improvement.as_deref() == Some(name)
+            if t.improvement.as_deref() == Some(name)
                 || (spec.requires_hills && !t.hills)
                 || (spec.hills_or_resource && !t.hills && visible_resource.is_none())
                 || (spec.hills_or_resource_or_feature
@@ -3633,6 +3653,15 @@ impl Game {
         // leave Greece unable to field a Spearman either.
         if self.is_arena() && !self.tactics.unique_units {
             return unit;
+        }
+        // Firaxis attaches Tagma to Basil's leader trait, not Byzantium.
+        // A known different native leader uses the Knight both when the
+        // base unit is requested and when production scans the Tagma row.
+        if matches!(unit.as_str(), "knight" | "tagma")
+            && self.owns_civ_unique(pid, "Byzantium")
+            && !self.byzantium_uses_basil_kit(pid)
+        {
+            return crate::name!("knight");
         }
         let owned = |name: &Name| {
             self.rules.units[*name]

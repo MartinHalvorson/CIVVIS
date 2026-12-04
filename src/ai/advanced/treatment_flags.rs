@@ -470,6 +470,11 @@ impl AdvancedAi {
         /// Opt-in gene `futile-siege-stands-down`: a futile staging siege
         /// leaves the board; see `advanced/futile_siege.rs`.
         futile_siege_stands_down => enable_futile_siege_stands_down, disable_futile_siege_stands_down;
+        /// Opt-in gene `every-lane-fights-the-conversion`: the faith war, the
+        /// heretic hunt and the religious interception answer on every
+        /// victory lane, not the Domination lane alone; see
+        /// `advanced/every_lane_fights_the_conversion.rs`.
+        every_lane_fights_the_conversion => enable_every_lane_fights_the_conversion, disable_every_lane_fights_the_conversion;
         /// Opt-in gene `every-pad-holds-its-queue`: every unfinished
         /// Spaceport the Science plan keeps holds the head of its city's
         /// queue; see `advanced/every_pad_holds_its_queue.rs`.
@@ -3875,6 +3880,19 @@ impl AdvancedAi {
     pub fn disable_scout_first_opening(&mut self) {
         self.scout_first_opening = false;
         self.base.scout_first_opening = false;
+    }
+
+    /// `scout-scout-opening`: the capital's build after its first Scout is a
+    /// second Scout. See `ai/scout_scout.rs`.
+    pub fn enable_scout_scout_opening(&mut self) {
+        self.scout_scout_opening = true;
+        self.base.scout_scout_opening = true;
+    }
+
+    /// Restore the one-Scout opening without changing its progress.
+    pub fn disable_scout_scout_opening(&mut self) {
+        self.scout_scout_opening = false;
+        self.base.scout_scout_opening = false;
     }
 
     /// Replace the capital's first opening slot with legal ranged support.
