@@ -498,8 +498,11 @@ class ScannedUserModsFolder(unittest.TestCase):
             documents = Path(temporary) / "Sid Meier's Civilization VI"
             with self.clean(), mock.patch.object(civ6_env.sys, "platform", "darwin"), \
                     mock.patch.object(civ6_env, "MACOS_DOCUMENTS_DIR", documents):
-                self.assertIsNone(civ6_env.scanned_user_mods_dir(),
-                                  "the game has not run: it has made no documents directory")
+                # A Mac where the game has never been started has no documents
+                # directory yet: the folder is named all the same, because a mod
+                # made there beforehand is loaded by the game's first start.
+                self.assertFalse(documents.exists())
+                self.assertEqual(civ6_env.scanned_user_mods_dir(), documents / "Mods")
                 documents.mkdir()
                 self.assertEqual(civ6_env.scanned_user_mods_dir(), documents / "Mods")
                 rows = {name: path for name, path, _ in civ6_env.mod_install_candidates()
