@@ -82,7 +82,7 @@ impl AdvancedAi {
     /// A hostile banner alone is not enough. We need actual pressure from a
     /// competing faith and a charged, visible spreader of that faith nearby.
     fn last_recruiting_city_at_risk(g: &Game, pid: usize, religion: &str) -> Option<(u32, String)> {
-        let works = |city: &City| {
+        let works = |city: &crate::game::City| {
             g.city_religion(city) == Some(religion)
                 && city.districts.iter().any(|(district, pos)| {
                     g.district_family(*district) == "holy_site"
