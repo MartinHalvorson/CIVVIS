@@ -12061,6 +12061,9 @@ mod early_route_production;
 /// `embassy-finds-the-capital`: see `advanced/embassy_capital.rs`.
 mod embassy_capital;
 
+/// `racer-chart-buys-the-passage`: see
+/// `advanced/racer_chart_buys_the_passage.rs`.
+mod racer_chart_buys_the_passage;
 /// `religion-race-keeps-expanding`: see `advanced/religion_race_expands.rs`.
 mod religion_race_expands;
 /// `religious-seat-dedicates-to-the-evangelists`: see
@@ -12072,9 +12075,6 @@ mod rival_launch_outranks_the_army_upgrade;
 /// `rocketry-before-the-landing`: see
 /// `advanced/rocketry_before_the_landing.rs`.
 mod rocketry_before_the_landing;
-/// `racer-chart-buys-the-passage`: see
-/// `advanced/racer_chart_buys_the_passage.rs`.
-mod racer_chart_buys_the_passage;
 /// `russia-settles-the-tundra`: see `advanced/russia_tundra.rs`.
 mod russia_tundra;
 /// `stalled-conquest-takes-science`: see
