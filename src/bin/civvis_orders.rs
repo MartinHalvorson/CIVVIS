@@ -5243,13 +5243,20 @@ fn decide(
     let emergency_wall_adoptions = adopt_emergency_wall_production(ours, state);
     let (production_hints_consumed, production_hints_expired) =
         settle_deferred_production_hints(ours, state);
+    let late_first_pads = ai.native_first_pad_past_flight(&mirror_state.game, 0);
     let observed_first_pad = ai
         .native_first_pad_allowed_cities(&mirror_state.game, 0)
         .map(|allowed| {
             let native_cities = mirror_state
                 .cid_of
                 .iter()
-                .filter_map(|(native, model)| allowed.contains(model).then_some(*native))
+                .filter_map(|(native, model)| {
+                    (allowed.contains(model)
+                        && late_first_pads
+                            .as_ref()
+                            .is_none_or(|(_, late)| !late.contains_key(model)))
+                    .then_some(*native)
+                })
                 .collect::<std::collections::BTreeSet<_>>();
             (native_cities, ours.clone())
         });
@@ -5261,6 +5268,9 @@ fn decide(
     // board shown to the next decision is never a mixture of one real game and one
     // speculative CIVVIS turn.
     let mut planned_game = mirror_state.game.clone();
+    if let Some((deadline, late)) = &late_first_pads {
+        ai.native_plan_skips_late_first_pads(&mut planned_game, *deadline, late);
+    }
     planned_game.log.track_builder_work_sites();
     ai.observe_air_surge_city_owners(&mirror_state.game);
     // `phantom-capture-keeps-the-siege`: the host's cities as this frame opens.
