@@ -2030,6 +2030,27 @@ impl KeptThreatReach {
     }
 }
 
+/// A trade deal as [`Game::has_open_borders`] reads it: who offers, who
+/// asks, when it ends, and whether each side grants open borders.
+type OpenBorderDeal = (usize, usize, u32, bool, bool);
+
+/// The deals of `g` that grant open borders either way, in order. A deal
+/// granting none never opens a border, so it is no input to a flood.
+fn open_border_deals(g: &Game) -> impl Iterator<Item = OpenBorderDeal> + '_ {
+    g.active_trade_deals
+        .iter()
+        .filter(|deal| deal.offer.open_borders || deal.request.open_borders)
+        .map(|deal| {
+            (
+                deal.from,
+                deal.to,
+                deal.ends,
+                deal.offer.open_borders,
+                deal.request.open_borders,
+            )
+        })
+}
+
 /// Everything [`Game::threat_reach`] reads but the units, as
 /// [`ThreatReaches`] keeps it. See [`KeptThreatReach`] for those.
 struct ThreatReachStamp {
@@ -2043,7 +2064,11 @@ struct ThreatReachStamp {
     plays_to_the_last_civ: bool,
     barb_pid: Option<usize>,
     at_war: BTreeSet<(usize, usize)>,
-    active_trade_deals: Vec<ActiveTradeDeal>,
+    /// Of the trade deals, only the open-border grants: the flood reads deals
+    /// through [`Game::has_open_borders`] alone, which asks who grants whom
+    /// open borders and until when. Comparing every deal in full (luxury
+    /// names, Great Works, gold) at each ask cost 0.4% of a gene-screen game.
+    open_border_deals: Vec<OpenBorderDeal>,
     active_emergencies: Vec<Emergency>,
     /// What a live host says about the board that the flood reads: closed
     /// borders, Great Person plots, Music Censorship, Builders kept off
@@ -2069,7 +2094,7 @@ impl ThreatReachStamp {
             plays_to_the_last_civ: g.plays_to_the_last_civ(),
             barb_pid: g.barb_pid,
             at_war: g.at_war.clone(),
-            active_trade_deals: g.active_trade_deals.clone(),
+            open_border_deals: open_border_deals(g).collect(),
             active_emergencies: g.active_emergencies.clone(),
             closed_borders: g.closed_borders.clone(),
             great_person_plots: g.great_person_plots.clone(),
@@ -2092,7 +2117,7 @@ impl ThreatReachStamp {
             && self.plays_to_the_last_civ == g.plays_to_the_last_civ()
             && self.map_script == g.map_script
             && self.at_war == g.at_war
-            && self.active_trade_deals == g.active_trade_deals
+            && open_border_deals(g).eq(self.open_border_deals.iter().copied())
             && self.active_emergencies == g.active_emergencies
             && self.closed_borders == g.closed_borders
             && self.great_person_plots == g.great_person_plots
