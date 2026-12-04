@@ -216,6 +216,34 @@ fn the_rocket_watch_needs_reliable_techs_a_live_spy_and_no_landed_project() {
 }
 
 #[test]
+fn a_forecast_without_a_confirmed_racer_uses_the_spare_not_the_incumbent() {
+    let mut ai = keeps();
+    ai.enable_denial_spies_cover_every_racer();
+    let (mut g, incumbent, _) = rocket_watch_board();
+    g.players[1].techs.remove(&crate::name!("rocketry"));
+    assert!(ai.denial_spy_racers(&g, 0).is_empty());
+    let senior = idle_spy(&mut g, incumbent);
+    g.spies.get_mut(&senior).unwrap().level = 1;
+    let junior = idle_spy(&mut g, incumbent);
+    assert!(ai.racer_spy_racers(&g, 0).is_empty(), "both agents free");
+    let target = g.cities[&incumbent].pos;
+    g.spies.get_mut(&senior).unwrap().mission = Some(crate::game::SpyMission {
+        kind: "listening_post".to_string(),
+        city: incumbent,
+        target,
+        started: g.turn,
+        ends: g.turn + 1,
+    });
+    assert_eq!(ai.racer_spy_racers(&g, 0), BTreeSet::from([2]));
+    // The host drops a traveling agent from its unit list. When the first
+    // agent's watch expires, it must not chase its now-invisible teammate.
+    g.spies.remove(&junior);
+    g.turn += 1;
+    g.spies.get_mut(&senior).unwrap().mission = None;
+    assert!(ai.racer_spy_racers(&g, 0).is_empty());
+}
+
+#[test]
 fn a_spy_in_the_war_targets_city_goes_to_the_racer_before_a_pad_is_seen() {
     // 050758Z's shape: Conquest on England (seat 2), Gaul (seat 1) holds
     // Rocketry and no pad of it is on the board.

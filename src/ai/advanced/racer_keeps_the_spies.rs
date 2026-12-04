@@ -112,6 +112,10 @@
 //! unobserved pad or train a Spy. In Theodora 055406Z the second operative
 //! died on Foment Unrest while India was already approaching Rocketry; the
 //! survivor left Kongo when India learned it, seven turns before Kongo did.
+//! Before any confirmed racer, only open this extra post with a free junior
+//! agent while an existing foreign post is still running. A traveling agent
+//! disappears from the native export; the empty frame is not a reason to
+//! pull the incumbent out and send both to the same forecast.
 
 use super::*;
 
@@ -186,11 +190,37 @@ impl AdvancedAi {
             && g.spies
                 .values()
                 .any(|spy| spy.owner == pid && spy.captured_by.is_none())
+            && (!racers.is_empty() || Self::racer_spy_has_forecast_spare(g, pid))
         {
             let provisional = Self::racer_spy_next_rocketry(g, pid, &racers);
             racers.extend(provisional);
         }
         racers
+    }
+
+    fn racer_spy_has_forecast_spare(g: &Game, pid: usize) -> bool {
+        let ours = || {
+            g.spies
+                .values()
+                .filter(|spy| spy.owner == pid && spy.captured_by.is_none())
+        };
+        let mut free = ours().filter(|spy| spy.ready_turn <= g.turn && spy.mission.is_none());
+        let Some(agent) = free.next() else {
+            return false;
+        };
+        agent.level == 0
+            && agent.promotions.is_empty()
+            && free.next().is_none()
+            && ours().any(|posted| {
+                posted
+                    .city
+                    .and_then(|city| g.cities.get(&city))
+                    .is_some_and(|city| city.owner != pid)
+                    && posted.mission.as_ref().is_some_and(|mission| {
+                        mission.ends > g.turn
+                            && RACER_SPY_SAFE_OPERATIONS.contains(&mission.kind.as_str())
+                    })
+            })
     }
 
     fn racer_spy_next_rocketry(g: &Game, pid: usize, confirmed: &BTreeSet<usize>) -> Option<usize> {
