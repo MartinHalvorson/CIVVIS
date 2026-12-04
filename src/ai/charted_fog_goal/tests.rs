@@ -1,0 +1,151 @@
+use super::*;
+use crate::ai::advanced::AdvancedAi;
+
+/// A flat grass world, a Scout at `origin`, and player 0 having charted the
+/// disk of `charted` rings around it and nothing else.
+fn board(charted: i32) -> (Game, u32, Pos) {
+    let mut g = Game::new_full(2, 24, 16, 91780, 250, 0, false);
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+    }
+    // A tile with seven whole rings round it: no test here meets the map's edge.
+    let origin = *g
+        .map
+        .tiles
+        .keys()
+        .find(|p| g.wdisk(**p, 7).len() == 169)
+        .unwrap();
+    let scout = g.spawn_test_unit("scout", 0, origin);
+    g.players[0].explored.clear();
+    for pos in g.wdisk(origin, charted) {
+        g.players[0].explored.insert(pos);
+    }
+    (g, scout, origin)
+}
+
+/// `board(3)` with the third ring turned to charted coast, all but three
+/// tiles side by side: the only ground that leads out of the charted disk.
+fn bay_board() -> (Game, u32, Pos, Vec<Pos>) {
+    let (mut g, scout, origin) = board(3);
+    let ring = g.wring(origin, 3);
+    let first = ring[0];
+    let mut gap: Vec<Pos> = ring
+        .iter()
+        .copied()
+        .filter(|pos| g.wdist(first, *pos) <= 1)
+        .collect();
+    gap.sort();
+    assert_eq!(gap.len(), 3, "a gap of three tiles side by side");
+    for pos in ring {
+        if !gap.contains(&pos) {
+            g.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("coast");
+        }
+    }
+    (g, scout, origin, gap)
+}
+
+fn explorer(charted_fog_goal: bool) -> BasicAi {
+    let mut ai = BasicAi::new();
+    ai.explore_commit = true;
+    ai.charted_fog_goal = charted_fog_goal;
+    ai
+}
+
+#[test]
+fn fog_across_charted_water_is_not_a_goal() {
+    let (g, scout, origin, gap) = bay_board();
+    let frontier = explorer(true)
+        .charted_fog_frontier(&g, 0, scout)
+        .expect("the gap leads to fog");
+    // Every fog tile it holds lies beside the gap, four steps out: the
+    // centre, two rings, the gap, the fog.
+    for (pos, steps) in &frontier {
+        assert!(!g.players[0].explored.contains(pos));
+        assert!(gap.iter().any(|open| g.wdist(*open, *pos) == 1), "{pos:?}");
+        assert_eq!(*steps, 4, "{pos:?}");
+    }
+    // Off, the sweep takes the fog that uncovers most, which is deep fog on
+    // the far side of the charted water as often as not; on, it takes fog the
+    // walk reaches.
+    let off = explorer(false)
+        .exploration_goal(&g, 0, scout, true)
+        .expect("fog remains");
+    assert!(!frontier.contains_key(&off), "off picked {off:?}");
+    assert!(g.wdist(origin, off) > 4);
+    let on = explorer(true)
+        .exploration_goal(&g, 0, scout, true)
+        .expect("fog remains");
+    assert!(frontier.contains_key(&on), "on picked {on:?}");
+}
+
+#[test]
+fn a_charted_island_keeps_the_old_candidates() {
+    let (mut g, scout, origin, gap) = bay_board();
+    for pos in gap {
+        g.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("coast");
+    }
+    assert!(explorer(true).charted_fog_frontier(&g, 0, scout).is_none());
+    let off = explorer(false).exploration_goal(&g, 0, scout, true);
+    let on = explorer(true).exploration_goal(&g, 0, scout, true);
+    assert!(off.is_some());
+    assert_eq!(on, off);
+    let _ = origin;
+}
+
+#[test]
+fn the_rule_reads_land_units_on_land_with_the_flag_on() {
+    let (mut g, scout, origin) = board(2);
+    assert!(explorer(false).charted_fog_frontier(&g, 0, scout).is_none());
+    let open = explorer(true)
+        .charted_fog_frontier(&g, 0, scout)
+        .expect("open ground all round");
+    // The third ring, three steps out, and nothing deeper.
+    assert_eq!(open.len(), g.wring(origin, 3).len());
+    assert!(open.values().all(|steps| *steps == 3));
+    // A ship is found its goal the old way.
+    let water = g.wring(origin, 1)[0];
+    g.map.tiles.get_mut(&water).unwrap().terrain = crate::name!("coast");
+    let galley = g.spawn_test_unit("galley", 0, water);
+    assert!(explorer(true).charted_fog_frontier(&g, 0, galley).is_none());
+    // So is a land unit that stands on water.
+    g.map.tiles.get_mut(&origin).unwrap().terrain = crate::name!("coast");
+    assert!(explorer(true).charted_fog_frontier(&g, 0, scout).is_none());
+}
+
+#[test]
+fn the_bonus_pays_the_walk_and_earns_the_distance_from_home() {
+    let (g, _scout, origin) = board(2);
+    let near = g.wring(origin, 3)[0];
+    let far = g.wring(origin, 6)[0];
+    let frontier: HashMap<Pos, i32> = [(near, 3), (far, 9)].into_iter().collect();
+    assert_eq!(
+        BasicAi::charted_fog_bonus(&g, Some(&frontier), Some(origin), near),
+        3 * CHARTED_OUTWARD_WEIGHT - 3 * CHARTED_WALK_STEP_PRICE
+    );
+    assert_eq!(
+        BasicAi::charted_fog_bonus(&g, Some(&frontier), Some(origin), far),
+        6 * CHARTED_OUTWARD_WEIGHT - 9 * CHARTED_WALK_STEP_PRICE
+    );
+    // Before the first city only the walk is priced.
+    assert_eq!(
+        BasicAi::charted_fog_bonus(&g, Some(&frontier), None, far),
+        -9 * CHARTED_WALK_STEP_PRICE
+    );
+    // A goal the frontier does not hold, or no frontier, earns nothing.
+    assert_eq!(
+        BasicAi::charted_fog_bonus(&g, Some(&frontier), Some(origin), origin),
+        0
+    );
+    assert_eq!(BasicAi::charted_fog_bonus(&g, None, Some(origin), near), 0);
+}
+
+#[test]
+fn settle_sooner_carries_the_flag() {
+    let mut ai = AdvancedAi::new();
+    assert!(!ai.base.charted_fog_goal);
+    ai.enable_settle_sooner();
+    assert!(ai.settle_sooner && ai.base.charted_fog_goal);
+    ai.disable_settle_sooner();
+    assert!(!ai.settle_sooner && !ai.base.charted_fog_goal);
+}

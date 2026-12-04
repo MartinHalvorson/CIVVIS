@@ -1811,6 +1811,14 @@ impl BasicAi {
         } else {
             None
         };
+        // Inside `settle-sooner`: only fog beside ground a charted walk
+        // reaches is a candidate, nearer and outward first. `None` leaves
+        // every line below as it was. See `charted_fog_goal.rs`.
+        let charted = if island_home.is_none() {
+            self.charted_fog_frontier(g, pid, uid)
+        } else {
+            None
+        };
         let mut candidates = Vec::new();
         let mut first_candidate_ring = None;
         let mut radius = 1;
@@ -1842,6 +1850,9 @@ impl BasicAi {
                             .iter()
                             .any(|held| g.wdist(*pos, *held) <= EXPLORE_COMMIT_SEPARATION)
                         && !threatened(*pos)
+                        && charted
+                            .as_ref()
+                            .is_none_or(|frontier| frontier.contains_key(pos))
                 })
                 .collect();
             if !ring_candidates.is_empty() {
@@ -1877,6 +1888,7 @@ impl BasicAi {
                     }),
                     Self::frontier_reveal_value(g, pid, uid, *target) as i32 * 4
                         + Self::rival_frontier_prior(g, pid, uid, *target, home)
+                        + Self::charted_fog_bonus(g, charted.as_ref(), home, *target)
                         - failed_bearing(*target),
                     home.map_or(0, |home| g.wdist(home, *target)),
                     std::cmp::Reverse(g.wdist(origin, *target)),
@@ -1923,6 +1935,7 @@ impl BasicAi {
                 (
                     Self::frontier_reveal_value(g, pid, uid, *target) as i32 * 4
                         + Self::rival_frontier_prior(g, pid, uid, *target, home)
+                        + Self::charted_fog_bonus(g, charted.as_ref(), home, *target)
                         - failed_bearing(*target),
                     home.map_or(0, |home| g.wdist(home, *target)),
                     std::cmp::Reverse(g.wdist(origin, *target)),

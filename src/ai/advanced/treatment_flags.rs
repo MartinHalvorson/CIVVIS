@@ -1260,12 +1260,6 @@ impl AdvancedAi {
         /// Send a Settler to the best safe alternative site when a visible threat
         /// blocks its route. See `settler_threat_detour`.
         settler_threat_detour => enable_settler_threat_detour, disable_settler_threat_detour;
-        /// Price a Settler's walk per turn, rising the longer it has walked, so it
-        /// settles sooner. Price a Settler's walk in turns, each turn dearer the
-        /// longer the Settler has already been walking, so expansion founds sooner
-        /// without giving up a site good enough to pay for its walk. See
-        /// `settle_sooner`.
-        settle_sooner => enable_settle_sooner, disable_settle_sooner;
         /// Let any civilization build wonders on merit by pricing the fifteen score
         /// points a finished wonder pays. A wonder lane any civilization can reach
         /// on merit: the `Item::Wonder` arm learns the fifteen points
@@ -3880,6 +3874,27 @@ impl AdvancedAi {
     pub fn disable_scout_first_opening(&mut self) {
         self.scout_first_opening = false;
         self.base.scout_first_opening = false;
+    }
+
+    /// Price a Settler's walk per turn, rising the longer it has walked, so it
+    /// settles sooner. Price a Settler's walk in turns, each turn dearer the
+    /// longer the Settler has already been walking, so expansion founds sooner
+    /// without giving up a site good enough to pay for its walk. See
+    /// `settle_sooner`.
+    ///
+    /// Also, inside this gene: a land explorer's fog goal must border ground
+    /// a charted walk reaches, nearer and outward first, so the ground a
+    /// Settler can walk to is charted before fog across charted water. See
+    /// `ai/charted_fog_goal.rs`.
+    pub fn enable_settle_sooner(&mut self) {
+        self.settle_sooner = true;
+        self.base.charted_fog_goal = true;
+    }
+
+    /// The twin of [`Self::enable_settle_sooner`].
+    pub fn disable_settle_sooner(&mut self) {
+        self.settle_sooner = false;
+        self.base.charted_fog_goal = false;
     }
 
     /// `scout-scout-opening`: the capital's build after its first Scout is a
