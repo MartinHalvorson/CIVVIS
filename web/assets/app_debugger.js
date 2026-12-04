@@ -938,8 +938,19 @@ async function debugOp(body, timeoutMs = 20000, run = null) {
       body: JSON.stringify(led && debugTwin ? {...body, twin: debugTwin} : body),
     }, timeoutMs);
     if (run) run.ahead = null;
-    const next = await (ahead || ask());
+    // A turn this world was shown from what it played ahead leaves its
+    // engine on its way there (`strangePaneDoc`): what else is asked of the
+    // engine waits until it stands there.
+    const held = ahead ? null : strangePaneDoc(body);
+    if (!held && !ahead && body.op !== "jump") await strangeEngineThere();
+    const next = held || await (ahead || ask());
     if (next.error) { debugSay(next.error); return next; }
+    if (!held && STRANGE_PANE && typeof next.turn === "number") {
+      strangeEngineTurn = strangeEngineWanted = next.turn;
+      if (next.debug) strangeLatestDebug = next.debug;
+      // Whatever but a walk may have the world's line go another way.
+      if (body.op !== "jump") debugAheadDocs.clear();
+    }
     if (run && run.more(next)) run.ahead = ask();
     debugTwinned = led && !!(next.debug && next.debug.twinned);
     if (debugHolding && next.turn !== before) {
@@ -947,7 +958,7 @@ async function debugOp(body, timeoutMs = 20000, run = null) {
       // ahead (`debugPlayAhead`): the engine does that while this page draws
       // the turn, where it used to wait for the drawing to be done.
       const ahead = await debugHoldTurn(next.turn);
-      if (ahead > 0) debugPlayAhead(ahead, next);
+      if (ahead > 0) debugPlayAhead(ahead, next, strangeDocsWanted);
     }
     if (DEBUG_TRAVEL_OPS.has(body.op) || body.op === "step" || body.op === "step_action" ||
         body.op === "step_seat" || body.op === "finish_round") {
@@ -980,6 +991,8 @@ async function debugRefresh() {
   debugBusy = true;
   try {
     const before = state.turn;
+    // Not of a turn its engine is still coming to (`strangePaneDoc`).
+    await strangeEngineThere();
     const next = await fetchJSON("/state", {}, 20000);
     if (!next || next.error) return;
     sel = null; selCity = null;
@@ -3968,6 +3981,9 @@ window.addEventListener("message", event => {
     // late, and does not take the world back.
     const pane = debugSplit.panes[letter];
     pane.own = data.turn;
+    // And where its engine stands, which a world shown a turn its engine
+    // played ahead comes to after it (`strangePaneDoc`).
+    pane.engine = typeof data.engine === "number" ? data.engine : data.turn;
     if (strangeMovedPast(pane, data.turn)) return;
     pane.turn = data.turn;
     if (typeof pane.moved === "number") strangeMovedThere(letter);
@@ -4023,6 +4039,9 @@ window.addEventListener("message", event => {
   } else if (data.civvis === "pane-numbers") {
     const pane = debugSplit.panes[letter];
     if (!strangeMovedPast(pane, data.turn)) pane.numbers = data.numbers;
+    // What the whole world last said, which a world the page moves on
+    // carries until it says it again (`strangeHeadlessStep`).
+    pane.whole = data.numbers;
     // A branch's own, once it is made (`strangeByScore`).
     if (!pane.born) pane.numbersOld = false;
     pane.first = data.first;
@@ -4048,6 +4067,11 @@ window.addEventListener("message", event => {
     if (STRANGE && strange.run && data.turn === strange.run.asked) debugSplit.panes[letter].ready = data.turn;
     else debugSplitTell(letter, {civvis: "pane-show"});
     drawDebugSplit();
+  } else if (data.civvis === "pane-engine") {
+    // A world's engine come to the turn it was shown from what it played
+    // ahead (`strangePaneDoc`): once time stops, what waited on it may go.
+    debugSplit.panes[letter].engine = typeof data.turn === "number" ? data.turn : null;
+    if (STRANGE && !strange.run) strangeDraw();
   } else if (data.civvis === "pane-followed") {
     const pane = debugSplit.panes[letter];
     // A walk to a turn before the one the page moved the world to, said late.
@@ -4109,7 +4133,10 @@ function debugPaneReport() {
   if (first) togglePanel(true, false);
   const how = first ? "boot" : debugFollowing || debugMirroring ? "follow" : debugTravelling ? "travel"
     : autoplaying ? "step" : "end";
-  window.parent.postMessage({civvis: "pane-turn", pane: DEBUG_PANE, turn: state.turn, how, twinned: debugTwinned},
+  // And the turn its engine stands on, which is behind it while it comes to
+  // a turn shown from what it played ahead (`strangePaneDoc`).
+  const engine = typeof strangeEngineTurn === "number" ? strangeEngineTurn : state.turn;
+  window.parent.postMessage({civvis: "pane-turn", pane: DEBUG_PANE, turn: state.turn, how, twinned: debugTwinned, engine},
     location.origin);
 }
 // What is on this half's deck, for the host to draw the one panel of a
@@ -4301,6 +4328,91 @@ function strangeResultDraw(fate) {
 // each hold the turn it is given, unshown, until the other has its own: then
 // both are shown at once. A half is never held for ever.
 let debugHolding = false, debugShow = null, strangeDrawBack = false;
+// Doctor Strange, while time runs: the state document of each turn a world
+// in a box played ahead, as its engine built it then (`debug_ahead`, `docs`),
+// by turn. Walked to a turn it holds, the world is shown it from here, and
+// its engine stays where it was: a play ahead goes on from the end of the
+// world's line and comes back to it all the same (`debug_ahead`). It is
+// walked to the turn shown, with a walk that answers lean
+// (`strangeEngineMove`), once time stops (`pane-settle`), once no turn has
+// been shown for a while (`STRANGE_ENGINE_LATER_MS`), and before anything
+// else is asked of it but a walk (`debugOp`). Walked there instead, the
+// engine answered the walk only once the turn of its future it was playing
+// meanwhile was done, and every turn shown waited on the slowest world's
+// turn ahead: measured 2026-12-03 on civvis.ai/test, ten worlds under Send
+// it, the busiest world's engine took 226 ms a turn ahead and 23 ms a walk,
+// and the turns shown came every 350 ms, its engine idle a third of the time.
+// A document is used only while the turn it is of is still the same world
+// on this world's line (the print the engine gives each marked turn,
+// `debug.worlds`): a world gone another way since is walked as before.
+const debugAheadDocs = new Map(), STRANGE_DOCS_MOST = 16, STRANGE_ENGINE_LATER_MS = 1000;
+let strangeDocsWanted = false, strangeLatestDebug = null;
+let strangeEngineTurn = null, strangeEngineWanted = null, strangeEngineMoving = false, strangeEngineTimer = null;
+function strangeKeepDocs(docs) {
+  for (const doc of docs) if (doc && typeof doc.turn === "number") debugAheadDocs.set(doc.turn, doc);
+  const floor = state ? state.turn : 0;
+  for (const turn of [...debugAheadDocs.keys()]) if (turn < floor) debugAheadDocs.delete(turn);
+  while (debugAheadDocs.size > STRANGE_DOCS_MOST) debugAheadDocs.delete(Math.min(...debugAheadDocs.keys()));
+}
+function strangePrintOf(debug, turn) {
+  const at = debug && Array.isArray(debug.turns) ? debug.turns.indexOf(turn) : -1;
+  return at >= 0 && Array.isArray(debug.worlds) ? debug.worlds[at] : undefined;
+}
+function strangePaneDoc(body) {
+  if (!STRANGE_PANE || !debugHolding || body.op !== "jump" || typeof body.turn !== "number") return null;
+  const held = debugAheadDocs.get(body.turn), known = strangeLatestDebug;
+  for (const turn of [...debugAheadDocs.keys()]) if (turn <= body.turn) debugAheadDocs.delete(turn);
+  if (!held || !held.debug || !known || !state || !state.debug) return null;
+  // The line as the engine last told it and as the world shown holds it:
+  // something done in the world since its turns were played ahead (a move
+  // of its own, a black swan) has its line go on another way.
+  const print = strangePrintOf(held.debug, body.turn);
+  if (print === undefined || strangePrintOf(known, body.turn) !== print || strangePrintOf(state.debug, body.turn) !== print) return null;
+  // What the debugger holds is the world's line as its engine last told it,
+  // which runs on past this turn, and not as it stood when the turn was
+  // played, when the line ended there.
+  strangeEngineWanted = body.turn;
+  strangeEngineLater();
+  return {...held, error: null, debug: strangeDebugAt(known, body.turn)};
+}
+function strangeDebugAt(known, turn) {
+  return {...known, turn, last: Math.max(known.last ?? turn, turn)};
+}
+// The engine walked, lean, to the turn the world was last shown from what it
+// played ahead, one walk at a time and again if the world has gone on since.
+// Once there, the host is told (`pane-engine`, `strangeIdle`).
+function strangeEngineLater() {
+  clearTimeout(strangeEngineTimer);
+  strangeEngineTimer = setTimeout(strangeEngineMove, STRANGE_ENGINE_LATER_MS);
+}
+function strangeEngineMove() {
+  clearTimeout(strangeEngineTimer);
+  if (strangeEngineMoving || strangeEngineWanted === null || strangeEngineTurn === strangeEngineWanted) return;
+  strangeEngineMoving = true;
+  const turn = strangeEngineWanted;
+  fetchJSON("/debug", {method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({op: "jump", turn, lean: true})}, AUTOPLAY_BATCH_TIMEOUT_MS)
+    .then(answer => {
+      if (answer && answer.debug) strangeLatestDebug = answer.debug;
+      if (answer && typeof answer.turn === "number") strangeEngineTurn = answer.turn;
+      if (answer && answer.error) strangeEngineTurn = strangeEngineWanted = state ? state.turn : null;
+    })
+    .catch(() => { strangeEngineTurn = null; strangeEngineWanted = null; })
+    .finally(() => {
+      strangeEngineMoving = false;
+      // Shown on meanwhile, it comes there in a while, as it did here.
+      if (strangeEngineTurn !== strangeEngineWanted) { strangeEngineLater(); return; }
+      if (state && strangeLatestDebug && strangeEngineTurn === state.turn) state.debug = strangeLatestDebug;
+      if (DEBUG_PANE !== null)
+        window.parent.postMessage({civvis: "pane-engine", pane: DEBUG_PANE, turn: strangeEngineTurn}, location.origin);
+    });
+}
+async function strangeEngineThere() {
+  for (let waited = 0; waited < 30000 && (strangeEngineMoving || strangeEngineTurn !== strangeEngineWanted); waited += 25) {
+    strangeEngineMove();
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+}
 function debugHoldTurn(turn) {
   return new Promise(go => {
     const shown = ahead => { if (debugShow === shown) debugShow = null; go(+ahead || 0); };
@@ -4315,16 +4427,18 @@ function debugHoldTurn(turn) {
 // what the debugger holds is new: the answer is asked for lean, and the host
 // is told what was seen on the way. `held` is the world the page stands on:
 // the one it is about to draw, where this is asked as a held turn is shown.
-async function debugPlayAhead(turns, held = state) {
+async function debugPlayAhead(turns, held = state, docs = false) {
   const said = {civvis: "pane-ahead-done", pane: DEBUG_PANE, readings: [], alerts: [], error: null};
   try {
     if (!held || !held.debug || debugRunning || autoplaying || gameFinished(held)) said.error = "this world cannot be played ahead now";
     else {
       said.from = Math.max(held.debug.last ?? held.turn, held.turn);
       const next = await fetchJSON("/debug", {method: "POST", headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({op: "ahead", turns: +turns || 1, strategy: debugStrategy(), lean: true})},
+        body: JSON.stringify({op: "ahead", turns: +turns || 1, strategy: debugStrategy(), lean: true, ...(docs ? {docs: true} : {})})},
         AUTOPLAY_BATCH_TIMEOUT_MS);
       said.error = next.error || null;
+      if (next.debug) strangeLatestDebug = next.debug;
+      if (Array.isArray(next.docs)) strangeKeepDocs(next.docs);
       if (next.debug) {
         // What was played is the world's line wherever the page stands on
         // it. What the debugger holds is this page's only while the page is
@@ -4332,8 +4446,11 @@ async function debugPlayAhead(turns, held = state) {
         said.readings = next.readings || [];
         said.alerts = next.alerts || [];
         said.last = Math.max(next.debug.last ?? next.turn, next.turn);
-        if (next.turn === state.turn) {
-          state.debug = next.debug;
+        // Or while its engine is still coming to the turn the page shows
+        // from what it played ahead (`strangePaneDoc`), on the same line.
+        const coming = STRANGE_PANE && strangeEngineWanted === state.turn && next.turn !== state.turn;
+        if (next.turn === state.turn || coming) {
+          state.debug = coming ? strangeDebugAt(next.debug, state.turn) : next.debug;
           drawDebugBar();
           debugPaneNumbers();
         }
@@ -4343,14 +4460,18 @@ async function debugPlayAhead(turns, held = state) {
   window.parent.postMessage(said, location.origin);
 }
 async function debugFollow(turn, how, hold = false) {
-  debugFollowWanted = {turn, how};
+  // Whether the turn is held for the host to show is the one asked for's:
+  // a Doctor Strange world walked on in the background while time runs (one
+  // with no box, `strangeAsk`) may be given a box, and a turn to hold, while
+  // it is still being walked, and the other way about.
+  debugFollowWanted = {turn, how, hold: hold === true && DEBUG_PANE !== null};
   if (debugFollowing) return;
   debugFollowing = true;
-  debugHolding = hold === true && DEBUG_PANE !== null;
   let aimed = turn;
   try {
     for (let guard = 0; guard < 1000 && debugFollowWanted; guard++) {
       const wanted = debugFollowWanted;
+      debugHolding = wanted.hold === true;
       aimed = wanted.turn;
       if (wanted.how === "twin") {
         // The engine made this half a copy of the other as it answered it.
@@ -4430,7 +4551,12 @@ if (DEBUG_PANE !== null) {
     const data = event.data;
     if (!data || typeof data.civvis !== "string") return;
     if (data.civvis === "pane-follow") debugInTurn(() => debugFollow(data.turn, data.how, data.hold));
-    else if (data.civvis === "pane-show") { strangeDrawBack = data.back === true && !!debugShow; if (debugShow) debugShow(data.ahead); }
+    else if (data.civvis === "pane-show") {
+      strangeDrawBack = data.back === true && !!debugShow;
+      strangeDocsWanted = data.docs === true;
+      if (data.ahead > 0 && !strangeDocsWanted) debugAheadDocs.clear();
+      if (debugShow) debugShow(data.ahead);
+    }
     else if (data.civvis === "pane-huds") strangePaneHuds(data.on === true);
     else if (data.civvis === "pane-lock") {
       debugPaneLocked = data.on === true;
@@ -4505,8 +4631,12 @@ if (DEBUG_PANE !== null) {
     else if (data.civvis === "pane-ahead") {
       // Asked while the worlds stand still, it takes its turn among what
       // this half was told to do.
-      debugInTurn(() => debugPlayAhead(data.turns, debugTimeline() ? state : null));
+      // Asked to without the turns' documents, it is a world shown no turn
+      // from them, and keeps none (`debugAheadDocs`).
+      if (data.docs !== true) debugAheadDocs.clear();
+      debugInTurn(() => debugPlayAhead(data.turns, debugTimeline() ? state : null, data.docs === true));
     }
+    else if (data.civvis === "pane-settle") strangeEngineMove();
     else if (data.civvis === "pane-swan") {
       // A black swan strikes this half's world as it stands (the engine's
       // `black_swan`): the world that comes back is drawn, and the host is
@@ -6649,8 +6779,11 @@ function strangeIdle() {
   const open = strangeOpen();
   // A world the page moved on by itself while time ran is still being walked
   // to where it stands (`strangeRunOver`): it is no world to branch from yet.
+  // Nor is one whose engine is still coming to the turn the world was shown
+  // from what it played ahead (`strangePaneDoc`).
   return open.length > 0 && open.every(letter => split.panes[letter].turn !== null && !split.panes[letter].born &&
-    typeof split.panes[letter].moved !== "number");
+    typeof split.panes[letter].moved !== "number" &&
+    (typeof split.panes[letter].engine !== "number" || split.panes[letter].engine === split.panes[letter].turn));
 }
 // The window, as the highway is laid out in it. The open turn is a line
 // across it: the climb is drawn over it (`strangePaint`), and the worlds'
@@ -7394,7 +7527,14 @@ function strangeAsk(run) {
   run.shown = false;
   let told = 0;
   for (const letter of live) {
-    if (strangeHeadlessHolds(run, letter, next)) { strangeHeadlessStep(letter, next); continue; }
+    if (strangeHeadlessHolds(run, letter, next)) {
+      strangeHeadlessStep(letter, next);
+      // Its own page is walked there all the same every fifth turn, and
+      // time does not wait for it (`strangeHeadlessStep`, `whole`).
+      if ((next + Math.max(0, STRANGE_LETTERS.indexOf(letter))) % STRANGE_HEADLESS_EVERY === 0)
+        debugSplitTell(letter, {civvis: "pane-follow", turn: next, how: "travel"});
+      continue;
+    }
     split.panes[letter].settled = null;
     split.panes[letter].ready = null;
     debugSplitTell(letter, {civvis: "pane-follow", turn: run.asked, how: "travel", hold: true});
@@ -7419,14 +7559,15 @@ function strangeAsk(run) {
 // holds turns beyond it; what only the whole world says (the yields made
 // over the game, its wars, who leads) stands as it was last said. Every
 // `STRANGE_HEADLESS_EVERY`th turn (each world on a turn of its own) it is
-// walked there all the same and says all of it again, and when time stops it
-// is walked to the turn the worlds stand on (`strangeRunOver`). Given a box
-// meanwhile, it is walked with the rest from the next turn on.
+// walked there all the same and says all of it again, without time waiting
+// for it (what it says then is taken for what only the whole world says,
+// `whole`), and when time stops it is walked to the turn the worlds stand on
+// (`strangeRunOver`). Given a box meanwhile, it is walked with the rest from
+// the next turn on.
 const STRANGE_HEADLESS_EVERY = 5;
 function strangeHeadlessHolds(run, letter, turn) {
   const pane = debugSplit.panes[letter];
   if (!pane || pane.headless !== true || pane.boxWanted || pane.born || !strangeBuffered(run) || turn !== run.at + 1) return false;
-  if ((turn + Math.max(0, STRANGE_LETTERS.indexOf(letter))) % STRANGE_HEADLESS_EVERY === 0) return false;
   const reading = pane.ahead instanceof Map ? pane.ahead.get(turn) : null;
   return !!reading && reading.alive !== false && typeof reading.score === "number" && strangeKept(letter) > turn;
 }
@@ -7449,7 +7590,7 @@ function strangeMovedThere(letter) {
 // walked there and said so (`pane-turn`, `pane-followed`, `pane-numbers`).
 function strangeHeadlessStep(letter, turn) {
   const split = debugSplit, pane = split.panes[letter], reading = pane.ahead.get(turn), yields = reading.yields || {};
-  const numbers = {...(pane.numbers || {})};
+  const numbers = {...(pane.numbers || {}), ...(pane.whole || {})};
   for (const key of ["score", "cities", "population", "military"]) if (typeof reading[key] === "number") numbers[key] = reading[key];
   for (const key of ["production", "science", "culture", "gold", "faith"]) if (typeof yields[key] === "number") numbers[key] = yields[key];
   pane.turn = pane.moved = turn;
@@ -7480,7 +7621,7 @@ function strangeShow() {
     const ahead = running ? strangeAheadOwed(letter, pane.ready, STRANGE_AHEAD_RUNNING) : 0;
     pane.ready = null;
     if (ahead > 0) strange.peeks[letter] = {turns: ahead, since: performance.now()};
-    const said = ahead > 0 ? {civvis: "pane-show", ahead} : {civvis: "pane-show"};
+    const said = ahead > 0 ? {civvis: "pane-show", ahead, docs: strangeWantsDocs(letter)} : {civvis: "pane-show"};
     if (running) said.back = true;
     told.push([letter, said]);
   }
@@ -7633,6 +7774,10 @@ function strangeRunOver(run, note = "") {
     const pane = debugSplit.panes[letter];
     if (pane.moved === pane.turn && pane.settled && !pane.born)
       debugSplitTell(letter, {civvis: "pane-follow", turn: pane.turn, how: "travel"});
+    // And one shown its turns from what it played ahead has its engine come
+    // to the turn it stands on (`strangePaneDoc`).
+    else if (typeof pane.engine === "number" && pane.engine !== pane.turn)
+      debugSplitTell(letter, {civvis: "pane-settle"});
   }
   strangeSay(note || (run.stop ? `Paused on turn ${run.at}` : run.said || ""));
   // The worlds stand still again: their futures are played out from here.
@@ -7760,6 +7905,14 @@ function strangeSpent(letter) {
 // How many turns of its future a world standing on `turn` is asked for now,
 // `most` at most: none while it has yet to answer the last time it was
 // asked, has none left to play, or holds `STRANGE_AHEAD` of them already.
+// Whether a world asked to play its future is asked for the state document
+// of each turn as well (`docs`): one in a box, or given one, while time runs
+// with the futures played ahead. It is shown those turns from them, and
+// time waits on no walk of its engine (`strangePaneDoc`).
+function strangeWantsDocs(letter) {
+  const pane = debugSplit.panes[letter];
+  return strangeBuffered(strange.run) && !!pane && (pane.headless !== true || !!pane.boxWanted);
+}
 function strangeAheadOwed(letter, turn, most) {
   const pane = debugSplit.panes[letter];
   if (strange.peeks[letter] || turn === null || turn === undefined || pane.born || strangeSpent(letter)) return 0;
@@ -7782,7 +7935,7 @@ function strangeAheadNext(between = false) {
     const turns = strangeAheadOwed(letter, split.panes[letter].turn, between ? STRANGE_AHEAD_RUNNING : STRANGE_AHEAD_CHUNK);
     if (turns === 0) continue;
     strange.peeks[letter] = {turns, since: performance.now()};
-    debugSplitTell(letter, {civvis: "pane-ahead", turns});
+    debugSplitTell(letter, {civvis: "pane-ahead", turns, docs: strangeWantsDocs(letter)});
   }
 }
 // A world that was asked for its future and never answered is not waited on

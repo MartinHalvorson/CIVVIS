@@ -533,7 +533,7 @@ function engineDebug(body) {
   if (engine.current !== 0 && (body.op === "step" || body.op === "finish_round")) opens();
   const marks = engineLine(), at = marks.indexOf(engine.turn);
   const others = engine.marks[marks.length];
-  let error = null, readings = null, terms = null, alerts = null, swan = null, foresight = null, genes = null;
+  let error = null, readings = null, terms = null, alerts = null, swan = null, foresight = null, genes = null, docs = null;
   // One whole turn by the Civ AI seated.
   const step = () => {
     engine.turn += 1;
@@ -588,9 +588,12 @@ function engineDebug(body) {
     engine.turn = from;
     if (engine.scores && engine.scores[from] !== undefined) engine.score = engine.scores[from];
     readings = [];
+    // Asked for them, the state document of each turn played, as it opened.
+    if (body.docs === true) docs = [];
     while (readings.length < body.turns && engine.turn < 400 && !engine.stopped) {
       step();
       readings.push(engineSeat());
+      if (docs) docs.push(engineState());
     }
     alerts = (engine.nukes || []).filter(turn => turn >= from && turn < engine.turn)
       .map(turn => ({turn, kind: "nuclear", text: "Greece detonates a nuclear device"}));
@@ -740,6 +743,7 @@ function engineDebug(body) {
       engine.scores[engine.turn] !== undefined) engine.score = engine.scores[engine.turn];
   const answer = engineState(error);
   if (readings !== null) answer.readings = readings;
+  if (docs !== null) answer.docs = docs;
   if (alerts !== null) answer.alerts = alerts;
   if (swan !== null) answer.black_swan = swan;
   if (foresight !== null) answer.foresight = foresight;
@@ -4815,7 +4819,7 @@ def check_doctor_strange_send_it(bar: Bar, address: str) -> None:
 
 
 def check_doctor_strange_headless_skips(bar: Bar, address: str) -> None:
-    """While time runs, Doctor Strange moves each world with no box on to the turn shown from the numbers its engine read of that turn when it played it, walks it there itself every fifth turn, and walks it to where it stands when time stops.
+    """While time runs, Doctor Strange walks no world to the turn shown: one with no box is moved on from the numbers its engine read of the turn when it played it, and walked there in the background every fifth turn; one in a box is shown the turn from the state document its engine built as it played it. When time stops, each world's own page and engine come to where it stands.
 
     Goal 2026-12-03: "max out doc strange throughput for this cpu". Each
     turn shown used to walk every world to it, a request to each world's
@@ -4853,10 +4857,14 @@ def check_doctor_strange_headless_skips(bar: Bar, address: str) -> None:
         # can come after the page has moved the world on (the first real run
         # of this stalled on turn 7, a world's late word of its walk to the
         # turn before taken for where it stood). Here each world the page
-        # moves on says it late, as it would there.
+        # moves on says it late, as it would there. (Not on a turn it is
+        # walked to as well, its own fifth: a page's words come in the order
+        # it says them, and its word of that walk can come first here, which
+        # on a real page it cannot.)
         bar.ev("""window.strangeStepReal = strangeHeadlessStep, window.strangeHeadlessStep = (letter, turn) => {
           const pane = debugSplit.panes[letter], stood = pane.own ?? pane.turn, from = pane.frame.contentWindow;
           strangeStepReal(letter, turn);
+          if ((turn + Math.max(0, STRANGE_LETTERS.indexOf(letter))) % STRANGE_HEADLESS_EVERY === 0) return;
           const late = data => window.dispatchEvent(new MessageEvent('message', {data, origin: location.origin, source: from}));
           setTimeout(() => {
             late({civvis: 'pane-turn', pane: letter, turn: stood, how: 'follow'});
@@ -4875,12 +4883,24 @@ def check_doctor_strange_headless_skips(bar: Bar, address: str) -> None:
         # Each world's own page comes to the turn the worlds stopped on.
         bar.until(f"strange.order.every(letter => debugSplit.panes[letter].frame.contentWindow.eval('state.turn') === {end})",
                   "every world is walked to the turn time stopped on", seconds=30)
-        walks = lambda letter: bar.ev(f"{win(letter)}.eval('engine.sent.filter(call => call.path === \"/debug\" && call.body.op === \"jump\")"
-                                      f".map(call => call.body.turn)')")
-        # A boxed world is walked to every turn it is shown.
+        sent = lambda letter, op: bar.ev(f"{win(letter)}.eval('engine.sent.filter(call => call.path === \"/debug\" && call.body.op === \"{op}\")"
+                                         f".map(call => call.body)')")
+        walks = lambda letter: [body["turn"] for body in sent(letter, "jump") if body.get("lean") is not True]
+        shown_all = lambda letter: bar.ev(f"Array.from({{length: {end} - {stood}}}, (_, at) => {stood} + 1 + at)"
+                                          f".every(turn => debugSplit.history['{letter}'].has(turn))")
         for letter in boxed:
-            walked = walks(letter)
-            assert walked == list(range(stood + 1, end + 1)), (letter, walked)
+            # A boxed world is walked to each turn it held before time ran,
+            # played without the turns' documents, and is shown every turn
+            # after from the documents of the turns it played ahead while
+            # time ran, which it was asked for. Its engine is walked once
+            # time stops, lean, to where it stands.
+            walked, jumps = walks(letter), sent(letter, "jump")
+            assert walked == list(range(stood + 1, stood + 1 + len(walked))) and stood + len(walked) < end - 2, (letter, jumps)
+            lean = [body["turn"] for body in jumps if body.get("lean") is True]
+            assert lean and lean[-1] == end and all(stood < turn <= end for turn in lean), (letter, jumps)
+            assert any(body.get("docs") is True for body in sent(letter, "ahead")), (letter, sent(letter, "ahead"))
+            assert shown_all(letter), letter
+            assert bar.ev(f"{win(letter)}.eval('[state.turn, strangeEngineTurn]')") == [end, end], letter
         for letter in headless:
             # One with no box only on a fifth of them, its own, and to the
             # turn time stopped on.
@@ -4888,6 +4908,8 @@ def check_doctor_strange_headless_skips(bar: Bar, address: str) -> None:
             walked = walks(letter)
             own = [turn for turn in range(stood + 1, end + 1) if (turn + index) % 5 == 0]
             assert walked in (own, own + [end]), (letter, walked, own)
+            # And is asked for no documents.
+            assert not any(body.get("docs") for body in sent(letter, "ahead")), (letter, sent(letter, "ahead"))
             # Its turn moved on with the rest all the same, with the numbers
             # its engine read of each turn, which stand in the table, the
             # climb and the order of the worlds; stopped, it says its own.
@@ -4930,6 +4952,58 @@ def check_doctor_strange_headless_skips(bar: Bar, address: str) -> None:
         assert bar.ev(turns) == [last] * 12, bar.ev(turns)
         bar.until(f"strange.order.every(letter => debugSplit.panes[letter].frame.contentWindow.eval('state.turn') === {last})",
                   "every world is walked to the turn time stopped on", seconds=30)
+        # A turn's document is shown only while the turn is still the world
+        # it was on the world's line, as its engine last told it and as the
+        # world shown holds it: done otherwise since (a move of its own, a
+        # black swan), the line goes another way, and the world is walked.
+        guard = """(() => {
+          const turn = state.turn + 1, stood = {debug: state.debug, latest: strangeLatestDebug, holding: debugHolding};
+          const other = debug => ({...debug, worlds: debug.worlds.map((print, at) => debug.turns[at] === turn ? -1 : print)});
+          const tried = (doc, latest, shown) => {
+            debugAheadDocs.clear(), debugAheadDocs.set(turn, doc);
+            strangeLatestDebug = latest, state.debug = shown, debugHolding = true;
+            const got = strangePaneDoc({op: 'jump', turn});
+            clearTimeout(strangeEngineTimer), strangeEngineWanted = strangeEngineTurn;
+            return got !== null && got.turn === turn;
+          };
+          const doc = {...state, turn, debug: stood.debug};
+          const said = [typeof strangePrintOf(stood.debug, turn) === 'number', tried(doc, stood.debug, stood.debug),
+            tried({...doc, debug: other(stood.debug)}, stood.debug, stood.debug),
+            tried(doc, other(stood.debug), stood.debug), tried(doc, stood.debug, other(stood.debug))];
+          debugAheadDocs.clear(), state.debug = stood.debug, strangeLatestDebug = stood.latest, debugHolding = stood.holding;
+          return said;
+        })()"""
+        assert bar.ev(f"{win(boxed[0])}.eval({json.dumps(guard)})") == [True, True, False, False, False]
+        # A world walked in the background (one with no box) that is given a
+        # box and a turn to hold while it is still walking holds that turn
+        # for the host to show, and the other way about: whether a turn is
+        # held is the one asked for's.
+        follows = """(async () => {
+          const turn = state.turn, held = [], said = e => { if (e.data && e.data.civvis === 'pane-ready') held.push(e.data.turn); };
+          // A turn held that the host does not show (it shows one when time
+          // stands still) is shown here.
+          const done = async walk => {
+            await Promise.race([walk, new Promise(go => setTimeout(go, 3000))]);
+            if (debugShow) debugShow(0);
+            await walk;
+          };
+          window.parent.addEventListener('message', said);
+          try {
+            let walk = debugFollow(turn + 1, 'travel', false);
+            debugFollow(turn + 2, 'travel', true);
+            await done(walk);
+            walk = debugFollow(turn + 3, 'travel', true);
+            debugFollow(turn + 4, 'travel', false);
+            await done(walk);
+            const there = state.turn;
+            await debugFollow(turn, 'travel', false);
+            return [held, there - turn, state.turn === turn];
+          } finally { window.parent.removeEventListener('message', said); }
+        })()"""
+        stand = bar.ev(f"{win(boxed[0])}.eval('state.turn')")
+        got_follows = bar.ev(f"{win(boxed[0])}.eval({json.dumps(follows)})")
+        assert got_follows == [[stand + 2, stand + 3], 4, True], (stand, got_follows)
+        bar.until("strangeIdle()", "the world is back where it stood", seconds=30)
         assert not bar.dev.console, f"the page complained: {bar.dev.console}"
     finally:
         bar.ev("window.strangeLooking = false, window.strangeStepReal && (window.strangeHeadlessStep = window.strangeStepReal), "
