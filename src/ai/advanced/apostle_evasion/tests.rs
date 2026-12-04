@@ -145,3 +145,90 @@ fn the_probe_preview_matches_the_shipped_one_in_place() {
         alone.theological_exchange_preview(rival, beside),
     );
 }
+
+const DETOUR_START: Pos = (5, 5);
+const DETOUR_SIDE: Pos = (5, 6);
+const DETOUR_CENTER: Pos = (6, 6);
+const DETOUR_SPREAD: Pos = (7, 6);
+const DETOUR_CITY: Pos = (8, 5);
+
+fn detour_board() -> (Game, AdvancedAi, u32) {
+    let mut game = Game::new_full(2, 24, 16, 335, 200, 0, false);
+    for pid in [0, 1] {
+        for id in game.player_unit_ids(pid) {
+            game.remove_unit(id);
+        }
+    }
+    for (_, tile) in game.map.tiles.iter_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+    }
+    game.found_city_for(1, DETOUR_CITY, None);
+    game.record_contact(0, 1);
+    game.players[0].religion = Some("buddhism".into());
+    let unit = game.spawn_unit("missionary", 0, DETOUR_START);
+    let spreader = game.units.get_mut(&unit).unwrap();
+    spreader.religion = Some("buddhism".into());
+    spreader.charges = 3;
+    spreader.moves_left = 4.0;
+    game.host_observed = std::sync::Arc::new(
+        [
+            DETOUR_START,
+            DETOUR_SIDE,
+            DETOUR_CENTER,
+            DETOUR_SPREAD,
+            DETOUR_CITY,
+        ]
+        .into_iter()
+        .collect(),
+    );
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    ai.enable_spreader_steps_out_of_the_apostle();
+    (game, ai, unit)
+}
+
+#[test]
+fn the_native_detour_can_start_sideways_and_reach_the_right_city() {
+    let (game, ai, unit) = detour_board();
+    assert_eq!(
+        game.wdist(DETOUR_START, DETOUR_CITY),
+        game.wdist(DETOUR_SIDE, DETOUR_CITY),
+        "the legacy short-step fallback cannot choose the side"
+    );
+    assert_eq!(game.wdist(DETOUR_SPREAD, DETOUR_CITY), 1);
+    assert_eq!(
+        ai.native_spreader_detour(&game, 0, unit, DETOUR_CITY, 1, |_| true),
+        Some(DETOUR_SIDE),
+    );
+}
+
+#[test]
+fn the_native_detour_does_not_send_a_spreader_down_an_unproved_corridor() {
+    let (mut game, ai, unit) = detour_board();
+    assert_eq!(
+        ai.native_spreader_detour(&game, 0, unit, DETOUR_CITY, 1, |pos| pos != DETOUR_CENTER),
+        None,
+        "a safe start is not enough with danger deeper in the route"
+    );
+    std::sync::Arc::make_mut(&mut game.host_observed).remove(&DETOUR_CENTER);
+    assert_eq!(
+        ai.native_spreader_detour(&game, 0, unit, DETOUR_CITY, 1, |_| true),
+        None,
+        "unobserved terrain cannot complete the route"
+    );
+}
+
+#[test]
+fn the_native_detour_does_not_route_an_out_of_scope_or_spent_spreader() {
+    let (mut game, ai, unit) = detour_board();
+    let science = AdvancedAi::targeting(VictoryTarget::Science);
+    assert_eq!(
+        science.native_spreader_detour(&game, 0, unit, DETOUR_CITY, 1, |_| true),
+        None,
+    );
+    game.units.get_mut(&unit).unwrap().charges = 0;
+    assert_eq!(
+        ai.native_spreader_detour(&game, 0, unit, DETOUR_CITY, 1, |_| true),
+        None,
+    );
+}
