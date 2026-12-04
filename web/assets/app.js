@@ -2248,6 +2248,13 @@ let playerHudColumnOrder = PLAYER_HUD_COLUMNS.map(column => column.key);
 // beside it, and the cities' loyalty, housing, food and both happiness readings
 // are off since 2026-11-29 (operator: "drop food, p10 hap, hap, loy, house from defaults"). All wait in Display Settings.
 const PLAYER_HUD_DEFAULT_HIDDEN_COLUMNS = ["elo_delta", "plan", "loyalty", "housing", "food", "p10_happiness", "happiness"];
+// Columns no layout can take out of the table. Watch-as is the war column: a
+// row at war turns its button bright red (#5511), and it is the standings'
+// only mark of a war, so it is always on screen (operator, 2026-12-03: "we
+// should always hvae the war col visible so we know if theres a war"). It
+// still moves with the viewer's order; it is never hidden, never shed for
+// room, and a layout saved with it hidden gets it back.
+const PLAYER_HUD_ALWAYS_SHOWN_COLUMNS = new Set(["watch"]);
 let playerHudHiddenColumns = new Set(PLAYER_HUD_DEFAULT_HIDDEN_COLUMNS);
 // Columns the viewer wants that the panel has no readable room for right now.
 let playerHudShedColumns = new Set();
@@ -2348,6 +2355,7 @@ try {
     // the fact its rating belongs to, so a save that checked Player out gets
     // it back once; unchecking it again is remembered like any other choice.
     if (predatesPlayerElo) playerHudHiddenColumns.delete("player");
+    for (const key of PLAYER_HUD_ALWAYS_SHOWN_COLUMNS) playerHudHiddenColumns.delete(key);
   }
   if (saved.min && typeof saved.min === "object")
     for (const [key, value] of Object.entries(saved.min)) {
@@ -2424,7 +2432,7 @@ function wantedPlayerHudColumns() {
   return playerHudColumnOrder
     .map(key => PLAYER_HUD_COLUMN_BY_KEY.get(key))
     .filter(column => playerHudColumnExists(column) &&
-      !playerHudHiddenColumns.has(column.key));
+      (PLAYER_HUD_ALWAYS_SHOWN_COLUMNS.has(column.key) || !playerHudHiddenColumns.has(column.key)));
 }
 
 function visiblePlayerHudColumns() {
@@ -2513,6 +2521,7 @@ function syncPlayerHudShedColumns() {
   const shed = new Set();
   for (const key of playerHudShedOrder()) {
     if (need <= tableWidth) break;
+    if (PLAYER_HUD_ALWAYS_SHOWN_COLUMNS.has(key)) continue;
     const column = wanted.find(candidate => candidate.key === key);
     if (!column) continue;
     shed.add(key);
@@ -3375,6 +3384,10 @@ function movePlayerHudColumn(column, slot) {
 function setPlayerHudColumnVisible(key, visible) {
   const column = PLAYER_HUD_COLUMN_BY_KEY.get(key);
   if (!column) return;
+  if (!visible && PLAYER_HUD_ALWAYS_SHOWN_COLUMNS.has(key)) {
+    renderHudColumnList();
+    return;
+  }
   const hidden = new Set(playerHudHiddenColumns);
   if (visible) hidden.delete(key); else hidden.add(key);
   // An empty table would leave nothing on screen to bring a column back. A
@@ -3398,11 +3411,15 @@ function renderHudColumnList() {
   list.innerHTML = playerHudColumnOrder.map(key => {
     const column = PLAYER_HUD_COLUMN_BY_KEY.get(key);
     if (!playerHudColumnExists(column)) return "";
-    const checked = !playerHudHiddenColumns.has(key);
+    const locked = PLAYER_HUD_ALWAYS_SHOWN_COLUMNS.has(key);
+    const checked = locked || !playerHudHiddenColumns.has(key);
+    const title = locked
+      ? `The ${column.label} column is always shown: its button turns red while that civilization is at war · drag to reorder`
+      : `${checked ? "Uncheck to remove" : "Check to show"} the ${column.label} column · drag to reorder`;
     return `<div class="hud-column-item${checked ? "" : " hidden-col"}" draggable="true" data-hud-column-item="${key}">` +
       `<span class="hud-column-grip" aria-hidden="true">⠿</span>` +
-      `<label title="${checked ? "Uncheck to remove" : "Check to show"} the ${column.label} column · drag to reorder">` +
-      `<input type="checkbox" data-hud-column-toggle="${key}"${checked ? " checked" : ""}> ${column.label}</label></div>`;
+      `<label title="${title}">` +
+      `<input type="checkbox" data-hud-column-toggle="${key}"${checked ? " checked" : ""}${locked ? " disabled" : ""}> ${column.label}</label></div>`;
   }).join("");
 }
 

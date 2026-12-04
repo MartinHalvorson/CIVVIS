@@ -2,6 +2,8 @@
 
 use super::*;
 
+mod ground;
+
 /// Covers the host's seven-turn Bogotá offer without consuming a slow queue.
 const MAX_FIGHTER_TURNS: f64 = 8.0;
 const MIN_FIGHTER_STRENGTH: f64 = 95.0;
@@ -80,7 +82,7 @@ impl AdvancedAi {
             .map(|(_, _, id)| id)
     }
 
-    fn native_capital_fighter_runway(
+    fn native_capital_interceptor_runway(
         g: &Game,
         pid: usize,
         cid: u32,
@@ -155,7 +157,7 @@ impl AdvancedAi {
                 let turns = g.host_production_turns(cid, &item)?;
                 if !(0.0 < turns && turns <= MAX_FIGHTER_TURNS)
                     || turns + PATROL_RUNWAY >= f64::from(g.max_turns.saturating_sub(g.turn))
-                    || !Self::native_capital_fighter_runway(g, pid, cid, &item, turns, true)
+                    || !Self::native_capital_interceptor_runway(g, pid, cid, &item, turns, true)
                 {
                     return None;
                 }
@@ -187,20 +189,23 @@ impl AdvancedAi {
         true
     }
 
-    pub(super) fn native_capital_fighter_queue(&self, g: &Game, pid: usize) -> Option<u32> {
+    pub(super) fn native_capital_air_cover_queue(&self, g: &Game, pid: usize) -> Option<u32> {
         let cid = Self::capital_watch_city(g, pid)?;
         let head = g.cities[&cid].queue.first()?;
-        self.native_capital_fighter_queue_holds(g, pid, cid, head)
+        self.native_capital_air_cover_queue_holds(g, pid, cid, head)
             .then_some(cid)
     }
 
-    pub(super) fn native_capital_fighter_queue_holds(
+    pub(super) fn native_capital_air_cover_queue_holds(
         &self,
         g: &Game,
         pid: usize,
         cid: u32,
         item: &Item,
     ) -> bool {
+        if self.native_capital_ground_cover_queue_holds(g, pid, cid, item) {
+            return true;
+        }
         let Item::Unit { unit } = *item else {
             return false;
         };
@@ -214,7 +219,7 @@ impl AdvancedAi {
         g.host_production_turns(cid, item).is_some_and(|turns| {
             0.0 < turns
                 && turns <= MAX_FIGHTER_TURNS
-                && Self::native_capital_fighter_runway(g, pid, cid, item, turns, false)
+                && Self::native_capital_interceptor_runway(g, pid, cid, item, turns, false)
         })
     }
 
@@ -268,7 +273,7 @@ mod tests {
         }
     }
 
-    fn bogota() -> (Game, AdvancedAi, u32, u32, StrategicPlan) {
+    pub(super) fn bogota() -> (Game, AdvancedAi, u32, u32, StrategicPlan) {
         let mut g = Game::new_full(2, 40, 24, 130237, 250, 0, false);
         for id in g.units.keys().copied().collect::<Vec<_>>() {
             g.remove_unit(id);
@@ -346,7 +351,7 @@ mod tests {
         g.players[0].gold = 95.0;
         g.players[0].gold_per_turn = -4.0;
         assert!(ai.upkeep_shortfall_holds(&g, 0, cid, &fighter(), false, &plan));
-        assert_eq!(ai.native_capital_fighter_queue(&g, 0), Some(cid));
+        assert_eq!(ai.native_capital_air_cover_queue(&g, 0), Some(cid));
         assert!(!ai.upkeep_wait_preempts(&g, 0, cid, &fighter(), &plan));
         g.players[0].gold = 65.0;
         assert!(ai.upkeep_wait_preempts(&g, 0, cid, &fighter(), &plan));
