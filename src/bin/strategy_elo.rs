@@ -428,6 +428,10 @@ fn play(options: &Options, plan: &Plan) -> Value {
                         .filter(|other| *other != pid && game.is_at_war(pid, *other))
                         .collect::<Vec<usize>>(),
                     "hh": p.counters.get("heretic_hunt:condemned").copied().unwrap_or(0),
+                    "mon": cities
+                        .iter()
+                        .filter(|c| c.buildings.iter().any(|b| b.as_str() == "monument"))
+                        .count(),
                     "mil": game.military_power(pid).round(),
                     "faith": p.faith.round(),
                     "gold": p.gold.round(),
@@ -448,7 +452,7 @@ fn play(options: &Options, plan: &Plan) -> Value {
         if game.winner.is_some() {
             break;
         }
-        if diag_on && game.turn % 10 == 0 {
+        if diag_on && game.turn.is_multiple_of(10) {
             diag_rows.push(snap(&game));
         }
         for (pid, agent) in fleet.iter_mut().enumerate() {
@@ -873,7 +877,7 @@ fn main() {
         let plans: Vec<Plan> = match std::env::var("ELO_NEED") {
             Ok(need) if !need.is_empty() => plans
                 .into_iter()
-                .filter(|plan| plan.kind != "pool" || plan.seats.iter().any(|seat| *seat == need))
+                .filter(|plan| plan.kind != "pool" || plan.seats.contains(&need))
                 .collect(),
             _ => plans,
         };
