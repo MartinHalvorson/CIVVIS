@@ -119,16 +119,18 @@ The question a player asks first, so the answer with its evidence:
    rebuild of 2026-12-04, from `82a54add`). The mod goes in your own Civilization VI `Mods`
    folder, beside your saves (`~/Library/Application Support/Sid Meier's
    Civilization VI/Sid Meier's Civilization VI/Mods`), and the game's own
-   files are not touched. Seen in five games started the way a person starts
-   the application, with no permission given to it, the last with the
+   files are not touched. Seen in seven games started the way a person starts
+   the application, with no permission given to it, two of them with a
    published download: no question, the mod in within a second (section 2).
-   **The window says "macOS needs your permission" in three cases only**: an
-   older download; a Mac where Civilization VI has never been started (the
-   game makes its folders at its first start; starting it once and quitting
-   it first should avoid the question, not tried); or a copy of the mod left
-   inside the game's application by an older download, which has to be
-   removed first. In those the mod goes in, or comes out of,
-   the game's application bundle, and macOS lets one application change
+   That holds for a first game on a Mac where Civilization VI has never
+   been started, too (#6584; in the download since its fifth rebuild of
+   2026-12-04): a mod put in that folder before the game's first start is
+   loaded by that start (measured in an empty scratch home, section 2). A
+   download from before that rebuild asks for permission on such a Mac.
+   **The window says "macOS needs your permission" in two cases only**: an
+   older download, or a copy of the mod left inside the game's application
+   by an older download, which has to be removed first. In those the mod
+   goes in, or comes out of, the game's application bundle, and macOS lets one application change
    another only when its owner has said so. Press Open System Settings in the
    window, go to Privacy & Security -> App Management and switch CIVVIS on.
    macOS then says ""CIVVIS" will not be able to update or delete other
@@ -142,13 +144,25 @@ The question a player asks first, so the answer with its evidence:
    the game directly; otherwise Steam is asked to, and if the game's launcher
    window appears you press PLAY in it. Starting the game yourself from Steam
    works as well: the window waits for it either way.
+   **The first time Civilization VI runs on a computer, press Continue on
+   its start screen.** The game stops there (a copyright notice with a
+   Continue button) at its first start ever and at the first start after an
+   update of the game, and nothing of CIVVIS's runs before the main menu
+   behind it. Click Continue; the Return key does not do it. The window says
+   "Press Continue in Civilization VI" meanwhile and carries on from the
+   main menu by itself (#6584, the same rebuild; seen in a scratch home: one
+   click, and the quick game started two seconds later). A download from
+   before that rebuild says "Set up your game" with the four menu steps over
+   that screen instead (seen: five minutes there with nobody pressing):
+   press Continue all the same. Whether the game then still starts by
+   itself, or the four steps are yours to do, has not been tried.
    **macOS: the game comes to the front when the CIVVIS window was in
    front.** macOS does not bring a program forward because another started
    it, so the window hands its place on the screen to the game it started
    (#6288; in the download since the first rebuild of 2026-12-04). With the
    application opened the way a person opens it, so that its window was the
-   program in front, the game was in front within four seconds in five runs
-   of five (2026-12-04, section 2; Play was asked for at the start, nobody
+   program in front, the game was in front within four seconds in seven runs
+   of seven (2026-12-04, section 2; Play was asked for at the start, nobody
    clicked). With another program in front at that moment, as in every run
    started from a terminal, macOS honoured it in six runs of sixteen, with
    no pattern found. For that case the window says so above its own title
@@ -163,7 +177,7 @@ The question a player asks first, so the answer with its evidence:
    said under the choice before you press Play: 6 players on a Small Pangaea
    map at Online speed, with a random leader for you (and Prince difficulty,
    Gathering Storm rules). The window says "Starting your game" meanwhile.
-   Seen eighteen times in the real game, starting 41 to 52 seconds after Play
+   Seen twenty times in the real game, starting 41 to 52 seconds after Play
    (section 2). **To take the setup back, press a key** in Civilization VI
    while its setup page is up: the game then presses nothing more and the
    window shows what is left as steps under "Set up your game" (seen live
@@ -298,10 +312,10 @@ player wants.
   ⚠ Its parts were seen in gated live games on macOS (2026-11-28: the fog, the
   bar, the hidden panels, a script's wheel, drag and keys, and the camera
   holding still between them, also with `--fast-animations`), and as the
-  window's default it ran through 8 turns of a quick game eight times on
-  2026-12-04, twice with a published download, by its records only: the
-  game was behind another program in three of them, and in the five where it
-  was in front no picture was taken during the wait, so nobody has looked at
+  window's default it ran through 8 turns of a quick game ten times on
+  2026-12-04, three times with a published download, by its records only:
+  the game was behind another program in three of them, and in the seven
+  where it was in front no picture was taken during the wait, so nobody has looked at
   it from the download (section 2). Nobody has had their own hands on it yet. Not seen on
   Windows.
 - **Esc on the cover** opens the game menu (save, load, quit).
@@ -348,8 +362,7 @@ Tell anyone who plays with it:
   With the mod in your `Mods` folder (macOS, #6531) the game's mod index,
   `Mods.sqlite`, is left alone, so which of your own mods are switched on
   survives a CIVVIS game (seen live 2026-12-04: the same file before, during
-  and after a game). On Windows, with an older download, and in the three
-  permission cases of step 1, installing and uninstalling both delete
+  and after a game). On Windows, and in the two permission cases of step 1, installing and uninstalling both delete
   `Mods.sqlite`, or the game would not notice the mod (it indexes mod folders
   by time). Civ VI rebuilds it at its next start, and it holds your mod
   groups (`ModGroups`, `ModGroupItems`): those come back as the defaults.
@@ -366,7 +379,7 @@ Tell anyone who plays with it:
   signature stays valid (`codesign -v Civ6.app` valid before, during and
   after three games, with no CIVVIS folder inside the application at any
   look). The mod is removed from there when CIVVIS stops.
-  **The old place, in the three permission cases of step 1**: inside the
+  **The old place, in the two permission cases of step 1**: inside the
   game's application bundle (`Civ6.app/Contents/Assets/DLC/CivvisControl`).
   There macOS asks for App Management, and installing breaks the bundle's
   code signature until the mod is removed. On a Mac where macOS then calls
@@ -587,7 +600,7 @@ by the unpacked download, not a checkout, opened as in section 1.
   runs did not record it).
   A start in the application's own name, where the window is the program
   in front, was not covered by any of these: it was run on 2026-12-04 (the
-  entries on the `Mods` folder below), and the game came forward in five runs
+  entries on the `Mods` folder below), and the game came forward in seven runs
   of three.
 
 - **2026-12-03, the quick game** (#6367; run by the session that wrote it: a
@@ -795,6 +808,53 @@ by the unpacked download, not a checkout, opened as in section 1.
   That copy had never been given App Management, and this Mac's Civilization
   VI had been started many times before: the first game on a Mac that has
   never run it is still not covered.
+
+- **2026-12-04, the fourth rebuild: the settling fixes** (the download is
+  rebuilt when the CIVVIS seats' play changes too, not only when a player's
+  steps do; this one carries #6534, which makes a seat finish a banked
+  Builder or Settler first and arms three settling genes for hot seat games,
+  and the decider and mod changes merged since `82a54add`). Before
+  publishing, CI's bundle of `1e747ca9` (run 47316073997) played a game
+  started in its own name (`ci-main-1e747ca9-default-20261204T1039Z`: no
+  permission screen, turn 8). Then the published archive (sha256
+  `b8cce414...4b93f5157`, built from `0931c387` by run 47318494082,
+  published 11:19Z; the Windows archive is `b6b49a62...41d0d38f4`; fetched
+  with `curl`, both sums checked against `SHA256SUMS.txt`, signature valid,
+  self-check 11 of 11, started in its own name on the window's own defaults
+  by a stand-in that pressed nothing; `public-0931c387-20261204T1140Z`): no
+  permission screen; the mod in the user `Mods` folder; no CIVVIS folder
+  inside `Civ6.app` and `codesign -v Civ6.app` valid at all four looks; the
+  game in front four seconds after it appeared; the harness armed 308 of 308
+  listed genes, 18 of them the hot seat list's; a quick game started 47
+  seconds after Play and reached turn 8 at 1 minute 8 seconds, the
+  see-through wait on. `releases/latest` still answered `v0.6.1`. Eight
+  turns show that the build plays, not how it settles.
+
+- **2026-12-04, a first start ever** (#6584; run by the session that wrote
+  it and read here from its evidence. The game, the window and its harness
+  were started with an empty scratch home, only Steam's folder linked in, so
+  to the game it was its first start on that computer and nobody's saves or
+  options were touched):
+  - `fresh-home-20261204T1025Z`: with nothing in the home, the game's first
+    start made its documents folder; with only `Mods/<a probe mod>` made
+    there beforehand, the first start logged `Loading Mod` for it. So the
+    mod can go in before the game has ever run.
+  - `fresh-quick-20261204T1047Z`, the window as published then: installed
+    into the scratch home's `Mods` folder with no permission asked, started
+    the game, and the game sat on its own start screen. The window said
+    "Opening the Hot Seat setup page" and, 76 seconds later, "Set up your
+    game"; the stand-in pressed nothing and gave up after 300 seconds.
+  - `fresh-continue-20261204T1145Z`, CI's bundle of #6584 (run
+    47323054076): the window said "Press Continue in Civilization VI" from 6
+    seconds after the game began loading. Return did not accept the screen;
+    one click on Continue did, and the game's log had the Hot Seat page
+    open, the settings confirmed and the five rows seated two seconds later.
+    The quick game started and reached turn 8. No CIVVIS folder inside
+    `Civ6.app` and `codesign -v Civ6.app` valid at all four looks; the real
+    user's `Mods` folder empty throughout.
+  **Not covered:** a real new install on a real home; the first start after
+  a game update (reasoned from the game's own script, `IntroScreen.lua`, not
+  seen); Windows.
 
 Left: Open Anyway pressed on a copy a browser really downloaded; a person
 playing a game through the window by hand.
