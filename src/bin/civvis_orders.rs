@@ -113,6 +113,8 @@ mod hotseat_deals;
 mod kristina_fills_to_theme;
 #[path = "civvis_orders/native_aluminum_barter.rs"]
 mod native_aluminum_barter;
+#[path = "civvis_orders/native_district_high_ground.rs"]
+mod native_district_high_ground;
 #[path = "civvis_orders/native_industrial_repair.rs"]
 mod native_industrial_repair;
 #[path = "civvis_orders/native_laser_power.rs"]
@@ -125,8 +127,6 @@ mod palace_makes_room_for_the_music;
 /// shows the last one paid; a Settler's FOUND at a site goes once a turn.
 #[path = "civvis_orders/purchases_and_founds_once_a_turn.rs"]
 mod purchases_and_founds_once_a_turn;
-#[path = "civvis_orders/native_district_high_ground.rs"]
-mod native_district_high_ground;
 #[path = "civvis_orders/spaceport_above_sea.rs"]
 mod spaceport_above_sea;
 #[path = "civvis_orders/spy_travel_posts.rs"]
