@@ -40,5 +40,8 @@ founder-keeps-two-sources  # the sanctuary keeps two cities that follow our fait
 religion-seat-defends-its-faith  # the founder defences the Domination lane has: the Inquisition, the Holy City guard, spreaders kept home
 religion-seat-reaches-reformed-church  # a founder beelines Reformed Church after Theology
 
+# Basil's timing may still leave the lane, once his army can take the target.
+tagma-timing-needs-the-edge  # leave the founder's plan in place when no elective war clears the army's power bar
+
 # The Diplomatic Victory, on the tables that leave it on.
 favor-bought-before-congress  # the bridge buys a peaceful rival's Diplomatic Favor before a World Congress session while a contender stands and our bank is low
