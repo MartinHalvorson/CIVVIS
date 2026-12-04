@@ -29,7 +29,7 @@ fn coast(family: &str, civ: &str) -> (Game, u32, Name, Pos, Pos) {
     let (old, dry) = (sites[0], sites[1]);
     g.map.tiles.get_mut(&old).unwrap().coastal_lowland = 2;
     g.host_observed = Arc::new([old, dry].into_iter().collect());
-    Arc::make_mut(&mut g.host_district_sites)
+    Arc::make_mut(&mut g.host_district_plots)
         .entry(cid)
         .or_default()
         .insert(district, [old, dry].into_iter().collect());
@@ -68,7 +68,12 @@ fn a_dry_choice_must_be_observed_and_on_this_citys_exact_menu() {
         None
     );
     Arc::make_mut(&mut g.host_observed).insert(dry);
-    Arc::make_mut(&mut g.host_district_sites).clear();
+    Arc::make_mut(&mut g.host_district_plots).clear();
+    // A short-lived offer from a previous refusal is not the exact menu.
+    Arc::make_mut(&mut g.host_district_sites)
+        .entry(cid)
+        .or_default()
+        .insert(district, [old, dry].into_iter().collect());
     assert!(g.can_produce(0, cid, &Item::District { district, pos: dry }));
     assert_eq!(
         ai.native_district_high_ground_position(&g, 0, cid, district, old),

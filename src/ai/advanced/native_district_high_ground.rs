@@ -60,7 +60,7 @@ impl AdvancedAi {
 
         // A reconstructed legal plot is not sufficient here: both sites
         // must have been offered on this particular city's native menu.
-        let menu = g.host_district_sites.get(&cid)?.get(&district)?;
+        let menu = g.host_district_plots.get(&cid)?.get(&district)?;
         let item = |pos| Item::District { district, pos };
         if !menu.contains(&proposed)
             || !g.can_produce(pid, cid, &item(proposed))
