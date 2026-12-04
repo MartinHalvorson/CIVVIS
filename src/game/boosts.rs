@@ -92,11 +92,16 @@ impl Game {
     /// progress only on the active civic; a stored Inspiration still reduces
     /// its eventual price through `do_civic`, without adding Culture again.
     pub(super) fn grant_civic_inspiration(&mut self, pid: usize, node: Name, credit: f64) {
+        // Battlefield uses a fixed tactical economy with no lifetime Culture.
+        // Incidental boost bookkeeping must not create a Culture economy there.
+        let earns_lifetime_culture = !self.is_arena();
         let player = &mut self.players[pid];
         if player.civics.contains(&node) || !player.boosted_civics.insert(node) {
             return;
         }
-        player.culture_lifetime += credit;
+        if earns_lifetime_culture {
+            player.culture_lifetime += credit;
+        }
         if player.civic.as_deref() == Some(node.as_str()) {
             player.civic_progress += credit;
         }
