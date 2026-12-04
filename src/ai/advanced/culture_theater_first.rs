@@ -436,6 +436,98 @@ impl AdvancedAi {
         })
     }
 
+    /// Finish a paid first Amphitheater when the floor is about to start a
+    /// fresh repeat Settler in the same queue. In native 20261129T030443Z,
+    /// Mecca had 11 Production banked and a six-turn offer at t54. Two
+    /// settlers were already out, and the floor chose a new eight-turn
+    /// Settler. Sana’a's comparable queue was training a needed deterrent.
+    /// The floor has already verified this city's military and settler
+    /// gates. The shorter build does not relax any of them.
+    pub(super) fn claim_banked_first_amphitheater(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        cid: u32,
+        plan: &StrategicPlan,
+        settler_turns: f64,
+    ) -> bool {
+        let building = crate::name!("amphitheater");
+        let amphitheater = Item::Building { building };
+        let settler = Self::early_settler_item();
+        let city = &g.cities[&cid];
+        let player = &g.players[pid];
+        let host_bank = g.host_saved_work.get(&cid);
+        let model_saved = g.item_invested_production(cid, &amphitheater);
+        // The mirror keeps paused native work separate unless the broad
+        // saved-work treatment is on. This one decision needs the receipt
+        // even if that treatment is off. An active head already has it.
+        let saved = if city.queue.first() == Some(&amphitheater) {
+            model_saved
+        } else {
+            host_bank
+                .and_then(|bank| bank.get(&Game::item_progress_key(&amphitheater)))
+                .copied()
+                .unwrap_or(0.0)
+        };
+        if !self.theater_first_active()
+            || self.active_victory_target(g) != Some(VictoryTarget::Culture)
+            || plan.threatened_city.is_some()
+            || plan.rush
+            || city.hp < CITY_MAX_HP
+            || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
+            || (player.gold_per_turn < 0.0
+                && player.gold < 100.0 + 25.0 * g.player_city_ids(pid).len() as f64)
+            || city.queue.first().is_some_and(|head| head != &amphitheater)
+            || g.item_invested_production(cid, &settler) > 0.0
+            || host_bank
+                .and_then(|bank| bank.get(&Game::item_progress_key(&settler)))
+                .is_some_and(|paid| *paid > 0.0)
+            || !(saved.is_finite() && saved > 0.0)
+            || !g.can_produce(pid, cid, &amphitheater)
+            || !self.culture_needs_first_building(g, pid, building)
+            || g.player_city_ids(pid)
+                .into_iter()
+                .any(|other| other != cid && g.cities[&other].queue.contains(&amphitheater))
+        {
+            return false;
+        }
+        let Some(turns) = g.host_production_turns(cid, &amphitheater) else {
+            return false;
+        };
+        if !(turns > 0.0
+            && turns <= g.standard_duration(14) as f64
+            && turns + 2.0 <= settler_turns
+            && turns.ceil() < g.max_turns.saturating_sub(g.turn) as f64)
+        {
+            return false;
+        }
+        if city.queue.first() == Some(&amphitheater) {
+            return true;
+        }
+        let name = city.name.clone();
+        if g.apply(
+            pid,
+            &Action::Produce {
+                city: cid,
+                item: amphitheater,
+            },
+        )
+        .is_err()
+        {
+            return false;
+        }
+        // Produce already withdrew any model-bank copy of the receipt.
+        // Restore only the difference, and keep unassigned overflow intact.
+        g.cities
+            .get_mut(&cid)
+            .expect("produced in this city")
+            .production += saved - model_saved;
+        think!(self.journal(), Cities, Decision,
+            "{name} resumes its first Amphitheater";
+            "culture-seat-theater-first: {turns:.1} turns left on paid Writing slots; the {settler_turns:.1}-turn repeat Settler can wait");
+        true
+    }
+
     /// Complete existing theaters without diverting slow, insolvent or
     /// locally threatened cities from their ordinary recovery work.
     fn culture_followup_amphitheater_turns(

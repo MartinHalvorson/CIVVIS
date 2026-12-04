@@ -444,12 +444,16 @@ class HomeRankings(unittest.TestCase):
         for gone in ("rankings-data", "rank-civs", "rank-strategies", 'id="rankings"'):
             self.assertNotIn(gone, LANDING)
 
-    def test_the_home_page_is_eight_videos_two_to_a_row(self):
-        # Operator 2026-11-26: "swap video 5 on home for
+    def test_the_home_page_is_six_videos_two_to_a_row(self):
+        # Operator 2026-12-04: "cut edge of tomorrow and doc strange civvis
+        # from home/". Videos 7 and 8, CIVVIS: Edge of Tomorrow
+        # (kcDyO_tOpmQ) and Doctor Strange's CIVVIS (11wYuujdddk), are gone;
+        # the two games stay in the site list, under Minigames/.
+        #
+        # Eight stood there from 2026-11-26: "swap video 5 on home for
         # https://youtu.be/U0iwoVTK5q8. vid 5 (ai debugger) can be vid 6. 7 is
         # https://youtu.be/kcDyO_tOpmQ. 8 is https://youtu.be/11wYuujdddk."
-        # Those are CIVVIS.ai, CIVVIS: Edge of Tomorrow and a newer Doctor
-        # Strange's CIVVIS, titled as YouTube titles them.
+        # CIVVIS.ai is still the fifth, titled as YouTube titles it.
         #
         # Six of them stood there from 2026-11-24: "on home, first video can be "Fastest recorded
         # CIVVIS self-play game" subtitle 4P Tennis Ball, Online. Single
@@ -478,16 +482,10 @@ class HomeRankings(unittest.TestCase):
             LANDING,
         )
         # Two columns, so document order reads left then right, row by
-        # row: his spaces 1 to 8. A tile's title is the first thing in it,
+        # row: his spaces 1 to 6. A tile's title is the first thing in it,
         # over its video, which the pattern above reads in that order. A
         # title that says everything has no second line: the two victories
-        # are titled as he wrote them, and so is CIVVIS.ai. Edge of
-        # Tomorrow's and Doctor Strange's second lines say what they are for
-        # (operator 2026-11-27: "to home/ edge of tomorrow - add
-        # desecription: play and replay sequences throughout a Civ game with
-        # top CIVVIS AI strategies to discover and experiment with optimal
-        # play", and "to home/ doctor strange's civvis, change to: Enter
-        # Doctor Strange's fifth dimension ..."). The
+        # are titled as he wrote them, and so is CIVVIS.ai. The
         # culture win is still at the right (2026-11-22), of the second row.
         # Since 2026-11-25 the fastest game's title ends with its time
         # ("throw a time on fastest recorded civvis game home/.:: <6s") and
@@ -504,18 +502,13 @@ class HomeRankings(unittest.TestCase):
                 # Named as the site list names it: "AI Debugger" again since
                 # 2026-11-28 (operator: "change civvis ai debugger to AI Debugger").
                 ("watch-debugger", "6W5t0hcR_N4", "AI Debugger", "Multiverse, Time Travel"),
-                ("watch-tomorrow", "kcDyO_tOpmQ", "CIVVIS: Edge of Tomorrow",
-                 "Play and replay sequences throughout a Civ game with top CIVVIS AI strategies to discover and experiment with optimal play"),
-                ("watch-strange", "11wYuujdddk", "Doctor Strange's CIVVIS",
-                 "Enter Doctor Strange's fifth dimension to visually explore alternate paths through time. Watch 12 different CIVVIS strategies simultaneously play out 12 copies of the same full Civ game in 60s and analyze the outcomes."),
             ],
         )
         for _, video, _, _, _, _, _, picture in tiles:
             self.assertEqual(picture, video)
-        # Pressing a video: the four of the site's own tools open the tool,
-        # CIVVIS.ai the simulator and the debugger, Edge of Tomorrow and
-        # Doctor Strange's CIVVIS the modes themselves, as the site list
-        # names them, in the same tab; the other four play, or open on
+        # Pressing a video: the two of the site's own tools open the tool,
+        # CIVVIS.ai the simulator and the debugger the debugger, as the site
+        # list names them, in the same tab; the other four play, or open on
         # YouTube in a new tab (operator 2026-11-27: "for civvis.ai, ai
         # debugger, edge of tomorrow, doctor strange, can we have clicking on
         # the video link to the right tool and a Youtube link maybe where the
@@ -529,8 +522,6 @@ class HomeRankings(unittest.TestCase):
             ("watch-culture", youtube + "6PCd4R08UPM", new_tab),
             ("watch-civvis", "../", ""),
             ("watch-debugger", "../debugger", ""),
-            ("watch-tomorrow", "../edge-of-tomorrow", ""),
-            ("watch-strange", "../doctor-strange", ""),
         ])
         tools = re.findall(r'<figure class="watch-tile" id="(watch-[a-z]+)" data-video="[\w-]{11}" data-tool="([^"]+)">', LANDING)
         self.assertEqual(tools, [(ident, poster) for ident, _, _, _, _, poster, tab, _ in tiles if not tab])
@@ -545,9 +536,10 @@ class HomeRankings(unittest.TestCase):
             ("watch-culture", "https://www.youtube.com/playlist?list=PLWcKlP8e8iy4", "Lv 8 Deity Wins", False),
             ("watch-civvis", youtube + "U0iwoVTK5q8", "YouTube", True),
             ("watch-debugger", youtube + "6W5t0hcR_N4", "YouTube", True),
-            ("watch-tomorrow", youtube + "kcDyO_tOpmQ", "YouTube", True),
-            ("watch-strange", youtube + "11wYuujdddk", "YouTube", True),
         ])
+        # The two cut videos are nowhere on the page.
+        for gone in ("watch-tomorrow", "watch-strange", "kcDyO_tOpmQ", "11wYuujdddk"):
+            self.assertNotIn(gone, LANDING[LANDING.index('<section class="watch"') :])
         # A tool's player takes clicks for itself, so a link to the tool lies
         # over it once it plays, and pressing the picture before then is
         # never turned into playing it here.
@@ -557,7 +549,7 @@ class HomeRankings(unittest.TestCase):
         self.assertIn('(tool ? "&controls=0" : "")', LANDING)
         self.assertIn(".watch-go { position: absolute; inset: 0; z-index: 1; border-radius: inherit; }", LANDING)
         # The two games are in the list Minigames/ drops down since
-        # 2026-11-28, at the addresses they had.
+        # 2026-11-28, at the addresses they had, with their videos cut.
         for href, name, where in (
             ("../", "CIVVIS", "site-link"),
             ("../debugger", "AI Debugger", "site-link"),
@@ -567,10 +559,10 @@ class HomeRankings(unittest.TestCase):
             self.assertRegex(LANDING, rf'<a class="{where}" href="{re.escape(href)}"[^>]*>{re.escape(name)}</a>')
         self.assertNotIn("CIVVIS AI Debugger", LANDING)
         # The single player's game starts 6 seconds in, on the page and on
-        # YouTube; the other seven start at their start.
+        # YouTube; the other five start at their start.
         self.assertEqual(
             [(start, poster.endswith("&amp;t=6s")) for _, _, start, _, _, poster, _, _ in tiles],
-            [("", False), (' data-start="6"', True)] + [("", False)] * 6,
+            [("", False), (' data-start="6"', True)] + [("", False)] * 4,
         )
         # A tile with no second line is named by its title alone.
         self.assertIn('const second = tile.querySelector("[data-watch-title]");', LANDING)
@@ -586,7 +578,7 @@ class HomeRankings(unittest.TestCase):
         self.assertIn('<section class="watch" id="watch" aria-label="Videos">\n      <div class="watch-grid">', LANDING)
         for gone in ('id="watch-title"', 'class="watch-title"', "aria-labelledby=\"watch", "watch-head", ">Watch<"):
             self.assertNotIn(gone, LANDING)
-        self.assertEqual(LANDING.count('class="watch-tile"'), 8)
+        self.assertEqual(LANDING.count('class="watch-tile"'), 6)
         self.assertIn(".watch-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));", LANDING)
         self.assertIn("@media (max-width: 639px) { .watch-grid { grid-template-columns: minmax(0, 1fr); } }", LANDING)
         # The single player's game is one of the Performance page's records.

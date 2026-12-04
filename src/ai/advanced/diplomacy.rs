@@ -14,6 +14,7 @@
 use super::*;
 
 mod closing_ballot;
+mod home_front_truce;
 mod match_point;
 
 impl AdvancedAi {
@@ -1990,6 +1991,7 @@ impl AdvancedAi {
             // with the graded versions off. See
             // `advanced/score_takes_what_pays.rs`.
             let score_take_peace = self.score_take_peace_due(g, pid, *other);
+            let home_front_truce = self.home_front_truce_city(g, pid, *other, plan);
             if g.is_at_war(pid, *other)
                 && !g.emergency_war_pair(pid, *other)
                 && !g.players[*other].is_minor
@@ -2080,7 +2082,8 @@ impl AdvancedAi {
                     || faith_war_exit
                     || science_defensive_peace
                     || unchosen_peace.is_some()
-                    || score_take_peace)
+                    || score_take_peace
+                    || home_front_truce.is_some())
             {
                 // `peace-waits-for-the-host-minimum`: no offer to a war
                 // declared on us before the host signs any; the bridge's
@@ -2157,10 +2160,11 @@ impl AdvancedAi {
                 if policy_peace.is_some() {
                     self.census.war_policy_peace_offers += 1;
                 }
-                // Only a rout licenses a live tribute; every other reason
-                // for the offer is white peace. See `AiReport::peace_routed`.
-                // The board's term claims none: its peace is white.
+                // Tribute needs a rout or a breached home city with an
+                // observed taker. Other reasons still give white peace,
+                // including the ordinary board policy. See the report flag.
                 if (!self.war_policy_via_board && outmatched)
+                    || home_front_truce.is_some()
                     || matches!(one_war_peace, Some(one_war::OneWarPeace::Rout))
                 {
                     self.peace_routed.insert(*other);
@@ -2169,7 +2173,10 @@ impl AdvancedAi {
                 // the rival to cede a town. See `PEACE_CITY_ASK_RATIO`. Not
                 // on `unchosen-war-takes-the-first-peace`'s offer, which
                 // exists to end the war.
-                if unchosen_peace.is_none() && self.peace_asks_city_from_strength(g, pid, *other) {
+                if unchosen_peace.is_none()
+                    && home_front_truce.is_none()
+                    && self.peace_asks_city_from_strength(g, pid, *other)
+                {
                     self.peace_asks_city.insert(*other);
                 }
                 if let Some(peace) = one_war_peace {
@@ -2192,6 +2199,11 @@ impl AdvancedAi {
                             "the plan has no campaign there and {needed} banked Envoy{} can immediately take {} after the Suzerain war ends",
                             if needed == 1 { "" } else { "s" },
                             g.players[minor].civ
+                        )
+                    } else if let Some(city) = home_front_truce {
+                        format!(
+                            "a local capturer threatens {} while a second war is open",
+                            g.cities[&city].name
                         )
                     } else if outmatched {
                         policy_peace
