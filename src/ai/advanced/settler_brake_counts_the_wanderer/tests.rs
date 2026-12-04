@@ -171,6 +171,9 @@ fn delegated_stock(g: &Game, enabled: bool, fast: bool, plan_target: bool) -> Ad
     ai.base.w.mil_per_city = 0.0;
     ai.base.w.builder_per_city = 0.0;
     ai.base.parallel_settlers = true;
+    // The ordinary admission case is past the opening book. Leave that
+    // book pending only when testing the pre-book fast admission path.
+    ai.base.book_pos = if fast { 0 } else { 4 };
     if fast {
         ai.enable_capital_settler_after_completion();
     }
@@ -208,12 +211,12 @@ fn the_delegate_lends_the_empire_brake_to_both_fast_and_ordinary_admission() {
             assert_eq!(
                 run(false),
                 Some(settler.clone()),
-                "stock starts the extra Settler"
+                "stock starts the extra Settler (fast={fast}, plan_target={plan_target})"
             );
             let replacement = run(true).expect("a useful alternate queue still runs");
             assert_ne!(
                 replacement, settler,
-                "the delegated branch must respect the backlog"
+                "the delegated branch must respect the backlog (fast={fast}, plan_target={plan_target})"
             );
         }
     }
