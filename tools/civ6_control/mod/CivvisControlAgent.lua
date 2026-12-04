@@ -544,15 +544,23 @@ local defeatReported = false;
 
 -- ---------------------------------------------------------------- reporting
 
-local function esc(s)
-	s = tostring(s);
-	s = s:gsub("\\", "\\\\"):gsub('"', '\\"');
-	s = s:gsub("\n", "\\n"):gsub("\r", "\\r"):gsub("\t", "\\t");
-	return s;
+-- The large board events repeat the same keys and type names on almost
+-- every row. Quote repeated strings once per event, with one escaping pass
+-- on a miss. The memo never keeps values from another observation.
+local wireQuote;
+do
+	local escapes = { ['\\'] = '\\\\', ['"'] = '\\"', ['\n'] = '\\n', ['\r'] = '\\r', ['\t'] = '\\t' };
+	wireQuote = function(s, memo)
+		local token = memo and memo[s];
+		if token ~= nil then return token; end
+		token = '"' .. s:gsub('[\\"\n\r\t]', escapes) .. '"';
+		if memo ~= nil then memo[s] = token; end
+		return token;
+	end;
 end
 
 local encode;
-encode = function(v)
+encode = function(v, memo)
 	local t = type(v);
 	if v == nil then
 		return "null";
@@ -564,25 +572,26 @@ encode = function(v)
 		end
 		return string.format("%.6g", v);
 	elseif t == "string" then
-		return '"' .. esc(v) .. '"';
+		return wireQuote(v, memo);
 	elseif t == "table" then
 		local n = 0;
 		for _ in pairs(v) do n = n + 1; end
 		local parts = {};
 		if #v == n then
-			for i = 1, #v do parts[#parts + 1] = encode(v[i]); end
+			for i = 1, #v do parts[#parts + 1] = encode(v[i], memo); end
 			return "[" .. table.concat(parts, ",") .. "]";
 		end
 		local keys = {};
 		for k in pairs(v) do keys[#keys + 1] = tostring(k); end
 		table.sort(keys);
 		for _, k in ipairs(keys) do
-			parts[#parts + 1] = '"' .. esc(k) .. '":' .. encode(v[k]);
+			parts[#parts + 1] = wireQuote(k, memo) .. ':' .. encode(v[k], memo);
 		end
 		return "{" .. table.concat(parts, ",") .. "}";
 	end
 	return '"<' .. t .. '>"';
 end
+CivvisK.wireEncode = encode;
 
 local function emit(kind, payload)
 	-- The person-facing install writes nothing without a live harness.
@@ -619,7 +628,8 @@ local function emit(kind, payload)
 	-- written is the `state` the brain must answer, so the loop deadlocked waiting
 	-- for a line that was already on disk. Terminating it here fixes every reader
 	-- rather than relying on some later event to flush the earlier one.
-	local line = CivvisK.PREFIX .. encode(payload);
+	local memo = (kind == "state" or kind == "tiles") and {} or nil;
+	local line = CivvisK.PREFIX .. encode(payload, memo);
 	pcall(function() print(line); end);
 	pcall(function() Automation.Log(line .. "\n"); end);
 	pcall(function() UI.DataError(line); end);
