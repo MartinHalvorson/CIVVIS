@@ -84,6 +84,7 @@ spies-steal-the-lead  # the seat's Spies steal Eurekas from the rivals ahead ins
 embassy-finds-the-capital-2  # reveal an unknown rival capital before the local door closes (#4589)
 
 # Spaceport and launches.
+chop-feeds-the-space-race  # one ready Builder on an observed launch-critical queue, with no travel or new Builder
 first-pad-in-the-forge  # the first Spaceport only in a city near the best producer's Production
 launch-pad-holds-its-queue  # the unfinished first Spaceport goes back to the head of its city's queue
 
