@@ -12822,6 +12822,7 @@ mod native_capital_campus_before_diplomacy;
 mod native_duel_first_campus;
 /// Mongolia starts one affordable short Keshig before routine development.
 mod native_duel_first_keshig;
+mod native_screened_first_campus;
 
 /// The first working Horse pasture for a native Mongolia duel.
 mod duel_keshig_pasture;
@@ -28519,6 +28520,7 @@ impl AdvancedAi {
         // writer runs. Empty while the gene is off.
         let near_done_heads = self.near_done_heads(g, pid);
         let first_campus_queues = self.native_duel_first_campus_queues(g, pid, &plan);
+        let screened_first_campus = self.observe_screened_first_campus(g, pid, &plan);
         let banked_library = self.native_banked_capital_library(g, pid, &plan);
         let banked_builder = self.banked_first_backlog_builder(g, pid, &plan);
         let first_keshig_queues = self.native_duel_first_keshig_queues(g, pid, &plan);
@@ -29110,6 +29112,10 @@ impl AdvancedAi {
         // confirmed defender and the live upgrades commit theirs before
         // diverting a quiet city's routine development to the first Keshig.
         self.claim_native_duel_first_keshig(g, pid, &plan, &first_keshig_queues);
+        // Keep the native first Campus from becoming a speculative movement
+        // objective. The final queue and the projected post-movement screen
+        // still have to qualify, so the claim cannot displace a defender.
+        self.claim_screened_first_campus(g, pid, &plan, screened_first_campus);
         // `fresh-war-holds-the-home`: the majors at peace with us once our
         // own declarations are made. Exact no-op with the gene off.
         self.note_fresh_war_peace(g, pid);
