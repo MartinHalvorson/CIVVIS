@@ -137,4 +137,5 @@ fn wanted(game: &Game, state: &StateSnapshot, orders: &[Order]) -> bool {
 }
 
 #[cfg(test)]
+#[path = "launch_spy_rescue/tests.rs"]
 mod tests;
