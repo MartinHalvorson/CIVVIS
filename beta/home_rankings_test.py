@@ -1046,7 +1046,16 @@ class HomeRankings(unittest.TestCase):
             # T9's by their player count.
             ("civvis-t9-20261203T214704Z", research_page.DUEL_VICTORIES),
         ])
-        self.assertEqual([spec for spec in specs if spec.get("categories")], [committed])
+        # T11 (operator 2026-12-04, "Level, Victory Type & ELO Benchmarking") is a tournament of
+        # its own with a category per victory kind, all under its own tag.
+        t11 = [spec for spec in specs if spec.get("start") == "civvis-t11-"]
+        self.assertEqual([spec for spec in specs if spec.get("categories")], [committed, *t11])
+        self.assertEqual([(c.get("prefix"), c["match"], c["victories"]) for c in t11[0]["categories"]], [
+            ("civvis-t11-", {"players": 6, "map": "Continents.lua"}, {"diplomatic": True, "religious": True}),
+            ("civvis-t11-", {"players": 6, "map": "Continents.lua"}, {"diplomatic": False, "religious": True}),
+            ("civvis-t11-", {"players": 6, "map": "Continents.lua"}, {"diplomatic": False, "religious": False}),
+            ("civvis-t11-", {"players": 2, "map": "Pangaea.lua"}, research_page.DUEL_VICTORIES),
+        ])
 
     def test_the_tournament_definitions_are_committed_and_read(self):
         specs = json.loads((ROOT / "data" / "tournaments.json").read_text(encoding="utf-8"))["tournaments"]
