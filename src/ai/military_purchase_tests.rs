@@ -255,7 +255,8 @@ fn native_defender_bank_fixture() -> (Game, BasicAi, u32) {
     g.map_script = crate::setup::MapScript::Continents;
     g.difficulty = "deity".to_string();
     g.at_war.insert((0, 1));
-    Arc::make_mut(&mut g.host_observed).insert(g.cities[&city].pos);
+    let center = g.cities[&city].pos;
+    Arc::make_mut(&mut g.host_observed).insert(center);
     g.players[0].techs.extend([
         crate::name!("wheel"),
         crate::name!("machinery"),
