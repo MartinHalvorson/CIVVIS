@@ -1828,7 +1828,7 @@ impl BasicAi {
             // With every such tile retired, held by another explorer or
             // under threat, the old candidates stand.
             self.charted_fog_frontier(g, pid, uid)
-                .filter(|frontier| frontier.keys().any(|pos| open(pos)))
+                .filter(|frontier| frontier.keys().any(&open))
         } else {
             None
         };
