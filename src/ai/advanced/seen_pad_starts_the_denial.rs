@@ -69,7 +69,9 @@
 //! 1. **Post.** A Spy standing outside every racer's pad cities (at home or
 //!    abroad, but not in a culture racer's city, where the heist keeps it)
 //!    goes to the best-ranked racer's pad city that no Spy of ours holds, the
-//!    nearest first. One Spy to a pad city.
+//!    nearest first. One Spy to a pad city. With both co-leader coverage and
+//!    pad search armed, a Spy assigned to search an uncovered, pre-expedition
+//!    leader is not diverted to a rival with fewer landed projects.
 //! 2. **Release.** A Spy whose order is still running (`spy-mission-patience`)
 //!    gives way to the post when that order is only a Listening Post or Gain
 //!    Sources, the operations `racer-keeps-the-spies` already lets go.
@@ -201,11 +203,53 @@ impl AdvancedAi {
             .map(|entry| entry.racer)
     }
 
+    /// The first search of an uncovered leader can outrank a known pad of a
+    /// slower rival. Only reserve a Spy that can stand in the leader's cities:
+    /// if we know no legal post there, let it work a pad it can actually reach.
+    /// After the expedition launches, keep the existing seen-pad priorities.
+    pub(super) fn first_prelaunch_search_stages(
+        &self,
+        g: &Game,
+        spy: u32,
+        target: Option<usize>,
+        co_leaders: &[usize],
+        legal: &[Action],
+    ) -> usize {
+        let Some(leader) = target.filter(|target| co_leaders.first() == Some(target)) else {
+            return 0;
+        };
+        if !self.racer_spies_search_for_the_pad
+            || g.players[leader]
+                .science_projects
+                .contains("exoplanet_expedition")
+        {
+            return 0;
+        }
+        let stages = Self::science_denial_stages(g, leader);
+        let Some(agent) = g.spies.get(&spy) else {
+            return 0;
+        };
+        if stages == 0 || Self::racer_cover_spies(g, agent.owner, spy, leader) != 0 {
+            return 0;
+        }
+        let belongs = |cid| g.cities.get(&cid).is_some_and(|city| city.owner == leader);
+        let can_search = agent.city.is_some_and(belongs)
+            || legal.iter().any(|action| {
+                matches!(action, Action::AssignSpy { spy: id, city } if *id == spy && belongs(*city))
+            });
+        if can_search {
+            stages
+        } else {
+            0
+        }
+    }
+
     /// Rule 1: the pad city `spy`, standing at `current_city`, goes to, and
     /// the racer it belongs to. `None` when the Spy stands in a racer's pad
     /// city already or in one of `keep`'s cities, when every pad city is
     /// held, or with the gene off (`racers` empty). Only cities the host lets
-    /// us post to (`legal`) count.
+    /// us post to (`legal`) count, and only racers at or above `min_stages`.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn seen_pad_post(
         g: &Game,
         pid: usize,
@@ -214,6 +258,7 @@ impl AdvancedAi {
         racers: &[SeenPadRacer],
         keep: &BTreeSet<usize>,
         legal: &[Action],
+        min_stages: usize,
     ) -> Option<(u32, usize)> {
         if racers.is_empty() || Self::seen_pad_racer_at(racers, current_city).is_some() {
             return None;
@@ -224,6 +269,9 @@ impl AdvancedAi {
         }
         let from = here.map(|city| city.pos);
         racers.iter().find_map(|entry| {
+            if min_stages > 0 && Self::science_denial_stages(g, entry.racer) < min_stages {
+                return None;
+            }
             entry
                 .pads
                 .iter()
@@ -274,6 +322,7 @@ impl AdvancedAi {
                 racers,
                 keep,
                 &g.legal_spy_actions(pid, spy),
+                0,
             )
             .is_some()
     }
