@@ -51,6 +51,13 @@ impl BasicAi {
         if (city.pop as f64) < HOST_SETTLER_MIN_POP {
             return false;
         }
+        // A Builder this turn finishes is not displaced, and one banked that
+        // close takes the empty queue first; the hold plays next turn. Off
+        // outside a person's game. See `opening_builder.rs`.
+        if self.builder_holds_the_queue_from_the_settler(g, pid, capital) {
+            return false;
+        }
+        let city = &g.cities[&capital];
         self.book_settler_pending = false;
         if !self.has_practical_settle_site(g, pid) {
             return false;

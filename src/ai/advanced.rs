@@ -28578,6 +28578,10 @@ impl AdvancedAi {
         // queue. Exact no-op while the gene is off. See
         // `advanced/second_city_closes_the_book.rs`.
         self.close_the_book_at_the_second_city(g, pid);
+        // `gold-buys-the-opening-builder`: a Builder one turn from done keeps
+        // the capital's queue ahead of the Settlers below. See
+        // `ai/opening_builder.rs`.
+        self.base.builder_finishes_before_the_settler = self.gold_buys_the_opening_builder;
         // The opening book's held Settler takes the capital's queue the turn
         // the city reaches the host's floor, whether or not the book is still
         // in play. See `opening_settler_waits`.
