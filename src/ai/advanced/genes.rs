@@ -6170,6 +6170,16 @@ pub const GENES: &[Gene] = &[
     // off the city against an owner at 2x our power or more stands down for
     // twenty. Opt-in; see `advanced/futile_siege.rs`.
     Gene { tag: "futile-siege-stands-down", field: "futile_siege_stands_down", kind: Kind::OptIn, enable: AdvancedAi::enable_futile_siege_stands_down, disable: AdvancedAi::disable_futile_siege_stands_down },
+    // Strategy Elo tables, 2026-11-24..28 (2,880 four-major pool tables): a
+    // Religious Victory ends 49% of them at a median turn of 123, HolyRoller
+    // wins 83% of the tables it sits at, and beside it the other Deployment
+    // agents win 3-17% of theirs against 21-60% without it. The faith war,
+    // the heretic hunt and the religious interception each answer the
+    // Domination lane alone, so no other seat's soldiers condemn the
+    // spreaders converting it. The three answer on every lane (the faith war
+    // and the interception on every lane but Religion), under their own
+    // gates. Opt-in; see `advanced/every_lane_fights_the_conversion.rs`.
+    Gene { tag: "every-lane-fights-the-conversion", field: "every_lane_fights_the_conversion", kind: Kind::OptIn, enable: AdvancedAi::enable_every_lane_fights_the_conversion, disable: AdvancedAi::disable_every_lane_fights_the_conversion },
     // Live Deity, Science lane, 2026-11-22..28: the second Spaceport stood at
     // a median t186 in 38 games. 123605Z wanted Trier's from t150 and the
     // Factory and Neighborhood claims took the queue "ahead of spaceport"
