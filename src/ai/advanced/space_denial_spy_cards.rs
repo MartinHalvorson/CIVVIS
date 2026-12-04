@@ -118,9 +118,12 @@ impl AdvancedAi {
 
     pub(super) fn denial_spy_card_spares_research(rules: &crate::rules::Rules, card: &str) -> bool {
         rules.policies.get(card).is_some_and(|spec| {
-            spec.effects
-                .keys()
-                .any(|key| key.contains("science") || key.contains("space_project"))
+            spec.effects.keys().any(|key| {
+                key.contains("science")
+                    || key.contains("space_project")
+                    // Raj pays Science through a shared yield effect.
+                    || key == "suzerain_all_yields"
+            })
         })
     }
 
