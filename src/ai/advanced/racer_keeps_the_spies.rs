@@ -269,7 +269,7 @@ impl AdvancedAi {
             if known.contains(&tech) || !counted.insert(tech) {
                 continue;
             }
-            let spec = g.rules.techs.get(&tech)?;
+            let spec = g.rules.techs.get(tech)?;
             cost += g.game_speed.scale(spec.cost);
             owed.extend(spec.requires.iter().copied());
         }
