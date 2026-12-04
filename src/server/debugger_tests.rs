@@ -714,12 +714,14 @@ fn ahead_with_docs_answers_the_document_a_walk_to_each_turn_does() {
     let mut run = played();
     step_as(&mut run, "jack");
     let open = world(&run);
-    let answer = run.debug(
-        &json!({"op": "ahead", "turns": 3, "strategy": "jack", "lean": true, "docs": true}),
-    );
+    let answer = run
+        .debug(&json!({"op": "ahead", "turns": 3, "strategy": "jack", "lean": true, "docs": true}));
     assert_eq!(answer["error"], Value::Null);
     assert_eq!(world(&run), open, "the open turn stands as it stood");
-    let docs = answer["docs"].as_array().expect("a document a turn").clone();
+    let docs = answer["docs"]
+        .as_array()
+        .expect("a document a turn")
+        .clone();
     assert_eq!(docs.len(), 3);
     // Not asked for, there are none.
     let plain = run.debug(&json!({"op": "ahead", "turns": 1, "strategy": "jack", "lean": true}));

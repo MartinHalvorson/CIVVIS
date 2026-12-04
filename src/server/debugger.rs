@@ -2075,7 +2075,12 @@ impl Session {
         &mut self,
         turns: u32,
         docs: bool,
-    ) -> (Vec<Value>, Vec<super::autosearch::Reading>, Option<Value>, Vec<Value>) {
+    ) -> (
+        Vec<Value>,
+        Vec<super::autosearch::Reading>,
+        Option<Value>,
+        Vec<Value>,
+    ) {
         let mut readings = Vec::new();
         let mut terms = Vec::new();
         let mut killed = None;
@@ -2129,11 +2134,7 @@ impl Session {
     /// took 226 ms and the walk 23 ms, and the turns shown came every 350 ms).
     /// Built here the document costs what the walk's did, and nothing waits
     /// on it.
-    pub fn debug_ahead(
-        &mut self,
-        turns: u32,
-        docs: bool,
-    ) -> Result<(Vec<Value>, Vec<Value>, Vec<Value>), String> {
+    pub fn debug_ahead(&mut self, turns: u32, docs: bool) -> Result<Ahead, String> {
         let here = self.game.turn;
         if !self.debugger_turn_stands() {
             return Err(
@@ -2179,7 +2180,11 @@ impl Session {
         // Why the play ahead stopped is not why the open turn would.
         self.debugger.stopped = None;
         self.debugger.read = None;
-        Ok((played, alerts, documents))
+        Ok(Ahead {
+            readings: played,
+            alerts,
+            docs: documents,
+        })
     }
 
     /// Play the world's future on towards the end of its game, `turns` of
@@ -2796,11 +2801,11 @@ impl Session {
                 {
                     Some(turns) => self
                         .debug_ahead(turns as u32, request["docs"] == json!(true))
-                        .map(|(played, seen, documents)| {
-                            readings = Some(played);
-                            alerts = Some(seen);
+                        .map(|ahead| {
+                            readings = Some(ahead.readings);
+                            alerts = Some(ahead.alerts);
                             if request["docs"] == json!(true) {
-                                docs = Some(documents);
+                                docs = Some(ahead.docs);
                             }
                         }),
                     None => Err(format!("ahead needs turns, 1 to {PLAY_MOST}")),
@@ -2991,6 +2996,16 @@ impl Session {
         }
         out
     }
+}
+
+/// What a play ahead of the open turn answers ([`Session::debug_ahead`]).
+pub struct Ahead {
+    /// How the seat stood as each turn played opened (`obs::standing`).
+    pub readings: Vec<Value>,
+    /// What was seen coming on the way.
+    pub alerts: Vec<Value>,
+    /// The state document of each turn played, where they were asked for.
+    pub docs: Vec<Value>,
 }
 
 #[cfg(test)]
