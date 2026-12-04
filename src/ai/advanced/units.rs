@@ -2787,14 +2787,16 @@ impl AdvancedAi {
         self.stage_culture_air_interception(g, pid, plan);
         let held_aircraft = self.hold_staged_culture_aircraft(g, pid, plan);
         let coastal_garrison = self.hold_native_coastal_capital_garrison(g, pid);
+        let ground_air_cover = self.native_capital_ground_post(g, pid);
         self.execute_culture_air_interception(g, pid, plan);
         self.credit_orders(g, OrderStep::Air);
-        // Hide waiting aircraft and the fixed centre garrison from early
+        // Hide our reserved interceptors and the fixed garrison from early
         // assignments. Restore their real readiness afterwards: holding is
         // no action, not an engine operation or a permanent readiness change.
         let mut held_readiness: Vec<_> = held_aircraft
             .iter()
             .chain(coastal_garrison.iter())
+            .chain(ground_air_cover.iter())
             .filter_map(|uid| {
                 let unit = g.units.get_mut(uid)?;
                 let saved = (*uid, unit.moves_left, unit.attacks_left);
