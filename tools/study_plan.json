@@ -1,0 +1,113 @@
+{
+ "minutes": 23,
+ "arms": [
+  {
+   "name": "base",
+   "with": "",
+   "steps": [
+    [
+     "--seed",
+     "20261204",
+     "--games",
+     "0",
+     "--rung-games",
+     "32",
+     "--rungs",
+     "deity"
+    ],
+    [
+     "--seed",
+     "20261204",
+     "--games",
+     "0",
+     "--rung-games",
+     "32",
+     "--rungs",
+     "immortal"
+    ],
+    [
+     "--seed",
+     "20261204",
+     "--games",
+     "0",
+     "--rung-games",
+     "24",
+     "--rungs",
+     "emperor"
+    ]
+   ]
+  },
+  {
+   "name": "bundle",
+   "with": "+every-lane-fights-the-conversion+faith-war-at-match-point+faith-war-on-a-small-world+own-flip-faith-war-asks-no-power",
+   "steps": [
+    [
+     "--seed",
+     "20261204",
+     "--games",
+     "0",
+     "--rung-games",
+     "32",
+     "--rungs",
+     "deity"
+    ],
+    [
+     "--seed",
+     "20261204",
+     "--games",
+     "0",
+     "--rung-games",
+     "32",
+     "--rungs",
+     "immortal"
+    ],
+    [
+     "--seed",
+     "20261204",
+     "--games",
+     "0",
+     "--rung-games",
+     "24",
+     "--rungs",
+     "emperor"
+    ]
+   ]
+  },
+  {
+   "name": "cult",
+   "with": "+every-lane-fights-the-conversion+faith-war-at-match-point+faith-war-on-a-small-world+own-flip-faith-war-asks-no-power+culture-threat-early+campaign-weighs-the-tourism-leader+raids-cut-tourism+culture-denial-heist+no-free-passage",
+   "steps": [
+    [
+     "--seed",
+     "20261204",
+     "--games",
+     "0",
+     "--rung-games",
+     "32",
+     "--rungs",
+     "deity"
+    ],
+    [
+     "--seed",
+     "20261204",
+     "--games",
+     "0",
+     "--rung-games",
+     "32",
+     "--rungs",
+     "immortal"
+    ],
+    [
+     "--seed",
+     "20261204",
+     "--games",
+     "0",
+     "--rung-games",
+     "24",
+     "--rungs",
+     "emperor"
+    ]
+   ]
+  }
+ ]
+}
