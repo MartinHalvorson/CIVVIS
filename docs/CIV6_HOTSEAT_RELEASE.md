@@ -134,7 +134,7 @@ The question a player asks first, so the answer with its evidence:
    seconds after the start the window was still the program in front). Click
    Civilization VI in the Dock. Two things help, both in the download since
    the rebuild of 2026-12-04. The window hands its place on the screen to the
-   game it started (#6288), which macOS honoured in six runs of thirteen, with
+   game it started (#6288), which macOS honoured in six runs of sixteen, with
    no pattern found (section 2). And the window says so when the game is
    hidden, above its own title (#6367): "Civilization VI is running behind
    your other windows. Click it in the Dock.", from six seconds after the
@@ -147,7 +147,7 @@ The question a player asks first, so the answer with its evidence:
    said under the choice before you press Play: 6 players on a Small Pangaea
    map at Online speed, with a random leader for you (and Prince difficulty,
    Gathering Storm rules). The window says "Starting your game" meanwhile.
-   Seen ten times in the real game, starting 41 to 52 seconds after Play
+   Seen thirteen times in the real game, starting 41 to 52 seconds after Play
    (section 2). **To take the setup back, press a key** in Civilization VI
    while its setup page is up: the game then presses nothing more and the
    window shows what is left as steps under "Set up your game" (seen live
@@ -263,7 +263,7 @@ player wants.
   screen for you to press.
 - **Your own map stays on screen** (the see-through wait: the default since
   2026-12-03, #6466, and in the download since its second rebuild of
-  2026-12-04; an older download shows the dark cover unless you choose "Keep
+  2026-12-04, from `b42efb2c`; an older download shows the dark cover unless you choose "Keep
   my own map on screen"). You go on looking at your own map, with your own
   fog, while CIVVIS and any Civ VI AI seats play: the wheel zooms it, a left
   drag or the arrow keys move it (and the screen edges, where you have edge
@@ -282,9 +282,10 @@ player wants.
   ⚠ Its parts were seen in gated live games on macOS (2026-11-28: the fog, the
   bar, the hidden panels, a script's wheel, drag and keys, and the camera
   holding still between them, also with `--fast-animations`), and as the
-  window's default it ran through 8 turns of a quick game on 2026-12-04, by
-  its records only: the game was behind another program, so nobody saw the
-  picture (section 2). Nobody has had their own hands on it yet. Not seen on
+  window's default it ran through 8 turns of a quick game three times on
+  2026-12-04, the last with the published download, by its records only:
+  the game was behind another program each time, so nobody saw the picture
+  (section 2). Nobody has had their own hands on it yet. Not seen on
   Windows.
 - **Esc on the cover** opens the game menu (save, load, quit).
 - **The cover is quiet.** While it is up, CIVVIS's unit and combat sounds,
@@ -548,14 +549,14 @@ by the unpacked download, not a checkout, opened as in section 1.
   and it played only once the stand-in had raised it (2 minutes 15 seconds).
   In both runs the two-step lobby held: the Hot Seat page open with no click,
   the rows CIVVIS 1 to 5, and the stand-in pressing only Confirm Settings and
-  Start Game. **It does not always hold.** Of the thirteen runs of
-  2026-12-03 and 12-04 with the change in the build (this one and the twelve
-  below, all started from a shell), the game came forward by itself in six
-  and stayed behind Google Chrome or Finder in seven. Which program was in
-  front before the start did not decide it: Chrome was before one run that
-  came forward and four that did not, Finder before three that came forward and two that
-  did not, Terminal before one that came forward (two runs did not record
-  it).
+  Start Game. **It does not always hold.** Of the sixteen runs of
+  2026-12-03 and 12-04 with the change in the build (this one and the
+  fifteen below, all started from a shell), the game came forward by itself
+  in six and stayed behind Google Chrome or Finder in ten. Which program was
+  in front before the start did not decide it: Chrome was before one run
+  that came forward and six that did not, Finder before three that came
+  forward and three that did not, Terminal before one that came forward (two
+  runs did not record it).
   **Not covered:** a start in the
   application's own name (a double click), where the window is the program
   in front. It has not been run with the change, because a rebuilt
@@ -685,6 +686,29 @@ by the unpacked download, not a checkout, opened as in section 1.
   wait was not looked at, and the window showed the hidden-game notice from
   8 seconds after Play. Civ VI quit from its menu, the mod removed,
   `codesign -v Civ6.app` valid.
+
+- **2026-12-04, the same on a later `main`** (run 47263329421 from
+  `3a0d4fc4`, three hot seat changes on: #6469, #6477, #6478; the same
+  script; `ci-main-3a0d4fc4-default-20261204T0616Z`): started by itself 45
+  seconds after Play, turn 8 at 1 minute 9 seconds, the see-through wait on
+  by default with the same 16 records, Chrome in front throughout. This and
+  the run above were the checks before the second rebuild was published.
+
+- **2026-12-04, the published download with your own map as the default**
+  (the macOS archive at the release's public address, sha256
+  `c3dde83d...2358dcd`, built from `b42efb2c` by run 47280471847; the
+  Windows archive is `f8532fc2...3dae3d4`; fetched with `curl`, both sums
+  checked against `SHA256SUMS.txt`, unpacked, signature valid, self-check 11
+  of 11, the guide inside it the one with #6483, started from a shell with
+  Play on the window's own defaults, a stand-in that pressed nothing;
+  `public-b42efb2c-20261204T0702Z`): a quick game against the all-rounder
+  started by itself 42 seconds after Play; seats CIVVIS 1 to CIVVIS 5;
+  Small, Pangaea, Online; turn 8 reached 1 minute 7 seconds after Play; the
+  see-through wait on with no option asking for it, on at the end of each of
+  the stand-in's 8 turns and off at the start of the next. Finder was in
+  front throughout and the window showed the hidden-game notice from 8
+  seconds after Play. Civ VI quit from its menu, the mod removed, `codesign
+  -v Civ6.app` valid. `releases/latest` still answered `v0.6.1`.
 
 Left: Open Anyway pressed on a copy a browser really downloaded; a person
 playing a game through the window by hand; whether a newer build needs the

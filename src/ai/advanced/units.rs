@@ -17,6 +17,7 @@
 use super::last_orders::OrderStep;
 use super::*;
 
+mod native_frontier_prewar;
 mod native_prewar_capital_posts;
 mod native_wartime_trade;
 use crate::shared_sort::SharedSort;
@@ -2871,6 +2872,16 @@ impl AdvancedAi {
                 unit.attacks_left = 0;
             }
         }
+        // The capital's posts get first choice. One unclaimed frontier
+        // defender can then walk early enough to meet a visible prewar mass.
+        let frontier_post = self.owned_pass(g, pid, OrderStep::CentreGarrison, |ai, g| {
+            ai.stage_native_frontier_prewar(g, pid, &held_readiness)
+        });
+        if let Some(unit) = frontier_post.and_then(|uid| g.units.get_mut(&uid)) {
+            held_readiness.push((unit.id, unit.moves_left, unit.attacks_left));
+            unit.moves_left = 0.0;
+            unit.attacks_left = 0;
+        }
         // `defend-force-holds-the-city-2`: the soldiers this turn's posts may
         // take, before the planner's positions plan. Nothing with the version
         // off. See `advanced/defend_force_holds_the_city.rs`.
@@ -2919,6 +2930,7 @@ impl AdvancedAi {
             ai.plan_air_city_assault(g, pid, plan)
         });
         air_assault_units.extend(manning.iter().copied());
+        air_assault_units.extend(frontier_post);
         // The early pass zeros readiness only until it is restored below.
         // A keeper must also skip the later tactical claims and unit loop:
         // even a melee attack can empty the centre if it kills its target.
