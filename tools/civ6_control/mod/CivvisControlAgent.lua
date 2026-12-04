@@ -9513,6 +9513,17 @@ local function exportState(player, pid, turn, frame, eventKind)
 	CivvisExportClock.mark("cities");
 	local gwSurvey = CivvisGreatWorks.survey(player, turn);
 
+	local garrisonCityPlots = {};
+	if cfg.CivvisDecides == true and cfg.Hotseat ~= true then
+		for _, city in ipairs(cities) do
+			if type(city.x) == "number" and city.x >= 0
+					and type(city.y) == "number" and city.y >= 0 then
+				local column = garrisonCityPlots[city.x] or {};
+				column[city.y] = true;
+				garrisonCityPlots[city.x] = column;
+			end
+		end
+	end
 	local units = {};
 	eachUnit(player, function(unit)
 		local name = unitTypeName(unit);
@@ -9679,6 +9690,11 @@ local function exportState(player, pid, turn, frame, eventKind)
 		local unitId = try(function() return unit:GetID(); end, -1);
 		local unitX = try(function() return unit:GetX(); end, -1);
 		local unitY = try(function() return unit:GetY(); end, -1);
+		local unitMoves = try(function() return unit:GetMovesRemaining(); end, -1);
+		local unitMaxMoves = try(function() return unit:GetMaxMoves(); end, nil);
+		local fortifyTurns = try(function() return unit:GetFortifyTurns(); end, nil);
+		local embarked = try(function() return unit:IsEmbarked(); end, nil);
+		local cityColumn = garrisonCityPlots[unitX];
 		CivvisLedger.kinds[tostring(unitId)] = name;
 		if unitId >= 0 and unitX >= 0 and unitY >= 0 then
 			CivvisLedger.positions[tostring(unitId)] = { x = unitX, y = unitY };
@@ -9693,7 +9709,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 			x = unitX,
 			y = unitY,
 			hp = 100 - (try(function() return unit:GetDamage(); end, 0) or 0),
-			moves = try(function() return unit:GetMovesRemaining(); end, -1),
+			moves = unitMoves,
 			xp = progress.xp,
 			level = progress.level,
 			rock_band_level = progress.rock_band_level,
@@ -9718,10 +9734,11 @@ local function exportState(player, pid, turn, frame, eventKind)
 			-- but it is noise on top of the refusal counters that real defects are
 			-- read from, and it is the same shape as the settler and builder loops:
 			-- the board did not know, so the order repeated forever.
-			fortified = try(function()
-				return (unit:GetFortifyTurns() or 0) > 0;
-			end, false),
-			fortify_turns = try(function() return unit:GetFortifyTurns(); end, 0),
+			fortified = (fortifyTurns or 0) > 0,
+			fortify_turns = fortifyTurns or 0,
+			fortify_denied = cityColumn and cityColumn[unitY]
+				and CivvisBoard.garrisonFortifyDenied(unit, row, activity, unitMoves,
+					unitMaxMoves, fortifyTurns, embarked) or nil,
 			-- ★★★ CORPS AND ARMY. 0 standard, 1 Corps/Fleet, 2 Army/Armada, and
 			-- -1 for "asked, could not answer" -- see `CivvisMilitaryFormation` for the
 			-- accessor's citations, for which spelling of the enum actually
@@ -9746,7 +9763,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 				local plot = Map.GetPlotByIndex(index);
 				return plot and { plot:GetX(), plot:GetY() } or nil;
 			end, nil),
-			embarked = try(function() return unit:IsEmbarked(); end, nil),
+			embarked = embarked,
 			-- Attacks left this turn (`GetAttacksRemaining`, the shipped
 			-- SelectedUnit read). The mirror plans a frame's second strike only
 			-- for units that still have one.
@@ -9786,7 +9803,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 			end, nil),
 			-- UnitPanel.lua:2257 and :2242, the panel's own stat reads.
 			religious_strength = try(function() return unit:GetReligiousStrength(); end, nil),
-			max_moves = try(function() return unit:GetMaxMoves(); end, nil),
+			max_moves = unitMaxMoves,
 			activity = activity,
 			spy_operation = spyOperation,
 			spy_operation_end_turn = spyEnds,
@@ -25905,6 +25922,24 @@ CivvisBoard.reset = function()
 	                     move_noop = 0, move_fallback = 0 };
 	CivvisBoard.moveAttempts = {};
 	CivvisBoard.escortHolds = {};
+end;
+
+-- A ready, unfortified soldier in an owned city can be refused, but the very
+-- same city can allow a different request. Read the strict, parameterless
+-- operation gate, exactly as applyOrder does. A denied quote is useful only
+-- for the board we exported. Sentries keep their existing queue wake path.
+CivvisBoard.garrisonFortifyDenied = function(unit, row, activity, moves, full, turns, embarked)
+	local hash = OP["UNITOPERATION_FORTIFY"];
+	if hash == nil or activity ~= "awake" or turns ~= 0 or embarked ~= false
+			or row == nil or row.Domain ~= "DOMAIN_LAND"
+			or ((row.Combat or 0) <= 0 and (row.RangedCombat or 0) <= 0)
+			or type(moves) ~= "number" or type(full) ~= "number"
+			or not (full > 0 and moves >= full) then return nil; end
+	local ok, allowed = pcall(function()
+		return UnitManager.CanStartOperation(unit, hash, nil, false, false);
+	end);
+	if ok and allowed == false then return true; end
+	return nil;
 end;
 
 -- The furthest plot on the host's path to (x, y) that `unit` reaches this

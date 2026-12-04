@@ -4105,6 +4105,10 @@ pub struct HostUnitFacts {
     /// names it: `sleep`, `hold`, `operation` or `awake`.
     #[serde(default)]
     pub activity: Option<String>,
+    /// Turn, axial position and type of a ready garrison where the native host
+    /// explicitly refused Fortify. Only applies before this unit moves or acts.
+    #[serde(default)]
+    pub fortify_denied_at: Option<(u32, Pos, Name)>,
     /// A Spy's running operation (`Unit:GetSpyOperation()`,
     /// `EspionageOverview.lua:659`) as the CIVVIS mission kind, and the turn
     /// it ends (`GetSpyOperationEndTurn`).
@@ -12617,7 +12621,17 @@ impl Game {
     /// six-player game, the largest single refusal category measured.
     pub(crate) fn unit_can_fortify(&self, u: &Unit) -> bool {
         let spec = &self.rules.units[u.kind];
-        spec.class == "military" && spec.domain.as_deref() != Some("sea") && !self.is_embarked(u)
+        // Air units are military too, but their in-place operations are not
+        // land fortification (native Bomber 9306133, T9 t170 and t171).
+        spec.class == "military"
+            && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
+            && !self.is_embarked(u)
+            && !(u.owner == 0
+                && !u.moved
+                && !u.acted
+                && self.host_unit_facts.get(&u.id).is_some_and(|facts| {
+                    facts.fortify_denied_at == Some((self.turn, u.pos, u.kind))
+                }))
     }
 
     /// The model-side Gold quote for buying a Granary in a newly founded city.
