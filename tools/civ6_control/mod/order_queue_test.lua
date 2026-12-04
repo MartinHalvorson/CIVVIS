@@ -780,6 +780,59 @@ check("refused walk issues nothing", ops(11), "")
 check("no follow-up queued after a refused first order", queue.pendingCount(), 0)
 check("the dropped follow-up is named", (lastEvent("orders") or ""):find("queue_prior_refused", 1, true) ~= nil, true)
 
+-- Native T9 Tomyris t100f0 walked the Knight through (35,7) and
+-- (36,6), then attacked a Crossbowman at (36,5). If the second
+-- waypoint is refused, the attack must not run from the first tile.
+do
+	reset()
+	local cfg
+	for i = 1, 60 do
+		local name, value = debug.getupvalue(applyOrders, i)
+		if name == nil then break end
+		if name == "cfg" then cfg = value; break end
+	end
+	assert(type(cfg) == "table")
+	local wasDecides, wasHotseat, wasFallback = rawget(cfg, "CivvisDecides"),
+		rawget(cfg, "Hotseat"), rawget(cfg, "MoveFallback")
+	rawset(cfg, "CivvisDecides", true)
+	rawset(cfg, "Hotseat", false)
+	rawset(cfg, "MoveFallback", false)
+	local knight, other = 4259874, 12
+	host.units[knight] = { id = knight, kind = "UNIT_KNIGHT", x = 34, y = 7, moves = 5 }
+	host.units[other] = { id = other, kind = "UNIT_ARCHER", x = 1, y = 1, moves = 2 }
+	local canStart = UnitManager.CanStartOperation
+	local secondRefused = false
+	UnitManager.CanStartOperation = function(unit, hash, options, params)
+		if unit:GetID() == knight and hash == "UNITOPERATION_MOVE_TO"
+				and params and params.x == 36 and params.y == 6 then
+			secondRefused = true
+			return false
+		end
+		return canStart(unit, hash, options, params)
+	end
+	applyOrders(player, PID, 7, {
+		row(knight, "MOVE_TO", 35, 7), row(knight, "MOVE_TO", 36, 6),
+		row(knight, "ATTACK", 36, 5),
+		row(other, "MOVE_TO", 2, 1), row(other, "RANGE_ATTACK", 4, 1),
+	})
+	host.arrive(knight)
+	host.arrive(other)
+	queue.drain(player, PID, 7)
+	check("native queued Knight waypoint refused", secondRefused, true)
+	check("native refused waypoint drops the dependent attack", queue.pendingCount(), 0)
+	check("native refusal does not interrupt the other unit", ops(other),
+		"UNITOPERATION_MOVE_TO,UNITOPERATION_RANGE_ATTACK")
+	queue.drain(player, PID, 7)
+	check("native dependent attack does not run from the previous plot", ops(knight), "UNITOPERATION_MOVE_TO")
+	check("native rejected waypoint is named", field(lastEvent("order_refused"), "unit"), knight)
+	check("native skipped tail is counted separately",
+		(lastEvent("orders_queue") or ""):find('"queue_prior_refused":1', 1, true) ~= nil, true)
+	UnitManager.CanStartOperation = canStart
+	rawset(cfg, "CivvisDecides", wasDecides)
+	rawset(cfg, "Hotseat", wasHotseat)
+	rawset(cfg, "MoveFallback", wasFallback)
+end
+
 -- 3b. A refused first order says which unit, where it stood and what it had.
 -- The `orders` row only counts refusals by reason.
 reset()
