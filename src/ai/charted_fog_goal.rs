@@ -36,8 +36,9 @@
 //! 1. **The goal borders a charted walk.** [`BasicAi::charted_fog_frontier`]
 //!    floods the charted land the unit can stand on from where it stands and
 //!    keeps the fog tiles beside that ground. Only those are candidates. A
-//!    seat whose charted walk touches no fog (a charted island) keeps the old
-//!    candidates, so ships and embarked units are found a goal as before.
+//!    seat whose charted walk touches no fog (a charted island), or only fog
+//!    that is retired, held by another explorer or under threat, keeps the
+//!    old candidates, so ships and embarked units are found a goal as before.
 //! 2. **Nearer and outward first.** Among them the ranking the sweep already
 //!    uses (tiles uncovered, the charted-terrain prior, a failed bearing)
 //!    pays [`CHARTED_WALK_STEP_PRICE`] a step of that walk and earns

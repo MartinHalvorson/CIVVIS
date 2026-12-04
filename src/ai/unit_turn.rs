@@ -1814,8 +1814,21 @@ impl BasicAi {
         // Inside `settle-sooner`: only fog beside ground a charted walk
         // reaches is a candidate, nearer and outward first. `None` leaves
         // every line below as it was. See `charted_fog_goal.rs`.
+        let open = |pos: &Pos| {
+            !g.players[pid].explored.contains(pos)
+                && !dead.contains(pos)
+                && g.unit_can_traverse(uid, *pos)
+                && (!dry_only || g.map.get(*pos).is_some_and(|tile| !g.rules.is_water(tile)))
+                && !reserved
+                    .iter()
+                    .any(|held| g.wdist(*pos, *held) <= EXPLORE_COMMIT_SEPARATION)
+                && !threatened(*pos)
+        };
         let charted = if island_home.is_none() {
+            // With every such tile retired, held by another explorer or
+            // under threat, the old candidates stand.
             self.charted_fog_frontier(g, pid, uid)
+                .filter(|frontier| frontier.keys().any(|pos| open(pos)))
         } else {
             None
         };
@@ -1841,15 +1854,7 @@ impl BasicAi {
             let mut ring_candidates: Vec<Pos> = ring
                 .into_iter()
                 .filter(|pos| {
-                    !g.players[pid].explored.contains(pos)
-                        && !dead.contains(pos)
-                        && g.unit_can_traverse(uid, *pos)
-                        && (!dry_only
-                            || g.map.get(*pos).is_some_and(|tile| !g.rules.is_water(tile)))
-                        && !reserved
-                            .iter()
-                            .any(|held| g.wdist(*pos, *held) <= EXPLORE_COMMIT_SEPARATION)
-                        && !threatened(*pos)
+                    open(pos)
                         && charted
                             .as_ref()
                             .is_none_or(|frontier| frontier.contains_key(pos))

@@ -93,6 +93,30 @@ fn a_charted_island_keeps_the_old_candidates() {
 }
 
 #[test]
+fn retired_charted_fog_leaves_the_old_candidates() {
+    let (g, scout, _origin, _gap) = bay_board();
+    let frontier = explorer(true)
+        .charted_fog_frontier(&g, 0, scout)
+        .expect("the gap leads to fog");
+    // The host would not walk the unit onto any fog beside the gap.
+    let retire = |ai: BasicAi| {
+        ai.explore_dead.borrow_mut().insert(
+            scout,
+            frontier.keys().map(|pos| (*pos, g.turn + 40)).collect(),
+        );
+        ai
+    };
+    let mut off = explorer(false);
+    off.explore_dead_targets = true;
+    let mut on = explorer(true);
+    on.explore_dead_targets = true;
+    let off = retire(off).exploration_goal(&g, 0, scout, true);
+    let on = retire(on).exploration_goal(&g, 0, scout, true);
+    assert!(off.is_some_and(|goal| !frontier.contains_key(&goal)));
+    assert_eq!(on, off);
+}
+
+#[test]
 fn the_rule_reads_land_units_on_land_with_the_flag_on() {
     let (mut g, scout, origin) = board(2);
     assert!(explorer(false).charted_fog_frontier(&g, 0, scout).is_none());
