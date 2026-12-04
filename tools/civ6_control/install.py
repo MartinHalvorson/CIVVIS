@@ -335,8 +335,8 @@ def hotseat_cover_wanted(config: dict) -> bool:
                 and (config.get("HotseatCover") or config.get("HotseatAutoStart")))
 
 
-#: The see-through wait (`tools/civ6_hotseat.py --see-through`, off unless
-#: asked; CivvisHotseatCover.lua): one gameplay script, the only side that can
+#: The see-through wait (`tools/civ6_hotseat.py`, on by default in a person's
+#: covered game, `--no-see-through` leaves it out; CivvisHotseatCover.lua): one gameplay script, the only side that can
 #: set whose fog the screen draws (CivvisHotseatObserver.lua). In no install
 #: but that game's: every other hotseat install has no gameplay script at all.
 HOTSEAT_OBSERVER = "CivvisHotseatObserver"
@@ -349,7 +349,7 @@ HOTSEAT_OBSERVER_ACTION = """		<!-- The see-through wait only (install.py): whos
 
 def hotseat_see_through_wanted(config: dict) -> bool:
     """Whether this install carries the see-through wait: a person's hotseat
-    game with the cover, asked for with `--see-through`."""
+    game with the cover, unless `--no-see-through` turned it off."""
     return bool(hotseat_cover_wanted(config) and config.get("HotseatCover")
                 and config.get("HotseatSeeThrough") is True)
 
@@ -741,7 +741,7 @@ def _write_mod(target: Path, config: dict) -> None:
             # Never a file of its own: `front_menu` appends it to the menu script.
             continue
         elif src.stem == HOTSEAT_OBSERVER:
-            # In no install but a `--see-through` game's. It reads no settings.
+            # In no install but a see-through game's. It reads no settings.
             if see_through:
                 shutil.copy2(src, target / src.name)
         elif src.stem == HOTSEAT_WATCH:

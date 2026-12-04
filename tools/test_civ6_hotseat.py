@@ -2478,17 +2478,23 @@ class CoverTest(unittest.TestCase):
         self.assertIn('HotseatCoverSound = "silent",', head)
         self.assertIn("HotseatCoverTimer = false,", head)
 
-    def test_the_see_through_wait_is_only_where_it_is_asked_for(self) -> None:
-        """`--see-through`: the cover's own key and one gameplay script, in no
-        install but that game's."""
+    def test_the_see_through_wait_is_a_persons_default_and_nowhere_else(self) -> None:
+        """The see-through wait (owner 2026-12-03: "default for playing against
+        civvis should be me being able to see my map during the opps turns"):
+        the cover's own key and one gameplay script, in every person's covered
+        game unless `--no-see-through`, and in no other install."""
         observer = "CivvisHotseatObserver.lua"
         for name, config in {
-            "a person's game": self.config(),
+            "--no-see-through": self.config(see_through=False),
             "single player": {"RunTag": "civvis-solo", "Play": True, "CivvisDecides": True},
-            # No cover to see through: no key, no script.
-            "with --no-cover": self.config(see_through=True, no_cover=True),
-            "a stub that is nobody": self.config(see_through=True, auto_human="stub"),
-            "unattended": self.config(see_through=True, players=6, civvis_seats=2, leader=None),
+            # No cover to see through: no key, no script, asked for or not.
+            "with --no-cover": self.config(no_cover=True),
+            "with --no-cover, asked for": self.config(see_through=True, no_cover=True),
+            "a stub that is nobody": self.config(auto_human="stub"),
+            "a stub, asked for": self.config(see_through=True, auto_human="stub"),
+            "unattended": self.config(players=6, civvis_seats=2, leader=None),
+            "unattended, asked for": self.config(see_through=True, players=6, civvis_seats=2,
+                                                 leader=None),
             # Only the launcher's own `true` is the key.
             "a key that is not true": dict(self.config(), HotseatSeeThrough="yes"),
         }.items():
@@ -2502,10 +2508,12 @@ class CoverTest(unittest.TestCase):
                 cover = out / "CivvisHotseatCover.lua"
                 if cover.exists():
                     self.assertNotIn("HotseatSeeThrough = true,", cover.read_text().split("}\n", 1)[0])
-        for name, overrides in {"a person's game": {}, "the gated stand-in": {"auto_human": "gated"},
+        for name, overrides in {"a person's game": {}, "asked for by name": {"see_through": True},
+                                "the gated stand-in": {"auto_human": "gated"},
+                                "with Civ VI's own AI seats": {"players": 5, "firaxis_seats": 2},
                                 "pressing their own Start Turn": {"keep_handover": True}}.items():
             with self.subTest(name):
-                config = self.config(see_through=True, **overrides)
+                config = self.config(**overrides)
                 self.assertIs(config["HotseatSeeThrough"], True)
                 out = self.install(config)
                 tree = ET.parse(out / "CivvisControl.modinfo").getroot()
@@ -2523,19 +2531,30 @@ class CoverTest(unittest.TestCase):
                     self.assertIn("HotseatSeeThrough = true,", head)
                 self.assertEqual((out / observer).read_text(),
                                  (Path(install.__file__).parent / "mod" / observer).read_text())
+        # On the command line: unset unless a flag names it, and unset is on.
         with patch.object(hotseat, "run", side_effect=lambda args: args) as ran, \
                 patch.object(hotseat, "read_current", return_value=None):
-            hotseat.main(["--see-through"])
-            self.assertTrue(ran.call_args.args[0].see_through)
+            for argv, parsed in (([], None), (["--see-through"], True), (["--no-see-through"], False)):
+                with self.subTest(argv=argv):
+                    hotseat.main(argv)
+                    self.assertIs(ran.call_args.args[0].see_through, parsed)
             hotseat.main([])
-            self.assertFalse(ran.call_args.args[0].see_through)
-        # The log says what it does, and why it is off when it cannot be on.
-        on = game_args(see_through=True)
-        self.assertIn("your own map", hotseat.see_through_note(on, self.config(see_through=True)))
+            self.assertIs(hotseat.hotseat_config(ran.call_args.args[0], Path("/tmp/r"),
+                                                 Path("/tmp/r/o.sqlite"))["HotseatSeeThrough"], True)
+        # The log says what it does, and why it is off when it was asked for by
+        # name and cannot be on; off by default or by choice, it says nothing.
+        self.assertIn("your own map", hotseat.see_through_note(game_args(), self.config()))
+        self.assertIn("your own map", hotseat.see_through_note(game_args(see_through=True),
+                                                               self.config(see_through=True)))
         off = game_args(see_through=True, no_cover=True)
         self.assertIn("needs the cover", hotseat.see_through_note(
             off, self.config(see_through=True, no_cover=True)))
-        self.assertIsNone(hotseat.see_through_note(game_args(), self.config()))
+        self.assertIsNone(hotseat.see_through_note(game_args(no_cover=True),
+                                                   self.config(no_cover=True)))
+        self.assertIsNone(hotseat.see_through_note(game_args(see_through=False),
+                                                   self.config(see_through=False)))
+        self.assertIsNone(hotseat.see_through_note(game_args(auto_human="stub"),
+                                                   self.config(auto_human="stub")))
 
     def test_the_cover_context_is_installed_for_a_persons_game(self) -> None:
         out = self.install(self.config())
