@@ -30,6 +30,14 @@
 //! still answered ahead of the Settler. With a Settler already walking the
 //! city is not due another, and the raid asks for its four again.
 //!
+//! **Measured (2026-12-04).** 256 maps, five majors under the hot seat's
+//! genes, fog-honest, 50 turns at Online speed, each seat paired with itself
+//! on the same map with the rule off: the second city 0.55 turns sooner, the
+//! third 0.89, the fourth 0.47; 0.09 more cities and 0.22 more people a seat
+//! at turn 50 (each interval over maps clear of zero). The price: 0.47 fewer
+//! units and military power 9.6 lower of 145, and 0.08 fewer camps destroyed
+//! of 0.70.
+//!
 //! Off (every controller but the hot seat's, which arms `settle-sooner`),
 //! [`BasicAi::raid_body_ceiling`] answers [`RAID_BODIES`] before reading
 //! anything.

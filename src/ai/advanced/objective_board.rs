@@ -94,9 +94,6 @@ use crate::Pos;
 mod native_breached_capital_clock;
 mod native_capital_siege_pair;
 mod native_duel_robot_pressure;
-/// Inside `settle-sooner`: the party for a camp beside our cities forms
-/// before their defence. See `objective_board/near_camp_party_first.rs`.
-mod near_camp_party_first;
 mod recovery_capital_contact;
 
 /// A Defend row's requirement is the hostile strength within
@@ -1732,16 +1729,6 @@ impl AdvancedAi {
                 let near_clear = self.camps_close_the_age_3 && near;
                 let camp_age = camp_age || near_clear;
                 let camp_age_armed = camp_age_armed || near_clear;
-                // Inside `settle-sooner`: a near camp asks a party with a
-                // shooter. See `objective_board/near_camp_party_first.rs`.
-                let (party_bodies, party_shooters) = if near && self.near_camp_asks_a_party(g) {
-                    (
-                        near_camp_party_first::NEAR_CAMP_PARTY_BODIES,
-                        near_camp_party_first::NEAR_CAMP_PARTY_SHOOTERS,
-                    )
-                } else {
-                    (0, 0)
-                };
                 rows.push(Objective {
                     kind: ObjectiveKind::ClearCamp,
                     key: ObjectiveKey::Camp(*camp),
@@ -1762,17 +1749,17 @@ impl AdvancedAi {
                                 1.0
                             },
                         melee: 1,
-                        ranged: party_shooters.max(if camp_age_armed {
+                        ranged: if camp_age_armed {
                             super::camps_close_the_age::CAMP_AGE_SHOOTERS
                         } else {
                             0
-                        }),
+                        },
                         siege: 0,
-                        bodies: party_bodies.max(if camp_age {
+                        bodies: if camp_age {
                             bodies.max(super::camps_close_the_age::CAMP_AGE_BODIES)
                         } else {
                             bodies
-                        }),
+                        },
                     },
                     deadline: camp_age_deadline,
                     state: RowState::Open,
@@ -2293,10 +2280,6 @@ impl AdvancedAi {
         }
         self.native_duel_robot_screen_first(robot_threatened_capital, &mut rows);
         self.native_siege_pair_screen_first(siege_pair, &mut rows);
-        // Inside `settle-sooner`: the party for a camp beside our cities
-        // forms before their defence while only barbarians press them. See
-        // `objective_board/near_camp_party_first.rs`.
-        self.near_camp_party_first(g, pid, &pool, &facts, &mut rows);
 
         // Last turn's forces, less the dead and the departed.
         let pool_set: BTreeSet<u32> = pool.iter().copied().collect();
@@ -4591,6 +4574,3 @@ mod early_city_last_melee_tests;
 
 #[cfg(test)]
 mod camp_stall_tests;
-
-#[cfg(test)]
-mod near_camp_party_first_tests;
