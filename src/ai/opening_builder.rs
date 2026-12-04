@@ -147,7 +147,10 @@ impl BasicAi {
     /// empty queue; true when it was queued. The capital only, under the
     /// conditions of the opening Builder (`opening_builder_due`: peace with
     /// every major, no siege, no barbarian answer owed, land left to
-    /// improve). Always false with `builder_finishes_before_the_settler` off.
+    /// improve). One try: a Builder still banked the turn after was not
+    /// taken by the host and is left alone until the bank is seen empty
+    /// (`banked_builder_resumed`). Always false with
+    /// `builder_finishes_before_the_settler` off.
     pub(super) fn resume_nearly_done_builder(
         &mut self,
         g: &mut Game,
@@ -179,9 +182,21 @@ impl BasicAi {
                 .copied()
         }
         .unwrap_or(0.0);
+        if banked <= 0.0 {
+            self.banked_builder_resumed = None;
+            return false;
+        }
+        // One try. The resumed Builder is done when the turn ends, so one
+        // still banked on a later turn was not taken by the host, and asking
+        // every turn would hold the Settler behind it for good.
+        if self
+            .banked_builder_resumed
+            .is_some_and(|turn| g.turn > turn)
+        {
+            return false;
+        }
         // An empty queue's `production` is overflow the next item starts with.
-        if banked <= 0.0
-            || !Self::builder_finishes_this_turn(g, pid, cid, banked + city.production)
+        if !Self::builder_finishes_this_turn(g, pid, cid, banked + city.production)
             || !self.opening_builder_due(g, pid, cid)
         {
             return false;
@@ -197,6 +212,7 @@ impl BasicAi {
         {
             return false;
         }
+        self.banked_builder_resumed = Some(g.turn);
         think!(self.journal, Cities, Decision,
                "{} finishes its banked Builder before the next Settler", g.cities[&cid].name;
                "gold-buys-the-opening-builder: {banked:.0} of the Builder's Production was \

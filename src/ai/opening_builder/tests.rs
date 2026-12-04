@@ -165,6 +165,28 @@ fn a_builder_banked_a_turn_from_done_takes_the_empty_queue() {
     assert!(on.cities[&capital].production >= cost - 1.0);
     // The queue is in use now: nothing more to resume.
     assert!(!ai.resume_nearly_done_builder(&mut on, 0, capital));
+    // One try: a board that shows it banked again the turn after (the host
+    // did not take it) is left to the Settler, until the bank is seen empty.
+    let mut refused = g.clone();
+    assert!(
+        ai.resume_nearly_done_builder(&mut refused.clone(), 0, capital),
+        "the same turn's next frame decides the same"
+    );
+    refused.turn += 1;
+    assert!(!ai.resume_nearly_done_builder(&mut refused.clone(), 0, capital));
+    let mut cleared = refused.clone();
+    cleared
+        .cities
+        .get_mut(&capital)
+        .unwrap()
+        .production_progress
+        .remove(&key);
+    assert!(!ai.resume_nearly_done_builder(&mut cleared, 0, capital));
+    assert!(
+        ai.resume_nearly_done_builder(&mut refused, 0, capital),
+        "banked afresh after the bank was seen empty"
+    );
+    ai.banked_builder_resumed = None;
 
     // A live host's board keeps the paused Builder's work in its own bank
     // (`host_saved_work`), and the city's bank is not read there.

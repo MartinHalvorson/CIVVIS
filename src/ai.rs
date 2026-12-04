@@ -3309,6 +3309,11 @@ pub struct BasicAi {
     /// each turn from `AdvancedAi`'s `gold-buys-the-opening-builder`, a gene
     /// of a person's game: off on the ladder.
     pub(crate) builder_finishes_before_the_settler: bool,
+    /// The turn `resume_nearly_done_builder` put a banked Builder back at the
+    /// head of the capital's queue. A Builder still banked on a later turn
+    /// was not taken by the host, and the rule does not ask again until the
+    /// bank is seen empty.
+    pub(crate) banked_builder_resumed: Option<u32>,
     /// `first-pad-in-the-forge`: while no Spaceport of ours is committed, a
     /// city may start the first one only within `FIRST_PAD_FORGE_SHARE` of
     /// the best placing producer. See `ai/first_pad_in_the_forge.rs`. Set
@@ -4574,6 +4579,7 @@ impl BasicAi {
             opening_builder_after_the_first_settler: false,
             opening_builder_paid: false,
             builder_finishes_before_the_settler: false,
+            banked_builder_resumed: None,
             first_pad_in_the_forge: false,
             scout_first_opening: false,
             opening_scout_comes_back: false,
