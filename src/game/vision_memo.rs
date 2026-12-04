@@ -16,6 +16,7 @@
 //! and `pub(crate)` methods are unchanged; the code is otherwise unchanged.
 
 use super::*;
+use crate::shared_sort::SharedSort;
 
 /// How far beyond its own reach a changed tile still drops a kept ray. A
 /// globe's sight arc follows the nearest tiles of a great circle, which can
@@ -299,7 +300,7 @@ impl Game {
                 }
             })
             .collect();
-        spots.sort_unstable_by_key(|spots| spots.city);
+        spots.sort_unstable_by_key_shared(|spots| spots.city);
         Arc::new(spots)
     }
 
