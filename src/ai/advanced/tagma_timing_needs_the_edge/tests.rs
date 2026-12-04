@@ -57,3 +57,16 @@ fn a_weak_tagma_army_leaves_the_religion_lane_its_plan() {
         "on, an army over the bar keeps the timing"
     );
 }
+
+#[test]
+fn theodora_keeps_taxis_without_forcing_basil_conquest() {
+    let mut game = Game::new_full(2, 24, 16, 112, 200, 0, false);
+    game.players[0].civ = "Byzantium".to_string();
+    game.players[0].religion = Some("Eastern Orthodoxy".to_string());
+    Arc::make_mut(&mut game.observed_leader_types).insert(0, "LEADER_BASIL".to_owned());
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    assert_eq!(ai.assess(&game, 0).strategy, GrandStrategy::Conquest);
+    Arc::make_mut(&mut game.observed_leader_types).insert(0, "LEADER_THEODORA".to_owned());
+    assert!(game.has_ability(0, "taxis"));
+    assert_ne!(ai.assess(&game, 0).strategy, GrandStrategy::Conquest);
+}
