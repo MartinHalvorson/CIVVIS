@@ -279,3 +279,76 @@ fn a_paused_breach_can_fund_a_quick_native_shooter_only_in_local_danger() {
     );
     assert_eq!(g.cities[&home].queue.first(), Some(&archer));
 }
+
+/// Athens had paid 25 of 45 for its Crossbowman and the host quoted one
+/// turn. A fresh economy pass replaced it with a six-turn Industrial Zone.
+#[test]
+fn a_paid_one_turn_native_shooter_keeps_the_confirmed_defensive_queue() {
+    let (mut g, target) = board();
+    let home = g.player_city_ids(0)[0];
+    let recovery = plan(&g, target, GrandStrategy::Recovery);
+    let archer = Item::Unit {
+        unit: name!("archer"),
+    };
+    let monument = Item::Building {
+        building: name!("monument"),
+    };
+    g.players[0].techs.insert(name!("archery"));
+    g.host_observed = Arc::new(g.map.tiles.keys().copied().collect());
+    let attacker = g.spawn_test_unit("warrior", 1, at(6, 10));
+    let key = Game::production_block_key(&archer);
+    let quote = |g: &mut Game, turns| {
+        Arc::make_mut(&mut g.host_buildable)
+            .entry(home)
+            .or_default()
+            .insert(
+                key.clone(),
+                crate::game::HostMenuEntry {
+                    cost: Some(25.0),
+                    turns,
+                },
+            );
+    };
+    quote(&mut g, Some(1.0));
+    let city = g.cities.get_mut(&home).unwrap();
+    city.queue.push(archer.clone());
+    let on = ai(true);
+    let claim = |g: &mut Game| on.claim_recovery_breach_defender(g, 0, &recovery, Some(home));
+    assert!(claim(&mut g).is_none(), "unpaid is ordinary work");
+    g.cities.get_mut(&home).unwrap().production = 15.0;
+    quote(&mut g, None);
+    assert!(claim(&mut g).is_none(), "unquoted work is not protected");
+    quote(&mut g, Some(2.0));
+    assert!(
+        claim(&mut g).is_none(),
+        "the paid exception is one turn only"
+    );
+    quote(&mut g, Some(1.0));
+    let confirmation = claim(&mut g);
+    assert_eq!(confirmation, Some((home, archer.clone())));
+    assert_eq!(g.item_invested_production(home, &archer), 15.0);
+    Arc::make_mut(&mut g.host_buildable)
+        .get_mut(&home)
+        .unwrap()
+        .insert(
+            Game::production_block_key(&monument),
+            crate::game::HostMenuEntry {
+                cost: Some(25.0),
+                turns: Some(2.0),
+            },
+        );
+    g.apply(
+        0,
+        &Action::Produce {
+            city: home,
+            item: monument.clone(),
+        },
+    )
+    .unwrap();
+    assert_eq!(g.cities[&home].queue.first(), Some(&monument));
+    on.reapply_confirmed_defense_queue(&mut g, 0, confirmation.as_ref());
+    assert_eq!(g.cities[&home].queue.first(), Some(&archer));
+    assert_eq!(g.item_invested_production(home, &archer), 15.0);
+    g.remove_unit(attacker);
+    assert!(claim(&mut g).is_none(), "a safe queue is free to change");
+}

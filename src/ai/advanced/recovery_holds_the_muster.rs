@@ -113,7 +113,12 @@ impl AdvancedAi {
     /// The native Jenne replay fell through from the held Ram to a Campus,
     /// even though a two-turn Archer was legal and the enemy was at the
     /// gates. The held breach budget can start one locally useful shooter.
-    /// Existing production, unthreatened cities and unquoted units stay out.
+    /// A paid shooter one turn from finishing keeps that same defensive
+    /// handoff while the threat remains. Athens verified its Crossbowman
+    /// after turn 74, but the next assessment switched to a six-turn
+    /// Industrial Zone with just one host-quoted turn left on the defender.
+    /// Other existing production, unthreatened cities and unquoted units
+    /// stay out.
     pub(super) fn claim_recovery_breach_defender(
         &self,
         g: &mut Game,
@@ -125,50 +130,69 @@ impl AdvancedAi {
             return None;
         }
         let deadline = g.game_speed.scale(4.0).ceil().max(1.0);
+        let shooter_strength = |unit| {
+            let spec = g.rules.units.get(&unit)?;
+            (spec.class == "military"
+                && spec.domain.as_deref().is_none_or(|domain| domain == "land")
+                && !spec.siege
+                && spec.promotion_class != "recon"
+                && spec.has_ranged_attack())
+            .then(|| spec.ranged_attack_strength())
+        };
         let choice = g
             .player_city_ids(pid)
             .into_iter()
             .filter(|&cid| only.is_none_or(|city| city == cid))
             .filter_map(|cid| {
                 let city = &g.cities[&cid];
-                if !city.queue.is_empty() {
-                    return None;
-                }
                 let incoming = Self::capital_watch_seen(g, pid, city.pos, 3)
                     .filter(|unit| g.is_at_war(pid, unit.owner))
                     .map(|unit| g.wdist(city.pos, unit.pos))
                     .min()?;
+                if let Some(head) = city.queue.first() {
+                    let Item::Unit { unit } = *head else {
+                        return None;
+                    };
+                    shooter_strength(unit)?;
+                    let turns = g.host_production_turns(cid, head)?;
+                    return (turns > 0.0
+                        && turns <= 1.0
+                        && g.item_invested_production(cid, head) > 0.0
+                        && g.can_produce(pid, cid, head))
+                    .then(|| (true, incoming, cid, turns, head.clone()));
+                }
                 let shot = g
                     .rules
                     .units
-                    .iter()
-                    .filter_map(|(&unit, spec)| {
-                        if spec.class != "military"
-                            || spec
-                                .domain
-                                .as_deref()
-                                .is_some_and(|domain| domain != "land")
-                            || spec.siege
-                            || spec.promotion_class == "recon"
-                            || !spec.has_ranged_attack()
-                        {
-                            return None;
-                        }
+                    .keys()
+                    .filter_map(|&unit| {
+                        let strength = shooter_strength(unit)?;
                         let item = Item::Unit { unit };
                         let turns = g.host_production_turns(cid, &item)?;
                         (turns > 0.0 && turns <= deadline && g.can_produce(pid, cid, &item))
-                            .then_some((spec.ranged_attack_strength(), turns, unit, item))
+                            .then_some((strength, turns, unit, item))
                     })
                     .max_by(|a, b| {
                         a.0.total_cmp(&b.0)
                             .then_with(|| b.1.total_cmp(&a.1))
                             .then_with(|| b.2.cmp(&a.2))
                     })?;
-                Some((incoming, cid, shot.1, shot.3))
+                Some((false, incoming, cid, shot.1, shot.3))
             })
-            .min_by(|a, b| a.0.cmp(&b.0).then(a.2.total_cmp(&b.2)).then(a.1.cmp(&b.1)));
-        let (range, city, turns, item) = choice?;
+            .min_by(|a, b| {
+                b.0.cmp(&a.0)
+                    .then(a.1.cmp(&b.1))
+                    .then(a.3.total_cmp(&b.3))
+                    .then(a.2.cmp(&b.2))
+            });
+        let (already_building, range, city, turns, item) = choice?;
         let unit = Self::plain_item(&item);
+        if already_building {
+            think!(self.journal(), Military, Decision,
+                "{} keeps its nearly finished {}", g.cities[&city].name, unit;
+                "recovery-holds-the-muster: a host-quoted one-turn defender is already paid in part and a hostile is {range} tiles away");
+            return Some((city, item));
+        }
         g.apply(
             pid,
             &Action::Produce {
