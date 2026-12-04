@@ -17,6 +17,16 @@
 
 use super::*;
 
+/// How far beyond its own reach a changed tile still drops a kept ray. A
+/// globe's sight arc follows the nearest tiles of a great circle, which can
+/// step one tile wide of the straight path; two more keeps clear of that.
+pub(super) const RAY_KEEP_MARGIN: i32 = 2;
+
+/// Past this many changed tiles the ray cache is dropped whole, as on any
+/// other change: a wholesale write is rare, and checking every kept ray
+/// against it would cost more than casting them again.
+const RAY_KEEP_MAX_CHANGED: usize = 64;
+
 impl Game {
     /// A number that changes whenever anything a sweep reads could have
     /// changed: the map itself, and the cities whose centers and Encampments
@@ -59,13 +69,21 @@ impl Game {
                 if let Some(written) = grid.writes_since(geometry.chain) {
                     let tiles = grid.values().as_slice();
                     let keys = Arc::make_mut(&mut geometry.tiles);
+                    let mut changed = Vec::new();
                     for position in written {
                         let Some(index) = grid.index_of(position) else {
                             continue;
                         };
                         let fresh = Self::tile_geometry_key(&tiles[index]);
+                        if fresh == keys[index] {
+                            continue;
+                        }
                         geometry.sum = geometry.sum.wrapping_sub(keys[index]).wrapping_add(fresh);
                         keys[index] = fresh;
+                        changed.push((geometry.sum, position));
+                    }
+                    for (sum, position) in changed {
+                        geometry.note_change(sum, position);
                     }
                     geometry.epoch = epoch;
                     geometry.chain = chain;
@@ -80,6 +98,8 @@ impl Game {
             chain,
             tiles: Arc::new(keys),
             sum,
+            changes: Arc::default(),
+            changes_base: sum,
         };
         let stamp = Self::map_geometry_stamp(&geometry);
         *kept = Some(geometry);
@@ -120,6 +140,13 @@ impl Game {
     /// unit's line of sight; keeping that clock out of this stamp is what lets
     /// the compact frame survive a turn when all sight sources stand still.
     pub(super) fn vision_geometry_stamp(&self) -> u64 {
+        let map = self.map_vision_geometry_stamp();
+        Self::compose_vision_geometry_stamp(map, &self.vision_geometry_rest())
+    }
+
+    /// Everything [`Self::vision_geometry_stamp`] folds besides the map's
+    /// tiles, in the order it folds them.
+    fn vision_geometry_rest(&self) -> [u64; 6] {
         let topology = match self.map.topology {
             crate::world::Topology::Cylinder => 0,
             crate::world::Topology::Rectangle => 1,
@@ -130,14 +157,6 @@ impl Game {
                 .wrapping_mul(1 << 32)
                 .wrapping_add(frequency as i64 as u64),
         };
-        let stamp = vision_key(&[
-            self.map_vision_geometry_stamp(),
-            self.map.width as i64 as u64,
-            self.map.height as i64 as u64,
-            topology,
-            self.is_arena() as u64,
-            self.tactics.fog as u64,
-        ]);
         // `see_from_level` reads exactly these city facts in addition to the
         // map.  Keep the geometry stamp in lockstep with the unit-ray cache's
         // existing world stamp, but leave the turn counter out as explained
@@ -145,7 +164,79 @@ impl Game {
         // after a city has been exposed mutably; every sight ask used to pay
         // for it, districts included, and iterating `&city.districts`
         // allocated a `Vec` per city per ask on the way.
-        vision_key(&[stamp, self.cities.vision_stamps().geometry])
+        [
+            self.map.width as i64 as u64,
+            self.map.height as i64 as u64,
+            topology,
+            self.is_arena() as u64,
+            self.tactics.fog as u64,
+            self.cities.vision_stamps().geometry,
+        ]
+    }
+
+    fn compose_vision_geometry_stamp(map: u64, rest: &[u64; 6]) -> u64 {
+        let stamp = vision_key(&[map, rest[0], rest[1], rest[2], rest[3], rest[4]]);
+        vision_key(&[stamp, rest[5]])
+    }
+
+    /// The parts of the sight geometry as it stands, if they make `stamp`.
+    /// A caller can hold a stamp across a write to the board; its parts are
+    /// then gone, and `None` says so.
+    fn sight_geometry_at(&self, stamp: u64) -> Option<SightGeometry> {
+        let map = self.map_vision_geometry_stamp();
+        let rest = self.vision_geometry_rest();
+        if Self::compose_vision_geometry_stamp(map, &rest) != stamp {
+            return None;
+        }
+        let map = self.vision_frames.map_geometry.borrow().as_ref()?.sum;
+        Some(SightGeometry { map, rest })
+    }
+
+    /// Bring the ray cache to `stamp` before it is read under it.
+    ///
+    /// ★★ A NEW STAMP DROPPED EVERY RAY IN THE WORLD. Any tile's sight
+    /// fields — one Woods cleared for a Farm, one district placed — move the
+    /// stamp, and the cache then cast every unit's sight again. Over a
+    /// 250-turn site game (seed 7) that was 2,573 resets, and 105,745 of the
+    /// 243,181 rays cast came out identical to one a reset had just dropped
+    /// (1,064 differed).
+    ///
+    /// A ray reads the sight fields of the tiles within its reach of where it
+    /// was cast and nothing farther: the sweep walks the disk of `radius`, a
+    /// flat map's corridor runs between the origin and a tile of that disk,
+    /// and a globe's arc keeps to the nearest tiles of the great circle
+    /// between them. When only tiles changed, the rays cast at least
+    /// [`RAY_KEEP_MARGIN`] beyond reach of every changed tile are kept. A
+    /// change to anything else the stamp folds (cities' sight facts, the
+    /// map's size or shape, fog) drops every ray, as before.
+    pub(super) fn rebase_ray_cache(&self, stamp: u64) {
+        if self.vision.borrow().stamp == stamp {
+            return;
+        }
+        let Some(geometry) = self.sight_geometry_at(stamp) else {
+            return;
+        };
+        let kept = self.vision.borrow().ray_geometry();
+        let changed = kept
+            .filter(|kept| kept.rest == geometry.rest)
+            .and_then(|kept| {
+                self.vision_frames
+                    .map_geometry
+                    .borrow()
+                    .as_ref()?
+                    .changed_since(kept.map)
+            })
+            .filter(|changed| changed.len() <= RAY_KEEP_MAX_CHANGED);
+        let keep = |origin: &Pos, radius: i32| {
+            let reach = radius.saturating_add(RAY_KEEP_MARGIN);
+            changed.as_ref().is_some_and(|changed| {
+                changed
+                    .iter()
+                    .all(|tile| self.wdist_capped(*origin, *tile, reach) > reach)
+            })
+        };
+        let keep: Option<&dyn Fn(&Pos, i32) -> bool> = changed.is_some().then_some(&keep);
+        self.vision.borrow_mut().rebase(stamp, geometry, keep);
     }
 
     /// Hash one viewer's sight sources into a compact, position-independent
