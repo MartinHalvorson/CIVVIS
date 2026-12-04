@@ -185,6 +185,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
 | `free-shot-is-taken` | off (unmeasured) | Opt-in gene `free-shot-is-taken`: a shooter the ladder would walk or hold past a legal shot takes it first; see `advanced/free_shot.rs`. | 1 \| 1 |
+| `scout-scout-opening` | off (unmeasured) | `scout-scout-opening`: the capital's build after its first Scout is a second Scout. | 1 \| 1 |
 
 ## Removed from the code
 

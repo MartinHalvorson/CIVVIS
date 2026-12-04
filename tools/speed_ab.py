@@ -18,22 +18,22 @@ import threading
 import time
 
 T0 = time.time()
-BUDGET = float(os.environ.get("LAB_BUDGET_S", 30 * 60))
+BUDGET = float(os.environ.get("LAB_BUDGET_S", 31 * 60))
 GENE = "scout-scout-opening"
 OUT = os.environ.get("LAB_OUT", "/tmp/lab")
 BIN = os.environ.get("LAB_BIN", "target/ci/gene_screen")
 GENOME = os.environ.get("LAB_GENOME", "docs/lab_scout_scout_treatments.txt")
-TURNS = os.environ.get("LAB_TURNS", "100")
+TURNS = os.environ.get("LAB_TURNS", "150")
 SHAPE = (
     "--players 6 --width 74 --height 46 --city-states 9 --map continents --speed online "
     "--difficulty deity --rivals firaxis-faithful --handicap rivals --rival-chairs 5 --trace "
     f"--turns {TURNS} " + os.environ.get("LAB_EXTRA", "")
 ).split()
 ARMS = {"off": "0.0001", "on": "0.9999"}
-FIRST_SEED = int(os.environ.get("LAB_FIRST_SEED", 82410000))
+FIRST_SEED = int(os.environ.get("LAB_FIRST_SEED", 82420000))
 PAIRS = int(os.environ.get("LAB_PAIRS", 80))
 WORKERS = int(os.environ.get("LAB_WORKERS", 4))
-MARKS = (10, 20, 30, 40, 50, 60, 80, 100)
+MARKS = (10, 20, 30, 40, 50, 60, 80, 100, 125, 150)
 FIELDS = (
     ("cities", "cities"), ("pop", "population"), ("prod", "production"),
     ("science", "science"), ("culture", "culture"), ("gold", "gold"), ("faith", "faith"),
@@ -134,6 +134,27 @@ def main():
     for line in listing.stdout.splitlines():
         if GENE in line:
             log("LAB gene row:", " ".join(line.split()))
+    # The fires probe `tools/gene_fires.py` asks of a new gene: six default games.
+    fires = subprocess.run(
+        [BIN, "--games", "6", "--jobs", str(WORKERS), "--genes", GENE, "--start-seed", "99412040",
+         "--out", f"{OUT}/fires.jsonl", "--quiet"],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+    )
+    log("LAB fires exit", fires.returncode, "after", round(elapsed()), "s", fires.stdout[-800:])
+    analysis = subprocess.run(
+        [BIN, "--analyze", f"{OUT}/fires.jsonl", "--json", f"{OUT}/fires.json"],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+    )
+    log("LAB fires analyze exit", analysis.returncode, analysis.stdout[-1500:])
+    try:
+        import base64
+        import gzip
+        blob = base64.b64encode(gzip.compress(open(f"{OUT}/fires.json", "rb").read())).decode()
+        for at in range(0, len(blob), 4000):
+            log(f"FIRES {at // 4000:04d} {blob[at:at + 4000]}")
+        log("FIRES end", len(blob))
+    except OSError as error:
+        log("LABERR fires", repr(error))
     # Pairs in seed order, both arms of a seed back to back, so a cut run stays paired.
     for index in range(PAIRS):
         for arm in ARMS:
