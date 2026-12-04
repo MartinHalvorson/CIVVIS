@@ -649,6 +649,54 @@ fn a_later_same_turn_fortify_frame_proves_a_transient_fortify() {
 }
 
 #[test]
+fn an_exact_native_fortify_refusal_cannot_get_credit_from_the_later_board() {
+    let fortify = order("unit", Some(327_683), Some("FORTIFY"), None);
+    let mut before = frame(20);
+    before.units = vec![unit(327_683, "UNIT_WARRIOR", 37, 16)];
+    let mut after = frame(21);
+    after.units = before.units.clone();
+    let refusal = event(
+        r#"{"ctx":"agent","kind":"order_refused","verb":"FORTIFY",
+            "why":"cannot_FORTIFY","turn":20,"frame":0,"unit":327683,"moves":3,"max_moves":3}"#,
+    );
+
+    assert_eq!(
+        check(&fortify, &before, &after, std::slice::from_ref(&refusal)),
+        failed("host_refused_fortify")
+    );
+    after.units[0].fortify_turns = 2;
+    assert_eq!(
+        check(&fortify, &before, &after, std::slice::from_ref(&refusal)),
+        failed("host_refused_fortify"),
+        "a later state change does not prove that the refused request started"
+    );
+
+    for (key, wrong) in [
+        ("turn", serde_json::json!(21)),
+        ("frame", serde_json::json!(1)),
+        ("frame", serde_json::Value::Null),
+        ("unit", serde_json::json!(655_361)),
+        ("kind", serde_json::json!("order_failed")),
+        ("verb", serde_json::json!("ALERT")),
+        ("why", serde_json::json!("queue_prior_not_arrived")),
+        ("ctx", serde_json::json!("not-the-agent")),
+    ] {
+        let mut unrelated = refusal.clone();
+        unrelated[key] = wrong;
+        assert_eq!(
+            check(&fortify, &before, &after, &[unrelated]),
+            Verdict::Verified,
+            "an event with the wrong {key} must not supersede fortification evidence"
+        );
+    }
+    after.units[0].fortify_turns = 0;
+    assert_eq!(
+        check(&fortify, &before, &after, &[]),
+        failed("not_fortified")
+    );
+}
+
+#[test]
 fn a_later_same_turn_policy_replan_is_not_a_missing_card_failure() {
     let before = frame(64);
     let mut after = frame(65);

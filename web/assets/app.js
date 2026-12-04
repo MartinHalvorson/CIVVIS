@@ -26,17 +26,14 @@ const PLANET_GPU_MAP_STATS = {frames:0, nearFrames:0, fullBakes:0, faceBakes:0, 
 // the profiles that ever moved a HUD panel. Declared here, at the top, where
 // no load-time path can run first.
 let PLANET_GPU = null;
-// The command deck's scrolling sections — Display Settings, Game setup, World
-// politics, AI strategy, War log, Game event log, Government — are one
-// accordion: at most one is open at a time, and none is fine. Every section
-// starts closed; the reader's saved choice wins after that. Opening a section closes whichever
-// other one was open, so two long logs never stack and push a third off the
-// bottom of the deck. The markup asks the browser for the same rule natively
-// (one `name="deck-section"` shared by their `<details>` tags); this closes
-// the others where that attribute is not understood yet, and lets a scripted
+// The command deck's scrolling sections are one accordion: at most one is
+// open at a time, and none is fine. Every section starts closed unless the
+// reader left a page open. Opening one closes whichever other one was open.
+// The markup asks the browser for the same rule with a shared
+// `name="deck-section"` on the details tags. This closes the others where that
+// attribute is not understood yet, and lets a scripted
 // open — a notification sending the player to Government — settle the layout
-// before it scrolls to the section. The lens dock and shortcut drawer below
-// the scroller are not sections of the deck; they keep their own state.
+// before it scrolls to the section.
 const SIDEBAR_SECTIONS = "#side details.sidebar-section";
 // A closed section of the deck is a panel nobody is reading. What it reports
 // keeps accumulating in memory, and its rows are built when somebody opens it.
@@ -108,9 +105,6 @@ function initSidebarSections() {
   let opened = false;
   // A section the reader left open outranks the one the markup opens.
   const keptOpen = [...document.querySelectorAll(SIDEBAR_SECTIONS)].some(s => saved[s.dataset.section] === true);
-  // The lens dock is a fixed panel at the deck's lower edge now, so it needs
-  // no scroll-into-view choreography — only the same saved disclosure state
-  // as the scrolling sections above it.
   for (const section of document.querySelectorAll("#side details[data-section]")) {
     const key = section.dataset.section;
     let open = section.open && !(keptOpen && section.classList.contains("sidebar-section"));
@@ -1096,7 +1090,11 @@ function setOverlayVisibility(name, visible) {
   const priorFocus = currentMapFocusWorld();
   OVERLAY_VISIBILITY[name] = visible;
   applyOverlayVisibility();
-  if (name === "lenses" && !visible && mapLens) setMapLens(null);
+  if (name === "lenses" && !visible) {
+    if (mapLens) setMapLens(null);
+    // Return to the menu when its currently open page is dismissed.
+    document.getElementById("maplensessec").open = false;
+  }
   const checkbox = document.querySelector(`[data-overlay="${name}"]`);
   if (checkbox) checkbox.checked = visible;
   try { localStorage.setItem(OVERLAY_STORAGE_KEY, JSON.stringify(OVERLAY_VISIBILITY)); }
@@ -5027,6 +5025,7 @@ const spinSpeedBar = document.getElementById("spin-speed-bar");
 // turning world would carry that empire off the stage. WORLD_SPIN is left as it
 // was, so going back to All picks the turn up again.
 function spinAvailable() {
+  if (tetraNetIsOpen()) return false;
   if (state && !SPEC) return false;
   if (REDUCED_MOTION_QUERY.matches) return false;
   if (Number.isInteger(state?.view_player)) return false;
@@ -5051,6 +5050,7 @@ function updateSpinButton() {
     ? "Reduced motion is on, so the world holds still"
     : state && !SPEC
     ? "World rotation is available only in AI simulations"
+    : tetraNetIsOpen() ? "Fold the map to turn the tetrahedron"
     : Number.isInteger(state?.view_player)
     ? "The world holds still while you watch one civilization"
     : !available
@@ -5197,12 +5197,12 @@ function updateZoomOut() {
   if (!button) return;
   const unknownChart = planetMap() && !knowsGlobe();
   const swappedChart = mapProjectionsSwapped();
-  const title = unknownChart
+  const title = tetraNetIsOpen() ? "Zoom out · fit all four faces" : unknownChart
     ? `Zoom out · held to what is charted, widening as you explore — ${globeDiscoveryLabel()} proves the world round`
     : swappedChart ? "Zoom out · at the azimuthal chart limit" : "Zoom out";
   if (button.title === title) return;
   button.title = title;
-  button.setAttribute("aria-label", unknownChart
+  button.setAttribute("aria-label", tetraNetIsOpen() ? "Zoom out to fit all four faces" : unknownChart
     ? "Zoom out; limited by what is charted"
     : swappedChart ? "Zoom out; at the azimuthal chart limit" : "Zoom out");
 }
@@ -5942,6 +5942,7 @@ function axialRound(wx, wy) {
   return [rx, rz];
 }
 function pixelToHex(sx, sy) {
+  if (tetraNetIsOpen()) return tetraNetHit(sx, sy);
   if (planetMap()) {
     // Cells are already clipped at the globe limb and stored in painter order.
     // Search front-to-back so a tile at the horizon never steals a click from
@@ -16718,12 +16719,14 @@ function planetMap() {
 // main-map and overview renderers; there is no second planet projection to
 // exchange on them.
 function mapProjectionsCanSwap() {
+  if (tetrahedronMap()) return false;
   return planetMap() && knowsGlobe();
 }
 function mapProjectionsSwapped() {
   return mapProjectionsCanSwap() && MAP_PROJECTIONS_SWAPPED;
 }
 function planetMainUsesChart() {
+  if (tetraNetIsOpen()) return true;
   return !knowsGlobe() || mapProjectionsSwapped();
 }
 function planetMiniUsesGlobe() {
@@ -16731,7 +16734,11 @@ function planetMiniUsesGlobe() {
 }
 function syncMapProjectionSwapControl() {
   const button = document.getElementById("swapmaps");
-  if (!button || mobiusSyncSwapControl(button)) return;
+  if (!button) return;
+  button.closest(".minimap-frame")?.classList.toggle("minimap-tetra-net", tetrahedronMap());
+  if (tetraNetSyncSwapControl(button)) return;
+  button.textContent = "Swap maps";
+  if (mobiusSyncSwapControl(button)) return;
   const available = mapProjectionsCanSwap();
   const swapped = available && mapProjectionsSwapped();
   button.closest(".minimap-frame")?.classList.toggle("minimap-can-swap", available);
@@ -19512,6 +19519,7 @@ function skyZoomPace(scale = cam.scale, pan = SKY_PAN) {
 // from the spread of the fingers and is absolute, so it is geared at its own
 // site against the spread it started from.
 function skyZoomStep(f) {
+  if (tetraNetIsOpen()) return f;
   if (!planetMap()) return f;
   const pending = cameraZoom?.kind === "planet" ? cameraZoom : null;
   return Math.pow(f, skyZoomPace(pending?.scale || cam.scale,
@@ -24911,6 +24919,16 @@ function retirePlanetEffects(now) {
   live(anim.floats, () => 700);
   if (anim.strike && now - anim.strike.t0 >= 220) anim.strike = null;
 }
+// The globe and its unfolded net share the flag, glyph and selection ink.
+function drawPlanetUnitFlag(unit, x, y, r, outline) {
+  const style = civ6UnitFlagStyle(unit);
+  const tokenInk = unitTokenInk(unit.owner);
+  drawStrategicUnitCounter(x, y, r, style, pcol(unit.owner),
+                           sel?.id === unit.id ? "#fff2a8" : tokenInk, outline);
+  const seat = strategicUnitGlyphSeat(x, y, r, style);
+  drawUnitPictogram(unit.type, seat.x, seat.y, seat.size, tokenInk);
+  return style;
+}
 function drawPlanetMap() {
   cityPlateBoxes = [];
   if (!planetMap()) { planetGpuHide(); return false; }
@@ -24926,6 +24944,7 @@ function drawPlanetMap() {
     cx.setTransform(1, 0, 0, 1, 0, 0);
     return true;
   }
+  if (tetraNetIsOpen()) return drawTetraNet();
   const camera = planetCamera();
   const scale = cam.scale;
   const now = performance.now();
@@ -25221,16 +25240,11 @@ function drawPlanetMap() {
     const lunge = showEffects ? planetStrikeLunge(unit, cellByKey, onSheet, now) : null;
     const ux = (walking?.x ?? cell.center.x) + stack.x + (lunge?.x ?? 0);
     const uy = (walking?.y ?? cell.center.y) + stack.y + (lunge?.y ?? 0);
-    const tokenInk = unitTokenInk(unit.owner);
     cx.save();
     cx.globalAlpha = unitAlpha;
     const commandTokenClip = !stack.stacked && !walking && !lunge;
     if (commandTokenClip) { cx.save(); planetPath(cx, cell.points); cx.clip(); }
-    const style = civ6UnitFlagStyle(unit);
-    drawStrategicUnitCounter(ux, uy, r, style, pcol(unit.owner),
-                             sel?.id === unit.id ? "#fff2a8" : tokenInk, outline);
-    const seat = strategicUnitGlyphSeat(ux, uy, r, style);
-    drawUnitPictogram(unit.type, seat.x, seat.y, seat.size, tokenInk);
+    const style = drawPlanetUnitFlag(unit, ux, uy, r, outline);
     if (unitHasHealth(unit))
       drawStrategicUnitHealth(ux, uy, r, unit.hp, now, style);
     if (commandTokenClip) cx.restore();
@@ -26966,6 +26980,7 @@ function paintMiniViewportFootprint(points, clip = null) {
 // clamped to the limb, so a zoomed-out view reads as the visible hemisphere
 // instead of losing its corners.
 function drawPlanetMiniViewportFootprint(projection) {
+  if (tetraNetIsOpen()) return;
   // An azimuthal main chart reaches beyond the hemisphere a globe thumbnail
   // can display. Its boundary is not one honest closed shape on that globe,
   // so the swapped view leaves the misleading footprint off.
@@ -27418,7 +27433,7 @@ mini.addEventListener("click", ev => {
   } else cameraFlight = {x, y, scale:cam.scale};
 });
 document.getElementById("swapmaps")?.addEventListener("click", () =>
-  mobiusSwap() || setMapProjectionsSwapped(!mapProjectionsSwapped()));
+  tetraNetSwap() || mobiusSwap() || setMapProjectionsSwapped(!mapProjectionsSwapped()));
 
 // ---------------------------------------------------------------- panels
 function victoryMetric(player, victory) {
@@ -27568,7 +27583,7 @@ function victoryValue(victory, metric) {
 function victoryTrackerSubheading(victory) {
   if (victory === "science") return `<span>Techs</span><span>Race</span>`;
   if (victory === "culture") return `<span>Civics</span><span>Tourists</span>`;
-  if (victory === "religious") return `<span></span><span>Civs</span>`;
+  if (victory === "religious") return `<span>Cities</span><span>Civs</span>`;
   if (victory === "diplomatic") return `<span></span><span>Score</span>`;
   if (victory === "domination") return `<span>Cities</span><span>Capitals</span>`;
   return `Turns: ${reportedTurn()}/${turnCapLabel()}`;
@@ -27581,7 +27596,8 @@ function victoryTrackerStats(victory, metric) {
       ? `${compactStat(metric.distance)}/${compactStat(metric.distance_target)}ly`
       : `${metric.projects || 0}/${target}`;
   }
-  const share = victory === "domination" && victoryCityShare(metric);
+  const share = victory === "domination" ? victoryCityShare(metric)
+    : victory === "religious" ? victoryReligionCityShare(metric) : "";
   return (share ? `<i class="victory-share">${share}</i>` : "") + victoryValue(victory, metric);
 }
 // Domination's second column, left of its capitals: the share of every city on
@@ -27591,6 +27607,17 @@ function victoryTrackerStats(victory, metric) {
 function victoryCityShare(metric, turn = reportedTurn()) {
   return turn >= 2 && +metric.city_total > 0
     ? `${Math.round(100 * (+metric.cities || 0) / metric.city_total)}%` : "";
+}
+
+// For Religion the same column counts cities following the founded faith,
+// not cities owned or civilizations converted. An older or fogged frame may
+// have no world denominator, and an incomplete mirror can report fewer
+// known cities than the host says follow the religion.
+function victoryReligionCityShare(metric, turn = reportedTurn()) {
+  const following = Number(metric.cities_following);
+  return turn >= 2 && +metric.city_total > 0 && metric.cities_following != null
+    && following >= 0 && following <= +metric.city_total
+    ? `${Math.round(100 * following / metric.city_total)}%` : "";
 }
 
 // What a path's rows are ranked on. Culture is led on the figure its rows
@@ -27617,7 +27644,11 @@ function victoryDescription(victory, metric) {
     return `${metric.civics || 0} of ${metric.civic_total || 0} civics researched · ` +
       `${metric.tourists || 0} of ${metric.target || 1} visiting tourists needed`;
   }
-  if (victory === "religious") return `${metric.converted || 0} of ${metric.target || 0} civilizations converted`;
+  if (victory === "religious") {
+    return (victoryReligionCityShare(metric)
+      ? `${metric.cities_following} of ${metric.city_total} cities follow its religion · ` : "") +
+      `${metric.converted || 0} of ${metric.target || 0} civilizations converted`;
+  }
   if (victory === "diplomatic") return `${metric.points || 0} of ${metric.target || 20} victory points`;
   if (victory === "domination") {
     return (+metric.city_total > 0 ? `${metric.cities || 0} of ${metric.city_total} cities on the map · ` : "") +
@@ -35752,6 +35783,7 @@ function syncMapSearchStatus(matches = mapSearchMatches()) {
   status.setAttribute("aria-label", message);
   status.title = message;
   search.classList.toggle("no-match", active && count === 0);
+  search.classList.toggle("has-filters", !!mapSearchCivId || !!normalizeMapSearch(mapSearchExclude));
 }
 function refreshMapSearch() {
   mapSearchQuery = document.getElementById("map-search-input").value;
@@ -35883,9 +35915,9 @@ mapSearchInput.addEventListener("keydown", event => {
 });
 syncMapSearchCivilizations();
 syncMapSearchStatus();
-// The lens dock offers two sets — the global whole-map lenses and the
+// The Map lenses page offers two sets — the global whole-map lenses and the
 // district adjacency forecasts — and shows one at a time, switched by the
-// tab row beneath them. Expanding the dock starts on the global set.
+// tab row beneath them.
 let mapLensSet = "global";
 function syncMapLensSets() {
   const strip = document.getElementById("map-lens-strip");
@@ -35983,7 +36015,7 @@ function setMapLens(next) {
 }
 for (const button of document.querySelectorAll("[data-map-lens]"))
   button.onclick = () => setMapLens(button.dataset.mapLens);
-// The same lenses from the map's own controls. The dock above lives in the
+// The same lenses from the map's own controls. The lenses page lives in the
 // command deck, which a played game keeps closed, so during play the lenses
 // could only be reached by anyone who already knew the Settler lens's key.
 function drawLensPicker() {
@@ -36324,6 +36356,7 @@ function cameraCenterForWorld(wx, wy, scale = cam.scale, focus = mapFocusPoint()
           wy - (-SINR * vx + COSR * vy)];
 }
 function currentMapFocusWorld() {
+  if (tetraNetIsOpen()) return null;
   if (!state || cameraFlight || cameraZoom || !MAPW || !MAPH) return null;
   const focus = mapFocusPoint();
   return screenToWorld(focus.x, focus.y);
@@ -36360,7 +36393,7 @@ function applyCameraAnchor(wx, wy, sx, sy, scale = cam.scale) {
   cam.y = clampCameraY(wy - (-SINR * vx + COSR * vy));
 }
 function flyCameraTo(pos, scale = cam.scale) {
-  if (!Array.isArray(pos)) return;
+  if (!Array.isArray(pos) || tetraNetCenterOn(pos)) return;
   if (planetMap()) scale = planetScaleClamp(scale);
   mobiusCameraCut(pos);
   const [x, y] = cameraTargetFor(pos, scale);
@@ -36379,6 +36412,7 @@ function flyCameraTo(pos, scale = cam.scale) {
   if (cell) cameraFlight.greatCircle = cell.center;
 }
 function orbitCamera(deltaRot = 0, deltaTilt = 0) {
+  if (tetraNetIsOpen()) return;
   takeCameraControl();
   const tilt = clampCameraTilt(cam.tilt + deltaTilt);
   if (REDUCED_MOTION_QUERY.matches) {
@@ -36389,6 +36423,11 @@ function orbitCamera(deltaRot = 0, deltaTilt = 0) {
                   rot:cam.rot + deltaRot, tilt};
 }
 function zoomAt(f, sx, sy, skyAnchor = null) {
+  if (tetraNetIsOpen()) {
+    tetraNetZoomTo(TETRA_NET.zoom * f, sx, sy);
+    draw(); drawMini();
+    return;
+  }
   if (planetMap()) {
     const pending = cameraZoom?.kind === "planet" ? cameraZoom : null;
     const base = pending?.scale || cam.scale;
@@ -36630,6 +36669,7 @@ function advanceCameraFollow(now = performance.now()) {
   return Math.abs(dx) + Math.abs(dy) > .35 || Math.abs(cameraFollowScale - cam.scale) > .001;
 }
 function centerWorld(pos, immediate = false) {
+  if (immediate && tetraNetCenterOn(pos)) return;
   if (!immediate) { flyCameraTo(pos); return; }
   const [x, y] = cameraTargetFor(pos);
   if (planetMap()) skyReturnHome();
@@ -36838,7 +36878,9 @@ window.addEventListener("pointermove", ev => {
     if (dragMoved && !dragState.controlled) {
       takeCameraControl(); stopWorldSpin(); dragState.controlled = true;
     }
-    if (dragMoved && dragState.rotate) {
+    if (dragMoved && tetraNetDrag(dragState, dx, dy)) {
+      draw(); drawMini();
+    } else if (dragMoved && dragState.rotate) {
       // Option/Alt-drag is the map's camera gesture: horizontal motion turns
       // the bearing; vertical motion pitches the ground down toward a horizon.
       setRot(dragState.rot0 - dx * 0.008);
@@ -36910,7 +36952,7 @@ function endMapPointer(ev) {
     if (dragState && ev.pointerId !== dragState.pointerId) return;
     const released = dragState;
     dragState = null;
-    if (released && dragMoved && WORLD_PAN_INERTIA &&
+    if (released && dragMoved && !tetraNetIsOpen() && WORLD_PAN_INERTIA &&
         performance.now() - released.lastT < 90 &&
         !REDUCED_MOTION_QUERY.matches) {
       // Each captured surface keeps the motion it actually received: Earth
@@ -36963,14 +37005,15 @@ function beginTouchTransform() {
   const [wx, wy] = screenToWorld(mx, my);
   // Whatever the pinch started on stays its subject for the whole gesture, so
   // fingers passing over another world do not hand the camera to it.
-  const skyAnchor = planetMap()
+  const skyAnchor = planetMap() && !tetraNetIsOpen()
     ? skyZoomAim(mx, my, Math.max(.001, planetEarthRadius())) : null;
   // The gearing is taken once, where the fingers land, and held for the whole
   // gesture. Re-reading it every move would change what the hand's own spread
   // means halfway through one pinch, and the scale would stop tracking the
   // fingers it is supposed to be following.
-  const pace = planetMap() ? Math.min(SKY_PINCH_PACE, skyZoomPace()) : 1;
+  const pace = skyAnchor ? Math.min(SKY_PINCH_PACE, skyZoomPace()) : 1;
   touchGesture = {mode:"transform", mx, my, wx, wy, distance:Math.hypot(dx, dy),
+                  netZoom:tetraNetIsOpen() ? TETRA_NET.zoom : null,
                   angle:Math.atan2(dy, dx), scale:cam.scale, rot:cam.rot,
                   basis:planetBasisNow(), skyAnchor, pace, controlled:false};
   clearCameraInertia(); cameraFlight = null; cameraZoom = null;
@@ -37008,7 +37051,13 @@ cv.addEventListener("pointermove", ev => {
       takeCameraControl(); stopWorldSpin();
       touchGesture.controlled = true; dragMoved = true;
     }
-    if (touchGesture.controlled) {
+    if (touchGesture.controlled && tetraNetIsOpen()) {
+      const spread = distance / Math.max(12, touchGesture.distance);
+      tetraNetZoomTo((touchGesture.netZoom ?? TETRA_NET.zoom) * spread, mx, my,
+                     touchGesture.lastMX ?? touchGesture.mx, touchGesture.lastMY ?? touchGesture.my);
+      touchGesture.lastMX = mx; touchGesture.lastMY = my;
+      draw(); drawMini();
+    } else if (touchGesture.controlled) {
       const turn = Math.atan2(Math.sin(angle - touchGesture.angle), Math.cos(angle - touchGesture.angle));
       setRot(touchGesture.rot + turn);
       // A pinch is absolute: the scale follows the spread of the fingers rather
@@ -37044,7 +37093,7 @@ cv.addEventListener("pointermove", ev => {
       takeCameraControl(); stopWorldSpin(); touchGesture.controlled = true;
       touchGesture.moved = true; dragMoved = true;
     }
-    if (touchGesture.controlled && skyDragApply(touchGesture, dx, dy)) {
+    if (touchGesture.controlled && (tetraNetDrag(touchGesture, dx, dy) || skyDragApply(touchGesture, dx, dy))) {
       draw(); drawMini();
     } else if (touchGesture.controlled && touchGesture.basis) {
       const [turnX, turnY] = planetGroundDrag(dx, dy);
@@ -37077,7 +37126,7 @@ function endMapTouch(ev) {
   const released = touchGesture;
   mapTouches.delete(ev.pointerId);
   if (!mapTouches.size) {
-    if (released?.mode === "pan" && released.controlled && WORLD_PAN_INERTIA &&
+    if (released?.mode === "pan" && released.controlled && !tetraNetIsOpen() && WORLD_PAN_INERTIA &&
         !REDUCED_MOTION_QUERY.matches)
       cameraInertia = released.skyMotion?.kind === "pan"
         ? stoppedCameraInertia({skyPan:{vx:released.skyMotion.vx,
