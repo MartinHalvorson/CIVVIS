@@ -3131,7 +3131,10 @@ impl AdvancedAi {
         } else {
             usize::MAX
         };
+        // `idle-envoys-pay-the-confederation`: see `envoy_savings_terms`.
+        let confederation = self.confederation_envoy_value(g, pid, strategy);
         while g.players[pid].envoys_free > 0 && placed < budget {
+            let surplus = self.envoys_above_the_bank_reserve(g, pid, liquidity_reserve);
             let target = g
                 .players
                 .iter()
@@ -3249,7 +3252,8 @@ impl AdvancedAi {
                         - shared_from_partner as i64 * 300;
                     let score = if self.envoy_building_dividends {
                         let ours = g.suzerain_of(minor.id) == Some(pid);
-                        g.envoy_investment_options(pid, minor.id)
+                        let dividend = g
+                            .envoy_investment_options(pid, minor.id)
                             .into_iter()
                             .map(|(placements, count, yields)| {
                                 let economic = self.yield_value(yields, strategy) * 14.0;
@@ -3276,8 +3280,16 @@ impl AdvancedAi {
                                 };
                                 ((economic + political as f64) / placements as f64).round() as i64
                             })
-                            .max()
-                            .unwrap_or(0)
+                            .max();
+                        // `idle-envoys-pay-the-confederation`: exactly
+                        // `dividend.unwrap_or(0)` with the gene off.
+                        Self::envoy_savings_score(
+                            dividend,
+                            score,
+                            already_secure || shared_from_partner,
+                            confederation,
+                            surplus,
+                        )
                     } else {
                         score
                     };
@@ -3296,7 +3308,7 @@ impl AdvancedAi {
             let Some((target, score, passage)) = target else {
                 break;
             };
-            if !passage && self.envoy_building_dividends && score <= 0 {
+            if !passage && self.envoy_building_dividends && score <= 0 && !surplus {
                 think!(self.journal(), Diplomacy, Decision,
                        "Saving envoys for a paying threshold";
                        "{} placements available; no reachable building dividend or worthwhile suzerainty",
@@ -3324,6 +3336,15 @@ impl AdvancedAi {
             }
             if self.journal().wants(crate::reasoning::Level::Decision) {
                 let mine = g.envoys_at(pid, target) + 1;
+                let shown = Self::envoy_savings_shown_score(score, surplus);
+                if surplus && shown != score {
+                    think!(self.journal(), Diplomacy, Decision,
+                           "Spending an envoy above the {liquidity_reserve}-Envoy reserve";
+                           "idle-envoys-pay-the-confederation: {} placements available and no \
+                            paying threshold in reach; the bank keeps its reserve, the surplus \
+                            goes to the best city-state",
+                           g.players[pid].envoys_free);
+                }
                 let suzerain = g
                     .suzerain_of(target)
                     .and_then(|leader| g.players.get(leader))
@@ -3335,7 +3356,7 @@ impl AdvancedAi {
                 };
                 think!(self.journal(), Diplomacy, Decision,
                        "Sending an envoy to {}", g.players[target].civ;
-                       "a {} city-state worth {score} to the {} plan; {standing}, \
+                       "a {} city-state worth {shown} to the {} plan; {standing}, \
                         this makes {mine} envoy{}",
                        g.cs_type(&g.players[target].civ), strategy.as_str(),
                        if mine == 1 { "" } else { "s" });
