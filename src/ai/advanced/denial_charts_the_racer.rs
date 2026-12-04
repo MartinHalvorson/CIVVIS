@@ -109,12 +109,15 @@ impl AdvancedAi {
         {
             return None;
         }
-        if native
-            && let Some((racer, _)) = self.charting_racer_where(g, pid, |rival| {
-                Self::racer_under_seen(g, pid, rival)
-                    && self.science_needs_to_find_the_pad(g, pid, rival)
+        let uncovered = native
+            .then(|| {
+                self.charting_racer_where(g, pid, |rival| {
+                    Self::racer_under_seen(g, pid, rival)
+                        && self.science_needs_to_find_the_pad(g, pid, rival)
+                })
             })
-        {
+            .flatten();
+        if let Some((racer, _)) = uncovered {
             return Some(racer);
         }
         if native_science {
