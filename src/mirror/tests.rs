@@ -14547,7 +14547,7 @@ fn native_sundiata_market_counts_occupied_writing_and_pillage() {
         ..Default::default()
     };
     let writing = BTreeSet::from(["writing".to_owned()]);
-    let slots = |state| live_open_great_work_slots(&rules, state).unwrap();
+    let slots = |state: &StateSnapshot| live_open_great_work_slots(&rules, state).unwrap();
     assert_eq!(slots(&state), writing);
     state.cities[0].pillaged_buildings = Some(vec!["BUILDING_MARKET".into()]);
     assert!(slots(&state).is_empty());
