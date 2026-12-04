@@ -4,7 +4,6 @@ use super::super::StrategicPlan;
 use super::*;
 use crate::game::Action;
 
-const ROYAL_SOCIETY: Name = crate::name!("royal_society");
 const MAX_BUILD_TURNS: f64 = 10.0;
 const MAX_PAD_TURNS: f64 = 12.0;
 const MIN_CREW: u32 = 2;
@@ -31,7 +30,7 @@ impl AdvancedAi {
 
     fn native_royal_society_item() -> Item {
         Item::Building {
-            building: ROYAL_SOCIETY,
+            building: crate::name!("royal_society"),
         }
     }
 
@@ -62,7 +61,7 @@ impl AdvancedAi {
         let item = Self::native_royal_society_item();
         if cities.iter().any(|id| {
             let city = &g.cities[id];
-            city.buildings.contains(&ROYAL_SOCIETY) || city.queue.contains(&item)
+            city.buildings.contains(&crate::name!("royal_society")) || city.queue.contains(&item)
         }) {
             return None;
         }
