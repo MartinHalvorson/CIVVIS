@@ -12642,9 +12642,9 @@ mod land_grab_outlasts;
 /// `person-units-threaten-civilians`: see
 /// `advanced/lens_reads_beside_the_site.rs`.
 mod lens_reads_beside_the_site;
+mod native_breach_garrison_upgrade;
 /// `naval-crossing-keeps-going`: see `advanced/naval_crossing.rs`.
 mod naval_crossing;
-mod native_breach_garrison_upgrade;
 /// `near-done-work-finishes`: see `advanced/near_done_work_finishes.rs`.
 mod near_done_work_finishes;
 /// `near-rival-deterrence`: a land unit a turn while a neighbour at peace
