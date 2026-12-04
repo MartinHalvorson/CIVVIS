@@ -3962,10 +3962,15 @@ window.addEventListener("message", event => {
   if (!letter) return;
   const other = letter === "a" ? "b" : "a";
   if (data.civvis === "pane-turn") {
-    debugSplit.panes[letter].turn = data.turn;
     // Where the world's own page stands, which the page may have moved past
-    // without it (`strangeHeadlessStep`).
-    debugSplit.panes[letter].own = data.turn;
+    // without it (`strangeHeadlessStep`): what it says of a turn before the
+    // one it was moved to is of a walk time has gone on from since, said
+    // late, and does not take the world back.
+    const pane = debugSplit.panes[letter];
+    pane.own = data.turn;
+    if (strangeMovedPast(pane, data.turn)) return;
+    delete pane.moved;
+    pane.turn = data.turn;
     // A half that has just loaded is told how the split stands, and the
     // branch that it holds nothing past the turn it was made on.
     if (data.how === "boot") {
@@ -4017,7 +4022,7 @@ window.addEventListener("message", event => {
         if (name !== letter) debugSplitTell(name, {civvis: "pane-look", view: data.view});
   } else if (data.civvis === "pane-numbers") {
     const pane = debugSplit.panes[letter];
-    pane.numbers = data.numbers;
+    if (!strangeMovedPast(pane, data.turn)) pane.numbers = data.numbers;
     // A branch's own, once it is made (`strangeByScore`).
     if (!pane.born) pane.numbersOld = false;
     pane.first = data.first;
@@ -4044,13 +4049,17 @@ window.addEventListener("message", event => {
     else debugSplitTell(letter, {civvis: "pane-show"});
     drawDebugSplit();
   } else if (data.civvis === "pane-followed") {
-    debugSplit.panes[letter].settled = typeof data.turn === "number" && typeof data.wanted === "number"
-      ? {turn: data.turn, wanted: data.wanted} : null;
-    // A world the page had moved on by itself that could not be walked as
-    // far once time stopped (`strangeRunOver`) stands where it came to.
     const pane = debugSplit.panes[letter];
-    if (STRANGE && !strange.run && typeof data.turn === "number" && typeof pane.own === "number" && pane.own !== pane.turn)
+    // A walk to a turn before the one the page moved the world to, said late.
+    if (strangeMovedPast(pane, data.wanted)) return;
+    pane.settled = typeof data.turn === "number" && typeof data.wanted === "number"
+      ? {turn: data.turn, wanted: data.wanted} : null;
+    // Walked to the turn it was moved to (`strangeRunOver`), a world that
+    // could not go as far stands where it came to.
+    if (strangeMovedPast(pane, data.turn)) {
+      delete pane.moved;
       pane.own = pane.turn = data.turn;
+    }
     drawDebugSplit();
   } else if (data.civvis === "pane-ran") {
     debugSplit.running = Math.max(0, debugSplit.running - 1);
@@ -6641,7 +6650,7 @@ function strangeIdle() {
   // A world the page moved on by itself while time ran is still being walked
   // to where it stands (`strangeRunOver`): it is no world to branch from yet.
   return open.length > 0 && open.every(letter => split.panes[letter].turn !== null && !split.panes[letter].born &&
-    !(typeof split.panes[letter].own === "number" && split.panes[letter].own !== split.panes[letter].turn));
+    typeof split.panes[letter].moved !== "number");
 }
 // The window, as the highway is laid out in it. The open turn is a line
 // across it: the climb is drawn over it (`strangePaint`), and the worlds'
@@ -7421,6 +7430,14 @@ function strangeHeadlessHolds(run, letter, turn) {
   const reading = pane.ahead instanceof Map ? pane.ahead.get(turn) : null;
   return !!reading && reading.alive !== false && typeof reading.score === "number" && strangeKept(letter) > turn;
 }
+// Whether a world the page moved on by itself (`moved`, `strangeHeadlessStep`)
+// is past `turn`: until the world's own page has come as far, what it says
+// of an earlier turn is of a walk time went on from, and arrives late (it is
+// said as the page draws the turn, after it was shown, and time may by then
+// have moved on without waiting for the world).
+function strangeMovedPast(pane, turn) {
+  return typeof pane.moved === "number" && typeof turn === "number" && turn < pane.moved;
+}
 // A world with no box moved on to `turn` by the page alone, as though it had
 // walked there and said so (`pane-turn`, `pane-followed`, `pane-numbers`).
 function strangeHeadlessStep(letter, turn) {
@@ -7428,7 +7445,7 @@ function strangeHeadlessStep(letter, turn) {
   const numbers = {...(pane.numbers || {})};
   for (const key of ["score", "cities", "population", "military"]) if (typeof reading[key] === "number") numbers[key] = reading[key];
   for (const key of ["production", "science", "culture", "gold", "faith"]) if (typeof yields[key] === "number") numbers[key] = yields[key];
-  pane.turn = turn;
+  pane.turn = pane.moved = turn;
   pane.ready = null;
   pane.settled = {turn, wanted: turn};
   pane.numbers = numbers;
@@ -7604,9 +7621,10 @@ function strangeRunOver(run, note = "") {
   strangeShow();
   // A world the page moved on by itself (`strangeHeadlessStep`) is walked
   // to the turn it stands on now that time stands still.
+  // One being walked already says where it comes to when it gets there.
   for (const letter of strangeOpen()) {
     const pane = debugSplit.panes[letter];
-    if (typeof pane.own === "number" && typeof pane.turn === "number" && pane.own !== pane.turn && !pane.born)
+    if (pane.moved === pane.turn && pane.settled && !pane.born)
       debugSplitTell(letter, {civvis: "pane-follow", turn: pane.turn, how: "travel"});
   }
   strangeSay(note || (run.stop ? `Paused on turn ${run.at}` : run.said || ""));

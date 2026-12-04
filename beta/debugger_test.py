@@ -4848,6 +4848,21 @@ def check_doctor_strange_headless_skips(bar: Bar, address: str) -> None:
         bar.until("Object.keys(strange.peeks).length === 0 && strangeOpen().every(letter => strangeKept(letter) - debugSplit.panes[letter].turn >= STRANGE_AHEAD)",
                   "each world holds its future ahead", seconds=60)
         bar.ev("strangeOpen().forEach(letter => debugSplit.panes[letter].frame.contentWindow.eval('engine.sent.length = 0')), true")
+        # What a world with no box says of a turn it was walked to comes once
+        # it was shown it, and time does not wait for that: on a busy page it
+        # can come after the page has moved the world on (the first real run
+        # of this stalled on turn 7, a world's late word of its walk to the
+        # turn before taken for where it stood). Here each world the page
+        # moves on says it late, as it would there.
+        bar.ev("""window.strangeStepReal = strangeHeadlessStep, window.strangeHeadlessStep = (letter, turn) => {
+          const pane = debugSplit.panes[letter], stood = pane.own ?? pane.turn, from = pane.frame.contentWindow;
+          strangeStepReal(letter, turn);
+          const late = data => window.dispatchEvent(new MessageEvent('message', {data, origin: location.origin, source: from}));
+          setTimeout(() => {
+            late({civvis: 'pane-turn', pane: letter, turn: stood, how: 'follow'});
+            late({civvis: 'pane-followed', pane: letter, turn: stood, wanted: stood});
+          }, 5);
+        }, true""")
         bar.click('#strange-hud [data-strange="send"]')
         bar.until(f"strange.run !== null && strange.run.fast && {together(stood + 16)}", "Send it runs time on", seconds=60)
         bar.click('#strange-hud [data-strange="play"]')
@@ -4884,7 +4899,8 @@ def check_doctor_strange_headless_skips(bar: Bar, address: str) -> None:
             assert said == [True] * 4, (letter, said)
         assert not bar.dev.console, f"the page complained: {bar.dev.console}"
     finally:
-        bar.ev("localStorage.removeItem('civvis-toy-strategies'), true")
+        bar.ev("window.strangeStepReal && (window.strangeHeadlessStep = window.strangeStepReal), "
+               "localStorage.removeItem('civvis-toy-strategies'), true")
 
 
 def check_doctor_strange_sends_by_default(bar: Bar, address: str) -> None:
