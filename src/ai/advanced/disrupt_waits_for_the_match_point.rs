@@ -47,12 +47,19 @@
 //! on Listening Post. Use this exact preparation's completion turn too,
 //! but not the other recruit's unprepared 37.1% offer in Fukuoka on t168.
 //! The general recruit stage floor and risky or unprepared missions still wait.
+//! Native Ramses, t127 Dundee and t131 Aberdeen: actual Gain Sources had
+//! just lifted each quote to 73.8% success and 5.5% loss risk, but both
+//! agents listened because Scotland had not landed on the Moon. After the
+//! Moon the same stage hold also spent Ramses's 83.6% quotes on listening.
+//! A strong exact quote already includes the effects of sources, policy and
+//! experience. After Satellite spend it only as real preparation ends, and
+//! after Moon spend it even if the agent's displayed rank is still low.
 
 use super::*;
 
 /// A racer with this many space projects landed is at its match point.
 pub(crate) const MATCH_POINT_STAGES: usize = 3;
-const EARLY_EXPERIENCED_QUOTE: f64 = 0.70;
+const EARLY_STRONG_QUOTE: f64 = 0.70;
 const EARLY_FRESH_SOURCES_QUOTE: f64 = 0.625;
 
 impl AdvancedAi {
@@ -120,7 +127,7 @@ impl AdvancedAi {
                 .is_some_and(|city| Self::science_denial_stages(g, city.owner) < MATCH_POINT_STAGES)
     }
 
-    /// Before Mars, a prepared agent may act on a pad the ordinary denial
+    /// Before Mars, a ready agent may act on a pad the ordinary denial
     /// planner already covers. An actual host quote, not an inferred success
     /// rate or hidden city production, lets that Spy use the early window.
     fn native_prepared_spy_can_open_before_mars(&self, g: &Game, spy: u32) -> bool {
@@ -140,20 +147,24 @@ impl AdvancedAi {
         let Some(city) = agent.city.and_then(|id| g.cities.get(&id)) else {
             return false;
         };
-        let floor = if self.host_spy_preparations.get(&spy) == Some(&(city.id, g.turn)) {
-            EARLY_FRESH_SOURCES_QUOTE
-        } else if agent.level >= 2 {
-            EARLY_EXPERIENCED_QUOTE
-        } else {
-            return false;
-        };
         let racer = &g.players[city.owner];
-        if !racer.science_projects.contains("launch_moon_landing")
-            || racer.science_projects.contains("launch_mars_colony")
+        if racer.science_projects.contains("launch_mars_colony")
             || racer.science_projects.contains("exoplanet_expedition")
         {
             return false;
         }
+        let fresh = self.host_spy_preparations.get(&spy) == Some(&(city.id, g.turn));
+        let floor = if racer.science_projects.contains("launch_moon_landing") {
+            if fresh {
+                EARLY_FRESH_SOURCES_QUOTE
+            } else {
+                EARLY_STRONG_QUOTE
+            }
+        } else if fresh && racer.science_projects.contains("launch_earth_satellite") {
+            EARLY_STRONG_QUOTE
+        } else {
+            return false;
+        };
         let Some(targets) = g
             .host_unit_facts
             .get(&spy)
