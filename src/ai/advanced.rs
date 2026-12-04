@@ -16303,13 +16303,18 @@ impl AdvancedAi {
         living_majors
             .iter()
             .map(|pid| {
-                let target = living_majors
-                    .iter()
-                    .filter(|other| *other != pid)
-                    .map(|other| domestic[other])
-                    .max()
-                    .unwrap_or(1)
-                    .max(1);
+                let target = g
+                    .observed_culture_target(*pid)
+                    .map(|required| (required - 1).max(1))
+                    .unwrap_or_else(|| {
+                        living_majors
+                            .iter()
+                            .filter(|other| *other != pid)
+                            .map(|other| domestic[other])
+                            .max()
+                            .unwrap_or(1)
+                            .max(1)
+                    });
                 (
                     *pid,
                     // See `engine_culture_pressure`.
