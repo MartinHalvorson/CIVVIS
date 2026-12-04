@@ -178,6 +178,17 @@ mods), and `uninstall` removes both. `CIV6_USER_MODS=` (empty) in the
 environment sends a person's game back to the `DLC` tree; a path there names
 another folder. Windows is unchanged and unmeasured.
 
+**A Mac where Civilization VI has never been started is no exception.** It has
+no documents directory yet, and the installer makes the folder itself. Measured
+2026-12-04 with the game started against an empty scratch home (`HOME` and
+`CFFIXED_USER_HOME` set to it, Steam's folder linked in; the real user tree's
+log was not written): with nothing there, the first start made
+`HallofFame.sqlite`, `Mods` and `ModUserData` in the documents directory; with
+only `Mods/<mod>` made beforehand, that first start logged `Loading Mod` for
+it, listed it as a target mod, ran its FrontEnd action and made the rest of the
+directory around it (`fresh-home-20261204T1025Z`). The scratch home is also how
+to see a first-ever start without touching anyone's saves.
+
 Played 2026-12-04, three quick games through CI's bundle started in its own
 name (`open -n`, so no terminal's App Management stands behind it; tccd logged
 that this copy matched no grant): `own-usermods-20261204T0745Z`, `…T0806Z`,
