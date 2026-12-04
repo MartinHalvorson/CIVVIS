@@ -3726,6 +3726,7 @@ impl AdvancedAi {
                 culture_spy_keep,
                 &legal,
                 search_stages,
+                &racer_cover,
             ) {
                 if let Some(action) = legal.iter().find(
                     |action| matches!(action, Action::AssignSpy { city, .. } if *city == pad_city),

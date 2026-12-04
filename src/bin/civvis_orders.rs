@@ -125,6 +125,8 @@ mod palace_makes_room_for_the_music;
 /// shows the last one paid; a Settler's FOUND at a site goes once a turn.
 #[path = "civvis_orders/purchases_and_founds_once_a_turn.rs"]
 mod purchases_and_founds_once_a_turn;
+#[path = "civvis_orders/rear_trade_route.rs"]
+mod rear_trade_route;
 #[path = "civvis_orders/spaceport_above_sea.rs"]
 mod spaceport_above_sea;
 #[path = "civvis_orders/spy_travel_posts.rs"]
@@ -6463,6 +6465,9 @@ fn decide(
         note_bits.push(format!(
             "trader_routes_wait_for_movement={held_trader_routes}"
         ));
+    }
+    if rear_trade_route::apply(ai, mirror_state, &mut orders, ours) {
+        note_bits.push("rear_second_trade_slot=1".to_owned());
     }
 
     // Keep the first speculative local step before a whole walk is compressed

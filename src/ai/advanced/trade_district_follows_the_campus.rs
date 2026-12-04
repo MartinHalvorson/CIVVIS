@@ -746,5 +746,7 @@ impl AdvancedAi {
     }
 }
 
+mod native_wartime_market;
+
 #[cfg(test)]
 mod tests;
