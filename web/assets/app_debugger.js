@@ -5907,6 +5907,12 @@ const STRANGE_VERSUS_ROWS = [
   ["production", "Production", "Production"], ...DEBUG_VERSUS_ROWS.filter(([key]) => !["score", "cities", "population"].includes(key)),
 ];
 const STRANGE_TOTALS = ["production", "science", "culture", "gold", "faith"];
+// The worlds' table writes those totals whole, with commas: one formatter,
+// made once. `toLocaleString` makes one for each number it writes, and the
+// table, rewritten as each world says its numbers, wrote five a world: with
+// ten worlds that was about a twentieth of the thread every world shares
+// while time ran (measured 2026-12-03 on civvis.ai/test, Send it).
+const STRANGE_WHOLE = new Intl.NumberFormat("en-US");
 // The band's heads where it is narrow.
 const STRANGE_VERSUS_SHORT = {population: "Pop", production: "Prod", science: "Sci", culture: "Cul", military: "Mil"};
 
@@ -8171,8 +8177,7 @@ function strangeOutcomesDraw(hud, ranked, tree) {
   const before = (one, other) => one.rank[0] - other.rank[0] || one.rank[1] - other.rank[1];
   const best = ranked.map(letter => ends[letter]).reduce((one, other) => before(other, one) < 0 ? other : one, ends[ranked[0]]);
   const even = ranked.every(letter => before(ends[letter], best) === 0);
-  const html = `<div class="hud-section-heading"><span>Outcome Tracker</span></div>` +
-    `<div class="strange-outcomes"><i></i><em>Current</em><em>Predicted</em>` + ranked.map((letter, place) => {
+  const rows = ranked.map((letter, place) => {
       const now = strangeCurrent(letter), end = ends[letter], name = `${strangeName(letter)} · ${strangeSeries(letter, tree)}`;
       const lit = !even && before(end, best) === 0;
       return `<div class="strange-outcome" data-outcome-world="${letter}" data-tier="${strangeTier(place)}">` +
@@ -8180,14 +8185,43 @@ function strangeOutcomesDraw(hud, ranked, tree) {
         `<span data-current-world="${letter}" data-outcome="${now.outcome}" title="${escapeAttr(`${name}, now: ${now.text}`)}">${escapeAttr(now.text)}</span>` +
         `<span data-end-world="${letter}" data-outcome="${end.outcome}" title="${escapeAttr(`${end.text}\n${end.title}`)}">` +
         `${lit ? `<span class="strange-lit">${escapeAttr(end.text)}</span>` : escapeAttr(end.text)}</span></div>`;
-    }).join("") + `</div>`;
-  if (card.dataset.drawn !== html) {
+    });
+  const html = `<div class="hud-section-heading"><span>Outcome Tracker</span></div>` +
+    `<div class="strange-outcomes"><i></i><em>Current</em><em>Predicted</em>` + rows.join("") + `</div>`;
+  if (card.strangeDrawn !== html) {
     const grew = card.dataset.rows !== String(ranked.length);
-    card.dataset.drawn = html;
+    card.strangeDrawn = html;
     card.dataset.rows = String(ranked.length);
-    card.innerHTML = html;
+    const grid = card.querySelector(".strange-outcomes");
+    if (!grid || !strangeWriteRows(grid, rows, 3)) {
+      card.innerHTML = html;
+      card.querySelector(".strange-outcomes").strangeParts = rows;
+    }
     if (grew) strange.stale = true;
   }
+}
+// The rows of a table the page draws again whenever a world says its
+// numbers: `parts` is each row's markup, written as the children of `box`
+// from its `from`th on. Only the rows whose markup changed are written
+// again; it says false, having written nothing it could not finish, when the
+// rows are not the ones it wrote last (another count, or none written yet),
+// and the caller writes the whole table. The worlds' table was written whole
+// about four times a turn, as world after world said its numbers, and reading
+// where it was scrolled to before each writing made the browser lay the page
+// out there and then: with ten worlds under Send it a sixth of the thread
+// every world shares (measured 2026-12-03 on civvis.ai/test).
+function strangeWriteRows(box, parts, from = 0) {
+  const held = box.strangeParts;
+  if (!Array.isArray(held) || held.length !== parts.length || box.children.length !== from + parts.length) return false;
+  for (let at = 0; at < parts.length; at++) {
+    if (held[at] === parts[at]) continue;
+    const made = document.createElement("template");
+    made.innerHTML = parts[at];
+    if (made.content.childElementCount !== 1) { box.strangeParts = null; return false; }
+    box.children[from + at].replaceWith(made.content.firstElementChild);
+    held[at] = parts[at];
+  }
+  return true;
 }
 // Where the signs stand: each over the far end of its own branch, in rows
 // between the cards at the top, as much of each as there is room for. Signs
@@ -9121,7 +9155,7 @@ function strangeDraw() {
     return numbers(letter)[key] === top && values.some(other => other < top);
   };
   const lit = (on, text) => on ? `<span class="strange-lit">${text}</span>` : text;
-  const whole = value => typeof value === "number" && Number.isFinite(value) ? (Math.round(value) || 0).toLocaleString("en-US") : "–";
+  const whole = value => typeof value === "number" && Number.isFinite(value) ? STRANGE_WHOLE.format(Math.round(value) || 0) : "–";
   const cell = (key, label, letter) => {
     const value = numbers(letter)[key], summed = STRANGE_TOTALS.includes(key), made = numbers(letter)[`${key}_total`];
     const most = summed && lead(`${key}_total`, letter), top = lead(key, letter);
@@ -9158,13 +9192,16 @@ function strangeDraw() {
       `aria-sort="${on ? (down ? "descending" : "ascending") : "none"}" title="${escapeAttr(`${title}. Sort by it${on ? ", the other way" : ""}`)}">` +
       `<span class="strange-long">${label}</span><span class="strange-short">${short}</span></button>`;
   }).join("") + `</div>`;
-  const table = head + ranked.map(row).join("");
+  const parts = [head, ...ranked.map(row)], table = parts.join("");
   if (strange.drawn !== table) {
     strange.drawn = table;
     const card = hud.querySelector('[data-strange="numbers"]');
-    const scrolled = card.scrollTop;
-    card.innerHTML = table;
-    card.scrollTop = scrolled;
+    if (!strangeWriteRows(card, parts)) {
+      const scrolled = card.scrollTop;
+      card.innerHTML = table;
+      card.scrollTop = scrolled;
+      card.strangeParts = parts;
+    }
   }
   strangeOutcomesDraw(hud, ranked, tree);
   strangeHudsTell(ranked);
