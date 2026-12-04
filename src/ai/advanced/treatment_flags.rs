@@ -474,6 +474,10 @@ impl AdvancedAi {
         /// Spaceport the Science plan keeps holds the head of its city's
         /// queue; see `advanced/every_pad_holds_its_queue.rs`.
         every_pad_holds_its_queue => enable_every_pad_holds_its_queue, disable_every_pad_holds_its_queue;
+        /// Opt-in gene `free-shot-is-taken`: a shooter the ladder would walk
+        /// or hold past a legal shot takes it first; see
+        /// `advanced/free_shot.rs`.
+        free_shot_is_taken => enable_free_shot_is_taken, disable_free_shot_is_taken;
         // ---- append: g-k --------------------------------------------
         /// `gutted-rival-passes-the-edge`: a staged declaration by a Domination
         /// lane passes the peak edge against a target at 60% or less of its

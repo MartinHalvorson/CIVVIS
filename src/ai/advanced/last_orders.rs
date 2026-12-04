@@ -462,6 +462,14 @@ impl AdvancedAi {
     ) -> bool {
         self.credit_orders(g, OrderStep::Other);
         self.unit_orders.naming = None;
+        // `free-shot-is-taken`: a shooter whose rehearsed pass would leave a
+        // legal shot unfired takes it before the pass. `None` with the gene
+        // off. See `advanced/free_shot.rs`.
+        if let Some(acted) = self.free_shot_step(g, pid, uid, plan, decline_settlers) {
+            let step = self.unit_orders.naming.take().unwrap_or(OrderStep::Other);
+            self.credit_orders(g, step);
+            return acted;
+        }
         let owner = self.owner_of(g, pid, uid);
         self.unit_orders.ladder = Some((uid, owner));
         // `one-owner-per-unit`: a pass that would cross the claim is refused

@@ -2687,6 +2687,7 @@ impl AdvancedAi {
         let pass_begins = g.log.len();
         // Observes only: see `advanced/last_orders.rs`.
         self.open_unit_orders(g, pid);
+        let free_shot_census = self.free_shot_census_open(g, pid);
         self.builder_support.clear();
         // `risk-is-priced`: the last frame's reading goes before anything
         // moves; this frame's is read below, once the kills are settled.
@@ -3105,6 +3106,7 @@ impl AdvancedAi {
         // Nothing with the gene off. See
         // `advanced/stacked_soldiers_step_apart.rs`.
         self.step_stacked_soldiers_apart(g, pid);
+        self.free_shot_census_close(g, pid, free_shot_census);
         // `breaker-walks-under-a-shield`: where the breaker ends our turn,
         // and this turn's strikes beside it. Nothing with the gene off.
         self.breaker_shield_note(g, pid);
