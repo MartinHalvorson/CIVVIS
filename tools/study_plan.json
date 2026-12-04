@@ -1,0 +1,61 @@
+{
+ "minutes": 24,
+ "arms": [
+  {
+   "name": "base",
+   "with": "",
+   "steps": [
+    [
+     "--games",
+     "48",
+     "--rung-games",
+     "0"
+    ],
+    [
+     "--games",
+     "48",
+     "--rung-games",
+     "40",
+     "--rungs",
+     "deity"
+    ],
+    [
+     "--games",
+     "48",
+     "--rung-games",
+     "24",
+     "--rungs",
+     "immortal"
+    ]
+   ]
+  },
+  {
+   "name": "live",
+   "with": "+age-closer-2+age-closer-spends-the-reserve+air-fire-counts-on-the-city+air-surge-strikes-through-urgency+air-volley-needs-a-road+aluminum-buys-the-tile+amphibious-siege-train-2+anvil+aqueduct-claims-the-capped-queue+astrology-before-the-second-city+attack-goes-once-a-turn+bankruptcy-exits-the-drain+bleeding-capital-loyalty+blocker-becomes-the-target+bombers-fly-on-a-small-stock+bombers-open-the-siege-walls+breach-assault+breach-counts-nearby-guns+breach-reads-the-air+breach-support-reads-the-wall-tier+breaker-reads-the-march+breaker-research-first+breaker-to-the-fastest+breakers-match-the-walls+breakers-stay-with-the-siege+builder-before-the-army-3+builders-before-the-lent-floor+builders-improve-the-worked-for-production+builders-route-around-mountains+campaign-weighs-the-tourism-leader+campus-before-harbor-2+campus-before-the-army-2+campus-building-claims-the-queue+campus-buildings-first+campus-through-expansion+capital-founds-before-it-flees+capital-prey-opens-a-front-2+capital-prey-scales-the-walls+capital-walls-before-the-surprise+capture-waits-on-the-march+chop-for-expansion+city-campaign-3+closed-border-blocker-declares+commercial-hub-and-traders+congress-guards-the-leader+contender-at-peace-is-the-target+conversion-majority-alarm-2+counter-out-of-reach-takes-the-weak+counter-war-needs-the-emperor-edge+counterweight-faith-is-no-threat+counterweight-finishes-one-shrine+counterweight-flips-the-small-towns+counterweight-from-the-first-convert+counterweight-spends-the-bank+crushing-steady-passes-the-edge+culture-counter-declares+culture-defense-theater-2+decisive-window+declaration-needs-production-parity+declaration-needs-the-edge-2+declaration-waits-for-the-breach+declaration-waits-for-the-breaker+defeated-majors-leave-the-board+denial-keeps-its-rival+denial-needs-a-road+denial-outranks-expansion+denial-spies-fill-every-slot-3+deterrence-spares-the-faith-defence+dialogue-never-declares-war+diplomatic-contender-kept+diplomatic-contender-kept-2+domination-finish-holds-the-front+domination-ignores-city-states+domination-siege-research-2+domination-specializes-earlier+dry-road-outlasts-a-blocked-step+dvp-leader-is-the-front+early-conquest-opening+early-conquest-stands-down+elimination-waits-on-the-clock+elimination-yields-to-a-launch+embassy-finds-the-capital+engineering-for-capped-fresh-water+expansion-scales-with-difficulty+faith-counter-needs-the-edge+falling-city-calls-the-takers+favor-bought-before-congress+favor-spares-the-surprise-war+find-the-capital+first-granary-reserve-3+flipped-capital-finishes+formations-heed-refusals+fortify-waits-a-turn+found-against-a-rival-faith+founder-converts-its-own-cities+founder-defends-its-cities+founder-funds-the-inquisition+founder-holds-the-holy-city+founder-keeps-two-sources+founder-spreads-only-its-faith+founder-temple+founding-voyage-3+friendship-spares-the-prey+front-finishes-its-capital+front-finishes-its-siege+front-weighted-floor+front-weighted-floor-2+granary-before-the-army-2+growth-prices-the-farm-2+gun-queue-follows-the-road+gun-queues-behind-the-column+guns-enter-together+guns-stay-out-of-reach+holdout-keeps-the-faith-war-2+housing-bound-city-builds-its-granary+industrial-hub+last-capital-war-kept+launched-racer-yields-the-capital+launcher-war-ignores-the-edge+long-road-names-the-blocker+luxury-swap-asks-2+medina-quarter-houses-the-districts+monument-first+muster-walks-the-road+near-rival-deterrence+neighborhood-houses-the-capped-city+no-peace-with-a-launcher+one-war-swaps-a-stalled-front+open-city-draws-the-front+opening-defense-preempts-once+opening-yields-to-walls+overwhelming-power-declares+parity-reads-the-front+peace-waits-for-the-foothold+peacetime-classical-republic+phantom-capture-keeps-the-siege+plaza-in-the-district-list+policy-deck-hysteresis-2+prey-reads-a-steady-power+prophet-builds-its-site+prophet-race-earns-its-points+prophet-race-takes-a-district-slot-2+prophet-race-takes-divine-spark+racer-blocker-declares+racer-keeps-the-spies+raids-cut-tourism+ranged-before-melee+ranged-hp-reserve+raze-a-doomed-capture+recovery-needs-the-deficit+recovery-peace-waits+religious-match-point-defence+ring-fires-on-the-city+rout-spares-a-stronger-army+runaway-expander-counter+sanctuary-yields-a-held-queue+science-denial-every-pad+science-denounce-waits-for-the-race+science-ladder-reads-the-clock+sea-locked-front-moves-on+second-front-keeps-its-war+second-front-waits-for-its-war+settler-before-the-navy+settler-marches-alone-when-clear+settler-walk-deadline+settler-walks-to-the-better-site+siege-budget-counts-what-fires+siege-buys-the-gun-resource+siege-buys-the-passage+siege-force-keeps-its-members+siege-needs-a-breaker+siege-positive-damage-budget+siege-target-needs-a-road+siege-tier-before-the-beeline+siege-tier-yields-to-the-bombers+siege-train+siege-train-scales-with-walls+siege-train-upgrades-first+stacked-shooter-steps-out+stage-march-keeps-to-land+stage-musters-out-of-reach+staging-column-passes-through+staging-gun-remembers-hostiles+staging-gun-trusts-its-escort+staging-reaches-the-border+stale-swap-reads-the-march+stall-waits-for-the-breach+stalled-peace-spares-the-counter+stalled-settler-takes-a-safe-site+strategic-deposit-prey+surge-fields-the-bombers+theater-keeps-its-amphitheater+tier-gap-priced-once+tower-assault+unique-unit-preference+unwalled-city-takes-the-swarm+urgent-denial-needs-the-edge+wall-sortie-skips-the-encampment+war-bill-prices-the-tier-gap+war-kills-the-bands-2+war-raids-the-pads+wounded-taker-finishes-the-breach",
+   "steps": [
+    [
+     "--games",
+     "48",
+     "--rung-games",
+     "0"
+    ],
+    [
+     "--games",
+     "48",
+     "--rung-games",
+     "40",
+     "--rungs",
+     "deity"
+    ],
+    [
+     "--games",
+     "48",
+     "--rung-games",
+     "24",
+     "--rungs",
+     "immortal"
+    ]
+   ]
+  }
+ ]
+}

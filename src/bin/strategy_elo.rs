@@ -336,9 +336,20 @@ fn agent_for(options: &Options, key: &str) -> Box<dyn Ai + Send> {
     } else {
         key
     };
-    strategies::find(id)
-        .unwrap_or_else(|| panic!("no agent named {id}"))
-        .build()
+    let row = strategies::find(id).unwrap_or_else(|| panic!("no agent named {id}"));
+    // WIP study arm: `ELO_WITH=+gene+gene!gene` switches genes on every
+    // Deployment seat (never on the rung's rival, which is the reference).
+    if let Ok(with) = std::env::var("ELO_WITH") {
+        if !with.is_empty()
+            && !key.starts_with("civ6:")
+            && row.chassis == strategies::Chassis::Deployment
+        {
+            return strategies::build_named(&format!("{}{}", row.id, with))
+                .unwrap_or_else(|err| panic!("{id}{with}: {err}"))
+                .0;
+        }
+    }
+    row.build()
 }
 
 fn play(options: &Options, plan: &Plan) -> Value {
@@ -404,6 +415,19 @@ fn play(options: &Options, plan: &Plan) -> Value {
                     "for": game.foreign_tourists(pid),
                     "tpt": (game.tourism_per_turn(pid) * 10.0).round() / 10.0,
                     "cities": cities.len(),
+                    "taken": cities.iter().filter(|c| c.original_owner != pid).count(),
+                    "lost": game
+                        .cities
+                        .values()
+                        .filter(|c| c.original_owner == pid && c.owner != pid)
+                        .count(),
+                    "wars": (0..options.players)
+                        .filter(|other| *other != pid && game.is_at_war(pid, *other))
+                        .count(),
+                    "mil": game.military_power(pid).round(),
+                    "faith": p.faith.round(),
+                    "gold": p.gold.round(),
+                    "units": game.player_unit_ids(pid).len(),
                     "civ": p.civ,
                     "rel": p.religion,
                     "majrel": game.majority_religion_of(pid),
