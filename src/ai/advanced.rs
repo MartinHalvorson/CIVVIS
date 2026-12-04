@@ -14881,7 +14881,7 @@ impl AdvancedAi {
             || g.emergency_objective(pid).is_some()
             || self.victory_denial(g, pid).is_some()
             || self.early_rush_victim(g, pid).is_some()
-            || (g.has_ability(pid, "taxis")
+            || (g.byzantium_uses_basil_kit(pid)
                 && (g.players[pid].religion.is_some()
                     || g.players[pid]
                         .civics
@@ -23474,6 +23474,9 @@ impl AdvancedAi {
         }
         if g.players[pid].religion.is_none() {
             self.religious_production(g, pid);
+            return;
+        }
+        if !g.byzantium_uses_basil_kit(pid) {
             return;
         }
         let divine_right = g.players[pid]
