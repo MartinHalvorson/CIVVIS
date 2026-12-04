@@ -2106,6 +2106,8 @@ struct BarbarianCaptureThreat {
 /// [`AdvancedAi::new`].
 #[derive(Clone, Default)]
 pub struct AdvancedAi {
+    native_space_chop: Option<chop_feeds_the_long_build::NativeSpaceChop>,
+    native_space_chop_spent_turn: Option<u32>,
     /// Current production players deliberate from an observation. Frozen
     /// historical evaluation anchors retain their original execution contract.
     observed_player: bool,
