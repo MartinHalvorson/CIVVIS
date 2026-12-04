@@ -5,7 +5,11 @@ use std::collections::BTreeSet;
 /// landed its Earth Satellite and stands a seen Spaceport; a green Spy of
 /// seat 0 stands in its capital offered Gain Sources and Disrupt Rocketry.
 fn racer_with_a_pad() -> (Game, u32, u32) {
-    let mut g = Game::new_full(2, 30, 20, 41_830, 250, 0, false);
+    racer_with_a_pad_count(2, 30, 20)
+}
+
+fn racer_with_a_pad_count(majors: usize, width: i32, height: i32) -> (Game, u32, u32) {
+    let mut g = Game::new_full(majors, width, height, 41_830, 250, 0, false);
     for pid in 0..2 {
         let settler = g
             .player_unit_ids(pid)
@@ -158,4 +162,66 @@ fn the_green_spy_waits_for_the_match_point() {
     land(&mut late, &["launch_moon_landing", "launch_mars_colony"]);
     ai.advanced_spies(&mut late, 0, &conquest_on(1));
     assert_eq!(mission(&late, spy).as_deref(), Some("disrupt_rocketry"));
+}
+
+#[test]
+fn native_long_shot_holds_only_before_mars_and_without_source_preparation() {
+    use crate::game::{HostSpyTarget, HostUnitFacts};
+    use std::sync::Arc;
+
+    let (mut g, city, spy) = racer_with_a_pad_count(6, 74, 46);
+    land(&mut g, &["launch_moon_landing"]);
+    g.difficulty = "deity".into();
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.map_script = crate::setup::MapScript::Continents;
+    g.victory_conditions.science = true;
+    let at = g.cities[&city].pos;
+    g.host_observed = Arc::new([at].into_iter().collect());
+    let target = |success, fail| HostSpyTarget {
+        pos: at,
+        success: Some(success),
+        fail: Some(fail),
+    };
+    let setup_menu = |g: &mut Game, odds, fail, training| {
+        let mut quotes = [
+            ("disrupt_rocketry".into(), target(odds, fail)),
+            ("listening_post".into(), target(1.0, 0.0)),
+        ]
+        .into_iter()
+        .collect::<std::collections::BTreeMap<_, _>>();
+        if training {
+            quotes.insert("gain_sources".into(), target(1.0, 0.0));
+        }
+        Arc::make_mut(&mut g.host_unit_facts).insert(
+            spy,
+            HostUnitFacts {
+                spy_targets: Some(quotes),
+                ..Default::default()
+            },
+        );
+    };
+    let off = live();
+    let mut on = live();
+    on.enable_disrupt_waits_for_the_sources();
+    setup_menu(&mut g, 0.371_094, 0.363_281, false);
+    assert!(on.disrupt_held_for_the_match_point(&g, spy));
+    assert!(!off.disrupt_held_for_the_match_point(&g, spy));
+    let legal = ["disrupt_rocketry", "siphon_funds", "listening_post"]
+        .into_iter()
+        .map(|mission| Action::SpyMission {
+            spy,
+            mission: mission.into(),
+            target: at,
+        })
+        .collect();
+    let safe = on.withhold_early_disrupts(&g, spy, legal);
+    assert!(matches!(&safe[..], [Action::SpyMission {mission, ..}] if mission == "listening_post"));
+
+    setup_menu(&mut g, 0.625, 0.277_344, false);
+    assert!(!on.disrupt_held_for_the_match_point(&g, spy));
+    setup_menu(&mut g, 0.156_25, 0.332_031, true);
+    assert!(!on.disrupt_held_for_the_match_point(&g, spy));
+    setup_menu(&mut g, 0.156_25, 0.332_031, false);
+    land(&mut g, &["launch_mars_colony"]);
+    assert!(!on.disrupt_held_for_the_match_point(&g, spy));
 }

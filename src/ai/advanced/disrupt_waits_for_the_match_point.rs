@@ -30,6 +30,12 @@
 //! to the match point; steals in other leaders' cities are untouched. From
 //! the match point on, every path is the old one.
 //! `Kind::OptIn`; off, nothing changes.
+//!
+//! The native source-preparation routine also has an independent, narrower
+//! hold. Mali lost two Spies on three attacks before Persia's Mars Colony:
+//! the host offered 15.6% and 37.1% disruption odds, no Gain Sources for
+//! these agents, and a sure Listening Post. One early blanket hold would
+//! also have erased Ethiopia's 62.5% attempt that pillaged Gaul's pad.
 
 use super::*;
 
@@ -37,18 +43,78 @@ use super::*;
 pub(crate) const MATCH_POINT_STAGES: usize = 3;
 
 impl AdvancedAi {
-    /// Whether Disrupt Rocketry is withheld from `spy`: the gene is on and
-    /// the owner of the city it stands in has landed fewer than
-    /// [`MATCH_POINT_STAGES`] space projects. False for a Spy in no city.
+    /// The broad stage gate, or the narrow host-quoted preparation fallback.
     pub(super) fn disrupt_held_for_the_match_point(&self, g: &Game, spy: u32) -> bool {
-        if !self.disrupt_waits_for_the_match_point {
+        self.broad_disrupt_hold(g, spy) || self.native_long_shot_waits_for_mars(g, spy)
+    }
+
+    fn broad_disrupt_hold(&self, g: &Game, spy: u32) -> bool {
+        self.disrupt_waits_for_the_match_point
+            && g.spies
+                .get(&spy)
+                .and_then(|agent| agent.city)
+                .and_then(|city| g.cities.get(&city))
+                .is_some_and(|city| Self::science_denial_stages(g, city.owner) < MATCH_POINT_STAGES)
+    }
+
+    /// Native preparation has run out. Leave the agent on a sure mission
+    /// only when the actual quote shows a long shot and high loss risk. A
+    /// Mars Colony, an option to prepare, or missing odds keeps stock.
+    fn native_long_shot_waits_for_mars(&self, g: &Game, spy: u32) -> bool {
+        if !self.disrupt_waits_for_the_sources
+            || g.is_arena()
+            || g.host_observed.is_empty()
+            || g.difficulty != "deity"
+            || g.game_speed != crate::setup::GameSpeed::Online
+            || g.map_script != crate::setup::MapScript::Continents
+            || !g.victory_conditions.science
+        {
             return false;
         }
-        g.spies
+        let Some(agent) = g.spies.get(&spy) else {
+            return false;
+        };
+        let Some(city) = agent.city.and_then(|id| g.cities.get(&id)) else {
+            return false;
+        };
+        let racer = &g.players[city.owner];
+        if agent.owner != crate::game::MIRRORED_SEAT
+            || city.owner == agent.owner
+            || !racer.alive
+            || racer.is_minor
+            || racer.is_free_city
+            || racer.is_barbarian
+            || !racer.science_projects.contains("launch_moon_landing")
+            || racer.science_projects.contains("launch_mars_colony")
+            || racer.science_projects.contains("exoplanet_expedition")
+        {
+            return false;
+        }
+        let Some(targets) = g
+            .host_unit_facts
             .get(&spy)
-            .and_then(|agent| agent.city)
-            .and_then(|city| g.cities.get(&city))
-            .is_some_and(|city| Self::science_denial_stages(g, city.owner) < MATCH_POINT_STAGES)
+            .and_then(|facts| facts.spy_targets.as_ref())
+        else {
+            return false;
+        };
+        let Some((success, fail)) = targets
+            .get("disrupt_rocketry")
+            .and_then(|t| t.success.zip(t.fail))
+        else {
+            return false;
+        };
+        let sure = |mission: &str| {
+            targets
+                .get(mission)
+                .and_then(|quote| quote.success)
+                .is_some_and(|odds| (0.999..=1.0).contains(&odds))
+        };
+        (0.0..=0.38).contains(&success)
+            && (0.0..=1.0).contains(&fail)
+            && success + fail <= 0.75
+            && sure("listening_post")
+            && !sure("gain_sources")
+            && crate::mirror::modeled_major_player_count(g) == 6
     }
 
     /// Whether the host or the board offers `spy` a Disrupt Rocketry this
@@ -68,7 +134,12 @@ impl AdvancedAi {
         spy: u32,
         mut legal: Vec<Action>,
     ) -> Vec<Action> {
-        if self.disrupt_held_for_the_match_point(g, spy) {
+        if self.native_long_shot_waits_for_mars(g, spy) {
+            legal.retain(|action| {
+                !matches!(action, Action::SpyMission { mission, .. }
+                    if !matches!(mission.as_str(), "gain_sources" | "listening_post"))
+            });
+        } else if self.broad_disrupt_hold(g, spy) {
             legal.retain(|action| {
                 !matches!(action, Action::SpyMission { mission, .. } if mission == "disrupt_rocketry")
             });
