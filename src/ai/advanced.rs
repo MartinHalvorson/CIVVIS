@@ -11910,14 +11910,14 @@ mod age_closer;
 mod domination_research_commitment;
 /// `flower-power-in-the-dark`: see `advanced/flower_power_in_the_dark.rs`.
 mod flower_power_in_the_dark;
+/// A shooter takes the shot its ladder pass would leave unfired. Opt-in gene
+/// `free-shot-is-taken`; see `advanced/free_shot.rs`.
+mod free_shot;
 /// `friendship-outlasts-the-gated-race`: see
 /// `advanced/friendship_outlasts_the_gated_race.rs`.
 mod friendship_outlasts_the_gated_race;
 /// `capital-leaves-the-frost`: see `advanced/frost_capital.rs`.
 mod frost_capital;
-/// A shooter takes the shot its ladder pass would leave unfired. Opt-in gene
-/// `free-shot-is-taken`; see `advanced/free_shot.rs`.
-mod free_shot;
 /// A siege staging for ten turns with nothing taken off an outmatching
 /// owner's city stands down. Opt-in gene `futile-siege-stands-down`; see
 /// `advanced/futile_siege.rs`.
