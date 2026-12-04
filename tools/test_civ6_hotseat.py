@@ -2902,6 +2902,29 @@ class DuelUnderYourNameTest(unittest.TestCase):
         self.assertEqual(self.started_with("--duel", "--agents", "tourist").agents, ["tourist"])
         self.assertEqual(self.started_with("--agents", "jack,strongest").agents, ["jack", "holy"])
 
+    def test_strongest_uses_the_rating_for_the_exact_game_settings(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            general = Path(tmp) / "strategy_elo.json"
+            profile = Path(tmp) / "strategy_elo_pangaea2_no_religion.json"
+            fit = {"protocol": 1, "setup": "pangaea2-no-religion",
+                   "map": "pangaea", "players": 2, "speed": "online", "turns": 250,
+                   "victory_conditions": ["science", "culture", "diplomatic", "domination", "score"],
+                   "ratings": {"swing": {"elo": 1400}, "holy": {"elo": 900},
+                               "civ6:prince": {"elo": 1500}, "forward": {"elo": 1450}}}
+            profile.write_text(json.dumps(fit))
+            with patch.object(hotseat, "PUBLISHED_ELO", general):
+                flags = ("--duel", "--victories-off", "VICTORY_RELIGIOUS")
+                self.assertEqual(self.started_with(*flags).agents, ["swing"])
+                self.assertEqual(self.started_with(*flags, "--agents", "holy").agents, ["holy"])
+                for other in (("--map", "Continents.lua"), ("--max-turns", "249"),
+                              ("--speed", "GAMESPEED_STANDARD"), ("--hold-start",),
+                              ("--difficulty", "DIFFICULTY_DEITY")):
+                    self.assertEqual(self.started_with(*flags, *other).agents, ["holy"], other)
+                self.assertEqual(self.started_with("--duel").agents, ["holy"])
+                profile.with_name("strategy_elo_duplicated_fit.json").write_text(json.dumps(fit))
+                self.assertEqual(self.started_with(*flags).agents, ["holy"],
+                                 "ambiguous matches cannot borrow a rating")
+
     def test_a_name_the_game_and_the_record_cannot_carry_is_refused(self) -> None:
         for bad in ("", " dev", "x" * 25, 'de"v', "dev\n", "<b>"):
             with patch.object(hotseat, "run") as run, \
