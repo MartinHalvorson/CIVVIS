@@ -518,7 +518,8 @@ check("6. a different attacker and a unit killed on the city do not settle the b
 		frames.finishStrikeCombat(1, 63, 13, 4, 1)
 		return frames.releaseKilledTarget(13, 4, 1)
 	end)(), 0)
-for _ = 1, 6 do step(0.05) end
+-- The archived attack took 799 ms to reach CombatVisEnd.
+for _ = 1, 14 do step(0.05) end
 check("6. the city blow still in flight bars even a units-forced end", endsAsked(13), 0)
 check("6. the blocker has not been dismissed", count("dismissed", is("turn", 13)), 0)
 -- Drive the shipped callbacks on the matching attacker and city district.
