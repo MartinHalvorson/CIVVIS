@@ -1,5 +1,6 @@
 use crate::ai::advanced::passage_waits_past_the_opening::PassageHold;
 use crate::ai::advanced::{AdvancedAi, GrandStrategy, VictoryTarget};
+use crate::ai::Ai;
 use crate::game::Game;
 use crate::setup::GameSpeed;
 use std::sync::Arc;
