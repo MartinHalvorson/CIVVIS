@@ -71,7 +71,6 @@ impl AdvancedAi {
     pub(super) fn stuck_trade_slot_shortfall(g: &Game, pid: usize) -> usize {
         let cities = g.player_city_ids(pid).len();
         let capacity = g.trade_capacity(pid);
-        let cities = g.player_city_ids(pid).len();
         if cities < TRADE_FLOOR_CITIES_PER_DISTRICT || capacity < 1 {
             return 0;
         }
