@@ -131,7 +131,7 @@ impl AdvancedAi {
         }
         let deadline = g.game_speed.scale(4.0).ceil().max(1.0);
         let shooter_strength = |unit| {
-            let spec = g.rules.units.get(&unit)?;
+            let spec = g.rules.units.get(unit)?;
             (spec.class == "military"
                 && spec.domain.as_deref().is_none_or(|domain| domain == "land")
                 && !spec.siege
