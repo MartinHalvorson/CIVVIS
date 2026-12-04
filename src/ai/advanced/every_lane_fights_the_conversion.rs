@@ -61,6 +61,25 @@
 //! `advanced/holdout_faith_war.rs`: a founder's spreaders reached our cities
 //! at 0.26 a turn at war against 1.47 at peace) decide on the other lanes.
 //!
+//! **Measured (strategy Elo rung tables played on the CI runner, 2026-12-04;
+//! the seven Deployment agents switched together, the same tables in every
+//! arm).**
+//! - 56 Emperor, 36 Immortal and 8 King tables: the level's stand-in won 68
+//!   of 100 with the gene off and 58 with it on; the Deployment agents won
+//!   30 and 40. With `faith-war-at-match-point`, `faith-war-on-a-small-world`
+//!   and `own-flip-faith-war-asks-no-power` on as well, 48 and 50. The
+//!   stand-in's Religious wins: Emperor 27, 21 and 10; Immortal 23, 20 and
+//!   11. Condemnations by the agents' soldiers: 26, 193 and 333.
+//! - Those three genes without this one, on 24 Immortal tables: the agents
+//!   won 3 against 2 with everything off, and 8 with all four. Two of the
+//!   three ride the faith war this gene opens, and none of them walks a
+//!   soldier onto a spreader.
+//! - The wars cost cities: the agents lost 41, 55 and 93 on the Emperor and
+//!   Immortal tables, and took 84, 131 and 195.
+//! - At Deity (32 tables, all four genes) the stand-in's Religious wins fell
+//!   from 14 to 6 and it won on Culture or Science instead (13 to 20); the
+//!   agents won 6 against 5.
+//!
 //! Off: unchanged.
 
 use super::*;

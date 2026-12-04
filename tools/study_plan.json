@@ -1,5 +1,13 @@
 {
  "minutes": 23,
+ "fires_minutes": 8,
+ "fires": [
+  {
+   "tag": "every-lane-fights-the-conversion",
+   "seed": 2026120401,
+   "games": 6
+  }
+ ],
  "arms": [
   {
    "name": "base",
@@ -7,27 +15,45 @@
    "steps": [
     [
      "--games",
-     "0",
-     "--rung-games",
-     "32",
-     "--rungs",
-     "deity"
-    ],
-    [
-     "--games",
-     "0",
-     "--rung-games",
-     "32",
-     "--rungs",
-     "immortal"
-    ],
-    [
-     "--games",
-     "0",
-     "--rung-games",
      "16",
-     "--rungs",
-     "emperor"
+     "--rung-games",
+     "0"
+    ],
+    [
+     "--games",
+     "32",
+     "--rung-games",
+     "0"
+    ],
+    [
+     "--games",
+     "48",
+     "--rung-games",
+     "0"
+    ]
+   ]
+  },
+  {
+   "name": "fight",
+   "with": "+every-lane-fights-the-conversion",
+   "steps": [
+    [
+     "--games",
+     "16",
+     "--rung-games",
+     "0"
+    ],
+    [
+     "--games",
+     "32",
+     "--rung-games",
+     "0"
+    ],
+    [
+     "--games",
+     "48",
+     "--rung-games",
+     "0"
     ]
    ]
   },
@@ -37,117 +63,21 @@
    "steps": [
     [
      "--games",
-     "0",
-     "--rung-games",
-     "32",
-     "--rungs",
-     "deity"
-    ],
-    [
-     "--games",
-     "0",
-     "--rung-games",
-     "32",
-     "--rungs",
-     "immortal"
-    ],
-    [
-     "--games",
-     "0",
-     "--rung-games",
      "16",
-     "--rungs",
-     "emperor"
-    ]
-   ]
-  },
-  {
-   "name": "mon",
-   "with": "+every-lane-claims-its-monument",
-   "steps": [
-    [
-     "--games",
-     "0",
      "--rung-games",
-     "32",
-     "--rungs",
-     "deity"
+     "0"
     ],
     [
      "--games",
-     "0",
-     "--rung-games",
      "32",
-     "--rungs",
-     "immortal"
+     "--rung-games",
+     "0"
     ],
     [
      "--games",
-     "0",
+     "48",
      "--rung-games",
-     "16",
-     "--rungs",
-     "emperor"
-    ]
-   ]
-  },
-  {
-   "name": "both",
-   "with": "+every-lane-fights-the-conversion+faith-war-at-match-point+faith-war-on-a-small-world+own-flip-faith-war-asks-no-power+every-lane-claims-its-monument",
-   "steps": [
-    [
-     "--games",
-     "0",
-     "--rung-games",
-     "32",
-     "--rungs",
-     "deity"
-    ],
-    [
-     "--games",
-     "0",
-     "--rung-games",
-     "32",
-     "--rungs",
-     "immortal"
-    ],
-    [
-     "--games",
-     "0",
-     "--rung-games",
-     "16",
-     "--rungs",
-     "emperor"
-    ]
-   ]
-  },
-  {
-   "name": "comp",
-   "with": "+faith-war-at-match-point+faith-war-on-a-small-world+own-flip-faith-war-asks-no-power",
-   "steps": [
-    [
-     "--games",
-     "0",
-     "--rung-games",
-     "32",
-     "--rungs",
-     "deity"
-    ],
-    [
-     "--games",
-     "0",
-     "--rung-games",
-     "32",
-     "--rungs",
-     "immortal"
-    ],
-    [
-     "--games",
-     "0",
-     "--rung-games",
-     "16",
-     "--rungs",
-     "emperor"
+     "0"
     ]
    ]
   }
