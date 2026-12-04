@@ -13896,13 +13896,26 @@ impl Game {
             })
             .map(|(governor, state)| {
                 let spec = &self.rules.governors[governor];
-                spec.effects.get_name(effect).unwrap_or(0.0)
-                    + state
-                        .promotions
-                        .iter()
-                        .filter_map(|promotion| spec.promotions.get(promotion))
-                        .filter_map(|promotion| promotion.effects.get_name(effect))
-                        .sum::<f64>()
+                // ★ The promotions that grant this effect, among those the
+                // governor holds. Asking each held promotion's spec by its
+                // text searched a tree of strings; asking each of the
+                // governor's promotions for the effect first is an integer
+                // scan, and only one that grants it is looked for among the
+                // held. Both maps are ordered by the same text, so the
+                // values are added in the order they were.
+                // A governor holding no promotion adds an empty sum, as before.
+                let promoted = (!state.promotions.is_empty())
+                    .then_some(&spec.promotions)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|(promotion, promotion_spec)| {
+                        promotion_spec
+                            .effects
+                            .get_name(effect)
+                            .filter(|_| state.promotions.contains(promotion))
+                    })
+                    .sum::<f64>();
+                spec.effects.get_name(effect).unwrap_or(0.0) + promoted
             })
             .sum()
     }

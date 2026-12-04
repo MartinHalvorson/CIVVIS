@@ -1,6 +1,7 @@
 //! The governor and district-defence questions answered by interned name
 //! must agree with the text-keyed lookups they replaced, for every governor,
-//! every effect a governor can grant and every district in the ruleset.
+//! every effect a governor or a promotion can grant, every held set of
+//! promotions and every district in the ruleset.
 
 use super::*;
 
@@ -15,7 +16,9 @@ fn governor_effect_by_text(game: &Game, pid: usize, cid: u32, effect: Name) -> f
         .iter()
         .filter(|(governor, state)| {
             state.city == Some(cid)
-                && game.established_governor_at(pid, governor.as_str()).is_some()
+                && game
+                    .established_governor_at(pid, governor.as_str())
+                    .is_some()
         })
         .map(|(governor, state)| {
             let spec = &game.rules.governors[governor];
@@ -117,10 +120,16 @@ fn roster_walks_agree_with_the_text_lookup_for_every_governor_and_city() {
                         city: (pick % 5 != 4).then(|| targets[pick % targets.len()]),
                         assigned_turn: [0, 5, 10][pick % 3],
                         disabled_until: if pick % 4 == 3 { 12 } else { 0 },
+                        // Some held promotions, and now and then one the
+                        // ruleset does not know (an old save's).
                         promotions: promotions
                             .iter()
-                            .take(pick % (promotions.len() + 1))
-                            .cloned()
+                            .enumerate()
+                            .filter(|(at, _)| {
+                                (pick.wrapping_mul(2_654_435_761) >> (at + 3)) & 1 == 1
+                            })
+                            .map(|(_, promotion)| promotion.clone())
+                            .chain((pick % 6 == 5).then(|| "no_such_promotion".to_string()))
                             .collect(),
                     },
                 );
