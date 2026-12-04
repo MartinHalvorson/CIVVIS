@@ -1333,8 +1333,15 @@ impl Game {
                 .as_ref()
                 .is_some_and(|stamp| stamp.holds_for(self))
             {
-                if let Some(reach) = kept.reaches.get(&uid) {
-                    let reach = reach.to_vec();
+                let units_epoch = self.units.vision_epoch();
+                let held = kept.reaches.get_mut(&uid).and_then(|entry| {
+                    let holds = entry.units_epoch == units_epoch || entry.units_hold_for(self, uid);
+                    holds.then(|| {
+                        entry.units_epoch = units_epoch;
+                        entry.reach.to_vec()
+                    })
+                });
+                if let Some(reach) = held {
                     drop(kept);
                     if Self::threat_reach_audit_enabled() {
                         let fresh = self.threat_reach_flood(uid, start);
@@ -1347,18 +1354,74 @@ impl Game {
                     }
                     return reach;
                 }
+                kept.reaches.remove(&uid);
             } else {
                 kept.stamp = None;
                 kept.reaches.clear();
             }
         }
         let reach = self.threat_reach_flood(uid, start);
+        let entry = self.threat_reach_kept(uid, start, &reach);
         let mut kept = self.query_memo.threat_reaches.borrow_mut();
         if kept.stamp.is_none() {
             kept.stamp = Some(ThreatReachStamp::of(self));
         }
-        kept.reaches.insert(uid, Arc::from(reach.as_slice()));
+        if let Some(entry) = entry {
+            kept.reaches.insert(uid, entry);
+        }
         reach
+    }
+
+    /// What [`Self::threat_reach`] keeps of a flood of `uid` from `start`:
+    /// the answer and every unit it read (see `KeptThreatReach`). `None` for
+    /// a unit not on the board.
+    fn threat_reach_kept(&self, uid: u32, start: Pos, reach: &[Pos]) -> Option<KeptThreatReach> {
+        let mover = self.units.get_shared(&uid)?;
+        let mut movers = vec![Arc::clone(mover)];
+        if let Some(peer) = mover
+            .linked_to
+            .and_then(|peer| self.units.get_shared(&peer))
+        {
+            movers.push(Arc::clone(peer));
+        }
+        let tiles = &self.map.tiles;
+        let mut region = TileBits::with_capacity(tiles.len());
+        let mut ring: Vec<Pos> = std::iter::once(start)
+            .chain(reach.iter().copied())
+            .collect();
+        for position in &ring {
+            if let Some(index) = tiles.index_of(*position) {
+                region.insert(index);
+            }
+        }
+        for _ in 0..2 {
+            let mut next = Vec::new();
+            for position in &ring {
+                for neighbor in self.nbrs(*position) {
+                    if let Some(index) = tiles.index_of(neighbor) {
+                        if !region.contains(index) {
+                            region.insert(index);
+                            next.push(neighbor);
+                        }
+                    }
+                }
+            }
+            ring = next;
+        }
+        let region: Box<[Pos]> = tiles.positions(&region).collect();
+        let occupants = region
+            .iter()
+            .flat_map(|position| self.unit_ids_at(*position))
+            .filter_map(|id| self.units.get_shared(id).map(Arc::clone))
+            .collect();
+        Some(KeptThreatReach {
+            reach: Arc::from(reach),
+            units_epoch: self.units.vision_epoch(),
+            movers,
+            region,
+            occupants,
+            patrols: self.air_patrols(),
+        })
     }
 
     /// [`Self::threat_reach`] without what was kept: the flood itself.
@@ -1881,3 +1944,6 @@ impl Game {
 
 #[cfg(test)]
 mod kept_zones_tests;
+
+#[cfg(test)]
+mod threat_reach_tests;

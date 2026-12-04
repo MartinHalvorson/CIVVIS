@@ -101,6 +101,8 @@ mod host_ledgers;
 mod host_move_audit;
 #[path = "civvis_orders/host_move_postconditions.rs"]
 mod host_move_postconditions;
+#[path = "civvis_orders/host_move_refusal.rs"]
+mod host_move_refusal;
 #[path = "civvis_orders/host_ranged_history.rs"]
 mod host_ranged_history;
 #[path = "civvis_orders/host_refusals.rs"]
@@ -8555,7 +8557,7 @@ const EVIDENCE_KINDS: &[&str] = &[
     "move_noop",
     "move_fallback",
     // A unit order the mod refused when it applied it, with its unit and the
-    // reason (#5339). Read for `move_no_path`: see `move_refusal_reason`.
+    // reason (#5339). Read the exact `move_no_path` leg in host_move_refusal.
     "order_refused",
     // A policy change can be accepted by the host's queue but deferred when
     // another policy transaction is still in flight on the same turn. This
@@ -9095,58 +9097,6 @@ fn target_harmed(
     }
 }
 
-/// The host's own reason a unit did not step, if it gave one for this unit
-/// and turn. Prefers the named refusal over the position diff: a host that
-/// says `dest_impassable` is a fact, and "the unit is where it was" is an
-/// inference that reads the same for a refusal, an exhausted allowance and
-/// an order the mod never issued.
-fn move_refusal_reason(evidence: &[serde_json::Value], turn: u32, unit: i64) -> Option<String> {
-    let of_kind = |kind: &str| {
-        evidence.iter().find(|event| {
-            event.get("kind").and_then(|k| k.as_str()) == Some(kind)
-                && event.get("turn").and_then(|t| t.as_u64()) == Some(u64::from(turn))
-                && event.get("unit").and_then(|u| u.as_i64()) == Some(unit)
-        })
-    };
-    // A leg the host accepted and never walked is the more specific answer:
-    // the mod probed the host for the reason after the watch ran out
-    // (`cannot_start`, `no_path`, `zoc`, `occupied`, …), where `move_refused`
-    // only says the operation would not start.
-    if let Some(noop) = of_kind("move_noop") {
-        let why = noop
-            .get("why")
-            .and_then(|w| w.as_str())
-            .filter(|w| !w.is_empty())
-            .unwrap_or("unknown");
-        return Some(format!("host_noop_{why}"));
-    }
-    // The mod asked the host for the path before sending the walk and the
-    // host had none (`order_refused`, `why: move_no_path`, since #5339 and
-    // #5345 only for a unit that is not on the plot and has movement). No
-    // request was made, so no `move_noop` follows; without this the verdict
-    // was the bare `did_not_move`, which nothing retries. Live
-    // civvis-20261115T120431Z: a War-Cart sent through a held pass got the
-    // same whole walk, and the same refusal, on four turns running.
-    if evidence.iter().any(|event| {
-        event.get("kind").and_then(|k| k.as_str()) == Some("order_refused")
-            && event.get("turn").and_then(|t| t.as_u64()) == Some(u64::from(turn))
-            && event.get("unit").and_then(|u| u.as_i64()) == Some(unit)
-            && event.get("verb").and_then(|v| v.as_str()) == Some("MOVE_TO")
-            && event.get("why").and_then(|w| w.as_str()) == Some("move_no_path")
-    }) {
-        return Some("host_refused_no_path".to_string());
-    }
-    let event = of_kind("move_refused")?;
-    let named = |key: &str| event.get(key).and_then(|v| v.as_bool()).unwrap_or(false);
-    Some(if named("dest_impassable") {
-        "host_refused_impassable".to_string()
-    } else if named("dest_water") {
-        "host_refused_water".to_string()
-    } else {
-        "host_refused_move".to_string()
-    })
-}
-
 /// The host's own reason a strike did not happen, when it gave one this turn
 /// for exactly this attacker and target.
 ///
@@ -9393,13 +9343,15 @@ fn production_unit_appearance_conflicts_with_purchase(
 /// single frame cannot settle. Bundled rather than passed as loose flags so
 /// `verify_unit_order` stays inside clippy's argument limit.
 #[derive(Clone, Copy, Default)]
-struct LaterFrames {
+struct LaterFrames<'a> {
     /// The unit was fortified on a later frame, so a FORTIFY did land.
     fortified: bool,
     /// The decider moved it on a later frame, overriding its own FORTIFY.
     moved: bool,
     /// The actor actually occupied this MOVE_TO's endpoint on a later frame.
     move_reached: bool,
+    /// Older native receipts without an issuing frame need a unique destination.
+    same_turn_orders: &'a [IssuedOrder],
 }
 
 /// A repair spends no charge and can be queued behind a walk. Use the tile
@@ -9485,7 +9437,7 @@ fn verify_unit_order(
     after: &civvis::mirror::StateSnapshot,
     tiles: &civvis::mirror::Snapshot,
     evidence: &[serde_json::Value],
-    later: LaterFrames,
+    later: LaterFrames<'_>,
 ) -> Verdict {
     let Some(id) = order.subject else {
         return Verdict::Failed("no_subject".to_string());
@@ -9528,11 +9480,20 @@ fn verify_unit_order(
                         // replan from a host no-op.
                         Verdict::Failed("superseded_by_move".to_string())
                     } else if end == start {
-                        // The host's own reason when it gave one; see
-                        // `move_refusal_reason`.
+                        // Take a named denial only for this submitted leg.
                         Verdict::Failed(
-                            move_refusal_reason(evidence, turn, id)
-                                .unwrap_or_else(|| "did_not_move".to_string()),
+                            host_move_refusal::reason(
+                                evidence,
+                                host_move_refusal::Key {
+                                    turn,
+                                    frame: before.frame,
+                                    unit: id,
+                                    to: want,
+                                },
+                                (was.x, was.y),
+                                host_move_refusal::unique_target(order, later.same_turn_orders),
+                            )
+                            .unwrap_or_else(|| "did_not_move".to_string()),
                         )
                     } else {
                         Verdict::Failed("moved_away".to_string())
@@ -10402,7 +10363,7 @@ fn main() {
                 // The verdicts on the previous turn's orders ride at the end of
                 // this turn's reply; the checks read the frame the decision is
                 // about to read, before anything is decided on it.
-                let verdicts = settle_pending_orders(
+                let (verdicts, move_readbacks) = settle_pending_orders_with_moves(
                     &mut pending_orders,
                     &events,
                     &state,
@@ -10412,7 +10373,7 @@ fn main() {
                 // The verdicts include Firaxis's named answer for an exact
                 // frontier probe. Read it before rebuilding the mirror so a
                 // transient failure cannot be mistaken for dead terrain.
-                host_move_refusals.observe(&state, &verdicts);
+                host_move_refusals.observe(&state, &move_readbacks);
                 closed_ground.refresh(&events);
                 host_move_refusals.closed_fog_plots = closed_ground.closed_on(state.turn);
                 // ★★★★★ FRESH BOARD, PERSISTENT AGENT — the one combination that works.
