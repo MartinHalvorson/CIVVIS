@@ -3154,7 +3154,8 @@ def ledger_summaries(repo: Path, tip: str, env: dict | None = None,
 
 
 def results_entry(repo: Path, tip: str | None, tag: str, summary: dict,
-                  env: dict | None = None) -> list[tuple[str, bytes]]:
+                  env: dict | None = None, *,
+                  opening: tuple[str, dict] | None = None) -> list[tuple[str, bytes]]:
     """The results file with this run's line added, as the tree entry that
     rides in the commit publishing the run. Nothing for a diagnostic, which
     `apply` keeps off the record too.
@@ -3162,7 +3163,8 @@ def results_entry(repo: Path, tip: str | None, tag: str, summary: dict,
     The file is held to the branch, not to this one run: any run already on
     the branch with no line (a seat on an older checkout published it, or
     its publish could not write one) gets its line here too, from its
-    summary. In step that is one `ls-tree` and nothing read.
+    summary. In step that is one `ls-tree` and nothing read. A bundled
+    opening also gets its row before resumed T9 player counts are computed.
 
     Never the reason a run is not published: whatever goes wrong here is said
     on stderr (`ledger-publish.log`, beside the run) and the run goes out
@@ -3173,6 +3175,9 @@ def results_entry(repo: Path, tip: str | None, tag: str, summary: dict,
     try:
         rows = ledger_results(repo, tip, env=env)
         merge_result(rows, result_row(result_entry(_tagged(tag, summary))))
+        if opening is not None:
+            root, root_summary = opening
+            merge_result(rows, result_row(result_entry(_tagged(root, root_summary))))
         if tip:
             add_branch_results(rows, repo, tip, env=env, skip=frozenset(rows))
         preserve_t9_player_counts(rows)
@@ -3281,6 +3286,42 @@ def publish_results(ledger: Path, *, remote: str = "origin",
                        f"{last_error}")
 
 
+def _native_t9_opening(runs: Path, tag: str, terminal: dict) -> tuple[str, dict] | None:
+    """Use a locally attested original board, never the resumed living roster."""
+    match = T9_CONTINUATION.fullmatch(tag)
+    if not match or "diagnostic" in terminal:
+        return None
+    root = match[1]
+    from civ6_conquest import _chain_tags
+    from live_t9_status import TERMINAL, verify, verify_root
+
+    try:
+        chain = json.loads((runs / tag / "recovery-chain.json").read_bytes())
+        tags = _chain_tags(chain, tag)
+        if tags != [root, *(f"{root}-cont{n}" for n in range(1, len(tags)))]:
+            return None
+        opening = json.loads((runs / root / "summary.json").read_bytes())
+    except (OSError, ValueError):
+        return None
+    if (not isinstance(opening, dict) or opening.get("tag") != root
+            or "diagnostic" in opening or opening.get("outcome") is not None):
+        return None
+    row = result_row(result_entry(_tagged(tag, terminal)))
+    if (row.get("outcome") not in TERMINAL or verify(row, terminal)
+            or verify_root(row, root, terminal, opening)):
+        return None
+    return root, opening
+
+
+def _archive_entries(run_dir: Path, summary: dict) -> list[tuple[str, bytes]]:
+    summary_path, events_path = ledger_run_paths(run_dir.name)
+    entries = [(summary_path, (json.dumps(summary, sort_keys=True) + "\n").encode())]
+    events = run_dir / "events.jsonl"
+    if events.is_file():
+        entries.append((events_path, gzip_bytes(events.read_bytes())))
+    return entries
+
+
 def publish_run(tag: str, runs_dir: Path | None = None, *,
                 remote: str = "origin", branch: str = LEDGER_BRANCH,
                 repo: Path | None = None, env: dict | None = None,
@@ -3292,7 +3333,8 @@ def publish_run(tag: str, runs_dir: Path | None = None, *,
     Append-only by construction: the new commit's parent is the fetched tip
     and the push is a plain fast-forward; a tip that moved between fetch and
     push (another seat publishing) is re-read and the commit rebuilt, never
-    forced over.
+    forced over. A resumed T9 result can carry its verified local opening
+    in the same commit when the earlier independent push did not land.
     """
     runs_dir = Path(runs_dir or RUNS_DEFAULT)
     repo = Path(repo or REPO)
@@ -3300,9 +3342,8 @@ def publish_run(tag: str, runs_dir: Path | None = None, *,
     summary_path = run_dir / "summary.json"
     if not summary_path.is_file():
         raise FileNotFoundError(summary_path)
-    events_path = run_dir / "events.jsonl"
     env = _ledger_identity(repo, dict(env or {}))
-    ledger_summary, ledger_events = ledger_run_paths(tag)
+    terminal, opening = None, None
     last_error: Exception | None = None
     for _ in range(max(1, attempts)):
         tip = ledger_tip(repo, remote, branch, env=env)
@@ -3315,21 +3356,26 @@ def publish_run(tag: str, runs_dir: Path | None = None, *,
                 _git(repo, "read-tree", tip, env=index_env)
             else:
                 _git(repo, "read-tree", "--empty", env=index_env)
-            summary_blob = (json.dumps(with_diagnostic(
-                json.loads(summary_path.read_bytes()), summary_path),
-                sort_keys=True) + "\n").encode()
-            if (run_dir / "recovery-chain.json").is_file():
-                # The recovery metadata is written before launch; the normal
-                # summary itself stays untouched. Publish its derived scopes
-                # and ancestry so off-seat readers keep the full-path result.
-                summary_blob = (json.dumps(with_conquest(json.loads(summary_blob), summary_path),
-                                          sort_keys=True) + "\n").encode()
-            summary_blob = (json.dumps(with_air_supply(json.loads(summary_blob), summary_path),
-                                      sort_keys=True) + "\n").encode()
-            entries = [(ledger_summary, summary_blob)]
-            if events_path.is_file():
-                entries.append((ledger_events, gzip_bytes(events_path.read_bytes())))
-            entries.extend(results_entry(repo, tip, tag, json.loads(summary_blob), env))
+            if terminal is None:
+                terminal = with_diagnostic(json.loads(summary_path.read_bytes()), summary_path)
+                if (run_dir / "recovery-chain.json").is_file():
+                    # Preserve recovery ancestry and derived scopes without
+                    # modifying the runner's own summary or its event log.
+                    terminal = with_conquest(terminal, summary_path)
+                terminal = with_air_supply(terminal, summary_path)
+                opening = _native_t9_opening(runs_dir, tag, terminal)
+            entries = _archive_entries(run_dir, terminal)
+            bundled = None
+            if opening is not None and not ledger_has_run(repo, tip, opening[0], env=env):
+                root, root_summary = opening
+                try:
+                    root_summary = with_air_supply(root_summary, runs_dir / root / "summary.json")
+                    entries.extend(_archive_entries(runs_dir / root, root_summary))
+                except (OSError, EOFError, ValueError) as exc:
+                    print(f"opening archive for {tag} not available ({exc})", file=sys.stderr)
+                else:
+                    bundled = (root, root_summary)
+            entries.extend(results_entry(repo, tip, tag, terminal, env, opening=bundled))
             for path, blob in entries:
                 sha = _git(repo, "hash-object", "-w", "--stdin", env=env, stdin=blob)
                 _git(repo, "update-index", "--add", "--cacheinfo",
