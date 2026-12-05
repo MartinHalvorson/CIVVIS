@@ -302,6 +302,7 @@ fn a_seat_behind_the_field_does_not_drive_but_an_assigned_one_does() {
     let (mut g, _, _) = board();
     give_techs(&mut g, 0, 20);
     give_techs(&mut g, 1, 30);
+    g.record_contact(0, 1);
     g.players[0].tourism_lifetime = 100_000.0;
     g.players[1].culture_lifetime = 100.0;
     g.turn = AdvancedAi::science_drive_start(&g);
