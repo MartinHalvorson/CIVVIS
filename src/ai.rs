@@ -1827,6 +1827,25 @@ pub struct BasicAi {
     pub(crate) activation_keeps_its_building: bool,
     /// Native activation opt-in: an empty Museum needs a digger, not another Museum.
     pub(crate) artifact_before_more_museums: bool,
+    /// `stranded-scientist-frees-the-queue`: no activation path is built or
+    /// resumed for a held Great Scientist that our own production cannot
+    /// serve. Margaret Mead activates only on a FOREIGN Campus, so a Campus of
+    /// ours is never her prerequisite; Mary Leakey pays once, 350 Science per
+    /// Artifact in her city, so outside the Culture lane her Theater Square,
+    /// Amphitheater, Archaeological Museum and Archaeologist chain costs more
+    /// than it returns. Five 2026-12-05 T11 Lv 8 duels (082826Z, 084246Z,
+    /// 111421Z, 122756Z, 124248Z) held one of them idle for 18-100 turns of
+    /// the space race while that chain held a city's queue (084246Z: t152-t250
+    /// amphitheater and museum, never finished; 124248Z: a Campus "for Mead"
+    /// t222-t246). Any person whose site already exists activates on its own.
+    ///
+    /// Set from `AdvancedAi` by the opt-in gene
+    /// `stranded-scientist-frees-the-queue`.
+    pub(crate) stranded_scientist_frees_the_queue: bool,
+    /// Stamped every turn by `AdvancedAi`: the seat's active victory target is
+    /// Culture, so Mary Leakey's Artifact tourism serves the lane and her
+    /// path stays open under `stranded_scientist_frees_the_queue`.
+    pub(crate) activation_serves_the_culture_lane: bool,
     /// `granary_before_the_army`, behind the Campus step and the Builder
     /// backlog instead of ahead of them, so the housing reserve displaces
     /// only the military floor. Version 1 stood ahead of
@@ -4450,6 +4469,8 @@ impl BasicAi {
             front_weighted_floor_2: false,
             activation_resume_waits: false,
             activation_keeps_its_building: false,
+            stranded_scientist_frees_the_queue: false,
+            activation_serves_the_culture_lane: false,
             artifact_before_more_museums: false,
             granary_before_the_army_2: false,
             housing_bound_city_builds_its_granary: false,

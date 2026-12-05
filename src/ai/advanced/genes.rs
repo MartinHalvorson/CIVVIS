@@ -7119,6 +7119,12 @@ pub const GENES: &[Gene] = &[
     // ended with 6 Envoys unplaced, every met city-state held by a rival.
     // See `advanced/saved_envoys_work_the_takeover.rs`.
     Gene { tag: "saved-envoys-work-the-takeover", field: "saved_envoys_work_the_takeover", kind: Kind::OptIn, enable: AdvancedAi::enable_saved_envoys_work_the_takeover, disable: AdvancedAi::disable_saved_envoys_work_the_takeover },
+    // `stranded-scientist-frees-the-queue`: five 2026-12-05 T11 Lv 8 duels
+    // held Margaret Mead or Mary Leakey idle 18-100 turns of the space race
+    // while their activation path held a city's queue (a Campus of ours for
+    // Mead, who needs a foreign one; Leakey's Theater-Museum-Archaeologist
+    // chain for 350 Science). See `BasicAi::stranded_scientist_frees_the_queue`.
+    Gene { tag: "stranded-scientist-frees-the-queue", field: "stranded_scientist_frees_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_stranded_scientist_frees_the_queue, disable: AdvancedAi::disable_stranded_scientist_frees_the_queue },
     // ---- append: t-z ------------------------------------------------
     // `war-front-walls-climb-the-tiers`: the walls writers stop at the first
     // tier; at t150 in 40 live T11 games 225 of 398 cities held Ancient Walls
