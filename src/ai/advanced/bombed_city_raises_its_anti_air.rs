@@ -48,7 +48,10 @@
 //!   while the city is uncovered, and an anti-air head is kept, so the
 //!   confirmed-defence reapply does not put a tank back over it.
 //! - **The governor** keeps a claimed anti-air head while its city is still
-//!   covered and uncovered.
+//!   covered and uncovered, and `upkeep-waits-for-the-income` does not set it
+//!   aside (the native capital air cover has the same waiver). On replayed
+//!   boards that gene set the unit aside at once and the governor refilled
+//!   the queue with a Machine Gun or an AT Crew.
 //! - **The post.** The anti-air unit covering a covered city is held there:
 //!   it is not linked to a soldier (a linked support unit leaves with it) and
 //!   is hidden from the turn's unit assignments.

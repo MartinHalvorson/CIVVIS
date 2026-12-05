@@ -230,6 +230,26 @@ fn the_claim_keeps_walls_a_threatened_soldier_and_half_paid_work() {
 }
 
 #[test]
+fn the_upkeep_wait_does_not_set_the_claimed_unit_aside() {
+    let (mut g, capital, _, _, plan) = board();
+    // The wait opens at turn 120 at Online speed, as in the live games.
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.turn = 200;
+    g.players[0].gold = 20.0;
+    g.players[0].gold_per_turn = -30.0;
+    let mut off = ai(false);
+    off.enable_upkeep_waits_for_the_income();
+    let mut on = ai(true);
+    on.enable_upkeep_waits_for_the_income();
+    g.cities.get_mut(&capital).unwrap().queue = vec![sam()];
+    assert!(
+        off.upkeep_waits_for(&g, 0, capital, &sam(), false, &plan),
+        "fixture: the income cannot carry the unit"
+    );
+    assert!(!on.upkeep_waits_for(&g, 0, capital, &sam(), false, &plan));
+}
+
+#[test]
 fn the_gene_is_a_native_opt_in() {
     let mut ai = AdvancedAi::new();
     assert!(!ai.bombed_city_raises_its_anti_air);
