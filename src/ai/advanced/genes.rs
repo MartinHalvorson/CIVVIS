@@ -5534,6 +5534,10 @@ pub const GENES: &[Gene] = &[
     // `src/bin/civvis_orders/attack_once_a_turn.rs`.
     Gene { tag: "attack-goes-once-a-turn", field: "attack_goes_once_a_turn", kind: Kind::OptIn, enable: AdvancedAi::enable_attack_goes_once_a_turn, disable: AdvancedAi::disable_attack_goes_once_a_turn },
     // ---- append: c-d ------------------------------------------------
+    // `capped-city-leans-on-production`: a city at or over its Housing on
+    // spare Food asks the host for a Production focus. Native seat only. See
+    // `advanced/capped_city_leans_on_production.rs`.
+    Gene { tag: "capped-city-leans-on-production", field: "capped_city_leans_on_production", kind: Kind::OptIn, enable: AdvancedAi::enable_capped_city_leans_on_production, disable: AdvancedAi::disable_capped_city_leans_on_production },
     // `diplo-wonder-leans-on-production`: a city building the Statue of
     // Liberty, Mahabodhi Temple or Potala Palace leans its citizens on
     // Production (native seat only). 333 of 368 live city-turns building one

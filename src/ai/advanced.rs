@@ -5748,6 +5748,11 @@ pub struct AdvancedAi {
     /// Off by default.
     attack_goes_once_a_turn: bool,
     // ---- append: c-d ------------------------------------------------
+    /// `capped-city-leans-on-production`: `civvis_orders` asks the host for a
+    /// Production focus in a city at or over its Housing on spare Food, and
+    /// releases it once Housing frees room. Native seat only. See
+    /// `advanced/capped_city_leans_on_production.rs`. Off by default.
+    capped_city_leans_on_production: bool,
     /// `diplo-wonder-leans-on-production`: `civvis_orders` asks the host for
     /// a Production focus in a city building the Statue of Liberty, Mahabodhi
     /// Temple or Potala Palace on spare Food. Native seat only. See
@@ -12362,6 +12367,9 @@ mod diplo_wonder_claim;
 /// `diplo-wonder-leans-on-production`: see
 /// `advanced/diplo_wonder_leans_on_production.rs`.
 mod diplo_wonder_leans_on_production;
+/// `capped-city-leans-on-production`: see
+/// `advanced/capped_city_leans_on_production.rs`.
+mod capped_city_leans_on_production;
 
 #[cfg(test)]
 mod artifact_activation_tests;

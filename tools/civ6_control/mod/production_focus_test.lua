@@ -5,6 +5,7 @@ local file = assert(io.open(here .. "/CivvisControlAgent.lua"))
 local source = file:read("*a"); file:close()
 local section = assert(source:match("(CivvisCitizenGrowth =.-)\n%-%- Expansion2/UI/Additions/SettlerInfluenceIconManager"))
 local owner, hash, production, surplus = 0, 73, 4, 6
+local pop, housing = 3, 6
 local cityProduction
 local preference, disfavor, requests = {[0]=false,[1]=false}, {[0]=false,[1]=false}, {}
 local can, throws = true, false
@@ -12,10 +13,10 @@ local city = {
     GetOwner=function() return owner end,
     GetID=function() return 65536 end,
     GetProduction=function() return production end,
-    GetPopulation=function() return 3 end,
+    GetPopulation=function() return pop end,
     GetYield=function(_, kind) assert(kind == 1); return cityProduction or production end,
     GetGrowth=function() return {
-        GetHousing=function() return 6 end, GetFoodSurplus=function() return surplus end
+        GetHousing=function() return housing end, GetFoodSurplus=function() return surplus end
     } end,
     GetBuildQueue=function() return {
         GetCurrentProductionTypeHash=function() return hash end,
@@ -174,10 +175,48 @@ assert(focus.settleEndTurn(22,41) and requests[#requests] == 0, "a Settler's pre
 preference[1]=false
 assert(not focus.settleEndTurn(22,41.5))
 
+-- `capped-city-leans-on-production`. T11 civvis-t11-20261205T140935Z: Rome
+-- at t120 stood twelve citizens on eleven Housing on +21 Food, growth at a
+-- quarter, no preference. The ask needs no Housing to spare and 4+ spare
+-- Food, and the preference lasts until Housing frees two slots.
+owner=0; preference[0]=false; preference[1]=false; disfavor[0]=false; disfavor[1]=false
+hash=912; production=43; cityProduction=nil; pop=12; housing=13; surplus=21
+assert(not focus.request(city,true,30,50,"capped"), "a city with Housing to spare is not capped")
+housing=11; surplus=3
+assert(not focus.request(city,true,30,50,"capped"), "a capped city needs 4 Food to spare")
+surplus=21; preference[0]=true
+assert(not focus.request(city,true,30,50,"capped"), "a Food preference is left alone")
+preference[0]=false; housing=nil
+assert(not focus.request(city,true,30,50,"capped"), "an unreadable Housing never asks")
+housing=11
+assert(not focus.request(city,true,30,50), "the settler pump's ask still refuses a capped Monument city")
+asked = #requests
+assert(focus.request(city,true,30,50,"capped") and #requests == asked + 1 and requests[#requests] == 1,
+    "Rome on +21 Food at its Housing takes the Production focus")
+preference[1]=true
+assert(focus.read(city,30).managed)
+surplus=2; hash=73
+assert(not focus.settleEndTurn(30,51), "still capped, still fed: the preference stays, whatever it builds")
+housing=13
+assert(not focus.settleEndTurn(31,52), "one slot of room still holds it")
+housing=14
+assert(focus.settleEndTurn(31,53) and requests[#requests] == 0, "two slots of room let it go")
+preference[1]=false
+assert(not focus.settleEndTurn(31,53.5) and not focus.read(city,31).managed)
+-- A starving capped city lets go too.
+housing=11; surplus=8
+assert(focus.request(city,true,32,60,"capped"))
+preference[1]=true; assert(focus.read(city,32).managed)
+surplus=-1
+assert(focus.settleEndTurn(32,61) and requests[#requests] == 0, "a starving capped city lets go")
+preference[1]=false; surplus=8
+assert(not focus.settleEndTurn(32,61.5))
+
 for _, field in ipairs({"production_favored","production_disfavored","production_focus_managed"}) do
     assert(source:find(field .. " = productionFocus and productionFocus.", 1, true))
 end
 assert(source:find('CivvisProductionFocus.request(city, verb == "FAVOR_PRODUCTION", turn, CivvisClock.now())',1,true))
 assert(source:find('CivvisProductionFocus.settleEndTurn(turn, now)',1,true))
 assert(source:find('CivvisProductionFocus.request(city, true, turn, CivvisClock.now(), "wonder")',1,true))
-print("native Production focus request, ownership, stale queue, launch site and bounded release checks passed")
+assert(source:find('CivvisProductionFocus.request(city, true, turn, CivvisClock.now(), "capped")',1,true))
+print("native Production focus request, ownership, stale queue, launch site, capped city and bounded release checks passed")

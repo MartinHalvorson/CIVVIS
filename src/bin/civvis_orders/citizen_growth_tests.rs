@@ -41,9 +41,7 @@ fn orders_widened(snapshot: &Snapshot, state: &StateSnapshot, widened: bool) -> 
         snapshot,
         state,
         widened,
-        false,
-        false,
-        false,
+        ProductionLeans::default(),
         &mut proposed,
     );
     proposed
@@ -57,9 +55,10 @@ fn orders_pump(snapshot: &Snapshot, state: &StateSnapshot) -> Vec<Order> {
         snapshot,
         state,
         false,
-        true,
-        false,
-        false,
+        ProductionLeans {
+            settler_pump: true,
+            ..ProductionLeans::default()
+        },
         &mut proposed,
     );
     proposed
@@ -72,9 +71,11 @@ fn orders_space(snapshot: &Snapshot, state: &StateSnapshot, settler_pump: bool) 
         snapshot,
         state,
         false,
-        settler_pump,
-        true,
-        false,
+        ProductionLeans {
+            settler_pump,
+            space_city: true,
+            ..ProductionLeans::default()
+        },
         &mut proposed,
     );
     proposed
@@ -87,9 +88,28 @@ fn orders_wonder(snapshot: &Snapshot, state: &StateSnapshot, settler_pump: bool)
         snapshot,
         state,
         false,
-        settler_pump,
+        ProductionLeans {
+            settler_pump,
+            diplo_wonder: true,
+            ..ProductionLeans::default()
+        },
+        &mut proposed,
+    );
+    proposed
+}
+
+/// `capped-city-leans-on-production` on, the other Production rules as
+/// `leans` gives them.
+fn orders_capped(snapshot: &Snapshot, state: &StateSnapshot, leans: ProductionLeans) -> Vec<Order> {
+    let mut proposed = Vec::new();
+    super::super::append_citizen_growth_orders(
+        snapshot,
+        state,
         false,
-        true,
+        ProductionLeans {
+            capped_city: true,
+            ..leans
+        },
         &mut proposed,
     );
     proposed
@@ -793,4 +813,181 @@ fn every_space_build_is_a_shipped_type_the_control_mod_also_names() {
             "CivvisProductionFocus.SPACE_BUILDS lacks {build}"
         );
     }
+}
+
+/// Rome, T11 `civvis-t11-20261205T140935Z` (Lv 8 Deity Rome, Science lane) at
+/// turn 120, as its first `state` frame exported it (the fields the rule
+/// reads): twelve citizens on eleven Housing, growth at a quarter
+/// (`overall_growth_mult` 0.246), a Food surplus of 21 and 43 Production,
+/// training Pike and Shot, no citizen preference set. The game was lost to
+/// America's Science victory at t176.
+fn rome_turn_120() -> (Snapshot, StateSnapshot) {
+    let state: StateSnapshot = serde_json::from_value(serde_json::json!({"turn":120,"cities":[{
+        "id":65536,"name":"Rome","x":20,"y":31,"pop":12,"capital":true,
+        "production":43,"producing":"UNIT_PIKE_AND_SHOT","food_surplus":21,"housing":11,
+        "damage":0,"wall_damage":0,"overall_growth_mult":0.246094,
+        "food_favored":false,"food_disfavored":false,"food_focus_managed":false,
+        "production_favored":false,"production_disfavored":false,"production_focus_managed":false
+    }]}))
+    .unwrap();
+    let chunk: TilesChunk = serde_json::from_value(serde_json::json!({
+        "turn":120, "width":74, "height":46, "plots":[]
+    }))
+    .unwrap();
+    (Snapshot::from_chunks(&[chunk]), state)
+}
+
+#[test]
+fn a_capped_city_with_food_to_spare_asks_for_a_production_focus() {
+    let (snapshot, state) = rome_turn_120();
+    assert!(
+        orders(&snapshot, &state).is_empty(),
+        "off: nothing is asked"
+    );
+    for other in [
+        orders_pump(&snapshot, &state),
+        orders_space(&snapshot, &state, true),
+        orders_wonder(&snapshot, &state, true),
+    ] {
+        assert!(
+            other.is_empty(),
+            "the other rules do not lean a capped city"
+        );
+    }
+    let proposed = orders_capped(&snapshot, &state, ProductionLeans::default());
+    assert_eq!(proposed.len(), 1);
+    assert_eq!(proposed[0].kind, "city_focus");
+    assert_eq!(proposed[0].subject, Some(65536));
+    assert_eq!(proposed[0].verb.as_deref(), Some("FAVOR_PRODUCTION_CAPPED"));
+    // Exactly at both edges it still asks: Housing equal to the citizens,
+    // and the smallest Food surplus.
+    let mut edge = state.clone();
+    edge.cities[0].housing = Some(12.0);
+    edge.cities[0].food_surplus = CAPPED_CITY_MIN_FOOD;
+    assert_eq!(
+        orders_capped(&snapshot, &edge, ProductionLeans::default())[0]
+            .verb
+            .as_deref(),
+        Some("FAVOR_PRODUCTION_CAPPED")
+    );
+}
+
+#[test]
+fn only_a_fed_capped_city_with_no_preference_asks() {
+    let (snapshot, state) = rome_turn_120();
+    for change in 0..11 {
+        let mut altered = state.clone();
+        let city = &mut altered.cities[0];
+        match change {
+            0 => city.housing = Some(12.5),
+            1 => city.housing = None,
+            2 => city.housing = Some(f64::NAN),
+            3 => city.food_surplus = 3.5,
+            4 => city.food_surplus = f64::NAN,
+            5 => city.food_favored = Some(true),
+            6 => city.food_disfavored = Some(true),
+            7 => city.production_favored = Some(true),
+            8 => city.production_disfavored = Some(true),
+            9 => city.production_focus_managed = None,
+            _ => city.food_favored = None,
+        }
+        assert!(
+            orders_capped(&snapshot, &altered, ProductionLeans::default()).is_empty(),
+            "case {change}"
+        );
+    }
+}
+
+#[test]
+fn a_capped_citys_focus_holds_until_housing_frees_room() {
+    let (snapshot, mut state) = rome_turn_120();
+    {
+        let city = &mut state.cities[0];
+        city.production_favored = Some(true);
+        city.production_focus_managed = Some(true);
+        city.production = 52.0;
+        city.food_surplus = 2.0;
+    }
+    assert!(
+        orders_capped(&snapshot, &state, ProductionLeans::default()).is_empty(),
+        "capped, fed: the focus stays and is not asked again"
+    );
+    // Room of one still holds: growth there runs at half.
+    let mut one = state.clone();
+    one.cities[0].housing = Some(13.0);
+    assert!(orders_capped(&snapshot, &one, ProductionLeans::default()).is_empty());
+    for change in 0..3 {
+        let mut altered = state.clone();
+        let city = &mut altered.cities[0];
+        match change {
+            0 => city.housing = Some(14.0),
+            1 => city.housing = Some(17.0),
+            _ => city.food_surplus = -1.0,
+        }
+        let proposed = orders_capped(&snapshot, &altered, ProductionLeans::default());
+        assert_eq!(proposed.len(), 1, "case {change}");
+        assert_eq!(proposed[0].verb.as_deref(), Some("RELEASE_PRODUCTION"));
+        altered.cities[0].production_focus_managed = Some(false);
+        assert!(
+            orders_capped(&snapshot, &altered, ProductionLeans::default()).is_empty(),
+            "a Production preference set elsewhere is never released: case {change}"
+        );
+    }
+}
+
+#[test]
+fn the_other_production_rules_are_unchanged_with_the_capped_rule_on() {
+    // A slow Settler pump still asks for the pump's own verb.
+    let (snapshot, state) = cree_capital_turn_11();
+    let pump = ProductionLeans {
+        settler_pump: true,
+        ..ProductionLeans::default()
+    };
+    assert_eq!(
+        orders_capped(&snapshot, &state, pump)[0].verb.as_deref(),
+        Some("FAVOR_PRODUCTION")
+    );
+    // A Diplomatic wonder city asks for the wonder's verb.
+    let (snapshot, state) = porto_turn_140();
+    let wonder = ProductionLeans {
+        diplo_wonder: true,
+        ..ProductionLeans::default()
+    };
+    assert_eq!(
+        orders_capped(&snapshot, &state, wonder)[0].verb.as_deref(),
+        Some("FAVOR_PRODUCTION_WONDER")
+    );
+    // Porto stands at its Housing on +15 Food, so the capped rule alone
+    // leans it too.
+    assert_eq!(
+        orders_capped(&snapshot, &state, ProductionLeans::default())[0]
+            .verb
+            .as_deref(),
+        Some("FAVOR_PRODUCTION_CAPPED")
+    );
+}
+
+#[test]
+fn a_capped_focus_is_read_back_from_the_production_pair() {
+    let (_, mut after) = rome_turn_120();
+    let order = IssuedOrder {
+        kind: "city_focus".into(),
+        subject: Some(65536),
+        verb: Some("FAVOR_PRODUCTION_CAPPED".into()),
+        pos: None,
+    };
+    assert_eq!(
+        verify(&order, &after),
+        Verdict::Failed("production_focus_unchanged".into())
+    );
+    after.cities[0].production_favored = Some(true);
+    after.cities[0].production_focus_managed = Some(true);
+    assert_eq!(verify(&order, &after), Verdict::Verified);
+}
+
+#[test]
+fn the_control_mod_takes_the_capped_verb() {
+    let lua = include_str!("../../../tools/civ6_control/mod/CivvisControlAgent.lua");
+    assert!(lua.contains("verb == \"FAVOR_PRODUCTION_CAPPED\""));
+    assert!(lua.contains("\"capped\""));
 }

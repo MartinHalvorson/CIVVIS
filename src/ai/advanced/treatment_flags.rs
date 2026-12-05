@@ -173,6 +173,10 @@ impl AdvancedAi {
         /// `BasicAi::stranded_scientist_frees_the_queue`.
         base.stranded_scientist_frees_the_queue => enable_stranded_scientist_frees_the_queue, disable_stranded_scientist_frees_the_queue;
         // ---- append: c-d --------------------------------------------
+        /// Opt-in gene `capped-city-leans-on-production`; see
+        /// `advanced/capped_city_leans_on_production.rs`.
+        capped_city_leans_on_production => enable_capped_city_leans_on_production,
+            disable_capped_city_leans_on_production;
         /// Opt-in gene `diplo-wonder-leans-on-production`; see
         /// `advanced/diplo_wonder_leans_on_production.rs`.
         diplo_wonder_leans_on_production => enable_diplo_wonder_leans_on_production,

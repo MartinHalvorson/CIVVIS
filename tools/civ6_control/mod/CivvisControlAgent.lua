@@ -8566,6 +8566,18 @@ CivvisProductionFocus.buildingDiploWonder = function(city)
 		return row ~= nil and CivvisProductionFocus.DIPLO_WONDERS[row.BuildingType] == true;
 	end, nil);
 end;
+-- `capped-city-leans-on-production`: the city's Housing less its citizens,
+-- from the same facts the Food focus reads. nil when either cannot be read.
+-- A city at or over its Housing (room 0 or less) grows at a quarter of its
+-- Food; the Rust side keeps the focus while room stays under 2
+-- (`citizen_growth::CAPPED_CITY_RELEASE_ROOM`).
+CivvisProductionFocus.CAPPED_MIN_FOOD = 4;
+CivvisProductionFocus.CAPPED_RELEASE_ROOM = 2;
+CivvisProductionFocus.housingRoom = function(food)
+	if food == nil or type(food.housing) ~= "number" or type(food.pop) ~= "number" then return nil; end
+	if food.housing ~= food.housing or food.housing < 0 or food.housing == math.huge then return nil; end
+	return food.housing - food.pop;
+end;
 CivvisProductionFocus.submit = function(city, enable)
 	return try(function()
 		local params = {
@@ -8596,6 +8608,16 @@ CivvisProductionFocus.request = function(city, enable, turn, now, reason)
 					or not (food.surplus >= 2 and food.surplus < math.huge) then
 				return false, "diplo_wonder_changed";
 			end
+		elseif reason == "capped" then
+			-- `capped-city-leans-on-production`: the city still stands at or
+			-- over its Housing and still has Food to spare.
+			local room = CivvisProductionFocus.housingRoom(food);
+			if room == nil or room > 0 or food.favored or food.disfavored
+					or type(food.surplus) ~= "number"
+					or not (food.surplus >= CivvisProductionFocus.CAPPED_MIN_FOOD
+						and food.surplus < math.huge) then
+				return false, "capped_city_changed";
+			end
 		else
 			-- Match the snapshot's production field. The fractional city yield
 			-- can be above the cutoff even when the build queue reports 5.
@@ -8619,9 +8641,11 @@ CivvisProductionFocus.request = function(city, enable, turn, now, reason)
 		return false, "production_focus_pending";
 	end
 	if not CivvisProductionFocus.submit(city, enable) then return false, "cannot_set_production_focus"; end
-	-- `reason` "wonder" is `diplo-wonder-leans-on-production`'s ask; any
-	-- other preference is the settler pump's. `settleEndTurn` keeps each
-	-- only while its own build holds the queue.
+	-- `reason` "wonder" is `diplo-wonder-leans-on-production`'s ask and
+	-- "capped" is `capped-city-leans-on-production`'s; any other preference
+	-- is the settler pump's. `settleEndTurn` keeps each only while its own
+	-- build holds the queue, or, for "capped", while the city has under two
+	-- Housing to spare.
 	CivvisProductionFocus.requests[facts.key] = {
 		phase = enable and "favoring" or "releasing", city = city, turn = turn, at = now,
 		reason = enable and reason or nil,
@@ -8641,6 +8665,12 @@ CivvisProductionFocus.settleEndTurn = function(turn, now)
 			local gone;
 			if entry.reason == "wonder" then
 				gone = CivvisProductionFocus.buildingDiploWonder(city) == false;
+			elseif entry.reason == "capped" then
+				-- Released once Housing frees two slots, where growth runs at
+				-- full speed again. An unreadable room keeps the focus; the
+				-- starving check below still releases it.
+				local room = CivvisProductionFocus.housingRoom(CivvisCitizenGrowth.facts(city));
+				gone = room ~= nil and room >= CivvisProductionFocus.CAPPED_RELEASE_ROOM;
 			else
 				-- Kept while a Settler or a launch build holds the queue
 				-- (`space-city-leans-on-production`).
@@ -17710,6 +17740,10 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		-- `diplo-wonder-leans-on-production`: see `CivvisProductionFocus.DIPLO_WONDERS`.
 		if verb == "FAVOR_PRODUCTION_WONDER" then
 			return CivvisProductionFocus.request(city, true, turn, CivvisClock.now(), "wonder");
+		end
+		-- `capped-city-leans-on-production`: see `CivvisProductionFocus.housingRoom`.
+		if verb == "FAVOR_PRODUCTION_CAPPED" then
+			return CivvisProductionFocus.request(city, true, turn, CivvisClock.now(), "capped");
 		end
 		if verb ~= "FAVOR_FOOD" and verb ~= "RELEASE_FOOD" then return false, "unknown_food_focus"; end
 		return CivvisCitizenGrowth.request(city, verb == "FAVOR_FOOD");

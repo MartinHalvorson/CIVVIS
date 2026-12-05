@@ -616,22 +616,16 @@ fn append_citizen_growth_orders(
     snapshot: &mirror::Snapshot,
     state: &mirror::StateSnapshot,
     widened: bool,
-    settler_pump: bool,
-    space_city: bool,
-    diplo_wonder: bool,
+    leans: citizen_growth::ProductionLeans,
     orders: &mut Vec<Order>,
 ) -> usize {
     let mut choices = citizen_growth::choices(snapshot, state, widened);
-    // `settler-pump-leans-on-production`, `space-city-leans-on-production` and
-    // `diplo-wonder-leans-on-production`: see
-    // `citizen_growth::production_focus_choices`. Nothing with all three off.
-    if settler_pump || space_city || diplo_wonder {
-        choices.extend(citizen_growth::production_focus_choices(
-            state,
-            settler_pump,
-            space_city,
-            diplo_wonder,
-        ));
+    // `settler-pump-leans-on-production`, `space-city-leans-on-production`,
+    // `diplo-wonder-leans-on-production` and
+    // `capped-city-leans-on-production`: see
+    // `citizen_growth::production_focus_choices`. Nothing with all four off.
+    if leans.any() {
+        choices.extend(citizen_growth::production_focus_choices(state, leans));
     }
     let count = choices.len();
     orders.extend(choices.into_iter().map(|choice| Order {
@@ -5493,16 +5487,20 @@ fn decide(
         note_bits.push(format!("builder_operations_held={builder_operations_held}"));
     }
     // `food-focus-grows-the-small-city`: see `citizen_growth::choices`.
-    // `settler-pump-leans-on-production`, `space-city-leans-on-production` and
-    // `diplo-wonder-leans-on-production`: see
+    // `settler-pump-leans-on-production`, `space-city-leans-on-production`,
+    // `diplo-wonder-leans-on-production` and
+    // `capped-city-leans-on-production`: see
     // `citizen_growth::production_focus_choices`.
     let citizen_growth_orders = append_citizen_growth_orders(
         snapshot,
         state,
         ai.food_focus_grows_the_small_city(),
-        ai.settler_pump_leans_on_production(),
-        ai.space_city_leans_on_production(),
-        ai.diplo_wonder_leans_on_production(),
+        citizen_growth::ProductionLeans {
+            settler_pump: ai.settler_pump_leans_on_production(),
+            space_city: ai.space_city_leans_on_production(),
+            diplo_wonder: ai.diplo_wonder_leans_on_production(),
+            capped_city: ai.capped_city_leans_on_production(),
+        },
         &mut orders,
     );
     if citizen_growth_orders > 0 {
