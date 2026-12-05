@@ -199,8 +199,14 @@ impl AdvancedAi {
     }
 
     /// Native preparation has run out. Leave the agent on a sure mission
-    /// only when the actual quote shows a long shot and high loss risk. A
-    /// Mars Colony, an option to prepare, or missing odds keeps stock.
+    /// only when the actual quote shows a long shot and high loss risk.
+    /// In Deity France, Rustavi's 37.1% mission (after Gain Sources) killed
+    /// the agent before Georgia reached Moon or Mars. It had landed an
+    /// Earth Satellite and offered a safe Listening Post. The same turn
+    /// Canada offered the second agent a stronger but still risky mission.
+    /// Reserve the weaker agent when both would otherwise be exposed.
+    /// An unopposed first-Satellite offer, Mars, preparation, and unknown
+    /// odds keep the ordinary decision.
     fn native_long_shot_waits_for_mars(&self, g: &Game, spy: u32) -> bool {
         if !self.disrupt_waits_for_the_sources
             || g.is_arena()
@@ -225,7 +231,9 @@ impl AdvancedAi {
             || racer.is_minor
             || racer.is_free_city
             || racer.is_barbarian
-            || !racer.science_projects.contains("launch_moon_landing")
+            || !(racer.science_projects.contains("launch_moon_landing")
+                || (racer.science_projects.contains("launch_earth_satellite")
+                    && Self::other_racer_has_risky_disruption(g, spy, agent.owner, city.owner)))
             || racer.science_projects.contains("launch_mars_colony")
             || racer.science_projects.contains("exoplanet_expedition")
         {
@@ -256,6 +264,50 @@ impl AdvancedAi {
             && sure("listening_post")
             && !sure("gain_sources")
             && crate::mirror::modeled_major_player_count(g) == 6
+    }
+
+    /// A stronger host-confirmed launch-denial opportunity at a different
+    /// rival. Count a mission already ordered this turn too, so the reserve
+    /// does not depend on unit IDs or order-loop iteration.
+    fn other_racer_has_risky_disruption(g: &Game, spy: u32, pid: usize, rival: usize) -> bool {
+        g.spies.values().any(|other| {
+            if other.id == spy
+                || other.owner != pid
+                || other.captured_by.is_some()
+                || other.ready_turn > g.turn
+                || other.mission.as_ref().is_some_and(|mission| {
+                    mission.kind != "disrupt_rocketry" || mission.started != g.turn
+                })
+            {
+                return false;
+            }
+            let Some(city) = other.city.and_then(|id| g.cities.get(&id)) else {
+                return false;
+            };
+            if city.owner == pid
+                || city.owner == rival
+                || Self::science_denial_stages(g, city.owner) == 0
+            {
+                return false;
+            }
+            let Some((success, fail)) = g
+                .host_unit_facts
+                .get(&other.id)
+                .filter(|facts| {
+                    facts.spy_operation.is_none()
+                        && facts
+                            .spy_missions
+                            .as_ref()
+                            .is_some_and(|m| m.contains("disrupt_rocketry"))
+                })
+                .and_then(|facts| facts.spy_targets.as_ref())
+                .and_then(|targets| targets.get("disrupt_rocketry"))
+                .and_then(|quote| quote.success.zip(quote.fail))
+            else {
+                return false;
+            };
+            (0.39..=1.0).contains(&success) && (0.0..=1.0).contains(&fail) && success + fail <= 0.90
+        })
     }
 
     /// Whether the host or the board offers `spy` a Disrupt Rocketry this

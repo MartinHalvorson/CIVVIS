@@ -170,7 +170,6 @@ fn native_long_shot_holds_only_before_mars_and_without_source_preparation() {
     use std::sync::Arc;
 
     let (mut g, city, spy) = racer_with_a_pad_count(6, 74, 46);
-    land(&mut g, &["launch_moon_landing"]);
     g.difficulty = "deity".into();
     g.game_speed = crate::setup::GameSpeed::Online;
     g.map_script = crate::setup::MapScript::Continents;
@@ -203,7 +202,42 @@ fn native_long_shot_holds_only_before_mars_and_without_source_preparation() {
     let off = live();
     let mut on = live();
     on.enable_disrupt_waits_for_the_sources();
+    // Rustavi had only Satellite; the mission improvement from Gain
+    // Sources was real, but the 37.1% attempt was still needlessly early.
     setup_menu(&mut g, 0.371_094, 0.363_281, false);
+    assert!(!on.disrupt_held_for_the_match_point(&g, spy));
+    let other_city_pos = g
+        .player_unit_ids(2)
+        .into_iter()
+        .find_map(|id| (g.units[&id].kind == "settler").then_some(g.units[&id].pos))
+        .unwrap();
+    let other_city = g.found_city_for(2, other_city_pos, None);
+    g.players[2]
+        .science_projects
+        .insert("launch_earth_satellite".into());
+    g.players[2]
+        .science_projects
+        .insert("launch_moon_landing".into());
+    let mut second = g.spies[&spy].clone();
+    let other_id = g.next_id;
+    g.next_id += 1;
+    second.id = other_id;
+    second.city = Some(other_city);
+    g.spies.insert(other_id, second);
+    Arc::make_mut(&mut g.host_unit_facts).insert(
+        other_id,
+        HostUnitFacts {
+            spy_missions: Some(["disrupt_rocketry".to_string()].into()),
+            spy_targets: Some(
+                [("disrupt_rocketry".to_string(), target(0.496_094, 0.335_938))].into(),
+            ),
+            ..Default::default()
+        },
+    );
+    assert!(on.disrupt_held_for_the_match_point(&g, spy));
+    g.players[1].science_projects.clear();
+    assert!(!on.disrupt_held_for_the_match_point(&g, spy));
+    land(&mut g, &["launch_earth_satellite", "launch_moon_landing"]);
     assert!(on.disrupt_held_for_the_match_point(&g, spy));
     assert!(!off.disrupt_held_for_the_match_point(&g, spy));
     let legal = ["disrupt_rocketry", "siphon_funds", "listening_post"]
@@ -217,6 +251,10 @@ fn native_long_shot_holds_only_before_mars_and_without_source_preparation() {
     let safe = on.withhold_early_disrupts(&g, spy, legal);
     assert!(matches!(&safe[..], [Action::SpyMission {mission, ..}] if mission == "listening_post"));
 
+    // A stronger offer such as the concurrent Canadian mission is not
+    // filtered by this narrow fallback.
+    setup_menu(&mut g, 0.496_094, 0.335_938, false);
+    assert!(!on.disrupt_held_for_the_match_point(&g, spy));
     setup_menu(&mut g, 0.625, 0.277_344, false);
     assert!(!on.disrupt_held_for_the_match_point(&g, spy));
     setup_menu(&mut g, 0.156_25, 0.332_031, true);
