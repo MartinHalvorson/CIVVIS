@@ -134,7 +134,7 @@ impl BasicAi {
             return None;
         }
         let card = Name::new(RETAINERS);
-        if !g.rules.policies.contains_key(&card) {
+        if !g.rules.policies.contains_key(card) {
             return None;
         }
         if !g.players[pid].policies.contains(&card) && !g.available_policies(pid).contains(&card) {

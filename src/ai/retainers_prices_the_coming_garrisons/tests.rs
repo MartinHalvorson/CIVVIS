@@ -122,7 +122,10 @@ fn war_with_a_major_prices_nothing() {
     assert!(bonus(&armed(true), &g).is_some());
     g.players[0].met.insert(1);
     g.players[1].met.insert(0);
-    assert!(bonus(&armed(true), &g).is_some(), "meeting alone keeps the peace");
+    assert!(
+        bonus(&armed(true), &g).is_some(),
+        "meeting alone keeps the peace"
+    );
     g.apply(0, &Action::DeclareWar { player: 1 }).unwrap();
     assert_eq!(bonus(&armed(true), &g), None);
 }
