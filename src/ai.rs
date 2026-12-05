@@ -419,6 +419,10 @@ mod barbarians;
 mod builders;
 mod campus_buildings;
 mod capital_keeps_its_governor;
+/// Inside `settle-sooner`: a land explorer's fog goal must border ground a
+/// charted walk reaches. See `ai/charted_fog_goal.rs`.
+mod charted_fog_goal;
+
 mod commercial_hub;
 mod deck_queue;
 #[cfg(test)]
@@ -456,6 +460,9 @@ mod prod_tiles_call_the_builders;
 /// What a city builds next: `pick_item`, its items, gold purchases and the
 /// Trader decision. See `ai/production_choice.rs`.
 mod production_choice;
+/// Inside `settle-sooner`: a raid asks a city whose Settler is due for two
+/// local bodies, not four. See `ai/raid_yields_to_a_due_settler.rs`.
+mod raid_yields_to_a_due_settler;
 mod retainers_garrison;
 mod scout_first;
 mod scout_inference;
@@ -1474,6 +1481,10 @@ pub struct BasicAi {
     /// proof of siege that fog cannot suppress, and it self-clears because
     /// Civ 6 city health regenerates once the siege lifts.
     pub(crate) garrison_under_fire: bool,
+    /// Inside `settle-sooner`: a raid asks a city whose Settler is due for
+    /// two local bodies, not four. See `ai/raid_yields_to_a_due_settler.rs`.
+    /// Set through `AdvancedAi::enable_settle_sooner`.
+    pub(crate) raid_yields_to_a_due_settler: bool,
     /// `weather-damage-is-not-a-siege`: lost city health proves no siege
     /// while the seat is at war with no major or city-state and no soldier
     /// or barbarian camp near the city could have dealt it (a river flood
@@ -2664,6 +2675,10 @@ pub struct BasicAi {
     /// Civilization VI bridge); a native engine moves what it accepts, so
     /// native constructors and the frozen anchor keep the plain goal.
     pub(crate) explore_dead_targets: bool,
+    /// Inside `settle-sooner`: a land explorer's fog goal must border ground
+    /// a charted walk reaches, nearer and outward first. See
+    /// `ai/charted_fog_goal.rs`. Set through `AdvancedAi::enable_settle_sooner`.
+    pub(crate) charted_fog_goal: bool,
     /// Per unit: the exploration goal it was last sent at, where it stood, how
     /// many consecutive turns it has stood there aiming at that goal, the last
     /// game turn observed, the closest it has come to that goal, and how many
@@ -4396,6 +4411,7 @@ impl BasicAi {
             barbarian_tactics: true,
             amenity_districts: false,
             garrison_under_fire: false,
+            raid_yields_to_a_due_settler: false,
             weather_damage_is_not_a_siege: false,
             reserve_floor: 0.0,
             legacy_defender_purchases: false,
@@ -4513,6 +4529,7 @@ impl BasicAi {
             envelope_cache_across_own_moves: false,
             last_path_step_from: RefCell::new(HashMap::new()),
             explore_dead_targets: false,
+            charted_fog_goal: false,
             explore_last: RefCell::new(HashMap::new()),
             explore_dead: RefCell::new(HashMap::new()),
             explore_commit: false,

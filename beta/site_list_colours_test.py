@@ -385,7 +385,9 @@ class Simulator(unittest.TestCase):
             ("watchlink", "CIVVIS"),
             ("playlink", "AI Debugger"),
             ("civ6link", "Civ 6"),
-            ("civ6betalink", 'Battle CIVVIS AI\nin ⚔️\nCiv 6'),
+            # Two lines (operator, 2026-12-04: "battle civvis AI on top
+            # please. (swords) in Civ 6 swords on bottom please").
+            ("civ6betalink", 'Battle CIVVIS AI\n<span class="sword">⚔️</span> in Civ 6 <span class="sword">⚔️</span>'),
             ("gameslink", "Minigames/"),
             ("tomorrowlink", "CIVVIS: Edge of Tomorrow"),
             ("strangelink", "Doctor Strange's CIVVIS"),
@@ -417,6 +419,38 @@ class Simulator(unittest.TestCase):
         )
         self.assertIn("  #civ6betalink:hover { color: #fff; border-color: #fff; "
                       "background: linear-gradient(135deg, #9a121b 35%, #e8454b) border-box; }\n", VIEWER)
+
+    def test_the_battle_link_is_two_lines_with_even_swords(self):
+        # Operator, 2026-12-04: "fix the spacing and make this 2 lines
+        # please. battle civvis AI on top please. (swords) in Civ 6 swords
+        # on bottom please". The link is a block (in the list's grid each
+        # sword would be an item of its own), its lines closer than the
+        # list's 1.56, and each sword in a box 1em wide so the gaps either
+        # side of "in Civ 6" match.
+        self.assertIn(
+            "  .head-links > #civ6betalink {\n"
+            "    display: block; align-content: center;\n"
+            "    grid-column: 1 / -1; white-space: pre; text-transform: none; text-align: center;\n"
+            "    font-size: 13px; font-weight: 750; line-height: 1.3;\n"
+            "  }\n"
+            "  #civ6betalink .sword { display: inline-block; width: 1em; }\n",
+            VIEWER,
+        )
+        link = re.search(r'<a class="home-link" id="civ6betalink" [^>]*>(.*?)</a>', VIEWER, re.S)
+        self.assertEqual(re.sub(r"<[^>]+>", "", link.group(1)).split("\n"),
+                         ["Battle CIVVIS AI", "⚔️ in Civ 6 ⚔️"])
+        self.assertIn('aria-label="Battle CIVVIS AI in Civ 6"', link.group(0))
+
+    def test_the_battle_link_is_a_size_above_the_other_names(self):
+        # Operator, 2026-12-04: "this text size can be slightly larger
+        # than the other buttons. and the other buttons can be slightly
+        # larger than they are now". The names were 9.5px (8.5px in the
+        # column) and Battle CIVVIS AI 12px (11px).
+        self.assertIn("color: var(--muted); font-size: calc(var(--type-caption) + 1px); font-weight: 650;", VIEWER)
+        self.assertIn("  --type-caption: 9.5px;\n", VIEWER)
+        self.assertIn("#side .brand:has(> .head-links:not([hidden])) #civ6betalink {\n"
+                      "      font-family: Arial, sans-serif; font-size: 12px; letter-spacing: -.015em;\n", VIEWER)
+        self.assertIn("grid-column: auto; padding: 1.5px 2px 2.5px; font-size: 9.5px; letter-spacing: .02em;\n", VIEWER)
 
     def test_wizard_chess_is_set_aside(self):
         # The list is the names above and ends at Minigames/ and its three

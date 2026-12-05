@@ -113,6 +113,100 @@ fn a_site_the_lens_reads_itself_is_left_to_its_own_reading() {
     assert!(ai.lens_beside_the_site_verdict(&g, 0, site).is_none());
 }
 
+/// `armed` with `settle-sooner` on as well: the hot seat list arms both.
+fn armed_sooner() -> AdvancedAi {
+    let mut ai = armed();
+    ai.settle_sooner = true;
+    ai
+}
+
+#[test]
+fn inside_settle_sooner_any_warning_on_the_site_refuses_it() {
+    let (mut g, site, _) = fixture();
+    let turn = g.turn;
+    let sooner = armed_sooner();
+    for (reading, refused) in [
+        (-1.0, true),
+        (-2.0, true),
+        (-20.0, true),
+        (0.0, false),
+        (3.0, false),
+    ] {
+        read(&mut g, turn, vec![(site, reading)]);
+        assert_eq!(
+            sooner.lens_beside_the_site_verdict(&g, 0, site).is_some(),
+            refused,
+            "the site reads {reading}"
+        );
+        // Without `settle-sooner` the site's own reading is the forecast's.
+        assert!(armed().lens_beside_the_site_verdict(&g, 0, site).is_none());
+    }
+    read(&mut g, turn, vec![(site, -1.0)]);
+    let why = sooner.lens_beside_the_site_verdict(&g, 0, site).unwrap();
+    assert!(
+        why.contains("-1") && why.contains("the plot itself"),
+        "{why}"
+    );
+    // The ordinary, relaxed and watchdog verdicts all ask it.
+    assert!(sooner.native_settlement_risk_verdict(&g, 0, site).is_some());
+    // `settle-sooner` alone reads no lens: this is a person's game rule.
+    let mut alone = AdvancedAi::new();
+    alone.settle_sooner = true;
+    assert!(alone.lens_beside_the_site_verdict(&g, 0, site).is_none());
+}
+
+#[test]
+fn inside_settle_sooner_a_mild_warning_beside_an_unread_site_refuses_it() {
+    let (mut g, site, [beside, two_away, _]) = fixture();
+    let turn = g.turn;
+    let sooner = armed_sooner();
+    for (plots, refused, case) in [
+        (vec![(beside, -3.0)], true, "beside, -3"),
+        (vec![(beside, -6.0)], true, "beside, -6"),
+        (vec![(beside, -2.0)], false, "beside, -2"),
+        (
+            vec![(two_away, -19.0)],
+            false,
+            "two away, above the lens floor",
+        ),
+        (vec![(two_away, -20.0)], true, "two away, on the lens floor"),
+    ] {
+        read(&mut g, turn, plots);
+        assert_eq!(
+            sooner.lens_beside_the_site_verdict(&g, 0, site).is_some(),
+            refused,
+            "{case}"
+        );
+    }
+    // Without `settle-sooner` the older floor stands.
+    read(&mut g, turn, vec![(beside, -6.0)]);
+    assert!(armed().lens_beside_the_site_verdict(&g, 0, site).is_none());
+}
+
+#[test]
+fn inside_settle_sooner_a_marching_settler_turns_away_when_the_warning_appears() {
+    let (mut g, site, [beside, _, _]) = fixture();
+    let turn = g.turn;
+    let home = g.cities[&g.player_city_ids(0)[0]].pos;
+    let settler = g.spawn_unit("settler", 0, home);
+    let sooner = armed_sooner();
+    assert!(!sooner.lens_refuses_the_march(&g, 0, settler, site));
+    // Macedon, turn 18: -1 on the target.
+    read(&mut g, turn, vec![(site, -1.0)]);
+    assert!(sooner.lens_refuses_the_march(&g, 0, settler, site));
+    // Without `settle-sooner` a -1 is the forecast's to judge, as before.
+    if armed()
+        .settle_site_frontier_loyalty_verdict(&g, 0, site)
+        .is_none()
+    {
+        assert!(!armed().lens_refuses_the_march(&g, 0, settler, site));
+    }
+    // Turn 19: the target no longer listed, -4 on the row beside it.
+    read(&mut g, turn, vec![(beside, -4.0)]);
+    assert!(sooner.lens_refuses_the_march(&g, 0, settler, site));
+    assert!(!armed().lens_refuses_the_march(&g, 0, settler, site));
+}
+
 #[test]
 fn a_marching_settler_drops_a_target_the_lens_condemns() {
     let (mut g, site, [beside, _, _]) = fixture();
