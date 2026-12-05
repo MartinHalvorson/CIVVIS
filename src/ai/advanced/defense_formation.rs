@@ -13,8 +13,13 @@
 //! Formation combat slots stay within two and use contacts threatening the
 //! assigned city. Wounded recovery, melee blows, relief, offensive assignments
 //! and arena play retain their ordinary behavior.
+//!
+//! The exact native duel robot screen uses this same anchor before damage,
+//! even when the general opt-in is off. In Ambiorix–Menelik t176 the board
+//! assigned 11 units to Aduatuca, but its formation aimed ten tiles away at
+//! Bagacum. Merely ranking the capital first did not keep the force there.
 use super::objective_board::ObjectiveKey;
-use super::{AdvancedAi, ForceDomain, ForceGroup};
+use super::{AdvancedAi, ForceDomain, ForceGroup, ForcePosture};
 use crate::game::Game;
 use crate::Pos;
 
@@ -25,7 +30,8 @@ impl AdvancedAi {
         pid: usize,
         group: &ForceGroup,
     ) -> Option<Pos> {
-        if !self.defenders_keep_the_city_in_reach
+        let robot_screen = self.native_robot_screening_city(g, pid);
+        if !(self.defenders_keep_the_city_in_reach || robot_screen.is_some())
             || !self.objective_board
             || g.is_arena()
             || group.domain != ForceDomain::Land
@@ -41,7 +47,36 @@ impl AdvancedAi {
             return None;
         };
         let city = g.cities.get(&cid)?;
-        (city.owner == pid && self.city_under_fire_for_the_hold(g, pid, cid)).then_some(city.pos)
+        (city.owner == pid
+            && (robot_screen == Some(cid)
+                || (self.defenders_keep_the_city_in_reach
+                    && self.city_under_fire_for_the_hold(g, pid, cid))))
+        .then_some(city.pos)
+    }
+
+    /// The ordinary mover also needs the target when the formation found no
+    /// usable slot. Give it the same verified capital assignment; leave the
+    /// actual move, retreat and risk decision to its existing rules.
+    pub(super) fn native_robot_screen_march_target(
+        &self,
+        g: &Game,
+        pid: usize,
+        group: &ForceGroup,
+        uid: u32,
+    ) -> Option<Pos> {
+        let home = g
+            .cities
+            .get(&self.native_robot_screening_city(g, pid)?)?
+            .pos;
+        let unit = g.units.get(&uid)?;
+        (matches!(group.posture, ForcePosture::Advance | ForcePosture::Engage)
+            && unit.owner == pid
+            && unit.hp >= super::battle_planner::HEAL_SLOT_HP
+            && !g.is_embarked(unit)
+            && !self.battle_planner_recovering.contains(&uid)
+            && group.units.contains(&uid)
+            && self.defensive_formation_anchor(g, pid, group) == Some(home))
+        .then_some(home)
     }
 
     /// Bound optional ranged firing stands, without limiting wounded retreat
@@ -52,7 +87,9 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> Option<(Pos, i32)> {
-        if !self.defenders_keep_the_city_in_reach {
+        if !self.defenders_keep_the_city_in_reach
+            && self.native_robot_screening_city(g, pid).is_none()
+        {
             return None;
         }
         let unit = g.units.get(&uid)?;

@@ -505,6 +505,8 @@ pub struct ObjectiveBoard {
     next_force_id: u32,
     /// `(turn, seat)` of the last assessment; once a turn.
     assessed: Option<(u32, usize)>,
+    /// The original capital whose robot screen this assessment allocated.
+    robot_screen_city: Option<u32>,
     /// The last defense-clock sample for each city.
     city_health: BTreeMap<u32, CityHealthReading>,
     /// Hit points a city has been losing a turn.
@@ -841,6 +843,14 @@ impl AdvancedAi {
             self.assess_board(g, pid, plan);
             self.objective_board_state.assessed = Some((g.turn, pid));
         }
+    }
+
+    /// Use the same turn-start evidence that ranked the defense row. Do not
+    /// reevaluate sightings per move or leak the alert to the next turn.
+    pub(super) fn native_robot_screening_city(&self, g: &Game, pid: usize) -> Option<u32> {
+        (self.objective_board_state.assessed == Some((g.turn, pid)))
+            .then_some(self.objective_board_state.robot_screen_city)
+            .flatten()
     }
 
     /// Our field units: military and support, land and sea, not air, not a
@@ -2254,6 +2264,7 @@ impl AdvancedAi {
             }
         }
         let robot_threatened_capital = self.native_duel_robot_pressure(g, pid, &visible);
+        self.objective_board_state.robot_screen_city = robot_threatened_capital;
         let mut rows = self.board_rows(g, pid, plan, &visible, &pool, robot_threatened_capital);
         Self::rank_rows(g, &mut rows, &pool, &facts);
         if self.city_under_fire_ranks_first {
@@ -3380,7 +3391,18 @@ impl AdvancedAi {
             // that engages is sent at the threat, as the shipped objective
             // aims a relief at the nearest besieger.
             let mut group_objective = objective;
-            let focus_target = self.force_focus_target(g, pid, &units, &objective_enemies, plan);
+            let robotic_capital_screen = matches!(force.objective_key, ObjectiveKey::Defend(cid)
+                if self.native_robot_screening_city(g, pid) == Some(cid));
+            let focus_target = self
+                .force_focus_target(g, pid, &units, &objective_enemies, plan)
+                .filter(|target| {
+                    !robotic_capital_screen
+                        || g.wdist_capped(
+                            *target,
+                            objective,
+                            super::defenders_hold_the_walls::WALL_THREAT_REACH,
+                        ) <= super::defenders_hold_the_walls::WALL_THREAT_REACH
+                });
             let local_strength_ratio =
                 self.local_strength_ratio(g, pid, &units, &hostile_seats, objective);
             let average_hp = units.iter().map(|uid| g.units[uid].hp).sum::<i32>() as f64

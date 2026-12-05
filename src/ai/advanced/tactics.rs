@@ -1495,7 +1495,7 @@ impl AdvancedAi {
             self.base.come_ashore && g.rules.units[unit.kind].domain.as_deref() != Some("sea");
         let role = Self::force_role(g, uid);
         let spec = &g.rules.units[unit.kind];
-        let target = match group.posture {
+        let ordinary_target = match group.posture {
             ForcePosture::Hold if self.relief_column_marches => {
                 self.relief_hold_point(g, group).unwrap_or(group.anchor)
             }
@@ -1503,6 +1503,15 @@ impl AdvancedAi {
             ForcePosture::Engage => group.focus_target.unwrap_or(group.objective),
             ForcePosture::Advance => group.objective,
         };
+        let target = self
+            .native_robot_screen_march_target(g, pid, group, uid)
+            .unwrap_or(ordinary_target);
+        if target != ordinary_target {
+            think!(self.journal(), Military, Detail,
+                "Robot screen: {} marches toward the assigned capital", uid;
+                "normal move scoring and retreat still apply; distant focus was {:?}", ordinary_target;
+                target);
+        }
         // The kill planner prices move-and-fire. Do not turn a declined
         // exchange into a free fort shot by advancing the same shooter
         // without firing. Keep explicit city assaults and home defense on

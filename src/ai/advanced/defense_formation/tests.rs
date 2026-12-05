@@ -361,3 +361,123 @@ fn a_wounded_member_can_still_heal_outside_the_defensive_ring() {
     assert_eq!(recovery.role, None);
     assert!(g.wdist(recovery.tile, center) > 2);
 }
+
+fn healthy_native_robot_screen() -> (Game, AdvancedAi, ForceGroup, u32, Pos) {
+    use super::super::{GrandStrategy, StrategicPlan};
+    use crate::game::VictoryConditions;
+    use crate::setup::{GameSpeed, MapScript};
+    use std::sync::Arc;
+
+    let (mut g, mut ai, group, cid, far) = formation_board();
+    let center = g.cities[&cid].pos;
+    g.turn = 176;
+    g.game_speed = GameSpeed::Online;
+    g.map_script = MapScript::Pangaea;
+    g.difficulty = "deity".into();
+    g.victory_conditions = VictoryConditions::parse("domination,score").unwrap();
+    let city = g.cities.get_mut(&cid).unwrap();
+    city.hp = 200;
+    city.wall_hp = 400;
+    let near = g
+        .wring(center, 1)
+        .into_iter()
+        .find(|pos| g.map.get(*pos).is_some() && g.unit_ids_at(*pos).is_empty())
+        .unwrap();
+    let approach = g
+        .wring(center, 3)
+        .into_iter()
+        .find(|pos| g.map.get(*pos).is_some() && g.unit_ids_at(*pos).is_empty())
+        .unwrap();
+    g.spawn_test_unit("giant_death_robot", 1, near);
+    g.spawn_test_unit("giant_death_robot", 1, approach);
+    g.host_observed = Arc::new(g.map.tiles.keys().copied().collect());
+    Arc::make_mut(&mut g.observed_city_strength).insert(cid, 86.0);
+    Arc::make_mut(&mut g.observed_city_max_wall_hp).insert(cid, 400);
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Recovery,
+        target_player: Some(1),
+        target_city: None,
+        threatened_city: Some(cid),
+        desired_cities: 10,
+        assessed_turn: g.turn,
+        rush: false,
+    };
+    let controlled_group = ai.objective_board_state.forces.clone();
+    ai.assess_board_if_stale(&g, 0, &plan);
+    // Keep the real turn-level robot observation, and use the isolated
+    // formation's deliberately distant combat focus for the rest of the test.
+    ai.objective_board_state.forces = controlled_group;
+    ai.force_groups = vec![group.clone()];
+    (g, ai, group, cid, far)
+}
+
+#[test]
+fn the_live_robot_alert_anchors_the_actual_formation_before_capital_damage() {
+    let (g, ai, group, cid, _) = healthy_native_robot_screen();
+    let city = &g.cities[&cid];
+    assert!(!ai.defenders_keep_the_city_in_reach);
+    assert_eq!(ai.native_robot_screening_city(&g, 0), Some(cid));
+    assert_eq!((city.hp, city.wall_hp), (200, 400));
+    assert_eq!(positions(&g, &ai, &group).target, city.pos);
+    let shooter = group.units[0];
+    assert_eq!(
+        ai.defensive_firing_radius(&g, 0, shooter),
+        Some((city.pos, g.wdist(g.units[&shooter].pos, city.pos).max(2)))
+    );
+}
+
+#[test]
+fn stale_alert_or_another_assignment_keeps_the_ordinary_formation() {
+    let (mut g, mut ai, group, cid, far) = healthy_native_robot_screen();
+    for key in [
+        ObjectiveKey::Relieve(cid),
+        ObjectiveKey::Siege(cid),
+        ObjectiveKey::Reserve,
+    ] {
+        ai.objective_board_state.forces[0].objective_key = key;
+        assert_eq!(positions(&g, &ai, &group).target, far);
+    }
+    ai.objective_board_state.forces[0].objective_key = ObjectiveKey::Defend(cid);
+    assert_eq!(ai.defensive_formation_anchor(&g, 1, &group), None);
+    g.turn += 1;
+    assert_eq!(ai.native_robot_screening_city(&g, 0), None);
+    assert_eq!(positions(&g, &ai, &group).target, far);
+}
+
+#[test]
+fn the_ordinary_mover_gets_the_same_capital_target_for_a_healthy_robot_defender() {
+    let (mut g, mut ai, mut group, cid, _) = healthy_native_robot_screen();
+    let home = g.cities[&cid].pos;
+    let from = g
+        .wring(home, 12)
+        .into_iter()
+        .find(|pos| g.map.get(*pos).is_some())
+        .unwrap();
+    let unit = g.spawn_test_unit("mechanized_infantry", 0, from);
+    assert_eq!(
+        ai.native_robot_screen_march_target(&g, 0, &group, unit),
+        None
+    );
+    group.units = vec![unit];
+    assert_eq!(
+        ai.native_robot_screen_march_target(&g, 0, &group, unit),
+        Some(home)
+    );
+    g.units.get_mut(&unit).unwrap().hp = 55;
+    assert_eq!(
+        ai.native_robot_screen_march_target(&g, 0, &group, unit),
+        None
+    );
+    g.units.get_mut(&unit).unwrap().hp = 100;
+    ai.objective_board_state.forces[0].objective_key = ObjectiveKey::Relieve(cid);
+    assert_eq!(
+        ai.native_robot_screen_march_target(&g, 0, &group, unit),
+        None
+    );
+    ai.objective_board_state.forces[0].objective_key = ObjectiveKey::Defend(cid);
+    group.posture = ForcePosture::Recover;
+    assert_eq!(
+        ai.native_robot_screen_march_target(&g, 0, &group, unit),
+        None
+    );
+}
