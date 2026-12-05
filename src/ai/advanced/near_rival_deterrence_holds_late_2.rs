@@ -62,7 +62,16 @@ impl AdvancedAi {
     /// Whether the late claim answers only a buildup: version 2 on, version 1
     /// off.
     pub(super) fn late_deterrence_needs_a_buildup(&self) -> bool {
-        self.near_rival_deterrence_holds_late_2 && !self.near_rival_deterrence_holds_late
+        // `outgrown-army-holds-the-claims` asks for the same buildup. See
+        // `advanced/outgrown_army_holds_the_claims.rs`.
+        (self.near_rival_deterrence_holds_late_2 || self.outgrown_army_holds_the_claims)
+            && !self.near_rival_deterrence_holds_late
+    }
+
+    /// Whether the buildup is recorded: the late claim needs it, or
+    /// `outgrown-army-holds-the-claims` reads it for its alarm.
+    fn records_deterrence_buildup(&self) -> bool {
+        self.late_deterrence_needs_a_buildup() || self.outgrown_army_holds_the_claims
     }
 
     /// Whether a buildup by `rival` was read within the latch. Always true
@@ -119,7 +128,7 @@ impl AdvancedAi {
     /// buildup. Exact no-op (and the memory cleared) unless the late claim
     /// needs a buildup.
     pub(crate) fn record_deterrence_buildup(&mut self, g: &Game, pid: usize) {
-        if !self.late_deterrence_needs_a_buildup() {
+        if !self.records_deterrence_buildup() {
             self.deterrence_power_seen.clear();
             self.deterrence_buildup_latch.clear();
             return;

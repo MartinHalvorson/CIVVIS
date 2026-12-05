@@ -187,16 +187,25 @@ impl AdvancedAi {
         cid: u32,
         plan: &StrategicPlan,
     ) -> bool {
-        plan.threatened_city == Some(cid)
+        if plan.threatened_city == Some(cid)
             || self.early_settler_floor_holds(g, pid, cid, plan)
             || !self.deterrence_may_displace(g, pid, cid)
             || self.native_deterrence_spares_the_first_temple(g, pid, cid)
             // `nearly-built-keeps-its-queue`: a build a few turns from done
             // finishes first. See `advanced/nearly_built_keeps_its_queue.rs`.
             || self.nearly_built_holds(g, pid, cid)
-            // `culture-seat-builds-past-the-deterrent`: see
-            // `advanced/culture_past_the_deterrent.rs`.
-            || self.deterrent_spares_the_culture_build(g, pid, cid, plan)
+        {
+            return true;
+        }
+        // `outgrown-army-holds-the-claims`: against a neighbour outgrowing
+        // our army, the economy claims' holds below spare no city. See
+        // `advanced/outgrown_army_holds_the_claims.rs`.
+        if self.outgrown_army_overrides_the_holds(g, pid) {
+            return false;
+        }
+        // `culture-seat-builds-past-the-deterrent`: see
+        // `advanced/culture_past_the_deterrent.rs`.
+        self.deterrent_spares_the_culture_build(g, pid, cid, plan)
             || self.first_seowon_holds_parity(g, pid, cid, plan)
             || g.cities[&cid]
                 .queue
@@ -389,7 +398,8 @@ impl AdvancedAi {
                 )
             })
             .count();
-        if queued >= DETERRENCE_MAX_QUEUED {
+        // `outgrown-army-holds-the-claims`: more at once under its alarm.
+        if queued >= self.deterrence_max_queued(g, pid, city_ids.len()) {
             return;
         }
         let counts = self.counts(g, pid);
