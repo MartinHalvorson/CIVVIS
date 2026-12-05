@@ -187,6 +187,7 @@ impl AdvancedAi {
         plan.threatened_city == Some(cid)
             || self.early_settler_floor_holds(g, pid, cid, plan)
             || !self.deterrence_may_displace(g, pid, cid)
+            || self.native_deterrence_spares_the_first_temple(g, pid, cid)
             // `nearly-built-keeps-its-queue`: a build a few turns from done
             // finishes first. See `advanced/nearly_built_keeps_its_queue.rs`.
             || self.nearly_built_holds(g, pid, cid)
@@ -226,6 +227,122 @@ impl AdvancedAi {
                 .queue
                 .first()
                 .is_some_and(|head| self.domination_monument_holds(g, pid, cid, plan, head))
+    }
+
+    /// Reserve a native founder’s first Temple only behind observed defenses.
+    /// Cairo had a four-turn Temple and enough nearby units to cover it,
+    /// but peacetime deterrence repeatedly displaced it because Cairo could
+    /// train a new unit in one turn. No wartime or imminent attack override.
+    /// Other eligible cities can still train the defender as usual.
+    fn native_deterrence_spares_the_first_temple(&self, g: &Game, pid: usize, cid: u32) -> bool {
+        let city = &g.cities[&cid];
+        let Some(item @ Item::Building { building }) = city.queue.first() else {
+            return false;
+        };
+        let temple = crate::name!("temple");
+        if !g.building_is_family(*building, temple)
+            || pid != crate::game::MIRRORED_SEAT
+            || g.host_observed.is_empty()
+            || g.is_arena()
+            || g.difficulty != "deity"
+            || g.map_script != crate::setup::MapScript::Continents
+            || g.game_speed != crate::setup::GameSpeed::Online
+            || crate::mirror::modeled_major_player_count(g) != 6
+            || !g.victory_conditions.religious
+            || !self.religion_seat_fields_apostles
+            || self.active_victory_target(g) != Some(VictoryTarget::Religion)
+            || city.hp < 160
+        {
+            return false;
+        }
+        if city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4 {
+            return false;
+        }
+        let Some(turns) = g
+            .host_production_turns(cid, item)
+            .filter(|turns| turns.is_finite() && *turns > 0.0)
+        else {
+            return false;
+        };
+        let capacity = g.city_max_wall_hp(city);
+        let paid_and_fortified = capacity >= 100
+            && city.wall_hp * 4 >= capacity * 3
+            && g.item_invested_production(cid, item) > 0.0
+            && turns <= 6.0;
+        // The wall-free exception is shorter and requires both a real field
+        // screen and reliable power against the peacetime neighbor. Damaged
+        // walls cannot be substituted for by this path.
+        let short_screened = capacity == 0
+            && turns <= 4.0
+            && self.deterrence_threat(g, pid).is_some_and(|(_, theirs)| {
+                theirs.is_finite() && theirs > 0.0 && g.military_power(pid) >= 0.75 * theirs
+            });
+        if !paid_and_fortified && !short_screened {
+            return false;
+        }
+        let Some(faith) = g.players[pid].religion.as_deref() else {
+            return false;
+        };
+        if g.city_religion(city) != Some(faith)
+            || g.player_city_ids(pid).into_iter().any(|home| {
+                g.cities[&home]
+                    .buildings
+                    .iter()
+                    .any(|built| g.building_is_family(*built, temple))
+            })
+            || g.players.iter().any(|other| {
+                other.id != pid
+                    && other.alive
+                    && !other.is_minor
+                    && !other.is_barbarian
+                    && !other.is_free_city
+                    && g.is_at_war(pid, other.id)
+            })
+        {
+            return false;
+        }
+        let mut ready = 0;
+        let mut stopper = false;
+        for unit in g.units.values() {
+            let distance = g.wdist_capped(unit.pos, city.pos, 4);
+            if distance > 4 || unit.hp <= 0 || g.is_embarked(unit) {
+                continue;
+            }
+            let spec = &g.rules.units[unit.kind];
+            if spec.class != "military" || spec.domain.as_deref().is_some_and(|d| d != "land") {
+                continue;
+            }
+            if unit.owner == pid {
+                if unit.hp < 60 || unit.linked_to.is_some() {
+                    continue;
+                }
+                stopper |= distance <= 1 && spec.is_melee_capable() && !spec.siege;
+                if distance <= 2
+                    && spec.has_ranged_attack()
+                    && !spec.siege
+                    && spec.promotion_class != "recon"
+                {
+                    ready += 1;
+                }
+                continue;
+            }
+            if g.host_observed.contains(&unit.pos)
+                && g.unit_visible_to(unit.id, pid)
+                && (g.is_at_war(pid, unit.owner)
+                    || g.players.get(unit.owner).is_some_and(|other| {
+                        other.alive
+                            && !other.is_minor
+                            && !other.is_barbarian
+                            && !other.is_free_city
+                            && g.has_met(pid, other.id)
+                            && !g.are_friends(pid, other.id)
+                    }))
+                && ((distance <= 2 && spec.is_melee_capable()) || spec.siege)
+            {
+                return false;
+            }
+        }
+        ready >= 2 && (paid_and_fortified || stopper)
     }
 
     /// A Holy Site, Shrine or Temple: the queue items the religious defence
