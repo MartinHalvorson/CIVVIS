@@ -461,3 +461,108 @@ fn native_continents_no_quote_no_wall_or_two_healthy_shooters_leave_the_queue() 
         );
     }
 }
+
+fn native_continents_idle_capital_under_a_later_siege() -> (Game, AdvancedAi, u32, Item) {
+    let (mut g, cid, [_taker, support]) = native_continents_breach();
+    g.turn = 109;
+    g.cities.get_mut(&cid).unwrap().queue.clear();
+    g.cities.get_mut(&cid).unwrap().production = 0.0;
+    let pos = g.units[&support].pos;
+    g.remove_unit(support);
+    g.spawn_test_unit("line_infantry", 1, pos);
+    Arc::make_mut(&mut g.observed_military_power).extend([(0, 612.0), (1, 1010.0)]);
+    let crossbow = Item::Unit {
+        unit: crate::name!("crossbowman"),
+    };
+    g.players[0].techs.insert(crate::name!("machinery"));
+    Arc::make_mut(&mut g.host_buildable)
+        .get_mut(&cid)
+        .unwrap()
+        .insert(
+            Game::production_block_key(&crossbow),
+            crate::game::HostMenuEntry {
+                cost: Some(90.0),
+                turns: Some(2.0),
+            },
+        );
+    (
+        g,
+        AdvancedAi::targeting(VictoryTarget::Culture),
+        cid,
+        crossbow,
+    )
+}
+
+#[test]
+fn later_native_capital_claims_a_fast_shooter_ahead_of_new_economic_work() {
+    for planned in ["campus", "trader"] {
+        let (mut g, ai, cid, crossbow) = native_continents_idle_capital_under_a_later_siege();
+        let observed = ai.observed_native_continents_shooter(&g, 0);
+        assert_eq!(observed, Some((cid, crossbow.clone())));
+        let pos = ground(&g, cid, 2);
+        let economy = if planned == "campus" {
+            Item::District {
+                district: crate::name!("campus"),
+                pos,
+            }
+        } else {
+            Item::Unit {
+                unit: crate::name!("trader"),
+            }
+        };
+        g.cities.get_mut(&cid).unwrap().queue.push(economy);
+        assert!(ai.claim_native_continents_shooter(&mut g, 0, observed));
+        assert_eq!(head(&g, cid), Some(crossbow));
+    }
+}
+
+#[test]
+fn later_native_capital_needs_an_idle_host_two_takers_and_a_short_quote() {
+    let (g, ai, cid, crossbow) = native_continents_idle_capital_under_a_later_siege();
+    for keep in [
+        "already started",
+        "too slow",
+        "one taker",
+        "weak",
+        "breached",
+    ] {
+        let mut other = g.clone();
+        match keep {
+            "already started" => {
+                other.cities.get_mut(&cid).unwrap().queue.push(Item::Unit {
+                    unit: crate::name!("trader"),
+                });
+            }
+            "too slow" => {
+                Arc::make_mut(&mut other.host_buildable)
+                    .get_mut(&cid)
+                    .unwrap()
+                    .get_mut(&Game::production_block_key(&crossbow))
+                    .unwrap()
+                    .turns = Some(3.0);
+            }
+            "one taker" => {
+                let id = other
+                    .player_unit_ids(1)
+                    .into_iter()
+                    .find(|id| other.units[id].kind.as_str() == "line_infantry")
+                    .unwrap();
+                other.units.get_mut(&id).unwrap().hp = 59;
+            }
+            "weak" => {
+                Arc::make_mut(&mut other.observed_military_power).insert(1, 900.0);
+            }
+            "breached" => other.cities.get_mut(&cid).unwrap().wall_hp = 70,
+            _ => unreachable!(),
+        }
+        assert!(
+            ai.observed_native_continents_shooter(&other, 0).is_none(),
+            "{keep}"
+        );
+    }
+    let mut other = g;
+    let observed = ai.observed_native_continents_shooter(&other, 0);
+    assert!(observed.is_some());
+    other.cities.get_mut(&cid).unwrap().queue.push(walls());
+    assert!(!ai.claim_native_continents_shooter(&mut other, 0, observed));
+}
