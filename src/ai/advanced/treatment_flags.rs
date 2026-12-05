@@ -731,6 +731,10 @@ impl AdvancedAi {
         /// further army tier and the bombers; see
         /// `advanced/rocketry_before_the_landing.rs`.
         rocketry_before_the_landing => enable_rocketry_before_the_landing, disable_rocketry_before_the_landing;
+        /// Opt-in gene `racer-chart-buys-the-passage`: while the racer chart
+        /// hunts an unseen Science racer, the passage gate's military hold is
+        /// waived; see `advanced/racer_chart_buys_the_passage.rs`.
+        racer_chart_buys_the_passage => enable_racer_chart_buys_the_passage, disable_racer_chart_buys_the_passage;
         /// Opt-in gene `raided-city-builds-its-walls`: an unwalled city that
         /// barbarians have struck starts its Walls; see
         /// `advanced/raided_city_builds_its_walls.rs`.
@@ -741,6 +745,10 @@ impl AdvancedAi {
         /// `advanced/racer_friend_lapses_at_the_edge.rs`.
         racer_friend_lapses_at_the_edge => enable_racer_friend_lapses_at_the_edge, disable_racer_friend_lapses_at_the_edge;
         // ---- append: s-s --------------------------------------------
+        /// Opt-in gene `statue-outranks-the-lost-race`: while our space race
+        /// trails a rival, the Statue of Liberty goes back to the head of a city
+        /// our space race had taken; see `advanced/statue_outranks_the_lost_race.rs`.
+        statue_outranks_the_lost_race => enable_statue_outranks_the_lost_race, disable_statue_outranks_the_lost_race;
         /// Opt-in gene `siege-goes-on-the-forecast`: the siege train goes,
         /// holds and stands down on the capture forecast, and Siege rows rank
         /// by value x P / expected turns; implies the reading. See
@@ -917,6 +925,10 @@ impl AdvancedAi {
         /// Market or Harbor's Lighthouse takes its queue back after the
         /// routine writers; see `advanced/stuck_trade_slot_reclaims_the_market.rs`.
         stuck_trade_slot_reclaims_the_market => enable_stuck_trade_slot_reclaims_the_market, disable_stuck_trade_slot_reclaims_the_market;
+        /// Opt-in gene `saved-envoys-work-the-takeover`: a dividend save is
+        /// placed toward the city-state whose next paying step is nearest;
+        /// see `advanced/saved_envoys_work_the_takeover.rs`.
+        saved_envoys_work_the_takeover => enable_saved_envoys_work_the_takeover, disable_saved_envoys_work_the_takeover;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `war-hold-keeps-the-front-queues`: under the war's hold,
         /// the culture slot claim and the denial Spy claim take only cities

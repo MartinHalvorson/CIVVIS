@@ -517,11 +517,35 @@ fn halves_say_up_to_which_turn_they_hold_the_same_world() {
         "every turn is a world of its own"
     );
 
-    // B ends a turn as it stands, where A's agent plays it: the worlds part
-    // on the turn that opens, and stay apart however alike they are played
-    // from there. The turns before it are still the same world in both.
+    // B disbands a unit of its own and ends the turn, where A's agent plays
+    // it: the worlds part on the turn that opens, and stay apart however
+    // alike they are played from there. The turns before it are still the
+    // same world in both. Ending the turn as it stands is not enough: an
+    // agent may play a quiet turn exactly so, as the 2,026-game genome
+    // (#6679) does with `opening-escort-stays-with-the-settler` holding the
+    // lone soldier in the only city. No agent disbands its own soldier.
     let ended = json!({"action": {"type": "end_turn"}});
     asked_of(&mut panes, &main, "a-x", "POST", "/debug", &step);
+    let standing = asked_of(&mut panes, &main, "b-x", "GET", "/state", &none);
+    let seat = standing["player"].as_u64().expect("B plays a seat");
+    let soldier = standing["units"]
+        .as_array()
+        .expect("units")
+        .iter()
+        .find(|unit| {
+            unit["owner"].as_u64() == Some(seat) && unit["hp"].as_f64().is_none_or(|hp| hp >= 100.0)
+        })
+        .and_then(|unit| unit["id"].as_u64())
+        .expect("B holds a healthy unit");
+    let disbanded = asked_of(
+        &mut panes,
+        &main,
+        "b-x",
+        "POST",
+        "/action",
+        &json!({"action": {"type": "disband_unit", "unit": soldier}}),
+    );
+    assert!(disbanded["error"].is_null(), "{}", disbanded["error"]);
     asked_of(&mut panes, &main, "b-x", "POST", "/action", &ended);
     for pane in ["a-x", "b-x"] {
         asked_of(&mut panes, &main, pane, "POST", "/debug", &step);

@@ -66,6 +66,7 @@ pub(crate) const CAPITAL_GARRISON_TILES: i32 = 2;
 /// A denounced relationship with the only rival can precede a visible column.
 const NATIVE_DENOUNCED_RATIO: f64 = 2.5;
 const NATIVE_NEXT_WALL_MAX_TURNS: f64 = 4.0;
+const NATIVE_RECRUIT_MAX_TURNS: f64 = 4.0;
 
 #[derive(Clone, Copy)]
 struct CapitalWallWarning {
@@ -250,22 +251,7 @@ impl AdvancedAi {
     /// the capital, the native Castle fell out of the production menu.
     /// Use the existing home contact memory while the upgrade is still legal.
     fn native_capital_next_wall(&self, g: &Game, pid: usize, capital: u32) -> Option<Item> {
-        let rules = &g.victory_conditions;
-        if !self.capital_walls_before_the_surprise
-            || pid != crate::game::MIRRORED_SEAT
-            || g.host_observed.is_empty()
-            || g.difficulty != "deity"
-            || g.game_speed != crate::setup::GameSpeed::Online
-            || g.map_script != crate::setup::MapScript::Pangaea
-            || !rules.domination
-            || !rules.score
-            || rules.religious
-            || rules.science
-            || rules.culture
-            || rules.diplomatic
-            || crate::mirror::modeled_major_player_count(g) != 2
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
-        {
+        if !self.capital_walls_before_the_surprise || !self.native_t9_capital_profile(g, pid) {
             return None;
         }
         let city = g.cities.get(&capital)?;
@@ -343,27 +329,30 @@ impl AdvancedAi {
             .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
     }
 
+    fn native_t9_capital_profile(&self, g: &Game, pid: usize) -> bool {
+        let rules = &g.victory_conditions;
+        pid == crate::game::MIRRORED_SEAT
+            && !g.host_observed.is_empty()
+            && g.difficulty == "deity"
+            && g.game_speed == crate::setup::GameSpeed::Online
+            && g.map_script == crate::setup::MapScript::Pangaea
+            && rules.domination
+            && rules.score
+            && !rules.religious
+            && !rules.science
+            && !rules.culture
+            && !rules.diplomatic
+            && crate::mirror::modeled_major_player_count(g) == 2
+            && self.active_victory_target(g) == Some(VictoryTarget::Domination)
+    }
+
     /// The native T9 Suleiman seat could have bought a Janissary for 120
     /// Faith in Istanbul at turn 152. Suleiman had denounced the Cree,
     /// whose 2.8x stronger army wasn't yet at the door. The stronger Gold
     /// unit in Istanbul became affordable on turn 155; the generic parity
     /// buyer spent that turn's Gold on a Horseman in Ankara instead.
     fn native_duel_denounced_capital_rival(&self, g: &Game, pid: usize) -> Option<(usize, f64)> {
-        let rules = &g.victory_conditions;
-        if pid != crate::game::MIRRORED_SEAT
-            || g.host_observed.is_empty()
-            || g.difficulty != "deity"
-            || g.game_speed != crate::setup::GameSpeed::Online
-            || g.map_script != crate::setup::MapScript::Pangaea
-            || !rules.domination
-            || !rules.score
-            || rules.religious
-            || rules.science
-            || rules.culture
-            || rules.diplomatic
-            || crate::mirror::modeled_major_player_count(g) != 2
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
-        {
+        if !self.native_t9_capital_profile(g, pid) {
             return None;
         }
         let rival = g.players.iter().find(|other| {
@@ -382,9 +371,13 @@ impl AdvancedAi {
         (ratio >= NATIVE_DENOUNCED_RATIO).then_some((rival.id, ratio))
     }
 
+    fn native_capital_line_minimum(city_strength: f64) -> f64 {
+        (city_strength - 25.0).max(45.0)
+    }
+
     fn native_capital_line_strength(g: &Game, capital: u32, name: Name) -> Option<f64> {
         let spec = g.rules.units.get(name)?;
-        let minimum = (g.city_strength(capital) - 25.0).max(45.0);
+        let minimum = Self::native_capital_line_minimum(g.city_strength(capital));
         (spec.class == "military"
             && spec.is_melee_capable()
             && !spec.siege
@@ -547,7 +540,17 @@ impl AdvancedAi {
             return false;
         }
         let floor = self.purchase_upkeep_floor(g, pid, 0.0);
-        let Some((price, unit)) = Self::capital_defender_for_sale(g, pid, capital, floor) else {
+        let power_floor = self
+            .native_capital_purchase_power_floor(g, pid, capital, rival)
+            .unwrap_or(0.0);
+        let Some((price, unit)) =
+            Self::capital_defender_for_sale(g, pid, capital, floor, power_floor)
+        else {
+            if power_floor > 0.0 {
+                think!(self.journal(), Military, Detail,
+                    "{} passes on the available Gold defenders", g.cities[&capital].name;
+                    "native capital defense: no payable host quote reaches {power_floor:.1} strength; a stronger line is in its short native training menu");
+            }
             return false;
         };
         if g.apply(
@@ -570,6 +573,62 @@ impl AdvancedAi {
              {CAPITAL_DOOR_TILES} tiles at {ratio:.1}x our power, {garrison} of ours within \
              {CAPITAL_GARRISON_TILES}; {price:.0} Gold, {floor:.0} kept");
         true
+    }
+
+    /// Uruk could train an AT Crew in 3–4 turns while the Zulu robots came
+    /// into sight. The fallback bought a Courser for 400 Gold instead. Use
+    /// the real local queue to avoid buying far below the available line,
+    /// even when the wartime city purchase already declined that body.
+    fn native_capital_purchase_power_floor(
+        &self,
+        g: &Game,
+        pid: usize,
+        capital: u32,
+        rival: usize,
+    ) -> Option<f64> {
+        if !self.native_t9_capital_profile(g, pid)
+            || !g.is_at_war(pid, rival)
+            || !g.host_purchasable.contains_key(&capital)
+        {
+            return None;
+        }
+        let city_strength = *g.observed_city_strength.get(&capital)?;
+        if !city_strength.is_finite() || city_strength <= 0.0 {
+            return None;
+        }
+        let line = Self::native_capital_line_minimum(city_strength);
+        let best_trainable = g
+            .host_buildable
+            .get(&capital)?
+            .iter()
+            .filter_map(|(key, entry)| {
+                let turns = entry.turns?;
+                if !(0.0 < turns
+                    && turns <= NATIVE_RECRUIT_MAX_TURNS
+                    && turns <= f64::from(g.max_turns.saturating_sub(g.turn)))
+                {
+                    return None;
+                }
+                let (&unit, _) = g.rules.units.get_key_value(key.strip_prefix("unit:")?)?;
+                Self::native_capital_line_strength(g, capital, unit)
+                    .filter(|_| g.can_produce(pid, capital, &Item::Unit { unit }))
+            })
+            .reduce(f64::max)?;
+        let threatened =
+            Self::capital_watch_seen(g, pid, g.cities[&capital].pos, CAPITAL_DOOR_TILES).any(
+                |unit| {
+                    unit.owner == rival
+                        && g.host_observed.contains(&unit.pos)
+                        && !g.is_embarked(unit)
+                        && g.rules.units[unit.kind].is_melee_capable()
+                        && g.unit_strength(unit, false) > best_trainable
+                },
+            );
+        // Reject a sale only when it is below both the usual capital line
+        // and the threatened-city policy's share of a real local recruit.
+        threatened.then_some(
+            line.min(super::threatened_city_purchase::DEFENDER_ERA_SHARE * best_trainable),
+        )
     }
 
     /// Whether `name` is a land soldier (no scout) `capital` can train and
@@ -607,6 +666,7 @@ impl AdvancedAi {
         pid: usize,
         capital: u32,
         floor: f64,
+        power_floor: f64,
     ) -> Option<(f64, Name)> {
         let budget = g.players[pid].gold - floor;
         let mut best: Option<(f64, f64, Name)> = None;
@@ -618,6 +678,9 @@ impl AdvancedAi {
                 continue;
             }
             let power = spec.strength.max(spec.ranged_attack_strength());
+            if power + 1e-9 < power_floor {
+                continue;
+            }
             if best.as_ref().is_none_or(|(old_power, old_price, old)| {
                 power > *old_power + 1e-9
                     || ((power - old_power).abs() <= 1e-9

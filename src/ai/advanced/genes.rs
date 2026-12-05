@@ -6689,6 +6689,16 @@ pub const GENES: &[Gene] = &[
     // goal at a seen rival pad or an Industrial-era lead of 6 technologies.
     // Opt-in; see `advanced/rocketry_before_the_landing.rs`.
     Gene { tag: "rocketry-before-the-landing", field: "rocketry_before_the_landing", kind: Kind::OptIn, enable: AdvancedAi::enable_rocketry_before_the_landing, disable: AdvancedAi::disable_rocketry_before_the_landing },
+    // `racer-chart-buys-the-passage`: of 313 Deity games a rival won on
+    // Science (ledger T7/T8 to 2026-12-04), the seat knew none of the
+    // winner's cities when its first space points landed in 41, so no Spy
+    // could travel to it. In civvis-t7-20261204T154830Z the Aztecs' land lay
+    // behind Gaul's closed border; `passage-waits-past-the-opening` withheld
+    // the purchase of Gaul's passage 36 times t84-t168 for military (1.6-3.2
+    // times ours). This one waives that military clause while
+    // `denial-charts-the-racer` hunts an unseen racer. Opt-in; see
+    // `advanced/racer_chart_buys_the_passage.rs`.
+    Gene { tag: "racer-chart-buys-the-passage", field: "racer_chart_buys_the_passage", kind: Kind::OptIn, enable: AdvancedAi::enable_racer_chart_buys_the_passage, disable: AdvancedAi::disable_racer_chart_buys_the_passage },
     // `racer-friend-lapses-at-the-edge`: T11 civvis-t11-20261205T005236Z
     // (Culture seat, the world's largest army t170-t188) renewed Babylon's
     // friendship at t174 and t195 with three and four space projects landed,
@@ -6696,6 +6706,12 @@ pub const GENES: &[Gene] = &[
     // t204. See `advanced/racer_friend_lapses_at_the_edge.rs`.
     Gene { tag: "racer-friend-lapses-at-the-edge", field: "racer_friend_lapses_at_the_edge", kind: Kind::OptIn, enable: AdvancedAi::enable_racer_friend_lapses_at_the_edge, disable: AdvancedAi::disable_racer_friend_lapses_at_the_edge },
     // ---- append: s-s ------------------------------------------------
+    // `statue-outranks-the-lost-race`: T11 civvis-t11-20261204T234201Z (Deity
+    // Maya, Science) lost the Cree's Science win at t179 on 16 points with the
+    // Statue on its menu from t128: the first-pad hold displaced it 16 times,
+    // then the science endgame ran the city to the end. See
+    // `advanced/statue_outranks_the_lost_race.rs`.
+    Gene { tag: "statue-outranks-the-lost-race", field: "statue_outranks_the_lost_race", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_outranks_the_lost_race, disable: AdvancedAi::disable_statue_outranks_the_lost_race },
     // Kristina Deity 11-10 reached Nationalism at t122 with 8 cities on three
     // terrain classes and built no Open-Air Museum by t150 (+48 Culture and
     // +48 Tourism a turn). See `advanced/sweden_builds_open_air_museums.rs`.
@@ -7040,6 +7056,11 @@ pub const GENES: &[Gene] = &[
     // after the routine writers. Opt-in; see
     // `advanced/stuck_trade_slot_reclaims_the_market.rs`.
     Gene { tag: "stuck-trade-slot-reclaims-the-market", field: "stuck_trade_slot_reclaims_the_market", kind: Kind::OptIn, enable: AdvancedAi::enable_stuck_trade_slot_reclaims_the_market, disable: AdvancedAi::disable_stuck_trade_slot_reclaims_the_market },
+    // `saved-envoys-work-the-takeover`: civvis-t7-20261204T172312Z (Lv 8)
+    // logged "Saving envoys for a paying threshold" 211 times t49-t167 and
+    // ended with 6 Envoys unplaced, every met city-state held by a rival.
+    // See `advanced/saved_envoys_work_the_takeover.rs`.
+    Gene { tag: "saved-envoys-work-the-takeover", field: "saved_envoys_work_the_takeover", kind: Kind::OptIn, enable: AdvancedAi::enable_saved_envoys_work_the_takeover, disable: AdvancedAi::disable_saved_envoys_work_the_takeover },
     // ---- append: t-z ------------------------------------------------
     // `war-hold-keeps-the-front-queues`: T11 civvis-t11-20261205T013159Z
     // (Deity France, Culture) filled Paris's free slot with a Commercial Hub

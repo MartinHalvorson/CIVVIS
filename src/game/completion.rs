@@ -101,11 +101,8 @@ impl Game {
                 .collect();
             if !candidates.is_empty() {
                 let (node, cost) = candidates[self.rng.below(candidates.len())];
-                self.players[pid].boosted_civics.insert(Name::new(&node));
-                if self.players[pid].civic.as_deref() == Some(node.as_str()) {
-                    self.players[pid].civic_progress +=
-                        self.node_boost_frac(pid, &node, false) * cost;
-                }
+                let fraction = self.node_boost_frac(pid, &node, false);
+                self.grant_civic_inspiration(pid, node, fraction * cost);
             }
         }
 

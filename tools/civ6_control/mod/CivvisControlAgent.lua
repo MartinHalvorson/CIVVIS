@@ -8655,6 +8655,9 @@ CivvisSpyMenu = {
 -- END CivvisSpyMenu.read
 
 local function exportState(player, pid, turn, frame, eventKind)
+	-- Victory uses a marked state export rather than a separate event type.
+	local terminalSnapshot = eventKind == "terminal_snapshot";
+	if terminalSnapshot then eventKind = nil; end
 	-- Keep export-only helpers inside this function: the main chunk is near
 	-- Lua's local-variable ceiling.
 	local function cityRangedStrength(pid, city)
@@ -11274,6 +11277,9 @@ local function exportState(player, pid, turn, frame, eventKind)
 	end
 	emit(eventKind or "state", {
 		turn = turn,
+		-- The final scoreboard still belongs in the spectator journal, but
+		-- it is not an orders request (Score can report at the limit plus one).
+		terminal_snapshot = terminalSnapshot == true and true or nil,
 		-- 0 for the turn's opening board; N for the Nth mid-turn combat frame
 		-- (see CivvisFrames). The brain re-plans the same turn on a frame.
 		frame = frame or 0,
@@ -12350,8 +12356,9 @@ end
 
 -- CityBannerManager.lua:2635-2638 reads GetCity() and its native GetID().
 -- Foreign ground must not expose an unseen purchase city: observe only a
--- visible completed district with a revealed parent center. Fog/API failures
--- keep the last valid parent for this district identity.
+-- visible completed district with a revealed parent center. A visible Spaceport
+-- foundation can also name its currently revealed parent, without caching it.
+-- Fog/API failures keep only a completed district's last known parent.
 function CivvisTiles.parentState(plot, pid)
     return try(function()
         local x, y = plot:GetX(), plot:GetY();
@@ -12376,9 +12383,11 @@ function CivvisTiles.parentState(plot, pid)
         local complete = try(function() return district:IsComplete(); end, nil);
         if complete == false then
             CivvisTiles.districtParent[key] = nil;
-            return nil;
+            cached = nil;
+            if row.DistrictType ~= "DISTRICT_SPACEPORT" then return nil; end
+        elseif complete ~= true then
+            return cached and cached.parent or nil;
         end
-        if complete ~= true then return cached and cached.parent or nil; end
         local id = try(function() return district:GetID(); end, nil);
         if cached ~= nil and id ~= nil and cached.id ~= nil and cached.id ~= id then
             CivvisTiles.districtParent[key] = nil;
@@ -12404,7 +12413,9 @@ function CivvisTiles.parentState(plot, pid)
         if type(parent) ~= "number" or parent < 0 or parent >= math.huge or parent ~= math.floor(parent) then
             return cached and cached.parent or nil;
         end
-        CivvisTiles.districtParent[key] = { owner = owner, kind = kind, id = id, parent = parent };
+        if complete == true then
+            CivvisTiles.districtParent[key] = { owner = owner, kind = kind, id = id, parent = parent };
+        end
         return parent;
     end, nil);
 end
@@ -25270,6 +25281,30 @@ CivvisQueue.settleReciprocal = function(pid, turn, grace)
 	if #q.reciprocal == 0 then q.reciprocal = nil; end
 end;
 
+-- A path can still read legal after the host has dropped a move. The
+-- native Score win's t249 Robot waited 30 ticks for such a path, but a
+-- different archived Llanero reached the old target only after a new batch.
+-- Record the earlier host evidence for the next verification runs without
+-- treating an idle activity as permission to release or cancel a move.
+CivvisQueue.observeNativeIdleWatch = function(entry, attempt, unit, subject, turn, ux, uy, moves, activity)
+	if cfg.CivvisDecides ~= true or cfg.Hotseat == true
+			or entry.native_idle_probe ~= nil
+			or attempt == nil or attempt.turn ~= turn or attempt.fallback == true
+			or attempt.fromX ~= ux or attempt.fromY ~= uy
+			or attempt.wantX ~= entry.expect.x or attempt.wantY ~= entry.expect.y
+			or moves == nil or moves <= 0 or attempt.moves ~= moves then
+		return;
+	end
+	if activity == nil or (activity ~= ActivityTypes.ACTIVITY_AWAKE
+			and activity ~= ActivityTypes.ACTIVITY_SENTRY) then return; end
+	entry.native_idle_probe = { tick = entry.wait, frame = attempt.frame, moves = moves };
+	emit("native_idle_move_probe", {
+		turn = turn, frame = attempt.frame, unit = subject, unit_kind = unitTypeName(unit),
+		tick = entry.wait, moves = moves, activity = CivvisBoard.activityName(activity),
+		from = { ux, uy }, want = { entry.expect.x, entry.expect.y }, released = false,
+	});
+end;
+
 CivvisQueue.drain = function(player, pid, turn)
 	local q = CivvisQueue;
 	if q.count + q.watching <= 0 then return 0; end
@@ -25344,6 +25379,7 @@ CivvisQueue.drain = function(player, pid, turn)
 				-- operation release lives) is never probed early.
 				local unpathed = false;
 				local probeTick = entry.wait >= (tonumber(cfg.OrderQueueNoopProbeTicks) or 8);
+				local probeCoreIdle;
 				if #entry.rows == 0 and entry.origin ~= nil and entry.expect ~= nil
 						and tostring(entry.opening_verb or "") == "MOVE_TO"
 						and not entry.path_probed and not entry.ready
@@ -25359,7 +25395,11 @@ CivvisQueue.drain = function(player, pid, turn)
 						-- there even with an empty path; do not consume the one-shot
 						-- probe or label that transient read an early no-op. Arrival
 						-- and the existing grace/turn bounds remain authoritative.
-						and try(function() return UI.IsGameCoreBusy(); end, false) ~= true then
+						and try(function()
+							local busy = UI.IsGameCoreBusy();
+							probeCoreIdle = busy == false;
+							return busy;
+						end, false) ~= true then
 					entry.idle_probed = true;
 					if probeTick then entry.path_probed = true; end
 					local spentNow = moves ~= nil and moves <= 0;
@@ -25369,10 +25409,12 @@ CivvisQueue.drain = function(player, pid, turn)
 					local path = destination ~= nil and try(function()
 						return UnitManager.GetMoveToPathEx(unit, destination);
 					end, nil) or nil;
+					local pathEnd;
 					if not spentNow and type(path) == "table" and type(path.plots) == "table" then
 						local n = 0;
 						for _ in pairs(path.plots) do n = n + 1; end
 						unpathed = n <= 1;
+						if n > 1 then pathEnd = tonumber(path.plots[n]); end
 					end
 					-- RECORD-ONLY: does a stalled operation ever step? G77
 					-- (civvis-20261004T201619Z): 22 of the 23 no-ops that held
@@ -25385,11 +25427,14 @@ CivvisQueue.drain = function(player, pid, turn)
 					-- `stall_probe_resolved` (stepped) or the grace `move_noop`
 					-- (which carries `stall_probe`) says which. No decision reads it.
 					local attempt = CivvisBoard.moveAttempts[subject];
+					local activityAtProbe;
 					if probeTick and not unpathed and not spentNow and attempt ~= nil and attempt.turn == turn
 							and attempt.moves ~= nil and moves ~= nil and moves >= attempt.moves
 							and ActivityTypes.ACTIVITY_OPERATION ~= nil
-							and try(function() return UnitManager.GetActivityType(unit); end, nil)
-								== ActivityTypes.ACTIVITY_OPERATION then
+							and try(function()
+								activityAtProbe = UnitManager.GetActivityType(unit);
+								return activityAtProbe;
+							end, nil) == ActivityTypes.ACTIVITY_OPERATION then
 						entry.stall_probe = entry.wait;
 						-- `StalledOperationRelease` answers the marked leg now,
 						-- through the same early no-op as an unpathed walk: the
@@ -25426,6 +25471,22 @@ CivvisQueue.drain = function(player, pid, turn)
 							unit_kind = unitTypeName(unit), tick = entry.wait, moves = moves,
 							from = { ux, uy }, want = { entry.expect.x, entry.expect.y },
 							released = true, awake = true });
+					end
+					if probeTick and not unpathed and probeCoreIdle and pathEnd ~= nil
+							and pathEnd == tonumber(destination) then
+						CivvisQueue.observeNativeIdleWatch(entry, attempt, unit, subject, turn, ux, uy, moves, activityAtProbe);
+					end
+				end
+				local idleProbe = entry.native_idle_probe;
+				if idleProbe ~= nil and not entry.native_idle_resolved
+						and entry.origin ~= nil then
+					local stepped = ux ~= entry.origin.x or uy ~= entry.origin.y;
+					local spent_after = moves ~= nil and moves < idleProbe.moves;
+					if stepped or spent_after then
+						entry.native_idle_resolved = true;
+						emit("native_idle_move_probe_resolved", { turn = turn, unit = subject,
+							outcome = stepped and "stepped" or "spent", frame = idleProbe.frame,
+							probe_tick = idleProbe.tick, tick = entry.wait });
 					end
 				end
 				if entry.stall_probe ~= nil and not entry.stall_resolved and entry.origin ~= nil then
@@ -26511,6 +26572,8 @@ CivvisBoard.moveNoop = function(player, pid, subject, unit, entry, turn, ux, uy,
 	CivvisBoard.stats.move_noop = CivvisBoard.stats.move_noop + 1;
 	local stalled = not entry.stall_resolved and entry.stall_probe or nil;
 	if stalled ~= nil then entry.stall_resolved = true; end
+	local idleProbe = not entry.native_idle_resolved and entry.native_idle_probe or nil;
+	if idleProbe ~= nil then entry.native_idle_resolved = true; end
 	-- A queued leg can be observed in a later frame, and its watch can be for
 	-- a capped plot. Only the matching original accepted request owns the fact.
 	local issuingFrame;
@@ -26527,6 +26590,7 @@ CivvisBoard.moveNoop = function(player, pid, subject, unit, entry, turn, ux, uy,
 		ticks = entry.wait, why = why, after_fallback = afterFallback,
 		native = native,
 		stall_probe = stalled,
+		native_idle_probe = idleProbe and idleProbe.tick or nil,
 	});
 	if afterFallback then return false; end
 	local sent = CivvisBoard.fallbackStep(player, pid, unit, subject, ux, uy, wantX, wantY, turn, why);
@@ -28275,6 +28339,19 @@ end;
 -- handing the production decision to the harness.
 CivvisFrames.repairProduction = function(player, pid, turn)
 	if not cfg.CivvisDecides or (CivvisFrames.productionRepairs or 0) >= 2 then return false; end
+	if CivvisQueue.parkingClosedTurn == turn and CivvisQueue.congressHandoffTurn ~= turn then return false; end
+	-- A forced end can already be settling when an empty queue is noticed.
+	-- Wait only while our recent submission is still reported as sent. A
+	-- refusal clears that flag, and a stuck flag must not prevent repair.
+	local submitted = CivvisQueue.endTurnSubmittedAt;
+	if CivvisQueue.endTurnSubmittedTurn == turn and type(submitted) == "number"
+			and try(function() return UI.HasSentTurnComplete(); end, false) == true then
+		local now = CivvisClock.now();
+		if type(now) == "number" and now >= submitted
+				and now - submitted < CivvisFrames.PRODUCTION_HOLD_SECONDS then
+			return false;
+		end
+	end
 	local empty = 0;
 	eachCity(player, function(city)
 		local current = try(function() return city:GetBuildQueue():GetCurrentProductionTypeHash(); end);
@@ -30221,10 +30298,34 @@ CivvisQueue.noteEndTurnRequest = function(turn, now, forced)
 	end
 end;
 
+CivvisQueue.observeCongressHandback = function(turn, player)
+	if CivvisQueue.parkingClosedTurn ~= turn or CivvisQueue.congressHandoffTurn == turn then return; end
+	-- Congress can give the local player another active segment without
+	-- incrementing the game turn. Four native T9 logs had a fresh production
+	-- frame before their stage-one popup. A lingering IsTurnActive alone
+	-- cannot reopen a just-closed turn. Require a changed native segment as
+	-- well, and reopen only production and ready peeks, not unit parking.
+	local previous = CivvisQueue.closedNativeSegment;
+	if type(previous) ~= "number" then return; end
+	local segment = try(function() return Game.GetCurrentTurnSegment(); end, nil);
+	if type(segment) ~= "number" or segment == previous then return; end
+	if try(function()
+		return (segment == DB.MakeHash("TURNSEG_WORLDCONGRESS_1")
+				or segment == DB.MakeHash("TURNSEG_WORLDCONGRESS_2"))
+			and player:IsTurnActive() == true;
+	end, false) ~= true then return; end
+	CivvisQueue.congressHandoffTurn = turn;
+	emit("congress_turn_handback", { turn = turn, previous = previous, segment = segment });
+end;
+
 CivvisQueue.onLocalTurnEnd = function()
 	local w = CivvisQueue.endTurnWait;
 	local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
 	CivvisQueue.parkingClosedTurn = turn;
+	CivvisQueue.congressHandoffTurn = nil;
+	if cfg.CivvisDecides then
+		CivvisQueue.closedNativeSegment = try(function() return Game.GetCurrentTurnSegment(); end, nil);
+	end
 	if w == nil or w.turn ~= turn or w.emitted then return; end
 	w.emitted = true;
 	local now = CivvisClock.now();
@@ -32173,6 +32274,9 @@ local function tick()
 		if not try(function() return player:IsTurnActive(); end, false) then return; end
 
 		local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
+		if cfg.CivvisDecides and CivvisQueue.parkingClosedTurn == turn then
+			CivvisQueue.observeCongressHandback(turn, player);
+		end
 		if turn ~= lastTurnSeen then
 			-- See `movementNotYetRestored`: the board waits for the engine to
 			-- hand the units their turn's movement, not the previous turn's dregs.
@@ -32932,7 +33036,8 @@ CivvisQueue.peekSeconds = function()
 end;
 CivvisQueue.ordersLanded = function()
 	if cfg.Play == false or not cfg.CivvisDecides or awaiting.done
-			or awaiting.turn == nil or awaiting.turn < 0 then
+			or awaiting.turn == nil or awaiting.turn < 0
+			or (CivvisQueue.parkingClosedTurn == awaiting.turn and CivvisQueue.congressHandoffTurn ~= awaiting.turn) then
 		return false;
 	end
 	local now = CivvisClock.now();
@@ -32974,6 +33079,7 @@ end
 local function onLocalPlayerTurnBegin()
 	-- The host can unready and hand back the same numbered turn.
 	CivvisQueue.parkingClosedTurn = nil;
+	CivvisQueue.closedNativeSegment, CivvisQueue.congressHandoffTurn = nil, nil;
 	ensureStarted();
 	pcall(CivvisQueue.startPendingTimescale);
 	pcall(CivvisQueue.timescaleBlock, try(function() return Game.GetCurrentGameTurn(); end, nil));
@@ -33206,7 +33312,7 @@ local function onTeamVictory(team, victoryType, eventID)
 	-- Capture the post-resolution counters before stopping the controller.
 	local exported, exportError = pcall(function()
 		if pid ~= nil and pid >= 0 and Players[pid] ~= nil then
-			exportState(Players[pid], pid, Game.GetCurrentGameTurn(), 0);
+			exportState(Players[pid], pid, Game.GetCurrentGameTurn(), 0, "terminal_snapshot");
 		end
 	end);
 	if not exported then emit("final_state_error", {error = tostring(exportError)}); end

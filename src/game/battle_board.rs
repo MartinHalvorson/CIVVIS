@@ -56,6 +56,7 @@ impl Game {
             - 3.0 * defender.fortify_turns.clamp(0, 2) as f64
             + self.visibility_combat_bonus(defender.owner, shooter.owner)
             + self.ranged_defense_bonus(defender, false)
+            + self.gaesatae_unit_bonus(defender, shooter.kind)
             + self.vs_bonus(defender.owner, shooter.owner);
         Some((att, def))
     }
@@ -65,7 +66,7 @@ impl Game {
         let unit = self.units.get(&uid)?;
         let city = self.cities.get(&cid)?;
         let spec = &self.rules.units[unit.kind];
-        let melee = self.unit_unembarked_strength(unit) + self.vs_bonus(unit.owner, city.owner);
+        let melee = self.melee_strength_against_district(unit, city.owner);
         let mut ranged = self.unit_ranged_attack_strength(unit)
             + self.promotion_effect(unit, crate::name!("ranged_vs_district"))
             + self.gdr_siege_bonus(unit)
