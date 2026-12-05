@@ -99,9 +99,12 @@ fn a_stalled_religion_seat_takes_the_diplomatic_lane() {
 
 /// No lead, too few points, Diplomatic Victory off, or a Science lane that
 /// is not trailing keeps the lane; Domination is never touched.
+/// A labelled board change and the seat's target.
+type Case = (&'static str, fn(&mut Game), VictoryTarget);
+
 #[test]
 fn without_the_lead_or_a_trailing_lane_the_seat_keeps_its_lane() {
-    let cases: [(&str, fn(&mut Game), VictoryTarget); 6] = [
+    let cases: [Case; 6] = [
         (
             "a rival ties the points",
             |g| g.players[1].dvp = 14,
