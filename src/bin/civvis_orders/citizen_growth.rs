@@ -56,6 +56,33 @@ pub(super) const DIPLO_WONDERS: [&str; 3] = [
     "BUILDING_POTALA_PALACE",
 ];
 pub(super) const DIPLO_WONDER_MIN_FOOD: f64 = 2.0;
+/// `capped-city-leans-on-production`: the smallest Food surplus at which a
+/// city with no Housing to spare (citizens at or over Housing, growth at a
+/// quarter) asks for a Production focus, and the Housing room at which that
+/// focus is released, where growth runs at full speed again. See
+/// `src/ai/advanced/capped_city_leans_on_production.rs`.
+pub(super) const CAPPED_CITY_MIN_FOOD: f64 = 4.0;
+pub(super) const CAPPED_CITY_RELEASE_ROOM: f64 = 2.0;
+
+/// Which Production focus rules are on, one per gene.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct ProductionLeans {
+    /// `settler-pump-leans-on-production`.
+    pub settler_pump: bool,
+    /// `space-city-leans-on-production`.
+    pub space_city: bool,
+    /// `diplo-wonder-leans-on-production`.
+    pub diplo_wonder: bool,
+    /// `capped-city-leans-on-production`.
+    pub capped_city: bool,
+}
+
+impl ProductionLeans {
+    /// Whether any Production focus rule is on.
+    pub(super) fn any(self) -> bool {
+        self.settler_pump || self.space_city || self.diplo_wonder || self.capped_city
+    }
+}
 
 pub(super) struct Choice {
     pub city: i64,
@@ -195,17 +222,28 @@ pub(super) fn is_space_build(producing: Option<&str>) -> bool {
 /// [`DIPLO_WONDER_MIN_FOOD`], with no Food preference and no Production
 /// preference, asks for `FAVOR_PRODUCTION_WONDER`.
 ///
+/// `capped_city` (`capped-city-leans-on-production`): a city with no Housing
+/// to spare (citizens at or over its Housing) on a Food surplus of at least
+/// [`CAPPED_CITY_MIN_FOOD`], with no Food preference and no Production
+/// preference, asks for `FAVOR_PRODUCTION_CAPPED`, whatever it builds. It
+/// keeps the focus until its Housing room reaches
+/// [`CAPPED_CITY_RELEASE_ROOM`].
+///
 /// A Production preference the export says is ours is kept while any on
-/// rule's build holds the queue and the city does not starve, then released.
-/// Older hosts export no Production preference and receive no request for
-/// it. With `space_city` and `diplo_wonder` off this is the settler pump's
-/// rule unchanged.
+/// rule still holds (its build heads the queue, or the city is still
+/// capped) and the city does not starve, then released. Older hosts export
+/// no Production preference and receive no request for it. With only
+/// `settler_pump` on this is the settler pump's rule unchanged.
 pub(super) fn production_focus_choices(
     state: &mirror::StateSnapshot,
-    settler_pump: bool,
-    space_city: bool,
-    diplo_wonder: bool,
+    leans: ProductionLeans,
 ) -> Vec<Choice> {
+    let ProductionLeans {
+        settler_pump,
+        space_city,
+        diplo_wonder,
+        capped_city,
+    } = leans;
     let mut choices = Vec::new();
     for city in &state.cities {
         let (Some(favored), Some(disfavored), Some(managed)) = (
@@ -222,9 +260,16 @@ pub(super) fn production_focus_choices(
                 .producing
                 .as_deref()
                 .is_some_and(|head| DIPLO_WONDERS.contains(&head));
+        // `capped-city-leans-on-production`: the city's Housing room, when
+        // the export reads it.
+        let room = city
+            .housing
+            .filter(|housing| housing.is_finite() && *housing >= 0.0)
+            .map(|housing| housing - f64::from(city.pop));
+        let capped = capped_city && room.is_some_and(|room| room < CAPPED_CITY_RELEASE_ROOM);
         let verb = if managed && favored && !disfavored {
             let starving = city.food_surplus.is_finite() && city.food_surplus < 0.0;
-            (!(settler || space || wonder) || starving).then_some("RELEASE_PRODUCTION")
+            (!(settler || space || wonder || capped) || starving).then_some("RELEASE_PRODUCTION")
         } else {
             let unset = city.food_favored == Some(false)
                 && city.food_disfavored == Some(false)
@@ -246,12 +291,21 @@ pub(super) fn production_focus_choices(
             let lean_wonder = wonder
                 && city.food_surplus.is_finite()
                 && city.food_surplus >= DIPLO_WONDER_MIN_FOOD;
+            // A city at its Housing grows at a quarter of its Food: the spare
+            // Food buys almost nothing, the Production it could work instead
+            // builds now.
+            let lean_capped = capped
+                && room.is_some_and(|room| room <= 0.0)
+                && city.food_surplus.is_finite()
+                && city.food_surplus >= CAPPED_CITY_MIN_FOOD;
             if !unset {
                 None
             } else if pump || launch {
                 Some("FAVOR_PRODUCTION")
             } else if lean_wonder {
                 Some("FAVOR_PRODUCTION_WONDER")
+            } else if lean_capped {
+                Some("FAVOR_PRODUCTION_CAPPED")
             } else {
                 None
             }
@@ -278,8 +332,12 @@ pub(super) fn verify(order: &IssuedOrder, after: &mirror::StateSnapshot) -> Verd
     // from its own pair. An export without it comes from a mod that takes
     // no Production focus, which refused the order: a failure, so the
     // three-strike rule withholds the ask instead of repeating it every turn.
-    if let Some(verb @ ("FAVOR_PRODUCTION" | "FAVOR_PRODUCTION_WONDER" | "RELEASE_PRODUCTION")) =
-        order.verb.as_deref()
+    if let Some(
+        verb @ ("FAVOR_PRODUCTION"
+        | "FAVOR_PRODUCTION_WONDER"
+        | "FAVOR_PRODUCTION_CAPPED"
+        | "RELEASE_PRODUCTION"),
+    ) = order.verb.as_deref()
     {
         let (Some(favored), Some(managed)) =
             (city.production_favored, city.production_focus_managed)
@@ -287,7 +345,11 @@ pub(super) fn verify(order: &IssuedOrder, after: &mirror::StateSnapshot) -> Verd
             return Verdict::Failed("production_focus_not_exported".into());
         };
         return match (verb, favored, managed) {
-            ("FAVOR_PRODUCTION" | "FAVOR_PRODUCTION_WONDER", true, true)
+            (
+                "FAVOR_PRODUCTION" | "FAVOR_PRODUCTION_WONDER" | "FAVOR_PRODUCTION_CAPPED",
+                true,
+                true,
+            )
             | ("RELEASE_PRODUCTION", false, false) => Verdict::Verified,
             _ => Verdict::Failed("production_focus_unchanged".into()),
         };
