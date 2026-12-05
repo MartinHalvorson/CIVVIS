@@ -1350,6 +1350,34 @@ class Civ6PlayTest(unittest.TestCase):
         )
         sleep.assert_called_once_with(1.0)
 
+    def test_late_verified_intro_is_clicked_and_retained_after_scratch_probes(self) -> None:
+        bounds = (864, 33, 864, 542)
+        names = []
+
+        def capture(path):
+            names.append(path.name)
+            path.write_bytes(b"native capture")
+            civ6_play.intro_probe_artifacts.button_crop(path).write_bytes(b"button crop")
+
+        with tempfile.TemporaryDirectory() as temporary, \
+             patch.object(civ6_play, "screenshot", side_effect=capture), \
+             patch.object(civ6_play, "_leader_intro_visible",
+                          side_effect=lambda path, *_: path.stem.endswith("-5")), \
+             patch.object(civ6_play.time, "sleep"), \
+             patch.object(civ6_play, "click_at") as click:
+            root = Path(temporary)
+            self.assertTrue(civ6_play.advance_leader_intro(
+                bounds, "LEADER_TRAJAN", root, 1, retries=10))
+            self.assertEqual(names, [f"leader-intro-attempt1-{i}.png" for i in range(6)])
+            self.assertEqual({p.name for p in root.iterdir()}, {
+                f"leader-intro-attempt1-{i}{suffix}" for i in (0, 1, 4, 5)
+                for suffix in (".png", "-begin-game-crop.png")
+            })
+            click.assert_called_once_with(
+                864 + int(864 * civ6_play.LEADER_INTRO_BEGIN[0]),
+                33 + int(542 * civ6_play.LEADER_INTRO_BEGIN[1]),
+            )
+
     def test_a_game_that_died_in_its_load_ends_the_probe_at_once(self) -> None:
         """Live 2026-11-05 003645Z: Civ VI segfaulted ~2 s after Start and the
         probe took 120 screenshots of the desktop (~4.3 min) before relaunching."""
