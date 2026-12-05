@@ -7228,6 +7228,13 @@ pub struct AdvancedAi {
     /// 1.4-2x for 100 turns and never besieged the capital). See
     /// `advanced/duel_lead_keeps_the_offensive.rs`. Off by default.
     duel_lead_keeps_the_offensive: bool,
+    /// `duel-lead-hands-over-the-lane`: in a two-civilization world a
+    /// Domination seat with the opening band's cities leaves Expansion for
+    /// its lane at 1.25 times the one rival's power, not the six-player
+    /// 1.8x + 20 (T11 Deity duels 052529Z, 004609Z, 015420Z held Expansion
+    /// at 1.3-2.3x while the rival out-settled us). See
+    /// `advanced/duel_lead_hands_over_the_lane.rs`. Off by default.
+    duel_lead_hands_over_the_lane: bool,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
@@ -12347,6 +12354,10 @@ mod diplo_allies_every_friend;
 mod diplo_competition_claim;
 /// `diplo-seat-statue-harbor`: see `advanced/diplo_statue_harbor.rs`.
 mod diplo_statue_harbor;
+/// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
+/// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
+/// `advanced/duel_lead_hands_over_the_lane.rs`.
+mod duel_lead_hands_over_the_lane;
 /// `duel-lead-keeps-the-offensive`: a two-civilization war keeps its
 /// offensive through a threatened city while our army leads by a quarter.
 /// One opt-in gene; see `advanced/duel_lead_keeps_the_offensive.rs`.

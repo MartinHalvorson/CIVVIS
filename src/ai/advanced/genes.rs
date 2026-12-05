@@ -5965,6 +5965,14 @@ pub const GENES: &[Gene] = &[
     // recovery-needs-the-deficit's 2.0. Opt-in; see
     // `advanced/duel_lead_keeps_the_offensive.rs`.
     Gene { tag: "duel-lead-keeps-the-offensive", field: "duel_lead_keeps_the_offensive", kind: Kind::OptIn, enable: AdvancedAi::enable_duel_lead_keeps_the_offensive, disable: AdvancedAi::disable_duel_lead_keeps_the_offensive },
+    // Bench reviewer duel-rival-expansion-left-unchecked (9 of 40 games): T11
+    // Deity duels 052529Z (1.63x at t75), 004609Z (2.3x at t66, back to
+    // Expansion at 1.35x) and 015420Z (1.3-1.6x for t52-t113) read "the first
+    // half is reserved for expansion" while the one rival out-settled us to
+    // 7-12 cities. In a two-major world a Domination seat with 4+ cities hands
+    // over to its lane at 1.25x the rival, not 1.8x + 20. Opt-in; see
+    // `advanced/duel_lead_hands_over_the_lane.rs`.
+    Gene { tag: "duel-lead-hands-over-the-lane", field: "duel_lead_hands_over_the_lane", kind: Kind::OptIn, enable: AdvancedAi::enable_duel_lead_hands_over_the_lane, disable: AdvancedAi::disable_duel_lead_hands_over_the_lane },
     // ---- append: e-f ------------------------------------------------
     // Live Deity Online Indonesia 11-05: Gitarja may buy naval units with
     // Faith and the host quotes them (Quadrireme 120 Faith from ~t56), but the
