@@ -731,6 +731,11 @@ impl AdvancedAi {
         /// barbarians have struck starts its Walls; see
         /// `advanced/raided_city_builds_its_walls.rs`.
         raided_city_builds_its_walls => enable_raided_city_builds_its_walls, disable_raided_city_builds_its_walls;
+        /// Opt-in gene `racer-friend-lapses-at-the-edge`: a seat that keeps
+        /// its friends lets a racing rival's friendship lapse once our army
+        /// clears the lane's launcher edge against it; see
+        /// `advanced/racer_friend_lapses_at_the_edge.rs`.
+        racer_friend_lapses_at_the_edge => enable_racer_friend_lapses_at_the_edge, disable_racer_friend_lapses_at_the_edge;
         // ---- append: s-s --------------------------------------------
         /// Opt-in gene `siege-goes-on-the-forecast`: the siege train goes,
         /// holds and stands down on the capture forecast, and Siege rows rank

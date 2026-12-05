@@ -10030,6 +10030,11 @@ pub struct AdvancedAi {
     /// `raided-city-builds-its-walls`: last turn barbarians struck our
     /// unwalled city, by city tile.
     raided_city_strikes: BTreeMap<Pos, u32>,
+    /// Opt-in gene `racer-friend-lapses-at-the-edge`: `score-seat-keeps-friends`
+    /// leaves a racing rival to `friendship-ends-at-the-race` once our army
+    /// clears the lane's launcher edge against it; see
+    /// `advanced/racer_friend_lapses_at_the_edge.rs`.
+    racer_friend_lapses_at_the_edge: bool,
     // ---- append: s-s ------------------------------------------------
     /// `score-seat-raises-wonders`: a Score seat keeps a wonder going in its
     /// capital from turn 40 (Online) and in a second city from turn 90, as a
@@ -12111,6 +12116,9 @@ mod stalled_settler_lock;
 /// `stalled-spreader-braves-the-march`: see `advanced/stalled_spreader.rs`.
 mod stalled_spreader;
 
+/// `racer-friend-lapses-at-the-edge`: see
+/// `advanced/racer_friend_lapses_at_the_edge.rs`.
+mod racer_friend_lapses_at_the_edge;
 /// `racer-keeps-the-spies`: see `advanced/racer_keeps_the_spies.rs`.
 mod racer_keeps_the_spies;
 mod wing_capital_spotting;

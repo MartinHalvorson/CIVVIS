@@ -6681,6 +6681,12 @@ pub const GENES: &[Gene] = &[
     // goal at a seen rival pad or an Industrial-era lead of 6 technologies.
     // Opt-in; see `advanced/rocketry_before_the_landing.rs`.
     Gene { tag: "rocketry-before-the-landing", field: "rocketry_before_the_landing", kind: Kind::OptIn, enable: AdvancedAi::enable_rocketry_before_the_landing, disable: AdvancedAi::disable_rocketry_before_the_landing },
+    // `racer-friend-lapses-at-the-edge`: T11 civvis-t11-20261205T005236Z
+    // (Culture seat, the world's largest army t170-t188) renewed Babylon's
+    // friendship at t174 and t195 with three and four space projects landed,
+    // and both counters read "a declared friend" until Babylon won Science at
+    // t204. See `advanced/racer_friend_lapses_at_the_edge.rs`.
+    Gene { tag: "racer-friend-lapses-at-the-edge", field: "racer_friend_lapses_at_the_edge", kind: Kind::OptIn, enable: AdvancedAi::enable_racer_friend_lapses_at_the_edge, disable: AdvancedAi::disable_racer_friend_lapses_at_the_edge },
     // ---- append: s-s ------------------------------------------------
     // Kristina Deity 11-10 reached Nationalism at t122 with 8 cities on three
     // terrain classes and built no Open-Air Museum by t150 (+48 Culture and
