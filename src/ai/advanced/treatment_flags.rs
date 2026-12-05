@@ -501,6 +501,9 @@ impl AdvancedAi {
         /// `advanced/free_shot.rs`.
         free_shot_is_taken => enable_free_shot_is_taken, disable_free_shot_is_taken;
         // ---- append: g-k --------------------------------------------
+        /// Opt-in gene `idle-sea-scout-within-reach`; see
+        /// `advanced/idle_sea_scout_within_reach.rs`.
+        idle_sea_scout_within_reach => enable_idle_sea_scout_within_reach, disable_idle_sea_scout_within_reach;
         /// `gutted-rival-passes-the-edge`: a staged declaration by a Domination
         /// lane passes the peak edge against a target at 60% or less of its
         /// 30-turn peak, at 1.5 times what it has left. See
