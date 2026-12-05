@@ -4026,5 +4026,66 @@ class HarnessAliveTest(unittest.TestCase):
                 self.assertIs(hotseat.harness_alive(4242), expected)
 
 
+
+
+class FreezeBinaryTest(unittest.TestCase):
+    """Each run decides with its own copy of the decider, and on Windows that
+    copy is started once, off the harness's thread, while the game loads."""
+
+    def _freeze(self, *, same: bool = False):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        run_dir = root / "run"
+        run_dir.mkdir()
+        source = (run_dir if same else root) / hotseat.ORDERS_NAME
+        source.write_bytes(b"decider")
+        with patch.object(hotseat, "warm_binary") as warm:
+            frozen = hotseat.freeze_binary(source, run_dir)
+        return frozen, run_dir, warm
+
+    def test_a_new_copy_is_warmed(self) -> None:
+        frozen, run_dir, warm = self._freeze()
+        self.assertEqual(frozen, run_dir / hotseat.ORDERS_NAME)
+        self.assertEqual(frozen.read_bytes(), b"decider")
+        warm.assert_called_once_with(frozen)
+
+    def test_the_run_folders_own_binary_is_neither_copied_nor_warmed(self) -> None:
+        frozen, run_dir, warm = self._freeze(same=True)
+        self.assertEqual(frozen, run_dir / hotseat.ORDERS_NAME)
+        warm.assert_not_called()
+
+    def test_the_warm_up_is_one_bare_start_on_windows_only(self) -> None:
+        ran = []
+        binary = Path("C:/runs/t/civvis_orders.exe")
+        with patch.object(hotseat.subprocess, "run",
+                          side_effect=lambda command, **options: ran.append((command, options))):
+            thread = hotseat.warm_binary(binary)
+            if thread is not None:
+                thread.join(5)
+        if os.name != "nt":
+            self.assertIsNone(thread)
+            self.assertEqual(ran, [], "macOS and Linux run as before")
+            return
+        self.assertEqual(thread.name, "decider-warm-up")
+        self.assertTrue(thread.daemon, "never holds the harness open")
+        self.assertEqual(len(ran), 1)
+        command, options = ran[0]
+        self.assertEqual(command, [str(binary)], "no arguments: it prints its usage and exits")
+        self.assertEqual(options.get("creationflags"), hotseat.subprocess.CREATE_NO_WINDOW)
+        self.assertEqual(options.get("stdin"), hotseat.subprocess.DEVNULL)
+        self.assertEqual(options.get("timeout"), hotseat.WARM_TIMEOUT_S)
+
+    def test_a_copy_that_cannot_start_is_not_an_error(self) -> None:
+        def refused(*_a, **_k):
+            raise OSError("not a program")
+
+        with patch.object(hotseat.subprocess, "run", side_effect=refused):
+            thread = hotseat.warm_binary(Path("C:/runs/t/civvis_orders.exe"))
+            if thread is not None:
+                thread.join(5)
+                self.assertFalse(thread.is_alive())
+
+
 if __name__ == "__main__":
     unittest.main()

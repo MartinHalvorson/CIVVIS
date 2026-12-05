@@ -802,10 +802,51 @@ def resolve_orders_bin(requested: str | None) -> Path | None:
     return None
 
 
+#: Seconds a warm-up launch (`warm_binary`) may take before it is given up.
+WARM_TIMEOUT_S = 120.0
+
+
+def warm_binary(binary: Path) -> threading.Thread | None:
+    """Start a just-copied decider once with nothing to do, off this thread.
+
+    ★ A NEW COPY'S FIRST START IS SLOW ON WINDOWS. The system scans a file it
+    has not run before, and the frozen copy is new in every run: its first
+    decision took 25.2, 4.0 and 13.0 s where the bundled original took 0.75 s
+    (x86-64 decider under emulation on a Snapdragon X laptop with a busy disk,
+    2026-12-05). The workers start their deciders at the first board, so that
+    wait was the person's, on the first CIVVIS seat's first turn. Started here
+    with no arguments the decider prints its usage and exits, while Civ VI is
+    still loading, and the first real decision then took 1.23, 0.90 and 0.88 s.
+
+    ⚠ The start itself waits for the scan: `CreateProcess` returned after 14.6
+    and 5.7 s for two new copies. On the harness's own thread that would only
+    move the wait to its start, before it tells the person to start the game,
+    so a thread of its own makes the launch: `freeze_binary` then returned
+    after its copy (0.34 and 0.98 s), the warm-up ended behind it (14.6 and
+    6.7 s), and the first real decision took 1.28 and 1.34 s. Windows only:
+    it is what was measured, and macOS runs as before.
+    """
+    if os.name != "nt":
+        return None
+
+    def launch() -> None:
+        try:
+            subprocess.run([str(binary)], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           creationflags=subprocess.CREATE_NO_WINDOW, timeout=WARM_TIMEOUT_S)
+        except (OSError, subprocess.SubprocessError):
+            pass  # only a head start: the worker's own start still works
+
+    thread = threading.Thread(target=launch, name="decider-warm-up", daemon=True)
+    thread.start()
+    return thread
+
+
 def freeze_binary(source: Path, run_dir: Path) -> Path:
     target = run_dir / ORDERS_NAME
     if target.resolve() != source.resolve():
         shutil.copy2(source, target)
+        warm_binary(target)
     provenance = {"source": str(source), "frozen": str(target), "utc": utc()}
     snapshot = source.with_name(source.name + ".provenance.json")
     if snapshot.is_file():
