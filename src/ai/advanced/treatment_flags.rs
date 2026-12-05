@@ -934,6 +934,9 @@ impl AdvancedAi {
         /// see `advanced/saved_envoys_work_the_takeover.rs`.
         saved_envoys_work_the_takeover => enable_saved_envoys_work_the_takeover, disable_saved_envoys_work_the_takeover;
         // ---- append: t-z --------------------------------------------
+        /// Opt-in gene `war-front-walls-climb-the-tiers`; see
+        /// `advanced/war_front_walls_climb.rs`.
+        war_front_walls_climb_the_tiers => enable_war_front_walls_climb_the_tiers, disable_war_front_walls_climb_the_tiers;
         /// Opt-in gene `war-hold-keeps-the-front-queues`: under the war's hold,
         /// the culture slot claim and the denial Spy claim take only cities
         /// away from the front; see `advanced/war_hold_keeps_the_front_queues.rs`.

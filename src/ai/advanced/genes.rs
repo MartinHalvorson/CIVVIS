@@ -7068,6 +7068,13 @@ pub const GENES: &[Gene] = &[
     // See `advanced/saved_envoys_work_the_takeover.rs`.
     Gene { tag: "saved-envoys-work-the-takeover", field: "saved_envoys_work_the_takeover", kind: Kind::OptIn, enable: AdvancedAi::enable_saved_envoys_work_the_takeover, disable: AdvancedAi::disable_saved_envoys_work_the_takeover },
     // ---- append: t-z ------------------------------------------------
+    // `war-front-walls-climb-the-tiers`: the walls writers stop at the first
+    // tier; at t150 in 40 live T11 games 225 of 398 cities held Ancient Walls
+    // and 21 any higher tier, and 14 of the 49 cities we lost fell behind
+    // Ancient Walls while we knew Castles. During a war, a walled city the
+    // enemy was seen near raises its next tier. See
+    // `advanced/war_front_walls_climb.rs`.
+    Gene { tag: "war-front-walls-climb-the-tiers", field: "war_front_walls_climb_the_tiers", kind: Kind::OptIn, enable: AdvancedAi::enable_war_front_walls_climb_the_tiers, disable: AdvancedAi::disable_war_front_walls_climb_the_tiers },
     // `war-hold-keeps-the-front-queues`: T11 civvis-t11-20261205T013159Z
     // (Deity France, Culture) filled Paris's free slot with a Commercial Hub
     // and trained a Spy there at t85 under the war's hold, Defend Paris short
