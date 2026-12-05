@@ -116,6 +116,70 @@ pub(crate) struct SeenPadRacer {
 }
 
 impl AdvancedAi {
+    /// When the existing Science spy would steal instead of preparing, use
+    /// the already posted Spy on a known, unfinished first rival Spaceport.
+    /// This is a native-only observation and a legal Gain Sources order, not
+    /// an early Disrupt or new posting. All standing pads keep priority.
+    pub(super) fn visible_pad_foundation_preparation(
+        &self,
+        g: &Game,
+        pid: usize,
+        spy: u32,
+        legal: &[Action],
+    ) -> Option<Action> {
+        if !self.seen_pad_starts_the_denial
+            || !g.victory_conditions.science
+            || g.host_visible_spaceport_foundations.is_empty()
+            || Self::racer_spy_disrupt_offered(g, spy, legal)
+        {
+            return None;
+        }
+        let agent = g.spies.get(&spy)?;
+        let city = g.cities.get(&agent.city?)?;
+        let rival = city.owner;
+        if agent.owner != pid
+            || agent.captured_by.is_some()
+            || agent.mission.is_some()
+            || agent.ready_turn > g.turn
+            || (agent.sources_city == Some(city.id) && agent.sources_until > g.turn)
+            || rival == pid
+            || !g.players[rival].alive
+            || g.players[rival].is_minor
+            || g.players[rival].is_barbarian
+            || g.players[rival].is_free_city
+            || g.same_team(pid, rival)
+            || !g.has_met(pid, rival)
+            || !g.host_visible_spaceport_foundations.contains(&city.id)
+            || Self::science_denial_stages(g, rival) != 0
+            || Self::seen_pad_we_lead(g, pid, rival)
+        {
+            return None;
+        }
+        let facts = g.host_unit_facts.get(&spy)?;
+        if facts
+            .spy_operation_ends
+            .is_some_and(|ends| ends > g.turn && facts.spy_operation.is_some())
+            || !facts.spy_missions.as_ref()?.contains("gain_sources")
+        {
+            return None;
+        }
+        let quote = facts.spy_targets.as_ref()?.get("gain_sources")?;
+        if quote.pos != city.pos
+            || !quote
+                .success
+                .is_some_and(|odds| (0.999..=1.0).contains(&odds))
+        {
+            return None;
+        }
+        legal
+            .iter()
+            .find(|action| {
+                matches!(action, Action::SpyMission { spy: id, mission, target }
+                if *id == spy && mission == "gain_sources" && *target == city.pos)
+            })
+            .cloned()
+    }
+
     /// Whether this seat leads the space race against `racer`: more space
     /// progress (`racer_space_progress`: projects landed plus the share of a
     /// launched expedition's trip), or as much and at least its Science a turn.
