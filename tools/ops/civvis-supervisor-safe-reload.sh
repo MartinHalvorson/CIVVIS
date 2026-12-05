@@ -112,17 +112,37 @@ game_harness_alive() {
   [[ "$command" == *"civ6_play.py"* ]]
 }
 
-# A launch/build child means a game can be started imminently, so leave the
-# supervisor alone. A plain `sleep` child is the safe inter-batch state.
+# Both the climb launcher and the background prebuild can sit below a zsh
+# wrapper. At the 2026-12-03 18:32 UTC handoff, a direct-child check let the
+# reload cancel a prebuild already ~100s into Cargo. The replacement cold
+# built twice while main advanced, taking 3m47s to launch. Do not call a
+# wrapped setup or build an idle gap. An ordinary polling sleep is not work.
 supervisor_is_launching() {
-  local supervisor=$1 child="" command=""
-  for child in ${(f)"$(pgrep -P "$supervisor" 2>/dev/null)"}; do
-    command=$(ps -p "$child" -o command= 2>/dev/null)
-    if [[ "$command" == *"civ6_civvis_climb.py"* || "$command" == *"cargo "* || "$command" == *"rustc "* || "$command" == *" git "* || "$command" == *"/git "* ]]; then
-      return 0
-    fi
-  done
-  return 1
+  local supervisor=$1 processes="" verdict=""
+  # One snapshot includes the ancestry as well as the command. An
+  # unavailable process table cannot prove a safe gap.
+  processes=$(LC_ALL=C ps -ax -o pid=,ppid=,command= 2>/dev/null) || return 0
+  verdict=$(LC_ALL=C awk -v root="$supervisor" '
+    $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ {
+      parent[$1] = $2
+      if ($1 == root) next
+      if ($0 ~ /(^|[[:space:]\/])(cargo|rustc|git|civ6_civvis_climb[.]py|civ6_play[.]py)([[:space:]]|$)/)
+        busy[$1] = 1
+    }
+    END {
+      if (!(root in parent)) { print "unavailable"; exit }
+      for (worker in busy) {
+        pid = worker
+        for (step = 0; step < 256 && pid in parent; step++) {
+          if (pid == root) { print "busy"; exit }
+          if (parent[pid] == pid) break
+          pid = parent[pid]
+        }
+      }
+      print "idle"
+    }
+  ' <<< "$processes") || return 0
+  [[ "$verdict" != idle ]]
 }
 
 # macOS caffeinate forks its assertion helper under the command shell. If the

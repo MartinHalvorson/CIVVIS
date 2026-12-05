@@ -5015,6 +5015,43 @@ function CivvisReligionState.victoryCounts(ids, players)
 end
 -- END religious World Rankings totals
 
+-- BEGIN public Culture victory targets
+-- WorldRankings.lua computes each displayed target using ALL living enemy
+-- majors (including unmet ones) and shows only its aggregate. Read each
+-- staycationer total once, then exclude the contender's whole team. Export
+-- no additional player identity or individual foreign count.
+CivvisCultureRanks = {};
+function CivvisCultureRanks.targets(ids, players)
+	if type(ids) ~= "table" or #ids == 0 then return nil; end
+	return try(function()
+		local teamById, domesticById, highestByTeam, targets = {}, {}, {}, {};
+		for _, id in ipairs(ids) do
+			local player = players[id];
+			local team = player:GetTeam();
+			local domestic = player:GetCulture():GetStaycationers();
+			if type(team) ~= "number" or not (team >= 0 and team % 1 == 0)
+				or type(domestic) ~= "number" or not (domestic >= 0 and domestic % 1 == 0) then
+				return nil;
+			end
+			teamById[id], domesticById[id] = team, domestic;
+			highestByTeam[team] = math.max(highestByTeam[team] or 0, domestic);
+		end
+		local firstTeam, first, second = nil, -1, 0;
+		for team, domestic in pairs(highestByTeam) do
+			if domestic > first then
+				firstTeam, first, second = team, domestic, math.max(0, first);
+			elseif domestic > second then
+				second = domestic;
+			end
+		end
+		for _, id in ipairs(ids) do
+			targets[id] = 1 + (teamById[id] == firstTeam and second or first);
+		end
+		return { required = targets, domestic = domesticById };
+	end, nil);
+end
+-- END public Culture victory targets
+
 -- BEGIN city banner faith rows
 -- The rows of a city banner's religion list: each faith's followers, its
 -- pressure per turn, and the lifetime pressure its tooltip prints.
@@ -9938,6 +9975,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 	local suzerainCounts = publicSuzerainCounts();
 	local aliveMajors = try(function() return PlayerManager.GetAliveMajorIDs(); end, {}) or {};
 	local religionVictory = CivvisReligionState.victoryCounts(aliveMajors, Players);
+	local cultureRanks = CivvisCultureRanks.targets(aliveMajors, Players);
 	local publicStats = publicEmpireStats(player, suzerainCounts);
 	publicStats.religious_conversion = religionVictory ~= nil and religionVictory[pid] or nil;
 	CivvisExportClock.mark("public_stats");
@@ -10496,8 +10534,10 @@ local function exportState(player, pid, turn, frame, eventKind)
 					return other:GetCulture():GetTouristsTo();
 				end, -1),
 				domestic_tourists = try(function()
-					return other:GetCulture():GetStaycationers();
+					return (cultureRanks ~= nil and cultureRanks.domestic[otherId])
+						or other:GetCulture():GetStaycationers();
 				end, -1),
+				culture_tourists_required = cultureRanks ~= nil and cultureRanks.required[otherId] or nil,
 				-- And the engine's own culture-victory clock for them, read the way
 				-- the shipped World Rankings screen does (WorldRankings.lua:1678);
 				-- -1 when it reports none. The tourists ratio above misread the
@@ -11448,9 +11488,10 @@ local function exportState(player, pid, turn, frame, eventKind)
 		foreign_tourists = try(function()
 			return player:GetCulture():GetTouristsTo();
 		end, -1),
-		domestic_tourists = try(function()
+		domestic_tourists = cultureRanks ~= nil and cultureRanks.domestic[pid] or try(function()
 			return player:GetCulture():GetStaycationers();
 		end, -1),
+		culture_tourists_required = cultureRanks ~= nil and cultureRanks.required[pid] or nil,
 		-- The engine's own culture-victory clock for us (WorldRankings.lua:1678),
 		-- -1 when it reports none; each rival carries the same field.
 		culture_turns_to_victory = try(function()
