@@ -4,7 +4,11 @@ use super::*;
 /// Trade known (one route slot), every unit removed, the capital's queue
 /// cleared and the turn past the opening. Returns the game and the capital.
 pub(super) fn two_city_trade_empire() -> Option<(Game, u32)> {
-    let mut game = Game::new_full(1, 32, 20, 936_221, 200, 0, false);
+    trade_empire_with_players(1)
+}
+
+fn trade_empire_with_players(players: usize) -> Option<(Game, u32)> {
+    let mut game = Game::new_full(players, 32, 20, 936_221, 200, 0, false);
     let settler = game
         .player_unit_ids(0)
         .into_iter()
@@ -206,4 +210,93 @@ fn the_gene_is_registered_and_off_by_default() {
     assert_eq!(gene.field, "trader_fills_the_idle_route");
     assert!(!AdvancedAi::new().trader_fills_the_idle_route);
     assert!(armed().trader_fills_the_idle_route);
+}
+
+#[test]
+fn a_paid_first_workshop_keeps_its_queue_without_blocking_other_trade_origins() {
+    let (mut g, capital) = trade_empire_with_players(3).expect("three-player fixture");
+    let city_ids = g.player_city_ids(0);
+    let other = *city_ids.iter().find(|&&cid| cid != capital).unwrap();
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.difficulty = "deity".into();
+    g.victory_conditions = crate::game::VictoryConditions::parse("domination,score").unwrap();
+    g.map_script = crate::setup::MapScript::Pangaea;
+    g.host_observed = std::sync::Arc::new(g.map.tiles.keys().copied().collect());
+    g.players[0].techs.insert(crate::name!("apprenticeship"));
+    g.players[0].gold_per_turn = 10.0;
+    std::sync::Arc::make_mut(&mut g.observed_trade_capacity).insert(0, 2);
+    g.routes.push(crate::game::TradeRoute {
+        origin: capital,
+        dest: other,
+        owner: 0,
+        ends: 150,
+    });
+    crate::game::install_test_district(&mut g, capital, "industrial_zone");
+    let workshop = Item::Building {
+        building: crate::name!("workshop"),
+    };
+    g.cities.get_mut(&capital).unwrap().queue = vec![workshop.clone()];
+    g.cities.get_mut(&capital).unwrap().production = 16.0;
+    g.cities.get_mut(&other).unwrap().queue = vec![unit("warrior")];
+    let workshop_key = Game::production_block_key(&workshop);
+    let trader_key = Game::production_block_key(&trader());
+    let menu = std::sync::Arc::make_mut(&mut g.host_buildable);
+    menu.entry(capital).or_default().insert(
+        workshop_key.clone(),
+        crate::game::HostMenuEntry {
+            cost: Some(97.0),
+            turns: Some(6.0),
+        },
+    );
+    for (cid, turns) in [(capital, 3.0), (other, 4.0)] {
+        menu.entry(cid).or_default().insert(
+            trader_key.clone(),
+            crate::game::HostMenuEntry {
+                cost: Some(40.0),
+                turns: Some(turns),
+            },
+        );
+    }
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.enable_trader_fills_the_idle_route();
+    ai.enable_industrial_zone_claims_the_producer_queue();
+    let mut plan = ai.assess(&g, 0);
+    plan.strategy = GrandStrategy::Conquest;
+    plan.threatened_city = None;
+    let read =
+        |g: &Game, at_war| ai.first_workshop_keeps_trade_queue(g, 0, &plan, &city_ids, at_war);
+    assert_eq!(read(&g, false), Some(capital));
+
+    let mut fresh = g.clone();
+    fresh.cities.get_mut(&capital).unwrap().production = 0.0;
+    assert_eq!(read(&fresh, false), None);
+
+    let mut slow = g.clone();
+    std::sync::Arc::make_mut(&mut slow.host_buildable)
+        .get_mut(&capital)
+        .unwrap()
+        .get_mut(&workshop_key)
+        .unwrap()
+        .turns = Some(7.0);
+    assert_eq!(read(&slow, false), None);
+    assert_eq!(read(&g, true), None);
+    let mut no_route = g.clone();
+    no_route.routes.clear();
+    assert_eq!(read(&no_route, false), None);
+    let mut deficit = g.clone();
+    deficit.players[0].gold_per_turn = -1.0;
+    assert_eq!(read(&deficit, false), None);
+    let mut already = g.clone();
+    already
+        .cities
+        .get_mut(&other)
+        .unwrap()
+        .buildings
+        .push(crate::name!("workshop"));
+    assert_eq!(read(&already, false), None);
+
+    ai.claim_trader_for_idle_route(&mut g, 0, &plan);
+    assert_eq!(g.cities[&capital].queue.first(), Some(&workshop));
+    assert_eq!(g.cities[&other].queue.first(), Some(&trader()));
 }

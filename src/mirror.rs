@@ -41,6 +41,7 @@ use serde::Deserialize;
 
 mod air_fog_targets;
 mod band_closed_hosts;
+mod band_concert_history;
 mod board;
 pub(crate) use board::*;
 mod capital_identity;
@@ -50,6 +51,8 @@ mod dedication_history;
 mod great_people;
 use great_people::*;
 mod host_deaths;
+mod native_builder_denials;
+pub use native_builder_denials::BuilderWorkVerb;
 mod policy_windows;
 pub use policy_windows::StatePolicyChange;
 pub mod input_capture;
@@ -431,6 +434,7 @@ pub struct Snapshot {
     /// dropped it.
     stamped: BTreeMap<(i32, i32), u32>,
     settlement_loyalty: Option<settlement_loyalty::Observation>,
+    band_concerts: Vec<band_concert_history::Played>,
 }
 
 impl Snapshot {
@@ -682,6 +686,12 @@ pub fn snapshot_from_events_at(
     }
     apply_finished_improvements(&raw, turn, state_start, &mut snapshot);
     snapshot.settlement_loyalty = settlement_loyalty::read(&raw, state_start, board);
+    // Avoid indexing concert callbacks until a board can use them.
+    if let Some(((start, end), (board_turn, _))) = selected {
+        if raw[start..end].contains("\"UNIT_ROCK_BAND\"") {
+            snapshot.band_concerts = band_concert_history::read(&raw, start, board_turn);
+        }
+    }
     Ok(snapshot)
 }
 
@@ -2328,6 +2338,7 @@ fn live_open_great_work_slots(
     state: &StateSnapshot,
 ) -> Option<BTreeSet<String>> {
     let mut open = BTreeSet::new();
+    let market_writing = crate::game::Game::native_market_writing_slots(&state.seat.leader);
     for city in &state.cities {
         let works = city.great_works.as_ref()?;
         if works.iter().any(|work| work.building.is_empty()) {
@@ -2348,6 +2359,23 @@ fn live_open_great_work_slots(
             let Some(mut slots) = slots else {
                 continue;
             };
+            if market_writing > 0 && building == "BUILDING_MARKET" {
+                // Only use the bonus where the actual Market can host a
+                // piece. Leave other buildings' existing fallback unchanged.
+                let pillaged = city
+                    .pillaged_buildings
+                    .as_ref()
+                    .is_some_and(|buildings| buildings.contains(building))
+                    || city.districts.iter().any(|district| {
+                        matches!(
+                            district.kind.as_str(),
+                            "DISTRICT_SUGUBA" | "DISTRICT_COMMERCIAL_HUB"
+                        ) && district.pillaged
+                    });
+                if !pillaged {
+                    *slots.entry("writing".to_owned()).or_default() += market_writing;
+                }
+            }
             let mut seen = BTreeSet::new();
             for work in works.iter().filter(|work| &work.building == building) {
                 if !seen.insert(work.slot) {
@@ -2756,6 +2784,7 @@ const CITY_KEYS: &[&str] = &[
     "great_works",
     "great_work_turns",
     "yields",
+    "power",
     "producing",
     "producing_hash",
     "production_progress",
@@ -2844,6 +2873,7 @@ const UNIT_KEYS: &[&str] = &[
     "hp",
     "combat",
     "ranged",
+    "levy",
     "player",
     "moves",
     "xp",
@@ -2859,6 +2889,7 @@ const UNIT_KEYS: &[&str] = &[
     "religion",
     "fortified",
     "fortify_turns",
+    "fortify_denied",
     "formation",
     "formation_count",
     "great_person",
@@ -2896,6 +2927,7 @@ const PUBLIC_STATS_KEYS: &[&str] = &[
     "thermonuclear_devices",
     "unit_count",
     "military_unit_count",
+    "religious_conversion",
 ];
 
 /// Every key a met rival's export may carry. `state_schema_gaps` reports
@@ -3398,6 +3430,7 @@ pub fn state_from_json(line: &str) -> serde_json::Result<StateSnapshot> {
 pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<StateSnapshot> {
     let raw = read_events(path).ok()?;
     let mut best: Option<StateSnapshot> = None;
+    let mut best_start = 0;
     let mut deaths = host_deaths::HostDeaths::default();
     // Identity rides in the `seat` event, which is emitted once at startup rather
     // than every turn, so it is collected separately and merged into whichever
@@ -3444,6 +3477,7 @@ pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<St
         if best.as_ref().map(|b| state.turn >= b.turn).unwrap_or(true) {
             state.confirmed_unit_deaths = deaths.through(state.turn);
             best = Some(state);
+            best_start = start;
         }
     }
     if let (Some(state), Some(seat)) = (best.as_mut(), seat) {
@@ -3468,6 +3502,7 @@ pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<St
         state.refused_purchases = refused_purchases(path, state.turn);
         state.refused_promotions = refused_promotions_through(path, turn);
         state.refused_strikes = refused_strikes_on(path, state.turn);
+        state.refused_builder_sites = native_builder_denials::before(&raw, best_start, state);
         state.host_previews = host_previews_on(path, state.turn);
     }
     best
@@ -3858,7 +3893,7 @@ fn civvis_unit_name(civ6: &str) -> String {
     }
 }
 
-fn civvis_improvement_name(civ6: &str) -> String {
+pub(crate) fn civvis_improvement_name(civ6: &str) -> String {
     let base = civ6
         .strip_prefix("IMPROVEMENT_")
         .unwrap_or(civ6)
@@ -3867,6 +3902,7 @@ fn civvis_improvement_name(civ6: &str) -> String {
         // The shipped type ids predate the final Civilopedia names.
         "beach_resort" => "seaside_resort".to_string(),
         "mountain_road" => "qhapaq_nan".to_string(),
+        "pyramid" => "nubian_pyramid".to_string(),
         _ => base,
     }
 }
@@ -5064,6 +5100,7 @@ fn record_host_unit_facts(game: &mut crate::game::Game, uid: u32, unit: &StateUn
         || unit.religious_strength.is_some()
         || unit.max_moves.is_some()
         || unit.activity.is_some()
+        || unit.fortify_denied
         || unit.spy_operation.is_some()
         || unit.spy_operation_end_turn.is_some()
         || unit.spy_missions_available.is_some()
@@ -5151,6 +5188,20 @@ fn record_host_unit_facts(game: &mut crate::game::Game, uid: u32, unit: &StateUn
                 .map(|name| Name::new(&name))
                 .collect::<BTreeSet<Name>>()
         });
+    let fortify_denied_at = (unit.fortify_denied
+        && unit.activity.as_deref() == Some("awake")
+        && unit.x >= 0
+        && unit.y >= 0)
+        .then(|| game.units.get(&uid))
+        .flatten()
+        .filter(|live| live.owner == 0)
+        .map(|live| {
+            (
+                game.turn,
+                crate::hex::offset_to_axial(unit.x, unit.y),
+                live.kind,
+            )
+        });
     Arc::make_mut(&mut game.host_unit_facts).insert(
         uid,
         crate::game::HostUnitFacts {
@@ -5170,6 +5221,7 @@ fn record_host_unit_facts(game: &mut crate::game::Game, uid: u32, unit: &StateUn
             religious_strength: finite(unit.religious_strength),
             max_moves: finite(unit.max_moves),
             activity: unit.activity.clone(),
+            fortify_denied_at,
             spy_operation: unit.spy_operation.as_deref().map(civvis_spy_mission_kind),
             spy_operation_ends: unit
                 .spy_operation_end_turn
@@ -6972,6 +7024,8 @@ pub(crate) struct HostStepCtx<'a> {
     /// Civ 6 city id → board city id for every RETAINED city, ours and theirs.
     /// Empty until the board phase; no earlier step reads it.
     known_city_ids: &'a std::collections::BTreeMap<i64, u32>,
+    /// Civ 6 unit id → board unit id for our units. Empty before Board.
+    own_unit_ids: &'a std::collections::BTreeMap<i64, u32>,
     /// Empty until the board phase, as `known_city_ids`.
     minor_assignments: &'a [(&'a StateMinor, usize)],
     /// Civ 6 player id → board seat. Empty until the board phase.
@@ -6991,6 +7045,7 @@ pub(crate) struct HostStepCtx<'a> {
 /// Empty stand-ins for the board-phase lookups, which do not exist yet when the
 /// empire, economy and refresh phases run.
 static NO_CITY_IDS: std::collections::BTreeMap<i64, u32> = std::collections::BTreeMap::new();
+static NO_UNIT_IDS: std::collections::BTreeMap<i64, u32> = std::collections::BTreeMap::new();
 static NO_HOST_SEATS: std::collections::BTreeMap<usize, usize> = std::collections::BTreeMap::new();
 
 /// The constants of one host-state pass, fixed before the first step runs.
@@ -7024,6 +7079,7 @@ impl<'a> HostStepCtx<'a> {
             state,
             unmapped,
             known_city_ids: &NO_CITY_IDS,
+            own_unit_ids: &NO_UNIT_IDS,
             minor_assignments: &[],
             seat_of_host: &NO_HOST_SEATS,
             max_turns: pass.max_turns,
@@ -7038,10 +7094,12 @@ impl<'a> HostStepCtx<'a> {
     fn with_board(
         mut self,
         known_city_ids: &'a std::collections::BTreeMap<i64, u32>,
+        own_unit_ids: &'a std::collections::BTreeMap<i64, u32>,
         minor_assignments: &'a [(&'a StateMinor, usize)],
         seat_of_host: &'a std::collections::BTreeMap<usize, usize>,
     ) -> Self {
         self.known_city_ids = known_city_ids;
+        self.own_unit_ids = own_unit_ids;
         self.minor_assignments = minor_assignments;
         self.seat_of_host = seat_of_host;
         self
@@ -7140,6 +7198,7 @@ const HOST_STATE_STEPS: &[(HostPhase, &[HostStep])] = &[
             ("religion_identity", BOTH, religion_state::apply),
             ("governor_state", BOTH, step_governor_state),
             ("host_envoys", BOTH, step_host_envoys),
+            ("host_levies", BOTH, step_host_levies),
             ("host_war_types", BOTH, step_host_war_types),
             ("rival_wars", BOTH, step_rival_wars),
             ("great_person_points", BOTH, step_great_person_points),
@@ -7234,6 +7293,8 @@ fn step_district_progress(ctx: &mut HostStepCtx<'_>) {
         })
         .collect();
     apply_host_district_progress(ctx.game, &ctx.state.cities, &city_ids);
+    apply_host_settler_progress(ctx.game, &ctx.state.cities, &city_ids);
+    apply_host_capital_bomber_progress(ctx.game, &ctx.state.cities, &city_ids);
 }
 
 fn step_game_speed(ctx: &mut HostStepCtx<'_>) {
@@ -7522,6 +7583,24 @@ fn step_governor_state(ctx: &mut HostStepCtx<'_>) {
     apply_governor_state(ctx.game, ctx.state, ctx.unmapped);
 }
 
+fn step_host_levies(ctx: &mut HostStepCtx<'_>) {
+    for observed in &ctx.state.units {
+        let Some(id) = ctx.own_unit_ids.get(&observed.id) else {
+            continue;
+        };
+        let lease = observed.levy.and_then(|lease| {
+            ctx.minor_assignments
+                .iter()
+                .find(|(minor, _)| minor.is_city_state() && minor.player as i64 == lease.from)
+                .map(|(_, owner)| (*owner, ctx.state.turn.saturating_add(lease.turns_left)))
+        });
+        if let Some(unit) = ctx.game.units.get_mut(id).filter(|unit| unit.owner == 0) {
+            unit.levied_from = lease.map(|(owner, _)| owner);
+            unit.levied_until = lease.map_or(0, |(_, until)| until);
+        }
+    }
+}
+
 fn step_host_envoys(ctx: &mut HostStepCtx<'_>) {
     reconcile_host_envoys(ctx.game, ctx.minor_assignments, ctx.seat_of_host);
     // Refresh on BOTH reconstruction paths, including same-turn frames.
@@ -7672,6 +7751,7 @@ fn step_record_host_observed(ctx: &mut HostStepCtx<'_>) {
     // After every band and its concert highlights are on the board. See
     // `band_closed_hosts`.
     band_closed_hosts::apply(ctx.game, ctx.snapshot, ctx.state);
+    band_concert_history::apply(ctx);
 }
 
 /// The derived net income, and the treasury reading the next call differences
@@ -8558,7 +8638,12 @@ pub fn rebuild_from_state(
             &mut no_treasury,
             pass,
         )
-        .with_board(&known_city_ids, &minor_assignments, &seat_of_host),
+        .with_board(
+            &known_city_ids,
+            &uid_of_host,
+            &minor_assignments,
+            &seat_of_host,
+        ),
         HostPhase::Board,
     );
 
@@ -8637,7 +8722,12 @@ pub fn rebuild_from_state(
             &mut no_treasury,
             pass,
         )
-        .with_board(&known_city_ids, &minor_assignments, &seat_of_host),
+        .with_board(
+            &known_city_ids,
+            &uid_of_host,
+            &minor_assignments,
+            &seat_of_host,
+        ),
         HostPhase::Finish,
     );
     Reconstruction {
@@ -10207,7 +10297,12 @@ impl LiveMirror {
             &mut self.last_treasury,
             pass,
         )
-        .with_board(&self.known_city_ids, &minor_assignments, &seat_of_host);
+        .with_board(
+            &self.known_city_ids,
+            &self.uid_of,
+            &minor_assignments,
+            &seat_of_host,
+        );
         run_host_steps(&mut ctx, HostPhase::Board);
         run_host_steps(&mut ctx, HostPhase::Finish);
         // The posting can name a newly observed foreign city. Resolve it
@@ -10227,6 +10322,9 @@ mod transient_refusal_tests;
 mod host_fact_tests;
 
 #[cfg(test)]
+mod garrison_fortify_quote_tests;
+
+#[cfg(test)]
 mod host_resource_price_tests;
 
 #[cfg(test)]
@@ -10241,6 +10339,9 @@ mod city_ranged_strength_tests;
 
 #[cfg(test)]
 mod envoy_permission_tests;
+
+#[cfg(test)]
+mod native_levy_tests;
 
 #[cfg(test)]
 mod flood_state_tests;

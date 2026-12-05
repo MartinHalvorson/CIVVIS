@@ -36,6 +36,7 @@ STUB_CARGO = textwrap.dedent("""\
     #!/bin/sh
     # Stand-in for `cargo build --release --bin civvis_orders --bin civvis`.
     echo "$*" >> "$CARGO_CALLS"
+    pwd >> "$CARGO_CALLS.cwd"
     rev=$(git rev-parse HEAD)
     # A merge that lands while this build runs (once): see the re-poll test.
     if [ -n "${CARGO_HOOK:-}" ] && [ ! -e "$CARGO_CALLS.hooked" ]; then
@@ -161,6 +162,53 @@ class NextHeadPrebuildTest(unittest.TestCase):
         self.assertFalse((self.tree / "target/.civvis-prebuilding").exists())
         self.assertEqual(self._cargo_calls(),
                          ["build --release --bin civvis_orders --bin civvis"])
+
+    def test_timed_out_exact_build_finishes_in_the_same_cargo_cache(self) -> None:
+        self._make_tree()
+        newer = self._commit("second")
+        done = self._zsh(textwrap.dedent(f"""\
+            PREBUILD_WAIT_S=0.4
+            PREBUILD_PROGRESS_GRACE_S=0
+            export CARGO_HOOK='echo compiled-library > target/example-artifact; exec sleep 5'
+            prebuild_start {self.first}
+            for i in {{1..100}}; do
+              [[ -f "$PREBUILD_TREE/target/example-artifact" ]] && break
+              sleep 0.05
+            done
+            [[ -f "$PREBUILD_TREE/target/example-artifact" ]] || exit 31
+            adopt_prebuilt {newer} "$REPO/target/release" && exit 32
+            [[ "$PREBUILD_INTERRUPTED_REVISION" == {newer} ]] || exit 33
+            finish_interrupted_prebuild {newer} "$REPO/target/release" || exit 34
+            build_stamp_matches "$REPO/target/release" {newer} || exit 35
+            finish_interrupted_prebuild {newer} "$REPO/target/release" && exit 36
+            exit 0
+            """))
+        self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
+        self.assertEqual((self.calls.with_suffix('.cwd')).read_text().splitlines(),
+                         [str(self.tree), str(self.tree)])
+        self.assertEqual((self.tree / 'target' / 'example-artifact').read_text().strip(),
+                         'compiled-library')
+        self.assertIn('in its existing cache', done.stdout)
+
+    def test_foreground_recovery_refuses_an_unowned_running_wrong_or_dirty_tree(self) -> None:
+        self._make_tree()
+        newer = self._commit("second")
+        done = self._zsh(textwrap.dedent(f"""\
+            finish_interrupted_prebuild {self.first} "$REPO/target/release" && exit 41
+            PREBUILD_INTERRUPTED_REVISION={self.first}
+            PREBUILD_PID=$$
+            finish_interrupted_prebuild {self.first} "$REPO/target/release" && exit 45
+            PREBUILD_PID=""
+            PREBUILD_INTERRUPTED_REVISION={newer}
+            finish_interrupted_prebuild {newer} "$REPO/target/release" && exit 42
+            PREBUILD_INTERRUPTED_REVISION={self.first}
+            print dirty >> "$PREBUILD_TREE/file.txt"
+            finish_interrupted_prebuild {self.first} "$REPO/target/release" && exit 43
+            [[ ! -e "$REPO/target/release/civvis_orders" ]] || exit 44
+            exit 0
+            """))
+        self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
+        self.assertEqual(self._cargo_calls(), [])
 
     def test_the_revision_in_play_and_an_already_built_tip_are_not_rebuilt(self) -> None:
         self._make_tree()
@@ -402,7 +450,8 @@ class NextHeadPrebuildTest(unittest.TestCase):
 
     # -- the boundary build ------------------------------------------------------
 
-    def _head_build(self, pin: str, stamp: bool, adopt: bool, cargo_ok: bool = True) -> list[str]:
+    def _head_build(self, pin: str, stamp: bool, adopt: bool, cargo_ok: bool = True,
+                    resume: bool = False) -> list[str]:
         block = _between("  # >>> head build\n", "  # <<< head build\n")
         script = "\n".join([
             "set -u",
@@ -412,6 +461,7 @@ class NextHeadPrebuildTest(unittest.TestCase):
             "sleep() { print \"sleep $1\" }",
             f"build_stamp_matches() {{ {'return 0' if stamp else 'return 1'} }}",
             f"adopt_prebuilt() {{ print adopt; {'return 0' if adopt else 'return 1'} }}",
+            f"finish_interrupted_prebuild() {{ {'print resume; return 0' if resume else 'return 1'} }}",
             "write_build_stamp() { print stamp-written; return 0 }",
             "prebuild_stop() { print prebuild-stopped }",
             f"cargo() {{ print -u3 cargo; {'return 0' if cargo_ok else 'return 1'} }}",
@@ -429,6 +479,12 @@ class NextHeadPrebuildTest(unittest.TestCase):
 
     def test_an_adopted_prebuild_skips_the_boundary_build(self) -> None:
         out = self._head_build("head", stamp=False, adopt=True)
+        self.assertNotIn("cargo", out)
+        self.assertEqual(out[-1], "args --no-build")
+
+    def test_finishing_the_prebuild_skips_cargo_in_the_fresh_tree(self) -> None:
+        out = self._head_build("head", stamp=False, adopt=False, resume=True)
+        self.assertEqual(out[:2], ["adopt", "resume"])
         self.assertNotIn("cargo", out)
         self.assertEqual(out[-1], "args --no-build")
 
@@ -455,8 +511,8 @@ class NextHeadPrebuildTest(unittest.TestCase):
         self.assertLess(source.index('prebuild_start "$HEAD_REVISION"'), climb)
         self.assertIn('"${CLIMB_BUILD_ARGS[@]}"', source[climb:climb + 2000])
         self.assertIn("prebuild_stop", source[source.index("trap "):source.index("trap ") + 200])
-        self.assertEqual(source.count("cargo build --release --bin civvis_orders --bin civvis"), 2,
-                         "the boundary build and the prebuild run the same command")
+        self.assertEqual(source.count("cargo build --release --bin civvis_orders --bin civvis"), 3,
+                         "prebuild, same-tree retry and fallback run the same command")
 
 
 if __name__ == "__main__":

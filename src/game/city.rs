@@ -97,15 +97,44 @@ impl Game {
         if let Some(max) = self.observed_city_max_wall_hp.get(&city.id) {
             return (*max).max(0);
         }
-        let built: i32 = city
-            .buildings
-            .iter()
-            .map(|building| self.rules.buildings[building].outer_defense)
-            .sum();
+        let built = self.city_built_wall_hp(city);
         if self.tree_effect(city.owner, "urban_defenses") > 0.0 {
             built.max(400)
         } else {
             built
+        }
+    }
+
+    fn city_built_wall_hp(&self, city: &City) -> i32 {
+        city.buildings
+            .iter()
+            .map(|building| self.rules.buildings[building].outer_defense)
+            .sum()
+    }
+
+    pub(super) fn grant_urban_defenses(&mut self, pid: usize) {
+        for cid in self.player_city_ids(pid) {
+            // A native observation already supplies both capacity and health.
+            if self.observed_city_max_wall_hp.contains_key(&cid) {
+                continue;
+            }
+            let city = &self.cities[&cid];
+            let max = self.city_max_wall_hp(city);
+            let added = max - self.city_built_wall_hp(city);
+            if added <= 0 {
+                continue;
+            }
+            // Steel adds capacity but does not erase damage to old walls.
+            let wall_hp = (city.wall_hp + added).min(max);
+            let districts: Vec<_> = self
+                .defending_districts(city)
+                .filter(|state| !state.pillaged)
+                .collect();
+            self.cities.get_mut(&cid).unwrap().wall_hp = wall_hp;
+            for mut state in districts {
+                state.wall_hp = (state.wall_hp + added).min(max);
+                self.set_defending_district_state(cid, state);
+            }
         }
     }
 
@@ -1673,6 +1702,7 @@ impl Game {
             *self.query_memo.regional_slots.borrow_mut() = Some(Default::default());
             *self.query_memo.wonder_effects.borrow_mut() = Some(Default::default());
             *self.query_memo.tourism.borrow_mut() = Some(Default::default());
+            *self.query_memo.tree_effects.borrow_mut() = Some(Default::default());
             *self.query_memo.domestic_tourists.borrow_mut() = Some(Default::default());
         }
         QueryMemo {
@@ -3057,7 +3087,7 @@ impl Game {
     }
 
     pub fn valid_improvements(&self, pid: usize, pos: Pos) -> Vec<Name> {
-        self.valid_improvements_among(pid, pos, None)
+        self.valid_improvements_where(pid, pos, |_, _| true)
     }
 
     /// [`Game::valid_improvements`] ∩ `only`, in the same (sorted) order,
@@ -3072,6 +3102,36 @@ impl Game {
         pid: usize,
         pos: Pos,
         only: Option<&[Name]>,
+    ) -> Vec<Name> {
+        self.valid_improvements_where(pid, pos, |name, _| {
+            only.is_none_or(|only| only.contains(&name))
+        })
+    }
+
+    /// The [`Game::valid_improvements`] a Builder makes (`builder_buildable`),
+    /// in the same order, without deciding the rest: see
+    /// [`Game::valid_improvements_among`].
+    ///
+    /// ★ Every Builder job scan asked for the whole list and then dropped
+    /// what no Builder makes. One of those is the National Park, and deciding
+    /// it walks the park rhombi around the tile (`national_park_site_at`) on
+    /// every tile of every empire past Conservation: 0.46% of a gene-screen
+    /// game, for an answer each caller threw away.
+    pub fn valid_builder_improvements(&self, pid: usize, pos: Pos) -> Vec<Name> {
+        self.valid_improvements_where(pid, pos, |_, spec| {
+            spec.is_some_and(|spec| spec.builder_buildable)
+        })
+    }
+
+    /// [`Game::valid_improvements`] limited to the improvements `keep`
+    /// accepts, in the same order, deciding no other. `keep` is handed each
+    /// improvement's spec as the ruleset holds it (`None` for a name the
+    /// ruleset does not list), so a test of the spec costs no lookup.
+    fn valid_improvements_where(
+        &self,
+        pid: usize,
+        pos: Pos,
+        keep: impl Fn(Name, Option<&crate::rules::ImprovementSpec>) -> bool,
     ) -> Vec<Name> {
         // Ground the host engine has already refused to improve. Empty unless CIVVIS
         // is driving one; see `blocked_improvement_sites`. Gated here because this is
@@ -3110,7 +3170,8 @@ impl Game {
         if !natural_wonder {
             if let Some(excavation) = self.valid_excavation(pid, pos) {
                 let excavation = Name::new(&excavation);
-                if host_refused(&excavation) || only.is_some_and(|only| !only.contains(&excavation))
+                if host_refused(&excavation)
+                    || !keep(excavation, self.rules.improvements.get_interned(excavation))
                 {
                     return vec![];
                 }
@@ -3134,23 +3195,33 @@ impl Game {
             .as_deref()
             .filter(|resource| self.resource_visible_to(pid, resource));
         let water = self.rules.is_water(t);
-        // Whether a strategic deposit here would be connected by `candidate`
+        // Whether a strategic deposit here would be connected by a candidate
         // and is not by whatever stands on it now: the one replacement the
         // agent can carry out (`improvement_replacement_started`).
-        let connects_strategic = |candidate: &str| {
-            visible_resource.is_some_and(|resource| {
-                let deposit = &self.rules.resources[resource];
-                let connects = |improvement: &str| {
-                    deposit.improvement == improvement
-                        || self
-                            .rules
-                            .improvements
-                            .get(improvement)
-                            .is_some_and(|spec| spec.resources.iter().any(|r| r == resource))
-                };
-                deposit.class == "strategic"
-                    && connects(candidate)
-                    && !t.improvement.as_deref().is_some_and(connects)
+        //
+        // ★ Two of its three terms are the tile's, not the candidate's: that
+        // the deposit is strategic, and that what stands on it does not
+        // connect it. They were asked again for every improvement in the
+        // ruleset, the second through a lookup of the standing improvement by
+        // name each time. Both are settled once here, and only where an
+        // improvement stands, which is the only place the loop asks. The
+        // candidate's own term reads the spec the loop already holds; looking
+        // the candidate up by its name found that same spec.
+        let replaceable_deposit = t.improvement.as_deref().and_then(|current| {
+            let resource = visible_resource?;
+            let deposit = &self.rules.resources[resource];
+            let connected_by_current = deposit.improvement == current
+                || self
+                    .rules
+                    .improvements
+                    .get(current)
+                    .is_some_and(|spec| spec.resources.iter().any(|r| r == resource));
+            (deposit.class == "strategic" && !connected_by_current)
+                .then_some((resource, deposit.improvement.as_str()))
+        });
+        let connects_strategic = |candidate: &str, spec: &crate::rules::ImprovementSpec| {
+            replaceable_deposit.is_some_and(|(resource, deposit_improvement)| {
+                deposit_improvement == candidate || spec.resources.iter().any(|r| r == resource)
             })
         };
         // Whether another Artifact has a slot anywhere in the empire — an
@@ -3159,7 +3230,7 @@ impl Game {
         let mut artifact_home: Option<bool> = None;
         let mut out = Vec::new();
         for (name, spec) in &self.rules.improvements {
-            if only.is_some_and(|only| !only.contains(name)) || host_refused(name) {
+            if !keep(*name, Some(spec)) || host_refused(name) {
                 continue;
             }
             if *name == crate::name!("national_park") {
@@ -3182,11 +3253,22 @@ impl Game {
                 }
                 continue;
             }
+            // Two of the disqualifiers below need nothing but the spec and
+            // whether the tile is water, and between them they refuse about a
+            // third of the ruleset on any tile: the fifteen kinds no Builder
+            // makes (goody huts, barbarian camps, traps) and the water kinds
+            // on land or the land kinds on water. They are asked first, ahead
+            // of the strategic-deposit, governor and siting reads, which only
+            // ever `continue` too: the order of pure disqualifiers cannot
+            // change the answer, only the work.
+            if spec.unbuildable || water != spec.water {
+                continue;
+            }
             // A Builder works on bare ground. The host refuses to build over
             // another improvement: across 101 live logs (2026-11-10), 98 such
             // orders failed and 7 worked. Removing one first is a separate
             // operation, which the agent performs only for a strategic deposit.
-            if t.improvement.is_some() && !connects_strategic(name.as_str()) {
+            if t.improvement.is_some() && !connects_strategic(name.as_str(), spec) {
                 continue;
             }
             if (*name == crate::name!("fishery") || *name == crate::name!("city_park"))
@@ -3234,9 +3316,7 @@ impl Game {
             // Treating the underlying Hills as sufficient offered Mines on Woods;
             // the live engine refused both attempts in the turn-150 Poland trace.
             let incompatible_feature = t.feature.is_some() && !feature_route && !resource_route;
-            if spec.unbuildable
-                || water != spec.water
-                || t.improvement.as_deref() == Some(name)
+            if t.improvement.as_deref() == Some(name)
                 || (spec.requires_hills && !t.hills)
                 || (spec.hills_or_resource && !t.hills && visible_resource.is_none())
                 || (spec.hills_or_resource_or_feature
@@ -3605,6 +3685,15 @@ impl Game {
         if self.is_arena() && !self.tactics.unique_units {
             return unit;
         }
+        // Firaxis attaches Tagma to Basil's leader trait, not Byzantium.
+        // A known different native leader uses the Knight both when the
+        // base unit is requested and when production scans the Tagma row.
+        if matches!(unit.as_str(), "knight" | "tagma")
+            && self.owns_civ_unique(pid, "Byzantium")
+            && !self.byzantium_uses_basil_kit(pid)
+        {
+            return crate::name!("knight");
+        }
         let owned = |name: &Name| {
             self.rules.units[*name]
                 .unique_to
@@ -3768,3 +3857,6 @@ mod pantheon_appeal_query_tests;
 
 #[cfg(test)]
 mod tile_appeal_yield_tests;
+
+#[cfg(test)]
+mod builder_improvements_tests;

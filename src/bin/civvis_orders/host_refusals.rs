@@ -109,6 +109,7 @@ pub(super) struct HostMoveAttempt {
     /// route at all.
     frontier_step: (i32, i32),
     pub(super) turn: u32,
+    frame: u32,
 }
 
 #[derive(Clone, Copy)]
@@ -373,41 +374,14 @@ impl HostMoveRefusals {
         cleared.len()
     }
 
-    /// Whether the postcondition verifier established that a failed exact
-    /// frontier probe is terrain rather than a transient operation failure.
-    ///
-    /// `settle_pending_orders` reads the host's `move_noop` record before this
-    /// method runs. The resulting verdict row is a compact, attributed answer
-    /// for the same unit and turn: use it instead of treating every unchanged
-    /// position as a mountain. Older hosts did not emit that evidence, so they
-    /// keep the existing positional fallback that prevents an explorer from
-    /// retrying an unseen impasse forever.
-    pub(super) fn exact_probe_proves_dead(verdicts: &[Order], turn: u32, unit: i64) -> bool {
-        let reason = verdicts.iter().find_map(|row| {
-            (row.kind == "order_failed"
-                && row.subject == Some(unit)
-                && row.pos == Some((turn as i32, -1)))
-            .then_some(row.verb.as_deref())
-            .flatten()
-            .and_then(|verb| verb.strip_prefix("unit:MOVE_TO "))
-        });
-        match reason {
-            // `GetMoveToPathEx` had no route after the host accepted an exact
-            // probe, or the host itself named the destination impassable.
-            Some("host_noop_no_path" | "host_refused_impassable") => true,
-            // A live run contained 80 `cannot_start` no-ops by turn 207. None
-            // proves that the requested fog tile is terrain nobody can enter;
-            // the same is true of a temporary ZoC, stack, hostile, or movement
-            // allowance failure. Keep those tiles available to the next board.
-            Some(_) => false,
-            // The original mod had no move-noop evidence. Preserve the
-            // position-only fallback for that compatibility path.
-            None => true,
-        }
-    }
-
-    /// Compare this turn's positions with last turn's orders.
-    pub(super) fn observe(&mut self, state: &civvis::mirror::StateSnapshot, verdicts: &[Order]) {
+    /// Compare this turn's positions with last turn's orders and the verifier's
+    /// exact movement readback. Never borrow a denial from another waypoint.
+    pub(super) fn observe(
+        &mut self,
+        state: &civvis::mirror::StateSnapshot,
+        moves: &super::host_move_refusal::Readbacks,
+    ) {
+        use super::host_move_refusal::{Feedback, Key};
         self.local_retry.retain(|_, (turn, _)| *turn >= state.turn);
         let sent = std::mem::take(&mut self.sent);
         for (unit, attempt) in sent {
@@ -425,22 +399,15 @@ impl HostMoveRefusals {
                 self.pending_probes.remove(&unit);
                 continue;
             };
+            let feedback = moves.get(&Key {
+                turn: attempt.turn,
+                frame: attempt.frame,
+                unit,
+                to: attempt.destination,
+            });
             if (now.x, now.y) == attempt.from
                 && attempt.from != attempt.destination
-                && verdicts.iter().any(|row| {
-                    row.kind == "order_failed"
-                        && row.subject == Some(unit)
-                        && row.pos == Some((attempt.turn as i32, -1))
-                        && matches!(
-                            row.verb.as_deref(),
-                            // The host walked nowhere, or had no path to
-                            // give when the mod asked before sending.
-                            Some(
-                                "unit:MOVE_TO host_noop_no_path"
-                                    | "unit:MOVE_TO host_refused_no_path"
-                            )
-                        )
-                })
+                && matches!(feedback, Some(Feedback::NoopNoPath | Feedback::NoPath))
             {
                 self.local_retry.insert(unit, (state.turn, attempt.from));
             }
@@ -451,7 +418,7 @@ impl HostMoveRefusals {
                 // route containing it. A named no-op distinguishes an
                 // impassable route from a temporarily unavailable operation.
                 self.pending_probes.remove(&unit);
-                if Self::exact_probe_proves_dead(verdicts, attempt.turn, unit) {
+                if matches!(feedback, Some(Feedback::NoopNoPath | Feedback::Impassable)) {
                     self.dead.insert(attempt.frontier_step);
                 }
             } else {
@@ -557,6 +524,7 @@ impl HostMoveRefusals {
                     destination: dest,
                     frontier_step,
                     turn: state.turn,
+                    frame: state.frame,
                 },
             );
         }
@@ -655,6 +623,9 @@ pub(super) struct HostOrderRefusals {
     /// The turn of each order's latest failure, cleared when it is
     /// verified. See `formation_refusals`.
     pub(super) failed_on: std::collections::BTreeMap<OrderIdentity, u32>,
+    /// By host player: the refused ask's turn and the opinion before it.
+    pub(super) friendship_opinion_at_refusal: std::collections::BTreeMap<usize, (u32, Option<f64>)>,
+    pub(super) aluminum_barter: super::native_aluminum_barter::AluminumBarterHistory,
     war_permissions: std::collections::BTreeMap<i64, bool>,
     typed_war_permissions: std::collections::BTreeMap<(i64, String), bool>,
 }

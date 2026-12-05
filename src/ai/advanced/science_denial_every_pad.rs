@@ -64,7 +64,126 @@ const PAD_CITY_REACH: i32 = 3;
 /// ours Disrupt Rocketry there with its pad standing.
 pub(crate) const EVERY_PAD_REFUSAL_MEMORY: u32 = 30;
 
+/// A live disruption with at least even odds can be worth attempting once
+/// the leader is building accelerators; do not risk the Spy on weaker
+/// forecasts merely because the flight is shown.
+const LASER_DISRUPT_MIN_ODDS: f64 = 0.5;
+
 impl AdvancedAi {
+    /// A legal native Disrupt Rocketry that can still interfere with a
+    /// launched leader's accelerators. Piloting the existing flight does not
+    /// require a working Spaceport; building its next laser does. Do not
+    /// turn this into a claim that the base expedition stops.
+    ///
+    /// Live Deity Culture 062825Z: at t169 Gaul had Offworld Mission, 11/25
+    /// points at speed one and a 0.625 host quote at Aduatuca. The spy
+    /// passed up that same-city order to re-post to an Inca pad. Gaul's
+    /// speed rose to two at t175, three at t176, and it won at t177.
+    pub(super) fn native_active_laser_disruption(
+        &self,
+        g: &Game,
+        pid: usize,
+        spy: u32,
+        legal: &[Action],
+    ) -> Option<Action> {
+        if !self.racer_keeps_the_spies
+            || !self.seen_pad_starts_the_denial
+            || !g.victory_conditions.science
+        {
+            return None;
+        }
+        let agent = g.spies.get(&spy)?;
+        if agent.owner != pid
+            || agent.captured_by.is_some()
+            || agent.ready_turn > g.turn
+            || agent.mission.is_some()
+        {
+            return None;
+        }
+        let city = g.cities.get(&agent.city?)?;
+        let owner = g.players.get(city.owner)?;
+        if owner.id == pid
+            || !owner.alive
+            || owner.is_minor
+            || owner.is_barbarian
+            || owner.is_free_city
+            || !g.has_met(pid, owner.id)
+            || g.same_team(pid, owner.id)
+            || !owner.techs.contains(&crate::name!("offworld_mission"))
+            || !owner.science_projects.contains("exoplanet_expedition")
+        {
+            return None;
+        }
+        // Require a host flight observation rather than a guessed native
+        // rate. Use the same mission duration as the engine and leave a
+        // one turn of margin because the remaining flight can speed up.
+        let host_clock = |seat| {
+            let reading = g.observed_public_empire_stats.get(&seat)?;
+            let points = reading.science_victory_points?;
+            let rate = reading.science_victory_points_per_turn?;
+            let goal = reading.science_victory_points_needed?;
+            if !points.is_finite()
+                || points < 0.0
+                || !rate.is_finite()
+                || rate <= 0.0
+                || !goal.is_finite()
+                || goal <= 0.0
+            {
+                return None;
+            }
+            let clock = (goal - points).max(0.0) / rate;
+            clock.is_finite().then_some(clock)
+        };
+        let clock = host_clock(owner.id)?;
+        let duration = g.spy_mission_duration(agent, "disrupt_rocketry")?;
+        if clock <= f64::from(duration.saturating_add(g.standard_duration(1).max(1)))
+            || Self::science_expedition_clock(g, pid).is_some_and(|ours| ours <= clock)
+            || g.players.iter().any(|other| {
+                other.id != owner.id
+                    && other.id != pid
+                    && other.alive
+                    && !other.is_minor
+                    && !other.is_barbarian
+                    && !other.is_free_city
+                    && !g.same_team(pid, other.id)
+                    && other.science_projects.contains("exoplanet_expedition")
+                    && host_clock(other.id).is_some_and(|earlier| earlier < clock)
+            })
+        {
+            return None;
+        }
+        let quote = g
+            .host_unit_facts
+            .get(&spy)?
+            .spy_targets
+            .as_ref()?
+            .get("disrupt_rocketry")?;
+        let odds = quote.success?;
+        if !(LASER_DISRUPT_MIN_ODDS..=1.0).contains(&odds)
+            || g.spies.values().any(|other| {
+                other.id != spy
+                    && other.owner == pid
+                    && other.captured_by.is_none()
+                    && other.mission.as_ref().is_some_and(|mission| {
+                        mission.kind == "disrupt_rocketry"
+                            && mission.target == quote.pos
+                            && mission.ends >= g.turn
+                    })
+            })
+        {
+            return None;
+        }
+        // The real district the host names must also be on the legal menu.
+        // Do not substitute a different or stale pad in a neighboring city.
+        legal
+            .iter()
+            .find(|action| {
+                matches!(action, Action::SpyMission { spy: id, mission, target }
+                    if *id == spy && mission == "disrupt_rocketry" && *target == quote.pos)
+            })
+            .cloned()
+    }
+
     /// The rivals whose every pad is a target. Empty with the gene off.
     pub(crate) fn every_pad_threats(&self, g: &Game, pid: usize) -> BTreeSet<usize> {
         if !self.science_denial_every_pad {

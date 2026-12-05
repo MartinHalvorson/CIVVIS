@@ -274,14 +274,19 @@ pub fn live_finishing_damage_at(
             } => approach.ranged_strike_strengths(*unit, target, *position),
             _ => return None,
         }?;
-        // Match `game::damage` at its lowest 0.8 roll, before rounding and
-        // clamping. Scaling its already-clamped mean would turn a guaranteed
-        // 100-damage blow into an incorrect 80-damage floor.
-        let damage = 30.0 * ((strengths.0 - strengths.1) / 25.0).exp() * roll;
-        return Some((damage.round() as i32).clamp(1, 100));
+        return Some(finishing_damage_at_strengths(strengths, roll));
     }
     None
 }
+
+fn finishing_damage_at_strengths((att, def): (f64, f64), roll: f64) -> i32 {
+    // Roll before rounding and clamping, like `game::damage`. Scaling its
+    // already-clamped mean turns some guaranteed kills into an 80-HP floor.
+    let damage = 30.0 * ((att - def) / 25.0).exp() * roll;
+    (damage.round() as i32).clamp(1, 100)
+}
+
+mod native_capital_wall_finish;
 
 /// Finish exposed wounded enemies before their attackers receive campaign moves.
 ///
@@ -473,6 +478,26 @@ pub fn finish_live_war_units_excluding(
                 continue;
             }
             result.mean_finishes += 1;
+        }
+
+        // Preserve the selected kill, but don't spend a mobile defender's
+        // health if a nearby wall gun can finish it on its own low roll.
+        if let [primary] = chosen.as_slice() {
+            if let Some(shot) = native_capital_wall_finish::native_capital_wall_finish(
+                planned_game,
+                pid,
+                target,
+                primary,
+            ) {
+                if planned_game.apply(pid, &shot).is_ok() {
+                    result.actions.push(shot.clone());
+                    result.execution.push((target, vec![shot]));
+                    if !planned_game.units.contains_key(&target) {
+                        result.targets += 1;
+                        continue;
+                    }
+                }
+            }
         }
 
         for candidate in &chosen {

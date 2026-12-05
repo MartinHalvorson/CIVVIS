@@ -76,7 +76,7 @@
   .site-title span { color: var(--accent); font-weight: 600; }
   .site-tagline { margin: 3px 0 0; color: var(--muted); font-size: 13.5px; }
   .site-tagline span { display: block; }
-  .utility-nav { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: flex-end; gap: 10px; margin-left: auto; }
+  .utility-nav { display: flex; flex-wrap: wrap; align-items: stretch; justify-content: flex-end; gap: 10px; margin-left: auto; }
   .utility-nav > .utility-link { min-height: 44px; }
   .utility-link {
     display: inline-flex;
@@ -113,12 +113,17 @@
   .utility-link.is-youtube { border-color: var(--yt-edge); background: var(--yt); }
   .utility-link.is-youtube:hover,
   .utility-link.is-youtube:focus-visible { background: #c9342b; border-color: #fff; }
-  /* Under YouTube, the channel's top playlists, one to a line (operator,
+  /* With YouTube, the channel's top playlists, one to a line (operator,
      2026-11-22: "list top playlists under youtube. maybe in a vertical
-     list"). The row's links keep their tops in a line, so the list hangs
-     under its button alone, in the room the site list's height leaves. */
-  .utility-group { display: grid; gap: 5px; }
-  .utility-lists { display: grid; gap: 1px; margin: 0; padding: 0; list-style: none; }
+     list"). Since 2026-12-04 the list stands at the button's right, joined
+     to it as one control the height of the row: hung under the button it
+     read as a second, half-empty row of links (operator: "please fix the
+     github/youtube/suggest positioning. looks like 2 weird rows right
+     now"). GitHub, YouTube and Suggest Feature are one row, every link the
+     same height. */
+  .utility-group { display: flex; align-items: stretch; }
+  .utility-group > .utility-link.is-youtube { border-radius: 3px 0 0 3px; }
+  .utility-lists { display: grid; align-content: center; gap: 0; margin: 0; padding: 0 9px 0 5px; border: 1px solid var(--yt-edge); border-left: 0; border-radius: 0 3px 3px 0; background: var(--panel); list-style: none; }
   .utility-list {
     display: flex; align-items: center; gap: 6px; padding: 2px 3px; border-radius: 2px;
     color: var(--text); font-size: 12.5px; font-weight: 600; line-height: 1.35; text-decoration: none; white-space: nowrap;
@@ -127,6 +132,19 @@
   .utility-list:hover,
   .utility-list:focus-visible { color: #fff; text-decoration: underline; }
   .utility-list:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  /* Where the row no longer fits beside itself it is a grid as wide as the
+     page, so no link is left alone at the end of a ragged line: GitHub and
+     YouTube side by side over Suggest Feature, and on a phone one under
+     another. */
+  @media (max-width: 819px) {
+    .utility-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); flex: 1 0 100%; margin-left: 0; }
+    .utility-nav > .utility-link { justify-content: center; }
+    .utility-nav > #report-open { grid-column: 1 / -1; }
+    .utility-group > .utility-link.is-youtube { flex: 1 0 auto; justify-content: center; }
+  }
+  @media (max-width: 559px) {
+    .utility-nav { grid-template-columns: minmax(0, 1fr); }
+  }
   /* The site's pages stand in one row across the top of every page, over
      the title and the project's links (operator, 2026-11-24: "try
      putting the vertical menu from home... civ across the top
@@ -160,8 +178,24 @@
      row like the others, after Civ 6 (operator, 2026-12-01: "fix the
      positioning"): stacked under Civ 6 it was a box two lines tall that
      lifted Civ 6 out of the row and ran Minigames/ off a phone. It keeps
-     its own capitals, CIVVIS.ai as the site writes it. */
-  .site-link[href$="#play-against-civvis-in-your-own-civ-6"] { text-transform: none; letter-spacing: normal; }
+     its own capitals. It is a call to battle on every page (operator,
+     2026-12-03: "Change button wording to: Battle CIVVIS AI in Civ 6
+     (swords emoji). Change the color on the button to whatever you think
+     best"), so it wears a battle red: crimson under the name running to
+     a brighter red, edged in the steel of the swords, with a red glow
+     beside the Steam blue of Civ 6. Home's lavender went with the old
+     name. It opens the setup page on this site, not the README on
+     GitHub (operator, 2026-12-03: "the online page should have
+     instruction on how to help setup visually... this will be our
+     canonical setup instructions"), so it is read by its address.
+     */
+  .site-link[href$="/battle-civvis-ai-in-civ-6/"] {
+    text-transform: none; letter-spacing: normal;
+    background: linear-gradient(135deg, #7c0d14 35%, #cf2f36); color: #fff3e8;
+    box-shadow: inset 0 0 0 1px #c9d1d8, 0 0 6px rgba(225, 50, 55, 0.5);
+  }
+  .site-link[href$="/battle-civvis-ai-in-civ-6/"]:hover,
+  .site-link[href$="/battle-civvis-ai-in-civ-6/"]:focus-visible { background: linear-gradient(135deg, #9a121b 35%, #e8454b); color: #fff; }
   /* A button wears the ground of what it opens (operator, 2026-11-23: "make
      home, charts/ and auto-tourneys buttons all have a blue background
      (like the pages do). civvis, ai debugger have a black background (same
@@ -220,6 +254,35 @@
     background: linear-gradient(135deg, #1a5034 35%, #38a057); color: #fff;
     box-shadow: inset 0 0 0 1px #e6f4de, 0 0 10px rgba(170, 240, 150, 0.75);
   }
+  /* CIVVIS: Three Fronts (operator, 2026-12-02: "civ mode where we watch one
+     civ in 4p tetrahedron or whatever. game commentary on the 3 separate
+     battles") wears a war correspondent's colours: a field jacket's olive
+     drab running into a signal flare's red, ringed in brass, the name in a
+     dispatch's parchment (the colours are this lane's choice). */
+  .site-link[href$="/three-fronts"] {
+    background: linear-gradient(135deg, #2f3a1f 35%, #a8321e); color: #f4ecd8;
+    box-shadow: inset 0 0 0 1px #d1b06a, 0 0 6px rgba(240, 120, 70, 0.45);
+  }
+  .site-link[href$="/three-fronts"]:hover,
+  .site-link[href$="/three-fronts"]:focus-visible {
+    background: linear-gradient(135deg, #3c4a27 35%, #c03c24); color: #fff;
+    box-shadow: inset 0 0 0 1px #e6cb8a, 0 0 10px rgba(250, 140, 80, 0.75);
+  }
+  /* CIVVIS: At World's End (operator, 2026-12-03: "add a minigame - CIVVIS:
+     At World's End that plays a 4P game on a Mobius strip. small continents
+     / islands type map where players sail around") wears a sea chart's
+     colours: deep water running into the shallows' teal, ringed in the
+     brass of a compass, the name in sea foam (the colours are this lane's
+     choice). */
+  .site-link[href$="/at-worlds-end"] {
+    background: linear-gradient(135deg, #0c2740 35%, #1c7f86); color: #eefaf4;
+    box-shadow: inset 0 0 0 1px #d8c27a, 0 0 6px rgba(90, 210, 220, 0.45);
+  }
+  .site-link[href$="/at-worlds-end"]:hover,
+  .site-link[href$="/at-worlds-end"]:focus-visible {
+    background: linear-gradient(135deg, #123452 35%, #25a0a6); color: #fff;
+    box-shadow: inset 0 0 0 1px #efe0a4, 0 0 10px rgba(120, 230, 235, 0.75);
+  }
   /* Doctor Strange's Civ 6 (strange mode, the same game shown as a tree of
      two timelines) stands out in Doctor Strange's own colours (operator,
      2026-11-23: "highlight dr strange civ 6 button in dr strange colors"):
@@ -242,9 +305,12 @@
      (operator, 2026-11-22), and drops down like one (operator,
      2026-11-24: "charts/ can drop down folder style and the user can
      pick the right chart"): pointing at it, or tabbing to it, opens its
-     eight pages under it, and the reader picks one. Charts/ itself still
-     opens the folder's first page, AI Insights (operator, 2026-11-24:
-     "we want a new ai insights", over the page he had put first). On
+     seven pages under it, and the reader picks one. Charts/ itself still
+     opens the folder's first page, Civ AI Interpretability, first
+     again since 2026-12-04, when the one chart on AI Insights, the page
+     over it until then, moved to Unreviewed Gen AI Charts and AI Insights
+     left the list (operator: "move ai inishgt chart into unreviewed gen
+     ai charts. scra the title and notes"). On
      a touch screen the first tap opens the list (the script after the
      row). A strip as tall as the gap over the list keeps it open on the
      pointer's way down to it. */
@@ -530,6 +596,59 @@
   .civ-row.is-few .civ-row-value { color: var(--muted); font-weight: 600; }
 
   /* The one tooltip: the figure first and strong, what it is under it. */
+  /* Decisions 4 and 5 (operator 2026-12-03): the techs as a ranked table
+     whose bar is a tech's place in the order the games took them, and the
+     policy cards as a table of win rates, a row a card and a column ten
+     turns. A cell is shaded on one diverging scale, blue where the card's
+     games won more than every game still being played in those turns and
+     orange where they won less (the pair this page's colour-blind check
+     passes), full at 15 points; the figure in it is the win rate itself. */
+  .civ-sorts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 10px; }
+  .civ-scroll { overflow-x: auto; }
+  .civ-heat { border-collapse: separate; border-spacing: 2px; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+  .civ-heat th { padding: 0; color: var(--faint); font-size: 10.5px; font-weight: 600; white-space: nowrap; vertical-align: bottom; }
+  .civ-heat th button { width: 100%; min-height: 22px; padding: 0 2px; border: 0; border-radius: 2px; background: none; color: inherit; font: inherit; cursor: pointer; }
+  .civ-heat th button:hover, .civ-heat th button:focus-visible { color: #fff; outline: none; background: var(--panel-raised); }
+  .civ-heat th.is-sorted button { color: #fff; box-shadow: inset 0 -2px 0 var(--accent); }
+  .civ-heat td { height: 22px; padding: 0 3px; border-radius: 2px; text-align: center; white-space: nowrap; }
+  .civ-heat .civ-heat-name { position: sticky; left: 0; z-index: 1; max-width: 190px; padding: 0 8px 0 0; overflow: hidden; background: var(--panel); color: var(--text); font-size: 12.5px; font-weight: 600; text-align: left; text-overflow: ellipsis; }
+  .civ-heat th.civ-heat-name { color: var(--faint); font-size: 10.5px; }
+  .civ-heat .civ-heat-cell { width: 28px; min-width: 28px; padding: 0; color: #fff; cursor: default; }
+  .civ-heat .civ-heat-any { min-width: 74px; color: #fff; font-weight: 700; text-align: right; }
+  .civ-heat .civ-heat-any small { margin-left: 3px; color: var(--faint); font-size: 10.5px; font-weight: 400; }
+  .civ-heat .civ-heat-edge { min-width: 44px; font-weight: 700; text-align: right; }
+  .civ-heat .is-up { color: #8ec2ff; }
+  .civ-heat .is-down { color: #f2a07c; }
+  .civ-heat .is-few, .civ-heat .is-few .civ-heat-any { color: var(--faint); font-weight: 600; }
+  .civ-heat tr.is-base td { color: var(--muted); font-weight: 600; }
+  .civ-heat tr.is-base .civ-heat-name { color: var(--muted); font-style: italic; }
+  .civ-heat tr:hover .civ-heat-name { color: #fff; }
+  .civ-slot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 2px; background: var(--faint); vertical-align: 0; }
+  .civ-slot.is-military { background: #c94f4f; }
+  .civ-slot.is-economic { background: #d7b66a; }
+  .civ-slot.is-diplomatic { background: #199e70; }
+  .civ-slot.is-wildcard { background: #9a7be0; }
+  .civ-key { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 8px; color: var(--faint); font-size: 11.5px; }
+  .civ-key span { display: inline-flex; align-items: center; gap: 5px; }
+  .civ-key i { display: inline-block; width: 14px; height: 10px; border-radius: 2px; }
+  .civ-key .civ-slot { margin-right: 0; }
+  .civ-techs-table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .civ-techs-table th { padding: 0 6px 4px; color: var(--faint); font-size: 10.5px; font-weight: 600; text-align: right; white-space: nowrap; vertical-align: bottom; }
+  .civ-techs-table td { padding: 4px 6px; border-top: 1px solid var(--border); text-align: right; white-space: nowrap; }
+  .civ-techs-table .civ-tech-n { width: 22px; padding-left: 0; color: var(--faint); font-size: 11px; }
+  .civ-techs-table .civ-tech-name { color: var(--text); font-weight: 600; text-align: left; }
+  .civ-techs-table th.civ-tech-name, .civ-techs-table th.civ-tech-band { text-align: left; }
+  .civ-techs-table .civ-tech-band { width: 34%; min-width: 150px; }
+  .civ-techs-table .is-few td { color: var(--faint); }
+  .civ-techs-table tr:hover .civ-tech-name { color: #fff; }
+  .civ-techs-table .is-up { color: #8ec2ff; }
+  .civ-techs-table .is-down { color: #f2a07c; }
+  .civ-band { position: relative; display: block; height: 8px; border-radius: 4px; background: var(--border); }
+  .civ-band-fill { position: absolute; top: 0; bottom: 0; min-width: 3px; border-radius: 4px; background: #3b97d6; }
+  .civ-band-mid { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: #fff; }
+  .civ-techs-table .is-few .civ-band-fill { opacity: 0.4; }
+  @media (max-width: 719px) { .civ-techs-table .civ-tech-band { min-width: 110px; } }
+
   .civ-tip { position: fixed; z-index: 10; max-width: 260px; padding: 7px 10px; border: 1px solid var(--border-strong); border-radius: 4px; background: #0f141a; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45); color: var(--muted); font-size: 12px; line-height: 1.4; pointer-events: none; }
   .civ-tip[hidden] { display: none; }
   .civ-tip strong { display: block; color: #fff; font-size: 15px; font-variant-numeric: tabular-nums; }
@@ -542,7 +661,7 @@
          row across the top of the page (operator, 2026-11-24: "try putting
          the vertical menu from home... civ across the top instad"), where
          until then they stood in a column to the left of the title. Charts/
-         is a folder and drops down like one to its eight pages ("charts/ can
+         is a folder and drops down like one to its seven pages ("charts/ can
          drop down folder style and the user can pick the right chart"). The
          page on screen is ringed in white: this is Civ Analytics, under
          Charts/, so Charts/ is ringed too and so is this page in its list.
@@ -553,9 +672,8 @@
       <a class="site-link" href="../../home/">Home</a>
       <a class="site-link" href="../../tournaments/" title="Series of verification games against Civilization VI&#8217;s own AI: running, scheduled and finished.">Tournaments</a>
       <div class="site-folder">
-        <a class="site-link" href="../ai-insights/" title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>
+        <a class="site-link" href="../civ-ai-interpretability/" title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>
         <div class="site-menu">
-          <a class="site-link sub-link" href="../ai-insights/" title="What the games show about AI at large: smarter AI picks up speed.">AI Insights</a>
           <a class="site-link sub-link" href="../civ-ai-interpretability/" title="How a CIVVIS AI agent decides: one turn step by step, its plan through a game, and what each rule is worth in wins.">Civ AI Interpretability</a>
           <a class="site-link sub-link" href="./" aria-current="page">Civ Analytics</a>
           <a class="site-link sub-link" href="../win-analytics/" title="Who wins, how and when: the games against Civilization VI&#8217;s own AI beside the CIVVIS self-play games.">Win Analytics</a>
@@ -568,13 +686,15 @@
       <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
       <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
       <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
-      <a class="site-link" href="https://github.com/MartinHalvorson/CIVVIS#play-against-civvis-in-your-own-civ-6" target="_blank" rel="noopener" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps, on GitHub.">Play against CIVVIS.ai Agents in Civ 6</a>
+      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Windows, Mac and Linux.">Battle CIVVIS AI in Civ 6 ⚔️</a>
       <div class="site-folder game-folder">
         <a class="site-link" href="../../edge-of-tomorrow" title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Minigames/</a>
         <div class="site-menu">
           <a class="site-link sub-link" href="../../edge-of-tomorrow" title="You play one civilization, with a jump back: the world returns to the turn you woke on, as it stood.">CIVVIS: Edge of Tomorrow</a>
           <a class="site-link sub-link" href="../../doctor-strange" title="One world, two timelines: the same game played two ways, side by side, on a timeline that branches.">Doctor Strange's CIVVIS</a>
           <a class="site-link sub-link" href="../../moneyball" title="Only the numbers: pick a player strategy by its stats, ten turns at a time, and try to play the best game.">CIVVIS: Moneyball (concept)</a>
+          <a class="site-link sub-link" href="../../three-fronts" title="Watch one civilization of four, with a war correspondent on its three fronts and the wire for every other war.">CIVVIS: Three Fronts</a>
+          <a class="site-link sub-link" href="../../at-worlds-end" title="Four civilizations on a Möbius strip of islands: sail off the top of the map and arrive at the bottom of its other side.">CIVVIS: At World's End</a>
         </div>
       </div>
     </nav>
@@ -674,10 +794,12 @@
         <li><a href="#civ-capital-settlement" style="--from: 1; --to: 5"><span class="civ-step-n">1</span><span class="civ-step-name">When to settle the capital</span><span class="civ-step-turns">Turns 1&#8211;5</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
         <li><a href="#res-side-builds" style="--from: 1; --to: 30"><span class="civ-step-n">2</span><span class="civ-step-name">Capital Build Order</span><span class="civ-step-turns">Turns 1&#8211;30</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
         <li><a href="#civ-step-expand" style="--from: 1; --to: 50"><span class="civ-step-n">3</span><span class="civ-step-name">How fast and how wide to expand</span><span class="civ-step-turns">Turns 1&#8211;50</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
-        <li><a href="#civ-step-faith" style="--from: 10; --to: 60"><span class="civ-step-n">4</span><span class="civ-step-name">A pantheon, and a religion or none</span><span class="civ-step-turns">Turns 10&#8211;60</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
-        <li><a href="#civ-step-invaded" style="--from: 30; --to: 150"><span class="civ-step-n">5</span><span class="civ-step-name">Holding the land when a neighbour invades</span><span class="civ-step-turns">Turns 30&#8211;150</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
-        <li><a href="#civ-step-science" style="--from: 50; --to: 150"><span class="civ-step-n">6</span><span class="civ-step-name">Keeping up with the leader&#8217;s science</span><span class="civ-step-turns">Turns 50&#8211;150</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
-        <li><a href="#civ-step-victory" style="--from: 100; --to: 250"><span class="civ-step-n">7</span><span class="civ-step-name">Which victory to race for</span><span class="civ-step-turns">Turns 100&#8211;250</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
+        <li><a href="#civ-step-techs" style="--from: 1; --to: 250"><span class="civ-step-n">4</span><span class="civ-step-name">Which techs to research first</span><span class="civ-step-turns">Turns 1&#8211;250</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
+        <li><a href="#civ-step-cards" style="--from: 9; --to: 250"><span class="civ-step-n">5</span><span class="civ-step-name">Which policy cards to slot</span><span class="civ-step-turns">Turns 9&#8211;250</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
+        <li><a href="#civ-step-faith" style="--from: 10; --to: 60"><span class="civ-step-n">6</span><span class="civ-step-name">A pantheon, and a religion or none</span><span class="civ-step-turns">Turns 10&#8211;60</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
+        <li><a href="#civ-step-invaded" style="--from: 30; --to: 150"><span class="civ-step-n">7</span><span class="civ-step-name">Holding the land when a neighbour invades</span><span class="civ-step-turns">Turns 30&#8211;150</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
+        <li><a href="#civ-step-science" style="--from: 50; --to: 150"><span class="civ-step-n">8</span><span class="civ-step-name">Keeping up with the leader&#8217;s science</span><span class="civ-step-turns">Turns 50&#8211;150</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
+        <li><a href="#civ-step-victory" style="--from: 100; --to: 250"><span class="civ-step-n">9</span><span class="civ-step-name">Which victory to race for</span><span class="civ-step-turns">Turns 100&#8211;250</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
       </ol>
       <div class="civ-steps-axis" aria-hidden="true"><span class="civ-steps-ticks"><span style="--at: 1">Turn 1</span><span style="--at: 50">50</span><span style="--at: 100">100</span><span style="--at: 150">150</span><span style="--at: 200">200</span><span style="--at: 250">250</span></span></div>
       <p class="civ-steps-note">Turns at Online speed, a game of 250. <a href="#civ-civs">Winningest civs</a> close the page.</p>
@@ -758,7 +880,7 @@
       <section class="civ-part" id="civ-filtered" aria-labelledby="civ-filtered-title" hidden>
         <header class="res-side-head">
           <div class="res-side-name">
-            <h2 class="res-side-title" id="civ-filtered-title">Decisions 3 to 7: win rate by what CIVVIS did</h2>
+            <h2 class="res-side-title" id="civ-filtered-title">Decisions 3 to 9: win rate by what CIVVIS did</h2>
             <p class="res-counted" id="civ-counted"></p>
           </div>
         </header>
@@ -811,8 +933,49 @@
           </section>
           <div class="civ-tiles civ-stand" id="civ-cities50-stand" aria-label="Where CIVVIS stands at turn 50"></div>
         </div>
+        <!-- Operator 2026-12-03: "also, add a ranking of the techs in the
+             tree most accelerate too. which were more consistently before
+             the others in the tree. which were really gotten first?". A row
+             a tech, in the order the games really took them; the columns
+             say how sure that order is, how far ahead of its place in the
+             tree a tech was taken, and the win rate when it came early. -->
+        <header class="civ-step" id="civ-step-techs">
+          <h3 class="civ-step-title"><span class="civ-step-n">4</span><span>Which techs to research first <span class="civ-step-turns">turns 1&#8211;250</span></span></h3>
+          <p class="civ-step-why">A tech taken early puts every other one later.</p>
+        </header>
+        <section class="res-section" id="civ-techs" aria-labelledby="civ-techs-title">
+          <h3 class="rank-title" id="civ-techs-title">Techs, in the order CIVVIS really researched them</h3>
+          <p class="rank-sub" data-sub></p>
+          <div class="civ-sorts" role="group" aria-label="Sort the techs by">
+            <span class="civ-filter-name">Sort</span>
+            <div class="civ-seg" data-sorts>
+              <button type="button" data-value="order" aria-pressed="true">Order researched</button>
+              <button type="button" data-value="before" aria-pressed="false">Before the others</button>
+              <button type="button" data-value="ahead" aria-pressed="false">Ahead of the tree</button>
+              <button type="button" data-value="early" aria-pressed="false">Win rate when early</button>
+            </div>
+          </div>
+          <div data-chart></div>
+        </section>
+        <!-- Operator 2026-12-03: "add a graph to civ analytics on policy
+             cards (maybe bucketed to every 5-10 turns) by win rate
+             descending. i want to see what policy cards help win rate the
+             most". A row a card, a column ten turns, best win rate first;
+             a column's head sorts by it, and a cell is shaded by how far its
+             win rate is from every game still being played in those turns,
+             so a card that only late, long games reach is not mistaken for
+             a good one. -->
+        <header class="civ-step" id="civ-step-cards">
+          <h3 class="civ-step-title"><span class="civ-step-n">5</span><span>Which policy cards to slot <span class="civ-step-turns">turns 9&#8211;250</span></span></h3>
+          <p class="civ-step-why">Every slot holds one card, and the card in it is the choice.</p>
+        </header>
+        <section class="res-section" id="civ-cards" aria-labelledby="civ-cards-title">
+          <h3 class="rank-title" id="civ-cards-title">Policy cards: win rate while slotted, ten turns a column</h3>
+          <p class="rank-sub" data-sub></p>
+          <div data-chart></div>
+        </section>
         <header class="civ-step" id="civ-step-faith">
-          <h3 class="civ-step-title"><span class="civ-step-n">4</span><span>A pantheon, and a religion or none <span class="civ-step-turns">turns 10&#8211;60</span></span></h3>
+          <h3 class="civ-step-title"><span class="civ-step-n">6</span><span>A pantheon, and a religion or none <span class="civ-step-turns">turns 10&#8211;60</span></span></h3>
           <p class="civ-step-why">Great Prophets run out early at Deity.</p>
         </header>
         <div class="civ-tiles" id="civ-religion"></div>
@@ -837,7 +1000,7 @@
              that a civ is first invaded by another civ and add to civ
              analytics". -->
         <header class="civ-step" id="civ-step-invaded">
-          <h3 class="civ-step-title"><span class="civ-step-n">5</span><span>Holding the land when a neighbour invades <span class="civ-step-turns">turns 30&#8211;150</span></span></h3>
+          <h3 class="civ-step-title"><span class="civ-step-n">7</span><span>Holding the land when a neighbour invades <span class="civ-step-turns">turns 30&#8211;150</span></span></h3>
           <p class="civ-step-why">The Deity AI fields armies early.</p>
         </header>
         <section class="res-section" id="civ-invaded" aria-labelledby="civ-invaded-title">
@@ -846,7 +1009,7 @@
           <div data-chart></div>
         </section>
         <header class="civ-step" id="civ-step-science">
-          <h3 class="civ-step-title"><span class="civ-step-n">6</span><span>Keeping up with the leader&#8217;s science <span class="civ-step-turns">turns 50&#8211;150</span></span></h3>
+          <h3 class="civ-step-title"><span class="civ-step-n">8</span><span>Keeping up with the leader&#8217;s science <span class="civ-step-turns">turns 50&#8211;150</span></span></h3>
           <p class="civ-step-why">A civ far behind the leader at turn 100 seldom catches up.</p>
         </header>
         <!-- CIVVIS's science at turn 100 as a share of the best rival's,
@@ -861,7 +1024,7 @@
           <div class="civ-tiles civ-stand" id="civ-science100-stand" aria-label="Where CIVVIS stands at turn 100"></div>
         </div>
         <header class="civ-step" id="civ-step-victory">
-          <h3 class="civ-step-title"><span class="civ-step-n">7</span><span>Which victory to race for <span class="civ-step-turns">turns 100&#8211;250</span></span></h3>
+          <h3 class="civ-step-title"><span class="civ-step-n">9</span><span>Which victory to race for <span class="civ-step-turns">turns 100&#8211;250</span></span></h3>
           <p class="civ-step-why">By turn 100 the map shows which victory is in reach.</p>
         </header>
         <!-- Its chart, the win rate by the victory aimed for, is on Unreviewed Gen
@@ -879,7 +1042,9 @@
           A game is first invaded on the first turn another civilization&#8217;s unit fights CIVVIS on its own ground: it attacks one of our cities or districts, or one of our units while it or its attacker stands on our land. A barbarian&#8217;s or a city-state&#8217;s attack does not count, and neither does a fight past our borders. Never means no civ invaded us before the game ended, however early that was.
           Cities at turn 50 and science at turn 100 are read on the first board of that turn, off the run&#8217;s summary: CIVVIS&#8217;s own, and the most any rival it had met held. A game that ended before the turn, or whose summary does not hold it, is not in that chart.
           A column says what went with winning, not what made the win: a game that is going well also founds more cities and keeps up in science.
-          In self-play every seat is a CIVVIS AI agent and one in six wins, so a seat&#8217;s par is 16.7%; a self-play seat records its cities and whether it founded a religion, not its pantheon, beliefs, invasions or marks at turns 50 and 100, and its cities from 2026-11-20 on.
+          A tech counts on the turn it was first CIVVIS&#8217;s, the first board of the turn after it was researched. Its place in the order is among the techs that game researched, the first being 1 and techs of one turn sharing the middle of their places; the bar spans the middle half of the games and its mark is the middle game. Before the others is how often it came ahead of another tech the same game also researched, a tie counting half. Ahead of the tree is its place in the tree, the techs taken cheapest first, less its place in the order: how many places sooner than its cost puts it the games took it. Win rate early &#183; later is the games that had it by its middle turn, then the games that had it later. A late tech is researched only in games that last, and those are its games.
+          A policy card counts in a span of ten turns when a board of one of those turns shows it in one of CIVVIS&#8217;s slots; Any turn is the games that ever slotted it. A cell is the win rate of the card&#8217;s games, shaded blue when it is over the win rate of every game still being played in those turns and orange when under, full at 15 points: a game that ends early never reaches a late card, so a late card is read against the games that reached its turns. Edge is the card&#8217;s win rate less those games&#8217;, span by span, averaged over the spans it was in play in, each weighing as many games as the card had in it. A card slotted in fewer than five games is not listed, and one in fewer than ten is listed under Show all. The cards and the techs are read off each game&#8217;s boards, the cards from the slots the game itself reports.
+          In self-play every seat is a CIVVIS AI agent and one in six wins, so a seat&#8217;s par is 16.7%; a self-play seat records its cities and whether it founded a religion, not its pantheon, beliefs, invasions, techs, policy cards or marks at turns 50 and 100, and its cities from 2026-11-20 on.
           A figure over fewer than ten games is faint.
           <span id="civ-left"></span>
         </p>
@@ -1371,6 +1536,280 @@
         );
       };
 
+      // ---- Decisions 4 and 5, the techs and the policy cards: counted when
+      // the page was published, for every level, Diplomatic victory switch
+      // and window of days the filters offer (`PT.tables`, keyed
+      // `<level>/<switch>/<days>`; a key whose games are an earlier key's
+      // names that key, `same`). A self-play seat records neither.
+      const PT = data.policy_tech && data.policy_tech.tables ? data.policy_tech : null;
+      const ptTable = () => {
+        if (!PT || pick.games === "self") return null;
+        let t = PT.tables[pick.games + "/" + pick.diplo + "/" + pick.days];
+        for (let hops = 0; t && t.same && hops < 4; hops += 1) t = PT.tables[t.same];
+        return t && !t.same ? t : null;
+      };
+      // Many cells share the one tooltip through their table, so a cell
+      // is not a stop of its own for the keyboard: the table reads the
+      // same figures in its cells.
+      const tipsIn = (table) => {
+        table.addEventListener("pointermove", (e) => {
+          const node = e.target.closest("[data-tip-value]");
+          if (node) showTip(node, e.clientX, e.clientY);
+          else tip.hidden = true;
+        });
+        table.addEventListener("pointerleave", () => { tip.hidden = true; });
+        return table;
+      };
+      const tipOn = (node, value, text) => {
+        node.dataset.tipValue = value;
+        node.dataset.tipText = text;
+        return node;
+      };
+      const points = (x) => (x >= 0 ? "+" : "−") + Math.abs(100 * x).toFixed(1);
+      const SLOTS = { military: "Military", economic: "Economic", diplomatic: "Diplomatic", wildcard: "Wildcard" };
+      const spanWords = (s) => (s === PT.spans - 1 ? "turns " + (s * PT.span + 1) + " and on" : "turns " + (s * PT.span + 1) + "–" + (s * PT.span + PT.span));
+      // A cell's shade: blue as far as its win rate is over every game still
+      // being played in those turns, orange as far as it is under, full at
+      // 15 points; a cell of few games is shaded lightly.
+      const shade = (diff, few) => {
+        const a = Math.min(1, Math.abs(diff) / 0.15) * (few ? 0.22 : 0.62);
+        return (diff >= 0 ? "rgba(57, 135, 229, " : "rgba(217, 89, 38, ") + a.toFixed(3) + ")";
+      };
+      const sorts = { cards: "any", techs: "order" };
+      const everything = { cards: false, techs: false };
+      const more = (key, shown, total, few, redraw) => {
+        if (total <= shown && !everything[key]) return null;
+        const b = el("button", "rank-more", everything[key] ? "Show " + few : "Show all " + fmt(total));
+        b.type = "button";
+        b.addEventListener("click", () => { everything[key] = !everything[key]; redraw(); });
+        return b;
+      };
+
+      // The policy cards: a row a card slotted in enough games, a column a
+      // span of ten turns. `C.base` is every game still being played in
+      // each span and its wins, [games, wins, ...]; a row is a card's place
+      // in `PT.cards`, the games that ever slotted it and their wins, the
+      // first span it was in play in, then from there its games and wins
+      // span by span.
+      const cardsChart = () => {
+        const box = document.getElementById("civ-cards");
+        const host = box.querySelector("[data-chart]");
+        const sub = box.querySelector("[data-sub]");
+        const t = ptTable();
+        if (!t || !t.cards || !t.cards.games) {
+          sub.textContent = "";
+          host.replaceChildren(el("p", "civ-none", pick.games === "self"
+            ? "A self-play seat does not record its policy cards." : "No game here has its policy cards on record."));
+          return;
+        }
+        const C = t.cards;
+        const base = Array.from({ length: PT.spans }, (_, s) => [C.base[2 * s] || 0, C.base[2 * s + 1] || 0]);
+        const baseRate = base.map(([g, w]) => (g ? w / g : 0));
+        const all = C.wins / C.games;
+        const rows = C.rows.map(([place, g, w, start, ...cells]) => {
+          const spans = Array.from({ length: PT.spans }, () => [0, 0]);
+          for (let i = 0; 2 * i + 1 < cells.length && start + i < PT.spans; i += 1) spans[start + i] = [cells[2 * i], cells[2 * i + 1]];
+          // The edge: the card's win rate less every game's still being
+          // played, span by span, over the spans it was in play in, a span
+          // weighing as many games as the card had in it.
+          let lifted = 0, weight = 0;
+          spans.forEach(([sg, sw], s) => {
+            if (!sg || !base[s][0]) return;
+            lifted += sg * (sw / sg - baseRate[s]);
+            weight += sg;
+          });
+          return { name: String(PT.cards[place] ?? "?"), slot: String((PT.slots || [])[place] || ""), g, w, spans, edge: weight ? lifted / weight : 0 };
+        });
+        // Best first by the column picked; a row of few games in it after
+        // the rest, and a row of none last.
+        const key = sorts.cards;
+        const gamesIn = (r) => (key === "any" || key === "edge" ? r.g : r.spans[key][0]);
+        const valueOf = (r) => (key === "any" ? r.w / r.g : key === "edge" ? r.edge : r.spans[key][0] ? r.spans[key][1] / r.spans[key][0] : 0);
+        const tier = (r) => (gamesIn(r) >= FEW ? 0 : gamesIn(r) > 0 ? 1 : 2);
+        rows.sort((a, b) => tier(a) - tier(b) || valueOf(b) - valueOf(a) || b.g - a.g || a.name.localeCompare(b.name));
+        const listed = everything.cards ? rows : rows.filter((r) => r.g >= FEW);
+        const by = key === "any" ? "any turn" : key === "edge" ? "edge" : spanWords(key);
+        sub.textContent = "Win rate of the games that had the card in a slot, over " + plural(C.games, "game", "games")
+          + " (CIVVIS won " + pct(all) + "); best first by " + by + ". Press a column’s head to sort by it.";
+
+        const table = tipsIn(el("table", "civ-heat"));
+        const head = el("tr");
+        const corner = el("th", "civ-heat-name", "Card");
+        corner.scope = "col";
+        head.append(corner);
+        const sorter = (id, label, title, cls) => {
+          const th = el("th", cls + (key === id ? " is-sorted" : ""));
+          th.scope = "col";
+          if (key === id) th.setAttribute("aria-sort", "descending");
+          const b = el("button", "", label);
+          b.type = "button";
+          b.title = title;
+          b.setAttribute("aria-label", title);
+          b.addEventListener("click", () => { sorts.cards = id; cardsChart(); });
+          th.append(b);
+          return th;
+        };
+        head.append(
+          sorter("any", "Any turn", "Sort by the win rate of the games that ever slotted the card", "civ-heat-any"),
+          sorter("edge", "Edge", "Sort by the edge: the card's win rate less every game's still being played in the same turns, in points", "civ-heat-edge"),
+        );
+        for (let s = 0; s < PT.spans; s += 1) head.append(sorter(s, String(s * PT.span + 1), "Sort by the win rate in " + spanWords(s), "civ-heat-cell"));
+        const thead = el("thead");
+        thead.append(head);
+        const tbody = el("tbody");
+        // First, every game still being played: what a cell is shaded against.
+        const baseRow = el("tr", "is-base");
+        baseRow.append(el("td", "civ-heat-name", "Every game still playing"),
+          tipOn(el("td", "civ-heat-any", pct(all)), pct(all), "CIVVIS won " + fmt(C.wins) + " of these " + plural(C.games, "game", "games") + "."),
+          el("td", "civ-heat-edge", ""));
+        base.forEach(([g, w], s) => {
+          const td = el("td", "civ-heat-cell", g ? String(Math.round(100 * w / g)) : "");
+          if (g) tipOn(td, pct(w / g) + " of " + plural(g, "game", "games"), "Every game still being played in " + spanWords(s) + ": CIVVIS won " + fmt(w) + " of " + fmt(g) + ".");
+          baseRow.append(td);
+        });
+        tbody.append(baseRow);
+        for (const r of listed) {
+          const tr = el("tr", r.g < FEW ? "is-few" : "");
+          const name = el("td", "civ-heat-name");
+          const dot = el("span", "civ-slot" + (SLOTS[r.slot] ? " is-" + r.slot : ""));
+          dot.setAttribute("aria-hidden", "true");
+          name.append(dot, document.createTextNode(r.name));
+          name.title = r.name + (SLOTS[r.slot] ? ", a " + SLOTS[r.slot] + " card" : "");
+          const any = el("td", "civ-heat-any", pct(r.w / r.g));
+          any.append(el("small", "", "(" + fmt(r.g) + ")"));
+          tipOn(any, pct(r.w / r.g), r.name + " in a slot at any turn: CIVVIS won " + fmt(r.w) + " of " + plural(r.g, "game", "games") + ".");
+          const edge = el("td", "civ-heat-edge " + (r.edge >= 0 ? "is-up" : "is-down"), points(r.edge));
+          tipOn(edge, points(r.edge) + " points", r.name + ": its games won this much more than every game still being played in the same turns, span by span, weighted by its games.");
+          tr.append(name, any, edge);
+          r.spans.forEach(([g, w], s) => {
+            const few = g < FEW;
+            const td = el("td", "civ-heat-cell" + (few ? " is-few" : ""), g ? String(Math.round(100 * w / g)) : "");
+            if (g) {
+              const diff = w / g - baseRate[s];
+              td.style.background = shade(diff, few);
+              tipOn(td, pct(w / g) + " of " + plural(g, "game", "games"), r.name + " in a slot in " + spanWords(s) + ": CIVVIS won " + fmt(w) + " of " + fmt(g)
+                + ". Every game still being played then: " + pct(baseRate[s]) + " (" + points(diff) + " points).");
+            }
+            tr.append(td);
+          });
+          tbody.append(tr);
+        }
+        table.append(thead, tbody);
+        const scroll = el("div", "civ-scroll");
+        scroll.append(table);
+        const keyRow = el("div", "civ-key");
+        const swatch = (colour, label) => {
+          const span = el("span");
+          const i = el("i");
+          i.style.background = colour;
+          span.append(i, document.createTextNode(label));
+          return span;
+        };
+        keyRow.append(swatch(shade(0.15, false), "Won more than every game still playing then"), swatch(shade(-0.15, false), "Won less"));
+        for (const [slot, label] of Object.entries(SLOTS)) {
+          const span = el("span");
+          span.append(el("span", "civ-slot is-" + slot), document.createTextNode(label));
+          keyRow.append(span);
+        }
+        keyRow.append(el("span", "", "A cell’s figure is the win rate; faint under " + FEW + " games."));
+        const parts = [scroll, keyRow];
+        const button = more("cards", listed.length, rows.length, "only the cards slotted in " + FEW + " games or more", cardsChart);
+        if (button) parts.push(button);
+        host.replaceChildren(...parts);
+      };
+
+      // The techs: a row a tech, its place in `PT.techs`, its games and
+      // wins, its middle turn, its place in the order at the 25th, 50th and
+      // 75th percentile, how often it came before another tech the same
+      // game had (in thousandths), and the games that had it by its middle
+      // turn, their wins, the games that had it later and theirs. Its place
+      // in the tree taken cheapest first is `PT.tree_places`.
+      const TOP_TECHS = 25;
+      const techsChart = () => {
+        const box = document.getElementById("civ-techs");
+        const host = box.querySelector("[data-chart]");
+        const sub = box.querySelector("[data-sub]");
+        for (const b of box.querySelectorAll("[data-sorts] button")) b.setAttribute("aria-pressed", String(b.dataset.value === sorts.techs));
+        const t = ptTable();
+        if (!t || !t.techs || !t.techs.games) {
+          sub.textContent = "";
+          host.replaceChildren(el("p", "civ-none", pick.games === "self"
+            ? "A self-play seat does not record its techs." : "No game here has its techs on record."));
+          return;
+        }
+        const T = t.techs;
+        const rows = T.rows.map(([place, g, w, turn, o25, o50, o75, before, ge, we, gl, wl]) => {
+          const tree = Number((PT.tree_places || [])[place]) || 0;
+          return {
+            name: String(PT.techs[place] ?? "?"), g, w, turn, o25, o50, o75, before: before / 1000, tree,
+            ahead: tree ? tree - o50 : null, early: ge ? we / ge : null, late: gl ? wl / gl : null, ge, gl,
+          };
+        });
+        const most = Math.max(PT.tree || 0, ...rows.map((r) => r.o75), 1);
+        const key = sorts.techs;
+        const valueOf = {
+          order: (r) => -r.o50,
+          before: (r) => r.before,
+          ahead: (r) => (r.ahead == null ? -Infinity : r.ahead),
+          early: (r) => (r.early == null || r.late == null ? -Infinity : r.early - r.late),
+        }[key];
+        rows.sort((a, b) => (a.g < FEW) - (b.g < FEW) || valueOf(b) - valueOf(a) || a.o50 - b.o50 || a.turn - b.turn || a.name.localeCompare(b.name));
+        const listed = everything.techs ? rows : rows.slice(0, TOP_TECHS);
+        sub.textContent = plural(T.games, "game", "games") + " · "
+          + { order: "first researched first", before: "the techs most often ahead of the others first", ahead: "the techs taken furthest ahead of their place in the tree first", early: "the techs whose early games won most over their later ones first" }[key]
+          + ". The bar is the middle half of the games’ places in the order, the mark the middle game.";
+        const table = tipsIn(el("table", "civ-techs-table"));
+        const head = el("tr");
+        for (const [cls, label] of [["civ-tech-n", ""], ["civ-tech-name", "Tech"], ["civ-tech-band", "Place in the order researched"], ["", "Turn"],
+          ["", "Before the others"], ["", "Ahead of the tree"], ["", "Win rate early · later"], ["", "Games"]]) {
+          const th = el("th", cls, label);
+          th.scope = "col";
+          head.append(th);
+        }
+        const thead = el("thead");
+        thead.append(head);
+        const tbody = el("tbody");
+        listed.forEach((r, i) => {
+          const tr = el("tr", r.g < FEW ? "is-few" : "");
+          const band = el("span", "civ-band");
+          const fill = el("span", "civ-band-fill");
+          fill.style.left = (100 * (r.o25 - 1) / most).toFixed(2) + "%";
+          fill.style.width = (100 * (r.o75 - r.o25) / most).toFixed(2) + "%";
+          const mid = el("span", "civ-band-mid");
+          mid.style.left = (100 * (r.o50 - 1) / most).toFixed(2) + "%";
+          band.append(fill, mid);
+          const bandCell = el("td", "civ-tech-band");
+          bandCell.append(band);
+          const place = (x) => (Number.isInteger(x) ? String(x) : x.toFixed(1));
+          const aheadCell = el("td", r.ahead == null ? "" : r.ahead >= 0.5 ? "is-up" : r.ahead <= -0.5 ? "is-down" : "",
+            r.ahead == null ? "—" : (r.ahead > 0 ? "+" : r.ahead < 0 ? "−" : "") + place(Math.abs(Math.round(2 * r.ahead) / 2)));
+          const winCell = el("td", r.early != null && r.late != null ? (r.early - r.late >= 0.02 ? "is-up" : r.early - r.late <= -0.02 ? "is-down" : "") : "",
+            (r.early == null ? "—" : pct(r.early)) + " · " + (r.late == null ? "—" : pct(r.late)));
+          tr.append(el("td", "civ-tech-n", String(i + 1)), el("td", "civ-tech-name", r.name), bandCell, el("td", "", String(r.turn)),
+            el("td", "", pct(r.before)), aheadCell, winCell, el("td", "", fmt(r.g)));
+          tipOn(tr, r.name, "Researched in " + fmt(r.g) + " of " + plural(T.games, "game", "games") + ", by turn " + r.turn + " in the middle game; "
+            + place(r.o25) + "–" + place(r.o75) + " in the order in the middle half of them. It came before " + pct(r.before)
+            + " of the other techs those games also researched."
+            + (r.ahead == null ? "" : " Its place in the tree, cheapest first, is " + place(r.tree) + ": "
+              + (Math.abs(r.ahead) < 0.5 ? "taken where its cost puts it." : place(Math.abs(Math.round(2 * r.ahead) / 2)) + (r.ahead > 0 ? " places sooner" : " places later") + " than its cost puts it."))
+            + (r.early == null || r.late == null ? "" : " CIVVIS won " + pct(r.early) + " of the " + fmt(r.ge) + " games that had it by turn " + r.turn + ", " + pct(r.late) + " of the " + fmt(r.gl) + " that had it later."));
+          tbody.append(tr);
+        });
+        table.append(thead, tbody);
+        const scroll = el("div", "civ-scroll");
+        scroll.append(table);
+        const parts = [scroll];
+        const button = more("techs", listed.length, rows.length, "the first " + TOP_TECHS, techsChart);
+        if (button) parts.push(button);
+        host.replaceChildren(...parts);
+      };
+      document.querySelector("#civ-techs [data-sorts]").addEventListener("click", (e) => {
+        const b = e.target.closest("button");
+        if (!b || sorts.techs === b.dataset.value) return;
+        sorts.techs = b.dataset.value;
+        techsChart();
+      });
+
       const render = () => {
         for (const [id, key] of [["civ-f-games", "games"], ["civ-f-diplo", "diplo"], ["civ-f-days", "days"]]) {
           for (const b of document.getElementById(id).querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.value === pick[key]));
@@ -1394,6 +1833,8 @@
         chart(document.getElementById("civ-cities50"), c.cities50, "cities50");
         chart(document.getElementById("civ-science100"), c.science100, "science100");
         stand(c);
+        techsChart();
+        cardsChart();
         const tiles = document.getElementById("civ-religion");
         tiles.replaceChildren(...[["yes", "Founded a religion"], ["no", "No religion"]].map(([key, label]) => {
           const [g, w] = c.religion[key] || [0, 0];

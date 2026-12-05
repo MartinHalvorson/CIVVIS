@@ -228,13 +228,27 @@ PAGES = {
     "charts/civ-analytics": b'id="civ-data"',
     "charts/civvis-performance": b'id="performance-data"',
     "charts/civ-ai-interpretability": b'id="interpretability-data"',
+    # Not main's since 2026-12-04 (`RETIRED`), still a pinned revision's.
     "charts/ai-insights": b'id="insights-data"',
     # Its figures arrive in the slots of the pages its charts came from, so it
     # is known by its own record of where each chart came from instead.
     "charts/unreviewed-gen-ai-charts": b'id="random-moved"',
     "charts/project-chronology": b'id="chronology-data"',
+    # The setup steps: its tabs, Windows, Mac and Linux, by the row's own name.
+    "battle-civvis-ai-in-civ-6": b'aria-label="Your computer"',
     "download": b"releases/latest/download/",
 }
+
+# Pages main no longer has that a lane pinned to an older revision still
+# carries, and links from its own pages: AI Insights, whose one chart moved to
+# Unreviewed Gen AI Charts on 2026-12-04 (operator: "move ai inishgt chart into
+# unreviewed gen ai charts. scra the title and notes"), and which left the tree
+# with nothing on it. The test lane, main's, is published without it, and
+# its address answers 404 there as any page a lane does not carry does; the
+# front page keeps it until a promotion brings a revision without it. Once no
+# lane can be pinned to a revision that has it, its entry in `PAGES` and here
+# can go.
+RETIRED = {"charts/ai-insights"}
 
 # Where four of them answered until 2026-11-23, and where each is now. A lane
 # is one revision's site, and a page says in its own revision where it lives
@@ -376,9 +390,10 @@ def lane_page_problems(dist: pathlib.Path, mount: str, build: dict) -> list:
     if mount == "test":
         # At its present address: main's pages say where they live, and a
         # page of main's still at an address it left has lost that line.
+        # A page main has retired (`RETIRED`) is the one it may lack.
         problems += [
             f"the test lane has no {name} page; main has every page"
-            for name in PAGES if name not in carried
+            for name in PAGES if name not in carried and name not in RETIRED
         ]
     for name in ADDRESSES:
         present = (lane / name / "index.html").is_file()
@@ -496,7 +511,13 @@ class WebSocket:
 
     def _need(self, count: int) -> bytes:
         while len(self.buffer) < count:
-            chunk = self.sock.recv(1 << 20)
+            try:
+                chunk = self.sock.recv(1 << 20)
+            except socket.timeout:
+                # The connection/handshake has a deadline, not an otherwise
+                # healthy idle reader. Keep even a partial frame. Each CDP
+                # command still has its own separate response deadline.
+                continue
             if not chunk:
                 raise RuntimeError("the browser closed the debugging socket")
             self.buffer += chunk
@@ -550,15 +571,28 @@ class Devtools:
         self.console: list[str] = []
         self.lock = threading.Lock()
         self.alive = True
+        self.read_error: Exception | None = None
         threading.Thread(target=self._read, daemon=True).start()
 
-    def _read(self) -> None:
-        while self.alive:
-            try:
-                message = json.loads(self.ws.recv())
-            except Exception:
-                self.alive = False
+    def _disconnect(self, error: Exception) -> None:
+        with self.lock:
+            if not self.alive:
                 return
+            self.alive = False
+            self.read_error = error
+            pending, self.answers = self.answers, {}
+        for waiting in pending.values():
+            waiting.put(error)
+
+    def _read(self) -> None:
+        try:
+            self._listen()
+        except Exception as error:
+            self._disconnect(error)
+
+    def _listen(self) -> None:
+        while self.alive:
+            message = json.loads(self.ws.recv())
             if "id" in message:
                 with self.lock:
                     waiting = self.answers.pop(message["id"], None)
@@ -585,19 +619,30 @@ class Devtools:
                 )
 
     def call(self, method: str, params: dict | None = None, wait: bool = True):
+        box = queue.Queue() if wait else None
         with self.lock:
+            if not self.alive:
+                raise RuntimeError(f"{method}: debugging connection closed") from self.read_error
             ident = self.next_id
             self.next_id += 1
-            box: queue.Queue = queue.Queue()
-            if wait:
+            if box is not None:
                 self.answers[ident] = box
-        self.ws.send(json.dumps({"id": ident, "method": method, "params": params or {}}))
-        if not wait:
+        try:
+            self.ws.send(json.dumps({"id": ident, "method": method, "params": params or {}}))
+        except OSError as error:
+            self._disconnect(error)
+            raise RuntimeError(f"{method}: debugging connection closed") from error
+        if box is None:
             return None
         try:
             answer = box.get(timeout=60)
         except queue.Empty:
             raise RuntimeError(f"{method} never answered")
+        finally:
+            with self.lock:
+                self.answers.pop(ident, None)
+        if isinstance(answer, Exception):
+            raise RuntimeError(f"{method}: debugging connection closed") from answer
         if "error" in answer:
             raise RuntimeError(f"{method} failed: {answer['error']}")
         return answer.get("result", {})
