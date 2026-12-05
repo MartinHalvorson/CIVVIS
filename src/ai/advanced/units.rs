@@ -512,7 +512,7 @@ impl AdvancedAi {
             if g.apply(pid, &Action::Spread { unit: uid }).is_ok() {
                 think!(self.journal(), Faith, Decision,
                     "Apostle takes the adjacent conversion in {}", g.cities[&city].name;
-                    "the last unconverted major has a city the host's observed pressure puts one charge away");
+                    "the host's observed pressure puts the city one charge away, and the conversion matters to the world majority race");
                 return true;
             }
         }
