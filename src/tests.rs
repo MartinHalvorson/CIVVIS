@@ -2220,6 +2220,7 @@ fn eras_and_culture_victory() {
     assert_eq!(g.players[1].age, "dark");
     assert_eq!(g.players[0].era_score, 0);
     // culture victory: overwhelming accumulated tourism wins at wrap
+    g.record_contact(0, 1);
     g.players[0].tourism_lifetime = 100000.0;
     g.players[0].tourism_pressure.insert(1, 100000.0);
     round(&mut g);

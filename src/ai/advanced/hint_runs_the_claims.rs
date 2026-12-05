@@ -188,6 +188,9 @@ impl AdvancedAi {
         if growth_claims {
             self.claim_capped_neighborhood(g, pid, plan);
         }
+        // The Royal Society supports a real launch from a second city. Its
+        // idle Plaza goes before geographic development and Campus catch-up.
+        self.claim_native_royal_society(g, pid, plan);
         // `industrial-zone-claims-the-producer-queue`: the producer step's
         // Industrial Zone or Workshop, after the Aqueduct and ahead of the
         // Prophet race and the routine claims. Exact no-op while the gene

@@ -340,7 +340,7 @@ impl Game {
     pub(super) fn city_local_amenities_uncached(&self, city: &City) -> i64 {
         let mut supply = self.policy_effect(city.owner, crate::name!("city_amenities"));
         supply += if self.city_has_palace(city) {
-            self.rules.buildings["palace"].amenity
+            self.rules.buildings[crate::name!("palace")].amenity
         } else {
             0.0
         };
@@ -371,7 +371,9 @@ impl Game {
                 if b == "stadium" {
                     supply += self.policy_effect(city.owner, crate::name!("stadium_amenity"));
                 }
-                if let Some(&powered_amenity) = spec.effects.get("powered_amenity") {
+                if let Some(powered_amenity) =
+                    spec.effects.get_name(crate::name!("powered_amenity"))
+                {
                     if self.city_is_powered(city) {
                         supply += powered_amenity;
                     }
@@ -390,7 +392,7 @@ impl Game {
             supply += self.city_building_effect(city, crate::name!("governor_city_amenity"));
         }
         for position in &city.owned_tiles {
-            let Some(feature) = self.map.tiles[position].feature.as_deref() else {
+            let Some(feature) = self.map.tiles[position].feature else {
                 continue;
             };
             let effects = &self.rules.features[feature].effects;
@@ -474,13 +476,13 @@ impl Game {
             if self.map.tiles[position].pillaged {
                 continue;
             }
-            if let Some(improvement) = self.map.tiles[position].improvement.as_deref() {
+            if let Some(improvement) = self.map.tiles[position].improvement {
                 supply += self.rules.improvements[improvement]
                     .effects
                     .get("amenity")
                     .copied()
                     .unwrap_or(0.0);
-                if improvement == "city_park"
+                if improvement == crate::name!("city_park")
                     && (self.map.tiles[position].has_river()
                         || self.nbrs(*position).iter().any(|neighbor| {
                             self.map
@@ -496,13 +498,13 @@ impl Game {
                 }
             }
         }
-        let mound = &self.rules.improvements["mound"];
+        let mound = &self.rules.improvements[crate::name!("mound")];
         let mound_count = city
             .owned_tiles
             .iter()
             .filter(|position| {
                 let tile = &self.map.tiles[position];
-                !tile.pillaged && tile.improvement.as_deref() == Some("mound")
+                !tile.pillaged && tile.improvement == Some(crate::name!("mound"))
             })
             .count() as f64;
         let mound_limit = if self.players[city.owner]
@@ -637,6 +639,14 @@ impl Game {
         &self,
         pid: usize,
     ) -> BTreeMap<u32, i64> {
+        // ★ One memo scope over the whole split. Ranking the cities by need
+        // derives every city's local Amenities, and each of those walks the
+        // empire's regional slots and asks whether their source cities are
+        // powered: facts of the empire, not of the city. With no scope open
+        // (a caller asking for one city's share, outside any decision) each
+        // city derived them again. Nothing is written while `&self` is held,
+        // so an answer kept for one city is the one the next would derive.
+        let _memo = self.query_memo();
         let cities: Vec<&City> = self
             .cities
             .values()
