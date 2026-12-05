@@ -104,17 +104,19 @@ pub enum Chassis {
 /// and a war lane goes to war, when it did before.
 ///
 /// What was measured before this became the chassis: ForwardSettle (this gene
-/// over the deployment genome) rated 1148 ± 12 against JackOfAllTrades' 1153 ±
-/// 12 over about 3,500 pool tables each (`data/strategy_elo.json`), the same agent within
-/// the noise. On the site's own world (4 majors, Prince, Online, 8 paired seeds,
-/// 2026-11-11) the majors peaked at 18 cities instead of ten, with Science at
-/// turn 100 22% lower, Science at turn 150 13% higher and at turn 175 22% higher,
-/// Production at turn 150 18% higher, and wall time 1.19 times as long.
+/// over the deployment genome) rated 1148 ± 12 against JackOfAllTrades'
+/// 1153 ± 12 over about 3,500 pool tables each (`data/strategy_elo.json`),
+/// the same agent within the noise. On the site's own world (4 majors,
+/// Prince, Online, 8 paired seeds, 2026-11-11) the majors peaked at 18 cities
+/// instead of ten, with Science at turn 100 22% lower, Science at turn 150
+/// 13% higher and at turn 175 22% higher, Production at turn 150 18% higher,
+/// and wall time 1.19 times as long.
 ///
-/// The live Civilization VI seat and the site's house player (`SITE_EXPERIMENT_GENES`)
-/// already carried it; the Stock, Legacy and Basic reference agents do not,
-/// because the Elo scale is pinned to the Stock agent. `!no-city-limit` on a name
-/// (`build_named`) still takes it off one agent.
+/// The live Civilization VI seat and the site's house player
+/// (`SITE_EXPERIMENT_GENES`) already carried it; the Stock, Legacy and Basic
+/// reference agents do not, because the Elo scale is pinned to the Stock
+/// agent. `!no-city-limit` on a name (`build_named`) still takes it off one
+/// agent.
 pub const DEPLOYMENT_CHASSIS_GENES: &[&str] = &["no-city-limit"];
 
 /// The deployment chassis on `ai`: the deployment genome on the authoritative
@@ -437,8 +439,9 @@ impl Named {
 /// constructor to that), and the deployment genome is those and the live
 /// bundle, with the ledger's holds taken off and its opt-ins put on
 /// (`apply_gene_ledger`), then [`DEPLOYMENT_CHASSIS_GENES`]. Then the row's
-/// own genes and the name's switches, in order. A version of a gene that clears its siblings when it is
-/// switched on (`gene_ledger::mutually_exclusive_family`) clears them here.
+/// own genes and the name's switches, in order. A version of a gene that
+/// clears its siblings when it is switched on
+/// (`gene_ledger::mutually_exclusive_family`) clears them here.
 /// The scripted chassis have no genes to switch, and are refused.
 pub fn genes_on(name: &str) -> Result<(String, Vec<&'static str>), String> {
     use crate::ai::gene_ledger::{ledger_default_on, mutually_exclusive_family};
