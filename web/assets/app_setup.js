@@ -1959,8 +1959,7 @@ function leanFxWatcher() {
   const page = document.documentElement;
   const say = () => {
     const readout = document.getElementById("performance-effects-value");
-    const why = page.classList.contains("lean-fx") ? window.CIVVIS_LEAN_FX || "asked" : window.CIVVIS_LEAN_FX || "";
-    if (readout) readout.textContent = LEAN_FX_WORDS[why] ?? LEAN_FX_WORDS[""];
+    if (readout) readout.textContent = LEAN_FX_WORDS[window.CIVVIS_LEAN_FX || ""] ?? LEAN_FX_WORDS[""];
   };
   say();
   if (!page.classList.contains("lean-fx") && window.CIVVIS_LEAN_FX !== "full") {

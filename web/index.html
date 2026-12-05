@@ -32,17 +32,21 @@
     // one this page measured as slow within the last week, opens without the
     // panels' blur and the grain, so its first frames are not the slow ones.
     // `?fx=full` keeps them and `?fx=lean` drops them, whatever the computer.
-    try {
-      const asked = new URLSearchParams(location.search).get("fx");
-      const measured = Number(localStorage.getItem("civvis-lean-fx"));
+    // `CIVVIS_LEAN_FX` says why the page is lean ("" when it is not, "full"
+    // when it was told not to be), for the scripts and for Display Settings.
+    {
+      let asked = null, measured = 0, lessTransparency = false;
+      try { asked = new URLSearchParams(location.search).get("fx"); } catch (_) {}
+      try { measured = Number(localStorage.getItem("civvis-lean-fx")); } catch (_) {}
+      try { lessTransparency = matchMedia("(prefers-reduced-transparency: reduce)").matches; } catch (_) {}
       const why = asked === "lean" ? "asked"
-        : asked === "full" ? ""
+        : asked === "full" ? "full"
         : navigator.deviceMemory <= 4 ? "memory"
-        : matchMedia("(prefers-reduced-transparency: reduce)").matches ? "transparency"
+        : lessTransparency ? "transparency"
         : measured > 0 && Date.now() - measured < 7 * 86400e3 ? "measured" : "";
-      window.CIVVIS_LEAN_FX = asked === "full" ? "full" : why;
-      if (why) document.documentElement.classList.add("lean-fx");
-    } catch (_) {}
+      window.CIVVIS_LEAN_FX = why;
+      if (why && why !== "full") document.documentElement.classList.add("lean-fx");
+    }
     if (window.CIVVIS_PUBLISHED_SITE) {
       document.addEventListener("DOMContentLoaded", () => {
         const links = document.getElementById("headlinks");
@@ -7820,7 +7824,7 @@
               <div class="performance-stat-row"><span class="performance-stat-name">Workload</span><output class="performance-stat-value" id="performance-workload-value">Waiting for a map…</output></div>
               <div class="performance-stat-row"><span class="performance-stat-name">Render</span><output class="performance-stat-value" id="performance-render-value">Sampling…</output></div>
               <div class="performance-stat-row"><span class="performance-stat-name">Slow frames</span><output class="performance-stat-value" id="performance-slow-value">Sampling…</output></div>
-              <div class="performance-stat-row"><span class="performance-stat-name">Effects</span><output class="performance-stat-value" id="performance-effects-value" title="Lean leaves out the blur behind the panels and the grain over the page, which a slow graphics processor pays for on every frame. Add ?fx=full to the address to keep them, or ?fx=lean to leave them out.">Full</output></div>
+              <div class="performance-stat-row"><span class="performance-stat-name">Effects</span><output class="performance-stat-value" id="performance-effects-value" title="Lean leaves out the blur behind the panels and the grain over the page, which a slow graphics processor pays for on every frame, and has the minimap follow a turning world once a second. Add ?fx=full to the address for the full page, or ?fx=lean for the lean one.">Full</output></div>
               <div class="performance-stat-row performance-stat-band"><span class="performance-stat-name">Turn cost</span><output class="performance-stat-value" id="performance-simulation-value">Not available</output></div>
               <div class="performance-stat-row"><span class="performance-stat-name">Full sim</span><output class="performance-stat-value" id="performance-fullsim-value">Not available</output></div>
               <div class="performance-stat-row"><span class="performance-stat-name">This sim</span><output class="performance-stat-value" id="performance-thissim-value">Waiting for a world…</output></div>

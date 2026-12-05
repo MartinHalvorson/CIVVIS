@@ -6102,6 +6102,13 @@ function performanceCanvasText() {
   return `${Math.round(width)}×${Math.round(height)} @ ${dpr.toFixed(1)}× · ${megapixels.toFixed(megapixels >= 10 ? 0 : 1)}M px` +
     (gpuActive ? " · GPU globe" : "");
 }
+// Whether this page runs lean: index.html's head script says so for a small
+// computer and app_setup.js for one it measures as slow ("A page that cannot
+// hold its frame rate"). `?fx=full` keeps it off.
+function leanEffects() {
+  const why = window.CIVVIS_LEAN_FX;
+  return !!why && why !== "full";
+}
 function performanceRecommendation(frameAverage, frameP95, renderP95, sampleCount) {
   if (sampleCount < 8) return "Measuring viewer performance…";
   const fps = frameAverage > 0 ? 1000 / frameAverage : 0;
@@ -39550,9 +39557,20 @@ let lastIdleDraw = 0, lastMiniDraw = 0, drawCost = 8, gpuNeedsSettledPaint = fal
 const MINI_TURNING_PAINT_MS = 100;
 const MINI_DRAGGED_PAINT_MS = 1000 / 30;
 const MAX_MINI_PAINT_SHARE = .05;
+// On a page running lean the chart follows a world that turns by itself once
+// a second. What it costs here is the script's few milliseconds; what it
+// costs the browser's graphics process, which fills every cell of it again,
+// this page cannot time. On the 4 GB laptop lean effects were measured on
+// (index.html), the chart following a turning world four times a second
+// took the frame rate of the map beside it from 33-37 to 26. A hand on the
+// camera still gets the chart thirty times a second, and every turn its own.
+const MINI_TURNING_LEAN_PAINT_MS = 1000;
 let miniPaintCost = 0, miniBehindCamera = false;
+function miniTurningPaintInterval() {
+  return leanEffects() ? MINI_TURNING_LEAN_PAINT_MS : MINI_TURNING_PAINT_MS;
+}
 function paintMiniWithCamera(now, dragged) {
-  const wait = Math.max(dragged ? MINI_DRAGGED_PAINT_MS : MINI_TURNING_PAINT_MS,
+  const wait = Math.max(dragged ? MINI_DRAGGED_PAINT_MS : miniTurningPaintInterval(),
                         miniPaintCost / MAX_MINI_PAINT_SHARE);
   if (now - lastMiniDraw < wait) { miniBehindCamera = true; return; }
   const t0 = performance.now();
