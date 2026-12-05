@@ -41,7 +41,8 @@
 //!   wonder it finishes soonest, within [`CHEAPEST_WONDER_TURNS`]. The city
 //!   must hold at least [`CHEAPEST_WONDER_CITY_SHARE`] of the empire's best
 //!   Production and two buildings, the empire three cities. The wonder must
-//!   be no more than two eras behind the world's and done within 0.65 of the
+//!   be no more than two eras behind the world's (or offered in this city by
+//!   the host's own build menu this turn) and done within 0.65 of the
 //!   turns left, and the empire's wonders in flight must stay under one lane
 //!   per six cities. Not on a Recovery plan, and not in a threatened or
 //!   struck city.
@@ -168,10 +169,20 @@ impl AdvancedAi {
                             .and_then(|civic| g.rules.civics.get(civic).map(|node| node.era))
                     })
                     .unwrap_or(0);
-                if era + 2 < g.world_era {
+                // An older wonder only when the host offers it in this city
+                // this turn. The two-era floor dates from August, when the
+                // mirror did not know a rival had finished an old wonder and
+                // the host refused 21 of 27 such orders. The host's own build
+                // menu is that knowledge. A Deity rival drags the world era
+                // ahead of ours: `civvis-t11-20261205T134848Z` t77 (world
+                // era 3) offered Buda the Great Bath in 7 turns, and
+                // `061726Z` t84 offered Thebes the Hanging Gardens, Great
+                // Bath and Etemenanki in 7-8, all refused by the floor.
+                let host_turns = g.host_production_turns(cid, &item);
+                if era + 2 < g.world_era && host_turns.is_none() {
                     return None;
                 }
-                let turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {
+                let turns = host_turns.unwrap_or_else(|| {
                     g.item_remaining_cost_for_city(pid, cid, &item) / production
                 });
                 (turns <= CHEAPEST_WONDER_TURNS
