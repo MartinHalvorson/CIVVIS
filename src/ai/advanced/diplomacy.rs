@@ -3392,6 +3392,7 @@ impl AdvancedAi {
     }
 
     pub(super) fn advanced_spies(&mut self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        self.remember_host_spy_preparations(g, pid);
         // `culture-denial-heist`: see `Game::heist_reads_the_host_menu`.
         g.heist_reads_the_host_menu = self.culture_denial_heist;
         // `spies-steal-the-lead`: see `Game::spy_targets_read_the_host`.
@@ -3725,6 +3726,7 @@ impl AdvancedAi {
                 culture_spy_keep,
                 &legal,
                 search_stages,
+                &racer_cover,
             ) {
                 if let Some(action) = legal.iter().find(
                     |action| matches!(action, Action::AssignSpy { city, .. } if *city == pad_city),

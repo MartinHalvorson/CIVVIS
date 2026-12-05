@@ -90,9 +90,18 @@ fn give_luxuries(game: &mut Game) {
 
 fn assert_allocation(game: &Game) {
     let expected = ranked_allocations(game, 0);
+    // With no scope open the split opens its own over the empire's cities,
+    // and leaves none open behind it.
+    assert!(game.query_memo.yields.borrow().is_none());
     assert_eq!(game.luxury_amenity_allocations_uncached(0), expected);
+    assert!(game.query_memo.yields.borrow().is_none());
+    assert!(game.query_memo.amenities.borrow().is_none());
+    assert!(game.query_memo.regional_slots.borrow().is_none());
     let parks = game.established_national_parks_uncached(0);
     let memo = game.query_memo();
+    // Inside a caller's scope it uses that one, and closes nothing.
+    assert_eq!(game.luxury_amenity_allocations_uncached(0), expected);
+    assert!(game.query_memo.yields.borrow().is_some());
     for _ in 0..2 {
         for city in game.cities.values() {
             assert_eq!(game.city_luxury_amenities(city), expected[&city.id]);
