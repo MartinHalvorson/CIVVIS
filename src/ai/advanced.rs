@@ -7142,11 +7142,6 @@ pub struct AdvancedAi {
     /// Astronauts) in production while the competition runs. See
     /// `advanced/diplo_competition_claim.rs`. Off by default.
     diplo_seat_claims_the_competition: bool,
-    /// `racer-seat-claims-the-competition`: the same claim for a Science,
-    /// Culture or Religious seat while the game's Diplomatic victory is on,
-    /// in a competition it trails and can still win. See
-    /// `advanced/diplo_competition_claim.rs`. Off by default.
-    racer_seat_claims_the_competition: bool,
     /// `diplo-seat-allies-every-friend`: a Diplomatic seat asks every
     /// declared friend for an alliance, a different kind each (each is one
     /// Favor a turn). See `advanced/diplo_allies_every_friend.rs`. Off by
@@ -10073,6 +10068,11 @@ pub struct AdvancedAi {
     /// its tier buildings wait for their city's Campus; see
     /// `advanced/plaza_keeps_the_campus_slot.rs`.
     plaza_keeps_the_campus_slot: bool,
+    /// `racer-seat-claims-the-competition`: the same claim for a Science,
+    /// Culture or Religious seat while the game's Diplomatic victory is on,
+    /// in a competition it trails and can still win. See
+    /// `advanced/diplo_competition_claim.rs`. Off by default.
+    racer_seat_claims_the_competition: bool,
     // ---- append: s-s ------------------------------------------------
     /// Opt-in gene `statue-outranks-the-lost-race`: while our space race
     /// trails a rival, the Statue of Liberty goes back to the head of a city

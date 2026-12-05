@@ -345,9 +345,6 @@ impl AdvancedAi {
         /// Opt-in gene `diplo-seat-claims-the-competition`; see
         /// `advanced/diplo_competition_claim.rs`.
         diplo_seat_claims_the_competition => enable_diplo_seat_claims_the_competition, disable_diplo_seat_claims_the_competition;
-        /// Opt-in gene `racer-seat-claims-the-competition`; see
-        /// `advanced/diplo_competition_claim.rs`.
-        racer_seat_claims_the_competition => enable_racer_seat_claims_the_competition, disable_racer_seat_claims_the_competition;
         /// Opt-in gene `diplo-seat-allies-every-friend`; see
         /// `advanced/diplo_allies_every_friend.rs`.
         diplo_seat_allies_every_friend => enable_diplo_seat_allies_every_friend, disable_diplo_seat_allies_every_friend;
@@ -762,6 +759,9 @@ impl AdvancedAi {
         /// leaves a city's first Campus its slot and its tier buildings wait
         /// for the Campus; see `advanced/plaza_keeps_the_campus_slot.rs`.
         plaza_keeps_the_campus_slot => enable_plaza_keeps_the_campus_slot, disable_plaza_keeps_the_campus_slot;
+        /// Opt-in gene `racer-seat-claims-the-competition`; see
+        /// `advanced/diplo_competition_claim.rs`.
+        racer_seat_claims_the_competition => enable_racer_seat_claims_the_competition, disable_racer_seat_claims_the_competition;
         // ---- append: s-s --------------------------------------------
         /// Opt-in gene `statue-outranks-the-lost-race`: while our space race
         /// trails a rival, the Statue of Liberty goes back to the head of a city
