@@ -54,6 +54,8 @@ mod builder_operation_refusals;
 #[path = "civvis_orders/builder_work_sites.rs"]
 mod builder_work_sites;
 
+#[path = "civvis_orders/launch_spy_rescue.rs"]
+mod launch_spy_rescue;
 #[path = "civvis_orders/locked_art.rs"]
 mod locked_art;
 #[path = "civvis_orders/spent_traders.rs"]
@@ -2168,6 +2170,15 @@ fn append_captive_ransom_order(
     orders: &mut Vec<Order>,
     favor: Option<u32>,
 ) -> Option<&'static str> {
+    append_captive_ransom_at_budget(state, orders, favor, state.gold)
+}
+
+fn append_captive_ransom_at_budget(
+    state: &civvis::mirror::StateSnapshot,
+    orders: &mut Vec<Order>,
+    favor: Option<u32>,
+    remaining_gold: i64,
+) -> Option<&'static str> {
     let held = |rival: &civvis::mirror::StateRival| rival.captives_of_ours.unwrap_or(0);
     let captor = state
         .rivals
@@ -2178,7 +2189,7 @@ fn append_captive_ransom_order(
     let Some(captor) = captor else {
         return Some("ransom_hold:no_captor");
     };
-    let ceiling = (state.gold - RANSOM_GOLD_RESERVE)
+    let ceiling = (state.gold.min(remaining_gold) - RANSOM_GOLD_RESERVE)
         .min(RANSOM_CEILING_MAX as i64)
         .max(0) as i32;
     if ceiling < RANSOM_CEILING_MIN && favor.is_none() {
@@ -6818,6 +6829,19 @@ fn decide(
     }
     if prepare_favor_market(state, &mut orders) {
         note_bits.push("favor_market=1".to_string());
+    }
+    // Ask on the settled batch. Do not count the captive as defensive
+    // material, let a withdrawn sale hold it, or reopen a closed session.
+    // A Quick Deals market may send an offer to its listed alternates.
+    if !ai.captives_come_home_enabled()
+        && launch_spy_rescue::append(
+            &mirror_state.game,
+            state,
+            &mut orders,
+            planned_game.players[0].gold,
+        )
+    {
+        note_bits.push("native_empty_network_ransom=1".to_owned());
     }
     if let Some((target, needed)) = envoy_reclaim {
         let submitted = orders

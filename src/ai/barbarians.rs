@@ -193,7 +193,9 @@ impl BasicAi {
         let wanted = if self.garrison_under_fire
             && advanced::AdvancedAi::early_archers_window_open(g, pid)
         {
-            raiders.clamp(1, 4)
+            // Inside `settle-sooner` a due Settler lowers the ceiling to two.
+            // See `ai/raid_yields_to_a_due_settler.rs`.
+            raiders.clamp(1, self.raid_body_ceiling(g, pid, cid, raiders))
         } else {
             raiders.clamp(1, 2)
         };
