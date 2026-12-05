@@ -1145,6 +1145,27 @@ class ConcurrentWriters(LedgerCase):
         # Readable as JSON means the replace was whole-file, not a truncate.
         self.assertEqual(len(self.state()["attempts"]), 1)
 
+    def test_streamed_rows_leave_the_previous_ledger_intact_after_a_write_failure(self):
+        civ6_ladder.record_summary(write_run(self.runs, summary("civvis-1")))
+        previous = self.ledger.read_bytes()
+        first = {"tag": "replacement", "detail": "a" * (2 * 1024 * 1024)}
+        last = {"tag": "write fails here"}
+        real_dumps = json.dumps
+
+        def fail_after_first_row(item, *args, **kwargs):
+            if item is last:
+                [scratch] = self.runs.glob(f".{self.ledger.name}.*.tmp")
+                self.assertGreater(scratch.stat().st_size, 1024 * 1024)
+                self.assertEqual(self.ledger.read_bytes(), previous)
+                raise OSError("simulated full disk after the first row")
+            return real_dumps(item, *args, **kwargs)
+
+        with patch.object(civ6_ladder.json, "dumps", side_effect=fail_after_first_row):
+            with self.assertRaisesRegex(OSError, "simulated full disk"):
+                civ6_ladder.save({"attempts": [first, last], "wins": {}}, self.ledger)
+        self.assertEqual(self.ledger.read_bytes(), previous)
+        self.assertEqual(list(self.runs.glob(f".{self.ledger.name}.*.tmp")), [])
+
     def test_the_ledger_text_is_the_same_document_one_attempt_a_line(self):
         for tag in ("civvis-1", "civvis-2", "civvis-3"):
             civ6_ladder.record_summary(write_run(self.runs, summary(tag)))
