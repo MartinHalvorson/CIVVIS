@@ -45,3 +45,6 @@ tagma-timing-needs-the-edge  # leave the founder's plan in place when no electiv
 
 # The Diplomatic Victory, on the tables that leave it on.
 favor-bought-before-congress  # the bridge buys a peaceful rival's Diplomatic Favor before a World Congress session while a contender stands and our bank is low
+
+# Native replans keep the first diplomatic request, deal, or trade route.
+asks-go-once-a-turn
