@@ -690,13 +690,15 @@ if missing:
 # first visit draws its world from a baked opening before the engine has
 # arrived, and what that takes (the page, its scripts, the opening) is a
 # quarter of the engine's size. Until 2026-12-05 the engine was asked for at
-# high priority, the same as those, so a server that honours priorities
-# shared the line between them and the world waited for its share: on a slow
-# line that day, app.js (260 KB) arrived 6.1 s after it was asked for and the
-# opening 5.0 s, with the engine still coming down. Sent after them it
-# arrives no later, the line being the same line, and the world is on screen
-# sooner. `worker.js` asks at the same priority, since a second request for
-# the same file would raise the first.
+# high priority, the same as those and ahead of them, so a server that
+# honours priorities sent it with them or before them. Measured that day
+# through a 3 Mbit/s line (beta/slow_line.py) over HTTP/2, three runs of
+# each: at high priority the world was on screen 10.7 to 11.3 s after the
+# page, once the whole engine was down; at low, 2.6 to 2.7 s. Over HTTP/3,
+# which shares the line between equals, 2.7 to 3.2 s against 2.6. The engine
+# itself arrived at 11 s either way, the line being the same line.
+# `worker.js` asks at the same priority, since a second request for the same
+# file would raise the first.
 head = "<head>"
 if page.count(head) != 1:
     raise SystemExit("the viewer does not have exactly one <head>")

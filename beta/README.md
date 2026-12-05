@@ -232,6 +232,7 @@ to be movable.
 | `beta/debugger_test.py` | Drives the Sim debugger's bar and its split screen (`web/assets/app_debugger.js`, as it ships) against a toy engine: each control sends the operation it is for, the two halves of a head to head are told, run, compared, copied and kept, and Autosearch plays its lines on copies of the toy engine and then plays the one it found. Needs only Chrome; run on every pull request with the other `*_test.py` scripts here. |
 | `beta/forks_test.py` | Forks an engine to parallel workers (`shim.js` and `worker.js`, as they ship) against a toy engine: a fork carries on from where its engine was, each plays its own history, and a request that names a fork reaches it. |
 | `beta/serve.sh` | Serves `beta/dist/` locally the way a static host would. |
+| `beta/slow_line.py` | A rate-limited relay to the real site, for timing a start as a slow line sees it: the site's own server decides the order, which a browser's throttle cannot show. |
 
 Nothing under `web/` is edited to suit the web build, and none of `src/wasm.rs`
 compiles for a native target. The whole footprint on the desktop program is two
@@ -284,6 +285,59 @@ same order, so the world it builds is the one on screen, and the next turn is
 its own. So a first visit after each publish shows one of that build's 8
 worlds; once the engine is in the browser's cache, which a returning visit
 loads in well under a second anyway, every world is new again.
+
+**What a start waits for, and in what order.** The engine is four fifths of
+a first visit's bytes and the first frame needs none of it, so the rest is
+sent first and nothing on the way waits for something it does not need.
+Each of these was a mistake until 2026-12-05 (operator: "civvis appears to
+stall a bit on slow internet loading the simulation ... clock sometimes runs
+to 2s before the sim starts"):
+
+- **The engine is asked for first and sent last.** The page asks for it with
+  its first bytes at low priority (`fetchpriority="low"`, written by
+  `publish.sh`), and `worker.js` asks at the same priority, since its request
+  joins that one and a higher one would raise it. It was asked for at high
+  priority, the same as the scripts and the opening the first frame needs,
+  and ahead of them, so a server that honours priorities sent it with them
+  or before them. Through a 3 Mbit/s line over HTTP/2 (`beta/slow_line.py`),
+  with the page itself in hand, the world was on screen 10.7 to 11.3 s after
+  it at high priority, once the whole engine was down, and 2.6 to 2.7 s
+  after it at low, three runs of each; over HTTP/3, which shares a line
+  between equals instead of queueing them, 2.7 to 3.2 s against 2.6. The
+  engine arrived at 11 s either way, the line being one line.
+- **The engine's thread starts with the shim.** A browser asks for a
+  worker's script at its lowest priority, so `worker.js` arrived after the
+  engine it exists to compile: the engine was compiled only once all of it
+  was down, and the page heard nothing of the download until it was over.
+  `cache_bust.py` writes `worker.js` into the published `shim.js`
+  (`WORKER_SOURCE`), the shim starts its workers from that copy, and the
+  engine is compiled as it streams in. `verify.py` holds the copy to the
+  file beside it; `worker.js` is still published, for a shim from before
+  there was a copy.
+- **The browser keeps the compiled engine.** It does so only for a module
+  compiled from the network's own response. `worker.js` counts the
+  download's bytes on a second reading of that response (`clone()`); from
+  2026-11-27 it had counted them on a stream of its own in between, so every
+  visit compiled all 15 MB again. `engine_download_test.py` holds the
+  compiler to the response.
+- **No answer waits for `build.json`.** It is the one file of the page that
+  is never kept, so it is a round trip on every visit, and every engine
+  answer used to wait for it, the first frame's among them. The shim now
+  attaches the build's size and hour to the answers made after the manifest
+  has arrived, and the build marker fills in then.
+- **Live time starts when the world is being played.** A baked world is a
+  picture until the engine answers. The stopwatch ran from the picture, and
+  had counted 7.0 s on a 3 Mbit/s line before the first turn. The shim
+  says the engine is awaited (`CIVVIS_ENGINE_AWAITED`) and when it has
+  answered (`civvis-engine-ready`), and `web/assets/app_clock.js` holds the
+  clock at zero until then.
+
+What is left on a slow line is the engine's own size: 3.3 MB of brotli is
+about 9 s at 3 Mbit/s, during which a first visit shows its world and a
+progress note. Time a start through `beta/slow_line.py`, a rate-limited
+relay to the real site: a browser's own throttle meters each request after
+the server has sent it, and so shows nothing of the order things are sent
+in.
 
 Settings travel the same way. A URL can make the lobby's choices before the
 page loads — `?players=12&map=pangaea&victories=domination` opens on that
