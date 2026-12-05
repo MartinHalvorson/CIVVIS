@@ -24,6 +24,21 @@ fn score(slots: &[Option<&StateGreatWork>]) -> i32 {
     }
 }
 
+/// Only rank an observed, completed Theater's ground. Unseen terrain never
+/// establishes either a safer alternative or an exposed destination.
+fn writing_destination_lowland(g: &Game, city: &crate::mirror::StateCity) -> Option<bool> {
+    let theater = city
+        .districts
+        .iter()
+        .find(|d| d.kind == "DISTRICT_THEATER" && d.complete)?;
+    let pos = crate::hex::offset_to_axial(theater.x, theater.y);
+    if !g.host_observed.contains(&pos) {
+        return None;
+    }
+    let tile = g.map.get(pos)?;
+    Some(tile.coastal_lowland > 0 || tile.flooded || tile.submerged)
+}
+
 impl AdvancedAi {
     /// Preserve writings when Native damage exposes their city to capture.
     /// These are transfer proposals; the host rechecks the danger and slot.
@@ -76,6 +91,38 @@ impl AdvancedAi {
         destinations.sort_by_key_shared(|c| (!c.capital, c.id));
         let mut proposals = Vec::new();
         for source in sources {
+            // Portugal evacuated Lisbon's two writings to the smaller city
+            // ID on t116/117. Equally undamaged Évora had two known empty
+            // slots, but Coimbra's sea-exposed Theater disappeared on t143.
+            // Keep the stock ordering unless a genuinely available option is
+            // known at each end of this comparison.
+            let mut available: Vec<_> = destinations
+                .iter()
+                .copied()
+                .filter(|c| c.id != source.id)
+                .filter(|c| {
+                    c.great_works.as_ref().is_some_and(|works| {
+                        works
+                            .iter()
+                            .filter(|work| work.building == "BUILDING_AMPHITHEATER")
+                            .count()
+                            < 2
+                    })
+                })
+                .map(|c| (writing_destination_lowland(g, c), c))
+                .collect();
+            if available.iter().any(|(low, _)| *low == Some(false))
+                && available.iter().any(|(low, _)| *low == Some(true))
+            {
+                available.sort_by_key_shared(|(low, c)| {
+                    let rank = match low {
+                        Some(false) => 0,
+                        None => 1,
+                        Some(true) => 2,
+                    };
+                    (rank, !c.capital, c.id)
+                });
+            }
             for work in source
                 .great_works
                 .as_ref()
@@ -83,10 +130,7 @@ impl AdvancedAi {
                 .iter()
                 .filter(|w| w.building == "BUILDING_AMPHITHEATER")
             {
-                for dest in &destinations {
-                    if source.id == dest.id {
-                        continue;
-                    }
+                for (_, dest) in &available {
                     let works = dest.great_works.as_ref().unwrap();
                     for slot in 0..2 {
                         if !works

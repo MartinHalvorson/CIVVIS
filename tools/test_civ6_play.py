@@ -453,6 +453,57 @@ class AttachRunningTests(unittest.TestCase):
         self.assertTrue(received.attach_running)
         self.assertEqual(received.attach_replay_turn, 47)
 
+    def test_attached_save_relays_its_mirror_and_stops_it_at_the_result(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            game_tag = "saved-game"
+            db = root / game_tag / "orders.sqlite"
+            events = db.with_name("events.jsonl")
+            binary = root / "civvis_orders"
+            binary.touch()
+            harness = SimpleNamespace(tag=game_tag, civvis_decides=True, orders_db=None,
+                                      attach_replay_turn=46, civvis_bin=str(binary),
+                                      focus_every=60.0)
+            installed = {"RunTag": game_tag, "DealSessions": False, "OrdersDb": str(db)}
+            finished = {"kind": "victory", "run": game_tag, "turn": 47, "won": True,
+                        "victory_type": "VICTORY_CONQUEST"}
+            owner, stop = mock.Mock(), mock.Mock()
+            owner.poll.return_value = None
+
+            def terminal():
+                events.write_text(json.dumps({"kind": "turn", "run": game_tag, "turn": 47})
+                                  + "\n" + json.dumps(finished) + "\n")
+                return 2
+
+            bridge = mock.Mock()
+            cuts = iter((lambda: 0, terminal))
+            bridge.pump.side_effect = lambda: next(cuts)()
+            seen = []
+            def start(tag, order_path, get_turn):
+                self.assertEqual((tag, order_path), (game_tag, db))
+                self.assertEqual(get_turn(), 46)
+                seen.append(get_turn)
+                return stop
+
+            with patch.object(civ6_play, "RUN_ROOT", root), \
+                 patch.object(civ6_play, "build_config", return_value=installed.copy()), \
+                 patch.object(civ6_play.modinstall, "installed_config", return_value=installed), \
+                 patch.object(civ6_play.modinstall, "install_dir", return_value=root), \
+                 patch.object(civ6_play.watch, "EventLogBridge", return_value=bridge), \
+                 patch.object(civ6_play, "supervised_brain_command", return_value=["fake-brain"]), \
+                 patch.object(civ6_play.subprocess, "Popen", return_value=owner), \
+                 patch.object(civ6_play.operator_retire, "read_pending_request", return_value=None), \
+                 patch.object(civ6_play, "maintain_game_focus", return_value=0), \
+                 patch.object(civ6_play.env, "game_pids", return_value=[20]), \
+                 patch.object(civ6_play.time, "sleep"), \
+                 patch.object(civ6_play.mirror_sync, "start_relay", side_effect=start) as relay, \
+                 patch.object(civ6_play, "write_attached_summary") as summary:
+                self.assertEqual(civ6_play._attach_running_game(harness), 0)
+            relay.assert_called_once()
+            stop.assert_called_once_with()
+            self.assertEqual(seen[0](), 47)
+            self.assertEqual(summary.call_args.args[2]["outcome"], finished)
+
 
 class AttachRetirementAuditTests(unittest.TestCase):
     """Capture-free attachment must preserve a requested native retirement."""
@@ -1299,6 +1350,34 @@ class Civ6PlayTest(unittest.TestCase):
         )
         sleep.assert_called_once_with(1.0)
 
+    def test_late_verified_intro_is_clicked_and_retained_after_scratch_probes(self) -> None:
+        bounds = (864, 33, 864, 542)
+        names = []
+
+        def capture(path):
+            names.append(path.name)
+            path.write_bytes(b"native capture")
+            civ6_play.intro_probe_artifacts.button_crop(path).write_bytes(b"button crop")
+
+        with tempfile.TemporaryDirectory() as temporary, \
+             patch.object(civ6_play, "screenshot", side_effect=capture), \
+             patch.object(civ6_play, "_leader_intro_visible",
+                          side_effect=lambda path, *_: path.stem.endswith("-5")), \
+             patch.object(civ6_play.time, "sleep"), \
+             patch.object(civ6_play, "click_at") as click:
+            root = Path(temporary)
+            self.assertTrue(civ6_play.advance_leader_intro(
+                bounds, "LEADER_TRAJAN", root, 1, retries=10))
+            self.assertEqual(names, [f"leader-intro-attempt1-{i}.png" for i in range(6)])
+            self.assertEqual({p.name for p in root.iterdir()}, {
+                f"leader-intro-attempt1-{i}{suffix}" for i in (0, 1, 4, 5)
+                for suffix in (".png", "-begin-game-crop.png")
+            })
+            click.assert_called_once_with(
+                864 + int(864 * civ6_play.LEADER_INTRO_BEGIN[0]),
+                33 + int(542 * civ6_play.LEADER_INTRO_BEGIN[1]),
+            )
+
     def test_a_game_that_died_in_its_load_ends_the_probe_at_once(self) -> None:
         """Live 2026-11-05 003645Z: Civ VI segfaulted ~2 s after Start and the
         probe took 120 screenshots of the desktop (~4.3 min) before relaunching."""
@@ -1788,22 +1867,82 @@ class Civ6PlayTest(unittest.TestCase):
         # the selector click the OCR-confirmed Jadwiga row.
         self.assertEqual(click.call_count, 3)
 
-    def test_leader_picker_open_requires_a_visible_roster_name(self) -> None:
-        observations = [
-            {"text": "Random Leader"},
-            {"text": "Alexander"},
-        ]
-        with patch.object(civ6_play, "_leader_ocr", return_value=observations):
-            self.assertTrue(civ6_play._leader_picker_open(
-                Path("picker.png"), (756, 33, 756, 480)
-            ))
+    def test_leader_picker_open_requires_separate_visible_roster_rows(self) -> None:
+        bounds = (0, 33, 864, 542)
+        closed = {"text": "Genghis Khan", "x": .233, "y": .1779, "width": .025, "height": .007}
+        lower = {**closed, "text": "Alexander", "y": .227}
+        cases = (([closed], False), ([{**closed, "text": "Random Leader"}], False),
+                 ([closed, {**lower, "text": "Genghis Khan"}], False),
+                 ([closed, {**lower, "y": .178}], False),
+                 ([closed, {**lower, "x": .733}], False),
+                 ([closed, lower], True), ([{**closed, "text": "Random Leader"}, lower], True))
+        for observations, accepted in cases:
+            with self.subTest(observations=observations), \
+                 patch.object(civ6_play, "desktop_size", return_value=(1728, 1117)), \
+                 patch.object(civ6_play, "_leader_ocr", return_value=observations):
+                self.assertEqual(civ6_play._leader_picker_open(Path("picker.png"), bounds), accepted)
 
-        with patch.object(
-            civ6_play, "_leader_ocr", return_value=[{"text": "Random Leader"}]
-        ):
-            self.assertFalse(civ6_play._leader_picker_open(
-                Path("picker.png"), (756, 33, 756, 480)
-            ))
+    def test_a_retried_closed_selection_is_not_scrolled_as_an_open_picker(self) -> None:
+        bounds = (0, 33, 864, 542)
+        closed = {"text": "Genghis Khan", "x": .233, "y": .1779, "width": .025, "height": .007}
+        with tempfile.TemporaryDirectory() as temporary, \
+             patch.object(civ6_play, "desktop_size", return_value=(1728, 1117)), \
+             patch.object(civ6_play, "screenshot", return_value=True), \
+             patch.object(civ6_play, "_leader_ocr", return_value=[closed]), \
+             patch.object(civ6_play, "_setup_current_leader", side_effect=[None, ("Genghis Khan", (423, 201))]), \
+             patch.object(civ6_play, "click_at") as click, \
+             patch.object(civ6_play.macos_input, "move"), \
+             patch.object(civ6_play.macos_input, "scroll") as scroll, \
+             patch.object(civ6_play.time, "sleep"):
+            self.assertTrue(civ6_play.select_requested_leader(bounds, "LEADER_GENGHIS_KHAN", Path(temporary)))
+        click.assert_not_called()
+        scroll.assert_not_called()
+
+    def test_exact_narrow_field_recovers_after_noisy_general_ocr(self) -> None:
+        bounds = (0, 33, 864, 542)
+        for expected, text in (("Genghis Khan", "Genghis Khan"), ("Simón Bolívar", "Slmon Bolivar"),
+                               ("Ambiorix", "Ambiorlx"), ("Gilgamesh", "Gllgamesh"),
+                               ("Matthias Corvinus", "Matthias Corvlnus"),
+                               ("Suleiman (Kanuni)", "Sulelman (Kanuni)"), ("Tomyris", "Tomyrls")):
+            with self.subTest(expected=expected), \
+                 patch.object(civ6_play, "desktop_size", return_value=(1728, 1117)), \
+                 patch.object(civ6_play, "recognize_once", return_value=[]), \
+                 patch.object(civ6_play, "_menu_crop_ocr", return_value=[]), \
+                 patch.object(civ6_play, "_leader_ocr") as narrow:
+                selected = {"text": text, "x": .233, "y": .1779, "width": .025, "height": .007}
+                narrow.return_value = [selected]
+                result = civ6_play._setup_current_leader(Path("picker.png"), bounds, expected)
+                self.assertIsNotNone(result)
+                self.assertEqual(result[0], expected)
+                narrow.return_value = [{**selected, "y": .31}]
+                self.assertIsNone(civ6_play._setup_current_leader(Path("picker.png"), bounds, expected))
+
+    def test_omitted_ambiorix_gets_a_distinct_selected_field_crop(self) -> None:
+        bounds = (0, 33, 864, 542)
+        shot = Path("picker.png")
+        ambiguous = {"text": "Ambiorlx", "x": .233, "y": .1779, "width": .025, "height": .007}
+        for candidate, found in ((ambiguous, True), ({**ambiguous, "y": .31}, False),
+                                 ({**ambiguous, "text": "Amanitore"}, False)):
+            with self.subTest(candidate=candidate), \
+                 patch.object(civ6_play, "desktop_size", return_value=(1728, 1117)), \
+                 patch.object(civ6_play, "recognize_once", return_value=[]), \
+                 patch.object(civ6_play, "_leader_ocr", return_value=[]), \
+                 patch.object(civ6_play, "_menu_crop_ocr", side_effect=[[], [candidate]]) as menu:
+                value = civ6_play._setup_current_leader(shot, bounds, "Ambiorix")
+                self.assertEqual(value and value[0], "Ambiorix" if found else None)
+                self.assertEqual(menu.call_count, 2)
+                self.assertEqual(menu.call_args.kwargs, {
+                    "strip": (0.40, 0.20, 0.62, 0.36), "tag": "leader-selected-field",
+                })
+
+    def test_suleiman_cpu_alias_cannot_stand_in_for_a_different_persona(self) -> None:
+        bounds = (0, 33, 864, 542)
+        selected = {"text": "Sulelman (Kanuni)", "x": .233, "y": .1779, "width": .025, "height": .007}
+        with patch.object(civ6_play, "desktop_size", return_value=(1728, 1117)):
+            self.assertIsNotNone(civ6_play._leader_observation(
+                [selected], "Suleiman (Kanuni)", bounds, selected=True))
+            for wrong in ("Suleiman", "Suleiman (Muhteşem)"):
+                self.assertIsNone(civ6_play._leader_observation([selected], wrong, bounds, selected=True))
 
     def test_setup_leader_readback_uses_the_rendered_random_leader_row(self) -> None:
         observation = {
@@ -2654,13 +2793,13 @@ class MirrorSyncStartsBeforeSetupTest(unittest.TestCase):
         play = next(node for node in tree.body
                     if isinstance(node, ast.FunctionDef) and node.name == "_play")
         source = ast.get_source_segment(Path(civ6_play.__file__).read_text(), play)
-        start = source.index("threading.Thread(target=mirror_sync_beat")
-        self.assertEqual(source.count("target=mirror_sync_beat"), 1, "started once")
+        start = source.index("stop_mirror_sync = mirror_sync.start_relay(")
+        self.assertEqual(source.count("mirror_sync.start_relay("), 1, "started once")
         for setup in ("bootstrap_saved_game(tail, record", "restart_in_place(tail, record",
                       "bootstrap_game(tail, record"):
             self.assertLess(start, source.index(setup), setup)
         # Every way out of the setup stops it; the follow loop's end still does.
-        self.assertGreaterEqual(source.count("mirror_beat.set()"), 5)
+        self.assertGreaterEqual(source.count("stop_mirror_sync()"), 5)
 
 
 class SetupRowReadbackTest(unittest.TestCase):

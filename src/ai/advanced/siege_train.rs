@@ -4372,8 +4372,16 @@ impl AdvancedAi {
                     && g.unit_ids_at(*pos).is_empty()
             })
             .collect();
+        // Emergency retreat must still go to the safest useful stand. Only
+        // cap voluntary staging when the unit is already safe where it stands.
+        let home_screen = (risk_here <= limit && !shot_here)
+            .then(|| muster_home_screen::for_shooter(g, pid, uid))
+            .flatten();
         let mut stands: Vec<(i32, f64, Pos)> = Vec::new();
         for pos in candidates {
+            if home_screen.is_some_and(|screen| !screen.keeps_cover(g, pos)) {
+                continue;
+            }
             let risk = field.rotation_danger(pos, uid);
             if risk <= limit && !ranged_reach(g, &mut field, pos) {
                 stands.push((nearness(g, pos), risk, pos));
@@ -4458,6 +4466,14 @@ impl AdvancedAi {
                 }
                 return Some(true);
             }
+        }
+        if let Some(screen) = home_screen {
+            think!(self.journal(), Military, Detail,
+                "The lone shooter keeps the home screen";
+                "a visible wartime firing lane threatens an exposed city at {:?}; no safe muster step keeps its cover",
+                screen.center;
+                screen.center);
+            return Some(self.base.fortify_or_stop(g, pid, uid));
         }
         if distance <= STAGING_FAR {
             return None;
@@ -6448,6 +6464,7 @@ mod breach_tests;
 /// bought. See `siege_train/breaker_purchase.rs`.
 mod breaker_purchase;
 
+mod muster_home_screen;
 /// `siege-guns-take-a-reachable-post`: a gun that cannot close on its post
 /// takes one it can reach. See `siege_train/reachable_post.rs`.
 mod reachable_post;

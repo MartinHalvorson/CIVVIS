@@ -430,6 +430,76 @@ fn no_native_hub_warning_for_neutral_small_or_different_setup_boards() {
         }
         ai.remember_frontier_watch_sightings(&board, 0);
         assert!(ai.native_frontier_wall_warning.is_none(), "{control}");
+        ai.claim_native_frontier_hub_walls(&mut board, 0);
+        assert_eq!(
+            board.cities[&front].queue.first(),
+            Some(&builder),
+            "{control}"
+        );
+    }
+}
+
+fn native_watched_approach() -> (Game, u32, Item) {
+    let (mut game, front, builder) = native_science_front();
+    Arc::make_mut(&mut game.observed_city_yield_adjustments).remove(&front);
+    replace_soldier(&mut game, "cuirassier", (28, 10));
+    game.spawn_test_unit("ranger", 1, (29, 10));
+    quote_native(&mut game, front, &walls(), 4.0);
+    (game, front, builder)
+}
+
+#[test]
+fn native_approach_starts_quoted_walls_before_war_even_outside_the_science_hub() {
+    let (mut game, front, _) = native_watched_approach();
+    let mut ai = AdvancedAi::new();
+    ai.enable_capital_walls_before_the_surprise();
+    ai.remember_frontier_watch_sightings(&game, 0);
+    assert!(ai.native_frontier_wall_warning.is_none());
+    assert!(!game.is_at_war(0, 1));
+    ai.claim_frontier_walls_before_the_surprise(&mut game, 0);
+    assert_eq!(game.cities[&front].queue.first(), Some(&walls()));
+}
+
+#[test]
+fn native_approach_needs_an_unfriendly_stronger_visible_column_and_a_short_legal_quote() {
+    let (game, front, builder) = native_watched_approach();
+    for control in [
+        "policy off",
+        "neutral",
+        "parity",
+        "only one",
+        "out of sight",
+        "no quote",
+        "slow",
+        "nearly done",
+        "religion enabled",
+    ] {
+        let mut board = game.clone();
+        let mut ai = AdvancedAi::new();
+        if control != "policy off" {
+            ai.enable_capital_walls_before_the_surprise();
+        }
+        match control {
+            "neutral" => {
+                board.players[1]
+                    .observed_diplomatic_state
+                    .insert(0, "NEUTRAL".into());
+            }
+            "parity" => {
+                Arc::make_mut(&mut board.observed_military_power).insert(1, 101.0);
+            }
+            "only one" => replace_soldier(&mut board, "cuirassier", (28, 10)),
+            "out of sight" => {
+                board.host_observed = Arc::new(board.wdisk((24, 10), 2).into_iter().collect());
+            }
+            "no quote" => {
+                Arc::make_mut(&mut board.host_buildable).remove(&front);
+            }
+            "slow" => quote_native(&mut board, front, &walls(), 5.0),
+            "nearly done" => quote_native(&mut board, front, &builder, 1.0),
+            "religion enabled" => board.victory_conditions.religious = true,
+            _ => {}
+        }
         ai.claim_frontier_walls_before_the_surprise(&mut board, 0);
         assert_eq!(
             board.cities[&front].queue.first(),
@@ -437,6 +507,27 @@ fn no_native_hub_warning_for_neutral_small_or_different_setup_boards() {
             "{control}"
         );
     }
+}
+
+#[test]
+fn repeating_the_native_approach_claim_does_not_start_another_frontier_wall() {
+    let (mut game, front, builder) = native_watched_approach();
+    let second = game.found_city_for(0, (26, 7), None);
+    game.cities.get_mut(&second).unwrap().queue = vec![builder.clone()];
+    quote_native(&mut game, second, &builder, 4.0);
+    quote_native(&mut game, second, &walls(), 4.0);
+    let mut ai = AdvancedAi::new();
+    ai.enable_capital_walls_before_the_surprise();
+    ai.claim_frontier_walls_before_the_surprise(&mut game, 0);
+    ai.claim_frontier_walls_before_the_surprise(&mut game, 0);
+    let queues = [&game.cities[&front].queue, &game.cities[&second].queue];
+    assert_eq!(
+        queues
+            .iter()
+            .filter(|q| q.first() == Some(&walls()))
+            .count(),
+        1
+    );
 }
 
 fn early_native_two_cities() -> (Game, u32, AdvancedAi) {

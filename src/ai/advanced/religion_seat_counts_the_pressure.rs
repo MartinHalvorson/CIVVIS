@@ -42,6 +42,10 @@
 //!   civvis-20261110T075110Z: six each of Translator, Proselytizer and the
 //!   rest), so a Translator, whose charge is worth three abroad, is one unit
 //!   in seven and belongs on the entrenched cities;
+//! - a native spreader on a short route counts the turns to walk as well
+//!   as the turns it would spend spreading. A nearby city the same unit
+//!   can finish in fewer turns gets a bonus over a city that merely costs
+//!   fewer charges. The safe-move checks still decide whether it can step;
 //! - a city outside the campaign is charged [`OUTSIDE_CAMPAIGN`];
 //! - the shipped population and capital terms are taken back for both.
 //!
@@ -79,6 +83,29 @@ pub(super) const ADVANTAGE_BONUS: i32 = 25;
 
 /// Paid against a major's city outside its campaign.
 pub(super) const OUTSIDE_CAMPAIGN: i32 = 180;
+
+/// Count only quick completions, not a distant campaign whose route or
+/// pressure will have changed before the first spread.
+const QUICK_FLIP_HORIZON: i32 = 4;
+
+/// Travel and spreading use the same unit's time. Take an optimistic lower
+/// bound on walking, with enough movement left to execute the first spread.
+/// A unit cannot convert a city by itself with more charges than it holds.
+fn quick_flip_value(
+    distance: i32,
+    moves_now: f64,
+    moves_each_turn: f64,
+    charges_needed: u32,
+    charges_left: u32,
+) -> i32 {
+    if charges_needed == 0 || charges_needed > charges_left {
+        return 0;
+    }
+    let walking = f64::from((distance - 1).max(0));
+    let travel_turns =
+        ((walking + 1.0 - moves_now.max(0.0)) / moves_each_turn.max(1.0)).ceil() as i32;
+    (QUICK_FLIP_HORIZON - travel_turns.max(0) - charges_needed as i32).max(0) * CHARGE_COST
+}
 
 /// The shipped target score's weights on population and on a capital
 /// (`advanced_missionary_step`), taken back for a city the plan prices.
@@ -265,7 +292,7 @@ impl AdvancedAi {
 
     /// What one spread by `uid` adds to its faith in a foreign city and the
     /// share of every other faith's pressure it removes (`Game::do_spread`).
-    fn spreader_strength(g: &Game, uid: u32) -> (f64, f64) {
+    pub(super) fn spreader_strength(g: &Game, uid: u32) -> (f64, f64) {
         let unit = &g.units[&uid];
         let spread = g.rules.units[unit.kind].religious_spread
             * (1.0 + g.promotion_effect(unit, "foreign_spread_pct") / 100.0)
@@ -388,6 +415,11 @@ impl AdvancedAi {
                 && !rival.is_barbarian
                 && !rival.is_free_city
                 && !g.same_team(pid, rival.id)
+                && !g.is_at_war(pid, rival.id)
+                // The target loop cannot use these scores. In the winning
+                // Saladin t167 board, this skips 14 of 17 city forecasts.
+                && !(self.religion_finishes_majorities
+                    && Self::religion_campaign_has_converted_civ(g, rival.id, religion))
         }) {
             let cities: Vec<&crate::game::City> = g
                 .cities
@@ -435,6 +467,15 @@ impl AdvancedAi {
                     if cheapest.as_ref().is_none_or(|(least, _)| needed < *least) {
                         cheapest = Some((needed, city.name.clone()));
                     }
+                    let travel = Self::religion_seat_quick_native_flip(
+                        g,
+                        pid,
+                        uid,
+                        city,
+                        religion,
+                        needed,
+                        charges_left,
+                    );
                     CAMPAIGN_BONUS - needed.min(CHARGE_CAP) as i32 * CHARGE_COST
                         + if (1..=charges_left).contains(&needed) {
                             SOLO_FLIP_BONUS
@@ -442,6 +483,7 @@ impl AdvancedAi {
                             0
                         }
                         + reference.saturating_sub(needed) as i32 * ADVANTAGE_BONUS
+                        + travel
                 } else {
                     -OUTSIDE_CAMPAIGN
                 };
@@ -451,10 +493,63 @@ impl AdvancedAi {
         if let Some((needed, name)) = cheapest {
             think!(self.journal(), Faith, Detail,
                 "{} spreader prices {} rival cities", religion, plan.len();
-                "religion-seat-counts-the-pressure: the host's rows put {} at {} of this unit's charges, the cheapest city a rival still owes our majority",
+                "religion-seat-counts-the-pressure: the host's rows put {} at {} of this unit's charges within the eligible campaigns",
                 name, needed);
         }
         plan
+    }
+
+    fn religion_seat_quick_native_flip(
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        city: &crate::game::City,
+        religion: &str,
+        needed: u32,
+        charges_left: u32,
+    ) -> i32 {
+        if g.host_observed.is_empty()
+            || g.is_at_war(pid, city.owner)
+            || g.civ_follows_religion(city.owner, religion)
+        {
+            return 0;
+        }
+        let unit = &g.units[&uid];
+        let distance = g.wdist(unit.pos, city.pos);
+        let bonus = quick_flip_value(
+            distance,
+            unit.moves_left,
+            g.unit_max_moves(uid),
+            needed,
+            charges_left,
+        );
+        if bonus == 0 {
+            return 0;
+        }
+        // The first step must support this short estimate. A path that
+        // starts with a detour remains eligible at its ordinary value.
+        let direct = if distance <= 1 {
+            // A native spread does not name a city. Give no preference to
+            // an ambiguous edge next to two City Centers.
+            g.city_at(unit.pos).map_or_else(
+                || {
+                    g.nbrs(unit.pos)
+                        .into_iter()
+                        .filter_map(|pos| g.city_at(pos))
+                        .count()
+                        == 1
+                },
+                |id| id == city.id,
+            )
+        } else {
+            g.route_step(uid, city.pos, 1)
+                .is_some_and(|pos| g.can_move(uid, pos) && g.wdist(pos, city.pos) < distance)
+        };
+        if direct {
+            bonus
+        } else {
+            0
+        }
     }
 }
 

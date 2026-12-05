@@ -41,6 +41,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "civ6_control"))
 import civ6_env as env  # noqa: E402
 import window_layout  # noqa: E402
 from civ6_control import install as modinstall  # noqa: E402
+from civ6_control import intro_probe_artifacts  # noqa: E402
 from civ6_control import operator_presence  # noqa: E402
 from civ6_control import (capture_budget, gamelock, host_health, launcher,
                           macos_capture, macos_input, macos_ocr, macos_window,
@@ -49,8 +50,9 @@ from civ6_control import (capture_budget, gamelock, host_health, launcher,
 from civ6_control import live_pause, mirror_sync  # noqa: E402
 from civ6_control.orders import (orders_db_path, request_restart,  # noqa: E402
                                  request_retire, reset_orders_db,
-                                 set_mirror_turn, set_operator_pace,
+                                 set_operator_pace,
                                  set_operator_pause)
+from civ6_control import create_game_stall  # noqa: E402
 # The mod's sentinel for a readback it could not resolve, imported rather than
 # repeated: this harness and the ledger have to agree on what "unreadable"
 # looks like, and a second copy of that fact is a second place for it to rot.
@@ -326,13 +328,6 @@ def firaxis_self_play_summary(reading: dict, *, load_start, load_end,
         "load_end": load_end,
         "majors": majors or None,
     }
-
-#: The CIVVIS page this many turns behind the game has stopped keeping up (the
-#: mod capped a wait on it): turns stop waiting for it until it is back within
-#: one. See `sync_mirror_turn`.
-MIRROR_GIVE_UP_TURNS = 2
-#: How often the painted turn is carried to the mod (`mirror_sync_beat`).
-MIRROR_SYNC_SECONDS = 0.05
 
 #: How long a finished run keeps its screenshots. Its `events.jsonl`, `why.log`
 #: and `brain.log` are kept forever — they are what every census reads.
@@ -4136,8 +4131,19 @@ def _joined_label_observations(observations: list[dict], wanted,
 # Two saved native setup frames (civvis-t7-20261204T044042Z and 044253Z)
 # both showed Ludwig II selected. Vision's leader-column crop transcribed
 # the two strokes as "Ludwig11" or "Ludwig Il", depending on the CPU reader.
-# Keep the exact match for other leaders, especially numbered personas.
-_LEADER_OCR_ALIASES = {"ludwigii": frozenset({"ludwig11", "ludwigil"})}
+# Six native T9 closed-field captures show Simón Bolívar, but the CPU reader
+# transcribes the lowercase i as an l in the column crop. Five more original
+# Deity T9 setup captures show that same substitution on the labels below.
+# Keep only these witnessed spellings, not a general fuzzy match for personas.
+_LEADER_OCR_ALIASES = {
+    "ambiorix": frozenset({"ambiorlx"}),
+    "gilgamesh": frozenset({"gllgamesh"}),
+    "ludwigii": frozenset({"ludwig11", "ludwigil"}),
+    "matthiascorvinus": frozenset({"matthiascorvlnus"}),
+    "simonbolivar": frozenset({"slmonbolivar"}),
+    "suleimankanuni": frozenset({"sulelmankanuni"}),
+    "tomyris": frozenset({"tomyrls"}),
+}
 
 
 def _setup_current_leader(path: Path, bounds: tuple[int, int, int, int],
@@ -4197,14 +4203,22 @@ def _setup_current_leader(path: Path, bounds: tuple[int, int, int, int],
         if 0.38 <= rx <= 0.62 and (
                 in_civilization_row or 0.12 <= ry <= 0.34):
             return label, (px, py)
-    if expected and _normalized_label(expected) in _LEADER_OCR_ALIASES:
-        # The full window and general menu crop missed this small label on
-        # both archived launches. Read the existing narrow column only on a
-        # failed read of a known alias, and still require the selected row.
+    if expected:
+        # In archived Genghis launches the full window and general crop both
+        # read "Genghls Khan", but the existing narrow column reads the exact
+        # label. Retry only a missed value and still require the selected row.
         witness = _leader_observation(observations, expected, bounds, selected=True)
         if witness is None:
             witness = _leader_observation(
                 _leader_ocr(path, bounds, top=0.15, bottom=0.80),
+                expected, bounds, selected=True,
+            )
+        if witness is None and _normalized_label(expected) in _LEADER_OCR_ALIASES:
+            # Fast Vision read Ambiorix only when the crop excluded the rest
+            # of the setup controls. Keep the broader roster capture intact.
+            witness = _leader_observation(
+                _menu_crop_ocr(path, bounds, strip=(0.40, 0.20, 0.62, 0.36),
+                               tag="leader-selected-field"),
                 expected, bounds, selected=True,
             )
         point = _observation_point(witness) if witness is not None else None
@@ -4378,20 +4392,33 @@ def _leader_ocr(path: Path, bounds: tuple[int, int, int, int],
 
 
 def _leader_picker_open(path: Path, bounds: tuple[int, int, int, int]) -> bool:
-    """Prove the picker is open by reading a real roster entry from it."""
-    try:
-        roster = json.loads((REPO_ROOT / "data" / "civs.json").read_text())
-    except (OSError, json.JSONDecodeError):
-        roster = {}
-    names = {
-        _normalized_label(civilization.get("leader", ""))
-        for civilization in roster.values() if isinstance(civilization, dict)
-    }
-    names.discard("")
-    return any(
-        _normalized_label(str(observation.get("text", ""))) in names
-        for observation in _leader_ocr(path, bounds, top=0.15, bottom=0.80)
-    )
+    """Require two independent roster rows, not the closed field's name."""
+    screen = desktop_size()
+    if screen is None:
+        return False
+    x, y, w, h = bounds
+    screen_w, screen_h = screen
+    labels = _leader_field_labels()
+    observations = _leader_ocr(path, bounds, top=0.15, bottom=0.80)
+    joined = _joined_label_observations(observations, labels, screen)
+    rows: list[tuple[str, float, float]] = []
+    for observation in (*observations, *joined):
+        label = _normalized_label(str(observation.get("text", "")))
+        point = _observation_point(observation)
+        if label not in labels or point is None:
+            continue
+        rx, ry = (point[0] * screen_w - x) / w, (point[1] * screen_h - y) / h
+        if not (0.40 <= rx <= 0.62 and 0.15 <= ry <= 0.80):
+            continue
+        top = float(observation["y"])
+        bottom = top + float(observation["height"])
+        if bottom <= top:
+            continue
+        if any(other != label and (other_bottom <= top or bottom <= other_top)
+               for other, other_top, other_bottom in rows):
+            return True
+        rows.append((label, top, bottom))
+    return False
 
 
 def _leader_intro_visible(path: Path, bounds: tuple[int, int, int, int],
@@ -4469,7 +4496,7 @@ def _leader_intro_button_ocr(path: Path,
         )
         crop = image.crop(rect)
         crop = crop.resize((crop.width * 8, crop.height * 8))
-        crop_path = path.with_name(path.stem + "-begin-game-crop.png")
+        crop_path = intro_probe_artifacts.button_crop(path)
         crop.save(crop_path)
         observations = macos_ocr.recognize(crop_path)
     except (ImportError, OSError, ValueError):
@@ -4496,7 +4523,8 @@ def advance_leader_intro(bounds: tuple[int, int, int, int],
                          leader: str | None, run_dir: Path, attempt: int,
                          *, retries: int = 4, poll_s: float = 1.0,
                          board_ready=None, relay_s: float | None = None,
-                         defer_s: float = 0.0, alive=None) -> bool:
+                         defer_s: float = 0.0, alive=None,
+                         recover_create_game=None) -> bool:
     """Click the leader card's Begin Game control after visual confirmation.
 
     ``board_ready`` decides only after the screen has failed the exact intro
@@ -4516,6 +4544,7 @@ def advance_leader_intro(bounds: tuple[int, int, int, int],
     the screen to fail the intro proof.
     """
     x, y, w, h = bounds
+    artifacts = intro_probe_artifacts.IntroProbeArtifacts(run_dir, attempt)
     lock = threading.Lock()
     seen = [False]
     stop = threading.Event()
@@ -4576,9 +4605,10 @@ def advance_leader_intro(bounds: tuple[int, int, int, int],
             # gone, so stop and let the caller's startup failure path run.
             if exited_during_load():
                 return False
-            shot = run_dir / f"leader-intro-attempt{attempt}-{retry}.png"
-            screenshot(shot)
-            if _leader_intro_visible(shot, bounds, leader):
+            with artifacts.probe(retry) as shot:
+                screenshot(shot)
+                intro_visible = _leader_intro_visible(shot, bounds, leader)
+            if intro_visible:
                 click_at(int(x + w * LEADER_INTRO_BEGIN[0]),
                          int(y + h * LEADER_INTRO_BEGIN[1]))
                 print(f"[setup] verified {leader_display_name(leader or '')} intro; "
@@ -4588,12 +4618,16 @@ def advance_leader_intro(bounds: tuple[int, int, int, int],
                 print("[setup] live board arrived before a leader intro was visible; "
                       "stopping redundant intro probes", flush=True)
                 return False
+            if (recover_create_game is not None and board_ready is not None
+                    and recover_create_game(shot, ready_now)):
+                return False
             time.sleep(poll_s)
         return False
     finally:
         if pump is not None:
             stop.set()
             pump.join(timeout=2.0)
+        artifacts.close()
 
 
 def read_leader_hint(hint_dir: Path | None, leader: str | None) -> int:
@@ -5528,26 +5562,100 @@ def _settled_main_menu_point(path: Path, bounds: tuple[int, int, int, int]
     return None
 
 
+def _create_game_stall_controls(
+    path: Path, bounds: tuple[int, int, int, int],
+) -> create_game_stall.Controls | None:
+    """Read the exact heading and action in separate bands of the same frame."""
+    desktop = desktop_size()
+    if desktop is None:
+        return None
+
+    def exact_points(observations, label, band):
+        points = set()
+        for observation in observations:
+            if _normalized_label(str(observation.get("text", ""))) != label:
+                continue
+            raw = _observation_point(observation)
+            if raw is not None:
+                at = (int(raw[0] * desktop[0]), int(raw[1] * desktop[1]))
+                if create_game_stall.in_band(at, bounds, band):
+                    points.add(at)
+        return points
+
+    try:
+        # The OCR fallback can write an enlarged crop. This extra probe must
+        # not leave additional crops in the run's intro screenshot archive.
+        with tempfile.TemporaryDirectory(prefix="civvis-create-game-proof-") as scratch:
+            copied = Path(scratch) / path.name
+            shutil.copyfile(path, copied)
+            observations = _menu_ocr_observations(copied, bounds)
+            headings = exact_points(observations, "creategame", create_game_stall.CREATE_GAME_HEADING)
+            if not headings:
+                headings = exact_points(_menu_crop_ocr(copied, bounds), "creategame",
+                                        create_game_stall.CREATE_GAME_HEADING)
+            if len(headings) != 1:
+                return None
+            buttons = exact_points(observations, "startgame", START_GAME_STRIP)
+            if not buttons:
+                buttons = exact_points(_menu_crop_ocr(copied, bounds, strip=START_GAME_STRIP,
+                                                      tag="stranded-start"), "startgame", START_GAME_STRIP)
+            return (next(iter(headings)), next(iter(buttons))) if len(buttons) == 1 else None
+    except (OSError, ValueError, macos_ocr.OCRUnavailable):
+        return None
+
+
 def return_to_main_menu(bounds: tuple[int, int, int, int], run_dir: Path,
-                        attempt: int) -> bool:
+                        attempt: int, *, allow_initial_back=None) -> bool | None:
     """Back out of setup dialogs and prove the main menu is visible.
 
     A setup failure may leave the leader list, map picker, or Create Game page
     open. Retrying the main-menu coordinates from any of those screens changes
     an unrelated setting. Only a screenshot showing the main menu inside the
     game window licenses another bootstrap attempt.
+
+    Early recovery uses a fresh first frame. If its guard rejects that frame,
+    return None without a click and let the ordinary startup wait continue.
     """
     x, y, w, h = bounds
     for depth in range(4):
         shot = run_dir / f"recover-attempt{attempt}-{depth}.png"
-        screenshot(shot)
+        captured = screenshot(shot)
+        if depth == 0 and allow_initial_back is not None and not captured:
+            return None
         if _main_menu_visible(shot, bounds):
             return True
+        if depth == 0 and allow_initial_back is not None and not allow_initial_back(shot):
+            return None
         click_at(int(x + w * BACK[0]), int(y + h * BACK[1]))
         time.sleep(1.5)
     shot = run_dir / f"recover-attempt{attempt}-final.png"
     screenshot(shot)
     return _main_menu_visible(shot, bounds)
+
+
+def _recover_stalled_create_game(
+    path: Path, bounds: tuple[int, int, int, int], run_dir: Path, attempt: int,
+    watcher: create_game_stall.CreateGameStall, board_ready,
+) -> bool | None:
+    """Retry only when a fresh frame still agrees immediately before Back."""
+    now = time.monotonic()
+    if not watcher.due(now) or not watcher.observe(now, _create_game_stall_controls(path, bounds)):
+        return None
+    if board_ready() or not env.game_pids():
+        watcher.reset()
+        return None
+
+    def allow_initial_back(fresh: Path) -> bool:
+        matched = watcher.agrees(_create_game_stall_controls(fresh, bounds))
+        return matched and not board_ready() and bool(env.game_pids())
+
+    recovered = return_to_main_menu(bounds, run_dir, attempt, allow_initial_back=allow_initial_back)
+    watcher.reset()
+    if recovered is not None:
+        print(f"attempt {attempt}: confirmed a stuck Create Game page during "
+              "intro polling; checked the usual route back to the main menu",
+              file=sys.stderr, flush=True)
+    return recovered
 
 
 def _loading_probe(run_dir: Path, attempt: int, patience: dict, grant: float,
@@ -6049,10 +6157,20 @@ def bootstrap_game(tail: watch.LogTail, on_event, run_dir: Path,
         # board's arrival ends the probe, and a slower poll was seconds of
         # every new game spent after the game was already there.
         intro_retries = max(8, min(120, int(verify_s)))
+        stall_watch = create_game_stall.CreateGameStall(time.monotonic())
+        recovered_early = None
+
+        def recover_during_intro(shot: Path, confirmed_board) -> bool:
+            nonlocal recovered_early
+            recovered_early = _recover_stalled_create_game(
+                shot, bounds, run_dir, attempt, stall_watch, confirmed_board)
+            return recovered_early is not None or board_seen["value"]
+
         advance_leader_intro(bounds, args.leader, run_dir, attempt,
                              retries=intro_retries, poll_s=1.0,
                              board_ready=board_is_ready, relay_s=0.05,
                              defer_s=float(getattr(args, "leader_intro_defer", 0.0) or 0.0),
+                             recover_create_game=recover_during_intro,
                              alive=lambda: bool(env.game_pids()))
         if board_seen["value"]:
             # A direct host transition can open the board without ever drawing
@@ -6062,6 +6180,12 @@ def bootstrap_game(tail: watch.LogTail, on_event, run_dir: Path,
             return True
         if not env.game_pids():
             print("the game exited while loading", file=sys.stderr)
+            return False
+        if recovered_early is not None:
+            if recovered_early:
+                continue
+            print("start recovery could not verify the main menu; refusing "
+                  "unsafe coordinate retries", file=sys.stderr)
             return False
         if started(verify_s, still_loading=_loading_probe(run_dir, attempt,
                                                           patience, verify_s,
@@ -7428,7 +7552,11 @@ def _attach_running_game(args: argparse.Namespace) -> int:
     last_heartbeat = 0.0
     last_focus = 0.0
     core_missing_since: float | None = None
+    stop_mirror_sync = None
     try:
+        # The prior supervisor can leave a mirror ack in this same live DB.
+        stop_mirror_sync = mirror_sync.start_relay(args.tag, orders_db,
+                                                   lambda: state.get("turn"))
         while not terminal:
             copied = bridge.pump()
             if copied:
@@ -7457,6 +7585,8 @@ def _attach_running_game(args: argparse.Namespace) -> int:
                       flush=True)
             time.sleep(0.1)
     finally:
+        if stop_mirror_sync is not None:
+            stop_mirror_sync()
         stop_brain()
         brain_log.close()
 
@@ -8791,66 +8921,6 @@ def _play(args: argparse.Namespace) -> int:
             return True
         return False
 
-    # ★ THE MIRROR KEEPS UP. Operator 2026-10-30: the
-    # Firaxis game and the CIVVIS page must never be more than one turn
-    # apart. `tools/follow.py` reports the turn the page has painted
-    # (`mirror_sync`); it becomes a `mirror` row, and the mod does not end a
-    # played turn until that turn is on the page. A page that falls two turns
-    # behind anyway (a wait the mod capped: hidden, frozen, restarting) is let
-    # go -- no row, no wait -- until it is back within one, so it costs the
-    # lane one capped wait rather than one per turn.
-    mirror_flow = {"synced": None, "attempt_at": 0.0, "failed": False,
-                   "given_up": False}
-    # ★ On its own 50 ms beat, not the pause poll's. A played turn is waiting
-    # on this hop: the pause poll runs once per `watch.follow` pass (0.25 s
-    # plus the focus keeper's upkeep), which was a third of the mirror wait's
-    # polling latency (first live game, 10-31: median wait 0.64 s a turn). The
-    # beat reads one small host file and writes a row only when it changes.
-    mirror_beat = threading.Event()
-
-    def mirror_sync_beat() -> None:
-        said = None
-        while not mirror_beat.wait(MIRROR_SYNC_SECONDS):
-            try:
-                sync_mirror_turn(time.monotonic())
-            except Exception as error:  # a broken beat must not end the run
-                if str(error) != said:
-                    said = str(error)
-                    print(f"[mirror] sync failed: {error}", flush=True)
-
-    def sync_mirror_turn(now: float) -> None:
-        shown = mirror_sync.shown_turn(args.tag)
-        turn = state.get("turn")
-        if shown is not None and isinstance(turn, int) and turn >= 0:
-            behind = turn - shown
-            if behind >= MIRROR_GIVE_UP_TURNS and not mirror_flow["given_up"]:
-                mirror_flow["given_up"] = True
-                print(f"[mirror] the page shows turn {shown} with the game at {turn}; "
-                      "playing on without it until it catches up", flush=True)
-            elif behind <= 1 and mirror_flow["given_up"]:
-                mirror_flow["given_up"] = False
-                print(f"[mirror] the page caught up (turn {shown}); "
-                      "turns wait for it again", flush=True)
-        wanted = None if mirror_flow["given_up"] else shown
-        if wanted == mirror_flow["synced"]:
-            return
-        # A turn the page has painted is news at once; dropping the row
-        # (nothing to wait for) is not urgent, and a failed write (a busy
-        # channel, or one the brain has not created yet) retries shortly.
-        retry = 1.0 if wanted is None else 0.25 if mirror_flow["failed"] else 0.0
-        if now - mirror_flow["attempt_at"] < retry:
-            return
-        mirror_flow["attempt_at"] = now
-        written = set_mirror_turn(orders_db_path(run_dir, args.orders_db), args.tag, wanted)
-        mirror_flow["failed"] = not written
-        if written:
-            if (wanted is None) != (mirror_flow["synced"] is None):
-                print("[mirror] turns end once the CIVVIS page shows them"
-                      if wanted is not None
-                      else "[mirror] no page to wait for; turns end at once",
-                      flush=True)
-            mirror_flow["synced"] = wanted
-
     # ★ STARTED BEFORE THE SETUP, not with the follow loop. The control mod
     # plays the opening on its own while this process is still probing for
     # leader intros ("live board arrived before a leader intro was visible";
@@ -8860,8 +8930,8 @@ def _play(args: argparse.Namespace) -> int:
     # to turn 4. Operator 11-02: "2, 3, 4 should all be present. no turns
     # skipped." The setup feeds `record` too, so `state` is live from here;
     # a channel the brain has not created yet is retried on the beat.
-    threading.Thread(target=mirror_sync_beat, name="mirror-sync",
-                     daemon=True).start()
+    stop_mirror_sync = mirror_sync.start_relay(args.tag, orders_db,
+                                               lambda: state.get("turn"))
 
     if args.load_save:
         bootstrapped = bootstrap_saved_game(tail, record, run_dir, args,
@@ -8876,13 +8946,13 @@ def _play(args: argparse.Namespace) -> int:
             print("[restart] falling back to stopping Civilization VI and "
                   "launching it afresh", flush=True)
             if not launcher.stop():
-                mirror_beat.set()
+                stop_mirror_sync()
                 stop_brain()
                 print("could not stop the game the restart left", file=sys.stderr)
                 return 3
             modinstall.install(config)
             if not launch_to_menu():
-                mirror_beat.set()
+                stop_mirror_sync()
                 stop_brain()
                 print("the game did not reach the main menu", file=sys.stderr)
                 return 3
@@ -8890,7 +8960,7 @@ def _play(args: argparse.Namespace) -> int:
     else:
         bootstrapped = bootstrap_game(tail, record, run_dir, args)
     if not bootstrapped:
-        mirror_beat.set()
+        stop_mirror_sync()
         stop_brain()
         print("could not load the saved game" if args.load_save else
               "could not start a game from the main menu", file=sys.stderr)
@@ -9124,7 +9194,7 @@ def _play(args: argparse.Namespace) -> int:
     ceiling_s = (args.timeout_ceiling if args.timeout_ceiling is not None
                  else args.timeout * 1.5)
     if refused_at_seat:
-        mirror_beat.set()
+        stop_mirror_sync()
     reason = "stopped" if refused_at_seat else watch.follow(
         tail, args.timeout, record, stop_when=finished,
         each_poll=keep_foreground, poll_s=poll_s,
@@ -9210,7 +9280,7 @@ def _play(args: argparse.Namespace) -> int:
         if not reason.startswith("stalled"):
             print(f"recovered from stall after {consecutive} attempt(s)", flush=True)
             consecutive = 0
-    mirror_beat.set()
+    stop_mirror_sync()
     if reason == "game exited":
         crash = native_crash_row(events_path, watch_began_wall)
         if crash is None:

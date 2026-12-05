@@ -118,6 +118,51 @@ fn charges_follow_the_spread_arithmetic() {
     );
 }
 
+#[test]
+fn a_short_walk_can_beat_a_one_charge_saving() {
+    let charge_price = |charges| CAMPAIGN_BONUS - charges * CHARGE_COST + SOLO_FLIP_BONUS;
+    // The unit can walk to the nearby city and spend its first of two
+    // charges now. The distant city needs only one charge, but the eight
+    // steps exhaust two whole turns before that charge can be used.
+    let near = charge_price(2) - 3 * 4;
+    let far = charge_price(1) - 9 * 4;
+    assert!(far > near, "price alone preferred the distant city");
+    assert!(near + quick_flip_value(3, 4.0, 4.0, 2, 2) > far + quick_flip_value(9, 4.0, 4.0, 1, 2));
+    assert_eq!(quick_flip_value(2, 4.0, 4.0, 3, 2), 0);
+    assert_eq!(quick_flip_value(20, 4.0, 4.0, 1, 2), 0);
+    assert_eq!(quick_flip_value(1, 0.0, 4.0, 1, 1), 2 * CHARGE_COST);
+}
+
+#[test]
+fn the_quick_route_bonus_needs_a_native_city_in_an_open_campaign() {
+    let (mut game, unit, cities) = founder();
+    let target = cities[0];
+    let pos = game.cities[&target].pos;
+    game.units.get_mut(&unit).unwrap().pos = pos;
+    let value = |game: &Game| {
+        AdvancedAi::religion_seat_quick_native_flip(
+            game,
+            0,
+            unit,
+            &game.cities[&target],
+            "Buddhism",
+            1,
+            2,
+        )
+    };
+    assert_eq!(value(&game), 0, "ordinary modeled board");
+    std::sync::Arc::make_mut(&mut game.host_observed).insert(pos);
+    assert!(
+        value(&game) > 0,
+        "a fully adjacent and observed opportunity"
+    );
+    game.at_war.insert((0, 1));
+    assert_eq!(value(&game), 0, "leave the city of a warring rival alone");
+    game.at_war.remove(&(0, 1));
+    std::sync::Arc::make_mut(&mut game.observed_majority_religion).insert(1, "Buddhism".into());
+    assert_eq!(value(&game), 0, "this majority is not owed any more");
+}
+
 /// A founder beside a rival of three cities the host has shown rows for, with
 /// one full-health Missionary. Returns the game, the Missionary and the
 /// rival's cities ordered young, middling, entrenched.
@@ -195,6 +240,34 @@ fn seat(target: VictoryTarget, gene: bool) -> AdvancedAi {
         ai.enable_religion_seat_counts_the_pressure();
     }
     ai
+}
+
+#[test]
+fn prices_only_eligible_rivals_and_keeps_an_unknown_native_majority() {
+    let (mut g, missionary, rival) = founder();
+    g.at_war.clear();
+    let mut ai = seat(VictoryTarget::Religion, true);
+    let quote =
+        |ai: &AdvancedAi, g: &Game| ai.religion_seat_pressure_plan(g, 0, missionary, "Buddhism");
+    let all = quote(&ai, &g);
+    assert!(rival.iter().all(|city| all.contains_key(city)));
+
+    std::sync::Arc::make_mut(&mut g.observed_public_empire_stats)
+        .entry(1)
+        .or_default();
+    ai.enable_religion_finishes_majorities();
+    assert_eq!(quote(&ai, &g), all, "no majority verdict is not conversion");
+
+    std::sync::Arc::make_mut(&mut g.observed_majority_religion).insert(1, "Buddhism".into());
+    assert!(quote(&ai, &g).is_empty());
+    ai.disable_religion_finishes_majorities();
+    assert_eq!(quote(&ai, &g), all, "off still allows foreign spreads");
+
+    g.at_war.insert((0, 1));
+    assert!(
+        quote(&ai, &g).is_empty(),
+        "war forbids ordinary foreign spreads"
+    );
 }
 
 /// ★ A rival of three cities owes our majority two. The two cheapest are its

@@ -54,6 +54,8 @@ mod builder_operation_refusals;
 #[path = "civvis_orders/builder_work_sites.rs"]
 mod builder_work_sites;
 
+#[path = "civvis_orders/launch_spy_rescue.rs"]
+mod launch_spy_rescue;
 #[path = "civvis_orders/locked_art.rs"]
 mod locked_art;
 #[path = "civvis_orders/spent_traders.rs"]
@@ -113,6 +115,8 @@ mod hotseat_deals;
 mod kristina_fills_to_theme;
 #[path = "civvis_orders/native_aluminum_barter.rs"]
 mod native_aluminum_barter;
+#[path = "civvis_orders/native_band_passage.rs"]
+mod native_band_passage;
 #[path = "civvis_orders/native_district_high_ground.rs"]
 mod native_district_high_ground;
 #[path = "civvis_orders/native_industrial_repair.rs"]
@@ -2166,6 +2170,15 @@ fn append_captive_ransom_order(
     orders: &mut Vec<Order>,
     favor: Option<u32>,
 ) -> Option<&'static str> {
+    append_captive_ransom_at_budget(state, orders, favor, state.gold)
+}
+
+fn append_captive_ransom_at_budget(
+    state: &civvis::mirror::StateSnapshot,
+    orders: &mut Vec<Order>,
+    favor: Option<u32>,
+    remaining_gold: i64,
+) -> Option<&'static str> {
     let held = |rival: &civvis::mirror::StateRival| rival.captives_of_ours.unwrap_or(0);
     let captor = state
         .rivals
@@ -2176,7 +2189,7 @@ fn append_captive_ransom_order(
     let Some(captor) = captor else {
         return Some("ransom_hold:no_captor");
     };
-    let ceiling = (state.gold - RANSOM_GOLD_RESERVE)
+    let ceiling = (state.gold.min(remaining_gold) - RANSOM_GOLD_RESERVE)
         .min(RANSOM_CEILING_MAX as i64)
         .max(0) as i32;
     if ceiling < RANSOM_CEILING_MIN && favor.is_none() {
@@ -4680,6 +4693,8 @@ impl Order {
     }
 }
 
+#[path = "civvis_orders/native_contact_hull.rs"]
+mod native_contact_hull;
 #[path = "civvis_orders/production_hints.rs"]
 mod production_hints;
 
@@ -5538,6 +5553,8 @@ fn decide(
     // See `walk_steps`: a one-order walk crosses with the steps it took.
     let mut walk_reader = walk_steps::Reader::default();
     let mut bound_work = builder_work_sites::BoundSites::default();
+    let paid_contact_hull = native_contact_hull::paid_scout(ai, mirror_state, state);
+    let mut scout_queue_held = false;
     for (index, (seat, action)) in
         (ai_actions_begin..).zip(planned_game.log.since(ai_actions_begin))
     {
@@ -5575,6 +5592,18 @@ fn decide(
                 // tell our own plan from the ladder's. Keyed on the Civilization VI
                 // city id, which `translate` has already resolved.
                 if value.kind == "produce" {
+                    if let Some((city, head)) = paid_contact_hull.filter(|(city, _)| {
+                        Some(city.id) == value.subject
+                            && value.verb.as_deref().is_some_and(|next| {
+                                native_contact_hull::routine_work_can_wait(city, next)
+                            })
+                            && matches!(action, Action::Produce { item, .. }
+                                if civvis::ai::AdvancedAi::routine_contact_hull_displacement(&mirror_state.game, item))
+                    }) {
+                        ours.insert(city.id, head.to_string());
+                        scout_queue_held = true;
+                        continue;
+                    }
                     if let (Some(civ6), Some(name)) = (value.subject, value.verb.clone()) {
                         ours.insert(civ6, name);
                     }
@@ -5669,6 +5698,10 @@ fn decide(
                 deferred.join(",")
             ));
         }
+    }
+
+    if scout_queue_held {
+        note_bits.push("native_paid_contact_hull_kept=1".to_string());
     }
 
     let production_hints =
@@ -5801,20 +5834,48 @@ fn decide(
             )
         });
     }
-    match append_border_buy_order(
-        &mirror_state.game.sealed_border_owners,
-        &exploration_targets,
-        state,
-        &mut orders,
-        &passage_value,
-    ) {
-        None => note_bits.push("border_buy=1".to_string()),
-        Some(why) => {
-            // Only the holds that mean something is wrong on the ground: a
-            // seal standing while the treasury cannot meet the minimum ask,
-            // or while another deal holds the same rival's working deal.
-            if why == "border_buy_hold:treasury" || why == "border_buy_hold:deal_in_flight" {
-                note_bits.push(why.to_string());
+    let band_passage = if plan_facts.is_some_and(|(_, lane)| lane == Some("culture"))
+        && mirror_state.game.victory_conditions.culture
+        && !plan
+            .as_ref()
+            .and_then(|report| report.war.as_ref())
+            .is_some_and(|war| war.active)
+    {
+        native_band_passage::append_order(
+            snapshot,
+            state,
+            &mut orders,
+            mirror_state.game.passage_gold_value(0),
+            |host| {
+                mirror::host_major_seat_map(
+                    state,
+                    mirror::modeled_major_player_count(&mirror_state.game),
+                )
+                .get(&host)
+                .is_some_and(|seat| ai.passage_hold(&mirror_state.game, 0, *seat).is_none())
+            },
+        )
+    } else {
+        None
+    };
+    if let Some(host) = band_passage {
+        note_bits.push(format!("band_passage={host}"));
+    } else {
+        match append_border_buy_order(
+            &mirror_state.game.sealed_border_owners,
+            &exploration_targets,
+            state,
+            &mut orders,
+            &passage_value,
+        ) {
+            None => note_bits.push("border_buy=1".to_string()),
+            Some(why) => {
+                // Only the holds that mean something is wrong on the ground: a
+                // seal standing while the treasury cannot meet the minimum ask,
+                // or while another deal holds the same rival's working deal.
+                if why == "border_buy_hold:treasury" || why == "border_buy_hold:deal_in_flight" {
+                    note_bits.push(why.to_string());
+                }
             }
         }
     }
@@ -6805,6 +6866,19 @@ fn decide(
     }
     if prepare_favor_market(state, &mut orders) {
         note_bits.push("favor_market=1".to_string());
+    }
+    // Ask on the settled batch. Do not count the captive as defensive
+    // material, let a withdrawn sale hold it, or reopen a closed session.
+    // A Quick Deals market may send an offer to its listed alternates.
+    if !ai.captives_come_home_enabled()
+        && launch_spy_rescue::append(
+            &mirror_state.game,
+            state,
+            &mut orders,
+            planned_game.players[0].gold,
+        )
+    {
+        note_bits.push("native_empty_network_ransom=1".to_owned());
     }
     if let Some((target, needed)) = envoy_reclaim {
         let submitted = orders

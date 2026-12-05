@@ -18,6 +18,7 @@ use super::last_orders::OrderStep;
 use super::*;
 
 mod native_frontier_prewar;
+mod native_holdout_missionary;
 mod native_prewar_capital_posts;
 mod native_wartime_trade;
 use crate::shared_sort::SharedSort;
@@ -25,6 +26,7 @@ use native_wartime_trade::TraderDeparture;
 
 #[path = "coastal_capital_garrison.rs"]
 mod coastal_capital_garrison;
+mod native_apostle_foothold;
 
 impl AdvancedAi {
     pub(super) fn guard_is_bound_to_any_settler(&self, guard: u32) -> bool {
@@ -185,10 +187,16 @@ impl AdvancedAi {
                 "this faith is now our conversion threat or holds every other major; preserve its charges until it is a safe counterweight again");
             return false;
         }
+        if self.founder_opens_second_recruitment_source(g, pid, uid, &religion) {
+            return true;
+        }
         // See `holy_city_guard_step` (`founder-holds-the-holy-city`): the
         // guarded Holy City takes the spreader before any other target.
         if let Some(acted) = self.holy_city_guard_step(g, pid, uid, &religion) {
             return acted;
+        }
+        if self.founder_reopens_lost_holy_city(g, pid, uid, &religion) {
+            return true;
         }
         // `religion-seat-seeks-the-unseen-rival`: one spreader for each met
         // rival with no city on our map looks for it. False off. See
@@ -209,8 +217,13 @@ impl AdvancedAi {
         // `counterweight-flips-the-small-towns`: against the faith holding
         // our cities, the smallest town first. `None` off.
         let small_town_threat = self.small_town_threat(g, pid, &religion);
-        // See `advanced/religion_seat_counts_the_pressure.rs`. Empty off.
-        let pressure_plan = self.religion_seat_pressure_plan(g, pid, uid, &religion);
+        // A defensive spreader only sees its own cities. No foreign pressure
+        // score can reach that target list.
+        let pressure_plan = if offensive {
+            self.religion_seat_pressure_plan(g, pid, uid, &religion)
+        } else {
+            BTreeMap::new()
+        };
         let mut targets: Vec<(bool, i32, std::cmp::Reverse<u32>, Pos)> =
             g.cities
                 .values()
@@ -264,6 +277,17 @@ impl AdvancedAi {
         // See `founder_home_targets` (`founder-converts-its-own-cities`): a
         // founder's spreader converts our own cities before any foreign one.
         self.founder_home_targets(g, pid, &religion, &mut targets, |(_, _, _, pos)| *pos);
+        if offensive {
+            if let Some(index) = self.native_apostle_foothold(
+                g,
+                pid,
+                uid,
+                &religion,
+                targets.iter().map(|(_, _, _, pos)| *pos),
+            ) {
+                targets[..=index].rotate_right(1);
+            }
+        }
         if let Some(threat) = small_town_threat.as_deref() {
             if let Some(city) = targets
                 .first()
@@ -2741,6 +2765,7 @@ impl AdvancedAi {
         }
         self.force_groups_dirty = false;
         let religious_offensive = self.religious_offensive_posture(g, pid, plan.strategy);
+        self.spend_native_holdout_missionary_charge(g, pid, religious_offensive);
         // Settlement feasibility is an empire/map question, not a unit
         // question. It used to rescan the known world and recompute empire
         // counts up to eight times for every military unit in the same turn.
