@@ -420,10 +420,19 @@ def check_a_first_visit_draws_a_baked_opening(dev, port: int) -> None:
     assert seeds == {BAKED_SEED}, seeds
     assert dev.evaluate("window.__civvisBeta.opening && window.__civvisBeta.opening.baked") is True
     assert not dev.evaluate("window.__civvisBeta.ready")
+    # The world on screen is a picture until the engine answers, and the page
+    # is told so: its stopwatch holds at zero (web/assets/app_clock.js).
+    assert dev.evaluate("window.CIVVIS_ENGINE_AWAITED") is True
+    dev.evaluate(
+        "window.engineReadySeen = [], addEventListener('civvis-engine-ready', "
+        "() => engineReadySeen.push(window.CIVVIS_ENGINE_AWAITED)), true")
     dev.evaluate("window.releaseRuntime(), true")
     deadline = time.time() + 10
     while time.time() < deadline and not dev.evaluate("window.__civvisBeta.ready"):
         time.sleep(0.1)
+    # Told once that it has answered, with the flag already down.
+    assert dev.evaluate("window.CIVVIS_ENGINE_AWAITED") is False
+    assert dev.evaluate("window.engineReadySeen") == [False], dev.evaluate("window.engineReadySeen")
     seen = dev.evaluate("localStorage.getItem('civvis-engine-seen')") or ""
     assert seen.endswith("civvis.wasm"), seen
     # The next visit has the engine: a world of its own, from the engine.
@@ -440,7 +449,45 @@ def check_a_first_visit_draws_a_baked_opening(dev, port: int) -> None:
     time.sleep(0.3)
     assert not dev.evaluate("!!window.__civvisBeta.opening")
     assert BAKED_SEED not in dev.evaluate("window.workerSeeds")
+    # No picture is drawn ahead of this engine, so nothing is awaited.
+    assert dev.evaluate("window.CIVVIS_ENGINE_AWAITED === undefined")
     dev.evaluate("window.releaseRuntime(), true")
+
+
+def check_no_answer_waits_for_the_build_manifest(dev, port: int, build: pathlib.Path) -> None:
+    """build.json is the one file of the page a browser may never keep, so it
+    is a round trip to the network on every visit. An answer made before it
+    has arrived goes to the page without the build's size and hour, and the
+    first answer after it has them."""
+    # The manifest of the running build again: a check before this one left a
+    # successor's in its place.
+    build.write_text(BUILD_MANIFEST, encoding="utf-8")
+    HOLD_BUILD.clear()
+    try:
+        dev.call("Page.navigate", {"url": f"http://127.0.0.1:{port}/?site=1&visit=manifest"})
+        deadline = time.time() + 15
+        while time.time() < deadline:
+            try:
+                if dev.evaluate("location.href.includes('visit=manifest') && !!window.__civvisBeta"):
+                    break
+            except Exception:
+                pass
+            time.sleep(0.1)
+        early = dev.evaluate(
+            "Promise.race([fetch('/state?have=226').then(r => r.json()), "
+            "new Promise((done) => setTimeout(() => done('waited'), 3000))])")
+        assert early != "waited", "a state waited for build.json"
+        assert early["server_commit"] == "test" and "server_built_at" not in early, early
+    finally:
+        HOLD_BUILD.set()
+    deadline = time.time() + 10
+    late = {}
+    while time.time() < deadline and "server_built_at" not in late:
+        time.sleep(0.1)
+        late = dev.evaluate("fetch('/state?have=226').then(r => r.json())")
+    assert late.get("server_built_at") == "2026-11-10T04:00:00Z", late
+    assert late.get("server_artifact_bytes") == 2_500_000, late
+    print("no answer waits for the build manifest; the first one after it carries the build's size and hour.")
 
 
 def check_a_split_pane_asks_its_hosts_engine(dev) -> None:
@@ -493,11 +540,27 @@ def check_a_split_pane_asks_its_hosts_engine(dev) -> None:
     print("a split pane starts no engine and is answered by its host's, by name.")
 
 
+#: What the build under test says of itself.
+BUILD_MANIFEST = (
+    '{"commit":"test","wasm_bytes":7340032,"download_bytes":2500000,'
+    '"built_at":"2026-11-10T04:00:00Z"}\n'
+)
+
+#: Cleared to hold every answer to build.json, as a slow line would.
+HOLD_BUILD = threading.Event()
+HOLD_BUILD.set()
+
+
 class Quiet(http.server.SimpleHTTPRequestHandler):
     extensions_map = {
         **http.server.SimpleHTTPRequestHandler.extensions_map,
         ".js": "text/javascript",
     }
+
+    def do_GET(self):
+        if self.path.split("?")[0] == "/build.json":
+            HOLD_BUILD.wait(timeout=30)
+        super().do_GET()
 
     def log_message(self, fmt, *args):
         pass
@@ -510,11 +573,7 @@ def main() -> int:
     shutil.copy(here / "shim.js", stage / "shim.js")
     (stage / "index.html").write_text(HARNESS, encoding="utf-8")
     build = stage / "build.json"
-    build.write_text(
-        '{"commit":"test","wasm_bytes":7340032,"download_bytes":2500000,'
-        '"built_at":"2026-11-10T04:00:00Z"}\n',
-        encoding="utf-8"
-    )
+    build.write_text(BUILD_MANIFEST, encoding="utf-8")
 
     # ⚠ The failure message runs in the same change that adds it. A diagnostic
     # nobody has exercised is a guess, and this one only ever prints on a
@@ -524,7 +583,9 @@ def main() -> int:
     stage_a_baked_opening(stage)
 
     port = free_port()
-    server = socketserver.TCPServer(
+    # One thread a request: a held build.json must not hold everything else.
+    socketserver.ThreadingTCPServer.daemon_threads = True
+    server = socketserver.ThreadingTCPServer(
         ("127.0.0.1", port), functools.partial(Quiet, directory=str(stage))
     )
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -809,6 +870,7 @@ def main() -> int:
         assert calls[0] == "/new", calls
         assert not [path for path in calls if "have=11:" in path], calls
         check_a_first_visit_draws_a_baked_opening(dev, port)
+        check_no_answer_waits_for_the_build_manifest(dev, port, build)
         check_a_split_pane_asks_its_hosts_engine(dev)
         print(
             "the WASM clock reads one frame ahead and never two, sends the viewer's "

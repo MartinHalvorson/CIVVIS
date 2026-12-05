@@ -2309,6 +2309,7 @@ let now = 1_000_000;
 Date.now = () => now;
 const timers = [];
 const setInterval = (fn, ms) => { timers.push([fn.name, ms]); };
+const window = {addEventListener: () => {}};
 // The value on the plate: its words and the attribute the stylesheet prints.
 const writes = {words: 0, hundredths: 0, lookups: 0};
 const value = () => {
@@ -2400,6 +2401,81 @@ paintLiveClockWithFrame();
 paintLiveClock();
 console.log("live clock checks passed");
 """
+
+
+# The whole of app_clock.js, over the few names of the renderer it leans on.
+LIVE_CLOCK_AWAITS_THE_ENGINE = r"""
+let now = 1_000_000;
+Date.now = () => now;
+const setInterval = () => {};
+const heard = {};
+const window = {addEventListener: (name, fn) => { heard[name] = fn; }};
+const document = {querySelector: () => null};
+const sessionStorage = {getItem: () => null, setItem: () => {}};
+const SPEC = true, specPaused = false, livePause = {available: false, held: false};
+const gameFinished = () => false, turnGauge = () => "";
+let state = null;
+__CLOCK__
+const expect = (ok, note) => { if (!ok) throw new Error(note); };
+const answered = heard["civvis-engine-ready"];
+expect(typeof answered === "function", "the clock does not listen for the engine's answer");
+// The engine answers before any world is on screen: nothing to start.
+answered();
+expect(liveClock.runningSince === null && liveClockMs() === 0, "a clock ran with no world");
+// A world drawn ahead of its engine: on screen, unpaused, and not playing.
+window.CIVVIS_ENGINE_AWAITED = true;
+state = {seed: 5, turn: 1, paused: false};
+syncLiveClock(state, true);
+now += 8_000;
+expect(liveClock.runningSince === null && liveClockMs() === 0,
+  `the clock read ${liveClockMs()} ms of a world nothing was playing`);
+// A frame repainted while it waits does not start it either.
+syncLiveClock(state, false);
+expect(liveClockMs() === 0, "a repaint started the clock");
+// The engine answers: the clock starts there, at zero.
+window.CIVVIS_ENGINE_AWAITED = false;
+answered();
+expect(liveClock.runningSince === now, "the engine's answer did not start the clock");
+now += 250;
+expect(liveClockMs() === 250, `the clock read ${liveClockMs()} ms, 250 ms after the engine answered`);
+// A page that draws no world ahead of its engine never says it awaits one:
+// its next world's clock runs from that world's first frame, as it always did.
+delete window.CIVVIS_ENGINE_AWAITED;
+state = {seed: 6, turn: 1, paused: false};
+syncLiveClock(state, true);
+now += 40;
+expect(liveClockMs() === 40, `a new world's clock read ${liveClockMs()} ms after 40 ms`);
+console.log("awaited engine checks passed");
+"""
+
+
+@unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+class LiveTimeStartsWhenTheWorldIsBeingPlayed(unittest.TestCase):
+    """Operator, 2026-12-05: "clock sometimes runs to 2s before the sim
+    starts".
+
+    On civvis.ai a first visit's world is drawn from a baked opening while
+    the engine downloads (beta/shim.js). The stopwatch started with that
+    picture and had counted 8.0 s on a 3 Mbit/s line before the first turn
+    was played. The page that draws a world ahead of its engine says the
+    engine is awaited, and the clock holds at zero until it has answered.
+    `beta/shim_test.py` holds the other half: the shim raising the flag,
+    lowering it, and saying so once."""
+
+    def test_a_world_drawn_ahead_of_its_engine_has_no_live_time(self):
+        clock = (ASSETS / "app_clock.js").read_text(encoding="utf-8")
+        done = subprocess.run(
+            [NODE, "-e", LIVE_CLOCK_AWAITS_THE_ENGINE.replace("__CLOCK__", clock.replace('"use strict";', "", 1))],
+            capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+        self.assertIn("awaited engine checks passed", done.stdout)
+
+    def test_the_shim_and_the_clock_use_one_flag_and_one_event(self):
+        clock = (ASSETS / "app_clock.js").read_text(encoding="utf-8")
+        shim = (REPO / "beta" / "shim.js").read_text(encoding="utf-8")
+        for word in ("CIVVIS_ENGINE_AWAITED", '"civvis-engine-ready"'):
+            self.assertIn(word, clock)
+            self.assertIn(word, shim)
 
 
 @unittest.skipUnless(NODE, "no node on this host; CI runners have one")

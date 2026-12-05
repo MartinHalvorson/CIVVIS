@@ -1033,7 +1033,7 @@ def main(argv: list[str] | None = None) -> int:
     if not check_version(
         page,
         r'<link rel="preload" href="civvis\.wasm\?v=([0-9a-f]{64})" as="fetch" '
-        r'type="application/wasm" crossorigin fetchpriority="high">',
+        r'type="application/wasm" crossorigin fetchpriority="low">',
         wasm_version,
         "WASM preload",
     ):
@@ -1061,6 +1061,16 @@ def main(argv: list[str] | None = None) -> int:
         "worker URL in shim.js",
     ):
         return 1
+    # A shim that starts its worker from a copy of worker.js carries exactly
+    # the file beside it (`carry_worker` in beta/cache_bust.py). One with the
+    # slot still empty would fetch the file at the browser's lowest priority
+    # again; one from before there was a slot has nothing to hold to.
+    if "WORKER_SOURCE" in shim:
+        carried = re.findall(r"^  const WORKER_SOURCE = (.*);$", shim, re.M)
+        worker_text = (dist / lane / "worker.js").read_text(encoding="utf-8")
+        if len(carried) != 1 or carried[0] == "null" or json.loads(carried[0]) != worker_text:
+            print("    the published shim does not carry the worker.js beside it", file=sys.stderr)
+            return 1
 
     asset_urls = re.findall(r'''["'](assets/[^"']+)["']''', page)
     if not asset_urls:
