@@ -119,6 +119,23 @@ What a person's figure assumes is the twins' assumption turned round: an
 agent plays in Civilization VI as it does in the simulator, where it was
 rated at tables of four. A duel is a different table, and one game is one
 game: the margin says how little it pins down.
+
+**A game rates its own category** (operator 2026-12-05: "games from this
+tourney should update the respective cateorgy for our elo scoring and win
+rates"). The tournaments play four kinds of game, the four tables of win
+rates on Home and Win Analytics (`research_page.rate_table`): 6P Continents
+with the Diplomatic victory allowed (`on`), with it off (`off`), with the
+Religious victory off as well (`religion_off`), and the 2P Pangaea duel for
+Domination and Score (`duel`). Each kind is a reading of its own, so a level
+has a rating in each: `on` and `off` are the two readings above, and the
+other two stand under `control` (`CONTROL`), each read against the nearest
+published fit of our seat's twin, since no setup is fitted with both
+victories off or for Domination alone at two players: the six-player
+Diplomatic-off fit, and the two-player Religion-off one. Before, a game
+stood in a reading by its Diplomatic switch alone, so the duels (one AI,
+another map) and the Religious-off games moved the 6P Continents Diplo off
+rating. A game whose table is none of the four (T10's three players, a duel
+set up otherwise) is in no reading.
 """
 
 from __future__ import annotations
@@ -154,6 +171,19 @@ SETUPS = {
     "continents6_no_diplo": False, "continents6": True, "continents6_science": None, "continents6_culture": None,
     "continents6_religion": None, "continents6_diplomacy": None, "continents6_domination": None,
     "continents6_score": None, "pangaea2_no_religion": None, "pangaea2": None,
+}
+#: The table of win rates (`research_page.rate_table`) whose games each
+#: Diplomatic switch's reading holds: six-player Continents games with the
+#: Religious victory on.
+TABLES = {True: "on", False: "off"}
+#: The kinds of game Civilization VI is played at that no setup is fitted
+#: for, a column each on ELO Rankings beside the two above: the table of win
+#: rates whose games it holds, and the published setup whose fit stands for
+#: our seat's twin there, the nearest one played (the same players and map,
+#: the Diplomatic or the Religious victory off as the games have it).
+CONTROL = {
+    "continents6_no_diplo_religion": ("religion_off", "continents6_no_diplo"),
+    "pangaea2_domination": ("duel", "pangaea2_no_religion"),
 }
 
 #: The people's record on the ledger branch (`tools/people_elo.py`).
@@ -253,33 +283,61 @@ def twin(target: object) -> str:
     return TWINS.get(str(target or "").lower(), ADAPTIVE)
 
 
-def benchmark_games(source: pathlib.Path, rows: list[dict] | None = None, switch=None) -> list[dict]:
+def said_of(summary: dict) -> tuple:
+    """A run's Diplomatic switch and its table of win rates, as its summary
+    says them: one reading of the ledger for both."""
+    return research_page.diplomatic(summary), research_page.rate_table(summary)
+
+
+def benchmark_games(source: pathlib.Path, rows: list[dict] | None = None, switch=None, tables=None) -> list[dict]:
     """The benchmark's games at the levels rated: when each began, its level,
-    whether our seat won, the twin of the lane it played, and whether the
+    whether our seat won, the twin of the lane it played, whether the
     Diplomatic victory was on (`diplo`; `None` when the game's run summary
-    does not say). `switch` answers each run's switch
-    (`research_page.switches`), asked of the run a game ended in and, where
-    that one does not say, of its first, as Win Analytics asks it. A table
-    with two of our agents at it (its row names both, `A+B`) is left out:
-    either winning was a win there."""
+    does not say), and the category it was played in (`table`, the table of
+    win rates it stands in: `on`, `off`, `religion_off` or `duel`; `None`
+    for a game that stands in none). `switch` answers each run's switch
+    (`research_page.switches`) and `tables` its table
+    (`research_page.tables_of`), asked of the run a game ended in and, where
+    that one does not say, of its first, as Win Analytics asks it; with
+    neither given both are read off the ledger in one pass, and with the
+    switch alone a game is the six-player game of its switch (`TABLES`). A
+    table with two of our agents at it (its row names both, `A+B`) is left
+    out: either winning was a win there."""
     rows = ranks.results(source) if rows is None else rows
     if not rows:
         return []
-    if switch is None:
+    if switch is None and tables is None:
+        read: dict[tuple, dict] = {}
+
+        def both(tags: list[str]) -> dict:
+            if tuple(tags) not in read:
+                read[tuple(tags)] = research_page.summaries(source, tags, said_of)
+            return read[tuple(tags)]
+
+        switch = lambda tags: {tag: on for tag, (on, _) in both(tags).items() if on is not None}  # noqa: E731
+        tables = lambda tags: {tag: name for tag, (_, name) in both(tags).items() if name}  # noqa: E731
+    elif switch is None:
         switch = lambda tags: research_page.switches(source, tags)  # noqa: E731
     specs = json.loads((source / research_page.TOURNAMENTS).read_text(encoding="utf-8")).get("tournaments") or []
     games: dict[str, tuple] = {}
-    for series in ranks.tournament_series(rows, specs, detail=True) or []:
+    # Asked with no switches, as Win Analytics asks (`tournament_games`): a
+    # category told apart by its switches (the benchmark's duels) is held by
+    # its tags and its table, and `tables` puts each game in its own.
+    for series in ranks.tournament_series(rows, specs, detail=True, enforce_victories=False) or []:
         for key, ending in series["played"]:
             level = ranks.level(ending.get("difficulty"))
             at = research_page.started(key, ending)
             if level in LEVELS and at and "+" not in str(ending.get("civ") or ""):
                 games[key] = (ending, {"at": at, "level": level, "won": ending["outcome"] == "win",
                                        "twin": twin(ending.get("target")), "rivals": rivals_of(ending)})
-    known = switch(sorted({tag for key, (ending, _) in games.items() for tag in (ending.get("tag") or key, key)}))
+    asked = sorted({tag for key, (ending, _) in games.items() for tag in (ending.get("tag") or key, key)})
+    known = switch(asked)
+    stands = tables(asked) if tables is not None else None
     for key, (ending, game) in games.items():
         on = known.get(ending.get("tag") or key, known.get(key))
         game["diplo"] = bool(on) if on is not None else None
+        game["table"] = (TABLES.get(game["diplo"]) if stands is None
+                         else stands.get(ending.get("tag") or key, stands.get(key)))
     return sorted((game for _, game in games.values()), key=lambda g: g["at"])
 
 
@@ -508,12 +566,15 @@ def firaxis(games: list[dict], points: list[dict], names: dict[str, dict[str, st
         })
     if not levels:
         return None
+    # The AIs at these games' table: five at six players, one in a duel (the
+    # count most of the window's games were played with).
+    met = [int(g.get("rivals") or RIVALS) for g in games if to - window < g["at"] <= to]
     return {
         "to": to.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "days": WINDOW_DAYS,
         "games": sum(1 for g in games if to - window < g["at"] <= to),
         "all_games": len(games),
-        "rivals": RIVALS,
+        "rivals": max(sorted(set(met)), key=met.count) if met else RIVALS,
         "levels": levels,
         "agents": seats([g for g in games if to - window < g["at"] <= to], levels, names),
         "twins": TWINS | {"": ADAPTIVE},
@@ -589,7 +650,11 @@ def record(source: pathlib.Path) -> dict | None:
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         print(f"elo_page: no Firaxis levels from the benchmark ({error})", file=sys.stderr)
         games = None
-    split = {on: [g for g in games if g["diplo"] is on] for on in (True, False)} if games is not None else {}
+    # Each game in the reading of its own category: the six-player games
+    # with the Religious victory on by their Diplomatic switch, and the other
+    # two kinds (`CONTROL`) apart, in neither.
+    by_table = (lambda name: [g for g in games if g.get("table") == name]) if games is not None else (lambda name: None)
+    split = {on: by_table(name) for on, name in TABLES.items()} if games is not None else {}
     met = people_games(source) or []
     played = {on: [g for g in met if g["diplo"] is on] for on in (True, False)}
     out: dict = reading(source, points, PUBLISHED, split.get(True), played[True])
@@ -603,6 +668,16 @@ def record(source: pathlib.Path) -> dict | None:
         if fits:
             out["setups"][name] = reading(source, fits, published, split.get(diplo) if diplo is not None else None,
                                           played[diplo] if diplo is not None else None)
+    # The kinds of game no setup is fitted for, each from its own games
+    # against the nearest setup's fit of our seat's twin (`fit`).
+    out["control"] = {}
+    names = ranks.roster(source)
+    for name, (table, setup) in CONTROL.items():
+        fits = history(source, pathlib.Path(f"data/strategy_elo_{setup}.json"),
+                       pathlib.Path(f"data/strategy_elo_{setup}_history.json"))
+        rated_there = firaxis(by_table(table), fits, names) if fits and games is not None else None
+        if rated_there:
+            out["control"][name] = {"fit": setup, "firaxis": rated_there}
     # Benchmark games whose run does not say how the Diplomatic victory was
     # set: in neither reading.
     out["unswitched"] = sum(1 for g in games if g["diplo"] is None) if games is not None else 0
@@ -636,10 +711,13 @@ def main(argv: list[str]) -> int:
     else:
         levels = (data.get("firaxis") or {}).get("levels") or []
         off = data.get("off") or {}
+        apart = ", ".join(f"{name} {len(view['firaxis']['levels'])} levels from {view['firaxis']['games']} games"
+                          for name, view in (data.get("control") or {}).items())
         print(f"elo_page: wrote {len(data['agents'])} agents over {data['fits']} fits, "
               f"{len(data.get('people') or []) + len(off.get('people') or [])} people's ratings and "
               f"{len(levels)} Firaxis levels into {page}; diplo off: {len(off.get('agents') or [])} agents over "
-              f"{off.get('fits', 0)} fits and {len((off.get('firaxis') or {}).get('levels') or [])} levels",
+              f"{off.get('fits', 0)} fits and {len((off.get('firaxis') or {}).get('levels') or [])} levels"
+              + (f"; {apart}" if apart else ""),
               file=sys.stderr)
     return 0
 

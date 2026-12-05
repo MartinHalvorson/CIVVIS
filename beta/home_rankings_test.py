@@ -716,10 +716,10 @@ class HomeRankings(unittest.TestCase):
         self.assertEqual(
             [(match[2], match[3]) for match in title.finditer(ours)],
             [
-                ("on", "6P Continents Online (T7)"),
-                ("off", "No Diplo, 6P Continents Online (T7)"),
-                ("religion_off", "No Diplo or Religion, 6P Continents Online (T7)"),
-                ("duel", "2P Pangaea Online, only Domination, Score (T9)"),
+                ("on", "6P Continents Online (T7, T11)"),
+                ("off", "No Diplo, 6P Continents Online (T7, T11)"),
+                ("religion_off", "No Diplo or Religion, 6P Continents Online (T7, T11)"),
+                ("duel", "2P Pangaea Online, only Domination, Score (T9, T11)"),
             ],
         )
         # The note of the 1/6 par is gone from the copy too (operator,
@@ -799,7 +799,7 @@ class HomeRankings(unittest.TestCase):
         # levels' names, which Win Analytics has from its level picker.
         record = {"to": "2026-11-24 20:18Z", "days": [1, 3, 7, 30], "games": 4, "tables": {
             name: {"games": games, "levels": [{"level": level, "windows": [{"days": days, "games": games, "wins": 1} for days in (1, 3, 7, 30)]} for level in levels]}
-            for name, games, levels in (("on", 2, (8, 7, 6, 5, 4)), ("off", 1, (8, 7, 6, 5, 4)), ("religion_off", 1, (8,)))
+            for name, games, levels in (("on", 2, (8, 7, 6, 5, 4)), ("off", 1, (8, 7, 6, 5, 4)), ("religion_off", 1, (8, 7, 6)))
         }}
         with unittest.mock.patch.object(research_page, "tournament_rates", return_value=record):
             shown = home_rankings.benchmark(ROOT)
@@ -1084,6 +1084,14 @@ class HomeRankings(unittest.TestCase):
         # its own with a category per victory kind, all under its own tag.
         t11 = [spec for spec in specs if spec.get("start") == "civvis-t11-"]
         self.assertEqual([spec for spec in specs if spec.get("categories")], [committed, *t11])
+        # Its games count in the benchmark's tables of win rates beside the
+        # benchmark's own, each in the table of its category (operator
+        # 2026-12-05: "games from this tourney should update the respective
+        # cateorgy for our elo scoring and win rates"), which the tables'
+        # titles on this page say: T7 and T11, and for the duels T9 and T11.
+        self.assertEqual(research_page.rated_specs(specs), [committed, *t11])
+        self.assertIs(t11[0].get("win_rates"), True)
+        self.assertEqual(re.findall(r'id="res-title-rates-\w+">[^<(]+\(([^)]+)\)', LANDING), ["T7, T11"] * 3 + ["T9, T11"])
         self.assertEqual([(c.get("prefix"), c["match"], c["victories"]) for c in t11[0]["categories"]], [
             ("civvis-t11-", {"players": 6, "map": "Continents.lua"}, {"diplomatic": True, "religious": True}),
             ("civvis-t11-", {"players": 6, "map": "Continents.lua"}, {"diplomatic": False, "religious": True}),
