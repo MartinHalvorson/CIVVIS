@@ -671,9 +671,8 @@ impl BasicAi {
             _ => 2,
         };
         if let Some(repair) = g
-            .producible_items(pid, cid)
+            .producible_repairs(pid, cid)
             .into_iter()
-            .filter(|item| matches!(item, Item::Repair { .. }))
             .min_by(|left, right| {
                 repair_rank(left)
                     .cmp(&repair_rank(right))
