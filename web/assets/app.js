@@ -1858,12 +1858,21 @@ function syncMapViewport() {
 // path; this is for the smaller moves that change nothing else.
 function refreshMapArea() {
   const changed = syncMapViewport();
-  if (changed) { draw(); if (state) drawMini(); }
+  // A snapshot on its way through `render` gets its map and chart from
+  // `render` itself, once the camera has been placed for it. A refit on the
+  // way there (the build tag takes its place before the camera does) painted
+  // the same snapshot first, from wherever the camera happened to stand: on a
+  // first visit that was a whole second globe, baked at three times the size
+  // the stage shows, and most of the wait for the first world.
+  if (changed && !renderOwesMapPaint) { draw(); if (state) drawMini(); }
   return changed;
 }
 // Panels and overlays moved. A fitted map area follows them; one that was set
 // by hand stays where it was put, which is the whole point of setting it.
 let mapAreaRefitDepth = 0;
+// True from the moment `render` takes a snapshot as the state until it paints
+// the map for it (`refreshMapArea`).
+let renderOwesMapPaint = false;
 function refitMapAreaToChrome() {
   if (!MAP_AREA.auto || mapAreaRefitDepth) return false;
   mapAreaRefitDepth++;
@@ -8712,6 +8721,8 @@ function chronicle(prev, next) {
 }
 
 function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false) {
+  // A render that threw on its way to its paint owes nothing to this one.
+  renderOwesMapPaint = false;
   // The between-game supervisor may replace the server with a freshly built
   // binary. Reload once so this tab also picks up the new HTML/JavaScript.
   if (!acceptingSupervisedSuccessor && serverInstance !== null && st.server_instance !== undefined &&
@@ -8817,6 +8828,8 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     cameraFlight = null; cameraZoom = null; clearCameraInertia();
   }
   state = st;
+  // Nothing below returns before the paint that clears this.
+  renderOwesMapPaint = true;
   updatePerformanceState(st);
   syncDefaultMinimapGeometry();
   updateBuildMarker(st);
@@ -9163,6 +9176,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     if (simulationStats.last) { delete simulationStats.last; saveSimulationStats(); }
   }
   drawSoloHud();
+  renderOwesMapPaint = false;
   draw(); drawSide(newWorld); drawMini(); drawPlayerHud(); drawUbar(); drawQuickDeals(); drawCaptureChoice();
   refreshTileTip();
   // That was a complete paint, so the animation loop's clocks start from it:

@@ -1894,6 +1894,94 @@ const STAGE_REVEAL_FALLBACK_MS = 8000;
   };
 }
 
+// ---- A page that cannot hold its frame rate sheds what the reader barely sees
+//
+// Two things on the page are paid for again on every frame the map under them
+// moves: the grain over the whole window (`body::after`, one blend of every
+// pixel at 3.5%) and the blur behind each panel (`backdrop-filter`, a second
+// drawing of whatever is under a panel that is 91-99% opaque). On a fast
+// graphics processor neither is noticed. On a slow one they are most of a
+// frame, and the page cannot see it: its own work is done in a few
+// milliseconds and the rest is the browser's, in another process.
+//
+// So the page reads the one thing it can, how often it is given a frame. A
+// stretch of `LEAN_FX_WINDOW_MS` whose median frame is slower than
+// `LEAN_FX_SLOW_FRAME_MS` is a slow one, and `LEAN_FX_SLOW_WINDOWS` of them
+// running put `lean-fx` on the page (index.html has the two rules) and write
+// the day down, so the visits of the next week open lean (the head script
+// reads it). The median, so that one long frame a turn, which leaner effects
+// would not shorten, does not count. A stretch with the tab hidden in it, or
+// with a frame over a second (a sleeping computer, a stopped debugger), is
+// not a measurement, and neither is the first, which is the load's own.
+//
+// A computer that says it is a small one opens lean without being measured,
+// and `?fx=full` or `?fx=lean` decides for any computer (the head script).
+const LEAN_FX_KEY = "civvis-lean-fx";
+const LEAN_FX_SLOW_FRAME_MS = 1000 / 40;
+const LEAN_FX_WINDOW_MS = 3000;
+const LEAN_FX_SLOW_WINDOWS = 2;
+const LEAN_FX_FEWEST_FRAMES = 3;
+const LEAN_FX_NOT_A_FRAME_MS = 1000;
+const LEAN_FX_WORDS = {
+  "": "Full",
+  full: "Full · kept by ?fx=full",
+  asked: "Lean · asked for by ?fx=lean",
+  memory: "Lean · a computer with 4 GB of memory or less",
+  transparency: "Lean · this system asks for less transparency",
+  measured: "Lean · slow frames were measured here",
+};
+function leanFxWindowSlow(intervals) {
+  if (intervals.length < LEAN_FX_FEWEST_FRAMES) return false;
+  const sorted = [...intervals].sort((a, b) => a - b);
+  return sorted[sorted.length >> 1] > LEAN_FX_SLOW_FRAME_MS;
+}
+// `frame(now)` is told of each animation frame and answers true once, on the
+// frame that ends the last of the slow stretches; `spoil()` says the stretch
+// in hand is not a measurement.
+function leanFxWatcher() {
+  let from = null, last = null, intervals = [], slow = 0, spoiled = true;
+  return {
+    spoil() { spoiled = true; },
+    frame(now) {
+      if (from === null) { from = last = now; return false; }
+      const interval = now - last;
+      last = now;
+      if (interval > LEAN_FX_NOT_A_FRAME_MS) spoiled = true;
+      intervals.push(interval);
+      if (now - from < LEAN_FX_WINDOW_MS) return false;
+      slow = !spoiled && leanFxWindowSlow(intervals) ? slow + 1 : 0;
+      from = now; intervals = []; spoiled = false;
+      return slow >= LEAN_FX_SLOW_WINDOWS;
+    },
+  };
+}
+{
+  const page = document.documentElement;
+  const say = () => {
+    const readout = document.getElementById("performance-effects-value");
+    const why = page.classList.contains("lean-fx") ? window.CIVVIS_LEAN_FX || "asked" : window.CIVVIS_LEAN_FX || "";
+    if (readout) readout.textContent = LEAN_FX_WORDS[why] ?? LEAN_FX_WORDS[""];
+  };
+  say();
+  if (!page.classList.contains("lean-fx") && window.CIVVIS_LEAN_FX !== "full") {
+    const watcher = leanFxWatcher();
+    let watching = true;
+    document.addEventListener("visibilitychange", () => watcher.spoil());
+    const tick = animTick;
+    animTick = function (now) {
+      // Counted from the first world: before it there is nothing to slow down.
+      if (watching && state && watcher.frame(now)) {
+        watching = false;
+        page.classList.add("lean-fx");
+        window.CIVVIS_LEAN_FX = "measured";
+        try { localStorage.setItem(LEAN_FX_KEY, String(Date.now())); } catch (_) {}
+        say();
+      }
+      return tick(now);
+    };
+  }
+}
+
 // ── deferred cross-file init ─────────────────────────────────────────────────
 // app.js loads before this file, so its load-time init cannot call anything
 // defined here (readSetting, initAdvancedSettings, …) — the first such call
