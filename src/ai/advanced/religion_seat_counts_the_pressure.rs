@@ -388,6 +388,11 @@ impl AdvancedAi {
                 && !rival.is_barbarian
                 && !rival.is_free_city
                 && !g.same_team(pid, rival.id)
+                && !g.is_at_war(pid, rival.id)
+                // The target loop cannot use these scores. In the winning
+                // Saladin t167 board, this skips 14 of 17 city forecasts.
+                && !(self.religion_finishes_majorities
+                    && Self::religion_campaign_has_converted_civ(g, rival.id, religion))
         }) {
             let cities: Vec<&crate::game::City> = g
                 .cities
@@ -451,7 +456,7 @@ impl AdvancedAi {
         if let Some((needed, name)) = cheapest {
             think!(self.journal(), Faith, Detail,
                 "{} spreader prices {} rival cities", religion, plan.len();
-                "religion-seat-counts-the-pressure: the host's rows put {} at {} of this unit's charges, the cheapest city a rival still owes our majority",
+                "religion-seat-counts-the-pressure: the host's rows put {} at {} of this unit's charges within the eligible campaigns",
                 name, needed);
         }
         plan

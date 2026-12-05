@@ -197,6 +197,34 @@ fn seat(target: VictoryTarget, gene: bool) -> AdvancedAi {
     ai
 }
 
+#[test]
+fn prices_only_eligible_rivals_and_keeps_an_unknown_native_majority() {
+    let (mut g, missionary, rival) = founder();
+    g.at_war.clear();
+    let mut ai = seat(VictoryTarget::Religion, true);
+    let quote =
+        |ai: &AdvancedAi, g: &Game| ai.religion_seat_pressure_plan(g, 0, missionary, "Buddhism");
+    let all = quote(&ai, &g);
+    assert!(rival.iter().all(|city| all.contains_key(city)));
+
+    std::sync::Arc::make_mut(&mut g.observed_public_empire_stats)
+        .entry(1)
+        .or_default();
+    ai.enable_religion_finishes_majorities();
+    assert_eq!(quote(&ai, &g), all, "no majority verdict is not conversion");
+
+    std::sync::Arc::make_mut(&mut g.observed_majority_religion).insert(1, "Buddhism".into());
+    assert!(quote(&ai, &g).is_empty());
+    ai.disable_religion_finishes_majorities();
+    assert_eq!(quote(&ai, &g), all, "off still allows foreign spreads");
+
+    g.at_war.insert((0, 1));
+    assert!(
+        quote(&ai, &g).is_empty(),
+        "war forbids ordinary foreign spreads"
+    );
+}
+
 /// ★ A rival of three cities owes our majority two. The two cheapest are its
 /// campaign with one to spare, so all three are in it here; the price falls
 /// with the charges each needs and the shipped population weight is gone.
