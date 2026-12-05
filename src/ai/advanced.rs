@@ -13085,6 +13085,9 @@ mod nearly_built_keeps_its_queue;
 mod science_seat_campus_before_the_settler;
 
 mod barbarian_research_prices_the_field;
+/// `duel-peace-takes-the-bargain-wonders`: a Domination seat in a duel at
+/// peace takes the bargain wonders. See the module.
+mod duel_peace_takes_the_bargain_wonders;
 /// `first-campus-before-the-settler`: see
 /// `advanced/first_campus_before_the_settler.rs`.
 mod first_campus_before_the_settler;
@@ -13216,9 +13219,6 @@ mod tribute_warms_the_neighbour;
 /// `unbreachable-capital-yields-the-front`: see
 /// `advanced/unbreachable_capital_yields_the_front.rs`.
 mod unbreachable_capital_yields_the_front;
-/// `duel-peace-takes-the-bargain-wonders`: a Domination seat in a duel at
-/// peace takes the bargain wonders. See the module.
-mod duel_peace_takes_the_bargain_wonders;
 mod universities_before_the_forge;
 /// `upgrade-card-for-the-backlog`: see
 /// `advanced/upgrade_card_for_the_backlog.rs`.
