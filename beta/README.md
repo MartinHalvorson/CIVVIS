@@ -232,6 +232,8 @@ to be movable.
 | `beta/debugger_test.py` | Drives the Sim debugger's bar and its split screen (`web/assets/app_debugger.js`, as it ships) against a toy engine: each control sends the operation it is for, the two halves of a head to head are told, run, compared, copied and kept, and Autosearch plays its lines on copies of the toy engine and then plays the one it found. Needs only Chrome; run on every pull request with the other `*_test.py` scripts here. |
 | `beta/forks_test.py` | Forks an engine to parallel workers (`shim.js` and `worker.js`, as they ship) against a toy engine: a fork carries on from where its engine was, each plays its own history, and a request that names a fork reaches it. |
 | `beta/serve.sh` | Serves `beta/dist/` locally the way a static host would. |
+| `beta/engine_delta.mjs` | Writes, at publish, what turns each engine the site has lately served into this lane's, so a browser that holds one downloads the difference in place of the engine. `publish.sh` runs it; `CIVVIS_ENGINE_DELTAS=0` leaves it out. |
+| `beta/engine_delta_test.py` | Holds the differences' format (read forwards by `worker.js` itself, backwards by the publisher) and the carrying of a site's engines from build to build. Needs node; no browser, no network. |
 | `beta/slow_line.py` | A rate-limited relay to the real site, for timing a start as a slow line sees it: the site's own server decides the order, which a browser's throttle cannot show. |
 | `beta/slow_line_test.py` | Holds the relay to its rate and to being one line: two downloads at once share it. No browser, no network. |
 
@@ -294,18 +296,24 @@ Each of these was a mistake until 2026-12-05 (operator: "civvis appears to
 stall a bit on slow internet loading the simulation ... clock sometimes runs
 to 2s before the sim starts"):
 
-- **The engine is asked for first and sent last.** The page asks for it with
-  its first bytes at low priority (`fetchpriority="low"`, written by
-  `publish.sh`), and `worker.js` asks at the same priority, since its request
-  joins that one and a higher one would raise it. It was asked for at high
-  priority, the same as the scripts and the opening the first frame needs,
-  and ahead of them, so a server that honours priorities sent it with them
-  or before them. Through a 3 Mbit/s line over HTTP/2 (`beta/slow_line.py`),
-  with the page itself in hand, the world was on screen 10.7 to 11.3 s after
-  it at high priority, once the whole engine was down, and 2.6 to 2.7 s
-  after it at low, three runs of each; over HTTP/3, which shares a line
-  between equals instead of queueing them, 2.7 to 3.2 s against 2.6. The
-  engine arrived at 11 s either way, the line being one line.
+- **The engine is sent last, and asked for once.** `worker.js` asks for it
+  at low priority. The page used to ask for it too, with a preload at the
+  top of its head, at high priority: the same as the scripts and the opening
+  the first frame needs, and ahead of them, so a server that honours
+  priorities sent it with them or before them. Through a 3 Mbit/s line over
+  HTTP/2 (`beta/slow_line.py`), with the page itself in hand, the world was
+  on screen 10.7 to 11.3 s after it at high priority, once the whole engine
+  was down, and 2.6 to 2.7 s after it at low, three runs of each; over
+  HTTP/3, which shares a line between equals instead of queueing them, 2.7
+  to 3.2 s against 2.6. The engine arrived at 11 s either way, the line
+  being one line. The preload itself is gone now: a browser holds a
+  low-priority request back until the head's scripts are in, by which time
+  the shim has started the engine's thread and that has asked, so with it
+  and without it the world was drawn at 2.5 to 2.6 s and the engine answered
+  at 11.1 to 11.2 s (three first visits of each through the same line), and
+  it asked for the whole engine on every visit, the ones that no longer need
+  it included. A revision from before that keeps the preload it was
+  published with, at low priority.
 - **The engine's thread starts with the shim.** A browser asks for a
   worker's script at its lowest priority, so `worker.js` arrived after the
   engine it exists to compile: the engine was compiled only once all of it
@@ -321,6 +329,41 @@ to 2s before the sim starts"):
   2026-11-27 it had counted them on a stream of its own in between, so every
   visit compiled all 15 MB again. `engine_download_test.py` holds the
   compiler to the response.
+- **A returning visit downloads what changed in the engine, not the
+  engine.** The engine changes with nearly every build and its address
+  changes with it, so a browser that held one build's engine downloaded the
+  next build's whole: 3.3 MB for a file that is the one it holds with a few
+  functions changed and the numbers of the rest moved along.
+  `engine_delta.mjs` writes, at publish, what turns each engine the site has
+  lately served into the lane's own (`assets/engine-deltas/`, 205 to 290 KB
+  gzipped between engines of the site hours apart, measured 2026-12-05), and
+  the table of them into `shim.js` (`ENGINE_DELTAS`). The shim knows which
+  engine the browser holds (`civvis-engine-seen`, the address noted when one
+  last arrived whole) and tells the engine's thread before its first
+  request; `worker.js` reads that engine out of the browser's cache (never
+  the network), fetches the difference, applies it, and runs the result only
+  if its SHA-256 is the one in this build's engine address. In Chrome on the
+  machine these were measured on: 9 ms to read the old engine back, 17 ms to
+  apply, 10 ms to check. Anything short of that (the old engine gone from
+  the cache, the difference not there, a result that is not this build's)
+  and the whole engine is downloaded as before. The world is drawn from a
+  baked opening meanwhile, as on a first visit. Afterwards the whole engine
+  is fetched once the page is idle, at the browser's lowest priority, so the
+  visit after finds it in the cache with its compiled code; until it has,
+  a visit patches again from files it already has. The publisher learns the
+  older engines from the site alone: a difference carries the bytes of the
+  old engine it does not use, so the live engine and a difference give the
+  old engine back, and each build takes its differences from the last eight
+  engines of each lane, within 4 MB. `engine_delta_test.py` holds the format
+  and the carrying from build to build; `engine_download_test.py` the
+  browser's half; `verify.py` that the table, the files and the index agree.
+- **A download that had to be retried is kept.** A second try for the engine
+  went round the browser's cache both ways (`no-store`), so what it brought
+  back was not in the cache, while the shim noted the engine as held the
+  moment it answered: the next visit drew no baked opening and downloaded
+  the whole engine again behind a curtain. A second try now replaces the
+  cache's copy (`reload`), and the engine is noted as held when `worker.js`
+  says the whole of it arrived by its address.
 - **No answer waits for `build.json`.** It is the one file of the page that
   is never kept, so it is a round trip on every visit, and every engine
   answer used to wait for it, the first frame's among them. The shim now
@@ -341,9 +384,11 @@ after; live time reading 7.1 to 7.8 s at the first move before and 0.21 to
 after. On a fast line the first visit's live time read 1.85 s at the first
 move before and 0.25 s after.
 
-What is left on a slow line is the engine's own size: 3.3 MB of brotli is
-about 9 s at 3 Mbit/s, during which a first visit shows its world and a
-progress note. Time a start through `beta/slow_line.py`, a rate-limited
+What is left on a slow line is the engine's own size, for a browser that
+holds no engine of the site at all: 3.3 MB of brotli is about 9 s at
+3 Mbit/s, during which that first visit shows its world and a progress
+note. A browser that holds one of the last builds' engines takes a
+difference in its place, about 0.7 s of the same line. Time a start through `beta/slow_line.py`, a rate-limited
 relay to the real site: a browser's own throttle meters each request after
 the server has sent it, and so shows nothing of the order things are sent
 in. The real line has to be the faster of the two while it runs: on the
