@@ -1891,40 +1891,6 @@
     pointer-events: auto;
   }
   #skynav[hidden] { display: none; }
-  /* In the command deck the dock is the deck's foot: under the scrolling
-     sections, never scrolled away with them, and as wide as the deck. The
-     primary row shares that width out among its buttons, so it stays one
-     row in the narrowest deck; the sky's worlds and route flow together onto
-     as many lines as they need, with the scale on a line of its own. The overrides
-     are scoped to the slot, so the dock over the map (the deck collapsed)
-     keeps every rule above unchanged. Above `.side-scroll`'s z-index so the
-     spin speed bar opens over the sections. */
-  #side-map-controls { position: relative; z-index: 6; flex: 0 0 auto; min-width: 0; }
-  #side-map-controls > #map-controls-dock {
-    position: static; display: block; min-width: 0;
-    padding: 7px 11px max(9px, env(safe-area-inset-bottom));
-    border-top: 1px solid #ffffff12; pointer-events: auto;
-  }
-  body.overlay-controls-hidden #side-map-controls { display: none; }
-  #side-map-controls #zoomctl { width: auto; max-width: none; align-items: stretch; pointer-events: auto; }
-  #side-map-controls #zoomctl-main { flex-wrap: nowrap; gap: 2px; box-shadow: none; backdrop-filter: none; }
-  #side-map-controls #zoomctl-main > button, #side-map-controls #spin-wrap { flex: 1 1 0; min-width: 24px; width: auto; }
-  #side-map-controls #spin { width: 100%; }
-  #side-map-controls #zoomctl:has(#skynav:not([hidden])) #zoomctl-main { border-radius: 13px 13px 0 0; }
-  #side-map-controls #skynav {
-    width: auto; max-width: none; align-self: stretch; gap: 2px; border-radius: 0 0 13px 13px;
-    box-shadow: none; backdrop-filter: none;
-  }
-  #side-map-controls .skynav-group:not([hidden]):not(.skynav-rungs) { display: contents; }
-  #side-map-controls #skynav button { flex: 1 1 auto; height: 30px; padding: 0 5px; }
-  #side-map-controls .skynav-rungs {
-    flex: 1 1 100%; flex-wrap: nowrap; margin-left: 0; padding: 3px 0 0; border-left: 0;
-    border-top: 1px solid #ffffff14;
-  }
-  #side-map-controls #skyladder { flex: 1 1 auto; width: auto; min-width: 80px; }
-  /* The deck has its own Map lenses section; the play-time picker is for a
-     deck that is shut. */
-  #side-map-controls #lenspicker-toggle { display: none; }
   #skynav::-webkit-scrollbar { display: none; }
   .skynav-group { display: flex; flex: 0 0 auto; align-items: center; gap: 0; min-width: 0; }
   .skynav-group[hidden] { display: none; }
@@ -8006,14 +7972,6 @@
   <button id="side-resize-handle" type="button" role="separator" aria-orientation="vertical"
           aria-label="Resize the command deck from its right edge; use Left and Right Arrow keys or drag"
           title="Drag the command deck's right edge to resize · double-click to reset"></button>
-  <!-- The map controls' place while the command deck is open (operator,
-       2026-12-03: "lets move the map controls inside the left panel"). The
-       dock's markup stays in #maparea, which is where it goes while the deck
-       is collapsed, because the button that reopens the deck is one of them;
-       `placeMapControlsDock` in app.js moves the live nodes between the two.
-       After the resize handle, which is out of flow, so the slot is still
-       the deck's last row under `.side-scroll`. -->
-  <div id="side-map-controls"></div>
 </div>
 <div id="buildmark" hidden>
   <a id="buildmark-commit" target="_blank" rel="noopener noreferrer"></a><span id="buildmark-details"></span>
