@@ -81,10 +81,27 @@
   // It starts at ten seconds until the page posts its persisted preference.
   const FINALE_OPTIONS_MS = new Set([0, 3000, 5000, 10000]);
   let betweenGameCountdownMs = 10000;
-  // What the server sleeps for while paused, so a paused page asking for the
-  // next turn over and over costs a poll every so often instead of one per
-  // animation frame.
-  const PAUSED_POLL_MS = 150;
+  // A paused page asks for its next turn over and over, and every answer is
+  // the turn it already has, which it draws again in full: map, chart,
+  // standings and deck. On a socket that request is held until there is a
+  // next turn. Here it is held (`pausedHold`) until the engine is asked for
+  // something that could change the answer (anything `keepsReadAhead` does
+  // not keep: the resume itself, a pace, a seat to watch as, a new game),
+  // which lets it go at once, or for this long. It was 150 ms and nothing
+  // let it go early: six or seven whole paints a second of a world standing
+  // still, a third of the page's thread on a slow laptop (2026-12-05).
+  const PAUSED_POLL_MS = 1000;
+  const pausedWaits = new Set();
+  function pausedHold() {
+    return new Promise((done) => {
+      const letGo = () => { clearTimeout(timer); pausedWaits.delete(letGo); done(); };
+      const timer = setTimeout(letGo, PAUSED_POLL_MS);
+      pausedWaits.add(letGo);
+    });
+  }
+  function endPausedHolds() {
+    for (const letGo of [...pausedWaits]) letGo();
+  }
 
   const SAVE_PREFIX = "civvis.save.";
   const AUTOSAVE_NAME = "autosave";
@@ -1375,7 +1392,7 @@
   async function serve(method, target, body) {
     const path = target.split("?")[0];
     const parsed = body ? safeParse(body) : {};
-    if (!keepsReadAhead(method, path, parsed)) dropAhead(false);
+    if (!keepsReadAhead(method, path, parsed)) { dropAhead(false); endPausedHolds(); }
 
     // The routes that need storage the engine cannot reach.
     if (method === "GET" && path === "/saves") {
@@ -1430,7 +1447,7 @@
     // the request *is* the step, so the wait that paces it happens after.
     const wantsNextTurn = path === "/state" && /[?&]have=/.test(target);
     if (wantsNextTurn) report.paints++;
-    if (wantsNextTurn && paused) await sleep(PAUSED_POLL_MS);
+    if (wantsNextTurn && paused) await pausedHold();
 
     const started = performance.now();
     const worldRead = method === "GET" && path === "/state";
