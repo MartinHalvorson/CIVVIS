@@ -3252,43 +3252,63 @@ impl AdvancedAi {
                         - shared_from_partner as i64 * 300;
                     let score = if self.envoy_building_dividends {
                         let ours = g.suzerain_of(minor.id) == Some(pid);
+                        let price = |(placements, count, yields): (i64, i64, Yields)| {
+                            let economic = self.yield_value(yields, strategy) * 14.0;
+                            let capture = !ours && count >= 3 && count > rival;
+                            let defend = ours && mine == rival + 1 && count > mine;
+                            // A rival's delegation does not tax Library or
+                            // University income. Identity, denial and the
+                            // unique prize pay only on a reachable takeover
+                            // or defense, and a shared prize is not bought twice.
+                            let political = if (capture || defend) && !shared_from_partner {
+                                (alignment + unique_alignment) * 10
+                                    + if capture {
+                                        denial
+                                            + (suzerain_prize
+                                                + nobel_peace_suzerain_prize
+                                                + coalition
+                                                + across)
+                                                * needed
+                                    } else {
+                                        0
+                                    }
+                            } else {
+                                0
+                            };
+                            ((economic + political as f64) / placements as f64).round() as i64
+                        };
                         let dividend = g
                             .envoy_investment_options(pid, minor.id)
                             .into_iter()
-                            .map(|(placements, count, yields)| {
-                                let economic = self.yield_value(yields, strategy) * 14.0;
-                                let capture = !ours && count >= 3 && count > rival;
-                                let defend = ours && mine == rival + 1 && count > mine;
-                                // A rival's delegation does not tax Library or
-                                // University income. Identity, denial and the
-                                // unique prize pay only on a reachable takeover
-                                // or defense, and a shared prize is not bought twice.
-                                let political = if (capture || defend) && !shared_from_partner {
-                                    (alignment + unique_alignment) * 10
-                                        + if capture {
-                                            denial
-                                                + (suzerain_prize
-                                                    + nobel_peace_suzerain_prize
-                                                    + coalition
-                                                    + across)
-                                                    * needed
-                                        } else {
-                                            0
-                                        }
-                                } else {
-                                    0
-                                };
-                                ((economic + political as f64) / placements as f64).round() as i64
-                            })
+                            .map(price)
                             .max();
                         // `idle-envoys-pay-the-confederation`: exactly
                         // `dividend.unwrap_or(0)` with the gene off.
-                        Self::envoy_savings_score(
+                        let saved = Self::envoy_savings_score(
                             dividend,
                             score,
                             already_secure || shared_from_partner,
                             confederation,
                             surplus,
+                        );
+                        // `saved-envoys-work-the-takeover`: exactly `saved`
+                        // with the gene off.
+                        self.saved_envoy_work_score(
+                            saved,
+                            score,
+                            already_secure || shared_from_partner,
+                            surplus,
+                            || {
+                                g.envoy_investment_options_within(
+                                    pid,
+                                    minor.id,
+                                    super::saved_envoys_work_the_takeover::SAVED_ENVOY_HORIZON,
+                                )
+                                .into_iter()
+                                .filter(|option| price(*option) > 0)
+                                .map(|(placements, _, _)| placements)
+                                .min()
+                            },
                         )
                     } else {
                         score
@@ -3308,7 +3328,12 @@ impl AdvancedAi {
             let Some((target, score, passage)) = target else {
                 break;
             };
-            if !passage && self.envoy_building_dividends && score <= 0 && !surplus {
+            if !passage
+                && self.envoy_building_dividends
+                && score <= 0
+                && !surplus
+                && !self.saved_envoy_work_chosen(score, surplus)
+            {
                 think!(self.journal(), Diplomacy, Decision,
                        "Saving envoys for a paying threshold";
                        "{} placements available; no reachable building dividend or worthwhile suzerainty",
@@ -3336,7 +3361,18 @@ impl AdvancedAi {
             }
             if self.journal().wants(crate::reasoning::Level::Decision) {
                 let mine = g.envoys_at(pid, target) + 1;
-                let shown = Self::envoy_savings_shown_score(score, surplus);
+                let shown = self.saved_envoy_work_shown_score(
+                    surplus,
+                    Self::envoy_savings_shown_score(score, surplus),
+                );
+                if self.saved_envoy_work_chosen(score, surplus) {
+                    think!(self.journal(), Diplomacy, Decision,
+                           "Working toward {} with a saved envoy", g.players[target].civ;
+                           "saved-envoys-work-the-takeover: {} placements available and no \
+                            paying threshold in reach; the city-state whose next paying step \
+                            is nearest gets the envoy instead of the pool",
+                           g.players[pid].envoys_free);
+                }
                 if surplus && shown != score {
                     think!(self.journal(), Diplomacy, Decision,
                            "Spending an envoy above the {liquidity_reserve}-Envoy reserve";

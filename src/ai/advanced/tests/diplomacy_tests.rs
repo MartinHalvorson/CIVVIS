@@ -2755,3 +2755,102 @@ fn an_urgent_far_rival_is_in_reach_only_for_an_overwhelming_denial_army() {
         "a contested army keeps the ordinary range"
     );
 }
+
+#[test]
+fn saved_envoys_work_the_takeover_places_the_save_on_the_nearest_takeover() {
+    // The live board (civvis-t7-20261204T172312Z t166): every met
+    // city-state holds our bonus tiers it can pay, a rival holds each one,
+    // and no takeover fits the pool on hand. Hattusa has its 3-tier and a
+    // rival at 8, so its takeover is six away; Geneva has its 3-tier and is
+    // ten away; Zanzibar is securely ours past its last tier.
+    let board = || {
+        let (mut g, states) = envoy_dividend_board(10);
+        g.players[0].envoys = vec![(states[0], 3), (states[1], 3), (states[2], 6)];
+        g.players[1].envoys = vec![(states[0], 8), (states[1], 12)];
+        g.players[0].envoys_free = 2;
+        (g, states)
+    };
+    let mut shipped = AdvancedAi::new();
+    shipped.enable_envoy_building_dividends();
+    let (mut g, _) = board();
+    shipped.advanced_envoys(&mut g, 0, GrandStrategy::Culture, None);
+    assert_eq!(
+        g.players[0].envoys_free, 2,
+        "shipped: nothing is affordable, so the pool is saved"
+    );
+
+    let mut ai = AdvancedAi::new();
+    ai.enable_envoy_building_dividends();
+    ai.enable_saved_envoys_work_the_takeover();
+    let (mut g, states) = board();
+    ai.advanced_envoys(&mut g, 0, GrandStrategy::Culture, None);
+    assert_eq!(g.players[0].envoys_free, 0, "the save is placed");
+    assert_eq!(
+        g.envoys_at(0, states[0]),
+        5,
+        "both go to the nearest takeover"
+    );
+    assert_eq!(g.envoys_at(0, states[1]), 3);
+    assert_eq!(g.envoys_at(0, states[2]), 6, "the secure one gets nothing");
+
+    // With every open city-state settled or beyond the horizon, the seat
+    // still saves.
+    let (mut g, states) = board();
+    g.players[1].envoys = vec![(states[0], 100), (states[1], 100)];
+    ai.advanced_envoys(&mut g, 0, GrandStrategy::Culture, None);
+    assert_eq!(g.players[0].envoys_free, 2);
+
+    // An affordable package still outranks the work: a fresh city-state's
+    // first envoy buys its level-1 bonus.
+    let (mut g, states) = board();
+    g.players[0].envoys.retain(|(minor, _)| *minor != states[1]);
+    g.players[1].envoys = vec![(states[0], 8)];
+    g.players[0].envoys_free = 1;
+    ai.advanced_envoys(&mut g, 0, GrandStrategy::Culture, None);
+    assert_eq!(g.envoys_at(0, states[1]), 1);
+    assert_eq!(g.envoys_at(0, states[0]), 3);
+}
+
+#[test]
+fn saved_envoys_work_the_takeover_moves_toward_the_tier_the_save_awaits() {
+    // `envoy_dividends_save_until_a_paying_package_is_affordable`'s board:
+    // Hattusa's Library tier is two away with one envoy on hand. The work
+    // places it there, and the next envoy completes the same tier.
+    let (mut g, states) = envoy_dividend_board(10);
+    g.players[0].envoys = vec![(states[0], 1), (states[1], 6), (states[2], 6)];
+    g.players[1].envoys = vec![(states[0], 100)];
+    g.players[0].envoys_free = 1;
+    let mut ai = AdvancedAi::new();
+    ai.enable_envoy_building_dividends();
+    ai.enable_saved_envoys_work_the_takeover();
+    ai.advanced_envoys(&mut g, 0, GrandStrategy::Science, None);
+    assert_eq!(g.envoys_at(0, states[0]), 2);
+    assert_eq!(g.players[0].envoys_free, 0);
+    g.players[0].envoys_free += 1;
+    ai.advanced_envoys(&mut g, 0, GrandStrategy::Science, None);
+    assert_eq!(g.envoys_at(0, states[0]), 3);
+}
+
+#[test]
+fn saved_envoys_work_the_takeover_encoding_ranks_nearest_first() {
+    let near = AdvancedAi::saved_envoy_work_encoding(Some(2), -300);
+    let far = AdvancedAi::saved_envoy_work_encoding(Some(9), 400);
+    let none = AdvancedAi::saved_envoy_work_encoding(None, 400);
+    assert!(near > far && far > none && near < 0);
+    let mut ai = AdvancedAi::new();
+    ai.enable_saved_envoys_work_the_takeover();
+    assert!(ai.saved_envoy_work_chosen(near, false));
+    assert!(!ai.saved_envoy_work_chosen(none, false));
+    assert!(!ai.saved_envoy_work_chosen(near, true));
+    assert_eq!(ai.saved_envoy_work_shown_score(false, near), -300);
+    assert_eq!(ai.saved_envoy_work_shown_score(false, far), 400);
+    // Off, the score is untouched.
+    let off = AdvancedAi::new();
+    for saved in [-5, 0, 7] {
+        assert_eq!(
+            off.saved_envoy_work_score(saved, 100, false, false, || Some(1)),
+            saved
+        );
+    }
+    assert!(!off.saved_envoy_work_chosen(near, false));
+}

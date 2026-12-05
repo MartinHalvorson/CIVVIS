@@ -11130,6 +11130,10 @@ pub struct AdvancedAi {
     /// has seen this seat hold, and the turn it first held that many.
     /// See `advanced/stalled_expansion_hands_over_the_lane.rs`.
     stalled_expansion_clock: std::cell::Cell<Option<(usize, u32)>>,
+    /// Opt-in gene `saved-envoys-work-the-takeover`: a dividend save is
+    /// placed toward the city-state whose next paying step is nearest; see
+    /// `advanced/saved_envoys_work_the_takeover.rs`.
+    saved_envoys_work_the_takeover: bool,
     // ---- append: t-z ------------------------------------------------
     /// Opt-in gene `war-hold-keeps-the-front-queues`: under
     /// `threatened-war-holds-the-claims`' hold, the culture slot claim and the
@@ -12407,6 +12411,9 @@ mod chop_feeds_the_long_build;
 /// one. See `advanced/chop_for_expansion.rs`.
 mod chop_for_expansion;
 
+/// `saved-envoys-work-the-takeover`: see
+/// `advanced/saved_envoys_work_the_takeover.rs`.
+mod saved_envoys_work_the_takeover;
 /// `score-seat-builds-the-bath`: a Score seat's unique Aqueduct in every city.
 /// See `advanced/score_builds_the_bath.rs`.
 mod score_builds_the_bath;

@@ -719,6 +719,18 @@ impl Game {
         pid: usize,
         minor: usize,
     ) -> Vec<(i64, i64, Yields)> {
+        self.envoy_investment_options_within(pid, minor, self.players[pid].envoys_free)
+    }
+
+    /// `envoy_investment_options` for a pool of `pool` Envoys instead of the
+    /// one on hand: the packages a saving seat is waiting to afford
+    /// (`saved-envoys-work-the-takeover`).
+    pub(crate) fn envoy_investment_options_within(
+        &self,
+        pid: usize,
+        minor: usize,
+        pool: i64,
+    ) -> Vec<(i64, i64, Yields)> {
         if !self.can_send_envoy(pid, minor) {
             return Vec::new();
         }
@@ -742,7 +754,7 @@ impl Game {
         let mut raw = self.raw_envoys_at(pid, minor);
         let mut previous = current;
         let mut options = Vec::new();
-        for spent in 1..=self.players[pid].envoys_free.min((target - current).max(0)) {
+        for spent in 1..=pool.min((target - current).max(0)) {
             // Match do_send_envoy: the first *raw* placement gets League;
             // Containment stops when we tie or displace the foreign Suzerain.
             let first = if raw == 0 {
