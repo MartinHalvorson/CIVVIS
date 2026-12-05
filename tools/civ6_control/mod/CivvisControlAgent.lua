@@ -23484,6 +23484,50 @@ CivvisWcJoinCast = function(q)
 				end
 			end
 		end
+		-- (`WcCarryTie`, the other side) A TARGET TIE OUR VOTE IS NOT IN. The
+		-- host picks one of the tied targets, and ours is not among them, so
+		-- the vote joins the first tied target the ballot offers, with the
+		-- fewest of our votes that carry it (no purchase): one of the outcomes
+		-- the host could have chosen, now with our point. Live Deity,
+		-- 2026-12-02..05: 48 such ties in 67 games (a Global Energy Treaty ban
+		-- between two power plants, Public Relations between two rivals, a
+		-- Luxury ban between two luxuries); replayed with the carry, Deity
+		-- regular resolutions matched 799 -> 845 of 876, all 46 settles a
+		-- miss as played. Stands when we are one of the
+		-- tied targets (the choice between us and a rival is the ballot's),
+		-- and never on the Diplomatic Victory resolution. Recorded as
+		-- `settle` (`choice` armed, `would` not) with `settle_target`.
+		if not dv and keepOption ~= nil and rec.choice == nil and rec.carry == nil then
+			local tally = {};
+			for key, v in pairs(byTarget[keepOption]) do tally[key] = v; end
+			if option == keepOption and mine ~= nil then tally[mine] = (tally[mine] or 0) + votes; end
+			local top = -1;
+			for _, v in pairs(tally) do if v > top then top = v; end end
+			local inTie = option == keepOption and mine ~= nil and tally[mine] == top;
+			if top > 0 and not inTie and tally[tostring(pid)] ~= top then
+				for i = 1, #targets do
+					local key = targets[i] ~= nil and tostring(targets[i]) or nil;
+					if key ~= nil and tally[key] == top then
+						local n = nil;
+						for m = 1, votes do
+							local wo, wt = outcome(keepOption, key, m);
+							if wo == keepOption and wt == key then n = m; break; end
+						end
+						if n ~= nil then
+							rec.settle_target = key;
+							if config.WcCarryTie == true then
+								rec.choice, rec.why = "settle", nil;
+								rec.winner_option, rec.winner = keepOption, key;
+								rec.before_option, rec.before_target, rec.before_votes = option, mine, votes;
+								return keepOption, i, n, rec;
+							end
+							rec.settle = "would";
+						end
+						break;
+					end
+				end
+			end
+		end
 		return nil, nil, nil, rec;
 	end
 	local o, t = keepOption, keepTarget;

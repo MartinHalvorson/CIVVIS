@@ -103,13 +103,43 @@ o, s, n, rec = choose({ review = bought, option = 1, selection = 1, votes = 3, f
 check("bought: four votes", n, 4)
 check("bought: the fourth's price", rec.carry_price, 12)
 
--- 7. A tie our target is not in stands (the choice between two other targets
--- is not the ballot's).
+-- 7. A tie our target is not in settles: the vote joins the first tied target
+-- the ballot offers (the Artist, before the General), no purchase.
 local others = review("WC_RES_PATRONAGE", { UNCAST, sel(1, 1, GP[2], 5), sel(2, 1, GP[3], 5) })
 o, s, n, rec = choose({ review = others, option = 1, selection = 1, votes = 1 })
-check("not ours: stands", o, nil)
-check("not ours: a tie", rec.why, "tie")
+check("not ours: settles on A", o, 1)
+check("not ours: on the first tied target offered", GP[s], GP[2])
+check("not ours: the free vote", n, 1)
+check("not ours: recorded", rec.choice, "settle")
 check("not ours: no carry", rec.carry_price, nil)
+o, s, n, rec = choose({ review = others, option = 1, selection = 1, votes = 1,
+	config = { WcJoinCast = true } })
+check("not ours, unarmed: stands", o, nil)
+check("not ours, unarmed: would settle", rec.settle, "would")
+check("not ours, unarmed: on the Artist", rec.settle_target, GP[2])
+
+-- 7b. Global Energy Treaty in shape (civvis-t11-20261204T230639Z t113): our
+-- B vote with three bought votes loses; A ties two power plants. The vote
+-- joins A on the first of them offered with the free vote.
+local PLANTS = { "LOC_BUILDING_POWER_PLANT_EXPANSION2_NAME", "LOC_BUILDING_COAL_POWER_PLANT_NAME",
+	"LOC_BUILDING_FOSSIL_FUEL_POWER_PLANT_NAME" }
+local energy = review("WC_RES_GLOBAL_ENERGY_TREATY", { UNCAST, sel(1, 1, PLANTS[3], 3),
+	sel(2, 1, PLANTS[2], 2), sel(3, 1, PLANTS[2], 1), sel(4, 1, PLANTS[3], 0), sel(5, 2, PLANTS[1], 1) })
+o, s, n, rec = choose({ rtype = "WC_RES_GLOBAL_ENERGY_TREATY", review = energy, targets = PLANTS,
+	option = 2, selection = 1, votes = 3 })
+check("energy: A", o, 1)
+check("energy: the coal plant, offered before the fossil one", PLANTS[s], PLANTS[2])
+check("energy: one vote, two bought ones back", n, 1)
+
+-- 7c. A tie we are one of stands: the choice between us and a rival is the
+-- ballot's.
+local relations = review("WC_RES_PUBLIC_RELATIONS", { UNCAST, sel(1, 1, "3", 2), sel(2, 1, "0", 2),
+	sel(3, 2, "4", 1) })
+o, s, n, rec = choose({ rtype = "WC_RES_PUBLIC_RELATIONS", review = relations, targets = { 0, 1, 2, 3, 4 },
+	option = 2, selection = 5, votes = 1 })
+check("us tied: stands", o, nil)
+check("us tied: a tie", rec.why, "tie")
+check("us tied: no settle", rec.settle_target, nil)
 
 -- 8. An option tie stands (the host gave option ties to our option 68 of 75).
 local optionTie = review("WC_RES_PATRONAGE", { UNCAST, sel(1, 2, GP[2], 3), sel(2, 1, GP[1], 2) })
