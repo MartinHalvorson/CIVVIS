@@ -5867,6 +5867,13 @@ pub const GENES: &[Gene] = &[
     // queue. A Diplomatic seat lends one city to the competition's project.
     // See `advanced/diplo_competition_claim.rs`.
     Gene { tag: "diplo-seat-claims-the-competition", field: "diplo_seat_claims_the_competition", kind: Kind::OptIn, enable: AdvancedAi::enable_diplo_seat_claims_the_competition, disable: AdvancedAi::disable_diplo_seat_claims_the_competition },
+    // T11 Lv 8 2026-12-04/05: every Deity seat in a Diplomatic-on game was
+    // assigned Science or Religion, so the claim above never acted; losses
+    // ended 2-4 points short with an Aid Request or World Games one to four
+    // projects (100 Production each) from first place. A racer seat makes
+    // the same claim while it trails a competition it can still win. See
+    // `advanced/diplo_competition_claim.rs`.
+    Gene { tag: "racer-seat-claims-the-competition", field: "racer_seat_claims_the_competition", kind: Kind::OptIn, enable: AdvancedAi::enable_racer_seat_claims_the_competition, disable: AdvancedAi::disable_racer_seat_claims_the_competition },
     // Live Deity Rome 11-13, six Diplomatic games ending on 11-19 of twenty
     // points: Favor income 3-8 a turn sized every claim that lost, the seat
     // held 1.5 declared friends a turn and 0.04 allies, and each alliance is

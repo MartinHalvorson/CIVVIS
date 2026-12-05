@@ -40,6 +40,28 @@
 //!
 //! Off, or for a seat not assigned Diplomacy, nothing changes. Grep the
 //! journal for `diplo-seat-claims-the-competition:`.
+//!
+//! **`racer-seat-claims-the-competition`: the seat that actually races the
+//! Congress.** T11 Lv 8, 2026-12-04/05: all fifteen Deity seats in a game
+//! with the Diplomatic victory on were assigned Science (13) or Religion (2),
+//! racing the Congress (`science-seat-races-the-congress`), so the claim
+//! above never acted in one of them, though the gene was in seven of their
+//! genomes. Their Diplomatic points are their wins (Diplomatic 4 of 4 wins),
+//! and the losses ended 2-4 short: `010743Z` 18 at t163 with an Aid Request
+//! two Send Aid projects from first place (+2) at t103 and a World Games one
+//! project from it (+1); `163641Z` 16 at t179 with an Aid Request four
+//! projects away (+2) and a World Games two away (+1); `221804Z` 16 with a
+//! World Games three away. One project is 100 Production at this speed.
+//!
+//! With the gene, and only while the game's Diplomatic victory is on, a seat
+//! assigned Science, Culture or Religion makes the same claim, under two more
+//! conditions so the lane keeps its Production when the points are already
+//! ours or out of reach: the seat is behind in that competition, or no member
+//! has scored (`HostCompetition::ours < leader`, the leader counting us),
+//! and the projects that take first place can all be finished before the
+//! competition ends. Losing the lane does not stop it: a lost Science race is
+//! when the seat most needs the points. Grep the journal for
+//! `racer-seat-claims-the-competition:`.
 
 use super::*;
 
@@ -58,11 +80,44 @@ fn competition_project(item: &Item) -> bool {
 }
 
 impl AdvancedAi {
-    /// Whether the gene acts for this seat this turn.
+    /// Whether the gene acts for this seat this turn: an assigned Diplomatic
+    /// seat that has not lost its lane, or (`racer-seat-claims-the-competition`)
+    /// a Science, Culture or Religious seat in a game whose Diplomatic victory
+    /// is on.
     fn diplo_competition_claim_on(&self, g: &Game) -> bool {
-        self.diplo_seat_claims_the_competition
-            && !self.lane_lost
-            && self.active_victory_target(g) == Some(VictoryTarget::Diplomacy)
+        match self.active_victory_target(g) {
+            Some(VictoryTarget::Diplomacy) => {
+                self.diplo_seat_claims_the_competition && !self.lane_lost
+            }
+            Some(VictoryTarget::Science | VictoryTarget::Culture | VictoryTarget::Religion) => {
+                self.racer_competition_claim_on(g)
+            }
+            _ => false,
+        }
+    }
+
+    /// `racer-seat-claims-the-competition`: the gene is on and the game's
+    /// Diplomatic victory can be won.
+    fn racer_competition_claim_on(&self, g: &Game) -> bool {
+        self.racer_seat_claims_the_competition && g.victory_conditions.diplomatic
+    }
+
+    /// `racer-seat-claims-the-competition`: whether a racer seat takes this
+    /// competition: behind in it (or no member has scored), with the projects
+    /// that take first place all finishable in the turns it has left.
+    fn racer_competition_open(
+        competition: &crate::game::HostCompetition,
+        per_project: f64,
+        turns_each: f64,
+        left: f64,
+    ) -> bool {
+        if per_project <= 0.0 || !turns_each.is_finite() {
+            return false;
+        }
+        let behind = competition.ours < competition.leader || competition.leader <= 0.0;
+        let projects =
+            ((competition.leader - competition.ours).max(0.0) / per_project).floor() + 1.0;
+        behind && projects * turns_each.max(1.0) <= left
     }
 
     /// The competition project `cid` would claim: the item, the points first
@@ -91,6 +146,7 @@ impl AdvancedAi {
             return None;
         }
         let production = g.city_yields(cid).production.max(0.5);
+        let racer = self.active_victory_target(g) != Some(VictoryTarget::Diplomacy);
         g.producible_items(pid, cid)
             .into_iter()
             .filter(competition_project)
@@ -99,6 +155,17 @@ impl AdvancedAi {
                     return None;
                 };
                 let spec = g.rules.projects.get(project)?;
+                let turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {
+                    let remaining = g.item_cost_for_city(pid, cid, &item)
+                        - g.item_invested_production(cid, &item);
+                    remaining.max(0.0) / production
+                });
+                // `racer-seat-claims-the-competition`: a racer seat takes only
+                // a competition it trails and can still win.
+                let racer = racer.then(|| {
+                    let cost = g.item_cost_for_city(pid, cid, &item);
+                    (cost / production).ceil()
+                });
                 // The competition it serves that pays the most, with the
                 // turns that one has left.
                 let (points, left) = spec
@@ -106,15 +173,18 @@ impl AdvancedAi {
                     .filter_map(|kind| {
                         let competition = g.host_competition(pid, kind)?;
                         let points = Game::competition_victory_points(kind) as f64;
-                        (points > 0.0)
-                            .then(|| (points, competition.ends.saturating_sub(g.turn) as f64))
+                        let left = competition.ends.saturating_sub(g.turn) as f64;
+                        let open = racer.is_none_or(|turns_each| {
+                            Self::racer_competition_open(
+                                &competition,
+                                spec.competition_score,
+                                turns_each,
+                                left,
+                            )
+                        });
+                        (points > 0.0 && open).then_some((points, left))
                     })
                     .max_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)))?;
-                let turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {
-                    let remaining = g.item_cost_for_city(pid, cid, &item)
-                        - g.item_invested_production(cid, &item);
-                    remaining.max(0.0) / production
-                });
                 (turns.is_finite() && turns <= left).then_some((item, points, turns))
             })
             .max_by(|a, b| {
@@ -215,8 +285,13 @@ impl AdvancedAi {
         {
             think!(self.journal(), Cities, Decision,
                    "{name} claims {} for the competition", Self::plain_item(&item);
-                   "diplo-seat-claims-the-competition: first place pays {points:.0} of the twenty points, \
+                   "{}: first place pays {points:.0} of the twenty points, \
                     {production:.0} Production, {turns:.1} turns, ahead of {}",
+                   if self.active_victory_target(g) == Some(VictoryTarget::Diplomacy) {
+                       "diplo-seat-claims-the-competition"
+                   } else {
+                       "racer-seat-claims-the-competition"
+                   },
                    head.map_or_else(|| "an idle queue".to_string(), |item| format!(
                        "{} (it keeps its progress)", Self::plain_item(&item))));
         }

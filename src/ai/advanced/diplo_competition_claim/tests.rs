@@ -179,3 +179,186 @@ fn only_the_three_score_projects_are_claimed() {
         building: crate::name!("granary"),
     }));
 }
+
+/// `racer-seat-claims-the-competition`: a World Games of `left` turns with
+/// our score and the leader's (the leader counting us).
+fn racer_board(left: u32, ours: f64, leader: f64) -> Game {
+    let mut game = games_board(left);
+    let mut games = competition(&game, "EMERGENCY_WORLD_GAMES", left);
+    games.ours = ours;
+    games.leader = leader;
+    game.replace_host_competitions(vec![games]);
+    game
+}
+
+/// A Science seat racing the Congress: nothing from the Diplomatic seat's
+/// gene; with its own, the same one-city claim while it trails, also with
+/// its lane lost; nothing once the game's Diplomatic victory is off.
+#[test]
+fn a_racer_seat_claims_the_competition_it_trails() {
+    let game = racer_board(1_000, 0.0, 60.0);
+    let plan = wonder_plan(GrandStrategy::Science, game.turn);
+    let mut seat = AdvancedAi::targeting(VictoryTarget::Science);
+    seat.enable_diplo_seat_claims_the_competition();
+    assert!(
+        offers(&seat, &game, &plan).is_empty(),
+        "the Diplomatic seat's gene alone does not act for a Science seat"
+    );
+    let mut untouched = game.clone();
+    seat.claim_diplo_competition(&mut untouched, 0, &plan);
+    assert!(holders(&untouched).is_empty());
+
+    seat.enable_racer_seat_claims_the_competition();
+    let offered = offers(&seat, &game, &plan);
+    assert!(
+        !offered.is_empty(),
+        "fixture: some city can train athletes in time"
+    );
+    for (_, item, points) in &offered {
+        assert_eq!(item, &project("train_athletes"));
+        assert_eq!(*points, 1.0);
+    }
+    let mut claimed = game.clone();
+    seat.claim_diplo_competition(&mut claimed, 0, &plan);
+    let lent = holders(&claimed);
+    assert_eq!(lent.len(), 1, "one city is lent to the competition");
+    assert!(seat.diplo_competition_holds(&claimed, 0, lent[0], &plan, &project("train_athletes")));
+
+    let mut lost = seat.clone();
+    lost.lane_lost = true;
+    assert!(
+        !offers(&lost, &game, &plan).is_empty(),
+        "a lost race still takes the points"
+    );
+
+    for target in [VictoryTarget::Culture, VictoryTarget::Religion] {
+        let mut other = AdvancedAi::targeting(target);
+        other.enable_racer_seat_claims_the_competition();
+        assert!(!offers(&other, &game, &plan).is_empty(), "{target:?}");
+    }
+    let mut domination = AdvancedAi::targeting(VictoryTarget::Domination);
+    domination.enable_racer_seat_claims_the_competition();
+    assert!(
+        offers(&domination, &game, &plan).is_empty(),
+        "not a Domination seat"
+    );
+
+    let mut off = game.clone();
+    off.victory_conditions =
+        crate::game::VictoryConditions::parse("science,culture,religious,domination,score")
+            .unwrap();
+    assert!(
+        offers(&seat, &off, &plan).is_empty(),
+        "the Diplomatic victory is off"
+    );
+    seat.claim_diplo_competition(&mut off, 0, &plan);
+    assert!(holders(&off).is_empty());
+}
+
+/// The racer keeps its Production when first place is ours or out of reach:
+/// leading (or tied at the top) offers nothing, an empty board is taken, and
+/// a lead the turns left cannot close is left alone. The Diplomatic seat's
+/// claim is unchanged by any of it.
+#[test]
+fn a_racer_seat_leaves_a_won_or_lost_competition() {
+    let plan = wonder_plan(GrandStrategy::Science, 0);
+    let mut seat = AdvancedAi::targeting(VictoryTarget::Science);
+    seat.enable_racer_seat_claims_the_competition();
+    let mut diplomat = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    diplomat.enable_diplo_seat_claims_the_competition();
+
+    let leading = racer_board(1_000, 100.0, 100.0);
+    assert!(
+        offers(&seat, &leading, &plan).is_empty(),
+        "at the top: nothing"
+    );
+    let mut kept = leading.clone();
+    seat.claim_diplo_competition(&mut kept, 0, &plan);
+    assert!(holders(&kept).is_empty());
+    assert!(
+        !offers(&diplomat, &leading, &plan).is_empty(),
+        "the Diplomatic seat still claims"
+    );
+
+    let empty = racer_board(1_000, 0.0, 0.0);
+    assert!(
+        !offers(&seat, &empty, &plan).is_empty(),
+        "nobody has scored: taken"
+    );
+
+    // A leader fifteen hundred projects ahead with a thousand turns left (a
+    // project takes at least a turn).
+    let far = racer_board(1_000, 0.0, 50.0 * 1_500.0);
+    assert!(
+        offers(&seat, &far, &plan).is_empty(),
+        "out of reach: nothing"
+    );
+    assert!(
+        !offers(&diplomat, &far, &plan).is_empty(),
+        "the Diplomatic seat still claims"
+    );
+}
+
+/// The reach rule by itself: the projects that pass the leader, at the
+/// city's turns each, must fit in the turns left.
+#[test]
+fn the_racer_reach_counts_the_projects_to_first_place() {
+    let board = |ours: f64, leader: f64| crate::game::HostCompetition {
+        kind: "EMERGENCY_WORLD_GAMES".to_string(),
+        ends: 20,
+        ours,
+        leader,
+    };
+    // 100 behind at 50 a project: three projects pass the leader.
+    assert!(AdvancedAi::racer_competition_open(
+        &board(0.0, 100.0),
+        50.0,
+        3.0,
+        9.0
+    ));
+    assert!(!AdvancedAi::racer_competition_open(
+        &board(0.0, 100.0),
+        50.0,
+        3.0,
+        8.0
+    ));
+    // Level at the top is not behind; nobody scoring is.
+    assert!(!AdvancedAi::racer_competition_open(
+        &board(100.0, 100.0),
+        50.0,
+        1.0,
+        20.0
+    ));
+    assert!(AdvancedAi::racer_competition_open(
+        &board(0.0, 0.0),
+        50.0,
+        1.0,
+        20.0
+    ));
+    // A negative Aid Request score (pollution) behind a zero leader.
+    assert!(AdvancedAi::racer_competition_open(
+        &board(-420.0, 0.0),
+        200.0,
+        2.0,
+        6.0
+    ));
+    assert!(!AdvancedAi::racer_competition_open(
+        &board(-420.0, 0.0),
+        200.0,
+        2.0,
+        5.0
+    ));
+    // No score per project, or a city that cannot finish one.
+    assert!(!AdvancedAi::racer_competition_open(
+        &board(0.0, 60.0),
+        0.0,
+        1.0,
+        20.0
+    ));
+    assert!(!AdvancedAi::racer_competition_open(
+        &board(0.0, 60.0),
+        50.0,
+        f64::INFINITY,
+        20.0
+    ));
+}
