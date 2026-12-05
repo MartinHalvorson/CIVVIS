@@ -71,27 +71,45 @@
 //! land (`settler_stranded`, `settler_frontier_step`), which runs only when
 //! both tiers return nothing; every filter of both tiers. With no unknown
 //! plot in the ranked list (every native board, and most live frames) the
-//! order is the historical one. Off (the default), nothing changes.
+//! order is the historical one.
+//!
+//! The same order is native Deity Online Continents policy after turn 60.
+//! In Ramses `152815Z`, the exhausted fallback twice named a plot later
+//! revealed as water. At t95, the confirmed-land search names Sais, the
+//! actual later founding tile, instead of renewing the opposite march.
+//! Fog stays eligible after confirmed land has failed the existing gates.
 
 use super::{AdvancedAi, Game};
+use crate::setup::{GameSpeed, MapScript};
 use crate::think;
 use crate::Pos;
 
 impl AdvancedAi {
+    pub(super) fn exhaustion_prefers_seen_ground(&self, g: &Game, pid: usize) -> bool {
+        self.settler_fallback_takes_seen_ground
+            || (pid == crate::game::MIRRORED_SEAT
+                && !g.host_observed.is_empty()
+                && g.game_speed == GameSpeed::Online
+                && g.map_script == MapScript::Continents
+                && g.difficulty == "deity"
+                && g.turn >= 60)
+    }
+
     /// Whether the board marks `pos` unknown: ground this seat has never seen.
     pub(super) fn plot_is_unseen(g: &Game, pos: Pos) -> bool {
         g.map.get(pos).is_some_and(|tile| g.rules.is_unknown(tile))
     }
 
     /// Move the unseen plots out of the exhaustion fallback's ranked list and
-    /// return them; both keep their ranked order. Off, `ranked` is untouched
-    /// and the result is empty.
+    /// return them; both keep their ranked order. Outside the native policy
+    /// and exploratory opt-in, `ranked` is untouched and the result is empty.
     pub(super) fn exhaustion_fog_set_aside(
         &self,
         g: &Game,
+        pid: usize,
         ranked: &mut Vec<(Pos, f64)>,
     ) -> Vec<(Pos, f64)> {
-        if !self.settler_fallback_takes_seen_ground {
+        if !self.exhaustion_prefers_seen_ground(g, pid) {
             return Vec::new();
         }
         let (seen, fog): (Vec<_>, Vec<_>) = std::mem::take(ranked)
