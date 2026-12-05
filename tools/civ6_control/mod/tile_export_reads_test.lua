@@ -1,0 +1,212 @@
+-- Tile export uses one observation for its signature and emitted row.
+-- Run this against the production sweep; optionally pass an older agent.lua
+-- to compare exact full/delta payloads and benchmark both implementations.
+
+local here = arg[0]:match("(.*)/[^/]*$") or "."
+local function exporter(path)
+	local file = assert(io.open(path, "r"))
+	local source = file:read("*a"); file:close()
+	return assert(source:match("(CivvisTiles = .-)\n%-%- ★★★★★ CHANNEL PROBE"))
+end
+local current = exporter(here .. "/CivvisControlAgent.lua")
+
+local function same(a, b)
+	if type(a) ~= type(b) then return false end
+	if type(a) ~= "table" then return a == b end
+	for k, v in pairs(a) do if not same(v, b[k]) then return false end end
+	for k in pairs(b) do if a[k] == nil then return false end end
+	return true
+end
+
+local function fixture(code, width, height)
+	local s = { rows = {}, reads = {}, events = {}, sent = 0, capture = true }
+	local function counted(name, fn)
+		return function(...)
+			s.reads[name] = (s.reads[name] or 0) + 1
+			return fn(...)
+		end
+	end
+	local function rowAt(x, y) return s.rows[y * width + x + 1] end
+	local function getter(name, row, key)
+		return counted(name, function()
+			if row.fail == key then error("getter unavailable: " .. key) end
+			return row[key]
+		end)
+	end
+	for y = 0, height - 1 do for x = 0, width - 1 do
+		local i = y * width + x
+		local row = {
+			owner = -1, feature = -1, lake = false, flooded = false, submerged = false,
+			improvement = -1, route = -1, rp = false, district = -1, wonder = -1,
+			appeal = i % 9 - 3, park = false, visible = i % 7 ~= 6, revealed = i % 13 ~= 12,
+			water = i % 4 == 3, pillaged = false,
+		}
+		s.rows[i + 1] = row
+		row.plot = setmetatable({
+			GetX = function() return x end, GetY = function() return y end,
+			GetOwner = getter("owner", row, "owner"), GetFeatureType = getter("feature", row, "feature"),
+			IsLake = getter("lake", row, "lake"), IsWater = getter("water", row, "water"),
+			GetImprovementType = getter("improvement", row, "improvement"),
+			GetImprovementOwner = getter("improvementOwner", row, "improvementOwner"),
+			IsImprovementPillaged = getter("pillaged", row, "pillaged"),
+			GetRouteType = getter("route", row, "route"), IsRoutePillaged = getter("rp", row, "rp"),
+			GetDistrictType = getter("district", row, "district"), GetWonderType = getter("wonder", row, "wonder"),
+			GetAppeal = getter("appeal", row, "appeal"), IsNationalPark = getter("park", row, "park"),
+		}, { __index = function() return function() return -1 end end })
+		row.districtObject = {
+			GetID = function() return i end,
+			IsComplete = getter("complete", row, "complete"),
+			IsPillaged = getter("districtPillaged", row, "pillaged"),
+		}
+	end end
+	local names = {
+		Terrains = { [-1] = {TerrainType = "TERRAIN_GRASS"} },
+		Features = { [1] = {FeatureType = "FEATURE_FOREST"} },
+		Improvements = { [1] = {ImprovementType = "IMPROVEMENT_FARM"} },
+		Routes = { [1] = {RouteType = "ROUTE_ANCIENT_ROAD"} },
+		Districts = { [1] = {DistrictType = "DISTRICT_CAMPUS"} },
+		Buildings = { [1] = {BuildingType = "BUILDING_PYRAMIDS"} },
+	}
+	local env = setmetatable({
+		cfg = { ExportState = true, TileYields = false },
+		try = function(f, fallback) local ok, v = pcall(f); if ok then return v end; return fallback end,
+		Map = { GetGridSize = function() return width, height end, GetPlot = function(x, y) return rowAt(x, y).plot end },
+		CityManager = { GetDistrictAt = counted("districtAt", function(x, y)
+			local row = rowAt(x, y); return row.district == 1 and row.districtObject or nil
+		end) },
+		Cities = { GetPlotPurchaseCity = function(plot)
+			local row = rowAt(plot:GetX(), plot:GetY())
+			if not row.purchaseCity then return nil end
+			return {
+				GetOwner = function() return row.owner end,
+				GetID = function() return row.purchaseCity end,
+			}
+		end },
+		PlayersVisibility = { [0] = { IsVisible = counted("visible", function(_, x, y) return rowAt(x, y).visible end) } },
+		GameInfo = names,
+		TerrainManager = {
+			GetCoastalLowlandType = function() return -1 end,
+			IsFlooded = counted("flooded", function(plot) return rowAt(plot:GetX(), plot:GetY()).flooded end),
+			IsSubmerged = counted("submerged", function(plot) return rowAt(plot:GetX(), plot:GetY()).submerged end),
+		},
+		plotRevealed = function(_, x, y) return rowAt(x, y).revealed end,
+		visibleResourceName = function() return nil end,
+		riverMask = function() return 0 end,
+		typeName = function(group, field, index)
+			local row = names[group] and names[group][index]; return row and row[field] or nil
+		end,
+		emit = function(kind, row)
+			if kind == "tiles" then s.sent = s.sent + #row.plots end
+			if s.capture then s.events[#s.events + 1] = {kind, row} end
+		end,
+	}, { __index = _G })
+	-- Expose the local full sweep only to this isolated test chunk.
+	local chunk = assert(loadstring(code .. "\nreturn exportTiles\n")); setfenv(chunk, env)
+	local fullSweep = chunk()
+	local function sweep(t, full)
+		s.events = {}
+		if full then return fullSweep({}, 0, t) end
+		return env.CivvisTiles.sweep({}, 0, t, 1)
+	end
+	return s, sweep, env
+end
+
+local function exercise(code)
+	local s, sweep = fixture(code, 2, 1)
+	local plot, second = s.rows[1], s.rows[2]
+	plot.feature, plot.improvement, plot.route, plot.rp, plot.appeal = 1, 1, 1, true, 0
+	plot.park, plot.flooded, plot.submerged, plot.pillaged = true, true, false, true
+	plot.owner, plot.purchaseCity, plot.improvementOwner = 0, 9, 3
+	plot.lake = true -- A land tile does not export a lake flag.
+	second.district, second.complete, second.wonder, second.visible = 1, false, 1, false
+	local frames = {}
+	sweep(1, true); frames[#frames + 1] = s.events
+	local a, b = unpack(s.events[1][2].plots)
+	assert(a.f == "FEATURE_FOREST" and a.im == "IMPROVEMENT_FARM" and a.p == true)
+	assert(a.oc == 9 and a.io == 3, "both ownership facts are in the payload")
+	assert(a.lk == nil, "lake identity only crosses for water")
+	assert(a.rt == "ROUTE_ANCIENT_ROAD" and a.rp == true and a.ap == 0 and a.np == true)
+	assert(a.flooded == true and a.submerged == false and a.vis == true)
+	assert(b.d == "DISTRICT_CAMPUS" and b.dc == false and b.wo == "BUILDING_PYRAMIDS" and b.vis == nil)
+	assert(sweep(2) == 0, "same plots have no delta")
+	frames[#frames + 1] = s.events
+	second.complete, second.visible = true, true
+	assert(sweep(3) == 1)
+	local row = s.events[1][2].plots[1]
+	assert(row.x == 1 and row.dc == true and row.vis == true, "new sight and district completion cross")
+	frames[#frames + 1] = s.events
+	plot.fail, plot.park, plot.water, plot.lake = "appeal", false, true, true
+	assert(sweep(4) == 1)
+	row = s.events[1][2].plots[1]
+	assert(row.ap == nil and row.np == nil and row.lk == true, "missing appeal is not replaced with the mark's zero")
+	frames[#frames + 1] = s.events
+	plot.fail, plot.flooded, plot.submerged, plot.rp = nil, false, true, false
+	assert(sweep(5) == 1)
+	row = s.events[1][2].plots[1]
+	assert(row.ap == 0 and row.flooded == false and row.submerged == true and row.rp == nil)
+	frames[#frames + 1] = s.events
+	local function loneDelta(turn)
+		assert(sweep(turn) == 1)
+		frames[#frames + 1] = s.events
+		return s.events[1][2].plots[1]
+	end
+	plot.improvementOwner = 4
+	assert(loneDelta(6).io == 4, "a changed improvement owner alone invalidates the delta")
+	plot.visible, plot.improvementOwner = false, 5
+	row = loneDelta(7)
+	assert(row.io == 4 and row.vis == nil, "the payload retains the last owner in fog")
+	plot.improvementOwner = 6
+	assert(sweep(8) == 0, "a hidden ownership change does not invalidate the delta")
+	frames[#frames + 1] = s.events
+	plot.visible = true
+	assert(loneDelta(9).io == 6, "the newly observed owner crosses")
+	plot.purchaseCity = 12
+	assert(loneDelta(10).oc == 12, "a changed owning city alone invalidates the delta")
+	plot.lake = false
+	assert(loneDelta(11).lk == nil, "a lake change alone refreshes the water payload")
+	return frames, s.reads
+end
+
+local actual = exercise(current)
+do
+	local s, sweep = fixture(current, 1, 1)
+	sweep(1, true)
+	for _, name in ipairs({"feature", "lake", "route", "rp", "wonder", "appeal", "park", "visible", "flooded", "submerged", "districtAt"}) do
+		assert(s.reads[name] == 1, "read exactly once on the signature and payload path: " .. name)
+	end
+end
+print("full/delta payloads, caches, optional fields and getter counts passed")
+
+if arg[1] ~= nil then
+	local previous = exporter(arg[1])
+	assert(same(exercise(previous), actual), "exported payloads must match the frozen previous version")
+	local function bench(code)
+		local s, sweep = fixture(code, 84, 54)
+		s.capture = false
+		local start = os.clock()
+		for t = 1, 18 do
+			for i = t, #s.rows, 26 do s.rows[i].route = t % 2 == 0 and 1 or -1 end
+			sweep(t, t % 6 == 1)
+		end
+		local ms = 1000 * (os.clock() - start)
+		local total = 0
+		for _, n in pairs(s.reads) do total = total + n end
+		return ms, s.sent, total
+	end
+	local oldTimes, newTimes = {}, {}
+	local sent, oldCount, newCount
+	for n = 1, 7 do
+		local oldTime, oldSent, newTime, newSent
+		if n % 2 == 1 then
+			oldTime, oldSent, oldCount = bench(previous); newTime, newSent, newCount = bench(current)
+		else
+			newTime, newSent, newCount = bench(current); oldTime, oldSent, oldCount = bench(previous)
+		end
+		assert(oldSent == newSent)
+		sent = oldSent
+		oldTimes[n], newTimes[n] = oldTime, newTime
+	end
+	table.sort(oldTimes); table.sort(newTimes)
+	print(string.format("mocked 18 sweeps: %d serialized plots; %d -> %d counted host calls; median %.3f -> %.3f ms",
+		sent, oldCount, newCount, oldTimes[4], newTimes[4]))
+end

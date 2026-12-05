@@ -2020,3 +2020,136 @@ fn a_border_moves_the_ray_geometry_only_under_a_district() {
         "a district tile's city decides whether it stands to see from"
     );
 }
+
+/// For [`a_sight_geometry_change_keeps_only_the_rays_it_cannot_reach`]: every
+/// ray asked again after one change at `changed` equals a fresh cast, the rays
+/// beyond reach of it (with the margin) are the very rays kept, and the rays
+/// that reach it were cast again. Returns how many of each it saw.
+fn compare_kept_rays(
+    game: &Game,
+    before: &[(Pos, i32, Arc<TileBits>)],
+    after: &[(Pos, i32, Arc<TileBits>)],
+    changed: Pos,
+    globe: bool,
+) -> (usize, usize) {
+    use super::vision_memo::RAY_KEEP_MARGIN;
+    let mut heights = game.height_field();
+    let (mut kept, mut recast) = (0, 0);
+    for ((origin, radius, was), (_, _, now)) in before.iter().zip(after) {
+        let height = game.see_from_level(*origin);
+        let fresh = game.visible_tiles_from(&mut heights, *origin, *radius, height, false, false);
+        assert!(
+            **now == fresh,
+            "globe {globe}: the ray from {origin:?} at {radius} differs from a fresh cast"
+        );
+        let distance = game.wdist(*origin, changed);
+        if distance > radius + RAY_KEEP_MARGIN {
+            assert!(
+                Arc::ptr_eq(was, now),
+                "globe {globe}: the ray from {origin:?} at {radius}, {distance} from the \
+                 change, was cast again"
+            );
+            kept += 1;
+        } else if distance <= *radius {
+            assert!(
+                !Arc::ptr_eq(was, now),
+                "globe {globe}: the ray from {origin:?} at {radius} reaches the change and \
+                 was kept"
+            );
+            recast += 1;
+        }
+    }
+    (kept, recast)
+}
+
+/// ★★ A change of sight geometry keeps the rays it cannot reach.
+///
+/// Rays are cast over rugged ground, one tile's Hills are toggled, and the
+/// same rays are asked for again. Every answer must equal a fresh cast; a ray
+/// cast beyond reach of the changed tile (with the margin) must be the very
+/// ray kept, and one whose reach covers it must have been cast again. Then a
+/// city is founded, a change to the cities' part of the stamp, and the same
+/// holds around it. On a cylinder and on a globe. A change to the rest of
+/// the stamp (fog here) still drops every ray.
+#[test]
+fn a_sight_geometry_change_keeps_only_the_rays_it_cannot_reach() {
+    for globe in [false, true] {
+        let (mut game, _) = controlled_game(51_207);
+        if globe {
+            game.map = crate::world::WorldMap::globe(8);
+        }
+        let mut bits = 0x2545_F491_4F6C_DD1D_u64;
+        let mut draw = move || {
+            bits ^= bits << 13;
+            bits ^= bits >> 7;
+            bits ^= bits << 17;
+            bits
+        };
+        for tile in game.map.tiles.values_mut() {
+            match draw() % 6 {
+                0 => tile.hills = true,
+                1 => tile.feature = Some(crate::name!("forest")),
+                2 => tile.terrain = crate::name!("mountain"),
+                _ => {}
+            }
+        }
+        let positions: Vec<Pos> = game.map.tiles.keys().copied().collect();
+        let origins: Vec<Pos> = positions
+            .iter()
+            .copied()
+            .step_by((positions.len() / 60).max(1))
+            .take(60)
+            .collect();
+        let cast = |game: &Game| -> Vec<(Pos, i32, Arc<TileBits>)> {
+            let mut heights = game.height_field();
+            origins
+                .iter()
+                .flat_map(|origin| [2, 3].map(|radius| (*origin, radius)))
+                .map(|(origin, radius)| {
+                    let height = game.see_from_level(origin);
+                    let seen = game.rays_from(&mut heights, origin, radius, height, false, false);
+                    (origin, radius, seen)
+                })
+                .collect()
+        };
+        let before = cast(&game);
+        let changed = origins[7];
+        {
+            let tile = game.map.tiles.get_mut(&changed).unwrap();
+            tile.hills = !tile.hills;
+        }
+        let after = cast(&game);
+        let (kept, recast) = compare_kept_rays(&game, &before, &after, changed, globe);
+        assert!(
+            kept >= 60 && recast >= 2,
+            "globe {globe}: the fixture must keep some rays and cast some again \
+             (kept {kept}, cast again {recast})"
+        );
+        // A city founded changes the cities' part of the stamp; it too reaches
+        // only the rays near where it stands.
+        let founded = origins[31];
+        {
+            let tile = game.map.tiles.get_mut(&founded).unwrap();
+            tile.terrain = crate::name!("plains");
+            tile.feature = None;
+        }
+        game.found_city_for(0, founded, Some("Sight Spot".to_string()));
+        let settled = cast(&game);
+        let (kept, recast) = compare_kept_rays(&game, &after, &settled, founded, globe);
+        assert!(
+            kept >= 60 && recast >= 2,
+            "globe {globe}: a city founded must keep the rays far from it \
+             (kept {kept}, cast again {recast})"
+        );
+        let after = settled;
+        game.tactics.fog = !game.tactics.fog;
+        let fogged = cast(&game);
+        assert!(
+            after
+                .iter()
+                .zip(&fogged)
+                .all(|((_, _, was), (_, _, now))| !Arc::ptr_eq(was, now)),
+            "globe {globe}: a change to the rest of the stamp must drop every ray"
+        );
+    }
+}

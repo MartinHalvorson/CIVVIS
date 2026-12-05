@@ -362,9 +362,12 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // No number, name or rule changed.
     // Hungary's Raven King now gives its active levies the shipped +2 movement
     // and +5 Combat Strength. Older native ledgers keep their own fingerprint.
+    // UNIT_HELICOPTER's class ignores terrain and river movement penalties
+    // (Units.xml:632 and UnitAbilities.xml:111–112). Only that unit's two
+    // movement fields changed, so this data needs its own ledger identity.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:30648f39956158ba"
+        "fnv1a64:193d6179c1b5efb3"
     );
 }
 

@@ -206,3 +206,31 @@ fn the_gene_asks_for_one_review_per_change() {
         "disabling forgets the queue"
     );
 }
+
+#[test]
+fn the_production_weighed_is_the_one_kept_for_the_turn() {
+    let (mut derived, _) = city_building(settler());
+    let expected = queue_card_signature(&mut derived, 0);
+    assert_eq!(
+        expected,
+        names(&["colonization"]),
+        "fixture: a Settler wants Colonization"
+    );
+
+    let (mut g, cid) = city_building(settler());
+    g.keep_rival_yields(true);
+    g.keep_own_yields(true);
+    let production = g.city_yields(cid).production;
+    let (reused, _) = g.rival_yields_reused();
+    assert_eq!(
+        queue_card_signature(&mut g, 0),
+        expected,
+        "the same cards, kept or derived"
+    );
+    assert_eq!(
+        g.rival_yields_reused().0,
+        reused + 1,
+        "the city's Production is read once, from what was kept before the what-ifs"
+    );
+    assert_eq!(g.city_yields(cid).production, production);
+}
