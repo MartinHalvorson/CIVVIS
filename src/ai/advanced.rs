@@ -11196,6 +11196,11 @@ pub struct AdvancedAi {
     /// `advanced/stacked_great_people_step_apart.rs`.
     stacked_great_people_step_apart: bool,
     // ---- append: t-z ------------------------------------------------
+    /// `unbreachable-capital-yields-the-front`: a finishing capital at full
+    /// health behind full walls our land guns cannot breach yields the
+    /// campaign to a city of the same owner they can. See
+    /// `advanced/unbreachable_capital_yields_the_front.rs`. Off by default.
+    unbreachable_capital_yields_the_front: bool,
     /// `war-front-walls-climb-the-tiers`: during a war with a major fielding
     /// at least our power, a walled city the enemy's soldier was seen near
     /// raises its next wall tier when the host builds it within eight turns. See
@@ -13190,6 +13195,9 @@ mod tribute_buys_the_friendship;
 /// `tribute-warms-the-neighbour`: see
 /// `advanced/tribute_warms_the_neighbour.rs`.
 mod tribute_warms_the_neighbour;
+/// `unbreachable-capital-yields-the-front`: see
+/// `advanced/unbreachable_capital_yields_the_front.rs`.
+mod unbreachable_capital_yields_the_front;
 mod universities_before_the_forge;
 /// `upgrade-card-for-the-backlog`: see
 /// `advanced/upgrade_card_for_the_backlog.rs`.
