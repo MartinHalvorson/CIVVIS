@@ -55,8 +55,13 @@ fn spawn(g: &mut Game, kind: &str, pos: Pos) -> u32 {
 fn seat(on: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::new();
     ai.enable_live_bridge();
+    // Both arms are set, not just the on one: a published genome that turns
+    // the gene on by default would otherwise run the "off" seat with it on
+    // (#6679's 2,026-game batch did exactly that, and two tests went red).
     if on {
         ai.enable_opening_escort_stays_with_the_settler();
+    } else {
+        ai.disable_opening_escort_stays_with_the_settler();
     }
     ai.base.journal = crate::reasoning::Journal::recording();
     ai
