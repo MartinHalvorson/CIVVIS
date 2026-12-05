@@ -5685,6 +5685,11 @@ pub const GENES: &[Gene] = &[
     // city of the leading Science rival, so its Spies have the Spaceport city
     // to go to. Opt-in; see `advanced/denial_charts_the_racer.rs`.
     Gene { tag: "denial-charts-the-racer", field: "denial_charts_the_racer", kind: Kind::OptIn, enable: AdvancedAi::enable_denial_charts_the_racer, disable: AdvancedAi::disable_denial_charts_the_racer },
+    // `congress-seat-charts-the-rivals`: with the Diplomatic victory on, a
+    // seat keeps its contact hull and takes Cartography sooner until it has
+    // met every living major, so its Congress ballot can name each of them.
+    // Opt-in; see `advanced/congress_seat_charts_the_rivals.rs`.
+    Gene { tag: "congress-seat-charts-the-rivals", field: "congress_seat_charts_the_rivals", kind: Kind::OptIn, enable: AdvancedAi::enable_congress_seat_charts_the_rivals, disable: AdvancedAi::disable_congress_seat_charts_the_rivals },
     // `domination-target-gets-its-breaker`: the Domination lane owns a Ram,
     // Tower or gun matched to its target's walls before it declares, and
     // keeps one with every siege. Opt-in; see

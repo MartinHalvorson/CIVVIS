@@ -278,6 +278,9 @@ impl AdvancedAi {
         /// `denial-charts-the-racer`: see
         /// `advanced/denial_charts_the_racer.rs`.
         denial_charts_the_racer => enable_denial_charts_the_racer, disable_denial_charts_the_racer;
+        /// `congress-seat-charts-the-rivals`: see
+        /// `advanced/congress_seat_charts_the_rivals.rs`.
+        congress_seat_charts_the_rivals => enable_congress_seat_charts_the_rivals, disable_congress_seat_charts_the_rivals;
         /// `domination-target-gets-its-breaker`: see
         /// `advanced/domination_target_gets_its_breaker.rs`.
         domination_target_gets_its_breaker => enable_domination_target_gets_its_breaker, disable_domination_target_gets_its_breaker;

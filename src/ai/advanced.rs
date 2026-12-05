@@ -5788,6 +5788,11 @@ pub struct AdvancedAi {
     /// city of the leading Science rival. See
     /// `advanced/denial_charts_the_racer.rs`. Opt-in.
     denial_charts_the_racer: bool,
+    /// `congress-seat-charts-the-rivals`: with the Diplomatic victory on, a
+    /// seat keeps its contact hull and takes Cartography sooner until it has
+    /// met every living major. See
+    /// `advanced/congress_seat_charts_the_rivals.rs`. Opt-in.
+    congress_seat_charts_the_rivals: bool,
     /// `corps-comes-home-alive`: a wounded religious unit walks to a Holy
     /// Site of ours and heals, fights only what it survives, and reads every
     /// rival blow that can land on a tile together. See
@@ -13207,6 +13212,9 @@ pub use science_victory_drive::ScienceDrive;
 /// `capital-campus-before-the-plaza`: the capital's Campus and Library
 /// ahead of the Plaza claim. See `advanced/capital_campus_claim.rs`.
 mod capital_campus_claim;
+/// `congress-seat-charts-the-rivals`: see
+/// `advanced/congress_seat_charts_the_rivals.rs`.
+mod congress_seat_charts_the_rivals;
 mod culture_defense;
 mod decisive_window;
 /// `denial-charts-the-racer`: see `advanced/denial_charts_the_racer.rs`.
