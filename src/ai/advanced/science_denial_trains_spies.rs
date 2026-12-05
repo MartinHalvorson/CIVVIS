@@ -152,9 +152,18 @@ impl AdvancedAi {
         if deficit == 0 {
             return;
         }
+        // `war-hold-keeps-the-front-queues`: under the war's hold, only the
+        // rear cities train a Spy. `None` with that gene off.
+        let front = self.war_hold_front_cities(g, pid, plan);
+        if let Some(front) = &front {
+            for cid in front {
+                self.journal_war_hold_front_city(g, *cid, "Spy");
+            }
+        }
         let mut candidates: Vec<(f64, u32)> = city_ids
             .iter()
             .copied()
+            .filter(|cid| front.as_ref().is_none_or(|front| !front.contains(cid)))
             .filter(|cid| {
                 let city = &g.cities[cid];
                 let attacked = city.last_attacked > 0

@@ -277,14 +277,21 @@ impl AdvancedAi {
         // not while `denial-war-needs-the-lane-edge` would refuse that war.
         // `score-seat-keeps-friends`: not on a Score seat, whose denial wars
         // have taken no city; the friendship is worth more there.
+        // `racer-friend-lapses-at-the-edge`: on that seat too, once our army
+        // clears the denial war's edge against the racer.
         if self.friendship_ends_at_the_race
-            && !self.score_keeps_friends_on(g)
+            && (!self.score_keeps_friends_on(g)
+                || self.racer_friend_lapses_at_the_edge_at(g, pid, other))
             && self.friend_is_racing(g, other)
             && self
                 .gated_race_keeps_the_friend(g, pid, other, lapsed)
                 .is_none()
         {
-            return Some("friendship-ends-at-the-race: they are racing to win, so they are left to the counter");
+            return Some(if self.score_keeps_friends_on(g) {
+                "racer-friend-lapses-at-the-edge: they are racing to win and our army clears the denial edge, so they are left to the counter"
+            } else {
+                "friendship-ends-at-the-race: they are racing to win, so they are left to the counter"
+            });
         }
         // `friendship-spares-the-prey`: a rival this much weaker is a conquest
         // to make, not a war to forestall.
