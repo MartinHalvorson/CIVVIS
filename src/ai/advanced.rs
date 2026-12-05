@@ -8549,6 +8549,10 @@ pub struct AdvancedAi {
     /// `advanced/hidden_goal_opens_the_tree.rs`. Off by default.
     hidden_goal_opens_the_future_tree: bool,
     // ---- append: l-o ------------------------------------------------
+    /// `opening-builder-keeps-the-defender-gold`: the opening Builder purchase
+    /// leaves the watched capital's defender Gold in the bank. See
+    /// `advanced/opening_builder_keeps_the_defender_gold.rs`. Off by default.
+    opening_builder_keeps_the_defender_gold: bool,
     /// A stronger visible column near the main native duel science city.
     /// Tile, rival and last sighting; a mirror re-plan may reassign city IDs.
     native_frontier_wall_warning: Option<(Pos, usize, u32)>,
@@ -12850,6 +12854,10 @@ mod opening_settlement;
 /// `opening-escort-stays-with-the-settler`: see
 /// `advanced/opening_escort_stays_with_the_settler.rs`.
 mod opening_escort_stays_with_the_settler;
+
+/// `opening-builder-keeps-the-defender-gold`: see
+/// `advanced/opening_builder_keeps_the_defender_gold.rs`.
+mod opening_builder_keeps_the_defender_gold;
 
 /// Four opt-in genes that play the city-state quests the engine has been
 /// paying an Envoy for since #430 and no controller has ever read:
