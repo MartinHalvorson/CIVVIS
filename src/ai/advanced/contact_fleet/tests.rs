@@ -40,9 +40,13 @@ fn coastal_seat() -> (Game, u32) {
 }
 
 fn coastal_seat_with_barbarians(barbarians: bool) -> (Game, u32) {
+    coastal_seat_for(2, barbarians)
+}
+
+fn coastal_seat_for(majors: usize, barbarians: bool) -> (Game, u32) {
     let mut refusals = Vec::new();
     for seed in 0..60u64 {
-        let mut game = Game::new_full(2, 40, 24, 431_700 + seed, 250, 0, barbarians);
+        let mut game = Game::new_full(majors, 40, 24, 431_700 + seed, 250, 0, barbarians);
         for uid in game.units.keys().copied().collect::<Vec<_>>() {
             game.remove_unit(uid);
         }
@@ -104,6 +108,89 @@ fn coastal_seat_with_barbarians(barbarians: bool) -> (Game, u32) {
         ));
     }
     panic!("fixture: no seed gave a coastal city with uncharted water: {refusals:?}");
+}
+
+#[test]
+fn a_paid_ocean_eye_survives_only_while_the_native_lead_racer_is_unlocated() {
+    let (mut g, home) = coastal_seat_for(6, false);
+    let home_pos = g.cities[&home].pos;
+    g.turn = 147;
+    g.host_observed = std::sync::Arc::new([home_pos].into_iter().collect());
+    g.difficulty = "deity".into();
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.map_script = crate::setup::MapScript::Continents;
+    g.victory_conditions.science = true;
+    g.at_war.clear();
+    g.record_contact(0, 1);
+    g.players[1].science_projects.extend([
+        "launch_earth_satellite".into(),
+        "launch_moon_landing".into(),
+    ]);
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    ai.enable_contact_fleet();
+    ai.enable_naval_recon_2();
+    ai.enable_denial_charts_the_racer();
+    ai.plan = Some(plan(g.turn));
+    assert!(!ai.native_unlocated_launch_needs_contact_hull(&g, 0));
+    g.spies.insert(
+        900,
+        crate::game::Spy {
+            id: 900,
+            owner: 0,
+            city: None,
+            level: 0,
+            promotions: Default::default(),
+            ready_turn: 0,
+            mission: None,
+            sources_city: None,
+            sources_until: 0,
+            captured_by: None,
+        },
+    );
+    queue(&mut g, home, &unit("caravel"));
+    assert!(ai.native_unlocated_launch_needs_contact_hull(&g, 0));
+    assert!(ai.native_contact_hull_has_safe_launch(&g, 0, home));
+    ai.plan.as_mut().unwrap().threatened_city = Some(home);
+    assert!(!ai.native_contact_hull_has_safe_launch(&g, 0, home));
+
+    let mut located = g.clone();
+    close_the_gap(&mut located, home);
+    assert!(!ai.native_unlocated_launch_needs_contact_hull(&located, 0));
+    let mut launched = g.clone();
+    launched.players[1]
+        .science_projects
+        .insert("launch_mars_colony".into());
+    launched.players[1]
+        .science_projects
+        .insert("exoplanet_expedition".into());
+    assert!(!ai.native_unlocated_launch_needs_contact_hull(&launched, 0));
+
+    let first = g.spawn_test_unit("galley", 0, home_pos);
+    assert!(BasicAi::naval_recon_ship_can_chart(&g, 0, first));
+    assert!(ai.native_unlocated_launch_needs_contact_hull(&g, 0));
+    let second = g.spawn_test_unit("galley", 0, home_pos);
+    assert!(BasicAi::naval_recon_ship_can_chart(&g, 0, second));
+    assert!(!ai.native_unlocated_launch_needs_contact_hull(&g, 0));
+}
+
+#[test]
+fn the_contact_hull_does_not_block_walls_or_a_land_defender() {
+    let (g, _) = coastal_seat();
+    let building = |name: &str| Item::Building {
+        building: Name::new(name),
+    };
+    assert!(AdvancedAi::routine_contact_hull_displacement(
+        &g,
+        &building("art_museum")
+    ));
+    assert!(!AdvancedAi::routine_contact_hull_displacement(
+        &g,
+        &building("walls")
+    ));
+    assert!(!AdvancedAi::routine_contact_hull_displacement(
+        &g,
+        &unit("archer")
+    ));
 }
 
 /// Meet player 1 and see one of its cities: with no city-states on the map

@@ -1,6 +1,7 @@
 //! Shared tactical finishing pass used by native and externally executed players.
 use crate::game::Action;
 use crate::shared_sort::SharedSort;
+use std::collections::BTreeSet;
 
 /// The same opening tactical policy for every engine adapter. Unit IDs in
 /// `mapped` are executable actors, not additional intelligence about enemies.
@@ -46,6 +47,41 @@ pub struct FinishingCandidate {
     pub ranged: bool,
     pub damage: i32,
     pub attacker_loss: i32,
+}
+
+/// A short counterattack is part of the defense. A charge into the outer
+/// field from a damaged original capital must leave the defender alive.
+/// In the Firaxis Deity Gaul loss at t100, the Knight went from one tile
+/// outside Aduatuca to a wounded Man-at-Arms five tiles away, killed it,
+/// took 44 damage, and was immediately killed by Line Infantry.
+fn leaves_damaged_capital(
+    g: &crate::game::Game,
+    pid: usize,
+    target: u32,
+    candidate: &FinishingCandidate,
+) -> bool {
+    if candidate.ranged {
+        return false;
+    }
+    let (Some(victim), Some(striker)) = (g.units.get(&target), g.units.get(&candidate.unit)) else {
+        return false;
+    };
+    let rival = &g.players[victim.owner];
+    if rival.is_minor || rival.is_barbarian || rival.is_free_city {
+        return false;
+    }
+    g.player_city_ids(pid).into_iter().any(|id| {
+        let city = &g.cities[&id];
+        if !city.is_capital
+            || city.original_owner != pid
+            || g.wdist(city.pos, striker.pos) > 2
+            || g.wdist(city.pos, victim.pos) <= 3
+        {
+            return false;
+        }
+        let walls = g.city_max_wall_hp(city);
+        city.hp <= 150 || (walls > 0 && city.wall_hp <= walls / 2)
+    })
 }
 
 /// Legal attacks a mapped unit can make on `target` from the exported frame.
@@ -359,10 +395,16 @@ pub fn finish_live_war_units_excluding(
         if proof.units.contains_key(&target) {
             continue;
         }
-        if !ai.live_finishing_actions_survive(
+        let capital_guards: BTreeSet<_> = chosen
+            .iter()
+            .filter(|candidate| leaves_damaged_capital(planned_game, pid, target, candidate))
+            .map(|candidate| candidate.unit)
+            .collect();
+        if !ai.live_finishing_actions_survive_with_guards(
             planned_game,
             pid,
             chosen.iter().flat_map(|candidate| &candidate.simulation),
+            &capital_guards,
         ) {
             result.survival_rejections += 1;
             continue;
@@ -382,8 +424,16 @@ pub fn finish_live_war_units_excluding(
                 .iter()
                 .filter(|candidate| !chosen.iter().any(|primary| primary.unit == candidate.unit))
                 .find(|candidate| {
-                    let safe =
-                        ai.live_finishing_actions_survive(planned_game, pid, &candidate.simulation);
+                    let mut capital_guards = BTreeSet::new();
+                    if leaves_damaged_capital(planned_game, pid, target, candidate) {
+                        capital_guards.insert(candidate.unit);
+                    }
+                    let safe = ai.live_finishing_actions_survive_with_guards(
+                        planned_game,
+                        pid,
+                        &candidate.simulation,
+                        &capital_guards,
+                    );
                     if !safe {
                         result.survival_rejections += 1;
                     }
@@ -492,3 +542,6 @@ pub fn finish_live_war_units_excluding(
 
 #[cfg(test)]
 mod mean_tests;
+
+#[cfg(test)]
+mod tests;

@@ -75,18 +75,35 @@ impl Game {
             }
             let (name, cost) = cands[self.rng.below(cands.len())];
             let f = self.node_boost_frac(pid, &name, techs);
-            let p = &mut self.players[pid];
             if techs {
-                p.boosted_techs.insert(Name::new(&name));
+                let p = &mut self.players[pid];
+                p.boosted_techs.insert(name);
                 if p.research.as_deref() == Some(name.as_str()) {
                     p.research_progress += f * cost;
                 }
             } else {
-                p.boosted_civics.insert(Name::new(&name));
-                if p.civic.as_deref() == Some(name.as_str()) {
-                    p.civic_progress += f * cost;
-                }
+                self.grant_civic_inspiration(pid, name, f * cost);
             }
+        }
+    }
+
+    /// An Inspiration adds to the civilization's lifetime Culture when it is
+    /// awarded, even before that civic is selected. Bank ordinary tree
+    /// progress only on the active civic; a stored Inspiration still reduces
+    /// its eventual price through `do_civic`, without adding Culture again.
+    pub(super) fn grant_civic_inspiration(&mut self, pid: usize, node: Name, credit: f64) {
+        // Battlefield uses a fixed tactical economy with no lifetime Culture.
+        // Incidental boost bookkeeping must not create a Culture economy there.
+        let earns_lifetime_culture = !self.is_arena();
+        let player = &mut self.players[pid];
+        if player.civics.contains(&node) || !player.boosted_civics.insert(node) {
+            return;
+        }
+        if earns_lifetime_culture {
+            player.culture_lifetime += credit;
+        }
+        if player.civic.as_deref() == Some(node.as_str()) {
+            player.civic_progress += credit;
         }
     }
 
@@ -233,11 +250,7 @@ impl Game {
             }
             if self.boost_met(pid, &b) {
                 let f = self.boost_frac(pid, &b);
-                let p = &mut self.players[pid];
-                p.boosted_civics.insert(Name::new(&name));
-                if p.civic.as_deref() == Some(name.as_str()) {
-                    p.civic_progress += f * cost;
-                }
+                self.grant_civic_inspiration(pid, name, f * cost);
                 self.dedication_trigger(pid, "inspiration", 1);
             }
         }

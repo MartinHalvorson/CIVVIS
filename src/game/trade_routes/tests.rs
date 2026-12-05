@@ -65,3 +65,40 @@ fn native_range_evidence_preserves_refusal_war_and_capacity_checks() {
     game.do_declare_war(0, 1).unwrap();
     assert!(!game.can_establish_trade_route(0, origin, destination));
 }
+
+#[test]
+fn a_new_native_trader_cannot_promise_roads_for_later_orders_in_the_same_response() {
+    let (mut modeled, origin, destination) = distant_route();
+    let city = modeled.cities[&origin].pos;
+    let market = modeled.cities[&destination].pos;
+    for tile in modeled.map.tiles.values_mut() {
+        tile.road = 0;
+    }
+    modeled.map.tiles.get_mut(&market).unwrap().road = 2;
+    Arc::make_mut(&mut modeled.observed_route_options)
+        .insert((origin, destination), crate::rules::Yields::default());
+    let mut native = modeled.clone();
+    native.host_observed = Arc::new(native.map.tiles.keys().copied().collect());
+    let native_trader = native.spawn_unit("trader", 0, city);
+    let modeled_trader = modeled.spawn_unit("trader", 0, city);
+    assert!(native.do_trade_route(0, native_trader, destination).is_ok());
+    assert!(modeled
+        .do_trade_route(0, modeled_trader, destination)
+        .is_ok());
+    assert_eq!(native.routes.len(), 1);
+    assert_eq!(native.routes[0].dest, destination);
+    assert!(!native.units.contains_key(&native_trader));
+    assert_eq!(native.map.tiles[&city].road, 0);
+    assert_eq!(native.map.tiles[&market].road, 2);
+    assert_eq!(
+        native
+            .map
+            .tiles
+            .values()
+            .filter(|tile| tile.road > 0)
+            .count(),
+        1
+    );
+    assert!(modeled.map.tiles[&city].road > 0);
+    assert_eq!(modeled.routes[0].dest, destination);
+}

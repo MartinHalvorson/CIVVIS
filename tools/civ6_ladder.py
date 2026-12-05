@@ -57,6 +57,7 @@ import os
 import re
 import sys
 import time
+from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -179,8 +180,8 @@ def ledger_lock(ledger: Path, *, timeout: float = 30.0,
                 pass
 
 
-def ledger_text(state: dict) -> str:
-    """The live ledger as text: the same JSON document, one attempt a line.
+def _ledger_chunks(state: dict) -> Iterator[str]:
+    """The live ledger as JSON, one attempt a line and one row at a time.
 
     ★ THE LEDGER IS REWRITTEN WHOLE AT THE END OF EVERY GAME, AND INDENTING IT
     WAS MOST OF THAT. ``json.dumps(..., indent=2)`` runs Python's pure-Python
@@ -193,16 +194,32 @@ def ledger_text(state: dict) -> str:
     Only the layout changes: ``json.loads`` of this text is ``state``
     (``test_civ6_ladder.py`` holds that against the indented form). The
     published snapshot (``publish``) keeps its indent; it is diffed in review.
+
+    The regular save writes each row to the scratch file as it is encoded,
+    avoiding a second in-memory copy of the entire ledger on the game boundary.
     """
     attempts = state.get("attempts")
     if not isinstance(attempts, list):
-        return json.dumps(state, sort_keys=True) + "\n"
+        yield json.dumps(state, sort_keys=True) + "\n"
+        return
     rest = json.dumps({key: value for key, value in state.items() if key != "attempts"},
                       sort_keys=True)
-    rows = ",\n".join(json.dumps(attempt, sort_keys=True) for attempt in attempts)
-    body = f"[\n{rows}\n]" if attempts else "[]"
+    yield '{"attempts": '
+    if attempts:
+        separator = "[\n"
+        for attempt in attempts:
+            yield separator + json.dumps(attempt, sort_keys=True)
+            separator = ",\n"
+        yield "\n]"
+    else:
+        yield "[]"
     tail = "}" if rest == "{}" else ", " + rest[1:]
-    return '{"attempts": ' + body + tail + "\n"
+    yield tail + "\n"
+
+
+def ledger_text(state: dict) -> str:
+    """Render the same live ledger markup for callers that need one string."""
+    return "".join(_ledger_chunks(state))
 
 
 def save(state: dict, ledger: Path) -> None:
@@ -217,7 +234,8 @@ def save(state: dict, ledger: Path) -> None:
     ledger.parent.mkdir(parents=True, exist_ok=True)
     scratch = ledger.parent / f".{ledger.name}.{os.getpid()}.tmp"
     try:
-        scratch.write_text(ledger_text(state))
+        with scratch.open("w", encoding="utf-8", buffering=1024 * 1024) as handle:
+            handle.writelines(_ledger_chunks(state))
         os.replace(str(scratch), str(ledger))
     finally:
         try:
@@ -1949,8 +1967,28 @@ def open_events(events_path: Path):
     return events_path.open()
 
 
-#: The one parse `events_of` keeps: ((path, size, mtime_ns), values).
+#: The one parse `events_of` keeps: (file identity, values, no replacement characters).
 _EVENTS_PARSED: tuple | None = None
+
+
+def _event_cache_key(path: Path) -> tuple:
+    stat = path.stat()
+    return (str(path.resolve()), stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+
+
+def _cached_observation_rows(path: Path | None) -> list[dict] | None:
+    """Borrow matching already-decoded observations without warming a cold cache."""
+    cached = _EVENTS_PARSED
+    if path is None or cached is None or not cached[2]:
+        return None
+    try:
+        if cached[0] != _event_cache_key(path):
+            return None
+    except OSError:
+        return None  # let the original streaming reader handle the file
+    # The three observation readers used the dict-only streaming view, not
+    # the broader set of JSON values in `events_of`.
+    return [row for row in cached[1] if isinstance(row, dict)]
 
 
 def events_of(events_path: Path) -> list:
@@ -1962,7 +2000,7 @@ def events_of(events_path: Path) -> list:
     -- and each one decoded every line of it again: 0.25-0.5 s apiece on a
     58 MB late-game log (G64, civvis-20261004T153748Z), 4.4 s between Civ
     exiting and `summary.json` while the next game waits to launch. The
-    cache is keyed on path, size and mtime, so an appended or replaced log is
+    cache is keyed on the file version, so an appended or replaced log is
     read afresh, and it holds a single file, so a sweep over the whole ledger
     never keeps more than one run in memory (281 MB for that log).
 
@@ -1974,11 +2012,11 @@ def events_of(events_path: Path) -> list:
     read these values; none may mutate them.
     """
     global _EVENTS_PARSED
-    stat = events_path.stat()
-    key = (str(events_path.resolve()), stat.st_size, stat.st_mtime_ns)
+    key = _event_cache_key(events_path)
     if _EVENTS_PARSED is not None and _EVENTS_PARSED[0] == key:
         return _EVENTS_PARSED[1]
     values = []
+    safe_to_share = True
     if events_path.suffix == ".gz":
         import gzip
         handle = gzip.open(events_path, "rt", encoding="utf-8", errors="replace")
@@ -1986,11 +2024,16 @@ def events_of(events_path: Path) -> list:
         handle = events_path.open(encoding="utf-8", errors="replace")
     with handle:
         for line in handle:
+            # These callers tolerate decoding replacements. The separate
+            # streaming readers used by the ledger do not. Never substitute
+            # the tolerant parse when it could have changed the input text.
+            if safe_to_share and "\ufffd" in line:
+                safe_to_share = False
             try:
                 values.append(json.loads(line))
             except ValueError:
                 continue
-    _EVENTS_PARSED = (key, values)
+    _EVENTS_PARSED = (key, values, safe_to_share)
     return values
 
 
@@ -2424,7 +2467,7 @@ def with_bridge_health(summary: dict, summary_path: Path) -> dict:
     }
 
 
-def with_air_supply(summary: dict, summary_path: Path) -> dict:
+def with_air_supply(summary: dict, summary_path: Path, *, rows: list[dict] | None = None) -> dict:
     """Fill absent native supply observations without rewriting raw records."""
     from civ6_air_supply import air_supply_totals
     from civ6_race_audit import event_path
@@ -2432,11 +2475,11 @@ def with_air_supply(summary: dict, summary_path: Path) -> dict:
     if "air_supply" not in summary:
         evidence = event_path(Path(summary_path).parent)
         if evidence is not None:
-            enriched["air_supply"] = air_supply_totals(evidence)
+            enriched["air_supply"] = air_supply_totals(evidence, rows=rows)
     return enriched
 
 
-def with_conquest(summary: dict, summary_path: Path) -> dict:
+def with_conquest(summary: dict, summary_path: Path, *, rows: list[dict] | None = None) -> dict:
     """Preserve native ownership milestones on live and backfilled rows."""
     from civ6_conquest import conquest_totals, recovered_conquest
     from civ6_race_audit import event_path
@@ -2445,7 +2488,7 @@ def with_conquest(summary: dict, summary_path: Path) -> dict:
     if "conquest" not in summary:
         evidence = event_path(directory)
         if evidence is not None:
-            enriched["conquest"] = conquest_totals(evidence)
+            enriched["conquest"] = conquest_totals(evidence, rows=rows)
     if "game_conquest" not in summary:
         recovered = recovered_conquest(directory)
         if recovered is not None:
@@ -2854,14 +2897,15 @@ def record_summary(summary_path: Path, ledger: Path | None = None) -> bool:
     if "diagnostic" in summary:
         return False
     summary = with_bridge_health(summary, summary_path)
-    summary = with_conquest(summary, summary_path)
-    summary = with_air_supply(summary, summary_path)
     from civ6_race_audit import event_path, game_key, race_totals
+    evidence = event_path(summary_path.parent)
+    rows = _cached_observation_rows(evidence)
+    summary = with_conquest(summary, summary_path, rows=rows)
+    summary = with_air_supply(summary, summary_path, rows=rows)
     summary = dict(summary)
     summary.setdefault("game_id", game_key(summary))
-    evidence = event_path(summary_path.parent)
     if "race" not in summary and evidence is not None:
-        summary["race"] = race_totals(evidence)
+        summary["race"] = race_totals(evidence, rows=rows)
     # Load INSIDE the lock. Reading first and locking second would reintroduce
     # exactly the lost update the lock exists to prevent.
     with ledger_lock(ledger):
@@ -3154,7 +3198,8 @@ def ledger_summaries(repo: Path, tip: str, env: dict | None = None,
 
 
 def results_entry(repo: Path, tip: str | None, tag: str, summary: dict,
-                  env: dict | None = None) -> list[tuple[str, bytes]]:
+                  env: dict | None = None, *,
+                  opening: tuple[str, dict] | None = None) -> list[tuple[str, bytes]]:
     """The results file with this run's line added, as the tree entry that
     rides in the commit publishing the run. Nothing for a diagnostic, which
     `apply` keeps off the record too.
@@ -3162,7 +3207,8 @@ def results_entry(repo: Path, tip: str | None, tag: str, summary: dict,
     The file is held to the branch, not to this one run: any run already on
     the branch with no line (a seat on an older checkout published it, or
     its publish could not write one) gets its line here too, from its
-    summary. In step that is one `ls-tree` and nothing read.
+    summary. In step that is one `ls-tree` and nothing read. A bundled
+    opening also gets its row before resumed T9 player counts are computed.
 
     Never the reason a run is not published: whatever goes wrong here is said
     on stderr (`ledger-publish.log`, beside the run) and the run goes out
@@ -3173,6 +3219,9 @@ def results_entry(repo: Path, tip: str | None, tag: str, summary: dict,
     try:
         rows = ledger_results(repo, tip, env=env)
         merge_result(rows, result_row(result_entry(_tagged(tag, summary))))
+        if opening is not None:
+            root, root_summary = opening
+            merge_result(rows, result_row(result_entry(_tagged(root, root_summary))))
         if tip:
             add_branch_results(rows, repo, tip, env=env, skip=frozenset(rows))
         preserve_t9_player_counts(rows)
@@ -3281,6 +3330,42 @@ def publish_results(ledger: Path, *, remote: str = "origin",
                        f"{last_error}")
 
 
+def _native_t9_opening(runs: Path, tag: str, terminal: dict) -> tuple[str, dict] | None:
+    """Use a locally attested original board, never the resumed living roster."""
+    match = T9_CONTINUATION.fullmatch(tag)
+    if not match or "diagnostic" in terminal:
+        return None
+    root = match[1]
+    from civ6_conquest import _chain_tags
+    from live_t9_status import TERMINAL, verify, verify_root
+
+    try:
+        chain = json.loads((runs / tag / "recovery-chain.json").read_bytes())
+        tags = _chain_tags(chain, tag)
+        if tags != [root, *(f"{root}-cont{n}" for n in range(1, len(tags)))]:
+            return None
+        opening = json.loads((runs / root / "summary.json").read_bytes())
+    except (OSError, ValueError):
+        return None
+    if (not isinstance(opening, dict) or opening.get("tag") != root
+            or "diagnostic" in opening or opening.get("outcome") is not None):
+        return None
+    row = result_row(result_entry(_tagged(tag, terminal)))
+    if (row.get("outcome") not in TERMINAL or verify(row, terminal)
+            or verify_root(row, root, terminal, opening)):
+        return None
+    return root, opening
+
+
+def _archive_entries(run_dir: Path, summary: dict) -> list[tuple[str, bytes]]:
+    summary_path, events_path = ledger_run_paths(run_dir.name)
+    entries = [(summary_path, (json.dumps(summary, sort_keys=True) + "\n").encode())]
+    events = run_dir / "events.jsonl"
+    if events.is_file():
+        entries.append((events_path, gzip_bytes(events.read_bytes())))
+    return entries
+
+
 def publish_run(tag: str, runs_dir: Path | None = None, *,
                 remote: str = "origin", branch: str = LEDGER_BRANCH,
                 repo: Path | None = None, env: dict | None = None,
@@ -3292,7 +3377,8 @@ def publish_run(tag: str, runs_dir: Path | None = None, *,
     Append-only by construction: the new commit's parent is the fetched tip
     and the push is a plain fast-forward; a tip that moved between fetch and
     push (another seat publishing) is re-read and the commit rebuilt, never
-    forced over.
+    forced over. A resumed T9 result can carry its verified local opening
+    in the same commit when the earlier independent push did not land.
     """
     runs_dir = Path(runs_dir or RUNS_DEFAULT)
     repo = Path(repo or REPO)
@@ -3300,9 +3386,8 @@ def publish_run(tag: str, runs_dir: Path | None = None, *,
     summary_path = run_dir / "summary.json"
     if not summary_path.is_file():
         raise FileNotFoundError(summary_path)
-    events_path = run_dir / "events.jsonl"
     env = _ledger_identity(repo, dict(env or {}))
-    ledger_summary, ledger_events = ledger_run_paths(tag)
+    terminal, opening = None, None
     last_error: Exception | None = None
     for _ in range(max(1, attempts)):
         tip = ledger_tip(repo, remote, branch, env=env)
@@ -3315,21 +3400,26 @@ def publish_run(tag: str, runs_dir: Path | None = None, *,
                 _git(repo, "read-tree", tip, env=index_env)
             else:
                 _git(repo, "read-tree", "--empty", env=index_env)
-            summary_blob = (json.dumps(with_diagnostic(
-                json.loads(summary_path.read_bytes()), summary_path),
-                sort_keys=True) + "\n").encode()
-            if (run_dir / "recovery-chain.json").is_file():
-                # The recovery metadata is written before launch; the normal
-                # summary itself stays untouched. Publish its derived scopes
-                # and ancestry so off-seat readers keep the full-path result.
-                summary_blob = (json.dumps(with_conquest(json.loads(summary_blob), summary_path),
-                                          sort_keys=True) + "\n").encode()
-            summary_blob = (json.dumps(with_air_supply(json.loads(summary_blob), summary_path),
-                                      sort_keys=True) + "\n").encode()
-            entries = [(ledger_summary, summary_blob)]
-            if events_path.is_file():
-                entries.append((ledger_events, gzip_bytes(events_path.read_bytes())))
-            entries.extend(results_entry(repo, tip, tag, json.loads(summary_blob), env))
+            if terminal is None:
+                terminal = with_diagnostic(json.loads(summary_path.read_bytes()), summary_path)
+                if (run_dir / "recovery-chain.json").is_file():
+                    # Preserve recovery ancestry and derived scopes without
+                    # modifying the runner's own summary or its event log.
+                    terminal = with_conquest(terminal, summary_path)
+                terminal = with_air_supply(terminal, summary_path)
+                opening = _native_t9_opening(runs_dir, tag, terminal)
+            entries = _archive_entries(run_dir, terminal)
+            bundled = None
+            if opening is not None and not ledger_has_run(repo, tip, opening[0], env=env):
+                root, root_summary = opening
+                try:
+                    root_summary = with_air_supply(root_summary, runs_dir / root / "summary.json")
+                    entries.extend(_archive_entries(runs_dir / root, root_summary))
+                except (OSError, EOFError, ValueError) as exc:
+                    print(f"opening archive for {tag} not available ({exc})", file=sys.stderr)
+                else:
+                    bundled = (root, root_summary)
+            entries.extend(results_entry(repo, tip, tag, terminal, env, opening=bundled))
             for path, blob in entries:
                 sha = _git(repo, "hash-object", "-w", "--stdin", env=env, stdin=blob)
                 _git(repo, "update-index", "--add", "--cacheinfo",

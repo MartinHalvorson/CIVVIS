@@ -27,12 +27,15 @@
 --      as before (`blocked civvis_complete`, the end asked);
 --   4. two production frames whose answers leave the queue empty spend the
 --      repair budget: no hold past it, the end asked;
---   5. outside hotseat (the ladder): no hold, the end asked on the settle
---      tick exactly as before.
+--   5. outside hotseat (the ladder): no generic production-blocker hold;
+--   6. after the final native T9 frame, an adjacent city blow waits for
+--      settlement and the new city's production answer before End Turn.
 --
 -- Run: lua5.1 tools/civ6_control/mod/production_hold_test.lua
 
 world = { turn = 9, paused = false, active = true, blocker = 0, sent = false }
+ComponentType = { UNIT = "UNIT", DISTRICT = "DISTRICT" }
+CombatVisType = { ATTACKER = 1, DEFENDER = 2 }
 local here = arg[0]:match("(.*)/[^/]*$") or "."
 local say = print
 -- The agent prints every record; only this test's lines are wanted.
@@ -71,7 +74,8 @@ local function key(x, y) return y * W + x end
 local function plotObject(x, y)
 	return {
 		GetX = function() return x end, GetY = function() return y end,
-		GetOwner = function() return -1 end,
+		GetOwner = function() return world.cityTarget and x == 4 and y == 1 and world.cityTarget or -1 end,
+		IsCity = function() return world.cityTarget ~= nil and x == 4 and y == 1 end,
 		GetTerrainType = function() return -1 end, GetFeatureType = function() return -1 end,
 		GetResourceType = function() return -1 end, GetImprovementType = function() return -1 end,
 		GetDistrictType = function() return -1 end, GetWonderType = function() return -1 end,
@@ -100,6 +104,9 @@ end
 GameInfo = setmetatable({}, { __index = function(_, k)
 	if k == "UnitOperations" or k == "UnitCommands" then
 		return setmetatable({}, { __index = function(_, name) return { Hash = name } end })
+	end
+	if k == "Types" then
+		return { UNIT_ROCKET_ARTILLERY = { Hash = 9, Kind = "KIND_UNIT", Type = "UNIT_ROCKET_ARTILLERY" } }
 	end
 	if k == "Units" then
 		return setmetatable({}, { __index = function(_, name)
@@ -146,6 +153,7 @@ UnitManager = {
 	CanStartOperation = function(unit, hash)
 		local u = host.units[unit.GetID()]
 		if hash == "UNITOPERATION_FOUND_CITY" and (u.moves or 0) <= 0 then return false end
+		if hash == "UNITOPERATION_MOVE_TO" and world.refuseAttack then return false end
 		return true
 	end,
 	RequestOperation = function(unit, hash, params)
@@ -171,6 +179,7 @@ end
 local function cityObject(c)
 	local queue = setmetatable({
 		GetCurrentProductionTypeHash = function() return c.producing end,
+		CanProduce = function(_, hash) return hash == 9 end,
 	}, { __index = function() return stub() end })
 	return setmetatable({
 		GetID = function() return c.id end, GetX = function() return c.x end, GetY = function() return c.y end,
@@ -193,7 +202,9 @@ local player = setmetatable({
 	GetCities = function()
 		local objs = {}
 		for _, c in ipairs(host.cities) do objs[#objs + 1] = cityObject(c) end
-		return { Members = members(objs) }
+		return { Members = members(objs), FindID = function(_, id)
+			for _, c in ipairs(host.cities) do if c.id == id then return cityObject(c) end end
+		end }
 	end,
 	GetDiplomacy = function() return { IsAtWarWith = function() return false end } end,
 	GetResources = function() return { IsResourceVisible = function() return false end } end,
@@ -205,13 +216,23 @@ Players = setmetatable({}, { __index = function(_, pid)
 	if pid == PID then return player end
 	return setmetatable({ IsBarbarian = function() return true end,
 		GetUnits = function() return { Members = members({}) } end,
-		GetCities = function() return { Members = members({}) } end }, { __index = function() return stub() end })
+		GetCities = function() return { Members = members({}) } end,
+		GetDistricts = function() return { FindID = function(_, id)
+			if pid == 62 and id == 327682 and world.cityTarget == 62 then
+				return { GetX = function() return 4 end, GetY = function() return 1 end,
+					GetMaxDamage = function() return 200 end, GetDamage = function() return 160 end }
+			end
+		end } end }, { __index = function() return stub() end })
 end })
-PlayerManager = { GetAliveIDs = function() return { PID, 63 } end, GetAliveMajorIDs = function() return { PID } end }
+PlayerManager = { GetAliveIDs = function() return { PID, 63 } end,
+                  GetAliveMajorIDs = function() return world.nativeDuel and { PID, 1 } or { PID } end }
 PlayersVisibility = setmetatable({}, { __index = function()
 	return { IsVisible = function() return true end, IsRevealed = function() return true end }
 end })
-Game = { GetLocalPlayer = function() return PID end, GetCurrentGameTurn = function() return world.turn end }
+Game = { GetLocalPlayer = function() return PID end, GetCurrentGameTurn = function() return world.turn end,
+         IsVictoryEnabled = function(name)
+	         return name == "VICTORY_CONQUEST" or name == "VICTORY_SCORE"
+         end }
 GameConfiguration = { IsPaused = function() return world.paused end }
 -- The engine's blocker as the agent reads it: `world.blocker`.
 local UNITS, PRODUCTION, NONE = 101, 102, 0
@@ -225,6 +246,16 @@ CombatManager = { SimulateAttackInto = function() return nil end }
 Locale = { Lookup = function(s) return tostring(s) end }
 ActionTypes = { ACTION_ENDTURN = "ACTION_ENDTURN" }
 
+CityOperationTypes = { BUILD = "BUILD", PARAM_QUEUE_DESTINATION_LOCATION = "place",
+	PARAM_INSERT_MODE = "insert", VALUE_REPLACE_AT = "REPLACE_AT", PARAM_UNIT_TYPE = "unit" }
+CityManager = { RequestOperation = function(city, op, params)
+	for _, c in ipairs(host.cities) do
+		if c.id == city:GetID() and op == "BUILD" and params.insert == "REPLACE_AT" then
+			c.producing, c.producedAt = params.unit, #LOG;
+			world.blocker = NONE;
+		end
+	end
+end }
 local clock = 100.0
 UI = setmetatable({
 	GetElapsedTime = function() return clock end,
@@ -435,7 +466,120 @@ until_(function() return endsAsked(12) > 0 end, 5)
 check("5. ladder: the end is asked on the settle tick", firstEnd(12) ~= nil and firstEnd(12).tick - appliedAt, 1)
 check("…the blocker answered civvis_complete", count("blocked", is("turn", 12)), 1)
 check("…no production_hold", count("production_hold", is("turn", 12)), 0)
-CivvisControlConfig.Hotseat = true
+-- ---------------------------------------------------------------------- 6
+-- Native T9 195257Z t238.2 issued the adjacent melee city attack after the
+-- normal frame budget was exhausted. Before it settled the seat dismissed
+-- blockers and sent a forced End Turn. The acquired city eventually opened
+-- a production frame whose already-written answer the host never applied.
+world.nativeDuel = true
+CivvisControlConfig.Hotseat = false
+CivvisControlConfig.RunTag = "civvis-t9-test"
+CivvisControlConfig.Difficulty = "DIFFICULTY_DEITY"
+CivvisControlConfig.MapSize = "MAPSIZE_DUEL"
+CivvisControlConfig.MapScript = "Pangaea.lua"
+CivvisControlConfig.GameSpeed = "GAMESPEED_ONLINE"
+-- Match the recorded two normal replan frames before the production lease.
+CivvisControlConfig.ReplanFrames = 2
+CivvisControlConfig.CombatFrames = 0
+UnitOperationMoveModifiers = { MOVE_ATTACK = 1 }
+local function attack(turn, frame)
+	frame = frame or 0
+	answer(turn, frame, { row(0, 50 + turn, "ATTACK", 4, 1, frame) })
+	return until_(function() return ordersFor(turn, frame) ~= nil end, 20) ~= nil
+end
+local function moveRequests(turn)
+	local n = 0
+	for _, op in ipairs(host.ops) do
+		if op.id == 50 + turn and op.op == "UNITOPERATION_MOVE_TO" then n = n + 1 end
+	end
+	return n
+end
+-- Use the run tag checked by the loaded controller to answer the native rows.
+local oldAnswer = answer
+answer = function(turn, frame, rows)
+	oldAnswer(turn, frame, rows)
+	channel.ready[1].run = CivvisControlConfig.RunTag
+end
+
+world.cityTarget = nil
+newTurn(13, 7)
+check("6. native opening answer is applied", attack(13, 0), true)
+check("6. an earlier ordinary replan is applied", attack(13, 1), true)
+world.cityTarget = 62
+check("6. native final-frame answer is applied", attack(13, 2), true)
+check("6. the host accepted the third attack, an adjacent city blow", moveRequests(13), 3)
+world.blocker = UNITS
+step(0.05)
+local cityWaitTick = ticks()
+clock = clock + 0.05; uiPeek()
+check("6. HUD wakes an otherwise quiet city-blow wait", ticks() - cityWaitTick, 1)
+check("6. a different attacker and a unit killed on the city do not settle the blow",
+	(function()
+		frames.finishStrikeCombat(1, 63, 13, 4, 1)
+		return frames.releaseKilledTarget(13, 4, 1)
+	end)(), 0)
+-- The archived attack took 799 ms to reach CombatVisEnd.
+for _ = 1, 14 do step(0.05) end
+check("6. the city blow still in flight bars even a units-forced end", endsAsked(13), 0)
+check("6. the blocker has not been dismissed", count("dismissed", is("turn", 13)), 0)
+-- Drive the shipped callbacks on the matching attacker and city district.
+-- The host exposes the new owner's queue during combat, as in the archive.
+local hit = {
+	{ playerID = PID, componentID = 63, componentType = ComponentType.UNIT },
+	{ playerID = 62, componentID = 327682, componentType = ComponentType.DISTRICT },
+}
+handlers.CombatVisBegin(hit)
+world.cityTarget = PID
+handlers.CombatVisEnd(hit)
+local taken = addCity(851969, 4, 1)
+world.blocker = PRODUCTION
+for _ = 1, 3 do step(0.05) end
+local repairs = 0
+for _, index in ipairs(events("replan_frame", '"reason":"production"')) do
+	if LOG[index]:find(is("turn", 13)) then repairs = repairs + 1 end
+end
+check("6. capture opens one production frame while the turn is still ours", repairs, 1)
+check("6. the native repair is the next frame, beyond the normal cap", frames.current, 3)
+check("6. no end yet", endsAsked(13), 0)
+answer(13, 3, { { seq = 0, kind = "produce", subject = 851969, verb = "UNIT_ROCKET_ARTILLERY", frame = 3 } })
+check("6. the production frame reaches the host", until_(function() return ordersFor(13, 3) ~= nil end, 20) ~= nil, true)
+check("6. the captured city starts the chosen item", taken.producing, 9)
+check("6. the turn advances only after that frame", until_(function() return endsAsked(13) > 0 end, 20) ~= nil, true)
+check("6. repaired frame precedes end",
+	taken.producedAt ~= nil and firstEnd(13) ~= nil and firstEnd(13).at > taken.producedAt, true)
+
+-- A refused operation is not a pending blow. An accepted blow which never
+-- reports combat likewise cannot wedge the seat. Here both ordinary caps
+-- are zero, which still leaves the independent production repair lease.
+CivvisControlConfig.ReplanFrames = 0
+world.cityTarget, world.refuseAttack = 62, true
+newTurn(14, 7)
+check("7. refused city's decision still acknowledges", attack(14), true)
+check("7. refused city blow was not sent", moveRequests(14), 0)
+check("7. refusal does not hold End Turn", until_(function() return endsAsked(14) > 0 end, 3) ~= nil, true)
+
+world.refuseAttack = false
+newTurn(15, 7)
+check("8. no-visualization city blow still accepted", attack(15), true)
+local blowAt = clock
+for _ = 1, 8 do step(0.05) end
+check("8. wait does not vanish before the real grace", endsAsked(15), 0)
+check("8. bounded out without a matching visualization", until_(function() return endsAsked(15) > 0 end, 40, 0.05) ~= nil, true)
+check("8. timeout is reported once", count("city_blow_wait_timeout", is("turn", 15)), 1)
+check("8. the timeout is near the bounded interval", math.abs(clock - blowAt - 1.25) < 0.11, true)
+
+world.cityTarget = nil
+newTurn(16, 7)
+check("9. non-city attack still uses original timing", attack(16), true)
+check("9. a non-city target was still sent", moveRequests(16), 1)
+check("9. no gate for a non-city target", until_(function() return endsAsked(16) > 0 end, 3) ~= nil, true)
+
+world.cityTarget = 62
+CivvisControlConfig.MapScript = "Continents.lua"
+newTurn(17, 7)
+check("10. another map still applies its city attack", attack(17), true)
+check("10. no gate for a city blow outside the benchmark",
+	until_(function() return endsAsked(17) > 0 end, 3) ~= nil, true)
 
 if failures > 0 then
 	say(string.format("\n%d check(s) failed", failures))
