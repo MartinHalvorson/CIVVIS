@@ -210,6 +210,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `statue-road-takes-celestial-navigation` | off (unmeasured) | `statue-road-takes-celestial-navigation`: see `advanced/statue_road_takes_celestial_navigation.rs`. | 1 \| 1 |
 | `stranded-scientist-frees-the-queue` | off (unmeasured) | Opt-in gene `stranded-scientist-frees-the-queue`: no activation path is built or resumed for Margaret Mead (foreign Campus only) or, outside the Culture lane, Mary Leakey; see `BasicAi::stranded_scientist_frees_the_queue`. | 1 \| 1 |
 | `stuck-trade-slot-reclaims-the-market` | off (unmeasured) | Opt-in gene `stuck-trade-slot-reclaims-the-market`: while trade capacity stands below one slot per three cities, a standing Hub's Market or Harbor's Lighthouse takes its queue back after the routine writers; see `advanced/stuck_trade_slot_reclaims_the_market.rs`. | 1 \| 1 |
+| `unbreachable-capital-yields-the-front` | off (unmeasured) | Opt-in gene `unbreachable-capital-yields-the-front`; see `advanced/unbreachable_capital_yields_the_front.rs`. | 1 \| 1 |
 | `war-front-walls-climb-the-tiers` | off (unmeasured) | Opt-in gene `war-front-walls-climb-the-tiers`; see `advanced/war_front_walls_climb.rs`. | 1 \| 1 |
 | `war-hold-keeps-the-front-queues` | off (unmeasured) | Opt-in gene `war-hold-keeps-the-front-queues`: under the war's hold, the culture slot claim and the denial Spy claim take only cities away from the front; see `advanced/war_hold_keeps_the_front_queues.rs`. | 1 \| 1 |
 

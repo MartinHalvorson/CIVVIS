@@ -7149,6 +7149,13 @@ pub const GENES: &[Gene] = &[
     // Person. See `advanced/stacked_great_people_step_apart.rs`.
     Gene { tag: "stacked-great-people-step-apart", field: "stacked_great_people_step_apart", kind: Kind::OptIn, enable: AdvancedAi::enable_stacked_great_people_step_apart, disable: AdvancedAi::disable_stacked_great_people_step_apart },
     // ---- append: t-z ------------------------------------------------
+    // `unbreachable-capital-yields-the-front`: in a duel the rival's capital
+    // completes Domination from the first turn of war, so the finish front
+    // held 145802Z's army 49 turns on Tbilisi's unbreached 400 walls while
+    // Kaspi and an unwalled Tskhumi stood. A finishing capital our guns cannot
+    // breach yields to the same owner's city they can. See
+    // `advanced/unbreachable_capital_yields_the_front.rs`.
+    Gene { tag: "unbreachable-capital-yields-the-front", field: "unbreachable_capital_yields_the_front", kind: Kind::OptIn, enable: AdvancedAi::enable_unbreachable_capital_yields_the_front, disable: AdvancedAi::disable_unbreachable_capital_yields_the_front },
     // `war-front-walls-climb-the-tiers`: the walls writers stop at the first
     // tier; at t150 in 40 live T11 games 225 of 398 cities held Ancient Walls
     // and 21 any higher tier, and 14 of the 49 cities we lost fell behind

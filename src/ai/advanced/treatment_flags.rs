@@ -974,6 +974,9 @@ impl AdvancedAi {
         /// `advanced/stacked_great_people_step_apart.rs`.
         stacked_great_people_step_apart => enable_stacked_great_people_step_apart, disable_stacked_great_people_step_apart;
         // ---- append: t-z --------------------------------------------
+        /// Opt-in gene `unbreachable-capital-yields-the-front`; see
+        /// `advanced/unbreachable_capital_yields_the_front.rs`.
+        unbreachable_capital_yields_the_front => enable_unbreachable_capital_yields_the_front, disable_unbreachable_capital_yields_the_front;
         /// Opt-in gene `war-front-walls-climb-the-tiers`; see
         /// `advanced/war_front_walls_climb.rs`.
         war_front_walls_climb_the_tiers => enable_war_front_walls_climb_the_tiers, disable_war_front_walls_climb_the_tiers;

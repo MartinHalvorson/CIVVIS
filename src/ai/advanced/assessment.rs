@@ -1536,9 +1536,19 @@ impl AdvancedAi {
                         .is_none_or(|city| city.hp >= CITY_MAX_HP)
             })
         });
+        // `unbreachable-capital-yields-the-front`: a finishing capital our
+        // land guns cannot breach yields to the same owner's city they can.
+        // `None` with the gene off. See
+        // `advanced/unbreachable_capital_yields_the_front.rs`.
+        let capital_yield = finishing_capital.and_then(|capital| {
+            self.unbreachable_capital_alternative(g, pid, capital, committed_target_city, strategy)
+                .map(|(city, reading)| (capital, city, reading))
+        });
+        let finishing_capital = finishing_capital.filter(|_| capital_yield.is_none());
         let target_city = finishing_capital
             .or(capture_opportunity_city)
             .or(stale_walled_city)
+            .or(capital_yield.map(|(_, city, _)| city))
             .or(wing_city.map(|(_, city)| city))
             .or(committed_target_city)
             .or(ranked_target_city);
@@ -1627,8 +1637,15 @@ impl AdvancedAi {
                        city.pos);
             }
         }
+        if let Some((capital, city, reading)) = capital_yield
+            .as_ref()
+            .filter(|(_, city, _)| target_city == Some(*city))
+        {
+            self.journal_capital_yield(g, *capital, *city, reading);
+        }
         if let Some(committed_city) = committed_target_city.filter(|city| {
-            finishing_capital.is_none()
+            capital_yield.is_none()
+                && finishing_capital.is_none()
                 && capture_opportunity_city.is_none()
                 && stale_walled_city.is_none()
                 && open_city_take.is_none()
