@@ -5943,6 +5943,22 @@ pub const GENES: &[Gene] = &[
     // Culture lane follows its lane; settling is unchanged. Opt-in; see
     // `advanced/culture_core_ends_expansion.rs`.
     Gene { tag: "culture-core-ends-expansion", field: "culture_core_ends_expansion", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_core_ends_expansion, disable: AdvancedAi::disable_culture_core_ends_expansion },
+    // 7 of 40 reviewed tourney games (2026-12-04) led the World Congress on
+    // Diplomatic Victory Points (16 v 10, 14 v 11, 13 v 9) for 40+ turns
+    // while the grand strategy kept "following the assigned victory lane"
+    // into a Science race at a third of the leader's Science a turn, or a
+    // Religion lane holding 1 of 5 rivals. At 10+ points and the lead, with
+    // the lane trailing, the seat retargets to Diplomacy. Opt-in; see
+    // `advanced/diplomatic_lead_takes_the_lane.rs`.
+    Gene { tag: "diplomatic-lead-takes-the-lane", field: "diplomatic_lead_takes_the_lane", kind: Kind::OptIn, enable: AdvancedAi::enable_diplomatic_lead_takes_the_lane, disable: AdvancedAi::disable_diplomatic_lead_takes_the_lane },
+    // T11 Deity duel civvis-t11-20261204T230639Z read "Recovery | at war and
+    // losing ground at home" on 79 of 93 readings at 1.4-2x the one rival's
+    // power (Australia: 2 cities and 68 power at t80 against our 480), held
+    // every Siege row home and lost Rome at t222. In a two-civilization world
+    // a threatened city pulls the war into Recovery only below 1.25x, not
+    // recovery-needs-the-deficit's 2.0. Opt-in; see
+    // `advanced/duel_lead_keeps_the_offensive.rs`.
+    Gene { tag: "duel-lead-keeps-the-offensive", field: "duel_lead_keeps_the_offensive", kind: Kind::OptIn, enable: AdvancedAi::enable_duel_lead_keeps_the_offensive, disable: AdvancedAi::disable_duel_lead_keeps_the_offensive },
     // ---- append: e-f ------------------------------------------------
     // Live Deity Online Indonesia 11-05: Gitarja may buy naval units with
     // Faith and the host quotes them (Quadrireme 120 Faith from ~t56), but the
@@ -6409,6 +6425,14 @@ pub const GENES: &[Gene] = &[
     // it, and a lone soldier then holds the one city. Opt-in; see
     // `advanced/opening_escort_stays_with_the_settler.rs`.
     Gene { tag: "opening-escort-stays-with-the-settler", field: "opening_escort_stays_with_the_settler", kind: Kind::OptIn, enable: AdvancedAi::enable_opening_escort_stays_with_the_settler, disable: AdvancedAi::disable_opening_escort_stays_with_the_settler },
+    // Tourney 2026-12-04, mistake army-far-below-deity-neighbor-before-war
+    // (3 of 40 reviewed games): near-rival-deterrence stopped at t69-79 and
+    // the neighbour's army doubled before it declared (225 / 288 at t77 to
+    // 297 / 652 at t122, war t136; 126 / 617 to 194 / 1213, war t89). Version
+    // 2 of near-rival-deterrence-holds-late: its late claim, answered only
+    // while a near neighbour at peace outgrows our army. Opt-in; see
+    // `advanced/near_rival_deterrence_holds_late_2.rs`.
+    Gene { tag: "near-rival-deterrence-holds-late-2", field: "near_rival_deterrence_holds_late_2", kind: Kind::OptIn, enable: AdvancedAi::enable_near_rival_deterrence_holds_late_2, disable: AdvancedAi::disable_near_rival_deterrence_holds_late_2 },
     // ---- append: p-r ------------------------------------------------
     // Hotseat records 2026-11-28 (283 CIVVIS seat-games): 32 Gold purchases
     // were sent from a later frame whose board still showed the Gold from
@@ -6675,6 +6699,12 @@ pub const GENES: &[Gene] = &[
     // `denial-charts-the-racer` hunts an unseen racer. Opt-in; see
     // `advanced/racer_chart_buys_the_passage.rs`.
     Gene { tag: "racer-chart-buys-the-passage", field: "racer_chart_buys_the_passage", kind: Kind::OptIn, enable: AdvancedAi::enable_racer_chart_buys_the_passage, disable: AdvancedAi::disable_racer_chart_buys_the_passage },
+    // `racer-friend-lapses-at-the-edge`: T11 civvis-t11-20261205T005236Z
+    // (Culture seat, the world's largest army t170-t188) renewed Babylon's
+    // friendship at t174 and t195 with three and four space projects landed,
+    // and both counters read "a declared friend" until Babylon won Science at
+    // t204. See `advanced/racer_friend_lapses_at_the_edge.rs`.
+    Gene { tag: "racer-friend-lapses-at-the-edge", field: "racer_friend_lapses_at_the_edge", kind: Kind::OptIn, enable: AdvancedAi::enable_racer_friend_lapses_at_the_edge, disable: AdvancedAi::disable_racer_friend_lapses_at_the_edge },
     // ---- append: s-s ------------------------------------------------
     // Kristina Deity 11-10 reached Nationalism at t122 with 8 cities on three
     // terrain classes and built no Open-Air Museum by t150 (+48 Culture and
@@ -7010,7 +7040,23 @@ pub const GENES: &[Gene] = &[
     // a legal tile underfoot is founded when the city outlasts the raiders.
     // Opt-in; see `advanced/stalled_settler_lock.rs`.
     Gene { tag: "stalled-settler-keeps-its-safe-site", field: "stalled_settler_keeps_its_safe_site", kind: Kind::OptIn, enable: AdvancedAi::enable_stalled_settler_keeps_its_safe_site, disable: AdvancedAi::disable_stalled_settler_keeps_its_safe_site },
+    // T7 benchmark 12-04, six of 40 reviewed games: trade capacity stood at
+    // 1 at t50, t75 and t100 with 6-10 cities. Finished Commercial Hubs and
+    // Harbors waited 20-60 turns for the 60-Production Market or Lighthouse
+    // that carries the slot: the claim named it and later writers (Theater
+    // buildings, holdable-land Settlers, Faith sources, Builders) took the
+    // head back the same turn, or a war closed the peacetime claim. Below
+    // one slot per three cities the Market or Lighthouse retakes the head
+    // after the routine writers. Opt-in; see
+    // `advanced/stuck_trade_slot_reclaims_the_market.rs`.
+    Gene { tag: "stuck-trade-slot-reclaims-the-market", field: "stuck_trade_slot_reclaims_the_market", kind: Kind::OptIn, enable: AdvancedAi::enable_stuck_trade_slot_reclaims_the_market, disable: AdvancedAi::disable_stuck_trade_slot_reclaims_the_market },
     // ---- append: t-z ------------------------------------------------
+    // `war-hold-keeps-the-front-queues`: T11 civvis-t11-20261205T013159Z
+    // (Deity France, Culture) filled Paris's free slot with a Commercial Hub
+    // and trained a Spy there at t85 under the war's hold, Defend Paris short
+    // 250 power; Zulu stormed Paris at t91. See
+    // `advanced/war_hold_keeps_the_front_queues.rs`.
+    Gene { tag: "war-hold-keeps-the-front-queues", field: "war_hold_keeps_the_front_queues", kind: Kind::OptIn, enable: AdvancedAi::enable_war_hold_keeps_the_front_queues, disable: AdvancedAi::disable_war_hold_keeps_the_front_queues },
     // Host previews of our religious strikes, 11-09: rival defenders carry +4
     // for difficulty (68 of 75) and +3/+6 Intel (55 of 75), which the fight
     // reading leaves out, so 40 of 64 matched fights were losing exchanges.
