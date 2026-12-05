@@ -3079,6 +3079,7 @@ const RIVAL_KEYS: &[&str] = &[
     "foreign_tourists",
     "domestic_tourists",
     "culture_turns_to_victory",
+    "culture_tourists_required",
     // Both border fields: `open_borders` had crossed since the buy lane
     // shipped and filed `schema:rival.open_borders` on every live turn.
     "open_borders",

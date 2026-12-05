@@ -5980,6 +5980,9 @@ pub struct ObservedPublicEmpireStats {
     pub foreign_tourists: Option<usize>,
     #[serde(default)]
     pub domestic_tourists: Option<usize>,
+    /// Match the public victory ratio even before contacting each major.
+    #[serde(default)]
+    pub culture_tourists_required: Option<i64>,
     /// The engine's own turns until this major wins on Culture
     /// (`GetTurnsUntilVictory`); a negative reading means it reports none.
     #[serde(default)]

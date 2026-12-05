@@ -309,13 +309,17 @@ impl AdvancedAi {
             })
             .map(|(rival, pressure)| {
                 let bar = g
-                    .players
-                    .iter()
-                    .filter(|p| p.id != rival && p.alive && !p.is_minor && !p.is_barbarian)
-                    .map(|p| g.domestic_tourists(p.id))
-                    .max()
-                    .unwrap_or(1)
-                    .max(1) as f64;
+                    .observed_culture_target(rival)
+                    .map(|required| (required - 1).max(1))
+                    .unwrap_or_else(|| {
+                        g.players
+                            .iter()
+                            .filter(|p| p.id != rival && p.alive && !p.is_minor && !p.is_barbarian)
+                            .map(|p| g.domestic_tourists(p.id))
+                            .max()
+                            .unwrap_or(1)
+                            .max(1)
+                    }) as f64;
                 if ours < bar * 0.75 {
                     0.0
                 } else {
