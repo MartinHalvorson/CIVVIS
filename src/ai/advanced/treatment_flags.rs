@@ -963,6 +963,9 @@ impl AdvancedAi {
         /// placed toward the city-state whose next paying step is nearest;
         /// see `advanced/saved_envoys_work_the_takeover.rs`.
         saved_envoys_work_the_takeover => enable_saved_envoys_work_the_takeover, disable_saved_envoys_work_the_takeover;
+        /// Opt-in gene `stacked-great-people-step-apart`; see
+        /// `advanced/stacked_great_people_step_apart.rs`.
+        stacked_great_people_step_apart => enable_stacked_great_people_step_apart, disable_stacked_great_people_step_apart;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `war-front-walls-climb-the-tiers`; see
         /// `advanced/war_front_walls_climb.rs`.
