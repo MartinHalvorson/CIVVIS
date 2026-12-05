@@ -51,6 +51,9 @@ mod purchases_and_founds_go_once_a_turn;
 /// The diplomatic turn: deals, alliances, war openings, the World Congress,
 /// envoys and spies. See `advanced/diplomacy.rs`.
 mod diplomacy;
+/// `diplomatic-lead-takes-the-lane`: see
+/// `advanced/diplomatic_lead_takes_the_lane.rs`.
+mod diplomatic_lead_takes_the_lane;
 /// `domination-seat-raises-its-culture`: a Domination seat's Monuments and
 /// Pingala's Connoisseur. See `advanced/domination_culture.rs`.
 mod domination_culture;
@@ -7206,6 +7209,14 @@ pub struct AdvancedAi {
     /// Expansion half once it holds its core of cities. See
     /// `advanced/culture_core_ends_expansion.rs`. Off by default.
     culture_core_ends_expansion: bool,
+    /// `diplomatic-lead-takes-the-lane`: a Science, Culture or Religion seat
+    /// that leads the World Congress on Diplomatic Victory Points while its
+    /// own lane trails retargets to the Diplomatic lane. See
+    /// `advanced/diplomatic_lead_takes_the_lane.rs`. Off by default.
+    diplomatic_lead_takes_the_lane: bool,
+    /// `diplomatic-lead-takes-the-lane`: the turn the lead and the trailing
+    /// lane were first read together, cleared when either lapses.
+    diplomatic_lead_since: Option<u32>,
     /// `duel-lead-keeps-the-offensive`: in a two-civilization world a
     /// threatened city puts a war into Recovery only while our army is short
     /// of 1.25 times the one rival's (T11 Deity duel 230639Z read Recovery at
@@ -11114,6 +11125,11 @@ pub struct AdvancedAi {
     /// See `advanced/stalled_expansion_hands_over_the_lane.rs`.
     stalled_expansion_clock: std::cell::Cell<Option<(usize, u32)>>,
     // ---- append: t-z ------------------------------------------------
+    /// Opt-in gene `war-hold-keeps-the-front-queues`: under
+    /// `threatened-war-holds-the-claims`' hold, the culture slot claim and the
+    /// denial Spy claim take only cities away from the front; see
+    /// `advanced/war_hold_keeps_the_front_queues.rs`.
+    war_hold_keeps_the_front_queues: bool,
     /// `world-religion-condemns-the-faith`: our soldiers condemn a faith
     /// World Religion's option B names, at peace, and the agent's ballot asks
     /// for it. See `advanced/world_religion_condemns.rs`. Off by default.
@@ -12063,6 +12079,9 @@ mod walls_for_the_war_front;
 /// `war-defense-spends-the-runway`: see
 /// `advanced/war_defense_spends_the_runway.rs`.
 mod war_defense_spends_the_runway;
+/// `war-hold-keeps-the-front-queues`: see
+/// `advanced/war_hold_keeps_the_front_queues.rs`.
+mod war_hold_keeps_the_front_queues;
 /// War plans: choosing and keeping a war, its cost, and nuclear targets. See
 /// `advanced/war_plans.rs`.
 mod war_plans;
@@ -28164,6 +28183,11 @@ impl AdvancedAi {
         // race takes Science before the turn reads its target. See
         // `advanced/religion_lane_hands_over.rs`.
         self.hand_over_a_lost_religion_lane(g, pid);
+        // `diplomatic-lead-takes-the-lane`: a seat leading the Congress on
+        // Diplomatic Victory Points while its own lane trails takes the
+        // Diplomatic lane, after any Religion hand-over above. See
+        // `advanced/diplomatic_lead_takes_the_lane.rs`.
+        self.take_the_diplomatic_lead(g, pid);
         // `religion-seat-takes-the-faith-beliefs`: read by the founding in
         // `BasicAi`'s ancillary pass, after any hand-over above.
         self.base.founder_takes_the_faith_beliefs = self.founder_takes_the_faith_beliefs(g);

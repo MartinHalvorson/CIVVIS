@@ -184,6 +184,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
+| `diplomatic-lead-takes-the-lane` | off (unmeasured) | Opt-in gene `diplomatic-lead-takes-the-lane`: a seat leading the Congress on Diplomatic Victory Points while its lane trails takes the Diplomatic lane; see `advanced/diplomatic_lead_takes_the_lane.rs`. | 1 \| 1 |
 | `duel-lead-keeps-the-offensive` | off (unmeasured) | Opt-in gene `duel-lead-keeps-the-offensive`: a two-civilization war keeps its offensive through a threatened city while our army leads by a quarter; see `advanced/duel_lead_keeps_the_offensive.rs`. | 1 \| 1 |
 | `every-lane-fights-the-conversion` | off (unmeasured) | Opt-in gene `every-lane-fights-the-conversion`: the faith war, the heretic hunt and the religious interception answer on every victory lane, not the Domination lane alone; see `advanced/every_lane_fights_the_conversion.rs`. | 1 \| 1 |
 | `free-shot-is-taken` | off (unmeasured) | Opt-in gene `free-shot-is-taken`: a shooter the ladder would walk or hold past a legal shot takes it first; see `advanced/free_shot.rs`. | 1 \| 1 |
@@ -194,6 +195,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `scout-scout-opening` | off (unmeasured) | `scout-scout-opening`: the capital's build after its first Scout is a second Scout. | 1 \| 1 |
 | `statue-outranks-the-lost-race` | off (unmeasured) | Opt-in gene `statue-outranks-the-lost-race`: while our space race trails a rival, the Statue of Liberty goes back to the head of a city our space race had taken; see `advanced/statue_outranks_the_lost_race.rs`. | 1 \| 1 |
 | `stuck-trade-slot-reclaims-the-market` | off (unmeasured) | Opt-in gene `stuck-trade-slot-reclaims-the-market`: while trade capacity stands below one slot per three cities, a standing Hub's Market or Harbor's Lighthouse takes its queue back after the routine writers; see `advanced/stuck_trade_slot_reclaims_the_market.rs`. | 1 \| 1 |
+| `war-hold-keeps-the-front-queues` | off (unmeasured) | Opt-in gene `war-hold-keeps-the-front-queues`: under the war's hold, the culture slot claim and the denial Spy claim take only cities away from the front; see `advanced/war_hold_keeps_the_front_queues.rs`. | 1 \| 1 |
 
 ## Removed from the code
 

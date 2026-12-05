@@ -375,6 +375,11 @@ impl AdvancedAi {
         /// lane follows its lane at its core of cities; see
         /// `advanced/culture_core_ends_expansion.rs`.
         culture_core_ends_expansion => enable_culture_core_ends_expansion, disable_culture_core_ends_expansion;
+        /// Opt-in gene `diplomatic-lead-takes-the-lane`: a seat leading the
+        /// Congress on Diplomatic Victory Points while its lane trails takes
+        /// the Diplomatic lane; see
+        /// `advanced/diplomatic_lead_takes_the_lane.rs`.
+        diplomatic_lead_takes_the_lane => enable_diplomatic_lead_takes_the_lane, disable_diplomatic_lead_takes_the_lane;
         /// Opt-in gene `duel-lead-keeps-the-offensive`: a two-civilization
         /// war keeps its offensive through a threatened city while our army
         /// leads by a quarter; see `advanced/duel_lead_keeps_the_offensive.rs`.
@@ -917,6 +922,10 @@ impl AdvancedAi {
         /// routine writers; see `advanced/stuck_trade_slot_reclaims_the_market.rs`.
         stuck_trade_slot_reclaims_the_market => enable_stuck_trade_slot_reclaims_the_market, disable_stuck_trade_slot_reclaims_the_market;
         // ---- append: t-z --------------------------------------------
+        /// Opt-in gene `war-hold-keeps-the-front-queues`: under the war's hold,
+        /// the culture slot claim and the denial Spy claim take only cities
+        /// away from the front; see `advanced/war_hold_keeps_the_front_queues.rs`.
+        war_hold_keeps_the_front_queues => enable_war_hold_keeps_the_front_queues, disable_war_hold_keeps_the_front_queues;
         /// Opt-in gene `theology-fights-count-the-host-edge`; see
         /// `advanced/theology_fights.rs`.
         theology_fights_count_the_host_edge => enable_theology_fights_count_the_host_edge, disable_theology_fights_count_the_host_edge;
