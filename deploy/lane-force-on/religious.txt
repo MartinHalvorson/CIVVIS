@@ -1,0 +1,47 @@
+# Genes armed for a seat whose ASSIGNED victory lane is Religious (`--victory religious`
+# on the ladder, a `holy` seat in hotseat `--genome live`), on top of the list the host
+# resolved and never instead of it. Read by `tools/lane_force.py`; the format, the host
+# switch (`CIVVIS_LANE_FORCE=0`) and the CI check are the ones `science.txt` beside this
+# file describes.
+#
+# Evidence (2026-12-04, the dropped-genes reading of the live ledger: runs/civvis-t7-*,
+# Deity, six players, 2026-11-22..29). The host cut about 200 tags from its forced list
+# on 2026-11-28 (first game civvis-t7-20261128T014207Z) on the Prince self-play ranking,
+# which pools six lanes and so cannot price a gene only one lane's seat can use. On the
+# religious seat, 61 games before the cut and 10 after:
+#
+# - it founded a religion in 59 of 61 games before and 6 of 10 after (p = 0.003);
+# - when it founded, at turn 26.8 before and turn 41.2 after, +14.4 [+9.6, +19.5];
+# - it won 12 of 61 before (9 Religious, 3 Diplomatic) and 0 of 10 after (p = 0.14).
+#
+# The contents are mechanical: the tags armed in all 61 religious games before the cut
+# and in none of the 10 after, kept only where the gene is the Religion-target seat's
+# own (`religion-seat-*`), a founder defence that seat opens (`founder-*`), or the
+# Diplomatic Favor purchase behind its three Diplomatic wins. The host's own list still
+# lacks every one of them (`forced` in runs/civvis-t7-20261204T042251Z/summary.json).
+# Left out because they do not meet that rule: `religion-core-ends-expansion` (armed in
+# 15 of the 61) and `religion-seat-takes-the-faith-beliefs` (27 of the 61, 6 of the 10).
+#
+# Ten games after the cut is a small sample, the decider changed between them, and no
+# simulator run stands behind these rows. Re-read founding (`religion_marks` in the run
+# summaries: `religion`, `founded_turn`) after 20 religious-lane games played with this
+# file, and drop what the reading does not support. Not yet seen in a live game.
+
+# The Prophet race: the Holy Site, its Shrine and Prayers, early and kept.
+religion-seat-earns-its-prophet  # with the Prophet race open, a safe idle Holy Site is kept for Shrine or Prayers ahead of the opening book
+religion-seat-founds-first  # the first idle, unthreatened city that can place a Holy Site starts one as soon as Astrology allows
+religion-seat-guards-the-race  # a pillaged Holy Site is repaired at once, and Prayers finishing this turn keeps its queue
+religion-seat-second-city-first  # a one-city seat's capital builds its first Settler ahead of the Holy Site chain
+
+# After founding: the beliefs' civic and the faith held at home.
+founder-defends-its-cities  # once a rival faith holds a city of ours, the corps counts its own faith and the Missionary cap rises
+founder-holds-the-holy-city  # while a rival faith closes on the Holy City, the nearest spreader spends a charge there first
+founder-keeps-two-sources  # the sanctuary keeps two cities that follow our faith and hold a Shrine
+religion-seat-defends-its-faith  # the founder defences the Domination lane has: the Inquisition, the Holy City guard, spreaders kept home
+religion-seat-reaches-reformed-church  # a founder beelines Reformed Church after Theology
+
+# Basil's timing may still leave the lane, once his army can take the target.
+tagma-timing-needs-the-edge  # leave the founder's plan in place when no elective war clears the army's power bar
+
+# The Diplomatic Victory, on the tables that leave it on.
+favor-bought-before-congress  # the bridge buys a peaceful rival's Diplomatic Favor before a World Congress session while a contender stands and our bank is low

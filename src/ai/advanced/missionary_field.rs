@@ -58,7 +58,6 @@
 //! All three genes ship off and are priced by the standard screen like every
 //! other opt-in; `docs/gene_screens/fires/` carries their fires probes.
 
-use crate::shared_sort::SharedSort;
 use std::collections::BTreeMap;
 
 use super::{AdvancedAi, BarbarianCaptureThreat};
@@ -375,7 +374,12 @@ impl AdvancedAi {
             })
             .filter(|position| !Self::religious_tile_in_reach(g, pid, *position, threats))
             .collect();
-        candidates.sort_by_key_shared(|position| {
+        // Each key reads the fog around its tile, and a comparison sort asks
+        // for a key at every comparison: on a Religion seat's charting turns
+        // that re-reading was most of this function. Read once per tile. The
+        // order is the same, because the key ends in the tile itself and no
+        // two candidates share one.
+        candidates.sort_by_cached_key(|position| {
             std::cmp::Reverse((
                 BasicAi::frontier_reveal_value(g, pid, uid, *position),
                 g.wdist(origin, *position),

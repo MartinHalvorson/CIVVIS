@@ -800,7 +800,8 @@ class TheOperatorHolds(unittest.TestCase):
         expected_holds = set(gene_ledger.OPERATOR_DEFAULT_OFF)
         self.assertEqual(tuple(sorted(expected_holds)), gene_ledger.OPERATOR_DEFAULT_OFF,
                          "sorted, unique")
-        self.assertEqual(len(expected_holds), 68)
+        # 68 at the cut; six were released on 2026-12-03 (see the list).
+        self.assertEqual(len(expected_holds), 62)
         self.assertEqual(rules["operator_default_off"], sorted(expected_holds))
         screenable = set(gene_ledger.screenable_tags())
         genome = set(rules["deployment_genome"])

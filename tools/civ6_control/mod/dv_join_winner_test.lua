@@ -371,6 +371,48 @@ check("selections on the ballot row are read first",
 	CivvisDvPredict({ PlayerSelections = { { PlayerID = 1, OptionChosen = 1, ResolutionTarget = 1,
 		Votes = 6 } } }, { { id = 1, points = 3 } }, 0, online, {}, 0, 1, {}, nil, 1, 3).source, "ballot")
 
+-- France t151, 20261204T042251Z: every other row matches the settled
+-- ballot. France can put six votes on itself against the actual five-vote
+-- block. A stale review with a recorded own vote still falls back to spend.
+local france = { Resolutions = { { Type = "WC_RES_DIPLOVICTORY", PlayerSelections = {
+	{ PlayerID = 0, OptionChosen = -1, ResolutionTarget = "", Votes = 0 },
+	{ PlayerID = 1, OptionChosen = 2, ResolutionTarget = 0, Votes = 1 },
+	{ PlayerID = 2, OptionChosen = 1, ResolutionTarget = 2, Votes = 1 },
+	{ PlayerID = 3, OptionChosen = 1, ResolutionTarget = 3, Votes = 5 },
+	{ PlayerID = 4, OptionChosen = 1, ResolutionTarget = 4, Votes = 1 },
+	{ PlayerID = 5, OptionChosen = 1, ResolutionTarget = 5, Votes = 4 },
+} } } }
+local franceCfg = { DvJoinWinner = true }
+local franceCosts = hostCosts(77)
+local franceRivals = {
+	{ id = 1, points = 4, favor_entering = 0, favor = 0 },
+	{ id = 2, points = 3, favor_entering = 15, favor = 3 },
+	{ id = 3, points = 9, favor_entering = 218, favor = 10 },
+	{ id = 4, points = 8, favor_entering = 12, favor = 4 },
+	{ id = 5, points = 3, favor_entering = 67, favor = 7 },
+}
+local franceBallots = { "WC_RES_DIPLOVICTORY", "WC_RES_HERITAGE_ORG", "WC_RES_MERCENARY_COMPANIES" }
+local francePrediction = CivvisDvPredict({}, franceRivals, 0, franceCosts, franceBallots, 77,
+	franceCosts.MaxVotes, franceCfg, france, 3, 9)
+check("France: uncast placeholder is not our vote", francePrediction.review_has_ours, false)
+check("France: current review supersedes the spend estimate", francePrediction.source, "review")
+check("France: review includes the native placeholder in the diagnostic",
+	francePrediction.review_voters:find("0:-1::0", 1, true) ~= nil, true)
+check("France: exact opposing block is five", francePrediction.votes_max, 5)
+local o, sel, n, how = CivvisDvJoinWinner(francePrediction, { [0] = 0, 1, 2, 3, 4, 5 },
+	0, 1, 0, 6, "race", false, franceCfg)
+check("France: preserve the self award at the actual budget", o .. "/" .. sel .. "/" .. n .. "/" .. how, "1/0/6/race")
+france.Resolutions[1].PlayerSelections[1].ResolutionTarget = "0"
+local _, not_current, _, has_ours = CivvisDvCastSoFar({}, france, 0)
+check("an ambiguous local row does not admit a stale review", not_current, nil)
+check("ambiguity is logged as an owned row", has_ours, true)
+local projection = CivvisDvPredict({}, franceRivals, 0, franceCosts, franceBallots, 77,
+	franceCosts.MaxVotes, franceCfg, france, 3, 9)
+check("France: conservative fallback sees ten possible opposing votes", projection.votes_max, 10)
+o, sel, n, how = CivvisDvJoinWinner(projection, { [0] = 0, 1, 2, 3, 4, 5 },
+	0, 1, 0, 6, "race", false, franceCfg)
+check("France: fallback reproduces the archived join ballot", o .. "/" .. sel .. "/" .. n .. "/" .. how, "1/3/1/join")
+
 -- 8. The arm's switch reaches the `loaded` row.
 local source = assert(io.open(here .. "/CivvisControlAgent.lua")):read("*a")
 check("loaded records the arm", source:find("dv_join_winner = cfg.DvJoinWinner == true", 1, true) ~= nil, true)

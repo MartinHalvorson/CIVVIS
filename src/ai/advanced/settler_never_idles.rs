@@ -197,7 +197,7 @@ impl AdvancedAi {
                 ));
             }
         }
-        self.duel_settlement_age_verdict(g, pid, site)
+        self.native_settlement_risk_verdict(g, pid, site)
     }
 
     /// Why the exhaustion search may not take `site` under `frontier-loyalty`.
@@ -356,16 +356,15 @@ impl AdvancedAi {
             ranked.sort_by_shared(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
         }
         self.set_aside_unpriceable_sites(g, pid, &mut ranked);
-        // `settler-fallback-takes-seen-ground`: unseen plots wait until no
-        // seen site passes either tier. Off, `fog` is empty, the block below
-        // is skipped and the order is the historical one. See
+        // Unseen plots wait until no seen site passes either tier. Without
+        // the native policy or opt-in, the order is the historical one. See
         // `advanced/settler_fallback_takes_seen_ground.rs`.
-        let mut fog = self.exhaustion_fog_set_aside(g, &mut ranked);
+        let mut fog = self.exhaustion_fog_set_aside(g, pid, &mut ranked);
         if let Some((site, value)) = self.exhaustion_ranked_site(g, pid, uid, &mut ranked) {
             self.journal_fog_passed_over(g, pid, uid, site, Some(value), &fog);
             return Some(site);
         }
-        if self.settler_fallback_takes_seen_ground {
+        if self.exhaustion_prefers_seen_ground(g, pid) {
             if let Some(site) = self.exhaustion_legal_site(g, pid, uid, radius, avoided, true) {
                 self.journal_fog_passed_over(g, pid, uid, site, None, &fog);
                 return Some(site);
@@ -412,8 +411,7 @@ impl AdvancedAi {
     }
 
     /// Tier 3 of [`Self::settler_exhaustion_target`]: any legal reachable
-    /// site. `seen_only` (asked only by `settler-fallback-takes-seen-ground`)
-    /// leaves out every plot the board marks unknown.
+    /// site. `seen_only` leaves out every plot the board marks unknown.
     pub(super) fn exhaustion_legal_site(
         &self,
         g: &Game,
@@ -774,7 +772,7 @@ impl AdvancedAi {
             let refusal = if self.science_targeted(g) {
                 self.settle_site_loyalty_verdict(g, pid, current)
             } else {
-                self.duel_settlement_age_verdict(g, pid, current)
+                self.native_settlement_risk_verdict(g, pid, current)
             };
             if let Some(why) = refusal {
                 think!(self.journal(), Expansion, Detail,
