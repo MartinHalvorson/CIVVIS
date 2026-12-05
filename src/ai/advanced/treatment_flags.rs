@@ -752,6 +752,10 @@ impl AdvancedAi {
         /// clears the lane's launcher edge against it; see
         /// `advanced/racer_friend_lapses_at_the_edge.rs`.
         racer_friend_lapses_at_the_edge => enable_racer_friend_lapses_at_the_edge, disable_racer_friend_lapses_at_the_edge;
+        /// Opt-in gene `plaza-keeps-the-campus-slot`: the Science Plaza
+        /// leaves a city's first Campus its slot and its tier buildings wait
+        /// for the Campus; see `advanced/plaza_keeps_the_campus_slot.rs`.
+        plaza_keeps_the_campus_slot => enable_plaza_keeps_the_campus_slot, disable_plaza_keeps_the_campus_slot;
         // ---- append: s-s --------------------------------------------
         /// Opt-in gene `statue-outranks-the-lost-race`: while our space race
         /// trails a rival, the Statue of Liberty goes back to the head of a city
