@@ -39,11 +39,7 @@ impl AdvancedAi {
         if !owner.alive || owner.is_minor || owner.is_barbarian {
             return false;
         }
-        let converted = match g.observed_majority_religion.get(&city.owner) {
-            Some(faith) => faith == religion,
-            None if g.observed_public_empire_stats.contains_key(&city.owner) => false,
-            None => g.civ_follows_religion(city.owner, religion),
-        };
+        let converted = Self::religion_campaign_has_converted_civ(g, city.owner, religion);
         if converted {
             think!(self.journal(), Faith, Detail,
                 "{} needs no foreign spread", city.name;
@@ -51,6 +47,19 @@ impl AdvancedAi {
                 city.owner, religion);
         }
         !converted
+    }
+
+    /// Never let the visible subset stand in for a missing native verdict.
+    pub(super) fn religion_campaign_has_converted_civ(
+        g: &Game,
+        owner: usize,
+        religion: &str,
+    ) -> bool {
+        match g.observed_majority_religion.get(&owner) {
+            Some(faith) => faith == religion,
+            None if g.observed_public_empire_stats.contains_key(&owner) => false,
+            None => g.civ_follows_religion(owner, religion),
+        }
     }
 }
 

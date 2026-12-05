@@ -58,7 +58,7 @@ impl Game {
             .keys()
             .filter(|built| self.district_is_family(*built, dname))
             .count()
-            + self.city_foundation_count(city, Some(Name::new(&dname)));
+            + self.city_foundation_count(city, Some(dname));
         let empire_family_count = self
             .cities
             .values()
@@ -69,7 +69,7 @@ impl Game {
                     .keys()
                     .filter(|built| self.district_is_family(*built, dname))
                     .count()
-                    + self.city_foundation_count(candidate, Some(Name::new(&dname)))
+                    + self.city_foundation_count(candidate, Some(dname))
             })
             .sum::<usize>();
         let blocked_new_site = !spec.buildable
@@ -562,18 +562,21 @@ impl Game {
         })
     }
 
-    pub(in crate::game) fn district_type_available(&self, pid: usize, district: &str) -> bool {
+    pub(in crate::game) fn district_type_available(&self, pid: usize, district: Name) -> bool {
         let spec = &self.rules.districts[district];
         spec.buildable
             && spec.specialty
-            && district != "thanh"
+            && district != crate::name!("thanh")
             && self.unlocked(pid, &spec.tech, &spec.civic)
             && spec
                 .unique_to
                 .as_deref()
                 .is_none_or(|civilization| self.owns_civ_unique(pid, civilization))
+            // ★ By the name in hand: this interned the district's text
+            // again, taking the registry lock, for every district in the
+            // ruleset, and the discount below asks it of every district.
             && !self.rules.districts.values().any(|candidate| {
-                candidate.replaces == Some(Name::new(district))
+                candidate.replaces == Some(district)
                     && candidate
                         .unique_to
                         .as_deref()
@@ -594,12 +597,14 @@ impl Game {
         if !spec.specialty || matches!(district, "preserve" | "thanh") {
             return 0.0;
         }
-        let available: BTreeSet<String> = self
+        // Borrowed family names: `Ord for &str` is `Ord for String`'s own, so
+        // the set holds the same families without a copy of each.
+        let available: BTreeSet<&str> = self
             .rules
             .districts
             .keys()
-            .filter(|candidate| self.district_type_available(pid, candidate))
-            .map(|candidate| self.district_family(*candidate).to_string())
+            .filter(|candidate| self.district_type_available(pid, **candidate))
+            .map(|candidate| self.district_family(*candidate).as_str())
             .collect();
         let a = available.len();
         if a == 0 {
@@ -618,8 +623,7 @@ impl Game {
                     target_placed += 1;
                 }
             }
-            target_placed +=
-                self.city_foundation_count(city, Some(Name::new(target_family.as_str())));
+            target_placed += self.city_foundation_count(city, Some(target_family));
         }
         if completed < a
             || target_placed as f64 + f64::EPSILON >= completed as f64 / a as f64
@@ -673,3 +677,7 @@ impl Game {
         sites
     }
 }
+
+#[cfg(test)]
+#[path = "district_name_tests.rs"]
+mod district_name_tests;

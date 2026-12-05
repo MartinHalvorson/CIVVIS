@@ -178,6 +178,47 @@ mods), and `uninstall` removes both. `CIV6_USER_MODS=` (empty) in the
 environment sends a person's game back to the `DLC` tree; a path there names
 another folder. Windows is unchanged and unmeasured.
 
+**A Mac where Civilization VI has never been started is no exception.** It has
+no documents directory yet, and the installer makes the folder itself. Measured
+2026-12-04 with the game started against an empty scratch home (`HOME` and
+`CFFIXED_USER_HOME` set to it, Steam's folder linked in; the real user tree's
+log was not written): with nothing there, the first start made
+`HallofFame.sqlite`, `Mods` and `ModUserData` in the documents directory; with
+only `Mods/<mod>` made beforehand, that first start logged `Loading Mod` for
+it, listed it as a target mod, ran its FrontEnd action and made the rest of the
+directory around it (`fresh-home-20261204T1025Z`). The scratch home is also how
+to see a first-ever start without touching anyone's saves.
+
+**What a first-ever start does stop on is the game's own start screen.**
+`FrontEnd/IntroScreen.lua` shows the copyright notice with a Continue button
+and goes on by itself only when `Options.GetUserOption("Interface",
+"CopyrightAccept")` equals `UI.GetAppVersion()`; pressing Continue writes that
+version to `UserOptions.txt` at once. So the game waits there on its first
+start ever and on the first start after an update of the game, and nothing of
+ours runs before the main menu behind it. A whole quick game through the
+window against a scratch home (`fresh-quick-20261204T1047Z`, nobody pressing
+anything) installed in the documents `Mods` folder, loaded the mod, and then
+sat on that screen for five minutes while the window said "Set up your game"
+and listed the menu's steps. Only the player presses that button; the harness
+does not, and must not, accept it for them. The window now reads the record
+(`civvis_play_app.start_screen_owed`) and says "Press Continue in Civilization
+VI" for as long as no version is on record, starts its wait for the Hot Seat
+page only once one is, and adds the same advice as a hint when a page is 35 s
+late.
+
+An older version on record stops the game too: the first start after an update
+of the game. On macOS the window knows that as well. The install states the
+game's own version in `Civ6.app/Contents/AspyrAssets/global/String/App.json`
+(`App.WinProductVersion` and `App.WinProductVersionStr`), and the two joined by
+a space are exactly what the game writes on Continue (`1.0.12.54 (951533)`,
+both, 2026-12-04). So `game_version` reads it and a different version on record
+is a start screen owed, said as "After an update of the game, Civilization VI
+stops on its own start screen." That belief lasts 150 s without a word from the
+game (`START_SCREEN_TRUST_S`): were the join ever not what a build writes, the
+window must not ask for a Continue for ever over a main menu. Windows has no
+such file, so there the hint serves, and the by-hand steps a silent game ends
+on now begin with it.
+
 Played 2026-12-04, three quick games through CI's bundle started in its own
 name (`open -n`, so no terminal's App Management stands behind it; tccd logged
 that this copy matched no grant): `own-usermods-20261204T0745Z`, `…T0806Z`,
