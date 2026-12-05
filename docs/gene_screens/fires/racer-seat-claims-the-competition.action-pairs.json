@@ -1,0 +1,22 @@
+{
+  "kind": "captured_native_action_pairs_v1",
+  "tag": "racer-seat-claims-the-competition",
+  "scope": "Recorded proposal activation on captured live input only, not host execution or strength. 11 frames (the run's events.jsonl cut after turn N+1, replayed at turn N) of four T11 Lv 8 (Deity) games of 2026-12-04/05 with the Diplomatic victory on, whose seat was assigned Science (civvis-t11-20261205T010743Z, civvis-t11-20261205T065838Z, civvis-t11-20261204T234201Z) or Religion (civvis-t11-20261205T003134Z), at a turn when it was a member of a scored competition it trailed or in which no member had scored: Aid Requests at t69, t81, t90, t96, t99, World Games at t135, t141, t153, t159. Both arms run one frozen ci-profile civvis_orders --resumed --explain built from the branch at 04140371fc with the run's own requested genome (summary.json forced, each as --with) and victory target; the on arm adds --with racer-seat-claims-the-competition. Orders differ on 7 of 11 frames: on arms put a competition project into production 5 times (Send Aid 2, Training Athletes 3), name Training Athletes as a city's next item once, and journal 6 'racer-seat-claims-the-competition:' claim lines; off arms propose no competition project on any frame. The 4 identical frames are the reach rule leaving a competition alone: 010743Z t96 and t99 (Send Aid, 0 against 200 at eight turns a project with 7 and 4 turns left), 003134Z t81 (0 against 310, two projects at five turns with 5 left) and 20261204T234201Z t141 (World Games, 0 against 200). A one-shot replay starts from the host's queue each frame, so it shows the claim being made, not the project being held to its end.",
+  "archive": {
+    "path": "docs/eval/2026-12-05-racer-seat-claims-the-competition.native-queries.tar.xz",
+    "sha256": "9ac8c4b4400a56f8237dd7d811b13fb7e9f29086f9c2e7dd7e430d0046b96e48"
+  },
+  "members": [
+    "native-queries-racer-competition/0000/result.json",
+    "native-queries-racer-competition/0001/result.json",
+    "native-queries-racer-competition/0002/result.json",
+    "native-queries-racer-competition/0003/result.json",
+    "native-queries-racer-competition/0004/result.json",
+    "native-queries-racer-competition/0005/result.json",
+    "native-queries-racer-competition/0006/result.json",
+    "native-queries-racer-competition/0007/result.json",
+    "native-queries-racer-competition/0008/result.json",
+    "native-queries-racer-competition/0009/result.json",
+    "native-queries-racer-competition/0010/result.json"
+  ]
+}
