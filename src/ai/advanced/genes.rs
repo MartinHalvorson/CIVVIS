@@ -6447,6 +6447,13 @@ pub const GENES: &[Gene] = &[
     // while a near neighbour at peace outgrows our army. Opt-in; see
     // `advanced/near_rival_deterrence_holds_late_2.rs`.
     Gene { tag: "near-rival-deterrence-holds-late-2", field: "near_rival_deterrence_holds_late_2", kind: Kind::OptIn, enable: AdvancedAi::enable_near_rival_deterrence_holds_late_2, disable: AdvancedAi::disable_near_rival_deterrence_holds_late_2 },
+    // Tourney 2026-12-05 (army-far-below-deity-neighbor-before-war, 10 of 40
+    // games): the buildup latch read the neighbour outgrowing us before the
+    // war in 6 of 8, but the economy's claims kept the queues and 7 of 8 were
+    // Domination seats, where the late deterrent never runs. While the latch
+    // holds and we stand below 0.8 of its power, the claims stand aside for
+    // the deterrent. Opt-in; see `advanced/outgrown_army_holds_the_claims.rs`.
+    Gene { tag: "outgrown-army-holds-the-claims", field: "outgrown_army_holds_the_claims", kind: Kind::OptIn, enable: AdvancedAi::enable_outgrown_army_holds_the_claims, disable: AdvancedAi::disable_outgrown_army_holds_the_claims },
     // ---- append: p-r ------------------------------------------------
     // Hotseat records 2026-11-28 (283 CIVVIS seat-games): 32 Gold purchases
     // were sent from a later frame whose board still showed the Gold from

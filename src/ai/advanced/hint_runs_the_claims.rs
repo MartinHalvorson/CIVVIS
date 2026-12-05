@@ -71,6 +71,12 @@ impl AdvancedAi {
         // rest (`claim_open_behind_the_front`). Exact no-op while the gene is
         // off. See `advanced/rear_cities_grow_through_the_war_hold.rs`.
         let rear_grows = self.open_rear_cities_under_the_war_hold(g, pid, plan, war_holds);
+        // `outgrown-army-holds-the-claims`: a near neighbour at peace
+        // outgrowing our army holds the same claims, every city (there is no
+        // front to stand behind). Exact no-op while the gene is off. See
+        // `advanced/outgrown_army_holds_the_claims.rs`.
+        let outgrown = !war_holds && self.outgrown_army_holds_the_claims_holds(g, pid);
+        let war_holds = war_holds || outgrown;
         let growth_claims = !war_holds || rear_grows;
         self.claim_forward_airfield_stage_in_flight(g, pid, plan);
         // `early-settler-floor`: a Settler for the opening's band floor

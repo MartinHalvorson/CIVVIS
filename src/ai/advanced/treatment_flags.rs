@@ -596,6 +596,10 @@ impl AdvancedAi {
         /// deterrent against a near neighbour outgrowing our army only; see
         /// `advanced/near_rival_deterrence_holds_late_2.rs`.
         near_rival_deterrence_holds_late_2 => enable_near_rival_deterrence_holds_late_2, disable_near_rival_deterrence_holds_late_2;
+        /// Opt-in gene `outgrown-army-holds-the-claims`: a near neighbour
+        /// outgrowing our army holds the economy's claims for the deterrent;
+        /// see `advanced/outgrown_army_holds_the_claims.rs`.
+        outgrown_army_holds_the_claims => enable_outgrown_army_holds_the_claims, disable_outgrown_army_holds_the_claims;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `purchases-and-founds-go-once-a-turn`: a Gold purchase
         /// waits for a board that shows the last one paid, and a FOUND_CITY

@@ -9314,6 +9314,16 @@ pub struct AdvancedAi {
     /// t122 before the t136 war; 126 / 617 to 194 / 1213 before the t89 one.
     /// See `advanced/near_rival_deterrence_holds_late_2.rs`. Off by default.
     near_rival_deterrence_holds_late_2: bool,
+    /// `outgrown-army-holds-the-claims`: while a near neighbour at peace is
+    /// read outgrowing our army (the `near-rival-deterrence-holds-late-2`
+    /// buildup latch) and we stand below 0.8 of its power, the economy's
+    /// idle-queue claims stand aside, their holds no longer spare a city
+    /// from the deterrent, the deterrent opens before its window and on a
+    /// Domination seat past it, and more units may train at once. Tourney
+    /// 2026-12-05 (10 of 40 games): the buildup was read before the war in 6
+    /// of 8 and nothing answered. See
+    /// `advanced/outgrown_army_holds_the_claims.rs`. Off by default.
+    outgrown_army_holds_the_claims: bool,
     // ---- append: p-r ------------------------------------------------
     /// `purchases-and-founds-go-once-a-turn`: the live bridge sends no Gold
     /// purchase from a later frame whose board predates an earlier frame's,
@@ -12547,6 +12557,10 @@ mod one_war;
 /// stands down. Opt-in gene `outclassed-siege-stands-down`; see
 /// `advanced/outclassed_siege.rs`.
 mod outclassed_siege;
+/// `outgrown-army-holds-the-claims`: a near neighbour outgrowing our army
+/// holds the economy's claims for the deterrent. One opt-in gene; see
+/// `advanced/outgrown_army_holds_the_claims.rs`.
+mod outgrown_army_holds_the_claims;
 /// `outmatched-war-prices-the-army`: see
 /// `advanced/outmatched_war_prices_the_army.rs`.
 mod outmatched_war_prices_the_army;
