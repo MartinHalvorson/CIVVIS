@@ -159,3 +159,110 @@ fn the_gene_is_a_native_opt_in() {
     ai.disable_duel_peace_takes_the_bargain_wonders();
     assert!(!ai.duel_peace_takes_the_bargain_wonders);
 }
+
+fn plan() -> StrategicPlan {
+    wonder_plan(GrandStrategy::Conquest, 1)
+}
+
+#[test]
+fn the_claim_starts_the_bargain_wonder_in_an_idle_queue() {
+    let (mut g, cid, item) = bargain_board();
+    g.cities.get_mut(&cid).unwrap().queue.clear();
+    let off = domination(false);
+    assert_eq!(off.duel_bargain_wonder_item(&g, 0, cid, &plan()), None);
+    let mut before = g.clone();
+    off.claim_duel_bargain_wonder(&mut before, 0, &plan());
+    assert!(
+        before.cities[&cid].queue.is_empty(),
+        "off, the claim is a no-op"
+    );
+    let on = domination(true);
+    let (offered, turns) = on
+        .duel_bargain_wonder_item(&g, 0, cid, &plan())
+        .expect("on, the Great Bath is a bargain");
+    assert!(
+        matches!(&offered, Item::Wonder { .. }),
+        "a wonder: {offered:?}"
+    );
+    assert!(turns <= CHEAPEST_WONDER_TURNS);
+    on.claim_duel_bargain_wonder(&mut g, 0, &plan());
+    let head = g.cities[&cid].queue.first().cloned();
+    assert_eq!(head, Some(item), "the claim starts the Great Bath");
+}
+
+#[test]
+fn the_claim_displaces_a_building_but_not_a_soldier() {
+    let (mut g, cid, _) = bargain_board();
+    let on = domination(true);
+    let university = Item::Building {
+        building: crate::name!("university"),
+    };
+    assert!(
+        g.item_cost_for_city(0, cid, &university) > g.city_yields(cid).production,
+        "fixture: the University is not done this turn"
+    );
+    assert!(AdvancedAi::duel_bargain_may_displace(
+        &g,
+        0,
+        cid,
+        &university
+    ));
+    let mut displaced = g.clone();
+    displaced.cities.get_mut(&cid).unwrap().queue = vec![university];
+    on.claim_duel_bargain_wonder(&mut displaced, 0, &plan());
+    assert!(
+        matches!(
+            displaced.cities[&cid].queue.first(),
+            Some(Item::Wonder { .. })
+        ),
+        "a building waits for the bargain"
+    );
+    let soldier = Item::Unit {
+        unit: crate::name!("warrior"),
+    };
+    assert!(!AdvancedAi::duel_bargain_may_displace(&g, 0, cid, &soldier));
+    g.cities.get_mut(&cid).unwrap().queue = vec![soldier.clone()];
+    on.claim_duel_bargain_wonder(&mut g, 0, &plan());
+    assert_eq!(
+        g.cities[&cid].queue.first(),
+        Some(&soldier),
+        "a soldier keeps its queue"
+    );
+}
+
+#[test]
+fn war_and_a_third_major_close_the_claim() {
+    let (mut g, cid, _) = bargain_board();
+    g.cities.get_mut(&cid).unwrap().queue.clear();
+    let on = domination(true);
+    let mut at_war = g.clone();
+    at_war.at_war.insert((0, 1));
+    assert_eq!(on.duel_bargain_wonder_item(&at_war, 0, cid, &plan()), None);
+    on.claim_duel_bargain_wonder(&mut at_war, 0, &plan());
+    assert!(at_war.cities[&cid].queue.is_empty());
+    let mut crowded = g.clone();
+    let mut third = crowded.players[1].clone();
+    third.id = crowded.players.len();
+    crowded.players.push(third);
+    assert_eq!(on.duel_bargain_wonder_item(&crowded, 0, cid, &plan()), None);
+}
+
+#[test]
+fn a_recovery_plan_or_a_dear_wonder_gets_no_claim() {
+    let (mut g, cid, _) = bargain_board();
+    g.cities.get_mut(&cid).unwrap().queue.clear();
+    let on = domination(true);
+    assert_eq!(
+        on.duel_bargain_wonder_item(&g, 0, cid, &wonder_plan(GrandStrategy::Recovery, 1)),
+        None
+    );
+    g.cities.get_mut(&cid).unwrap().production = 0.0;
+    std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+        cid,
+        crate::rules::Yields {
+            production: 5.0,
+            ..Default::default()
+        },
+    );
+    assert_eq!(on.duel_bargain_wonder_item(&g, 0, cid, &plan()), None);
+}

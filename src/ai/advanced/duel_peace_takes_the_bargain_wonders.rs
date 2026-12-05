@@ -25,21 +25,49 @@
 //!   lost the tally 852 to America's 2,684, of which 41 wonders were 615.
 //!   `civvis-t11-20261205T172005Z`, which built two wonders, lost by 83.
 //!
-//! **What the gene does.** With the seat targeting Domination, exactly one
-//! other living major, and no war with it, the bargain race that
-//! `cheapest-wonder-first` opens for every other lane opens for this seat
-//! too, under the same guards: `live-wonder-race` and `cheapest-wonder-first`
-//! on, a city with at least [`CHEAPEST_WONDER_CITY_SHARE`] of the empire's
-//! best Production and two buildings, a wonder no more than two eras behind
-//! the world's, one lane per six cities, not a Recovery plan, no threatened
-//! city, and done within twelve turns. The ordinary race (a dearer wonder, a
-//! weaker city) stays closed, and a war closes the bargain too, so the
-//! campaign keeps its production once the shooting starts.
+//! - The routine scorer is rarely asked. Over the same 31 Domination duels of
+//!   2026-12-05, a strong city with a twelve-turn wonder on offer made 2
+//!   routine "starts/switches" choices at peace. Its other decisions went to
+//!   the claims that run first (a Builder for the worked backlog, a Builder
+//!   before the other claims, a Trader for an empty route, a Market). A gate
+//!   on the scorer alone would almost never fire, so the gene is also a claim.
 //!
-//! Off, nothing changes. A live wonder start under the gene reads as an
-//! ordinary production choice of the wonder in the journal.
+//! **What the gene does.** With the seat targeting Domination, exactly one
+//! other living major, no war with it, and `live-wonder-race` and
+//! `cheapest-wonder-first` on:
+//! - **The claim** (`claim_duel_bargain_wonder`, after the Diplomatic-point
+//!   wonder claim in `run_idle_queue_claims`). One city a turn starts the
+//!   wonder it finishes soonest, within [`CHEAPEST_WONDER_TURNS`]. The city
+//!   must hold at least [`CHEAPEST_WONDER_CITY_SHARE`] of the empire's best
+//!   Production and two buildings, the empire three cities. The wonder must
+//!   be no more than two eras behind the world's and done within 0.65 of the
+//!   turns left, and the empire's wonders in flight must stay under one lane
+//!   per six cities. Not on a Recovery plan, and not in a threatened or
+//!   struck city.
+//! - **What it yields to and displaces.** It yields to every claim the
+//!   Diplomatic-point wonder claim yields to: the early Settler floor,
+//!   Granary, Monument, deterrent, Trader, backlog Builder, capped Aqueduct
+//!   and a queued wall breaker. It displaces only a head that can wait: a
+//!   civilian unit (a Settler only under a quarter paid), a building other
+//!   than walls or a wonder, or a district under half paid. A soldier keeps
+//!   its queue, so the campaign's army is not slowed.
+//! - **The scorer.** The same bargain opens on the wonder arm of the
+//!   routine production scorer (`production_arms.rs`), so a routine choice
+//!   agrees with the claim.
+//!
+//! The ordinary race (a dearer wonder, a weaker city) stays closed, and a war
+//! closes the bargain too, so the campaign keeps its production once the
+//! shooting starts. Off, nothing changes. Grep the journal for
+//! `duel-peace-takes-the-bargain-wonders:`.
 
 use super::*;
+
+/// The fewest cities the claim acts for, as the Diplomatic-point wonder
+/// claim and the live race's ordinary lane.
+pub(crate) const DUEL_BARGAIN_MIN_CITIES: usize = 3;
+
+/// The share of the turns left a claimed wonder may take, as the wonder arm.
+const DUEL_BARGAIN_REMAINING_SHARE: f64 = 0.65;
 
 impl AdvancedAi {
     /// Whether the bargain wonder race opens for this Domination seat: the
@@ -61,6 +89,180 @@ impl AdvancedAi {
         match (rivals.next(), rivals.next()) {
             (Some(rival), None) => !g.is_at_war(pid, rival.id),
             _ => false,
+        }
+    }
+
+    /// The bargain wonder `cid` would claim and its build turns: the legal
+    /// wonder it finishes soonest within [`CHEAPEST_WONDER_TURNS`]. `None`
+    /// with the gene off and wherever a guard of the module fails.
+    pub(super) fn duel_bargain_wonder_item(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        plan: &StrategicPlan,
+    ) -> Option<(Item, f64)> {
+        if !self.live_wonder_race
+            || !self.cheapest_wonder_first
+            || plan.strategy == GrandStrategy::Recovery
+            || !self.duel_peace_bargain_wonders(g, pid)
+        {
+            return None;
+        }
+        // One memo for the whole sweep; see `Game::query_memo`.
+        let _memo = g.query_memo();
+        let city = g.cities.get(&cid)?;
+        let city_count = g.player_city_ids(pid).len();
+        if city.owner != pid
+            || plan.threatened_city == Some(cid)
+            || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
+            || city_count < DUEL_BARGAIN_MIN_CITIES
+            || city.buildings.len() < 2
+            || !self.wonder_bargain_city(g, pid, cid)
+        {
+            return None;
+        }
+        let in_flight = g
+            .cities
+            .values()
+            .filter(|other| {
+                other.owner == pid
+                    && other.id != cid
+                    && matches!(other.queue.first(), Some(Item::Wonder { .. }))
+            })
+            .count();
+        if in_flight >= Self::live_wonder_race_lanes(city_count).max(1) {
+            return None;
+        }
+        let remaining = g
+            .turn_limit()
+            .map_or(f64::INFINITY, |limit| limit.saturating_sub(g.turn) as f64);
+        let refused = g.blocked_wonders.get(&cid);
+        let production = g.city_yields(cid).production.max(0.5);
+        g.producible_items(pid, cid)
+            .into_iter()
+            .filter_map(|item| {
+                let Item::Wonder { wonder, .. } = &item else {
+                    return None;
+                };
+                if refused.is_some_and(|blocked| blocked.contains(wonder))
+                    || g.host_unavailable_wonders.contains(wonder)
+                {
+                    return None;
+                }
+                let spec = g.rules.wonders.get(wonder)?;
+                let era = spec
+                    .tech
+                    .as_deref()
+                    .and_then(|tech| g.rules.techs.get(tech).map(|node| node.era))
+                    .or_else(|| {
+                        spec.civic
+                            .as_deref()
+                            .and_then(|civic| g.rules.civics.get(civic).map(|node| node.era))
+                    })
+                    .unwrap_or(0);
+                if era + 2 < g.world_era {
+                    return None;
+                }
+                let turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {
+                    g.item_remaining_cost_for_city(pid, cid, &item) / production
+                });
+                (turns <= CHEAPEST_WONDER_TURNS
+                    && turns <= remaining * DUEL_BARGAIN_REMAINING_SHARE)
+                    .then_some((item, turns))
+            })
+            .min_by(|a, b| {
+                a.1.total_cmp(&b.1)
+                    .then_with(|| format!("{:?}", a.0).cmp(&format!("{:?}", b.0)))
+            })
+    }
+
+    /// Whether a bargain wonder may take the place of `head`: a civilian unit
+    /// (a Settler only under a quarter paid), a building other than walls or
+    /// a wonder, or a district under half paid, none of them done this turn.
+    pub(super) fn duel_bargain_may_displace(g: &Game, pid: usize, cid: u32, head: &Item) -> bool {
+        let cost = g.item_cost_for_city(pid, cid, head);
+        let invested = g.item_invested_production(cid, head);
+        if cost - invested <= g.city_yields(cid).production {
+            return false;
+        }
+        match head {
+            Item::Unit { unit } if *unit == "settler" => invested <= 0.25 * cost,
+            Item::Unit { unit } => g
+                .rules
+                .units
+                .get(unit)
+                .is_some_and(|spec| spec.class != "military"),
+            Item::Building { building } => g.rules.buildings.get(building).is_some_and(|spec| {
+                !spec.wonder
+                    && !matches!(
+                        building.as_str(),
+                        "walls" | "medieval_walls" | "renaissance_walls"
+                    )
+            }),
+            Item::District { .. } => invested <= 0.5 * cost,
+            _ => false,
+        }
+    }
+
+    /// See the module: the strongest eligible city starts its bargain wonder,
+    /// idle or over a head that may wait and that no earlier claim holds.
+    /// One a turn. Exact no-op with the gene off.
+    pub(super) fn claim_duel_bargain_wonder(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        if !self.duel_peace_bargain_wonders(g, pid) {
+            return;
+        }
+        let mut best: Option<(f64, f64, u32, Item)> = None;
+        for cid in g.player_city_ids(pid) {
+            let Some((item, turns)) = self.duel_bargain_wonder_item(g, pid, cid, plan) else {
+                continue;
+            };
+            if let Some(head) = g.cities[&cid].queue.first() {
+                if matches!(head, Item::Wonder { .. })
+                    || self.early_settler_floor_holds(g, pid, cid, plan)
+                    || self.bound_granary_holds(g, pid, cid, plan, head)
+                    || self.capital_monument_holds(g, pid, cid, plan, head)
+                    || self.deterrence_unit_holds(g, pid, head)
+                    || self.idle_route_trader_holds(g, pid, cid, plan, head)
+                    || self.backlog_builder_holds(g, pid, cid, plan, head)
+                    || self.capped_aqueduct_holds(g, pid, cid, plan, head)
+                    || Self::queued_wall_breaker(g, head)
+                    || !Self::duel_bargain_may_displace(g, pid, cid, head)
+                {
+                    continue;
+                }
+            }
+            let production = g.city_yields(cid).production;
+            if best
+                .as_ref()
+                .is_none_or(|(old_turns, old_production, old_city, _)| {
+                    (turns, -production, cid) < (*old_turns, -*old_production, *old_city)
+                })
+            {
+                best = Some((turns, production, cid, item));
+            }
+        }
+        let Some((turns, _, cid, item)) = best else {
+            return;
+        };
+        let head = g.cities[&cid].queue.first().cloned();
+        let name = g.cities[&cid].name.clone();
+        let label = Self::plain_item(&item);
+        if g.apply(
+            pid,
+            &Action::Produce {
+                city: cid,
+                item: item.clone(),
+            },
+        )
+        .is_ok()
+        {
+            think!(self.journal(), Cities, Decision,
+                "{name} starts the {label}";
+                "duel-peace-takes-the-bargain-wonders: {turns:.1} turns in one of our strongest \
+                 cities, at peace in a two-player game; fifteen points at the tally{}",
+                head.map_or(String::new(), |item| format!(
+                    "; {} keeps its progress", Self::plain_item(&item))));
         }
     }
 }
