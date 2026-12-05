@@ -365,6 +365,18 @@ class MacosResolutionIsUnchanged(unittest.TestCase):
             with self.subTest(pid=nonsense):
                 self.assertFalse(civ6_env.pid_alive(nonsense))
 
+    def test_posix_reads_another_users_process_as_running(self):
+        # The relay's game liveness (`watch.GameLiveness`) relies on this.
+        for raised, expected in ((PermissionError, True), (ProcessLookupError, False),
+                                 (OSError, False), (None, True)):
+            def kill(pid, signal, raised=raised):
+                if raised is not None:
+                    raise raised()
+            with self.subTest(raised=raised), \
+                    mock.patch.object(civ6_env, "on_windows", return_value=False), \
+                    mock.patch.object(civ6_env.os, "kill", kill):
+                self.assertIs(civ6_env.pid_alive(4242), expected)
+
 
 def _vdf_path(path: Path) -> str:
     """A path as Steam writes it into a .vdf: backslashes doubled."""

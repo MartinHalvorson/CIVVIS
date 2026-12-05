@@ -351,18 +351,19 @@ class GameLivenessTest(unittest.TestCase):
             calls.append(clock["t"])
             return listings.pop(0) if listings else []
 
-        def kill(pid, signal):
+        def alive(pid):
+            # `env.pid_alive`'s answer: running, or another user's (the
+            # system refuses to open it, so it exists); gone otherwise.
             outcome = running.get(pid, ProcessLookupError)
-            if outcome is not True:
-                raise outcome()
+            return outcome is True or outcome is PermissionError
 
         live = watch.GameLiveness(relist_s=10.0, clock=lambda: clock["t"])
-        return live, clock, calls, game_pids, kill
+        return live, clock, calls, game_pids, alive
 
     def test_a_known_running_pid_needs_no_ps(self) -> None:
-        live, clock, calls, game_pids, kill = self._liveness([[4242], [4242]], {4242: True})
+        live, clock, calls, game_pids, alive = self._liveness([[4242], [4242]], {4242: True})
         with patch.object(watch.env, "game_pids", game_pids), \
-             patch.object(watch.os, "kill", kill):
+             patch.object(watch.env, "pid_alive", alive):
             for step in range(44):
                 clock["t"] = step * 0.25
                 self.assertTrue(live.alive())
@@ -370,9 +371,9 @@ class GameLivenessTest(unittest.TestCase):
 
     def test_an_exit_is_confirmed_by_a_real_listing(self) -> None:
         running = {4242: True}
-        live, clock, calls, game_pids, kill = self._liveness([[4242], []], running)
+        live, clock, calls, game_pids, alive = self._liveness([[4242], []], running)
         with patch.object(watch.env, "game_pids", game_pids), \
-             patch.object(watch.os, "kill", kill):
+             patch.object(watch.env, "pid_alive", alive):
             self.assertTrue(live.alive())
             del running[4242]
             clock["t"] = 0.25
@@ -381,9 +382,9 @@ class GameLivenessTest(unittest.TestCase):
 
     def test_a_restarted_game_is_found_by_the_relisting(self) -> None:
         running = {4242: True}
-        live, clock, calls, game_pids, kill = self._liveness([[4242], [5151]], running)
+        live, clock, calls, game_pids, alive = self._liveness([[4242], [5151]], running)
         with patch.object(watch.env, "game_pids", game_pids), \
-             patch.object(watch.os, "kill", kill):
+             patch.object(watch.env, "pid_alive", alive):
             self.assertTrue(live.alive())
             del running[4242]; running[5151] = True
             clock["t"] = 0.25
@@ -393,9 +394,9 @@ class GameLivenessTest(unittest.TestCase):
         self.assertEqual(len(calls), 2, "the new pid is then checked by syscall")
 
     def test_a_pid_owned_by_another_user_is_running(self) -> None:
-        live, clock, calls, game_pids, kill = self._liveness([[7]], {7: PermissionError})
+        live, clock, calls, game_pids, alive = self._liveness([[7]], {7: PermissionError})
         with patch.object(watch.env, "game_pids", game_pids), \
-             patch.object(watch.os, "kill", kill):
+             patch.object(watch.env, "pid_alive", alive):
             self.assertTrue(live.alive())
             clock["t"] = 1.0
             self.assertTrue(live.alive())
@@ -404,12 +405,23 @@ class GameLivenessTest(unittest.TestCase):
     def test_a_timed_out_listing_keeps_the_last_answer(self) -> None:
         # env.game_pids returns the last known pids when `ps` times out; the
         # liveness check passes that through rather than calling it an exit.
-        live, clock, calls, game_pids, kill = self._liveness([[4242], [4242]], {})
+        live, clock, calls, game_pids, alive = self._liveness([[4242], [4242]], {})
         with patch.object(watch.env, "game_pids", game_pids), \
-             patch.object(watch.os, "kill", kill):
+             patch.object(watch.env, "pid_alive", alive):
             self.assertTrue(live.alive())
             clock["t"] = 0.25
             self.assertTrue(live.alive())
+
+    def test_the_game_is_never_sent_a_signal(self) -> None:
+        # On Windows `os.kill(pid, 0)` is a console Ctrl-C, not a probe.
+        live, clock, calls, game_pids, alive = self._liveness([[4242]], {4242: True})
+        with patch.object(watch.env, "game_pids", game_pids), \
+             patch.object(watch.env, "pid_alive", alive), \
+             patch.object(watch.os, "kill", side_effect=AssertionError("signalled")):
+            for step in range(8):
+                clock["t"] = step * 0.5
+                self.assertTrue(live.alive())
+        self.assertEqual(len(calls), 1, "one listing, then the syscall")
 
 
 class FollowTest(unittest.TestCase):
@@ -451,10 +463,12 @@ class RelayCadenceTest(unittest.TestCase):
         def each_poll():
             passes["calls"] += 1
 
+        # The listed game keeps running: pid 1 exists on POSIX, not on Windows.
         with patch.object(watch.time, "monotonic", lambda: now["t"]), \
              patch.object(watch.time, "sleep",
                           lambda s: now.__setitem__("t", now["t"] + s)), \
-             patch.object(watch.env, "game_pids", game_pids):
+             patch.object(watch.env, "game_pids", game_pids), \
+             patch.object(watch.env, "pid_alive", lambda pid: pid == 1):
             reason = watch.follow(tail, on_event=lambda _e: None,
                                   each_poll=each_poll, **kw)
         return reason, now["t"], passes["calls"]

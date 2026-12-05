@@ -19,6 +19,7 @@ from collections import Counter
 from datetime import datetime, timezone
 import json
 import os
+import stat
 import sys
 import time
 from pathlib import Path
@@ -99,9 +100,16 @@ class LogTail:
         return event if isinstance(event, dict) else None
 
     def poll(self) -> list[dict]:
-        if not self.path.is_file():
+        # One stat answers "is it a file" and "how big": the relay polls this
+        # every 10-20 ms per bridge, six bridges in a hotseat game, and on
+        # Windows each stat opens the file. Two of them were half its idle cost.
+        try:
+            status = self.path.stat()
+        except OSError:
             return []
-        size = self.path.stat().st_size
+        if not stat.S_ISREG(status.st_mode):
+            return []
+        size = status.st_size
         if size < self.offset:
             # The game restarted and truncated the log. Anything before this is
             # a previous run's; start again rather than read from a stale
@@ -287,10 +295,17 @@ class GameLiveness:
     log meanwhile: ~2% of `state` lines reached the relay over 1 s late,
     30-40 s a game.
 
-    The pids the last listing returned are checked with `os.kill(pid, 0)`, a
-    syscall, and `ps` runs only when there is no listing, when every listed
-    pid has gone (the exit is confirmed by a real listing, exactly as
+    The pids the last listing returned are checked by a syscall
+    (`env.pid_alive`), and `ps` runs only when there is no listing, when every
+    listed pid has gone (the exit is confirmed by a real listing, exactly as
     before), or every `relist_s` to pick up a new process.
+
+    ⚠ NOT `os.kill(pid, 0)` ON WINDOWS. There signal 0 is CTRL_C_EVENT: it
+    sent a console Ctrl-C to the game's process group, failed because the game
+    has no console, read the game as gone, and re-listed every process on every
+    pass. A listing costs 10 ms of CPU and `pid_alive` 0.08 ms (Snapdragon X,
+    native Python, 2026-12-05); `env.pid_alive` is `os.kill(pid, 0)` itself
+    everywhere else.
     """
 
     def __init__(self, relist_s: float = 10.0, clock=time.monotonic):
@@ -301,15 +316,7 @@ class GameLiveness:
 
     @staticmethod
     def _running(pid: int) -> bool:
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return False
-        except PermissionError:
-            return True
-        except OSError:
-            return False
-        return True
+        return env.pid_alive(pid)
 
     def alive(self) -> bool:
         now = self.clock()
