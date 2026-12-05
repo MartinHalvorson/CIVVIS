@@ -98,15 +98,15 @@ o, s, n, rec = choose({ rtype = "WC_RES_PUBLIC_WORKS", targets = { "S", "T" }, o
 check("an option tie stands", o, nil)
 check("and says why", rec.why, "tie")
 
--- 4. Our votes carry the option but not the target (option and target are
--- tallied apart): the vote moves onto the target that wins with the option
--- our votes carry, keeping as many votes as that option needs.
+-- 4. Our votes carry the option but not the target (the target is the one
+-- the winning option's own voters put first): the vote moves onto that
+-- target, keeping as many votes as the option needs.
 local works = review("WC_RES_PUBLIC_WORKS", { UNCAST,
 	sel(1, 1, "Y", 10), sel(2, 2, "Z", 12) })
 o, s, n, rec = choose({ rtype = "WC_RES_PUBLIC_WORKS", review = works, targets = { "X", "Y", "Z" },
 	option = 1, selection = 1, votes = 4 })
 check("the option our votes carry stays", o, 1)
-check("on the target that wins with it", ({ "X", "Y", "Z" })[s], "Z")
+check("on the target option A's voters put first", ({ "X", "Y", "Z" })[s], "Y")
 check("three of four votes still carry option A", n, 3)
 
 -- 5. Player targets: the review names players as strings, the ballot as numbers.
@@ -156,20 +156,25 @@ check("unarmed: no choice", rec.choice, nil)
 -- 8. Replay: the arm against every rival ballot of a resolution, the outcome
 -- with and without it. A join never changes the winner, and always matches it.
 local function winner(selections, ours)
-	local byOption, byTarget = { 0, 0 }, {}
-	local function add(o, t, v)
-		byOption[o] = byOption[o] + v
-		byTarget[t] = (byTarget[t] or 0) + v
-	end
+	local all = {}
 	for _, x in ipairs(selections) do
-		if x.PlayerID ~= 0 and x.OptionChosen > 0 then add(x.OptionChosen, tostring(x.ResolutionTarget), x.Votes) end
+		if x.PlayerID ~= 0 and x.OptionChosen > 0 then
+			all[#all + 1] = { x.OptionChosen, tostring(x.ResolutionTarget), x.Votes }
+		end
 	end
-	add(ours[1], ours[2], ours[3])
+	all[#all + 1] = ours
+	local byOption = { 0, 0 }
+	for _, v in ipairs(all) do byOption[v[1]] = byOption[v[1]] + v[3] end
+	local won = byOption[1] > byOption[2] and 1 or (byOption[2] > byOption[1] and 2 or 0)
+	local byTarget = {}
+	for _, v in ipairs(all) do
+		if v[1] == won then byTarget[v[2]] = (byTarget[v[2]] or 0) + v[3] end
+	end
 	local top, best, tied = -1, nil, false
 	for k, v in pairs(byTarget) do
 		if v > top then top, best, tied = v, k, false elseif v == top then tied = true end
 	end
-	return (byOption[1] > byOption[2] and 1 or (byOption[2] > byOption[1] and 2 or 0)) .. "|" .. (tied and "tie" or best)
+	return won .. "|" .. (tied and "tie" or tostring(best))
 end
 local cases = { { banCotton, LUX, 1, 1, 6 }, { works, { "X", "Y", "Z" }, 1, 1, 4 },
 	{ trade, players, 1, 1, 1 } }

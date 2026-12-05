@@ -23332,8 +23332,9 @@ end
 -- six of eleven). The session's points reconcile to the matched resolutions
 -- plus the Diplomatic Victory resolution's +/-2 on 496 of 513 sessions.
 --
--- So, from the review entry of the same kind: the rivals' option and target
--- tallies, and the outcome with our ballot's votes added. When our vote would
+-- So, from the review entry of the same kind: the rivals' votes by option and
+-- target, and the outcome with our ballot's votes added (the option with more
+-- votes, then the target its own voters put first). When our vote would
 -- not match it, the vote moves to that outcome -- the option and the target
 -- that carry WITH our votes, so the resolution decides exactly as it would
 -- have (our votes on the losing side moved onto the winner cannot unseat it)
@@ -23343,8 +23344,8 @@ end
 -- (the host breaks it), a review that carries our vote (last session's), one
 -- with no rival vote, or a winner the ballot does not offer. Replayed over
 -- the 176 recorded Deity resolutions of those games (the rivals' settled
--- votes as the review, our recorded ballot as the vote): matched 103 -> 151,
--- no outcome changed, 112 bought votes back; three of the eleven losses and
+-- votes as the review, our recorded ballot as the vote): matched 109 -> 155,
+-- no outcome changed, 102 bought votes back; three of the eleven losses and
 -- both Immortal losses of those days reach twenty before the rival's finish. `q`: `rtype`, `review`,
 -- `targets`, `pid`, `option`, `selection`, `votes`, `config` and an
 -- injectable `kindOf` (a review row's resolution type). Returns `option,
@@ -23374,7 +23375,7 @@ CivvisWcJoinCast = function(q)
 	end
 	local rec = { armed = config.WcJoinCast == true, ours = votes };
 	if entry == nil then rec.why = "no_review"; return nil, nil, nil, rec; end
-	local byOption, byTarget, rivals, ours = { [1] = 0, [2] = 0 }, {}, 0, false;
+	local byOption, byTarget, rivals, ours = { [1] = 0, [2] = 0 }, { [1] = {}, [2] = {} }, 0, false;
 	for _, sel in pairs(type(entry.PlayerSelections) == "table" and entry.PlayerSelections or {}) do
 		if type(sel) == "table" then
 			local who, o, n, t = tonumber(sel.PlayerID), tonumber(sel.OptionChosen), tonumber(sel.Votes),
@@ -23385,7 +23386,7 @@ CivvisWcJoinCast = function(q)
 				rivals = rivals + 1;
 				byOption[o] = byOption[o] + n;
 				if t ~= nil and tostring(t) ~= "" then
-					byTarget[tostring(t)] = (byTarget[tostring(t)] or 0) + n;
+					byTarget[o][tostring(t)] = (byTarget[o][tostring(t)] or 0) + n;
 				end
 			end
 		end
@@ -23393,18 +23394,23 @@ CivvisWcJoinCast = function(q)
 	rec.rival_a, rec.rival_b, rec.rival_voters = byOption[1], byOption[2], rivals;
 	if ours then rec.why = "review_has_ours"; return nil, nil, nil, rec; end
 	if rivals == 0 then rec.why = "no_rival_votes"; return nil, nil, nil, rec; end
-	-- The option and the target with strictly the most votes once `n` of ours
-	-- sit on (o, t), nil for a tie.
+	-- How the host decides, once `n` of ours sit on (o, t): the option with
+	-- more votes, then the target with the most votes AMONG THAT OPTION'S
+	-- VOTERS; nil for a tie. Every recorded resolution of 2026-12-02..05 reads
+	-- this way: 1,234 of 1,234 strict options and 1,063 of 1,063 strict
+	-- targets (a tally over all voters gets 920 of 1,236).
 	local function outcome(o, t, n)
 		local a, b = byOption[1] + (o == 1 and n or 0), byOption[2] + (o == 2 and n or 0);
+		local won = (a > b and 1) or (b > a and 2) or nil;
+		if won == nil then return nil, nil; end
 		local tally = {};
-		for key, v in pairs(byTarget) do tally[key] = v; end
-		if t ~= nil then tally[t] = (tally[t] or 0) + n; end
+		for key, v in pairs(byTarget[won]) do tally[key] = v; end
+		if o == won and t ~= nil then tally[t] = (tally[t] or 0) + n; end
 		local top, best, tied = -1, nil, false;
 		for key, v in pairs(tally) do
 			if v > top then top, best, tied = v, key, false; elseif v == top then tied = true; end
 		end
-		return (a > b and 1) or (b > a and 2) or nil, (not tied) and best or nil;
+		return won, (not tied) and best or nil;
 	end
 	local function index(want)
 		for i, t in pairs(targets) do
