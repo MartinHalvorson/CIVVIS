@@ -12103,11 +12103,11 @@ mod tactics;
 mod units;
 /// `walls-for-the-war-front`: see `advanced/walls_for_the_war_front.rs`.
 mod walls_for_the_war_front;
-/// `war-front-walls-climb-the-tiers`: see `advanced/war_front_walls_climb.rs`.
-mod war_front_walls_climb;
 /// `war-defense-spends-the-runway`: see
 /// `advanced/war_defense_spends_the_runway.rs`.
 mod war_defense_spends_the_runway;
+/// `war-front-walls-climb-the-tiers`: see `advanced/war_front_walls_climb.rs`.
+mod war_front_walls_climb;
 /// `war-hold-keeps-the-front-queues`: see
 /// `advanced/war_hold_keeps_the_front_queues.rs`.
 mod war_hold_keeps_the_front_queues;
