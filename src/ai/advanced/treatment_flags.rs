@@ -278,6 +278,9 @@ impl AdvancedAi {
         /// `denial-charts-the-racer`: see
         /// `advanced/denial_charts_the_racer.rs`.
         denial_charts_the_racer => enable_denial_charts_the_racer, disable_denial_charts_the_racer;
+        /// `statue-road-takes-celestial-navigation`: see
+        /// `advanced/statue_road_takes_celestial_navigation.rs`.
+        statue_road_takes_celestial_navigation => enable_statue_road_takes_celestial_navigation, disable_statue_road_takes_celestial_navigation;
         /// `domination-target-gets-its-breaker`: see
         /// `advanced/domination_target_gets_its_breaker.rs`.
         domination_target_gets_its_breaker => enable_domination_target_gets_its_breaker, disable_domination_target_gets_its_breaker;

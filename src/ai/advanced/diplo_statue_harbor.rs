@@ -90,7 +90,7 @@ impl AdvancedAi {
 
     /// Whether the Statue of Liberty is still open to this seat: no city on
     /// the board holds it and the host has not ruled it out.
-    fn statue_still_open(g: &Game) -> bool {
+    pub(super) fn statue_still_open(g: &Game) -> bool {
         let statue = crate::name!("statue_of_liberty");
         g.rules.wonders.contains_key(&statue)
             && !g.host_unavailable_wonders.contains(&statue)

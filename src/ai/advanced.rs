@@ -5788,6 +5788,11 @@ pub struct AdvancedAi {
     /// city of the leading Science rival. See
     /// `advanced/denial_charts_the_racer.rs`. Opt-in.
     denial_charts_the_racer: bool,
+    /// `statue-road-takes-celestial-navigation`: with the Diplomatic victory
+    /// on, a coastal seat that will reach for the Statue of Liberty takes
+    /// Celestial Navigation by turn 60 Online. See
+    /// `advanced/statue_road_takes_celestial_navigation.rs`. Opt-in.
+    statue_road_takes_celestial_navigation: bool,
     /// `corps-comes-home-alive`: a wounded religious unit walks to a Holy
     /// Site of ours and heals, fights only what it survives, and reads every
     /// rival blow that can land on a tile together. See
@@ -13174,6 +13179,9 @@ mod spy_targets;
 mod stacked_shooter_steps_out;
 /// `stacked-soldiers-step-apart`: see `advanced/stacked_soldiers_step_apart.rs`.
 mod stacked_soldiers_step_apart;
+/// `statue-road-takes-celestial-navigation`: see
+/// `advanced/statue_road_takes_celestial_navigation.rs`.
+mod statue_road_takes_celestial_navigation;
 /// `sweden-builds-open-air-museums`: see
 /// `advanced/sweden_builds_open_air_museums.rs`.
 mod sweden_builds_open_air_museums;
