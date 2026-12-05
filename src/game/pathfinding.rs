@@ -25,6 +25,9 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 
+/// Each tile a movement flood improved, with the tile it was improved from.
+type FloodParents = crate::fast_map::FastMap<Pos, Pos>;
+
 impl Game {
     pub fn can_move(&self, uid: u32, pos: Pos) -> bool {
         self.can_move_step(uid, pos, true)
@@ -193,18 +196,24 @@ impl Game {
         // On equal f-scores, prefer the node furthest along the route. This
         // avoids breadth-first expansion of an entire open plain/ocean before
         // following one of several equally short paths to the destination.
-        scratch.astar_frontier.push(Reverse((
+        scratch.astar_frontier.push(Reverse(Self::astar_key(
             self.wdist(start, to),
-            Reverse(0),
-            start,
+            0,
             start_index,
         )));
 
         let mut goal = None;
         let map_tiles = self.map.tiles.values().as_slice();
-        while let Some(Reverse((estimate, Reverse(traveled), cur, cur_index))) =
-            scratch.astar_frontier.pop()
-        {
+        let city_slots = self.city_by_pos.slots().as_slice();
+        while let Some(Reverse(key)) = scratch.astar_frontier.pop() {
+            let (estimate, traveled, cur_index) = Self::astar_unkey(key);
+            // The start is queued under the caller's own position; every
+            // other entry is a tile the grid handed out.
+            let cur = if cur_index == start_index {
+                start
+            } else {
+                map_tiles[cur_index].pos
+            };
             if traveled != scratch.distance[cur_index] {
                 continue;
             }
@@ -238,7 +247,21 @@ impl Game {
                     if traversal_zones[index] == 0 {
                         continue;
                     }
-                    self.can_path_through_known_traversable(uid, n, territory_access.as_slice())
+                    let enterable = self.can_path_through_index(
+                        unit.owner,
+                        index,
+                        territory_access.as_slice(),
+                        city_slots,
+                    );
+                    debug_assert_eq!(
+                        enterable,
+                        self.can_path_through_known_traversable(
+                            uid,
+                            n,
+                            territory_access.as_slice()
+                        )
+                    );
+                    enterable
                 };
                 if !enterable {
                     continue;
@@ -249,9 +272,11 @@ impl Game {
                 scratch.distance[index] = next_distance;
                 scratch.parent[index] = cur_index as u32;
                 let estimate = next_distance + (self.wdist(n, to) - range).max(0);
-                scratch
-                    .astar_frontier
-                    .push(Reverse((estimate, Reverse(next_distance), n, index)));
+                scratch.astar_frontier.push(Reverse(Self::astar_key(
+                    estimate,
+                    next_distance,
+                    index,
+                )));
             }
         }
         let mut cursor = goal?;
@@ -276,6 +301,30 @@ impl Game {
             path: std::mem::take(&mut scratch.path),
         });
         Some(step)
+    }
+
+    /// `(estimate, Reverse(traveled), pos, index)` as one integer in the same
+    /// order: estimate ascending, then the longer walk first, then the tile.
+    /// The tile's index stands in for its position because the grid keeps
+    /// its tiles in position order (`TileGrid::sort_positions` relies on the
+    /// same), so the two order alike and an equal index is an equal
+    /// position. Both counts are steps, never negative, so each fits 32 bits.
+    #[inline]
+    fn astar_key(estimate: i32, traveled: i32, index: usize) -> u128 {
+        debug_assert!(estimate >= 0 && traveled >= 0);
+        ((estimate as u32 as u128) << 96)
+            | (((u32::MAX - traveled as u32) as u128) << 64)
+            | index as u64 as u128
+    }
+
+    /// [`Self::astar_key`] read back: `(estimate, traveled, index)`.
+    #[inline]
+    fn astar_unkey(key: u128) -> (i32, i32, usize) {
+        (
+            (key >> 96) as u32 as i32,
+            (u32::MAX - (key >> 64) as u32) as i32,
+            key as u64 as usize,
+        )
     }
 
     fn cached_route_step(&self, unit: &Unit, start: Pos, to: Pos, range: i32) -> Option<Pos> {
@@ -465,6 +514,39 @@ impl Game {
         self.city_at(pos)
             .map(|cid| self.cities[&cid].owner == unit.owner)
             .unwrap_or(true)
+    }
+
+    /// [`Self::can_path_through_known_traversable`] for the tile at grid
+    /// index `index`, for a unit of `owner`, read through the index the
+    /// caller already holds. The same two reads, in the same order: the
+    /// tile's owning city (`territory_owner_at`) and the city standing on it
+    /// (`city_at`, which is `city_slots[index]` for every tile on the grid).
+    ///
+    /// ★ A* and the reverse-distance flood ask this of every neighbour they
+    /// expand, and the position form found the unit, the tile and the city
+    /// slot again by hash and by cell each time.
+    #[inline]
+    fn can_path_through_index(
+        &self,
+        owner: usize,
+        index: usize,
+        territory_access: &[bool],
+        city_slots: &[u32],
+    ) -> bool {
+        let tile = &self.map.tiles.values().as_slice()[index];
+        if tile
+            .owner_city
+            .and_then(|city| self.cities.get(&city))
+            .is_some_and(|city| !territory_access[city.owner])
+        {
+            return false;
+        }
+        let slot = city_slots.get(index);
+        if pos_map::CityIndex::names_a_city(slot) {
+            self.cities[slot.unwrap()].owner == owner
+        } else {
+            true
+        }
     }
 
     /// Whether some chain of statically-traversable tiles links the unit to
@@ -1156,16 +1238,16 @@ impl Game {
         {
             return None;
         }
-        let mut candidates: Vec<(i32, Pos)> = self
-            .reachable(uid)
+        let (reachable, mut flood) = self.reachable_with_parents(uid);
+        let mut candidates: Vec<(i32, Pos)> = reachable
             .into_iter()
             .map(|pos| (self.wdist(pos, target), pos))
             .filter(|(distance, _)| *distance < here && *distance >= stop_range)
             .collect();
         candidates.sort_unstable();
         // One flood for every candidate: the unit and the board are the same
-        // for each, and only the walk back from the candidate differs.
-        let mut flood = None;
+        // for each, and only the walk back from the candidate differs. It is
+        // the flood `reachable` just ran, when it ran one.
         candidates
             .into_iter()
             .find(|(_, pos)| {
@@ -1190,13 +1272,83 @@ impl Game {
     /// [`Game::can_stop`] then drops it. That is the Civilization VI rule, and
     /// it is why this is not simply the flood's key set — see
     /// [`Game::entry_at`].
+    ///
+    /// Kept, like [`Self::threat_reach`], while nothing the flood read has
+    /// moved: see `ThreatReaches`.
     pub fn reachable(&self, uid: u32) -> Vec<Pos> {
         let (start, moves) = match self.units.get(&uid) {
             Some(u) => (u.pos, u.moves_left),
             None => return vec![],
         };
+        if let Some(stops) = self.kept_stops(uid, start, moves) {
+            return stops;
+        }
         let best = self.flow(uid, start, moves);
-        self.stops_in(uid, start, best.into_iter().map(|(pos, _)| pos))
+        self.keep_stops(uid, start, best)
+    }
+
+    /// [`Self::reachable`], and the parents of the flood it ran to answer, for
+    /// a caller about to walk back from the tiles it offers. `None` when the
+    /// answer was kept and nothing was flooded.
+    ///
+    /// The flood is `flow`'s, with each improved arrival's parent recorded as
+    /// [`Self::path_to_in`] records them: the same relaxation from the same
+    /// unit, movement and passer, and the relaxation does not read what it
+    /// records. So the parents are the ones `path_to_in` would flood again
+    /// for, and seeding its `flood` with them answers every path the same.
+    fn reachable_with_parents(&self, uid: u32) -> (Vec<Pos>, Option<FloodParents>) {
+        let Some((start, moves)) = self.units.get(&uid).map(|u| (u.pos, u.moves_left)) else {
+            return (vec![], None);
+        };
+        if let Some(stops) = self.kept_stops(uid, start, moves) {
+            return (stops, None);
+        }
+        let mut parent = FloodParents::default();
+        let mut best = Vec::new();
+        // `flow_past_into`'s guard and scope; a locked formation floods
+        // nothing, and `path_to_in` refuses it before reading any parent.
+        if !self.formation_movement_locked_by_zoc(uid) {
+            let _memo = self.query_memo();
+            self.relax_movement_into::<f64, _, _, _>(
+                uid,
+                start,
+                moves,
+                self.neighbor_passer(uid, false),
+                |n, cur| {
+                    parent.insert(n, cur);
+                },
+                &mut best,
+            );
+        }
+        // `flow_past`'s order.
+        best.sort_unstable_by_key_shared(|(pos, _)| *pos);
+        (self.keep_stops(uid, start, best), Some(parent))
+    }
+
+    /// The kept answer [`Self::reachable`] gives for a unit at `start` with
+    /// `moves` left, checked against a fresh flood under the audit.
+    fn kept_stops(&self, uid: u32, start: Pos, moves: f64) -> Option<Vec<Pos>> {
+        let stops = self.kept_flood_answer(uid, KeptFloodKind::Stops)?;
+        if Self::threat_reach_audit_enabled() {
+            let best = self.flow(uid, start, moves);
+            let fresh = self.stops_in(uid, start, best.into_iter().map(|(pos, _)| pos));
+            assert_eq!(
+                stops, fresh,
+                "CIVVIS_THREAT_REACH_AUDIT: unit {uid}'s kept reachable tiles \
+                 differ from a fresh flood on turn {}",
+                self.turn
+            );
+        }
+        Some(stops)
+    }
+
+    /// [`Self::reachable`]'s answer from `flow`'s flood `best`, kept.
+    fn keep_stops(&self, uid: u32, start: Pos, best: Vec<(Pos, f64)>) -> Vec<Pos> {
+        let flooded: Vec<Pos> = best.iter().map(|(pos, _)| *pos).collect();
+        let stops = self.stops_in(uid, start, best.into_iter().map(|(pos, _)| pos));
+        let entry = self.kept_flood(uid, start, &stops, &flooded);
+        self.keep_flood(uid, KeptFloodKind::Stops, entry);
+        stops
     }
 
     /// [`Self::reachable`], and every tile its flood relaxed (the start
@@ -1247,39 +1399,121 @@ impl Game {
         let Some(start) = self.units.get(&uid).map(|u| u.pos) else {
             return vec![];
         };
-        {
-            let mut kept = self.query_memo.threat_reaches.borrow_mut();
-            if kept
-                .stamp
-                .as_ref()
-                .is_some_and(|stamp| stamp.holds_for(self))
-            {
-                if let Some(reach) = kept.reaches.get(&uid) {
-                    let reach = reach.to_vec();
-                    drop(kept);
-                    if Self::threat_reach_audit_enabled() {
-                        let fresh = self.threat_reach_flood(uid, start);
-                        assert_eq!(
-                            reach, fresh,
-                            "CIVVIS_THREAT_REACH_AUDIT: unit {uid}'s kept threat reach \
-                             differs from a fresh flood on turn {}",
-                            self.turn
-                        );
-                    }
-                    return reach;
-                }
-            } else {
-                kept.stamp = None;
-                kept.reaches.clear();
+        if let Some(reach) = self.kept_flood_answer(uid, KeptFloodKind::Threat) {
+            if Self::threat_reach_audit_enabled() {
+                let fresh = self.threat_reach_flood(uid, start);
+                assert_eq!(
+                    reach, fresh,
+                    "CIVVIS_THREAT_REACH_AUDIT: unit {uid}'s kept threat reach \
+                     differs from a fresh flood on turn {}",
+                    self.turn
+                );
             }
+            return reach;
         }
         let reach = self.threat_reach_flood(uid, start);
+        let entry = self.kept_flood(uid, start, &reach, &reach);
+        self.keep_flood(uid, KeptFloodKind::Threat, entry);
+        reach
+    }
+
+    /// The kept answer of `kind` for `uid`, if the board still answers it the
+    /// same; otherwise `None`, and whatever no longer holds is let go.
+    fn kept_flood_answer(&self, uid: u32, kind: KeptFloodKind) -> Option<Vec<Pos>> {
+        let mut kept = self.query_memo.threat_reaches.borrow_mut();
+        if !kept
+            .stamp
+            .as_ref()
+            .is_some_and(|stamp| stamp.holds_for(self))
+        {
+            kept.stamp = None;
+            kept.reaches.clear();
+            kept.stops.clear();
+            return None;
+        }
+        let units_epoch = self.units.vision_epoch();
+        let floods = kept.floods(kind);
+        let held = floods.get_mut(&uid).and_then(|entry| {
+            let holds = entry.units_epoch == units_epoch || entry.units_hold_for(self, uid);
+            holds.then(|| {
+                entry.units_epoch = units_epoch;
+                entry.reach.to_vec()
+            })
+        });
+        if held.is_none() {
+            floods.remove(&uid);
+        }
+        held
+    }
+
+    /// Keep a flood just taken under the board's stamp, taking the stamp
+    /// first if nothing is kept.
+    fn keep_flood(&self, uid: u32, kind: KeptFloodKind, entry: Option<KeptThreatReach>) {
         let mut kept = self.query_memo.threat_reaches.borrow_mut();
         if kept.stamp.is_none() {
             kept.stamp = Some(ThreatReachStamp::of(self));
         }
-        kept.reaches.insert(uid, Arc::from(reach.as_slice()));
-        reach
+        if let Some(entry) = entry {
+            kept.floods(kind).insert(uid, entry);
+        }
+    }
+
+    /// What is kept of a flood of `uid` from `start` that reached `flooded`:
+    /// `answer` and every unit the flood read (see `KeptThreatReach`). `None`
+    /// for a unit not on the board.
+    fn kept_flood(
+        &self,
+        uid: u32,
+        start: Pos,
+        answer: &[Pos],
+        flooded: &[Pos],
+    ) -> Option<KeptThreatReach> {
+        let mover = self.units.get_shared(&uid)?;
+        let mut movers = vec![Arc::clone(mover)];
+        if let Some(peer) = mover
+            .linked_to
+            .and_then(|peer| self.units.get_shared(&peer))
+        {
+            movers.push(Arc::clone(peer));
+        }
+        let tiles = &self.map.tiles;
+        let mut region = TileBits::with_capacity(tiles.len());
+        let mut ring: Vec<Pos> = std::iter::once(start)
+            .chain(flooded.iter().copied())
+            .collect();
+        for position in &ring {
+            if let Some(index) = tiles.index_of(*position) {
+                region.insert(index);
+            }
+        }
+        for _ in 0..2 {
+            let mut next = Vec::new();
+            for position in &ring {
+                for neighbor in self.nbrs(*position) {
+                    if let Some(index) = tiles.index_of(neighbor) {
+                        if !region.contains(index) {
+                            region.insert(index);
+                            next.push(neighbor);
+                        }
+                    }
+                }
+            }
+            ring = next;
+        }
+        let region: Box<[Pos]> = tiles.positions(&region).collect();
+        let occupants = region
+            .iter()
+            .flat_map(|position| self.unit_ids_at(*position))
+            .filter_map(|id| self.units.get_shared(id).map(Arc::clone))
+            .collect();
+        Some(KeptThreatReach {
+            reach: Arc::from(answer),
+            units_epoch: self.units.vision_epoch(),
+            movers,
+            region,
+            occupants,
+            patrols: self.air_patrols(),
+        })
     }
 
     /// [`Self::threat_reach`] without what was kept: the flood itself.
@@ -1292,9 +1526,9 @@ impl Game {
     }
 
     /// ⚠ DIAGNOSTIC ONLY. With `CIVVIS_THREAT_REACH_AUDIT` set, every kept
-    /// threat reach is flooded again and compared, and a difference panics
-    /// naming the unit: the way to find an input [`ThreatReachStamp`] does
-    /// not hold.
+    /// threat reach and kept [`Self::reachable`] answer is flooded again and
+    /// compared, and a difference panics naming the unit: the way to find an
+    /// input [`ThreatReachStamp`] or `KeptThreatReach` does not hold.
     fn threat_reach_audit_enabled() -> bool {
         static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         *ENABLED.get_or_init(|| std::env::var_os("CIVVIS_THREAT_REACH_AUDIT").is_some())
@@ -1390,7 +1624,7 @@ impl Game {
             }
         }
         // Built outside the borrow: the flood only reads map and rules.
-        let zones = std::sync::Arc::new(self.build_routing_zones(class));
+        let zones = self.kept_routing_zones(class);
         let mut cache = self.routing.borrow_mut();
         if cache.stamp == stamp && !cache.zones.iter().any(|(c, _)| *c == class) {
             cache.zones.push((class, zones.clone()));
@@ -1398,10 +1632,144 @@ impl Game {
         zones
     }
 
+    /// [`Self::routing_zones`] past a stamp change: the class's kept labels
+    /// when nothing they were drawn from has moved, else what changed re-read,
+    /// else the whole map. See [`KeptZones`].
+    fn kept_routing_zones(&self, class: TraversalClass) -> std::sync::Arc<Vec<u32>> {
+        let prior = self
+            .routing
+            .borrow()
+            .kept
+            .iter()
+            .find(|kept| kept.class == class)
+            .cloned();
+        let kept = prior
+            .and_then(|prior| self.refresh_kept_zones(prior))
+            .unwrap_or_else(|| {
+                let traversable = self.routing_traversable(class);
+                let zones = self.label_routing_zones(&traversable);
+                KeptZones {
+                    class,
+                    rules: Arc::clone(&self.rules),
+                    chain: self.map.tiles.write_chain(),
+                    cities: Arc::clone(self.city_by_pos.slots()),
+                    traversable: Arc::new(traversable),
+                    zones: Arc::new(zones),
+                }
+            });
+        if Self::routing_zones_audit_enabled() {
+            assert_eq!(
+                *kept.zones,
+                self.build_routing_zones(class),
+                "CIVVIS_ROUTING_ZONES_AUDIT: kept {class:?} region labels differ from a fresh \
+                 flood on turn {}",
+                self.turn
+            );
+        }
+        let zones = Arc::clone(&kept.zones);
+        let mut cache = self.routing.borrow_mut();
+        match cache.kept.iter_mut().find(|slot| slot.class == class) {
+            Some(slot) => *slot = kept,
+            None => cache.kept.push(kept),
+        }
+        zones
+    }
+
+    /// Take the region labels `probe` drew and this game can use as they
+    /// stand: a planner that forks several probes from one game (each with a
+    /// unit spawned for it) otherwise draws the same labels in every probe and
+    /// drops them with it.
+    ///
+    /// Exact by construction. A labeling is taken only when it was drawn under
+    /// this game's rules and at this grid's write chain, and
+    /// [`Self::kept_routing_zones`] still checks the rules, the chain and the
+    /// city slots before it answers from one, re-reading what moved; a
+    /// labeling it cannot vouch for is drawn afresh, as it would have been.
+    pub(crate) fn adopt_routing_zones_of(&self, probe: &Game) {
+        let chain = self.map.tiles.write_chain();
+        let drawn: Vec<KeptZones> = probe
+            .routing
+            .borrow()
+            .kept
+            .iter()
+            .filter(|kept| kept.chain == chain && Arc::ptr_eq(&kept.rules, &self.rules))
+            .cloned()
+            .collect();
+        let mut cache = self.routing.borrow_mut();
+        for kept in drawn {
+            match cache.kept.iter_mut().find(|slot| slot.class == kept.class) {
+                Some(slot) => *slot = kept,
+                None => cache.kept.push(kept),
+            }
+        }
+    }
+
+    /// `kept` brought up to the board, re-reading only the tiles written
+    /// since and the tiles whose city changed. `None` when that cannot be
+    /// told: another ruleset, another grid, or a write log that no longer
+    /// reaches back to the kept chain.
+    fn refresh_kept_zones(&self, mut kept: KeptZones) -> Option<KeptZones> {
+        let grid = &self.map.tiles;
+        let cities = self.city_by_pos.slots();
+        if !Arc::ptr_eq(&kept.rules, &self.rules) || kept.traversable.len() != grid.len() {
+            return None;
+        }
+        let chain = grid.write_chain();
+        let mut stale = Vec::new();
+        if kept.chain != chain {
+            for position in grid.writes_since(kept.chain)? {
+                if let Some(index) = grid.index_of(position) {
+                    stale.push(index);
+                }
+            }
+        }
+        if !Arc::ptr_eq(&kept.cities, cities) {
+            let span = kept.cities.len().max(cities.len());
+            if span > grid.len() {
+                return None;
+            }
+            for index in 0..span {
+                if pos_map::CityIndex::names_a_city(kept.cities.get(index))
+                    != pos_map::CityIndex::names_a_city(cities.get(index))
+                {
+                    stale.push(index);
+                }
+            }
+        }
+        let tiles = grid.values().as_slice();
+        let mut moved = false;
+        for index in stale {
+            let fresh = self.class_can_traverse(kept.class, &tiles[index]) as u8;
+            if kept.traversable[index] != fresh {
+                Arc::make_mut(&mut kept.traversable)[index] = fresh;
+                moved = true;
+            }
+        }
+        if moved {
+            kept.zones = Arc::new(self.label_routing_zones(&kept.traversable));
+        }
+        kept.chain = chain;
+        kept.cities = Arc::clone(cities);
+        Some(kept)
+    }
+
+    /// ⚠ DIAGNOSTIC ONLY. With `CIVVIS_ROUTING_ZONES_AUDIT` set, every region
+    /// labeling [`KeptZones`] answers is flooded again from the whole map and
+    /// compared, and a difference panics: the way to find an input
+    /// `class_can_traverse` reads that the kept bits do not follow.
+    fn routing_zones_audit_enabled() -> bool {
+        static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ENABLED.get_or_init(|| std::env::var_os("CIVVIS_ROUTING_ZONES_AUDIT").is_some())
+    }
+
     /// Label every tile with its connected region under `class`, 0 for
-    /// impassable. A breadth-first flood in map order keeps labels
-    /// deterministic, though only label *equality* ever matters.
-    fn build_routing_zones(&self, class: TraversalClass) -> Vec<u32> {
+    /// impassable, from the whole map: what [`KeptZones`] keeps.
+    pub(super) fn build_routing_zones(&self, class: TraversalClass) -> Vec<u32> {
+        self.label_routing_zones(&self.routing_traversable(class))
+    }
+
+    /// `class_can_traverse` of every tile, in map order.
+    fn routing_traversable(&self, class: TraversalClass) -> Vec<u8> {
         // ⚠ #2309 moved `improvements[name].effects["passage"]` behind
         // `Game::passage_improvements`, which builds a table over the whole
         // improvement list and keeps it for the memo scope — and *rebuilds it
@@ -1413,19 +1781,24 @@ impl Game {
         // sweep is all it needs; the guard borrows the world immutably, so the
         // flood below cannot see a table it did not build.
         let _memo = self.query_memo();
-        let mut zones = vec![0u32; self.map.tiles.len()];
         // The flood visits a tile once as a seed or neighbor and may inspect
         // it many more times from adjacent frontier tiles. Evaluate the
         // static terrain/domain predicate once per tile, then let the BFS
         // read the dense result. This preserves map-order labels while
         // avoiding repeated ruleset and city-passage lookups on Ludicrous
         // maps.
-        let traversable: Vec<u8> = self
-            .map
+        self.map
             .tiles
             .values()
             .map(|tile| self.class_can_traverse(class, tile) as u8)
-            .collect();
+            .collect()
+    }
+
+    /// Connected regions over `traversable`: a breadth-first flood in map
+    /// order keeps labels deterministic, though only label *equality* ever
+    /// matters.
+    fn label_routing_zones(&self, traversable: &[u8]) -> Vec<u32> {
+        let mut zones = vec![0u32; self.map.tiles.len()];
         let mut label = 0u32;
         let mut queue = VecDeque::new();
         for index in 0..self.map.tiles.len() {
@@ -1590,6 +1963,8 @@ impl Game {
         const UNREACHED: i32 = i32::MAX;
         let mut distance = vec![UNREACHED; self.map.tiles.len()];
         let map_tiles = self.map.tiles.values().as_slice();
+        let owner = self.units[&uid].owner;
+        let city_slots = self.city_by_pos.slots().as_slice();
         let mut queue = VecDeque::new();
         for &goal in goals {
             let Some(index) = self.map.tiles.index_of(goal) else {
@@ -1619,7 +1994,11 @@ impl Game {
                 // still active. The zone already came from this class; the
                 // assertion documents that invariant for debug builds.
                 debug_assert!(self.class_can_traverse(class, &self.map.tiles[&predecessor]));
-                if !self.can_path_through_known_traversable(uid, predecessor, territory_access) {
+                debug_assert_eq!(
+                    self.can_path_through_index(owner, index, territory_access, city_slots),
+                    self.can_path_through_known_traversable(uid, predecessor, territory_access)
+                );
+                if !self.can_path_through_index(owner, index, territory_access, city_slots) {
                     continue;
                 }
                 distance[index] = next_distance;
@@ -1683,3 +2062,9 @@ impl Game {
         best
     }
 }
+
+#[cfg(test)]
+mod kept_zones_tests;
+
+#[cfg(test)]
+mod threat_reach_tests;

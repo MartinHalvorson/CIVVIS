@@ -23,6 +23,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import subprocess
 import shutil
 import sys
@@ -617,6 +618,9 @@ def partial_summary(tag: str, config: dict, state: dict) -> dict:
     `wedged`: this process cannot tell the wedge watchdog's INT from the
     supervisor's teardown TERM, and the watchdog's own log says which.
     """
+    seat = state.get("seat")
+    native_t9_seat = (tag.startswith("civvis-t9-") and isinstance(seat, dict)
+                      and (seat.get("kind"), seat.get("ctx"), seat.get("run")) == ("seat", "agent", tag))
     return {
         "tag": tag,
         "finished_utc": utc_stamp(),
@@ -637,6 +641,7 @@ def partial_summary(tag: str, config: dict, state: dict) -> dict:
         "developed_cities": state.get("developed_cities"),
         "outcome": state.get("outcome"),
         "abandoned": state.get("abandoned"),
+        **({"seat": seat} if native_t9_seat else {}),
     }
 
 
@@ -2458,6 +2463,9 @@ def build_config(args: argparse.Namespace) -> dict:
         "RuleSet": args.ruleset,
         "MapScript": args.map,
         "MapSize": args.map_size,
+        # `--players`: majors on the map, us included (None = the size's own
+        # default). install.py renders it as the size's DefaultPlayers.
+        "MajorPlayers": getattr(args, "players", None),
         "Difficulty": args.difficulty,
         "GameSpeed": args.speed,
         # The seed rows are a diagnostic probe only. They are omitted from normal
@@ -3861,6 +3869,30 @@ def _normalized_label(value: str) -> str:
     return "".join(character for character in ascii_value.casefold() if character.isalnum())
 
 
+#: A Roman numeral closing a leader's name, as Vision returns it.
+_ROMAN_TAIL = re.compile(r"[ivxl1]{1,4}$")
+
+
+def _leader_label_key(value: str) -> str:
+    """`_normalized_label`, with a closing Roman numeral read as written.
+
+    ★ "LUDWIG Il" IS LUDWIG II. The alternate CPU setup reader (#6345) returns
+    the numeral's capital I as a lowercase l: live 2026-12-04 the Create Game
+    field read "Ludwig Il" (civvis-t7-20261204T044042Z) and "JayavarmanVll"
+    (civvis-t7-20261204T115731Z). The exact key missed every time, the field
+    was "not readable", and each such launch ended `leader_unverified` after two
+    setup rounds, so Germany (Ludwig II), the Khmer (Jayavarman VII) and Egypt
+    (Ramses II, civvis-t7-20261204T113945Z) never sat down in the benchmark.
+    Folding l and 1 to i in a short trailing run of numeral letters, on the
+    observed text and on every label alike, keeps the match exact otherwise.
+    """
+    key = _normalized_label(value)
+    match = _ROMAN_TAIL.search(key)
+    if match and match.start() > 0:
+        key = key[:match.start()] + match.group().replace("l", "i").replace("1", "i")
+    return key
+
+
 def _observed_menu_label(value: str) -> str:
     label = _normalized_label(value)
     # Native 20261013T095333Z: both window and enlarged-crop Vision passes
@@ -4101,6 +4133,24 @@ def _joined_label_observations(observations: list[dict], wanted,
     return joined
 
 
+# Two saved native setup frames (civvis-t7-20261204T044042Z and 044253Z)
+# both showed Ludwig II selected. Vision's leader-column crop transcribed
+# the two strokes as "Ludwig11" or "Ludwig Il", depending on the CPU reader.
+# Six native T9 closed-field captures show Simón Bolívar, but the CPU reader
+# transcribes the lowercase i as an l in the column crop. Five more original
+# Deity T9 setup captures show that same substitution on the labels below.
+# Keep only these witnessed spellings, not a general fuzzy match for personas.
+_LEADER_OCR_ALIASES = {
+    "ambiorix": frozenset({"ambiorlx"}),
+    "gilgamesh": frozenset({"gllgamesh"}),
+    "ludwigii": frozenset({"ludwig11", "ludwigil"}),
+    "matthiascorvinus": frozenset({"matthiascorvlnus"}),
+    "simonbolivar": frozenset({"slmonbolivar"}),
+    "suleimankanuni": frozenset({"sulelmankanuni"}),
+    "tomyris": frozenset({"tomyrls"}),
+}
+
+
 def _setup_current_leader(path: Path, bounds: tuple[int, int, int, int],
                           expected: str | None = None
                           ) -> tuple[str, tuple[int, int]] | None:
@@ -4132,8 +4182,10 @@ def _setup_current_leader(path: Path, bounds: tuple[int, int, int, int],
         elif _menu_label_matches(text, SETUP_HEADINGS["difficulty"]):
             headings["difficulty"] = py
 
+    folded = {_leader_label_key(value): value for value in labels.values()}
     for observation in observations:
-        label = labels.get(_normalized_label(str(observation.get("text", ""))))
+        text = str(observation.get("text", ""))
+        label = labels.get(_normalized_label(text)) or folded.get(_leader_label_key(text))
         if label is None:
             continue
         point = _observation_point(observation)
@@ -4156,6 +4208,27 @@ def _setup_current_leader(path: Path, bounds: tuple[int, int, int, int],
         if 0.38 <= rx <= 0.62 and (
                 in_civilization_row or 0.12 <= ry <= 0.34):
             return label, (px, py)
+    if expected:
+        # In archived Genghis launches the full window and general crop both
+        # read "Genghls Khan", but the existing narrow column reads the exact
+        # label. Retry only a missed value and still require the selected row.
+        witness = _leader_observation(observations, expected, bounds, selected=True)
+        if witness is None:
+            witness = _leader_observation(
+                _leader_ocr(path, bounds, top=0.15, bottom=0.80),
+                expected, bounds, selected=True,
+            )
+        if witness is None and _normalized_label(expected) in _LEADER_OCR_ALIASES:
+            # Fast Vision read Ambiorix only when the crop excluded the rest
+            # of the setup controls. Keep the broader roster capture intact.
+            witness = _leader_observation(
+                _menu_crop_ocr(path, bounds, strip=(0.40, 0.20, 0.62, 0.36),
+                               tag="leader-selected-field"),
+                expected, bounds, selected=True,
+            )
+        point = _observation_point(witness) if witness is not None else None
+        if point is not None:
+            return expected, (int(point[0] * screen_w), int(point[1] * screen_h))
     return None
 
 
@@ -4242,10 +4315,11 @@ def _leader_observation(observations: list[dict], label: str,
     screen_w, screen_h = screen
     x, y, w, h = bounds
     wanted = _normalized_label(label)
+    accepted = {wanted} | _LEADER_OCR_ALIASES.get(wanted, frozenset())
     # A label Vision returned in pieces is judged whole, by its joined box.
-    joined = _joined_label_observations(observations, {wanted}, screen)
+    joined = _joined_label_observations(observations, accepted, screen)
     for observation in (*observations, *joined):
-        if _normalized_label(str(observation.get("text", ""))) != wanted:
+        if _normalized_label(str(observation.get("text", ""))) not in accepted:
             continue
         point = _observation_point(observation)
         if point is None:
@@ -4323,20 +4397,33 @@ def _leader_ocr(path: Path, bounds: tuple[int, int, int, int],
 
 
 def _leader_picker_open(path: Path, bounds: tuple[int, int, int, int]) -> bool:
-    """Prove the picker is open by reading a real roster entry from it."""
-    try:
-        roster = json.loads((REPO_ROOT / "data" / "civs.json").read_text())
-    except (OSError, json.JSONDecodeError):
-        roster = {}
-    names = {
-        _normalized_label(civilization.get("leader", ""))
-        for civilization in roster.values() if isinstance(civilization, dict)
-    }
-    names.discard("")
-    return any(
-        _normalized_label(str(observation.get("text", ""))) in names
-        for observation in _leader_ocr(path, bounds, top=0.15, bottom=0.80)
-    )
+    """Require two independent roster rows, not the closed field's name."""
+    screen = desktop_size()
+    if screen is None:
+        return False
+    x, y, w, h = bounds
+    screen_w, screen_h = screen
+    labels = _leader_field_labels()
+    observations = _leader_ocr(path, bounds, top=0.15, bottom=0.80)
+    joined = _joined_label_observations(observations, labels, screen)
+    rows: list[tuple[str, float, float]] = []
+    for observation in (*observations, *joined):
+        label = _normalized_label(str(observation.get("text", "")))
+        point = _observation_point(observation)
+        if label not in labels or point is None:
+            continue
+        rx, ry = (point[0] * screen_w - x) / w, (point[1] * screen_h - y) / h
+        if not (0.40 <= rx <= 0.62 and 0.15 <= ry <= 0.80):
+            continue
+        top = float(observation["y"])
+        bottom = top + float(observation["height"])
+        if bottom <= top:
+            continue
+        if any(other != label and (other_bottom <= top or bottom <= other_top)
+               for other, other_top, other_bottom in rows):
+            return True
+        rows.append((label, top, bottom))
+    return False
 
 
 def _leader_intro_visible(path: Path, bounds: tuple[int, int, int, int],
@@ -4471,6 +4558,13 @@ def advance_leader_intro(bounds: tuple[int, int, int, int],
                 seen[0] = True
             return seen[0]
 
+    def exited_during_load() -> bool:
+        if alive is None or alive():
+            return False
+        print("[setup] Civilization VI exited during the load; "
+              "stopping the leader-intro probe", flush=True)
+        return True
+
     pump = None
     if board_ready is not None and relay_s:
         def relay() -> None:
@@ -4495,6 +4589,10 @@ def advance_leader_intro(bounds: tuple[int, int, int, int],
         if defer_s > 0 and board_ready is not None:
             deadline = time.monotonic() + defer_s
             while time.monotonic() < deadline:
+                # No board will arrive after an early exit. Keep the same
+                # liveness check as the visual probe while captures are deferred.
+                if exited_during_load():
+                    return False
                 if ready_now():
                     print("[setup] live board arrived while the leader-intro probe "
                           "was deferred; no capture during the load", flush=True)
@@ -4508,9 +4606,7 @@ def advance_leader_intro(bounds: tuple[int, int, int, int],
             # loop took 120 screenshots of the desktop (~4.3 min) before the
             # relaunch. Nothing on the screen can answer once the process is
             # gone, so stop and let the caller's startup failure path run.
-            if alive is not None and not alive():
-                print("[setup] Civilization VI exited during the load; "
-                      "stopping the leader-intro probe", flush=True)
+            if exited_during_load():
                 return False
             shot = run_dir / f"leader-intro-attempt{attempt}-{retry}.png"
             screenshot(shot)
@@ -7417,6 +7513,28 @@ MAP_SIZE_DEFAULTS = {
     "MAPSIZE_LARGE": (10, 15),
     "MAPSIZE_HUGE": (12, 18),
 }
+#: The most majors each size admits (`MapSizes.xml` `MaxPlayers`). `--players`
+#: may ask for any count from 2 up to this; Create Game spawns the size's
+#: `DefaultPlayers` (`MapSize_ValueChanged`), which `install.py` renders to the
+#: requested count. Operator 2026-12-03: "start playing 3 civ battles on duel
+#: maps" — three majors on a Duel map, which the shipped data allows (2..4).
+MAP_SIZE_MAX_PLAYERS = {
+    "MAPSIZE_DUEL": 4,
+    "MAPSIZE_TINY": 6,
+    "MAPSIZE_SMALL": 10,
+    "MAPSIZE_STANDARD": 14,
+    "MAPSIZE_LARGE": 16,
+    "MAPSIZE_HUGE": 20,
+}
+
+
+def requested_players(args: argparse.Namespace) -> int | None:
+    """The majors this run asked for: `--players`, else the size's default."""
+    players = getattr(args, "players", None)
+    if players:
+        return int(players)
+    expected = MAP_SIZE_DEFAULTS.get(str(getattr(args, "map_size", "")))
+    return expected[0] if expected else None
 
 
 def setup_drift(event: dict, args: argparse.Namespace) -> list[str]:
@@ -7447,7 +7565,10 @@ def setup_drift(event: dict, args: argparse.Namespace) -> list[str]:
         return []
     reloaded = bool(getattr(args, "load_save", None))
     drift = []
-    for field, want in (("players", expected[0]), ("city_states", expected[1])):
+    # `--players` replaces the size's default majors (install.py renders it as
+    # the size's DefaultPlayers); city-states stay the size's own.
+    majors = int(getattr(args, "players", None) or expected[0])
+    for field, want in (("players", majors), ("city_states", expected[1])):
         have = event.get(field)
         if isinstance(have, int) and not isinstance(have, bool) and have != want:
             if reloaded and 0 < have < want:
@@ -9728,6 +9849,9 @@ def main(argv: list[str] | None = None) -> int:
         order_queue_timing_config(args)
     except ValueError as exc:
         ap.error(str(exc))
+    if args.players is not None and not 2 <= args.players <= MAP_SIZE_MAX_PLAYERS.get(args.map_size, 0):
+        ap.error(f"--players {args.players} is outside 2..{MAP_SIZE_MAX_PLAYERS.get(args.map_size, '?')} "
+                 f"for {args.map_size} (MapSizes.xml MaxPlayers)")
     global GAME_SIDE, GAME_FRACTION, GAME_VFRACTION
     GAME_SIDE, GAME_FRACTION = args.window_side, args.window_frac
     GAME_VFRACTION = args.window_vfrac
@@ -9772,6 +9896,11 @@ def build_parser() -> argparse.ArgumentParser:
     # player count back from inside the running game and `configured` is false
     # unless they match what was asked, so this is checked rather than assumed.
     ap.add_argument("--map-size", default="MAPSIZE_SMALL")
+    # Operator 2026-12-03: "start playing 3 civ battles on duel maps". The size
+    # still sets the map and city-states; this sets the majors (us included).
+    ap.add_argument("--players", type=int, default=None,
+                    help="major civilizations in the game, us included (default: the map "
+                         "size's own, Duel 2 ... Huge 12); from 2 to the size's MaxPlayers")
     ap.add_argument("--speed", default="GAMESPEED_ONLINE")
     ap.add_argument("--seed", type=int, default=424242,
                     help="candidate map/game seed, written only with --seed-probe")

@@ -123,9 +123,29 @@ class ScreensTest(unittest.TestCase):
         self.assertEqual(screen().phase, "lobby", "an install without it: the steps at once")
         waiting = screen(front_installed=True, menu_ready_s=1.0)
         self.assertEqual((waiting.phase, waiting.busy, waiting.steps), ("opening", True, ()))
+        self.assertNotIn("Continue", waiting.body)
+        # A game whose start screen is on record for an older version stops
+        # there too, and that this window cannot read: past the time a page
+        # has always opened by, the waiting screen says what to look for.
+        slow = screen(front_installed=True, menu_ready_s=window.START_SCREEN_HINT_S)
+        self.assertEqual(slow.phase, "opening")
+        self.assertTrue(slow.body.endswith(window.START_SCREEN_HINT))
+        # No accepted version on record at all: the screen is the game's start
+        # screen for as long as that is so, with or without the front lobby,
+        # and never the menu's steps.
+        for installed in (True, False):
+            for waited in (None, 1.0, window.FRONT_LATE_S * 4):
+                owed = screen(front_installed=installed, start_screen=True, menu_ready_s=waited)
+                self.assertEqual((owed.phase, owed.busy, owed.steps), ("start_screen", True, ()))
+                self.assertIn("press Continue there", owed.body)
+        self.assertEqual(screen(front_installed=True, start_screen=True, front="opened").phase,
+                         "setup", "the game is past it, whatever the file says")
         late = screen(front_installed=True, menu_ready_s=window.FRONT_LATE_S)
         self.assertEqual((late.phase, late.steps), ("lobby", by_hand),
                          "a game that never said it opened the page: the by-hand steps")
+        self.assertTrue(late.body.startswith(window.START_SCREEN_HINT),
+                        "and the start screen is the first thing to look for")
+        self.assertEqual(screen().body, "In Civilization VI:", "without the front lobby: as before")
         declined = screen(front_installed=True, front="declined", menu_ready_s=1.0)
         self.assertEqual((declined.phase, declined.steps), ("lobby", by_hand))
         opened = screen(front_installed=True, front="opened", menu_ready_s=1.0)
@@ -215,7 +235,10 @@ class HarnessWordsTest(unittest.TestCase):
                         flags = window.Options(opponents, wait, sound, fast).flags()
                         named = [flag for flag in flags if flag.startswith("--")]
                         self.assertLessEqual(set(named), known, flags)
-                        self.assertEqual("--see-through" in flags, wait == "map")
+                        # Your own map is the harness's default; only the
+                        # dark cover is asked for by name.
+                        self.assertNotIn("--see-through", flags)
+                        self.assertEqual("--no-see-through" in flags, wait == "cover")
                         self.assertEqual("--fast-animations" in flags, fast)
                         if sound != hotseat.COVER_SOUND:
                             self.assertEqual(flags[flags.index("--cover-sound") + 1], sound)
@@ -228,6 +251,9 @@ class HarnessWordsTest(unittest.TestCase):
                                  "one agent for each seat the install can play")
         self.assertEqual(tuple(key for key, _ in window.SOUNDS), hotseat.COVER_SOUNDS)
         self.assertEqual(window.Options().sound, hotseat.COVER_SOUND)
+        # Owner 2026-12-03: by default the player keeps their own map during
+        # the other seats' turns.
+        self.assertEqual(window.Options().wait, "map")
         command = window.harness_command(window.Options(), "tag-1")
         self.assertEqual(command[-8:], [hotseat.SCREEN_FREE_FLAG, "--tag", "tag-1", "--no-notify",
                                         window.FRONT_LOBBY, window.QUICK_GAME,
@@ -524,6 +550,11 @@ class ReaderTest(unittest.TestCase):
         self.root = Path(self.scratch.name)
         (self.root / "install").mkdir()
         (self.root / "user").mkdir()
+        # A player who has started Civilization VI before: its start screen is
+        # on record as accepted, in the game's own words.
+        (self.root / "user" / "UserOptions.txt").write_text(
+            "[Interface]\n;Last version the user accepted the copyright notice.\n"
+            "CopyrightAccept 1.0.12.54 (951533)\n")
         self.patch = mock.patch.dict(os.environ, {"CIV6_INSTALL": str(self.root / "install"),
                                                   "CIV6_USER_DIR": str(self.root / "user")})
         self.patch.start()
@@ -650,6 +681,119 @@ class ReaderTest(unittest.TestCase):
         running[0] = False
         closed = reader.read()
         self.assertEqual((closed.front, closed.front_seated, closed.menu_ready_s), (None, None, None))
+
+    def test_the_start_screen_is_read_from_the_games_own_options(self):
+        """Civilization VI stops on its start screen until its version was
+        accepted once (`IntroScreen.lua`: `Options.GetUserOption("Interface",
+        "CopyrightAccept")`); nothing of CIVVIS's runs before the main menu."""
+        options = self.root / "user" / "UserOptions.txt"
+        self.assertFalse(window.start_screen_owed(options))
+        options.write_text("[Interface]\nCopyrightAccept \n\n;next\nClickToDrag 0\n")
+        self.assertTrue(window.start_screen_owed(options), "a first start: nothing accepted")
+        options.write_text("[Interface]\nClickToDrag 0\n")
+        self.assertTrue(window.start_screen_owed(options))
+        options.unlink()
+        self.assertTrue(window.start_screen_owed(options), "the game has never run")
+
+        logs = self.root / "user" / "Logs"
+        logs.mkdir()
+        (logs / "Modding.log").write_text(launcher.MAIN_MENU_READY_MARKER + "\n")
+        run_dir = self.root / "run"
+        run_dir.mkdir()
+        (run_dir / "config.json").write_text("{}")
+        from civ6_control import install as modinstall
+        mod = modinstall.install_dir()
+        mod.mkdir(parents=True)
+        (mod / "CivvisControl.modinfo").write_text("<Mod/>")
+        (mod / modinstall.FRONT_MENU).write_text("-- menu")
+        (mod / "config.json").write_text(json.dumps({"FrontLobby": True, "FrontLobbyAt": 1000}))
+        reader = window.Reader()
+        reader.game_running = lambda: True
+        reader.run_dir, reader.child = run_dir, FakeChild()
+        want = window.Want(playing=True, started=True, launched_at=0.0, now=500.0)
+
+        waiting = reader.read()
+        self.assertEqual((waiting.menu_ready, waiting.start_screen, waiting.menu_ready_s),
+                         (True, True, None), "the wait for the page has not begun")
+        view = window.derive(waiting, want)
+        self.assertEqual((view.phase, view.busy, view.steps), ("start_screen", True, ()))
+        self.assertIn("press Continue", view.body)
+        # The player presses Continue: the game writes its version at once.
+        options.write_text("[Interface]\nCopyrightAccept 1.0.12.54 (951533)\n")
+        after = reader.read()
+        self.assertEqual(after.start_screen, False)
+        self.assertIsNotNone(after.menu_ready_s)
+        self.assertLess(after.menu_ready_s, 5.0, "the wait for the page starts now")
+        self.assertEqual(window.derive(after, want).phase, "opening")
+
+    def test_an_updated_game_owes_its_start_screen_too(self):
+        """The macOS install states the game's own version (`App.json`): another
+        version on record is the first start after an update of the game, which
+        stops on the same screen. Believed for a while only, in case the game
+        ever writes its version some other way than this install states it."""
+        app = self.root / "install" / window.GAME_VERSION_FILE
+        app.parent.mkdir(parents=True)
+        app.write_text('{\n"App.WinFileVersion" : "1.0.12.54",\n"App.WinProductVersion" : "1.0.12.54",\n'
+                       '"App.WinFileVersionStr" : "(951533)",\n"App.WinProductVersionStr" : "(951533)",\n\n'
+                       '"App.Version" : "1.4.6",\n}\n')
+        self.assertEqual(window.game_version(self.root / "install"), "1.0.12.54 (951533)")
+        self.assertIsNone(window.game_version(self.root / "nowhere"), "Windows: no such file")
+        options = self.root / "user" / "UserOptions.txt"
+        self.assertEqual(window.start_screen_record(options), "1.0.12.54 (951533)")
+        self.assertFalse(window.start_screen_owed(options, "1.0.12.54 (951533)"))
+        self.assertTrue(window.start_screen_owed(options, "1.0.12.60 (960000)"))
+        self.assertFalse(window.start_screen_owed(options, None), "unknown version: the hint's case")
+
+        logs = self.root / "user" / "Logs"
+        logs.mkdir()
+        (logs / "Modding.log").write_text(launcher.MAIN_MENU_READY_MARKER + "\n")
+        run_dir = self.root / "run"
+        run_dir.mkdir()
+        (run_dir / "config.json").write_text("{}")
+        from civ6_control import install as modinstall
+        mod = modinstall.install_dir()
+        mod.mkdir(parents=True)
+        (mod / "CivvisControl.modinfo").write_text("<Mod/>")
+        (mod / modinstall.FRONT_MENU).write_text("-- menu")
+        (mod / "config.json").write_text(json.dumps({"FrontLobby": True, "FrontLobbyAt": 1000}))
+        want = window.Want(playing=True, started=True, launched_at=0.0, now=500.0)
+
+        def reader():
+            made = window.Reader()
+            made.game_running = lambda: True
+            made.run_dir, made.child = run_dir, FakeChild()
+            return made
+
+        same = reader().read()
+        self.assertEqual((same.start_screen, same.start_screen_update), (False, False))
+        # The game was updated: the record names the version before.
+        options.write_text("[Interface]\nCopyrightAccept 1.0.12.50 (900000)\n")
+        updated = reader()
+        clock = [1000.0]
+        with mock.patch.object(window.time, "monotonic", side_effect=lambda: clock[0]):
+            owed = updated.read()
+            self.assertEqual((owed.start_screen, owed.start_screen_update, owed.menu_ready_s),
+                             (True, True, None))
+            view = window.derive(owed, want)
+            self.assertEqual(view.phase, "start_screen")
+            self.assertTrue(view.body.startswith("After an update of the game, Civilization VI stops"))
+            # The player presses Continue: the game writes the new version.
+            options.write_text("[Interface]\nCopyrightAccept 1.0.12.54 (951533)\n")
+            clock[0] += 20
+            self.assertEqual(window.derive(updated.read(), want).phase, "opening")
+            # A record that never comes to match is not believed for ever.
+            options.write_text("[Interface]\nCopyrightAccept 1.0.12.50 (900000)\n")
+            doubted = reader()
+            self.assertTrue(doubted.read().start_screen)
+            clock[0] += window.START_SCREEN_TRUST_S + 1
+            late = doubted.read()
+            self.assertEqual((late.start_screen, late.start_screen_update), (False, False))
+            self.assertEqual(window.derive(late, want).phase, "opening")
+        # Nothing on record at all is never doubted, and is not "an update".
+        options.write_text("[Interface]\nCopyrightAccept \n")
+        first = reader().read()
+        self.assertEqual((first.start_screen, first.start_screen_update), (True, False))
+        self.assertTrue(window.derive(first, want).body.startswith("The first time it runs"))
 
     def test_a_missing_game_is_said_not_raised(self):
         with mock.patch.dict(os.environ, {"CIV6_INSTALL": str(self.root / "nowhere")}), \

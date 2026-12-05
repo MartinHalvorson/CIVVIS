@@ -85,7 +85,7 @@ fn vision_frames_reuse_static_inputs_and_invalidate_on_sight_changes() {
     // the inherited Arc without disturbing the source world's cache.
     let source_unit_cache = Arc::clone(&game.vision.borrow().entries);
     let inherited_worker_cache = game.speculative_clone().vision.into_inner();
-    let stamp = game.world_stamp();
+    let stamp = game.vision_geometry_stamp();
     game.vision
         .borrow_mut()
         .merge_current(inherited_worker_cache, stamp);
@@ -1759,4 +1759,397 @@ fn a_hills_city_behind_a_hill_is_seen_but_not_shot_from_flat_ground() {
         game.unit_has_line_of_sight(archer, target),
         "a Hill supplies the matching vantage to shoot from"
     );
+}
+
+/// `map_vision_geometry_stamp` refolds only the tiles the grid's write log
+/// names (`MapGeometry`). After a write it must answer what a fresh fold of
+/// the same map answers; a write to a field no sight ray reads must leave it
+/// where it was; and undoing a write must give the first stamp back.
+#[test]
+fn kept_map_geometry_answers_what_a_fresh_fold_does() {
+    let (mut game, center) = controlled_game(63_200);
+    let first = game.map_vision_geometry_stamp();
+    game.map.tiles.get_mut(&center).unwrap().road = 1;
+    assert_eq!(
+        game.map_vision_geometry_stamp(),
+        first,
+        "a road changes no sight ray"
+    );
+    game.map.tiles.get_mut(&center).unwrap().feature = Some(crate::name!("forest"));
+    let wooded = game.map_vision_geometry_stamp();
+    assert_ne!(wooded, first, "woods stand in a sight ray's way");
+    let fresh = game.clone();
+    *fresh.vision_frames.map_geometry.borrow_mut() = None;
+    assert_eq!(
+        fresh.map_vision_geometry_stamp(),
+        wooded,
+        "the kept per-tile sum is the fold of the whole map"
+    );
+    game.map.tiles.get_mut(&center).unwrap().feature = None;
+    assert_eq!(
+        game.map_vision_geometry_stamp(),
+        first,
+        "undoing the write gives the first stamp back"
+    );
+}
+
+/// The roster keeps its half of `memory_world_stamp` (`Cities::memory_stamp`)
+/// until a city is next exposed mutably. A write to a city fact a remembered
+/// city is drawn from must move the stamp, and putting it back must restore
+/// it: the kept half is a function of the roster.
+#[test]
+fn memory_world_stamp_follows_a_city_write() {
+    let (mut game, center) = controlled_game(63_300);
+    let city = game.place_city(0, center, None);
+    let first = game.memory_world_stamp();
+    assert_eq!(game.memory_world_stamp(), first, "nothing was written");
+    game.cities.get_mut(&city).unwrap().pop += 1;
+    let grown = game.memory_world_stamp();
+    assert_ne!(
+        grown, first,
+        "a city's population is part of what is remembered"
+    );
+    game.cities.get_mut(&city).unwrap().pop -= 1;
+    assert_eq!(
+        game.memory_world_stamp(),
+        first,
+        "the same roster gives the same stamp"
+    );
+}
+
+/// The per-unit ray cache is keyed by sight geometry (`Game::height_field`).
+/// A unit that has not moved keeps its ray across a turn and a road anywhere,
+/// and a change to what a ray reads still casts it again, to the answer an
+/// empty cache gives.
+#[test]
+fn a_stationary_units_ray_outlives_a_turn_and_a_road() {
+    let (mut game, center) = controlled_game(63_400);
+    let scout = game.spawn_unit("scout", 0, center);
+    let first = game.unit_visible_tiles(scout);
+    let rays = Arc::clone(&game.vision.borrow().entries);
+
+    game.turn += 1;
+    let road = along(&game, center, 3);
+    game.map.tiles.get_mut(&road).unwrap().road = 1;
+    assert_eq!(game.unit_visible_tiles(scout), first);
+    assert!(
+        Arc::ptr_eq(&rays, &game.vision.borrow().entries),
+        "neither the turn nor the road is part of a sight line"
+    );
+
+    let hill = along(&game, center, 1);
+    game.map.tiles.get_mut(&hill).unwrap().hills = true;
+    let behind_the_hill = game.unit_visible_tiles(scout);
+    assert!(
+        !Arc::ptr_eq(&rays, &game.vision.borrow().entries),
+        "a hill stands in a sight line"
+    );
+    let fresh = game.clone();
+    *fresh.vision.borrow_mut() = VisionCache::default();
+    assert_eq!(behind_the_hill, fresh.unit_visible_tiles(scout));
+}
+
+/// A seat's sight from its borders, city-states and spies is kept per seat
+/// (`Game::standing_sight`). A unit's move leaves it as it was; a border that
+/// grows changes it, and the kept answer is then the one a fresh sweep gives.
+#[test]
+fn standing_sight_outlives_a_unit_move_and_follows_a_border() {
+    let (mut game, center) = controlled_game(63_500);
+    let city = game.place_city(0, center, None);
+    let scout = game.spawn_unit("scout", 0, along(&game, center, 2));
+    let mut heights = game.height_field();
+    let first = game.standing_sight(&mut heights, 0);
+    assert!(
+        *first == game.standing_sight_uncached(&mut heights, 0),
+        "the kept standing sight is a fresh sweep's"
+    );
+
+    game.relocate(scout, along(&game, center, 3));
+    let mut heights = game.height_field();
+    assert!(
+        Arc::ptr_eq(&first, &game.standing_sight(&mut heights, 0)),
+        "a unit's move is no part of a seat's standing sight"
+    );
+
+    let outside = along(&game, center, 4);
+    game.cities
+        .get_mut(&city)
+        .unwrap()
+        .owned_tiles
+        .push(outside);
+    let mut heights = game.height_field();
+    let grown = game.standing_sight(&mut heights, 0);
+    assert!(
+        !Arc::ptr_eq(&first, &grown),
+        "a border tile is a sight source"
+    );
+    assert!(
+        *grown == game.standing_sight_uncached(&mut heights, 0),
+        "the refreshed standing sight is a fresh sweep's"
+    );
+    let index = game.map.tiles.index_of(outside).unwrap();
+    assert!(grown.contains(index), "the new border tile is in sight");
+}
+
+/// A unit that moves is revealed from its new tile at once (`Game::relocate`
+/// → `Game::reveal`). The seat's sight rebuilt afterwards misses the unit's
+/// own entry, because its position moved, and reads the ray the reveal cast
+/// (`Game::rays_from`) instead of casting it again; that ray is what a fresh
+/// cast gives.
+#[test]
+fn a_moved_units_sight_reads_the_ray_its_reveal_cast() {
+    let (mut game, center) = controlled_game(63_600);
+    game.place_city(0, center, None);
+    let scout = game.spawn_unit("scout", 0, along(&game, center, 2));
+    game.player_visibility(0);
+    let to = along(&game, center, 3);
+    game.relocate(scout, to);
+
+    let mut heights = game.height_field();
+    let at = RayAt {
+        origin: to,
+        radius: game.unit_sight(scout),
+        viewer_height: game.see_from_level(to),
+        see_through_woods: false,
+        flying: false,
+    };
+    let revealed = game
+        .vision
+        .borrow_mut()
+        .ray_at(heights.stamp, &at)
+        .expect("the move's reveal is kept by where it was cast");
+    game.player_visibility(0);
+    {
+        let cache = game.vision.borrow();
+        let slot = cache.entries.units.binary_search(&scout).unwrap();
+        assert!(
+            Arc::ptr_eq(&cache.entries.seen[slot], &revealed),
+            "the scout's sight is the ray its reveal cast, not a second cast"
+        );
+    }
+    assert!(
+        *revealed
+            == game.visible_tiles_from(&mut heights, to, at.radius, at.viewer_height, false, false),
+        "the kept ray is a fresh cast's"
+    );
+}
+
+/// A tile's memory does not age with the turn; only the day it was last seen
+/// does (`MemoryUnder::turn`). The first refresh of a new turn marks
+/// everything in sight seen on that turn without comparing the tiles nobody
+/// wrote, and remembers a tile written since as it now is.
+#[test]
+fn a_new_turn_marks_sight_seen_and_remembers_only_what_changed() {
+    let (mut game, center) = controlled_game(63_700);
+    game.track_fog_memory = true;
+    game.spawn_unit("warrior", 0, center);
+    let near = along(&game, center, 1);
+    game.turn = 3;
+    game.refresh_player_visibility(0);
+    assert_eq!(game.players[0].remembered_tiles.seen_turn(&near), 3);
+
+    game.turn = 4;
+    game.map.tiles.get_mut(&center).unwrap().improvement = Some(crate::name!("farm"));
+    game.refresh_player_visibility(0);
+    let memory = &game.players[0].remembered_tiles;
+    assert_eq!(
+        memory.seen_turn(&near),
+        4,
+        "a tile in sight is seen again on the new turn"
+    );
+    assert_eq!(memory.seen_turn(&center), 4);
+    assert_eq!(
+        memory[&center].tile.improvement.as_deref(),
+        Some("farm"),
+        "a tile written since is remembered as it now is"
+    );
+    assert!(memory[&near].tile == *game.map.get(near).unwrap());
+}
+
+/// What a turn's passes reconciled stays reconciled until written, whichever
+/// pass covered it: a step's `reveal` covers only its ray, and the whole-sight
+/// refresh after it must still see a hex written since an earlier pass.
+#[test]
+fn a_hex_written_after_an_earlier_pass_is_remembered_anew_after_a_reveal() {
+    let (mut game, center) = controlled_game(63_701);
+    game.track_fog_memory = true;
+    game.spawn_unit("warrior", 0, center);
+    let near = along(&game, center, 1);
+    let far = along(&game, center, 2);
+    game.turn = 3;
+    game.refresh_player_visibility(0);
+    assert!(game.players[0].remembered_tiles.contains_key(&far));
+
+    // A ray that does not reach `far`, then a write there.
+    game.reveal(0, center, 0);
+    game.map.tiles.get_mut(&far).unwrap().improvement = Some(crate::name!("farm"));
+    game.refresh_player_visibility(0);
+    assert_eq!(
+        game.players[0].remembered_tiles[&far]
+            .tile
+            .improvement
+            .as_deref(),
+        Some("farm"),
+        "the write is seen though the last pass covered only the ray"
+    );
+    assert!(game.players[0].remembered_tiles[&near].tile == *game.map.get(near).unwrap());
+    assert_eq!(game.players[0].remembered_tiles.seen_turn(&far), 3);
+}
+
+/// A border is read by sight only through the city's own tile list, so a
+/// tile changing hands moves the ray geometry only where a district stands on
+/// it: there `district_viewpoint_bonus` asks the owning city.
+#[test]
+fn a_border_moves_the_ray_geometry_only_under_a_district() {
+    let (mut game, center) = controlled_game(63_702);
+    let open = along(&game, center, 1);
+    let first = game.map_vision_geometry_stamp();
+    game.map.tiles.get_mut(&open).unwrap().owner_city = Some(7);
+    assert_eq!(
+        game.map_vision_geometry_stamp(),
+        first,
+        "no ray reads who owns an open tile"
+    );
+    game.map.tiles.get_mut(&open).unwrap().district = Some(crate::name!("encampment"));
+    let district = game.map_vision_geometry_stamp();
+    assert_ne!(district, first);
+    game.map.tiles.get_mut(&open).unwrap().owner_city = Some(8);
+    assert_ne!(
+        game.map_vision_geometry_stamp(),
+        district,
+        "a district tile's city decides whether it stands to see from"
+    );
+}
+
+/// For [`a_sight_geometry_change_keeps_only_the_rays_it_cannot_reach`]: every
+/// ray asked again after one change at `changed` equals a fresh cast, the rays
+/// beyond reach of it (with the margin) are the very rays kept, and the rays
+/// that reach it were cast again. Returns how many of each it saw.
+fn compare_kept_rays(
+    game: &Game,
+    before: &[(Pos, i32, Arc<TileBits>)],
+    after: &[(Pos, i32, Arc<TileBits>)],
+    changed: Pos,
+    globe: bool,
+) -> (usize, usize) {
+    use super::vision_memo::RAY_KEEP_MARGIN;
+    let mut heights = game.height_field();
+    let (mut kept, mut recast) = (0, 0);
+    for ((origin, radius, was), (_, _, now)) in before.iter().zip(after) {
+        let height = game.see_from_level(*origin);
+        let fresh = game.visible_tiles_from(&mut heights, *origin, *radius, height, false, false);
+        assert!(
+            **now == fresh,
+            "globe {globe}: the ray from {origin:?} at {radius} differs from a fresh cast"
+        );
+        let distance = game.wdist(*origin, changed);
+        if distance > radius + RAY_KEEP_MARGIN {
+            assert!(
+                Arc::ptr_eq(was, now),
+                "globe {globe}: the ray from {origin:?} at {radius}, {distance} from the \
+                 change, was cast again"
+            );
+            kept += 1;
+        } else if distance <= *radius {
+            assert!(
+                !Arc::ptr_eq(was, now),
+                "globe {globe}: the ray from {origin:?} at {radius} reaches the change and \
+                 was kept"
+            );
+            recast += 1;
+        }
+    }
+    (kept, recast)
+}
+
+/// ★★ A change of sight geometry keeps the rays it cannot reach.
+///
+/// Rays are cast over rugged ground, one tile's Hills are toggled, and the
+/// same rays are asked for again. Every answer must equal a fresh cast; a ray
+/// cast beyond reach of the changed tile (with the margin) must be the very
+/// ray kept, and one whose reach covers it must have been cast again. Then a
+/// city is founded, a change to the cities' part of the stamp, and the same
+/// holds around it. On a cylinder and on a globe. A change to the rest of
+/// the stamp (fog here) still drops every ray.
+#[test]
+fn a_sight_geometry_change_keeps_only_the_rays_it_cannot_reach() {
+    for globe in [false, true] {
+        let (mut game, _) = controlled_game(51_207);
+        if globe {
+            game.map = crate::world::WorldMap::globe(8);
+        }
+        let mut bits = 0x2545_F491_4F6C_DD1D_u64;
+        let mut draw = move || {
+            bits ^= bits << 13;
+            bits ^= bits >> 7;
+            bits ^= bits << 17;
+            bits
+        };
+        for tile in game.map.tiles.values_mut() {
+            match draw() % 6 {
+                0 => tile.hills = true,
+                1 => tile.feature = Some(crate::name!("forest")),
+                2 => tile.terrain = crate::name!("mountain"),
+                _ => {}
+            }
+        }
+        let positions: Vec<Pos> = game.map.tiles.keys().copied().collect();
+        let origins: Vec<Pos> = positions
+            .iter()
+            .copied()
+            .step_by((positions.len() / 60).max(1))
+            .take(60)
+            .collect();
+        let cast = |game: &Game| -> Vec<(Pos, i32, Arc<TileBits>)> {
+            let mut heights = game.height_field();
+            origins
+                .iter()
+                .flat_map(|origin| [2, 3].map(|radius| (*origin, radius)))
+                .map(|(origin, radius)| {
+                    let height = game.see_from_level(origin);
+                    let seen = game.rays_from(&mut heights, origin, radius, height, false, false);
+                    (origin, radius, seen)
+                })
+                .collect()
+        };
+        let before = cast(&game);
+        let changed = origins[7];
+        {
+            let tile = game.map.tiles.get_mut(&changed).unwrap();
+            tile.hills = !tile.hills;
+        }
+        let after = cast(&game);
+        let (kept, recast) = compare_kept_rays(&game, &before, &after, changed, globe);
+        assert!(
+            kept >= 60 && recast >= 2,
+            "globe {globe}: the fixture must keep some rays and cast some again \
+             (kept {kept}, cast again {recast})"
+        );
+        // A city founded changes the cities' part of the stamp; it too reaches
+        // only the rays near where it stands.
+        let founded = origins[31];
+        {
+            let tile = game.map.tiles.get_mut(&founded).unwrap();
+            tile.terrain = crate::name!("plains");
+            tile.feature = None;
+        }
+        game.found_city_for(0, founded, Some("Sight Spot".to_string()));
+        let settled = cast(&game);
+        let (kept, recast) = compare_kept_rays(&game, &after, &settled, founded, globe);
+        assert!(
+            kept >= 60 && recast >= 2,
+            "globe {globe}: a city founded must keep the rays far from it \
+             (kept {kept}, cast again {recast})"
+        );
+        let after = settled;
+        game.tactics.fog = !game.tactics.fog;
+        let fogged = cast(&game);
+        assert!(
+            after
+                .iter()
+                .zip(&fogged)
+                .all(|((_, _, was), (_, _, now))| !Arc::ptr_eq(was, now)),
+            "globe {globe}: a change to the rest of the stamp must drop every ray"
+        );
+    }
 }

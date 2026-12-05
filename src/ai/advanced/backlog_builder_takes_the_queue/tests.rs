@@ -5,7 +5,11 @@ use super::*;
 /// city, a Settler already walking (no city is due another one), no Builder,
 /// and both queues training a routine Warrior.
 fn backlogged_empire() -> (Game, u32, u32) {
-    let mut game = Game::new_full(1, 24, 16, 936_221, 200, 0, false);
+    backlogged_empire_with_majors(1, 24, 16)
+}
+
+fn backlogged_empire_with_majors(majors: usize, width: i32, height: i32) -> (Game, u32, u32) {
+    let mut game = Game::new_full(majors, width, height, 936_221, 200, 0, false);
     let settler = game
         .player_unit_ids(0)
         .into_iter()
@@ -199,6 +203,96 @@ fn the_gene_is_registered_and_off_by_default() {
     assert!(armed().backlog_builder_takes_the_queue);
 }
 
+#[test]
+fn first_paid_native_amphitheater_holds_only_with_a_live_screen_and_room_to_wait() {
+    use std::sync::Arc;
+
+    let (mut g, other, cid) = backlogged_empire_with_majors(6, 74, 46);
+    g.turn = 81;
+    g.difficulty = "deity".into();
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.map_script = crate::setup::MapScript::Continents;
+    g.victory_conditions.culture = true;
+    let item = Item::Building {
+        building: crate::name!("amphitheater"),
+    };
+    let home = g.cities[&cid].pos;
+    let cover = g
+        .wdisk(home, 2)
+        .into_iter()
+        .find(|p| {
+            g.wdist(*p, home) == 2 && g.map.get(*p).is_some_and(|tile| !g.rules.is_water(tile))
+        })
+        .expect("fixture: neighboring land for the screen");
+    g.host_observed = Arc::new(g.wdisk(home, 6).into_iter().collect());
+    Arc::make_mut(&mut g.observed_city_max_wall_hp).insert(cid, 100);
+    let c = g.cities.get_mut(&cid).unwrap();
+    c.queue = vec![item.clone()];
+    c.wall_hp = 100;
+    c.production = 12.0;
+    Arc::make_mut(&mut g.host_saved_work)
+        .entry(cid)
+        .or_default()
+        .insert(Game::item_progress_key(&item), 12.0);
+    Arc::make_mut(&mut g.host_buildable)
+        .entry(cid)
+        .or_default()
+        .insert(
+            Game::production_block_key(&item),
+            crate::game::HostMenuEntry {
+                cost: Some(75.0),
+                turns: Some(5.0),
+            },
+        );
+    g.spawn_test_unit("swordsman", 0, home);
+    let archer = g.spawn_test_unit("archer", 0, cover);
+    let rear = g.cities[&other].pos;
+    let builder = g.spawn_test_unit("builder", 0, rear);
+    g.units.get_mut(&builder).unwrap().charges = 5;
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    assert!(!ai.native_backlog_spares_first_amphitheater(&g, 0, cid, &item));
+    ai.enable_culture_theater_buildings_pass_the_claims();
+    assert!(ai.native_backlog_spares_first_amphitheater(&g, 0, cid, &item));
+
+    for failure in ["unpaid", "slow", "wounded", "charges", "second", "attack"] {
+        let mut check = g.clone();
+        match failure {
+            "unpaid" => {
+                Arc::make_mut(&mut check.host_saved_work)
+                    .get_mut(&cid)
+                    .unwrap()
+                    .remove(&Game::item_progress_key(&item));
+            }
+            "slow" => {
+                Arc::make_mut(&mut check.host_buildable)
+                    .get_mut(&cid)
+                    .unwrap()
+                    .get_mut(&Game::production_block_key(&item))
+                    .unwrap()
+                    .turns = Some(7.0);
+            }
+            "wounded" => check.units.get_mut(&archer).unwrap().hp = 64,
+            "charges" => check.units.get_mut(&builder).unwrap().charges = 4,
+            "second" => check
+                .cities
+                .get_mut(&other)
+                .unwrap()
+                .buildings
+                .push(crate::name!("amphitheater")),
+            "attack" => {
+                check.at_war.insert((0, 1));
+                let threat = check.spawn_test_unit("knight", 1, cover);
+                assert!(check.unit_visible_to(threat, 0));
+            }
+            _ => unreachable!(),
+        }
+        assert!(
+            !ai.native_backlog_spares_first_amphitheater(&check, 0, cid, &item),
+            "{failure}"
+        );
+    }
+}
+
 /// `prod-tiles-call-the-builders`: charges that meet the stock 60% cover
 /// stop the stock claim. Under the gene the bare worked hills still call a
 /// Builder, and the governor holds it under the same quota.
@@ -377,4 +471,126 @@ fn a_pass_over_the_cities_counts_the_backlog_once() {
         1,
         "two idle cities, one census"
     );
+}
+
+fn paid_builder_plan(turn: u32) -> StrategicPlan {
+    StrategicPlan {
+        strategy: GrandStrategy::Expansion,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: turn,
+        rush: false,
+    }
+}
+
+fn native_paid_first_builder() -> (Game, AdvancedAi, u32, StrategicPlan) {
+    let (mut g, cid, _) = backlogged_empire();
+    g.turn = 42;
+    g.victory_conditions = crate::game::VictoryConditions::parse("domination,score").unwrap();
+    let c = g.cities.get_mut(&cid).unwrap();
+    c.queue.clear();
+    c.production = 1.0;
+    let position = c.pos;
+    std::sync::Arc::make_mut(&mut g.host_observed).insert(position);
+    std::sync::Arc::make_mut(&mut g.host_buildable)
+        .entry(cid)
+        .or_default()
+        .insert(
+            Game::production_block_key(&unit("builder")),
+            crate::game::HostMenuEntry {
+                cost: Some(25.0),
+                turns: Some(1.0),
+            },
+        );
+    std::sync::Arc::make_mut(&mut g.host_saved_work)
+        .entry(cid)
+        .or_default()
+        .insert(Game::item_progress_key(&unit("builder")), 18.0);
+    let mut ai = armed();
+    ai.victory_target = Some(VictoryTarget::Domination);
+    (g, ai, cid, paid_builder_plan(42))
+}
+
+#[test]
+fn a_native_idle_capital_resumes_its_paid_first_builder_ahead_of_fresh_growth() {
+    let (mut game, ai, city, plan) = native_paid_first_builder();
+    // The first writer already placed a speculative Monument, but the
+    // native bank has no paid work for it.
+    let monument = Item::Building {
+        building: crate::name!("monument"),
+    };
+    game.cities.get_mut(&city).unwrap().queue = vec![monument];
+    let draft = ai.banked_first_backlog_builder(&game, 0, &plan);
+    assert!(draft.is_some());
+    let granary = Item::Building {
+        building: crate::name!("granary"),
+    };
+    let c = game.cities.get_mut(&city).unwrap();
+    c.queue = vec![granary.clone()];
+    ai.resume_banked_first_backlog_builder(&mut game, 0, draft);
+    assert_eq!(game.cities[&city].queue.first(), Some(&unit("builder")));
+    assert_eq!(game.cities[&city].production, 19.0);
+    assert!(!game.cities[&city]
+        .production_progress
+        .contains_key(&Game::item_progress_key(&granary)));
+}
+
+#[test]
+fn an_invested_native_granary_is_not_a_fresh_foundation() {
+    let (mut game, ai, city, plan) = native_paid_first_builder();
+    let granary = Item::Building {
+        building: crate::name!("granary"),
+    };
+    game.cities.get_mut(&city).unwrap().queue = vec![granary.clone()];
+    std::sync::Arc::make_mut(&mut game.host_saved_work)
+        .get_mut(&city)
+        .unwrap()
+        .insert(Game::item_progress_key(&granary), 7.0);
+    assert!(ai.banked_first_backlog_builder(&game, 0, &plan).is_none());
+}
+
+#[test]
+fn an_emergency_or_existing_builder_takes_precedence_over_the_bank() {
+    let (game, ai, city, mut plan) = native_paid_first_builder();
+    plan.threatened_city = Some(city);
+    assert!(ai.banked_first_backlog_builder(&game, 0, &plan).is_none());
+    plan.threatened_city = None;
+    let mut soldier = game.speculative_clone();
+    let draft = ai.banked_first_backlog_builder(&soldier, 0, &plan);
+    soldier
+        .cities
+        .get_mut(&city)
+        .unwrap()
+        .queue
+        .push(unit("warrior"));
+    ai.resume_banked_first_backlog_builder(&mut soldier, 0, draft);
+    assert_eq!(soldier.cities[&city].queue.first(), Some(&unit("warrior")));
+    let mut covered = game.speculative_clone();
+    covered.spawn_unit("builder", 0, covered.cities[&city].pos);
+    assert!(ai
+        .banked_first_backlog_builder(&covered, 0, &plan)
+        .is_none());
+}
+
+#[test]
+fn modeled_bank_does_not_need_a_host_quote_or_double_count_its_paid_work() {
+    let (mut g, city, _) = backlogged_empire();
+    g.turn = 42;
+    let mut ai = armed();
+    ai.victory_target = Some(VictoryTarget::Domination);
+    let item = unit("builder");
+    let banked = g.item_cost_for_city(0, city, &item) - 1.0;
+    let c = g.cities.get_mut(&city).unwrap();
+    c.queue.clear();
+    c.production = 0.0;
+    c.production_progress
+        .insert(Game::item_progress_key(&item), banked);
+    let plan = paid_builder_plan(g.turn);
+    let draft = ai.banked_first_backlog_builder(&g, 0, &plan);
+    assert!(draft.is_some());
+    ai.resume_banked_first_backlog_builder(&mut g, 0, draft);
+    assert_eq!(g.cities[&city].queue.first(), Some(&item));
+    assert_eq!(g.item_invested_production(city, &item), banked);
 }

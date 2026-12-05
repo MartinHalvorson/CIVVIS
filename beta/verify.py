@@ -228,13 +228,27 @@ PAGES = {
     "charts/civ-analytics": b'id="civ-data"',
     "charts/civvis-performance": b'id="performance-data"',
     "charts/civ-ai-interpretability": b'id="interpretability-data"',
+    # Not main's since 2026-12-04 (`RETIRED`), still a pinned revision's.
     "charts/ai-insights": b'id="insights-data"',
     # Its figures arrive in the slots of the pages its charts came from, so it
     # is known by its own record of where each chart came from instead.
     "charts/unreviewed-gen-ai-charts": b'id="random-moved"',
     "charts/project-chronology": b'id="chronology-data"',
+    # The setup steps: its tabs, Windows, Mac and Linux, by the row's own name.
+    "battle-civvis-ai-in-civ-6": b'aria-label="Your computer"',
     "download": b"releases/latest/download/",
 }
+
+# Pages main no longer has that a lane pinned to an older revision still
+# carries, and links from its own pages: AI Insights, whose one chart moved to
+# Unreviewed Gen AI Charts on 2026-12-04 (operator: "move ai inishgt chart into
+# unreviewed gen ai charts. scra the title and notes"), and which left the tree
+# with nothing on it. The test lane, main's, is published without it, and
+# its address answers 404 there as any page a lane does not carry does; the
+# front page keeps it until a promotion brings a revision without it. Once no
+# lane can be pinned to a revision that has it, its entry in `PAGES` and here
+# can go.
+RETIRED = {"charts/ai-insights"}
 
 # Where four of them answered until 2026-11-23, and where each is now. A lane
 # is one revision's site, and a page says in its own revision where it lives
@@ -376,9 +390,10 @@ def lane_page_problems(dist: pathlib.Path, mount: str, build: dict) -> list:
     if mount == "test":
         # At its present address: main's pages say where they live, and a
         # page of main's still at an address it left has lost that line.
+        # A page main has retired (`RETIRED`) is the one it may lack.
         problems += [
             f"the test lane has no {name} page; main has every page"
-            for name in PAGES if name not in carried
+            for name in PAGES if name not in carried and name not in RETIRED
         ]
     for name in ADDRESSES:
         present = (lane / name / "index.html").is_file()

@@ -1010,9 +1010,12 @@ impl AdvancedAi {
         }
         // `space-denial-slots-the-spy-cards`: Machiavellianism and
         // Cryptography ahead of the first ordinary Diplomatic card while a
-        // Culture or Domination seat's spies answer a space race. Empty (an
-        // exact no-op) with the gene off. See `advanced/space_denial_spy_cards.rs`.
+        // seat's spies answer a space race. A trailing native Science seat
+        // keeps its research and space-program cards ahead of this pass.
         let denial_spy_cards = self.denial_spy_cards(g, pid);
+        let denial_research = (!denial_spy_cards.is_empty()
+            && self.active_victory_target(g) == Some(VictoryTarget::Science))
+        .then(|| std::sync::Arc::clone(&g.rules));
         let spy_card_protected = |card: &str| {
             culture_defense_cards.contains(&card)
                 || nobel_peace_direct_favor_cards.contains(&card)
@@ -1021,10 +1024,19 @@ impl AdvancedAi {
                 || upgrade_card == Some(card)
                 || builder_window_card == Some(card)
                 || race_card == Some(card)
+                || denial_research
+                    .as_ref()
+                    .is_some_and(|rules| Self::denial_spy_card_spares_research(rules, card))
                 || matches!(card, "praetorium" | "limitanei")
         };
         if !denial_spy_cards.is_empty() {
-            Self::place_denial_spy_cards(g, &mut desired, &denial_spy_cards, &spy_card_protected);
+            Self::place_denial_spy_cards(
+                g,
+                &mut desired,
+                &denial_spy_cards,
+                &spy_card_protected,
+                denial_research.as_ref().map(|_| pid),
+            );
             think!(self.journal(), Policies, Detail,
                    "Spy cards for the space denial";
                    "space-denial-slots-the-spy-cards: {} ahead of the ordinary Diplomatic cards \
@@ -1274,6 +1286,19 @@ impl AdvancedAi {
                                 "conscription" | "levee_en_masse" | "limitanei" | "praetorium"
                             )
                             && !culture_defense_cards.contains(&current.as_str());
+                    }
+                    // Preserve a fitting wildcard donor as well as the
+                    // ordinary Diplomatic seats. The unwanted-card fallback
+                    // must still respect the Science denial protections.
+                    if denial_research.is_some() && denial_spy_cards.contains(&card) {
+                        return Self::science_denial_spy_card_may_displace(
+                            g,
+                            &desired,
+                            rank,
+                            card,
+                            current.as_str(),
+                            &spy_card_protected,
+                        );
                     }
                     // `bankruptcy-exits-the-drain`: a drain gold card takes an
                     // ordinary desired card's slot (100910Z t196-199 held

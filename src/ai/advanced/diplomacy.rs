@@ -14,6 +14,7 @@
 use super::*;
 
 mod closing_ballot;
+mod home_front_truce;
 mod match_point;
 
 impl AdvancedAi {
@@ -1990,6 +1991,7 @@ impl AdvancedAi {
             // with the graded versions off. See
             // `advanced/score_takes_what_pays.rs`.
             let score_take_peace = self.score_take_peace_due(g, pid, *other);
+            let home_front_truce = self.home_front_truce_city(g, pid, *other, plan);
             if g.is_at_war(pid, *other)
                 && !g.emergency_war_pair(pid, *other)
                 && !g.players[*other].is_minor
@@ -2080,7 +2082,8 @@ impl AdvancedAi {
                     || faith_war_exit
                     || science_defensive_peace
                     || unchosen_peace.is_some()
-                    || score_take_peace)
+                    || score_take_peace
+                    || home_front_truce.is_some())
             {
                 // `peace-waits-for-the-host-minimum`: no offer to a war
                 // declared on us before the host signs any; the bridge's
@@ -2157,10 +2160,11 @@ impl AdvancedAi {
                 if policy_peace.is_some() {
                     self.census.war_policy_peace_offers += 1;
                 }
-                // Only a rout licenses a live tribute; every other reason
-                // for the offer is white peace. See `AiReport::peace_routed`.
-                // The board's term claims none: its peace is white.
+                // Tribute needs a rout or a breached home city with an
+                // observed taker. Other reasons still give white peace,
+                // including the ordinary board policy. See the report flag.
                 if (!self.war_policy_via_board && outmatched)
+                    || home_front_truce.is_some()
                     || matches!(one_war_peace, Some(one_war::OneWarPeace::Rout))
                 {
                     self.peace_routed.insert(*other);
@@ -2169,7 +2173,10 @@ impl AdvancedAi {
                 // the rival to cede a town. See `PEACE_CITY_ASK_RATIO`. Not
                 // on `unchosen-war-takes-the-first-peace`'s offer, which
                 // exists to end the war.
-                if unchosen_peace.is_none() && self.peace_asks_city_from_strength(g, pid, *other) {
+                if unchosen_peace.is_none()
+                    && home_front_truce.is_none()
+                    && self.peace_asks_city_from_strength(g, pid, *other)
+                {
                     self.peace_asks_city.insert(*other);
                 }
                 if let Some(peace) = one_war_peace {
@@ -2192,6 +2199,11 @@ impl AdvancedAi {
                             "the plan has no campaign there and {needed} banked Envoy{} can immediately take {} after the Suzerain war ends",
                             if needed == 1 { "" } else { "s" },
                             g.players[minor].civ
+                        )
+                    } else if let Some(city) = home_front_truce {
+                        format!(
+                            "a local capturer threatens {} while a second war is open",
+                            g.cities[&city].name
                         )
                     } else if outmatched {
                         policy_peace
@@ -3119,7 +3131,10 @@ impl AdvancedAi {
         } else {
             usize::MAX
         };
+        // `idle-envoys-pay-the-confederation`: see `envoy_savings_terms`.
+        let confederation = self.confederation_envoy_value(g, pid, strategy);
         while g.players[pid].envoys_free > 0 && placed < budget {
+            let surplus = self.envoys_above_the_bank_reserve(g, pid, liquidity_reserve);
             let target = g
                 .players
                 .iter()
@@ -3237,7 +3252,8 @@ impl AdvancedAi {
                         - shared_from_partner as i64 * 300;
                     let score = if self.envoy_building_dividends {
                         let ours = g.suzerain_of(minor.id) == Some(pid);
-                        g.envoy_investment_options(pid, minor.id)
+                        let dividend = g
+                            .envoy_investment_options(pid, minor.id)
                             .into_iter()
                             .map(|(placements, count, yields)| {
                                 let economic = self.yield_value(yields, strategy) * 14.0;
@@ -3264,8 +3280,16 @@ impl AdvancedAi {
                                 };
                                 ((economic + political as f64) / placements as f64).round() as i64
                             })
-                            .max()
-                            .unwrap_or(0)
+                            .max();
+                        // `idle-envoys-pay-the-confederation`: exactly
+                        // `dividend.unwrap_or(0)` with the gene off.
+                        Self::envoy_savings_score(
+                            dividend,
+                            score,
+                            already_secure || shared_from_partner,
+                            confederation,
+                            surplus,
+                        )
                     } else {
                         score
                     };
@@ -3284,7 +3308,7 @@ impl AdvancedAi {
             let Some((target, score, passage)) = target else {
                 break;
             };
-            if !passage && self.envoy_building_dividends && score <= 0 {
+            if !passage && self.envoy_building_dividends && score <= 0 && !surplus {
                 think!(self.journal(), Diplomacy, Decision,
                        "Saving envoys for a paying threshold";
                        "{} placements available; no reachable building dividend or worthwhile suzerainty",
@@ -3312,6 +3336,15 @@ impl AdvancedAi {
             }
             if self.journal().wants(crate::reasoning::Level::Decision) {
                 let mine = g.envoys_at(pid, target) + 1;
+                let shown = Self::envoy_savings_shown_score(score, surplus);
+                if surplus && shown != score {
+                    think!(self.journal(), Diplomacy, Decision,
+                           "Spending an envoy above the {liquidity_reserve}-Envoy reserve";
+                           "idle-envoys-pay-the-confederation: {} placements available and no \
+                            paying threshold in reach; the bank keeps its reserve, the surplus \
+                            goes to the best city-state",
+                           g.players[pid].envoys_free);
+                }
                 let suzerain = g
                     .suzerain_of(target)
                     .and_then(|leader| g.players.get(leader))
@@ -3323,7 +3356,7 @@ impl AdvancedAi {
                 };
                 think!(self.journal(), Diplomacy, Decision,
                        "Sending an envoy to {}", g.players[target].civ;
-                       "a {} city-state worth {score} to the {} plan; {standing}, \
+                       "a {} city-state worth {shown} to the {} plan; {standing}, \
                         this makes {mine} envoy{}",
                        g.cs_type(&g.players[target].civ), strategy.as_str(),
                        if mine == 1 { "" } else { "s" });
@@ -3359,6 +3392,7 @@ impl AdvancedAi {
     }
 
     pub(super) fn advanced_spies(&mut self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        self.remember_host_spy_preparations(g, pid);
         // `culture-denial-heist`: see `Game::heist_reads_the_host_menu`.
         g.heist_reads_the_host_menu = self.culture_denial_heist;
         // `spies-steal-the-lead`: see `Game::spy_targets_read_the_host`.
@@ -3392,6 +3426,20 @@ impl AdvancedAi {
         // `advanced/culture_denial_heist.rs`.
         let culture_heist_targets = self.culture_heist_targets(g, pid);
         let culture_heist_cities = Self::culture_heist_cities(g, pid, &culture_heist_targets);
+        let culture_space_racers = if culture_heist_targets.is_empty() {
+            BTreeSet::new()
+        } else {
+            self.decisive_space_racers(g, pid)
+        };
+        let culture_protected_pads = Self::every_pad_cities(g, pid, &culture_space_racers);
+        // Merely standing in a leading Culture rival's city must not block
+        // a posting to a decisive Science rival's real pad.
+        let empty_culture_keep = BTreeSet::new();
+        let culture_spy_keep = if culture_space_racers.is_empty() {
+            &culture_heist_targets
+        } else {
+            &empty_culture_keep
+        };
         // `racer-keeps-the-spies`: the space racers, the one the Spies go to,
         // and the owners whose cities a Spy stays in (every racer and every
         // culture racer). All empty with the gene off. See
@@ -3422,10 +3470,7 @@ impl AdvancedAi {
         let racer_spy_stays: BTreeSet<usize> = if racer_spy_racers.is_empty() {
             BTreeSet::new()
         } else {
-            racer_spy_racers
-                .union(&culture_heist_targets)
-                .copied()
-                .collect()
+            racer_spy_racers.union(culture_spy_keep).copied().collect()
         };
         let ids: Vec<u32> = g
             .spies
@@ -3495,19 +3540,23 @@ impl AdvancedAi {
                     &racer_spy_racers,
                     self.racer_spy_search(),
                 )
-                && !Self::seen_pad_releases(
-                    g,
-                    pid,
-                    spy_id,
-                    &seen_pad_racers,
-                    &culture_heist_targets,
-                )
+                && !Self::seen_pad_releases(g, pid, spy_id, &seen_pad_racers, culture_spy_keep)
             {
                 continue;
             }
             // `disrupt-waits-for-the-match-point`: no Disrupt Rocketry before
             // the racer's last projects. See `advanced/disrupt_waits_for_the_match_point.rs`.
-            let legal = self.withhold_early_disrupts(g, spy_id, g.legal_spy_actions(pid, spy_id));
+            let mut legal =
+                self.withhold_early_disrupts(g, spy_id, g.legal_spy_actions(pid, spy_id));
+            if !g.host_inbound_spy_posts.is_empty() {
+                // Both special posts and the fallback scorer choose from this
+                // same plan menu. A confirmed inbound Spy is not an available
+                // assignment or a unit that can run missions.
+                legal.retain(|action| {
+                    !matches!(action, Action::AssignSpy { city, .. }
+                        if Self::host_spy_inbound(g, pid, *city))
+                });
+            }
             if legal.is_empty() {
                 continue;
             }
@@ -3585,6 +3634,17 @@ impl AdvancedAi {
                 continue;
             }
             let current_city = g.spies.get(&spy_id).and_then(|spy| spy.city);
+            let on_protected_pad = current_city.is_some_and(|cid| {
+                culture_protected_pads.contains(&cid)
+                    || (g
+                        .cities
+                        .get(&cid)
+                        .is_some_and(|city| culture_space_racers.contains(&city.owner))
+                        && legal.iter().any(|action| {
+                            matches!(action,
+                            Action::SpyMission { mission, .. } if mission == "disrupt_rocketry")
+                        }))
+            });
             if Some(spy_id) == home_defender
                 && matches!(
                     plan.strategy,
@@ -3620,6 +3680,40 @@ impl AdvancedAi {
                     continue;
                 }
             }
+            // A ready Spy on the fastest launched rival can still disrupt
+            // its next accelerator. Use the exact offered mission before a
+            // routine posting sends the agent to a slower rival's new pad.
+            if let Some(action) = self.native_active_laser_disruption(g, pid, spy_id, &legal) {
+                if g.apply(pid, &action).is_ok() {
+                    self.spy_orders_until.insert(
+                        spy_id,
+                        g.turn + g.standard_duration(SPY_MISSION_ORDER_PATIENCE),
+                    );
+                    *g.players[pid]
+                        .counters
+                        .entry("native_active_laser_disrupts".to_owned())
+                        .or_insert(0) += 1;
+                    if let Some(city) = current_city.and_then(|cid| g.cities.get(&cid)) {
+                        let racer = &g.players[city.owner].civ;
+                        let city_name = &city.name;
+                        think!(self.journal(), Military, Decision,
+                            "A Spy stays to disrupt {racer}'s Spaceport in {city_name}";
+                            "The native host offers Disrupt Rocketry, and the leading launched expedition still has time to build accelerators");
+                    }
+                    continue;
+                }
+            }
+            let search_stages = self.first_prelaunch_search_stages(
+                g,
+                spy_id,
+                racer_spy_leader,
+                &racer_cover,
+                &legal,
+            );
+            let can_divert_to = |g: &Game, cid| {
+                search_stages == 0
+                    || Self::science_denial_stages(g, g.cities[&cid].owner) >= search_stages
+            };
             // `seen-pad-starts-the-denial`: a Spy outside every racer's seen
             // pad cities goes to the best-ranked racer's free one, ahead of
             // every other post. Never taken with the gene off.
@@ -3629,8 +3723,10 @@ impl AdvancedAi {
                 spy_id,
                 current_city,
                 &seen_pad_racers,
-                &culture_heist_targets,
+                culture_spy_keep,
                 &legal,
+                search_stages,
+                &racer_cover,
             ) {
                 if let Some(action) = legal.iter().find(
                     |action| matches!(action, Action::AssignSpy { city, .. } if *city == pad_city),
@@ -3653,14 +3749,16 @@ impl AdvancedAi {
             // foreign city that is no science threat's leaves for the leading
             // threat's free launch city. Never taken when the gene is off,
             // since `denial_leader` is `None` then.
-            if Self::science_denial_spy_reposts_to_the_leader(
-                g,
-                pid,
-                spy_id,
-                current_city,
-                denial_leader,
-                &denial_seats,
-            ) {
+            if denial_leader.is_some_and(|cid| can_divert_to(g, cid))
+                && Self::science_denial_spy_reposts_to_the_leader(
+                    g,
+                    pid,
+                    spy_id,
+                    current_city,
+                    denial_leader,
+                    &denial_seats,
+                )
+            {
                 if let Some(action) = legal.iter().find(|action| {
                     matches!(action, Action::AssignSpy { city, .. } if Some(*city) == denial_leader)
                 }) {
@@ -3691,7 +3789,7 @@ impl AdvancedAi {
             });
             if let Some(pad_city) =
                 Self::every_pad_repost(g, pid, spy_id, current_city, &every_pads)
-                    .filter(|_| !in_racer_leaders_city)
+                    .filter(|cid| !in_racer_leaders_city && can_divert_to(g, *cid))
             {
                 if let Some(action) = legal.iter().find(
                     |action| matches!(action, Action::AssignSpy { city, .. } if *city == pad_city),
@@ -3715,6 +3813,7 @@ impl AdvancedAi {
             // empty).
             if let Some(heist_city) =
                 Self::culture_heist_repost(g, pid, spy_id, current_city, &culture_heist_cities)
+                    .filter(|_| !on_protected_pad)
             {
                 if let Some(action) = legal.iter().find(
                     |action| matches!(action, Action::AssignSpy { city, .. } if *city == heist_city),
@@ -3742,7 +3841,7 @@ impl AdvancedAi {
                 plan,
                 &legal,
                 racer_spy_leader,
-                &culture_heist_targets,
+                culture_spy_keep,
             ) {
                 let wing_capital_spotting::WingSpyOrder::Act(action) = action else {
                     continue;
@@ -3794,7 +3893,7 @@ impl AdvancedAi {
                 current_city,
                 racer_spy_leader,
                 &racer_spy_racers,
-                &culture_heist_targets,
+                culture_spy_keep,
                 &legal,
                 self.racer_spy_search(),
                 self.spies_steal_the_lead_on(plan),
@@ -3944,7 +4043,18 @@ impl AdvancedAi {
                 if training_yields {
                     self.journal_training_yields(g, spy_id);
                 }
-                if g.spies[&spy_id].level < 2 && !training_yields {
+                let heist_before_training = (!on_protected_pad && !training_yields)
+                    .then(|| {
+                        self.culture_heist_before_training(
+                            g,
+                            spy_id,
+                            &culture_heist_targets,
+                            &legal,
+                        )
+                    })
+                    .flatten();
+                if g.spies[&spy_id].level < 2 && !training_yields && heist_before_training.is_none()
+                {
                     // `spies-steal-the-lead`: a Science seat's green Spy
                     // steals a Eureka instead of training. `None` with the
                     // gene off.
@@ -3994,9 +4104,11 @@ impl AdvancedAi {
                 // `culture-denial-heist`: in a culture racer's city, the Great
                 // Work heist whenever it is offered. `None` with the gene off
                 // (`culture_heist_targets` empty).
-                if let Some(action) =
-                    Self::culture_heist_action(g, pid, spy_id, &culture_heist_targets)
-                {
+                if let Some(action) = heist_before_training.or_else(|| {
+                    (!on_protected_pad)
+                        .then(|| Self::culture_heist_action(g, pid, spy_id, &culture_heist_targets))
+                        .flatten()
+                }) {
                     if g.apply(pid, &action).is_ok() {
                         *g.players[pid]
                             .counters

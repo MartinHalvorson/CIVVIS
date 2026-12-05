@@ -375,6 +375,15 @@ impl AdvancedAi {
         /// lane follows its lane at its core of cities; see
         /// `advanced/culture_core_ends_expansion.rs`.
         culture_core_ends_expansion => enable_culture_core_ends_expansion, disable_culture_core_ends_expansion;
+        /// Opt-in gene `diplomatic-lead-takes-the-lane`: a seat leading the
+        /// Congress on Diplomatic Victory Points while its lane trails takes
+        /// the Diplomatic lane; see
+        /// `advanced/diplomatic_lead_takes_the_lane.rs`.
+        diplomatic_lead_takes_the_lane => enable_diplomatic_lead_takes_the_lane, disable_diplomatic_lead_takes_the_lane;
+        /// Opt-in gene `duel-lead-keeps-the-offensive`: a two-civilization
+        /// war keeps its offensive through a threatened city while our army
+        /// leads by a quarter; see `advanced/duel_lead_keeps_the_offensive.rs`.
+        duel_lead_keeps_the_offensive => enable_duel_lead_keeps_the_offensive, disable_duel_lead_keeps_the_offensive;
         // ---- append: e-f --------------------------------------------
         /// Opt-in `faith-strike-wipes-the-spreaders`; see
         /// `AdvancedAi::faith_strike_wipes_the_spreaders`.
@@ -470,10 +479,19 @@ impl AdvancedAi {
         /// Opt-in gene `futile-siege-stands-down`: a futile staging siege
         /// leaves the board; see `advanced/futile_siege.rs`.
         futile_siege_stands_down => enable_futile_siege_stands_down, disable_futile_siege_stands_down;
+        /// Opt-in gene `every-lane-fights-the-conversion`: the faith war, the
+        /// heretic hunt and the religious interception answer on every
+        /// victory lane, not the Domination lane alone; see
+        /// `advanced/every_lane_fights_the_conversion.rs`.
+        every_lane_fights_the_conversion => enable_every_lane_fights_the_conversion, disable_every_lane_fights_the_conversion;
         /// Opt-in gene `every-pad-holds-its-queue`: every unfinished
         /// Spaceport the Science plan keeps holds the head of its city's
         /// queue; see `advanced/every_pad_holds_its_queue.rs`.
         every_pad_holds_its_queue => enable_every_pad_holds_its_queue, disable_every_pad_holds_its_queue;
+        /// Opt-in gene `free-shot-is-taken`: a shooter the ladder would walk
+        /// or hold past a legal shot takes it first; see
+        /// `advanced/free_shot.rs`.
+        free_shot_is_taken => enable_free_shot_is_taken, disable_free_shot_is_taken;
         // ---- append: g-k --------------------------------------------
         /// `gutted-rival-passes-the-edge`: a staged declaration by a Domination
         /// lane passes the peak edge against a target at 60% or less of its
@@ -498,6 +516,9 @@ impl AdvancedAi {
         /// Opt-in gene `guns-keep-the-oil`; see
         /// `advanced/guns_keep_the_oil.rs`.
         guns_keep_the_oil => enable_guns_keep_the_oil, disable_guns_keep_the_oil;
+        /// Opt-in gene `idle-envoys-pay-the-confederation`; see
+        /// `advanced/idle_envoys_pay_the_confederation.rs`.
+        idle_envoys_pay_the_confederation => enable_idle_envoys_pay_the_confederation, disable_idle_envoys_pay_the_confederation;
         /// Opt-in gene `hidden-goal-opens-the-future-tree`: research toward
         /// Smart Materials or Offworld Mission, while the live game hides it,
         /// opens the future tree; see
@@ -563,6 +584,10 @@ impl AdvancedAi {
         /// then a lone soldier holds the one city; see
         /// `advanced/opening_escort_stays_with_the_settler.rs`.
         opening_escort_stays_with_the_settler => enable_opening_escort_stays_with_the_settler, disable_opening_escort_stays_with_the_settler;
+        /// Opt-in gene `near-rival-deterrence-holds-late-2`: the late
+        /// deterrent against a near neighbour outgrowing our army only; see
+        /// `advanced/near_rival_deterrence_holds_late_2.rs`.
+        near_rival_deterrence_holds_late_2 => enable_near_rival_deterrence_holds_late_2, disable_near_rival_deterrence_holds_late_2;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `purchases-and-founds-go-once-a-turn`: a Gold purchase
         /// waits for a board that shows the last one paid, and a FOUND_CITY
@@ -701,10 +726,20 @@ impl AdvancedAi {
         /// landed launch puts Rocketry ahead of the wartime modernization
         /// chain; see `advanced/rival_launch_outranks_the_army_upgrade.rs`.
         rival_launch_outranks_the_army_upgrade => enable_rival_launch_outranks_the_army_upgrade, disable_rival_launch_outranks_the_army_upgrade;
+        /// Opt-in gene `rocketry-before-the-landing`: a trailing Science seat
+        /// opens the Rocketry beeline before any rival lands, ahead of a
+        /// further army tier and the bombers; see
+        /// `advanced/rocketry_before_the_landing.rs`.
+        rocketry_before_the_landing => enable_rocketry_before_the_landing, disable_rocketry_before_the_landing;
         /// Opt-in gene `raided-city-builds-its-walls`: an unwalled city that
         /// barbarians have struck starts its Walls; see
         /// `advanced/raided_city_builds_its_walls.rs`.
         raided_city_builds_its_walls => enable_raided_city_builds_its_walls, disable_raided_city_builds_its_walls;
+        /// Opt-in gene `racer-friend-lapses-at-the-edge`: a seat that keeps
+        /// its friends lets a racing rival's friendship lapse once our army
+        /// clears the lane's launcher edge against it; see
+        /// `advanced/racer_friend_lapses_at_the_edge.rs`.
+        racer_friend_lapses_at_the_edge => enable_racer_friend_lapses_at_the_edge, disable_racer_friend_lapses_at_the_edge;
         // ---- append: s-s --------------------------------------------
         /// Opt-in gene `siege-goes-on-the-forecast`: the siege train goes,
         /// holds and stands down on the capture forecast, and Siege rows rank
@@ -877,7 +912,16 @@ impl AdvancedAi {
         /// keeps the near site it named while that site stays legal, instead of
         /// re-picking every turn; see `advanced/stalled_settler_lock.rs`.
         stalled_settler_keeps_its_safe_site => enable_stalled_settler_keeps_its_safe_site, disable_stalled_settler_keeps_its_safe_site;
+        /// Opt-in gene `stuck-trade-slot-reclaims-the-market`: while trade
+        /// capacity stands below one slot per three cities, a standing Hub's
+        /// Market or Harbor's Lighthouse takes its queue back after the
+        /// routine writers; see `advanced/stuck_trade_slot_reclaims_the_market.rs`.
+        stuck_trade_slot_reclaims_the_market => enable_stuck_trade_slot_reclaims_the_market, disable_stuck_trade_slot_reclaims_the_market;
         // ---- append: t-z --------------------------------------------
+        /// Opt-in gene `war-hold-keeps-the-front-queues`: under the war's hold,
+        /// the culture slot claim and the denial Spy claim take only cities
+        /// away from the front; see `advanced/war_hold_keeps_the_front_queues.rs`.
+        war_hold_keeps_the_front_queues => enable_war_hold_keeps_the_front_queues, disable_war_hold_keeps_the_front_queues;
         /// Opt-in gene `theology-fights-count-the-host-edge`; see
         /// `advanced/theology_fights.rs`.
         theology_fights_count_the_host_edge => enable_theology_fights_count_the_host_edge, disable_theology_fights_count_the_host_edge;
@@ -1251,12 +1295,6 @@ impl AdvancedAi {
         /// Send a Settler to the best safe alternative site when a visible threat
         /// blocks its route. See `settler_threat_detour`.
         settler_threat_detour => enable_settler_threat_detour, disable_settler_threat_detour;
-        /// Price a Settler's walk per turn, rising the longer it has walked, so it
-        /// settles sooner. Price a Settler's walk in turns, each turn dearer the
-        /// longer the Settler has already been walking, so expansion founds sooner
-        /// without giving up a site good enough to pay for its walk. See
-        /// `settle_sooner`.
-        settle_sooner => enable_settle_sooner, disable_settle_sooner;
         /// Let any civilization build wonders on merit by pricing the fifteen score
         /// points a finished wonder pays. A wonder lane any civilization can reach
         /// on merit: the `Item::Wonder` arm learns the fifteen points
@@ -3871,6 +3909,45 @@ impl AdvancedAi {
     pub fn disable_scout_first_opening(&mut self) {
         self.scout_first_opening = false;
         self.base.scout_first_opening = false;
+    }
+
+    /// Price a Settler's walk per turn, rising the longer it has walked, so it
+    /// settles sooner. Price a Settler's walk in turns, each turn dearer the
+    /// longer the Settler has already been walking, so expansion founds sooner
+    /// without giving up a site good enough to pay for its walk. See
+    /// `settle_sooner`.
+    ///
+    /// Also, inside this gene: a land explorer's fog goal must border ground
+    /// a charted walk reaches, nearer and outward first, so the ground a
+    /// Settler can walk to is charted before fog across charted water. See
+    /// `ai/charted_fog_goal.rs`.
+    ///
+    /// And a raid asks a city whose Settler is due for two local bodies, not
+    /// `garrison-under-fire`'s four. See `ai/raid_yields_to_a_due_settler.rs`.
+    pub fn enable_settle_sooner(&mut self) {
+        self.settle_sooner = true;
+        self.base.charted_fog_goal = true;
+        self.base.raid_yields_to_a_due_settler = true;
+    }
+
+    /// The twin of [`Self::enable_settle_sooner`].
+    pub fn disable_settle_sooner(&mut self) {
+        self.settle_sooner = false;
+        self.base.charted_fog_goal = false;
+        self.base.raid_yields_to_a_due_settler = false;
+    }
+
+    /// `scout-scout-opening`: the capital's build after its first Scout is a
+    /// second Scout. See `ai/scout_scout.rs`.
+    pub fn enable_scout_scout_opening(&mut self) {
+        self.scout_scout_opening = true;
+        self.base.scout_scout_opening = true;
+    }
+
+    /// Restore the one-Scout opening without changing its progress.
+    pub fn disable_scout_scout_opening(&mut self) {
+        self.scout_scout_opening = false;
+        self.base.scout_scout_opening = false;
     }
 
     /// Replace the capital's first opening slot with legal ranged support.
@@ -6495,5 +6572,32 @@ mod guard {
             .map(|w| &w[0])
             .collect();
         assert!(repeats.is_empty(), "toggles defined twice: {repeats:?}");
+    }
+}
+
+#[cfg(test)]
+mod settle_sooner_tests {
+    use super::*;
+
+    /// `settle-sooner` carries the explorer's charted-walk rule, on and off.
+    #[test]
+    fn settle_sooner_carries_the_charted_fog_goal() {
+        let mut ai = AdvancedAi::new();
+        assert!(!ai.base.charted_fog_goal);
+        ai.enable_settle_sooner();
+        assert!(ai.settle_sooner && ai.base.charted_fog_goal);
+        ai.disable_settle_sooner();
+        assert!(!ai.settle_sooner && !ai.base.charted_fog_goal);
+    }
+
+    /// `settle-sooner` carries the raid bound for a due Settler, on and off.
+    #[test]
+    fn settle_sooner_carries_the_raid_bound() {
+        let mut ai = AdvancedAi::new();
+        assert!(!ai.base.raid_yields_to_a_due_settler);
+        ai.enable_settle_sooner();
+        assert!(ai.base.raid_yields_to_a_due_settler);
+        ai.disable_settle_sooner();
+        assert!(!ai.base.raid_yields_to_a_due_settler);
     }
 }
