@@ -728,6 +728,16 @@ class HomeRankings(unittest.TestCase):
             self.assertNotIn("res-bench-par", page)
             self.assertNotIn("Expected win rate", page)
         self.assertEqual(ours.count("<table"), 4)
+        # Two rows of two at every desktop width, here and on Win Analytics
+        # (operator, 2026-12-04: "our 4 tables on home/ should be 2 rows of
+        # 2 tables each"): no wider screen sets the four in one row, and
+        # only a narrow one stacks them.
+        for page in (LANDING, CHARTS):
+            self.assertIn(".res-bench-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; min-width: 0; }", page)
+            self.assertIn("@media (max-width: 859px) { .res-bench-pair { grid-template-columns: minmax(0, 1fr); } }", page)
+            self.assertEqual(len(re.findall(r"\.res-bench-pair\b[^{]*\{[^}]*grid-template-columns", page)), 2)
+            self.assertNotIn("repeat(4,", page)
+            self.assertNotIn("min-width: 1700px", page)
         self.assertLess(ours.index('id="res-rates-on"'), ours.index('id="res-rates-off"'))
         self.assertLess(ours.index('id="res-rates-off"'), ours.index('id="res-rates-religion_off"'))
         self.assertLess(ours.index('id="res-rates-religion_off"'), ours.index('id="res-rates-duel"'))
@@ -857,15 +867,39 @@ class HomeRankings(unittest.TestCase):
             )
             self.assertEqual(lists, [("PLWcKlP8e8iy4", "Lv 8 Deity Wins"), ("PLecirlzIUSSo", "Lv 1 - 7 Archive")], name)
             self.assertEqual(group[1].count("<li>"), 2, name)
-            self.assertIn(".utility-group { display: grid; gap: 5px; }", page, name)
-            self.assertIn(".utility-lists { display: grid; gap: 1px; margin: 0; padding: 0; list-style: none; }", page, name)
-            # The row's links keep their tops in a line, so the list hangs
-            # under its own button and stretches nothing.
+            # Since 2026-12-04 the list stands at the button's right, joined
+            # to it, and GitHub, YouTube and Suggest Feature are one row of
+            # links the same height (operator: "please fix the
+            # github/youtube/suggest positioning. looks like 2 weird rows
+            # right now"): hung under the button, the list was a second,
+            # half-empty row.
+            self.assertIn(".utility-group { display: flex; align-items: stretch; }", page, name)
+            self.assertIn(".utility-group > .utility-link.is-youtube { border-radius: 3px 0 0 3px; }", page, name)
             self.assertIn(
-                ".utility-nav { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: flex-end; gap: 10px; margin-left: auto; }",
+                ".utility-lists { display: grid; align-content: center; gap: 0; margin: 0; padding: 0 9px 0 5px; "
+                "border: 1px solid var(--yt-edge); border-left: 0; border-radius: 0 3px 3px 0; background: var(--panel); list-style: none; }",
                 page,
                 name,
             )
+            self.assertIn(
+                ".utility-nav { display: flex; flex-wrap: wrap; align-items: stretch; justify-content: flex-end; gap: 10px; margin-left: auto; }",
+                page,
+                name,
+            )
+            self.assertNotIn("align-items: flex-start; justify-content: flex-end", page, name)
+            self.assertNotIn(".utility-group { display: grid;", page, name)
+            # Where the row no longer fits it is a grid the page's width, so
+            # no link is left alone on a ragged line: GitHub and YouTube over
+            # Suggest Feature, and on a phone one under another.
+            self.assertIn(
+                "  @media (max-width: 819px) {\n"
+                "    .utility-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); flex: 1 0 100%; margin-left: 0; }\n"
+                "    .utility-nav > .utility-link { justify-content: center; }\n"
+                "    .utility-nav > #report-open { grid-column: 1 / -1; }\n",
+                page,
+                name,
+            )
+            self.assertIn("  @media (max-width: 559px) {\n    .utility-nav { grid-template-columns: minmax(0, 1fr); }\n  }\n", page, name)
             self.assertNotIn("watch-list", page, name)
 
     def test_the_page_lists_no_heuristic_genes(self):

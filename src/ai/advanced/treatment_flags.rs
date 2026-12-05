@@ -375,6 +375,15 @@ impl AdvancedAi {
         /// lane follows its lane at its core of cities; see
         /// `advanced/culture_core_ends_expansion.rs`.
         culture_core_ends_expansion => enable_culture_core_ends_expansion, disable_culture_core_ends_expansion;
+        /// Opt-in gene `diplomatic-lead-takes-the-lane`: a seat leading the
+        /// Congress on Diplomatic Victory Points while its lane trails takes
+        /// the Diplomatic lane; see
+        /// `advanced/diplomatic_lead_takes_the_lane.rs`.
+        diplomatic_lead_takes_the_lane => enable_diplomatic_lead_takes_the_lane, disable_diplomatic_lead_takes_the_lane;
+        /// Opt-in gene `duel-lead-keeps-the-offensive`: a two-civilization
+        /// war keeps its offensive through a threatened city while our army
+        /// leads by a quarter; see `advanced/duel_lead_keeps_the_offensive.rs`.
+        duel_lead_keeps_the_offensive => enable_duel_lead_keeps_the_offensive, disable_duel_lead_keeps_the_offensive;
         // ---- append: e-f --------------------------------------------
         /// Opt-in `faith-strike-wipes-the-spreaders`; see
         /// `AdvancedAi::faith_strike_wipes_the_spreaders`.
@@ -726,6 +735,11 @@ impl AdvancedAi {
         /// barbarians have struck starts its Walls; see
         /// `advanced/raided_city_builds_its_walls.rs`.
         raided_city_builds_its_walls => enable_raided_city_builds_its_walls, disable_raided_city_builds_its_walls;
+        /// Opt-in gene `racer-friend-lapses-at-the-edge`: a seat that keeps
+        /// its friends lets a racing rival's friendship lapse once our army
+        /// clears the lane's launcher edge against it; see
+        /// `advanced/racer_friend_lapses_at_the_edge.rs`.
+        racer_friend_lapses_at_the_edge => enable_racer_friend_lapses_at_the_edge, disable_racer_friend_lapses_at_the_edge;
         // ---- append: s-s --------------------------------------------
         /// Opt-in gene `siege-goes-on-the-forecast`: the siege train goes,
         /// holds and stands down on the capture forecast, and Siege rows rank
@@ -898,7 +912,16 @@ impl AdvancedAi {
         /// keeps the near site it named while that site stays legal, instead of
         /// re-picking every turn; see `advanced/stalled_settler_lock.rs`.
         stalled_settler_keeps_its_safe_site => enable_stalled_settler_keeps_its_safe_site, disable_stalled_settler_keeps_its_safe_site;
+        /// Opt-in gene `stuck-trade-slot-reclaims-the-market`: while trade
+        /// capacity stands below one slot per three cities, a standing Hub's
+        /// Market or Harbor's Lighthouse takes its queue back after the
+        /// routine writers; see `advanced/stuck_trade_slot_reclaims_the_market.rs`.
+        stuck_trade_slot_reclaims_the_market => enable_stuck_trade_slot_reclaims_the_market, disable_stuck_trade_slot_reclaims_the_market;
         // ---- append: t-z --------------------------------------------
+        /// Opt-in gene `war-hold-keeps-the-front-queues`: under the war's hold,
+        /// the culture slot claim and the denial Spy claim take only cities
+        /// away from the front; see `advanced/war_hold_keeps_the_front_queues.rs`.
+        war_hold_keeps_the_front_queues => enable_war_hold_keeps_the_front_queues, disable_war_hold_keeps_the_front_queues;
         /// Opt-in gene `theology-fights-count-the-host-edge`; see
         /// `advanced/theology_fights.rs`.
         theology_fights_count_the_host_edge => enable_theology_fights_count_the_host_edge, disable_theology_fights_count_the_host_edge;
