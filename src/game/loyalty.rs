@@ -271,7 +271,7 @@ impl Game {
                 })
                 .sum::<f64>();
         }
-        if let Some(victor_city) = self.established_governor_city(pid, "victor") {
+        if let Some(victor_city) = self.established_governor_city(pid, crate::name!("victor")) {
             if self.wdist(self.cities[&victor_city].pos, cpos) <= 9 {
                 // Gathering Storm applies the aura to Victor's own city too,
                 // despite the Civilopedia saying "other cities."
@@ -334,7 +334,7 @@ impl Game {
         delta += (0..self.players.len())
             .filter(|diplomat| *diplomat != pid)
             .filter_map(|diplomat| {
-                let source = self.established_governor_city(diplomat, "amani")?;
+                let source = self.established_governor_city(diplomat, crate::name!("amani"))?;
                 (self.wdist(self.cities.get(&source)?.pos, cpos) <= 9).then(|| {
                     self.governor_effect(diplomat, source, crate::name!("foreign_city_loyalty"))
                 })

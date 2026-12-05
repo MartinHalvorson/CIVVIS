@@ -72,6 +72,10 @@
 //!    nearest first. One Spy to a pad city. With both co-leader coverage and
 //!    pad search armed, a Spy assigned to search an uncovered, pre-expedition
 //!    leader is not diverted to a rival with fewer landed projects.
+//!    Under co-leader coverage on a native board, two racers with the same
+//!    launches past the Moon split their first Spies before an already
+//!    covered rival gets another. This needs a seen, legal, vacant pad at
+//!    the uncovered co-leader; it never leaves a standing pad to do it.
 //! 2. **Release.** A Spy whose order is still running (`spy-mission-patience`)
 //!    gives way to the post when that order is only a Listening Post or Gain
 //!    Sources, the operations `racer-keeps-the-spies` already lets go.
@@ -259,6 +263,7 @@ impl AdvancedAi {
         keep: &BTreeSet<usize>,
         legal: &[Action],
         min_stages: usize,
+        co_leaders: &[usize],
     ) -> Option<(u32, usize)> {
         if racers.is_empty() || Self::seen_pad_racer_at(racers, current_city).is_some() {
             return None;
@@ -268,7 +273,7 @@ impl AdvancedAi {
             return None;
         }
         let from = here.map(|city| city.pos);
-        racers.iter().find_map(|entry| {
+        let post = |entry: &SeenPadRacer| {
             if min_stages > 0 && Self::science_denial_stages(g, entry.racer) < min_stages {
                 return None;
             }
@@ -289,7 +294,34 @@ impl AdvancedAi {
                     )
                 })
                 .map(|cid| (cid, entry.racer))
-        })
+        };
+        let stock = racers.iter().find_map(post)?;
+        // The seen-pad pass runs before the normal co-leader assignment.
+        // A free *city* of the first racer is not an uncovered *racer*.
+        // Keep pressure on equally advanced rivals rather than sending the
+        // next ready agent down the same circuit of pads.
+        if pid == crate::game::MIRRORED_SEAT
+            && !g.host_observed.is_empty()
+            && co_leaders.len() > 1
+            && co_leaders.contains(&stock.1)
+        {
+            let stages = Self::science_denial_stages(g, stock.1);
+            if stages >= 2 && Self::racer_cover_spies(g, pid, spy, stock.1) != 0 {
+                if let Some(uncovered) = racers
+                    .iter()
+                    .filter(|entry| {
+                        entry.racer != stock.1
+                            && co_leaders.contains(&entry.racer)
+                            && Self::science_denial_stages(g, entry.racer) == stages
+                            && Self::racer_cover_spies(g, pid, spy, entry.racer) == 0
+                    })
+                    .find_map(post)
+                {
+                    return Some(uncovered);
+                }
+            }
+        }
+        Some(stock)
     }
 
     /// Rule 2: whether `spy`, whose order is still running, gives way to the
@@ -323,6 +355,7 @@ impl AdvancedAi {
                 keep,
                 &g.legal_spy_actions(pid, spy),
                 0,
+                &[],
             )
             .is_some()
     }
