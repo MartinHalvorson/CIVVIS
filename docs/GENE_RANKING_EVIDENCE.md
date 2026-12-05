@@ -185,6 +185,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
 | `capped-city-leans-on-production` | off (unmeasured) | Opt-in gene `capped-city-leans-on-production`; see `advanced/capped_city_leans_on_production.rs`. | 1 \| 1 |
+| `congress-seat-charts-the-rivals` | off (unmeasured) | `congress-seat-charts-the-rivals`: see `advanced/congress_seat_charts_the_rivals.rs`. | 1 \| 1 |
 | `diplo-wonder-leans-on-production` | off (unmeasured) | Opt-in gene `diplo-wonder-leans-on-production`; see `advanced/diplo_wonder_leans_on_production.rs`. | 1 \| 1 |
 | `diplomatic-lead-takes-the-lane` | off (unmeasured) | Opt-in gene `diplomatic-lead-takes-the-lane`: a seat leading the Congress on Diplomatic Victory Points while its lane trails takes the Diplomatic lane; see `advanced/diplomatic_lead_takes_the_lane.rs`. | 1 \| 1 |
 | `duel-lead-hands-over-the-lane` | off (unmeasured) | Opt-in gene `duel-lead-hands-over-the-lane`: a two-civilization Domination seat leaves Expansion for its lane once our army leads by a quarter; see `advanced/duel_lead_hands_over_the_lane.rs`. | 1 \| 1 |
