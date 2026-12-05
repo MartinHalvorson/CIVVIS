@@ -23339,24 +23339,40 @@ end
 -- that carry WITH our votes, so the resolution decides exactly as it would
 -- have (our votes on the losing side moved onto the winner cannot unseat it)
 -- -- with the fewest of our votes that still carry it, and the Favor of the
--- rest comes back to the bank. Never buys a vote, never touches the
--- Diplomatic Victory resolution (`CivvisDvJoinWinner`), and stands on a tie
+-- rest comes back to the bank. Never buys a vote, touches the Diplomatic
+-- Victory resolution only by its own switch (below), and stands on a tie
 -- (the host breaks it), a review that carries our vote (last session's), one
 -- with no rival vote, or a winner the ballot does not offer. Replayed over
 -- the 176 recorded Deity resolutions of those games (the rivals' settled
 -- votes as the review, our recorded ballot as the vote): matched 109 -> 155,
 -- no outcome changed, 102 bought votes back; three of the eleven losses and
--- both Immortal losses of those days reach twenty before the rival's finish. `q`: `rtype`, `review`,
--- `targets`, `pid`, `option`, `selection`, `votes`, `config` and an
--- injectable `kindOf` (a review row's resolution type). Returns `option,
--- selection, votes` (nil when the ballot stands) and the record, armed or not
--- (`wc_ballot_context.wc_cast_join`; `would` when unarmed). Bare global: the
--- main chunk is at the register cap.
+-- both Immortal losses of those days reach twenty before the rival's finish.
+--
+-- ★★★ THE DIPLOMATIC VICTORY RESOLUTION TOO (`q.dv`, its own opt-in
+-- `DvJoinCast`). Its vote scores the same +1 when it matches, on top of the
+-- +/-2 to the target, and the same join leaves that +/-2 where it would have
+-- gone. Live, 2026-12-02..05, Deity: 11 of 49 Diplomatic Victory votes missed
+-- a strict result (a free B vote on a rival while A carried another; "brace"
+-- B votes on us while A carried a rival; claims of 8-12 bought votes on us
+-- that lost, two of them to option B), none of which `CivvisDvJoinWinner`
+-- (racer seats, spend prediction, brace/deny untouched) reached. The join
+-- takes the point and brings the claim's Favor back: +11 points over those 13
+-- games and 38 bought votes back, no result changed. A claim that would win
+-- with more votes is not bought here: in none of the lost claims did the
+-- claim bank afford it.
+-- `q`: `rtype`, `review`, `targets`, `pid`, `option`, `selection`, `votes`,
+-- `config`, `dv` (the Diplomatic Victory resolution, armed by `DvJoinCast`)
+-- and an injectable `kindOf` (a review row's resolution type). Returns
+-- `option, selection, votes` (nil when the ballot stands) and the record,
+-- armed or not (`wc_ballot_context.wc_cast_join`; `would` when unarmed,
+-- `dv` on the Diplomatic Victory row, `rival_uncast` the rival rows the
+-- review shows uncast). Bare global: the main chunk is at the register cap.
 CivvisWcJoinCast = function(q)
 	q = type(q) == "table" and q or {};
 	local config = type(q.config) == "table" and q.config or {};
 	local rtype, pid = tostring(q.rtype), tonumber(q.pid);
-	if rtype == "WC_RES_DIPLOVICTORY" or pid == nil then return nil, nil, nil, nil; end
+	local dv = rtype == "WC_RES_DIPLOVICTORY";
+	if (dv and q.dv ~= true) or pid == nil then return nil, nil, nil, nil; end
 	local targets = type(q.targets) == "table" and q.targets or {};
 	local option, selection = tonumber(q.option) or 1, tonumber(q.selection) or 1;
 	local votes = math.max(1, tonumber(q.votes) or 1);
@@ -23373,16 +23389,21 @@ CivvisWcJoinCast = function(q)
 			entry = r;
 		end
 	end
-	local rec = { armed = config.WcJoinCast == true, ours = votes };
+	local armed = config.WcJoinCast == true;
+	if dv then armed = config.DvJoinCast == true; end
+	local rec = { armed = armed, ours = votes, dv = dv or nil };
 	if entry == nil then rec.why = "no_review"; return nil, nil, nil, rec; end
 	local byOption, byTarget, rivals, ours = { [1] = 0, [2] = 0 }, { [1] = {}, [2] = {} }, 0, false;
+	local uncast = 0;
 	for _, sel in pairs(type(entry.PlayerSelections) == "table" and entry.PlayerSelections or {}) do
 		if type(sel) == "table" then
 			local who, o, n, t = tonumber(sel.PlayerID), tonumber(sel.OptionChosen), tonumber(sel.Votes),
 				sel.ResolutionTarget;
 			if who == pid then
 				ours = ours or not (o == -1 and (n or 0) == 0 and (t == nil or t == ""));
-			elseif who ~= nil and (o == 1 or o == 2) and n ~= nil and n > 0 then
+			elseif who ~= nil and not ((o == 1 or o == 2) and n ~= nil and n > 0) then
+				uncast = uncast + 1;
+			elseif who ~= nil then
 				rivals = rivals + 1;
 				byOption[o] = byOption[o] + n;
 				if t ~= nil and tostring(t) ~= "" then
@@ -23392,6 +23413,7 @@ CivvisWcJoinCast = function(q)
 		end
 	end
 	rec.rival_a, rec.rival_b, rec.rival_voters = byOption[1], byOption[2], rivals;
+	rec.rival_uncast = uncast > 0 and uncast or nil;
 	if ours then rec.why = "review_has_ours"; return nil, nil, nil, rec; end
 	if rivals == 0 then rec.why = "no_rival_votes"; return nil, nil, nil, rec; end
 	-- How the host decides, once `n` of ours sit on (o, t): the option with
@@ -32356,12 +32378,15 @@ local function tick()
 					-- (opt-in), same outcome, with the fewest of our votes; the
 					-- rest come back to the bank. Under pcall: a failure leaves
 					-- the vote above.
+					-- The Diplomatic Victory resolution joins too, by its own switch
+					-- (`DvJoinCast`), after `CivvisDvJoinWinner`: its mode reads
+					-- "cast_join" when it does.
 					envoyTally.wc_cast_join = nil;
-					if rtype ~= "WC_RES_DIPLOVICTORY" then
+					do
 						local castOK, co, cs, cn, castRecord = pcall(CivvisWcJoinCast, {
 							rtype = rtype, review = try(function() return wc:GetReview(pid); end, nil),
 							targets = targets, pid = pid, option = option, selection = selection,
-							votes = votes, config = cfg });
+							votes = votes, config = cfg, dv = rtype == "WC_RES_DIPLOVICTORY" });
 						if castOK then
 							envoyTally.wc_cast_join = castRecord;
 							if co ~= nil then
@@ -32369,6 +32394,7 @@ local function tick()
 									- ((cn > 1 and tonumber(costs[cn - 1])) or 0);
 								option, selection, votes = co, cs, cn;
 								favor, spent = favor + back, spent - back;
+								if rtype == "WC_RES_DIPLOVICTORY" then mode = "cast_join"; end
 							end
 						end
 					end
@@ -34673,7 +34699,8 @@ function Initialize()
 		unanswered_proposal_withdraw = cfg.UnansweredProposalWithdraw == true,
 		dv_join_winner = cfg.DvJoinWinner == true,
 		wc_join_plurality = cfg.WcJoinPlurality == true,
-		wc_join_cast = cfg.WcJoinCast == true });
+		wc_join_cast = cfg.WcJoinCast == true,
+		dv_join_cast = cfg.DvJoinCast == true });
 	-- RECORD-ONLY. `deal_response` records the rival's verdict as the
 	-- engine's DealProposalAction NUMBER, and no Lua source names the values.
 	-- Over 30 live runs the asked answers split action 1 (closable when under
