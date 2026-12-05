@@ -5,7 +5,11 @@ use super::*;
 /// city, a Settler already walking (no city is due another one), no Builder,
 /// and both queues training a routine Warrior.
 fn backlogged_empire() -> (Game, u32, u32) {
-    let mut game = Game::new_full(1, 24, 16, 936_221, 200, 0, false);
+    backlogged_empire_with_majors(1, 24, 16)
+}
+
+fn backlogged_empire_with_majors(majors: usize, width: i32, height: i32) -> (Game, u32, u32) {
+    let mut game = Game::new_full(majors, width, height, 936_221, 200, 0, false);
     let settler = game
         .player_unit_ids(0)
         .into_iter()
@@ -197,6 +201,96 @@ fn the_gene_is_registered_and_off_by_default() {
     assert_eq!(gene.field, "backlog_builder_takes_the_queue");
     assert!(!AdvancedAi::new().backlog_builder_takes_the_queue);
     assert!(armed().backlog_builder_takes_the_queue);
+}
+
+#[test]
+fn first_paid_native_amphitheater_holds_only_with_a_live_screen_and_room_to_wait() {
+    use std::sync::Arc;
+
+    let (mut g, other, cid) = backlogged_empire_with_majors(6, 74, 46);
+    g.turn = 81;
+    g.difficulty = "deity".into();
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.map_script = crate::setup::MapScript::Continents;
+    g.victory_conditions.culture = true;
+    let item = Item::Building {
+        building: crate::name!("amphitheater"),
+    };
+    let home = g.cities[&cid].pos;
+    let cover = g
+        .wdisk(home, 2)
+        .into_iter()
+        .find(|p| {
+            g.wdist(*p, home) == 2 && g.map.get(*p).is_some_and(|tile| !g.rules.is_water(tile))
+        })
+        .expect("fixture: neighboring land for the screen");
+    g.host_observed = Arc::new(g.wdisk(home, 6).into_iter().collect());
+    Arc::make_mut(&mut g.observed_city_max_wall_hp).insert(cid, 100);
+    let c = g.cities.get_mut(&cid).unwrap();
+    c.queue = vec![item.clone()];
+    c.wall_hp = 100;
+    c.production = 12.0;
+    Arc::make_mut(&mut g.host_saved_work)
+        .entry(cid)
+        .or_default()
+        .insert(Game::item_progress_key(&item), 12.0);
+    Arc::make_mut(&mut g.host_buildable)
+        .entry(cid)
+        .or_default()
+        .insert(
+            Game::production_block_key(&item),
+            crate::game::HostMenuEntry {
+                cost: Some(75.0),
+                turns: Some(5.0),
+            },
+        );
+    g.spawn_test_unit("swordsman", 0, home);
+    let archer = g.spawn_test_unit("archer", 0, cover);
+    let rear = g.cities[&other].pos;
+    let builder = g.spawn_test_unit("builder", 0, rear);
+    g.units.get_mut(&builder).unwrap().charges = 5;
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    assert!(!ai.native_backlog_spares_first_amphitheater(&g, 0, cid, &item));
+    ai.enable_culture_theater_buildings_pass_the_claims();
+    assert!(ai.native_backlog_spares_first_amphitheater(&g, 0, cid, &item));
+
+    for failure in ["unpaid", "slow", "wounded", "charges", "second", "attack"] {
+        let mut check = g.clone();
+        match failure {
+            "unpaid" => {
+                Arc::make_mut(&mut check.host_saved_work)
+                    .get_mut(&cid)
+                    .unwrap()
+                    .remove(&Game::item_progress_key(&item));
+            }
+            "slow" => {
+                Arc::make_mut(&mut check.host_buildable)
+                    .get_mut(&cid)
+                    .unwrap()
+                    .get_mut(&Game::production_block_key(&item))
+                    .unwrap()
+                    .turns = Some(7.0);
+            }
+            "wounded" => check.units.get_mut(&archer).unwrap().hp = 64,
+            "charges" => check.units.get_mut(&builder).unwrap().charges = 4,
+            "second" => check
+                .cities
+                .get_mut(&other)
+                .unwrap()
+                .buildings
+                .push(crate::name!("amphitheater")),
+            "attack" => {
+                check.at_war.insert((0, 1));
+                let threat = check.spawn_test_unit("knight", 1, cover);
+                assert!(check.unit_visible_to(threat, 0));
+            }
+            _ => unreachable!(),
+        }
+        assert!(
+            !ai.native_backlog_spares_first_amphitheater(&check, 0, cid, &item),
+            "{failure}"
+        );
+    }
 }
 
 /// `prod-tiles-call-the-builders`: charges that meet the stock 60% cover

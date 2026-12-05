@@ -873,6 +873,97 @@ fn small_world_war(
     (g, ai, plan)
 }
 
+fn quiet_own_flip_war_for_sparta() -> (Game, AdvancedAi, StrategicPlan) {
+    let (mut g, mut ai, plan) = small_world_war(6, true, 53);
+    ai.enable_own_flip_faith_war_asks_no_power();
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    Arc::make_mut(&mut g.observed_majority_religion)
+        .extend([(2, "Catholicism".to_string()), (3, "Islam".to_string())]);
+    assert_eq!(ai.own_flip_keeps(&g, 0, 1), Some((1, 37)));
+    (g, ai, plan)
+}
+
+#[test]
+fn a_publicly_armed_founder_does_not_veto_quiet_own_flip_peace() {
+    for thermonuclear in [false, true] {
+        let (mut g, mut ai, plan) = quiet_own_flip_war_for_sparta();
+        assert!(ai.faith_war_keeps_the_war(&g, 0, 1), "missing host count");
+        ai.advanced_diplomacy(&mut g, 0, &plan);
+        assert!(!ai.peace_offers.contains(&1), "stock veto");
+        let stats = Arc::make_mut(&mut g.observed_public_empire_stats)
+            .entry(1)
+            .or_default();
+        stats.nuclear_devices = Some(if thermonuclear { 0 } else { 1 });
+        stats.thermonuclear_devices = Some(if thermonuclear { 1 } else { 0 });
+        assert!(!ai.faith_war_keeps_the_war(&g, 0, 1));
+        ai.advanced_diplomacy(&mut g, 0, &plan);
+        assert!(
+            ai.peace_offers.contains(&1),
+            "ordinary peace order released"
+        );
+        assert!(g.is_at_war(0, 1), "proposal did not force a truce");
+    }
+}
+
+#[test]
+fn armed_founder_does_not_end_active_or_unreadable_religious_defense() {
+    for hold in [
+        "zero",
+        "hidden",
+        "unknown_world",
+        "recent",
+        "present",
+        "match_point",
+    ] {
+        let (mut g, mut ai, _) = quiet_own_flip_war_for_sparta();
+        Arc::make_mut(&mut g.observed_public_empire_stats)
+            .entry(1)
+            .or_default()
+            .nuclear_devices = Some(if hold != "zero" && hold != "hidden" {
+            1
+        } else {
+            0
+        });
+        match hold {
+            "hidden" => {
+                g.players[1]
+                    .counters
+                    .insert("project_effect:nuclear_devices".into(), 1);
+            }
+            "unknown_world" => {
+                Arc::make_mut(&mut g.observed_majority_religion).remove(&3);
+            }
+            "recent" => {
+                ai.faith_war_before_the_flip_war
+                    .as_mut()
+                    .unwrap()
+                    .spreader_seen = g.turn;
+            }
+            "present" => {
+                let missionary = g.spawn_test_unit("missionary", 1, (4, 8));
+                g.units.get_mut(&missionary).unwrap().religion = Some(FAITH.into());
+                assert_eq!(
+                    super::super::religious_interception::visible_home_spreaders(&g, 0, 1, FAITH),
+                    vec![missionary],
+                    "fixture: the current Missionary is visible"
+                );
+            }
+            "match_point" => {
+                let convictions = Arc::make_mut(&mut g.observed_majority_religion);
+                for other in 2..6 {
+                    convictions.insert(other, FAITH.to_string());
+                }
+                ai.enable_faith_war_at_match_point();
+                assert!(ai.faith_war_match_point(&g, 0, 1).is_some());
+            }
+            _ => {}
+        }
+        assert!(ai.faith_war_keeps_the_war(&g, 0, 1), "{hold} must keep");
+    }
+}
+
 #[test]
 fn a_small_world_keeps_the_faith_war_while_the_race_holds() {
     // A spreader stood at our cities this turn.
