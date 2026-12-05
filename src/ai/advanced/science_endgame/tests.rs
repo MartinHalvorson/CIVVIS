@@ -139,6 +139,52 @@ fn faster_launch_city_reclaims_a_slow_assignment_without_duplicate_work() {
 }
 
 #[test]
+fn modeled_second_pad_banks_duplicate_work_while_the_incumbent_keeps_finishing() {
+    let (mut g, a, b) = board();
+    g.players[0].science_projects.remove("exoplanet_expedition");
+    g.turn = 178;
+    g.max_turns = 250;
+    production(&mut g, a, 150.0);
+    production(&mut g, b, 70.0);
+    let launch = project("exoplanet_expedition");
+    for (city, paid) in [(a, 700.0), (b, 400.0)] {
+        g.apply(
+            0,
+            &Action::Produce {
+                city,
+                item: launch.clone(),
+            },
+        )
+        .unwrap();
+        g.cities.get_mut(&city).unwrap().production = paid;
+    }
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 2,
+        assessed_turn: g.turn,
+        rush: false,
+    };
+    ai.science_production(&mut g, 0);
+    assert_eq!(g.cities[&a].queue.first(), Some(&launch));
+    assert_eq!(g.cities[&a].production, 700.0);
+    assert_ne!(g.cities[&b].queue.first(), Some(&launch));
+    assert_eq!(g.item_invested_production(b, &launch), 400.0);
+    assert!(
+        g.can_produce(0, b, &launch),
+        "the order remains mechanically legal"
+    );
+    assert!(ai.production_value(&g, 0, b, &launch, &plan, &ai.counts(&g, 0)) < -1000.0);
+    ai.advanced_production(&mut g, 0, &plan, false);
+    assert_eq!(g.cities[&a].queue.first(), Some(&launch));
+    assert_ne!(g.cities[&b].queue.first(), Some(&launch));
+    assert_eq!(g.item_invested_production(b, &launch), 400.0);
+}
+
+#[test]
 fn nearly_finished_launch_is_not_moved_to_a_higher_production_city() {
     let (mut g, a, b) = board();
     g.players[0].science_projects.remove("exoplanet_expedition");

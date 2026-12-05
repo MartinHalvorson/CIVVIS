@@ -1006,6 +1006,7 @@ impl AdvancedAi {
         let repeatable_economic_project =
             spec.repeatable && (!spec.completion_gpp.is_empty() || !spec.ongoing_yields.is_empty());
         let forbidden_project = (strategic_land_force_gap && repeatable_economic_project)
+            || (space_race && self.modeled_launch_already_has_a_pad(g, pid, cid, *project))
             || (space_race
                 && self.victory_target.is_some()
                 && self.victory_target != Some(VictoryTarget::Science)

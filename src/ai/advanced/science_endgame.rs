@@ -113,6 +113,23 @@ impl AdvancedAi {
             )
     }
 
+    /// A modeled generic scorer must leave a committed serial project to its
+    /// existing pad. The dedicated pass may still reassign it by finish time.
+    /// Native queue outcomes and repeatable laser stations are unaffected.
+    pub(super) fn modeled_launch_already_has_a_pad(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        project: Name,
+    ) -> bool {
+        g.host_observed.is_empty()
+            && LAUNCHES.contains(&project.as_str())
+            && self.science_endgame_lane_committed(g, pid)
+            && !matches!(g.cities[&cid].queue.first(), Some(Item::Project { project: current }) if *current == project)
+            && Self::science_project_is_queued(g, pid, project.as_str())
+    }
+
     /// Once the serial launch chain has reached its late research rungs, the
     /// next Science technology is the remaining victory clock. It outranks an
     /// optional wartime upgrade so a completed expedition can unlock its laser
@@ -233,13 +250,22 @@ impl AdvancedAi {
                     })
             };
             if let Some(best) = best {
-                if Some(best) != incumbent {
-                    if incumbent.is_some_and(|cid| {
-                        Self::science_endgame_pad_repair_turns(g, pid, cid).is_some_and(|repair| {
-                            repair + Self::science_endgame_turns(g, pid, cid, &item)
-                                <= Self::science_endgame_turns(g, pid, best, &item)
+                let relocating = Some(best) != incumbent;
+                let modeled_duplicate = g.host_observed.is_empty()
+                    && cities
+                        .iter()
+                        .any(|cid| *cid != best && g.cities[cid].queue.first() == Some(&item));
+                if relocating || modeled_duplicate {
+                    if relocating
+                        && incumbent.is_some_and(|cid| {
+                            Self::science_endgame_pad_repair_turns(g, pid, cid).is_some_and(
+                                |repair| {
+                                    repair + Self::science_endgame_turns(g, pid, cid, &item)
+                                        <= Self::science_endgame_turns(g, pid, best, &item)
+                                },
+                            )
                         })
-                    }) {
+                    {
                         return true;
                     }
                     // Prepare every displaced queue before changing anything.
@@ -253,7 +279,9 @@ impl AdvancedAi {
                         })
                         .collect();
                     if let Some(replacements) = replacements {
-                        if g.apply(pid, &Action::Produce { city: best, item }).is_ok() {
+                        if !relocating
+                            || g.apply(pid, &Action::Produce { city: best, item }).is_ok()
+                        {
                             for (city, item) in replacements {
                                 let _ = g.apply(pid, &Action::Produce { city, item });
                             }
