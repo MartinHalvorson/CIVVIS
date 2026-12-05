@@ -2424,6 +2424,7 @@ def play_command(args, tag: str, orders_db: Path, orders_bin: Path,
         + (["--dv-join-cast"] if getattr(args, "dv_join_cast", False) else [])
         + (["--wc-carry-tie"] if getattr(args, "wc_carry_tie", False) else [])
         + (["--dv-claim-cast"] if getattr(args, "dv_claim_cast", False) else [])
+        + (["--wc-military-edge"] if getattr(args, "wc_military_edge", False) else [])
         + [word for player, last_turn in sorted((quarantine or {}).items())
            for word in ("--deal-session-quarantine", f"{player}:{last_turn}")]
         + (["--no-counter-resolutions"] if args.no_counter_resolutions else [])
@@ -3225,6 +3226,22 @@ def dv_claim_cast_mode(requested: bool | None, environ=None,
     return policy_switch("CIVVIS_DV_CLAIM_CAST", requested, environ, path)
 
 
+def wc_military_edge_mode(requested: bool | None, environ=None,
+                          path: Path | None = None) -> bool:
+    """Whether, in a two-major game, Military Advisory votes B on the rival's
+    own class or A on ours (`civ6_play.py --wc-military-edge`,
+    `CivvisWcJoinCast`, choice `edge`).
+
+    `--wc-military-edge` / `--no-wc-military-edge`, else
+    `CIVVIS_WC_MILITARY_EDGE` (see `policy_switch`). Opt-in: in the T11 Deity
+    duels (won by war; 1 of 20) the rival's one vote is A on its own main
+    class and the ballot's free vote went to A on Recon. Recorded as
+    `wc_ballot_context.wc_cast_join` (`edge`, `edge_threat`, `edge_top`,
+    `edge_votes`, `edge_price`); `loaded.wc_military_edge`.
+    """
+    return policy_switch("CIVVIS_WC_MILITARY_EDGE", requested, environ, path)
+
+
 def wc_carry_tie_mode(requested: bool | None, environ=None,
                       path: Path | None = None) -> bool:
     """Whether a regular resolution our own target ties buys the one vote that
@@ -3884,6 +3901,14 @@ def _main(resources: ExitStack) -> int:
     ap.add_argument("--no-dv-join-cast", dest="dv_join_cast",
                     action="store_const", const=False,
                     help="cast the Diplomatic Victory resolution as before, whatever the policy says")
+    ap.add_argument("--wc-military-edge", dest="wc_military_edge",
+                    action="store_const", const=True, default=None,
+                    help="forwarded to civ6_play.py: in a two-major game Military Advisory "
+                         "votes B on the rival's own class, or A on ours (default: "
+                         "CIVVIS_WC_MILITARY_EDGE, else off)")
+    ap.add_argument("--no-wc-military-edge", dest="wc_military_edge",
+                    action="store_const", const=False,
+                    help="cast Military Advisory as before, whatever the policy says")
     ap.add_argument("--dv-claim-cast", dest="dv_claim_cast",
                     action="store_const", const=True, default=None,
                     help="forwarded to civ6_play.py: the Diplomatic Victory resolution "
@@ -3955,6 +3980,7 @@ def _main(resources: ExitStack) -> int:
     args.dv_join_cast = dv_join_cast_mode(args.dv_join_cast)
     args.wc_carry_tie = wc_carry_tie_mode(args.wc_carry_tie)
     args.dv_claim_cast = dv_claim_cast_mode(args.dv_claim_cast)
+    args.wc_military_edge = wc_military_edge_mode(args.wc_military_edge)
     # The game's score clock: the speed's own limit unless `--max-turns` names
     # one, then the operator's per-batch cap over either. See TURN_CAP_FILE.
     args.max_turns = operator_turn_cap(
