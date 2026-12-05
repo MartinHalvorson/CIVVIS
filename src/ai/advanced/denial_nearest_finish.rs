@@ -106,13 +106,18 @@ impl AdvancedAi {
             .turn
             .saturating_sub(g.standard_duration(CULTURE_CURVE_WINDOW));
         for rival in living.iter().copied().filter(|rival| *rival != pid) {
-            let bar = living
-                .iter()
-                .filter(|other| **other != rival)
-                .map(|other| domestic[other])
-                .max()
-                .unwrap_or(1)
-                .max(1);
+            let bar = g
+                .observed_culture_target(rival)
+                .map(|required| (required - 1).max(1))
+                .unwrap_or_else(|| {
+                    living
+                        .iter()
+                        .filter(|other| **other != rival)
+                        .map(|other| domestic[other])
+                        .max()
+                        .unwrap_or(1)
+                        .max(1)
+                });
             let history = self.culture_curves.entry(rival).or_default();
             history.retain(|(turn, _, _)| *turn >= horizon && *turn != g.turn);
             history.push((g.turn, g.foreign_tourists(rival), bar));
@@ -395,6 +400,45 @@ mod tests {
                 },
             );
         }
+    }
+
+    #[test]
+    fn public_culture_target_keeps_first_contact_out_of_the_rival_clock() {
+        let mut g = Game::new_full(3, 24, 16, 9430, 300, 0, false);
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+        ai.enable_denial_nearest_finish();
+        g.record_contact(0, 1);
+        g.turn = 130;
+        tourists(&mut g, [10, 55, 0], [100, 95, 0]);
+        assert_eq!(g.victory_races(1, 0).culture_target, 101);
+        assert_eq!(ai.rival_culture_pressures(&g)[&1], 55);
+        assert!(ai.culture_trade_threats(&g, 0).contains(&1));
+
+        let stats = std::sync::Arc::make_mut(&mut g.observed_public_empire_stats);
+        stats.get_mut(&0).unwrap().culture_tourists_required = Some(151);
+        stats.get_mut(&1).unwrap().culture_tourists_required = Some(151);
+        stats.get_mut(&2).unwrap().culture_tourists_required = Some(0);
+        assert!(!g.has_met(0, 2));
+        assert_eq!(g.observed_culture_target(2), None);
+        assert_eq!(g.victory_races(0, 0).culture_target, 151);
+        assert_eq!(g.victory_races(1, 0).culture_target, 151);
+        assert_eq!(ai.rival_culture_pressures(&g)[&1], 36);
+        assert!(!ai.culture_trade_threats(&g, 0).contains(&1));
+        ai.record_culture_curves(&g, 0);
+        assert_eq!(ai.culture_curves[&1].as_slice(), &[(130, 55, 150)]);
+
+        // The same public bar remains after contact. There is no artificial
+        // deceleration caused by charting a major that already counted.
+        g.record_contact(0, 2);
+        let stats = std::sync::Arc::make_mut(&mut g.observed_public_empire_stats);
+        stats.get_mut(&2).unwrap().domestic_tourists = Some(150);
+        g.turn = 131;
+        ai.record_culture_curves(&g, 0);
+        assert_eq!(
+            ai.culture_curves[&1].as_slice(),
+            &[(130, 55, 150), (131, 55, 150)]
+        );
+        assert_eq!(ai.rival_culture_pressures(&g)[&1], 36);
     }
 
     /// Sweden's live curve (turns 165 and 185 of civvis-20261003T060034Z):

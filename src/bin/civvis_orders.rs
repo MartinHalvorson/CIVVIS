@@ -123,6 +123,8 @@ mod native_district_high_ground;
 mod native_industrial_repair;
 #[path = "civvis_orders/native_laser_power.rs"]
 mod native_laser_power;
+#[path = "civvis_orders/native_launch_peace.rs"]
+mod native_launch_peace;
 #[path = "civvis_orders/native_yongle_lijia.rs"]
 mod native_yongle_lijia;
 #[path = "civvis_orders/palace_makes_room_for_the_music.rs"]
@@ -6685,6 +6687,17 @@ fn decide(
         let missions_held = friendship_asks_alone(&mut orders);
         if missions_held > 0 {
             note_bits.push(format!("mission_held_for_friendship={missions_held}"));
+        }
+    }
+    if mirror_state.game.victory_conditions.science {
+        host_peace_retries.observe(state);
+        if let Some((target, cap)) = native_launch_peace::price_retry(
+            &mut orders,
+            state,
+            host_peace_retries,
+            host_order_refusals,
+        ) {
+            note_bits.push(format!("launch_peace_retry={target} cap={cap}"));
         }
     }
     let (mut orders, refused_before, friendship_spared) =

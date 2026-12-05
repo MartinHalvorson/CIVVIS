@@ -30,7 +30,21 @@ class TerminalSafeReload(unittest.TestCase):
         self.host = self.root / 'civvis-interactive-host.sh'
         self.supervisor = self.root / 'civvis-game-supervisor.sh'
         self.log = self.root / 'reload.log'
+        self.worker_request = self.root / 'worker.request'
+        self.worker_started = self.root / 'worker.started'
+        self.worker_release = self.root / 'worker.release'
+        self.wrapper = self.root / 'wrapped-start.sh'
+        self.wrapper.write_text('''script=$(<"$CIVVIS_TEST_WORKER_REQUEST")
+rm -f -- "$CIVVIS_TEST_WORKER_REQUEST"
+"$CIVVIS_TEST_PYTHON" "$script" &
+wait "$!"
+''')
         self.env = os.environ | {
+            'CIVVIS_TEST_PYTHON': sys.executable,
+            'CIVVIS_TEST_WRAPPER': str(self.wrapper),
+            'CIVVIS_TEST_WORKER_REQUEST': str(self.worker_request),
+            'CIVVIS_TEST_WORKER_STARTED': str(self.worker_started),
+            'CIVVIS_TEST_WORKER_RELEASE': str(self.worker_release),
             'CIVVIS_SUPERVISOR': str(self.supervisor),
             'CIVVIS_SUPERVISOR_LOCK': str(self.supervisor_dir),
             'CIVVIS_INTERACTIVE_HOST': str(self.host),
@@ -47,7 +61,12 @@ while true; do /bin/zsh "$CIVVIS_SUPERVISOR"; done
 ''')
         self.supervisor.write_text('''print -r -- "$$" > "$CIVVIS_SUPERVISOR_LOCK/pid"
 trap 'exit 0' TERM HUP INT
-while true; do sleep 0.1; done
+while true; do
+  if [[ -r "$CIVVIS_TEST_WORKER_REQUEST" ]]; then
+    /bin/zsh "$CIVVIS_TEST_WRAPPER"
+  fi
+  sleep 0.1
+done
 ''')
         self.host_process = subprocess.Popen([ZSH, str(self.host)], env=self.env, start_new_session=True,
                                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -138,6 +157,47 @@ while true; do sleep 0.1; done
             finally:
                 game.terminate()
                 game.wait(timeout=5)
+
+
+    def assert_wrapped_work_delays_reload(self, worker_name):
+        worker = self.root / worker_name
+        worker.write_text("""import os, time
+from pathlib import Path
+Path(os.environ['CIVVIS_TEST_WORKER_STARTED']).write_text(str(os.getpid()))
+done = Path(os.environ['CIVVIS_TEST_WORKER_RELEASE'])
+deadline = time.monotonic() + 12
+while not done.exists() and time.monotonic() < deadline:
+    time.sleep(0.05)
+""")
+        self.worker_request.write_text(str(worker))
+        until = time.monotonic() + 5
+        while not self.worker_started.exists():
+            self.assertLess(time.monotonic(), until, 'wrapped work never started')
+            time.sleep(0.03)
+        with subprocess.Popen([ZSH, str(HELPER), '--terminal-owner'], env=self.env,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as helper:
+            try:
+                # A direct-child check sees only the wrapper and would reload
+                # before 1.3s, though no native game-holder file exists yet.
+                time.sleep(1.3)
+                self.assertNotIn('verified idle gap', self.log.read_text())
+                self.assertIsNone(helper.poll())
+                self.assertEqual(self.read_pid(), self.first_pid)
+                self.worker_release.touch()
+                self.assertEqual(helper.wait(timeout=8), 0)
+            finally:
+                self.worker_release.touch()
+                if helper.poll() is None:
+                    helper.terminate()
+                    helper.wait(timeout=5)
+        self.assertNotEqual(self.read_pid(), self.first_pid)
+
+    def test_terminal_reload_leaves_a_wrapped_climb_alone_before_the_game_lock(self):
+        self.assert_wrapped_work_delays_reload('civ6_civvis_climb.py')
+
+    def test_terminal_reload_leaves_the_nested_cargo_build_to_finish(self):
+        self.assert_wrapped_work_delays_reload('cargo')
+
 
 
 if __name__ == '__main__':

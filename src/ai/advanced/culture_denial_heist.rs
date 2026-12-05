@@ -86,18 +86,22 @@ impl AdvancedAi {
             .filter_map(|rival| {
                 let visitors = g.foreign_tourists(rival);
                 let bar = g
-                    .players
-                    .iter()
-                    .filter(|p| {
-                        p.id != rival
-                            && p.alive
-                            && !p.is_minor
-                            && !p.is_barbarian
-                            && !p.is_free_city
-                    })
-                    .map(|p| g.domestic_tourists(p.id))
-                    .max()
-                    .unwrap_or_default();
+                    .observed_culture_target(rival)
+                    .map(|required| (required - 1).max(1))
+                    .unwrap_or_else(|| {
+                        g.players
+                            .iter()
+                            .filter(|p| {
+                                p.id != rival
+                                    && p.alive
+                                    && !p.is_minor
+                                    && !p.is_barbarian
+                                    && !p.is_free_city
+                            })
+                            .map(|p| g.domestic_tourists(p.id))
+                            .max()
+                            .unwrap_or_default()
+                    });
                 if visitors < HEIST_MIN_VISITORS || bar < HEIST_MIN_BAR {
                     return None;
                 }

@@ -241,6 +241,8 @@ pub(super) fn apply_rival_public_economy(
         // record is the player's `science_projects` below.
         observed.foreign_tourists = count(rival.foreign_tourists);
         observed.domestic_tourists = count(rival.domestic_tourists);
+        observed.culture_tourists_required =
+            rival.culture_tourists_required.filter(|target| *target > 0);
         observed.culture_turns_to_victory = rival
             .culture_turns_to_victory
             .is_finite()

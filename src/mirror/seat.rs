@@ -647,6 +647,8 @@ pub(super) fn apply_observed_host_metrics(
             .or_default();
         observed.foreign_tourists = count(state.foreign_tourists);
         observed.domestic_tourists = count(state.domestic_tourists);
+        observed.culture_tourists_required =
+            state.culture_tourists_required.filter(|target| *target > 0);
         observed.culture_turns_to_victory = state
             .culture_turns_to_victory
             .is_finite()
