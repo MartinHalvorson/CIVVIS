@@ -156,6 +156,11 @@ impl AdvancedAi {
         if let Some(acted) = self.wounded_preacher_goes_home(g, pid, uid) {
             return acted;
         }
+        if offensive {
+            if let Some(acted) = self.reinforce_fragile_majority_before_scout(g, pid, uid) {
+                return acted;
+            }
+        }
         // `last-charge-joins-the-army`: the kept charge hunts or scouts and
         // never reaches the spread below.
         if let Some(acted) = self
@@ -196,6 +201,9 @@ impl AdvancedAi {
             return acted;
         }
         if self.founder_reopens_lost_holy_city(g, pid, uid, &religion) {
+            return true;
+        }
+        if offensive && self.reinforce_fragile_foreign_majority(g, pid, uid, &religion) {
             return true;
         }
         // `religion-seat-seeks-the-unseen-rival`: one spreader for each met
@@ -512,7 +520,7 @@ impl AdvancedAi {
             if g.apply(pid, &Action::Spread { unit: uid }).is_ok() {
                 think!(self.journal(), Faith, Decision,
                     "Apostle takes the adjacent conversion in {}", g.cities[&city].name;
-                    "the last unconverted major has a city the host's observed pressure puts one charge away");
+                    "the host's observed pressure puts the city one charge away, and the conversion matters to the world majority race");
                 return true;
             }
         }

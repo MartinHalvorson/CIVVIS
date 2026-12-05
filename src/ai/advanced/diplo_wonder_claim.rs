@@ -177,7 +177,7 @@ pub(super) fn diplo_finisher_starts_here(turns: f64, soonest: Option<f64>) -> bo
         || soonest.is_none_or(|soonest| turns <= soonest * DIPLO_FINISHER_START_SLACK)
 }
 
-fn diplomatic_points(g: &Game, item: &Item) -> f64 {
+pub(super) fn diplomatic_points(g: &Game, item: &Item) -> f64 {
     match item {
         Item::Wonder { wonder, .. } => g
             .rules

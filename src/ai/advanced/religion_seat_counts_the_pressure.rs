@@ -310,9 +310,11 @@ impl AdvancedAi {
     }
 
     /// Cash a known single-charge conversion in the last holdout before an
-    /// Apostle marches off to fight. Native Mali 20261127T183030Z t190 had
-    /// four rival majorities and walked a healthy Debater away from a cheap
-    /// Ottoman city. Keep adjacent combat first in the caller.
+    /// Apostle marches off to fight. Also spend a charge otherwise reserved
+    /// for escort when it clinches an earlier majority with all the rival's
+    /// city banners read. Native Arabia 20261204T105503Z kept the final
+    /// charge at Cahokia on turn 154 and at Chen on turn 178, each one city
+    /// short of winning that majority. Keep adjacent combat first.
     pub(super) fn religion_seat_adjacent_holdout_flip(
         &self,
         g: &Game,
@@ -369,6 +371,22 @@ impl AdvancedAi {
         {
             return None;
         }
+        // A last-charge escort may stand next to a city that settles one
+        // majority while other majors still need us. The observed rival
+        // headcount and city banners must account for that entire empire.
+        // Avoid guessing which city the untargeted host spread would select.
+        if unit.charges == 1
+            && self.keeps_its_last_charge(g, pid, uid)
+            && (unit.pos == city.pos
+                || g.nbrs(unit.pos)
+                    .into_iter()
+                    .filter_map(|pos| g.city_at(pos))
+                    .count()
+                    == 1)
+            && Self::adjacent_flip_clinches_native_majority(g, city.owner, faith)
+        {
+            return Some(cid);
+        }
         // A partial map must not certify a majority for the other majors.
         let mut converted = 0;
         for rival in g
@@ -382,6 +400,31 @@ impl AdvancedAi {
             converted += 1;
         }
         (converted > 0).then_some(cid)
+    }
+
+    fn adjacent_flip_clinches_native_majority(g: &Game, owner: usize, faith: &str) -> bool {
+        let Some(count) = g
+            .observed_public_empire_stats
+            .get(&owner)
+            .and_then(|stats| stats.city_count)
+            .filter(|count| *count > 0)
+        else {
+            return false;
+        };
+        let mut read = 0;
+        let mut held = 0;
+        for city in g.cities.values().filter(|city| city.owner == owner) {
+            if !g
+                .observed_city_faiths
+                .get(&city.id)
+                .is_some_and(|rows| !rows.is_empty())
+            {
+                return false;
+            }
+            read += 1;
+            held += usize::from(g.city_religion(city) == Some(faith));
+        }
+        read == count && held == count / 2
     }
 
     /// The adjustment to the spreader's target score for each rival major's

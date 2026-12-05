@@ -10048,6 +10048,10 @@ pub struct AdvancedAi {
     /// `advanced/racer_friend_lapses_at_the_edge.rs`.
     racer_friend_lapses_at_the_edge: bool,
     // ---- append: s-s ------------------------------------------------
+    /// Opt-in gene `statue-outranks-the-lost-race`: while our space race
+    /// trails a rival, the Statue of Liberty goes back to the head of a city
+    /// our space race had taken; see `advanced/statue_outranks_the_lost_race.rs`.
+    statue_outranks_the_lost_race: bool,
     /// `score-seat-raises-wonders`: a Score seat keeps a wonder going in its
     /// capital from turn 40 (Online) and in a second city from turn 90, as a
     /// queue claim with a race-risk rule. See `advanced/score_wonders.rs`.
@@ -12142,6 +12146,9 @@ mod stalled_expansion_hands_over_the_lane;
 mod stalled_settler_lock;
 /// `stalled-spreader-braves-the-march`: see `advanced/stalled_spreader.rs`.
 mod stalled_spreader;
+/// `statue-outranks-the-lost-race`: see
+/// `advanced/statue_outranks_the_lost_race.rs`.
+mod statue_outranks_the_lost_race;
 
 /// `racer-friend-lapses-at-the-edge`: see
 /// `advanced/racer_friend_lapses_at_the_edge.rs`.
@@ -29388,6 +29395,11 @@ impl AdvancedAi {
         // finishing wonder at its last turn waits for the points that win, or
         // takes its queue the turn they are there. Exact no-op while the gene
         // is off. See `advanced/diplo_wonder_claim.rs`.
+        // `statue-outranks-the-lost-race`: while our space race trails, the
+        // Statue of Liberty takes back the head the space writers above took.
+        // Before the finisher, which keeps the last word on a held Statue.
+        // Exact no-op while the gene is off.
+        self.statue_outranks_the_lost_race(g, pid, &plan);
         self.hold_the_diplo_finisher(g, pid);
         // `districts-price-the-improvement`: a fresh District on a Farm,
         // Mine or bonus resource moves to a clean site before the turn ends.

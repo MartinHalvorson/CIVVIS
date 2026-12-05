@@ -5,13 +5,17 @@ use super::*;
 /// test board's speed is checked by the caller). Returns the game, our
 /// capital and the rival's city.
 fn neighbours(max_gap: i32) -> Option<(Game, u32, u32)> {
-    let mut game = Game::new_full(2, 32, 20, 936_221, 200, 0, false);
+    neighbours_with_majors(max_gap, 2)
+}
+
+fn neighbours_with_majors(max_gap: i32, majors: usize) -> Option<(Game, u32, u32)> {
+    let mut game = Game::new_full(majors, 32, 20, 936_221, 200, 0, false);
     let settler = game
         .player_unit_ids(0)
         .into_iter()
         .find(|uid| game.units[uid].kind == "settler")?;
     game.apply(0, &Action::FoundCity { unit: settler }).ok()?;
-    for pid in [0, 1] {
+    for pid in 0..majors {
         for uid in game.player_unit_ids(pid) {
             game.remove_unit(uid);
         }
@@ -292,4 +296,166 @@ fn the_ranged_deterrent_is_never_a_siege_unit() {
         }),
         "the melee deterrent is unchanged"
     );
+}
+
+fn defended_native_temple() -> (Game, AdvancedAi, u32, Item, [u32; 2]) {
+    use std::sync::Arc;
+    let (mut g, cid, _) = neighbours_with_majors(DETERRENCE_NEAR_TILES, 6).unwrap();
+    let home = g.cities[&cid].pos;
+    g.turn = 61;
+    g.difficulty = "deity".into();
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.map_script = crate::setup::MapScript::Continents;
+    g.victory_conditions.religious = true;
+    g.players[0].religion = Some("Buddhism".into());
+    let temple = Item::Building {
+        building: crate::name!("temple"),
+    };
+    let city = g.cities.get_mut(&cid).unwrap();
+    city.atheist_pressure = 0.0;
+    city.pressure.insert("Buddhism".into(), 100.0);
+    city.queue = vec![temple.clone()];
+    city.production = 9.0;
+    city.wall_hp = 95;
+    Arc::make_mut(&mut g.observed_city_max_wall_hp).insert(cid, 100);
+    g.host_observed = Arc::new(g.wdisk(home, 7).into_iter().collect());
+    Arc::make_mut(&mut g.host_buildable)
+        .entry(cid)
+        .or_default()
+        .insert(
+            Game::production_block_key(&temple),
+            crate::game::HostMenuEntry {
+                cost: Some(60.0),
+                turns: Some(6.0),
+            },
+        );
+    let near = g
+        .wdisk(home, 1)
+        .into_iter()
+        .find(|p| *p != home && g.map.get(*p).is_some_and(|t| !g.rules.is_water(t)))
+        .unwrap();
+    let first = g.spawn_test_unit("archer", 0, home);
+    let second = g.spawn_test_unit("archer", 0, near);
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    ai.enable_near_rival_deterrence();
+    ai.enable_religion_seat_fields_apostles();
+    (g, ai, cid, temple, [first, second])
+}
+
+#[test]
+fn peaceful_native_deterrence_leaves_the_first_paid_defended_temple() {
+    let (mut g, ai, cid, _temple, _) = defended_native_temple();
+    power(&mut g, 0, 289.0);
+    power(&mut g, 1, 396.0);
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Religion,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 5,
+        assessed_turn: g.turn,
+        rush: false,
+    };
+    assert!(
+        ai.deterrence_threat(&g, 0).is_some(),
+        "fixture: the peacetime claim would run"
+    );
+    assert!(ai.native_deterrence_spares_the_first_temple(&g, 0, cid));
+    assert!(ai.deterrence_spares_the_city(&g, 0, cid, &plan));
+}
+
+#[test]
+fn native_temple_hold_cannot_hide_a_threat_or_an_unknown_build() {
+    use std::sync::Arc;
+    let (g, ai, cid, temple, [_, shooter]) = defended_native_temple();
+    for keep in [
+        "weak screen",
+        "breach",
+        "ongoing front",
+        "new build",
+        "unquoted",
+        "another temple",
+        "close enemy",
+    ] {
+        let mut other = g.clone();
+        match keep {
+            "weak screen" => other.units.get_mut(&shooter).unwrap().hp = 59,
+            "breach" => other.cities.get_mut(&cid).unwrap().wall_hp = 70,
+            "ongoing front" => {
+                other.at_war.insert((0, 1));
+            }
+            "new build" => other.cities.get_mut(&cid).unwrap().production = 0.0,
+            "unquoted" => {
+                Arc::make_mut(&mut other.host_buildable)
+                    .get_mut(&cid)
+                    .unwrap()
+                    .get_mut(&Game::production_block_key(&temple))
+                    .unwrap()
+                    .turns = None;
+            }
+            "another temple" => {
+                other
+                    .cities
+                    .get_mut(&cid)
+                    .unwrap()
+                    .buildings
+                    .push(crate::name!("temple"));
+            }
+            "close enemy" => {
+                let home = other.cities[&cid].pos;
+                let spot = other
+                    .wdisk(home, 2)
+                    .into_iter()
+                    .find(|p| {
+                        other.wdist(home, *p) == 2
+                            && other.map.get(*p).is_some_and(|t| !other.rules.is_water(t))
+                    })
+                    .unwrap();
+                let foe = other.spawn_test_unit("man_at_arms", 1, spot);
+                assert!(other.unit_visible_to(foe, 0));
+            }
+            _ => unreachable!(),
+        }
+        assert!(
+            !ai.native_deterrence_spares_the_first_temple(&other, 0, cid),
+            "{keep}"
+        );
+    }
+}
+
+#[test]
+fn unfortified_first_temple_needs_a_close_screen_and_enough_power() {
+    use std::sync::Arc;
+    let (mut g, ai, cid, temple, [_, shooter]) = defended_native_temple();
+    let home = g.cities[&cid].pos;
+    let city = g.cities.get_mut(&cid).unwrap();
+    city.production = 0.0;
+    city.wall_hp = 0;
+    Arc::make_mut(&mut g.observed_city_max_wall_hp).insert(cid, 0);
+    let quote = Arc::make_mut(&mut g.host_buildable)
+        .get_mut(&cid)
+        .unwrap()
+        .get_mut(&Game::production_block_key(&temple))
+        .unwrap();
+    quote.turns = Some(4.0);
+    power(&mut g, 0, 460.0);
+    power(&mut g, 1, 575.0);
+    assert!(!ai.native_deterrence_spares_the_first_temple(&g, 0, cid));
+    g.spawn_test_unit("warrior", 0, home);
+    assert!(ai.native_deterrence_spares_the_first_temple(&g, 0, cid));
+    for (our_power, damaged, attacker) in [
+        (400.0, false, false),
+        (460.0, true, false),
+        (460.0, false, true),
+    ] {
+        let mut state = g.clone();
+        power(&mut state, 0, our_power);
+        if damaged {
+            state.units.get_mut(&shooter).unwrap().hp = 59;
+        }
+        if attacker {
+            state.spawn_test_unit("man_at_arms", 1, home);
+        }
+        assert!(!ai.native_deterrence_spares_the_first_temple(&state, 0, cid));
+    }
 }
