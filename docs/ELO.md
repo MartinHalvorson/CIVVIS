@@ -356,6 +356,21 @@ everything above) and for games with the Diplomatic victory switched off.
   (`research_page.switches`). A diplo-off game is rated with our seat at its
   twin's diplo-off rating, a diplo-on game at the stock one. A game whose run
   does not say how it was set is in neither reading.
+- **A game rates its own category.** Since 2026-12-05 (operator: "games from
+  this tourney should update the respective cateorgy for our elo scoring and
+  win rates") a game stands in the reading of the category it was played in,
+  the table of win rates it counts in on Home and Win Analytics
+  (`research_page.rate_table`, read by `elo_page.benchmark_games`): 6P
+  Continents with the Diplomatic victory on, with it off, with the Religious
+  victory off as well, or the 2P Pangaea duel for Domination and Score. The
+  last two are readings of their own (`elo_page.CONTROL`, the record's
+  `control`, a column each in the table under Civilization VI), each read
+  against the nearest published fit of our seat's twin, since no setup is
+  fitted for either: the six-player Diplomatic-off fit, and the two-player
+  Religion-off one, a duel as one AI against our seat. Before, both kinds
+  stood in the Diplo off reading with the six-player games, and the
+  benchmark's own duels (T9) in none. T11 plays all four kinds, and every
+  game of it moves the one rating its kind has.
 - **Kept fresh.** The host's cadence (`elo_cadence.py`, `no_diplo` in
   `elo.json`) plays the same recipe a second time with `--no-diplo` in every
   scheduled run and ships both fits in the run's one PR;
