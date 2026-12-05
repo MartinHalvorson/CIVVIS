@@ -575,6 +575,10 @@ impl AdvancedAi {
         /// then a lone soldier holds the one city; see
         /// `advanced/opening_escort_stays_with_the_settler.rs`.
         opening_escort_stays_with_the_settler => enable_opening_escort_stays_with_the_settler, disable_opening_escort_stays_with_the_settler;
+        /// Opt-in gene `near-rival-deterrence-holds-late-2`: the late
+        /// deterrent against a near neighbour outgrowing our army only; see
+        /// `advanced/near_rival_deterrence_holds_late_2.rs`.
+        near_rival_deterrence_holds_late_2 => enable_near_rival_deterrence_holds_late_2, disable_near_rival_deterrence_holds_late_2;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `purchases-and-founds-go-once-a-turn`: a Gold purchase
         /// waits for a board that shows the last one paid, and a FOUND_CITY
@@ -1273,12 +1277,6 @@ impl AdvancedAi {
         /// Send a Settler to the best safe alternative site when a visible threat
         /// blocks its route. See `settler_threat_detour`.
         settler_threat_detour => enable_settler_threat_detour, disable_settler_threat_detour;
-        /// Price a Settler's walk per turn, rising the longer it has walked, so it
-        /// settles sooner. Price a Settler's walk in turns, each turn dearer the
-        /// longer the Settler has already been walking, so expansion founds sooner
-        /// without giving up a site good enough to pay for its walk. See
-        /// `settle_sooner`.
-        settle_sooner => enable_settle_sooner, disable_settle_sooner;
         /// Let any civilization build wonders on merit by pricing the fifteen score
         /// points a finished wonder pays. A wonder lane any civilization can reach
         /// on merit: the `Item::Wonder` arm learns the fifteen points
@@ -3893,6 +3891,32 @@ impl AdvancedAi {
     pub fn disable_scout_first_opening(&mut self) {
         self.scout_first_opening = false;
         self.base.scout_first_opening = false;
+    }
+
+    /// Price a Settler's walk per turn, rising the longer it has walked, so it
+    /// settles sooner. Price a Settler's walk in turns, each turn dearer the
+    /// longer the Settler has already been walking, so expansion founds sooner
+    /// without giving up a site good enough to pay for its walk. See
+    /// `settle_sooner`.
+    ///
+    /// Also, inside this gene: a land explorer's fog goal must border ground
+    /// a charted walk reaches, nearer and outward first, so the ground a
+    /// Settler can walk to is charted before fog across charted water. See
+    /// `ai/charted_fog_goal.rs`.
+    ///
+    /// And a raid asks a city whose Settler is due for two local bodies, not
+    /// `garrison-under-fire`'s four. See `ai/raid_yields_to_a_due_settler.rs`.
+    pub fn enable_settle_sooner(&mut self) {
+        self.settle_sooner = true;
+        self.base.charted_fog_goal = true;
+        self.base.raid_yields_to_a_due_settler = true;
+    }
+
+    /// The twin of [`Self::enable_settle_sooner`].
+    pub fn disable_settle_sooner(&mut self) {
+        self.settle_sooner = false;
+        self.base.charted_fog_goal = false;
+        self.base.raid_yields_to_a_due_settler = false;
     }
 
     /// `scout-scout-opening`: the capital's build after its first Scout is a
@@ -6530,5 +6554,32 @@ mod guard {
             .map(|w| &w[0])
             .collect();
         assert!(repeats.is_empty(), "toggles defined twice: {repeats:?}");
+    }
+}
+
+#[cfg(test)]
+mod settle_sooner_tests {
+    use super::*;
+
+    /// `settle-sooner` carries the explorer's charted-walk rule, on and off.
+    #[test]
+    fn settle_sooner_carries_the_charted_fog_goal() {
+        let mut ai = AdvancedAi::new();
+        assert!(!ai.base.charted_fog_goal);
+        ai.enable_settle_sooner();
+        assert!(ai.settle_sooner && ai.base.charted_fog_goal);
+        ai.disable_settle_sooner();
+        assert!(!ai.settle_sooner && !ai.base.charted_fog_goal);
+    }
+
+    /// `settle-sooner` carries the raid bound for a due Settler, on and off.
+    #[test]
+    fn settle_sooner_carries_the_raid_bound() {
+        let mut ai = AdvancedAi::new();
+        assert!(!ai.base.raid_yields_to_a_due_settler);
+        ai.enable_settle_sooner();
+        assert!(ai.base.raid_yields_to_a_due_settler);
+        ai.disable_settle_sooner();
+        assert!(!ai.base.raid_yields_to_a_due_settler);
     }
 }

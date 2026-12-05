@@ -3504,6 +3504,13 @@ pub struct AdvancedAi {
     /// `prey-reads-a-steady-power`: each rival's recent military readings.
     /// See `one_war::steady_rival_power`.
     rival_power_seen: BTreeMap<usize, Vec<(u32, f64)>>,
+    /// `near-rival-deterrence-holds-late-2`: each rival's recent (turn, its
+    /// power, ours) readings. See
+    /// `near_rival_deterrence_holds_late_2::record_deterrence_buildup`.
+    deterrence_power_seen: BTreeMap<usize, Vec<(u32, f64, f64)>>,
+    /// `near-rival-deterrence-holds-late-2`: the last turn each rival's army
+    /// read as outgrowing ours.
+    deterrence_buildup_latch: BTreeMap<usize, u32>,
     /// `second-front-keeps-its-war`: the last turn the plan named each rival
     /// its second front. See `one_war::second_front_recently_named`.
     second_front_named: BTreeMap<usize, u32>,
@@ -9270,6 +9277,14 @@ pub struct AdvancedAi {
     /// lone soldier then holds the one city. See
     /// `advanced/opening_escort_stays_with_the_settler.rs`. Off by default.
     opening_escort_stays_with_the_settler: bool,
+    /// `near-rival-deterrence-holds-late-2`: version 2 of
+    /// `near-rival-deterrence-holds-late`: the same late claim past the
+    /// opening window, answered only against a near neighbour at peace whose
+    /// power rose a fifth or more in 20 live turns and 1.1x faster than ours.
+    /// Tourney 2026-12-04 (3 of 40 games): 225 / 288 at t77 to 297 / 652 at
+    /// t122 before the t136 war; 126 / 617 to 194 / 1213 before the t89 one.
+    /// See `advanced/near_rival_deterrence_holds_late_2.rs`. Off by default.
+    near_rival_deterrence_holds_late_2: bool,
     // ---- append: p-r ------------------------------------------------
     /// `purchases-and-founds-go-once-a-turn`: the live bridge sends no Gold
     /// purchase from a later frame whose board predates an earlier frame's,
@@ -12658,6 +12673,7 @@ mod land_grab_outlasts;
 /// `person-units-threaten-civilians`: see
 /// `advanced/lens_reads_beside_the_site.rs`.
 mod lens_reads_beside_the_site;
+mod native_breach_garrison_upgrade;
 /// `naval-crossing-keeps-going`: see `advanced/naval_crossing.rs`.
 mod naval_crossing;
 /// `near-done-work-finishes`: see `advanced/near_done_work_finishes.rs`.
@@ -12670,6 +12686,10 @@ mod near_rival_deterrence;
 /// next tier of Walls past the opening window. One opt-in gene; see
 /// `advanced/near_rival_deterrence_holds_late.rs`.
 mod near_rival_deterrence_holds_late;
+/// `near-rival-deterrence-holds-late-2`: the late deterrent against a
+/// neighbour outgrowing our army only. One opt-in gene; see
+/// `advanced/near_rival_deterrence_holds_late_2.rs`.
+mod near_rival_deterrence_holds_late_2;
 /// `near-rival-deterrence-opens-early`: the opening deterrent from live turn
 /// 10, and a soldier at the capital's door makes a neighbour. One opt-in
 /// gene; see `advanced/near_rival_deterrence_opens_early.rs`.
@@ -14564,6 +14584,9 @@ impl AdvancedAi {
         // `prey-reads-a-steady-power`: before the front is chosen. See
         // `one_war::steady_rival_power`.
         self.record_rival_power(g, pid);
+        // `near-rival-deterrence-holds-late-2`: exact no-op with the gene
+        // off. See `advanced/near_rival_deterrence_holds_late_2.rs`.
+        self.record_deterrence_buildup(g, pid);
         // The front and its tide clock; exact no-op with the gene off. See
         // `advanced/one_war.rs`.
         self.one_war_observe(g, pid);
@@ -14988,6 +15011,7 @@ impl AdvancedAi {
             PEACETIME_UPGRADE_FLOOR
         };
         let floor = self.upgrade_treasury_floor(g, pid, floor);
+        let garrison = self.upgrade_native_breach_garrison(g, pid, floor);
         let taken = self.modernize_army_preserving_air_wing(g, pid, floor, VETERAN_UPGRADE_WEIGHT);
         if taken > 0 {
             think!(self.journal(), Military, Decision,
@@ -14995,7 +15019,7 @@ impl AdvancedAi {
                    "{taken} upgrade(s) taken {}; the best offer gained {gap:.0} strength",
                    if threatened { "under threat" } else { "on a breakthrough" });
         }
-        taken
+        taken + usize::from(garrison)
     }
 
     /// The largest combat-strength step any standing military unit is
