@@ -43,11 +43,13 @@ impl DefendingDistrict {
 
 impl Game {
     pub(crate) fn district_has_defenses(&self, kind: Name) -> bool {
-        kind != "city_center"
+        // By the name in hand: its text was hashed for every district a
+        // sight ray or a movement flood passed.
+        kind != crate::name!("city_center")
             && self
                 .rules
                 .districts
-                .get(kind.as_str())
+                .get_interned(kind)
                 .is_some_and(|spec| spec.defense > 0.0)
     }
 

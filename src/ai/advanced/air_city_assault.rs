@@ -5,6 +5,9 @@ use crate::shared_sort::SharedSort;
 use crate::Pos;
 use std::collections::BTreeSet;
 
+mod opening_delivery;
+mod recovery_finish;
+
 /// A city at or below this many hit points behind fallen walls is a breach
 /// any melee body can finish.
 ///
@@ -91,8 +94,25 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> BTreeSet<u32> {
+        let reserved = self.plan_coordinated_air_city_assault(g, pid, plan);
+        if reserved.is_empty() {
+            self.deliver_air_surge_opening(g, pid, plan)
+        } else {
+            reserved
+        }
+    }
+
+    fn plan_coordinated_air_city_assault(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        plan: &StrategicPlan,
+    ) -> BTreeSet<u32> {
         self.air_city_assault = None;
         let mut reserved = BTreeSet::new();
+        if plan.strategy == GrandStrategy::Recovery {
+            return self.finish_native_recovery_breach(g, pid, plan);
+        }
         if !self.air_surge_enabled() || plan.strategy != GrandStrategy::Conquest {
             return reserved;
         }
@@ -365,10 +385,27 @@ impl AdvancedAi {
                 return reserved;
             };
             opening.actions.push(action);
+        } else if sorties.is_empty() {
+            // No spotting move or sortie needs an exit. Replanning a native
+            // breach may find the taker on ground another pass just earned.
+            // Use the same safety budget as an ordinary assault advance before
+            // sending it back for a smaller but already survivable threat.
+            if let Some(danger) = self.native_breach_foothold(&opening.board, pid, uid, cid) {
+                reserved.insert(uid);
+                crate::think!(self.journal(), Military, Decision,
+                    "The cavalry holds a safe approach to {}", g.cities[&cid].name;
+                    "the city is breached, there is a route to its ring, and the \
+                     modeled exposure is {danger:.0}; no sortie or spotting move needs an exit";
+                    target);
+                return reserved;
+            }
+            if let Some(action) = self.air_assault_withdraw(&mut opening.board, pid, uid) {
+                opening.actions.push(action);
+            } else {
+                return reserved;
+            }
         } else if let Some(action) = self.air_assault_withdraw(&mut opening.board, pid, uid) {
             opening.actions.push(action);
-        } else if sorties.is_empty() {
-            return reserved;
         }
         // A body the maneuver gave no step keeps its turn for the siege and
         // the battle planner. Reserving it idle is how a capture body sat six
@@ -963,6 +1000,28 @@ impl AdvancedAi {
         let mut field = battle_planner::DangerField::with_reach(g, pid, true);
         field.share(g);
         field.rotation_danger(tile, uid)
+    }
+
+    fn native_breach_foothold(&self, g: &Game, pid: usize, uid: u32, cid: u32) -> Option<f64> {
+        let city = g.cities.get(&cid)?;
+        let unit = g.units.get(&uid)?;
+        if !self.air_surge_2
+            || self.air_assault_observation.is_none()
+            || !self.air_assault_target_visible(g, pid, city.pos)
+            || city.wall_hp > 0
+            || city.hp > AIR_ASSAULT_BREACH_HP
+            || !(2..=AIR_ASSAULT_TAKER_REACH).contains(&g.wdist(unit.pos, city.pos))
+            || g.is_embarked(unit)
+        {
+            return None;
+        }
+        let danger = self.air_assault_danger(g, pid, unit.pos, uid);
+        if !danger.is_finite() || danger <= 0.0 || danger >= f64::from(unit.hp) * 0.5 {
+            return None;
+        }
+        let stride = g.rules.units[unit.kind].moves.max(1.0);
+        (g.route_distance(uid, city.pos, 1)? as f64 <= AIR_ASSAULT_FOLLOWUP_TURNS * stride)
+            .then_some(danger)
     }
 
     fn air_assault_withdraw(&self, g: &mut Game, pid: usize, uid: u32) -> Option<Action> {

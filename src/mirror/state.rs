@@ -455,6 +455,16 @@ pub struct StateCityFaith {
     pub per_turn: f64,
 }
 
+/// Power readings exported by the host, not a reconstructed supply forecast.
+#[derive(Clone, Debug, Default, serde::Deserialize)]
+pub struct StateCityPower {
+    pub free: Option<f64>,
+    pub temporary: Option<f64>,
+    pub required: Option<f64>,
+    pub fully_powered: Option<bool>,
+    pub fully_powered_by_active_project: Option<bool>,
+}
+
 /// One city as Civilization VI reported it, in OFFSET coordinates.
 #[derive(Clone, Debug, Default, serde::Deserialize)]
 pub struct StateCity {
@@ -549,6 +559,9 @@ pub struct StateCity {
     /// Stored as an additive correction to preserve modeled counterfactual deltas.
     #[serde(default)]
     pub yields: Option<crate::rules::Yields>,
+    /// A missing export does not imply either a powered city or a blackout.
+    #[serde(default)]
+    pub power: Option<StateCityPower>,
     /// What Civilization VI is CURRENTLY building here, by type name.
     ///
     /// ★★★★ Exported as a raw hash for the whole project (`producing:
@@ -842,6 +855,13 @@ pub struct StateCity {
     pub loyalty: f64,
 }
 
+/// The native city-state lease of one unit, with its original host player id.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+pub struct StateUnitLevy {
+    pub from: i64,
+    pub turns_left: u32,
+}
+
 /// One unit as Civilization VI reported it, in OFFSET coordinates.
 #[derive(Clone, Debug, Default, serde::Deserialize)]
 pub struct StateUnit {
@@ -891,6 +911,10 @@ pub struct StateUnit {
     pub combat: f64,
     #[serde(default)]
     pub ranged: f64,
+    /// Active lease on this frame. Older mods and units without lease evidence
+    /// omit it. Zero remaining turns is still a host-owned unit on this frame.
+    #[serde(default)]
+    pub levy: Option<StateUnitLevy>,
     /// Present on the aggregate hostile export; ownership is implicit elsewhere.
     #[serde(default = "minus_one_i64")]
     pub player: i64,
@@ -1045,6 +1069,10 @@ pub struct StateUnit {
     pub fortified: bool,
     #[serde(default)]
     pub fortify_turns: i32,
+    /// A strict native refusal for this ready garrison in this export.
+    /// Missing, unreadable and allowed observations leave this false.
+    #[serde(default)]
+    pub fortify_denied: bool,
     /// ★★★★★ THE MERGE TIER, AND WHY `FORM_ARMY` COULD NEVER BE SENT LIVE.
     ///
     /// 0 = standard, 1 = Corps/Fleet, 2 = Army/Armada — Firaxis's own
@@ -1325,6 +1353,9 @@ pub struct StatePublicEmpireStats {
     pub unit_count: Option<i64>,
     #[serde(default)]
     pub military_unit_count: Option<i64>,
+    /// World Rankings' converted living majors and total living majors.
+    #[serde(default)]
+    pub religious_conversion: Option<[i64; 2]>,
 }
 
 /// The World Congress diplomatic standing as of the last session, and the turn
@@ -2420,6 +2451,11 @@ pub struct StateSnapshot {
     /// ⚠ `#[serde(default)]` is load-bearing here for the same reason as above.
     #[serde(default)]
     pub refused_strikes: std::collections::BTreeSet<(i64, i32, i32)>,
+    /// Exact same-turn Builder denials already known at this board's export.
+    /// The identity is (native unit id, offset plot, verb).
+    #[serde(default)]
+    pub refused_builder_sites:
+        std::collections::BTreeSet<(i64, crate::Pos, super::BuilderWorkVerb)>,
     /// The host's answers to this turn's `preview` orders, keyed
     /// `(unit, x, y, verb)` in Civilization VI ids and offset plots. Per turn:
     /// a simulation is a reading of the board as it stood when it was asked.

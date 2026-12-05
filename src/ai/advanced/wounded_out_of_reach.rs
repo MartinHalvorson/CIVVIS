@@ -37,7 +37,7 @@
 use super::civilian_safety::{BarbarianReach, HOSTILE_MEMORY_TURNS, REACH_SCAN_RADIUS};
 use super::{AdvancedAi, StrategicPlan};
 use crate::ai::{AttackEnvelopes, BasicAi, COMBAT_ROLL_MAX};
-use crate::game::{Action, ActionFamilies, Game};
+use crate::game::Game;
 use crate::reasoning::plain;
 use crate::think;
 use crate::Pos;
@@ -396,17 +396,8 @@ impl AdvancedAi {
     /// visible or remembered, and the unit survives it: the attack scan's
     /// decision, not a withdrawal.
     fn attack_clears_the_reach(&self, g: &Game, pid: usize, uid: u32) -> bool {
-        g.legal_actions_within(pid, ActionFamilies::UNITS)
+        g.legal_unit_combat_actions(pid, uid)
             .into_iter()
-            .filter(|action| {
-                matches!(
-                    action,
-                    Action::Attack { unit, .. }
-                        | Action::Ranged { unit, .. }
-                        | Action::PriorityTarget { unit, .. }
-                        if *unit == uid
-                )
-            })
             .any(|action| {
                 let mut future = g.clone();
                 if future.apply(pid, &action).is_err() {

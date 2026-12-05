@@ -79,6 +79,25 @@ impl Game {
                     }
                 }
             }
+            if between_majors {
+                let player = &self.players[observer];
+                if player.tourism_lifetime > 0.0
+                    || player.tourism_pressure.contains_key(&subject)
+                    || player.targeted_tourism.contains_key(&subject)
+                    || player.pre_contact_tourism_pressure.contains_key(&subject)
+                {
+                    // Freeze what could actually reach this rival before contact.
+                    // Otherwise the lifetime fallback would backfill the passive
+                    // Tourism the next time this pair is read.
+                    let pressure = self.tourism_pressure_against(observer, subject);
+                    self.players[observer]
+                        .tourism_pressure
+                        .insert(subject, pressure);
+                    self.players[observer]
+                        .pre_contact_tourism_pressure
+                        .remove(&subject);
+                }
+            }
             self.players[observer].met.insert(subject);
             if between_majors {
                 self.add_historic_moment(observer, "MOMENT_PLAYER_MET_MAJOR");
@@ -169,7 +188,8 @@ impl Game {
         }
         let mut heights = self.height_field();
         let height = self.see_from_level(pos);
-        let visible = self.visible_tiles_from(&mut heights, pos, radius, height, false, false);
+        let visible = self.rays_from(&mut heights, pos, radius, height, false, false);
+        let visible = &*visible;
         // `apply` refreshes the complete team view after an ordinary action.
         // Here only the sight just revealed by this mutation is needed. In
         // particular, a moving unit must keep ground and Wonders seen en route
@@ -288,7 +308,13 @@ impl Game {
     /// a ray across the seam is drawn as the short way round rather than back
     /// across the whole cylinder. The ray consumes both values, and retaining
     /// the winning comparison avoids measuring the same three images again.
+    ///
+    /// A Möbius strip has its seam north and south instead, and the copy
+    /// across it is the tile turned over.
     pub(super) fn unwrapped_toward(&self, from: Pos, to: Pos) -> (Pos, i32) {
+        if self.map.turns_over() {
+            return self.map.mobius_toward(from, to);
+        }
         let width = self.map.width;
         [-width, 0, width]
             .into_iter()
@@ -319,6 +345,7 @@ impl Game {
         see_through_woods: bool,
     ) -> bool {
         let width = self.map.width;
+        let strip = self.map.turns_over();
         let from_cube = (from.0 as f64, from.1 as f64, (-from.0 - from.1) as f64);
         let to_cube = (to.0 as f64, to.1 as f64, (-to.0 - to.1) as f64);
         let mut previous: Option<Pos> = None;
@@ -328,7 +355,11 @@ impl Game {
             let q = from_cube.0 + (to_cube.0 - from_cube.0) * t + nudge.0;
             let r = from_cube.1 + (to_cube.1 - from_cube.1) * t + nudge.1;
             let s = from_cube.2 + (to_cube.2 - from_cube.2) * t + nudge.2;
-            let position = hex::canon(cube_round(q, r, s), width);
+            let position = if strip {
+                self.map.folded(cube_round(q, r, s))
+            } else {
+                hex::canon(cube_round(q, r, s), width)
+            };
             if previous == Some(position) {
                 continue;
             }
@@ -673,7 +704,7 @@ impl Game {
         i32::from(self.cities.values().any(active))
     }
 
-    fn visible_tiles_from(
+    pub(super) fn visible_tiles_from(
         &self,
         heights: &mut HeightField,
         from: Pos,
@@ -775,6 +806,31 @@ impl Game {
         spec.sight + self.promotion_effect(unit, crate::name!("sight")) as i32
     }
 
+    /// Terrain-aware sight from a proposed observation post. This prices a
+    /// scout's destination without moving it or adding that vision to the
+    /// board. Native orders still need the host's observed sight afterwards.
+    pub(crate) fn unit_would_see_from(&self, uid: u32, from: Pos, to: Pos) -> bool {
+        let Some(unit) = self.units.get(&uid) else {
+            return false;
+        };
+        let distance = self.wdist(from, to);
+        if distance > self.unit_sight(uid)
+            || self.map.get(from).is_none()
+            || self.map.get(to).is_none()
+        {
+            return false;
+        }
+        self.rules.units[unit.kind].domain.as_deref() == Some("air")
+            || self.tile_has_visibility_line(
+                &mut self.height_field(),
+                from,
+                to,
+                Some(distance),
+                self.see_from_level(from),
+                self.unit_effect(unit, "see_through_woods") > 0.0,
+            )
+    }
+
     /// Terrain-aware tiles currently observed by one unit. Air units ignore
     /// terrain obstruction; ground and naval units use their data-defined
     /// sight, promotions, elevation, and City Center/Encampment vantage.
@@ -814,14 +870,33 @@ impl Game {
             see_through_woods as u64,
             flying as u64,
         ]);
+        self.rebase_ray_cache(heights.stamp);
         {
             let mut cache = self.vision.borrow_mut();
             if let Some(seen) = cache.lookup(heights.stamp, uid, key) {
                 into.union_with(seen);
+                if Self::ray_cache_audit_enabled() {
+                    let kept = seen.clone();
+                    drop(cache);
+                    let fresh = self.visible_tiles_from(
+                        heights,
+                        origin,
+                        sight,
+                        viewer_height,
+                        see_through_woods,
+                        flying,
+                    );
+                    assert!(
+                        kept == fresh,
+                        "CIVVIS_RAY_CACHE_AUDIT: unit {uid}'s kept sight ray differs from a \
+                         fresh one on turn {}",
+                        self.turn
+                    );
+                }
                 return;
             }
         }
-        let seen = self.visible_tiles_from(
+        let seen = self.rays_from(
             heights,
             origin,
             sight,
@@ -830,7 +905,86 @@ impl Game {
             flying,
         );
         into.union_with(&seen);
-        self.vision.borrow_mut().put(heights.stamp, uid, key, seen);
+        self.vision
+            .borrow_mut()
+            .put_shared(heights.stamp, uid, key, seen);
+    }
+
+    /// [`Self::visible_tiles_from`], kept by where and how the rays were cast
+    /// under the sight geometry's stamp (`heights.stamp`), the same stamp
+    /// and the same inputs the per-unit entries are validated by.
+    ///
+    /// ★★ ONE STEP, CAST TWICE. A unit that moves is revealed from its new
+    /// tile at once (`Game::relocate` → [`Self::reveal`]), and the seat's sight
+    /// rebuilt after the action then missed that unit's own entry, because
+    /// its position moved, and cast the very same rays again. Both now read
+    /// one table.
+    pub(super) fn rays_from(
+        &self,
+        heights: &mut HeightField,
+        origin: Pos,
+        radius: i32,
+        viewer_height: i32,
+        see_through_woods: bool,
+        flying: bool,
+    ) -> Arc<TileBits> {
+        let at = crate::game::RayAt {
+            origin,
+            radius,
+            viewer_height,
+            see_through_woods,
+            flying,
+        };
+        self.rebase_ray_cache(heights.stamp);
+        let kept = self.vision.borrow_mut().ray_at(heights.stamp, &at);
+        if let Some(seen) = kept {
+            if Self::ray_cache_audit_enabled() {
+                assert!(
+                    *seen
+                        == self.visible_tiles_from(
+                            heights,
+                            origin,
+                            radius,
+                            viewer_height,
+                            see_through_woods,
+                            flying
+                        ),
+                    "CIVVIS_RAY_CACHE_AUDIT: the ray kept for {origin:?} differs from a fresh \
+                     one on turn {}",
+                    self.turn
+                );
+            }
+            return seen;
+        }
+        let seen = Arc::new(self.visible_tiles_from(
+            heights,
+            origin,
+            radius,
+            viewer_height,
+            see_through_woods,
+            flying,
+        ));
+        self.vision
+            .borrow_mut()
+            .put_ray_at(heights.stamp, at, Arc::clone(&seen));
+        seen
+    }
+
+    /// ⚠ DIAGNOSTIC ONLY. With `CIVVIS_RAY_CACHE_AUDIT` set, every unit ray
+    /// the cache answers is cast again and compared, and a difference panics
+    /// naming the unit: the way to find a sight input the ray cache's stamp
+    /// (`Game::height_field`) does not fold.
+    /// ⚠ DIAGNOSTIC ONLY. With `CIVVIS_MEMORY_AUDIT` set, every tile in
+    /// sight that the memory pass keeps as already reconciled is compared
+    /// with its memory, and a difference panics.
+    fn memory_audit_enabled() -> bool {
+        static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ENABLED.get_or_init(|| std::env::var_os("CIVVIS_MEMORY_AUDIT").is_some())
+    }
+
+    fn ray_cache_audit_enabled() -> bool {
+        static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ENABLED.get_or_init(|| std::env::var_os("CIVVIS_RAY_CACHE_AUDIT").is_some())
     }
 
     /// Reuse one pid's shared-vision viewer set until the diplomacy epoch
@@ -874,10 +1028,95 @@ impl Game {
     }
 
     pub(super) fn base_player_visibility(&self, heights: &mut HeightField, pid: usize) -> TileBits {
-        let mut visible = TileBits::with_capacity(self.map.tiles.len());
+        let mut visible = TileBits::clone(&self.standing_sight(heights, pid));
         for uid in self.player_unit_ids(pid) {
             self.union_unit_vision(&mut visible, heights, uid);
         }
+        visible
+    }
+
+    /// What a seat sees from everything but its units: its borders and the
+    /// ring beyond them, its suzerained city-states' cities, and its
+    /// established spies. Kept per seat behind a key of exactly those
+    /// inputs (`standing_sight_key`).
+    ///
+    /// ★★ THE SPIES' RAYS AGAIN FOR EVERY STEP. A seat's sight frame is
+    /// rebuilt whenever one of its units moves, and the rebuild cast every
+    /// spy's three-tile ray and marked every border tile again, though none
+    /// of them moved: 0.8% of a gene-screen game in the spies alone. The
+    /// union of sight sources is order-free, so this part is taken whole and
+    /// the unit rays are added to it.
+    pub(super) fn standing_sight(&self, heights: &mut HeightField, pid: usize) -> Arc<TileBits> {
+        let key = self.standing_sight_key(pid);
+        let kept = self
+            .vision_frames
+            .standing
+            .borrow()
+            .get(pid)
+            .and_then(|slot| slot.as_ref())
+            .filter(|(at, _)| *at == key)
+            .map(|(_, bits)| Arc::clone(bits));
+        if let Some(bits) = kept {
+            if Self::ray_cache_audit_enabled() {
+                assert!(
+                    *bits == self.standing_sight_uncached(heights, pid),
+                    "CIVVIS_RAY_CACHE_AUDIT: seat {pid}'s kept standing sight differs from a \
+                     fresh one on turn {}",
+                    self.turn
+                );
+            }
+            return bits;
+        }
+        let bits = Arc::new(self.standing_sight_uncached(heights, pid));
+        let mut standing = self.vision_frames.standing.borrow_mut();
+        if standing.len() <= pid {
+            standing.resize(pid + 1, None);
+        }
+        standing[pid] = Some((key, Arc::clone(&bits)));
+        bits
+    }
+
+    /// Everything [`Self::standing_sight_uncached`] reads: the sight geometry
+    /// (map, cities' centres and districts, topology), this seat's borders,
+    /// which city-states it is suzerain of and their city centres, and which
+    /// spies of its stand established where. The filters are the ones the
+    /// sweep applies, so a seat or spy it skips leaves the key alone.
+    fn standing_sight_key(&self, pid: usize) -> u64 {
+        let city_stamps = self.cities.vision_stamps();
+        let mut key = vision_key(&[
+            0x73,
+            pid as u64,
+            self.vision_geometry_stamp(),
+            city_stamps.owned(pid),
+        ]);
+        for minor in self.players.iter().filter(|minor| {
+            minor.alive
+                && minor.is_minor
+                && !minor.is_barbarian
+                && self.suzerain_of(minor.id) == Some(pid)
+        }) {
+            key = vision_key(&[key, 4, minor.id as u64, city_stamps.centres(minor.id)]);
+        }
+        for spy in self.spies.values().filter(|spy| {
+            spy.owner == pid && spy.captured_by.is_none() && spy.ready_turn <= self.turn
+        }) {
+            key = vision_key(&[key, 5, spy.id as u64, spy.city.unwrap_or(u32::MAX) as u64]);
+            if let Some(position) = spy
+                .city
+                .and_then(|city| self.cities.get(&city).map(|city| city.pos))
+            {
+                key = vision_key(&[key, position.0 as i64 as u64, position.1 as i64 as u64]);
+            }
+        }
+        key
+    }
+
+    pub(super) fn standing_sight_uncached(
+        &self,
+        heights: &mut HeightField,
+        pid: usize,
+    ) -> TileBits {
+        let mut visible = TileBits::with_capacity(self.map.tiles.len());
         // Civ VI grants unconditional visibility to every owned border tile
         // and the one-tile ring beyond it, regardless of terrain blockers.
         for city in self.cities.values().filter(|city| city.owner == pid) {
@@ -1087,10 +1326,16 @@ impl Game {
     /// The map's own writes are not folded in: the pass reads them from the
     /// grid's write log (`TileGrid::writes_since`) and re-checks only the
     /// tiles written, rather than every tile it covered.
+    ///
+    /// ★ Nor is the turn. A tile's contents and owner do not change with the
+    /// turn; only the day the seat last saw it does, and that is
+    /// `TileMemory::mark_seen`, which the pass now does for everything in
+    /// sight whenever the turn has moved on since it last covered it
+    /// (`MemoryUnder::turn`). With the turn in here, the first refresh of
+    /// every turn compared every tile in sight with its memory again.
     fn tile_memory_stamp(&self, pid: usize) -> u64 {
         let seat = &self.players[pid];
         let mut key = vision_key(&[
-            self.turn as u64,
             self.track_fog_memory as u64,
             seat.explored.len() as u64,
             seat.remembered_tiles.len() as u64,
@@ -1106,7 +1351,17 @@ impl Game {
     /// Full team/all-player refreshes compute this once, then add the three
     /// seat-local collection lengths below. This avoids walking every city's
     /// defenses and religious pressures once per player in the same sweep.
-    fn memory_world_stamp(&self) -> u64 {
+    ///
+    /// ★★ EVERY CITY, AFTER EVERY ACTION. A sight refresh follows each action
+    /// and each step of a move, and every one of them walked the whole roster
+    /// here (the city half is most of this fold, defences and religious
+    /// pressures included), though a unit's step changes no city. The
+    /// roster now keeps its half (`Cities::memory_stamp`) until a city is
+    /// next exposed mutably. The value is only ever compared with another
+    /// value of this function, never saved (`remembered_under` is skipped by
+    /// serde), so folding the roster on its own and mixing the result in
+    /// last changes no answer.
+    pub(super) fn memory_world_stamp(&self) -> u64 {
         let mut key = vision_key(&[
             self.map.tiles.epoch(),
             self.turn as u64,
@@ -1117,7 +1372,15 @@ impl Game {
             // A city's outer defenses are read from the trees.
             key = vision_key(&[key, other.techs.len() as u64, other.civics.len() as u64]);
         }
-        for city in self.cities.values() {
+        vision_key(&[key, self.cities.memory_stamp(Self::city_memory_fold)])
+    }
+
+    /// The cities' half of [`Self::memory_world_stamp`]: what a remembered
+    /// city is drawn from, every city in id order. Reads the roster only, as
+    /// `Cities::memory_stamp` requires.
+    fn city_memory_fold(cities: &crate::idmap::IdMap<City>) -> u64 {
+        let mut key = vision_key(&[0x6d, cities.len() as u64]);
+        for city in cities.values() {
             key = vision_key(&[
                 key,
                 city.id as u64,
@@ -1315,9 +1578,9 @@ impl Game {
             self.remembered_under
                 .resize(self.players.len(), MemoryUnder::default());
         }
-        // A move reveals over a wider set than the refresh that follows it, so
-        // the second of the pair is the common case rather than a corner of
-        // one: everything it would record was recorded a moment ago.
+        // A refresh that follows another over the same sight, with nothing it
+        // reads moved since, has nothing to record: everything it would
+        // record was recorded a moment ago.
         let stamp = self.memory_stamp_with_world(pid, memory_world);
         // When the stamp still matches, every tile the last pass covered was
         // reconciled then and nothing it reads has moved since — the stamp is
@@ -1338,8 +1601,14 @@ impl Game {
         // still walks everything.
         let tile_stamp = self.tile_memory_stamp(pid);
         let mut reconciled: Option<TileBits> = None;
+        // Whether every tile `reconciled` keeps was already marked seen this
+        // turn. When it was not, the pass marks all of `visible`.
+        let mut marked_this_turn = true;
         if let Some(under) = self.remembered_under.get(pid) {
-            if under.stamp == stamp && visible.is_subset_of(&under.covered) {
+            // ⚠ The last pass's *sight*, not everything it covered: cities are
+            // remembered only while in sight, so a hex seen earlier this turn
+            // but not at the last pass may hold a city that changed since.
+            if under.stamp == stamp && visible.is_subset_of(&under.sight) {
                 return;
             }
             if under.tiles == tile_stamp {
@@ -1351,6 +1620,22 @@ impl Game {
                         }
                     }
                     reconciled = Some(kept);
+                    marked_this_turn = under.turn == self.turn;
+                }
+            }
+        }
+        let keeps_memory =
+            self.track_fog_memory && !self.players[pid].is_minor && !self.players[pid].is_barbarian;
+        if keeps_memory && Self::memory_audit_enabled() {
+            if let Some(covered) = &reconciled {
+                for index in visible.iter().filter(|index| covered.contains(*index)) {
+                    let position = self.map.tiles.values().as_slice()[index].pos;
+                    assert!(
+                        self.remembered_tile_is_current(pid, position),
+                        "CIVVIS_MEMORY_AUDIT: seat {pid}'s memory of {position:?} was kept as \
+                         current on turn {} but differs from the tile",
+                        self.turn
+                    );
                 }
             }
         }
@@ -1367,15 +1652,34 @@ impl Game {
             }
             None => self.tiles_of(visible),
         };
-        self.refresh_visibility_snapshot_inner(pid, visible, &fresh);
+        self.refresh_visibility_snapshot_inner(pid, visible, &fresh, !marked_this_turn);
         // Record the world as it stands *after* the snapshot: taking one grows
         // what the seat has explored, which is itself part of the stamp the
         // next call will compute.
+        // ★ What stays reconciled is everything this turn's passes covered
+        // and nobody has written since, not only this pass's sight. A step's
+        // `reveal` passes the one ray it cast, and the team refresh after the
+        // action passes the seat's whole sight: keeping only the ray sent
+        // that refresh back over every hex in sight but the ray's, after
+        // every step. A hex kept from an earlier pass was reconciled then,
+        // and since then neither the hex (the write log) nor what its memory
+        // is read from (the tile stamp) has moved, or `reconciled` would be
+        // `None`. Only within a turn, because each kept hex must already be
+        // marked seen on `turn`.
+        let covered = match reconciled {
+            Some(mut kept) if marked_this_turn => {
+                kept.union_with(&taken);
+                kept
+            }
+            _ => taken.clone(),
+        };
         let settled = MemoryUnder {
             stamp: self.memory_stamp_with_world(pid, memory_world),
             tiles: self.tile_memory_stamp(pid),
             chain: self.map.tiles.write_chain(),
-            covered: taken,
+            covered,
+            sight: taken,
+            turn: self.turn,
         };
         if let Some(slot) = self.remembered_under.get_mut(pid) {
             *slot = settled;
@@ -1413,7 +1717,7 @@ impl Game {
             }
         }
         let tiles = &self.map.tiles;
-        let player = &mut self.players[pid];
+        let player = self.players.sight_mut(pid).memory();
         player.turn_units.retain(|id, unit| {
             let position = unit.air_patrol_pos.unwrap_or(unit.pos);
             !tiles
@@ -1428,8 +1732,7 @@ impl Game {
         // of it is in the union already: each hex of it used to be looked up
         // in the ordered set once an action. The bits answer that instead, so
         // only the hexes the union lacks are added.
-        let aside: &mut PlayerAside = player;
-        let (union, known) = (&mut aside.turn_visible, &mut aside.turn_visible_bits);
+        let (union, known) = (player.turn_visible, player.turn_visible_bits);
         if known.len != union.len() {
             known.bits = TileBits::with_capacity(tiles.len());
             for index in union
@@ -1540,9 +1843,18 @@ impl Game {
         pid: usize,
         visible: &TileBits,
         fresh: &BTreeSet<Pos>,
+        mark_all_seen: bool,
     ) {
+        // The tiles of `fresh` the seat has not explored, in `fresh`'s own
+        // (position) order: what `BTreeSet::difference` yields, asked of the
+        // explored set's hashed index. ★ The ordered difference merges the two
+        // trees once `fresh` is more than a sixteenth of what the seat has
+        // explored, as a seat's whole sight is on the first refresh of every
+        // turn, so it walked everything the seat had ever seen, every time.
+        let explored = &self.players[pid].explored;
         let newly_explored: Vec<Pos> = fresh
-            .difference(&self.players[pid].explored)
+            .iter()
+            .filter(|position| !explored.contains(position))
             .copied()
             .collect();
         // The fogged-tile and remembered-city memory is only for
@@ -1598,12 +1910,21 @@ impl Game {
                 }
             }
             let live_city_ids: BTreeSet<u32> = self.cities.keys().copied().collect();
-            let player = &mut self.players[pid];
+            let grid = &self.map.tiles;
+            let player = self.players.sight_mut(pid).memory();
             // Only reach for the memory mutably when a stamp actually has to
             // move: taking it mutably is what copies it, and after the first
             // refresh of a turn every visible tile already carries this turn.
-            for position in fresh.iter() {
-                player.remembered_tiles.mark_seen(*position, turn);
+            // On that first refresh the tiles kept as current are not in
+            // `fresh`, so everything in sight is marked.
+            if mark_all_seen {
+                for position in grid.positions(visible.bits) {
+                    player.remembered_tiles.mark_seen(position, turn);
+                }
+            } else {
+                for position in fresh.iter() {
+                    player.remembered_tiles.mark_seen(*position, turn);
+                }
             }
             player.explored.extend(newly_explored.iter().copied());
             for (position, tile) in tiles {
@@ -1619,7 +1940,8 @@ impl Game {
             // Explored ground is kept for every seat either way: minor
             // civilizations steer their own exploration by it, and it decides
             // Natural-Wonder discovery.
-            self.players[pid]
+            self.players
+                .sight_mut(pid)
                 .explored
                 .extend(newly_explored.iter().copied());
         }
@@ -1883,7 +2205,10 @@ impl Game {
                 results
             });
 
-            let vision_stamp = self.world_stamp();
+            let vision_stamp = self.vision_geometry_stamp();
+            // Move the authoritative cache to this stamp keeping the rays the
+            // change cannot reach, before a merge would reset it plainly.
+            self.rebase_ray_cache(vision_stamp);
             for (_, cache) in &mut computed {
                 if let Some(cache) = cache.take() {
                     self.vision.borrow_mut().merge_current(cache, vision_stamp);

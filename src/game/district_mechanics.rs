@@ -4873,6 +4873,107 @@ fn a_defensive_pact_is_one_conflict_with_an_early_exit() {
     assert_eq!(conflict["peace_terms"][0]["turn"], 50);
 }
 
+/// A conflict's parties fold its fronts together, so the side that fights on
+/// two of them has one sum of losses. Each front is still told on its own,
+/// which is how a view that follows one civilization says what each of its
+/// wars cost (the Three Fronts page).
+#[test]
+fn a_conflicts_fronts_keep_each_pairs_own_losses() {
+    let mut game = emergency_game_with_capitals(3, 5_506, 300);
+    game.turn = 40;
+    game.record_contact(0, 1);
+    let alliance = AllianceState {
+        kind: "military".to_string(),
+        points: 0.0,
+        level: 1,
+        ends: 100,
+    };
+    game.players[1].alliances.insert(2, alliance.clone());
+    game.players[2].alliances.insert(1, alliance);
+    game.players[1].defensive_pacts.insert(2, 100);
+    game.players[2].defensive_pacts.insert(1, 100);
+    game.do_declare_war(0, 1).unwrap();
+    let capital = |player: usize| {
+        game.cities
+            .values()
+            .find(|city| city.owner == player)
+            .map(|city| city.pos)
+            .unwrap()
+    };
+    let (near, far) = (capital(1), capital(2));
+    // The seat has explored the ground of one front and not the other.
+    game.players[0].explored.insert(near);
+    game.players[0].explored.remove(&far);
+    game.record_war_unit_loss(0, 1, "warrior", 0, near);
+    game.record_war_unit_loss(1, 0, "archer", 0, near);
+    game.turn = 42;
+    game.record_war_unit_loss(2, 0, "spearman", 0, far);
+    game.record_war_unit_loss(2, 0, "spearman", 0, far);
+
+    let observed = crate::obs::observation(&game, 0);
+    let conflicts = observed["wars"].as_array().unwrap();
+    assert_eq!(conflicts.len(), 1, "one declaration, one conflict");
+    let seat = conflicts[0]["parties"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|party| party["player"] == 0)
+        .unwrap();
+    assert_eq!(seat["units_lost"], 3, "the party is the sum of its fronts");
+
+    let fronts = conflicts[0]["fronts"].as_array().unwrap();
+    assert_eq!(fronts.len(), 2, "a front for each pair fighting");
+    let front = |rival: u64| {
+        fronts
+            .iter()
+            .find(|front| front["aggressor"] == rival || front["defender"] == rival)
+            .unwrap()
+    };
+    let lost = |front: &serde_json::Value, player: u64| {
+        front["losses"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["player"] == player)
+            .cloned()
+            .unwrap()
+    };
+    let first = front(1);
+    assert_eq!(first["aggressor"], 0);
+    assert_eq!(first["defender"], 1);
+    assert_eq!(first["started"], 40);
+    assert!(first["ended"].is_null());
+    assert_eq!(lost(first, 0)["units_lost"], 1);
+    assert_eq!(
+        lost(first, 0)["unit_kinds"],
+        serde_json::json!({"archer": 1})
+    );
+    assert_eq!(lost(first, 1)["units_lost"], 1);
+    assert_eq!(
+        lost(first, 1)["unit_kinds"],
+        serde_json::json!({"warrior": 1})
+    );
+    assert_eq!(first["last_action"], 40);
+    assert_eq!(first["last_action_at"], serde_json::json!([near.0, near.1]));
+
+    let second = front(2);
+    assert_eq!(lost(second, 0)["units_lost"], 2);
+    assert_eq!(
+        lost(second, 0)["unit_kinds"],
+        serde_json::json!({"spearman": 2})
+    );
+    assert_eq!(
+        lost(second, 2)["units_lost"],
+        0,
+        "a side that has lost nothing still has its row"
+    );
+    assert_eq!(second["last_action"], 42);
+    assert!(
+        second["last_action_at"].is_null(),
+        "where a front was fought is not told on ground the seat never explored"
+    );
+}
+
 /// Without the shipped peace treaty two civilizations re-declare the turn
 /// after signing, and what is one war reads in the log as a dozen.
 #[test]
@@ -5161,6 +5262,55 @@ fn a_civilizations_unique_unit_stands_in_for_the_upgrade_target() {
         game.rules.units["legion"].upgrade_to.as_deref(),
         Some("man_at_arms")
     );
+}
+
+#[test]
+fn theodora_uses_stirrups_for_knights_and_not_divine_right_for_tagmata() {
+    let mut game = emergency_game_with_capitals(2, 5_515, 300);
+    game.players[0].civ = "Byzantium".to_owned();
+    game.players[0].techs.clear();
+    game.players[0].civics.insert(crate::name!("divine_right"));
+    game.players[0]
+        .strategic_resources
+        .insert(crate::name!("iron"), 100.0);
+    let city = game.player_city_ids(0)[0];
+    let tagma = Item::Unit {
+        unit: crate::name!("tagma"),
+    };
+    let knight = Item::Unit {
+        unit: crate::name!("knight"),
+    };
+    std::sync::Arc::make_mut(&mut game.observed_leader_types).insert(0, "LEADER_BASIL".to_owned());
+    assert!(game.can_produce(0, city, &tagma));
+    assert_eq!(
+        game.unit_upgrade_target(0, crate::name!("heavy_chariot")),
+        Some(crate::name!("tagma"))
+    );
+
+    std::sync::Arc::make_mut(&mut game.observed_leader_types)
+        .insert(0, "LEADER_THEODORA".to_owned());
+    assert!(game.has_ability(0, "taxis"));
+    assert!(!game.can_produce(0, city, &tagma));
+    assert!(!game.can_produce(0, city, &knight));
+    assert_eq!(
+        game.unit_upgrade_target(0, crate::name!("heavy_chariot")),
+        None
+    );
+    game.players[0].techs.insert(crate::name!("stirrups"));
+    assert!(game.can_produce(0, city, &knight));
+    assert_eq!(
+        game.unit_upgrade_target(0, crate::name!("heavy_chariot")),
+        Some(crate::name!("knight"))
+    );
+    game.grant_heavy_cavalry(0, city);
+    assert!(game
+        .units
+        .values()
+        .any(|unit| unit.owner == 0 && unit.kind == "knight"));
+    assert!(game
+        .units
+        .values()
+        .all(|unit| unit.owner != 0 || unit.kind != "tagma"));
 }
 
 #[test]

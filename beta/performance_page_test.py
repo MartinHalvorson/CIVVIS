@@ -640,8 +640,7 @@ class TheSiteList(unittest.TestCase):
             [
                 ("site-link", "../../home/", "Home"),
                 ("site-link", "../../tournaments/", "Tournaments"),
-                ("site-link", "../ai-insights/", "Charts/"),
-                ("site-link sub-link", "../ai-insights/", "AI Insights"),
+                ("site-link", "../civ-ai-interpretability/", "Charts/"),
                 ("site-link sub-link", "../civ-ai-interpretability/", "Civ AI Interpretability"),
                 ("site-link sub-link", "../civ-analytics/", "Civ Analytics"),
                 ("site-link sub-link", "../win-analytics/", "Win Analytics"),
@@ -652,7 +651,7 @@ class TheSiteList(unittest.TestCase):
                 ("site-link", "../../", "CIVVIS"),
                 ("site-link", "../../debugger", "AI Debugger"),
                 ("site-link", "https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/", "Civ 6"),
-                ("site-link", "https://github.com/MartinHalvorson/CIVVIS#play-against-civvis-in-your-own-civ-6", 'Play against CIVVIS.ai Agents in Civ 6'),
+                ("site-link", "../../battle-civvis-ai-in-civ-6/", 'Battle CIVVIS AI in Civ 6 ⚔️'),
                 # The folder of the three games ends the list (operator
                 # 2026-11-28: "move our minigames into a new folder:
                 # minigames/ that can sit below civ 6 in the list. the order
@@ -662,6 +661,8 @@ class TheSiteList(unittest.TestCase):
                 ("site-link sub-link", "../../edge-of-tomorrow", "CIVVIS: Edge of Tomorrow"),
                 ("site-link sub-link", "../../doctor-strange", "Doctor Strange's CIVVIS"),
                 ("site-link sub-link", "../../moneyball", "CIVVIS: Moneyball (concept)"),
+                ("site-link sub-link", "../../three-fronts", "CIVVIS: Three Fronts"),
+                ("site-link sub-link", "../../at-worlds-end", "CIVVIS: At World's End"),
             ],
         )
         self.assertEqual(nav.count('aria-current="page"'), 1)
@@ -678,8 +679,10 @@ class TheSiteList(unittest.TestCase):
         # pages. Until then a branch was folded unless one of its pages was
         # on screen. Its order is the operator's of the same day: "move ai
         # interpretablity to the top of the charts/ then civ analytics, win
-        # analytics. elo rankings.. civvis performanc", with AI Insights over
-        # them since later that day ("we want a new ai insights"). The viewer
+        # analytics. elo rankings.. civvis performanc"; AI Insights stood over
+        # them from later that day ("we want a new ai insights") until it left
+        # the list on 2026-12-04 ("move ai inishgt chart into unreviewed gen
+        # ai charts. scra the title and notes"). The viewer
         # (CIVVIS and AI Debugger, the two tools) still lists none of them.
         self.assertIn(
             '<a class="site-link sub-link" href="./" aria-current="page">Win Analytics</a>\n'
@@ -692,7 +695,7 @@ class TheSiteList(unittest.TestCase):
             menu = menu[:menu.index("</div>")]
             self.assertEqual(
                 re.findall(r'<a class="site-link sub-link" href="\.\./charts/([^"]+)/"[^>]*>([^<]+)</a>', menu),
-                [("ai-insights", "AI Insights"), ("civ-ai-interpretability", "Civ AI Interpretability"), ("civ-analytics", "Civ Analytics"),
+                [("civ-ai-interpretability", "Civ AI Interpretability"), ("civ-analytics", "Civ Analytics"),
                  ("win-analytics", "Win Analytics"), ("elo-rankings", "ELO Rankings"), ("civvis-performance", "CIVVIS Performance"),
                  ("unreviewed-gen-ai-charts", "Unreviewed Gen AI Charts"), ("project-chronology", "Project Chronology")],
             )

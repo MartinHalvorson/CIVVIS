@@ -17,6 +17,7 @@ use crate::shared_sort::SharedSort;
 
 mod culture_ski_resorts;
 mod diagnostics;
+mod native_strategic_repair;
 
 impl AdvancedAi {
     pub(super) fn improvement_value(
@@ -426,9 +427,8 @@ impl AdvancedAi {
         // improvements valued a tile's appeal and resource close to sixty
         // times instead of eight. Same order, same ties.
         let mut choices: Vec<(f64, Name)> = g
-            .valid_improvements(pid, pos)
+            .valid_builder_improvements(pid, pos)
             .into_iter()
-            .filter(|improvement| g.rules.improvements[improvement].builder_buildable)
             .map(|improvement| {
                 let value =
                     self.improvement_value_with_appeal(g, pos, &improvement, strategy, appeal)
@@ -590,9 +590,15 @@ impl AdvancedAi {
                 return acted;
             }
         }
+        // Keep a native Science launch's consumable crew for its space
+        // projects. A vacant pad does not turn a festival into a launch.
+        let reserves_space_crew = self.native_science_reserves_project_builders(g, pid);
         let project = g
             .player_city_ids(pid)
             .into_iter()
+            .filter(|city| {
+                !reserves_space_crew || Self::royal_society_space_head(g.cities[city].queue.first())
+            })
             .filter_map(|city| {
                 g.project_contribution_target(pid, city)
                     .map(|position| (g.wdist(current, position), position, city))
@@ -664,6 +670,9 @@ impl AdvancedAi {
                     return true;
                 }
             }
+        }
+        if let Some(acted) = self.native_war_strategic_repair_step(g, pid, uid) {
+            return acted;
         }
         if g.repairable_improvement_owner(current) == Some(pid) {
             self.builder_targets.remove(&uid);

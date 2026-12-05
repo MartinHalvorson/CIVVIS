@@ -8,6 +8,7 @@ use civvis::setup::{
     MapPoles, MapScript, MapTopology, BATTLEFIELD_SIZES, CIV6_MAP_SCRIPTS, CIV6_MAP_SIZES,
     MAP_POLES,
 };
+use civvis::sphere::Solid;
 use civvis::world::Topology;
 
 /// The rectangle a script is generated into, and how many majors it seats.
@@ -76,7 +77,14 @@ fn every_world_type_generates_a_playable_world_on_either_shape_and_climate() {
                     &mut rng,
                 );
                 let case = format!("{} / {} / {}", spec.id, shape.id(), poles.id());
-                let shape_built = if spec.script.is_planet_battlefield() {
+                // A mirror world is a reflection of the globe's own lattice: a
+                // globe whatever shape was asked for.
+                let always_globe =
+                    spec.script.is_planet_battlefield() || spec.script.is_mirror_world();
+                // The Tetrahedron world is its own solid the same way.
+                let shape_built = if let Some(fixed) = spec.script.fixed_topology() {
+                    fixed
+                } else if always_globe {
                     MapTopology::Planet
                 } else if spec.script.is_battlefield() {
                     MapTopology::Flat
@@ -114,30 +122,72 @@ fn every_world_type_generates_a_playable_world_on_either_shape_and_climate() {
                         );
                     }
                     MapTopology::Planet => {
+                        // Mirror Tennis Ball builds the next even lattice.
+                        let frequency = spec.script.frequency_built(size.globe_frequency);
                         assert_eq!(
                             world.topology,
-                            Topology::Globe(size.globe_frequency),
+                            Topology::Globe(frequency),
                             "{case} did not build the requested globe"
                         );
                         assert_eq!(
                             (world.width, world.height),
-                            (size.globe_width(), size.globe_height()),
+                            (5 * frequency, 2 * frequency + 2),
                             "{case} used flat-map storage dimensions"
                         );
                         assert_eq!(
                             world.tiles.len(),
-                            (10 * size.globe_frequency * size.globe_frequency + 2) as usize,
+                            (10 * frequency * frequency + 2) as usize,
                             "{case} did not cover the whole sphere"
+                        );
+                    }
+                    MapTopology::Tetrahedron => {
+                        let (solid_width, solid_height) = size.dimensions(shape_built);
+                        let frequency = solid_width / 2;
+                        assert_eq!(
+                            world.topology,
+                            Topology::Solid(Solid::Tetrahedron, frequency),
+                            "{case} did not build its tetrahedron"
+                        );
+                        assert_eq!(
+                            (world.width, world.height),
+                            (solid_width, solid_height),
+                            "{case} used another shape's storage dimensions"
+                        );
+                        assert_eq!(
+                            world.tiles.len(),
+                            (2 * frequency * frequency + 2) as usize,
+                            "{case} did not cover the whole solid"
+                        );
+                    }
+                    MapTopology::Mobius => {
+                        // The Möbius Strip world is a strip whatever shape
+                        // was asked for, on the sheet it was handed with the
+                        // odd number of rows a strip has.
+                        assert_eq!(world.topology, Topology::Mobius, "{case} shape");
+                        let rows = height + (height + 1) % 2;
+                        assert_eq!((world.width, world.height), (width, rows), "{case}");
+                        assert_eq!(
+                            world.tiles.len(),
+                            (width * rows) as usize,
+                            "{case} did not cover the whole sheet"
                         );
                     }
                 }
 
                 let mut pentagons = 0;
+                let mut triangles = 0;
                 for (position, _) in world.tiles.iter() {
                     let neighbors = world.neighbors(*position);
                     if shape_built == MapTopology::Planet {
                         match neighbors.len() {
                             5 => pentagons += 1,
+                            6 => {}
+                            degree => panic!("{case}: {position:?} has {degree} neighbours"),
+                        }
+                    }
+                    if shape_built == MapTopology::Tetrahedron {
+                        match neighbors.len() {
+                            3 => triangles += 1,
                             6 => {}
                             degree => panic!("{case}: {position:?} has {degree} neighbours"),
                         }
@@ -161,6 +211,15 @@ fn every_world_type_generates_a_playable_world_on_either_shape_and_climate() {
                         0
                     },
                     "{case} has the wrong number of pentagons"
+                );
+                assert_eq!(
+                    triangles,
+                    if shape_built == MapTopology::Tetrahedron {
+                        4
+                    } else {
+                        0
+                    },
+                    "{case} has the wrong number of corners"
                 );
 
                 let land = world
@@ -266,8 +325,18 @@ fn every_world_type_starts_a_game_on_either_shape() {
                 // The bounded Battlefield is the scripted exception to shape
                 // independence; the Tactics Planet intentionally remains a
                 // globe so its cities can face each other around the world.
-                if spec.script.is_planet_battlefield() {
-                    Topology::Globe(size.globe_frequency)
+                // A mirror world is one too: it is a reflection of the
+                // globe's own lattice.
+                if spec.script.fixed_topology() == Some(MapTopology::Tetrahedron) {
+                    Topology::Solid(
+                        Solid::Tetrahedron,
+                        size.dimensions(MapTopology::Tetrahedron).0 / 2,
+                    )
+                } else if spec.script.fixed_topology() == Some(MapTopology::Mobius) {
+                    // And the Möbius Strip is a strip.
+                    Topology::Mobius
+                } else if spec.script.is_planet_battlefield() || spec.script.is_mirror_world() {
+                    Topology::Globe(spec.script.frequency_built(size.globe_frequency))
                 } else if spec.script.is_battlefield() {
                     Topology::Rectangle
                 } else if shape.is_globe() {

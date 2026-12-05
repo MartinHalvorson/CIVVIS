@@ -63,7 +63,7 @@ local EXPORTS = {
 local LOG = {}
 Automation = { Log = function(line) LOG[#LOG + 1] = line end }
 UnitOperationTypes = { PARAM_X = "x", PARAM_Y = "y" }
-ActivityTypes = { ACTIVITY_OPERATION = "operation" }
+ActivityTypes = { ACTIVITY_OPERATION = "operation", ACTIVITY_SENTRY = "sentry", ACTIVITY_AWAKE = "awake" }
 UnitCommandTypes = {}
 Map = {
 	GetPlotDistance = function(x1, y1, x2, y2)
@@ -101,11 +101,12 @@ local function unitObject(u)
 		GetX = function() return u.x end,
 		GetY = function() return u.y end,
 		GetMovesRemaining = function() return u.moves end,
+		GetMaxMoves = function() return u.max_moves or 2 end,
 		GetUnitType = function() return u.kind end,
 		GetType = function() return u.kind end,
 		GetDamage = function() return 0 end,
 		GetGreatPerson = function() return nil end,
-		GetFortifyTurns = function() return 0 end,
+		GetFortifyTurns = function() return u.fortify_turns or 0 end,
 		GetFormationUnitCount = function() return 1 end,
 		GetAttacksRemaining = function() return u.attacks or 1 end,
 		IsEmbarked = function() return u.embarked == true end,
@@ -124,6 +125,8 @@ UnitManager = {
 	CanStartOperation = function(unit, hash, _, params)
 		local id = unit.GetID()
 		if host.refuse[id] and host.refuse[id][hash] then return false end
+		if hash == "UNITOPERATION_FORTIFY" and host.units[id].sentinel
+				and host.units[id].activity ~= "awake" then return false end
 		return true
 	end,
 	RequestOperation = function(unit, hash, params)
@@ -137,7 +140,10 @@ UnitManager = {
 			if u.active_operation then u.activity = "operation" end
 		end
 	end,
-	CanStartCommand = function(_, hash)
+	CanStartCommand = function(unit, hash)
+		if hash == "UNITCOMMAND_WAKE" then
+			return host.allow_wake == true and host.units[unit.GetID()].activity == "sentry"
+		end
 		return hash == "UNITCOMMAND_CANCEL" and host.allow_cancel
 	end,
 	RequestCommand = function(unit, hash)
@@ -283,6 +289,8 @@ local function reset()
 	host.units, host.ops, host.commands, host.refuse, host.contacts = {}, {}, {}, {}, {}
 	host.governor_requests, host.cities = {}, {}
 	host.allow_cancel, host.defer_cancel = false, false
+	host.allow_wake = false
+	queue.sentry_wake_turn = nil
 	queue.reset(7)
 end
 
@@ -445,6 +453,103 @@ host.arrive(50)
 drain(60)
 check("legacy 7. an arrived walk's operation still holds its FORTIFY at tick 60", queue.pending[50] ~= nil, true)
 check("legacy …and no unsettled record", count("queue_operation_unsettled"), 0)
+
+-- Native T9 Suleiman t156-158: an explicit FORTIFY of a sentry with zero
+-- defensive turns. RequestCommand remains asynchronous in this fake host.
+cfg.CivvisDecides = true
+local function sentry()
+	reset(); LOG = {}
+	host.allow_wake = true
+	host.units[50] = { id = 50, kind = "UNIT_ARCHER", x = 25, y = 9, moves = 2,
+		activity = "sentry", sentinel = true }
+	return host.units[50]
+end
+local function explicitFortify()
+	applyOrders(player, PID, 7, { row(50, "FORTIFY") })
+end
+
+local u = sentry()
+explicitFortify()
+check("sentry: one stock Wake was requested", commands(50), "UNITCOMMAND_WAKE")
+check("sentry: no attempt before a native acknowledgement", ops(50), "")
+drain(2)
+check("sentry: lag retains the original row", queue.pendingCount(), 1)
+u.activity = "awake"
+drain()
+check("sentry: after acknowledgement the original operation goes out", ops(50), "UNITOPERATION_FORTIFY")
+check("sentry: the queue clears", queue.pendingCount(), 0)
+check("sentry: only one Wake and a named release", commands(50), "UNITCOMMAND_WAKE")
+check("sentry: wait duration recorded", field(lastEvent("fortify_wake_released"), "waited"), 3)
+
+u = sentry()
+explicitFortify()
+drain(3)
+check("sentry: a missing Wake acknowledgement holds for at most four passes", queue.pendingCount(), 1)
+drain()
+check("sentry: timed-out Wake releases the queue", queue.pendingCount(), 0)
+check("sentry: timeout identified", field(lastEvent("order_refused"), "why"), "fortify_wake_not_ready")
+check("sentry: no repeated command or blind Fortify", commands(50) .. ";" .. ops(50), "UNITCOMMAND_WAKE;")
+explicitFortify()
+check("sentry: a replan cannot request a second Wake in the same turn", commands(50), "UNITCOMMAND_WAKE")
+check("sentry: a repeated refusal does not restart the hold", queue.pendingCount(), 0)
+
+u = sentry()
+explicitFortify()
+u.x, u.activity = 26, "awake"
+drain()
+check("sentry: a late relocation invalidates the order", field(lastEvent("order_refused"), "why"), "fortify_wake_unit_changed")
+check("sentry: no Fortify on the changed plot", ops(50), "")
+check("sentry: relocated row drains immediately", queue.pendingCount(), 0)
+
+u = sentry()
+explicitFortify()
+u.activity = "operation"
+drain()
+check("sentry: another operation takes precedence even before grace", queue.pendingCount(), 0)
+check("sentry: unrelated native operation is not cancelled", commands(50), "UNITCOMMAND_WAKE")
+check("sentry: another operation gets the named refusal", field(lastEvent("order_refused"), "why"), "fortify_wake_activity_changed")
+
+u = sentry()
+u.fortify_turns = 2
+explicitFortify()
+check("sentry: don't wake a unit that has its defensive bonus", commands(50), "")
+check("sentry: fortified stays outside the Wake queue", queue.pendingCount(), 0)
+u = sentry()
+u.embarked = true
+explicitFortify()
+check("sentry: don't wake an embarked unit", commands(50), "")
+u = sentry()
+u.moves = 0
+explicitFortify()
+check("sentry: don't wake a spent unit", commands(50), "")
+u = sentry()
+u.moves = 1
+explicitFortify()
+check("sentry: leave a unit that already spent part of its movement", commands(50), "")
+u = sentry()
+u.activity = "heal"
+explicitFortify()
+check("sentry: don't disturb healing", commands(50), "")
+u = sentry()
+u.sentinel = false
+explicitFortify()
+check("sentry: a legal Fortify needs no Wake", commands(50), "")
+check("sentry: native acceptance retains the immediate path", ops(50), "UNITOPERATION_FORTIFY")
+u = sentry()
+host.allow_wake = false
+explicitFortify()
+check("sentry: native command refusal does not create a queued wait", queue.pendingCount(), 0)
+check("sentry: original refusal remains visible", field(lastEvent("order_refused"), "why"), "cannot_FORTIFY")
+u = sentry()
+cfg.OrderQueue = false
+explicitFortify()
+check("sentry: no asynchronous Wake when the order queue is disabled", commands(50), "")
+cfg.OrderQueue = nil
+u = sentry()
+cfg.Hotseat = true
+explicitFortify()
+check("sentry: no Wake recovery in hot seat", commands(50), "")
+check("sentry: hot seat keeps its old path", queue.pendingCount(), 0)
 
 if failures > 0 then
 	print(string.format("\n%d check(s) failed", failures))

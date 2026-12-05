@@ -38,6 +38,7 @@ impl BasicAi {
                 spec.class == "military"
                     && spec.domain.as_deref() == Some("sea")
                     && g.can_produce(pid, cid, &Item::Unit { unit: **name })
+                    && !self.native_unwalled_port_defers_slow_hull(g, pid, cid, **name)
             })
             .map(|(name, spec)| {
                 let power = spec.strength.max(spec.ranged_attack_strength());
@@ -61,6 +62,92 @@ impl BasicAi {
             })
             .max_by(|a, b| a.0.partial_cmp(&b.0).unwrap().then_with(|| b.1.cmp(&a.1)))
             .map(|(_, name)| name)
+    }
+
+    /// A generic peacetime fleet slot need not consume an unwalled town for
+    /// half an era. On native Deity against Mali, Gelonus's host quoted an
+    /// Ironclad at 53 turns and its first walls at 11; Mali invaded 19 turns
+    /// later while the hull was still training. The faster ports were not
+    /// proven to share this waterway. This only defers the slow fresh start,
+    /// leaving military and development choices to the ordinary queue picker.
+    fn native_unwalled_port_defers_slow_hull(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        unit: Name,
+    ) -> bool {
+        let victories = &g.victory_conditions;
+        if !self.open_water_navy
+            || pid != crate::game::MIRRORED_SEAT
+            || g.host_observed.is_empty()
+            || g.game_speed != crate::setup::GameSpeed::Online
+            || !victories.domination
+            || !victories.score
+            || victories.science
+            || victories.culture
+            || victories.religious
+            || victories.diplomatic
+            || crate::mirror::modeled_major_player_count(g) != 2
+            || g.observed_city_max_wall_hp.get(&cid) != Some(&0)
+            || !g.cities[&cid].queue.is_empty()
+        {
+            return false;
+        }
+        let hull = Item::Unit { unit };
+        let walls = Item::Building {
+            building: crate::name!("walls"),
+        };
+        if g.item_invested_production(cid, &hull) > 0.0
+            || !g.can_produce(pid, cid, &walls)
+            || !g
+                .host_production_turns(cid, &hull)
+                .is_some_and(|turns| turns.is_finite() && turns >= 25.0)
+            || !g
+                .host_production_turns(cid, &walls)
+                .is_some_and(|turns| turns.is_finite() && turns > 0.0 && turns <= 12.0)
+        {
+            return false;
+        }
+        let Some(rival) = g
+            .players
+            .iter()
+            .find(|p| p.id != pid && p.alive && !p.is_minor && !p.is_barbarian && !p.is_free_city)
+        else {
+            return false;
+        };
+        if g.is_at_war(pid, rival.id)
+            || !g.has_met(pid, rival.id)
+            || !matches!(
+                rival
+                    .observed_diplomatic_state
+                    .get(&pid)
+                    .map(String::as_str),
+                Some("UNFRIENDLY" | "DENOUNCED")
+            )
+        {
+            return false;
+        }
+        let (Some(ours), Some(theirs)) = (
+            g.observed_military_power.get(&pid),
+            g.observed_military_power.get(&rival.id),
+        ) else {
+            return false;
+        };
+        if !ours.is_finite() || !theirs.is_finite() || *ours <= 0.0 || *theirs < *ours * 1.75 {
+            return false;
+        }
+        // An already visible foreign ship makes a 25-plus-turn hull a
+        // worse answer to the present warning, not a quicker one. Short
+        // hulls and wartime needs have already been left alone above.
+        // Preserve an amphibious expedition actually in progress nearby.
+        !g.units.values().any(|u| {
+            u.owner == pid
+                && u.kind == "settler"
+                && g.is_embarked(u)
+                && g.wdist_capped(u.pos, g.cities[&cid].pos, HOME_THREAT_RADIUS)
+                    <= HOME_THREAT_RADIUS
+        })
     }
 
     /// Whether this empire has stopped being able to find anything.
@@ -918,3 +1005,6 @@ impl WaterwayCharts {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
