@@ -202,9 +202,12 @@ fn no_wall_no_tech_a_long_build_or_no_threat_moves_nothing() {
     // The soldier stands nine tiles off.
     let (game, front, _) = walled_front(true, (33, 10), 5.0);
     assert_eq!(run(game, front), Some(builder()));
-    // The enemy fields under half our power.
+    // The enemy fields 0.8x our power: enough for the first tier, not the
+    // climb.
     let (mut game, front, _) = war_front();
-    Arc::make_mut(&mut game.observed_military_power).insert(1, 40.0);
+    Arc::make_mut(&mut game.observed_military_power).insert(1, 80.0);
+    assert!(0.8 >= super::super::walls_for_the_war_front::WAR_FRONT_RATIO);
+    assert!(0.8 < WAR_FRONT_CLIMB_RATIO);
     assert_eq!(run(game, front), Some(builder()));
 }
 

@@ -11140,9 +11140,9 @@ pub struct AdvancedAi {
     /// `advanced/saved_envoys_work_the_takeover.rs`.
     saved_envoys_work_the_takeover: bool,
     // ---- append: t-z ------------------------------------------------
-    /// `war-front-walls-climb-the-tiers`: during a war with a major, a walled
-    /// city the enemy's soldier was seen near raises its next wall tier when
-    /// the host builds it within eight turns. See
+    /// `war-front-walls-climb-the-tiers`: during a war with a major fielding
+    /// at least our power, a walled city the enemy's soldier was seen near
+    /// raises its next wall tier when the host builds it within eight turns. See
     /// `advanced/war_front_walls_climb.rs`. Off by default.
     war_front_walls_climb_the_tiers: bool,
     /// Opt-in gene `war-hold-keeps-the-front-queues`: under

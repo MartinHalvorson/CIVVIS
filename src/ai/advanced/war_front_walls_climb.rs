@@ -1,6 +1,7 @@
-//! `war-front-walls-climb-the-tiers`: while we are at war with a major, a
-//! city of ours that already stands behind Walls, and that one of that
-//! major's soldiers has been seen near, raises its next wall tier (Medieval
+//! `war-front-walls-climb-the-tiers`: while we are at war with a major that
+//! fields at least [`WAR_FRONT_CLIMB_RATIO`] of our military power, a city of
+//! ours that already stands behind Walls, and that one of that major's
+//! soldiers has been seen near, raises its next wall tier (Medieval
 //! Walls over Ancient Walls, Renaissance Walls over Medieval Walls) ahead of
 //! routine production when the host builds it within
 //! [`WAR_FRONT_CLIMB_MAX_TURNS`].
@@ -23,9 +24,10 @@
 //!
 //! **What it does.** The war-front sightings `walls-for-the-war-front` keeps
 //! (a visible non-recon land soldier of a major at war with us within
-//! `WAR_FRONT_TILES`, while that major fields at least `WAR_FRONT_RATIO` of
-//! our power) are also recorded for a walled city that can raise its next
-//! tier, and such a city claims that tier with the same head rules: a head
+//! `WAR_FRONT_TILES`) are also recorded for a walled city that can raise its
+//! next tier. While that major fields at least [`WAR_FRONT_CLIMB_RATIO`] of
+//! our power (the first tier asks half: a Castle costs nearly three times
+//! Ancient Walls), such a city claims that tier with the same head rules: a head
 //! the host finishes this turn, or a land soldier within
 //! `WAR_FRONT_DEFENDER_TURNS` of done, keeps the queue, and the head that
 //! gives way keeps its progress. A wall tier already at the head is left
@@ -40,6 +42,13 @@
 
 use super::walls_for_the_war_front::{WAR_FRONT_DEFENDER_TURNS, WAR_FRONT_TILES};
 use super::*;
+
+/// The enemy's military power over ours from which a seen soldier makes a
+/// walled city climb a tier. On the 12 live boards replayed for this gene the
+/// two enemies under it (0.56x, 0.59x) took no city of ours for the rest of
+/// the game; at or over it (1.03x-9.4x) five of seven games lost a city in
+/// the next 4-28 turns.
+pub(super) const WAR_FRONT_CLIMB_RATIO: f64 = 1.0;
 
 /// The longest build, in turns, a war-front city takes on for its next wall
 /// tier. A tier further away than this would land after the siege it is for.
@@ -83,6 +92,7 @@ impl AdvancedAi {
         }
         Self::war_front_next_wall(g, pid, cid)?;
         self.war_front_sighting_threat(g, pid, g.cities[&cid].pos)
+            .filter(|(_, ratio)| *ratio >= WAR_FRONT_CLIMB_RATIO)
     }
 
     /// See the module. Exact no-op with the gene off.
