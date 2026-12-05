@@ -27,7 +27,8 @@
 //! - our points are at least [`DIPLOMATIC_LEAD_FLOOR`] (half the twenty) and
 //!   strictly above every living rival major's;
 //! - the lane trails: on Science a met rival makes at least
-//!   [`RIVAL_SCIENCE_RUN_RATIO`] times our Science a turn
+//!   [`RIVAL_SCIENCE_RUN_RATIO`](super::rival_science_run_opens_the_spy_civics::RIVAL_SCIENCE_RUN_RATIO)
+//!   times our Science a turn
 //!   (`rival_science_run`) and our space race is no further than that
 //!   rival's; on Culture or Religion our race reads under
 //!   [`LANE_TRAILS_PROGRESS`] percent.
@@ -37,7 +38,6 @@
 //! Domination, Score and Diplomacy targets are never touched. Off, nothing
 //! changes.
 
-use super::rival_science_run_opens_the_spy_civics::RIVAL_SCIENCE_RUN_RATIO;
 use super::*;
 
 /// The fewest Diplomatic Victory Points that make the lead worth the lane:
