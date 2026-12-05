@@ -169,3 +169,101 @@ fn version_two_buys_a_defender_of_its_era_when_the_gold_reaches_one() {
     };
     assert!(power(&bought[0]) >= super::DEFENDER_ERA_SHARE * power("pikeman"));
 }
+
+fn native_frontier_approach() -> (Game, AdvancedAi, u32, [u32; 3]) {
+    use std::sync::Arc;
+
+    let (mut g, ai, _) = threatened(2);
+    let center = (12, 4);
+    let frontier = g.found_city_for(0, center, None);
+    g.at_war.clear();
+    g.turn = 68;
+    g.players[0].gold = 230.0;
+    Arc::make_mut(&mut g.observed_military_power).extend([(0, 113.0), (1, 399.0)]);
+    g.host_observed = Arc::new(g.wdisk(center, 5).into_iter().collect());
+    let mut archer = BTreeMap::new();
+    archer.insert(
+        "unit:archer".to_owned(),
+        crate::game::HostPurchaseEntry {
+            gold: Some(120.0),
+            faith: None,
+        },
+    );
+    Arc::make_mut(&mut g.host_purchasable).insert(frontier, archer);
+    let city = g.cities.get_mut(&frontier).unwrap();
+    city.queue = vec![Item::Unit {
+        unit: crate::name!("settler"),
+    }];
+    city.production = 83.0;
+    let taker = g.spawn_test_unit("warrior", 1, (14, 4));
+    let catapult = g.spawn_test_unit("catapult", 1, (15, 4));
+    let trebuchet = g.spawn_test_unit("trebuchet", 1, (16, 4));
+    g.spawn_test_unit("scout", 0, (15, 3)); // sees the approach, not a garrison
+    (g, ai, frontier, [taker, catapult, trebuchet])
+}
+
+#[test]
+fn visible_native_siege_buys_a_shooter_without_stopping_the_settler() {
+    let (mut g, mut ai, frontier, _) = native_frontier_approach();
+    let hold = g.cities[&frontier].queue.clone();
+    assert_eq!(
+        ai.native_prewar_shooter_city(&g, 0, &g.player_visibility(0), 230.0),
+        Some(frontier)
+    );
+    assert!(ai.threatened_city_defender_purchase(&mut g, 0, None));
+    assert_eq!(bought_kinds(&g, frontier), ["archer"]);
+    assert_eq!(g.cities[&frontier].queue, hold);
+    assert_eq!(g.cities[&frontier].production, 83.0);
+    assert_eq!(g.players[0].gold, 110.0);
+    assert!(!g.is_at_war(0, 1));
+    assert!(!ai.threatened_city_defender_purchase(&mut g, 0, None));
+}
+
+#[test]
+fn frontier_purchase_requires_a_real_peacetime_formation_and_an_empty_post() {
+    use std::sync::Arc;
+
+    for excluded in [
+        "one siege unit",
+        "no close capturer",
+        "unseen siege",
+        "existing shooter",
+        "different owner on the second siege",
+        "can not afford it",
+        "existing war",
+        "not native",
+    ] {
+        let (mut g, mut ai, frontier, [taker, _, treb]) = native_frontier_approach();
+        match excluded {
+            "one siege unit" => {
+                g.remove_unit(treb);
+            }
+            "no close capturer" => {
+                g.remove_unit(taker);
+            }
+            "unseen siege" => {
+                let pos = g.units[&treb].pos;
+                Arc::make_mut(&mut g.host_observed).remove(&pos);
+            }
+            "existing shooter" => {
+                g.spawn_test_unit("archer", 0, (13, 4));
+            }
+            "different owner on the second siege" => {
+                g.units.get_mut(&treb).unwrap().owner = 0;
+            }
+            "can not afford it" => g.players[0].gold = 119.0,
+            "existing war" => {
+                g.at_war.insert((0, 1));
+            }
+            "not native" => g.host_observed = Arc::new(BTreeSet::new()),
+            _ => unreachable!(),
+        }
+        let gold = g.players[0].gold;
+        assert!(
+            !ai.threatened_city_defender_purchase(&mut g, 0, None),
+            "{excluded}"
+        );
+        assert_eq!(g.players[0].gold, gold, "{excluded}");
+        assert!(bought_kinds(&g, frontier).is_empty(), "{excluded}");
+    }
+}
