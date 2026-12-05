@@ -7041,6 +7041,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/stuck_trade_slot_reclaims_the_market.rs`.
     Gene { tag: "stuck-trade-slot-reclaims-the-market", field: "stuck_trade_slot_reclaims_the_market", kind: Kind::OptIn, enable: AdvancedAi::enable_stuck_trade_slot_reclaims_the_market, disable: AdvancedAi::disable_stuck_trade_slot_reclaims_the_market },
     // ---- append: t-z ------------------------------------------------
+    // `war-hold-keeps-the-front-queues`: T11 civvis-t11-20261205T013159Z
+    // (Deity France, Culture) filled Paris's free slot with a Commercial Hub
+    // and trained a Spy there at t85 under the war's hold, Defend Paris short
+    // 250 power; Zulu stormed Paris at t91. See
+    // `advanced/war_hold_keeps_the_front_queues.rs`.
+    Gene { tag: "war-hold-keeps-the-front-queues", field: "war_hold_keeps_the_front_queues", kind: Kind::OptIn, enable: AdvancedAi::enable_war_hold_keeps_the_front_queues, disable: AdvancedAi::disable_war_hold_keeps_the_front_queues },
     // Host previews of our religious strikes, 11-09: rival defenders carry +4
     // for difficulty (68 of 75) and +3/+6 Intel (55 of 75), which the fight
     // reading leaves out, so 40 of 64 matched fights were losing exchanges.
