@@ -52,14 +52,21 @@ impl AdvancedAi {
         let explored = &g.players[pid].explored;
         let origin = g.units[&uid].pos;
         let mut considered = std::collections::BTreeSet::new();
-        g.unseen_major_borders
+        let candidates = g
+            .unseen_major_borders
             .iter()
             .flat_map(|border| g.wdisk(*border, RIVAL_LEAD_RADIUS))
             .filter(|pos| considered.insert(*pos))
             .filter(|pos| {
                 !explored.contains(pos) && !dead.contains(pos) && g.unit_can_traverse(uid, *pos)
-            })
-            .min_by_key(|pos| (g.wdist(origin, *pos), *pos))
+            });
+        if self.base.charted_fog_goal {
+            // Inside `settle-sooner`: the lead is held while it stands and is
+            // taken by the charted walk. See `ai/charted_fog_goal.rs`.
+            let candidates: Vec<Pos> = candidates.collect();
+            return self.base.charted_lead_goal(g, pid, uid, &candidates);
+        }
+        candidates.min_by_key(|pos| (g.wdist(origin, *pos), *pos))
     }
 
     /// Execute the Board's named reconnaissance with its existing safe route.

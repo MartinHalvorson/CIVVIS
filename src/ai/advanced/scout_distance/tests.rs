@@ -139,3 +139,44 @@ fn the_lead_scout_looks_for_an_unseen_rival_city() {
     let second = g.spawn_test_unit("scout", 0, g.nbrs(home)[1]);
     assert_eq!(ai.rival_lead_goal(&g, 0, second), None);
 }
+
+/// Inside `settle-sooner` (`ai/charted_fog_goal.rs`): the lead is held while
+/// it is still fog beside the rival's ground, not re-picked each turn as the
+/// candidate nearest wherever the scout now stands.
+#[test]
+fn the_lead_scout_holds_its_lead_inside_settle_sooner() {
+    let (mut g, mut ai, scout, _home) = board();
+    let border: Vec<Pos> = (5..=13)
+        .map(|row| crate::hex::offset_to_axial(9, row))
+        .collect();
+    g.players[0].explored.extend(border.iter().copied());
+    g.unseen_major_borders.extend(border.iter().copied());
+    // The scout stands at one end of the rival's strip and takes a lead there.
+    g.units.get_mut(&scout).unwrap().pos = border[0];
+    ai.enable_settle_sooner();
+    let lead = ai.rival_lead_goal(&g, 0, scout).expect("a lead");
+    assert!(
+        g.wdist(border[0], lead) <= 2,
+        "the lead is beside the scout"
+    );
+    ai.base
+        .explore_goal
+        .borrow_mut()
+        .insert(scout, (lead, g.turn));
+    // At the strip's other end other fog is nearer. The old rule takes it;
+    // the lead in hand stands.
+    g.units.get_mut(&scout).unwrap().pos = border[8];
+    assert!(g.wdist(border[8], lead) >= 6);
+    ai.disable_settle_sooner();
+    let nearest = ai.rival_lead_goal(&g, 0, scout).expect("a lead");
+    assert_ne!(nearest, lead);
+    assert!(g.wdist(border[8], nearest) < g.wdist(border[8], lead));
+    ai.enable_settle_sooner();
+    assert_eq!(ai.rival_lead_goal(&g, 0, scout), Some(lead));
+    // Once seen, it is no longer a lead, and the next one is the fog the
+    // charted walk reaches first.
+    g.players[0].explored.insert(lead);
+    let next = ai.rival_lead_goal(&g, 0, scout).expect("another lead");
+    assert_ne!(next, lead);
+    assert!(g.wdist(border[8], next) <= 2);
+}
