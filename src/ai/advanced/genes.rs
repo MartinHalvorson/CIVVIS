@@ -7070,6 +7070,14 @@ pub const GENES: &[Gene] = &[
     // after the routine writers. Opt-in; see
     // `advanced/stuck_trade_slot_reclaims_the_market.rs`.
     Gene { tag: "stuck-trade-slot-reclaims-the-market", field: "stuck_trade_slot_reclaims_the_market", kind: Kind::OptIn, enable: AdvancedAi::enable_stuck_trade_slot_reclaims_the_market, disable: AdvancedAi::disable_stuck_trade_slot_reclaims_the_market },
+    // `space-city-leans-on-production`: T11 Lv 8 2026-12-04/05, six
+    // `spaceport-late-while-trailing-science` losses with
+    // `rocketry-before-the-landing` firing: the first Spaceport stood 10-24
+    // turns after its order, and every Spaceport or launch city ran without a
+    // Production preference on a median +3 to +20 Food. The native governor
+    // is asked to favour Production there. Opt-in, native seat only; see
+    // `advanced/space_city_leans_on_production.rs`.
+    Gene { tag: "space-city-leans-on-production", field: "space_city_leans_on_production", kind: Kind::OptIn, enable: AdvancedAi::enable_space_city_leans_on_production, disable: AdvancedAi::disable_space_city_leans_on_production },
     // `saved-envoys-work-the-takeover`: civvis-t7-20261204T172312Z (Lv 8)
     // logged "Saving envoys for a paying threshold" 211 times t49-t167 and
     // ended with 6 Envoys unplaced, every met city-state held by a rival.

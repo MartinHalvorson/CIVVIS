@@ -23,6 +23,27 @@ pub(super) const CAPITAL_PUMP_UNTIL: u32 = 60;
 /// `src/ai/advanced/settler_pump_leans_on_production.rs`.
 pub(super) const SETTLER_PUMP_MIN_FOOD: f64 = 4.0;
 pub(super) const SETTLER_PUMP_MAX_PRODUCTION: f64 = 5.0;
+/// `space-city-leans-on-production`: the launch site and the launches, by
+/// their host type names: the Spaceport district, every launch project (the
+/// base game's three Mars parts and Gathering Storm's Mars base included) and
+/// the Gathering Storm laser stations that speed the Exoplanet Expedition. The
+/// control mod holds the same list (`CivvisProductionFocus.SPACE_BUILDS`).
+pub(super) const SPACE_BUILDS: [&str; 10] = [
+    "DISTRICT_SPACEPORT",
+    "PROJECT_LAUNCH_EARTH_SATELLITE",
+    "PROJECT_LAUNCH_MOON_LANDING",
+    "PROJECT_LAUNCH_MARS_BASE",
+    "PROJECT_LAUNCH_MARS_REACTOR",
+    "PROJECT_LAUNCH_MARS_HABITATION",
+    "PROJECT_LAUNCH_MARS_HYDROPONICS",
+    "PROJECT_LAUNCH_EXOPLANET_EXPEDITION",
+    "PROJECT_TERRESTRIAL_LASER",
+    "PROJECT_ORBITAL_LASER",
+];
+/// `space-city-leans-on-production`: the smallest Food surplus at which a
+/// city building one of [`SPACE_BUILDS`] asks for a Production focus. See
+/// `src/ai/advanced/space_city_leans_on_production.rs`.
+pub(super) const SPACE_CITY_MIN_FOOD: f64 = 2.0;
 /// `diplo-wonder-leans-on-production`: the wonders that pay Diplomatic
 /// Victory points (Statue of Liberty 4, Mahabodhi Temple 2, Potala Palace 1),
 /// by their host `BuildingType`, and the smallest Food surplus at which a
@@ -150,6 +171,12 @@ pub(super) fn choices(
     choices
 }
 
+/// `space-city-leans-on-production`: whether a host queue head is one of
+/// [`SPACE_BUILDS`].
+pub(super) fn is_space_build(producing: Option<&str>) -> bool {
+    producing.is_some_and(|item| SPACE_BUILDS.contains(&item))
+}
+
 /// The Production focus requests for this frame.
 ///
 /// `settler_pump` (`settler-pump-leans-on-production`): a city whose queue
@@ -157,18 +184,26 @@ pub(super) fn choices(
 /// and a Production of at most [`SETTLER_PUMP_MAX_PRODUCTION`], with no Food
 /// preference and no Production preference, asks for `FAVOR_PRODUCTION`.
 ///
+/// `space_city` (`space-city-leans-on-production`): a city whose queue head
+/// is a Spaceport or a launch ([`is_space_build`]), undamaged, on a Food
+/// surplus of at least [`SPACE_CITY_MIN_FOOD`], with no Food preference and
+/// no Production preference, asks for `FAVOR_PRODUCTION`, whatever its
+/// Production.
+///
 /// `diplo_wonder` (`diplo-wonder-leans-on-production`): a city whose queue
 /// head is one of [`DIPLO_WONDERS`], on a Food surplus of at least
 /// [`DIPLO_WONDER_MIN_FOOD`], with no Food preference and no Production
 /// preference, asks for `FAVOR_PRODUCTION_WONDER`.
 ///
-/// A Production preference the export says is ours is kept while either
+/// A Production preference the export says is ours is kept while any on
 /// rule's build holds the queue and the city does not starve, then released.
 /// Older hosts export no Production preference and receive no request for
-/// it. With `diplo_wonder` off this is the settler pump's rule unchanged.
+/// it. With `space_city` and `diplo_wonder` off this is the settler pump's
+/// rule unchanged.
 pub(super) fn production_focus_choices(
     state: &mirror::StateSnapshot,
     settler_pump: bool,
+    space_city: bool,
     diplo_wonder: bool,
 ) -> Vec<Choice> {
     let mut choices = Vec::new();
@@ -181,6 +216,7 @@ pub(super) fn production_focus_choices(
             continue;
         };
         let settler = settler_pump && city.producing.as_deref() == Some("UNIT_SETTLER");
+        let space = space_city && is_space_build(city.producing.as_deref());
         let wonder = diplo_wonder
             && city
                 .producing
@@ -188,30 +224,37 @@ pub(super) fn production_focus_choices(
                 .is_some_and(|head| DIPLO_WONDERS.contains(&head));
         let verb = if managed && favored && !disfavored {
             let starving = city.food_surplus.is_finite() && city.food_surplus < 0.0;
-            (!(settler || wonder) || starving).then_some("RELEASE_PRODUCTION")
-        } else if settler
-            && city.food_surplus.is_finite()
-            && city.food_surplus >= SETTLER_PUMP_MIN_FOOD
-            && city.production.is_finite()
-            && city.production >= 0.0
-            && city.production <= SETTLER_PUMP_MAX_PRODUCTION
-            && city.food_favored == Some(false)
-            && city.food_disfavored == Some(false)
-            && !favored
-            && !disfavored
-            && !managed
-        {
-            Some("FAVOR_PRODUCTION")
+            (!(settler || space || wonder) || starving).then_some("RELEASE_PRODUCTION")
         } else {
-            (wonder
-                && city.food_surplus.is_finite()
-                && city.food_surplus >= DIPLO_WONDER_MIN_FOOD
-                && city.food_favored == Some(false)
+            let unset = city.food_favored == Some(false)
                 && city.food_disfavored == Some(false)
                 && !favored
                 && !disfavored
-                && !managed)
-                .then_some("FAVOR_PRODUCTION_WONDER")
+                && !managed;
+            let pump = settler
+                && city.food_surplus.is_finite()
+                && city.food_surplus >= SETTLER_PUMP_MIN_FOOD
+                && city.production.is_finite()
+                && city.production >= 0.0
+                && city.production <= SETTLER_PUMP_MAX_PRODUCTION;
+            // A launch site or a launch converts spare Food into Production:
+            // the race is decided by the build, not by the next citizen.
+            let launch = space
+                && city.food_surplus.is_finite()
+                && city.food_surplus >= SPACE_CITY_MIN_FOOD
+                && city.damage == 0.0;
+            let lean_wonder = wonder
+                && city.food_surplus.is_finite()
+                && city.food_surplus >= DIPLO_WONDER_MIN_FOOD;
+            if !unset {
+                None
+            } else if pump || launch {
+                Some("FAVOR_PRODUCTION")
+            } else if lean_wonder {
+                Some("FAVOR_PRODUCTION_WONDER")
+            } else {
+                None
+            }
         };
         if let Some(verb) = verb {
             choices.push(Choice {
