@@ -4007,5 +4007,24 @@ class ClosingCivTest(unittest.TestCase):
             self.assertEqual(hotseat.read_screen(Path("/tmp/r"), "never"), (None, []))
 
 
+
+class HarnessAliveTest(unittest.TestCase):
+    """Whether current.json's harness runs: by its command line, which on
+    Windows starts PowerShell, so only for a pid that still exists."""
+
+    def test_a_gone_pid_is_not_a_harness_and_its_command_line_is_not_read(self) -> None:
+        with patch.object(hotseat.env, "pid_alive", return_value=False),                 patch.object(hotseat.env, "process_command",
+                             side_effect=AssertionError("read a gone pid's command line")):
+            self.assertFalse(hotseat.harness_alive(4242))
+            self.assertFalse(hotseat.harness_alive(-1), "current.json without a pid")
+
+    def test_a_live_pid_is_still_told_from_a_reused_one_by_its_command_line(self) -> None:
+        for command, expected in (('"C:\b\civvis-hotseat.exe" --manual-lobby --tag t', True),
+                                  ("python3 tools/civ6_hotseat.py --manual-lobby", True),
+                                  ("C:\Windows\notepad.exe", False)):
+            with self.subTest(command=command),                     patch.object(hotseat.env, "pid_alive", return_value=True),                     patch.object(hotseat.env, "process_command", return_value=command):
+                self.assertIs(hotseat.harness_alive(4242), expected)
+
+
 if __name__ == "__main__":
     unittest.main()

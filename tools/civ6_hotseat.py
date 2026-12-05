@@ -3449,7 +3449,11 @@ def is_harness_command(command: str) -> bool:
 
 
 def harness_alive(pid: int) -> bool:
-    return is_harness_command(env.process_command(pid))
+    # A gone pid is answered without its command line: on Windows reading one
+    # starts PowerShell (`env.windows_command_lines`: 0.6-0.8 s of CPU and 1-2 s
+    # on a Snapdragon X laptop, 2026-12-05), and a current.json left by a
+    # harness that was killed named a pid that no longer exists.
+    return env.pid_alive(pid) and is_harness_command(env.process_command(pid))
 
 
 #: How long `--stop` waits for the harness to finish: its workers, the
