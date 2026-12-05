@@ -81,6 +81,16 @@ class Fit(unittest.TestCase):
         self.assertGreater(shut_out["elo"], 1000)
         self.assertIsNone(elo_page.fit_level([]))
 
+    def test_a_level_read_from_duels_meets_one_ai_a_game(self):
+        # Even duels against a twin at 1000 put the level at 1000; the same
+        # record at a table of five AIs puts each of them 400 * log10(5) lower.
+        duels = elo_page.fit_level([(1000.0, 0.0, i < 100, 1) for i in range(200)])
+        sixes = elo_page.fit_level([(1000.0, 0.0, i < 100, 5) for i in range(200)])
+        self.assertAlmostEqual(duels["elo"], 1000.0, delta=1.0)
+        self.assertAlmostEqual(sixes["elo"], 1000.0 - 400 * math.log10(5), delta=15.0)
+        # A game named without its rivals is the six-player table it always was.
+        self.assertEqual(elo_page.fit_level([(1000.0, 0.0, i < 100) for i in range(200)]), sixes)
+
 
 class Twins(unittest.TestCase):
     def test_a_lane_is_rated_as_the_agent_that_plays_it(self):
@@ -107,7 +117,8 @@ class Twins(unittest.TestCase):
                  # A twin the fit has no rating for is rated as JackOfAllTrades.
                  {"at": at("2026-11-23T07:00:00Z"), "level": 8, "won": False, "twin": "nobody"}]
         points[1]["ratings"]["jack"] = [1140, 28, ""]
-        self.assertEqual(elo_page.rated(games, points), {8: [(1100.0, 50.0, True), (1050.0, 30.0, False), (1140.0, 28.0, False)]})
+        self.assertEqual(elo_page.rated(games, points),
+                         {8: [(1100.0, 50.0, True, 5), (1050.0, 30.0, False, 5), (1140.0, 28.0, False, 5)]})
 
 
 class Benchmark(unittest.TestCase):
@@ -142,6 +153,20 @@ class Benchmark(unittest.TestCase):
             [(g["at"].hour, g["level"], g["won"], g["twin"]) for g in games],
             [(1, 8, True, "moonshot"), (2, 8, False, "holy"), (6, 4, False, "jack")],
         )
+
+    def test_a_duel_is_a_table_of_one_ai_and_a_six_player_game_of_five(self):
+        rows = [
+            self.row("20261122T010000Z", "DIFFICULTY_DEITY", "win"),
+            self.row("20261122T020000Z", "DIFFICULTY_DEITY", "defeat", players=2),
+            # A result line with no player count is read as the six-player table.
+            self.row("20261122T030000Z", "DIFFICULTY_DEITY", "defeat", players=None),
+        ]
+        root = self.source(rows)
+        (root / "data" / "tournaments.json").write_text(json.dumps({"tournaments": [
+            {"name": "bench", "indefinite": True, "start": "civvis-t7-", "match": {}},
+        ]}), encoding="utf-8")
+        games = elo_page.benchmark_games(root, rows, lambda tags: {})
+        self.assertEqual([g["rivals"] for g in games], [5, 1, 5])
 
     def test_each_game_carries_its_diplomatic_switch_from_its_run(self):
         rows = [
