@@ -276,7 +276,9 @@ impl BasicAi {
         // `deck-follows-the-queue`: a review off the cadence on the turn the
         // queue cards worth slotting change. False with the gene off.
         let queue_changed = self.deck_queue_review_due(g, pid);
-        revise_policy_deck(
+        // `retainers-prices-the-coming-garrisons`: Retainers is also priced on
+        // the board its garrison walk will make. `None` with the gene off.
+        revise_policy_deck_with_bonus(
             g,
             pid,
             deck_weights,
@@ -284,6 +286,15 @@ impl BasicAi {
             self.maintenance_aware_deck,
             self.deck_reads_player_income,
             queue_changed,
+            &|board: &Game| {
+                self.retainers_coming_garrison_bonus(
+                    board,
+                    pid,
+                    deck_weights,
+                    self.maintenance_aware_deck,
+                    self.deck_reads_player_income,
+                )
+            },
         );
         // The engine's own gate, restated here rather than guessed at. This
         // asked once per player per turn for the whole game and was refused

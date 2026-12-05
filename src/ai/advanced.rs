@@ -9338,6 +9338,11 @@ pub struct AdvancedAi {
     /// `advanced/outgrown_army_holds_the_claims.rs`. Off by default.
     outgrown_army_holds_the_claims: bool,
     // ---- append: p-r ------------------------------------------------
+    /// `retainers-prices-the-coming-garrisons`: the policy review prices
+    /// Retainers on the board the garrison walk will make. The behaviour lives
+    /// on `BasicAi::retainers_coming_garrison_bonus`
+    /// (`ai/retainers_prices_the_coming_garrisons.rs`). Off by default.
+    retainers_prices_the_coming_garrisons: bool,
     /// `purchases-and-founds-go-once-a-turn`: the live bridge sends no Gold
     /// purchase from a later frame whose board predates an earlier frame's,
     /// and no FOUND_CITY an earlier frame of the host turn sent for the same

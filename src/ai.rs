@@ -464,6 +464,10 @@ mod production_choice;
 /// local bodies, not four. See `ai/raid_yields_to_a_due_settler.rs`.
 mod raid_yields_to_a_due_settler;
 mod retainers_garrison;
+/// `retainers-prices-the-coming-garrisons`: the policy review prices
+/// Retainers on the board its garrisons will make. See
+/// `ai/retainers_prices_the_coming_garrisons.rs`.
+mod retainers_prices_the_coming_garrisons;
 mod scout_first;
 mod scout_inference;
 /// `scout-scout-opening`: the capital's second build is a second Scout.
@@ -3027,6 +3031,11 @@ pub struct BasicAi {
     /// Runtime state for `retainers_garrison_the_short_cities`: the city each
     /// claiming soldier holds.
     pub(crate) retainers_garrison_claims: BTreeMap<u32, u32>,
+    /// `retainers-prices-the-coming-garrisons`: the policy review prices
+    /// Retainers on the board the garrison walk will make. See
+    /// `ai/retainers_prices_the_coming_garrisons.rs`. Set by the Advanced
+    /// gene; off by default.
+    pub(crate) retainers_prices_the_coming_garrisons: bool,
     /// `garrison-before-the-surprise`: a stronger major's soldier near a city
     /// with no soldier drafts the nearest idle one home. See
     /// `garrison_before_the_surprise.rs`. Set by the Advanced gene; off by
@@ -4245,6 +4254,16 @@ impl BasicAi {
         self.retainers_garrison_the_short_cities = false;
     }
 
+    /// See `retainers_prices_the_coming_garrisons`.
+    pub(crate) fn enable_retainers_prices_the_coming_garrisons(&mut self) {
+        self.retainers_prices_the_coming_garrisons = true;
+    }
+
+    /// The twin of `enable_retainers_prices_the_coming_garrisons`.
+    pub(crate) fn disable_retainers_prices_the_coming_garrisons(&mut self) {
+        self.retainers_prices_the_coming_garrisons = false;
+    }
+
     /// See `garrison_before_the_surprise`.
     pub(crate) fn enable_garrison_before_the_surprise(&mut self) {
         self.garrison_before_the_surprise = true;
@@ -4583,6 +4602,7 @@ impl BasicAi {
             deck_reads_player_income: false,
             retainers_garrison_the_short_cities: false,
             retainers_garrison_claims: BTreeMap::new(),
+            retainers_prices_the_coming_garrisons: false,
             garrison_before_the_surprise: false,
             garrison_call_cache: None,
             four_faces_bars_the_surprise: false,

@@ -7684,6 +7684,97 @@ fn favor_sells_when_the_diplomatic_victory_is_switched_off() {
     assert_eq!(bought[0].kind, "buy");
 }
 
+/// Live Deity civvis-t11-20261204T234201Z, Diplomatic on: turn 81, 152 Favor
+/// on 214 Gold, our four points against a best rival's two. No rival had
+/// reached the hold, so 77 Favor sold at t81 and t87, and the seat lost on 16
+/// with its claims short of Favor. Our own four points hold the bank as a
+/// rival's do; three still sell, and with the checkbox off, a drained
+/// treasury or a conquest plan the bank sells exactly as before.
+#[test]
+fn a_seat_at_four_points_keeps_its_favor() {
+    let rival = |player: usize, gold: f64, dvp: i64| StateRival {
+        player,
+        gold,
+        dvp: Some(dvp),
+        ..StateRival::default()
+    };
+    let seat = |diplomatic: Option<bool>| civvis::mirror::Seat {
+        victories: Some(civvis::mirror::SeatVictories {
+            diplomatic,
+            ..civvis::mirror::SeatVictories::default()
+        }),
+        ..civvis::mirror::Seat::default()
+    };
+    let leading = StateSnapshot {
+        turn: 81,
+        favor: Some(152.0),
+        gold: 214,
+        gold_per_turn: Some(20.0),
+        dvp: Some(FAVOR_HOLD_DVP),
+        rivals: vec![rival(2, 308.0, 2), rival(3, 226.0, 1)],
+        seat: seat(Some(true)),
+        ..StateSnapshot::default()
+    };
+    assert_eq!(leading.turn % FAVOR_SALE_CADENCE, FAVOR_SALE_PHASE);
+    let science = Some(("science", Some("science")));
+    let quote = || {
+        vec![Order {
+            kind: "sell",
+            subject: Some(2),
+            verb: Some("FAVOR=10".to_string()),
+            pos: Some((10, 0)),
+        }]
+    };
+
+    // Four of our own: nothing sells, ours or the planner's.
+    assert!(favor_banked_for_votes(&leading));
+    let mut orders = Vec::new();
+    assert_eq!(
+        append_favor_sale_order(science, &leading, &mut orders, 2.0),
+        Some("favor_hold:contender")
+    );
+    assert!(orders.is_empty());
+    let mut quoted = quote();
+    assert_eq!(hold_planner_favor_sales(science, &leading, &mut quoted), 1);
+    assert!(quoted.is_empty());
+
+    // Three of our own and no rival at four: the surplus sells as before.
+    let mut behind = leading.clone();
+    behind.dvp = Some(FAVOR_HOLD_DVP - 1);
+    assert!(!favor_banked_for_votes(&behind));
+    let mut orders = Vec::new();
+    assert_eq!(
+        append_favor_sale_order(science, &behind, &mut orders, 2.0),
+        None
+    );
+    assert_eq!(orders[0].kind, "sell");
+    let mut quoted = quote();
+    assert_eq!(hold_planner_favor_sales(science, &behind, &mut quoted), 0);
+
+    // The checkbox off: our points decide nothing and the bank sells.
+    let mut off = leading.clone();
+    off.seat = seat(Some(false));
+    assert!(!favor_banked_for_votes(&off));
+    let mut orders = Vec::new();
+    assert_eq!(
+        append_favor_sale_order(science, &off, &mut orders, 2.0),
+        None
+    );
+    assert_eq!(orders[0].kind, "sell");
+
+    // A drained treasury still sells past the hold.
+    let mut drained = leading.clone();
+    drained.gold = 19;
+    drained.gold_per_turn = Some(-4.0);
+    assert!(drain_sells_the_bank(&drained));
+    let mut orders = Vec::new();
+    assert_eq!(
+        append_favor_sale_order(science, &drained, &mut orders, 2.0),
+        None
+    );
+    assert_eq!(orders[0].kind, "sell");
+}
+
 /// The out-of-space fallback: a Writer the host counts ZERO compatible
 /// empty slots for triggers the sale of one placed writing work — to the
 /// richest peaceful rival that is not the culture front-runner — so the

@@ -2149,9 +2149,9 @@ const RANSOM_FAVOR_RESERVE: i64 = 30;
 const RANSOM_FAVOR_CAP: i64 = 150;
 /// Below this no Favor is offered (the ask falls back to Gold alone).
 const RANSOM_FAVOR_MIN: i64 = 20;
-/// While the bank is held for Congress (`favor_banked_for_votes`: a rival at
-/// [`FAVOR_HOLD_DVP`] or more, which on the live Deity lane is every turn
-/// past 100), this much Favor stays for the votes.
+/// While the bank is held for Congress (`favor_banked_for_votes`: a rival or
+/// the seat itself at [`FAVOR_HOLD_DVP`] or more, which on the live Deity lane
+/// is every turn past 100), this much Favor stays for the votes.
 const RANSOM_FAVOR_VOTE_RESERVE: i64 = 120;
 /// A rival this near a Diplomatic Victory keeps the whole bank for Congress.
 const RANSOM_FAVOR_DVP_CEILING: i64 = 15;
@@ -3531,19 +3531,35 @@ fn diplomatic_victory_off(state: &civvis::mirror::StateSnapshot) -> bool {
         == Some(false)
 }
 
-/// Whether the bank is held for the World Congress: a met rival has reached
-/// [`FAVOR_HOLD_DVP`], on a table where those points can win
-/// ([`diplomatic_victory_off`]). `CIVVIS_SELL_IDLE_FAVOR=1` restores the old
-/// sale.
+/// Whether the bank is held for the World Congress: a met rival, or the seat
+/// itself, has reached [`FAVOR_HOLD_DVP`], on a table where those points can
+/// win ([`diplomatic_victory_off`]). `CIVVIS_SELL_IDLE_FAVOR=1` restores the
+/// old sale.
+///
+/// ★ THE SEAT LEADING THE RACE SOLD ITS OWN CLAIMS. The hold read only the
+/// rivals' points, so a seat that reached four first — every rival still on
+/// two or three — kept selling the Favor its own ballot spends. From the
+/// Modern era the agent's ballot buys our Diplomatic Victory claim with that
+/// bank (`CivvisDvClaimCast`: the fewest votes that win the row, priced at
+/// 2k(k+1) Favor), and Favor is what runs out: in 31 of 56 Deity Diplomatic
+/// Victory sessions of 2026-12-02..05 the claim was short of Favor, 13 of
+/// them by under 100. Live Deity, Diplomatic on, 2026-12-04/05, 13 games: two
+/// sold, both while leading on our own points. civvis-t11-20261204T234201Z
+/// sold 77 at t81 and t87 on 4 points against a best rival's 2 (152 and 165
+/// banked) and lost on 16; civvis-t11-20261205T135816Z sold 74 at t90 and
+/// t104 on 4 and 5 against 2 and 3, and won at t172 with its last claim. A
+/// seat at four of its own holds the bank exactly as a rival at four makes it
+/// hold; the drained-treasury and conquest exceptions stand.
 fn favor_banked_for_votes(state: &civvis::mirror::StateSnapshot) -> bool {
     let sell_anyway = std::env::var("CIVVIS_SELL_IDLE_FAVOR")
         .is_ok_and(|value| !value.is_empty() && value != "0");
     !sell_anyway
         && !diplomatic_victory_off(state)
-        && state
-            .rivals
-            .iter()
-            .any(|rival| rival.dvp.unwrap_or(0) >= FAVOR_HOLD_DVP)
+        && (state.dvp.unwrap_or(0) >= FAVOR_HOLD_DVP
+            || state
+                .rivals
+                .iter()
+                .any(|rival| rival.dvp.unwrap_or(0) >= FAVOR_HOLD_DVP))
 }
 /// Turns of negative income the treasury must cover before the favor bank is
 /// let go for it. Ten: the planner starts disbanding units inside one to
@@ -3706,7 +3722,8 @@ fn drop_off_lane_alliances(
 }
 
 /// Drop the planner's own favor sales when the plan means to cast that favor,
-/// or once a rival's DVP makes the bank votes ([`favor_banked_for_votes`]),
+/// or once a rival's DVP or our own makes the bank votes
+/// ([`favor_banked_for_votes`]),
 /// unless the treasury is drained or the plan is a conquest
 /// ([`drain_sells_the_bank`], [`conquest_sells_the_bank`]).
 /// `Game::quick_deals` quotes a ten-favor block to any partner two DVP richer,
