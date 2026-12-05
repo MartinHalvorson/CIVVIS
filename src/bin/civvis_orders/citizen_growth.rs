@@ -23,6 +23,18 @@ pub(super) const CAPITAL_PUMP_UNTIL: u32 = 60;
 /// `src/ai/advanced/settler_pump_leans_on_production.rs`.
 pub(super) const SETTLER_PUMP_MIN_FOOD: f64 = 4.0;
 pub(super) const SETTLER_PUMP_MAX_PRODUCTION: f64 = 5.0;
+/// `diplo-wonder-leans-on-production`: the wonders that pay Diplomatic
+/// Victory points (Statue of Liberty 4, Mahabodhi Temple 2, Potala Palace 1),
+/// by their host `BuildingType`, and the smallest Food surplus at which a
+/// city building one asks for a Production focus. The control mod holds the
+/// same list (`CivvisProductionFocus.DIPLO_WONDERS`). See
+/// `src/ai/advanced/diplo_wonder_leans_on_production.rs`.
+pub(super) const DIPLO_WONDERS: [&str; 3] = [
+    "BUILDING_STATUE_LIBERTY",
+    "BUILDING_MAHABODHI_TEMPLE",
+    "BUILDING_POTALA_PALACE",
+];
+pub(super) const DIPLO_WONDER_MIN_FOOD: f64 = 2.0;
 
 pub(super) struct Choice {
     pub city: i64,
@@ -138,15 +150,27 @@ pub(super) fn choices(
     choices
 }
 
-/// `settler-pump-leans-on-production`: the Production focus requests for
-/// this frame. A city whose queue head is a Settler, on a Food surplus of at
-/// least [`SETTLER_PUMP_MIN_FOOD`] and a Production of at most
-/// [`SETTLER_PUMP_MAX_PRODUCTION`], with no Food preference and no
-/// Production preference, asks for `FAVOR_PRODUCTION`. A Production
-/// preference the export says is ours is kept while the Settler trains and
-/// the city does not starve, then released. Older hosts export no
-/// Production preference and receive no request for it.
-pub(super) fn settler_pump_choices(state: &mirror::StateSnapshot) -> Vec<Choice> {
+/// The Production focus requests for this frame.
+///
+/// `settler_pump` (`settler-pump-leans-on-production`): a city whose queue
+/// head is a Settler, on a Food surplus of at least [`SETTLER_PUMP_MIN_FOOD`]
+/// and a Production of at most [`SETTLER_PUMP_MAX_PRODUCTION`], with no Food
+/// preference and no Production preference, asks for `FAVOR_PRODUCTION`.
+///
+/// `diplo_wonder` (`diplo-wonder-leans-on-production`): a city whose queue
+/// head is one of [`DIPLO_WONDERS`], on a Food surplus of at least
+/// [`DIPLO_WONDER_MIN_FOOD`], with no Food preference and no Production
+/// preference, asks for `FAVOR_PRODUCTION_WONDER`.
+///
+/// A Production preference the export says is ours is kept while either
+/// rule's build holds the queue and the city does not starve, then released.
+/// Older hosts export no Production preference and receive no request for
+/// it. With `diplo_wonder` off this is the settler pump's rule unchanged.
+pub(super) fn production_focus_choices(
+    state: &mirror::StateSnapshot,
+    settler_pump: bool,
+    diplo_wonder: bool,
+) -> Vec<Choice> {
     let mut choices = Vec::new();
     for city in &state.cities {
         let (Some(favored), Some(disfavored), Some(managed)) = (
@@ -156,23 +180,38 @@ pub(super) fn settler_pump_choices(state: &mirror::StateSnapshot) -> Vec<Choice>
         ) else {
             continue;
         };
-        let settler = city.producing.as_deref() == Some("UNIT_SETTLER");
+        let settler = settler_pump && city.producing.as_deref() == Some("UNIT_SETTLER");
+        let wonder = diplo_wonder
+            && city
+                .producing
+                .as_deref()
+                .is_some_and(|head| DIPLO_WONDERS.contains(&head));
         let verb = if managed && favored && !disfavored {
             let starving = city.food_surplus.is_finite() && city.food_surplus < 0.0;
-            (!settler || starving).then_some("RELEASE_PRODUCTION")
+            (!(settler || wonder) || starving).then_some("RELEASE_PRODUCTION")
+        } else if settler
+            && city.food_surplus.is_finite()
+            && city.food_surplus >= SETTLER_PUMP_MIN_FOOD
+            && city.production.is_finite()
+            && city.production >= 0.0
+            && city.production <= SETTLER_PUMP_MAX_PRODUCTION
+            && city.food_favored == Some(false)
+            && city.food_disfavored == Some(false)
+            && !favored
+            && !disfavored
+            && !managed
+        {
+            Some("FAVOR_PRODUCTION")
         } else {
-            (settler
+            (wonder
                 && city.food_surplus.is_finite()
-                && city.food_surplus >= SETTLER_PUMP_MIN_FOOD
-                && city.production.is_finite()
-                && city.production >= 0.0
-                && city.production <= SETTLER_PUMP_MAX_PRODUCTION
+                && city.food_surplus >= DIPLO_WONDER_MIN_FOOD
                 && city.food_favored == Some(false)
                 && city.food_disfavored == Some(false)
                 && !favored
                 && !disfavored
                 && !managed)
-                .then_some("FAVOR_PRODUCTION")
+                .then_some("FAVOR_PRODUCTION_WONDER")
         };
         if let Some(verb) = verb {
             choices.push(Choice {
@@ -196,16 +235,17 @@ pub(super) fn verify(order: &IssuedOrder, after: &mirror::StateSnapshot) -> Verd
     // from its own pair. An export without it comes from a mod that takes
     // no Production focus, which refused the order: a failure, so the
     // three-strike rule withholds the ask instead of repeating it every turn.
-    if let Some(verb @ ("FAVOR_PRODUCTION" | "RELEASE_PRODUCTION")) = order.verb.as_deref() {
+    if let Some(verb @ ("FAVOR_PRODUCTION" | "FAVOR_PRODUCTION_WONDER" | "RELEASE_PRODUCTION")) =
+        order.verb.as_deref()
+    {
         let (Some(favored), Some(managed)) =
             (city.production_favored, city.production_focus_managed)
         else {
             return Verdict::Failed("production_focus_not_exported".into());
         };
         return match (verb, favored, managed) {
-            ("FAVOR_PRODUCTION", true, true) | ("RELEASE_PRODUCTION", false, false) => {
-                Verdict::Verified
-            }
+            ("FAVOR_PRODUCTION" | "FAVOR_PRODUCTION_WONDER", true, true)
+            | ("RELEASE_PRODUCTION", false, false) => Verdict::Verified,
             _ => Verdict::Failed("production_focus_unchanged".into()),
         };
     }

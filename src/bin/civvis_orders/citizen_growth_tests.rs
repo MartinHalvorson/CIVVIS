@@ -37,7 +37,14 @@ fn orders(snapshot: &Snapshot, state: &StateSnapshot) -> Vec<Order> {
 
 fn orders_widened(snapshot: &Snapshot, state: &StateSnapshot, widened: bool) -> Vec<Order> {
     let mut proposed = Vec::new();
-    super::super::append_citizen_growth_orders(snapshot, state, widened, false, &mut proposed);
+    super::super::append_citizen_growth_orders(
+        snapshot,
+        state,
+        widened,
+        false,
+        false,
+        &mut proposed,
+    );
     proposed
 }
 
@@ -45,7 +52,21 @@ fn orders_widened(snapshot: &Snapshot, state: &StateSnapshot, widened: bool) -> 
 /// off.
 fn orders_pump(snapshot: &Snapshot, state: &StateSnapshot) -> Vec<Order> {
     let mut proposed = Vec::new();
-    super::super::append_citizen_growth_orders(snapshot, state, false, true, &mut proposed);
+    super::super::append_citizen_growth_orders(snapshot, state, false, true, false, &mut proposed);
+    proposed
+}
+
+/// `diplo-wonder-leans-on-production` on, with the settler pump on or off.
+fn orders_wonder(snapshot: &Snapshot, state: &StateSnapshot, settler_pump: bool) -> Vec<Order> {
+    let mut proposed = Vec::new();
+    super::super::append_citizen_growth_orders(
+        snapshot,
+        state,
+        false,
+        settler_pump,
+        true,
+        &mut proposed,
+    );
     proposed
 }
 
@@ -422,4 +443,168 @@ fn a_production_focus_is_read_back_from_its_own_pair() {
         verify(&order, &after),
         Verdict::Failed("food_focus_unchanged".into())
     );
+}
+
+/// Porto, T11 `civvis-t11-20261205T032806Z` (Lv 8 Deity Portugal, all
+/// victories) at turn 140, as its first `state` frame exported it (the fields
+/// the rule reads): building the Statue of Liberty, 252 of 620, at 26
+/// Production on a Food surplus of 15, no citizen preference set. It built
+/// the Statue from t131 to t155; the game was lost to Science at t172 on 18
+/// of the twenty Diplomatic points.
+fn porto_turn_140() -> (Snapshot, StateSnapshot) {
+    let state: StateSnapshot = serde_json::from_value(serde_json::json!({"turn":140,"cities":[{
+        "id":131073,"name":"Porto","x":20,"y":17,"pop":11,"capital":false,
+        "production":26,"production_cost":620,"production_progress":252,
+        "producing":"BUILDING_STATUE_LIBERTY","food_surplus":15,"housing":11,
+        "damage":0,"wall_damage":0,"overall_growth_mult":1,
+        "food_favored":false,"food_disfavored":false,"food_focus_managed":false,
+        "production_favored":false,"production_disfavored":false,"production_focus_managed":false
+    }]}))
+    .unwrap();
+    let chunk: TilesChunk = serde_json::from_value(serde_json::json!({
+        "turn":140, "width":44, "height":26, "plots":[]
+    }))
+    .unwrap();
+    (Snapshot::from_chunks(&[chunk]), state)
+}
+
+#[test]
+fn a_diplomatic_wonder_city_asks_for_a_production_focus() {
+    let (snapshot, state) = porto_turn_140();
+    assert!(
+        orders(&snapshot, &state).is_empty(),
+        "off: nothing is asked"
+    );
+    assert!(
+        orders_pump(&snapshot, &state).is_empty(),
+        "the settler pump alone does not lean a wonder city"
+    );
+    for settler_pump in [false, true] {
+        let proposed = orders_wonder(&snapshot, &state, settler_pump);
+        assert_eq!(proposed.len(), 1);
+        assert_eq!(proposed[0].kind, "city_focus");
+        assert_eq!(proposed[0].subject, Some(131073));
+        assert_eq!(proposed[0].verb.as_deref(), Some("FAVOR_PRODUCTION_WONDER"));
+    }
+    for wonder in ["BUILDING_MAHABODHI_TEMPLE", "BUILDING_POTALA_PALACE"] {
+        let mut other = state.clone();
+        other.cities[0].producing = Some(wonder.into());
+        assert_eq!(orders_wonder(&snapshot, &other, false).len(), 1, "{wonder}");
+    }
+    // Exactly at the Food edge it still asks.
+    let mut edge = state.clone();
+    edge.cities[0].food_surplus = DIPLO_WONDER_MIN_FOOD;
+    assert_eq!(orders_wonder(&snapshot, &edge, false).len(), 1);
+}
+
+#[test]
+fn only_a_fed_diplomatic_wonder_city_with_no_preference_asks() {
+    let (snapshot, state) = porto_turn_140();
+    for change in 0..11 {
+        let mut altered = state.clone();
+        let city = &mut altered.cities[0];
+        match change {
+            0 => city.producing = Some("BUILDING_BROADWAY".into()),
+            1 => city.producing = None,
+            2 => city.food_surplus = 1.5,
+            3 => city.food_surplus = f64::NAN,
+            4 => city.food_favored = Some(true),
+            5 => city.food_favored = None,
+            6 => city.food_disfavored = Some(true),
+            7 => city.production_favored = Some(true),
+            8 => city.production_disfavored = Some(true),
+            9 => city.production_focus_managed = None,
+            _ => city.production_favored = None,
+        }
+        assert!(
+            orders_wonder(&snapshot, &altered, true).is_empty(),
+            "case {change}"
+        );
+    }
+}
+
+#[test]
+fn an_owned_production_focus_holds_while_the_wonder_does() {
+    let (snapshot, mut state) = porto_turn_140();
+    {
+        let city = &mut state.cities[0];
+        city.production_favored = Some(true);
+        city.production_focus_managed = Some(true);
+        city.production = 32.0;
+        city.food_surplus = 1.0;
+    }
+    assert!(
+        orders_wonder(&snapshot, &state, true).is_empty(),
+        "while the wonder builds the focus stays and is not asked again"
+    );
+    assert_eq!(
+        orders_pump(&snapshot, &state)[0].verb.as_deref(),
+        Some("RELEASE_PRODUCTION"),
+        "the settler pump alone releases it, as before"
+    );
+    for change in 0..3 {
+        let mut altered = state.clone();
+        let city = &mut altered.cities[0];
+        match change {
+            0 => city.producing = Some("UNIT_TANK".into()),
+            1 => city.producing = None,
+            _ => city.food_surplus = -1.0,
+        }
+        let proposed = orders_wonder(&snapshot, &altered, false);
+        assert_eq!(proposed.len(), 1, "case {change}");
+        assert_eq!(proposed[0].verb.as_deref(), Some("RELEASE_PRODUCTION"));
+        altered.cities[0].production_focus_managed = Some(false);
+        assert!(
+            orders_wonder(&snapshot, &altered, false).is_empty(),
+            "a Production preference set elsewhere is never released: case {change}"
+        );
+    }
+}
+
+#[test]
+fn the_settler_pump_is_unchanged_with_the_wonder_rule_on() {
+    let (snapshot, state) = cree_capital_turn_11();
+    assert_eq!(
+        orders_wonder(&snapshot, &state, true)[0].verb.as_deref(),
+        Some("FAVOR_PRODUCTION")
+    );
+    assert!(
+        orders_wonder(&snapshot, &state, false).is_empty(),
+        "the wonder rule alone does not lean a Settler"
+    );
+    let mut owned = state.clone();
+    owned.cities[0].production_favored = Some(true);
+    owned.cities[0].production_focus_managed = Some(true);
+    owned.cities[0].producing = Some("BUILDING_MONUMENT".into());
+    assert_eq!(
+        orders_wonder(&snapshot, &owned, true)[0].verb.as_deref(),
+        Some("RELEASE_PRODUCTION")
+    );
+}
+
+#[test]
+fn a_wonder_focus_is_read_back_from_the_production_pair() {
+    let (_, mut after) = porto_turn_140();
+    let order = IssuedOrder {
+        kind: "city_focus".into(),
+        subject: Some(131073),
+        verb: Some("FAVOR_PRODUCTION_WONDER".into()),
+        pos: None,
+    };
+    assert_eq!(
+        verify(&order, &after),
+        Verdict::Failed("production_focus_unchanged".into())
+    );
+    after.cities[0].production_favored = Some(true);
+    after.cities[0].production_focus_managed = Some(true);
+    assert_eq!(verify(&order, &after), Verdict::Verified);
+}
+
+#[test]
+fn every_diplomatic_wonder_is_a_shipped_building() {
+    let shipped: Vec<String> =
+        serde_json::from_str(include_str!("../../../data/civ6_type_names.json")).unwrap();
+    for wonder in DIPLO_WONDERS {
+        assert!(shipped.iter().any(|name| name == wonder), "{wonder}");
+    }
 }

@@ -8480,6 +8480,23 @@ CivvisProductionFocus.trainingSettler = function(city)
 		return row ~= nil and row.UnitType == "UNIT_SETTLER";
 	end, nil);
 end;
+-- `diplo-wonder-leans-on-production`: the wonders that pay Diplomatic Victory
+-- points (Statue of Liberty 4, Mahabodhi Temple 2, Potala Palace 1). A city
+-- building one may lean on Production while it has Food to spare.
+CivvisProductionFocus.DIPLO_WONDERS = {
+	["BUILDING_STATUE_LIBERTY"] = true,
+	["BUILDING_MAHABODHI_TEMPLE"] = true,
+	["BUILDING_POTALA_PALACE"] = true,
+};
+CivvisProductionFocus.buildingDiploWonder = function(city)
+	return try(function()
+		local hash = city:GetBuildQueue():GetCurrentProductionTypeHash();
+		if hash == nil then return nil; end
+		if hash == 0 then return false; end
+		local row = GameInfo.Buildings[hash];
+		return row ~= nil and CivvisProductionFocus.DIPLO_WONDERS[row.BuildingType] == true;
+	end, nil);
+end;
 CivvisProductionFocus.submit = function(city, enable)
 	return try(function()
 		local params = {
@@ -8491,7 +8508,7 @@ CivvisProductionFocus.submit = function(city, enable)
 			and CivvisK.attempt(function() CityManager.RequestCommand(city, CityCommandTypes.SET_FOCUS, params); end);
 	end, false);
 end;
-CivvisProductionFocus.request = function(city, enable, turn, now)
+CivvisProductionFocus.request = function(city, enable, turn, now, reason)
 	local facts = CivvisProductionFocus.read(city, turn);
 	if facts == nil then return false, "no_production_focus_readback"; end
 	local entry = CivvisProductionFocus.requests[facts.key];
@@ -8502,14 +8519,24 @@ CivvisProductionFocus.request = function(city, enable, turn, now)
 		-- Orders were planned on an earlier frame. Do not lean on a Settler
 		-- already replaced, or on food the city no longer makes.
 		local food = CivvisCitizenGrowth.facts(city);
-		-- Match the snapshot's production field. The fractional city yield
-		-- can be above the cutoff even when the build queue reports 5.
-		local production = try(function() return city:GetBuildQueue():GetProductionYield(); end, nil);
-		if CivvisProductionFocus.trainingSettler(city) ~= true or food == nil
-				or food.favored or food.disfavored or type(food.surplus) ~= "number"
-				or not (food.surplus >= 4 and food.surplus < math.huge)
-				or type(production) ~= "number" or not (production >= 0 and production <= 5) then
-			return false, "settler_pump_changed";
+		if reason == "wonder" then
+			-- `diplo-wonder-leans-on-production`: the Diplomatic wonder
+			-- still holds the queue and the city still has Food to spare.
+			if CivvisProductionFocus.buildingDiploWonder(city) ~= true or food == nil
+					or food.favored or food.disfavored or type(food.surplus) ~= "number"
+					or not (food.surplus >= 2 and food.surplus < math.huge) then
+				return false, "diplo_wonder_changed";
+			end
+		else
+			-- Match the snapshot's production field. The fractional city yield
+			-- can be above the cutoff even when the build queue reports 5.
+			local production = try(function() return city:GetBuildQueue():GetProductionYield(); end, nil);
+			if CivvisProductionFocus.trainingSettler(city) ~= true or food == nil
+					or food.favored or food.disfavored or type(food.surplus) ~= "number"
+					or not (food.surplus >= 4 and food.surplus < math.huge)
+					or type(production) ~= "number" or not (production >= 0 and production <= 5) then
+				return false, "settler_pump_changed";
+			end
 		end
 	elseif not facts.managed or not facts.favored then
 		return false, "production_focus_not_owned";
@@ -8517,8 +8544,12 @@ CivvisProductionFocus.request = function(city, enable, turn, now)
 		return false, "production_focus_pending";
 	end
 	if not CivvisProductionFocus.submit(city, enable) then return false, "cannot_set_production_focus"; end
+	-- `reason` "wonder" is `diplo-wonder-leans-on-production`'s ask; any
+	-- other preference is the settler pump's. `settleEndTurn` keeps each
+	-- only while its own build holds the queue.
 	CivvisProductionFocus.requests[facts.key] = {
 		phase = enable and "favoring" or "releasing", city = city, turn = turn, at = now,
+		reason = enable and reason or nil,
 	};
 	return true, "production_focus_requested";
 end;
@@ -8532,8 +8563,13 @@ CivvisProductionFocus.settleEndTurn = function(turn, now)
 			CivvisProductionFocus.requests[key] = nil;
 		elseif facts ~= nil and facts.managed and facts.favored then
 			local surplus = try(function() return city:GetGrowth():GetFoodSurplus(); end, nil);
-			if CivvisProductionFocus.trainingSettler(city) == false
-					or (type(surplus) == "number" and surplus < 0) then
+			local gone;
+			if entry.reason == "wonder" then
+				gone = CivvisProductionFocus.buildingDiploWonder(city) == false;
+			else
+				gone = CivvisProductionFocus.trainingSettler(city) == false;
+			end
+			if gone or (type(surplus) == "number" and surplus < 0) then
 				CivvisProductionFocus.request(city, false, turn, now);
 			end
 			local latest = CivvisProductionFocus.requests[key];
@@ -17588,6 +17624,10 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		if city == nil then return false, "no_city"; end
 		if verb == "FAVOR_PRODUCTION" or verb == "RELEASE_PRODUCTION" then
 			return CivvisProductionFocus.request(city, verb == "FAVOR_PRODUCTION", turn, CivvisClock.now());
+		end
+		-- `diplo-wonder-leans-on-production`: see `CivvisProductionFocus.DIPLO_WONDERS`.
+		if verb == "FAVOR_PRODUCTION_WONDER" then
+			return CivvisProductionFocus.request(city, true, turn, CivvisClock.now(), "wonder");
 		end
 		if verb ~= "FAVOR_FOOD" and verb ~= "RELEASE_FOOD" then return false, "unknown_food_focus"; end
 		return CivvisCitizenGrowth.request(city, verb == "FAVOR_FOOD");
