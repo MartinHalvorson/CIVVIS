@@ -180,8 +180,22 @@ TWINS = {
 #: The twin of a seat with no lane, or a lane no agent plays.
 ADAPTIVE = "jack"
 
-#: The Firaxis AIs at a benchmark table.
+#: The Firaxis AIs at a six-player benchmark table, the count a game whose
+#: result line names no player count is read with. A game's own table holds
+#: `players - 1` AIs (`rivals_of`): the 2P Pangaea duels (T9 from 2026-12-01,
+#: T11 from 2026-12-04, operator: "1/2 2P Pangaea Domination duels") are one
+#: AI against our seat, and read as five they put a level's duel losses at
+#: five times their weight.
 RIVALS = 5
+
+
+def rivals_of(ending: dict) -> int:
+    """The Firaxis AIs at a game's table: its players less our one seat."""
+    try:
+        players = int(ending.get("players") or 0)
+    except (TypeError, ValueError):
+        players = 0
+    return players - 1 if players >= 2 else RIVALS
 
 #: The window a level's rating is fitted over, in days back from the newest
 #: benchmark game, and the fewest games a point on its line is drawn from.
@@ -261,7 +275,7 @@ def benchmark_games(source: pathlib.Path, rows: list[dict] | None = None, switch
             at = research_page.started(key, ending)
             if level in LEVELS and at and "+" not in str(ending.get("civ") or ""):
                 games[key] = (ending, {"at": at, "level": level, "won": ending["outcome"] == "win",
-                                       "twin": twin(ending.get("target"))})
+                                       "twin": twin(ending.get("target")), "rivals": rivals_of(ending)})
     known = switch(sorted({tag for key, (ending, _) in games.items() for tag in (ending.get("tag") or key, key)}))
     for key, (ending, game) in games.items():
         on = known.get(ending.get("tag") or key, known.get(key))
@@ -269,17 +283,20 @@ def benchmark_games(source: pathlib.Path, rows: list[dict] | None = None, switch
     return sorted((game for _, game in games.values()), key=lambda g: g["at"])
 
 
-def fit_level(games: list[tuple[float, float, bool]]) -> dict | None:
-    """One level's rating from its games, each `(twin elo, twin margin, won)`."""
+def fit_level(games: list[tuple]) -> dict | None:
+    """One level's rating from its games, each `(twin elo, twin margin, won,
+    rivals)`: our seat against `rivals` AIs at the level (`RIVALS` when a
+    game names none)."""
     if not games:
         return None
-    prior = sum(a for a, _, _ in games) / len(games)
-    wins = sum(1 for _, _, won in games if won)
+    games = [(g[0], g[1], g[2], g[3] if len(g) > 3 else RIVALS) for g in games]
+    prior = sum(g[0] for g in games) / len(games)
+    wins = sum(1 for g in games if g[2])
 
     def slope(r: float) -> float:
         # d(log likelihood)/dr, in units of ln(10)/400: expected wins less
         # wins, and the imaginary pair against the average twin.
-        expected = sum(1 / (1 + RIVALS * strength(r - a)) for a, _, _ in games)
+        expected = sum(1 / (1 + k * strength(r - a)) for a, _, _, k in games)
         return expected - wins + (1 - strength(r - prior)) / (1 + strength(r - prior))
 
     low, high = prior - 2000, prior + 2000
@@ -290,11 +307,11 @@ def fit_level(games: list[tuple[float, float, bool]]) -> dict | None:
         else:
             high = mid
     r = (low + high) / 2
-    info = sum(q * (1 - q) for q in (1 / (1 + RIVALS * strength(r - a)) for a, _, _ in games))
+    info = sum(q * (1 - q) for q in (1 / (1 + k * strength(r - a)) for a, _, _, k in games))
     pair = strength(r - prior)
     info += 2 * pair / (1 + pair) ** 2
     own = MARGIN_Z / (LN * math.sqrt(info))
-    twins = sum(m for _, m, _ in games) / len(games)
+    twins = sum(g[1] for g in games) / len(games)
     return {
         "elo": round(r, 1),
         "margin": round(math.hypot(own, twins)),
@@ -406,21 +423,23 @@ def people(games: list[dict], points: list[dict]) -> list[dict]:
     return sorted(out, key=lambda person: (-person["elo"], person["name"]))
 
 
-def rated(games: list[dict], points: list[dict]) -> dict[int, list[tuple[float, float, bool]]]:
-    """Each game as its level's fit reads it, by level."""
+def rated(games: list[dict], points: list[dict]) -> dict[int, list[tuple[float, float, bool, int]]]:
+    """Each game as its level's fit reads it, by level: `(twin elo, twin
+    margin, won, rivals)`."""
     out: dict[int, list] = {}
     for game in games:
         ratings = in_force(points, game["at"]).get("ratings") or {}
         elo = ratings.get(game["twin"]) or ratings.get(ADAPTIVE)
         if elo:
-            out.setdefault(game["level"], []).append((float(elo[0]), float(elo[1] or 0), game["won"]))
+            out.setdefault(game["level"], []).append((float(elo[0]), float(elo[1] or 0), game["won"],
+                                                      int(game.get("rivals") or RIVALS)))
     return out
 
 
 def seats(games: list[dict], levels: list[dict], names: dict[str, dict[str, str]] | None = None) -> list[dict]:
     """Our agents rated in Civilization VI itself, strongest first: each
     agent from the benchmark games its lane played (`games`, the window the
-    levels are rated over), every game a table of the agent and `RIVALS` AIs
+    levels are rated over), every game a table of the agent and its `rivals` AIs
     at the level's rating now (`levels`, as `firaxis` rated them). `levels`
     under each agent is its record level by level, `[level, games, wins]`,
     the highest first. A game at a level with no rating is left out, and so
@@ -432,7 +451,8 @@ def seats(games: list[dict], levels: list[dict], names: dict[str, dict[str, str]
         met = now.get(game["level"])
         if not met:
             continue
-        tables.setdefault(game["twin"], []).append(([float(met["elo"])] * RIVALS, float(met["margin"] or 0), game["won"]))
+        tables.setdefault(game["twin"], []).append(
+            ([float(met["elo"])] * int(game.get("rivals") or RIVALS), float(met["margin"] or 0), game["won"]))
         tally = record.setdefault(game["twin"], {}).setdefault(game["level"], [0, 0])
         tally[0] += 1
         tally[1] += 1 if game["won"] else 0
