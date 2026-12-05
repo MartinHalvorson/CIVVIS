@@ -139,6 +139,11 @@ mod rear_trade_route;
 mod spaceport_above_sea;
 #[path = "civvis_orders/spy_travel_posts.rs"]
 mod spy_travel_posts;
+/// `stacked-great-people-step-apart`: one Great Person stays on a shared
+/// open-slot tile, the others step off. See
+/// `civvis_orders/stacked_great_people_step_apart.rs`.
+#[path = "civvis_orders/stacked_great_people_step_apart.rs"]
+mod stacked_great_people_step_apart;
 #[path = "civvis_orders/unit_identity.rs"]
 mod unit_identity;
 #[path = "civvis_orders/verification.rs"]
@@ -6309,6 +6314,15 @@ fn decide(
         let retargeted = kristina_fills_to_theme::retarget(state, &mut person_orders);
         if retargeted > 0 {
             note_bits.push(format!("kristina_theme_retargets={retargeted}"));
+        }
+    }
+    // `stacked-great-people-step-apart`: the host refuses Activate to every
+    // Great Person on a shared tile, so one stays on the open slot and the
+    // rest step off. See `civvis_orders/stacked_great_people_step_apart.rs`.
+    if ai.stacked_great_people_step_apart_on() {
+        let stepped = stacked_great_people_step_apart::step_apart(state, &mut person_orders);
+        if stepped > 0 {
+            note_bits.push(format!("stacked_people_stepped_apart={stepped}"));
         }
     }
     if great_person_stall.generals_leading > 0 {

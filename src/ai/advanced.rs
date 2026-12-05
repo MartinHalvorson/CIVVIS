@@ -11190,6 +11190,11 @@ pub struct AdvancedAi {
     /// placed toward the city-state whose next paying step is nearest; see
     /// `advanced/saved_envoys_work_the_takeover.rs`.
     saved_envoys_work_the_takeover: bool,
+    /// Opt-in gene `stacked-great-people-step-apart`: when two or more of
+    /// our Great People share a tile with an open slot one could fill, one
+    /// stays and the others step off; see
+    /// `advanced/stacked_great_people_step_apart.rs`.
+    stacked_great_people_step_apart: bool,
     // ---- append: t-z ------------------------------------------------
     /// `war-front-walls-climb-the-tiers`: during a war with a major fielding
     /// at least our power, a walled city the enemy's soldier was seen near
@@ -12198,6 +12203,9 @@ mod rival_launch_outranks_the_army_upgrade;
 mod rocketry_before_the_landing;
 /// `russia-settles-the-tundra`: see `advanced/russia_tundra.rs`.
 mod russia_tundra;
+/// `stacked-great-people-step-apart`: see
+/// `advanced/stacked_great_people_step_apart.rs`.
+mod stacked_great_people_step_apart;
 /// `stalled-conquest-takes-science`: see
 /// `advanced/stalled_conquest_takes_science.rs`.
 mod stalled_conquest_takes_science;

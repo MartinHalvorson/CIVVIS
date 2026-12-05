@@ -7137,6 +7137,12 @@ pub const GENES: &[Gene] = &[
     // Mead, who needs a foreign one; Leakey's Theater-Museum-Archaeologist
     // chain for 350 Science). See `BasicAi::stranded_scientist_frees_the_queue`.
     Gene { tag: "stranded-scientist-frees-the-queue", field: "stranded_scientist_frees_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_stranded_scientist_frees_the_queue, disable: AdvancedAi::disable_stranded_scientist_frees_the_queue },
+    // `stacked-great-people-step-apart`: four 2026-12-05 T11 games left
+    // Writers/Artists/Musicians idle for dozens of turns; on tiles with an
+    // open matching slot the host took Activate 97 of 98 times from a lone
+    // person and 0 of 159 times from one sharing the tile with another Great
+    // Person. See `advanced/stacked_great_people_step_apart.rs`.
+    Gene { tag: "stacked-great-people-step-apart", field: "stacked_great_people_step_apart", kind: Kind::OptIn, enable: AdvancedAi::enable_stacked_great_people_step_apart, disable: AdvancedAi::disable_stacked_great_people_step_apart },
     // ---- append: t-z ------------------------------------------------
     // `war-front-walls-climb-the-tiers`: the walls writers stop at the first
     // tier; at t150 in 40 live T11 games 225 of 398 cities held Ancient Walls
