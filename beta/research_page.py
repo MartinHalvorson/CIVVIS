@@ -223,12 +223,18 @@ RECENT = [("1", 1), ("3", 3)]
 #: it: "put diplo victory allowed to the left of no diplo victory"), each
 #: with the levels it lists. The third, the games with the Religious victory
 #: off as well (operator 2026-11-27: "add a third category to the tournament
-#: for lv 8 deity no diplo no religion"), lists Deity alone, the one level
-#: they are played at.
+#: for lv 8 deity no diplo no religion"), lists Deity, Immortal and Emperor:
+#: the benchmark played it at Deity alone, and T11 plays it at Lv 8, 7 and 6
+#: (operator 2026-12-04: "80% Lv 8, 10% Lv 7, 10% Lv 6 for the levels"). The
+#: fourth is the 2P Pangaea duels. The games counted are those of every
+#: definition marked `benchmark` or `win_rates` (`tournament_rates`): the
+#: benchmark with its categories, and T11, each game in the table of its own
+#: category (operator 2026-12-05: "games from this tourney should update the
+#: respective cateorgy for our elo scoring and win rates").
 TOURNAMENTS = pathlib.Path("data/tournaments.json")
 RATE_LEVELS = LEVELS[::-1]
 RATE_DAYS = [1, 3, 7, 30]
-RATE_TABLES = [("on", RATE_LEVELS), ("off", RATE_LEVELS), ("religion_off", [8]),
+RATE_TABLES = [("on", RATE_LEVELS), ("off", RATE_LEVELS), ("religion_off", [8, 7, 6]),
                ("duel", RATE_LEVELS)]
 DUEL_VICTORIES = {"conquest": True, "score": True, "diplomatic": False,
                   "religious": False, "technology": False, "culture": False}
@@ -448,10 +454,13 @@ def rate_table(summary: dict) -> str | None:
     """The table of win rates a run's game stands in (`RATE_TABLES`), as its
     summary says: `on` with the Diplomatic victory on, `off` with it off,
     and `religion_off` with the Religious victory off as well, which is
-    never also `off`. A summary silent on the Religious victory is a game
+    never also `off`; `duel` for a 2P Pangaea Duel played for Domination and
+    Score alone. A summary silent on the Religious victory is a game
     with it on, as every game was before the third table. `None` when it
-    says nothing of the Diplomatic victory, and for a game with only the
-    Religious victory off, which no table lists."""
+    says nothing of the Diplomatic victory, for a game with only the
+    Religious victory off, and for a table of neither six players nor a
+    duel's two, which no table lists. It is the game's category on ELO
+    Rankings too (`elo_page.benchmark_games`)."""
     seat = summary.get("seat")
     if isinstance(seat, dict) and seat.get("players") == 2:
         # Never pool a partial or misconfigured Duel with a six-player cohort.
@@ -461,6 +470,9 @@ def rate_table(summary: dict) -> str | None:
                 and isinstance(actual, dict)
                 and ranks.played_with(actual, DUEL_VICTORIES, strict=True)):
             return "duel"
+        return None
+    if isinstance(seat, dict) and isinstance(seat.get("players"), int) and seat["players"] != TABLE["players"]:
+        # A table of another size (T10's three players) is no six-player game.
         return None
     on = diplomatic(summary)
     if on is None:
@@ -565,7 +577,7 @@ def started(key: str, ending: dict) -> datetime.datetime | None:
 def tournament_games(rows: list[dict], specs: list[dict], switch=lambda tags: {}) -> list[tuple]:
     """Every finished game of every tournament, at a level the tables list:
     when it began, the level the game's AI played at, whether CIVVIS won it,
-    and the table it stands in (`on`, `off` or `religion_off`). The games and
+    and the table it stands in (`on`, `off`, `religion_off` or `duel`). The games and
     their endings are `home_rankings.tournament_series`'s own, the count the
     Tournaments page shows; a game counts once, whatever series it stands
     in (asked with no switches, the benchmark's series holds its third
@@ -590,8 +602,8 @@ def tournament_games(rows: list[dict], specs: list[dict], switch=lambda tags: {}
 
 def win_rates(games: list[tuple]) -> dict | None:
     """The tables of win rates (`RATE_TABLES`), the games with the Diplomatic
-    victory on, the games with it off, and the Deity games with the Religious
-    victory off as well: in each, every level it lists with its games and
+    victory on, the games with it off, the games with the Religious
+    victory off as well, and the 2P duels: in each, every level it lists with its games and
     wins in each window of `RATE_DAYS`. A game at a level its table does not
     list is in none. A window is that many days of 24 hours back from the
     newest game of them all, in any table, so every cell is the same days'
@@ -820,6 +832,18 @@ def recent_windows(snapshot: dict) -> dict:
     return out
 
 
+def rated_specs(specs: list[dict]) -> list[dict]:
+    """The definitions whose games the tables of win rates count: the
+    benchmark (`benchmark`, with its categories) and every tournament marked
+    `win_rates`, which plays the benchmark's own categories under its own
+    tags (T11, operator 2026-12-05: "games from this tourney should update
+    the respective cateorgy for our elo scoring and win rates"). On Home the
+    tables name these by their tournament tags, and a legacy ad-hoc
+    tournament should not inflate a labeled cohort; with none marked, every
+    definition counts."""
+    return [spec for spec in specs if spec.get("benchmark") or spec.get("win_rates")] or specs
+
+
 def tournament_rates(source: pathlib.Path, rows: list[dict] | None) -> dict | None:
     """The Firaxis Civ 6 AI benchmark: CIVVIS's win rate at each level over
     the tournaments' games (`win_rates`), for the run ledger's result lines
@@ -834,10 +858,7 @@ def tournament_rates(source: pathlib.Path, rows: list[dict] | None) -> dict | No
         if not rows:
             return None
         specs = json.loads((source / TOURNAMENTS).read_text(encoding="utf-8")).get("tournaments") or []
-        # On Home these columns name benchmarks by their tournament tags.
-        # Legacy ad-hoc tournaments should not inflate a labeled cohort.
-        benchmarks = [spec for spec in specs if spec.get("benchmark")]
-        return win_rates(tournament_games(rows, benchmarks or specs, lambda tags: tables_of(source, tags)))
+        return win_rates(tournament_games(rows, rated_specs(specs), lambda tags: tables_of(source, tags)))
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         print(f"research_page: no win rates over the tournaments' games ({error})", file=sys.stderr)
         return None
