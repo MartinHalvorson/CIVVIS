@@ -28564,6 +28564,10 @@ impl AdvancedAi {
                 && plan.strategy == GrandStrategy::Expansion
                 && g.player_city_ids(pid).len() < plan.desired_cities,
         );
+        // `stranded-scientist-frees-the-queue`: Mary Leakey's Artifact path
+        // stays open only for a Culture seat.
+        self.base.activation_serves_the_culture_lane =
+            active_victory_target == Some(VictoryTarget::Culture);
         // `coalition_before_war`: open, keep or close the coalition window
         // for this turn's target, before envoys and diplomacy read it. Exact
         // no-op with the gene off. See `advanced/coalition.rs`.
