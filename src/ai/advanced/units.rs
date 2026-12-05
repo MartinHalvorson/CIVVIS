@@ -192,10 +192,16 @@ impl AdvancedAi {
                 "this faith is now our conversion threat or holds every other major; preserve its charges until it is a safe counterweight again");
             return false;
         }
+        if self.founder_opens_second_recruitment_source(g, pid, uid, &religion) {
+            return true;
+        }
         // See `holy_city_guard_step` (`founder-holds-the-holy-city`): the
         // guarded Holy City takes the spreader before any other target.
         if let Some(acted) = self.holy_city_guard_step(g, pid, uid, &religion) {
             return acted;
+        }
+        if self.founder_reopens_lost_holy_city(g, pid, uid, &religion) {
+            return true;
         }
         if offensive && self.reinforce_fragile_foreign_majority(g, pid, uid, &religion) {
             return true;

@@ -126,5 +126,83 @@ class OrdersRow(unittest.TestCase):
         self.assertEqual(len(set(frames)), len(frames))
 
 
+class TurnRelayTests(unittest.TestCase):
+    def test_first_absent_report_drops_a_stale_row_without_touching_controls(self):
+        with TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "orders.sqlite"
+            db = civ6_brain.connect(db_path)
+            try:
+                self.assertTrue(orders.set_mirror_turn(db_path, "restored", 140))
+                self.assertTrue(orders.set_mirror_turn(db_path, "other-run", 2))
+                self.assertTrue(orders.set_operator_pace(db_path, "restored", 700))
+                self.assertTrue(orders.set_operator_pause(db_path, "restored", 141, True))
+                relay = mirror_sync.TurnRelay("restored", db_path)
+                with mock.patch.object(mirror_sync, "shown_turn", return_value=None), \
+                     mock.patch.object(mirror_sync, "set_mirror_turn",
+                                       wraps=orders.set_mirror_turn) as write:
+                    relay.sync(141, 0.0)
+                    relay.sync(142, 1.0)
+                    relay.sync(143, 2.0)
+                write.assert_called_once_with(db_path, "restored", None)
+                rows = db.execute("SELECT run, kind FROM orders ORDER BY run, kind").fetchall()
+                self.assertEqual(rows, [("other-run", "mirror"),
+                                        ("restored", "pace"), ("restored", "pause")])
+            finally:
+                db.close()
+
+    def test_reattachment_reconciles_fresh_page_and_preserves_lag_guard(self):
+        with TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "orders.sqlite"
+            db = civ6_brain.connect(db_path)
+            try:
+                self.assertTrue(orders.set_mirror_turn(db_path, "restored", 140))
+                relay = mirror_sync.TurnRelay("restored", db_path)
+                def row():
+                    return db.execute("SELECT x FROM orders WHERE run='restored' AND kind='mirror'").fetchall()
+                with mock.patch.object(mirror_sync, "shown_turn") as shown:
+                    shown.return_value = 141
+                    relay.sync(141, 20.0)
+                    self.assertEqual(row(), [(141,)])
+                    relay.sync(144, 21.1)
+                    self.assertEqual(row(), [], "a mirror lagging more than a turn is released")
+                    shown.return_value = 144
+                    relay.sync(145, 21.15)
+                    self.assertEqual(row(), [(144,)], "a caught-up page can pace this run again")
+            finally:
+                db.close()
+
+    def test_failed_cleanup_does_not_delay_a_new_opening_ack(self):
+        with TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "orders.sqlite"
+            relay = mirror_sync.TurnRelay("new-opening", db_path)
+            with mock.patch.object(mirror_sync, "shown_turn") as shown:
+                shown.return_value = None
+                relay.sync(-1, 0.0)
+                self.assertFalse(db_path.exists())
+                db = civ6_brain.connect(db_path)
+                try:
+                    shown.return_value = 0
+                    relay.sync(1, 0.06)
+                    self.assertEqual(
+                        db.execute("SELECT x FROM orders WHERE run='new-opening' AND kind='mirror'").fetchall(),
+                        [(0,)],
+                    )
+                finally:
+                    db.close()
+
+    def test_unavailable_channel_retries_first_removal_until_it_succeeds(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "orders.sqlite"
+            relay = mirror_sync.TurnRelay("saved-game", path)
+            with mock.patch.object(mirror_sync, "shown_turn", return_value=None), \
+                 mock.patch.object(mirror_sync, "set_mirror_turn",
+                                   side_effect=[False, True]) as write:
+                relay.sync(50, 0.0)
+                relay.sync(50, 0.9)
+                relay.sync(51, 1.1)
+                relay.sync(52, 2.2)
+            self.assertEqual(write.call_count, 2)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -47,19 +47,25 @@ def _object(path: Path) -> dict:
     return value if isinstance(value, dict) else {}
 
 
-def _native_result(record: dict, tag: str, wanted: dict) -> bool:
-    seat, result = record.get("seat"), record.get("outcome")
+def _native_seat(seat, tag: str, wanted: dict) -> bool:
     if (not isinstance(seat, dict) or seat.get("ctx") != "agent" or seat.get("run") != tag
-            or seat.get("kind") != "seat" or not isinstance(result, dict)
-            or result.get("ctx") != "agent" or result.get("run") != tag):
+            or seat.get("kind") != "seat"):
         return False
     for key, value in wanted.items():
         if key == "victories":
             switches = seat.get(key)
             if not isinstance(switches, dict) or any(switches.get(k) is not v for k, v in value.items()):
                 return False
-        elif seat.get(key) != value:
+        elif key not in seat or type(seat[key]) is not type(value) or seat[key] != value:
             return False
+    return True
+
+
+def _native_result(record: dict, tag: str, wanted: dict) -> bool:
+    result = record.get("outcome")
+    if (not _native_seat(record.get("seat"), tag, wanted) or not isinstance(result, dict)
+            or result.get("ctx") != "agent" or result.get("run") != tag):
+        return False
     if result.get("kind") == "defeat":
         return result.get("ours") is True and type(result.get("turn")) is int
     victory = result.get("victory_type")
@@ -157,6 +163,18 @@ class DifficultyBlocks:
         return (chain.get("schema") == 1 and chain.get("source") == "civ6_civvis_climb"
                 and chain.get("root") == root and chain.get("current") == segment)
 
+    def _duel_opening_matches(self, tag: str, resumed: dict, wanted: dict) -> bool:
+        # A save reports its *living* majors. A three-player opening can look
+        # like a duel after an elimination, even with genuine climb ancestry.
+        # Use the local opening receipt the climb saves before its first reload.
+        leader = resumed.get("leader")
+        if not isinstance(leader, str) or not leader or resumed.get("modes") != []:
+            return False
+        opening = _object(self.runs / tag / "summary.json").get("seat")
+        return (_native_seat(opening, tag, {**wanted, "leader": leader, "modes": []})
+                and all(type(opening.get(key)) is int and type(resumed.get(key)) is int
+                        and opening[key] == resumed[key] for key in ("map_seed", "game_seed")))
+
     def settle(self, tag: str, segment: str, record: dict) -> bool:
         """Advance the reserved slot once, using the child’s native seat and outcome."""
         if self.state.get("pending") != tag:
@@ -168,6 +186,9 @@ class DifficultyBlocks:
         if leader := self.state.get("pending_leader"):
             wanted["leader"] = leader
         if not _native_result(record, segment, wanted):
+            return False
+        if (segment != tag and self.prefix == "civvis-t9-" and wanted.get("players") == 2
+                and not self._duel_opening_matches(tag, record["seat"], wanted)):
             return False
         self.state["cursor"] += 1
         self.state["pending"] = None

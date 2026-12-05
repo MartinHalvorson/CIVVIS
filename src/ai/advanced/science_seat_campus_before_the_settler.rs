@@ -37,6 +37,15 @@
 //! Campus's own build (7 Online turns, a median 5), about a third of a city
 //! at t60, less when another city trains the Settler meanwhile.
 //!
+//! **Return to the paid work.** Native Deity Hungary
+//! `civvis-t7-20261129T140054Z` put Buda's first Campus down on t42 and
+//! correctly released it for a deterrent Archer. On t45 the Archer was
+//! finished, Buda already had 9 Production on a five-turn Campus, and
+//! a six-turn Settler held the queue. Treat the paid site as the same first
+//! Campus, not as proof the empire has one working. It can take back only a
+//! slower Settler in a four-city empire. Emergency and finish-now queues
+//! keep their priority, and paid Settler work is never thrown away.
+//!
 //! Grep the journal for `science-seat-campus-before-the-settler:`.
 
 use super::*;
@@ -49,6 +58,81 @@ impl AdvancedAi {
         self.science_seat_campus_before_the_settler
             && g.victory_conditions.science
             && self.active_victory_target(g) == Some(VictoryTarget::Science)
+    }
+
+    /// The peaceful first-Campus pass may resume its actual paid foundation
+    /// after the threat has cleared. This is called only for a Settler head.
+    pub(super) fn science_seat_resumes_the_first_campus(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        campus: &Item,
+    ) -> bool {
+        if !self.science_seat_takes_the_first_campus(g) || !g.can_produce(pid, cid, campus) {
+            return false;
+        }
+        let Item::District { district, pos } = campus else {
+            return false;
+        };
+        let invested = g.item_invested_production(cid, campus);
+        if g.district_family(*district) != "campus"
+            || !g.map.get(*pos).is_some_and(|tile| {
+                tile.owner_city == Some(cid)
+                    && tile
+                        .district_foundation
+                        .is_some_and(|foundation| foundation.district == *district)
+            })
+            || !invested.is_finite()
+            || invested <= 0.0
+        {
+            return false;
+        }
+        let cities = g.player_city_ids(pid);
+        if cities.len() < 4
+            || cities.iter().any(|other| {
+                let city = &g.cities[other];
+                g.city_has_district_family(city, crate::name!("campus"))
+                    || city.queue.iter().any(|item| {
+                        (*other != cid || item != campus)
+                            && matches!(item, Item::District { district, .. }
+                                if g.district_family(*district) == "campus")
+                    })
+                    || city.owned_tiles.iter().any(|other_pos| {
+                        other_pos != pos
+                            && g.map.get(*other_pos).is_some_and(|tile| {
+                                tile.district_foundation.is_some_and(|foundation| {
+                                    g.district_family(foundation.district) == "campus"
+                                })
+                            })
+                    })
+            })
+        {
+            return false;
+        }
+        let remaining = |item: &Item| {
+            g.host_production_turns(cid, item)
+                .or_else(|| {
+                    // A native menu must quote both items. The simulator
+                    // can read its own bank and the item's production rate.
+                    if !g.host_observed.is_empty() {
+                        return None;
+                    }
+                    let work = g.item_cost_for_city(pid, cid, item)
+                        - g.item_invested_production(cid, item);
+                    let rate =
+                        g.city_yields(cid).production * g.item_prod_mult(pid, cid, Some(item));
+                    (rate > 0.0).then(|| (work / rate).ceil())
+                })
+                .filter(|turns| turns.is_finite() && *turns > 0.0)
+        };
+        let max_finish = 5.0 * g.game_speed.cost_percent() as f64
+            / crate::setup::GameSpeed::Online.cost_percent() as f64;
+        remaining(campus).is_some_and(|turns| {
+            turns <= max_finish
+                && remaining(&Self::early_settler_item())
+                    .is_some_and(|settler| settler > 2.0 && settler > turns)
+        })
     }
 }
 

@@ -31,6 +31,7 @@ Where the mod goes is established by measurement, and there are two places:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import shutil
@@ -406,6 +407,17 @@ HOTSEAT_OBSERVER_ACTION = """		<!-- The see-through wait only (install.py): whos
 """
 
 
+HOTSEAT_HANDICAP = "CivvisHotseatHandicap"
+HOTSEAT_HANDICAP_ACTIONS = """		<UpdateDatabase id="CivvisHotseatHandicapModifiers">
+			<Properties><LoadOrder>100000</LoadOrder></Properties>
+			<File>CivvisHotseatHandicap.sql</File>
+		</UpdateDatabase>
+		<AddGameplayScripts id="CivvisHotseatHandicapScript">
+			<File>CivvisHotseatHandicap.lua</File>
+		</AddGameplayScripts>
+"""
+
+
 def hotseat_see_through_wanted(config: dict) -> bool:
     """Whether this install carries the see-through wait: a person's hotseat
     game with the cover, unless `--no-see-through` turned it off."""
@@ -532,11 +544,13 @@ def hotseat_quick_deals_modinfo(text: str) -> str:
 
 
 def hotseat_modinfo(text: str, seats: list[int], cover: bool = False,
-                    see_through: bool = False, watch: bool = False) -> str:
+                    see_through: bool = False, watch: bool = False,
+                    handicap: bool = False) -> str:
     """The modinfo for a hotseat install: seat agents, the hand-over screen,
     with `cover` the person's cover context, with `see_through` the
-    gameplay script that sets whose fog is drawn, and with `watch` the
-    overlay that names every CIVVIS action."""
+    gameplay script that sets whose fog is drawn, with `watch` the
+    overlay that names every CIVVIS action, and with `handicap` the
+    opt-in gameplay actions for per-agent AI bonuses."""
     names = [HOTSEAT_AGENT.format(seat=seat) for seat in seats]
     action = re.search(r'(<AddUserInterfaces id="CivvisControlAgentUI">.*?)'
                        r'(\t*<File>CivvisControlAgent\.xml</File>\n)(.*?</AddUserInterfaces>)',
@@ -553,11 +567,16 @@ def hotseat_modinfo(text: str, seats: list[int], cover: bool = False,
                      + ([HOTSEAT_WATCH] if watch else []))
     if see_through:
         listed += f"\t\t<File>{HOTSEAT_OBSERVER}.lua</File>\n"
+    if handicap:
+        listed += "".join(f"\t\t<File>{HOTSEAT_HANDICAP}.{ext}</File>\n"
+                          for ext in ("lua", "sql"))
+        text = text.replace("Changes no rules.", "Includes this table's CIVVIS AI bonuses.", 1)
     text = text.replace("\t</Files>", listed + "\t</Files>", 1)
     text = hotseat_load_order(text)
     actions = (HOTSEAT_PLAYER_CHANGE + HOTSEAT_EVENT_POPUP + (HOTSEAT_COVER_ACTION if cover else "")
                + (HOTSEAT_OBSERVER_ACTION if see_through else "")
-               + (HOTSEAT_WATCH_ACTION if watch else ""))
+               + (HOTSEAT_WATCH_ACTION if watch else "")
+               + (HOTSEAT_HANDICAP_ACTIONS if handicap else ""))
     return text.replace("\t</InGameActions>", actions + "\t</InGameActions>", 1)
 
 
@@ -787,12 +806,28 @@ def _write_mod(target: Path, config: dict) -> None:
     """Materialize a fully configured control mod into a writable directory."""
     target.mkdir(parents=True, exist_ok=True)
     text = prelude(config)
+    # Each playable agent reports the body it was installed with. Hash the
+    # canonical rendered UTF-8 body, not the per-run or per-seat prelude.
+    # This identifies only the controller, not the other mod scripts or DLLs.
+    agent_path = MOD_SOURCE / "CivvisControlAgent.lua"
+    agent = installed_lua(agent_path.read_text(encoding="utf-8"))
+    agent_config = dict(config, AgentBodySha256=hashlib.sha256(agent.encode("utf-8")).hexdigest())
     cover = hotseat_cover_wanted(config)
     see_through = hotseat_see_through_wanted(config)
     quick_deals = bool(config.get("Hotseat") and config.get("HotseatHumanSeats")
                        and config.get("HotseatSeats"))
+    handicap = bool(config.get("Hotseat") and config.get("HotseatAgentCheatLevels"))
     for src in sorted(MOD_SOURCE.iterdir()):
-        if src.stem in (QUICK_DEALS_COMPAT, QUICK_DEALS_TERMS):
+        if src.stem == HOTSEAT_HANDICAP:
+            if handicap:
+                if src.suffix == ".lua":
+                    _write_script(target / src.name, prelude({
+                        "HotseatAgentCheatLevels": config["HotseatAgentCheatLevels"],
+                        "HotseatAgentCheatNewGame": config.get("HotseatAgentCheatNewGame", False),
+                    }) + installed_lua(src.read_text()))
+                else:
+                    shutil.copy2(src, target / src.name)
+        elif src.stem in (QUICK_DEALS_COMPAT, QUICK_DEALS_TERMS):
             if quick_deals:
                 source = installed_lua(src.read_text())
                 _write_script(target / src.name, (text if src.stem == QUICK_DEALS_COMPAT else "") + source)
@@ -820,6 +855,8 @@ def _write_mod(target: Path, config: dict) -> None:
                 _write_script(target / src.name, text + installed_lua(src.read_text()))
             else:
                 shutil.copy2(src, target / src.name)
+        elif src == agent_path:
+            _write_script(target / src.name, prelude(agent_config) + agent)
         elif src.name in SCRIPTS:
             _write_script(target / src.name, text + installed_lua(src.read_text()))
         elif src.name == "CivvisControlConfig.xml":
@@ -845,17 +882,16 @@ def _write_mod(target: Path, config: dict) -> None:
         # Its gate (`CivvisHarness`) is a hotseat seat's, keyed on the run.
         raise SystemExit("RequireHarness is a hotseat install: it needs HotseatSeats and HarnessRun")
     if seats:
-        agent = installed_lua((MOD_SOURCE / "CivvisControlAgent.lua").read_text())
         context = (MOD_SOURCE / "CivvisControlAgent.xml").read_text()
         for seat in seats:
             name = HOTSEAT_AGENT.format(seat=seat)
             _write_script(target / f"{name}.lua",
-                          prelude(hotseat_seat_config(config, seat)) + agent)
+                          prelude(hotseat_seat_config(agent_config, seat)) + agent)
             (target / f"{name}.xml").write_text(context)
         modinfo = target / "CivvisControl.modinfo"
         text = hotseat_modinfo((MOD_SOURCE / "CivvisControl.modinfo").read_text(), seats,
                                cover=cover, see_through=see_through,
-                               watch=hotseat_watch_wanted(config))
+                               watch=hotseat_watch_wanted(config), handicap=handicap)
         if quick_deals:
             text = hotseat_quick_deals_modinfo(text)
         if config.get("RequireHarness"):

@@ -110,10 +110,48 @@ impl AdvancedAi {
         Some(previous)
     }
 
+    /// Could a short defender finish and act before our original capital's
+    /// latest native damage trend takes it? Keep one extra turn in hand for
+    /// a new build, when choosing it costs this turn's existing alternative.
+    /// The stress factor leaves room for a worsening siege, not a promise
+    /// that the capital lives this long.
+    fn recovery_capital_defender_can_arrive(
+        &self,
+        g: &Game,
+        cid: u32,
+        plan: &StrategicPlan,
+        contact: i32,
+        turns: f64,
+        paid: bool,
+    ) -> bool {
+        let city = &g.cities[&cid];
+        if plan.threatened_city != Some(cid)
+            || city.original_owner != city.owner
+            || !city.is_capital
+            || contact > 2
+            || (!paid && city.wall_hp <= 0)
+        {
+            return false;
+        }
+        let Some(rate) = self.observed_city_damage_since_last_turn(g, cid) else {
+            return false;
+        };
+        let runway = f64::from(city.hp.max(0) + city.wall_hp.max(0)) / (1.5 * rate);
+        turns + if paid { 0.0 } else { 1.0 } < runway
+    }
+
     /// The native Jenne replay fell through from the held Ram to a Campus,
     /// even though a two-turn Archer was legal and the enemy was at the
     /// gates. The held breach budget can start one locally useful shooter.
-    /// Existing production, unthreatened cities and unquoted units stay out.
+    /// A paid shooter one turn from finishing keeps that same defensive
+    /// handoff while the threat remains. Athens verified its Crossbowman
+    /// after turn 74, but the next assessment switched to a six-turn
+    /// Industrial Zone with just one host-quoted turn left on the defender.
+    /// Angkor Thom's three-turn Crossbowman was normally one turn too slow
+    /// for this picker, even though it still had time to field it before
+    /// choosing a Campus. Under current native fire at a standing original
+    /// capital, admit one more turn if the observed siege still has runway.
+    /// A later urgent repair or fortification still retains the handoff.
     pub(super) fn claim_recovery_breach_defender(
         &self,
         g: &mut Game,
@@ -121,54 +159,117 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         only: Option<u32>,
     ) -> Option<(u32, Item)> {
+        self.claim_recovery_breach_defender_in(g, pid, plan, only, false)
+    }
+
+    /// A paid shooter in another city does not consume the threatened
+    /// capital's production. The Khmer replay retained Nagara Jayasri's
+    /// one-turn Crossbowman, which left Angkor Thom on a Campus despite its
+    /// independently feasible defender. Confirm both without widening the
+    /// ordinary pool of new claims.
+    pub(super) fn claim_recovery_capital_beside_a_defender(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        other: Option<&(u32, Item)>,
+    ) -> Option<(u32, Item)> {
+        let (other, _) = other?;
+        let capital = plan.threatened_city?;
+        if capital == *other {
+            return None;
+        }
+        self.claim_recovery_breach_defender_in(g, pid, plan, Some(capital), true)
+    }
+
+    fn claim_recovery_breach_defender_in(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        only: Option<u32>,
+        require_capital_runway: bool,
+    ) -> Option<(u32, Item)> {
         if plan.strategy != GrandStrategy::Recovery || g.host_observed.is_empty() {
             return None;
         }
         let deadline = g.game_speed.scale(4.0).ceil().max(1.0);
+        let shooter_strength = |unit| {
+            let spec = g.rules.units.get(unit)?;
+            (spec.class == "military"
+                && spec.domain.as_deref().is_none_or(|domain| domain == "land")
+                && !spec.siege
+                && spec.promotion_class != "recon"
+                && spec.has_ranged_attack())
+            .then(|| spec.ranged_attack_strength())
+        };
         let choice = g
             .player_city_ids(pid)
             .into_iter()
             .filter(|&cid| only.is_none_or(|city| city == cid))
             .filter_map(|cid| {
                 let city = &g.cities[&cid];
-                if !city.queue.is_empty() {
-                    return None;
-                }
                 let incoming = Self::capital_watch_seen(g, pid, city.pos, 3)
                     .filter(|unit| g.is_at_war(pid, unit.owner))
                     .map(|unit| g.wdist(city.pos, unit.pos))
                     .min()?;
+                let capital_runway = |turns, paid| {
+                    self.recovery_capital_defender_can_arrive(g, cid, plan, incoming, turns, paid)
+                };
+                if let Some(head) = city.queue.first() {
+                    let Item::Unit { unit } = *head else {
+                        return None;
+                    };
+                    shooter_strength(unit)?;
+                    let turns = g.host_production_turns(cid, head)?;
+                    let finish_soon = if !require_capital_runway && turns <= 1.0 {
+                        true
+                    } else {
+                        turns <= deadline && capital_runway(turns, true)
+                    };
+                    return (turns > 0.0
+                        && g.item_invested_production(cid, head) > 0.0
+                        && finish_soon
+                        && g.can_produce(pid, cid, head))
+                    .then(|| (true, incoming, cid, turns, head.clone()));
+                }
                 let shot = g
                     .rules
                     .units
-                    .iter()
-                    .filter_map(|(&unit, spec)| {
-                        if spec.class != "military"
-                            || spec
-                                .domain
-                                .as_deref()
-                                .is_some_and(|domain| domain != "land")
-                            || spec.siege
-                            || spec.promotion_class == "recon"
-                            || !spec.has_ranged_attack()
-                        {
-                            return None;
-                        }
+                    .keys()
+                    .filter_map(|&unit| {
+                        let strength = shooter_strength(unit)?;
                         let item = Item::Unit { unit };
                         let turns = g.host_production_turns(cid, &item)?;
-                        (turns > 0.0 && turns <= deadline && g.can_produce(pid, cid, &item))
-                            .then_some((spec.ranged_attack_strength(), turns, unit, item))
+                        let can_arrive = if !require_capital_runway && turns <= deadline {
+                            true
+                        } else {
+                            turns <= deadline + 1.0 && capital_runway(turns, false)
+                        };
+                        (turns > 0.0 && can_arrive && g.can_produce(pid, cid, &item))
+                            .then_some((strength, turns, unit, item))
                     })
                     .max_by(|a, b| {
                         a.0.total_cmp(&b.0)
                             .then_with(|| b.1.total_cmp(&a.1))
                             .then_with(|| b.2.cmp(&a.2))
                     })?;
-                Some((incoming, cid, shot.1, shot.3))
+                Some((false, incoming, cid, shot.1, shot.3))
             })
-            .min_by(|a, b| a.0.cmp(&b.0).then(a.2.total_cmp(&b.2)).then(a.1.cmp(&b.1)));
-        let (range, city, turns, item) = choice?;
+            .min_by(|a, b| {
+                b.0.cmp(&a.0)
+                    .then(a.1.cmp(&b.1))
+                    .then(a.3.total_cmp(&b.3))
+                    .then(a.2.cmp(&b.2))
+            });
+        let (already_building, range, city, turns, item) = choice?;
         let unit = Self::plain_item(&item);
+        if already_building {
+            think!(self.journal(), Military, Decision,
+                "{} keeps its nearly finished {}", g.cities[&city].name, unit;
+                "recovery-holds-the-muster: a host-quoted {turns:.0}-turn defender is already paid in part and a hostile is {range} tiles away");
+            return Some((city, item));
+        }
         g.apply(
             pid,
             &Action::Produce {
