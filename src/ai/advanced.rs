@@ -12338,6 +12338,9 @@ mod parallel_library_backlog;
 /// `capital-walls-at-any-ratio`: see `advanced/capital_walls_at_any_ratio.rs`.
 mod capital_walls_at_any_ratio;
 
+/// `capped-city-leans-on-production`: see
+/// `advanced/capped_city_leans_on_production.rs`.
+mod capped_city_leans_on_production;
 /// `culture-keeps-its-aesthetics`: see `advanced/culture_aesthetics.rs`.
 mod culture_aesthetics;
 /// `culture-banks-for-the-bands`: see `advanced/culture_band_bank.rs`.
@@ -12372,9 +12375,6 @@ mod diplo_wonder_claim;
 /// `diplo-wonder-leans-on-production`: see
 /// `advanced/diplo_wonder_leans_on_production.rs`.
 mod diplo_wonder_leans_on_production;
-/// `capped-city-leans-on-production`: see
-/// `advanced/capped_city_leans_on_production.rs`.
-mod capped_city_leans_on_production;
 
 #[cfg(test)]
 mod artifact_activation_tests;
