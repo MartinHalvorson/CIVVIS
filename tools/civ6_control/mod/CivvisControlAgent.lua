@@ -12212,8 +12212,8 @@ end
 -- border, a barbarian camp, the pass through the hills — was known to the
 -- host and unknown to the brain, which kept planning on the board as it was
 -- at the last sweep. `CivvisTiles.known` remembers which plots have crossed
--- (and under which owner); `sweep` sends only what is new or changed hands
--- since, as a `tiles` chunk stamped `delta = true`, every turn and on every
+-- (including its delta signature); `sweep` sends only newly revealed or
+-- changed plots, as a `tiles` chunk stamped `delta = true`, every turn and on every
 -- mid-turn frame. The Rust side merges chunks cumulatively already; the
 -- stamp only keeps a delta from being mistaken for a fresh sweep. The full
 -- sweep keeps its cadence (resources, improvements and pillage refresh there)
@@ -12221,6 +12221,7 @@ end
 -- One bare global table (200-local ceiling).
 CivvisTiles = { known = {}, districtPillage = {}, districtHealth = {}, currentHealth = {}, districtParent = {} };
 CivvisTiles.improvementOwners = {};
+CivvisTiles.archaeologicalSites = {};
 
 -- Gathering Storm CityBannerManager.lua:2800 asks GetImprovementOwner, not
 -- GetOwner: an Airstrip can stand outside any city's territory. Refresh only
@@ -12528,6 +12529,8 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 	end
 
 	local known = CivvisTiles.known;
+	local sites = CivvisTiles.archaeologicalSites[pid] or {};
+	CivvisTiles.archaeologicalSites[pid] = sites;
 	-- One scratch record per sweep, refilled for every revealed plot.
 	-- The delta signature and its payload must use the same host reading.
 	local shared, batchScalars = {}, true;
@@ -12604,9 +12607,24 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 						.. (shared.visible and 1 or 0);
 				end
 				local key = y * width + x;
-				local changed = mark ~= nil and (full or known[key] ~= mark);
+				-- A dig consumes a resource without changing owner, terrain or
+				-- improvement. Watch only sites this seat already knows about, and
+				-- retain the last sighting until the host shows that plot empty.
+				-- France t145 and t156 kept excavating an empty plot until an
+				-- unrelated export finally showed the resource had disappeared.
+				local knownSite = sites[key];
+				local spentSite = mark ~= nil and knownSite ~= nil and shared.visible
+					and try(function() return plot:GetResourceType() == -1; end, false);
+				local changed = mark ~= nil and (full or known[key] ~= mark or spentSite);
 				if changed then
 					known[key] = mark;
+					local resource;
+					if not spentSite then resource = knownSite or visibleResourceName(player, plot); end
+					if resource == "RESOURCE_ANTIQUITY_SITE" or resource == "RESOURCE_SHIPWRECK" then
+						sites[key] = resource;
+					elseif knownSite ~= nil then
+						sites[key] = nil;
+					end
 					if not full then fresh = fresh + 1; end
 					index = index + 1;
 					local water = try(function() return plot:IsWater(); end, false);
@@ -12631,7 +12649,7 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 						t = typeName("Terrains", "TerrainType",
 						             try(function() return plot:GetTerrainType(); end, -1)),
 						f = typeName("Features", "FeatureType", shared.feature),
-						r = visibleResourceName(player, plot),
+						r = resource,
 						o = shared.owner,
 						oc = shared.city,
 						w = water,
@@ -12774,8 +12792,8 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 	return fresh;
 end
 
--- The delta alone, whatever the cadence: what this seat revealed (or saw
--- change hands) since the last board went out. Returns the plot count.
+-- The delta alone, whatever the cadence: what this seat revealed or saw
+-- change since the last board went out. Returns the plot count.
 CivvisTiles.sweep = function(player, pid, turn, frame)
 	return exportTiles(player, pid, turn, frame, true);
 end;
