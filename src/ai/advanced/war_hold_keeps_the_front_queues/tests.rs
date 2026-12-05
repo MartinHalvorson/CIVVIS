@@ -27,7 +27,8 @@ fn war_board() -> (Game, StrategicPlan, u32, u32) {
             .into_iter()
             .find(|id| g.units[id].kind == "settler")
             .expect("every major starts with a settler");
-        g.apply(pid, &Action::FoundCity { unit: settler }).unwrap();
+        g.found_city_for(pid, g.units[&settler].pos, None);
+        g.remove_unit(settler);
     }
     while g.player_city_ids(0).len() < 2 {
         let pos = g
