@@ -52,6 +52,7 @@ from civ6_control.orders import (orders_db_path, request_restart,  # noqa: E402
                                  request_retire, reset_orders_db,
                                  set_operator_pace,
                                  set_operator_pause)
+from civ6_control import create_game_stall  # noqa: E402
 # The mod's sentinel for a readback it could not resolve, imported rather than
 # repeated: this harness and the ledger have to agree on what "unreadable"
 # looks like, and a second copy of that fact is a second place for it to rot.
@@ -4522,7 +4523,8 @@ def advance_leader_intro(bounds: tuple[int, int, int, int],
                          leader: str | None, run_dir: Path, attempt: int,
                          *, retries: int = 4, poll_s: float = 1.0,
                          board_ready=None, relay_s: float | None = None,
-                         defer_s: float = 0.0, alive=None) -> bool:
+                         defer_s: float = 0.0, alive=None,
+                         recover_create_game=None) -> bool:
     """Click the leader card's Begin Game control after visual confirmation.
 
     ``board_ready`` decides only after the screen has failed the exact intro
@@ -4615,6 +4617,9 @@ def advance_leader_intro(bounds: tuple[int, int, int, int],
             if board_ready is not None and ready_now():
                 print("[setup] live board arrived before a leader intro was visible; "
                       "stopping redundant intro probes", flush=True)
+                return False
+            if (recover_create_game is not None and board_ready is not None
+                    and recover_create_game(shot, ready_now)):
                 return False
             time.sleep(poll_s)
         return False
@@ -5557,26 +5562,100 @@ def _settled_main_menu_point(path: Path, bounds: tuple[int, int, int, int]
     return None
 
 
+def _create_game_stall_controls(
+    path: Path, bounds: tuple[int, int, int, int],
+) -> create_game_stall.Controls | None:
+    """Read the exact heading and action in separate bands of the same frame."""
+    desktop = desktop_size()
+    if desktop is None:
+        return None
+
+    def exact_points(observations, label, band):
+        points = set()
+        for observation in observations:
+            if _normalized_label(str(observation.get("text", ""))) != label:
+                continue
+            raw = _observation_point(observation)
+            if raw is not None:
+                at = (int(raw[0] * desktop[0]), int(raw[1] * desktop[1]))
+                if create_game_stall.in_band(at, bounds, band):
+                    points.add(at)
+        return points
+
+    try:
+        # The OCR fallback can write an enlarged crop. This extra probe must
+        # not leave additional crops in the run's intro screenshot archive.
+        with tempfile.TemporaryDirectory(prefix="civvis-create-game-proof-") as scratch:
+            copied = Path(scratch) / path.name
+            shutil.copyfile(path, copied)
+            observations = _menu_ocr_observations(copied, bounds)
+            headings = exact_points(observations, "creategame", create_game_stall.CREATE_GAME_HEADING)
+            if not headings:
+                headings = exact_points(_menu_crop_ocr(copied, bounds), "creategame",
+                                        create_game_stall.CREATE_GAME_HEADING)
+            if len(headings) != 1:
+                return None
+            buttons = exact_points(observations, "startgame", START_GAME_STRIP)
+            if not buttons:
+                buttons = exact_points(_menu_crop_ocr(copied, bounds, strip=START_GAME_STRIP,
+                                                      tag="stranded-start"), "startgame", START_GAME_STRIP)
+            return (next(iter(headings)), next(iter(buttons))) if len(buttons) == 1 else None
+    except (OSError, ValueError, macos_ocr.OCRUnavailable):
+        return None
+
+
 def return_to_main_menu(bounds: tuple[int, int, int, int], run_dir: Path,
-                        attempt: int) -> bool:
+                        attempt: int, *, allow_initial_back=None) -> bool | None:
     """Back out of setup dialogs and prove the main menu is visible.
 
     A setup failure may leave the leader list, map picker, or Create Game page
     open. Retrying the main-menu coordinates from any of those screens changes
     an unrelated setting. Only a screenshot showing the main menu inside the
     game window licenses another bootstrap attempt.
+
+    Early recovery uses a fresh first frame. If its guard rejects that frame,
+    return None without a click and let the ordinary startup wait continue.
     """
     x, y, w, h = bounds
     for depth in range(4):
         shot = run_dir / f"recover-attempt{attempt}-{depth}.png"
-        screenshot(shot)
+        captured = screenshot(shot)
+        if depth == 0 and allow_initial_back is not None and not captured:
+            return None
         if _main_menu_visible(shot, bounds):
             return True
+        if depth == 0 and allow_initial_back is not None and not allow_initial_back(shot):
+            return None
         click_at(int(x + w * BACK[0]), int(y + h * BACK[1]))
         time.sleep(1.5)
     shot = run_dir / f"recover-attempt{attempt}-final.png"
     screenshot(shot)
     return _main_menu_visible(shot, bounds)
+
+
+def _recover_stalled_create_game(
+    path: Path, bounds: tuple[int, int, int, int], run_dir: Path, attempt: int,
+    watcher: create_game_stall.CreateGameStall, board_ready,
+) -> bool | None:
+    """Retry only when a fresh frame still agrees immediately before Back."""
+    now = time.monotonic()
+    if not watcher.due(now) or not watcher.observe(now, _create_game_stall_controls(path, bounds)):
+        return None
+    if board_ready() or not env.game_pids():
+        watcher.reset()
+        return None
+
+    def allow_initial_back(fresh: Path) -> bool:
+        matched = watcher.agrees(_create_game_stall_controls(fresh, bounds))
+        return matched and not board_ready() and bool(env.game_pids())
+
+    recovered = return_to_main_menu(bounds, run_dir, attempt, allow_initial_back=allow_initial_back)
+    watcher.reset()
+    if recovered is not None:
+        print(f"attempt {attempt}: confirmed a stuck Create Game page during "
+              "intro polling; checked the usual route back to the main menu",
+              file=sys.stderr, flush=True)
+    return recovered
 
 
 def _loading_probe(run_dir: Path, attempt: int, patience: dict, grant: float,
@@ -6078,10 +6157,20 @@ def bootstrap_game(tail: watch.LogTail, on_event, run_dir: Path,
         # board's arrival ends the probe, and a slower poll was seconds of
         # every new game spent after the game was already there.
         intro_retries = max(8, min(120, int(verify_s)))
+        stall_watch = create_game_stall.CreateGameStall(time.monotonic())
+        recovered_early = None
+
+        def recover_during_intro(shot: Path, confirmed_board) -> bool:
+            nonlocal recovered_early
+            recovered_early = _recover_stalled_create_game(
+                shot, bounds, run_dir, attempt, stall_watch, confirmed_board)
+            return recovered_early is not None or board_seen["value"]
+
         advance_leader_intro(bounds, args.leader, run_dir, attempt,
                              retries=intro_retries, poll_s=1.0,
                              board_ready=board_is_ready, relay_s=0.05,
                              defer_s=float(getattr(args, "leader_intro_defer", 0.0) or 0.0),
+                             recover_create_game=recover_during_intro,
                              alive=lambda: bool(env.game_pids()))
         if board_seen["value"]:
             # A direct host transition can open the board without ever drawing
@@ -6091,6 +6180,12 @@ def bootstrap_game(tail: watch.LogTail, on_event, run_dir: Path,
             return True
         if not env.game_pids():
             print("the game exited while loading", file=sys.stderr)
+            return False
+        if recovered_early is not None:
+            if recovered_early:
+                continue
+            print("start recovery could not verify the main menu; refusing "
+                  "unsafe coordinate retries", file=sys.stderr)
             return False
         if started(verify_s, still_loading=_loading_probe(run_dir, attempt,
                                                           patience, verify_s,
