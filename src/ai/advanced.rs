@@ -11200,6 +11200,11 @@ pub struct AdvancedAi {
     /// stays and the others step off; see
     /// `advanced/stacked_great_people_step_apart.rs`.
     stacked_great_people_step_apart: bool,
+    /// `statue-road-takes-celestial-navigation`: with the Diplomatic victory
+    /// on, a coastal seat that will reach for the Statue of Liberty takes
+    /// Celestial Navigation by turn 60 Online. See
+    /// `advanced/statue_road_takes_celestial_navigation.rs`. Opt-in.
+    statue_road_takes_celestial_navigation: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -13184,6 +13189,9 @@ mod spy_targets;
 mod stacked_shooter_steps_out;
 /// `stacked-soldiers-step-apart`: see `advanced/stacked_soldiers_step_apart.rs`.
 mod stacked_soldiers_step_apart;
+/// `statue-road-takes-celestial-navigation`: see
+/// `advanced/statue_road_takes_celestial_navigation.rs`.
+mod statue_road_takes_celestial_navigation;
 /// `sweden-builds-open-air-museums`: see
 /// `advanced/sweden_builds_open_air_museums.rs`.
 mod sweden_builds_open_air_museums;

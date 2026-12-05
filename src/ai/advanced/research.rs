@@ -2252,6 +2252,9 @@ impl AdvancedAi {
         // See `advanced/religion_seat_charts_the_rivals.rs`: the way to
         // Cartography while a rival is unmet or under-charted. Zero off.
         value += self.religion_seat_cartography_value(g, pid, tech);
+        // See `advanced/statue_road_takes_celestial_navigation.rs`: the way
+        // to the Statue's Harbor while the Statue is open. Zero off.
+        value += self.statue_road_research_value(g, pid, tech);
         // See `advanced/early_archers.rs`: the node that unlocks the
         // shooter, and every node on the way, while the empire lacks it.
         // Zero with the gene off.

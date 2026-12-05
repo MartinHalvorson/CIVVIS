@@ -973,6 +973,9 @@ impl AdvancedAi {
         /// Opt-in gene `stacked-great-people-step-apart`; see
         /// `advanced/stacked_great_people_step_apart.rs`.
         stacked_great_people_step_apart => enable_stacked_great_people_step_apart, disable_stacked_great_people_step_apart;
+        /// `statue-road-takes-celestial-navigation`: see
+        /// `advanced/statue_road_takes_celestial_navigation.rs`.
+        statue_road_takes_celestial_navigation => enable_statue_road_takes_celestial_navigation, disable_statue_road_takes_celestial_navigation;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `unbreachable-capital-yields-the-front`; see
         /// `advanced/unbreachable_capital_yields_the_front.rs`.
