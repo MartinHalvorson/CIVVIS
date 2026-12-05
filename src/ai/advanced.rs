@@ -8162,6 +8162,10 @@ pub struct AdvancedAi {
     /// `advanced/free_shot.rs`. Off by default.
     free_shot_is_taken: bool,
     // ---- append: g-k ------------------------------------------------
+    /// `idle-sea-scout-within-reach`: the idle-queue naval eye takes a city
+    /// only when it launches the sea scout within 15 turns. See
+    /// `advanced/idle_sea_scout_within_reach.rs`. Off by default.
+    idle_sea_scout_within_reach: bool,
     /// `guru-walks-to-the-wounded`: a Guru with nothing to heal this turn
     /// walks to the wounded of its faith instead of at the nearest rival. See
     /// `advanced/guru_walks_to_the_wounded.rs`. Off by default.
@@ -12402,6 +12406,8 @@ mod hidden_border_reach;
 /// `idle-envoys-pay-the-confederation`: see
 /// `advanced/idle_envoys_pay_the_confederation.rs`.
 mod idle_envoys_pay_the_confederation;
+/// `idle-sea-scout-within-reach`: see `advanced/idle_sea_scout_within_reach.rs`.
+mod idle_sea_scout_within_reach;
 /// `immortal-skips-the-prophet-race`: see `advanced/immortal_prophet_race.rs`.
 mod immortal_prophet_race;
 /// `trade-quotes-pay-the-lump`: see `advanced/trade_quotes_lump.rs`.
@@ -22080,6 +22086,12 @@ impl AdvancedAi {
         let item = Item::Unit {
             unit: Name::new(&unit),
         };
+        // `idle-sea-scout-within-reach`: no launch too far off to matter.
+        // Exact no-op while the gene is off. See
+        // `advanced/idle_sea_scout_within_reach.rs`.
+        if self.idle_sea_scout_out_of_reach(g, city, &item, turns) {
+            return;
+        }
         let city_name = g.cities[&city].name.clone();
         if g.apply(
             pid,
