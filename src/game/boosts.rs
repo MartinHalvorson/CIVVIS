@@ -151,6 +151,14 @@ impl Game {
         }
         if first {
             self.note_era_first_tree_node(pid, technology, node);
+            if let Some(&grant) = effects.get("urban_defenses").filter(|&&grant| grant > 0.0) {
+                let total = self.tree_effect(pid, "urban_defenses");
+                // The node is already recorded. Only grant the new capacity
+                // on the first transition to an active Urban Defenses effect.
+                if total > 0.0 && total <= grant {
+                    self.grant_urban_defenses(pid);
+                }
+            }
         }
         if first {
             self.players[pid].envoys_free +=

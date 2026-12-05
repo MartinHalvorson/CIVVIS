@@ -43,8 +43,10 @@ impl AdvancedAi {
     }
 
     /// Whether `faith-war-before-the-flip` answers this seat's lane: the
-    /// Domination lane, and the Diplomacy lane under
-    /// `faith-war-defends-the-diplomat`. A faithless seat with no
+    /// Domination lane, the Diplomacy lane under
+    /// `faith-war-defends-the-diplomat`, and every lane but Religion under
+    /// `every-lane-fights-the-conversion`
+    /// (`advanced/every_lane_fights_the_conversion.rs`). A faithless seat with no
     /// counterweight source (live 171157Z: the one Holy Site and Shrine
     /// followed the threat; native 52011/17/18: every city on the threat by
     /// turns 86-95) has no other defence; at war the founder's spreaders
@@ -52,8 +54,10 @@ impl AdvancedAi {
     pub(super) fn faith_war_lane(&self, g: &Game) -> bool {
         match self.active_victory_target(g) {
             Some(VictoryTarget::Domination) => true,
-            Some(VictoryTarget::Diplomacy) => self.faith_war_defends_the_diplomat,
-            _ => false,
+            Some(VictoryTarget::Diplomacy) => {
+                self.faith_war_defends_the_diplomat || self.every_lane_fights(g)
+            }
+            _ => self.every_lane_fights(g),
         }
     }
 

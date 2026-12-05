@@ -7,21 +7,26 @@ settings are prepended to each script at install time. That is enough: a run is
 configured once, before the game starts, and the settings never change while it
 plays.
 
-Two constraints on this build shape the installer, both established by
-measurement:
+Where the mod goes is established by measurement, and there are two places:
 
-- The mod goes in the *install's* ``DLC`` tree. No user ``Mods`` directory is
-  scanned, so a mod placed in one is never discovered and nothing logs why. The
-  install is only added to, and ``uninstall`` reverts it completely.
+- An unattended run's mod goes in the *install's* ``DLC`` tree. The install is
+  only added to, and ``uninstall`` reverts it completely.
 - That tree is inside a signed application bundle, so installing INVALIDATES
   the bundle's code signature and uninstalling restores it (issue #1342).
   ``signature_report()`` is how the harness says so out loud, with the offending
   files attributed to this mod rather than left as an anonymous "sealed resource
   is missing or invalid". It is a fact to report, not a failure to refuse on: a
   host with a healthy trust record plays perfectly well with the seal broken.
-- The modding database indexes scanned folders by path and mtime, so a newly
+- The modding database indexes that tree by path and mtime, so a newly
   written mod folder is not noticed until ``Mods.sqlite`` is dropped. Without
   that the scan reports the previous contents and the new script never runs.
+- The mod of a game a PERSON plays (``RequireHarness``, the hot seat window) goes
+  in the one user ``Mods`` folder this build does scan on macOS
+  (``civ6_env.scanned_user_mods_dir``, measured 2026-12-04; the two folders an
+  earlier note here called unscanned are different folders, and still are). It is
+  outside the application bundle: no App Management permission to ask a player
+  for, no signature broken, and the scan reloads a rewritten mod there by itself,
+  so the player's ``Mods.sqlite`` (which of their own mods are on) is left alone.
 """
 
 from __future__ import annotations
@@ -198,10 +203,33 @@ def _frontend_defaults_xml(source: str, config: dict) -> str:
             f"\t<Queries>\n\t\t<Update>\n\t\t\t<Where QueryId=\"Victories\"/>\n"
             f"\t\t\t<Set SQL=\"{xml_escape(query)}\"/>\n\t\t</Update>\n\t</Queries>\n</GameInfo>", 1)
 
+    # `--players` (operator 2026-12-03: "start playing 3 civ battles on duel
+    # maps"): Create Game spawns the chosen size's `DefaultPlayers`
+    # (GameSetupLogic.lua `MapSize_ValueChanged` ->
+    # `SetParticipatingPlayerCount`), so the requested majors are that row's
+    # default. The shipped MinPlayers..MaxPlayers bound it (Duel 2..4).
+    majors = config.get("MajorPlayers")
+    if majors is not None:
+        size = defaults["CIVVIS_DEFAULT_MAP_SIZE"]
+        if (not isinstance(majors, int) or isinstance(majors, bool)
+                or not 2 <= majors <= MAP_SIZE_MAX_PLAYERS.get(size, 0)):
+            raise ValueError(f"MajorPlayers {majors!r} is outside 2..MaxPlayers for {size}")
+        rendered = rendered.replace(
+            "</GameInfo>",
+            f"\t<MapSizes>\n\t\t<Update>\n\t\t\t<Where MapSizeType=\"{xml_escape(size)}\"/>\n"
+            f"\t\t\t<Set DefaultPlayers=\"{majors}\"/>\n\t\t</Update>\n\t</MapSizes>\n</GameInfo>", 1)
+
     unresolved = re.findall(r"CIVVIS_DEFAULT_[A-Z_]+", rendered)
     if unresolved:
         raise ValueError(f"unresolved FrontEnd defaults: {sorted(set(unresolved))}")
     return rendered
+
+
+#: `MapSizes.xml` `MaxPlayers` per size: the most majors `MajorPlayers` may ask for.
+MAP_SIZE_MAX_PLAYERS = {
+    "MAPSIZE_DUEL": 4, "MAPSIZE_TINY": 6, "MAPSIZE_SMALL": 10,
+    "MAPSIZE_STANDARD": 14, "MAPSIZE_LARGE": 16, "MAPSIZE_HUGE": 20,
+}
 
 
 #: The shipped `Victories` setup query (Base/Assets/Configuration/Data/
@@ -217,8 +245,62 @@ VICTORIES_QUERY_SQL = (
     "V.Domain = Rulesets.VictoryDomain")
 
 
-def install_dir() -> Path:
+def person_facing(config: dict) -> bool:
+    """A game a person plays: `civ6_hotseat.py --manual-lobby`, the window's Play."""
+    return bool(config.get("RequireHarness"))
+
+
+def user_install_dir() -> Path | None:
+    """The mod's folder in the scanned user `Mods` folder, where there is one."""
+    mods = env.scanned_user_mods_dir()
+    return None if mods is None else mods / MOD_NAME
+
+
+def install_dir(config: dict | None = None) -> Path:
+    """Where an install of `config` goes; with no config, where the mod IS.
+
+    The user folder for a person's game on a Mac that has one, the install's
+    `DLC` tree for everything else. Asked without a config (status, uninstall,
+    the installed settings) the answer is the user folder while the mod sits
+    there and the `DLC` tree otherwise, so the question "is it installed, and
+    as what" needs no memory of which kind of run installed it.
+    """
+    user = user_install_dir()
+    if user is not None and (person_facing(config) if config is not None
+                             else mod_present(user)):
+        return user
     return env.assets_dir() / "DLC" / MOD_NAME
+
+
+def _copies(target: Path) -> list[Path]:
+    """`target` and, when it is one of the two real locations, the other one.
+
+    One mod id in two scanned folders is two mods to the game, so an install
+    removes the other location's copy and an uninstall removes both. A target
+    that is neither (a test's scratch folder, a caller's own tree) stands
+    alone: nothing outside it is looked at, let alone removed.
+    """
+    places: list[Path] = []
+    user = user_install_dir()
+    if user is not None:
+        places.append(user)
+    try:
+        places.append(env.assets_dir() / "DLC" / MOD_NAME)
+    except SystemExit:
+        pass  # no install found: there is no DLC copy to speak of
+    return [target] + ([place for place in places if place != target]
+                       if target in places else [])
+
+
+def _indexed_by_mtime(target: Path) -> bool:
+    """Whether a change at `target` goes unnoticed until `Mods.sqlite` is dropped.
+
+    True for the install's tree (measured, the module docstring). False for the
+    user folder: a rewritten mod there was reloaded by the next launch with the
+    index in place ("Deleted 1 mods. Discovered 1 mods.", 2026-12-04), and
+    dropping it would reset which of the player's own mods are switched on.
+    """
+    return target != user_install_dir()
 
 
 def check_syntax(path: Path) -> str | None:
@@ -312,8 +394,8 @@ def hotseat_cover_wanted(config: dict) -> bool:
                 and (config.get("HotseatCover") or config.get("HotseatAutoStart")))
 
 
-#: The see-through wait (`tools/civ6_hotseat.py --see-through`, off unless
-#: asked; CivvisHotseatCover.lua): one gameplay script, the only side that can
+#: The see-through wait (`tools/civ6_hotseat.py`, on by default in a person's
+#: covered game, `--no-see-through` leaves it out; CivvisHotseatCover.lua): one gameplay script, the only side that can
 #: set whose fog the screen draws (CivvisHotseatObserver.lua). In no install
 #: but that game's: every other hotseat install has no gameplay script at all.
 HOTSEAT_OBSERVER = "CivvisHotseatObserver"
@@ -326,7 +408,7 @@ HOTSEAT_OBSERVER_ACTION = """		<!-- The see-through wait only (install.py): whos
 
 def hotseat_see_through_wanted(config: dict) -> bool:
     """Whether this install carries the see-through wait: a person's hotseat
-    game with the cover, asked for with `--see-through`."""
+    game with the cover, unless `--no-see-through` turned it off."""
     return bool(hotseat_cover_wanted(config) and config.get("HotseatCover")
                 and config.get("HotseatSeeThrough") is True)
 
@@ -383,7 +465,12 @@ def hotseat_seat_config(config: dict, seat: int) -> dict:
     seat_config.update({
         "RunTag": hotseat_seat_tag(config.get("RunTag"), seat),
         "HotseatSeat": int(seat),
-        "HotseatName": names.get(str(seat)) or names.get(seat),
+        # A row the front lobby names keeps that name in the game: the seat
+        # claims its name on its first turn (`CivvisSeat.claim`), and used to
+        # claim the harness's ("CIVVIS jack 3", or one "CIVVIS HolyRoller" for
+        # two rows the staging room had numbered).
+        "HotseatName": (front_row_names(config).get(int(seat))
+                        or names.get(str(seat)) or names.get(seat)),
     })
     # `--agents`: a seat's agent plays its own victory lane, and the mod's
     # lane-read rules (the congress votes, the alliances) follow the lane its
@@ -604,6 +691,30 @@ def front_scripts(config: dict, stock: dict[str, bytes] | None = None) -> dict[s
     return scripts
 
 
+def front_rows(config: dict) -> list[int]:
+    """The rows a front-lobby install makes CIVVIS's, in order: CIVVIS's own
+    seats (never row 0, the player's, and never a test stub's), less the rows
+    the player gave to Civ VI's AI (`--front-seats`). [] when the install did
+    not ask for the front lobby."""
+    if not (config.get("RequireHarness") and config.get("FrontLobby") and config.get("Hotseat")):
+        return []
+    seats = sorted({int(s) for s in config.get("HotseatSeats") or [] if int(s) > 0})
+    chosen = config.get("FrontLobbySeats")
+    if chosen:
+        seats = [seat for seat in seats if seat in {int(s) for s in chosen}]
+    return seats
+
+
+def front_row_names(config: dict) -> dict[int, str]:
+    """The one name of each front-lobby row, in the staging room and in the
+    game: its agent's where one was named (`front_names`), else "CIVVIS n" by
+    its place among the rows ("CIVVIS" when it is the only one)."""
+    seats = front_rows(config)
+    named = front_names(config, seats)
+    return {seat: named.get(seat) or ("CIVVIS" if len(seats) == 1 else f"CIVVIS {place}")
+            for place, seat in enumerate(seats, 1)}
+
+
 def front_menu(config: dict, stock: bytes | None = None, *, quick: bool = False,
                role: str | None = None) -> bytes | None:
     """The main menu script a front-lobby install carries, or None for none.
@@ -621,13 +732,8 @@ def front_menu(config: dict, stock: bytes | None = None, *, quick: bool = False,
         armed = int(config.get("FrontLobbyAt") or 0)
     except (TypeError, ValueError):
         return None
-    # CIVVIS's own seats: never row 0, the player's, and never a test stub's.
-    seats = sorted({int(s) for s in config.get("HotseatSeats") or [] if int(s) > 0})
-    # The rows the player gave CIVVIS (`--front-seats`); the others stay Civ VI's AI.
-    chosen = config.get("FrontLobbySeats")
-    if chosen:
-        seats = [seat for seat in seats if seat in {int(s) for s in chosen}]
-    if armed <= 0 or not seats or not config.get("Hotseat"):
+    seats = front_rows(config)
+    if armed <= 0 or not seats:
         return None
     if stock is None:
         try:
@@ -636,7 +742,9 @@ def front_menu(config: dict, stock: bytes | None = None, *, quick: bool = False,
             return None
     if role is None and not all(need.search(stock) for need in _FRONT_MENU_NEEDS):
         return None
-    names = front_names(config, seats)
+    # Every row's name is told, never worked out in the game: it is the name
+    # the seat claims on its first turn too (`hotseat_seat_config`).
+    names = front_row_names(config)
     # `quick` and `role` are `front_scripts`'s: the quick game's three copies.
     settings = ("CivvisFrontLobbyConfig = { "
                 f"ArmedAt = {armed}, WindowSeconds = {FRONT_LOBBY_WINDOW_S}, "
@@ -692,7 +800,7 @@ def _write_mod(target: Path, config: dict) -> None:
             # Never a file of its own: `front_menu` appends it to the menu script.
             continue
         elif src.stem == HOTSEAT_OBSERVER:
-            # In no install but a `--see-through` game's. It reads no settings.
+            # In no install but a see-through game's. It reads no settings.
             if see_through:
                 shutil.copy2(src, target / src.name)
         elif src.stem == HOTSEAT_WATCH:
@@ -897,6 +1005,13 @@ def mod_present(target: Path | None = None) -> bool:
     return (target / "CivvisControl.modinfo").is_file()
 
 
+def _remove(path: Path) -> None:
+    try:
+        shutil.rmtree(path)
+    except PermissionError:
+        _finder_delete(path)
+
+
 def install(config: dict, *, drop_index: bool = True) -> Path:
     """Write the mod for `config`; `drop_index=False` while Civ VI is running.
 
@@ -904,8 +1019,17 @@ def install(config: dict, *, drop_index: bool = True) -> Path:
     game that is already up, whose modding database is open and already lists
     every file; the index matters only to the next launch's scan, and a later
     install with the default drops it before that launch.
+
+    A copy left at the other location (an older build's install, a different
+    kind of run) is removed first; when it cannot be, this raises rather than
+    leave the game two mods with one id.
     """
-    target = install_dir()
+    target = install_dir(config)
+    for other in _copies(target)[1:]:
+        if other.is_dir():
+            _remove(other)
+            if _indexed_by_mtime(other):
+                _drop_mod_index()
     try:
         _write_mod(target, config)
     except PermissionError as direct_error:
@@ -924,21 +1048,22 @@ def install(config: dict, *, drop_index: bool = True) -> Path:
             ) from direct_error
         finally:
             shutil.rmtree(staging, ignore_errors=True)
-    if drop_index:
+    if drop_index and _indexed_by_mtime(target):
         _drop_mod_index()
     return target
 
 
 def uninstall() -> bool:
-    target = install_dir()
-    if not target.is_dir():
-        return False
-    try:
-        shutil.rmtree(target)
-    except PermissionError:
-        _finder_delete(target)
-    _drop_mod_index()
-    return True
+    """Remove the mod wherever it is; False when it was nowhere."""
+    removed = False
+    for target in _copies(install_dir()):
+        if not target.is_dir():
+            continue
+        _remove(target)
+        if _indexed_by_mtime(target):
+            _drop_mod_index()
+        removed = True
+    return removed
 
 
 def installed_config() -> dict | None:
@@ -966,28 +1091,29 @@ def installed_config() -> dict | None:
 # bit -- "we did this, and `--uninstall` undoes it" is a different situation
 # from "something else did this", and only the second needs a human.
 #
-# ⚠⚠ AND RELOCATING THE MOD IS NOT THE FIX, however obvious it looks. Installing
-# into the user `Mods` directory instead would touch no signed bundle and would
-# also never run: no user `Mods` directory is scanned on this build, so the mod
-# is never discovered and NOTHING LOGS WHY -- the run reports "CIVVIS decided
-# nothing", four layers from the cause.
+# ⚠⚠ RELOCATING THE MOD: ONE FOLDER WORKS, TWO DO NOT. This note used to say
+# no user `Mods` directory is scanned on this build, on the evidence of two
+# folders: the legacy root's `~/Library/Application Support/Sid Meier's
+# Civilization VI/Mods` (a third-party mod sat there for months and appears
+# nowhere in the scan index) and the live options directory
+# (`civ6_env.user_dir()`), which has no `Mods` folder. Both are still true,
+# re-measured 2026-12-04: a mod in either is never discovered and NOTHING LOGS
+# WHY -- the run reports "CIVVIS decided nothing", four layers from the cause.
 #
-# The game's own scan index says so directly, which is worth keeping here
-# because prose has not stopped anyone proposing the move. `Mods.sqlite` in the
-# live user directory holds 74 `ScannedFiles` rows and every one of them is
-# relative to the install tree; `select Path from ScannedFiles where Path not
-# like '../../../%'` returns nothing at all, while `../../../DLC/CivvisControl`
-# is present and indexed. A third-party mod sitting in
-# `~/Library/Application Support/Sid Meier's Civilization VI/Mods` since July
-# appears nowhere in it -- and note that is the LEGACY user directory anyway;
-# `civ6_env.user_dir()` resolves the live one to the nested path, which has no
-# `Mods` directory at all.
+# The third folder was never tried: the documents directory's, beside the
+# game's own `Saves` and `HallofFame.sqlite`, which the game made itself
+# (`civ6_env.scanned_user_mods_dir`). The scan index says it is read:
+# `select Path from ScannedFiles where Path not like '../../../%'` now returns
+# the mod placed there (and every Workshop subscription, which the old query
+# predates). A person's game installs there (`install_dir(config)`): nothing
+# in the signed bundle is touched, so there is no seal to break and no App
+# Management permission to ask a player for. An unattended run still installs
+# into the bundle, as measured for months; moving it is a separate decision.
 #
-# Re-signing is equally unavailable: `_CodeSignature/` is not writable without
+# Re-signing is unavailable: `_CodeSignature/` is not writable without
 # App Management permission, and `codesign --force --deep --sign -` fails with
-# an internal error on `Civ6_Exe_Child`. All of this is in
-# `docs/CIV6_COMPUTER_CONTROL.md` and issue #1342; do not spend another cycle
-# rediscovering it.
+# an internal error on `Civ6_Exe_Child` (`docs/CIV6_COMPUTER_CONTROL.md`,
+# issue #1342).
 
 
 def bundle_dir() -> Path | None:
@@ -1000,10 +1126,20 @@ def bundle_dir() -> Path | None:
     mod is not inside a bundle at all, which is also the answer to "does
     installing still break a signature?".
     """
-    for parent in install_dir().parents:
+    for parent in _bundled_dir().parents:
         if parent.suffix == ".app":
             return parent
     return None
+
+
+def _bundled_dir() -> Path:
+    """The install's own location, wherever the mod is now.
+
+    The seal is the bundle's: asked while a person's game has the mod in the
+    user folder, the bundle is still the thing to verify (and verifies valid,
+    which is the point of that folder).
+    """
+    return install_dir({})
 
 
 def seal_breakers(output: str, mod_dir: Path) -> tuple[list[str], list[str]]:
@@ -1059,7 +1195,7 @@ def signature_report() -> dict:
     if done.returncode == 0:
         return {"bundle": str(bundle), "state": "valid", "ours": [], "foreign": [],
                 "detail": "valid on disk"}
-    ours, foreign = seal_breakers(output, install_dir())
+    ours, foreign = seal_breakers(output, _bundled_dir())
     detail = next(
         (ln.split(": ", 1)[1] for ln in output.splitlines()
          if ": " in ln and not ln.split(": ", 1)[1].startswith("/")),
@@ -1099,6 +1235,9 @@ if __name__ == "__main__":
     if args.status:
         target = install_dir()
         print(f"install dir : {target}  ({'present' if target.is_dir() else 'absent'})")
+        user = user_install_dir()
+        if user is not None and user != target:
+            print(f"              a person's game installs at {user}")
         print_signature()
         cfg = installed_config()
         if cfg:

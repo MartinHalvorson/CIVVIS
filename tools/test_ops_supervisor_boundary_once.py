@@ -16,6 +16,7 @@ stubbed, so no network, process or port is touched.
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import tempfile
@@ -31,6 +32,65 @@ def _between(start: str, end: str) -> str:
     source = SUPERVISOR.read_text(encoding="utf-8")
     first = source.index(start)
     return source[first:source.index(end, first)]
+
+
+@unittest.skipUnless(shutil.which("zsh"), "requires the production zsh shell")
+class InstallationBoundaryTest(unittest.TestCase):
+    def _boundary(self, *, owner: str, failures: int) -> tuple[list[str], str | None]:
+        block = _between("  # ⚠ NEVER kill a HEALTHY game here.", "  PIN=$(cat")
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            lock = root / ".civvis-civ6-game.lock"
+            lock.mkdir()
+            holder = lock / "holder.json"
+            holder.write_text('{"pid":31337,"tag":"hotseat-rehearsal"}\n')
+            script = "\n".join([
+                "set -u", "exec 3>&1", "SUP=/dev/null", "HEAD_REPO=/unused",
+                f"consecutive_failures={failures}",
+                'say() { print -r -- "say $*" }',
+                'sleep() { print -r -- "sleep $1" }',
+                'prebuild_while_waiting() { print prebuild }',
+                "owned_harness_pid() { return 1 }",
+                "unowned_harness_pid() { return 1 }",
+                'verification_seat_owner() { [[ -n "$TEST_OWNER" ]] || return 1; print -r -- "$TEST_OWNER"; }',
+                "pgrep() { return 0 }",
+                'python3() { [[ "$*" == *quit_game* ]] || return 1; print -u3 quit-game; }',
+                "for _ in 1; do", block, "print launch", "done",
+            ])
+            done = subprocess.run(
+                ["zsh", "-c", script], capture_output=True, text=True, check=True, timeout=5,
+                env={**os.environ, "HOME": str(root), "TEST_OWNER": owner},
+            )
+            return done.stdout.splitlines(), holder.read_text() if holder.exists() else None
+
+    def test_unrecognized_live_holder_survives_the_failed_attempt_boundary(self) -> None:
+        lines, holder = self._boundary(owner="Hot Seat setup hotseat-rehearsal", failures=1)
+        self.assertIn('"tag":"hotseat-rehearsal"', holder or "")
+        self.assertTrue(any("Hot Seat setup hotseat-rehearsal" in line for line in lines))
+        self.assertIn("sleep 60", lines)
+        self.assertNotIn("quit-game", lines)
+        self.assertNotIn("launch", lines)
+
+    def test_a_failed_attempt_does_not_authorize_a_global_quit(self) -> None:
+        lines, holder = self._boundary(owner="", failures=1)
+        self.assertEqual(lines, ["launch"])
+        self.assertIsNotNone(holder, "the acquiring controller decides whether a lock is stale")
+
+    def test_a_hotseat_that_takes_the_lock_during_preflight_prevents_launch(self) -> None:
+        block = _between("  LAUNCH_UNOWNED_PID=", "  TAG=$(date -u")
+        script = "\n".join([
+            'say() { print -r -- "$*" }',
+            'sleep() { print -r -- "sleep $1" }',
+            'prebuild_while_waiting() { print prebuild }',
+            'unowned_harness_pid() { return 1 }',
+            'verification_seat_owner() { print -r -- "Hot Seat setup owns the installation"; }',
+            'for _ in 1; do', block, 'print launch', 'done',
+        ])
+        done = subprocess.run(["zsh", "-c", script], capture_output=True, text=True,
+                              check=True, timeout=5)
+        self.assertIn("Hot Seat setup owns the installation", done.stdout)
+        self.assertIn("sleep 60", done.stdout.splitlines())
+        self.assertNotIn("launch", done.stdout.splitlines())
 
 
 @unittest.skipUnless(shutil.which("zsh"), "requires the production zsh shell")

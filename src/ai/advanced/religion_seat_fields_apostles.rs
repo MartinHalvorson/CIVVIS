@@ -449,6 +449,29 @@ impl AdvancedAi {
             && Self::production_commitment_is_legal(g, pid, cid, item)
     }
 
+    /// Preserve a short native first Temple that the Faith pass has just
+    /// started. The ordinary commitment below the governors is too late for
+    /// a repeat Settler or the capital's discretionary Monument claim.
+    pub(super) fn first_religion_temple_holds_queue(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        plan: &StrategicPlan,
+    ) -> bool {
+        let Some(item @ Item::Building { building }) = g.cities[&cid].queue.first() else {
+            return false;
+        };
+        g.building_is_family(*building, crate::name!("temple"))
+            && self.religion_seat_faith_building_reserved(g, pid, cid, plan, item)
+            && g.host_production_turns(cid, item).is_some_and(|turns| {
+                turns.is_finite() && turns > 0.0 && turns <= f64::from(g.standard_duration(12))
+            })
+            && g.player_city_ids(pid)
+                .into_iter()
+                .all(|city| !Self::city_holds_family(g, &g.cities[&city], "temple"))
+    }
+
     /// A founded Religion seat with no completed Holy Site must replace its
     /// lost source before ordinary expansion's three-city floor applies.
     fn religion_seat_needs_a_site(&self, g: &Game, pid: usize) -> bool {

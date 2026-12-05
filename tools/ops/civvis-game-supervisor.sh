@@ -588,6 +588,12 @@ unowned_harness_pid() {
   return 1
 }
 
+# Unlike the process-name check above, this also sees an installation lock
+# owned by the Hot Seat launcher before its Civ VI process is visible.
+verification_seat_owner() {
+  python3 "$HEAD_REPO/tools/civ6_control/gamelock.py" --verification-owner 2>>"$SUP"
+}
+
 # The live display is a shared machine-level resource, so its owner must be
 # identified by the log it has open rather than by every `tools/follow.py` on
 # the machine.  This keeps one supervisor from tearing down an unrelated
@@ -947,7 +953,8 @@ finish_interrupted_prebuild() {
 # If the prebuild is already empty, the installed detached runtime may still
 # have compiler intermediates. The helper checks the live volume and locks
 # both caches independently, and checks the installed keeper's own threshold
-# before reclaiming runtime intermediates. Neither executable is removed.
+# before reclaiming runtime or retired Cargo intermediates. Neither native
+# nor archived executables are removed.
 reserve_native_capture_headroom() {
   local report=""
   if (( ! CAPTURE_FREE )) && [[ "$PIN" == "head" &&
@@ -955,7 +962,8 @@ reserve_native_capture_headroom() {
         -f "$REPO/tools/ops/civvis-prebuild-capture-headroom.py" ]]; then
     report=$(python3 "$REPO/tools/ops/civvis-prebuild-capture-headroom.py" \
       "$REPO" "$PREBUILD_TREE" "${CIVVIS_CLIPS_DIR:-${RUNS_DIR:h}/clips}" \
-      --runtime-keeper "$HOME/.local/share/civvis-clip-recorder/civvis_clip_keeper.py" 2>&1) || true
+      --runtime-keeper "$HOME/.local/share/civvis-clip-recorder/civvis_clip_keeper.py" \
+      --archive-root "${CIVVIS_CAPTURE_CARGO_ARCHIVES:-$HOME/civvis-tactics-results}" 2>&1) || true
     [[ -z "$report" ]] || say "$report"
   fi
 }
@@ -1064,7 +1072,15 @@ while true; do
       break
     fi
   done
-  rm -rf "$HOME/.civvis-civ6-game.lock"
+  # Leave the installation lock to the process that owns or acquires it. The
+  # old loop erased this lock at every boundary. On 2026-12-04 at 00:40 it
+  # started verification while a Hot Seat smoke was still setting up.
+  if VERIFICATION_OWNER=$(verification_seat_owner); then
+    say "Civ VI is already reserved ($VERIFICATION_OWNER); leaving it alone and retrying in 60s"
+    prebuild_while_waiting
+    sleep 60
+    continue
+  fi
 
   if ! pgrep -x steam_osx >/dev/null; then
     say "steam is down; starting it"
@@ -1087,23 +1103,8 @@ while true; do
   fi
   # <<< host fault hold
 
-  # A wedged core is invisible until a game fails to start, so recycle the game
-  # cleanly whenever the previous attempt did not play a turn.
-  if (( consecutive_failures > 0 )); then
-    # The next climb must own its launch: an unowned game parked at the menu
-    # makes `busy()` refuse to start it. But a failed graceful quit is not
-    # authority to SIGKILL Civ VI — that can leave its saves half-written. The
-    # environment helper sends one ordinary TERM and reports failure; preserve
-    # a game that does not exit and retry the verified boundary later.
-    say "previous attempt started no game; requesting a graceful Civ 6 stop before the next owned launch"
-    if ! PYTHONPATH="$HEAD_REPO/tools${PYTHONPATH:+:$PYTHONPATH}" \
-        python3 -c 'import civ6_env, sys; sys.exit(0 if civ6_env.quit_game(timeout_s=45.0) else 1)' \
-        >>"$SUP" 2>&1; then
-      say "Civ 6 did not exit after the graceful stop; preserving it and retrying in 60s"
-      sleep 60
-      continue
-    fi
-  fi
+  # A no-turn attempt proves nothing about who owns the process now. Only
+  # play/climb can quit their failed launch, using that attempt's ownership.
 
   PIN=$(cat "$PINFILE" 2>/dev/null || print -r -- head)
   if [[ "$PIN" == "head" ]]; then
@@ -1384,6 +1385,12 @@ while true; do
   LAUNCH_UNOWNED_PID=$(unowned_harness_pid || true)
   if [[ -n "$LAUNCH_UNOWNED_PID" ]]; then
     say "an unowned Civ VI harness appeared during preflight (pid $LAUNCH_UNOWNED_PID); leaving it alone and retrying in 60s"
+    prebuild_while_waiting
+    sleep 60
+    continue
+  fi
+  if VERIFICATION_OWNER=$(verification_seat_owner); then
+    say "Civ VI was reserved during preflight ($VERIFICATION_OWNER); retrying in 60s"
     prebuild_while_waiting
     sleep 60
     continue

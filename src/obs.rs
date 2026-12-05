@@ -567,6 +567,13 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
                 .unwrap_or_else(|| g.player_city_ids(player.id).len())
         })
         .sum();
+    // The religion count is global, even in a host's fogged view. Only
+    // pair it with the city total when that ledger covers the whole map.
+    let religious_city_total = (omniscient
+        || g.players
+            .iter()
+            .all(|player| !player.alive || g.has_met(pid, player.id)))
+    .then_some(city_total);
     // The three big arrays go in afterwards. `json!` copies whatever is named in
     // it by serializing it again, and every frame of a spectated game was paying
     // to rebuild thousands of tile, unit and city documents it had just made.
@@ -657,10 +664,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
             // The world's shape, which the browser needs in order to know
             // whether it is drawing a rectangle or a globe. It is read off the
             // map rather than off the setup, so a loaded save answers too.
-            "shape": crate::setup::MapTopology::of_solid(
-                g.map.sphere().map(|sphere| sphere.solid()),
-            )
-            .id(),
+            "shape": crate::setup::MapTopology::of_world(&g.map).id(),
             // Whether east and west are the same edge. A Tactics arena is the
             // one shape where they are not, and the browser cannot infer that
             // from `shape`: an arena is flat like every stock script and only
@@ -1080,6 +1084,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
                         leading_score,
                         city_count,
                         city_total,
+                        religious_city_total,
                     ))
                 } else {
                     None
@@ -1905,6 +1910,7 @@ fn victory_progress_json(
     leading_score: i64,
     cities: usize,
     city_total: usize,
+    religious_city_total: Option<usize>,
 ) -> Value {
     // The arithmetic lives on `Game` so the victory tracker and the AI read the
     // same standings; this only formats them.
@@ -1935,6 +1941,7 @@ fn victory_progress_json(
             "converted": r.converted_civs,
             "target": r.religious_target,
             "cities_following": r.cities_following_religion,
+            "city_total": religious_city_total,
         },
         "diplomatic": {
             "progress": round1(r.diplomatic),

@@ -22,12 +22,49 @@ use super::*;
 use crate::game::adjacency::PlotAdjacencies;
 use crate::shared_sort::SharedSort;
 
+/// Lady Six Sky's nearby noncapital cities gain 10% yields and a free
+/// Builder, while cities seven or more tiles away lose 15% yields. In
+/// the score of a roughly 100-point site, credit that 25-point swing
+/// and a small part of the Builder. A good frontier site remains legal
+/// and keeps its full ordinary score.
+const MAYA_CAPITAL_RING: i32 = 6;
+const MAYA_CAPITAL_RING_CREDIT: f64 = 28.0;
+
 enum SettlementRiskRead {
-    Route { discount_support: bool },
+    Route {
+        discount_support: bool,
+    },
     NativeScoutRetreat,
+    /// The retreat read without the soldiers of a person at peace: what is
+    /// left when only units we are at war with count. See
+    /// `advanced/person_units_threaten_civilians.rs`.
+    RetreatFromWarOnly,
 }
 
 impl AdvancedAi {
+    /// Native only: the standalone Maya economy does not model the Mutal
+    /// modifiers. The current Palace, not a capital lost to conquest, is
+    /// the centre of the host's `REQUIREMENT_PLOT_NEAR_CAPITAL`.
+    pub(super) fn native_maya_capital(g: &Game, pid: usize) -> Option<Pos> {
+        if g.players.get(pid)?.civ != "Maya" {
+            return None;
+        }
+        g.observed_city_palaces
+            .iter()
+            .filter(|(_, current)| **current)
+            .filter_map(|(id, _)| g.cities.get(id))
+            .find(|city| city.owner == pid)
+            .map(|city| city.pos)
+    }
+
+    pub(super) fn native_maya_ring_credit(g: &Game, capital: Pos, site: Pos) -> f64 {
+        if (1..=MAYA_CAPITAL_RING).contains(&g.wdist_capped(capital, site, MAYA_CAPITAL_RING)) {
+            MAYA_CAPITAL_RING_CREDIT
+        } else {
+            0.0
+        }
+    }
+
     pub(super) fn settlement_base_housing(g: &Game, pid: usize, pos: Pos) -> f64 {
         let (fresh, coastal) = g.city_site_water(pid, pos);
         if fresh {
@@ -368,6 +405,30 @@ impl AdvancedAi {
             }
     }
 
+    /// Menelik converts 15% of a hill city's Faith to Science and another
+    /// 15% to Culture. Price the future dividend where the host identifies
+    /// Menelik and confirms a freshwater hill, after the capital exists.
+    /// This is a modest site premium, not a grant of either yield in the
+    /// engine. Old summaries and non-native games do not get the bonus.
+    pub(super) fn menelik_hill_site_credit(g: &Game, pid: usize, pos: Pos) -> f64 {
+        const HILL_FAITH_DIVIDEND: f64 = 12.0;
+        if g.players.get(pid).is_none_or(|seat| seat.civ != "Ethiopia")
+            || !g
+                .observed_leader_types
+                .get(&pid)
+                .is_some_and(|leader| leader == "LEADER_MENELIK")
+            || !g
+                .map
+                .get(pos)
+                .is_some_and(|tile| tile.hills && !g.rules.is_water(tile))
+            || g.observed_fresh_water.get(&pos).copied() != Some(true)
+            || !g.cities.values().any(|city| city.owner == pid)
+        {
+            return 0.0;
+        }
+        HILL_FAITH_DIVIDEND
+    }
+
     /// Compute the portion of the live settlement score that is independent
     /// of the settler's origin and of current unit positions. The caller adds
     /// live safety/support terms after retrieving this value from the atlas.
@@ -688,7 +749,7 @@ impl AdvancedAi {
         // return 0.0 with their gene off. See `advanced/chokepoints.rs`.
         value += self.chokepoint_site_bonus(g, pid, pos);
         value += self.canal_city_bonus(g, pid, pos);
-        value
+        value + Self::menelik_hill_site_credit(g, pid, pos)
     }
 
     /// Penalize a site for threats the acting player can actually see. Hidden
@@ -748,6 +809,27 @@ impl AdvancedAi {
         )
     }
 
+    /// [`Self::settlement_retreat_risk`] counting only the units we are at
+    /// war with: a person's soldiers at peace are left out. The two readings
+    /// are equal wherever `person-units-threaten-civilians` prices nothing.
+    pub(super) fn settlement_retreat_risk_at_war(
+        &self,
+        g: &Game,
+        pid: usize,
+        settler: u32,
+        pos: Pos,
+        visible: &TileBits,
+    ) -> f64 {
+        self.settlement_tile_risk_for(
+            g,
+            pid,
+            Some(settler),
+            pos,
+            visible,
+            SettlementRiskRead::RetreatFromWarOnly,
+        )
+    }
+
     fn settlement_tile_risk_for(
         &self,
         g: &Game,
@@ -759,8 +841,16 @@ impl AdvancedAi {
     ) -> f64 {
         let discount_support = match read {
             SettlementRiskRead::Route { discount_support } => discount_support,
-            SettlementRiskRead::NativeScoutRetreat => true,
+            SettlementRiskRead::NativeScoutRetreat | SettlementRiskRead::RetreatFromWarOnly => true,
         };
+        let scout_retreat = matches!(
+            read,
+            SettlementRiskRead::NativeScoutRetreat | SettlementRiskRead::RetreatFromWarOnly
+        );
+        // `person-units-threaten-civilians`: whether the mover's bound guard
+        // shares its tile and outlasts the person's soldiers in reach. Asked
+        // at most once, and only when such a soldier is met below.
+        let mut guard_outlasts_persons: Option<bool> = None;
         let escorted = discount_support
             && uid
                 .and_then(|unit| g.units.get(&unit))
@@ -857,6 +947,9 @@ impl AdvancedAi {
                 .is_some_and(|tile| g.rules.is_water(tile))
         });
         let mut risk = 0.0;
+        // Each owner's war state once: the walk below asks it of every unit
+        // in sight, and the owners are a handful.
+        let mut war = crate::ai::WarMemo::new(g, pid);
         for unit in g.units.values() {
             if unit.owner == pid || !g.sees(visible, unit.pos) {
                 continue;
@@ -864,9 +957,22 @@ impl AdvancedAi {
             // `person-units-threaten-civilians`: a person's soldier counts at
             // any war state, priced at capture reach below. Off, exactly
             // `is_at_war`. See `advanced/person_units_threaten_civilians.rs`.
-            let at_war = g.is_at_war(pid, unit.owner);
-            let threat = at_war || self.person_threatens_civilians(g, pid, unit.owner);
+            let at_war = war.at_war_with(unit.owner);
+            let threat = at_war
+                || (!matches!(read, SettlementRiskRead::RetreatFromWarOnly)
+                    && self.person_threatens_civilians(g, pid, unit.owner));
             if !threat || !g.unit_visible_to(unit.id, pid) {
+                continue;
+            }
+            // A person at peace takes a civilian by declaring and walking in,
+            // which a guard on the tile stops for as long as it stands.
+            if !at_war
+                && uid.is_some_and(|mover| {
+                    *guard_outlasts_persons.get_or_insert_with(|| {
+                        self.guard_outlasts_persons_at_peace(g, pid, mover, pos, visible)
+                    })
+                })
+            {
                 continue;
             }
             let spec = &g.rules.units[unit.kind];
@@ -903,7 +1009,7 @@ impl AdvancedAi {
                 // even across a river or other movement blocker. Keep an
                 // approach cost there, but let the movement flood decide
                 // whether this particular Scout can actually enter the tile.
-                let radius_only_scout = matches!(read, SettlementRiskRead::NativeScoutRetreat)
+                let radius_only_scout = scout_retreat
                     && civilian_mover
                     && self.live_barbarian_scouts_capture
                     && g.players[unit.owner].is_barbarian
@@ -1310,6 +1416,8 @@ impl SettlementAtlas {
 #[cfg(test)]
 mod atlas_keeping_tests;
 #[cfg(test)]
+mod maya_ring_tests;
+#[cfg(test)]
 mod native_scout_retreat_tests;
 
 /// `CIVVIS_SETTLE_PREFILTER_AUDIT`: read once per process.
@@ -1317,3 +1425,6 @@ fn settle_prefilter_audit() -> bool {
     static AUDIT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *AUDIT.get_or_init(|| std::env::var_os("CIVVIS_SETTLE_PREFILTER_AUDIT").is_some())
 }
+
+#[cfg(test)]
+mod menelik_hill_tests;

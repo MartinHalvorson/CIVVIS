@@ -137,6 +137,57 @@ def mods_dir() -> Path:
     return user_dir() / "Mods"
 
 
+#: Names the user Mods folder outright: a test's scratch folder, or a layout
+#: this module does not know. An empty value means "none".
+USER_MODS_ENV = "CIV6_USER_MODS"
+
+#: The macOS port's documents directory: the game keeps `Saves`,
+#: `HallofFame.sqlite` and `ModUserData` here, and made the `Mods` folder
+#: beside them itself. Neither the legacy root nor the live options directory.
+MACOS_DOCUMENTS_DIR = LEGACY_USER_DIR / "Sid Meier's Civilization VI"
+
+
+def scanned_user_mods_dir() -> Path | None:
+    """The user Mods folder this build scans at launch, or None.
+
+    Measured on macOS, 2026-12-04 (Civ VI 1.0.12.54, three launches, Modding.log
+    and Mods.sqlite kept in `~/civvis-civ6-runs/hotseat/app-live/mods-probe*`):
+    one probe mod in each of the three folders named `Mods` under the game's
+    user tree, and the game loaded exactly one, the documents directory's::
+
+        Loading Mod - ~/Library/Application Support/Sid Meier's Civilization VI/
+            Sid Meier's Civilization VI/Mods/CivvisModsProbe2/CivvisModsProbe2.modinfo
+
+    Not the legacy root's `Mods` and not `mods_dir()` (the live options
+    directory has no such folder and one made there is ignored). With
+    `EnabledByDefault` the mod was a target mod at the main menu and its
+    FrontEnd action ran, with nothing pressed; rewritten (a new name, one more
+    file) it was reloaded by the next launch with `Mods.sqlite` left in place.
+
+    None on Windows (unmeasured: `mods_dir()` is the conventional folder there
+    and `mod_install_candidates` lists it), and None when the install or the
+    user directory is named by the environment: a caller pointing the tools at
+    a tree of its own (the self-check, a test) gets nothing outside that tree.
+
+    Neither the folder nor the documents directory need exist. On a Mac where
+    the game has never been started there is no documents directory yet, and a
+    mod written there beforehand is loaded by that first start (measured
+    2026-12-04 with the game started against an empty scratch home,
+    `fresh-home-20261204T1025Z`: with nothing there the first start makes
+    `HallofFame.sqlite`, `Mods` and `ModUserData` in it; with only `Mods/<mod>`
+    made beforehand it logs `Loading Mod`, lists the mod as a target mod, runs
+    its FrontEnd action and makes the rest around it).
+    """
+    if USER_MODS_ENV in os.environ:
+        named = os.environ[USER_MODS_ENV]
+        return Path(named) if named else None
+    if sys.platform != "darwin" or on_windows():
+        return None
+    if os.environ.get("CIV6_USER_DIR") or any(os.environ.get(name) for name in INSTALL_ENV_VARS):
+        return None
+    return MACOS_DOCUMENTS_DIR / "Mods"
+
+
 def saves_dir() -> Path:
     return user_dir() / "Saves"
 
@@ -641,7 +692,8 @@ def windows_install_candidates(steam_roots: list[Path] | None = None) -> list[Pa
 def mod_install_candidates() -> list[tuple[str, Path | None, str]]:
     """(name, folder, evidence) for each place a mod could be installed.
 
-    `tools/civ6_control/install.py` writes the first, on both platforms.
+    `tools/civ6_control/install.py` writes the first on both platforms, and on
+    macOS the scanned user folder for a game a person plays (`--manual-lobby`).
     """
     try:
         dlc: Path | None = assets_dir() / "DLC"
@@ -651,7 +703,12 @@ def mod_install_candidates() -> list[tuple[str, Path | None, str]]:
         return [("install DLC", dlc, "UNMEASURED on Windows; this is where install.py writes"),
                 ("user Mods", mods_dir(), "UNMEASURED on Windows; the folder hand-installed "
                  "Windows mods conventionally use; install.py does not write here")]
-    return [("install DLC", dlc, "measured on macOS: scanned; this is where install.py writes"),
+    return [("install DLC", dlc, "measured on macOS: scanned; this is where install.py writes "
+             "an unattended run's mod (inside the signed app: App Management)"),
+            ("documents Mods", scanned_user_mods_dir(),
+             "measured on macOS 2026-12-04 (Modding.log): scanned, EnabledByDefault "
+             "honoured, a rewritten mod reloaded with Mods.sqlite kept; this is where "
+             "install.py writes the mod of a game a person plays (no permission needed)"),
             ("user Mods", mods_dir(), "measured on macOS: never scanned (install.py)"),
             ("Steam Workshop", macos_workshop_dir(),
              "measured on macOS 2026-11-29 (Modding.log): the game loads the items Steam "

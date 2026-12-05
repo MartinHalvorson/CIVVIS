@@ -259,6 +259,66 @@ class FormationRemovalTest(unittest.TestCase):
                                  roster["military_units_gone"])
 
 
+class UpgradeRemovalTest(unittest.TestCase):
+    """Civ VI gives an upgraded unit a new id: the old id leaving the board is
+    an upgrade, not a loss, when the run ordered it and a successor appeared."""
+
+    def roster(self, *, orders=((3, 0, 1, "UPGRADE", None, None),), successor=None,
+               next_turn=4, extra_old=()):
+        first = [_unit(1, "UNIT_WARRIOR", 5, 5, hp=20), *extra_old]
+        nxt = [] if successor is None else [successor]
+        events = [
+            {"kind": "seat", "local_player": 0},
+            {"kind": "state", "turn": 3, "gold": 40, "units": first, "hostiles": []},
+            {"kind": "state", "turn": next_turn, "gold": 40, "units": nxt, "hostiles": []},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            run = _write_run(Path(tmp), events, list(orders))
+            report = ledger.ledger(run)
+        return report
+
+    def test_an_ordered_upgrade_with_its_successor_beside_it_is_not_a_loss(self):
+        for x in (5, 7, 9):  # same tile, two hexes, the four-hex reach
+            with self.subTest(x=x):
+                report = self.roster(successor=_unit(9, "UNIT_SWORDSMAN", x, 5))
+                roster = report["roster"]
+                self.assertEqual(roster["military_units_gone"], 1)
+                self.assertEqual(roster["confirmed_upgrade_removals"], 1)
+                self.assertEqual(roster["unattributed_removals"], 0)
+                self.assertEqual(roster["lost_when_salvageable"], 0)
+                self.assertEqual(roster["context_at_last_sight"], {"confirmed_upgrade": 1})
+                self.assertIn("confirmed_upgrade 1", ledger.render(report))
+
+    def test_an_unproven_upgrade_still_counts_as_a_disappearance(self):
+        cases = {
+            "no order": dict(orders=()),
+            "no successor": dict(successor=None),
+            "successor out of reach": dict(successor=_unit(9, "UNIT_SWORDSMAN", 10, 5)),
+            "same kind is a new recruit": dict(successor=_unit(9, "UNIT_WARRIOR", 5, 5)),
+            "civilian successor": dict(successor=_unit(9, "UNIT_SETTLER", 5, 5)),
+            "turn gap": dict(successor=_unit(9, "UNIT_SWORDSMAN", 5, 5), next_turn=5),
+            "other unit ordered": dict(orders=((3, 0, 2, "UPGRADE", None, None),),
+                                       successor=_unit(9, "UNIT_SWORDSMAN", 5, 5)),
+        }
+        for name, kwargs in cases.items():
+            with self.subTest(name):
+                roster = self.roster(**kwargs)["roster"]
+                self.assertEqual(roster["confirmed_upgrade_removals"], 0)
+                self.assertEqual(roster["unattributed_removals"],
+                                 roster["military_units_gone"])
+
+    def test_one_successor_explains_one_upgrade(self):
+        report = self.roster(
+            orders=((3, 0, 1, "UPGRADE", None, None), (3, 1, 2, "UPGRADE", None, None)),
+            extra_old=(_unit(2, "UNIT_ARCHER", 6, 5),),
+            successor=_unit(9, "UNIT_SWORDSMAN", 5, 5),
+        )
+        roster = report["roster"]
+        self.assertEqual(roster["military_units_gone"], 2)
+        self.assertEqual(roster["confirmed_upgrade_removals"], 1)
+        self.assertEqual(roster["unattributed_removals"], 1)
+
+
 class EvacuationTest(unittest.TestCase):
     """The death shape measured on the 08-30..09-01 ledger: the victim began
     its death turn wounded, had been ordered to leave, and never moved."""
