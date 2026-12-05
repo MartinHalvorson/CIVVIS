@@ -817,10 +817,11 @@ impl AdvancedAi {
         // ordinary race, not for a bargain.
         // `duel-peace-takes-the-bargain-wonders`: a Domination seat in a
         // two-player game at peace takes the same bargain, and only the
-        // bargain. See `advanced/duel_peace_takes_the_bargain_wonders.rs`.
+        // bargain, with or without `cheapest-wonder-first`. See
+        // `advanced/duel_peace_takes_the_bargain_wonders.rs`.
         let duel_bargain = !score_race_allowed && self.duel_peace_bargain_wonders(g, pid);
         let bargain_race = (score_race_allowed || duel_bargain)
-            && self.cheapest_wonder_first
+            && (self.cheapest_wonder_first || duel_bargain)
             && self.live_wonder_race
             && !lane_opens
             && plan.strategy != GrandStrategy::Recovery

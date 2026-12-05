@@ -33,8 +33,9 @@
 //!   on the scorer alone would almost never fire, so the gene is also a claim.
 //!
 //! **What the gene does.** With the seat targeting Domination, exactly one
-//! other living major, no war with it, and `live-wonder-race` and
-//! `cheapest-wonder-first` on:
+//! other living major, no war with it, and `live-wonder-race` on (the
+//! bargain does not need `cheapest-wonder-first`, which the live controller
+//! deals at random as part of a trial bundle):
 //! - **The claim** (`claim_duel_bargain_wonder`, after the Diplomatic-point
 //!   wonder claim in `run_idle_queue_claims`). One city a turn starts the
 //!   wonder it finishes soonest, within [`CHEAPEST_WONDER_TURNS`]. The city
@@ -52,8 +53,9 @@
 //!   than walls or a wonder, or a district under half paid. A soldier keeps
 //!   its queue, so the campaign's army is not slowed.
 //! - **The scorer.** The same bargain opens on the wonder arm of the
-//!   routine production scorer (`production_arms.rs`), so a routine choice
-//!   agrees with the claim.
+//!   routine production scorer (`production_arms.rs`), with or without
+//!   `cheapest-wonder-first`, so a routine choice agrees with the claim and
+//!   the governor does not trade the claimed wonder away.
 //!
 //! The ordinary race (a dearer wonder, a weaker city) stays closed, and a war
 //! closes the bargain too, so the campaign keeps its production once the
@@ -102,8 +104,13 @@ impl AdvancedAi {
         cid: u32,
         plan: &StrategicPlan,
     ) -> Option<(Item, f64)> {
+        // ⚠ NOT GATED ON `cheapest-wonder-first`. That gene rides the live
+        // controller's randomized "ranked" trial bundle, so it is on in about
+        // half the games; the first duel launched with this gene armed
+        // (`civvis-t11-20261205T213941Z`, Immortal, five cities at peace,
+        // Athens with three wonders at 7-9 turns at turn 66) dealt it off and
+        // the claim never ran. The bargain's guards are this module's own.
         if !self.live_wonder_race
-            || !self.cheapest_wonder_first
             || plan.strategy == GrandStrategy::Recovery
             || !self.duel_peace_bargain_wonders(g, pid)
         {
