@@ -2,6 +2,7 @@
 """One slow line to the real site, for timing a start as a slow line sees it.
 
     ./beta/slow_line.py 8951 civvis.ai 3000        # 3 Mbit/s down
+    ./beta/slow_line.py 8951 127.0.0.1:8443 3000   # another port than 443
 
 A TCP relay on this machine. Everything every connection brings down shares
 one allowance of KBPS, the way a household line does, and the relay reads
@@ -25,6 +26,10 @@ already there, waiting for its ration. Through this relay it does. That day,
 at 3 Mbit/s over HTTP/2, the world of a first visit was on screen 2.6 s after
 the page with the engine asked for at low priority and 11 s after it at
 high, behind the whole engine, three runs of each.
+
+The line under the relay has to be the faster one, or the numbers are the
+real line's: fetch one file straight from the site before and after a run,
+and throw away a run the real line slowed during.
 """
 
 from __future__ import annotations
@@ -89,13 +94,26 @@ async def up(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None
         writer.close()
 
 
-async def relay(line: Line, host: str, browser_reader, browser_writer) -> None:
-    site = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+def resolve(host: str) -> tuple:
+    """The site's address, looked up once: `(family, sockaddr)`.
+
+    Once, and before the relay carries anything. A lookup blocks, and one made
+    for each connection stopped every connection for as long as it took: 7.9 s
+    on 2026-12-05, on the afternoon this was first used, which a run read as
+    the site's own stall."""
+    name, _, port = host.partition(":")
+    family, _, _, _, address = socket.getaddrinfo(name, int(port or 443), type=socket.SOCK_STREAM)[0]
+    return family, address
+
+
+async def relay(line: Line, site_at: tuple, browser_reader, browser_writer) -> None:
+    family, address = site_at
+    site = socket.socket(family, socket.SOCK_STREAM)
     site.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, RECEIVE_BUFFER)
     site.setblocking(False)
     loop = asyncio.get_running_loop()
     try:
-        await loop.sock_connect(site, (socket.gethostbyname(host), 443))
+        await loop.sock_connect(site, address)
         site_reader, site_writer = await asyncio.open_connection(sock=site, limit=CHUNK * 2)
     except OSError:
         site.close()
@@ -106,8 +124,9 @@ async def relay(line: Line, host: str, browser_reader, browser_writer) -> None:
 
 async def serve(port: int, host: str, kbps: float) -> None:
     line = Line(kbps)
+    site_at = resolve(host)
     server = await asyncio.start_server(
-        lambda reader, writer: relay(line, host, reader, writer), "127.0.0.1", port)
+        lambda reader, writer: relay(line, site_at, reader, writer), "127.0.0.1", port)
     print(f"a {kbps:g} kbit/s line to {host} on 127.0.0.1:{port}", flush=True)
     async with server:
         await server.serve_forever()
@@ -115,7 +134,7 @@ async def serve(port: int, host: str, kbps: float) -> None:
 
 def main(argv: list[str]) -> int:
     if len(argv) != 3:
-        print(__doc__.strip().split("\n\n")[0] + "\n\n    usage: slow_line.py PORT HOST KBPS", file=sys.stderr)
+        print(__doc__.strip().split("\n\n")[0] + "\n\n    usage: slow_line.py PORT HOST[:PORT] KBPS", file=sys.stderr)
         return 2
     try:
         asyncio.run(serve(int(argv[0]), argv[1], float(argv[2])))
