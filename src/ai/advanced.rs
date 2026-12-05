@@ -28772,6 +28772,8 @@ impl AdvancedAi {
         let breach_defender = held_recovery_breach
             .as_ref()
             .and_then(|_| self.claim_recovery_breach_defender(g, pid, &plan, None));
+        let breach_capital_defender =
+            self.claim_recovery_capital_beside_a_defender(g, pid, &plan, breach_defender.as_ref());
         // `culture-faith-site-per-theater-3`: a Theater city's last free
         // district slot waits for its Holy Site through the same pass,
         // released just before the field slot. Nothing is held with the gene
@@ -29282,6 +29284,7 @@ impl AdvancedAi {
         // A governor may have repriced the confirmed short defender as
         // ordinary work. Keep the native emergency queue through that pass.
         self.reapply_confirmed_defense_queue(g, pid, breach_defender.as_ref());
+        self.reapply_confirmed_defense_queue(g, pid, breach_capital_defender.as_ref());
         // `score-seat-plays-for-points`: observes the queues every writer
         // above has settled and journals what the gene changed. Exact no-op
         // off. See `advanced/score_seat.rs`.
