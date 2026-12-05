@@ -5484,10 +5484,8 @@ fn decide(
         note_bits.push(format!("builder_operations_held={builder_operations_held}"));
     }
     // `food-focus-grows-the-small-city`: see `citizen_growth::choices`.
-    // `settler-pump-leans-on-production`: see
-    // `citizen_growth::settler_pump_choices`.
-    // `space-city-leans-on-production`: see
-    // `citizen_growth::production_focus_choices`.
+    // `settler-pump-leans-on-production` and `space-city-leans-on-production`:
+    // see `citizen_growth::production_focus_choices`.
     let citizen_growth_orders = append_citizen_growth_orders(
         snapshot,
         state,

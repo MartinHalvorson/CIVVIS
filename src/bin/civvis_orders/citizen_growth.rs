@@ -154,23 +154,15 @@ pub(super) fn is_space_build(producing: Option<&str>) -> bool {
     })
 }
 
-/// `settler-pump-leans-on-production`: the Production focus requests for
-/// this frame. A city whose queue head is a Settler, on a Food surplus of at
-/// least [`SETTLER_PUMP_MIN_FOOD`] and a Production of at most
-/// [`SETTLER_PUMP_MAX_PRODUCTION`], with no Food preference and no
-/// Production preference, asks for `FAVOR_PRODUCTION`. A Production
-/// preference the export says is ours is kept while the Settler trains and
-/// the city does not starve, then released. Older hosts export no
-/// Production preference and receive no request for it.
-pub(super) fn settler_pump_choices(state: &mirror::StateSnapshot) -> Vec<Choice> {
-    production_focus_choices(state, true, false)
-}
-
 /// The Production focus requests for this frame, for whichever of the two
 /// genes is on.
 ///
-/// - `settler_pump` (`settler-pump-leans-on-production`): see
-///   [`settler_pump_choices`].
+/// - `settler_pump` (`settler-pump-leans-on-production`): a city whose queue
+///   head is a Settler, on a Food surplus of at least
+///   [`SETTLER_PUMP_MIN_FOOD`] and a Production of at most
+///   [`SETTLER_PUMP_MAX_PRODUCTION`], with no Food preference and no
+///   Production preference, asks for `FAVOR_PRODUCTION`. Older hosts export
+///   no Production preference and receive no request for it.
 /// - `space_city` (`space-city-leans-on-production`): a city whose queue head
 ///   is a Spaceport or a launch ([`is_space_build`]), on a Food surplus of at
 ///   least [`SPACE_CITY_MIN_FOOD`], with no Food preference and no Production
