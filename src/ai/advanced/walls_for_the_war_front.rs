@@ -23,10 +23,10 @@
 
 use super::*;
 
-const WAR_FRONT_TILES: i32 = 8;
+pub(super) const WAR_FRONT_TILES: i32 = 8;
 const WAR_FRONT_STANDARD: u32 = 10;
-const WAR_FRONT_RATIO: f64 = 0.5;
-const WAR_FRONT_DEFENDER_TURNS: f64 = 2.0;
+pub(super) const WAR_FRONT_RATIO: f64 = 0.5;
+pub(super) const WAR_FRONT_DEFENDER_TURNS: f64 = 2.0;
 
 impl AdvancedAi {
     fn war_front_city(g: &Game, pid: usize, cid: u32) -> bool {
@@ -55,7 +55,7 @@ impl AdvancedAi {
     }
 
     /// A land soldier in training: one nearly done keeps the queue.
-    fn war_front_defender(g: &Game, item: &Item) -> bool {
+    pub(super) fn war_front_defender(g: &Game, item: &Item) -> bool {
         matches!(item, Item::Unit { unit } if g.rules.units.get(unit).is_some_and(|spec| {
             spec.class == "military"
                 && spec.domain.as_deref().is_none_or(|domain| domain == "land")
@@ -63,14 +63,15 @@ impl AdvancedAi {
         }))
     }
 
-    fn at_war_with_a_major(g: &Game, pid: usize) -> bool {
+    pub(super) fn at_war_with_a_major(g: &Game, pid: usize) -> bool {
         (0..g.players.len()).any(|other| Self::war_front_enemy(g, pid, other))
     }
 
-    /// Record this frame's enemy soldiers near our unwalled cities. No-op
-    /// with the gene off.
+    /// Record this frame's enemy soldiers near our unwalled cities (and,
+    /// under `war-front-walls-climb-the-tiers`, near a walled city that can
+    /// raise its next tier). No-op with both genes off.
     pub(super) fn remember_war_front_sightings(&mut self, g: &Game, pid: usize) {
-        if !self.walls_for_the_war_front {
+        if !self.walls_for_the_war_front && !self.war_front_walls_climb_the_tiers {
             return;
         }
         let window = g.standard_duration(WAR_FRONT_STANDARD);
@@ -82,7 +83,10 @@ impl AdvancedAi {
         }
         let visible = g.player_vision_frame(pid);
         for cid in g.player_city_ids(pid) {
-            if !Self::war_front_city(g, pid, cid) {
+            let watched = (self.walls_for_the_war_front && Self::war_front_city(g, pid, cid))
+                || (self.war_front_walls_climb_the_tiers
+                    && Self::war_front_next_wall(g, pid, cid).is_some());
+            if !watched {
                 continue;
             }
             let at = g.cities[&cid].pos;
@@ -110,7 +114,19 @@ impl AdvancedAi {
         if !self.walls_for_the_war_front || !Self::war_front_city(g, pid, cid) {
             return None;
         }
-        let at = g.cities[&cid].pos;
+        self.war_front_sighting_threat(g, pid, g.cities[&cid].pos)
+    }
+
+    /// The enemy (and its power over ours) whose soldier was seen within
+    /// [`WAR_FRONT_TILES`] of the city on `at` in the last
+    /// [`WAR_FRONT_STANDARD`] Standard turns, while that major fields at least
+    /// [`WAR_FRONT_RATIO`] of our power. Reads the sightings only.
+    pub(super) fn war_front_sighting_threat(
+        &self,
+        g: &Game,
+        pid: usize,
+        at: Pos,
+    ) -> Option<(usize, f64)> {
         let ours = g.military_power(pid).max(1.0);
         let window = g.standard_duration(WAR_FRONT_STANDARD);
         self.war_front_sightings

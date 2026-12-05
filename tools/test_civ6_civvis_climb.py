@@ -3325,6 +3325,27 @@ class BatchRefreshSecondsTests(unittest.TestCase):
             self.assertIs(climb.wc_carry_tie_mode(
                 None, {"CIVVIS_WC_CARRY_TIE": "on"}, missing), True)
 
+    def test_the_cast_priced_claim_is_opt_in_and_reaches_the_play_command(self):
+        import tempfile
+        base = climb.play_command(self._play_args(), "t",
+                                  Path("orders.sqlite"), Path("civvis_orders"))
+        self.assertNotIn("--dv-claim-cast", base)
+        armed = climb.play_command(self._play_args(dv_claim_cast=True), "t",
+                                   Path("orders.sqlite"), Path("civvis_orders"))
+        self.assertEqual([word for word in armed if word != "--dv-claim-cast"], base)
+        self.assertEqual(armed.count("--dv-claim-cast"), 1)
+        with tempfile.TemporaryDirectory() as tmp:
+            policy = Path(tmp) / "policy"
+            missing = Path(tmp) / "absent"
+            self.assertIs(climb.dv_claim_cast_mode(None, {}, missing), False)
+            policy.write_text("CIVVIS_DV_JOIN_CAST=1\n")
+            self.assertIs(climb.dv_claim_cast_mode(None, {}, policy), False)
+            policy.write_text("CIVVIS_DV_CLAIM_CAST=1\n")
+            self.assertIs(climb.dv_claim_cast_mode(None, {}, policy), True)
+            self.assertIs(climb.dv_claim_cast_mode(False, {}, policy), False)
+            self.assertIs(climb.dv_claim_cast_mode(
+                None, {"CIVVIS_DV_CLAIM_CAST": "on"}, missing), True)
+
     def test_the_diplomatic_victory_join_is_opt_in_and_reaches_the_play_command(self):
         import tempfile
         base = climb.play_command(self._play_args(), "t",
