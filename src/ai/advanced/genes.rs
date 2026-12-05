@@ -6235,6 +6235,13 @@ pub const GENES: &[Gene] = &[
     // that is safe. Opt-in; see `advanced/free_shot.rs`.
     Gene { tag: "free-shot-is-taken", field: "free_shot_is_taken", kind: Kind::OptIn, enable: AdvancedAi::enable_free_shot_is_taken, disable: AdvancedAi::disable_free_shot_is_taken },
     // ---- append: g-k ------------------------------------------------
+    // `idle-sea-scout-within-reach`: the idle-queue naval eye had no limit on
+    // its launch time; 31 of 186 live T11 starts were quoted over 25 turns
+    // (Divodurum t117: a 60-turn Caravel at 2 Production), and the naval
+    // build held such a city up to 56 turns. It now takes a city only when
+    // the scout launches within 15 turns. See
+    // `advanced/idle_sea_scout_within_reach.rs`.
+    Gene { tag: "idle-sea-scout-within-reach", field: "idle_sea_scout_within_reach", kind: Kind::OptIn, enable: AdvancedAi::enable_idle_sea_scout_within_reach, disable: AdvancedAi::disable_idle_sea_scout_within_reach },
     // `gutted-rival-passes-the-edge`: a Domination lane's staged declaration
     // passes the peak edge against a target at 60% or less of its 30-turn
     // peak. Opt-in; see the field.
