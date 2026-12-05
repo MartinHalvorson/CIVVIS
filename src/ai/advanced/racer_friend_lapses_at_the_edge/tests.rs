@@ -50,7 +50,7 @@ fn seat(gene: bool) -> AdvancedAi {
 /// friendship step, and the agent.
 fn lapsed_friend(gene: bool, racing: bool, ours: f64, theirs: f64) -> (Game, AdvancedAi) {
     let mut game = three_majors();
-    let mut ai = seat(gene);
+    let ai = seat(gene);
     game.players[0].friends_until.insert(1, 31);
     game.players[1].friends_until.insert(0, 31);
     ai.propose_protective_friendship(&mut game, 0);

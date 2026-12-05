@@ -7252,11 +7252,6 @@ pub struct AdvancedAi {
     /// friendship to a rival racing to win (see
     /// `protective_friendship::FRIENDSHIP_RACE_CEILING`). Off by default.
     friendship_ends_at_the_race: bool,
-    /// Opt-in gene `racer-friend-lapses-at-the-edge`: `score-seat-keeps-friends`
-    /// leaves a racing rival to `friendship-ends-at-the-race` once our army
-    /// clears the lane's launcher edge against it; see
-    /// `advanced/racer_friend_lapses_at_the_edge.rs`.
-    racer_friend_lapses_at_the_edge: bool,
     /// `friendship-only-with-the-stronger`: `befriend-the-strongest` offers
     /// a friendship only to a rival whose military power is at least ours.
     /// Off by default.
@@ -10024,6 +10019,11 @@ pub struct AdvancedAi {
     /// `raided-city-builds-its-walls`: last turn barbarians struck our
     /// unwalled city, by city tile.
     raided_city_strikes: BTreeMap<Pos, u32>,
+    /// Opt-in gene `racer-friend-lapses-at-the-edge`: `score-seat-keeps-friends`
+    /// leaves a racing rival to `friendship-ends-at-the-race` once our army
+    /// clears the lane's launcher edge against it; see
+    /// `advanced/racer_friend_lapses_at_the_edge.rs`.
+    racer_friend_lapses_at_the_edge: bool,
     // ---- append: s-s ------------------------------------------------
     /// `score-seat-raises-wonders`: a Score seat keeps a wonder going in its
     /// capital from turn 40 (Online) and in a second city from turn 90, as a
