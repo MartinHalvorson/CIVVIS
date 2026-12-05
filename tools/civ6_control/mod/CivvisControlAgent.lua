@@ -23400,8 +23400,8 @@ end
 -- function: matched 37 -> 41, 21 bought votes back (a lost twelve-vote claim
 -- is 264 Favor), no result changed. Seven of the other misses carried a rival
 -- we had not met, whom the ballot does not offer ("not_offered", mostly at
--- t112), and one was a tie. A claim that would win with more votes is not
--- bought here: none of the lost claims' banks afforded it.
+-- t112), and one was a tie. A claim that would win with more votes is bought
+-- only by its own switch, `DvClaimCast` (below).
 -- `q`: `rtype`, `review`, `targets`, `pid`, `option`, `selection`, `votes`,
 -- `config`, `dv` (the Diplomatic Victory resolution, armed by `DvJoinCast`)
 -- and an injectable `kindOf` (a review row's resolution type). Returns
@@ -23485,6 +23485,56 @@ CivvisWcJoinCast = function(q)
 	local mine = targets[selection] ~= nil and tostring(targets[selection]) or nil;
 	local keepOption, keepTarget = outcome(option, mine, votes);
 	rec.keep_option, rec.keep_target = keepOption, keepTarget;
+	-- ★★★ OPT-IN (`DvClaimCast`, off unless set): THE CLAIM THE CAST VOTES
+	-- PRICE. On the Diplomatic Victory resolution the rivals' cast votes say
+	-- exactly how many of ours put option A on us at the top: the fewest
+	-- votes `n` for which the host's rule above returns (A, us). A won claim
+	-- scores +3 (the +2 to its target and the +1 of a matching vote); the
+	-- ballot's other modes score +1 joining a rival's A, and -1 bracing B on
+	-- us (the -2 lands, the vote matches). Live Deity, 2026-12-02..05, 48
+	-- Diplomatic Victory sessions in 12 games: 20 claims won, 4 lost and 24
+	-- sessions without a claim; three of those no-claim sessions had the
+	-- claim in the bank by these votes (bank -> price: 186 -> 144 "brace" at
+	-- t172 while A went to a rival, 522 -> 312 "brace" at t173 while B passed
+	-- on us, 121 -> 60 "redirect" at t152), +9 points in all; and the won
+	-- claims bought 316 Favor more than the cast votes needed (88 in one
+	-- game). So when `n` is in the host's table and the bank pays it (the
+	-- price of `n` votes less what this row's ballot already paid, against
+	-- `q.favor`), the vote is A on us with `n` votes, trimming a bigger claim
+	-- the same way. Stands when a rival row is still uncast (a late vote
+	-- could outbid it), and when option B is passing on a rival (a claim
+	-- would lift that rival's -2). Recorded as `claim` (`choice` armed,
+	-- `claim = "would"` not) with `claim_votes` and `claim_price`.
+	if dv and uncast == 0 and type(q.costs) == "table" then
+		local costs = q.costs;
+		local us, key = index(tostring(pid)), tostring(pid);
+		local cap = tonumber(costs.MaxVotes) or 0;
+		local n = nil;
+		for m = 1, cap do
+			if tonumber(costs[m - 1]) == nil then break; end
+			local wo, wt = outcome(1, key, m);
+			if wo == 1 and wt == key then n = m; break; end
+		end
+		local denial = keepOption == 2 and keepTarget ~= nil and keepTarget ~= key;
+		if us ~= nil and n ~= nil and not denial
+				and not (option == 1 and mine == key and votes == n) then
+			local paid = (votes > 1 and tonumber(costs[votes - 1])) or 0;
+			local price = (n > 1 and tonumber(costs[n - 1])) or 0;
+			rec.claim_votes, rec.claim_price = n, price;
+			if price - paid > (tonumber(q.favor) or 0) then
+				rec.claim_why = "claim_unaffordable";
+			elseif config.DvClaimCast == true then
+				rec.choice, rec.why = "claim", nil;
+				rec.winner_option, rec.winner = 1, key;
+				rec.before_option, rec.before_target, rec.before_votes = option, mine, votes;
+				return 1, us, n, rec;
+			else
+				rec.claim = "would";
+			end
+		elseif us ~= nil and n ~= nil and denial then
+			rec.claim_why = "denial_passing";
+		end
+	end
 	if keepOption == option and keepTarget == mine then rec.why = "already"; return nil, nil, nil, rec; end
 	-- A tie (our votes included) is the host's to break, and it breaks option
 	-- ties both ways (live: 5-5 went to B, 11-11 to A): the vote stands.
@@ -32519,7 +32569,9 @@ local function tick()
 									- ((cn > 1 and tonumber(costs[cn - 1])) or 0);
 								option, selection, votes = co, cs, cn;
 								favor, spent = favor + back, spent - back;
-								if rtype == "WC_RES_DIPLOVICTORY" then mode = "cast_join"; end
+								if rtype == "WC_RES_DIPLOVICTORY" then
+									mode = (castRecord and castRecord.choice == "claim") and "cast_claim" or "cast_join";
+								end
 							end
 						end
 					end
@@ -34825,7 +34877,8 @@ function Initialize()
 		dv_join_winner = cfg.DvJoinWinner == true,
 		wc_join_plurality = cfg.WcJoinPlurality == true,
 		wc_join_cast = cfg.WcJoinCast == true,
-		dv_join_cast = cfg.DvJoinCast == true, wc_carry_tie = cfg.WcCarryTie == true });
+		dv_join_cast = cfg.DvJoinCast == true, wc_carry_tie = cfg.WcCarryTie == true,
+		dv_claim_cast = cfg.DvClaimCast == true });
 	-- RECORD-ONLY. `deal_response` records the rival's verdict as the
 	-- engine's DealProposalAction NUMBER, and no Lua source names the values.
 	-- Over 30 live runs the asked answers split action 1 (closable when under
