@@ -95,6 +95,11 @@ impl AdvancedAi {
                     // `four-faces-bars-the-surprise`: see
                     // `advanced/four_faces_bars_the_surprise.rs`.
                     && !self.four_faces_spares(g, pid, other.id)
+                    // `near-rival-deterrence-holds-late-2`: past the window,
+                    // only a neighbour outgrowing our army. See
+                    // `advanced/near_rival_deterrence_holds_late_2.rs`.
+                    && (phase != DeterrencePhase::Late
+                        || self.deterrence_buildup_holds(g, other.id))
             })
             .filter(|other| {
                 Self::deterrence_city_near(g, &ours, other.id)
