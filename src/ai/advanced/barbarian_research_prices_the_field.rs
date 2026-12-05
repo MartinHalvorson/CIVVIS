@@ -29,8 +29,8 @@ use crate::game::{effective_strength, Unit};
 
 /// Enough time to deliver a meaningful regional upgrade, not to finish a
 /// second research branch. These are twelve and sixteen turns on Online.
-const FIELD_REPLY_STANDARD_TURNS: u32 = 24;
-const DAMAGED_CITY_REPLY_STANDARD_TURNS: u32 = 32;
+const FIELD_REPLY_STANDARD_TURNS: u32 = 18;
+const DAMAGED_CITY_REPLY_STANDARD_TURNS: u32 = 24;
 
 impl AdvancedAi {
     pub(super) fn barbarian_field_attack_is_imminent(g: &Game, pid: usize) -> bool {
