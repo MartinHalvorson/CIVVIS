@@ -2804,6 +2804,9 @@ def build_config(args: argparse.Namespace) -> dict:
         # earns (`CivvisWcJoinCast`; the reading is always recorded as
         # `wc_ballot_context.wc_cast_join`). Off unless set.
         "WcJoinCast": bool(getattr(args, "wc_join_cast", False)),
+        # The Diplomatic Victory resolution joins the same way (its +/-2 left
+        # where it goes; `CivvisWcJoinCast` with `dv`). Off unless set.
+        "DvJoinCast": bool(getattr(args, "dv_join_cast", False)),
         # ⚠ The victory/defeat screen is the only one that states the OUTCOME, and
         # it had no clock of its own — so it took the general announcement one,
         # which the climb sets to 0.05s so popups never sit on the map the operator
@@ -7942,6 +7945,7 @@ def attached_summary(args: argparse.Namespace, config: dict, state: dict,
             "DvJoinWinner": getattr(args, "dv_join_winner", False),
             "WcJoinPlurality": getattr(args, "wc_join_plurality", False),
             "WcJoinCast": getattr(args, "wc_join_cast", False),
+            "DvJoinCast": getattr(args, "dv_join_cast", False),
             **{key: getattr(args, attr, None) for attr, key, _ in ORDER_QUEUE_TIMINGS},
         },
         "city_two_turn": (sorted(state.get("founds") or [])[1]
@@ -9529,6 +9533,7 @@ def _play(args: argparse.Namespace) -> int:
             "DvJoinWinner": getattr(args, "dv_join_winner", False),
             "WcJoinPlurality": getattr(args, "wc_join_plurality", False),
             "WcJoinCast": getattr(args, "wc_join_cast", False),
+            "DvJoinCast": getattr(args, "dv_join_cast", False),
             **{key: getattr(args, attr, None) for attr, key, _ in ORDER_QUEUE_TIMINGS},
         },
         # See `state["founds"]`: the opening tempo, recorded per run so the
@@ -10350,6 +10355,9 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--wc-join-plurality", dest="wc_join_plurality", action="store_true",
                     help="on the Migration Treaty, World Ideology and Mercenary Companies "
                          "resolutions, vote with the block predicted to carry them (opt-in)")
+    ap.add_argument("--dv-join-cast", dest="dv_join_cast", action="store_true",
+                    help="the Diplomatic Victory resolution moves our vote onto the option "
+                         "and target the rivals' cast votes already carry (opt-in)")
     ap.add_argument("--wc-join-cast", dest="wc_join_cast", action="store_true",
                     help="on every regular resolution, move our vote onto the option and "
                          "target the rivals' cast votes already carry (opt-in)")

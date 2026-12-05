@@ -3627,6 +3627,15 @@ class DealSessionConfigTests(unittest.TestCase):
         self.assertEqual(source.count(
             '"WcJoinPlurality": getattr(args, "wc_join_plurality", False),'), 2)
 
+    def test_the_diplomatic_victory_join_is_opt_in_and_recorded(self):
+        self.assertIs(self._config()["DvJoinCast"], False)
+        self.assertIs(self._config(dv_join_cast=True)["DvJoinCast"], True)
+        source = (Path(__file__).resolve().parent / "civ6_play.py").read_text()
+        self.assertIn('ap.add_argument("--dv-join-cast", dest="dv_join_cast", '
+                      'action="store_true",', source)
+        self.assertEqual(source.count(
+            '"DvJoinCast": getattr(args, "dv_join_cast", False),'), 2)
+
     def test_joining_the_cast_votes_is_opt_in_and_recorded(self):
         self.assertIs(self._config()["WcJoinCast"], False)
         self.assertIs(self._config(wc_join_cast=True)["WcJoinCast"], True)
