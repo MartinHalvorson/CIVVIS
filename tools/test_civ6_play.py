@@ -3627,6 +3627,15 @@ class DealSessionConfigTests(unittest.TestCase):
         self.assertEqual(source.count(
             '"WcJoinPlurality": getattr(args, "wc_join_plurality", False),'), 2)
 
+    def test_carrying_the_tie_is_opt_in_and_recorded(self):
+        self.assertIs(self._config()["WcCarryTie"], False)
+        self.assertIs(self._config(wc_carry_tie=True)["WcCarryTie"], True)
+        source = (Path(__file__).resolve().parent / "civ6_play.py").read_text()
+        self.assertIn('ap.add_argument("--wc-carry-tie", dest="wc_carry_tie", '
+                      'action="store_true",', source)
+        self.assertEqual(source.count(
+            '"WcCarryTie": getattr(args, "wc_carry_tie", False),'), 2)
+
     def test_the_diplomatic_victory_join_is_opt_in_and_recorded(self):
         self.assertIs(self._config()["DvJoinCast"], False)
         self.assertIs(self._config(dv_join_cast=True)["DvJoinCast"], True)

@@ -2422,6 +2422,7 @@ def play_command(args, tag: str, orders_db: Path, orders_bin: Path,
         + (["--wc-join-plurality"] if getattr(args, "wc_join_plurality", False) else [])
         + (["--wc-join-cast"] if getattr(args, "wc_join_cast", False) else [])
         + (["--dv-join-cast"] if getattr(args, "dv_join_cast", False) else [])
+        + (["--wc-carry-tie"] if getattr(args, "wc_carry_tie", False) else [])
         + [word for player, last_turn in sorted((quarantine or {}).items())
            for word in ("--deal-session-quarantine", f"{player}:{last_turn}")]
         + (["--no-counter-resolutions"] if args.no_counter_resolutions else [])
@@ -3206,6 +3207,21 @@ def dv_join_cast_mode(requested: bool | None, environ=None,
     return policy_switch("CIVVIS_DV_JOIN_CAST", requested, environ, path)
 
 
+def wc_carry_tie_mode(requested: bool | None, environ=None,
+                      path: Path | None = None) -> bool:
+    """Whether a regular resolution our own target ties buys the one vote that
+    carries it (`civ6_play.py --wc-carry-tie`, `CivvisWcJoinCast`).
+
+    `--wc-carry-tie` / `--no-wc-carry-tie`, else `CIVVIS_WC_CARRY_TIE` (see
+    `policy_switch`). Opt-in: on live Deity games of 2026-12-02..05 our target
+    tied for the most votes 123 times and the host picked it 61; the second
+    vote (4-10 Favor) wins it outright, for the point a matching vote earns.
+    Recorded as `wc_ballot_context.wc_cast_join` (`carry`, `carry_price`);
+    `loaded.wc_carry_tie`.
+    """
+    return policy_switch("CIVVIS_WC_CARRY_TIE", requested, environ, path)
+
+
 def operator_victory_lane(requested: str, path: Path | None = None,
                           warn=None) -> str:
     """The lane to play: the operator's file when it names one, else `requested`."""
@@ -3850,6 +3866,14 @@ def _main(resources: ExitStack) -> int:
     ap.add_argument("--no-dv-join-cast", dest="dv_join_cast",
                     action="store_const", const=False,
                     help="cast the Diplomatic Victory resolution as before, whatever the policy says")
+    ap.add_argument("--wc-carry-tie", dest="wc_carry_tie",
+                    action="store_const", const=True, default=None,
+                    help="forwarded to civ6_play.py: a regular resolution our own target "
+                         "ties buys the one vote that carries it (default: "
+                         "CIVVIS_WC_CARRY_TIE, else off)")
+    ap.add_argument("--no-wc-carry-tie", dest="wc_carry_tie",
+                    action="store_const", const=False,
+                    help="leave target ties to the host, whatever the policy says")
     ap.add_argument("--tile-export-every", type=int, default=4,
                     help="turns between map exports; the operator watches this against the game")
     ap.add_argument("--combat-frames", type=int, default=0,
@@ -3902,6 +3926,7 @@ def _main(resources: ExitStack) -> int:
     args.wc_join_plurality = wc_join_plurality_mode(args.wc_join_plurality)
     args.wc_join_cast = wc_join_cast_mode(args.wc_join_cast)
     args.dv_join_cast = dv_join_cast_mode(args.dv_join_cast)
+    args.wc_carry_tie = wc_carry_tie_mode(args.wc_carry_tie)
     # The game's score clock: the speed's own limit unless `--max-turns` names
     # one, then the operator's per-batch cap over either. See TURN_CAP_FILE.
     args.max_turns = operator_turn_cap(
