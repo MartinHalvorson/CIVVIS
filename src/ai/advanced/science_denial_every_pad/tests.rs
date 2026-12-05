@@ -451,3 +451,68 @@ fn a_running_operation_is_no_refusal() {
         "the disruption already running there is why"
     );
 }
+
+fn confirm_pad_offer(g: &mut Game, spy: u32, pad: Pos) {
+    host_menu(g, spy, &["disrupt_rocketry"]);
+    Arc::make_mut(&mut g.host_unit_facts)
+        .get_mut(&spy)
+        .unwrap()
+        .spy_targets = Some(BTreeMap::from([(
+        "disrupt_rocketry".into(),
+        crate::game::HostSpyTarget {
+            pos: pad,
+            success: Some(0.625),
+            fail: Some(0.277_344),
+        },
+    )]));
+}
+
+#[test]
+fn exact_native_quote_keeps_the_real_post_and_clears_its_old_refusal() {
+    let (mut g, actual, guessed) = board();
+    let pad = give_pad(&mut g, actual, guessed);
+    let spy = idle_spy(&mut g, actual);
+    let threats = BTreeSet::from([1]);
+    let mut ai = every_pad();
+    let ambiguous = BTreeSet::from([actual, guessed]);
+    assert_eq!(AdvancedAi::every_pad_cities(&g, 0, &threats), ambiguous);
+    g.host_observed = Arc::new([pad].into_iter().collect());
+    // A general menu does not tell us which of the mapped pads it means.
+    host_menu(&mut g, spy, &["disrupt_rocketry"]);
+    assert_eq!(AdvancedAi::every_pad_cities(&g, 0, &threats), ambiguous);
+    confirm_pad_offer(&mut g, spy, pad);
+    let mut pads = AdvancedAi::every_pad_cities(&g, 0, &threats);
+    assert_eq!(pads, BTreeSet::from([actual]));
+    ai.science_denial_refused_pads.insert(actual, g.turn - 9);
+    ai.every_pad_drop_refused(&g, 0, &mut pads);
+    assert_eq!(pads, BTreeSet::from([actual]));
+    assert!(!ai.science_denial_refused_pads.contains_key(&actual));
+    // A real second pad of the same empire still gets coverage.
+    let second_pad = give_pad(&mut g, guessed, guessed);
+    // The District map's legacy single-slot insert above replaced one value.
+    // Preserve the separately observed original alongside it.
+    g.cities
+        .get_mut(&actual)
+        .unwrap()
+        .districts
+        .insert(crate::name!("spaceport"), pad);
+    assert_ne!(pad, second_pad);
+    assert_eq!(AdvancedAi::every_pad_cities(&g, 0, &threats), ambiguous);
+}
+
+#[test]
+fn a_stale_order_or_unsurveyed_quote_does_not_prune_pad_candidates() {
+    let (mut g, actual, guessed) = board();
+    let pad = give_pad(&mut g, actual, guessed);
+    let spy = idle_spy(&mut g, actual);
+    let threats = BTreeSet::from([1]);
+    let ambiguous = BTreeSet::from([actual, guessed]);
+    confirm_pad_offer(&mut g, spy, pad);
+    assert_eq!(AdvancedAi::every_pad_cities(&g, 0, &threats), ambiguous);
+    g.host_observed = Arc::new([pad].into_iter().collect());
+    Arc::make_mut(&mut g.host_unit_facts)
+        .get_mut(&spy)
+        .unwrap()
+        .spy_operation = Some("listening_post".into());
+    assert_eq!(AdvancedAi::every_pad_cities(&g, 0, &threats), ambiguous);
+}
