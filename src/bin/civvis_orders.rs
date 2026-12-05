@@ -617,13 +617,19 @@ fn append_citizen_growth_orders(
     state: &mirror::StateSnapshot,
     widened: bool,
     settler_pump: bool,
+    diplo_wonder: bool,
     orders: &mut Vec<Order>,
 ) -> usize {
     let mut choices = citizen_growth::choices(snapshot, state, widened);
-    // `settler-pump-leans-on-production`: see
-    // `citizen_growth::settler_pump_choices`. Nothing with the gene off.
-    if settler_pump {
-        choices.extend(citizen_growth::settler_pump_choices(state));
+    // `settler-pump-leans-on-production` and
+    // `diplo-wonder-leans-on-production`: see
+    // `citizen_growth::production_focus_choices`. Nothing with both off.
+    if settler_pump || diplo_wonder {
+        choices.extend(citizen_growth::production_focus_choices(
+            state,
+            settler_pump,
+            diplo_wonder,
+        ));
     }
     let count = choices.len();
     orders.extend(choices.into_iter().map(|choice| Order {
@@ -5485,13 +5491,15 @@ fn decide(
         note_bits.push(format!("builder_operations_held={builder_operations_held}"));
     }
     // `food-focus-grows-the-small-city`: see `citizen_growth::choices`.
-    // `settler-pump-leans-on-production`: see
-    // `citizen_growth::settler_pump_choices`.
+    // `settler-pump-leans-on-production` and
+    // `diplo-wonder-leans-on-production`: see
+    // `citizen_growth::production_focus_choices`.
     let citizen_growth_orders = append_citizen_growth_orders(
         snapshot,
         state,
         ai.food_focus_grows_the_small_city(),
         ai.settler_pump_leans_on_production(),
+        ai.diplo_wonder_leans_on_production(),
         &mut orders,
     );
     if citizen_growth_orders > 0 {

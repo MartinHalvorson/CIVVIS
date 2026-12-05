@@ -168,6 +168,10 @@ impl AdvancedAi {
         /// `advanced/attack_goes_once_a_turn.rs`.
         attack_goes_once_a_turn => enable_attack_goes_once_a_turn, disable_attack_goes_once_a_turn;
         // ---- append: c-d --------------------------------------------
+        /// Opt-in gene `diplo-wonder-leans-on-production`; see
+        /// `advanced/diplo_wonder_leans_on_production.rs`.
+        diplo_wonder_leans_on_production => enable_diplo_wonder_leans_on_production,
+            disable_diplo_wonder_leans_on_production;
         /// Opt-in gene `culture-and-religion-build-the-statue`; see
         /// `advanced/diplo_wonder_claim.rs`.
         culture_and_religion_build_the_statue => enable_culture_and_religion_build_the_statue,
