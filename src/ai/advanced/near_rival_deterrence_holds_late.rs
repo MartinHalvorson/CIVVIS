@@ -106,7 +106,10 @@ impl AdvancedAi {
         if self.near_rival_deterrence && g.turn >= self.deterrence_window_start(g) && g.turn < end {
             return Some(DeterrencePhase::Opening);
         }
-        (self.near_rival_deterrence_holds_late
+        // `near-rival-deterrence-holds-late-2`: the same late claim, against
+        // a buildup only (see `deterrence_threat`). See
+        // `advanced/near_rival_deterrence_holds_late_2.rs`.
+        ((self.near_rival_deterrence_holds_late || self.near_rival_deterrence_holds_late_2)
             && g.turn >= end
             && self.victory_target != Some(VictoryTarget::Domination))
         .then_some(DeterrencePhase::Late)

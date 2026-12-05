@@ -41,6 +41,7 @@ use serde::Deserialize;
 
 mod air_fog_targets;
 mod band_closed_hosts;
+mod band_concert_history;
 mod board;
 pub(crate) use board::*;
 mod capital_identity;
@@ -433,6 +434,7 @@ pub struct Snapshot {
     /// dropped it.
     stamped: BTreeMap<(i32, i32), u32>,
     settlement_loyalty: Option<settlement_loyalty::Observation>,
+    band_concerts: Vec<band_concert_history::Played>,
 }
 
 impl Snapshot {
@@ -684,6 +686,12 @@ pub fn snapshot_from_events_at(
     }
     apply_finished_improvements(&raw, turn, state_start, &mut snapshot);
     snapshot.settlement_loyalty = settlement_loyalty::read(&raw, state_start, board);
+    // Avoid indexing concert callbacks until a board can use them.
+    if let Some(((start, end), (board_turn, _))) = selected {
+        if raw[start..end].contains("\"UNIT_ROCK_BAND\"") {
+            snapshot.band_concerts = band_concert_history::read(&raw, start, board_turn);
+        }
+    }
     Ok(snapshot)
 }
 
@@ -7743,6 +7751,7 @@ fn step_record_host_observed(ctx: &mut HostStepCtx<'_>) {
     // After every band and its concert highlights are on the board. See
     // `band_closed_hosts`.
     band_closed_hosts::apply(ctx.game, ctx.snapshot, ctx.state);
+    band_concert_history::apply(ctx);
 }
 
 /// The derived net income, and the treasury reading the next call differences
