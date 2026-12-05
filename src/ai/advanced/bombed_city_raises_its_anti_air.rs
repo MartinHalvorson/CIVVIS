@@ -75,6 +75,11 @@ pub(super) const ANTI_AIR_CAPITAL_TURNS: f64 = 15.0;
 /// The weakest ground unit that counts as anti-air cover: the Anti-Air Gun.
 pub(super) const ANTI_AIR_MIN_STRENGTH: f64 = 90.0;
 
+/// The claim's best candidate so far: its rank (not reached, minus its
+/// damage, city id), the unit, its build turns, and whether a bomber reaches
+/// the city.
+type AntiAirPick = ((bool, i32, u32), Item, f64, bool);
+
 /// A ground anti-air unit: not aircraft or ship, with Anti-Air Strength.
 fn ground_anti_air(spec: &crate::rules::UnitSpec) -> bool {
     !matches!(spec.domain.as_deref(), Some("air" | "sea"))
@@ -284,7 +289,7 @@ impl AdvancedAi {
         if !self.bombed_city_raises_its_anti_air {
             return;
         }
-        let mut best: Option<((bool, i32, u32), Item, f64, bool)> = None;
+        let mut best: Option<AntiAirPick> = None;
         for cid in g.player_city_ids(pid) {
             let Some(reached) = self.bombed_city_covered(g, pid, cid) else {
                 continue;
