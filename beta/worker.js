@@ -39,6 +39,17 @@ function boot(wasmUrl) {
 //
 // What it has got so far goes to the page as it comes (`loading`), so a page
 // with a world on screen and no engine yet can say so.
+//
+// The compiler is handed the response the network gave, and never a copy of
+// its bytes. A browser keeps the code it compiled for a module beside that
+// module in its cache, and hands it back on the next visit in place of
+// compiling again, but only for a response of its own: one made here around
+// a stream of the same bytes belongs to no cache entry, so every visit
+// compiled all of the engine again, and played its first turns on code
+// compiled as each function was first called. That is what this did from
+// 2026-11-27, when the bytes were counted by passing them through a stream
+// on their way to the compiler. They are counted on a second reading of the
+// same body now (`clone`), which leaves the response the compiler gets alone.
 const STALL_MS = 15000;
 const RETRY_AFTER_MS = [1000, 2000, 4000, 8000, 15000];
 const TOLD_EVERY_MS = 250;
@@ -78,7 +89,6 @@ function retryable(error) {
 async function downloadOnce(wasmUrl, attempt) {
   const abort = new AbortController();
   let stalled = false;
-  let broken = false;
   let timer = 0;
   const watch = () => {
     clearTimeout(timer);
@@ -90,7 +100,15 @@ async function downloadOnce(wasmUrl, attempt) {
     try {
       // A try after the first goes to the network itself: the browser would
       // otherwise hand it the copy the try before it stopped on.
-      response = await fetch(wasmUrl, { signal: abort.signal, cache: attempt ? "no-store" : "default" });
+      //
+      // At low priority, as the page's own early request for it is
+      // (beta/publish.sh): the engine is megabytes, and a first visit's
+      // world is drawn from a baked opening while it comes down, so the
+      // little that drawing needs is sent first. This request joins that
+      // one, and at any higher priority would raise it.
+      response = await fetch(wasmUrl, {
+        signal: abort.signal, cache: attempt ? "no-store" : "default", priority: "low",
+      });
     } catch (error) {
       throw retryable(stalled ? new Error("the engine's download stopped") : error);
     }
@@ -105,47 +123,30 @@ async function downloadOnce(wasmUrl, attempt) {
     // straight back to bytes instead of downloading the whole module again.
     const mime = (response.headers.get("Content-Type") || "")
       .split(";", 1)[0].trim().toLowerCase();
-    // The bytes are counted on their way to the compiler: each one puts the
-    // stall off again.
-    const reader = response.body.getReader();
+    // The bytes are counted as they come: each one puts the stall off again.
+    // `whole` settles when the body has ended, true if all of it arrived.
+    const counter = response.clone().body.getReader();
     let bytes = 0;
-    const counted = new ReadableStream({
-      async pull(controller) {
-        let part;
-        try {
-          part = await reader.read();
-        } catch (error) {
-          broken = true;
-          controller.error(error);
-          return;
-        }
-        if (part.done) {
-          clearTimeout(timer);
-          controller.close();
-          return;
-        }
+    const whole = (async () => {
+      for (;;) {
+        const part = await counter.read();
+        if (part.done) return true;
         bytes += part.value.byteLength;
         watch();
         tell({ attempt, bytes }, false);
-        controller.enqueue(part.value);
-      },
-      cancel(reason) {
-        return reader.cancel(reason);
-      },
-    });
-    const body = new Response(counted, { headers: { "Content-Type": "application/wasm" } });
+      }
+    })().catch(() => false).finally(() => clearTimeout(timer));
     try {
       if (mime === "application/wasm" &&
           typeof WebAssembly.instantiateStreaming === "function") {
-        return await WebAssembly.instantiateStreaming(body, {});
+        return await WebAssembly.instantiateStreaming(response, {});
       }
-      return await WebAssembly.instantiate(await body.arrayBuffer(), {});
+      return await WebAssembly.instantiate(await response.arrayBuffer(), {});
     } catch (error) {
       // A module cut off on its way is not a broken module: it is asked for
       // again. One that arrived whole and does not compile is.
-      if (stalled) throw retryable(new Error("the engine's download stopped"));
-      if (broken) throw retryable(error);
-      throw error;
+      if (await whole) throw error;
+      throw retryable(stalled ? new Error("the engine's download stopped") : error);
     }
   } finally {
     clearTimeout(timer);
