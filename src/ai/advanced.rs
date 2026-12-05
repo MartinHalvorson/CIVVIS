@@ -7252,6 +7252,11 @@ pub struct AdvancedAi {
     /// friendship to a rival racing to win (see
     /// `protective_friendship::FRIENDSHIP_RACE_CEILING`). Off by default.
     friendship_ends_at_the_race: bool,
+    /// Opt-in gene `racer-friend-lapses-at-the-edge`: `score-seat-keeps-friends`
+    /// leaves a racing rival to `friendship-ends-at-the-race` once our army
+    /// clears the lane's launcher edge against it; see
+    /// `advanced/racer_friend_lapses_at_the_edge.rs`.
+    racer_friend_lapses_at_the_edge: bool,
     /// `friendship-only-with-the-stronger`: `befriend-the-strongest` offers
     /// a friendship only to a rival whose military power is at least ours.
     /// Off by default.
@@ -12095,6 +12100,9 @@ mod stalled_settler_lock;
 /// `stalled-spreader-braves-the-march`: see `advanced/stalled_spreader.rs`.
 mod stalled_spreader;
 
+/// `racer-friend-lapses-at-the-edge`: see
+/// `advanced/racer_friend_lapses_at_the_edge.rs`.
+mod racer_friend_lapses_at_the_edge;
 /// `racer-keeps-the-spies`: see `advanced/racer_keeps_the_spies.rs`.
 mod racer_keeps_the_spies;
 mod wing_capital_spotting;

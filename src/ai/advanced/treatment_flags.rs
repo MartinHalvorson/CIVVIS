@@ -2733,6 +2733,11 @@ impl AdvancedAi {
         /// Let a friendship lapse once the friend is racing to win. See
         /// [`Self::friendship_ends_at_the_race`].
         friendship_ends_at_the_race => enable_friendship_ends_at_the_race, disable_friendship_ends_at_the_race;
+        /// Opt-in gene `racer-friend-lapses-at-the-edge`: a seat that keeps
+        /// its friends lets a racing rival's friendship lapse once our army
+        /// clears the lane's launcher edge against it; see
+        /// `advanced/racer_friend_lapses_at_the_edge.rs`.
+        racer_friend_lapses_at_the_edge => enable_racer_friend_lapses_at_the_edge, disable_racer_friend_lapses_at_the_edge;
         /// Offer a friendship only to a rival at least as strong as us. See
         /// [`Self::friendship_only_with_the_stronger`].
         friendship_only_with_the_stronger => enable_friendship_only_with_the_stronger, disable_friendship_only_with_the_stronger;
