@@ -374,6 +374,7 @@ function unwrapObservedPoints(anchors) {
     x:S * SQ3 * (anchor.pos[0] + anchor.pos[1] / 2),
     y:S * 1.5 * anchor.pos[1],
   }));
+  if (MOBIUS_H) return mobiusUnwrapPoints(points);
   points = unwrapPointAxis(points, "x", WW(), mapWrapsX());
   return unwrapPointAxis(points, "y", WH(), mapWrapsY());
 }

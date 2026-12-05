@@ -139,3 +139,123 @@ fn one_jet_bomber_cannot_lend_range_to_an_older_partner() {
     game.units.get_mut(&wing[1]).unwrap().kind = crate::name!("jet_bomber");
     assert!(AdvancedAi::air_surge_in_range(&game, 0, target));
 }
+
+/// The pre-batch algorithm used the full scan and counted reachable planes
+/// separately for every objective.
+fn stock_reaches(game: &Game, pid: usize, target: Pos) -> bool {
+    let bases: Vec<_> = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .filter(|pos| game.air_capacity_at(pid, *pos) > 0)
+        .collect();
+    let reaches = |kind: Name| {
+        bases
+            .iter()
+            .any(|base| game.wdist(*base, target) <= game.rules.units[kind].range)
+    };
+    let wing: Vec<_> = game
+        .units
+        .values()
+        .filter(|unit| unit.owner == pid && AdvancedAi::air_surge_is_bomber(game, unit.kind))
+        .collect();
+    if wing.len() >= AIR_SURGE_LAUNCH_BOMBERS {
+        return wing.iter().filter(|unit| reaches(unit.kind)).count() >= AIR_SURGE_LAUNCH_BOMBERS;
+    }
+    AdvancedAi::air_surge_bomber(game, pid).is_some_and(reaches)
+}
+
+#[test]
+fn batched_coverage_matches_the_stock_read_across_objectives_and_wing_sizes() {
+    for field in [
+        "none",
+        "aerodrome",
+        "airstrip",
+        "carrier",
+        "foreign_aerodrome",
+        "foreign_carrier",
+    ] {
+        let (mut game, _, _, wing) = fixture(field);
+        let mut extra = None;
+        for step in 0..6 {
+            match step {
+                0 => {}
+                1 => game.units.get_mut(&wing[0]).unwrap().kind = crate::name!("jet_bomber"),
+                2 => {
+                    extra = Some(game.spawn_test_unit("jet_bomber", 0, (12, 10)));
+                }
+                3 => {
+                    game.remove_unit(wing[1]);
+                }
+                4 => {
+                    game.remove_unit(wing[0]);
+                }
+                5 => {
+                    game.remove_unit(extra.unwrap());
+                }
+                _ => unreachable!(),
+            }
+            let batch = AirSurgeCoverage::planning(&game, 0);
+            let fielded = AirSurgeCoverage::fielded(&game, 0);
+            assert_eq!(fielded.is_some(), step < 4);
+            for q in (0..48).step_by(7) {
+                for r in (0..24).step_by(5) {
+                    let target = (q, r);
+                    let stock = stock_reaches(&game, 0, target);
+                    assert_eq!(
+                        batch.reaches(&game, target),
+                        stock,
+                        "{field} step {step} at {target:?}"
+                    );
+                    if let Some(fielded) = &fielded {
+                        assert_eq!(fielded.reaches(&game, target), stock);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "manual same-process objective-search timing"]
+fn batch_coverage_timing() {
+    use std::{hint::black_box, time::Instant};
+    let (mut game, _, _, wing) = fixture("aerodrome");
+    game.units.get_mut(&wing[0]).unwrap().kind = crate::name!("jet_bomber");
+    game.spawn_test_unit("jet_bomber", 0, (12, 10));
+    let targets: Vec<_> = (0..48)
+        .step_by(4)
+        .flat_map(|q| (0..24).step_by(3).map(move |r| (q, r)))
+        .collect();
+    for order in [[false, true], [true, false], [false, true], [true, false]] {
+        let mut results = [0; 2];
+        for batched in order {
+            let start = Instant::now();
+            let mut hits = 0;
+            for _ in 0..12 {
+                if batched {
+                    let coverage = AirSurgeCoverage::planning(black_box(&game), 0);
+                    hits += targets
+                        .iter()
+                        .filter(|target| coverage.reaches(&game, **target))
+                        .count();
+                } else {
+                    hits += targets
+                        .iter()
+                        .filter(|target| stock_reaches(black_box(&game), 0, **target))
+                        .count();
+                }
+            }
+            results[usize::from(batched)] = black_box(hits);
+            eprintln!(
+                "{} | {} objective reads | {} hits | {:.3} ms",
+                if batched { "batch" } else { "stock" },
+                targets.len() * 12,
+                hits,
+                start.elapsed().as_secs_f64() * 1000.0
+            );
+        }
+        assert_eq!(results[0], results[1]);
+    }
+}

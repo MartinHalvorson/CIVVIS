@@ -262,7 +262,8 @@ class PersonFacingInstallTest(unittest.TestCase):
         self.assertEqual(settings, "CivvisFrontLobbyConfig = { "
                          f"ArmedAt = {config['FrontLobbyAt']}, "
                          f"WindowSeconds = {install.FRONT_LOBBY_WINDOW_S}, "
-                         "Seats = { 1, 2, 3, 4, 5 } };")
+                         "Seats = { 1, 2, 3, 4, 5 }, "
+                         'Names = { [1] = "CIVVIS 1", [2] = "CIVVIS 2", [3] = "CIVVIS 3", [4] = "CIVVIS 4", [5] = "CIVVIS 5" } };')
         self.assertFalse((out / "CivvisFrontLobby.lua").exists(), "never a file of its own")
 
         tree = ET.fromstring((out / "CivvisControl.modinfo").read_text())
@@ -345,7 +346,49 @@ class PersonFacingInstallTest(unittest.TestCase):
         self.assertNotIn("FrontLobbySeats", hotseat.manual_lobby_config(args, Path("/r"), Path("/o")))
         menu = install.front_menu(hotseat.manual_lobby_config(args, Path("/r"), Path("/o")),
                                   self.STOCK_MENU).decode("utf-8")
-        self.assertIn("Seats = { 1, 2, 3, 4, 5 } };", menu, "no agents named: the hook's own names")
+        self.assertIn('Seats = { 1, 2, 3, 4, 5 }, Names = { [1] = "CIVVIS 1", [2] = "CIVVIS 2", [3] = "CIVVIS 3", [4] = "CIVVIS 4", [5] = "CIVVIS 5" } };', menu,
+                      "no agents named: CIVVIS and the row's place")
+
+    def test_a_row_keeps_one_name_from_the_staging_room_into_the_game(self) -> None:
+        """Live 2026-12-03 (both quick games' lobby records): the staging room
+        said "CIVVIS 1" to "CIVVIS 5" and each seat then renamed itself
+        "CIVVIS jack N" on its first turn; with the picker, two rows the
+        staging room numbered ("CIVVIS HolyRoller 1", "2") both became
+        "CIVVIS HolyRoller" in the game."""
+        def claimed(out: Path, seat: int) -> str:
+            script = (out / f"{install.HOTSEAT_AGENT.format(seat=seat)}.lua").read_text()
+            return re.search(r'HotseatName = ("[^"]*"|nil),', script).group(1)
+
+        out, config = self.front_install(self.STOCK_MENU)
+        self.assertEqual(config["HotseatNames"]["3"], "CIVVIS jack 3", "the harness's own name")
+        menu = (out / install.FRONT_MENU).read_text(encoding="utf-8")
+        for seat in hotseat.MANUAL_SEATS:
+            self.assertEqual(claimed(out, seat), f'"CIVVIS {seat}"')
+            self.assertIn(f'[{seat}] = "CIVVIS {seat}"', menu, "the same name the hook is told")
+
+        out, config = self.front_install(self.STOCK_MENU, front_seats=[1, 2, 4],
+                                         agents=["holy", "siege", "jack", "holy", "tourist"])
+        menu = (out / install.FRONT_MENU).read_text(encoding="utf-8")
+        for seat, name in ((1, "CIVVIS HolyRoller 1"), (2, "CIVVIS SiegeTheDay"),
+                           (4, "CIVVIS HolyRoller 2")):
+            self.assertEqual(claimed(out, seat), f'"{name}"')
+            self.assertIn(f'[{seat}] = "{name}"', menu)
+        self.assertEqual(claimed(out, 3), '"CIVVIS JackOfAllTrades"',
+                         "a row left to Civ VI never takes a turn: its seat keeps the harness's name")
+
+        out, _ = self.front_install(self.STOCK_MENU, front_seats=[3])
+        self.assertEqual(claimed(out, 3), '"CIVVIS"', "a single opponent is CIVVIS")
+        self.assertIn('Seats = { 3 }, Names = { [3] = "CIVVIS" }',
+                      (out / install.FRONT_MENU).read_text(encoding="utf-8"))
+
+        # No front lobby asked for, and the operator's table: the harness's names, as before.
+        config = hotseat.manual_lobby_config(manual_args(), Path("/r"), Path("/r/o"))
+        self.assertEqual(claimed(self.install(config), 2), '"CIVVIS jack 2"')
+        self.assertEqual(install.front_row_names(config), {})
+        from test_civ6_hotseat import game_args
+        table = hotseat.hotseat_config(game_args(), Path("/r"), Path("/r/o"))
+        table.update({"FrontLobby": True, "FrontLobbyAt": int(time.time())})
+        self.assertEqual(install.front_row_names(table), {}, "never an operator's table")
 
     def test_a_workshop_copy_is_handed_the_settings_and_nothing_is_installed(self) -> None:
         config = hotseat.manual_lobby_config(manual_args(front_lobby=True, see_through=True),
@@ -412,7 +455,8 @@ class PersonFacingInstallTest(unittest.TestCase):
         head = ("CivvisFrontLobbyConfig = { "
                 f"ArmedAt = {config['FrontLobbyAt']}, "
                 f"WindowSeconds = {install.FRONT_LOBBY_WINDOW_S}, "
-                "Seats = { 1, 2, 3, 4, 5 }, Quick = true")
+                "Seats = { 1, 2, 3, 4, 5 }, "
+                'Names = { [1] = "CIVVIS 1", [2] = "CIVVIS 2", [3] = "CIVVIS 3", [4] = "CIVVIS 4", [5] = "CIVVIS 5" }, Quick = true')
         for name, shipped, role in ((install.FRONT_MENU, self.STOCK_MENU, ""),
                                     (install.FRONT_SETUP, self.STOCK_SETUP, ', Role = "setup"'),
                                     (install.FRONT_ROOM, self.STOCK_ROOM, ', Role = "room"')):
@@ -475,7 +519,8 @@ class PersonFacingInstallTest(unittest.TestCase):
     def test_a_quick_game_seats_only_the_rows_the_player_picked(self) -> None:
         out, _ = self.quick_install(self.STOCK_SETUP, self.STOCK_ROOM, front_seats=[1, 2, 4])
         for name in install.FRONT_FILES:
-            self.assertIn("Seats = { 1, 2, 4 }, Quick = true",
+            self.assertIn('Seats = { 1, 2, 4 }, Names = { [1] = "CIVVIS 1", [2] = "CIVVIS 2", '
+                          '[4] = "CIVVIS 3" }, Quick = true',
                           (out / name).read_text(encoding="utf-8"), name)
 
     def test_the_quick_steps_say_nothing_is_left_and_what_to_do_if_it_stops(self) -> None:
@@ -741,7 +786,11 @@ CHILD = textwrap.dedent(r"""
     env.logs_dir = lambda: logs
     env.assets_dir = lambda: tmp / "Assets"
     (tmp / "Assets" / "DLC").mkdir(parents=True)
-    install._drop_mod_index = lambda: None
+    # The user Mods folder the game scans, as on a Mac (a person's game installs
+    # there, outside the app); "dlc" is the host with none, as on Windows.
+    env.scanned_user_mods_dir = lambda: None if scenario == "dlc" else tmp / "Mods"
+    index_drops = []
+    install._drop_mod_index = lambda: index_drops.append(1)
     install.check_syntax = lambda path: None
     pids = []
     def listed(*a, **k):
@@ -820,7 +869,7 @@ CHILD = textwrap.dedent(r"""
         # `--stop --resign`: its request, then the signal (stop_command).
         steps += [lambda: (hotseat.RUN_ROOT / TAG / "stop.json").write_text(
             json.dumps({"quit_game": False, "resign": True})), lambda: os.kill(os.getpid(), signal.SIGTERM)]
-    elif scenario in ("close", "stall", "won"):
+    elif scenario in ("close", "stall", "won", "dlc"):
         steps += [lambda: pids.clear()]
     else:
         steps += [lambda: None] * 6 + [lambda: os.kill(os.getpid(), signal.SIGTERM)]
@@ -871,7 +920,9 @@ CHILD = textwrap.dedent(r"""
         "rc": rc, "started": started, "lanes": lanes, "recorded": recorded, "spawned": spawned,
         "real": screen_free.loaded_for_real(),
         "pil": [m for m in sys.modules if m == "PIL" or m.startswith("PIL.")],
-        "installed": (tmp / "Assets" / "DLC" / "CivvisControl").exists(),
+        "installed": ((tmp / "Assets" / "DLC" / "CivvisControl").exists()
+                      or (tmp / "Mods" / "CivvisControl").exists()),
+        "index_drops": len(index_drops),
         "log": (run_dir / "hotseat.log").read_text(),
         "summary": json.loads((run_dir / "summary.json").read_text()),
         "harness_rows": rows, "counts": counts,
@@ -920,6 +971,14 @@ class ManualLobbyEndToEndTest(unittest.TestCase):
         self.assertFalse(result["installed"], "removed once Civ VI is not running")
         self.assertEqual(result["summary"]["civvis_seats"], [1, 2])
         self.assertEqual(result["summary"]["reason"], "Civ VI closed")
+        # A person's game on a Mac: the mod goes in the user Mods folder the
+        # game scans, outside the app (no App Management, no broken seal), and
+        # the game's mod index, which holds the player's own mod choices, is
+        # never dropped for it.
+        self.assertRegex(log, r"installed the CIVVIS mod for a Hot Seat game you set up, at "
+                              r"\S*/Mods/CivvisControl;")
+        self.assertNotIn("/Assets/DLC/CivvisControl", log)
+        self.assertEqual(result["index_drops"], 0)
         # Six logs relayed (the table's and seats 1-5's) 25 times a pass and
         # once at its start, against one beat a pass: a board reaches its
         # decider within 20 ms, not at the next pass (live 2026-11-28: 523 ms).
@@ -927,6 +986,17 @@ class ManualLobbyEndToEndTest(unittest.TestCase):
         self.assertGreater(counts["beats"], 5)
         self.assertGreaterEqual(counts["pumps"], 6 * 25 * (counts["beats"] - 2))
 
+
+    def test_without_a_scanned_user_folder_the_mod_goes_in_the_install(self) -> None:
+        """Windows, or a Mac sent back to the install by `CIV6_USER_MODS=`."""
+        result = self.run_child("dlc")
+        self.assertEqual(result["rc"], 0)
+        log = result["log"]
+        self.assertRegex(log, r"installed the CIVVIS mod for a Hot Seat game you set up, at "
+                              r"\S*/Assets/DLC/CivvisControl;")
+        self.assertIn("removed the CIVVIS mod", log)
+        self.assertFalse(result["installed"])
+        self.assertGreaterEqual(result["index_drops"], 2, "at install and at removal")
 
     def test_a_named_persons_game_reaches_the_peoples_record_at_its_ending(self) -> None:
         import people_elo  # noqa: PLC0415

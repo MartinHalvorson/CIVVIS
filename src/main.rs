@@ -197,7 +197,12 @@ fn auto_dimension(args: &[String], key: &str, players: i64, width: bool) -> i32 
     } else {
         // A globe stores itself in a rectangle of its own shape, so the size's
         // default dimensions depend on which world shape was asked for.
-        MapSize::for_players(players.max(1) as usize).dimensions(map_topology(args))
+        // A world type that is always one shape is sized as that shape.
+        MapSize::for_players(players.max(1) as usize).dimensions(
+            map_script(args)
+                .fixed_topology()
+                .unwrap_or(map_topology(args)),
+        )
     };
     arg(
         args,
@@ -2146,8 +2151,8 @@ fn print_usage() {
         "usage: civvis <simulate|soak|chaos-monkey|odds-audit|benchmark|site-bench|autosearch|play|evolve|validate|pedia> \
               [--players N] [--seed N] [--turns N] [--width N] [--height N] \
               [--city-states N] [--games N] [--port N] [--no-open] \
-              [--map land_only|lakes|inland_sea|tenins_ball|grand_canals|grand_canals_2|pangaea|earth|true_start_earth|continents|small_continents|fjords|islands|water_world|duel_pangaea|mirror_planet|tetrahedron|battlefield|tactics_planet|tactics_ocean|trafalgar] \
-              [--shape flat|planet|tetrahedron] [--poles poles|randomized] \
+              [--map land_only|lakes|inland_sea|tenins_ball|grand_canals|grand_canals_2|pangaea|earth|true_start_earth|continents|small_continents|fjords|islands|water_world|duel_pangaea|mirror_planet|mirror_tennis_ball|tetrahedron|mobius_strip|battlefield|tactics_planet|tactics_ocean|trafalgar] \
+              [--shape flat|planet|tetrahedron|mobius] [--poles poles|randomized] \
               [--difficulty settler|chieftain|warlord|prince|king|emperor|immortal|deity] \
               [--barbarian-difficulty <the same ladder; the barbarian seat's own rung, emperor by default>] \
               [--speed online|quick|standard|epic|marathon] \

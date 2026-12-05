@@ -157,11 +157,16 @@ impl Game {
         if self.city_has_palace(city) {
             s.buildings += self.rules.buildings["palace"].housing;
         }
-        for pos in city
-            .owned_tiles
-            .iter()
-            .filter(|p| self.wdist(city.pos, **p) <= 3)
-        {
+        // The owner's civics, read once rather than at every improved plot.
+        let civics = &self.players[city.owner].civics;
+        let colonialism = civics.contains(&crate::name!("colonialism"));
+        let cultural_heritage = civics.contains(&crate::name!("cultural_heritage"));
+        let civil_service = civics.contains(&crate::name!("civil_service"));
+        let civil_engineering = civics.contains(&crate::name!("civil_engineering"));
+        for pos in &city.owned_tiles {
+            let Some(tile) = self.map.get(*pos) else {
+                continue;
+            };
             // ⚠ A PILLAGED IMPROVEMENT GIVES NOTHING UNTIL IT IS REPAIRED, AND
             // THIS LOOP USED TO IGNORE THAT. The building loop below has always
             // honoured `city.pillaged_buildings`; this one never looked at
@@ -174,61 +179,54 @@ impl Game {
             // Cumae +2, Aquileia +1 — while every other category agreed. A
             // total-only comparison had shown the same cities off by ±1 to ±2
             // for weeks without naming anything.
-            if self.map.tiles[pos].pillaged {
+            //
+            // The plot's own facts come before its distance: on a globe the
+            // distance is the dearer question, and only an improved plot
+            // within three tiles adds anything, in the same plot order.
+            let Some(improvement) = tile.improvement.filter(|_| !tile.pillaged) else {
+                continue;
+            };
+            if self.wdist(city.pos, *pos) > 3 {
                 continue;
             }
-            if let Some(improvement) = self.map.tiles[pos].improvement.as_deref() {
-                let spec = self
-                    .rules
-                    .improvements
-                    .get(improvement)
-                    .expect("a placed improvement is in the ruleset");
-                s.improvements += spec.housing;
-                if self.players[city.owner]
-                    .civics
-                    .contains(&crate::name!("colonialism"))
-                {
-                    s.improvements += spec
-                        .effects
-                        .get("housing_after_colonialism")
-                        .copied()
-                        .unwrap_or(0.0);
-                }
-                if improvement == "mound"
-                    && self.players[city.owner]
-                        .civics
-                        .contains(&crate::name!("cultural_heritage"))
-                {
-                    s.improvements += spec
-                        .effects
-                        .get("housing_after_cultural_heritage")
-                        .copied()
-                        .unwrap_or(0.0);
-                }
-                if improvement == "mekewap"
-                    && self.players[city.owner]
-                        .civics
-                        .contains(&crate::name!("civil_service"))
-                {
-                    s.improvements += spec
-                        .effects
-                        .get("housing_after_civil_service")
-                        .copied()
-                        .unwrap_or(0.0);
-                }
-                if improvement == "kampung"
-                    && self.players[city.owner]
-                        .civics
-                        .contains(&crate::name!("civil_engineering"))
-                {
-                    s.improvements += spec
-                        .effects
-                        .get("housing_after_civil_engineering")
-                        .copied()
-                        .unwrap_or(0.0);
-                }
+            let spec = self
+                .rules
+                .improvements
+                .get_interned(improvement)
+                .expect("a placed improvement is in the ruleset");
+            s.improvements += spec.housing;
+            if colonialism {
+                s.improvements += spec
+                    .effects
+                    .get("housing_after_colonialism")
+                    .copied()
+                    .unwrap_or(0.0);
+            }
+            if improvement == crate::name!("mound") && cultural_heritage {
+                s.improvements += spec
+                    .effects
+                    .get("housing_after_cultural_heritage")
+                    .copied()
+                    .unwrap_or(0.0);
+            }
+            if improvement == crate::name!("mekewap") && civil_service {
+                s.improvements += spec
+                    .effects
+                    .get("housing_after_civil_service")
+                    .copied()
+                    .unwrap_or(0.0);
+            }
+            if improvement == crate::name!("kampung") && civil_engineering {
+                s.improvements += spec
+                    .effects
+                    .get("housing_after_civil_engineering")
+                    .copied()
+                    .unwrap_or(0.0);
             }
         }
+        // Whether a governor sits in this city, asked once: the building loop
+        // asked it for every building.
+        let governor_active = self.city_governor_active(city.owner, city.id);
         for b in city.buildings.iter().filter(|building| {
             !city.pillaged_buildings.contains(*building)
                 && self.building_district_is_active(city, building)
@@ -242,7 +240,7 @@ impl Game {
                     .copied()
                     .unwrap_or(0.0);
             }
-            if self.city_governor_active(city.owner, city.id) {
+            if governor_active {
                 s.buildings += building
                     .effects
                     .get("governor_city_housing")
@@ -288,7 +286,7 @@ impl Game {
         if specialty_districts >= 3 {
             s.civics += self.policy_effect(city.owner, crate::name!("housing_at_3_districts"));
         }
-        if self.city_governor_active(city.owner, city.id) {
+        if governor_active {
             s.civics += self.policy_effect(city.owner, crate::name!("governor_housing"));
         }
         s.other += self.city_resource_industry_effects(city).housing;
@@ -326,3 +324,6 @@ impl Game {
         }
     }
 }
+
+#[cfg(test)]
+mod sweep_tests;

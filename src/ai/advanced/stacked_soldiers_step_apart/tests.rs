@@ -216,6 +216,84 @@ fn a_soldier_with_no_movement_keeps_the_tile_and_the_fresh_one_steps() {
     assert_eq!(g.wdist(g.units[&spear].pos, home), 1);
 }
 
+fn qaraqorum() -> (Game, Pos, u32, u32, u32, [u32; 2]) {
+    let (mut g, home) = board();
+    g.turn = 149;
+    g.difficulty = "deity".into();
+    g.map_script = crate::setup::MapScript::Pangaea;
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.victory_conditions = crate::game::VictoryConditions::parse("domination,score").unwrap();
+    war(&mut g, 0, 1);
+    let warrior = spawn(&mut g, "warrior", 0, home);
+    let tower = spawn(&mut g, "siege_tower", 0, home);
+    g.units.get_mut(&warrior).unwrap().linked_to = Some(tower);
+    g.units.get_mut(&tower).unwrap().linked_to = Some(warrior);
+    let pike = spawn(&mut g, "pike_and_shot", 0, home);
+    let infantry = [at(9, 10), at(10, 11)].map(|pos| spawn(&mut g, "line_infantry", 1, pos));
+    (g, home, warrior, tower, pike, infantry)
+}
+
+#[test]
+fn linked_warrior_does_not_send_the_only_strong_defender_out_of_qaraqorum() {
+    let (mut g, home, warrior, tower, pike, _) = qaraqorum();
+    let mut ai = gene_on();
+    assert_eq!(ai.step_apart_keeper(&g, &[warrior, pike]), warrior);
+    assert_eq!(ai.step_stacked_soldiers_apart(&mut g, 0), 0);
+    assert_eq!(g.units[&pike].pos, home);
+    assert_eq!(g.units[&warrior].pos, home);
+    assert_eq!(g.units[&tower].pos, home);
+    assert_eq!(g.units[&warrior].linked_to, Some(tower));
+    assert_eq!(g.units[&tower].linked_to, Some(warrior));
+    assert!(gene_lines(&ai)
+        .iter()
+        .any(|line| line.contains("keeps the threatened capital's center")));
+}
+
+#[test]
+fn the_weaker_soldier_still_steps_when_it_is_free_to_go() {
+    let (mut g, home, warrior, tower, pike, _) = qaraqorum();
+    g.units.get_mut(&warrior).unwrap().linked_to = None;
+    g.remove_unit(tower);
+    let mut ai = gene_on();
+    assert_eq!(ai.step_stacked_soldiers_apart(&mut g, 0), 1);
+    assert_eq!(g.units[&pike].pos, home);
+    assert_eq!(g.wdist(home, g.units[&warrior].pos), 1);
+    assert!(g.can_stop(pike, home));
+}
+
+#[test]
+fn the_usual_keeper_rule_still_applies_without_a_confirmed_major_assault_on_this_profile() {
+    let (fixture, home, warrior, tower, pike, attackers) = qaraqorum();
+    for control in [
+        "peace",
+        "one raider",
+        "fog",
+        "standard speed",
+        "non-capital",
+    ] {
+        let mut g = fixture.clone();
+        match control {
+            "peace" => g.at_war.clear(),
+            "one raider" => g.remove_unit(attackers[0]),
+            "fog" => {
+                let pos = g.units[&attackers[0]].pos;
+                Arc::make_mut(&mut g.host_observed).remove(&pos);
+            }
+            "standard speed" => g.game_speed = crate::setup::GameSpeed::Standard,
+            "non-capital" => {
+                let cid = g.city_at(home).unwrap();
+                g.cities.get_mut(&cid).unwrap().is_capital = false;
+            }
+            _ => unreachable!(),
+        }
+        let mut ai = gene_on();
+        assert_eq!(ai.step_stacked_soldiers_apart(&mut g, 0), 1, "{control}");
+        assert_eq!(g.units[&warrior].pos, home, "{control}");
+        assert_eq!(g.units[&tower].pos, home, "{control}");
+        assert_eq!(g.wdist(home, g.units[&pike].pos), 1, "{control}");
+    }
+}
+
 #[test]
 fn the_stronger_soldier_keeps_the_tile_when_both_can_step() {
     let (mut g, home) = board();

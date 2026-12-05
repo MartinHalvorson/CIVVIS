@@ -2359,6 +2359,88 @@ class ResumeFromAutosaveTests(_Harness, unittest.TestCase):
         max_resumes = 2
         resume_min_turn = climb.RESUME_MIN_TURN
 
+    def test_opening_summary_that_survives_a_hard_kill_is_published_as_partial(self):
+        import civ6_play
+
+        tag = "civvis-t9-20261201T055459Z"
+        directory = self.runs / tag
+        directory.mkdir()
+        seat = {"kind": "seat", "ctx": "agent", "run": tag, "players": 2,
+                "difficulty": "DIFFICULTY_DEITY", "map_seed": -1833055359, "game_seed": -1833055360}
+        record = {"seat": seat, "last_turn": 215, "last_score": 900,
+                  "victory": {"kind": "defeat", "ours": False}}
+        summary = directory / "summary.json"
+        with mock.patch.object(civ6_play, "publish_run_in_background") as publish:
+            climb.publish_t9_opening_for_reload(tag, record)
+            raw = json.loads(summary.read_text())
+            self.assertEqual(raw["seat"], seat)
+            self.assertEqual(raw["last_turn"], 215)
+            self.assertEqual(raw["difficulty"], "DIFFICULTY_DEITY")
+            self.assertTrue(raw["partial"])
+            self.assertIsNone(raw["outcome"])
+            publish.assert_called_once_with(directory)
+            # Preserve a complete root summary and never publish it twice
+            # from the recovery branch.
+            publish.reset_mock()
+            summary.write_text(json.dumps({"tag": tag, "partial": False, "seat": seat}))
+            original = summary.read_bytes()
+            climb.publish_t9_opening_for_reload(tag, record)
+            self.assertEqual(summary.read_bytes(), original)
+            publish.assert_not_called()
+
+    def test_t9_recovery_publication_requires_matching_native_opening_evidence(self):
+        import civ6_play
+
+        tag = "civvis-t9-20261201T120056Z"
+        directory = self.runs / tag
+        directory.mkdir()
+        seat = {"kind": "seat", "ctx": "agent", "run": tag, "players": 2,
+                "difficulty": "DIFFICULTY_DEITY", "map_seed": -1336387455, "game_seed": -1336387456}
+        summary = directory / "summary.json"
+        summary.write_text(json.dumps({"tag": tag, "partial": True, "last_turn": 87, "outcome": None}))
+        with mock.patch.object(civ6_play, "publish_run_in_background") as publish:
+            for record in ({"seat": {**seat, "run": "wrong"}, "last_turn": 87},
+                           {"seat": {**seat, "ctx": "setup"}, "last_turn": 87},
+                           {"seat": {**seat, "map_seed": "seed"}, "last_turn": 87},
+                           {"seat": seat, "last_turn": 87, "outcome": {"kind": "victory", "won": False}},
+                           {"last_turn": 87}, {"seat": seat, "last_turn": None}):
+                climb.publish_t9_opening_for_reload(tag, record)
+            publish.assert_not_called()
+            climb.publish_t9_opening_for_reload(tag, {"seat": seat, "last_turn": 87})
+            self.assertEqual(json.loads(summary.read_text()), {"tag": tag, "partial": True,
+                                                              "last_turn": 87, "outcome": None, "seat": seat})
+            publish.assert_called_once_with(directory)
+
+    def test_the_opening_is_queued_once_before_the_first_continuation(self):
+        import civ6_play
+
+        tag = "civvis-t9-20261201T120056Z"
+        seat = {"kind": "seat", "ctx": "agent", "run": tag, "players": 2,
+                "difficulty": "DIFFICULTY_DEITY", "map_seed": -1336387455, "game_seed": -1336387456}
+        test = self
+        queued = []
+        def publish(directory):
+            self.assertEqual(json.loads((directory / "summary.json").read_text())["seat"], seat)
+            queued.append(directory.name)
+
+        class Recording(FakeProc):
+            def __init__(self, argv, *args, **kwargs):
+                if "--load-save" in argv:
+                    test.assertEqual(queued, [tag])
+                super().__init__(argv, *args, **kwargs)
+
+        with mock.patch.object(climb, "stamp", return_value="20261201T120056Z"), \
+             mock.patch.object(climb, "run_tag_prefix", return_value="civvis-t9-"), \
+             mock.patch.object(climb, "wait_watching_the_turn", side_effect=["frozen", "frozen", "exited"]), \
+             mock.patch.object(climb, "_recent_autosaves", return_value=[Path(f"/saves/AutoSave_{n}.Civ6Save")
+                                                                         for n in (100, 99, 98, 97)]), \
+             mock.patch.object(civ6_play, "publish_run_in_background", side_effect=publish), \
+             mock.patch.object(climb.subprocess, "Popen", Recording):
+            _, rows = self.climb_with([{"last_turn": 87, "seat": seat}, {"last_turn": 102}, {"last_turn": 176}],
+                                      attempts=1)
+        self.assertEqual(queued, [tag])
+        self.assertEqual(len(rows[0]["resumes"]), 2)
+
     def test_the_policy_resumes_only_a_frozen_mid_game_within_budget(self):
         args = self._Args()
         seen = []
@@ -2980,6 +3062,15 @@ class BatchRefreshSecondsTests(unittest.TestCase):
         )
         values.update(changes)
         return SimpleNamespace(**values)
+
+    def test_a_player_count_reaches_the_play_command_only_when_set(self):
+        """`CIVVIS_SEAT_PLAYERS` (operator 2026-12-03: "start playing 3 civ battles
+        on duel maps") forwards `--players`; unset keeps today's command line."""
+        base = climb.play_command(self._play_args(), "t", Path("orders.sqlite"), Path("civvis_orders"))
+        self.assertNotIn("--players", base)
+        three = climb.play_command(self._play_args(players=3), "t",
+                                   Path("orders.sqlite"), Path("civvis_orders"))
+        self.assertEqual(three[three.index("--players") + 1], "3")
 
     def test_deal_sessions_reach_the_play_command_only_when_asked(self):
         """`off` keeps today's command line; `all` and `peace` forward the
@@ -4202,6 +4293,29 @@ class OperatorSeatTests(unittest.TestCase):
             })
             args.load_save = "/saved-board.Civ6Save"
             self.assertIsNone(climb.difficulty_blocks_for(args, Path(temporary), "civvis-t9-", []))
+
+    def test_three_majors_on_a_duel_map_reach_the_schedule_and_the_command(self) -> None:
+        """Operator 2026-12-03: "start playing 3 civ battles on duel maps"."""
+        args, applied, _ = self._seat(
+            "CIVVIS_SEAT_DIFFICULTY_SCHEDULE=blocks\n"
+            "CIVVIS_SEAT_DIFFICULTY_MIX=DIFFICULTY_DEITY:1\n"
+            "CIVVIS_SEAT_MAP=Pangaea.lua\nCIVVIS_SEAT_MAP_SIZE=MAPSIZE_DUEL\n"
+            "CIVVIS_SEAT_PLAYERS=3\n")
+        self.assertEqual((args.players, applied["players"]), (3, 3))
+        args.load_save = None
+        args.max_turns = 250
+        args.speed = "GAMESPEED_ONLINE"
+        with tempfile.TemporaryDirectory() as temporary:
+            schedule = climb.difficulty_blocks_for(args, Path(temporary), "civvis-t10-", [])
+            self.assertEqual(schedule.seat["players"], 3)
+
+    def test_a_bad_player_count_keeps_the_size_default(self) -> None:
+        for raw in ("1", "21", "three"):
+            with self.subTest(raw=raw):
+                args, applied, warnings = self._seat(f"CIVVIS_SEAT_PLAYERS={raw}\n")
+                self.assertNotIn("players", applied)
+                self.assertIsNone(getattr(args, "players", None))
+                self.assertEqual(len(warnings), 1)
 
     def test_the_victory_mix_rolls_only_the_named_lanes(self) -> None:
         import random

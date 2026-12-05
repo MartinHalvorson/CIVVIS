@@ -72,5 +72,38 @@ assert(emitted[1]:find('"gains_level":false', 1, true))
 concert(0, 8, 4, 5, 99, 0)
 assert(#emitted == 2 and emitted[2]:find('"tourism":0', 1, true))
 assert(not emitted[2]:find('"dies":', 1, true), "unknown results stay unknown")
+
+-- The queued order accepted the request, but the result does not arrive
+-- until after the first opportunity to export a fresh planning board.
+local frame = rawget(_G, "CivvisConcert")
+local requests = 0
+local function accepted()
+    requests = requests + 1
+    return true
+end
+assert(frame.request(0, 9, 42, 4, 5, accepted))
+assert(not frame.settled(42), "do not export the stale board")
+assert(requests == 1)
+concert(1, 9, 4, 5, 4, 750)
+concert(0, 9, 5, 5, 4, 750)
+assert(not frame.settled(42), "a different owner or venue does not release this wait")
+concert(0, 9, 4, 5, 4, 750)
+assert(frame.settled(42), "the confirmed result is in the log before a board can go out")
+
+assert(frame.request(0, 10, 42, 4, 5, function()
+    concert(0, 10, 4, 5, 4, 750)
+    return true
+end))
+assert(frame.settled(42), "the request may publish its result synchronously")
+assert(not frame.request(0, 10, 42, 4, 5, function() return false end))
+assert(frame.settled(42), "a rejected request must not delay planning")
+assert(frame.request(0, 10, 42, 4, 5, accepted))
+for _ = 1, 4 do
+    assert(not frame.settled(42))
+end
+assert(frame.settled(42), "a missing callback cannot strand the next frame")
+assert(frame.request(0, 10, 42, 4, 5, accepted))
+assert(frame.settled(43), "a prior turn's pending result cannot delay the new turn")
+
 print = realPrint
 print("all native Rock Band progress and concert checks passed")

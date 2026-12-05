@@ -56,9 +56,9 @@ What goes in, each found rather than listed:
 * The self-check's recorded board, `tools/fixtures/hotseat_selfcheck_events.jsonl`.
 * `bundle.json`: revision, platform, tool versions and every input's sha256.
 
-* The published Elo of the roster's agents, `data/strategy_elo.json`, under
-  `data/`: `--agents strongest` reads it, and without it a bundle's strongest
-  agent was quietly the all-rounder.
+* The published Elo of the roster's agents, `data/strategy_elo.json` and the
+  named setup fits beside it. `--agents strongest` reads the matching setup
+  fit when it can, and the general fit otherwise.
 * `civ6_control/workshop_loader.lua`, beside where the frozen
   `civ6_control/workshop.py` looks for it: the head of every script of a Steam
   Workshop copy of the mod.
@@ -106,6 +106,8 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+
+from hotseat_rating_profiles import named_profiles
 
 PYINSTALLER = "6.22.3"  # 2026-09-12
 REPO = Path(__file__).resolve().parent.parent
@@ -258,6 +260,7 @@ def spec_text(*, pinned: Path, manifest_file: Path, mod: list[Path], deploy: lis
     """The PyInstaller spec: one analysis, and per system the programs over it."""
     datas = [(str(manifest_file), "."), (str(FIXTURE), "fixtures"), (str(ELO), "data"),
              (str(WORKSHOP_LOADER), "civ6_control")]
+    datas += [(str(path), "data") for path, _ in named_profiles(ELO.parent)]
     datas += [(str(path), "civ6_control/mod") for path in mod]
     datas += [(str(path), "deploy") for path in deploy]
     datas += [(str(path), "deploy/lane-force-on") for path in lanes]
@@ -448,6 +451,7 @@ def build(orders: Path, work: Path, archive: bool, *, identity: str | None = Non
         "lanes": {path.name: sha256(path) for path in lanes},
         "fixture": sha256(FIXTURE),
         "elo": sha256(ELO),
+        "elo_profiles": {path.name: sha256(path) for path, _ in named_profiles(ELO.parent)},
     }
     (stage / "bundle.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n",
                                        encoding="utf-8")

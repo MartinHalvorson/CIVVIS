@@ -5,7 +5,13 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 fn native_walled_duel() -> (Game, AdvancedAi, StrategicPlan, u32, u32, u32) {
-    let mut g = Game::new(2, 26, 20, 104312, 250, 0);
+    native_walled_duel_with_city_states(0)
+}
+
+fn native_walled_duel_with_city_states(
+    city_states: usize,
+) -> (Game, AdvancedAi, StrategicPlan, u32, u32, u32) {
+    let mut g = Game::new(2, 26, 20, 104312, 250, city_states);
     for pid in [0, 1] {
         for uid in g.player_unit_ids(pid) {
             g.remove_unit(uid);
@@ -261,6 +267,98 @@ fn native_armored_approach() -> (Game, AdvancedAi, u32, [u32; 2]) {
         g.spawn_test_unit("tank", 1, (15, 10)),
     ];
     (g, ai, city, armor)
+}
+
+fn native_prewar_armor() -> (Game, AdvancedAi, u32, usize, [u32; 4]) {
+    let (mut g, ai, _, city, gun, taker) = native_walled_duel_with_city_states(1);
+    for unit in [gun, taker] {
+        g.remove_unit(unit);
+    }
+    g.difficulty = "deity".into();
+    g.map_script = crate::setup::MapScript::Pangaea;
+    g.at_war.clear();
+    g.players[1]
+        .observed_diplomatic_state
+        .insert(0, "UNFRIENDLY".into());
+    let minor = 2;
+    g.found_city_for(minor, (19, 10), None);
+    let minor_city = g.city_at((19, 10)).unwrap();
+    g.players[minor].civics.insert(crate::name!("early_empire"));
+    g.players[1].envoys.push((minor, 5));
+    let column = [(16, 10), (17, 10), (17, 9), (18, 9)].map(|pos| {
+        g.map.tiles.get_mut(&pos).unwrap().owner_city = Some(minor_city);
+        g.spawn_test_unit("cuirassier", 1, pos)
+    });
+    g.observed_city_strength = Arc::new(BTreeMap::from([(city, 46.0)]));
+    g.observed_military_power = Arc::new(BTreeMap::from([(0, 970.0), (1, 791.0)]));
+    g.host_observed = Arc::new(g.wdisk(g.cities[&city].pos, 8).into_iter().collect());
+    quote_duel_wall(&mut g, city, 4.0);
+    (g, ai, city, minor, column)
+}
+
+#[test]
+fn a_host_quoted_prewar_wall_uses_the_allied_column_route_not_global_power() {
+    let (mut g, ai, city, _, column) = native_prewar_armor();
+    assert_eq!(
+        ai.redirect_unsafe_city_queue_for_defense(&mut g, 0, None),
+        Some((city, duel_wall()))
+    );
+    // Verified started construction should finish even after the visible
+    // column leaves, rather than repeatedly reconsidering the same wall.
+    g.cities.get_mut(&city).unwrap().production = 20.0;
+    for unit in column {
+        g.remove_unit(unit);
+    }
+    assert_eq!(
+        ai.claim_native_duel_capital_wall(&mut g, 0),
+        Some((city, duel_wall()))
+    );
+}
+
+#[test]
+fn prewar_armor_does_not_replace_a_queue_or_anticipate_unobserved_hostilities() {
+    let (g, ai, city, minor, column) = native_prewar_armor();
+    for case in [
+        "rival not suzerain",
+        "three cavalry",
+        "unobserved cavalry",
+        "friendly",
+        "paid university",
+        "wall slower than four turns",
+        "another difficulty",
+    ] {
+        let mut board = g.clone();
+        match case {
+            "rival not suzerain" => board.players[1].envoys.retain(|&(pid, _)| pid != minor),
+            "three cavalry" => {
+                board.remove_unit(column[3]);
+            }
+            "unobserved cavalry" => {
+                let pos = board.units[&column[3]].pos;
+                Arc::make_mut(&mut board.host_observed).remove(&pos);
+            }
+            "friendly" => {
+                board.players[1]
+                    .observed_diplomatic_state
+                    .insert(0, "FRIENDLY".into());
+            }
+            "paid university" => {
+                let home = board.cities.get_mut(&city).unwrap();
+                home.queue.push(Item::Building {
+                    building: crate::name!("university"),
+                });
+                home.production = 78.0;
+            }
+            "wall slower than four turns" => quote_duel_wall(&mut board, city, 5.0),
+            "another difficulty" => board.difficulty = "immortal".into(),
+            _ => unreachable!(),
+        }
+        assert_eq!(
+            ai.claim_native_duel_capital_wall(&mut board, 0),
+            None,
+            "{case}"
+        );
+    }
 }
 
 #[test]
