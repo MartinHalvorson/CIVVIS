@@ -5456,6 +5456,11 @@ pub const GENES: &[Gene] = &[
     // `advanced/diplo_statue_harbor.rs`.
     Gene { tag: "science-seat-builds-the-statue", field: "science_seat_builds_the_statue", kind: Kind::OptIn, enable: AdvancedAi::enable_science_seat_builds_the_statue, disable: AdvancedAi::disable_science_seat_builds_the_statue },
     // ---- append: a-b ------------------------------------------------
+    // A city a hostile bomber reaches, and the original capital through a war
+    // with a major, keeps one ground anti-air unit (Anti-Air Gun, Mobile SAM)
+    // in range: claimed, chosen by the siege switch, kept by the governor and
+    // held at its post. See `advanced/bombed_city_raises_its_anti_air.rs`.
+    Gene { tag: "bombed-city-raises-its-anti-air", field: "bombed_city_raises_its_anti_air", kind: Kind::OptIn, enable: AdvancedAi::enable_bombed_city_raises_its_anti_air, disable: AdvancedAi::disable_bombed_city_raises_its_anti_air },
     // Every local fight is played forward for several rounds on a compact model
     // and the joint turn is chosen by how the battle ends. Unpriced, off.
     Gene { tag: "battle-solver", field: "battle_solver", kind: Kind::OptIn, enable: AdvancedAi::enable_battle_solver, disable: AdvancedAi::disable_battle_solver },

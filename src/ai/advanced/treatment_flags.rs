@@ -80,6 +80,11 @@ impl AdvancedAi {
     // `tools/test_treatment_append_points.py` holds the block below to its size.
     toggles! {
         // ---- append: a-b --------------------------------------------
+        /// Opt-in gene `bombed-city-raises-its-anti-air`: a city a hostile
+        /// bomber reaches, and the original capital at war with a major, keeps
+        /// one ground anti-air unit in range. See
+        /// `advanced/bombed_city_raises_its_anti_air.rs`.
+        bombed_city_raises_its_anti_air => enable_bombed_city_raises_its_anti_air, disable_bombed_city_raises_its_anti_air;
         /// Opt-in gene `assault-forecast-is-read`: a capture forecast and one
         /// journal line for every siege the train assesses; no decision
         /// changes. See `advanced/assault_forecast.rs`.

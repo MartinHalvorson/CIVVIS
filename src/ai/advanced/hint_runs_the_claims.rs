@@ -78,6 +78,12 @@ impl AdvancedAi {
         let outgrown = !war_holds && self.outgrown_army_holds_the_claims_holds(g, pid);
         let war_holds = war_holds || outgrown;
         let growth_claims = !war_holds || rear_grows;
+        // `bombed-city-raises-its-anti-air`: a city a hostile bomber reaches,
+        // or the original capital at war with a major, starts one ground
+        // anti-air unit, ahead of every economy claim and under the war hold
+        // too (it is the war's defence). Exact no-op while the gene is off.
+        // See `advanced/bombed_city_raises_its_anti_air.rs`.
+        self.claim_bombed_city_anti_air(g, pid, plan);
         self.claim_forward_airfield_stage_in_flight(g, pid, plan);
         // `early-settler-floor`: a Settler for the opening's band floor
         // goes first, ahead of the Prophet race and the routine claims
