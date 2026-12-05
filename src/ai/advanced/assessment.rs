@@ -184,6 +184,85 @@ impl AdvancedAi {
             .map(|(_, _, city)| city)
     }
 
+    /// In the native Domination duel, hold the front against the last
+    /// capital's owner, but don't tie up its only field army at an untouched
+    /// fortress when the same army can take and keep an open city now.
+    /// Macedon 20261203T070005Z had no way into Pokrovka's 300 walls while
+    /// the nearby Olbia was unwalled. Merely dropping the capital preference
+    /// shifted the column but did not make its late siege take a city.
+    fn native_duel_foothold_before_the_capital(
+        &self,
+        g: &Game,
+        pid: usize,
+        capital: u32,
+    ) -> Option<u32> {
+        let v = &g.victory_conditions;
+        if !self.open_city_draws_the_front
+            || pid != crate::game::MIRRORED_SEAT
+            || g.host_observed.is_empty()
+            || !matches!(g.difficulty.as_str(), "deity" | "immortal")
+            || g.game_speed != crate::setup::GameSpeed::Online
+            || crate::mirror::modeled_major_player_count(g) != 2
+            || !v.domination
+            || !v.score
+            || v.science
+            || v.culture
+            || v.religious
+            || v.diplomatic
+            || Self::our_cities_falling(g, pid)
+        {
+            return None;
+        }
+        let capital_city = g.cities.get(&capital)?;
+        let rival = capital_city.owner;
+        let walls = g.city_max_wall_hp(capital_city);
+        if !capital_city.is_capital
+            || !g.is_at_war(pid, rival)
+            || capital_city.hp < CITY_MAX_HP
+            || walls < 200
+            || capital_city.wall_hp != walls
+            || self.declaration_breaker_at_hand(g, pid, capital)
+            || g.units.values().any(|unit| {
+                let spec = &g.rules.units[unit.kind];
+                unit.owner == pid
+                    && spec.domain.as_deref() == Some("air")
+                    && spec.bombard_strength > 0.0
+                    && g.wdist(g.air_operation_origin(unit.id), capital_city.pos)
+                        <= g.unit_attack_range(unit.id)
+            })
+        {
+            return None;
+        }
+        let army = self.campaign_field_army(g, pid);
+        let strength = Self::campaign_strength_of(g, &army);
+        let appraisal = self.appraise_neighbour(g, pid, rival)?;
+        let visible = g.player_vision_frame(pid);
+        g.player_city_ids(rival)
+            .into_iter()
+            .filter(|cid| {
+                let city = &g.cities[cid];
+                *cid != capital
+                    && g.city_max_wall_hp(city) == 0
+                    && g.sees(&visible, city.pos)
+                    && !self.open_city_recently_left(g, *cid)
+            })
+            .filter_map(|cid| self.open_city_take(g, pid, cid, Some(&army)))
+            .filter(|take| {
+                take.takers >= 3
+                    && self
+                        .campaign_city_requirement(
+                            g,
+                            pid,
+                            take.city,
+                            &appraisal,
+                            strength / army.len().max(1) as f64,
+                        )
+                        .holdable
+            })
+            .min_by_key(|take| (take.turns, take.city))
+            .map(|take| take.city)
+    }
+
     pub(super) fn assess(&self, g: &Game, pid: usize) -> StrategicPlan {
         // The outlook reads one immutable snapshot. Reuse city and empire
         // derivations across its rival and settlement comparisons.
@@ -1487,8 +1566,11 @@ impl AdvancedAi {
         // damaged one still finishes) and every swap. Game 135 stayed
         // "committed" to Ratumacos, Divodurum and Córdoba from turn 193 to 211
         // beside Madrid, the last capital it needed.
-        let finish_or_racer = self
-            .domination_finish_front(g, pid)
+        let winning_front = self.domination_finish_front(g, pid);
+        let winning_capital = winning_front
+            .filter(|(owner, _)| target_player == Some(*owner))
+            .map(|(_, capital)| capital);
+        let finish_or_racer = winning_front
             // `launched-racer-yields-the-capital`: the launched racer's
             // finishing capital is the objective at peace too. `None` with
             // the gene off. See `advanced/launched_racer.rs`.
@@ -1511,7 +1593,17 @@ impl AdvancedAi {
                         .is_none_or(|city| city.hp >= CITY_MAX_HP)
             })
         });
+        let foothold = finishing_capital
+            .filter(|capital| Some(*capital) == winning_capital)
+            .filter(|_| {
+                strategy == GrandStrategy::Conquest
+                    && threatened_city.is_none()
+                    && emergency_objective.is_none()
+            })
+            .and_then(|capital| self.native_duel_foothold_before_the_capital(g, pid, capital));
+        let finishing_capital = finishing_capital.filter(|_| foothold.is_none());
         let target_city = finishing_capital
+            .or(foothold)
             .or(capture_opportunity_city)
             .or(stale_walled_city)
             .or(wing_city.map(|(_, city)| city))
@@ -1615,7 +1707,15 @@ impl AdvancedAi {
                    "the major-war army stays committed until it captures the city or its war target changes";
                    city.pos);
         }
-        if let Some(opportunity) = capture_opportunity_city.filter(|_| open_city_take.is_none()) {
+        if let Some(city) = foothold.filter(|city| target_city == Some(*city)) {
+            think!(self.journal(), Strategy, Strategy,
+                   "Campaign takes the foothold at {}", g.cities[&city].name;
+                   "the last capital has untouched walls and no breaker in range; our field army can reach and hold this open city first";
+                   g.cities[&city].pos);
+        }
+        if let Some(opportunity) = capture_opportunity_city.filter(|city| {
+            target_city == Some(*city) && open_city_take.is_none() && foothold.is_none()
+        }) {
             if let (true, Some(prior)) = (self.open_city_draws_the_front, committed_target_city) {
                 // See `advanced/open_city_front.rs`.
                 self.journal_open_city_turn(g, pid, prior, opportunity);
@@ -1867,5 +1967,105 @@ impl AdvancedAi {
             }
         }
         seated.len()
+    }
+}
+
+#[cfg(test)]
+mod native_foothold_tests {
+    use super::*;
+    use crate::name;
+    use std::sync::Arc;
+
+    fn front() -> (Game, AdvancedAi, u32, u32) {
+        let mut g = Game::new_full(2, 50, 25, 4_175, 250, 0, false);
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        g.barb_camps.clear();
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = name!("grassland");
+            tile.feature = None;
+            tile.hills = false;
+        }
+        g.found_city_for(0, (10, 9), None);
+        let capital = g.found_city_for(1, (32, 9), None);
+        let open = g.found_city_for(1, (18, 9), None);
+        g.cities.get_mut(&capital).unwrap().buildings =
+            vec![name!("walls"), name!("medieval_walls")];
+        let walls = g.city_max_wall_hp(&g.cities[&capital]);
+        assert!(walls >= 200);
+        g.cities.get_mut(&capital).unwrap().wall_hp = walls;
+        Arc::make_mut(&mut g.observed_city_strength).insert(open, 18.0);
+        for pos in [(17, 9), (18, 8), (17, 10), (16, 9)] {
+            g.spawn_test_unit("knight", 0, pos);
+        }
+        g.record_contact(0, 1);
+        g.at_war.insert((0, 1));
+        g.current = 0;
+        g.turn = 109;
+        g.difficulty = "deity".into();
+        g.game_speed = crate::setup::GameSpeed::Online;
+        g.victory_conditions = crate::game::VictoryConditions {
+            domination: true,
+            score: true,
+            culture: false,
+            science: false,
+            religious: false,
+            diplomatic: false,
+        };
+        g.host_observed = Arc::new(g.map.tiles.keys().copied().collect());
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+        ai.enable_domination_finish_holds_the_front();
+        ai.enable_siege_commitment();
+        ai.enable_open_city_draws_the_front();
+        (g, ai, capital, open)
+    }
+
+    #[test]
+    fn leaves_only_the_city_objective_for_a_finishable_foothold() {
+        let (g, ai, capital, open) = front();
+        assert_eq!(ai.domination_finish_front(&g, 0), Some((1, capital)));
+        assert_eq!(
+            ai.native_duel_foothold_before_the_capital(&g, 0, capital),
+            Some(open),
+        );
+        let plan = ai.assess(&g, 0);
+        assert_eq!(
+            (plan.target_player, plan.target_city),
+            (Some(1), Some(open))
+        );
+    }
+
+    #[test]
+    fn preserves_opening_a_real_capital_breach_and_non_native_play() {
+        let (mut g, ai, capital, _) = front();
+        let gun = g.spawn_test_unit("catapult", 0, (33, 9));
+        assert!(ai.declaration_breaker_at_hand(&g, 0, capital));
+        assert_eq!(ai.assess(&g, 0).target_city, Some(capital));
+        g.remove_unit(gun);
+        g.cities.get_mut(&capital).unwrap().wall_hp -= 1;
+        assert_eq!(ai.assess(&g, 0).target_city, Some(capital));
+        g.cities.get_mut(&capital).unwrap().wall_hp += 1;
+        g.host_observed = Default::default();
+        assert_eq!(ai.assess(&g, 0).target_city, Some(capital));
+    }
+
+    #[test]
+    fn an_unsupported_foothold_or_falling_home_city_does_not_move_the_army() {
+        let (mut g, ai, capital, _) = front();
+        let own = g.player_city_ids(0)[0];
+        let turn = g.turn;
+        let city = g.cities.get_mut(&own).unwrap();
+        city.hp = 60;
+        city.last_attacked = turn;
+        assert_eq!(
+            ai.native_duel_foothold_before_the_capital(&g, 0, capital),
+            None
+        );
+        g.cities.get_mut(&own).unwrap().hp = CITY_MAX_HP;
+        for uid in g.player_unit_ids(0).into_iter().skip(2) {
+            g.remove_unit(uid);
+        }
+        assert_eq!(ai.assess(&g, 0).target_city, Some(capital));
     }
 }
