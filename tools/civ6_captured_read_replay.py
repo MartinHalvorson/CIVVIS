@@ -5,7 +5,9 @@ POSIX only. FIFO delivery is the default; hybrid uses a regular file only when
 all recorded reads within a request are identical. Actual read traces still gate qualification.
 The explicit hybrid-tail mode serves a FIFO prefix and leaves the final snapshot
 as a regular file; its read count must be verified from the consumer's capture.
-This never publishes orders, runs a treatment, or estimates native strength.
+After two exact original controls, an optional paired comparison can change
+the binary, under identical arguments and ordered bytes in each arm. These
+are decisions on recorded boards, not orders sent to a game or a strength test.
 """
 from __future__ import annotations
 
@@ -17,6 +19,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import selectors
 import select
 import shutil
@@ -29,7 +32,7 @@ import termios
 import time
 
 from civ6_decision_trace import captured_input, exact_fact, validate_input_capture
-from native_city_route_replay import control_payload, frame_key, request_identity_errors
+from native_city_route_replay import actionable_orders, control_payload, frame_key, request_identity_errors
 
 
 def sha(data):
@@ -405,7 +408,8 @@ def request_reply(process, timeout):
                 return json.loads(line)
 
 
-def run_control(context, records, mapping, directory, timeout, delivery="fifo"):
+def run_control(context, records, mapping, directory, timeout, delivery="fifo", *,
+                require_native_payload=True):
     directory.mkdir()
     command, cwd = replay_command(context, directory)
     process, feeder, key = None, None, None
@@ -437,8 +441,10 @@ def run_control(context, records, mapping, directory, timeout, delivery="fifo"):
                           "replayed_reads": len(actual), "expected_read_sha256": read_sha256(expected),
                           "actual_read_sha256": read_sha256(actual)}
                 results.append(result)
-                if result["identity_errors"] or not result["native_payload_matches"] or not result["read_sequence_matches"]:
-                    raise ValueError(f"original-binary control differs at {key}")
+                if (result["identity_errors"] or not result["read_sequence_matches"]
+                        or (require_native_payload and not result["native_payload_matches"])):
+                    role = "original-binary control" if require_native_payload else "paired input proof"
+                    raise ValueError(f"{role} differs at {key}")
             process.stdin.close()
             if process.wait(timeout=5) != 0:
                 raise RuntimeError("original decider exited unsuccessfully")
@@ -474,6 +480,85 @@ def run_control(context, records, mapping, directory, timeout, delivery="fifo"):
                             pass
 
 
+def comparison_contexts(observed, pins, relative_to):
+    """Keep the observed invocation except for pinned executable and common flag."""
+    if not isinstance(pins, dict) or not {"baseline", "candidate"} <= pins.keys() or (
+            pins.keys() - {"baseline", "candidate", "force_on"}):
+        raise ValueError("comparison pins need baseline and candidate, and optionally force_on")
+    proc, = observed["processes"]
+    argv = proc["argv"]
+    force = pins.get("force_on")
+    if "force_on" in pins:
+        if not isinstance(force, str) or not re.fullmatch(r"[a-z][a-z0-9-]*", force):
+            raise ValueError("force_on must name one treatment")
+        if any(token in ("--with", "--without") and arg == force
+               for token, arg in zip(argv, argv[1:])):
+            raise ValueError("force_on is already explicit in the observed invocation")
+    configurations = {"as_recorded": []}
+    if force:
+        configurations["same_force_on"] = ["--with", force]
+    for role in ("baseline", "candidate"):
+        spec = pins[role]
+        if (not isinstance(spec, dict) or spec.keys() != {"binary", "sha256"}
+                or not isinstance(spec["binary"], str) or not spec["binary"]
+                or not isinstance(spec["sha256"], str)
+                or not re.fullmatch(r"[0-9a-f]{64}", spec["sha256"])):
+            raise ValueError(f"{role} needs a binary path and a lowercase SHA-256 digest")
+    groups = {}
+    for label, flags in configurations.items():
+        arms = {}
+        for role in ("baseline", "candidate"):
+            binary = (relative_to / pins[role]["binary"]).resolve()
+            digest = pins[role]["sha256"]
+            arms[role] = {"binary_sha256": digest, "provenance": {"sha256": digest},
+                          "processes": [{**proc, "argv": [str(binary), *argv[1:], *flags]}]}
+        groups[label] = arms
+    return groups
+
+
+def paired_differences(records, replies):
+    expected = [frame_key(row) for row in records]
+    for role, outputs in replies.items():
+        if len(outputs) != len(expected) or any(
+                request_identity_errors(row, *key) for row, key in zip(outputs, expected)):
+            raise ValueError(f"{role} replies do not cover the exact paired requests")
+    changes = []
+    for key, old, new in zip(expected, replies["baseline"], replies["candidate"]):
+        old_orders, new_orders = actionable_orders(old), actionable_orders(new)
+        payload_changed = not exact_fact(control_payload(old), control_payload(new))
+        orders_changed = not exact_fact(old_orders, new_orders)
+        if payload_changed or orders_changed:
+            change = {"request": key, "native_payload_changed": payload_changed,
+                      "actionable_orders_changed": orders_changed}
+            if orders_changed:
+                change.update(baseline_actions=old_orders, candidate_actions=new_orders)
+            changes.append(change)
+    return {"requests": len(expected), "changed_native_payloads": sum(
+                row["native_payload_changed"] for row in changes),
+            "changed_actionable_orders": sum(row["actionable_orders_changed"] for row in changes),
+            "changes": changes}
+
+
+def compare_pins(groups, records, mapping, out, timeout, delivery):
+    report = {"scope": "paired decisions on unchanged ordered native reads; no live rollout",
+              "qualified": False, "groups": {}}
+    for label, contexts in groups.items():
+        group = report["groups"][label] = {"arms": {}}
+        replies = {}
+        for role, context in contexts.items():
+            path = out / f"comparison-{label}-{role}"
+            proof = run_control(context, records, mapping, path, timeout, delivery,
+                                require_native_payload=False)
+            group["arms"][role] = proof
+            if not proof["passed"]:
+                return report
+            with (path / "replies.jsonl").open() as stream:
+                replies[role] = [json.loads(line) for line in stream]
+        group["decision_differences"] = paired_differences(records, replies)
+    report["qualified"] = True
+    return report
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--context", type=Path, required=True)
@@ -483,6 +568,8 @@ def main():
     parser.add_argument("--request-timeout", type=float, default=30)
     parser.add_argument("--delivery", choices=("fifo", "hybrid", "hybrid-tail"), default="fifo",
                         help="hybrid uses regular files for identical reads; hybrid-tail also leaves a regular final snapshot; actual captured reads still gate qualification")
+    parser.add_argument("--compare-pins", type=Path,
+                        help="JSON baseline and candidate objects (binary path and sha256); optional force_on also compares both with that same treatment")
     args = parser.parse_args()
     if args.through_turn < 1 or args.request_timeout <= 0:
         parser.error("turn and timeout must be positive")
@@ -493,6 +580,14 @@ def main():
     try:
         context = json.loads(args.context.read_text())
         replay_command(context, args.out / "preflight")
+        groups = None
+        if args.compare_pins:
+            pins = json.loads(args.compare_pins.read_text())
+            groups = comparison_contexts(context, pins, args.compare_pins.resolve().parent)
+            report["scope"] = "exact original controls and pinned paired decision replays on ordered inputs"
+            for arms in groups.values():
+                for paired in arms.values():
+                    replay_command(paired, args.out / "preflight")
         records = select_records(args.decisions, args.through_turn, context)
         (args.out / "observed-context.json").write_text(json.dumps(context, indent=2) + "\n")
         native = "".join(json.dumps(r, sort_keys=True) + "\n" for r in records)
@@ -505,7 +600,14 @@ def main():
             if not result["passed"]:
                 break
         report["passed"] = len(report["controls"]) == 2 and all(r["passed"] for r in report["controls"])
+        if groups is not None:
+            report["native_controls_passed"] = report["passed"]
+            if report["passed"]:
+                report["comparison"] = compare_pins(
+                    groups, records, mapping, args.out, args.request_timeout, args.delivery)
+                report["passed"] = report["comparison"]["qualified"]
     except Exception as error:
+        report["passed"] = False
         report["error"] = f"{type(error).__name__}: {error}"
     (args.out / "qualification.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps({"passed": report["passed"], "controls": len(report["controls"]),

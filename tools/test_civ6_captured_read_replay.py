@@ -401,7 +401,8 @@ class HybridDeliveryTests(unittest.TestCase):
             finally:
                 feeder.close()
 
-    def probe(self, actual_count=2, frame=0, marker="same", complete=True, delivery="hybrid", expected_blobs=None):
+    def probe(self, actual_count=2, frame=0, marker="same", complete=True, delivery="hybrid",
+              expected_blobs=None, require_native_payload=True):
         # An independent child opens the real delivered path and constructs its
         # own capture from the bytes it actually read. It never sees the
         # expected capture count or the expected decision payload.
@@ -449,7 +450,8 @@ for line in sys.stdin:
                 return process
             with mock.patch.object(replay, "replay_command", side_effect=command), \
                     mock.patch.object(replay.subprocess, "Popen", side_effect=launch):
-                result = replay.run_control({}, [record], {str(source): source}, root / "run", 3, **kwargs)
+                result = replay.run_control({}, [record], {str(source): source}, root / "run", 3,
+                                            require_native_payload=require_native_payload, **kwargs)
             self.assertEqual(len(processes), 1)
             self.assertTrue(processes[0].stdin.closed)
             self.assertTrue(processes[0].stdout.closed)
@@ -515,6 +517,60 @@ for line in sys.stdin:
         result = self.probe(complete=False)
         self.assertFalse(result["passed"])
         self.assertIn("complete", result["error"])
+
+    def test_paired_mode_can_change_payload_but_not_bytes_or_request_identity(self):
+        paired = {"marker": "different", "require_native_payload": False}
+        changed = self.probe(**paired)
+        self.assertTrue(changed["passed"], changed)
+        self.assertFalse(changed["requests"][0]["native_payload_matches"])
+        self.assertTrue(changed["requests"][0]["read_sequence_matches"])
+        for alteration in ({"frame": 1}, {"actual_count": 1}, {"complete": False}):
+            with self.subTest(alteration=alteration):
+                refused = self.probe(**paired, **alteration)
+                self.assertFalse(refused["passed"], refused)
+
+
+class CapturedComparisonTests(unittest.TestCase):
+    def test_compared_binaries_keep_all_native_arguments_and_share_any_added_force(self):
+        original = {"processes": [{"argv": ["original", "--mirror", "/test", "--serve",
+                                          "--with", "established"], "cwd": "/cwd"}]}
+        pins = {"baseline": {"binary": "base", "sha256": "a" * 64},
+                "candidate": {"binary": "changed", "sha256": "b" * 64},
+                "force_on": "settle-sooner"}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            matrix = replay.comparison_contexts(original, pins, root)
+        self.assertEqual(set(matrix), {"as_recorded", "same_force_on"})
+        for name, arms in matrix.items():
+            procs = [a["processes"][0] for a in arms.values()]
+            self.assertEqual([p["cwd"] for p in procs], ["/cwd", "/cwd"])
+            expected = original["processes"][0]["argv"][1:]
+            if name == "same_force_on":
+                expected = [*expected, "--with", "settle-sooner"]
+            self.assertEqual([p["argv"][1:] for p in procs], [expected, expected])
+            self.assertEqual([Path(p["argv"][0]).name for p in procs], ["base", "changed"])
+            self.assertEqual([a["binary_sha256"] for a in arms.values()], ["a" * 64, "b" * 64])
+        self.assertEqual(original["processes"][0]["argv"][-1], "established")
+        for invalid in ({**pins, "force_on": "established"}, {**pins, "force_on": "--other"},
+                        {**pins, "candidate": {"binary": "changed", "sha256": "no"}}):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                replay.comparison_contexts(original, invalid, root)
+
+    def test_native_payload_and_action_changes_are_counted_separately(self):
+        frame0 = {"turn": 7, "decision": {"turn": 7, "frame": 0}, "orders": []}
+        frame1 = {"turn": 7, "decision": {"turn": 7, "frame": 1}, "orders": []}
+        metadata = {**frame0, "decision": {**frame0["decision"], "marker": "changed"}}
+        moved = {**frame1, "orders": [{"kind":"unit", "subject":42, "verb":"MOVE_TO", "x":2, "y":3}]}
+        records = [frame0, frame1]
+        arms = {"baseline": records, "candidate": [metadata, moved]}
+        result = replay.paired_differences(records, arms)
+        self.assertEqual(result["changed_native_payloads"], 2)
+        self.assertEqual(result["changed_actionable_orders"], 1)
+        self.assertFalse(result["changes"][0]["actionable_orders_changed"])
+        self.assertEqual(result["changes"][1]["candidate_actions"], moved["orders"])
+        for invalid in ([metadata], [moved, metadata]):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                replay.paired_differences(records, {**arms, "candidate": invalid})
 
 if __name__ == "__main__":
     unittest.main()
