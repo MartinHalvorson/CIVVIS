@@ -53,7 +53,15 @@ fn orders_widened(snapshot: &Snapshot, state: &StateSnapshot, widened: bool) -> 
 /// off.
 fn orders_pump(snapshot: &Snapshot, state: &StateSnapshot) -> Vec<Order> {
     let mut proposed = Vec::new();
-    super::super::append_citizen_growth_orders(snapshot, state, false, true, false, false, &mut proposed);
+    super::super::append_citizen_growth_orders(
+        snapshot,
+        state,
+        false,
+        true,
+        false,
+        false,
+        &mut proposed,
+    );
     proposed
 }
 
