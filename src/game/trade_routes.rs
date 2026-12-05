@@ -294,8 +294,14 @@ impl Game {
         if self.active_routes(pid) >= self.trade_capacity(pid) {
             return Err("no trading capacity".into());
         }
-        let level = self.road_level_for(pid);
-        self.build_road(self.cities[&origin].pos, self.cities[&dest].pos, level);
+        // On a native board the host owns the roads. Firaxis lays them as
+        // the Trader travels; painting the full route now makes later orders
+        // on this same response rely on roads the host has not built. The
+        // pure CIVVIS engine retains its immediate-road trade rule.
+        if pid != MIRRORED_SEAT || self.host_observed.is_empty() {
+            let level = self.road_level_for(pid);
+            self.build_road(self.cities[&origin].pos, self.cities[&dest].pos, level);
+        }
         let distance = self
             .wdist(self.cities[&origin].pos, self.cities[&dest].pos)
             .max(1) as u32;

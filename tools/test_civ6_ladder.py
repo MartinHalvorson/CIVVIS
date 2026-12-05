@@ -1145,6 +1145,27 @@ class ConcurrentWriters(LedgerCase):
         # Readable as JSON means the replace was whole-file, not a truncate.
         self.assertEqual(len(self.state()["attempts"]), 1)
 
+    def test_streamed_rows_leave_the_previous_ledger_intact_after_a_write_failure(self):
+        civ6_ladder.record_summary(write_run(self.runs, summary("civvis-1")))
+        previous = self.ledger.read_bytes()
+        first = {"tag": "replacement", "detail": "a" * (2 * 1024 * 1024)}
+        last = {"tag": "write fails here"}
+        real_dumps = json.dumps
+
+        def fail_after_first_row(item, *args, **kwargs):
+            if item is last:
+                [scratch] = self.runs.glob(f".{self.ledger.name}.*.tmp")
+                self.assertGreater(scratch.stat().st_size, 1024 * 1024)
+                self.assertEqual(self.ledger.read_bytes(), previous)
+                raise OSError("simulated full disk after the first row")
+            return real_dumps(item, *args, **kwargs)
+
+        with patch.object(civ6_ladder.json, "dumps", side_effect=fail_after_first_row):
+            with self.assertRaisesRegex(OSError, "simulated full disk"):
+                civ6_ladder.save({"attempts": [first, last], "wins": {}}, self.ledger)
+        self.assertEqual(self.ledger.read_bytes(), previous)
+        self.assertEqual(list(self.runs.glob(f".{self.ledger.name}.*.tmp")), [])
+
     def test_the_ledger_text_is_the_same_document_one_attempt_a_line(self):
         for tag in ("civvis-1", "civvis-2", "civvis-3"):
             civ6_ladder.record_summary(write_run(self.runs, summary(tag)))
@@ -2372,6 +2393,95 @@ class PublishRunTests(unittest.TestCase):
     def ledger_files(self) -> list[str]:
         return _git(self.origin, "ls-tree", "-r", "--name-only",
                     "refs/heads/ledger").splitlines()
+
+    def t9_continuation(self, n=1, *, opening_fields=None):
+        from civ6_conquest import write_recovery_chain
+        from live_t9_status import PROFILE
+
+        root = f"civvis-t9-20261203T0000{n:02}Z"
+        segment = root + "-cont1"
+
+        def seat(tag):
+            return {**PROFILE, "kind": "seat", "ctx": "agent", "run": tag,
+                    "leader": "LEADER_LAUTARO", "map_seed": -12, "game_seed": -13,
+                    "victory_types": [{"index": 2, "type": "VICTORY_CONQUEST"}]}
+
+        opening = {**seat(root), **(opening_fields or {})}
+        root_path = write_run(self.runs, summary(root, reason="stalled", last_turn=97,
+                                                  difficulty=PROFILE["difficulty"],
+                                                  seat=opening, outcome=None))
+        (root_path.parent / "events.jsonl").write_text(json.dumps(opening) + "\n")
+        write_run(self.runs, summary(segment, difficulty=PROFILE["difficulty"],
+                                     last_turn=237, seat=seat(segment), outcome={
+                                         "kind": "victory", "ctx": "agent", "run": segment,
+                                         "turn": 237, "turns_played": 140, "won": False,
+                                         "victory": 2, "victory_type": "VICTORY_CONQUEST"}))
+        write_recovery_chain(self.runs, root, [{"tag": segment, "from_turn": 97, "save": "AutoSave.Civ6Save"}])
+        return root, segment
+
+    def test_continuation_without_prior_opening_publish_bundles_the_native_proof(self):
+        import live_t9_status
+
+        root, segment = self.t9_continuation()
+        self.assertEqual(self.publish(segment), "published")
+        self.assertEqual(_git(self.origin, "rev-list", "--count", "refs/heads/ledger"), "1")
+        self.assertIn(f"runs/{root}/events.jsonl.gz", self.ledger_files())
+        self.assertIn(f"runs/{root}/summary.json", self.ledger_files())
+        rows = {row["tag"]: row for row in self.results()}
+        self.assertEqual(rows[segment]["players"], 2)
+        self.assertNotIn(rows[root]["outcome"], live_t9_status.TERMINAL)
+        audited = live_t9_status.audit(list(rows.values()), {"ref": "refs/heads/ledger"}, self.origin)
+        self.assertEqual([r["tag"] for r in audited["verified"]], [segment])
+        self.assertEqual(self.publish(root), "already")
+        self.assertEqual(self.publish(segment), "already")
+
+    def test_never_bundles_an_unattested_or_mismatched_opening(self):
+        cases = {"seed": {"game_seed": -14}, "third major": {"players": 3},
+                 "without chain": {}, "malformed chain": {}, "without root": {}}
+        for n, (problem, fields) in enumerate(cases.items(), 1):
+            with self.subTest(problem=problem):
+                root, segment = self.t9_continuation(n, opening_fields=fields)
+                chain = self.runs / segment / "recovery-chain.json"
+                if problem == "without chain":
+                    chain.unlink()
+                elif problem == "malformed chain":
+                    chain.write_text("[]")
+                elif problem == "without root":
+                    (self.runs / root / "summary.json").unlink()
+                self.assertEqual(self.publish(segment), "published")
+                self.assertNotIn(f"runs/{root}/summary.json", self.ledger_files())
+                self.assertIn(f"runs/{segment}/summary.json", self.ledger_files())
+
+    def test_unreadable_opening_archive_does_not_drop_the_terminal_segment(self):
+        root, segment = self.t9_continuation()
+        archive = civ6_ladder._archive_entries
+
+        def fail_opening(path, data):
+            if path.name == root:
+                raise OSError("native opening read failed")
+            return archive(path, data)
+
+        errors = io.StringIO()
+        with patch.object(civ6_ladder, "_archive_entries", side_effect=fail_opening), redirect_stderr(errors):
+            self.assertEqual(self.publish(segment), "published")
+        self.assertIn("native opening read failed", errors.getvalue())
+        self.assertNotIn(f"runs/{root}/summary.json", self.ledger_files())
+        self.assertIn(f"runs/{segment}/summary.json", self.ledger_files())
+
+    def test_moved_tip_uses_the_opening_already_published_by_another_seat(self):
+        root, segment = self.t9_continuation()
+        self.assertEqual(self.publish(root), "published")
+        named = f"refs/heads/ledger:runs/{root}/summary.json"
+        original = _git(self.origin, "show", named)
+        path = self.runs / root / "summary.json"
+        path.write_text(json.dumps({**json.loads(path.read_text()), "reason": "different local archive"}))
+        real_tip = civ6_ladder.ledger_tip
+        fresh = real_tip(self.work, env=PROBE)
+        with patch.object(civ6_ladder, "ledger_tip", side_effect=[None, fresh]) as tips:
+            self.assertEqual(self.publish(segment), "published")
+        self.assertEqual(tips.call_count, 2)
+        self.assertEqual(_git(self.origin, "show", named), original)
+        self.assertEqual(_git(self.origin, "rev-list", "--count", "refs/heads/ledger"), "2")
 
     def test_published_recovery_result_retains_ancestry_without_rewriting_local_summary(self):
         recovered_events(self.runs, "original", "civvis-1")
@@ -4371,6 +4481,46 @@ class OneParseServesEveryScan(unittest.TestCase):
                                      "score": 60, "rival_best": 58}) + "\n")
         self.assertEqual(civ6_ladder.final_standing(self.path), (60, 58))
 
+    def test_an_atomic_same_size_replacement_invalidates_observation_rows(self) -> None:
+        self.assertEqual(civ6_ladder.final_standing(self.path), (40, 55))
+        self.assertIsNotNone(civ6_ladder._cached_observation_rows(self.path))
+        old = self.path.stat()
+        replacement = self.path.with_suffix(".new")
+        replacement.write_bytes(self.path.read_bytes().replace(b'"score": 40', b'"score": 60'))
+        os.utime(replacement, ns=(old.st_atime_ns, old.st_mtime_ns))
+        replacement.replace(self.path)
+        self.assertEqual((self.path.stat().st_size, self.path.stat().st_mtime_ns), (old.st_size, old.st_mtime_ns))
+        self.assertIsNone(civ6_ladder._cached_observation_rows(self.path))
+        self.assertEqual(civ6_ladder.final_standing(self.path), (60, 55))
+
+    def test_warm_finalization_matches_cold_without_rereading_for_observations(self) -> None:
+        import civ6_air_supply
+        import civ6_conquest
+        import civ6_race_audit
+
+        run = Path(self.tmp.name)
+        native = [
+            {"kind": "seat", "ctx": "agent", "local_player": 0},
+            {"kind": "state", "turn": 5, "gold": 20, "gold_per_turn": 3,
+             "techs": ["TECH_WRITING"], "cities": [], "units": [], "rivals": []},
+            7,
+        ]
+        self.path.write_text("\n".join(json.dumps(row) for row in native) + "\n{\n", encoding="utf-8")
+        summary_path = run / "summary.json"
+        summary_path.write_text(json.dumps(summary("recorded", orders_reported_seen=0, orders_reported=0)))
+        cold, warm = run / "cold.json", run / "warm.json"
+        for ledger in (cold, warm):
+            ledger.write_text('{"attempts":[],"wins":{}}')
+        self.assertIsNone(civ6_ladder._cached_observation_rows(self.path))
+        self.assertTrue(civ6_ladder.record_summary(summary_path, ledger=cold))
+        self.assertEqual(civ6_ladder.events_of(self.path), native)
+        fail = AssertionError("already parsed native events were reopened")
+        with patch.object(civ6_conquest, "events", side_effect=fail), \
+                patch.object(civ6_air_supply, "events", side_effect=fail), \
+                patch.object(civ6_race_audit, "events", side_effect=fail):
+            self.assertTrue(civ6_ladder.record_summary(summary_path, ledger=warm))
+        self.assertEqual(warm.read_bytes(), cold.read_bytes())
+
     def test_a_gzipped_log_is_read_the_same_way(self) -> None:
         import gzip
         packed = Path(self.tmp.name) / "events.jsonl.gz"
@@ -4382,3 +4532,4 @@ class OneParseServesEveryScan(unittest.TestCase):
         with self.path.open("ab") as handle:
             handle.write(b'{"kind": "turn", "ctx": "agent", "score": 1, "rival_best": 2, "x": "\xff"}\n')
         self.assertEqual(civ6_ladder.final_standing(self.path), (1, 2))
+        self.assertIsNone(civ6_ladder._cached_observation_rows(self.path))

@@ -39,7 +39,7 @@ def event_path(run: Path) -> Path | None:
                  if (run / name).is_file()), None)
 
 
-def race_totals(path: Path) -> dict | None:
+def race_totals(path: Path, *, rows=None) -> dict | None:
     first = last = None
     milestones, checkpoints, city_history = {}, {}, {}
     boosted = {"techs": set(), "civics": set()}
@@ -48,7 +48,8 @@ def race_totals(path: Path) -> dict | None:
     observed_turns = set()
     idle = set()
     economy = {}
-    for state in events(path):
+    observations = events(path) if rows is None else rows
+    for state in observations:
         turn = state.get("turn")
         if state.get("kind") != "state" or type(turn) is not int:
             continue

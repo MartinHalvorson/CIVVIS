@@ -4,8 +4,10 @@ use super::*;
 use crate::game::MIRRORED_SEAT;
 use crate::setup::{GameSpeed, MapScript};
 
+const LAST_OPENING_TURN: u32 = 70;
+
 impl AdvancedAi {
-    /// Freeze the opening offer before a routine writer consumes an apparently
+    /// Freeze the offer before a routine writer consumes an apparently
     /// empty queue. This also protects a turn-start head about to finish even
     /// when a later local planning pass thinks it has already finished.
     pub(in crate::ai::advanced) fn observed_native_continents_shooter(
@@ -21,12 +23,13 @@ impl AdvancedAi {
             || g.map_script != MapScript::Continents
             || g.game_speed != GameSpeed::Online
             || crate::mirror::modeled_major_player_count(g) != 6
-            || !(35..=70).contains(&g.turn)
+            || g.turn < 35
         {
             return None;
         }
         let capital = Self::capital_watch_city(g, pid)?;
         let city = &g.cities[&capital];
+        let idle_reinforcement = g.turn > LAST_OPENING_TURN;
         // A short build belongs behind standing defenses, while there is
         // still time to field the shooter. The emergency defense and repair
         // routines own an already breached capital.
@@ -34,6 +37,7 @@ impl AdvancedAi {
         if city.hp < 160
             || capacity < 100
             || city.wall_hp * 4 < capacity * 3
+            || (idle_reinforcement && !city.queue.is_empty())
             || city.queue.first().is_some_and(|head| {
                 !Self::native_continents_capital_routine(g, head)
                     || !g
@@ -45,7 +49,8 @@ impl AdvancedAi {
         }
 
         let own_power = g.military_power(pid).max(1.0);
-        let mut close = BTreeMap::<usize, (bool, usize)>::new();
+        // Adjacent healthy taker, all local support, healthy local takers.
+        let mut close = BTreeMap::<usize, (bool, usize, usize)>::new();
         let mut healthy_shooters = 0;
         for unit in g.units.values() {
             let distance = g.wdist_capped(unit.pos, city.pos, 2);
@@ -76,14 +81,23 @@ impl AdvancedAi {
             }
             if spec.is_melee_capable() || spec.has_ranged_attack() || spec.siege {
                 let field = close.entry(unit.owner).or_default();
-                field.0 |= distance == 1 && unit.hp >= 60 && spec.is_melee_capable();
+                let healthy_taker = unit.hp >= 60 && spec.is_melee_capable();
+                field.0 |= distance == 1 && healthy_taker;
                 field.1 += 1;
+                field.2 += usize::from(healthy_taker);
             }
         }
         if healthy_shooters >= 2
-            || !close.into_iter().any(|(opponent, (capturer, support))| {
-                capturer && support >= 2 && g.military_power(opponent) >= 2.0 * own_power
-            })
+            || !close
+                .into_iter()
+                .any(|(opponent, (capturer, support, healthy_takers))| {
+                    capturer
+                        && if idle_reinforcement {
+                            healthy_takers >= 2 && g.military_power(opponent) >= 1.5 * own_power
+                        } else {
+                            support >= 2 && g.military_power(opponent) >= 2.0 * own_power
+                        }
+                })
         {
             return None;
         }
@@ -99,8 +113,8 @@ impl AdvancedAi {
                 (Self::capital_shooter_spec(spec)
                     && turns.is_finite()
                     && turns > 0.0
-                    && turns <= 3.0)
-                    .then_some((spec.ranged_attack_strength(), turns, *unit, item))
+                    && turns <= if idle_reinforcement { 2.0 } else { 3.0 })
+                .then_some((spec.ranged_attack_strength(), turns, *unit, item))
             })
             .max_by(|a, b| {
                 a.0.total_cmp(&b.0)
@@ -125,6 +139,12 @@ impl AdvancedAi {
     /// Government Plaza went on building while a new Archer was quoted at
     /// three turns. Niani fell on t59. Don't redirect another city's queue
     /// or displace military, repairs, walls, or a one-turn finish.
+    ///
+    /// On the later host board at Constantinople t109 the queue actually
+    /// started empty, two healthy Line Infantry stood at the walls, and the
+    /// only local shooter was an Archer. The two-turn Crossbowman was left
+    /// until t112 while a Campus and Trader took the queue. Only a proposal
+    /// from an idle host board may replace a newly planned Campus or Trader.
     pub(in crate::ai::advanced) fn claim_native_continents_shooter(
         &self,
         g: &mut Game,
@@ -137,12 +157,18 @@ impl AdvancedAi {
         let Some(city) = g.cities.get(&capital) else {
             return false;
         };
+        let idle_reinforcement = g.turn > LAST_OPENING_TURN;
         if city.owner != pid
             || city.queue.first().is_some_and(|head| {
-                !Self::native_continents_capital_routine(g, head)
-                    || !g
-                        .host_production_turns(capital, head)
-                        .is_some_and(|turns| turns.is_finite() && turns > 1.0)
+                if idle_reinforcement {
+                    !(matches!(head, Item::Unit { unit } if unit.as_str() == "trader")
+                        || matches!(head, Item::District { district, .. } if g.district_family(*district) == "campus"))
+                } else {
+                    !Self::native_continents_capital_routine(g, head)
+                        || !g
+                            .host_production_turns(capital, head)
+                            .is_some_and(|turns| turns.is_finite() && turns > 1.0)
+                }
             })
             || !g.can_produce(pid, capital, &item)
             || g.apply(
@@ -156,9 +182,14 @@ impl AdvancedAi {
         {
             return false;
         }
+        let reason = if idle_reinforcement {
+            "two observed healthy capturers, an idle host queue and a paid defender quoted within two turns"
+        } else {
+            "an observed adjacent capturer and support threaten a depleted ranged screen; keep every other city's queue"
+        };
         think!(self.journal(), Military, Decision,
                "{} adds one short shooter behind its standing walls", g.cities[&capital].name;
-               "native Continents capital: an observed adjacent capturer and support threaten a depleted ranged screen; keep every other city's queue");
+               "native Continents capital: {reason}");
         true
     }
 }

@@ -922,6 +922,26 @@ impl AdvancedAi {
             .any(|unit| self.observed(g, pid, visible, unit))
     }
 
+    /// Before this turn's objective rebuild, compare the native city with
+    /// the immediately preceding board. Do not let a remembered rate from
+    /// several turns ago, or a repeated replan frame, justify new production.
+    pub(super) fn observed_city_damage_since_last_turn(&self, g: &Game, cid: u32) -> Option<f64> {
+        let prior = *self.objective_board_state.city_health.get(&cid)?;
+        if prior.turn.checked_add(1) != Some(g.turn) {
+            return None;
+        }
+        let city = g.cities.get(&cid)?;
+        let wall_capacity = *g.observed_city_max_wall_hp.get(&cid)?;
+        let current = CityHealthReading {
+            turn: g.turn,
+            center: city.hp.max(0),
+            walls: city.wall_hp.max(0),
+            native_wall_capacity: Some(wall_capacity),
+        };
+        let lost = current.damage_since(prior);
+        (lost > 0.0).then_some(lost)
+    }
+
     /// `city-under-fire-ranks-first`: our city `cid` is under fire. It is
     /// damaged (hit points or walls), the board has read it losing health
     /// within the last three turns (`damage_rate` keeps a rate until the city

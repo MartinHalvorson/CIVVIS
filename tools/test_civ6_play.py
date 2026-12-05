@@ -453,6 +453,57 @@ class AttachRunningTests(unittest.TestCase):
         self.assertTrue(received.attach_running)
         self.assertEqual(received.attach_replay_turn, 47)
 
+    def test_attached_save_relays_its_mirror_and_stops_it_at_the_result(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            game_tag = "saved-game"
+            db = root / game_tag / "orders.sqlite"
+            events = db.with_name("events.jsonl")
+            binary = root / "civvis_orders"
+            binary.touch()
+            harness = SimpleNamespace(tag=game_tag, civvis_decides=True, orders_db=None,
+                                      attach_replay_turn=46, civvis_bin=str(binary),
+                                      focus_every=60.0)
+            installed = {"RunTag": game_tag, "DealSessions": False, "OrdersDb": str(db)}
+            finished = {"kind": "victory", "run": game_tag, "turn": 47, "won": True,
+                        "victory_type": "VICTORY_CONQUEST"}
+            owner, stop = mock.Mock(), mock.Mock()
+            owner.poll.return_value = None
+
+            def terminal():
+                events.write_text(json.dumps({"kind": "turn", "run": game_tag, "turn": 47})
+                                  + "\n" + json.dumps(finished) + "\n")
+                return 2
+
+            bridge = mock.Mock()
+            cuts = iter((lambda: 0, terminal))
+            bridge.pump.side_effect = lambda: next(cuts)()
+            seen = []
+            def start(tag, order_path, get_turn):
+                self.assertEqual((tag, order_path), (game_tag, db))
+                self.assertEqual(get_turn(), 46)
+                seen.append(get_turn)
+                return stop
+
+            with patch.object(civ6_play, "RUN_ROOT", root), \
+                 patch.object(civ6_play, "build_config", return_value=installed.copy()), \
+                 patch.object(civ6_play.modinstall, "installed_config", return_value=installed), \
+                 patch.object(civ6_play.modinstall, "install_dir", return_value=root), \
+                 patch.object(civ6_play.watch, "EventLogBridge", return_value=bridge), \
+                 patch.object(civ6_play, "supervised_brain_command", return_value=["fake-brain"]), \
+                 patch.object(civ6_play.subprocess, "Popen", return_value=owner), \
+                 patch.object(civ6_play.operator_retire, "read_pending_request", return_value=None), \
+                 patch.object(civ6_play, "maintain_game_focus", return_value=0), \
+                 patch.object(civ6_play.env, "game_pids", return_value=[20]), \
+                 patch.object(civ6_play.time, "sleep"), \
+                 patch.object(civ6_play.mirror_sync, "start_relay", side_effect=start) as relay, \
+                 patch.object(civ6_play, "write_attached_summary") as summary:
+                self.assertEqual(civ6_play._attach_running_game(harness), 0)
+            relay.assert_called_once()
+            stop.assert_called_once_with()
+            self.assertEqual(seen[0](), 47)
+            self.assertEqual(summary.call_args.args[2]["outcome"], finished)
+
 
 class AttachRetirementAuditTests(unittest.TestCase):
     """Capture-free attachment must preserve a requested native retirement."""
@@ -1298,6 +1349,34 @@ class Civ6PlayTest(unittest.TestCase):
             ],
         )
         sleep.assert_called_once_with(1.0)
+
+    def test_late_verified_intro_is_clicked_and_retained_after_scratch_probes(self) -> None:
+        bounds = (864, 33, 864, 542)
+        names = []
+
+        def capture(path):
+            names.append(path.name)
+            path.write_bytes(b"native capture")
+            civ6_play.intro_probe_artifacts.button_crop(path).write_bytes(b"button crop")
+
+        with tempfile.TemporaryDirectory() as temporary, \
+             patch.object(civ6_play, "screenshot", side_effect=capture), \
+             patch.object(civ6_play, "_leader_intro_visible",
+                          side_effect=lambda path, *_: path.stem.endswith("-5")), \
+             patch.object(civ6_play.time, "sleep"), \
+             patch.object(civ6_play, "click_at") as click:
+            root = Path(temporary)
+            self.assertTrue(civ6_play.advance_leader_intro(
+                bounds, "LEADER_TRAJAN", root, 1, retries=10))
+            self.assertEqual(names, [f"leader-intro-attempt1-{i}.png" for i in range(6)])
+            self.assertEqual({p.name for p in root.iterdir()}, {
+                f"leader-intro-attempt1-{i}{suffix}" for i in (0, 1, 4, 5)
+                for suffix in (".png", "-begin-game-crop.png")
+            })
+            click.assert_called_once_with(
+                864 + int(864 * civ6_play.LEADER_INTRO_BEGIN[0]),
+                33 + int(542 * civ6_play.LEADER_INTRO_BEGIN[1]),
+            )
 
     def test_a_game_that_died_in_its_load_ends_the_probe_at_once(self) -> None:
         """Live 2026-11-05 003645Z: Civ VI segfaulted ~2 s after Start and the
@@ -2714,13 +2793,13 @@ class MirrorSyncStartsBeforeSetupTest(unittest.TestCase):
         play = next(node for node in tree.body
                     if isinstance(node, ast.FunctionDef) and node.name == "_play")
         source = ast.get_source_segment(Path(civ6_play.__file__).read_text(), play)
-        start = source.index("threading.Thread(target=mirror_sync_beat")
-        self.assertEqual(source.count("target=mirror_sync_beat"), 1, "started once")
+        start = source.index("stop_mirror_sync = mirror_sync.start_relay(")
+        self.assertEqual(source.count("mirror_sync.start_relay("), 1, "started once")
         for setup in ("bootstrap_saved_game(tail, record", "restart_in_place(tail, record",
                       "bootstrap_game(tail, record"):
             self.assertLess(start, source.index(setup), setup)
         # Every way out of the setup stops it; the follow loop's end still does.
-        self.assertGreaterEqual(source.count("mirror_beat.set()"), 5)
+        self.assertGreaterEqual(source.count("stop_mirror_sync()"), 5)
 
 
 class SetupRowReadbackTest(unittest.TestCase):

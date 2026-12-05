@@ -16,6 +16,9 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 
+#[path = "native_duel_limes.rs"]
+mod native_duel_limes;
+
 impl AdvancedAi {
     /// Whether God-King's Faith is what stands between this empire and its
     /// pantheon. See `expansion_pantheon`. True while the empire has no
@@ -1040,6 +1043,13 @@ impl AdvancedAi {
                     while our Spies answer the space race",
                    denial_spy_cards.iter().map(|card| plain(card)).collect::<Vec<_>>().join(" and "));
         }
+        let capital_limes = Self::native_duel_limes_window(g, pid);
+        if let Some((capital, turns)) = capital_limes {
+            desired.retain(|card| *card != "limes");
+            desired.insert(0, "limes");
+            think!(self.journal(), Policies, Detail, "Limes hastens the walls of {}", g.cities[&capital].name;
+                   "a free native policy window while the capital has a paid wall with a {turns:.0}-turn host quote and a dry rival approach");
+        }
         // `policy-swap-keeps-the-army-paid`: income is projected against the
         // deck the turn began with. While the deck the base review (or a
         // government change) left projects zero or less, the paying cards it
@@ -1173,6 +1183,11 @@ impl AdvancedAi {
                 .policies
                 .iter()
                 .filter(|current| {
+                    if capital_limes.is_some() && card == "limes" {
+                        // Do not borrow a wildcard from a different lane or
+                        // buy the wall tempo with disbanding or lost upgrades.
+                        return Self::native_duel_limes_can_replace(g, current);
+                    }
                     // A surplus slot can still hold Logistics. Otherwise it
                     // must not take a second donor after Craftsmen kept its
                     // seat, as on native t106 where that cost Retainers.

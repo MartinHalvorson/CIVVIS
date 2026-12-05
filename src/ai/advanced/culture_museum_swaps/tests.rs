@@ -177,3 +177,42 @@ fn evacuation_requires_native_danger_safe_inventory_and_culture_lane() {
     ai.lane_lost = true;
     assert!(ai.native_writing_evacuations(&g, 0, &s).is_empty());
 }
+
+#[test]
+fn portugal_writings_prefer_empty_dry_theater_over_the_lower_id_lowland() {
+    let (mut g, mut s) = evacuation_fixture();
+    let theater = |x, y| {
+        serde_json::from_value::<crate::mirror::StateDistrict>(serde_json::json!({
+            "type": "DISTRICT_THEATER", "complete": true, "x": x, "y": y
+        }))
+        .unwrap()
+    };
+    let lowland = crate::hex::offset_to_axial(5, 4);
+    let dry = crate::hex::offset_to_axial(9, 4);
+    for (pos, band) in [(lowland, 3), (dry, 0)] {
+        let tile = g.map.tiles.get_mut(&pos).unwrap();
+        tile.coastal_lowland = band;
+        tile.flooded = false;
+        tile.submerged = false;
+    }
+    s.cities[1].districts.push(theater(5, 4));
+    let mut evora = s.cities[1].clone();
+    evora.id = 30;
+    evora.districts = vec![theater(9, 4)];
+    s.cities.push(evora);
+    let ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    g.host_observed = std::sync::Arc::new([lowland, dry].into_iter().collect());
+    let scenarios = [
+        g.host_observed.clone(),
+        std::sync::Arc::new([lowland].into_iter().collect()),
+    ];
+    for (observation, expected) in scenarios.into_iter().zip([30, 20]) {
+        g.host_observed = observation;
+        let chosen = ai.native_writing_evacuations(&g, 0, &s);
+        assert_eq!(chosen.len(), 4);
+        assert_eq!(chosen[0].2, expected);
+    }
+    g.host_observed = std::sync::Arc::new([lowland, dry].into_iter().collect());
+    s.cities[2].damage = 1.0;
+    assert_eq!(ai.native_writing_evacuations(&g, 0, &s)[0].2, 20);
+}
