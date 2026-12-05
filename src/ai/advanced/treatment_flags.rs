@@ -167,6 +167,11 @@ impl AdvancedAi {
         /// host once a turn for one unit at one plot, not once a frame; see
         /// `advanced/attack_goes_once_a_turn.rs`.
         attack_goes_once_a_turn => enable_attack_goes_once_a_turn, disable_attack_goes_once_a_turn;
+        /// Opt-in gene `stranded-scientist-frees-the-queue`: no activation
+        /// path is built or resumed for Margaret Mead (foreign Campus only) or,
+        /// outside the Culture lane, Mary Leakey; see
+        /// `BasicAi::stranded_scientist_frees_the_queue`.
+        base.stranded_scientist_frees_the_queue => enable_stranded_scientist_frees_the_queue, disable_stranded_scientist_frees_the_queue;
         // ---- append: c-d --------------------------------------------
         /// Opt-in gene `diplo-wonder-leans-on-production`; see
         /// `advanced/diplo_wonder_leans_on_production.rs`.

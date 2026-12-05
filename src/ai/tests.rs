@@ -13044,3 +13044,114 @@ fn a_cost_tie_prefers_the_slots_a_great_person_can_fill() {
         );
     }
 }
+
+/// See `BasicAi::stranded_scientist_frees_the_queue`: Margaret Mead never
+/// resumes a Campus of ours (only a foreign one serves her), and Mary Leakey
+/// opens no Theater Square outside the Culture lane. Off, both paths open.
+#[test]
+fn a_stranded_scientist_frees_the_queue() {
+    let mut game = Game::new_full(1, 20, 14, 41_131, 80, 0, false);
+    let settler = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|unit| game.units[unit].kind == "settler")
+        .unwrap();
+    game.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+    let city = game.player_city_ids(0)[0];
+    game.cities.get_mut(&city).unwrap().pop = 5;
+    grant_tech_with_prerequisites(&mut game, 0, "writing");
+    game.players[0].civics.insert(crate::name!("drama_poetry"));
+
+    // Mary Leakey: no Theater Square anywhere yet.
+    let mut leakey = game.clone();
+    leakey.players[0].live_great_person_activation_needs.push(
+        crate::game::LiveGreatPersonActivationNeed {
+            kind: "scientist".to_string(),
+            individual: Some("mary_leakey".to_string()),
+            required_district: Some("theater_square".to_string()),
+            required_great_work: Some("artifact".to_string()),
+            ..crate::game::LiveGreatPersonActivationNeed::default()
+        },
+    );
+    let theater = |item: Option<Item>, g: &Game| {
+        matches!(item, Some(Item::District { district, .. })
+            if g.district_family(district) == "theater_square")
+    };
+    let mut ai = BasicAi::new();
+    assert!(
+        theater(
+            ai.live_great_person_activation_item(&leakey, 0, city),
+            &leakey
+        ),
+        "off, Leakey's path opens a Theater Square"
+    );
+    ai.stranded_scientist_frees_the_queue = true;
+    assert!(
+        ai.live_great_person_activation_item(&leakey, 0, city)
+            .is_none(),
+        "on, a Science or Domination seat spends no queue on 350 Science"
+    );
+    assert!(ai
+        .live_great_person_activation_resume_item(&leakey, 0, city)
+        .is_none());
+    ai.activation_serves_the_culture_lane = true;
+    assert!(
+        theater(
+            ai.live_great_person_activation_item(&leakey, 0, city),
+            &leakey
+        ),
+        "a Culture seat still wants Leakey's Artifact tourism"
+    );
+
+    // Margaret Mead: a paused Campus foundation of ours.
+    let campus = crate::name!("campus");
+    let site = game
+        .district_sites(city, campus)
+        .into_iter()
+        .next()
+        .expect("a legal Campus site");
+    let cost = game.item_cost_for_city(
+        0,
+        city,
+        &Item::District {
+            district: campus,
+            pos: site,
+        },
+    );
+    game.map.tiles.get_mut(&site).unwrap().district_foundation =
+        Some(crate::world::DistrictFoundation {
+            district: campus,
+            cost,
+        });
+    game.players[0].live_great_person_activation_needs.push(
+        crate::game::LiveGreatPersonActivationNeed {
+            kind: "scientist".to_string(),
+            individual: Some("margaret_mead".to_string()),
+            required_district: Some("campus".to_string()),
+            ..crate::game::LiveGreatPersonActivationNeed::default()
+        },
+    );
+    let mut ai = BasicAi::new();
+    assert!(
+        matches!(ai.live_great_person_activation_resume_item(&game, 0, city),
+            Some(Item::District { district, .. }) if district == campus),
+        "off, Mead resumes a Campus of ours"
+    );
+    ai.stranded_scientist_frees_the_queue = true;
+    ai.activation_serves_the_culture_lane = true;
+    assert!(
+        ai.live_great_person_activation_resume_item(&game, 0, city)
+            .is_none(),
+        "on, a Campus of ours is never Mead's site, in any lane"
+    );
+    assert!(ai
+        .live_great_person_activation_item(&game, 0, city)
+        .is_none());
+
+    // Any other scientist keeps its path.
+    game.players[0].live_great_person_activation_needs[0].individual =
+        Some("albert_einstein".to_string());
+    assert!(ai
+        .live_great_person_activation_resume_item(&game, 0, city)
+        .is_some());
+}
