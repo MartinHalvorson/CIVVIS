@@ -6706,6 +6706,12 @@ pub const GENES: &[Gene] = &[
     // t204. See `advanced/racer_friend_lapses_at_the_edge.rs`.
     Gene { tag: "racer-friend-lapses-at-the-edge", field: "racer_friend_lapses_at_the_edge", kind: Kind::OptIn, enable: AdvancedAi::enable_racer_friend_lapses_at_the_edge, disable: AdvancedAi::disable_racer_friend_lapses_at_the_edge },
     // ---- append: s-s ------------------------------------------------
+    // `statue-outranks-the-lost-race`: T11 civvis-t11-20261204T234201Z (Deity
+    // Maya, Science) lost the Cree's Science win at t179 on 16 points with the
+    // Statue on its menu from t128: the first-pad hold displaced it 16 times,
+    // then the science endgame ran the city to the end. See
+    // `advanced/statue_outranks_the_lost_race.rs`.
+    Gene { tag: "statue-outranks-the-lost-race", field: "statue_outranks_the_lost_race", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_outranks_the_lost_race, disable: AdvancedAi::disable_statue_outranks_the_lost_race },
     // Kristina Deity 11-10 reached Nationalism at t122 with 8 cities on three
     // terrain classes and built no Open-Air Museum by t150 (+48 Culture and
     // +48 Tourism a turn). See `advanced/sweden_builds_open_air_museums.rs`.
