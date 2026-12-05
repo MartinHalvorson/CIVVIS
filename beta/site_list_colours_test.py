@@ -431,7 +431,7 @@ class Simulator(unittest.TestCase):
             "  .head-links > #civ6betalink {\n"
             "    display: block; align-content: center;\n"
             "    grid-column: 1 / -1; white-space: pre; text-transform: none; text-align: center;\n"
-            "    font-size: 12px; font-weight: 750; line-height: 1.3;\n"
+            "    font-size: 13px; font-weight: 750; line-height: 1.3;\n"
             "  }\n"
             "  #civ6betalink .sword { display: inline-block; width: 1em; }\n",
             VIEWER,
@@ -440,6 +440,17 @@ class Simulator(unittest.TestCase):
         self.assertEqual(re.sub(r"<[^>]+>", "", link.group(1)).split("\n"),
                          ["Battle CIVVIS AI", "⚔️ in Civ 6 ⚔️"])
         self.assertIn('aria-label="Battle CIVVIS AI in Civ 6"', link.group(0))
+
+    def test_the_battle_link_is_a_size_above_the_other_names(self):
+        # Operator, 2026-12-04: "this text size can be slightly larger
+        # than the other buttons. and the other buttons can be slightly
+        # larger than they are now". The names were 9.5px (8.5px in the
+        # column) and Battle CIVVIS AI 12px (11px).
+        self.assertIn("color: var(--muted); font-size: calc(var(--type-caption) + 1px); font-weight: 650;", VIEWER)
+        self.assertIn("  --type-caption: 9.5px;\n", VIEWER)
+        self.assertIn("#side .brand:has(> .head-links:not([hidden])) #civ6betalink {\n"
+                      "      font-family: Arial, sans-serif; font-size: 12px; letter-spacing: -.015em;\n", VIEWER)
+        self.assertIn("grid-column: auto; padding: 1.5px 2px 2.5px; font-size: 9.5px; letter-spacing: .02em;\n", VIEWER)
 
     def test_wizard_chess_is_set_aside(self):
         # The list is the names above and ends at Minigames/ and its three

@@ -2971,10 +2971,13 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // three lines; from 94px it takes two, and the column is 100px so a
     // slightly wider face keeps it there: 8.5px type at .02em and 7px
     // gutters. Neither width at which the lockup changes shape has moved.
+    // The type is 9.5px since 2026-12-04 (operator: "the other buttons
+    // can be slightly larger than they are now"); the one-line names
+    // still take one line, AI DEBUGGER and its bug the widest at 88px.
     // Each link is one track in the column wherever it stands two by two.
     assert!(EMBEDDED_INDEX.contains(concat!(
         "    #side .brand:has(> .head-links:not([hidden])) .home-link {\n",
-        "      grid-column: auto; padding: 1.5px 2px 2.5px; font-size: 8.5px; letter-spacing: .02em;\n",
+        "      grid-column: auto; padding: 1.5px 2px 2.5px; font-size: 9.5px; letter-spacing: .02em;\n",
         "    }\n  }\n",
     )));
     assert!(!EMBEDDED_INDEX.contains("--site-rail: 88px"));
