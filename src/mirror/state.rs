@@ -1353,6 +1353,9 @@ pub struct StatePublicEmpireStats {
     pub unit_count: Option<i64>,
     #[serde(default)]
     pub military_unit_count: Option<i64>,
+    /// World Rankings' converted living majors and total living majors.
+    #[serde(default)]
+    pub religious_conversion: Option<[i64; 2]>,
 }
 
 /// The World Congress diplomatic standing as of the last session, and the turn
@@ -2448,6 +2451,11 @@ pub struct StateSnapshot {
     /// ⚠ `#[serde(default)]` is load-bearing here for the same reason as above.
     #[serde(default)]
     pub refused_strikes: std::collections::BTreeSet<(i64, i32, i32)>,
+    /// Exact same-turn Builder denials already known at this board's export.
+    /// The identity is (native unit id, offset plot, verb).
+    #[serde(default)]
+    pub refused_builder_sites:
+        std::collections::BTreeSet<(i64, crate::Pos, super::BuilderWorkVerb)>,
     /// The host's answers to this turn's `preview` orders, keyed
     /// `(unit, x, y, verb)` in Civilization VI ids and offset plots. Per turn:
     /// a simulation is a reading of the board as it stood when it was asked.

@@ -173,7 +173,7 @@ impl AdvancedAi {
         if self.defensible_sites {
             value += self.defensibility(g, pid, pos);
         }
-        value
+        value + Self::menelik_hill_site_credit(g, pid, pos)
     }
 
     pub(super) fn settle_value(&self, g: &Game, pid: usize, pos: Pos) -> f64 {
@@ -546,7 +546,11 @@ impl AdvancedAi {
                             None => self
                                 .settlement_prefilter_score_with_water_science_wonder(g, pid, pos),
                         };
-                        let score = base + self.contested_land_credit(g, pid, pos);
+                        // The cheaper shortlist must see the same native
+                        // site bonus that the full settlement score reads.
+                        let score = base
+                            + self.contested_land_credit(g, pid, pos)
+                            + Self::menelik_hill_site_credit(g, pid, pos);
                         if let Some(cache) = prefilter_cache.as_deref_mut() {
                             cache.insert(pos, score);
                         }
@@ -915,20 +919,75 @@ impl AdvancedAi {
                 Some((*position, *site_value - movement_cost * 0.8 - risk))
             })
             .collect::<Vec<_>>();
-        if routed.is_empty() {
-            return BasicAi::first_reachable_settle_site(g, uid, &candidates);
-        }
         routed.sort_by_shared(|a, b| b.1.partial_cmp(&a.1).unwrap().then(a.0.cmp(&b.0)));
-        let near = routed.into_iter().next();
+        let near = routed.first().copied();
         // `settler-walks-to-the-better-site`: the one-turn pick yields to a
-        // far better ranked site beyond this turn's walk. `None` with the
-        // gene off. See `advanced/far_settle_site.rs`.
-        if let Some(far) = near
-            .and_then(|near| self.better_site_beyond_the_turn(g, uid, &candidates, &paths, near))
-        {
-            return Some(far);
+        // far better ranked site beyond this turn's walk. When no qualifying
+        // ground is in the movement flood, use the ordinary route fallback.
+        let preferred = if let Some(near) = near {
+            self.better_site_beyond_the_turn(g, uid, &candidates, &paths, near)
+                .unwrap_or(near)
+        } else {
+            BasicAi::first_reachable_settle_site(g, uid, &candidates)?
+        };
+        // The current-turn-only bonus did not change any orders in 278
+        // captured boards. Settlers just leaving a city often have no legal
+        // site in that flood at all. Consider a short verified road too, but
+        // never displace a legal founding underfoot (044706Z t70) or a stock
+        // site reachable in this very turn (022808Z t75) for the ring.
+        const MAYA_RING_WALK_STEPS: i32 = 6;
+        if let Some(capital) = Self::native_maya_capital(g, pid) {
+            if g.wdist_capped(capital, from, 7) <= 7
+                && Self::native_maya_ring_credit(g, capital, preferred.0) == 0.0
+                && !paths.contains_key(&preferred.0)
+                && !g.can_found_city(uid)
+            {
+                let timed = candidates.iter().filter_map(|&(site, value)| {
+                    let credit = Self::native_maya_ring_credit(g, capital, site);
+                    if credit == 0.0
+                        || value + credit <= preferred.1
+                        || g.wdist_capped(from, site, MAYA_RING_WALK_STEPS) > MAYA_RING_WALK_STEPS
+                        || self.settler_destination_over_risk_limit(g, pid, uid, site, &visible)
+                    {
+                        return None;
+                    }
+                    let cost = if let Some(path) = paths.get(&site) {
+                        let (movement, risk) =
+                            self.settlement_route_risk(g, pid, uid, path, &visible);
+                        movement * 0.8 + risk
+                    } else {
+                        let steps = g.route_distance(uid, site, 0)?;
+                        if steps > MAYA_RING_WALK_STEPS as usize {
+                            return None;
+                        }
+                        let first = g.route_step(uid, site, 0)?;
+                        if !g.can_move(uid, first)
+                            || !Self::settler_detour_site_is_surveyed(g, first)
+                        {
+                            return None;
+                        }
+                        let risk = self.settlement_tile_risk_with_support(
+                            g,
+                            pid,
+                            Some(uid),
+                            first,
+                            &visible,
+                            false,
+                        );
+                        if risk > SETTLER_STEP_RISK_LIMIT {
+                            return None;
+                        }
+                        steps as f64 * 0.8 + risk
+                    };
+                    let net = value + credit - cost;
+                    (net > preferred.1).then_some((site, net))
+                });
+                if let Some(inner) = timed.max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0))) {
+                    return Some(inner);
+                }
+            }
         }
-        near
+        Some(preferred)
     }
 
     /// Remember the capital that existed when a live Settler was first
@@ -2282,6 +2341,12 @@ impl AdvancedAi {
         if self.settler_founds_for_shelter(g, pid, uid) {
             return true;
         }
+        // `person-units-threaten-civilians`: a person's soldiers at peace do
+        // not chase a Settler off ground that takes a city. `false` with the
+        // gene off and on a board with no person.
+        if self.settler_founds_past_a_person(g, pid, uid) {
+            return true;
+        }
         // ★★★★ A SETTLER ON A THREATENED TILE RETREATS BEFORE IT DOES ANYTHING
         // ELSE. Every hold in this routine — waiting out a forecast, a
         // safe-step guard that refuses every neighbour, a guard that has not
@@ -2658,6 +2723,12 @@ impl AdvancedAi {
             if self.air_resource_colony_target_refused(g, pid, uid, target) {
                 return Some("the resource colony lost its guarded supply permission");
             }
+            // `person-units-threaten-civilians` (a person's game): the lens
+            // now reads the target, or condemns a plot beside it. False
+            // with the gene off. See `lens_reads_beside_the_site.rs`.
+            if self.lens_refuses_the_march(g, pid, uid, target) {
+                return Some(super::lens_reads_beside_the_site::LENS_REFUSES_THE_MARCH);
+            }
             // `commitment_patience`: a threat is a hold, not a drop — the
             // ledger retires the site if the hold outlasts its patience.
             if self.settler_threat_detour_on()
@@ -2700,6 +2771,7 @@ impl AdvancedAi {
             .and_then(target_drop_reason);
         if let Some(site) = self.settler_targets.get(&uid).copied().filter(|_| {
             cached_drop == Some("the resource colony lost its guarded supply permission")
+                || cached_drop == Some(super::lens_reads_beside_the_site::LENS_REFUSES_THE_MARCH)
         }) {
             // The ordinary economic ranking must not immediately reuse
             // a supply target whose stronger permission just failed.

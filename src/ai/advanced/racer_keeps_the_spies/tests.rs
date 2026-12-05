@@ -146,6 +146,103 @@ fn the_racers_are_read_only_under_the_gene() {
     assert_eq!(keeps().racer_spy_racers(&g, 0), BTreeSet::from([1]));
 }
 
+/// Native evidence for a second racer close enough to post to, but not yet
+/// entitled to the Rocketry trigger for training or disrupting.
+fn rocket_watch_board() -> (Game, u32, u32) {
+    let (mut g, first_racer, _, approaching) = board();
+    let position = g.cities[&approaching].pos;
+    Arc::make_mut(&mut g.host_observed).insert(position);
+    g.players[2]
+        .techs
+        .extend([crate::name!("radio"), crate::name!("chemistry")]);
+    let techs = g.players[2].techs.len();
+    Arc::make_mut(&mut g.observed_public_empire_stats).insert(
+        2,
+        crate::game::ObservedPublicEmpireStats {
+            techs: Some(techs),
+            ..Default::default()
+        },
+    );
+    Arc::make_mut(&mut g.observed_yield_adjustments).insert(
+        2,
+        crate::rules::Yields {
+            science: 175.0,
+            ..Default::default()
+        },
+    );
+    (g, first_racer, approaching)
+}
+
+#[test]
+fn the_first_rocket_does_not_empty_the_next_racers_post() {
+    let (mut g, first, next) = rocket_watch_board();
+    let first_spy = idle_spy(&mut g, first);
+    let second_spy = idle_spy(&mut g, next);
+    let mut ai = keeps();
+    assert_eq!(ai.racer_spy_racers(&g, 0), BTreeSet::from([1]));
+    ai.enable_denial_spies_cover_every_racer();
+    let watches = ai.racer_spy_racers(&g, 0);
+    assert_eq!(watches, BTreeSet::from([1, 2]));
+    assert_eq!(ai.denial_spy_racers(&g, 0), BTreeSet::from([1]));
+    let co_leaders = ai.racer_cover_co_leaders(&g, &watches);
+    assert_eq!(
+        AdvancedAi::racer_cover_target(&g, first_spy, Some(1), &co_leaders, &[], &BTreeSet::new()),
+        Some(1)
+    );
+    assert_eq!(
+        AdvancedAi::racer_cover_target(&g, second_spy, Some(1), &co_leaders, &[], &BTreeSet::new()),
+        Some(2)
+    );
+}
+
+#[test]
+fn the_rocket_watch_needs_reliable_techs_a_live_spy_and_no_landed_project() {
+    let mut ai = keeps();
+    ai.enable_denial_spies_cover_every_racer();
+    let (mut g, first, _) = rocket_watch_board();
+    assert!(!ai.racer_spy_racers(&g, 0).contains(&2));
+    idle_spy(&mut g, first);
+    assert!(ai.racer_spy_racers(&g, 0).contains(&2));
+    let mut redacted = g.clone();
+    Arc::make_mut(&mut redacted.observed_public_empire_stats)
+        .get_mut(&2)
+        .unwrap()
+        .techs = Some(43);
+    assert!(!ai.racer_spy_racers(&redacted, 0).contains(&2));
+    g.players[1]
+        .science_projects
+        .insert("launch_earth_satellite".into());
+    assert!(!ai.racer_spy_racers(&g, 0).contains(&2));
+}
+
+#[test]
+fn a_forecast_without_a_confirmed_racer_uses_the_spare_not_the_incumbent() {
+    let mut ai = keeps();
+    ai.enable_denial_spies_cover_every_racer();
+    let (mut g, incumbent, _) = rocket_watch_board();
+    g.players[1].techs.remove(&crate::name!("rocketry"));
+    assert!(ai.denial_spy_racers(&g, 0).is_empty());
+    let senior = idle_spy(&mut g, incumbent);
+    g.spies.get_mut(&senior).unwrap().level = 1;
+    let junior = idle_spy(&mut g, incumbent);
+    assert!(ai.racer_spy_racers(&g, 0).is_empty(), "both agents free");
+    let target = g.cities[&incumbent].pos;
+    g.spies.get_mut(&senior).unwrap().mission = Some(crate::game::SpyMission {
+        kind: "listening_post".to_string(),
+        city: incumbent,
+        target,
+        started: g.turn,
+        ends: g.turn + 1,
+    });
+    assert_eq!(ai.racer_spy_racers(&g, 0), BTreeSet::from([2]));
+    // The host drops a traveling agent from its unit list. When the first
+    // agent's watch expires, it must not chase its now-invisible teammate.
+    g.spies.remove(&junior);
+    g.turn += 1;
+    g.spies.get_mut(&senior).unwrap().mission = None;
+    assert!(ai.racer_spy_racers(&g, 0).is_empty());
+}
+
 #[test]
 fn a_spy_in_the_war_targets_city_goes_to_the_racer_before_a_pad_is_seen() {
     // 050758Z's shape: Conquest on England (seat 2), Gaul (seat 1) holds
@@ -325,7 +422,25 @@ fn the_leader_is_the_racer_with_the_most_projects() {
         AdvancedAi::racer_spy_leader(&g, &BTreeSet::from([1, 2])),
         Some(2)
     );
+    assert_eq!(
+        AdvancedAi::racer_spy_leader(&g, &BTreeSet::from([1])),
+        Some(1)
+    );
     assert_eq!(AdvancedAi::racer_spy_leader(&g, &BTreeSet::new()), None);
+}
+
+#[test]
+fn tied_project_counts_still_use_production_without_a_chaser() {
+    let (mut g, _, _, _) = board();
+    land(&mut g, 1, 2);
+    land(&mut g, 2, 2);
+    two_racers(&mut g, 400.0, 260.0);
+    set_production(&mut g, 1, 300.0);
+    set_production(&mut g, 2, 460.0);
+    assert_eq!(
+        AdvancedAi::racer_spy_leader(&g, &BTreeSet::from([1, 2])),
+        Some(2)
+    );
 }
 
 #[test]

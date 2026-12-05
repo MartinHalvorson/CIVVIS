@@ -79,6 +79,25 @@ impl Game {
                     }
                 }
             }
+            if between_majors {
+                let player = &self.players[observer];
+                if player.tourism_lifetime > 0.0
+                    || player.tourism_pressure.contains_key(&subject)
+                    || player.targeted_tourism.contains_key(&subject)
+                    || player.pre_contact_tourism_pressure.contains_key(&subject)
+                {
+                    // Freeze what could actually reach this rival before contact.
+                    // Otherwise the lifetime fallback would backfill the passive
+                    // Tourism the next time this pair is read.
+                    let pressure = self.tourism_pressure_against(observer, subject);
+                    self.players[observer]
+                        .tourism_pressure
+                        .insert(subject, pressure);
+                    self.players[observer]
+                        .pre_contact_tourism_pressure
+                        .remove(&subject);
+                }
+            }
             self.players[observer].met.insert(subject);
             if between_majors {
                 self.add_historic_moment(observer, "MOMENT_PLAYER_MET_MAJOR");
@@ -851,6 +870,7 @@ impl Game {
             see_through_woods as u64,
             flying as u64,
         ]);
+        self.rebase_ray_cache(heights.stamp);
         {
             let mut cache = self.vision.borrow_mut();
             if let Some(seen) = cache.lookup(heights.stamp, uid, key) {
@@ -899,7 +919,7 @@ impl Game {
     /// rebuilt after the action then missed that unit's own entry, because
     /// its position moved, and cast the very same rays again. Both now read
     /// one table.
-    fn rays_from(
+    pub(super) fn rays_from(
         &self,
         heights: &mut HeightField,
         origin: Pos,
@@ -915,6 +935,7 @@ impl Game {
             see_through_woods,
             flying,
         };
+        self.rebase_ray_cache(heights.stamp);
         let kept = self.vision.borrow_mut().ray_at(heights.stamp, &at);
         if let Some(seen) = kept {
             if Self::ray_cache_audit_enabled() {
@@ -1696,7 +1717,7 @@ impl Game {
             }
         }
         let tiles = &self.map.tiles;
-        let player = &mut self.players[pid];
+        let player = self.players.sight_mut(pid).memory();
         player.turn_units.retain(|id, unit| {
             let position = unit.air_patrol_pos.unwrap_or(unit.pos);
             !tiles
@@ -1711,8 +1732,7 @@ impl Game {
         // of it is in the union already: each hex of it used to be looked up
         // in the ordered set once an action. The bits answer that instead, so
         // only the hexes the union lacks are added.
-        let aside: &mut PlayerAside = player;
-        let (union, known) = (&mut aside.turn_visible, &mut aside.turn_visible_bits);
+        let (union, known) = (player.turn_visible, player.turn_visible_bits);
         if known.len != union.len() {
             known.bits = TileBits::with_capacity(tiles.len());
             for index in union
@@ -1891,7 +1911,7 @@ impl Game {
             }
             let live_city_ids: BTreeSet<u32> = self.cities.keys().copied().collect();
             let grid = &self.map.tiles;
-            let player = &mut self.players[pid];
+            let player = self.players.sight_mut(pid).memory();
             // Only reach for the memory mutably when a stamp actually has to
             // move: taking it mutably is what copies it, and after the first
             // refresh of a turn every visible tile already carries this turn.
@@ -1920,7 +1940,8 @@ impl Game {
             // Explored ground is kept for every seat either way: minor
             // civilizations steer their own exploration by it, and it decides
             // Natural-Wonder discovery.
-            self.players[pid]
+            self.players
+                .sight_mut(pid)
                 .explored
                 .extend(newly_explored.iter().copied());
         }
@@ -2185,6 +2206,9 @@ impl Game {
             });
 
             let vision_stamp = self.vision_geometry_stamp();
+            // Move the authoritative cache to this stamp keeping the rays the
+            // change cannot reach, before a merge would reset it plainly.
+            self.rebase_ray_cache(vision_stamp);
             for (_, cache) in &mut computed {
                 if let Some(cache) = cache.take() {
                     self.vision.borrow_mut().merge_current(cache, vision_stamp);

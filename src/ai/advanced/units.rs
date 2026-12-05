@@ -17,11 +17,16 @@
 use super::last_orders::OrderStep;
 use super::*;
 
+mod native_frontier_prewar;
+mod native_holdout_missionary;
 mod native_prewar_capital_posts;
+mod native_wartime_trade;
 use crate::shared_sort::SharedSort;
+use native_wartime_trade::TraderDeparture;
 
 #[path = "coastal_capital_garrison.rs"]
 mod coastal_capital_garrison;
+mod native_apostle_foothold;
 
 impl AdvancedAi {
     pub(super) fn guard_is_bound_to_any_settler(&self, guard: u32) -> bool {
@@ -71,13 +76,14 @@ impl AdvancedAi {
             // `culture-routes-reach-every-rival`: a rival without a route of
             // ours first. `None` while the gene is off. See
             // `advanced/culture_routes.rs`.
-            if let Some((_, city)) = self
-                .culture_route_claim(g, pid, origin, strategy)
-                .or_else(|| self.best_trade_route_destination(g, pid, origin, strategy))
-            {
-                return g
-                    .apply(pid, &Action::TradeRoute { unit: uid, city })
-                    .is_ok();
+            match self.trader_departure_destination(g, pid, origin, strategy) {
+                TraderDeparture::To(city) => {
+                    return g
+                        .apply(pid, &Action::TradeRoute { unit: uid, city })
+                        .is_ok();
+                }
+                TraderDeparture::HoldInCity => return false,
+                TraderDeparture::NoRoute => {}
             }
         }
         let Some((_, origin)) = self.best_trade_route_origin(g, pid, current, strategy) else {
@@ -111,9 +117,7 @@ impl AdvancedAi {
         let Some(origin) = g.city_at(current).filter(|cid| g.cities[cid].owner == pid) else {
             return false;
         };
-        let Some((_, city)) = self
-            .culture_route_claim(g, pid, origin, strategy)
-            .or_else(|| self.best_trade_route_destination(g, pid, origin, strategy))
+        let TraderDeparture::To(city) = self.trader_departure_destination(g, pid, origin, strategy)
         else {
             return false;
         };
@@ -207,8 +211,13 @@ impl AdvancedAi {
         // `counterweight-flips-the-small-towns`: against the faith holding
         // our cities, the smallest town first. `None` off.
         let small_town_threat = self.small_town_threat(g, pid, &religion);
-        // See `advanced/religion_seat_counts_the_pressure.rs`. Empty off.
-        let pressure_plan = self.religion_seat_pressure_plan(g, pid, uid, &religion);
+        // A defensive spreader only sees its own cities. No foreign pressure
+        // score can reach that target list.
+        let pressure_plan = if offensive {
+            self.religion_seat_pressure_plan(g, pid, uid, &religion)
+        } else {
+            BTreeMap::new()
+        };
         let mut targets: Vec<(bool, i32, std::cmp::Reverse<u32>, Pos)> =
             g.cities
                 .values()
@@ -262,6 +271,17 @@ impl AdvancedAi {
         // See `founder_home_targets` (`founder-converts-its-own-cities`): a
         // founder's spreader converts our own cities before any foreign one.
         self.founder_home_targets(g, pid, &religion, &mut targets, |(_, _, _, pos)| *pos);
+        if offensive {
+            if let Some(index) = self.native_apostle_foothold(
+                g,
+                pid,
+                uid,
+                &religion,
+                targets.iter().map(|(_, _, _, pos)| *pos),
+            ) {
+                targets[..=index].rotate_right(1);
+            }
+        }
         if let Some(threat) = small_town_threat.as_deref() {
             if let Some(city) = targets
                 .first()
@@ -480,6 +500,15 @@ impl AdvancedAi {
 
         if inquisitor_holding {
             return false;
+        }
+
+        if let Some(city) = self.religion_seat_adjacent_holdout_flip(g, pid, uid, offensive) {
+            if g.apply(pid, &Action::Spread { unit: uid }).is_ok() {
+                think!(self.journal(), Faith, Decision,
+                    "Apostle takes the adjacent conversion in {}", g.cities[&city].name;
+                    "the last unconverted major has a city the host's observed pressure puts one charge away");
+                return true;
+            }
         }
 
         // `last-charge-joins-the-army`: an Apostle on its kept charge, or a
@@ -2114,6 +2143,16 @@ impl AdvancedAi {
         {
             let required_margin = if unit.hp < 55 { 12.0 } else { 0.0 };
             if lethal_kill || score > required_margin {
+                if self.victory_planning
+                    && !lethal_kill
+                    && !holding_threatened_city
+                    && barbarian_only.is_some()
+                    && spec.domain.as_deref() == Some("sea")
+                    && self.charting_ship_sails_past_the_skirmish(g, pid, uid)
+                {
+                    self.ordering(OrderStep::Explorer);
+                    return true;
+                }
                 if self.journal().wants(crate::reasoning::Level::Detail) {
                     let verb = match &action {
                         Action::Ranged { .. } => "shells",
@@ -2720,6 +2759,7 @@ impl AdvancedAi {
         }
         self.force_groups_dirty = false;
         let religious_offensive = self.religious_offensive_posture(g, pid, plan.strategy);
+        self.spend_native_holdout_missionary_charge(g, pid, religious_offensive);
         // Settlement feasibility is an empire/map question, not a unit
         // question. It used to rescan the known world and recompute empire
         // counts up to eight times for every military unit in the same turn.
@@ -2791,14 +2831,16 @@ impl AdvancedAi {
         self.stage_culture_air_interception(g, pid, plan);
         let held_aircraft = self.hold_staged_culture_aircraft(g, pid, plan);
         let coastal_garrison = self.hold_native_coastal_capital_garrison(g, pid);
+        let ground_air_cover = self.native_capital_ground_post(g, pid);
         self.execute_culture_air_interception(g, pid, plan);
         self.credit_orders(g, OrderStep::Air);
-        // Hide waiting aircraft and the fixed centre garrison from early
+        // Hide our reserved interceptors and the fixed garrison from early
         // assignments. Restore their real readiness afterwards: holding is
         // no action, not an engine operation or a permanent readiness change.
         let mut held_readiness: Vec<_> = held_aircraft
             .iter()
             .chain(coastal_garrison.iter())
+            .chain(ground_air_cover.iter())
             .filter_map(|uid| {
                 let unit = g.units.get_mut(uid)?;
                 let saved = (*uid, unit.moves_left, unit.attacks_left);
@@ -2864,6 +2906,16 @@ impl AdvancedAi {
                 unit.attacks_left = 0;
             }
         }
+        // The capital's posts get first choice. One unclaimed frontier
+        // defender can then walk early enough to meet a visible prewar mass.
+        let frontier_post = self.owned_pass(g, pid, OrderStep::CentreGarrison, |ai, g| {
+            ai.stage_native_frontier_prewar(g, pid, &held_readiness)
+        });
+        if let Some(unit) = frontier_post.and_then(|uid| g.units.get_mut(&uid)) {
+            held_readiness.push((unit.id, unit.moves_left, unit.attacks_left));
+            unit.moves_left = 0.0;
+            unit.attacks_left = 0;
+        }
         // `defend-force-holds-the-city-2`: the soldiers this turn's posts may
         // take, before the planner's positions plan. Nothing with the version
         // off. See `advanced/defend_force_holds_the_city.rs`.
@@ -2912,6 +2964,7 @@ impl AdvancedAi {
             ai.plan_air_city_assault(g, pid, plan)
         });
         air_assault_units.extend(manning.iter().copied());
+        air_assault_units.extend(frontier_post);
         // The early pass zeros readiness only until it is restored below.
         // A keeper must also skip the later tactical claims and unit loop:
         // even a melee attack can empty the centre if it kills its target.

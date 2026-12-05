@@ -415,10 +415,66 @@ def seat_autonomy(events_path: Path) -> dict | None:
     }
 
 
+def city_losses(events: list) -> list[dict]:
+    """Each city the seat lost, as the host last saw it held: ``{turn, name,
+    pop, cause, damage, wall_damage, loyalty, loyalty_rate, at_war}``, one
+    entry a `city_lost` event, in the order they fell.
+
+    The row has counted lost cities and never said which, when or how, and the
+    run's `events.jsonl` is pruned within days, so no question about a city
+    lost last week could be answered. On 291 Lv 8 games of 2026-11-22 to 12-04
+    the seat lost a city in 175; with every city held it won 28 of 83 before
+    the 11-28 gene cut, after losing one 15 of 131.
+
+    `cause` reads the two signals the mod's `city_lost` note names as the ones
+    that separate a storming from a flip. A city cannot be stormed unhit, and a
+    flip runs Loyalty down and needs no damage:
+
+    * ``"stormed"``: damage on the city or its walls, and Loyalty not about to
+      run out.
+    * ``"loyalty"``: no damage, Loyalty falling.
+    * ``"contested"``: damaged, and Loyalty would have run out within the turn
+      as well.
+    * ``"unknown"``: neither signal (a city traded away, or a mod that did not
+      record them).
+    """
+    def number(value):
+        return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+    out = []
+    for event in events:
+        if not isinstance(event, dict) or event.get("kind") != "city_lost":
+            continue
+        damage = number(event.get("damage_when_held"))
+        wall = number(event.get("wall_damage_when_held"))
+        loyalty = number(event.get("loyalty_when_held"))
+        rate = number(event.get("loyalty_rate_when_held"))
+        hit = (damage or 0) > 0 or (wall or 0) > 0
+        falling = rate is not None and rate < 0
+        spent = falling and loyalty is not None and loyalty + rate <= 0
+        if hit:
+            cause = "contested" if spent else "stormed"
+        else:
+            cause = "loyalty" if falling else "unknown"
+        out.append({
+            "turn": event.get("turn"),
+            "name": event.get("name"),
+            "pop": event.get("pop_when_held"),
+            "cause": cause,
+            "damage": damage,
+            "wall_damage": wall,
+            "loyalty": loyalty,
+            "loyalty_rate": rate,
+            "at_war": event.get("at_war_when_held"),
+        })
+    return out
+
+
 def combat_totals(events_path: Path) -> dict | None:
     """What the army did, summed from combat, unit losses and observed city
     ownership transitions: ``{kills, losses, kills_per_loss, damage_dealt,
-    damage_taken, cities_taken, cities_lost, military_units_gone}``.
+    damage_taken, cities_taken, cities_lost, city_losses,
+    military_units_gone}``.
 
     ⭐ THE LADDER HAS NEVER SAID HOW THE FIGHTING WENT. It has carried
     `applied_pct` since the bridge existed and nothing else about the army,
@@ -484,7 +540,8 @@ def combat_totals(events_path: Path) -> dict | None:
                     if isinstance(rival, dict)
                 ],
                 "units": [
-                    {key: unit.get(key) for key in ("id", "kind", "x", "y", "hp", "combat", "ranged")}
+                    {key: unit.get(key)
+                     for key in ("id", "kind", "x", "y", "hp", "combat", "ranged", "formation")}
                     for unit in (units if isinstance(units, list) else [])
                     if isinstance(unit, dict)
                 ],
@@ -492,7 +549,10 @@ def combat_totals(events_path: Path) -> dict | None:
     combat = civ6_tactics_ledger.combat_section(events, local_player)
     if combat is None:
         return None
-    roster = civ6_tactics_ledger.roster_section(events)
+    # The run's own orders tell a corps donor or an upgraded unit's retired id
+    # from a disappearance; without them both read as `no_visible_threat`.
+    unit_orders = civ6_tactics_ledger.read_unit_orders(Path(events_path).parent / "orders.sqlite")
+    roster = civ6_tactics_ledger.roster_section(events, unit_orders, local_player)
     evacuation = civ6_tactics_ledger.evacuation_section(events, local_player) or {}
     return {
         "kills": combat["kills"],
@@ -502,8 +562,16 @@ def combat_totals(events_path: Path) -> dict | None:
         "damage_taken": combat["damage_taken"],
         "cities_taken": combat["cities_taken"],
         "cities_lost": combat["cities_lost"],
+        # Which, when and how; see `city_losses`. `cities_lost` stays the
+        # count: it is reconciled against the city roster, this is the mod's
+        # own note of each loss.
+        "city_losses": city_losses(events),
         "military_units_gone": roster["military_units_gone"],
         "military_removal_context": roster["context_at_last_sight"],
+        # Removals neither a confirmed corps/army donor nor a confirmed
+        # upgrade (the host retires an upgraded unit's id): the potential
+        # losses. `military_units_gone` alone counted every upgrade.
+        "military_units_unattributed": roster["unattributed_removals"],
         # How many of those the seat saw coming; see
         # `civ6_tactics_ledger.SALVAGEABLE_HP`.
         "lost_when_salvageable": roster["lost_when_salvageable"],

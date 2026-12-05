@@ -426,6 +426,16 @@ impl AdvancedAi {
             let wartime_modernization_goal = self
                 .wartime_modernization_tech(g, pid)
                 .filter(|tech| !self.modernization_yields_to_the_breaker(g, pid, *tech));
+            // `rocketry-before-the-landing`: the same Rocketry goal before any
+            // landing (a seen rival pad, an Industrial-era technology lead),
+            // with a one-step army upgrade keeping its slot. `None` with the
+            // gene off. See `advanced/rocketry_before_the_landing.rs`.
+            let rocketry_race_goal = self.rocketry_before_the_landing_goal(
+                g,
+                pid,
+                wartime_modernization_goal.as_deref(),
+            );
+            let rival_launch_goal = rival_launch_goal.or(rocketry_race_goal);
             let production_technology_goal = self.named_production_technology_goal(g, pid, plan);
             let domination_siege_goal = self.domination_siege_research_goal(g, pid, plan);
             let domination_campus_goal = self.domination_campus_unlock_goal(g, pid);
@@ -516,6 +526,11 @@ impl AdvancedAi {
             // above it passes. See the arm below.
             let old_techs = std::cell::OnceCell::new();
             let air_research = std::cell::OnceCell::new();
+            let air_research_init = || {
+                let air = self.air_surge_research_goal(g, pid);
+                let ground = self.native_duel_ground_recovery_goal(g, pid, plan, air);
+                (ground, ground.map(Name::as_str).or(air))
+            };
             let native_line_defense = self.native_three_seat_defender_goal(g, pid);
             let forced_goal = match objective {
                 // `city-state-before-the-first-capital`: Mining, then Masonry
@@ -664,15 +679,18 @@ impl AdvancedAi {
                         .flatten()
                         .map(|pick| self.old_tech_pick(g, &pick))
                 }
-                _ if air_research
-                    .get_or_init(|| {
-                        let air = self.air_surge_research_goal(g, pid);
-                        let ground = self.native_duel_ground_recovery_goal(g, pid, plan, air);
-                        (ground, ground.map(Name::as_str).or(air))
-                    })
-                    .1
-                    .is_some() =>
+                // `rocketry-before-the-landing`: an open Rocketry goal takes
+                // the air surge's Advanced Flight slot (never a ground
+                // recovery hand-off). See `advanced/rocketry_before_the_landing.rs`.
+                _ if rocketry_race_goal.is_some()
+                    && Self::rocketry_outranks_the_air_goal(
+                        rocketry_race_goal,
+                        *air_research.get_or_init(air_research_init),
+                    ) =>
                 {
+                    rocketry_race_goal
+                }
+                _ if air_research.get_or_init(air_research_init).1.is_some() => {
                     air_research.get().and_then(|decision| decision.1)
                 }
                 // An ancient rush rides. `rush_census` measures **0% of
@@ -1262,6 +1280,10 @@ impl AdvancedAi {
                                     "the {step} step toward {}, needed to unlock production on currently worked tiles",
                                     plain(goal)
                                 )
+                            } else if rival_launch_goal == Some(goal)
+                                && self.rival_launch_rocketry_goal(g, pid).is_none()
+                            {
+                                self.rocketry_before_the_landing_reason(g, pid, step)
                             } else if rival_launch_goal == Some(goal) {
                                 self.rival_launch_research_reason(g, pid, step)
                             } else if wartime_modernization_goal.as_deref() == Some(goal) {
@@ -1364,8 +1386,16 @@ impl AdvancedAi {
             // `rival-science-run-opens-the-spy-civics`: read once; see the
             // arm below. `None` with the gene off.
             let spy_civic_goal = self.rival_science_run_spy_civic_goal(g, pid, plan);
+            let religion_civic_goal = self.religion_seat_civic_goal(g, pid);
+            let basil_kit = g.byzantium_uses_basil_kit(pid);
+            // An assigned Religion seat needs Temples now, even though
+            // Theology also belongs to the Tagma's longer Divine Right road.
+            // Its other branch spent Byzantium t52-t71 on Games and
+            // Recreation and Defensive Tactics in t8-20261126T101919Z.
+            let tagma_waits_for_theology = basil_kit && religion_civic_goal == Some("theology");
             let forced_goal = match objective {
-                _ if g.has_ability(pid, "taxis")
+                _ if basil_kit
+                    && !tagma_waits_for_theology
                     && !g.players[pid]
                         .civics
                         .contains(&crate::name!("divine_right")) =>
@@ -1432,7 +1462,13 @@ impl AdvancedAi {
                 {
                     self.culture_civic_goal(g, pid)
                 }
-                _ if decisive_civic_goal.is_some() => decisive_civic_goal.map(Name::as_str),
+                _ if decisive_civic_goal.is_some() => decisive_civic_goal.map(|goal| {
+                    if tagma_waits_for_theology && goal == "divine_right" {
+                        "theology"
+                    } else {
+                        goal.as_str()
+                    }
+                }),
                 _ if self.domination_upgrade_civic_goal(g, pid).is_some() => {
                     self.domination_upgrade_civic_goal(g, pid)
                 }
@@ -1467,9 +1503,7 @@ impl AdvancedAi {
                 // The Apostle treatment reaches Theology before a later
                 // government's prerequisites; its separate later-civic gene
                 // continues to Reformed Church. See `religion_seat_reformed_church`.
-                _ if self.religion_seat_civic_goal(g, pid).is_some() => {
-                    self.religion_seat_civic_goal(g, pid)
-                }
+                _ if religion_civic_goal.is_some() => religion_civic_goal,
                 // `diplo-seat-statue-civic-first`: Civil Engineering, the
                 // Statue of Liberty's civic, ahead of the government ladder
                 // that took it last. See `advanced/diplo_statue_harbor.rs`.
@@ -1483,6 +1517,9 @@ impl AdvancedAi {
                 // `advanced/rival_science_run_opens_the_spy_civics.rs`. No-op
                 // with the gene off.
                 _ if spy_civic_goal.is_some() => spy_civic_goal,
+                _ if let Some(civic) = self.native_heritage_civic(g, pid, plan, &available) => {
+                    Some(civic)
+                }
                 _ if self.government_ladder_goal(g, pid, objective).is_some() => {
                     self.government_ladder_goal(g, pid, objective)
                 }

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import io
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -590,6 +591,164 @@ class GitHubRuntimeUpdaterTest(unittest.TestCase):
             self.assertEqual(beat["current_revision"], "abc123")
             self.assertEqual(beat["last_error"], "")
             self.assertRegex(beat["utc"], r"Z$")
+
+
+class OrderPublicationDiskRecoveryTest(unittest.TestCase):
+    @staticmethod
+    def large_frame():
+        # Larger than the existing database, without writing to any live file.
+        return [("unit", i, "MOVE" + "x" * 1_000, 1, 2) for i in range(120)]
+
+    @staticmethod
+    def cap_database(conn):
+        pages = conn.execute("PRAGMA page_count").fetchone()[0]
+        assert conn.execute(f"PRAGMA max_page_count={pages}").fetchone()[0] == pages
+
+    def test_real_sqlite_full_keeps_old_ready_until_the_same_frame_can_commit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "probe.sqlite"
+            with civ6_brain.connect(path) as writer, sqlite3.connect(path) as reader:
+                civ6_brain.write_turn(writer, "run", 122, [("end", None, None, None, None)])
+                self.cap_database(writer)
+                rows = self.large_frame()
+                with self.assertRaises(sqlite3.OperationalError) as failed:
+                    civ6_brain.write_turn(writer, "run", 122, rows, frame=1)
+                self.assertTrue(civ6_brain.sqlite_disk_full(failed.exception))
+                self.assertFalse(writer.in_transaction)
+
+                def capacity_returns(_delay):
+                    self.assertFalse(writer.in_transaction)
+                    self.assertEqual(reader.execute("SELECT frame, count FROM ready").fetchall(),
+                                     [(0, 1)])
+                    self.assertEqual(reader.execute("SELECT frame FROM orders").fetchall(), [(0,)])
+                    writer.execute("PRAGMA max_page_count=10000")
+
+                with mock.patch.object(civ6_brain.time, "sleep", side_effect=capacity_returns) as pause:
+                    written = civ6_brain.write_turn_with_retry(
+                        writer, "run", 122, rows, 1, lambda: True)
+                self.assertEqual(written, len(rows))
+                pause.assert_called_once_with(0.25)
+                self.assertEqual(reader.execute("SELECT frame, count FROM ready").fetchall(),
+                                 [(1, len(rows))])
+                self.assertEqual(
+                    reader.execute("SELECT subject, verb FROM orders WHERE frame=1 ORDER BY seq").fetchall(),
+                    [(subject, verb) for _, subject, verb, _, _ in rows])
+                self.assertEqual(reader.execute("SELECT kind FROM orders WHERE frame=0").fetchall(),
+                                 [("end",)])
+
+    def test_when_the_host_moves_on_no_late_batch_or_ready_row_is_published(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with civ6_brain.connect(Path(tmp) / "probe.sqlite") as writer:
+                old = ("unit", 7, "FORTIFY", None, None)
+                civ6_brain.write_turn(writer, "run", 122, [old])
+                self.cap_database(writer)
+                later = [json.dumps({"run": "run", "kind": "combat_frame_timeout",
+                                     "turn": 122, "frame": 1})]
+                with mock.patch.object(civ6_brain.time, "sleep") as pause:
+                    written = civ6_brain.write_turn_with_retry(
+                        writer, "run", 122, self.large_frame(), 1,
+                        lambda: civ6_brain.pending_frame_needed(later, "run", 122, 1))
+                self.assertIsNone(written)
+                pause.assert_called_once()
+                self.assertFalse(writer.in_transaction)
+                self.assertEqual(writer.execute("SELECT frame, count FROM ready").fetchall(),
+                                 [(0, 1)])
+                self.assertEqual(writer.execute("SELECT subject, verb FROM orders").fetchall(),
+                                 [(7, "FORTIFY")])
+
+    def test_ready_and_orders_are_one_commit_and_a_marker_failure_rolls_back_rows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with civ6_brain.connect(Path(tmp) / "probe.sqlite") as writer:
+                statements = []
+                writer.set_trace_callback(statements.append)
+                civ6_brain.write_turn(writer, "run", 122, [])
+                self.assertEqual(sum(x == "COMMIT" for x in statements), 1)
+                self.assertEqual(writer.execute("SELECT frame, count FROM ready").fetchall(),
+                                 [(0, 0)])
+                writer.execute("""CREATE TRIGGER fail_marker BEFORE INSERT ON ready
+                    WHEN NEW.frame = 1 BEGIN SELECT RAISE(ABORT, "failed ready marker"); END""")
+                with self.assertRaisesRegex(sqlite3.IntegrityError, "failed ready marker"):
+                    civ6_brain.write_turn(writer, "run", 122,
+                                          [("research", None, "TECH_MINING", None, None)],
+                                          frame=1)
+                self.assertEqual(writer.execute("SELECT * FROM orders").fetchall(), [])
+                self.assertEqual(writer.execute("SELECT frame, count FROM ready").fetchall(),
+                                 [(0, 0)])
+
+    def test_other_sqlite_failures_still_surface_and_old_python_recognizes_disk_full(self):
+        self.assertTrue(civ6_brain.sqlite_disk_full(sqlite3.OperationalError(
+            "database or disk is full")))
+        with mock.patch.object(civ6_brain, "write_turn", side_effect=sqlite3.OperationalError(
+                "database is locked")), mock.patch.object(civ6_brain.time, "sleep") as pause:
+            with self.assertRaisesRegex(sqlite3.OperationalError, "database is locked"):
+                civ6_brain.write_turn_with_retry(mock.Mock(), "run", 122, [], 0, lambda: True)
+        pause.assert_not_called()
+
+    def test_brain_retries_one_decision_and_tails_a_new_board_after_a_stale_wait(self):
+        original = civ6_brain.write_turn
+        for host_advances in (False, True):
+            with self.subTest(host_advances=host_advances), tempfile.TemporaryDirectory() as tmp:
+                run = Path(tmp)
+                events = run / "events.jsonl"
+                events.write_text(json.dumps({"kind": "state", "turn": 122}) + "\n")
+                attempts, committed = [], []
+
+                def publish(conn, tag, turn, rows, frame):
+                    attempts.append((turn, rows, frame))
+                    if len(attempts) == 1:
+                        raise sqlite3.OperationalError("database or disk is full")
+                    written = original(conn, tag, turn, rows, frame)
+                    committed.append(turn)
+                    return written
+
+                def sleep(seconds):
+                    if seconds == 0.25 and host_advances:
+                        with events.open("a") as stream:
+                            stream.write(json.dumps({"kind": "state", "turn": 123}) + "\n")
+                    elif committed:
+                        raise _JournalRead
+
+                argv = ["civ6_brain.py", "--run-dir", str(run), "--mode", "stub"]
+                with mock.patch.object(sys, "argv", argv), \
+                        mock.patch("sys.stdout", io.StringIO()), \
+                        mock.patch.object(civ6_brain, "write_turn", side_effect=publish), \
+                        mock.patch.object(civ6_brain, "stub_orders",
+                                          wraps=civ6_brain.stub_orders) as decide, \
+                        mock.patch.object(civ6_brain.time, "sleep", side_effect=sleep):
+                    with self.assertRaises(_JournalRead):
+                        civ6_brain.main()
+                if host_advances:
+                    self.assertEqual([attempt[0] for attempt in attempts], [122, 123])
+                    self.assertEqual(decide.call_count, 2)
+                    self.assertEqual(committed, [123])
+                else:
+                    self.assertEqual([attempt[0] for attempt in attempts], [122, 122])
+                    self.assertIs(attempts[0][1], attempts[1][1])
+                    self.assertEqual(decide.call_count, 1)
+                    self.assertEqual(committed, [122])
+
+    def test_retry_only_while_the_host_still_needs_the_frame(self):
+        def needed(*events):
+            return civ6_brain.pending_frame_needed([json.dumps(e) for e in events], "run", 122, 0)
+
+        self.assertTrue(needed(
+            {"kind": "await", "turn": 122},
+            {"kind": "state", "turn": 122, "frame": 0},
+            {"kind": "state", "turn": 123, "run": "other"},
+            {"kind": "defeat", "turn": 122, "ours": False},
+            {"kind": "loaded", "ctx": "menu"}))
+        for event in [
+            {"kind": "state", "turn": 123},
+            {"kind": "state", "turn": 122, "frame": 1},
+            {"kind": "turn", "turn": 122},
+            {"kind": "orders_stale", "turn": 122},
+            {"kind": "orders", "turn": 122, "frame": 0},
+            {"kind": "loaded", "ctx": "agent"},
+            {"kind": "defeat", "turn": 122, "ours": True},
+            {"kind": "victory", "turn": 122},
+        ]:
+            with self.subTest(event=event):
+                self.assertFalse(needed(event))
 
 
 class Civ6BrainTest(unittest.TestCase):

@@ -142,10 +142,95 @@ Two Lua contexts, installed by `tools/civ6_control/install.py`:
 | FrontEnd | `CivvisControlSetup.lua` | write the exact game settings into `GameConfiguration`/`MapConfiguration` and call `Network.HostGame` |
 | InGame | `CivvisControlAgent.lua` | hold the seat: issue every order, answer every prompt, end every turn |
 
-Both are installed into the **install's `DLC` tree**. No user `Mods` directory
-is scanned on this build, so a mod placed in one is never discovered and
-nothing logs why. `Mods.sqlite` is an mtime index, so it is dropped on install
-or the new folder is not noticed.
+Both are installed into the **install's `DLC` tree**. `Mods.sqlite` is an
+mtime index of that tree, so it is dropped on install or the new folder is not
+noticed.
+
+**One user `Mods` folder is scanned on macOS, and a person's game installs
+there.** Three folders are named `Mods` under the game's user tree. Measured
+2026-12-04 (Civ VI 1.0.12.54, one probe mod in each, the game started to its
+main menu; `Modding.log` and `Mods.sqlite` of each launch are kept in
+`~/civvis-civ6-runs/hotseat/app-live/mods-probe-20261204T0643Z` and
+`mods-probe2-20261204T0701Z`):
+
+| folder (under `~/Library/Application Support/Sid Meier's Civilization VI/`) | scanned |
+|---|---|
+| `Mods` (the legacy root's) | no |
+| `Firaxis Games/Sid Meier's Civilization VI/Mods` (the live options directory, `civ6_env.mods_dir()`) | no |
+| `Sid Meier's Civilization VI/Mods` (the documents directory, beside `Saves` and `HallofFame.sqlite`; the game made it) | **yes**: `Loading Mod - …/Mods/CivvisModsProbe2/CivvisModsProbe2.modinfo` |
+
+In that folder a mod with `EnabledByDefault` was a target mod at the main menu
+and its FrontEnd action ran with nothing pressed; rewritten (a new name, one
+more file) it was reloaded by the next launch with `Mods.sqlite` left in place
+(`Deleted 1 mods. Discovered 1 mods.`). The earlier statement here, that no
+user `Mods` directory is scanned, rested on the first two folders. A mod in
+either is still never discovered, and still nothing logs why.
+
+So `install.install_dir(config)` puts the mod of a game a person plays
+(`RequireHarness`: `civ6_hotseat.py --manual-lobby`, the hot seat window) in
+the documents directory's folder (`civ6_env.scanned_user_mods_dir()`): nothing
+inside `Civ6.app` is written, so macOS has no App Management permission to
+ask a player for and the game's signature stays valid, and the index is not
+dropped, so which of the player's own mods are on survives a CIVVIS game. An
+unattended run still installs into the `DLC` tree. An install removes a copy
+left at the other location first (one mod id in two scanned folders is two
+mods), and `uninstall` removes both. `CIV6_USER_MODS=` (empty) in the
+environment sends a person's game back to the `DLC` tree; a path there names
+another folder. Windows is unchanged and unmeasured.
+
+**A Mac where Civilization VI has never been started is no exception.** It has
+no documents directory yet, and the installer makes the folder itself. Measured
+2026-12-04 with the game started against an empty scratch home (`HOME` and
+`CFFIXED_USER_HOME` set to it, Steam's folder linked in; the real user tree's
+log was not written): with nothing there, the first start made
+`HallofFame.sqlite`, `Mods` and `ModUserData` in the documents directory; with
+only `Mods/<mod>` made beforehand, that first start logged `Loading Mod` for
+it, listed it as a target mod, ran its FrontEnd action and made the rest of the
+directory around it (`fresh-home-20261204T1025Z`). The scratch home is also how
+to see a first-ever start without touching anyone's saves.
+
+**What a first-ever start does stop on is the game's own start screen.**
+`FrontEnd/IntroScreen.lua` shows the copyright notice with a Continue button
+and goes on by itself only when `Options.GetUserOption("Interface",
+"CopyrightAccept")` equals `UI.GetAppVersion()`; pressing Continue writes that
+version to `UserOptions.txt` at once. So the game waits there on its first
+start ever and on the first start after an update of the game, and nothing of
+ours runs before the main menu behind it. A whole quick game through the
+window against a scratch home (`fresh-quick-20261204T1047Z`, nobody pressing
+anything) installed in the documents `Mods` folder, loaded the mod, and then
+sat on that screen for five minutes while the window said "Set up your game"
+and listed the menu's steps. Only the player presses that button; the harness
+does not, and must not, accept it for them. The window now reads the record
+(`civvis_play_app.start_screen_owed`) and says "Press Continue in Civilization
+VI" for as long as no version is on record, starts its wait for the Hot Seat
+page only once one is, and adds the same advice as a hint when a page is 35 s
+late.
+
+An older version on record stops the game too: the first start after an update
+of the game. On macOS the window knows that as well. The install states the
+game's own version in `Civ6.app/Contents/AspyrAssets/global/String/App.json`
+(`App.WinProductVersion` and `App.WinProductVersionStr`), and the two joined by
+a space are exactly what the game writes on Continue (`1.0.12.54 (951533)`,
+both, 2026-12-04). So `game_version` reads it and a different version on record
+is a start screen owed, said as "After an update of the game, Civilization VI
+stops on its own start screen." That belief lasts 150 s without a word from the
+game (`START_SCREEN_TRUST_S`): were the join ever not what a build writes, the
+window must not ask for a Continue for ever over a main menu. Windows has no
+such file, so there the hint serves, and the by-hand steps a silent game ends
+on now begin with it.
+
+Played 2026-12-04, three quick games through CI's bundle started in its own
+name (`open -n`, so no terminal's App Management stands behind it; tccd logged
+that this copy matched no grant): `own-usermods-20261204T0745Z`, `…T0806Z`,
+`…T0811Z`. Each installed in a second with no permission screen and reached
+turn 8; `Civ6.app/Contents/Assets/DLC` held nothing of ours and `codesign -v
+Civ6.app` passed at every sample, the game running included. The third began
+with the index the second had left, and its inode never changed.
+
+`Civ6_Exe` is not the game: asked for `steam://rungameid/289070`, Steam started
+only that launcher stub on this Mac and no `Civ6_Exe_Child` followed, so a
+probe that starts the game that way reads the previous launch's `Modding.log`
+(the first probe did). `launcher.launch` starts `Civ6_Exe_Child` itself.
 
 The run's settings are **prepended** to each script rather than `include`d: a
 file listed under `<Files>` in a `.modinfo` is not on the include path unless an
@@ -825,9 +910,12 @@ it said so of (`CivvisHotseatCover.slow`; `confirm-deals-1210Z` seat 1 played
 night was under 10 s). The bar keeps its rule. `hotseat_cover_test.lua` 9b. ⚠ Tests
 only, not seen in a live game (2026-11-28).
 
-**The person can keep their own map instead** (`--see-through`, off by default;
+**The person keeps their own map instead** (the see-through wait,
 `HotseatSeeThrough`; asked for by the owner 2026-11-27: "continue looking at my
-civ and move the map around and just have the ai take its turn in the fog").
+civ and move the map around and just have the ai take its turn in the fog"; on
+by default in every person's covered game since 2026-12-03, owner: "default for
+playing against civvis should be me being able to see my map during the opps
+turns"; `--no-see-through` gives the dark cover).
 The cover stays up exactly as above, same place in the queue, same clocks and
 stand-asides, and draws one bar over the game's top bar; the rest of the screen
 is the game's own map, made the person's. What the engine does, each seen in a
@@ -836,7 +924,7 @@ live game on 2026-11-28 (`~/civvis-civ6-runs/hotseat/see-through-20261128T2226Z/
 - *Whose fog.* The map is drawn for the engine's "local observer", which is not
   the local player. A UI context can only read it; the setter is the gameplay
   side's (`PlayerManager.SetLocalObserverTo`, Debug/Map.ltp:54), offered through
-  `ExposedMembers` by a gameplay script installed only with the flag
+  `ExposedMembers` by a gameplay script installed only with the see-through wait
   (`CivvisHotseatObserver.lua`). Fog, minimap and unit flags follow it at once.
   The engine makes the next seat the observer at every seat change (by the time
   `LocalPlayerTurnEnd` is raised) and it then holds for that seat's turn, so the
@@ -1290,7 +1378,23 @@ the game puts on Start Game holds), only in the chain this launch's menu began
 (a page the person opens again is theirs), and only within the same 20 minutes.
 Whatever is not pressed is said (`confirm declined`, `start declined`) and the
 window shows that step; a game that says nothing for 40 s gets the steps too.
-The window's other choice, "I set it up in Civ VI", is the plain front lobby.
+The window's other choice, "I choose the map and my leader in Civ VI", is the
+plain front lobby (played on the same build, `picker-mine-20261204T0049Z`).
+
+**A player at the screen is not raced, by a key.** While a press is waiting
+(1.0 s on the setup page, 1.5 s in the staging room) the copy listens on the
+page's own input handler, and a key ends the chain there: `confirm declined:
+the player is at the screen` (or `start declined`), nothing pressed, the window
+on its steps. Seen in the real game on the setup page (2026-12-04,
+`app-key-20261204T0101Z`: Return pressed as the page opened, the window on "Set
+up your game" a second later, the rows still seated, the two buttons by hand,
+8 turns). **A mouse click does not do this, and cannot from inside the page**:
+both pages are a `ShellBGBox`, which `Civ6_Styles.xml` gives `ConsumeMouse="1"`,
+so the box keeps every mouse message and the page's handler never hears it
+(`app-touch-20261204T0023Z`: two clicks on the staging room's background after
+`confirm ok=true`, and the game still started itself). The room copy asks for
+mouse buttons too, which only a click outside the 1024-wide column can deliver;
+the setup copy asks for keys alone. Nothing a player reads may promise a click.
 
 `--front-seats 1,2,4` (the window's "Choose each seat" passes it when a row is
 given to Civ VI's own AI) limits the rows it turns Human to those seats; the

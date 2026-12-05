@@ -727,6 +727,73 @@ class HowTheArmyFought(LedgerCase):
         self.assertEqual(totals["military_removal_context"],
                          {"full_hp_treasury_empty": 1, "hostile_within_2": 1})
 
+    def test_the_row_names_each_lost_city_and_how_it_fell(self):
+        events = self._events([
+            {"kind": "seat", "local_player": 0},
+            {"kind": "combat", "attacker": {"player": 0}, "defender": {"player": 1}},
+            # Live Deity civvis-t7-20261204T042251Z: Rouen stormed at t98,
+            # La Rochelle flipped at t116 with no damage on it.
+            {"kind": "city_lost", "turn": 98, "city": 131073, "name": "Rouen",
+             "pop_when_held": 10, "damage_when_held": 40, "wall_damage_when_held": 51,
+             "loyalty_when_held": 100, "loyalty_rate_when_held": 26, "at_war_when_held": True},
+            {"kind": "city_lost", "turn": 116, "city": 262147, "name": "La Rochelle",
+             "pop_when_held": 7, "damage_when_held": 0, "wall_damage_when_held": 0,
+             "loyalty_when_held": 7.0625, "loyalty_rate_when_held": -14, "at_war_when_held": True},
+            # Hit and out of Loyalty in the same turn: either could have taken it.
+            {"kind": "city_lost", "turn": 120, "city": 3, "name": "Lyon",
+             "pop_when_held": 4, "damage_when_held": 60, "wall_damage_when_held": 0,
+             "loyalty_when_held": 5, "loyalty_rate_when_held": -9, "at_war_when_held": True},
+            # A mod that recorded neither signal.
+            {"kind": "city_lost", "turn": 130, "city": 4},
+        ])
+        losses = civ6_ladder.combat_totals(events)["city_losses"]
+        self.assertEqual([loss["cause"] for loss in losses],
+                         ["stormed", "loyalty", "contested", "unknown"])
+        self.assertEqual(losses[0], {
+            "turn": 98, "name": "Rouen", "pop": 10, "cause": "stormed", "damage": 40,
+            "wall_damage": 51, "loyalty": 100, "loyalty_rate": 26, "at_war": True})
+        self.assertEqual(losses[3], {
+            "turn": 130, "name": None, "pop": None, "cause": "unknown", "damage": None,
+            "wall_damage": None, "loyalty": None, "loyalty_rate": None, "at_war": None})
+
+    def test_a_run_that_lost_no_city_carries_an_empty_list(self):
+        events = self._events([
+            {"kind": "seat", "local_player": 0},
+            {"kind": "combat", "attacker": {"player": 0}, "defender": {"player": 1}},
+        ])
+        self.assertEqual(civ6_ladder.combat_totals(events)["city_losses"], [])
+
+    def test_the_runs_orders_attribute_upgrades_and_corps_donors(self):
+        import sqlite3
+        events = self._events([
+            {"kind": "seat", "local_player": 0},
+            {"kind": "state", "turn": 1, "gold": 10, "units": [
+                {"id": 1, "kind": "UNIT_WARRIOR", "x": 0, "y": 0, "hp": 100,
+                 "combat": 20, "ranged": 0},
+                {"id": 3, "kind": "UNIT_ARCHER", "x": 4, "y": 4, "hp": 100,
+                 "combat": 15, "ranged": 25, "formation": 0},
+                {"id": 4, "kind": "UNIT_ARCHER", "x": 5, "y": 4, "hp": 100,
+                 "combat": 15, "ranged": 25, "formation": 0}]},
+            {"kind": "state", "turn": 2, "gold": 10, "units": [
+                {"id": 2, "kind": "UNIT_SWORDSMAN", "x": 0, "y": 0, "hp": 100,
+                 "combat": 35, "ranged": 0},
+                {"id": 3, "kind": "UNIT_ARCHER", "x": 4, "y": 4, "hp": 100,
+                 "combat": 15, "ranged": 25, "formation": 1}]},
+            {"kind": "combat", "attacker": {"player": 0}, "defender": {"player": 1}},
+        ])
+        con = sqlite3.connect(events.parent / "orders.sqlite")
+        con.execute("CREATE TABLE orders (run TEXT, turn INTEGER, seq INTEGER, kind TEXT, "
+                    "subject INTEGER, verb TEXT, x INTEGER, y INTEGER)")
+        con.executemany("INSERT INTO orders VALUES ('r', ?, ?, 'unit', ?, ?, ?, ?)", [
+            (1, 0, 1, "UPGRADE", None, None), (1, 1, 3, "FORM_CORPS", 0, 4)])
+        con.commit()
+        con.close()
+        totals = civ6_ladder.combat_totals(events)
+        self.assertEqual(totals["military_units_gone"], 2)
+        self.assertEqual(totals["military_units_unattributed"], 0)
+        self.assertEqual(totals["military_removal_context"],
+                         {"confirmed_upgrade": 1, "confirmed_formation": 1})
+
     def test_a_mod_that_never_wrote_a_combat_event_reads_as_silence(self):
         events = self._events([
             {"kind": "turn", "ctx": "agent", "turn": 1,

@@ -1644,10 +1644,13 @@ function syncResponsivePanelGeometry() {
   const edge = Math.round(clampPanelDimension(shortEdge * .014, 6, 16));
   const gap = Math.round(clampPanelDimension(shortEdge * .01, 5, 12));
   const compact = width <= 1100;
-  const measuredControlHeight = document.getElementById("map-controls-dock")
-    ?.getBoundingClientRect().height || 0;
-  const controlHeight = Math.max(46, Math.round(measuredControlHeight));
-  const controlClearance = edge + controlHeight + gap;
+  // While the deck is open the controls ride at its foot, not over the map,
+  // and the strip they held at the map's bottom edge is the build tag's.
+  const controlsOverMap = mapControlsOverMap();
+  const measuredControlHeight = controlsOverMap ? document.getElementById("map-controls-dock")
+    ?.getBoundingClientRect().height || 0 : 0;
+  const controlHeight = controlsOverMap ? Math.max(46, Math.round(measuredControlHeight)) : 0;
+  const controlClearance = controlsOverMap ? edge + controlHeight + gap : edge + buildMarkClearance();
   // The masthead's height belongs to the viewer: the only ceiling is the map
   // area itself, less its margins. The instruments below share whatever the
   // chosen height leaves via their own clamped floors.
@@ -1789,6 +1792,7 @@ function wantedMapAreaInsets() {
 // above it halved the globe in an 830x586 window.
 function skyBarClearance() {
   if (responsivePanelGeometry.compact || !skyNavAvailable()) return 0;
+  if (!mapControlsOverMap()) return 0;
   const dock = document.getElementById("map-controls-dock")?.getBoundingClientRect();
   if (!dock?.height) return 0;
   const bar = document.getElementById("skynav");
@@ -2248,6 +2252,13 @@ let playerHudColumnOrder = PLAYER_HUD_COLUMNS.map(column => column.key);
 // beside it, and the cities' loyalty, housing, food and both happiness readings
 // are off since 2026-11-29 (operator: "drop food, p10 hap, hap, loy, house from defaults"). All wait in Display Settings.
 const PLAYER_HUD_DEFAULT_HIDDEN_COLUMNS = ["elo_delta", "plan", "loyalty", "housing", "food", "p10_happiness", "happiness"];
+// Columns no layout can take out of the table. Watch-as is the war column: a
+// row at war turns its button bright red (#5511), and it is the standings'
+// only mark of a war, so it is always on screen (operator, 2026-12-03: "we
+// should always hvae the war col visible so we know if theres a war"). It
+// still moves with the viewer's order; it is never hidden, never shed for
+// room, and a layout saved with it hidden gets it back.
+const PLAYER_HUD_ALWAYS_SHOWN_COLUMNS = new Set(["watch"]);
 let playerHudHiddenColumns = new Set(PLAYER_HUD_DEFAULT_HIDDEN_COLUMNS);
 // Columns the viewer wants that the panel has no readable room for right now.
 let playerHudShedColumns = new Set();
@@ -2348,6 +2359,7 @@ try {
     // the fact its rating belongs to, so a save that checked Player out gets
     // it back once; unchecking it again is remembered like any other choice.
     if (predatesPlayerElo) playerHudHiddenColumns.delete("player");
+    for (const key of PLAYER_HUD_ALWAYS_SHOWN_COLUMNS) playerHudHiddenColumns.delete(key);
   }
   if (saved.min && typeof saved.min === "object")
     for (const [key, value] of Object.entries(saved.min)) {
@@ -2424,7 +2436,7 @@ function wantedPlayerHudColumns() {
   return playerHudColumnOrder
     .map(key => PLAYER_HUD_COLUMN_BY_KEY.get(key))
     .filter(column => playerHudColumnExists(column) &&
-      !playerHudHiddenColumns.has(column.key));
+      (PLAYER_HUD_ALWAYS_SHOWN_COLUMNS.has(column.key) || !playerHudHiddenColumns.has(column.key)));
 }
 
 function visiblePlayerHudColumns() {
@@ -2513,6 +2525,7 @@ function syncPlayerHudShedColumns() {
   const shed = new Set();
   for (const key of playerHudShedOrder()) {
     if (need <= tableWidth) break;
+    if (PLAYER_HUD_ALWAYS_SHOWN_COLUMNS.has(key)) continue;
     const column = wanted.find(candidate => candidate.key === key);
     if (!column) continue;
     shed.add(key);
@@ -3375,6 +3388,10 @@ function movePlayerHudColumn(column, slot) {
 function setPlayerHudColumnVisible(key, visible) {
   const column = PLAYER_HUD_COLUMN_BY_KEY.get(key);
   if (!column) return;
+  if (!visible && PLAYER_HUD_ALWAYS_SHOWN_COLUMNS.has(key)) {
+    renderHudColumnList();
+    return;
+  }
   const hidden = new Set(playerHudHiddenColumns);
   if (visible) hidden.delete(key); else hidden.add(key);
   // An empty table would leave nothing on screen to bring a column back. A
@@ -3398,11 +3415,15 @@ function renderHudColumnList() {
   list.innerHTML = playerHudColumnOrder.map(key => {
     const column = PLAYER_HUD_COLUMN_BY_KEY.get(key);
     if (!playerHudColumnExists(column)) return "";
-    const checked = !playerHudHiddenColumns.has(key);
+    const locked = PLAYER_HUD_ALWAYS_SHOWN_COLUMNS.has(key);
+    const checked = locked || !playerHudHiddenColumns.has(key);
+    const title = locked
+      ? `The ${column.label} column is always shown: its button turns red while that civilization is at war · drag to reorder`
+      : `${checked ? "Uncheck to remove" : "Check to show"} the ${column.label} column · drag to reorder`;
     return `<div class="hud-column-item${checked ? "" : " hidden-col"}" draggable="true" data-hud-column-item="${key}">` +
       `<span class="hud-column-grip" aria-hidden="true">⠿</span>` +
-      `<label title="${checked ? "Uncheck to remove" : "Check to show"} the ${column.label} column · drag to reorder">` +
-      `<input type="checkbox" data-hud-column-toggle="${key}"${checked ? " checked" : ""}> ${column.label}</label></div>`;
+      `<label title="${title}">` +
+      `<input type="checkbox" data-hud-column-toggle="${key}"${checked ? " checked" : ""}${locked ? " disabled" : ""}> ${column.label}</label></div>`;
   }).join("");
 }
 
@@ -6464,34 +6485,38 @@ function formatBinarySize(bytes) {
   const mb = bytes / 1e6;
   return `${mb < 10 ? mb.toFixed(2) : mb.toFixed(1)} MB`;
 }
-// The revision belongs beside the world overview, not on top of it. Read the
-// live frame because its authored size follows the screen diagonal and a
-// viewer can move or resize it. Compact layouts put the minimap at the left;
-// when there is not useful room on that side, retain the lower-right fallback
-// instead of squeezing the revision into the command deck.
+// The build tag holds the lower-right corner of the screen, under the World
+// minimap (operator, 2026-12-03: "build tag stuff to lower right of screen,
+// below minimap now"). It keeps to the map area's own margin, so its right
+// edge lines up with the minimap's, and it publishes its height as
+// `--buildmark-clearance`: the minimap's default place and the tracker's
+// foot both add it, so they stand on the tag instead of under it. A minimap
+// the viewer dragged elsewhere, or the compact stack that puts it at the
+// left, keeps its own place; the tag keeps the corner either way. In a played
+// game the tag stands down (`body.civ6-frame #buildmark`), so it asks for no
+// room there.
+function buildMarkClearance() {
+  return Number.parseFloat(area.style.getPropertyValue("--buildmark-clearance")) || 0;
+}
 function syncBuildMarkerPosition() {
   const marker = document.getElementById("buildmark");
-  const frame = document.querySelector(".minimap-frame");
-  if (!marker || !frame || !mapOverlayVisible("minimap")) {
-    marker?.style.removeProperty("right");
-    marker?.style.removeProperty("bottom");
-    marker?.style.removeProperty("max-width");
-    return;
-  }
-  const rect = frame.getBoundingClientRect();
-  const gap = 6, edge = 7;
-  const areaLeft = document.getElementById("maparea")?.getBoundingClientRect().left || 0;
-  const available = Math.floor(rect.left - gap - Math.max(edge, areaLeft + edge));
-  const useful = Math.min(180, Math.max(1, marker.scrollWidth));
-  if (!rect.width || !rect.height || available < useful) {
-    marker.style.removeProperty("right");
-    marker.style.removeProperty("bottom");
-    marker.style.removeProperty("max-width");
-    return;
-  }
-  marker.style.right = `${Math.round(window.innerWidth - rect.left + gap)}px`;
-  marker.style.bottom = `${Math.max(5, Math.round(window.innerHeight - rect.bottom + 5))}px`;
-  marker.style.maxWidth = `${available}px`;
+  if (!marker) return;
+  const edge = responsivePanelGeometry.edge || 7;
+  const areaRect = area.getBoundingClientRect();
+  marker.style.right = `${Math.max(7, Math.round(window.innerWidth - areaRect.right + edge))}px`;
+  marker.style.bottom = `${Math.max(5, Math.round(window.innerHeight - areaRect.bottom + edge))}px`;
+  marker.style.maxWidth = `${Math.max(120, Math.floor(areaRect.width - 2 * edge))}px`;
+  const standing = !marker.hidden && marker.getClientRects().length > 0 &&
+    !document.body.classList.contains("civ6-frame");
+  const height = standing ? Math.ceil(marker.getBoundingClientRect().height) : 0;
+  const clearance = height ? `${height + (responsivePanelGeometry.gap || 6)}px` : "0px";
+  if (area.style.getPropertyValue("--buildmark-clearance") === clearance) return;
+  area.style.setProperty("--buildmark-clearance", clearance);
+  // The minimap's foot moved (in the compact stack through the controls'
+  // strip, which is the tag's while the controls are in the deck), and a
+  // fitted map stops at the chrome it sees.
+  syncResponsivePanelGeometry();
+  refitMapAreaToChrome();
 }
 function formatBuildSize(bytes) {
   if (!Number.isSafeInteger(bytes) || bytes <= 0) return "";
@@ -6520,7 +6545,10 @@ function updateBuildMarker(st = state) {
       typeof commit !== "string" || commit === "unknown" ||
       !commitDate || !Number.isFinite(commitDate.getTime()) ||
       !buildDate || !Number.isFinite(buildDate.getTime())) {
-    if (marker) marker.hidden = true;
+    if (marker && !marker.hidden) {
+      marker.hidden = true;
+      syncBuildMarkerPosition();
+    }
     return;
   }
   const shortCommit = commit.slice(0, 7);
@@ -19854,10 +19882,11 @@ function syncSkyNavDockGeometry() {
     skyNavDockObserver = new ResizeObserver(() => { skyNavDockMeasured = null; });
     skyNavDockObserver.observe(dock);
   }
-  const height = Math.max(46, Math.round(skyNavDockMeasured));
+  const overMap = mapControlsOverMap();
+  const height = overMap ? Math.max(46, Math.round(skyNavDockMeasured)) : 0;
   const edge = responsivePanelGeometry.edge || 4;
   const gap = responsivePanelGeometry.gap || 6;
-  const clearance = edge + height + gap;
+  const clearance = overMap ? edge + height + gap : edge + buildMarkClearance();
   if (clearance !== responsivePanelGeometry.controlClearance ||
       height !== skyNavDockPublishedHeight) {
     skyNavDockPublishedHeight = height;
@@ -20547,7 +20576,7 @@ function skyScaleChoice(radius, want) {
 }
 function mapControlsBox(viewRect) {
   const controls = document.getElementById("zoomctl");
-  if (!controls) return null;
+  if (!controls || !mapControlsOverMap()) return null;
   const box = controls.getBoundingClientRect();
   if (!(box.width && box.height)) return null;
   return {
@@ -27583,7 +27612,7 @@ function victoryValue(victory, metric) {
 function victoryTrackerSubheading(victory) {
   if (victory === "science") return `<span>Techs</span><span>Race</span>`;
   if (victory === "culture") return `<span>Civics</span><span>Tourists</span>`;
-  if (victory === "religious") return `<span></span><span>Civs</span>`;
+  if (victory === "religious") return `<span>Cities</span><span>Civs</span>`;
   if (victory === "diplomatic") return `<span></span><span>Score</span>`;
   if (victory === "domination") return `<span>Cities</span><span>Capitals</span>`;
   return `Turns: ${reportedTurn()}/${turnCapLabel()}`;
@@ -27596,7 +27625,8 @@ function victoryTrackerStats(victory, metric) {
       ? `${compactStat(metric.distance)}/${compactStat(metric.distance_target)}ly`
       : `${metric.projects || 0}/${target}`;
   }
-  const share = victory === "domination" && victoryCityShare(metric);
+  const share = victory === "domination" ? victoryCityShare(metric)
+    : victory === "religious" ? victoryReligionCityShare(metric) : "";
   return (share ? `<i class="victory-share">${share}</i>` : "") + victoryValue(victory, metric);
 }
 // Domination's second column, left of its capitals: the share of every city on
@@ -27606,6 +27636,17 @@ function victoryTrackerStats(victory, metric) {
 function victoryCityShare(metric, turn = reportedTurn()) {
   return turn >= 2 && +metric.city_total > 0
     ? `${Math.round(100 * (+metric.cities || 0) / metric.city_total)}%` : "";
+}
+
+// For Religion the same column counts cities following the founded faith,
+// not cities owned or civilizations converted. An older or fogged frame may
+// have no world denominator, and an incomplete mirror can report fewer
+// known cities than the host says follow the religion.
+function victoryReligionCityShare(metric, turn = reportedTurn()) {
+  const following = Number(metric.cities_following);
+  return turn >= 2 && +metric.city_total > 0 && metric.cities_following != null
+    && following >= 0 && following <= +metric.city_total
+    ? `${Math.round(100 * following / metric.city_total)}%` : "";
 }
 
 // What a path's rows are ranked on. Culture is led on the figure its rows
@@ -27632,7 +27673,11 @@ function victoryDescription(victory, metric) {
     return `${metric.civics || 0} of ${metric.civic_total || 0} civics researched · ` +
       `${metric.tourists || 0} of ${metric.target || 1} visiting tourists needed`;
   }
-  if (victory === "religious") return `${metric.converted || 0} of ${metric.target || 0} civilizations converted`;
+  if (victory === "religious") {
+    return (victoryReligionCityShare(metric)
+      ? `${metric.cities_following} of ${metric.city_total} cities follow its religion · ` : "") +
+      `${metric.converted || 0} of ${metric.target || 0} civilizations converted`;
+  }
   if (victory === "diplomatic") return `${metric.points || 0} of ${metric.target || 20} victory points`;
   if (victory === "domination") {
     return (+metric.city_total > 0 ? `${metric.cities || 0} of ${metric.city_total} cities on the map · ` : "") +
@@ -38564,10 +38609,37 @@ function openTurnIfNew() {
   // refuses anything else until that request has finished.
   setTimeout(followStudyPlan);
 }
+// The map controls ride at the foot of the command deck while it is open
+// (operator, 2026-12-03: "lets move the map controls inside the left panel").
+// Collapsing the deck hands them back to the map's lower-left corner, because
+// the button that reopens the deck is one of them. Their markup stays in
+// #maparea, before the map-area editor, so this moves the live nodes and they
+// keep their ids, listeners and state. Any path that shows or hides the deck
+// toggles `sidebar-hidden`, so a class observer catches the ones that do not
+// come through `togglePanel`; `togglePanel` places them itself first, so the
+// layout it measures straight after is the one on screen.
+function mapControlsOverMap() {
+  const dock = document.getElementById("map-controls-dock");
+  return !!dock && dock.parentElement === area;
+}
+function placeMapControlsDock() {
+  const dock = document.getElementById("map-controls-dock");
+  const slot = document.getElementById("side-map-controls");
+  if (!dock || !slot) return false;
+  const inDeck = !document.body.classList.contains("sidebar-hidden");
+  if (dock.parentElement === (inDeck ? slot : area)) return false;
+  if (inDeck) slot.appendChild(dock);
+  else area.insertBefore(dock, document.getElementById("map-area-editor"));
+  skyNavDockMeasured = null;
+  return true;
+}
+new MutationObserver(() => { if (placeMapControlsDock()) resize(); })
+  .observe(document.body, {attributes: true, attributeFilter: ["class"]});
 function togglePanel(force, persist = true) {
   const priorFocus = currentMapFocusWorld();
   const hide = force === undefined ? !document.body.classList.contains("sidebar-hidden") : force;
   document.body.classList.toggle("sidebar-hidden", hide);
+  placeMapControlsDock();
   const panelToggle = document.getElementById("paneltoggle");
   const panelAction = hide ? "Show command deck" : "Hide command deck";
   panelToggle.textContent = hide ? ">" : "<";
@@ -39462,6 +39534,7 @@ installMachineMetricsControls();
 // The bearing is not set here: it belongs to a world, and no world is known
 // until the first observation arrives. adoptWorldFacing() applies it then.
 setRot(0, false);
+placeMapControlsDock();
 let savedSidebarCollapsed = null;
 try { savedSidebarCollapsed = localStorage.getItem(SIDEBAR_COLLAPSED_STATE_KEY); }
 catch (_) {}

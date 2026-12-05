@@ -82,7 +82,9 @@
 //!
 //! `chop-feeds-the-space-race` is the space-race leg alone: with only that
 //! gene on, a district or wonder is never a long build and nothing is cleared
-//! for one. Either gene works without the other.
+//! for one. Either gene works without the other. The native Science lane's
+//! space-only arm uses a Builder the host already shows on the right plot,
+//! without sending other Builders away from their existing jobs.
 //!
 //! ⚠ The gene is off by default and inert while off:
 //! [`AdvancedAi::chop_feeds_the_long_build_step`] returns `None` before
@@ -93,6 +95,19 @@ use super::{Action, AdvancedAi, Game, GrandStrategy, Item, Pos};
 use crate::name::Name;
 use crate::reasoning::plain;
 use crate::think;
+use std::collections::BTreeMap;
+
+mod native_space_chop;
+
+#[derive(Clone)]
+pub(super) struct NativeSpaceChop {
+    turn: u32,
+    log_start: usize,
+    city: u32,
+    head: Item,
+    ready: BTreeMap<u32, Pos>,
+    pick: Option<(u32, Name, Pos)>,
+}
 
 /// A district or wonder is a long build when its city needs at least this
 /// many more turns of its own Production to finish it.
@@ -271,6 +286,10 @@ impl AdvancedAi {
         if !self.chop_feeds_the_long_build && !self.chop_feeds_the_space_race {
             return None;
         }
+        if self.native_space_chop_is_scoped(g, pid) {
+            self.note_native_ready_space_chop(g, pid, uid);
+            return None;
+        }
         let from = g.units.get(&uid)?.pos;
         let best = self.best_long_build_chop(g, pid, from, strategy)?;
         if best.pos == from {
@@ -379,6 +398,126 @@ mod tests {
             district: crate::name!("campus"),
             pos: (4, 5),
         }
+    }
+
+    fn native_launch() -> (Game, AdvancedAi, u32, u32, Pos) {
+        let (mut g, mut ai, city, builder, woods) = fixture();
+        ai.disable_chop_feeds_the_long_build();
+        ai.enable_chop_feeds_the_space_race();
+        g.turn = 150;
+        g.players[0].techs.insert(crate::name!("rocketry"));
+        std::sync::Arc::make_mut(&mut g.host_observed).insert(woods);
+        build(&mut g, city, satellite(), 24.0);
+        std::sync::Arc::make_mut(&mut g.host_buildable)
+            .entry(city)
+            .or_default()
+            .insert(
+                Game::production_block_key(&satellite()),
+                crate::game::HostMenuEntry {
+                    cost: None,
+                    turns: Some(4.0),
+                },
+            );
+        (g, ai, city, builder, woods)
+    }
+
+    #[test]
+    fn one_native_ready_builder_pays_the_observed_launch_without_walking() {
+        let (mut g, mut ai, city, builder, woods) = native_launch();
+        let second_woods = (5, 6);
+        assert!(g.cities[&city].owned_tiles.contains(&second_woods));
+        g.map.tiles.get_mut(&second_woods).unwrap().feature = Some(crate::name!("forest"));
+        std::sync::Arc::make_mut(&mut g.host_observed).insert(second_woods);
+        let second = g.spawn_test_unit("builder", 0, second_woods);
+        ai.observe_native_space_chop(&g, 0);
+        let funded = g.cities[&city].production;
+        assert_eq!(
+            ai.chop_feeds_the_long_build_step(&mut g, 0, builder, GrandStrategy::Science),
+            None
+        );
+        assert_eq!(g.cities[&city].production, funded);
+        assert_eq!(g.map.tiles[&woods].feature, Some(crate::name!("forest")));
+        assert_eq!(
+            ai.chop_feeds_the_long_build_step(&mut g, 0, second, GrandStrategy::Science),
+            None
+        );
+        let (recipient, uid, operation, location) = ai.native_space_chop_choice(g.turn).unwrap();
+        assert_eq!((recipient, uid, location), (city, builder, woods));
+        ai.note_native_space_chop_order(g.turn, uid);
+        assert!(ai.native_space_chop_choice(g.turn).is_none());
+        g.apply(
+            0,
+            &Action::Improve {
+                unit: uid,
+                improvement: operation,
+            },
+        )
+        .unwrap();
+        assert!(g.cities[&city].production > funded);
+        assert_eq!(g.map.tiles[&woods].feature, None);
+        assert_eq!(
+            g.map.tiles[&second_woods].feature,
+            Some(crate::name!("forest"))
+        );
+    }
+
+    #[test]
+    fn a_native_builder_arriving_in_planning_and_a_replaced_queue_do_not_chop() {
+        let (mut g, mut ai, city, builder, woods) = native_launch();
+        let earlier = (5, 6);
+        g.units.get_mut(&builder).unwrap().pos = earlier;
+        ai.observe_native_space_chop(&g, 0);
+        g.units.get_mut(&builder).unwrap().pos = woods;
+        assert_eq!(
+            ai.chop_feeds_the_long_build_step(&mut g, 0, builder, GrandStrategy::Science),
+            None
+        );
+        assert!(ai.native_space_chop_choice(g.turn).is_none());
+        ai.observe_native_space_chop(&g, 0);
+        let walls = Item::Building {
+            building: crate::name!("ancient_walls"),
+        };
+        g.cities.get_mut(&city).unwrap().queue = vec![walls];
+        assert_eq!(
+            ai.chop_feeds_the_long_build_step(&mut g, 0, builder, GrandStrategy::Science),
+            None
+        );
+        assert!(ai.native_space_chop_choice(g.turn).is_none());
+        assert_eq!(g.map.tiles[&woods].feature, Some(crate::name!("forest")));
+    }
+
+    #[test]
+    fn a_standing_pad_keeps_a_backup_foundation_off_the_native_chop_schedule() {
+        let (mut g, mut ai, city, builder, woods) = native_launch();
+        let pos = (5, 6);
+        let pad = crate::name!("spaceport");
+        g.map.tiles.get_mut(&pos).unwrap().district_foundation =
+            Some(crate::world::DistrictFoundation {
+                district: pad,
+                cost: 900.0,
+            });
+        let item = Item::District { district: pad, pos };
+        build(&mut g, city, item.clone(), 24.0);
+        std::sync::Arc::make_mut(&mut g.host_buildable)
+            .get_mut(&city)
+            .unwrap()
+            .insert(
+                Game::production_block_key(&item),
+                crate::game::HostMenuEntry {
+                    cost: Some(900.0),
+                    turns: Some(4.0),
+                },
+            );
+        ai.observe_native_space_chop(&g, 0);
+        assert!(ai.native_space_chop.is_some());
+        let backup = g.found_city_for(0, (12, 6), None);
+        crate::game::install_test_district(&mut g, backup, "spaceport");
+        ai.observe_native_space_chop(&g, 0);
+        assert_eq!(
+            ai.chop_feeds_the_long_build_step(&mut g, 0, builder, GrandStrategy::Science),
+            None
+        );
+        assert_eq!(g.map.tiles[&woods].feature, Some(crate::name!("forest")));
     }
 
     #[test]

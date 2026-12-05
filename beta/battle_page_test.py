@@ -19,6 +19,8 @@ points to it rather than repeating the steps.
 
 from __future__ import annotations
 
+import ast
+import html
 import pathlib
 import re
 import unittest
@@ -29,7 +31,10 @@ PAGE = (BETA / "battle.html").read_text(encoding="utf-8")
 README = (ROOT / "README.md").read_text(encoding="utf-8")
 VIEWER = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
 PUBLISH = (BETA / "publish.sh").read_text(encoding="utf-8")
-SOURCES = sorted(set(re.findall(r'_page="\$source_tree/beta/([a-z_]+\.html)"', PUBLISH)))
+# A page `publish.sh` still publishes from a pinned revision that has it,
+# which main's tree no longer does (AI Insights since 2026-12-04), is not here.
+SOURCES = sorted(source for source in set(re.findall(r'_page="\$source_tree/beta/([a-z_]+\.html)"', PUBLISH))
+                 if (BETA / source).is_file())
 
 ADDRESS = "battle-civvis-ai-in-civ-6"
 URL = f"https://civvis.ai/{ADDRESS}/"
@@ -37,6 +42,26 @@ RELEASE = "https://github.com/MartinHalvorson/CIVVIS/releases/download/hotseat/"
 STEAM_CIV6 = "https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/"
 STEAM_STORM = "https://store.steampowered.com/app/947510/Sid_Meiers_Civilization_VI_Gathering_Storm/"
 SYSTEMS = [("windows", "Windows"), ("mac", "Mac"), ("linux", "Linux")]
+
+
+def window_words() -> dict:
+    """The CIVVIS window's own words (`tools/civvis_play_app.py`), read from its
+    source: the page quotes them, so a player finds on the window what the
+    page told them to look for."""
+    tree = ast.parse((ROOT / "tools" / "civvis_play_app.py").read_text(encoding="utf-8"))
+    wanted = {"SETUPS", "OPPONENTS", "QUICK_NOTE", "BEHIND_NOTICE"}
+    words = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            name = getattr(node.targets[0], "id", None)
+            if name in wanted:
+                words[name] = ast.literal_eval(node.value)
+    return words
+
+
+def said(fragment: str) -> str:
+    """A piece of the page as a reader sees it: no tags, entities resolved."""
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", fragment))).replace("\u2019", "'")
 
 
 def panel(os: str) -> str:
@@ -105,11 +130,34 @@ class SetupPage(unittest.TestCase):
         self.assertNotIn(RELEASE, linux)
         self.assertIn('aria-disabled="true">Download for Linux <small>not yet</small>', linux)
 
-    def test_the_mac_permission_is_on_the_mac_panel_only(self):
-        self.assertIn("App Management", panel("mac"))
+    def test_the_mac_asks_no_permission_for_the_mod(self):
+        """The download installs the mod in the user Mods folder Civ VI scans
+        (#6531), outside the Civ VI app: the page sends nobody to System
+        Settings for it. The security stop of an unsigned download remains."""
+        mod = steps("mac")[2]
+        self.assertIn("Mods folder, not inside the Civ 6 app", mod)
+        for gone in ("App Management", "Open System Settings", "Quit &amp; Reopen", "permission"):
+            self.assertNotIn(gone, panel("mac"))
+        self.assertEqual(len(re.findall(r'<span class="bt-ui[^"]*">([^<]+)</span>', mod)), 2,
+                         "Play, and the window's remove button: nothing else to press")
         self.assertIn("Open Anyway", panel("mac"))
         self.assertNotIn("App Management", panel("windows"))
         self.assertIn("Run anyway", panel("windows"))
+
+    def test_a_first_run_of_civ_6_is_one_press_of_continue(self):
+        """Civ 6 stops on its own start screen the first time it runs and after
+        an update of the game; the window says so in these words (#6584), and
+        the mod needs nothing started beforehand, on a Mac either."""
+        play = PAGE[PAGE.index('<section class="bt-play"'):]
+        play = play[:play.index("</section>")]
+        first = re.search(r'<p class="bt-after"><b>First time running Civ 6, or just updated it\?</b>(.*?)</p>',
+                          play, re.S).group(1)
+        said = re.search(r"<q>([^<]+)</q>", first).group(1)
+        window = (ROOT / "tools" / "civvis_play_app.py").read_text(encoding="utf-8")
+        self.assertIn(f'"{said}"', window, "the window's own title for that screen")
+        self.assertEqual(re.findall(r'<span class="bt-ui[^"]*">([^<]+)</span>', first), ["Continue"])
+        for os_name, _ in SYSTEMS:
+            self.assertNotIn("Start Civ 6 once", panel(os_name))
 
     def test_then_play_names_the_buttons_in_their_own_words(self):
         play = PAGE[PAGE.index('<section class="bt-play"'):]
@@ -117,6 +165,42 @@ class SetupPage(unittest.TestCase):
         pressed = re.findall(r'<span class="bt-ui[^"]*">([^<]+)</span>', play)
         for button in ("Play", "Confirm Settings", "Start Game", "Stop CIVVIS"):
             self.assertIn(button, pressed)
+
+    def test_then_play_is_the_quick_game_one_press(self):
+        """The download's window starts a quick game unless the player chooses
+        their own setup (#6367): the row is Play and what follows by itself,
+        and Civ VI's two buttons belong to the other choice only."""
+        words = window_words()
+        play = PAGE[PAGE.index('<section class="bt-play"'):]
+        play = play[:play.index("</section>")]
+        flow = play[play.index('<ol class="bt-flow">'):play.index("</ol>")]
+        self.assertEqual(flow.count("<li>"), 3)
+        steps = re.findall(r'<span class="bt-ui[^"]*">([^<]+)</span>', flow)
+        self.assertEqual(steps, ["Play"], "the row asks for one press")
+        # The quick game is described as the window describes it.
+        note = words["QUICK_NOTE"].replace("Civ VI", "Civ 6")
+        self.assertIn(note, said(flow))
+        self.assertIn("Nothing to press.", said(flow))
+        # The other choice, by its name on the window, keeps the two buttons.
+        mine = dict(words["SETUPS"])["mine"]
+        own = re.search(r'<p class="bt-after"><b>Your own map and leader\?</b>(.*?)</p>', play, re.S).group(1)
+        self.assertEqual(re.findall(r'<span class="bt-ui[^"]*">([^<]+)</span>', own),
+                         [mine, "Play", "Confirm Settings", "Start Game"])
+        # A game hidden behind other windows: the window's sentence, word for
+        # word, and no claim that the game comes forward by itself.
+        self.assertIn(f"<q>{words['BEHIND_NOTICE']}</q>", play)
+        for claim in ("comes to the front", "comes forward", "brings itself"):
+            self.assertNotIn(claim, said(play))
+
+    def test_the_opponent_choices_are_the_windows(self):
+        words = window_words()
+        more = PAGE[PAGE.index('<details class="bt-more">'):]
+        more = more[:more.index("</details>")]
+        named = re.findall(r'<span class="bt-ui[^"]*">([^<]+)</span>', more)
+        for _key, label, _agents in words["OPPONENTS"]:
+            with self.subTest(choice=label):
+                self.assertIn(label.split(" (")[0], named)
+        self.assertIn("--manual-lobby --front-lobby --quick-game", more)
 
     def test_every_site_list_and_the_simulator_open_it(self):
         for source in SOURCES:
