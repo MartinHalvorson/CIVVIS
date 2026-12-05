@@ -65,10 +65,13 @@ and forgotten.
   Options written to the outer one parse cleanly and are ignored. This is what
   makes `EnableTuner 1` look like "the Mac build has no tuner". It does —
   FireTuner listens on ports 4318/4319 once the flag is set in the right file.
-- **No user Mods directory is scanned.** Only the install's `DLC` tree and the
-  Steam Workshop directory. A mod in `Mods/` is never discovered and nothing
-  logs why. `civ6_run.py` installs into the DLC tree; `--uninstall` reverts it
-  completely, and no shipped file is ever modified.
+- **Two of the three user Mods directories are not scanned.** A mod in the
+  legacy root's `Mods/` or the live options directory's is never discovered
+  and nothing logs why. The documents directory's (beside `Saves`) is scanned,
+  measured 2026-12-04 (`docs/CIV6_COMPUTER_CONTROL.md`), as are the install's
+  `DLC` tree and the Steam Workshop directory. `civ6_run.py` installs into the
+  DLC tree; `--uninstall` reverts it completely, and no shipped file is ever
+  modified.
 - **The mod database is an mtime cache.** A newly created mod folder is not
   noticed until `Mods.sqlite` is dropped, which reads as "Discovered 0 mods".
 - **`<Context/>` vs `<Context></Context>`.** Both are valid XML; only the

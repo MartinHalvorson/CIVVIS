@@ -2185,6 +2185,11 @@ impl AdvancedAi {
         let unit = &g.units[&uid];
         let doctrine = BasicAi::unit_doctrine(g, uid);
         let legal = g.legal_doctrine_actions(pid, uid);
+        if doctrine == UnitDoctrine::AirDefense {
+            if let Some(post) = self.native_capital_fighter_post(g, pid, uid, &legal) {
+                return post;
+            }
+        }
         let best_strike = legal
             .iter()
             .filter_map(|action| match action {

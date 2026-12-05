@@ -1,11 +1,67 @@
 //! Policy-card choices that protect a Domination economy: the income card
 //! funding the army through a cash crisis, and productive fallbacks for a
-//! multiplier with no current yield.
+//! multiplier with no current yield, plus the adjacency card paying for a
+//! peaceful industrial buildup.
 
 use super::*;
 use crate::shared_sort::SharedSort;
 
 impl AdvancedAi {
+    /// When a Domination seat is still building its industry at peace,
+    /// don't trade real production for routine Logistics. On the native
+    /// Scythia t106 board the deck dropped Craftsmen for Logistics before
+    /// the first Swedish invasion at t164. An upgrade or defense card
+    /// remains free to take the seat when it has an immediate job.
+    pub(super) fn domination_craftsmen_production(
+        &self,
+        g: &Game,
+        pid: usize,
+        city_ids: &[u32],
+        at_major_war: bool,
+    ) -> Option<f64> {
+        let card = crate::name!("craftsmen");
+        let held = g.players[pid].policies.contains(&card);
+        if at_major_war
+            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
+            || self
+                .plan
+                .as_ref()
+                .is_some_and(|plan| plan.threatened_city.is_some())
+            || !(held || self.turn_start_policies.contains(&card))
+            || (!held && !g.available_policies(pid).contains(&card))
+        {
+            return None;
+        }
+        let zone = crate::name!("industrial_zone");
+        let producers: Vec<_> = city_ids
+            .iter()
+            .copied()
+            .filter(|cid| g.city_has_district_family(&g.cities[cid], zone))
+            .collect();
+        if producers.is_empty() {
+            return None;
+        }
+        // Compare the same completed zones with and without the card.
+        // An empty, unbuilt, or pillaged zone cannot reserve a policy slot.
+        let production = |board: &Game| {
+            let _memo = board.query_memo();
+            producers
+                .iter()
+                .map(|cid| board.city_yields_model(*cid).production)
+                .sum::<f64>()
+        };
+        let baseline = production(g);
+        let mut probe = g.clone();
+        let marginal = if held {
+            probe.players[pid].policies.remove(&card);
+            baseline - production(&probe)
+        } else {
+            probe.players[pid].policies.insert(card);
+            production(&probe) - baseline
+        };
+        (marginal >= 3.0).then_some(marginal)
+    }
+
     /// Keep the income card that is funding a Domination army through a cash
     /// crisis.  The live t208 policy request replaced Economic Union while
     /// the treasury held 112 Gold at +28/turn; the next board read -32/turn,

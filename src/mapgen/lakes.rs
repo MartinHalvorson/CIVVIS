@@ -63,7 +63,11 @@ pub(super) fn large_lake_budget(script: MapScript, num_continents: usize) -> usi
         | MapScript::WaterWorld => 0,
         // A mirror world is rolled as its base script, which is what is asked
         // here; its own name never is.
-        MapScript::DuelPangaea | MapScript::MirrorPlanet => 0,
+        MapScript::DuelPangaea
+        | MapScript::MirrorPlanet
+        | MapScript::MirrorTennisBall
+        | MapScript::Tetrahedron
+        | MapScript::MobiusStrip => 0,
         // The battlefield carves its own ponds when its land is laid; a
         // spread lake on a ten-tile-wide arena would be most of the arena.
         MapScript::Battlefield => 0,
@@ -154,12 +158,21 @@ fn flood_lake_plot(wm: &mut WorldMap, land: &mut BTreeSet<Pos>, pos: Pos) {
 /// than the first and a lake stops of its own accord. The stock script counts
 /// the attempt against the large-lake budget only when three or more take, but
 /// floods whatever it picked either way.
-fn spread_lake(wm: &mut WorldMap, land: &mut BTreeSet<Pos>, pos: Pos, rng: &mut Rng) -> bool {
+fn spread_lake(
+    wm: &mut WorldMap,
+    land: &mut BTreeSet<Pos>,
+    pos: Pos,
+    dry: &BTreeSet<Pos>,
+    rng: &mut Rng,
+) -> bool {
     let mut picked: Vec<Pos> = Vec::new();
     for neighbor in wm.neighbors(pos) {
         // Eligibility is read before anything floods, so the six are judged
         // against the shore as it stood when the lake was drawn.
-        if lake_eligible(wm, land, neighbor) && rng.below(4 + picked.len()) < 3 {
+        if !dry.contains(&neighbor)
+            && lake_eligible(wm, land, neighbor)
+            && rng.below(4 + picked.len()) < 3
+        {
             picked.push(neighbor);
         }
     }
@@ -173,10 +186,15 @@ fn spread_lake(wm: &mut WorldMap, land: &mut BTreeSet<Pos>, pos: Pos, rng: &mut 
 /// Civ VI's `AddLakes` (`RiversLakes.lua`), in its stock position in the
 /// pipeline: after the rivers, because "lakes would interfere with rivers,
 /// causing them to stop and not reach the ocean, if placed any sooner".
+///
+/// `dry` is ground that is never flooded: the passes of a face world, where a
+/// pond in the one gap of a border would shut it. No other world names any,
+/// and a tile that is not named is rolled exactly as it always was.
 pub(super) fn add_lakes(
     wm: &mut WorldMap,
     land: &mut BTreeSet<Pos>,
     mut large_lakes: usize,
+    dry: &BTreeSet<Pos>,
     rng: &mut Rng,
 ) {
     let (width, height) = (wm.width, wm.height);
@@ -184,10 +202,10 @@ pub(super) fn add_lakes(
         .flat_map(|row| (0..width).map(move |col| hex::offset_to_axial(col, row)))
         .collect();
     for pos in scan {
-        if !lake_eligible(wm, land, pos) || rng.below(LAKE_PLOT_RANDOM) != 0 {
+        if dry.contains(&pos) || !lake_eligible(wm, land, pos) || rng.below(LAKE_PLOT_RANDOM) != 0 {
             continue;
         }
-        if large_lakes > 0 && spread_lake(wm, land, pos, rng) {
+        if large_lakes > 0 && spread_lake(wm, land, pos, dry, rng) {
             large_lakes -= 1;
         }
         flood_lake_plot(wm, land, pos);

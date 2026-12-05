@@ -24,7 +24,7 @@ python3 tools/hotseat_watch.py ~/civvis-civ6-runs/hotseat/<tag>
 | Top, under the game's bar | Whose turn: `Turn 23 · Hammurabi of Babylon · CIVVIS 2 (holy)`, the stripe in that civ's colour |
 | Bottom centre | The action happening now: `Archer fires on Barbarian Spearman`, `Settler heads for Uruk`, `Warrior moves 3 tiles`, with `action 4 of 11` under it |
 | Left | The seat's turn so far, newest last |
-| Centre, as a card | A change of policies or government: what went **out** and what came **in**, by name |
+| Centre, as a card | A change of policies or government: what went **out** and what came **in**, by name. A policy put in an empty slot shows "(an empty slot)" under out; one taken out shows "(left empty)" under in. The card is as tall as its longer column |
 | Top centre, at the end of a round | **Every seat's turn side by side**, yours included: research, civic, government, policies in and out, cities founded, what each city started building, wars declared and peace made, envoys sent, pantheon and religion founded, gold and faith spent, units moved / new / lost (a Settler that founds, a Builder's last charge: used) |
 
 A seat's turn follows the order a person plays one. First come the choices the
@@ -65,8 +65,8 @@ below 0.35 s an action. A long walk takes as long as the walk itself, up to
   `orders_queue` rather than in `applied`.
 - **No cover.** With a person at the table, the CIVVIS turns are shown (their
   fog, their cities). Your own hand-over is still pressed for you.
-  `--fast-animations` and `--see-through` are set aside, because they hurry or
-  hide those turns.
+  `--fast-animations` and the see-through wait (on by default) are set aside,
+  because they hurry or hide those turns.
 - Ticks spent waiting on the pace do not count against `OrderQueueMaxTicks`,
   which bounds stalls, not pacing. Every wait the watch adds is bounded by a
   clock. If the overlay never clears its busy flag, it holds nothing past 20 s

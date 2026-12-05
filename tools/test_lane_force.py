@@ -99,6 +99,23 @@ class AdditionsTest(unittest.TestCase):
         self.assertEqual(added, ["a"])
         self.assertEqual(notes, ["b: the run's --without names it", "c: it is this run's screen gene"])
 
+    def test_science_embassy_extends_the_legacy_host_arm(self):
+        base = "embassy-finds-the-capital"
+        extension = "embassy-finds-the-capital-2"
+        science = lane_force.read("science")
+        self.assertIn(extension, science)
+        for lane in ("culture", "domination", "religious", "diplomatic", "score"):
+            self.assertNotIn(extension, lane_force.read(lane))
+        self.assertEqual(lane_force.additions([extension], [base]), ([extension], []))
+        self.assertEqual(lane_force.additions([extension], [extension]), ([], []))
+        self.assertEqual(lane_force.additions([extension], [base, extension]), ([], []))
+        self.assertEqual(lane_force.additions([extension], [base, base + "-3"])[0], [])
+        self.assertEqual(lane_force.additions([extension], [base + "-3", base])[0], [])
+        self.assertEqual(lane_force.additions([extension], [], [extension])[0], [])
+        self.assertEqual(lane_force.additions([extension], [], [base])[0], [])
+        self.assertEqual(lane_force.additions([extension], [base], screen_gene=base)[0], [])
+        self.assertEqual(lane_force.additions([extension], [base], screen_gene=extension)[0], [])
+
     def test_one_version_of_a_family(self):
         # The run's own version wins; so does the first version the file lists.
         added, notes = lane_force.additions(
@@ -243,7 +260,7 @@ class ShippedListsTest(unittest.TestCase):
             self.assertEqual(refused, [], f"{path.name}: `civvis_orders --with` refuses these "
                                           "(a production gene has no live arm)")
 
-    def test_one_version_of_a_family_and_none_against_the_live_list(self):
+    def test_one_version_per_lane_and_only_explicit_pairs_against_the_live_list(self):
         tags = [row.tag for row in self.rows]
         live = lane_force.parse((REPO / "deploy" / "live-force-on.txt").read_text(encoding="utf-8"))
         for lane, path in self.files.items():
@@ -252,7 +269,9 @@ class ShippedListsTest(unittest.TestCase):
                 others = [other for other in genes.family_of(tag, tags) if other != tag]
                 self.assertEqual([other for other in others if other in listed], [],
                                  f"{path.name}: {tag} and another version of its gene")
-                self.assertEqual([other for other in others if other in live], [],
+                conflicts = [other for other in others if other in live and
+                             lane_force.ADDITIVE_LANE_PAIRS.get(tag) != other]
+                self.assertEqual(conflicts, [],
                                  f"{path.name}: {tag}, while deploy/live-force-on.txt arms another "
                                  "version of it for every lane")
 

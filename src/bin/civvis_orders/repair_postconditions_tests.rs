@@ -145,7 +145,7 @@ fn a_refused_builder_tile_does_not_put_other_repairs_on_cooldown() {
 }
 
 #[test]
-fn the_live_ledger_loads_repair_receipts_only_for_pending_repairs() {
+fn the_live_ledger_only_loads_repair_and_levy_receipts_when_needed() {
     let tmp = std::env::temp_dir().join(format!(
         "civvis-repair-receipt-{}.jsonl",
         std::process::id()
@@ -155,12 +155,15 @@ fn the_live_ledger_loads_repair_receipts_only_for_pending_repairs() {
         "x":14, "y":9, "improvement":"IMPROVEMENT_MINE", "pillaged_before":true,
         "submitted":true, "repaired":true, "why":"REPAIR"
     });
-    std::fs::write(&tmp, format!("{event}\n")).unwrap();
-    let (idle, _, _) = ledger_evidence_and_states(&tmp, &[144, 145], false);
-    let (active, _, _) = ledger_evidence_and_states(&tmp, &[144, 145], true);
+    let levy = serde_json::json!({"kind":"levy","turn":144,"frame":1,"target":2,"source":"civvis"});
+    std::fs::write(&tmp, format!("{event}\n{levy}\n")).unwrap();
+    let (idle, _, _) = ledger_evidence_and_states(&tmp, &[144, 145], false, false);
+    let (active, _, _) = ledger_evidence_and_states(&tmp, &[144, 145], true, false);
+    let (leases, _, _) = ledger_evidence_and_states(&tmp, &[144, 145], false, true);
     std::fs::remove_file(&tmp).unwrap();
     assert!(idle.is_empty());
     assert_eq!(active, vec![event]);
+    assert_eq!(leases, vec![levy]);
     assert_eq!(
         repair_attempt(&repair_plot("IMPROVEMENT_MINE", true, true), &active),
         Verdict::Verified

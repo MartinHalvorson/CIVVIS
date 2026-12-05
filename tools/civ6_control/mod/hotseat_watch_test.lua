@@ -1122,6 +1122,8 @@ do
 	check("B3 …with what went out", ui.text.CardOut, "Agoge")
 	check("B3 …and what came in", ui.text.CardIn, "God King")
 	check("B3 …named for the seat", ui.text.CardTitle, "Policies · Babylon")
+	check("B3 …as tall as its one line, at the least (140)", ui.size and ui.size.Card, 140)
+	check("B3 …its back with it", ui.size and ui.size.CardBack, 140)
 	check("B3 …and taken down when its beat ended", cardHiddenAfter ~= nil, true)
 	-- Read at 0.6 s, then 1.5 s, 3.0 s for the card, 1.5 s: busy until about 6.6 s.
 	check("B3 busy until the last beat ended (about 6.6 s)", t > 6.4 and t < 7.0, true)
@@ -1221,6 +1223,39 @@ do
 	for i = 1, 20 do W.addLine("line " .. i) end
 	check("B4 the Ticker keeps the newest twelve", #W.lines, 12)
 	check("B4 …ending with the last", W.lines[12], "- line 20")
+end
+
+-- B3d. A card column with no names says why, and the card is as tall as its
+-- longer column (live 12-03: a blank OUT under a 240-high card).
+do
+	local world = peopleWorld()
+	local w = loadWatch(PEOPLE, world)
+	local W, ui = w.W, w.ui
+	W.startBeat({ text = "Policies: slots Discipline, God King", pid = 1, turn = 5,
+		card = { title = "Policies", out = {}, into = { "Discipline", "God King" } } })
+	check("B3d policies put in empty slots: OUT says so", ui.text.CardOut, "(2 empty slots)")
+	check("B3d …IN names them", ui.text.CardIn, "Discipline[NEWLINE]God King")
+	check("B3d …the card fits the longer column (88 + 2 x 18 + 28)", ui.size and ui.size.Card, 152)
+	W.current = nil
+	W.startBeat({ text = "Policies: slots Discipline", pid = 1, turn = 5,
+		card = { title = "Policies", out = {}, into = { "Discipline" } } })
+	check("B3d one policy in an empty slot", ui.text.CardOut, "(an empty slot)")
+	W.current = nil
+	W.startBeat({ text = "Policies: takes out Agoge", pid = 1, turn = 5,
+		card = { title = "Policies", out = { "Agoge" }, into = {} } })
+	check("B3d a policy taken out: IN says the slot is left empty", ui.text.CardIn, "(left empty)")
+	check("B3d …OUT names it", ui.text.CardOut, "Agoge")
+	W.current = nil
+	local many = {}
+	for i = 1, 30 do many[i] = "Policy " .. i end
+	W.startBeat({ text = "Policies: slots many", pid = 1, turn = 5,
+		card = { title = "Policies", out = {}, into = many } })
+	check("B3d a very long change is capped at 420", ui.size and ui.size.Card, 420)
+	W.current = nil
+	W.startBeat({ text = "New government: Oligarchy", pid = 1, turn = 5,
+		card = { title = "Government", out = { "Chiefdom" }, into = { "Oligarchy" } } })
+	check("B3d a government card names both", ui.text.CardOut .. ">" .. ui.text.CardIn, "Chiefdom>Oligarchy")
+	check("B3d …and is the least height again", ui.size and ui.size.Card, 140)
 end
 
 -- B5. Whose turn: the Banner for a CIVVIS seat, nothing over a person's, and

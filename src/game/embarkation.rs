@@ -117,6 +117,7 @@ impl Game {
         }
         s += self.civ_effect(u.owner, crate::name!("combat_strength"));
         s += self.mongolian_cavalry_strength(u);
+        s += self.levied_unit_combat_strength(u);
         if u.kind == "nihang" {
             let encampment_buildings = ["barracks", "armory", "military_academy"]
                 .iter()

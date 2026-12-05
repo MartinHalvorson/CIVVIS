@@ -365,19 +365,21 @@ class ThePage(unittest.TestCase):
         self.assertEqual(names[-1], ("./", "Project Chronology"))
         self.assertEqual(
             [name for _, name in names],
-            ["AI Insights", "Civ AI Interpretability", "Civ Analytics", "Win Analytics", "ELO Rankings",
+            ["Civ AI Interpretability", "Civ Analytics", "Win Analytics", "ELO Rankings",
              "CIVVIS Performance", "Unreviewed Gen AI Charts", "Project Chronology"],
         )
         self.assertIn('<a class="site-link sub-link" href="./" aria-current="page">Project Chronology</a>', nav)
-        # Charts/ itself opens the folder's first page, as on every page.
-        self.assertIn('<a class="site-link" href="../ai-insights/" ', nav)
+        # Charts/ itself opens the folder's first page, as on every page:
+        # Civ AI Interpretability since AI Insights left the list (2026-12-04).
+        self.assertIn('<a class="site-link" href="../civ-ai-interpretability/" ', nav)
 
     def test_every_other_page_lists_it_last_with_the_same_words(self):
         said = 'title="The project&#8217;s milestones along a timeline: AI capability, simulator performance, new features.">Project Chronology</a>\n        </div>'
-        sources = sorted(set(re.findall(r'_page="\$source_tree/beta/([a-z_]+\.html)"', PUBLISH)))
+        sources = sorted(source for source in set(re.findall(r'_page="\$source_tree/beta/([a-z_]+\.html)"', PUBLISH))
+                         if (BETA / source).is_file())
         listing = [source for source in sources if "Project Chronology</a>" in (BETA / source).read_text(encoding="utf-8")]
-        # Discovered: Home, Tournaments and the other seven pages of Charts/.
-        self.assertGreaterEqual(len(listing), 10)
+        # Discovered: Home, Tournaments and the other six pages of Charts/.
+        self.assertGreaterEqual(len(listing), 9)
         for source in listing:
             if source == "chronology.html":
                 continue

@@ -534,6 +534,108 @@ expect(column[0].dataset.fitClipped === "true" && !column[1].dataset.fitClipped,
                              r'\{selector:"' + re.escape(column) + r'",[^}]*\btogether:true\}')
 
 
+
+MOBIUS_SCENARIOS = r"""
+const S = 36, SQ3 = Math.sqrt(3);
+const localStorage = {getItem() { return null; }, setItem() {}};
+__SOURCE__
+function expect(condition, message) { if (!condition) throw Error(message); }
+const same = (a, b) => a[0] === b[0] && a[1] === b[1];
+const axial = (col, row) => [col - Math.floor(row / 2), row];
+const DIRS = [[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]];
+mobiusSync({map: {shape: "mobius", width: 8, height: 11}});
+expect(MOBIUS_H === 11 && MOBIUS_W === 8, "a strip is taken up");
+// On the sheet a position is itself, and its key is the plain one.
+expect(same(mobiusFold(axial(3, 4)), axial(3, 4)), "on the sheet");
+expect(mobiusKey(axial(3, 4)) === axial(3, 4).join(","), "plain key");
+// Up past the top row is the bottom row of the opposite side.
+for (let col = 0; col < 8; col++) {
+  expect(same(mobiusFold(axial(col, -1)), axial(7 - col, 10)), "north of the top, column " + col);
+  expect(same(mobiusFold(axial(col, 11)), axial(7 - col, 0)), "south of the bottom, column " + col);
+  expect(same(mobiusFold(axial(col, 3 - 22)), axial(col, 3)), "twice round is home");
+  for (const turns of [-2, -1, 1, 2])
+    expect(same(mobiusFold(mobiusImage(axial(col, 3), turns)), axial(col, 3)), "a copy folds back");
+}
+// The north-west corner touches the south-east one, and every tile off the
+// two walls has six different neighbours, each of which has it back.
+expect(mobiusDist(axial(0, 0), axial(7, 10)) === 1, "corner to corner");
+expect(mobiusDist(axial(0, 0), axial(0, 10)) > 1, "not the corner below");
+for (let row = 0; row < 11; row++) for (let col = 1; col < 7; col++) {
+  const at = axial(col, row);
+  const around = DIRS.map(d => mobiusFold([at[0] + d[0], at[1] + d[1]]));
+  expect(new Set(around.map(p => p.join(","))).size === 6, "six neighbours at " + at);
+  for (const other of around) {
+    expect(mobiusDist(at, other) === 1 && mobiusDist(other, at) === 1, "a step is one apart");
+    expect(DIRS.some(d => same(mobiusFold([other[0] + d[0], other[1] + d[1]]), at)), "and back");
+  }
+}
+// The map-space glide puts a copy where its position says it is.
+for (const turns of [-1, 1, 2]) {
+  const at = axial(2, 5), copy = mobiusImage(at, turns);
+  const point = mobiusGlide({x: S * SQ3 * (at[0] + at[1] / 2), y: S * 1.5 * at[1]}, turns);
+  expect(Math.abs(point.x - S * SQ3 * (copy[0] + copy[1] / 2)) < 1e-6
+      && Math.abs(point.y - S * 1.5 * copy[1]) < 1e-6, "glide " + turns);
+}
+// Ghost rows: the top four rows again below the bottom, the bottom four
+// above the top, each with its edges read east for west.
+const tiles = [];
+for (let row = 0; row < 11; row++) for (let col = 0; col < 8; col++)
+  tiles.push({pos: axial(col, row), river_edges: [true, false, false, false, false, false],
+              cliff_edges: [false, true, false, false, false, false]});
+const sheet = mobiusSheetTiles(tiles);
+expect(sheet.length === tiles.length + 2 * 4 * 8, "eight rows of ghosts");
+expect(mobiusSheetTiles(tiles) === sheet, "kept while the tiles are the same");
+for (const ghost of sheet.slice(tiles.length)) {
+  expect(ghost.pos[1] < 0 || ghost.pos[1] >= 11, "a ghost is off the sheet");
+  expect(mobiusRowIsDrawn(ghost.pos[1]), "and in a row that is drawn");
+  expect(ghost.river_edges[3] && !ghost.river_edges[0], "east is west");
+  expect(ghost.cliff_edges[2] && !ghost.cliff_edges[1], "north-east is north-west");
+}
+expect(!mobiusRowIsDrawn(-5) && !mobiusRowIsDrawn(15), "no further than four rows");
+// A unit in those rows is drawn twice and is one unit.
+const units = [{id: 1, pos: axial(2, 1)}, {id: 2, pos: axial(2, 5)}, {id: 3, pos: axial(6, 9)}];
+const drawn = mobiusWithGhosts(units);
+expect(drawn.length === 5, "two of three stand in rows drawn twice");
+expect(drawn[3].id === 1 && same(drawn[3].pos, axial(5, 12)) && drawn[3].mobiusGhost === 1, "below");
+expect(drawn[4].id === 3 && same(drawn[4].pos, axial(1, -2)) && drawn[4].mobiusGhost === -1, "above");
+// A route over the seam is chained straight on into the ghost rows.
+const from = mobiusUnitMapPoint(axial(3, 0), null, null, 0);
+const over = mobiusUnitMapPoint(mobiusFold(axial(3, -1)), from.x, from.y, 0);
+expect(over.turn === -1 && Math.abs(over.y + S * 1.5) < 1e-6, "one row up, not ten down");
+// Any other world is left alone.
+mobiusSync({map: {shape: "flat", width: 8, height: 11}});
+expect(MOBIUS_H === 0 && mobiusSheetTiles(tiles) === tiles && mobiusWithGhosts(units) === units,
+       "a flat world has no ghosts");
+console.log("mobius checks passed");
+"""
+
+
+@unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+class AMobiusStripIsDrawnThroughItsSeam(unittest.TestCase):
+    """Operator, 2026-12-03: "going up past the 'north pole' introduces the
+    character to the bottom of the opposite side of the world map ... for say
+    the top 4 and bottom 4 rows, these can be a copy of each other. so a unit
+    can appear twice on the map". The page's seam arithmetic is the engine's
+    (`hex::mobius_canon`), checked here on its own."""
+
+    def test_the_seam_the_ghost_rows_and_the_second_copy(self):
+        source = (ASSETS / "app_mobius.js").read_text(encoding="utf-8")
+        done = subprocess.run(
+            [NODE, "-e", MOBIUS_SCENARIOS.replace("__SOURCE__", source)],
+            capture_output=True, text=True, timeout=60,
+        )
+        self.assertEqual(done.returncode, 0, done.stderr.strip()[-3000:])
+        self.assertIn("mobius checks passed", done.stdout)
+
+    def test_the_renderer_asks_the_strip(self):
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        for call in ("mobiusSheetTiles(state.map.tiles)", "mobiusWithGhosts(state.cities)",
+                     "mobiusWithGhosts(drawnUnits)", "if (mobiusDrawMain()) return;", "mobiusDrawMini()",
+                     "mobiusVeilSeams();", "mobiusCameraCut(pos);", "mobiusFollowCut(subject);",
+                     "mobiusSwap() ||"):
+            self.assertIn(call, app)
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -933,6 +1035,8 @@ const mapWrapsX = () => state.map.wrap_x;
 const mapWrapsY = () => false;
 const planetMap = () => globe;
 const planetReady = () => geometry;
+// No scene here is a Möbius strip (web/assets/app_mobius.js has those).
+const MOBIUS_H = 0;
 const planetCameraTargetFor = ([q, r]) => [S * SQ3 * (q + r / 2), S * 1.5 * r];
 const planetScaleClamp = n => n;
 const mapProjectionY = () => .8;
@@ -1178,8 +1282,21 @@ eq(victoryCityShare({city_total:15}), "0%", "a civilization that holds no city")
 eq(victoryCityShare({cities:15, city_total:15}), "100%", "every city on the map");
 eq(victoryCityShare({capitals:3, target:6, progress:50}), "", "an older frame has no share to print");
 eq(victoryTrackerStats("domination", {capitals:3, target:6, progress:50}), "3/6", "nor a column for it");
-// No other path gains a column.
-eq(victoryTrackerStats("religious", {converted:1, target:4, cities:9, city_total:36}), "1/4", "religious");
+// Religion prints the spread of the faith, not the ownership of cities or
+// the percent of civilizations converted. The meter and civ count stay put.
+const religion = {converted:1, target:4, cities_following:8, city_total:36, progress:25};
+eq(victoryTrackerStats("religious", religion), '<i class="victory-share">22%</i>1/4', "religious city share");
+eq(victoryTrackerSubheading("religious"), "<span>Cities</span><span>Civs</span>", "religious headings");
+eq(victoryDescription("religious", religion),
+   "8 of 36 cities follow its religion · 1 of 4 civilizations converted", "religious hover");
+eq(victoryReligionCityShare(religion, 1), "", "religious share starts on turn 2");
+eq(victoryReligionCityShare({...religion, cities_following:0}), "0%", "no cities follow yet");
+eq(victoryReligionCityShare({...religion, cities_following:36}), "100%", "every city follows");
+eq(victoryReligionCityShare({...religion, cities_following:37}), "", "incomplete mirror");
+for (const city_total of [undefined, null, 0]) {
+  eq(victoryTrackerStats("religious", {...religion, city_total}), "1/4", "unknown or empty world");
+}
+eq(victoryTrackerStats("religious", {...religion, cities_following:undefined}), "1/4", "unknown numerator");
 eq(victoryTrackerSubheading("domination"), "<span>Cities</span><span>Capitals</span>", "the heading");
 eq(victoryDescription("domination", metric),
    "9 of 36 cities on the map · 2 of 6 original capitals controlled, their own counted", "the hover");
@@ -1192,7 +1309,7 @@ eq(victoryMeterFill("domination", {capitals:3, target:6, progress:50}), 50, "an 
 eq(victoryDescription("domination", {capitals:3, target:6}),
    "3 of 6 original capitals controlled, their own counted", "an older frame's hover");
 // Every other path's meter is its progress, as before.
-eq(victoryMeterFill("religious", {converted:1, target:4, progress:25, cities:9, city_total:36}), 25, "religious");
+eq(victoryMeterFill("religious", religion), 25, "religious meter still tracks converted civilizations");
 eq(victoryMeterFill("score", {points:400, progress:61.5}), 61.5, "score");
 // Capitals lead. Level on capitals, the larger empire stands first.
 eq(order([seat(0, 1, 12), seat(1, 2, 3), seat(2, 1, 5)]), [1, 0, 2], "capitals, then cities");
@@ -1695,6 +1812,8 @@ let pangaeaOverviewAutoFrame = false;
 const REDUCED_MOTION_QUERY = {matches:false};
 const spinSpeedBar = null;
 function mapWrapsX() { return wraps; }
+let unfolded = false;
+function tetraNetIsOpen() { return unfolded; }
 const attributes = {};
 const spinButton = {title:"", setAttribute:(k,v) => attributes[k] = v, style:{setProperty() {}}};
 function expect(condition, message) { if (!condition) throw Error(message); }
@@ -1705,6 +1824,11 @@ expect(spinButton.title.includes("AI simulations"), "player control does not exp
 SPEC = true; updateSpinButton();
 expect(spinRunning() && !spinButton.disabled, "simulation lost its saved rotation preference");
 expect(attributes["aria-pressed"] === "true" && WORLD_SPIN, "mode switch changed spin preference");
+unfolded = true; updateSpinButton();
+expect(!spinRunning() && spinButton.disabled, "the net is turned like a globe");
+expect(WORLD_SPIN && spinButton.title.includes("Fold the map"), "unfolding discarded the spin preference or explanation");
+unfolded = false; updateSpinButton();
+expect(spinRunning() && !spinButton.disabled, "folding did not restore the saved spin");
 SPEC = false; expect(!spinRunning(), "switching into player game leaves rotation running");
 SPEC = true; REDUCED_MOTION_QUERY.matches = true;
 expect(!spinRunning(), "simulation ignores reduced motion");
@@ -1753,6 +1877,8 @@ let dragState = null, touchGesture = null, cameraFlight = null, cameraZoom = nul
 let pangaeaOverviewAutoFrame = false;
 const REDUCED_MOTION_QUERY = {matches:false};
 function mapWrapsX() { return wraps; }
+let unfolded = false;
+function tetraNetIsOpen() { return unfolded; }
 const window = {addEventListener() {}};
 const heard = {};
 const spinSpeedBar = {value:"0", attributes:{}, setAttribute(k, v) { this.attributes[k] = v; },
@@ -1819,7 +1945,7 @@ class PlanetEmpireNames(unittest.TestCase):
         frame = source[start:source.index("\n}\n", start)]
         for names in (frame.index("drawPlanetEmpireLabels(cx,"),
                       frame.index("paintPlanetEmpireLabelLayer(")):
-            for below in ("drawCityIcon(cx", "drawCityNameplate(", "drawStrategicUnitCounter(",
+            for below in ("drawCityIcon(cx", "drawCityNameplate(", "drawPlanetUnitFlag(",
                           "drawPlanetBlasts("):
                 self.assertLess(frame.index(below), names, below)
             self.assertLess(names, frame.index("drawPlanetSky("))

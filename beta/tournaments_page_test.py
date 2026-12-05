@@ -333,6 +333,8 @@ class TournamentsPage(unittest.TestCase):
              "Lv 8 Deity, Diplomatic and Religious off", "civvis-t7-20261127T063345Z"),
             ("2P Pangaea Online, only Domination, Score (T9)",
              "2P Pangaea Online, only Domination, Score (T9)", "civvis-t9-"),
+            ("3P Pangaea Online, only Domination, Score (T10)",
+             "3P Pangaea Online, only Domination, Score (T10)", "civvis-t9-20261203T214704Z"),
         ])
         # Operator 2026-11-26: "please add a tournament with 100 lv 8 deity
         # games, no diplo." The definition after the benchmark's is
@@ -340,7 +342,11 @@ class TournamentsPage(unittest.TestCase):
         # by that number, every one of the thirteen hyperparameters listed.
         self.assertEqual(defined["descriptions"]["7"], "100 Lv 8 Deity games, no Diplo allowed")
         self.assertEqual(list(defined["hyperparameters"]["7"]), list(tournaments_page.HYPERPARAMETERS))
-        self.assertNotIn("8", defined["descriptions"])
+        # Operator 2026-12-04: "Start a new indefinite tournament ... Level, Victory Type & ELO
+        # Benchmarking" (T11): an indefinite definition, not the benchmark, so it is Tournament 8.
+        self.assertEqual(defined["descriptions"]["8"],
+                         "Level, Victory Type & ELO Benchmarking (T11): Lv 6-8, four victory kinds, 2P duels")
+        self.assertNotIn("9", defined["descriptions"])
         # One game in each committed tournament's range (51 in the fourth
         # definition's, so it is Tournaments 4 and 5) and one benchmark game.
         def game(tag: str, **more) -> dict:
@@ -664,7 +670,7 @@ class TournamentsPage(unittest.TestCase):
             '      <a class="site-link" href="../home/">Home</a>\n'
             '      <a class="site-link" href="./" aria-current="page">Tournaments</a>\n'
             '      <div class="site-folder">\n'
-            '        <a class="site-link" href="../charts/ai-insights/" '
+            '        <a class="site-link" href="../charts/civ-ai-interpretability/" '
             'title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>\n'
             '        <div class="site-menu">\n',
             PAGE,
@@ -682,9 +688,9 @@ class TournamentsPage(unittest.TestCase):
             'title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>\n'
             '      <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" '
             'target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>\n'
-            '      <a class="site-link" href="https://github.com/MartinHalvorson/CIVVIS#play-against-civvis-in-your-own-civ-6" '
-            'target="_blank" rel="noopener" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps, on GitHub.">'
-            'Play against CIVVIS.ai Agents in Civ 6</a>\n'
+            '      <a class="site-link" href="../battle-civvis-ai-in-civ-6/" '
+            'title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Windows, Mac and Linux.">'
+            'Battle CIVVIS AI in Civ 6 ⚔️</a>\n'
             '      <div class="site-folder game-folder">\n'
             '        <a class="site-link" href="../edge-of-tomorrow" '
             'title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Minigames/</a>\n'
@@ -697,6 +703,8 @@ class TournamentsPage(unittest.TestCase):
             'title="Only the numbers: pick a player strategy by its stats, ten turns at a time, and try to play the best game.">CIVVIS: Moneyball (concept)</a>\n'
             '          <a class="site-link sub-link" href="../three-fronts" '
             'title="Watch one civilization of four, with a war correspondent on its three fronts and the wire for every other war.">CIVVIS: Three Fronts</a>\n'
+            '          <a class="site-link sub-link" href="../at-worlds-end" '
+            'title="Four civilizations on a Möbius strip of islands: sail off the top of the map and arrive at the bottom of its other side.">CIVVIS: At World\'s End</a>\n'
             '        </div>\n'
             '      </div>\n'
             "    </nav>",
@@ -726,24 +734,26 @@ class TournamentsPage(unittest.TestCase):
         # day, and the other two after it).
         for page, pattern in (
             (LANDING, r'aria-current="page">Home</a>\s*<a class="site-link" href="\.\./tournaments/"[^>]*>Tournaments</a>'
-                      r'\s*<div class="site-folder">\s*<a class="site-link" href="\.\./charts/ai-insights/"[^>]*>Charts/</a>'
+                      r'\s*<div class="site-folder">\s*<a class="site-link" href="\.\./charts/civ-ai-interpretability/"[^>]*>Charts/</a>'
                       r'[\s\S]*?</div>\s*</div>\s*<a class="site-link" href="\.\./"[^>]*>CIVVIS</a>'
                       r'\s*<a class="site-link" href="\.\./debugger"[^>]*>AI Debugger</a>'
                       r'\s*<a class="site-link" href="https://store\.steampowered\.com/[^>]*>Civ 6</a>'
-                      r'\s*<a class="site-link" [^>]*>Play CIVVIS in Civ 6 \(beta\)</a>'
+                      r'\s*<a class="site-link" [^>]*>Battle CIVVIS AI in Civ 6 ⚔️</a>'
                       r'\s*<div class="site-folder game-folder">\s*<a class="site-link" href="\.\./edge-of-tomorrow"[^>]*>Minigames/</a>'
                       r'\s*<div class="site-menu">\s*<a class="site-link sub-link" href="\.\./edge-of-tomorrow"[^>]*>CIVVIS: Edge of Tomorrow</a>'
                       r'\s*<a class="site-link sub-link" href="\.\./doctor-strange"[^>]*>[^<]*</a>'
                       r'\s*<a class="site-link sub-link" href="\.\./moneyball"[^>]*>CIVVIS: Moneyball \(concept\)</a>'
                       r'\s*<a class="site-link sub-link" href="\.\./three-fronts"[^>]*>CIVVIS: Three Fronts</a>'
+                      r'\s*<a class="site-link sub-link" href="\.\./at-worlds-end"[^>]*>CIVVIS: At World\'s End</a>'
                       r'\s*</div>\s*</div>\s*</nav>'),
             (VIEWER, r'id="homelink" href="/home" target="_top">Home</a>\s*'
                      r'<a class="home-link" id="tourlink" href="/tournaments" target="_top">Tournaments</a>\s*'
-                     r'<a class="home-link" id="chartslink" href="/charts/ai-insights" target="_top">Charts/</a>\s*'
+                     r'<a class="home-link" id="chartslink" href="/charts/civ-ai-interpretability" target="_top">Charts/</a>\s*'
                      r'<a class="home-link" id="watchlink" href="\./" target="_top">CIVVIS</a>\s*'
                      r'<a class="home-link" id="playlink" href="debugger" target="_top">AI Debugger</a>\s*'
                      r'<a class="home-link" id="civ6link" [^>]*>Civ 6</a>\s*'
-                     r'<a class="home-link" id="civ6betalink" [^>]*>Play against CIVVIS\.ai\nAgents in Civ 6</a>\s*'
+                     r'<a class="home-link" id="civ6betalink" [^>]*>Battle CIVVIS AI\n'
+                     r'<span class="sword">⚔️</span> in Civ 6 <span class="sword">⚔️</span></a>\s*'
                      r'<div class="home-folder" id="gamesfolder">\s*'
                      r'<a class="home-link" id="gameslink" href="edge-of-tomorrow" target="_top"[^>]*>Minigames/</a>\s*'
                      r'<div class="home-menu">\s*'
@@ -751,6 +761,7 @@ class TournamentsPage(unittest.TestCase):
                      r'<a class="home-link" id="strangelink" href="doctor-strange" target="_top">[^<]*</a>\s*'
                      r'<a class="home-link" id="moneyballlink" href="moneyball" target="_top">[^<]*</a>\s*'
                      r'<a class="home-link" id="frontslink" href="three-fronts" target="_top">[^<]*</a>\s*'
+                     r'<a class="home-link" id="worldsendlink" href="at-worlds-end" target="_top">[^<]*</a>\s*'
                      r'</div>\s*</div>\s*</nav>'),
         ):
             self.assertRegex(page, pattern)
@@ -874,6 +885,7 @@ class TournamentsPage(unittest.TestCase):
             "5": "Repeat 50 game series but with 2/6 CIVVIS AI Agents (2nd half no Diplo allowed)",
             "6": "Benchmarking across levels: 5 games at each level (no Diplo allowed)",
             "7": "100 Lv 8 Deity games, no Diplo allowed",
+            "8": "Level, Victory Type & ELO Benchmarking (T11): Lv 6-8, four victory kinds, 2P duels",
         })
         self.assertEqual(list(defined["descriptions"]), [str(n) for n in range(1, len(defined["descriptions"]) + 1)])
         tournaments = [spec for spec in defined["tournaments"] if not spec.get("benchmark")]
@@ -923,15 +935,23 @@ class TournamentsPage(unittest.TestCase):
         # The benchmark's are on its definition, all thirteen, and so are
         # its third category's.
         (bench,) = [spec for spec in defined["tournaments"] if spec.get("benchmark")]
-        third, duel = bench["categories"]
+        third, duel, trio = bench["categories"]
         self.assertEqual(tuple(bench["hyperparameters"]), tournaments_page.HYPERPARAMETERS)
         self.assertEqual(tuple(third["hyperparameters"]), tournaments_page.HYPERPARAMETERS)
         self.assertEqual(tuple(duel["hyperparameters"]), tournaments_page.HYPERPARAMETERS)
         self.assertEqual(duel["match"], {"players": 2, "map": "Pangaea.lua"})
         self.assertTrue(duel["strict_victories"])
         self.assertEqual(duel["victories"], research_page.DUEL_VICTORIES)
+        # T10: three civilizations on the Duel map, the same victories, apart by player count.
+        self.assertEqual(tuple(trio["hyperparameters"]), tournaments_page.HYPERPARAMETERS)
+        self.assertEqual(trio["match"], {"players": 3, "map": "Pangaea.lua"})
+        self.assertTrue(trio["strict_victories"])
+        self.assertEqual(trio["victories"], research_page.DUEL_VICTORIES)
         # What the ledger shows, spelled out where it differs from the rest.
         hp = {**defined["hyperparameters"], "benchmark": bench["hyperparameters"], "third": third["hyperparameters"]}
+        # T11 (Tournament 8, operator 2026-12-04) also plays 2P Pangaea Duel games.
+        self.assertEqual(hp.pop("8")["Map"],
+                         "Continents, Small, 9 city-states (6P); Pangaea, Duel, 3 city-states (2P); a new map each game")
         self.assertEqual({n: hp[n]["Map"] for n in hp}, {n: "Continents, Small, 9 city-states, a new map each game" for n in hp})
         self.assertEqual({hp[n]["Game speed"] for n in hp} | {hp[n]["Turn limit"] for n in hp}, {"Online", "250"})
         self.assertIn("all but Diplomatic", hp["5"]["Victory types"])

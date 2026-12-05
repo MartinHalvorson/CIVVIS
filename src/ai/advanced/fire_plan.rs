@@ -49,7 +49,7 @@ use crate::shared_sort::SharedSort;
 use std::collections::BTreeMap;
 
 use super::AdvancedAi;
-use crate::game::{expected_damage, Action, ActionFamilies, Game};
+use crate::game::{expected_damage, Action, Game};
 use crate::Pos;
 
 /// Planned damage over the target's hit points before a shooter is spared
@@ -105,7 +105,7 @@ impl AdvancedAi {
     /// are dropped: the plan never spends a unit to make a kill.
     fn priced_shots(g: &Game, pid: usize) -> Vec<Shot> {
         let mut shots = Vec::new();
-        for action in g.legal_actions_within(pid, ActionFamilies::UNITS) {
+        for action in g.legal_unit_strike_actions(pid) {
             let (unit, target, ranged) = match action {
                 Action::Ranged { unit, target } => (unit, target, true),
                 Action::Attack { unit, target } => (unit, target, false),
