@@ -8549,6 +8549,10 @@ pub struct HostMirror {
     /// the full simulation, and reading it the same way would hand every AI player
     /// perfect vision of the entire world.
     pub host_observed: Arc<BTreeSet<Pos>>,
+    /// Planning-board city IDs with a currently visible,
+    /// explicitly parented Spaceport foundation. Unlike a finished district,
+    /// the foundation offers no yields or Disrupt Rocketry.
+    pub host_visible_spaceport_foundations: Arc<BTreeSet<u32>>,
     /// Appeal as the host counts it, per plot (`Plot:GetAppeal` off the tile
     /// export). [`Game::tile_appeal`] prefers it to the derivation from the
     /// six neighbours the board can see; empty on a native game.
@@ -9599,6 +9603,7 @@ impl From<GameSer> for Game {
                 // log on every reconstruction, so a stale copy would only mislead.
                 blocked_city_sites: Arc::new(BTreeSet::new()),
                 host_observed: Arc::new(BTreeSet::new()),
+                host_visible_spaceport_foundations: Arc::new(BTreeSet::new()),
                 closed_borders: BTreeSet::new(),
                 unseen_major_borders: BTreeSet::new(),
                 sealed_border_owners: BTreeMap::new(),
@@ -10405,6 +10410,7 @@ impl Game {
                 spy_targets_read_the_host: false,
                 blocked_city_sites: Arc::new(BTreeSet::new()),
                 host_observed: Arc::new(BTreeSet::new()),
+                host_visible_spaceport_foundations: Arc::new(BTreeSet::new()),
                 observed_appeal: Arc::new(BTreeMap::new()),
                 observed_fresh_water: Arc::new(BTreeMap::new()),
                 observed_tourism_per_turn: Arc::new(BTreeMap::new()),

@@ -93,3 +93,6 @@ favor-bought-before-congress  # the bridge buys a peaceful rival's Diplomatic Fa
 
 # Native replans keep the first diplomatic request, deal, or trade route.
 asks-go-once-a-turn
+
+# Defend the Science lane without opening wars over non-decisive conversions.
+faithless-seat-holds-its-faith-strikes  # hold speculative strikes without a founded faith, while preserving match-point interception

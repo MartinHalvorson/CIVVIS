@@ -10029,6 +10029,12 @@ pub struct AdvancedAi {
     /// yields to it. See `advanced/rocketry_before_the_landing.rs`. Off by
     /// default.
     rocketry_before_the_landing: bool,
+    /// `racer-chart-buys-the-passage`: while `denial-charts-the-racer` hunts
+    /// a Science racer whose cities we have not all seen, the passage gate's
+    /// military hold is waived, so the seat may buy Open Borders from a rival
+    /// that outguns us. See `advanced/racer_chart_buys_the_passage.rs`. Off
+    /// by default.
+    racer_chart_buys_the_passage: bool,
     /// `raided-city-builds-its-walls`: an unwalled city that barbarians have
     /// struck starts its Walls. See `advanced/raided_city_builds_its_walls.rs`.
     /// Off by default.
@@ -12105,6 +12111,9 @@ mod early_route_production;
 /// `embassy-finds-the-capital`: see `advanced/embassy_capital.rs`.
 mod embassy_capital;
 
+/// `racer-chart-buys-the-passage`: see
+/// `advanced/racer_chart_buys_the_passage.rs`.
+mod racer_chart_buys_the_passage;
 /// `religion-race-keeps-expanding`: see `advanced/religion_race_expands.rs`.
 mod religion_race_expands;
 /// `religious-seat-dedicates-to-the-evangelists`: see
@@ -19186,6 +19195,8 @@ impl AdvancedAi {
             return false;
         }
         let next_income = g.players[pid].gold_per_turn.max(0.0);
+        let covered_late_duel = ours < BORDER_PARITY_SEVERE_RATIO * theirs
+            && Self::border_parity_already_screens_late_duel(g, pid, contact, rival);
         let better = |(unit, power, ranged): (Name, f64, bool),
                       incumbent: Option<(Name, f64, bool)>| {
             incumbent.is_none_or(|(best, strength, shoots)| {
@@ -19205,6 +19216,7 @@ impl AdvancedAi {
                 || spec.promotion_class == "recon"
                 || matches!(spec.domain.as_deref(), Some("sea" | "air"))
                 || (!ranged && !spec.is_melee_capable())
+                || (covered_late_duel && ranged && spec.strength.max(spec.ranged_strength) <= 25.0)
                 || self
                     .parity_buy_barred(g, pid, &unit, ours, theirs)
                     .is_some()
@@ -19272,6 +19284,55 @@ impl AdvancedAi {
         true
     }
 
+    /// Do not keep buying ancient ranged units to close an impossible modern
+    /// parity gap at an already screened native contact city. In the T9 Mali
+    /// loss, five such purchases went to Chertomlyk while the real siege
+    /// opened elsewhere. A thin or damaged screen and an actual city-taker
+    /// already in movement range still get even the cheapest available help.
+    fn border_parity_already_screens_late_duel(
+        g: &Game,
+        pid: usize,
+        contact: u32,
+        rival: usize,
+    ) -> bool {
+        let city = &g.cities[&contact];
+        if g.world_era < 4
+            || g.difficulty != "deity"
+            || g.map_script != crate::setup::MapScript::Pangaea
+            || !battle_planner::DangerField::native_duel_city_trade(g, pid)
+            || city.hp < 200
+            || city.wall_hp < g.city_max_wall_hp(city)
+        {
+            return false;
+        }
+        let mut healthy = 0;
+        let mut modern = false;
+        for unit in g
+            .units
+            .values()
+            .filter(|unit| unit.owner == pid && unit.hp >= 80 && g.wdist(unit.pos, city.pos) <= 3)
+        {
+            let spec = &g.rules.units[unit.kind];
+            if !Self::border_parity_ground_field_unit(spec) || g.is_embarked(unit) {
+                continue;
+            }
+            healthy += 1;
+            modern |= spec.strength.max(spec.ranged_strength) >= 50.0;
+            if healthy >= 2 && modern {
+                return !Self::border_parity_visible_taker_in_move(g, pid, contact, rival);
+            }
+        }
+        false
+    }
+
+    fn border_parity_ground_field_unit(spec: &crate::rules::UnitSpec) -> bool {
+        spec.class == "military"
+            && !spec.siege
+            && spec.promotion_class != "recon"
+            && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
+            && (spec.is_melee_capable() || spec.has_ranged_attack())
+    }
+
     /// Waiting one income tick is only worth it behind intact walls and out
     /// of immediate reach of a visible rival city-taker. Read the same
     /// visibility and movement model as the live staging guard.
@@ -19280,8 +19341,18 @@ impl AdvancedAi {
         if city.wall_hp <= 0 || city.wall_hp < g.city_max_wall_hp(city) {
             return false;
         }
+        !Self::border_parity_visible_taker_in_move(g, pid, contact, rival)
+    }
+
+    fn border_parity_visible_taker_in_move(
+        g: &Game,
+        pid: usize,
+        contact: u32,
+        rival: usize,
+    ) -> bool {
+        let city = &g.cities[&contact];
         let visible = g.player_vision_frame(pid);
-        !g.units.values().filter(|u| u.owner == rival).any(|u| {
+        g.units.values().filter(|u| u.owner == rival).any(|u| {
             let spec = &g.rules.units[u.kind];
             spec.is_melee_capable()
                 && spec.promotion_class != "recon"
@@ -28008,6 +28079,10 @@ impl Ai for AdvancedAi {
     }
 
     fn take_turn(&mut self, g: &mut Game, pid: usize) {
+        // A certain last-source restoration is a real model action before
+        // the plan (and its evidence-limited view) sees this turn's economy.
+        // The Firaxis bridge plans on a host board and does not use this path.
+        self.founder_reopens_before_planning(g, pid);
         if self.observed_player && !g.players[pid].is_minor && !g.players[pid].is_barbarian {
             crate::ai::player::take_turn(self, g, pid);
         } else {
@@ -28710,6 +28785,8 @@ impl AdvancedAi {
         let breach_defender = held_recovery_breach
             .as_ref()
             .and_then(|_| self.claim_recovery_breach_defender(g, pid, &plan, None));
+        let breach_capital_defender =
+            self.claim_recovery_capital_beside_a_defender(g, pid, &plan, breach_defender.as_ref());
         // `culture-faith-site-per-theater-3`: a Theater city's last free
         // district slot waits for its Holy Site through the same pass,
         // released just before the field slot. Nothing is held with the gene
@@ -29220,6 +29297,7 @@ impl AdvancedAi {
         // A governor may have repriced the confirmed short defender as
         // ordinary work. Keep the native emergency queue through that pass.
         self.reapply_confirmed_defense_queue(g, pid, breach_defender.as_ref());
+        self.reapply_confirmed_defense_queue(g, pid, breach_capital_defender.as_ref());
         // `score-seat-plays-for-points`: observes the queues every writer
         // above has settled and journals what the gene changed. Exact no-op
         // off. See `advanced/score_seat.rs`.
