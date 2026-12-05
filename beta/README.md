@@ -233,6 +233,7 @@ to be movable.
 | `beta/forks_test.py` | Forks an engine to parallel workers (`shim.js` and `worker.js`, as they ship) against a toy engine: a fork carries on from where its engine was, each plays its own history, and a request that names a fork reaches it. |
 | `beta/serve.sh` | Serves `beta/dist/` locally the way a static host would. |
 | `beta/slow_line.py` | A rate-limited relay to the real site, for timing a start as a slow line sees it: the site's own server decides the order, which a browser's throttle cannot show. |
+| `beta/slow_line_test.py` | Holds the relay to its rate and to being one line: two downloads at once share it. No browser, no network. |
 
 Nothing under `web/` is edited to suit the web build, and none of `src/wasm.rs`
 compiles for a native target. The whole footprint on the desktop program is two
@@ -332,12 +333,22 @@ to 2s before the sim starts"):
   answered (`civvis-engine-ready`), and `web/assets/app_clock.js` holds the
   clock at zero until then.
 
+The whole of it on civvis.ai, a first visit through a 3 Mbit/s line over
+HTTP/2 with the page on the line too, three runs before and three after
+(2026-12-05): the world on screen at 4.6 to 4.9 s before and 2.8 to 3.5 s
+after; live time reading 7.1 to 7.8 s at the first move before and 0.21 to
+0.24 s after; the engine answering at 11.6 s before and 11.7 to 11.8 s
+after. On a fast line the first visit's live time read 1.85 s at the first
+move before and 0.25 s after.
+
 What is left on a slow line is the engine's own size: 3.3 MB of brotli is
 about 9 s at 3 Mbit/s, during which a first visit shows its world and a
 progress note. Time a start through `beta/slow_line.py`, a rate-limited
 relay to the real site: a browser's own throttle meters each request after
 the server has sent it, and so shows nothing of the order things are sent
-in.
+in. The real line has to be the faster of the two while it runs: on the
+afternoon of these numbers it fell to 0.3 Mbit/s for minutes at a time, and
+a run it slowed during is a run of the real line.
 
 Settings travel the same way. A URL can make the lobby's choices before the
 page loads — `?players=12&map=pangaea&victories=domination` opens on that
