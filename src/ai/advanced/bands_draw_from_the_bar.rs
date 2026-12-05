@@ -46,6 +46,7 @@ mod tests {
         let mut game = Game::new_full(5, 40, 16, 472_501, 250, 0, false);
         for (pid, culture) in [(1, 40_000.0), (2, 39_000.0), (3, 34_000.0), (4, 10_000.0)] {
             game.players[pid].culture_lifetime = culture;
+            game.record_contact(0, pid);
         }
         game.players[0]
             .tourism_pressure

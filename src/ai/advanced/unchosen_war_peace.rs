@@ -165,6 +165,19 @@ impl AdvancedAi {
             _ if self.domination_siege_train_mobilizing(g, pid, rival, plan) => {
                 Some("a Domination siege train is mobilizing")
             }
+            // `duel-lead-keeps-the-offensive`: the finding above is a war
+            // declared by an aggressor at 2.4x our army; a two-civilization
+            // war we lead by a quarter is the one rival's whole army losing,
+            // and white peace hands it the turns its handicap economy needs.
+            _ if self.duel_lead_keeps_the_offensive_at(
+                g,
+                pid,
+                g.military_power(pid),
+                g.military_power(rival),
+            ) =>
+            {
+                Some("duel-lead-keeps-the-offensive: we lead the one rival")
+            }
             _ => None,
         };
         if self.journal().wants(crate::reasoning::Level::Detail) {
