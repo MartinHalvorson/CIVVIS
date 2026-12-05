@@ -50,6 +50,7 @@ use super::trade_district_follows_the_campus::{
     TRADE_CLAIM_KEPT_BUILDINGS, TRADE_FLOOR_CITIES_PER_DISTRICT,
 };
 use super::*;
+use crate::shared_sort::SharedSort;
 
 /// The slowest Market or Lighthouse, in Online turns, that retakes the head.
 /// Both are 60 Production at Online; eight turns opens a 7.5-Production city.
@@ -192,7 +193,7 @@ impl AdvancedAi {
             }
             candidates.push((turns, cid, building, head));
         }
-        candidates.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        candidates.sort_by_shared(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         let capacity = g.trade_capacity(pid);
         let cities = g.player_city_ids(pid).len();
         for (turns, cid, building, head) in candidates
