@@ -3325,6 +3325,27 @@ class BatchRefreshSecondsTests(unittest.TestCase):
             self.assertIs(climb.wc_carry_tie_mode(
                 None, {"CIVVIS_WC_CARRY_TIE": "on"}, missing), True)
 
+    def test_the_military_edge_is_opt_in_and_reaches_the_play_command(self):
+        import tempfile
+        base = climb.play_command(self._play_args(), "t",
+                                  Path("orders.sqlite"), Path("civvis_orders"))
+        self.assertNotIn("--wc-military-edge", base)
+        armed = climb.play_command(self._play_args(wc_military_edge=True), "t",
+                                   Path("orders.sqlite"), Path("civvis_orders"))
+        self.assertEqual([word for word in armed if word != "--wc-military-edge"], base)
+        self.assertEqual(armed.count("--wc-military-edge"), 1)
+        with tempfile.TemporaryDirectory() as tmp:
+            policy = Path(tmp) / "policy"
+            missing = Path(tmp) / "absent"
+            self.assertIs(climb.wc_military_edge_mode(None, {}, missing), False)
+            policy.write_text("CIVVIS_DV_CLAIM_CAST=1\n")
+            self.assertIs(climb.wc_military_edge_mode(None, {}, policy), False)
+            policy.write_text("CIVVIS_WC_MILITARY_EDGE=1\n")
+            self.assertIs(climb.wc_military_edge_mode(None, {}, policy), True)
+            self.assertIs(climb.wc_military_edge_mode(False, {}, policy), False)
+            self.assertIs(climb.wc_military_edge_mode(
+                None, {"CIVVIS_WC_MILITARY_EDGE": "on"}, missing), True)
+
     def test_the_cast_priced_claim_is_opt_in_and_reaches_the_play_command(self):
         import tempfile
         base = climb.play_command(self._play_args(), "t",
