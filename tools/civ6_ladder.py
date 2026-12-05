@@ -57,6 +57,7 @@ import os
 import re
 import sys
 import time
+from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -179,8 +180,8 @@ def ledger_lock(ledger: Path, *, timeout: float = 30.0,
                 pass
 
 
-def ledger_text(state: dict) -> str:
-    """The live ledger as text: the same JSON document, one attempt a line.
+def _ledger_chunks(state: dict) -> Iterator[str]:
+    """The live ledger as JSON, one attempt a line and one row at a time.
 
     ★ THE LEDGER IS REWRITTEN WHOLE AT THE END OF EVERY GAME, AND INDENTING IT
     WAS MOST OF THAT. ``json.dumps(..., indent=2)`` runs Python's pure-Python
@@ -193,16 +194,32 @@ def ledger_text(state: dict) -> str:
     Only the layout changes: ``json.loads`` of this text is ``state``
     (``test_civ6_ladder.py`` holds that against the indented form). The
     published snapshot (``publish``) keeps its indent; it is diffed in review.
+
+    The regular save writes each row to the scratch file as it is encoded,
+    avoiding a second in-memory copy of the entire ledger on the game boundary.
     """
     attempts = state.get("attempts")
     if not isinstance(attempts, list):
-        return json.dumps(state, sort_keys=True) + "\n"
+        yield json.dumps(state, sort_keys=True) + "\n"
+        return
     rest = json.dumps({key: value for key, value in state.items() if key != "attempts"},
                       sort_keys=True)
-    rows = ",\n".join(json.dumps(attempt, sort_keys=True) for attempt in attempts)
-    body = f"[\n{rows}\n]" if attempts else "[]"
+    yield '{"attempts": '
+    if attempts:
+        separator = "[\n"
+        for attempt in attempts:
+            yield separator + json.dumps(attempt, sort_keys=True)
+            separator = ",\n"
+        yield "\n]"
+    else:
+        yield "[]"
     tail = "}" if rest == "{}" else ", " + rest[1:]
-    return '{"attempts": ' + body + tail + "\n"
+    yield tail + "\n"
+
+
+def ledger_text(state: dict) -> str:
+    """Render the same live ledger markup for callers that need one string."""
+    return "".join(_ledger_chunks(state))
 
 
 def save(state: dict, ledger: Path) -> None:
@@ -217,7 +234,8 @@ def save(state: dict, ledger: Path) -> None:
     ledger.parent.mkdir(parents=True, exist_ok=True)
     scratch = ledger.parent / f".{ledger.name}.{os.getpid()}.tmp"
     try:
-        scratch.write_text(ledger_text(state))
+        with scratch.open("w", encoding="utf-8", buffering=1024 * 1024) as handle:
+            handle.writelines(_ledger_chunks(state))
         os.replace(str(scratch), str(ledger))
     finally:
         try:
