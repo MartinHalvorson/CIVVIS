@@ -1,0 +1,21 @@
+{
+ "kind": "captured_native_action_pairs_v1",
+ "tag": "rocketry-before-the-landing",
+ "scope": "One frozen ci-profile civvis_orders built from this branch (710f5f7a41), run on live tourney events.jsonl from civvis-t7-20261204T102701Z (Lv 8; t95, t110, t117, t125, t131, t158), civvis-t7-20261204T053446Z (Lv 8; t140, t143, t161) and civvis-t7-20261204T042251Z (Lv 8; t124), each cut after the turn's first state row (frame 0, research unset), with the run's own forced tags (rival-launch-outranks-the-army-upgrade among them), --victory science and --resumed; the on arm adds only this tag. Off reproduces the live research pick on 9 of 10 reads (Ballistics, Castles, Military Science, Steel, Combustion, Advanced Flight, Castles, Military Science, Castles; at 053446Z t161 the replay's off arm already picks Rocketry where the live seat took Advanced Flight). On changes 6 of 10: 102701Z t110/t117/t125 Castles/Military Science/Steel -> Industrialization ('Kongo leads us by 12 technologies'), 102701Z t158 Advanced Flight -> Chemistry (the air surge yields after Kongo's landing), 053446Z t140 Castles -> Square Rigging ('Georgia stands a Spaceport we have seen'), 042251Z t124 Castles -> Astronomy ('Greece leads us by 18 technologies'). The other 3 are one-step army upgrades the gene keeps by design before a landing (102701Z t95 Ballistics, t131 Combustion; 053446Z t143 Military Science). Proposed actions only; no host execution or strength claim.",
+ "archive": {
+  "path": "docs/eval/2026-12-04-rocketry-before-the-landing.native-queries.tar.xz",
+  "sha256": "00ad512627767d2c3061d705af2b6b3c21542a095db6c402cbfdaecdcd37830c"
+ },
+ "members": [
+  "native-queries/0000/result.json",
+  "native-queries/0001/result.json",
+  "native-queries/0002/result.json",
+  "native-queries/0003/result.json",
+  "native-queries/0004/result.json",
+  "native-queries/0005/result.json",
+  "native-queries/0006/result.json",
+  "native-queries/0007/result.json",
+  "native-queries/0008/result.json",
+  "native-queries/0009/result.json"
+ ]
+}

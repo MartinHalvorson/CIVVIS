@@ -1702,6 +1702,7 @@ impl Game {
             *self.query_memo.regional_slots.borrow_mut() = Some(Default::default());
             *self.query_memo.wonder_effects.borrow_mut() = Some(Default::default());
             *self.query_memo.tourism.borrow_mut() = Some(Default::default());
+            *self.query_memo.tree_effects.borrow_mut() = Some(Default::default());
             *self.query_memo.domestic_tourists.borrow_mut() = Some(Default::default());
         }
         QueryMemo {
@@ -3086,7 +3087,7 @@ impl Game {
     }
 
     pub fn valid_improvements(&self, pid: usize, pos: Pos) -> Vec<Name> {
-        self.valid_improvements_among(pid, pos, None)
+        self.valid_improvements_where(pid, pos, |_, _| true)
     }
 
     /// [`Game::valid_improvements`] ∩ `only`, in the same (sorted) order,
@@ -3101,6 +3102,36 @@ impl Game {
         pid: usize,
         pos: Pos,
         only: Option<&[Name]>,
+    ) -> Vec<Name> {
+        self.valid_improvements_where(pid, pos, |name, _| {
+            only.is_none_or(|only| only.contains(&name))
+        })
+    }
+
+    /// The [`Game::valid_improvements`] a Builder makes (`builder_buildable`),
+    /// in the same order, without deciding the rest: see
+    /// [`Game::valid_improvements_among`].
+    ///
+    /// ★ Every Builder job scan asked for the whole list and then dropped
+    /// what no Builder makes. One of those is the National Park, and deciding
+    /// it walks the park rhombi around the tile (`national_park_site_at`) on
+    /// every tile of every empire past Conservation: 0.46% of a gene-screen
+    /// game, for an answer each caller threw away.
+    pub fn valid_builder_improvements(&self, pid: usize, pos: Pos) -> Vec<Name> {
+        self.valid_improvements_where(pid, pos, |_, spec| {
+            spec.is_some_and(|spec| spec.builder_buildable)
+        })
+    }
+
+    /// [`Game::valid_improvements`] limited to the improvements `keep`
+    /// accepts, in the same order, deciding no other. `keep` is handed each
+    /// improvement's spec as the ruleset holds it (`None` for a name the
+    /// ruleset does not list), so a test of the spec costs no lookup.
+    fn valid_improvements_where(
+        &self,
+        pid: usize,
+        pos: Pos,
+        keep: impl Fn(Name, Option<&crate::rules::ImprovementSpec>) -> bool,
     ) -> Vec<Name> {
         // Ground the host engine has already refused to improve. Empty unless CIVVIS
         // is driving one; see `blocked_improvement_sites`. Gated here because this is
@@ -3139,7 +3170,8 @@ impl Game {
         if !natural_wonder {
             if let Some(excavation) = self.valid_excavation(pid, pos) {
                 let excavation = Name::new(&excavation);
-                if host_refused(&excavation) || only.is_some_and(|only| !only.contains(&excavation))
+                if host_refused(&excavation)
+                    || !keep(excavation, self.rules.improvements.get_interned(excavation))
                 {
                     return vec![];
                 }
@@ -3198,7 +3230,7 @@ impl Game {
         let mut artifact_home: Option<bool> = None;
         let mut out = Vec::new();
         for (name, spec) in &self.rules.improvements {
-            if only.is_some_and(|only| !only.contains(name)) || host_refused(name) {
+            if !keep(*name, Some(spec)) || host_refused(name) {
                 continue;
             }
             if *name == crate::name!("national_park") {
@@ -3653,6 +3685,15 @@ impl Game {
         if self.is_arena() && !self.tactics.unique_units {
             return unit;
         }
+        // Firaxis attaches Tagma to Basil's leader trait, not Byzantium.
+        // A known different native leader uses the Knight both when the
+        // base unit is requested and when production scans the Tagma row.
+        if matches!(unit.as_str(), "knight" | "tagma")
+            && self.owns_civ_unique(pid, "Byzantium")
+            && !self.byzantium_uses_basil_kit(pid)
+        {
+            return crate::name!("knight");
+        }
         let owned = |name: &Name| {
             self.rules.units[*name]
                 .unique_to
@@ -3816,3 +3857,6 @@ mod pantheon_appeal_query_tests;
 
 #[cfg(test)]
 mod tile_appeal_yield_tests;
+
+#[cfg(test)]
+mod builder_improvements_tests;

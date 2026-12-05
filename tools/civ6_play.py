@@ -23,6 +23,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import subprocess
 import shutil
 import sys
@@ -3861,6 +3862,30 @@ def _normalized_label(value: str) -> str:
     return "".join(character for character in ascii_value.casefold() if character.isalnum())
 
 
+#: A Roman numeral closing a leader's name, as Vision returns it.
+_ROMAN_TAIL = re.compile(r"[ivxl1]{1,4}$")
+
+
+def _leader_label_key(value: str) -> str:
+    """`_normalized_label`, with a closing Roman numeral read as written.
+
+    ★ "LUDWIG Il" IS LUDWIG II. The alternate CPU setup reader (#6345) returns
+    the numeral's capital I as a lowercase l: live 2026-12-04 the Create Game
+    field read "Ludwig Il" (civvis-t7-20261204T044042Z) and "JayavarmanVll"
+    (civvis-t7-20261204T115731Z). The exact key missed every time, the field
+    was "not readable", and each such launch ended `leader_unverified` after two
+    setup rounds, so Germany (Ludwig II), the Khmer (Jayavarman VII) and Egypt
+    (Ramses II, civvis-t7-20261204T113945Z) never sat down in the benchmark.
+    Folding l and 1 to i in a short trailing run of numeral letters, on the
+    observed text and on every label alike, keeps the match exact otherwise.
+    """
+    key = _normalized_label(value)
+    match = _ROMAN_TAIL.search(key)
+    if match and match.start() > 0:
+        key = key[:match.start()] + match.group().replace("l", "i").replace("1", "i")
+    return key
+
+
 def _observed_menu_label(value: str) -> str:
     label = _normalized_label(value)
     # Native 20261013T095333Z: both window and enlarged-crop Vision passes
@@ -4104,8 +4129,19 @@ def _joined_label_observations(observations: list[dict], wanted,
 # Two saved native setup frames (civvis-t7-20261204T044042Z and 044253Z)
 # both showed Ludwig II selected. Vision's leader-column crop transcribed
 # the two strokes as "Ludwig11" or "Ludwig Il", depending on the CPU reader.
-# Keep the exact match for other leaders, especially numbered personas.
-_LEADER_OCR_ALIASES = {"ludwigii": frozenset({"ludwig11", "ludwigil"})}
+# Six native T9 closed-field captures show Simón Bolívar, but the CPU reader
+# transcribes the lowercase i as an l in the column crop. Five more original
+# Deity T9 setup captures show that same substitution on the labels below.
+# Keep only these witnessed spellings, not a general fuzzy match for personas.
+_LEADER_OCR_ALIASES = {
+    "ambiorix": frozenset({"ambiorlx"}),
+    "gilgamesh": frozenset({"gllgamesh"}),
+    "ludwigii": frozenset({"ludwig11", "ludwigil"}),
+    "matthiascorvinus": frozenset({"matthiascorvlnus"}),
+    "simonbolivar": frozenset({"slmonbolivar"}),
+    "suleimankanuni": frozenset({"sulelmankanuni"}),
+    "tomyris": frozenset({"tomyrls"}),
+}
 
 
 def _setup_current_leader(path: Path, bounds: tuple[int, int, int, int],
@@ -4139,8 +4175,10 @@ def _setup_current_leader(path: Path, bounds: tuple[int, int, int, int],
         elif _menu_label_matches(text, SETUP_HEADINGS["difficulty"]):
             headings["difficulty"] = py
 
+    folded = {_leader_label_key(value): value for value in labels.values()}
     for observation in observations:
-        label = labels.get(_normalized_label(str(observation.get("text", ""))))
+        text = str(observation.get("text", ""))
+        label = labels.get(_normalized_label(text)) or folded.get(_leader_label_key(text))
         if label is None:
             continue
         point = _observation_point(observation)
@@ -4163,14 +4201,22 @@ def _setup_current_leader(path: Path, bounds: tuple[int, int, int, int],
         if 0.38 <= rx <= 0.62 and (
                 in_civilization_row or 0.12 <= ry <= 0.34):
             return label, (px, py)
-    if expected and _normalized_label(expected) in _LEADER_OCR_ALIASES:
-        # The full window and general menu crop missed this small label on
-        # both archived launches. Read the existing narrow column only on a
-        # failed read of a known alias, and still require the selected row.
+    if expected:
+        # In archived Genghis launches the full window and general crop both
+        # read "Genghls Khan", but the existing narrow column reads the exact
+        # label. Retry only a missed value and still require the selected row.
         witness = _leader_observation(observations, expected, bounds, selected=True)
         if witness is None:
             witness = _leader_observation(
                 _leader_ocr(path, bounds, top=0.15, bottom=0.80),
+                expected, bounds, selected=True,
+            )
+        if witness is None and _normalized_label(expected) in _LEADER_OCR_ALIASES:
+            # Fast Vision read Ambiorix only when the crop excluded the rest
+            # of the setup controls. Keep the broader roster capture intact.
+            witness = _leader_observation(
+                _menu_crop_ocr(path, bounds, strip=(0.40, 0.20, 0.62, 0.36),
+                               tag="leader-selected-field"),
                 expected, bounds, selected=True,
             )
         point = _observation_point(witness) if witness is not None else None
@@ -4344,20 +4390,33 @@ def _leader_ocr(path: Path, bounds: tuple[int, int, int, int],
 
 
 def _leader_picker_open(path: Path, bounds: tuple[int, int, int, int]) -> bool:
-    """Prove the picker is open by reading a real roster entry from it."""
-    try:
-        roster = json.loads((REPO_ROOT / "data" / "civs.json").read_text())
-    except (OSError, json.JSONDecodeError):
-        roster = {}
-    names = {
-        _normalized_label(civilization.get("leader", ""))
-        for civilization in roster.values() if isinstance(civilization, dict)
-    }
-    names.discard("")
-    return any(
-        _normalized_label(str(observation.get("text", ""))) in names
-        for observation in _leader_ocr(path, bounds, top=0.15, bottom=0.80)
-    )
+    """Require two independent roster rows, not the closed field's name."""
+    screen = desktop_size()
+    if screen is None:
+        return False
+    x, y, w, h = bounds
+    screen_w, screen_h = screen
+    labels = _leader_field_labels()
+    observations = _leader_ocr(path, bounds, top=0.15, bottom=0.80)
+    joined = _joined_label_observations(observations, labels, screen)
+    rows: list[tuple[str, float, float]] = []
+    for observation in (*observations, *joined):
+        label = _normalized_label(str(observation.get("text", "")))
+        point = _observation_point(observation)
+        if label not in labels or point is None:
+            continue
+        rx, ry = (point[0] * screen_w - x) / w, (point[1] * screen_h - y) / h
+        if not (0.40 <= rx <= 0.62 and 0.15 <= ry <= 0.80):
+            continue
+        top = float(observation["y"])
+        bottom = top + float(observation["height"])
+        if bottom <= top:
+            continue
+        if any(other != label and (other_bottom <= top or bottom <= other_top)
+               for other, other_top, other_bottom in rows):
+            return True
+        rows.append((label, top, bottom))
+    return False
 
 
 def _leader_intro_visible(path: Path, bounds: tuple[int, int, int, int],
