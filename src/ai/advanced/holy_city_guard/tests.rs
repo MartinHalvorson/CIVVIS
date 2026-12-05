@@ -59,6 +59,91 @@ fn taoist_spreaders(g: &Game) -> Vec<u32> {
         .collect()
 }
 
+fn threatened_last_source() -> (Game, AdvancedAi, u32) {
+    let (mut g, _, source) = holy_city_named_by_a_rival();
+    let at = g.cities[&source].pos;
+    let city = g.cities.get_mut(&source).unwrap();
+    city.religion_next_seen = None;
+    city.pressure.insert("Taoism".into(), 500.0);
+    city.pressure.insert("Catholicism".into(), 180.0);
+    g.record_contact(0, 1);
+    let invader = g.spawn_test_unit("apostle", 1, (at.0 + 2, at.1));
+    g.units.get_mut(&invader).unwrap().religion = Some("Catholicism".into());
+    assert!(g.unit_visible_to(invader, 0));
+    assert_eq!(g.city_religion(&g.cities[&source]), Some("Taoism"));
+    let mut ai = AdvancedAi::new();
+    ai.enable_religious_veto_defence();
+    (g, ai, source)
+}
+
+#[test]
+fn the_veto_reinforces_the_last_working_source_only_while_the_spreader_is_live() {
+    let (mut g, ai, source) = threatened_last_source();
+    let at = g.cities[&source].pos;
+    let defender = g.spawn_test_unit("missionary", 0, (at.0 - 1, at.1));
+    let charges = g.units[&defender].charges;
+    assert_eq!(
+        ai.holy_city_guard_step(&mut g, 0, defender, "Taoism"),
+        Some(true),
+    );
+    assert_eq!(g.units[&defender].charges, charges - 1);
+    assert!(g.cities[&source].pressure["Taoism"] > 500.0);
+
+    let second = *g.player_city_ids(0).first().unwrap();
+    install_test_district(&mut g, second, "holy_site");
+    g.cities.get_mut(&second).unwrap().buildings = vec![crate::name!("shrine")];
+    assert_eq!(
+        AdvancedAi::last_recruiting_city_at_risk(&g, 0, "Taoism"),
+        None,
+        "a second working source frees the Missionary for another job",
+    );
+    g.cities.get_mut(&second).unwrap().buildings.clear();
+    let invader = g.player_unit_ids(1)[0];
+    g.units.get_mut(&invader).unwrap().charges = 0;
+    assert_eq!(
+        AdvancedAi::last_recruiting_city_at_risk(&g, 0, "Taoism"),
+        None,
+        "old pressure without a charged attacker does not retain the reserve",
+    );
+}
+
+#[test]
+fn one_turn_of_legal_movement_hands_the_source_a_charge_next_turn() {
+    let (mut g, ai, source) = threatened_last_source();
+    let at = g.cities[&source].pos;
+    let start = (at.0 - 3, at.1);
+    let defender = g.spawn_test_unit("missionary", 0, start);
+    g.units.get_mut(&defender).unwrap().moves_left = 1.0;
+    let charges = g.units[&defender].charges;
+    assert_eq!(
+        ai.holy_city_guard_step(&mut g, 0, defender, "Taoism"),
+        Some(true),
+    );
+    assert!(g.wdist(g.units[&defender].pos, at) < g.wdist(start, at));
+    assert_eq!(
+        g.units[&defender].charges, charges,
+        "use the remaining move to stage, rather than spending a charge elsewhere",
+    );
+    g.turn += 1;
+    g.units.get_mut(&defender).unwrap().moves_left = 4.0;
+    assert_eq!(
+        ai.holy_city_guard_step(&mut g, 0, defender, "Taoism"),
+        Some(true),
+    );
+    assert_eq!(g.units[&defender].charges, charges - 1);
+}
+
+#[test]
+fn the_native_last_source_needs_a_real_banner_not_a_modeled_pressure_guess() {
+    let (mut g, _, source) = threatened_last_source();
+    g.host_observed = Arc::new([g.cities[&source].pos].into_iter().collect());
+    assert_eq!(
+        AdvancedAi::last_recruiting_city_at_risk(&g, 0, "Taoism"),
+        None,
+        "a native board without banner rows is not enough to reserve a missionary",
+    );
+}
+
 /// No city of ours needs support by the shipped pressure test, so off nothing
 /// is bought. On, the rival named as Quito's next faith buys a Taoist
 /// Missionary in Quito, ahead of every other religious purchase.

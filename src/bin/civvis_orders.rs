@@ -54,6 +54,8 @@ mod builder_operation_refusals;
 #[path = "civvis_orders/builder_work_sites.rs"]
 mod builder_work_sites;
 
+#[path = "civvis_orders/launch_spy_rescue.rs"]
+mod launch_spy_rescue;
 #[path = "civvis_orders/locked_art.rs"]
 mod locked_art;
 #[path = "civvis_orders/spent_traders.rs"]
@@ -113,18 +115,26 @@ mod hotseat_deals;
 mod kristina_fills_to_theme;
 #[path = "civvis_orders/native_aluminum_barter.rs"]
 mod native_aluminum_barter;
+#[path = "civvis_orders/native_district_high_ground.rs"]
+mod native_district_high_ground;
 #[path = "civvis_orders/native_industrial_repair.rs"]
 mod native_industrial_repair;
 #[path = "civvis_orders/native_laser_power.rs"]
 mod native_laser_power;
+#[path = "civvis_orders/native_yongle_lijia.rs"]
+mod native_yongle_lijia;
 #[path = "civvis_orders/palace_makes_room_for_the_music.rs"]
 mod palace_makes_room_for_the_music;
 /// `purchases-and-founds-go-once-a-turn`: Gold purchases wait for a board that
 /// shows the last one paid; a Settler's FOUND at a site goes once a turn.
 #[path = "civvis_orders/purchases_and_founds_once_a_turn.rs"]
 mod purchases_and_founds_once_a_turn;
+#[path = "civvis_orders/rear_trade_route.rs"]
+mod rear_trade_route;
 #[path = "civvis_orders/spaceport_above_sea.rs"]
 mod spaceport_above_sea;
+#[path = "civvis_orders/spy_travel_posts.rs"]
+mod spy_travel_posts;
 #[path = "civvis_orders/unit_identity.rs"]
 mod unit_identity;
 #[path = "civvis_orders/verification.rs"]
@@ -2158,6 +2168,15 @@ fn append_captive_ransom_order(
     orders: &mut Vec<Order>,
     favor: Option<u32>,
 ) -> Option<&'static str> {
+    append_captive_ransom_at_budget(state, orders, favor, state.gold)
+}
+
+fn append_captive_ransom_at_budget(
+    state: &civvis::mirror::StateSnapshot,
+    orders: &mut Vec<Order>,
+    favor: Option<u32>,
+    remaining_gold: i64,
+) -> Option<&'static str> {
     let held = |rival: &civvis::mirror::StateRival| rival.captives_of_ours.unwrap_or(0);
     let captor = state
         .rivals
@@ -2168,7 +2187,7 @@ fn append_captive_ransom_order(
     let Some(captor) = captor else {
         return Some("ransom_hold:no_captor");
     };
-    let ceiling = (state.gold - RANSOM_GOLD_RESERVE)
+    let ceiling = (state.gold.min(remaining_gold) - RANSOM_GOLD_RESERVE)
         .min(RANSOM_CEILING_MAX as i64)
         .max(0) as i32;
     if ceiling < RANSOM_CEILING_MIN && favor.is_none() {
@@ -5233,6 +5252,7 @@ fn decide(
         std::process::exit(2);
     }
     ai.observe_native_duel_aluminum_offer(state);
+    ai.observe_native_space_chop(&mirror_state.game, 0);
     // `unseen-capital-is-unseen`: the board's capital and founder facts are
     // the host's by now; the seat's city memory, taken earlier in the
     // rebuild, still crowns each rival's first planted city. Re-take it
@@ -5243,13 +5263,20 @@ fn decide(
     let emergency_wall_adoptions = adopt_emergency_wall_production(ours, state);
     let (production_hints_consumed, production_hints_expired) =
         settle_deferred_production_hints(ours, state);
+    let late_first_pads = ai.native_first_pad_past_flight(&mirror_state.game, 0);
     let observed_first_pad = ai
         .native_first_pad_allowed_cities(&mirror_state.game, 0)
         .map(|allowed| {
             let native_cities = mirror_state
                 .cid_of
                 .iter()
-                .filter_map(|(native, model)| allowed.contains(model).then_some(*native))
+                .filter_map(|(native, model)| {
+                    (allowed.contains(model)
+                        && late_first_pads
+                            .as_ref()
+                            .is_none_or(|(_, late)| !late.contains_key(model)))
+                    .then_some(*native)
+                })
                 .collect::<std::collections::BTreeSet<_>>();
             (native_cities, ours.clone())
         });
@@ -5261,6 +5288,9 @@ fn decide(
     // board shown to the next decision is never a mixture of one real game and one
     // speculative CIVVIS turn.
     let mut planned_game = mirror_state.game.clone();
+    if let Some((deadline, late)) = &late_first_pads {
+        ai.native_plan_skips_late_first_pads(&mut planned_game, *deadline, late);
+    }
     planned_game.log.track_builder_work_sites();
     ai.observe_air_surge_city_owners(&mirror_state.game);
     // `phantom-capture-keeps-the-siege`: the host's cities as this frame opens.
@@ -5674,6 +5704,10 @@ fn decide(
         note_bits.push(format!(
             "short_native_industrial_repairs={industrial_repairs}"
         ));
+    }
+
+    if let Some(lijia) = native_yongle_lijia::prioritize(mirror_state, state, &mut orders, ours) {
+        note_bits.push(format!("native_lijia_food={lijia:?}"));
     }
 
     let plan = ai.plan_report();
@@ -6446,6 +6480,9 @@ fn decide(
             "trader_routes_wait_for_movement={held_trader_routes}"
         ));
     }
+    if rear_trade_route::apply(ai, mirror_state, &mut orders, ours) {
+        note_bits.push("rear_second_trade_slot=1".to_owned());
+    }
 
     // Keep the first speculative local step before a whole walk is compressed
     // into one host operation. `HostMoveRefusals` uses it only if Firaxis then
@@ -6536,6 +6573,10 @@ fn decide(
     if safer_pads > 0 {
         note_bits.push(format!("spaceport_above_the_sea={safer_pads}"));
     }
+    let high_districts = native_district_high_ground::retarget(ai, mirror_state, &mut orders);
+    if high_districts > 0 {
+        note_bits.push(format!("native_district_high_ground={high_districts}"));
+    }
     if let Some((allowed, previous_ours)) = &observed_first_pad {
         let held = keep_observed_first_pad_floor(&mut orders, allowed, previous_ours, ours);
         if held > 0 {
@@ -6555,6 +6596,20 @@ fn decide(
     // ledger as a newly planned order. The Governor operation budget follows.
     if let Some(note) = governor_exchange.prepare(state, &mut orders) {
         note_bits.push(format!("governor_exchange={note}"));
+    }
+    if let Some((city, uid, operation, pos)) = ai.native_space_chop_choice(state.turn) {
+        if apply_ready_native_space_chop(
+            mirror_state,
+            state,
+            &mut orders,
+            city,
+            uid,
+            operation,
+            pos,
+        ) {
+            ai.note_native_space_chop_order(state.turn, uid);
+            note_bits.push("native_space_chop=1".to_owned());
+        }
     }
 
     // ⭐ THE ACTUATION CONTRACT. An order that has come back Failed with the
@@ -6761,6 +6816,19 @@ fn decide(
     }
     if prepare_favor_market(state, &mut orders) {
         note_bits.push("favor_market=1".to_string());
+    }
+    // Ask on the settled batch. Do not count the captive as defensive
+    // material, let a withdrawn sale hold it, or reopen a closed session.
+    // A Quick Deals market may send an offer to its listed alternates.
+    if !ai.captives_come_home_enabled()
+        && launch_spy_rescue::append(
+            &mirror_state.game,
+            state,
+            &mut orders,
+            planned_game.players[0].gold,
+        )
+    {
+        note_bits.push("native_empty_network_ransom=1".to_owned());
     }
     if let Some((target, needed)) = envoy_reclaim {
         let submitted = orders
@@ -7193,6 +7261,75 @@ fn move_captures(game: &civvis::game::Game, unit: u32, to: (i32, i32)) -> bool {
 }
 
 /// One CIVVIS action -> one Civilization VI order, or None with a counted reason.
+/// The ready chop replaces only its Builder's ordinary work after all routes
+/// were chosen. A new queue order, movement not yet observed, or special
+/// Builder work keeps the original batch intact.
+fn apply_ready_native_space_chop(
+    mirror: &mirror::LiveMirror,
+    state: &mirror::StateSnapshot,
+    orders: &mut Vec<Order>,
+    city: u32,
+    uid: u32,
+    operation: civvis::name::Name,
+    pos: civvis::Pos,
+) -> bool {
+    let Some(&host_city) = mirror
+        .cid_of
+        .iter()
+        .find_map(|(host, model)| (*model == city).then_some(host))
+    else {
+        return false;
+    };
+    if orders
+        .iter()
+        .any(|order| order.kind == "produce" && order.subject == Some(host_city))
+    {
+        return false;
+    }
+    let Some(mut replacement) = translate(
+        &Action::Improve {
+            unit: uid,
+            improvement: operation,
+        },
+        mirror,
+        state,
+    ) else {
+        return false;
+    };
+    let expected = civvis::hex::axial_to_offset(pos.0, pos.1);
+    let subject = replacement.subject;
+    if !state
+        .units
+        .iter()
+        .any(|unit| subject == Some(unit.id) && (unit.x, unit.y) == expected && unit.moves > 0.0)
+    {
+        return false;
+    }
+    let builder = |order: &Order| order.kind == "unit" && order.subject == subject;
+    if orders.iter().filter(|order| builder(order)).any(|order| {
+        !order
+            .verb
+            .as_deref()
+            .is_some_and(|verb| verb == "MOVE_TO" || verb.starts_with("IMPROVE:"))
+    }) {
+        return false;
+    }
+    replacement.pos = Some(expected);
+    let mut replacement = Some(replacement);
+    orders.retain_mut(|order| {
+        if !builder(order) {
+            return true;
+        }
+        if let Some(next) = replacement.take() {
+            *order = next;
+            true
+        } else {
+            false
+        }
+    });
+    replacement.is_none()
+}
+
 fn translate(
     action: &Action,
     mirror_state: &civvis::mirror::LiveMirror,
@@ -10354,6 +10491,7 @@ fn main() {
     // `denial-spies-count-their-losses`: our Spies the host reported lost,
     // read from the run's own log as it grows. See `SpyLossLedger`.
     let mut spy_losses = SpyLossLedger::default();
+    let mut spy_travel_posts = spy_travel_posts::Posts::default();
     // `luxury-asks-pay-in-strategics-2`: partners our barter could not reach.
     let mut barter_shorts = BarterShortLedger::default();
     // `mobilization-hears-the-declaration`: surprise declarations on us.
@@ -10417,10 +10555,14 @@ fn main() {
                 // because ids are reassigned when the board is rebuilt. Bounded: it
                 // misdirects one settler, and CIVVIS re-targets next turn. Worth
                 // watching if settlers start wandering.
-                if ai.denial_spies_count_their_losses_enabled() {
+                if ai.denial_spies_count_their_losses_enabled() || spy_travel_posts.needs_readback()
+                {
                     spy_losses.refresh(&events);
+                }
+                if ai.denial_spies_count_their_losses_enabled() {
                     ai.observe_spy_losses(spy_losses.through(state.turn));
                 }
+                spy_travel_posts.observe(&state, &spy_losses);
                 if ai.luxury_asks_pay_in_strategics_2_enabled() {
                     barter_shorts.refresh(&events);
                     ai.observe_luxury_barter_shorts(barter_shorts.through(state.turn));
@@ -10529,6 +10671,7 @@ fn main() {
                     host_air_strikes.apply(&mut board, state.turn);
                     host_move_refusals.apply(&mut board);
                     closed_ground.apply(&mut board, state.turn);
+                    spy_travel_posts.apply(&mut board.game);
                     let reply = decide(
                         &mut board,
                         &mut ai,
@@ -10565,6 +10708,7 @@ fn main() {
                             host_city_strikes.apply(&mut fresh, state.turn);
                             host_air_strikes.apply(&mut fresh, state.turn);
                             host_move_refusals.apply(&mut fresh);
+                            spy_travel_posts.apply(&mut fresh.game);
                             closed_ground.apply(&mut fresh, state.turn);
                             let reply = decide(
                                 &mut fresh,
@@ -10595,6 +10739,7 @@ fn main() {
                             host_air_strikes.apply(existing, state.turn);
                             host_move_refusals.apply(existing);
                             closed_ground.apply(existing, state.turn);
+                            spy_travel_posts.apply(&mut existing.game);
                             // `--fresh-ai` isolates the two halves of persistence: keep the
                             // mirror, throw away the agent. If orders come back, the empty
                             // turns are the AGENT's carried state; if they stay empty, they
@@ -10645,6 +10790,7 @@ fn main() {
                     }
                 };
                 let orders = IssuedOrder::from_reply(&reply);
+                spy_travel_posts.note_orders(&state, &orders);
                 host_city_strikes.observe(state.turn, &orders);
                 host_air_strikes.observe(state.turn, &orders);
                 pending_orders.push(PendingOrders {

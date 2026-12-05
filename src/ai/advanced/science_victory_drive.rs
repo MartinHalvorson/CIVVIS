@@ -98,6 +98,8 @@ use crate::name::Name;
 use crate::think;
 use std::collections::BTreeSet;
 
+mod native_royal_society;
+
 /// The science-victory tech chain, in the order the projects need it.
 pub const SCIENCE_DRIVE_CHAIN: [&str; 5] = [
     "rocketry",
@@ -765,6 +767,9 @@ impl AdvancedAi {
         cid: u32,
         item: &Item,
     ) -> f64 {
+        if self.keep_native_royal_society(g, pid, cid, item) {
+            return SCIENCE_DRIVE_PAD_BONUS;
+        }
         if self.science_victory_drive_2 {
             return self.science_drive_production_bonus_v2(g, pid, cid, item);
         }

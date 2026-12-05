@@ -2167,6 +2167,13 @@ pub const GENES: &[Gene] = &[
     Gene { tag: "boost-first-research-2", field: "boost_first_research_2", kind: Kind::OptIn, enable: AdvancedAi::enable_boost_first_research_2, disable: AdvancedAi::disable_boost_first_research_2 },
     // One safe first-slot Scout, independent of later recon replacement.
     Gene { tag: "scout-first-opening", field: "scout_first_opening", kind: Kind::OptIn, enable: AdvancedAi::enable_scout_first_opening, disable: AdvancedAi::disable_scout_first_opening },
+    // Operator 2026-12-04: "why never lead scout scout? try this and collect
+    // data on it". None of 1,863 recorded Lv 8 capitals finished Scout then
+    // Scout: the book has one Scout slot and the scorer prices a second Scout
+    // at -2000 while one exists. The idle capital follows its first Scout
+    // with a second, before city two and turn 25 at Online, once a game.
+    // Opt-in; see `ai/scout_scout.rs`.
+    Gene { tag: "scout-scout-opening", field: "scout_scout_opening", kind: Kind::OptIn, enable: AdvancedAi::enable_scout_scout_opening, disable: AdvancedAi::disable_scout_scout_opening },
     Gene { tag: "amani-follows-suzerainty", field: "amani_follows_suzerainty", kind: Kind::OptIn, enable: AdvancedAi::enable_amani_follows_suzerainty, disable: AdvancedAi::disable_amani_follows_suzerainty },
     Gene { tag: "liang-follows-builders", field: "liang_follows_builders", kind: Kind::OptIn, enable: AdvancedAi::enable_liang_follows_builders, disable: AdvancedAi::disable_liang_follows_builders },
     Gene { tag: "magnus-follows-settlers", field: "magnus_follows_settlers", kind: Kind::OptIn, enable: AdvancedAi::enable_magnus_follows_settlers, disable: AdvancedAi::disable_magnus_follows_settlers },
@@ -5936,6 +5943,22 @@ pub const GENES: &[Gene] = &[
     // Culture lane follows its lane; settling is unchanged. Opt-in; see
     // `advanced/culture_core_ends_expansion.rs`.
     Gene { tag: "culture-core-ends-expansion", field: "culture_core_ends_expansion", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_core_ends_expansion, disable: AdvancedAi::disable_culture_core_ends_expansion },
+    // 7 of 40 reviewed tourney games (2026-12-04) led the World Congress on
+    // Diplomatic Victory Points (16 v 10, 14 v 11, 13 v 9) for 40+ turns
+    // while the grand strategy kept "following the assigned victory lane"
+    // into a Science race at a third of the leader's Science a turn, or a
+    // Religion lane holding 1 of 5 rivals. At 10+ points and the lead, with
+    // the lane trailing, the seat retargets to Diplomacy. Opt-in; see
+    // `advanced/diplomatic_lead_takes_the_lane.rs`.
+    Gene { tag: "diplomatic-lead-takes-the-lane", field: "diplomatic_lead_takes_the_lane", kind: Kind::OptIn, enable: AdvancedAi::enable_diplomatic_lead_takes_the_lane, disable: AdvancedAi::disable_diplomatic_lead_takes_the_lane },
+    // T11 Deity duel civvis-t11-20261204T230639Z read "Recovery | at war and
+    // losing ground at home" on 79 of 93 readings at 1.4-2x the one rival's
+    // power (Australia: 2 cities and 68 power at t80 against our 480), held
+    // every Siege row home and lost Rome at t222. In a two-civilization world
+    // a threatened city pulls the war into Recovery only below 1.25x, not
+    // recovery-needs-the-deficit's 2.0. Opt-in; see
+    // `advanced/duel_lead_keeps_the_offensive.rs`.
+    Gene { tag: "duel-lead-keeps-the-offensive", field: "duel_lead_keeps_the_offensive", kind: Kind::OptIn, enable: AdvancedAi::enable_duel_lead_keeps_the_offensive, disable: AdvancedAi::disable_duel_lead_keeps_the_offensive },
     // ---- append: e-f ------------------------------------------------
     // Live Deity Online Indonesia 11-05: Gitarja may buy naval units with
     // Faith and the host quotes them (Quadrireme 120 Faith from ~t56), but the
@@ -6170,6 +6193,16 @@ pub const GENES: &[Gene] = &[
     // off the city against an owner at 2x our power or more stands down for
     // twenty. Opt-in; see `advanced/futile_siege.rs`.
     Gene { tag: "futile-siege-stands-down", field: "futile_siege_stands_down", kind: Kind::OptIn, enable: AdvancedAi::enable_futile_siege_stands_down, disable: AdvancedAi::disable_futile_siege_stands_down },
+    // Strategy Elo tables, 2026-11-24..28 (2,880 four-major pool tables): a
+    // Religious Victory ends 49% of them at a median turn of 123, HolyRoller
+    // wins 83% of the tables it sits at, and beside it the other Deployment
+    // agents win 3-17% of theirs against 21-60% without it. The faith war,
+    // the heretic hunt and the religious interception each answer the
+    // Domination lane alone, so no other seat's soldiers condemn the
+    // spreaders converting it. The three answer on every lane (the faith war
+    // and the interception on every lane but Religion), under their own
+    // gates. Opt-in; see `advanced/every_lane_fights_the_conversion.rs`.
+    Gene { tag: "every-lane-fights-the-conversion", field: "every_lane_fights_the_conversion", kind: Kind::OptIn, enable: AdvancedAi::enable_every_lane_fights_the_conversion, disable: AdvancedAi::disable_every_lane_fights_the_conversion },
     // Live Deity, Science lane, 2026-11-22..28: the second Spaceport stood at
     // a median t186 in 38 games. 123605Z wanted Trier's from t150 and the
     // Factory and Neighborhood claims took the queue "ahead of spaceport"
@@ -6232,6 +6265,12 @@ pub const GENES: &[Gene] = &[
     // at 36 hp unable to heal t164-179 for want of its fuel. Opt-in; see
     // `advanced/guns_keep_the_oil.rs`.
     Gene { tag: "guns-keep-the-oil", field: "guns_keep_the_oil", kind: Kind::OptIn, enable: AdvancedAi::enable_guns_keep_the_oil, disable: AdvancedAi::disable_guns_keep_the_oil },
+    // Live Lv 8 culture seats logged "Saving envoys for a paying threshold"
+    // for 100-230 turns (8 of 40 reviewed games): the dividend scorer gave a
+    // slotted Merchant Confederation's Gold no value and its save ran before
+    // bank-envoys' reserve cap. Opt-in; see
+    // `advanced/idle_envoys_pay_the_confederation.rs`.
+    Gene { tag: "idle-envoys-pay-the-confederation", field: "idle_envoys_pay_the_confederation", kind: Kind::OptIn, enable: AdvancedAi::enable_idle_envoys_pay_the_confederation, disable: AdvancedAi::disable_idle_envoys_pay_the_confederation },
     // The future era's tree is drawn per game and shown a node at a time.
     // While Smart Materials or Offworld Mission was hidden the forced goal
     // walked the cheapest technology that leads to it in the simulator's own
@@ -6386,6 +6425,14 @@ pub const GENES: &[Gene] = &[
     // it, and a lone soldier then holds the one city. Opt-in; see
     // `advanced/opening_escort_stays_with_the_settler.rs`.
     Gene { tag: "opening-escort-stays-with-the-settler", field: "opening_escort_stays_with_the_settler", kind: Kind::OptIn, enable: AdvancedAi::enable_opening_escort_stays_with_the_settler, disable: AdvancedAi::disable_opening_escort_stays_with_the_settler },
+    // Tourney 2026-12-04, mistake army-far-below-deity-neighbor-before-war
+    // (3 of 40 reviewed games): near-rival-deterrence stopped at t69-79 and
+    // the neighbour's army doubled before it declared (225 / 288 at t77 to
+    // 297 / 652 at t122, war t136; 126 / 617 to 194 / 1213, war t89). Version
+    // 2 of near-rival-deterrence-holds-late: its late claim, answered only
+    // while a near neighbour at peace outgrows our army. Opt-in; see
+    // `advanced/near_rival_deterrence_holds_late_2.rs`.
+    Gene { tag: "near-rival-deterrence-holds-late-2", field: "near_rival_deterrence_holds_late_2", kind: Kind::OptIn, enable: AdvancedAi::enable_near_rival_deterrence_holds_late_2, disable: AdvancedAi::disable_near_rival_deterrence_holds_late_2 },
     // ---- append: p-r ------------------------------------------------
     // Hotseat records 2026-11-28 (283 CIVVIS seat-games): 32 Gold purchases
     // were sent from a later frame whose board still showed the Gold from
@@ -6632,6 +6679,22 @@ pub const GENES: &[Gene] = &[
     // wall claim skips barbarians. An unwalled city they struck starts its
     // Walls. Opt-in; see `advanced/raided_city_builds_its_walls.rs`.
     Gene { tag: "raided-city-builds-its-walls", field: "raided_city_builds_its_walls", kind: Kind::OptIn, enable: AdvancedAi::enable_raided_city_builds_its_walls, disable: AdvancedAi::disable_raided_city_builds_its_walls },
+    // `rocketry-before-the-landing`: 7 of 40 tourney games (2026-12-04) still
+    // lost the Technology race with the first Spaceport late although
+    // `rival-launch-outranks-the-army-upgrade` was on and fired: it opens only
+    // at a rival's first landing (t134-t154), after the wartime modernization
+    // chain had spent ~10,000 (102701Z) and ~5,000 (053446Z) Science off the
+    // Rocketry path against a 10-17 technology deficit, and an air surge took
+    // Advanced Flight between Radio and Rocketry in both. This one opens the
+    // goal at a seen rival pad or an Industrial-era lead of 6 technologies.
+    // Opt-in; see `advanced/rocketry_before_the_landing.rs`.
+    Gene { tag: "rocketry-before-the-landing", field: "rocketry_before_the_landing", kind: Kind::OptIn, enable: AdvancedAi::enable_rocketry_before_the_landing, disable: AdvancedAi::disable_rocketry_before_the_landing },
+    // `racer-friend-lapses-at-the-edge`: T11 civvis-t11-20261205T005236Z
+    // (Culture seat, the world's largest army t170-t188) renewed Babylon's
+    // friendship at t174 and t195 with three and four space projects landed,
+    // and both counters read "a declared friend" until Babylon won Science at
+    // t204. See `advanced/racer_friend_lapses_at_the_edge.rs`.
+    Gene { tag: "racer-friend-lapses-at-the-edge", field: "racer_friend_lapses_at_the_edge", kind: Kind::OptIn, enable: AdvancedAi::enable_racer_friend_lapses_at_the_edge, disable: AdvancedAi::disable_racer_friend_lapses_at_the_edge },
     // ---- append: s-s ------------------------------------------------
     // Kristina Deity 11-10 reached Nationalism at t122 with 8 cities on three
     // terrain classes and built no Open-Air Museum by t150 (+48 Culture and
@@ -6967,7 +7030,23 @@ pub const GENES: &[Gene] = &[
     // a legal tile underfoot is founded when the city outlasts the raiders.
     // Opt-in; see `advanced/stalled_settler_lock.rs`.
     Gene { tag: "stalled-settler-keeps-its-safe-site", field: "stalled_settler_keeps_its_safe_site", kind: Kind::OptIn, enable: AdvancedAi::enable_stalled_settler_keeps_its_safe_site, disable: AdvancedAi::disable_stalled_settler_keeps_its_safe_site },
+    // T7 benchmark 12-04, six of 40 reviewed games: trade capacity stood at
+    // 1 at t50, t75 and t100 with 6-10 cities. Finished Commercial Hubs and
+    // Harbors waited 20-60 turns for the 60-Production Market or Lighthouse
+    // that carries the slot: the claim named it and later writers (Theater
+    // buildings, holdable-land Settlers, Faith sources, Builders) took the
+    // head back the same turn, or a war closed the peacetime claim. Below
+    // one slot per three cities the Market or Lighthouse retakes the head
+    // after the routine writers. Opt-in; see
+    // `advanced/stuck_trade_slot_reclaims_the_market.rs`.
+    Gene { tag: "stuck-trade-slot-reclaims-the-market", field: "stuck_trade_slot_reclaims_the_market", kind: Kind::OptIn, enable: AdvancedAi::enable_stuck_trade_slot_reclaims_the_market, disable: AdvancedAi::disable_stuck_trade_slot_reclaims_the_market },
     // ---- append: t-z ------------------------------------------------
+    // `war-hold-keeps-the-front-queues`: T11 civvis-t11-20261205T013159Z
+    // (Deity France, Culture) filled Paris's free slot with a Commercial Hub
+    // and trained a Spy there at t85 under the war's hold, Defend Paris short
+    // 250 power; Zulu stormed Paris at t91. See
+    // `advanced/war_hold_keeps_the_front_queues.rs`.
+    Gene { tag: "war-hold-keeps-the-front-queues", field: "war_hold_keeps_the_front_queues", kind: Kind::OptIn, enable: AdvancedAi::enable_war_hold_keeps_the_front_queues, disable: AdvancedAi::disable_war_hold_keeps_the_front_queues },
     // Host previews of our religious strikes, 11-09: rival defenders carry +4
     // for difficulty (68 of 75) and +3/+6 Intel (55 of 75), which the fight
     // reading leaves out, so 40 of 64 matched fights were losing exchanges.
@@ -7331,7 +7410,6 @@ pub(super) const OPERATOR_DEFAULT_ON: &[&str] = &[
 #[rustfmt::skip]
 pub(super) const OPERATOR_DEFAULT_OFF: &[&str] = &[
     "age-closer",
-    "anvil",
     "band-plays-what-it-can-reach",
     "barbarian-bargain",
     "blind-objective-strength",
@@ -7353,14 +7431,11 @@ pub(super) const OPERATOR_DEFAULT_OFF: &[&str] = &[
     "culture-seat-allies",
     "diplomatic-lane-forecast",
     "domination-ignores-city-states",
-    "doomed-blow-veto",
     "early-cities-keep-their-distance",
     "first-builder-reserve-2",
     "founder-defends-its-cities",
     "founder-keeps-two-sources",
     "friendship-spares-the-prey",
-    "housing-bound-city-builds-its-granary",
-    "industry-before-the-army-2",
     "lane-great-people",
     "launcher-war-fights-the-faster-racer",
     "launcher-war-ignores-the-edge",
@@ -7391,11 +7466,9 @@ pub(super) const OPERATOR_DEFAULT_OFF: &[&str] = &[
     "siege-tier-yields-to-the-bombers-2",
     "siege-train",
     "siege-train-scales-with-walls",
-    "strategic-deposit-prey",
     "tower-assault",
     "trade-production-to-launch",
     "walls-after-districts",
-    "walls-release-the-one-blow",
     "war-economy",
     "war-raids-the-pads",
 ];

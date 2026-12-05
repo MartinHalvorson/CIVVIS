@@ -332,13 +332,17 @@ else
   without+=(tournaments)
 fi
 # AI Insights (what the Civ games show about AI at large, an insight at a
-# time; the first is the games against Civilization VI's own AI ending sooner
-# at each level from Lv 5 to Lv 8) is the first page under Charts/ since
+# time; the first was the games against Civilization VI's own AI ending sooner
+# at each level from Lv 5 to Lv 8) was the first page under Charts/ from
 # 2026-11-24 (operator: "the old ai interpretability should be in the process
 # of being renamed civ ai interpretability. we want a new ai insights"), and
-# so the page /charts opens: the worker opens a folder's first page in the
-# lane's list. It is filled the same way: the games against the AI from the
-# run ledger, counted by the lane's own Win Analytics script.
+# so the page /charts opened: the worker opens a folder's first page in the
+# lane's list. On 2026-12-04 its one chart moved to Unreviewed Gen AI Charts
+# without its title and notes (operator: "move ai inishgt chart into
+# unreviewed gen ai charts. scra the title and notes"), and the page left the
+# tree. A revision from before then still has it and links it, so its lane
+# carries it as it did; main's is published without it, and /charts opens
+# Civ AI Interpretability there.
 if [ -f "$insights_page" ]; then
   mkdir -p "$out/$insights_at"
   cp "$insights_page" "$out/$insights_at/index.html"
@@ -430,11 +434,13 @@ fi
 # are the same records the pages they came from are filled with, by the same
 # scripts, written into slots of the same names here: each script fills its
 # own slot and leaves a page without one as it is, so a chart reads exactly
-# what it read where it was.
+# what it read where it was. The first is AI Insights' chart, since 2026-12-04
+# (operator: "move ai inishgt chart into unreviewed gen ai charts. scra the
+# title and notes"): `insights_page.py` fills its `insights-data` slot here.
 if [ -f "$random_page" ]; then
   mkdir -p "$out/$random_at"
   cp "$random_page" "$out/$random_at/index.html"
-  for filler in civs_page.py research_page.py elo_page.py performance_page.py; do
+  for filler in insights_page.py civs_page.py research_page.py elo_page.py performance_page.py; do
     fill "$filler" "$out/$random_at/index.html"
   done
   pages+=("$random_at")

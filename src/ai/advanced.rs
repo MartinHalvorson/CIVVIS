@@ -51,6 +51,9 @@ mod purchases_and_founds_go_once_a_turn;
 /// The diplomatic turn: deals, alliances, war openings, the World Congress,
 /// envoys and spies. See `advanced/diplomacy.rs`.
 mod diplomacy;
+/// `diplomatic-lead-takes-the-lane`: see
+/// `advanced/diplomatic_lead_takes_the_lane.rs`.
+mod diplomatic_lead_takes_the_lane;
 /// `domination-seat-raises-its-culture`: a Domination seat's Monuments and
 /// Pingala's Connoisseur. See `advanced/domination_culture.rs`.
 mod domination_culture;
@@ -2106,6 +2109,8 @@ struct BarbarianCaptureThreat {
 /// [`AdvancedAi::new`].
 #[derive(Clone, Default)]
 pub struct AdvancedAi {
+    native_space_chop: Option<chop_feeds_the_long_build::NativeSpaceChop>,
+    native_space_chop_spent_turn: Option<u32>,
     /// Current production players deliberate from an observation. Frozen
     /// historical evaluation anchors retain their original execution contract.
     observed_player: bool,
@@ -2700,6 +2705,10 @@ pub struct AdvancedAi {
     /// exhaustion search is not repeated every turn from the same tile. See
     /// `STRANDED_RECHECK_TURNS`.
     settler_stranded_at: BTreeMap<u32, (Pos, u32)>,
+    /// The turn and the paid amount at which a banked Builder or Settler was
+    /// last put back at the head of a city's queue, by (city, item): one try
+    /// per paid amount. See `advanced/banked_work_finishes_first.rs`.
+    banked_work_tried: BTreeMap<(u32, String), (u32, f64)>,
     /// The target each Settler took from the exhaustion search, so its
     /// arrival is judged by the same relaxed verdict that chose it. See
     /// `relaxed_arrival_verdict`.
@@ -3431,6 +3440,9 @@ pub struct AdvancedAi {
     /// later turn that finds the Spy idle by the host's report spends it. See
     /// `advanced/spy_patience_reads_the_host.rs`.
     spy_order_turns: BTreeMap<u32, u32>,
+    /// Host-observed Gain Sources in progress, keyed by Spy id, with the
+    /// posted city and scheduled completion turn. Native match-point only.
+    host_spy_preparations: BTreeMap<u32, (u32, u32)>,
 
     /// Whether a seat playing under an assigned victory target may still
     /// mount a denial against a rival at MATCH POINT. `victory_denial` has
@@ -3495,6 +3507,13 @@ pub struct AdvancedAi {
     /// `prey-reads-a-steady-power`: each rival's recent military readings.
     /// See `one_war::steady_rival_power`.
     rival_power_seen: BTreeMap<usize, Vec<(u32, f64)>>,
+    /// `near-rival-deterrence-holds-late-2`: each rival's recent (turn, its
+    /// power, ours) readings. See
+    /// `near_rival_deterrence_holds_late_2::record_deterrence_buildup`.
+    deterrence_power_seen: BTreeMap<usize, Vec<(u32, f64, f64)>>,
+    /// `near-rival-deterrence-holds-late-2`: the last turn each rival's army
+    /// read as outgrowing ours.
+    deterrence_buildup_latch: BTreeMap<usize, u32>,
     /// `second-front-keeps-its-war`: the last turn the plan named each rival
     /// its second front. See `one_war::second_front_recently_named`.
     second_front_named: BTreeMap<usize, u32>,
@@ -3659,6 +3678,10 @@ pub struct AdvancedAi {
     pub capital_settler_after_completion: bool,
     /// Build one opening Scout when the capital is safe and lacks recon.
     pub scout_first_opening: bool,
+    /// `scout-scout-opening`: the idle capital follows the empire's first
+    /// Scout with a second one in the opening, once a game. See
+    /// `ai/scout_scout.rs`.
+    pub scout_scout_opening: bool,
     /// The pantheon that founds a city, and the Faith to reach it.
     ///
     /// ★★★★ THE LIVE SEAT'S ONLY EARLY FAITH IS A POLICY CARD IT THROWS AWAY.
@@ -7186,6 +7209,20 @@ pub struct AdvancedAi {
     /// Expansion half once it holds its core of cities. See
     /// `advanced/culture_core_ends_expansion.rs`. Off by default.
     culture_core_ends_expansion: bool,
+    /// `diplomatic-lead-takes-the-lane`: a Science, Culture or Religion seat
+    /// that leads the World Congress on Diplomatic Victory Points while its
+    /// own lane trails retargets to the Diplomatic lane. See
+    /// `advanced/diplomatic_lead_takes_the_lane.rs`. Off by default.
+    diplomatic_lead_takes_the_lane: bool,
+    /// `diplomatic-lead-takes-the-lane`: the turn the lead and the trailing
+    /// lane were first read together, cleared when either lapses.
+    diplomatic_lead_since: Option<u32>,
+    /// `duel-lead-keeps-the-offensive`: in a two-civilization world a
+    /// threatened city puts a war into Recovery only while our army is short
+    /// of 1.25 times the one rival's (T11 Deity duel 230639Z read Recovery at
+    /// 1.4-2x for 100 turns and never besieged the capital). See
+    /// `advanced/duel_lead_keeps_the_offensive.rs`. Off by default.
+    duel_lead_keeps_the_offensive: bool,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
@@ -8099,6 +8136,11 @@ pub struct AdvancedAi {
     /// `futile-siege-stands-down`: by city tile, the run of futile Stage
     /// readings. Empty with the gene off.
     futile_sieges: BTreeMap<Pos, futile_siege::FutileRun>,
+    /// `every-lane-fights-the-conversion`: the faith war, the heretic hunt
+    /// and the religious interception answer on every victory lane, not the
+    /// Domination lane alone. See
+    /// `advanced/every_lane_fights_the_conversion.rs`. Off by default.
+    every_lane_fights_the_conversion: bool,
     /// `every-pad-holds-its-queue`: every unfinished Spaceport the Science
     /// plan keeps goes back to the head of its city's queue. See
     /// `advanced/every_pad_holds_its_queue.rs`. Off by default.
@@ -8481,6 +8523,11 @@ pub struct AdvancedAi {
     /// oil-burning ships spend only the Oil its siege guns do not need. See
     /// `advanced/guns_keep_the_oil.rs`. Opt-in.
     guns_keep_the_oil: bool,
+    /// `idle-envoys-pay-the-confederation`: with `envoy-building-dividends`,
+    /// a slotted Merchant Confederation's Gold counts in every placement, and
+    /// a pool above `bank-envoys`' reserve is spent, not saved. See
+    /// `advanced/idle_envoys_pay_the_confederation.rs`. Opt-in.
+    idle_envoys_pay_the_confederation: bool,
     /// `hidden-goal-opens-the-future-tree`: research toward a future-era
     /// goal the live game has not revealed opens the hidden tree. See
     /// `advanced/hidden_goal_opens_the_tree.rs`. Off by default.
@@ -9247,6 +9294,14 @@ pub struct AdvancedAi {
     /// lone soldier then holds the one city. See
     /// `advanced/opening_escort_stays_with_the_settler.rs`. Off by default.
     opening_escort_stays_with_the_settler: bool,
+    /// `near-rival-deterrence-holds-late-2`: version 2 of
+    /// `near-rival-deterrence-holds-late`: the same late claim past the
+    /// opening window, answered only against a near neighbour at peace whose
+    /// power rose a fifth or more in 20 live turns and 1.1x faster than ours.
+    /// Tourney 2026-12-04 (3 of 40 games): 225 / 288 at t77 to 297 / 652 at
+    /// t122 before the t136 war; 126 / 617 to 194 / 1213 before the t89 one.
+    /// See `advanced/near_rival_deterrence_holds_late_2.rs`. Off by default.
+    near_rival_deterrence_holds_late_2: bool,
     // ---- append: p-r ------------------------------------------------
     /// `purchases-and-founds-go-once-a-turn`: the live bridge sends no Gold
     /// purchase from a later frame whose board predates an earlier frame's,
@@ -9968,6 +10023,12 @@ pub struct AdvancedAi {
     /// ahead of the wartime modernization chain. See
     /// `advanced/rival_launch_outranks_the_army_upgrade.rs`. Off by default.
     rival_launch_outranks_the_army_upgrade: bool,
+    /// `rocketry-before-the-landing`: a trailing Science seat opens the
+    /// Rocketry beeline before any rival lands (a seen rival pad, or an
+    /// Industrial-era technology lead), and the air surge's Advanced Flight
+    /// yields to it. See `advanced/rocketry_before_the_landing.rs`. Off by
+    /// default.
+    rocketry_before_the_landing: bool,
     /// `raided-city-builds-its-walls`: an unwalled city that barbarians have
     /// struck starts its Walls. See `advanced/raided_city_builds_its_walls.rs`.
     /// Off by default.
@@ -9975,6 +10036,11 @@ pub struct AdvancedAi {
     /// `raided-city-builds-its-walls`: last turn barbarians struck our
     /// unwalled city, by city tile.
     raided_city_strikes: BTreeMap<Pos, u32>,
+    /// Opt-in gene `racer-friend-lapses-at-the-edge`: `score-seat-keeps-friends`
+    /// leaves a racing rival to `friendship-ends-at-the-race` once our army
+    /// clears the lane's launcher edge against it; see
+    /// `advanced/racer_friend_lapses_at_the_edge.rs`.
+    racer_friend_lapses_at_the_edge: bool,
     // ---- append: s-s ------------------------------------------------
     /// `score-seat-raises-wonders`: a Score seat keeps a wonder going in its
     /// capital from turn 40 (Online) and in a second city from turn 90, as a
@@ -10957,6 +11023,11 @@ pub struct AdvancedAi {
     /// Per (city, site) repair asking runs, for
     /// `stuck-repair-yields-the-queue`.
     stuck_repairs: RefCell<BTreeMap<(u32, Pos), pillaged_repairs_first::StuckRepair>>,
+    /// `stuck-trade-slot-reclaims-the-market`: while trade capacity stands
+    /// below one slot per three cities, a standing Commercial Hub's Market or
+    /// Harbor's Lighthouse takes its queue back after the routine writers.
+    /// See `advanced/stuck_trade_slot_reclaims_the_market.rs`. Off by default.
+    stuck_trade_slot_reclaims_the_market: bool,
     /// `science-seat-campus-before-the-settler`: a Science seat's first
     /// Campus goes ahead of the early Settler floor's Settler on
     /// `first-campus-before-the-settler`'s terms. See
@@ -11050,6 +11121,11 @@ pub struct AdvancedAi {
     /// See `advanced/stalled_expansion_hands_over_the_lane.rs`.
     stalled_expansion_clock: std::cell::Cell<Option<(usize, u32)>>,
     // ---- append: t-z ------------------------------------------------
+    /// Opt-in gene `war-hold-keeps-the-front-queues`: under
+    /// `threatened-war-holds-the-claims`' hold, the culture slot claim and the
+    /// denial Spy claim take only cities away from the front; see
+    /// `advanced/war_hold_keeps_the_front_queues.rs`.
+    war_hold_keeps_the_front_queues: bool,
     /// `world-religion-condemns-the-faith`: our soldiers condemn a faith
     /// World Religion's option B names, at peace, and the agent's ballot asks
     /// for it. See `advanced/world_religion_condemns.rs`. Off by default.
@@ -11999,6 +12075,9 @@ mod walls_for_the_war_front;
 /// `war-defense-spends-the-runway`: see
 /// `advanced/war_defense_spends_the_runway.rs`.
 mod war_defense_spends_the_runway;
+/// `war-hold-keeps-the-front-queues`: see
+/// `advanced/war_hold_keeps_the_front_queues.rs`.
+mod war_hold_keeps_the_front_queues;
 /// War plans: choosing and keeping a war, its cost, and nuclear targets. See
 /// `advanced/war_plans.rs`.
 mod war_plans;
@@ -12034,6 +12113,9 @@ mod religious_seat_dedicates_to_the_evangelists;
 /// `rival-launch-outranks-the-army-upgrade`: see
 /// `advanced/rival_launch_outranks_the_army_upgrade.rs`.
 mod rival_launch_outranks_the_army_upgrade;
+/// `rocketry-before-the-landing`: see
+/// `advanced/rocketry_before_the_landing.rs`.
+mod rocketry_before_the_landing;
 /// `russia-settles-the-tundra`: see `advanced/russia_tundra.rs`.
 mod russia_tundra;
 /// `stalled-conquest-takes-science`: see
@@ -12048,6 +12130,9 @@ mod stalled_settler_lock;
 /// `stalled-spreader-braves-the-march`: see `advanced/stalled_spreader.rs`.
 mod stalled_spreader;
 
+/// `racer-friend-lapses-at-the-edge`: see
+/// `advanced/racer_friend_lapses_at_the_edge.rs`.
+mod racer_friend_lapses_at_the_edge;
 /// `racer-keeps-the-spies`: see `advanced/racer_keeps_the_spies.rs`.
 mod racer_keeps_the_spies;
 mod wing_capital_spotting;
@@ -12150,6 +12235,7 @@ mod foothold_faces_the_capital;
 /// `advanced/forcing_reply.rs`.
 mod forcing_reply;
 mod formation_refusals;
+mod native_capital_formation;
 mod siege_resource_purchase;
 mod strategic_deposit_prey;
 
@@ -12226,6 +12312,10 @@ mod diplo_allies_every_friend;
 mod diplo_competition_claim;
 /// `diplo-seat-statue-harbor`: see `advanced/diplo_statue_harbor.rs`.
 mod diplo_statue_harbor;
+/// `duel-lead-keeps-the-offensive`: a two-civilization war keeps its
+/// offensive through a threatened city while our army leads by a quarter.
+/// One opt-in gene; see `advanced/duel_lead_keeps_the_offensive.rs`.
+mod duel_lead_keeps_the_offensive;
 
 mod culture_museum_swaps;
 /// `culture-recovery-spends-the-bank`: see `advanced/culture_recovery_bank.rs`.
@@ -12242,6 +12332,9 @@ mod culture_seat_allies;
 /// `hidden-border-yields-to-our-pressure`: see `advanced/hidden_border_reach.rs`.
 mod hidden_border_reach;
 
+/// `idle-envoys-pay-the-confederation`: see
+/// `advanced/idle_envoys_pay_the_confederation.rs`.
+mod idle_envoys_pay_the_confederation;
 /// `immortal-skips-the-prophet-race`: see `advanced/immortal_prophet_race.rs`.
 mod immortal_prophet_race;
 /// `trade-quotes-pay-the-lump`: see `advanced/trade_quotes_lump.rs`.
@@ -12575,6 +12668,10 @@ mod victory_conversion;
 mod victory_lane;
 pub mod victory_portfolio;
 
+/// A Builder a turn from done and a Settler two turns from done finish first,
+/// inside `gold-buys-the-opening-builder`: see
+/// `advanced/banked_work_finishes_first.rs`.
+mod banked_work_finishes_first;
 /// `each-civ-draws-its-width`: a drawn city width past the shared ten. See
 /// `advanced/each_civ_draws_its_width.rs`.
 mod each_civ_draws_its_width;
@@ -12609,6 +12706,11 @@ mod governor_dividends;
 mod higher_level_strategy;
 /// `land-grab-outlasts-the-opening`: see `advanced/land_grab_outlasts.rs`.
 mod land_grab_outlasts;
+/// The Settler lens beside an unread site, inside
+/// `person-units-threaten-civilians`: see
+/// `advanced/lens_reads_beside_the_site.rs`.
+mod lens_reads_beside_the_site;
+mod native_breach_garrison_upgrade;
 /// `naval-crossing-keeps-going`: see `advanced/naval_crossing.rs`.
 mod naval_crossing;
 /// `near-done-work-finishes`: see `advanced/near_done_work_finishes.rs`.
@@ -12621,6 +12723,10 @@ mod near_rival_deterrence;
 /// next tier of Walls past the opening window. One opt-in gene; see
 /// `advanced/near_rival_deterrence_holds_late.rs`.
 mod near_rival_deterrence_holds_late;
+/// `near-rival-deterrence-holds-late-2`: the late deterrent against a
+/// neighbour outgrowing our army only. One opt-in gene; see
+/// `advanced/near_rival_deterrence_holds_late_2.rs`.
+mod near_rival_deterrence_holds_late_2;
 /// `near-rival-deterrence-opens-early`: the opening deterrent from live turn
 /// 10, and a soldier at the capital's door makes a neighbour. One opt-in
 /// gene; see `advanced/near_rival_deterrence_opens_early.rs`.
@@ -12829,6 +12935,7 @@ mod industrial_zone_claims_the_factory;
 /// `advanced/industrial_zone_claims_the_producer_queue.rs`.
 mod industrial_zone_claims_the_producer_queue;
 mod native_capital_campus_before_diplomacy;
+mod native_district_high_ground;
 mod native_duel_first_campus;
 /// Mongolia starts one affordable short Keshig before routine development.
 mod native_duel_first_keshig;
@@ -12992,6 +13099,9 @@ mod domination_research;
 /// `domination-target-gets-its-breaker`: the Domination lane's breaker for
 /// its target. See `advanced/domination_target_gets_its_breaker.rs`.
 mod domination_target_gets_its_breaker;
+/// `every-lane-fights-the-conversion`: see
+/// `advanced/every_lane_fights_the_conversion.rs`.
+mod every_lane_fights_the_conversion;
 /// `every-pad-holds-its-queue`: see `advanced/every_pad_holds_its_queue.rs`.
 mod every_pad_holds_its_queue;
 mod government_plaza;
@@ -13141,6 +13251,9 @@ mod stalled_settler_site;
 /// `strategic-unit-closes-the-dark-age`: see
 /// `advanced/strategic_unit_closes_the_age.rs`.
 mod strategic_unit_closes_the_age;
+/// `stuck-trade-slot-reclaims-the-market`: see
+/// `advanced/stuck_trade_slot_reclaims_the_market.rs`.
+mod stuck_trade_slot_reclaims_the_market;
 /// `tagma-timing-needs-the-edge`: see
 /// `advanced/tagma_timing_needs_the_edge.rs`.
 mod tagma_timing_needs_the_edge;
@@ -14508,6 +14621,9 @@ impl AdvancedAi {
         // `prey-reads-a-steady-power`: before the front is chosen. See
         // `one_war::steady_rival_power`.
         self.record_rival_power(g, pid);
+        // `near-rival-deterrence-holds-late-2`: exact no-op with the gene
+        // off. See `advanced/near_rival_deterrence_holds_late_2.rs`.
+        self.record_deterrence_buildup(g, pid);
         // The front and its tide clock; exact no-op with the gene off. See
         // `advanced/one_war.rs`.
         self.one_war_observe(g, pid);
@@ -14861,7 +14977,7 @@ impl AdvancedAi {
             || g.emergency_objective(pid).is_some()
             || self.victory_denial(g, pid).is_some()
             || self.early_rush_victim(g, pid).is_some()
-            || (g.has_ability(pid, "taxis")
+            || (g.byzantium_uses_basil_kit(pid)
                 && (g.players[pid].religion.is_some()
                     || g.players[pid]
                         .civics
@@ -14932,6 +15048,7 @@ impl AdvancedAi {
             PEACETIME_UPGRADE_FLOOR
         };
         let floor = self.upgrade_treasury_floor(g, pid, floor);
+        let garrison = self.upgrade_native_breach_garrison(g, pid, floor);
         let taken = self.modernize_army_preserving_air_wing(g, pid, floor, VETERAN_UPGRADE_WEIGHT);
         if taken > 0 {
             think!(self.journal(), Military, Decision,
@@ -14939,7 +15056,7 @@ impl AdvancedAi {
                    "{taken} upgrade(s) taken {}; the best offer gained {gap:.0} strength",
                    if threatened { "under threat" } else { "on a breakthrough" });
         }
-        taken
+        taken + usize::from(garrison)
     }
 
     /// The largest combat-strength step any standing military unit is
@@ -16709,6 +16826,16 @@ impl AdvancedAi {
     /// it. The speed-aware deadline similarly extends the raw turn-150 gene on
     /// slower or longer games without removing the endgame reserve.
     fn delegated_cities(&mut self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        // The delegated governor otherwise sees only its parked-unit clock.
+        // Korea held seven cities from t113 to t134, had two Settlers out on
+        // both frames and throughout, and Gongju still started another from
+        // an empty slot. It was a 175-Production host order at zero progress.
+        // Read the same existing empire/individual clock as the strategic
+        // scorer and lend only the admission decision to the delegate.
+        self.note_settlers_out(g, pid);
+        let restore_wanderer_hold = self.base.delegated_wanderer_hold;
+        self.base.delegated_wanderer_hold =
+            self.wanderer_closes_the_pipeline(g, pid, g.player_city_ids(pid).len());
         // `front-weighted-floor`: the front for the floor's arrival test in
         // `BasicAi::pick_item`. The live siege the most land bodies are
         // assigned to, else the campaign's target city: the plan's target can
@@ -16784,6 +16911,7 @@ impl AdvancedAi {
         }
         if !self.plan_city_target && !self.rapid_city_expansion_2 {
             self.culture_budgeted_base_cities(g, pid);
+            self.base.delegated_wanderer_hold = restore_wanderer_hold;
             self.base.reserve_floor = restore_reserve_floor;
             self.base.prefers_priced_melee = restore_priced_melee;
             self.base.exclude_space_race = restore_space_race;
@@ -16825,6 +16953,7 @@ impl AdvancedAi {
             self.base.w.builder_per_city = restore_builders.max(PRODUCTION_BUILDERS_PER_CITY);
         }
         self.culture_budgeted_base_cities(g, pid);
+        self.base.delegated_wanderer_hold = restore_wanderer_hold;
         self.base.reserve_floor = restore_reserve_floor;
         self.base.prefers_priced_melee = restore_priced_melee;
         self.base.exclude_space_race = restore_space_race;
@@ -23257,6 +23386,11 @@ impl AdvancedAi {
         preview.snapshot_bulldoze_sites(&board, pid);
         // `culture-faith-site-per-theater-3`: the hint keeps the same slot for
         // the Holy Site as the main path; the board is thrown away after.
+        let breach_defender = preview
+            .reserve_recovery_breach_production(&mut board, pid, &plan)
+            .and_then(|_| {
+                preview.claim_recovery_breach_defender(&mut board, pid, &plan, Some(city))
+            });
         let _ = preview.culture_faith_hold_the_slots(&mut board, pid);
         if !incoming_settler {
             preview.reserve_air_resource_colony(&mut board, pid, &plan);
@@ -23288,6 +23422,7 @@ impl AdvancedAi {
         if claims_and_writers {
             preview.run_hint_defence_writers(&mut board, pid, &plan);
         }
+        preview.reapply_confirmed_defense_queue(&mut board, pid, breach_defender.as_ref());
         preview.resite_bulldozing_districts(&mut board, pid);
         board.cities.get(&city)?.queue.first().cloned()
     }
@@ -23454,6 +23589,9 @@ impl AdvancedAi {
         }
         if g.players[pid].religion.is_none() {
             self.religious_production(g, pid);
+            return;
+        }
+        if !g.byzantium_uses_basil_kit(pid) {
             return;
         }
         let divine_right = g.players[pid]
@@ -26750,12 +26888,19 @@ impl AdvancedAi {
             }
         }
         pairs.sort_unstable();
+        let capital_formation = if native_rules && max_combinations > 0 && !pairs.is_empty() {
+            Self::native_capital_formation_anchor(g, pid)
+        } else {
+            None
+        };
         let mut used = HashSet::new();
         let mut combined = 0;
         for (_, unit, with) in pairs {
             if combined >= max_combinations || !used.insert(unit) || !used.insert(with) {
                 continue;
             }
+            let (unit, with) =
+                Self::native_capital_formation_order(g, capital_formation, unit, with);
             if g.apply(pid, &Action::CombineUnits { unit, with }).is_ok() {
                 combined += 1;
             }
@@ -27962,6 +28107,7 @@ impl AdvancedAi {
         // An earlier planning pass may write a different local queue. Read
         // the paid native commitment before pricing a secondary wall.
         let observed_frontier_queues = self.take_frontier_wall_production(g, pid);
+        let observed_continents_shooter = self.observed_native_continents_shooter(g, pid);
         // See `last_civ_standing`: "one more turn" leaves one lane.
         self.plays_for_the_last_civ(g, pid);
         // `culture-keeps-pingala-home`: both Loyalty passes read the runway.
@@ -28030,6 +28176,11 @@ impl AdvancedAi {
         // race takes Science before the turn reads its target. See
         // `advanced/religion_lane_hands_over.rs`.
         self.hand_over_a_lost_religion_lane(g, pid);
+        // `diplomatic-lead-takes-the-lane`: a seat leading the Congress on
+        // Diplomatic Victory Points while its own lane trails takes the
+        // Diplomatic lane, after any Religion hand-over above. See
+        // `advanced/diplomatic_lead_takes_the_lane.rs`.
+        self.take_the_diplomatic_lead(g, pid);
         // `religion-seat-takes-the-faith-beliefs`: read by the founding in
         // `BasicAi`'s ancillary pass, after any hand-over above.
         self.base.founder_takes_the_faith_beliefs = self.founder_takes_the_faith_beliefs(g);
@@ -28555,6 +28706,10 @@ impl AdvancedAi {
         // slot from every production writer below, released before the
         // defence handoff. Nothing is held with the gene off.
         let held_field_slot = self.surge_hold_field_slot(g, pid);
+        let held_recovery_breach = self.reserve_recovery_breach_production(g, pid, &plan);
+        let breach_defender = held_recovery_breach
+            .as_ref()
+            .and_then(|_| self.claim_recovery_breach_defender(g, pid, &plan, None));
         // `culture-faith-site-per-theater-3`: a Theater city's last free
         // district slot waits for its Holy Site through the same pass,
         // released just before the field slot. Nothing is held with the gene
@@ -28907,6 +29062,7 @@ impl AdvancedAi {
             }
         }
         Self::culture_faith_release_the_slots(g, held_faith_slots);
+        Self::restore_recovery_breach_production(g, held_recovery_breach);
         Self::surge_release_field_slot(g, held_field_slot);
         // Start only over a fresh Monument or keep an observed first
         // Campus active through a routine Monument or extra Trader claim.
@@ -28961,6 +29117,12 @@ impl AdvancedAi {
         // and defence writers below. Exact no-op while the gene is off. See
         // `advanced/culture_theater_buildings_pass_the_claims.rs`.
         self.claim_culture_theater_buildings(g, pid, &plan);
+        // `stuck-trade-slot-reclaims-the-market`: below one trade slot per
+        // three cities, a standing Hub's Market or Harbor's Lighthouse takes
+        // its queue back from the writers above, before the paused-district,
+        // near-done and defence writers below. Exact no-op while the gene is
+        // off. See `advanced/stuck_trade_slot_reclaims_the_market.rs`.
+        self.claim_stuck_trade_slot_market(g, pid, &plan);
         // `paused-district-finishes`: after every ordinary writer, before the
         // declaration response and the defence handoffs below.
         self.claim_paused_district_finishes(g, pid);
@@ -28977,6 +29139,12 @@ impl AdvancedAi {
         // A confirmed one-turn Builder may reclaim an unpaid civic build.
         // The wartime and local emergency handoffs below still own defense.
         self.resume_banked_first_backlog_builder(g, pid, banked_builder);
+        // `gold-buys-the-opening-builder` (a person's game): a Builder a turn
+        // from done and a Settler two turns from done take the head from
+        // routine work, after every ordinary writer and before the defence
+        // handoffs below. Exact no-op while the gene is off. See
+        // `advanced/banked_work_finishes_first.rs`.
+        self.claim_banked_work_finishes_first(g, pid, &plan);
         // `score-seat-raises-wonders`: a standing race a later writer displaced
         // with routine work goes back to the head, before the defence handoffs
         // below, which keep the last word. Starts nothing. Exact no-op while
@@ -29047,7 +29215,11 @@ impl AdvancedAi {
         // while the gene is off. See
         // `advanced/threatened_capital_trains_its_shooters.rs`.
         self.claim_threatened_capital_shooters(g, pid);
+        self.claim_native_continents_shooter(g, pid, observed_continents_shooter);
         self.reapply_confirmed_defense_queue(g, pid, frontier_wall_queue.as_ref());
+        // A governor may have repriced the confirmed short defender as
+        // ordinary work. Keep the native emergency queue through that pass.
+        self.reapply_confirmed_defense_queue(g, pid, breach_defender.as_ref());
         // `score-seat-plays-for-points`: observes the queues every writer
         // above has settled and journals what the gene changed. Exact no-op
         // off. See `advanced/score_seat.rs`.
