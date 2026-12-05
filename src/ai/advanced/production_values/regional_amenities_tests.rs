@@ -120,3 +120,107 @@ fn a_regional_queue_still_needs_more_than_one_new_short_city_and_a_safe_host() {
         "a pillaged copy supplies no Amenities",
     );
 }
+
+fn foundation_quotes() -> (Game, [u32; 4], StrategicPlan, Item, Item, Item) {
+    let (mut game, cities, plan, _) = fixture();
+    let [_, slower, faster, _] = cities;
+    let district = |cid| {
+        game.producible_items(0, cid)
+            .into_iter()
+            .find(|item| matches!(item, Item::District { district, .. } if *district == "entertainment_complex"))
+            .expect("test city has a legal Entertainment Complex site")
+    };
+    let selected = district(slower);
+    let alternative = district(faster);
+    let head = Item::Building {
+        building: crate::name!("monument"),
+    };
+    let queue = game.cities.get_mut(&faster).unwrap();
+    queue.queue = vec![head.clone()];
+    queue.production = 50.0;
+    let entry = |turns| crate::game::HostMenuEntry {
+        cost: None,
+        turns: Some(turns),
+    };
+    game.host_buildable = std::sync::Arc::new(std::collections::BTreeMap::from([
+        (
+            slower,
+            std::collections::BTreeMap::from([(
+                Game::production_block_key(&selected),
+                entry(33.0),
+            )]),
+        ),
+        (
+            faster,
+            std::collections::BTreeMap::from([
+                (Game::production_block_key(&alternative), entry(10.0)),
+                (Game::production_block_key(&head), entry(1.0)),
+            ]),
+        ),
+    ]));
+    (game, cities, plan, selected, alternative, head)
+}
+
+#[test]
+fn a_paid_head_about_to_finish_can_open_a_much_faster_native_repair() {
+    let (game, [_, slow, fast, _], plan, selected, _, head) = foundation_quotes();
+    let ai = AdvancedAi::new();
+    assert_eq!(
+        ai.quicker_native_entertainment_after_queue(
+            &game,
+            0,
+            &plan,
+            &[(slow, 1), (fast, 2)],
+            (slow, 1, &selected)
+        ),
+        Some((fast, 11.0, 33.0))
+    );
+    assert_eq!(game.cities[&fast].queue.as_slice(), &[head]);
+    assert!(game.cities[&slow].queue.is_empty());
+}
+
+#[test]
+fn uncertain_slow_or_unsafe_replacements_do_not_delay_the_repair() {
+    let (game, [_, slow, fast, _], plan, selected, alternative, head) = foundation_quotes();
+    let ai = AdvancedAi::new();
+    let read = |g: &Game, plan: &StrategicPlan| {
+        ai.quicker_native_entertainment_after_queue(
+            g,
+            0,
+            plan,
+            &[(slow, 1), (fast, 2)],
+            (slow, 1, &selected),
+        )
+    };
+    let changed = |item: &Item, turns| {
+        let mut game = game.clone();
+        std::sync::Arc::make_mut(&mut game.host_buildable)
+            .get_mut(&fast)
+            .unwrap()
+            .get_mut(&Game::production_block_key(item))
+            .unwrap()
+            .turns = turns;
+        game
+    };
+    assert_eq!(read(&changed(&head, Some(2.0)), &plan), None);
+    assert_eq!(read(&changed(&alternative, None), &plan), None);
+    assert_eq!(read(&changed(&alternative, Some(17.0)), &plan), None);
+
+    let mut threatened = plan.clone();
+    threatened.threatened_city = Some(fast);
+    assert_eq!(read(&game, &threatened), None);
+    let mut second_head = game.clone();
+    second_head
+        .cities
+        .get_mut(&fast)
+        .unwrap()
+        .queue
+        .push(head.clone());
+    assert_eq!(read(&second_head, &plan), None);
+    let mut unpaid = game.clone();
+    unpaid.cities.get_mut(&fast).unwrap().production = 0.0;
+    assert_eq!(read(&unpaid, &plan), None);
+    let mut headless = game;
+    headless.host_buildable = Default::default();
+    assert_eq!(read(&headless, &plan), None);
+}

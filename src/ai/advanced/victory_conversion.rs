@@ -407,6 +407,9 @@ impl AdvancedAi {
                         )
                     })
                     .max_by(f64::total_cmp);
+                // The next city's probe forks from `future` too: hand it the
+                // region labels this one drew (see `adopt_routing_zones_of`).
+                future.adopt_routing_zones_of(&probe);
                 if let Some(value) = best.filter(|value| *value > 0.0) {
                     let cost = g.naturalist_purchase_cost(pid);
                     choices.push((value / cost.max(1.0), crate::name!("naturalist"), cost, cid));
@@ -452,6 +455,7 @@ impl AdvancedAi {
                         })
                     })
                     .max_by(f64::total_cmp);
+                future.adopt_routing_zones_of(&probe);
                 if let Some(value) = best {
                     if let Some(cost) = future.unit_purchase_cost(pid, cid, "rock_band", "faith") {
                         choices.push((value / cost.max(1.0), crate::name!("rock_band"), cost, cid));

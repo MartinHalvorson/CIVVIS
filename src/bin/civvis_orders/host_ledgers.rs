@@ -268,6 +268,12 @@ impl HostAirStrikes {
 pub(super) struct SpyLossLedger {
     pub(super) offset: u64,
     pub(super) turns: Vec<u32>,
+    travel: std::collections::BTreeSet<(i64, u32)>,
+}
+
+enum SpyRemoval {
+    Loss(u32),
+    Travel { unit: i64, turn: u32 },
 }
 
 impl SpyLossLedger {
@@ -294,29 +300,51 @@ impl SpyLossLedger {
                 return;
             }
             self.offset += read as u64;
-            if let Some(turn) = Self::spy_loss_turn(&line) {
-                self.turns.push(turn);
+            match Self::spy_removal(&line) {
+                Some(SpyRemoval::Loss(turn)) => self.turns.push(turn),
+                Some(SpyRemoval::Travel { unit, turn }) => {
+                    self.travel.insert((unit, turn));
+                }
+                None => {}
             }
         }
     }
 
-    /// The turn of a `unit_lost` line for one of our Spies, else `None`.
+    /// Read an own Spy's removal, distinguishing departure from actual loss.
     /// A line that names a `cause` is a removal the mod knows is no loss: a
     /// Spy starting `SPY_TRAVEL_NEW_CITY` leaves the map and arrives under a
     /// new unit id (`cause` `spy_travel`), and 163 of the 253 Deity Spy
     /// removals of 2026-11-04/05 were such journeys.
-    fn spy_loss_turn(line: &[u8]) -> Option<u32> {
+    fn spy_removal(line: &[u8]) -> Option<SpyRemoval> {
         let has = |needle: &[u8]| line.windows(needle.len()).any(|window| window == needle);
         if !has(b"unit_lost") || !has(b"UNIT_SPY") {
             return None;
         }
         let event: serde_json::Value = serde_json::from_slice(line).ok()?;
-        (event.get("kind")?.as_str()? == "unit_lost"
-            && event.get("unit_kind")?.as_str()? == "UNIT_SPY"
-            && event.get("cause").is_none_or(serde_json::Value::is_null))
-        .then(|| event.get("turn")?.as_u64())
-        .flatten()
-        .and_then(|turn| u32::try_from(turn).ok())
+        if event.get("kind")?.as_str()? != "unit_lost"
+            || event.get("unit_kind")?.as_str()? != "UNIT_SPY"
+        {
+            return None;
+        }
+        let turn = u32::try_from(event.get("turn")?.as_u64()?).ok()?;
+        match event.get("cause") {
+            None | Some(serde_json::Value::Null) => Some(SpyRemoval::Loss(turn)),
+            Some(cause) if cause.as_str() == Some("spy_travel") => Some(SpyRemoval::Travel {
+                unit: event.get("unit")?.as_i64()?,
+                turn,
+            }),
+            _ => None,
+        }
+    }
+
+    /// The host attributes travel removals to the request turn or the next.
+    /// Never consume a later event while reading a held-out earlier frame.
+    pub(super) fn spy_departure(&self, unit: i64, issued: u32, seen: u32) -> Option<u32> {
+        let last = issued.saturating_add(1).min(seen);
+        (issued <= last)
+            .then(|| self.travel.range((unit, issued)..=(unit, last)).next())
+            .flatten()
+            .map(|&(_, turn)| turn)
     }
 
     /// The losses on or before `turn` (a replay reads a log that runs on).
