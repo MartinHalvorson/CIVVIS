@@ -204,8 +204,20 @@ does not, and must not, accept it for them. The window now reads the record
 (`civvis_play_app.start_screen_owed`) and says "Press Continue in Civilization
 VI" for as long as no version is on record, starts its wait for the Hot Seat
 page only once one is, and adds the same advice as a hint when a page is 35 s
-late (an older version on record stops the game too, and the game's version
-string is its own to know).
+late.
+
+An older version on record stops the game too: the first start after an update
+of the game. On macOS the window knows that as well. The install states the
+game's own version in `Civ6.app/Contents/AspyrAssets/global/String/App.json`
+(`App.WinProductVersion` and `App.WinProductVersionStr`), and the two joined by
+a space are exactly what the game writes on Continue (`1.0.12.54 (951533)`,
+both, 2026-12-04). So `game_version` reads it and a different version on record
+is a start screen owed, said as "After an update of the game, Civilization VI
+stops on its own start screen." That belief lasts 150 s without a word from the
+game (`START_SCREEN_TRUST_S`): were the join ever not what a build writes, the
+window must not ask for a Continue for ever over a main menu. Windows has no
+such file, so there the hint serves, and the by-hand steps a silent game ends
+on now begin with it.
 
 Played 2026-12-04, three quick games through CI's bundle started in its own
 name (`open -n`, so no terminal's App Management stands behind it; tccd logged
