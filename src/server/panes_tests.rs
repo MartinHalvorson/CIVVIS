@@ -533,8 +533,7 @@ fn halves_say_up_to_which_turn_they_hold_the_same_world() {
         .expect("units")
         .iter()
         .find(|unit| {
-            unit["owner"].as_u64() == Some(seat)
-                && unit["hp"].as_f64().is_none_or(|hp| hp >= 100.0)
+            unit["owner"].as_u64() == Some(seat) && unit["hp"].as_f64().is_none_or(|hp| hp >= 100.0)
         })
         .and_then(|unit| unit["id"].as_u64())
         .expect("B holds a healthy unit");
