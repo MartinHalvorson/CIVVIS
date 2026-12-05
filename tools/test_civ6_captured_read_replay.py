@@ -318,6 +318,55 @@ class EvidenceTests(unittest.TestCase):
             self.assertEqual(replay.expanded_reads(sealed), [b"one\n", b"one\n", b"one\ntwo\n"])
             self.assertEqual(receipts[0]["archive_sha256"], replay.sha(b"one\ntwo\n"))
 
+    def test_seal_validates_a_branched_prefix_without_reconstructing_reads(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            capture = self.capture(root / "capture")
+            source = Path(capture["directory"])
+            index_path = source / "snapshots.jsonl"
+            branch = [{"id": 2, "parent": None, "offset": 8, "append_bytes": 6, "total_bytes": 6},
+                      {"id": 3, "parent": 0, "offset": 14, "append_bytes": 7, "total_bytes": 11}]
+            index_prefix = index_path.read_bytes() + "".join(json.dumps(r) + "\n" for r in branch).encode()
+            index_path.write_bytes(index_prefix + b"unreferenced partial write\n")
+            data_prefix = b"one\ntwo\nfresh\nbranch\n"
+            (source / "bytes.bin").write_bytes(data_prefix + b"unreferenced bytes")
+            capture["reads"] = [{"snapshot_id": 3, "count": 1}, {"snapshot_id": 2, "count": 2},
+                                {"snapshot_id": 3, "count": 1}]
+            out = root / "out"
+            out.mkdir()
+            with mock.patch.object(replay, "captured_input", side_effect=AssertionError("seal rebuilt a snapshot")):
+                mapping, receipts = replay.seal_captures([{"input_capture": capture}], out)
+            dest = mapping[capture["directory"]]
+            self.assertEqual((dest / "bytes.bin").read_bytes(), data_prefix)
+            self.assertEqual((dest / "snapshots.jsonl").read_bytes(), index_prefix)
+            self.assertEqual(receipts[0]["archive_sha256"], replay.sha(data_prefix))
+            self.assertEqual(receipts[0]["index_sha256"], replay.sha(index_prefix))
+            self.assertEqual(replay.expanded_reads(dict(capture, directory=str(dest))),
+                             [b"one\nbranch\n", b"fresh\n", b"fresh\n", b"one\nbranch\n"])
+
+    def test_seal_rejects_wrong_prefix_and_incomplete_read_evidence(self):
+        for case in ("parent", "offset", "total", "id_type", "missing", "truncated", "error", "incomplete", "none"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                capture = self.capture(root / "capture")
+                source = Path(capture["directory"])
+                index = source / "snapshots.jsonl"
+                rows = [json.loads(line) for line in index.read_text().splitlines()]
+                if case == "parent": rows[1]["parent"] = 1
+                if case == "offset": rows[1]["offset"] = 5
+                if case == "total": rows[1]["total_bytes"] = 7
+                if case == "id_type": rows[1]["id"] = True
+                if case == "missing": rows.pop()
+                if case == "truncated": (source / "bytes.bin").write_bytes(b"one\n")
+                if case == "error": capture["reads"][1] = {"error": "read failed", "count": 1}
+                if case == "incomplete": capture.update(complete=False, error="interrupted capture")
+                if case == "none": capture["reads"] = []
+                index.write_text("".join(json.dumps(row) + "\n" for row in rows))
+                out = root / "out"
+                out.mkdir()
+                with self.assertRaises(ValueError):
+                    replay.seal_captures([{"input_capture": capture}], out)
+
     def context(self):
         digest = replay.sha(Path(sys.executable).read_bytes())
         return {"processes": [{"argv": [sys.executable, "--mirror", "/original", "--serve", "--with", "original-policy", "--capture-inputs", "/original-capture"], "cwd": "/tmp"}],
