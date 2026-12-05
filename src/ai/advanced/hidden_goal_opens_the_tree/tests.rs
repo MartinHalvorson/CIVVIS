@@ -311,6 +311,50 @@ fn a_hidden_launch_technology_is_not_sought_in_the_second_column() {
     );
 }
 
+#[test]
+fn the_native_randomized_price_can_rule_out_a_sibling_column() {
+    // 072211Z advanced power cells and 205911Z seasteads were ready but
+    // could not reveal first-column Smart Materials. 044706Z really had
+    // second-column Smart Materials, so Seasteads remained a legal opener.
+    for (opener, endcap_price, goal_price, expected) in [
+        ("seasteads", 1500.0, Some(1320.0), "advanced_ballistics"),
+        (
+            "advanced_power_cells",
+            1250.0,
+            Some(1100.0),
+            "advanced_ballistics",
+        ),
+        ("seasteads", 1500.0, Some(1380.0), "seasteads"),
+        ("seasteads", 1500.0, Some(1366.0), "seasteads"),
+        ("seasteads", 1500.0, None, "seasteads"),
+    ] {
+        let (mut g, ai, plan) = seat(&[]);
+        show(&mut g, &[(opener, &["nanotechnology"])]);
+        let quote = |cost, progress| HostResearchQuote {
+            cost,
+            progress: Some(progress),
+        };
+        g.host_research_quotes = Arc::new(BTreeMap::from([(
+            0,
+            BTreeMap::from([
+                (
+                    crate::name!("offworld_mission"),
+                    quote(Some(endcap_price), 0.0),
+                ),
+                (crate::name!("smart_materials"), quote(goal_price, 41.0)),
+                (Name::new(opener), quote(Some(endcap_price * 0.88), 500.0)),
+            ]),
+        )]));
+        assert_eq!(
+            step(&ai, &g, "smart_materials").map(|found| found.0),
+            Some(expected.into()),
+            "{opener}, {goal_price:?}"
+        );
+        ai.advanced_research(&mut g, 0, &plan);
+        assert_eq!(g.players[0].research.as_deref(), Some(expected));
+    }
+}
+
 /// The host's remaining cost orders the roads, so a boost in hand counts.
 #[test]
 fn the_cheaper_road_by_the_hosts_quote_wins() {

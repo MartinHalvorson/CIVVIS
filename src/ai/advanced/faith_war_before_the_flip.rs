@@ -849,19 +849,70 @@ impl AdvancedAi {
     /// ours follows or is converting to the faith, or a spreader of it stood
     /// at our cities within the exit's clear turns, unless a city of ours is
     /// falling or the one-war rule reads the last window as a rout
-    /// (`own_flip_keeps`).
+    /// (`own_flip_keeps`). A quiet own-flip war can also stop vetoing peace
+    /// against a publicly armed founder whose faith cannot win on our flip.
     pub(crate) fn faith_war_keeps_the_war(&self, g: &Game, pid: usize, rival: usize) -> bool {
-        self.faith_war_is_run()
-            && self
-                .faith_war_before_the_flip_war
-                .is_some_and(|war| war.rival == rival)
-            && g.is_at_war(pid, rival)
-            && (self.faith_war_match_point_keeps(g, pid, rival).is_some()
-                || ((Self::faith_war_converting(g, pid, rival) > 0
-                    || self.faith_war_small_world_keeps(g, pid, rival).is_some()
-                    || self.own_flip_keeps(g, pid, rival).is_some())
-                    && !Self::our_cities_falling(g, pid)))
-            && !self.faith_strike_war_spares_the_stages(g, pid, rival)
+        let Some(war) = self
+            .faith_war_before_the_flip_war
+            .filter(|war| war.rival == rival)
+        else {
+            return false;
+        };
+        if !self.faith_war_is_run()
+            || !g.is_at_war(pid, rival)
+            || self.faith_strike_war_spares_the_stages(g, pid, rival)
+        {
+            return false;
+        }
+        self.faith_war_match_point_keeps(g, pid, rival).is_some()
+            || ((Self::faith_war_converting(g, pid, rival) > 0
+                || self.faith_war_small_world_keeps(g, pid, rival).is_some()
+                || self.own_flip_keeps(g, pid, rival).is_some())
+                && !Self::our_cities_falling(g, pid)
+                && !self.armed_rival_outweighs_quiet_faith_war(g, pid, war))
+    }
+
+    /// A peace veto for an inactive religious front is not worth an observed
+    /// in-game arsenal. Greece `civvis-t7-20261204T053446Z` read one English
+    /// device at t171 after 37 turns without a home spreader and with two
+    /// other majors following different faiths, but still vetoed the ordinary
+    /// peace proposal. At t174 its first pad was gone and Sparta had fallout.
+    /// Only release this veto. The existing peace desk decides whether and
+    /// when to ask, and the other side is free to refuse.
+    fn armed_rival_outweighs_quiet_faith_war(&self, g: &Game, pid: usize, war: FaithWar) -> bool {
+        if !self.own_flip_faith_war_asks_no_power
+            || g.turn.saturating_sub(war.spreader_seen)
+                < g.standard_duration(FAITH_WAR_CLEAR_TURNS).max(1)
+            || !g
+                .observed_public_empire_stats
+                .get(&war.rival)
+                .is_some_and(|stats| {
+                    stats.nuclear_devices.unwrap_or(0) > 0
+                        || stats.thermonuclear_devices.unwrap_or(0) > 0
+                })
+        {
+            return false;
+        }
+        let Some(faith) = Self::faith_war_faith(g, war.rival) else {
+            return false;
+        };
+        // A missing majority is unknown, not a holdout. Require two
+        // affirmative host readings outside our war before treating the
+        // next home conversion as something we can afford.
+        let other_holdouts = g
+            .observed_majority_religion
+            .iter()
+            .filter(|(other, majority)| {
+                **other != pid
+                    && **other != war.rival
+                    && majority.as_str() != faith
+                    && g.players.get(**other).is_some_and(|major| {
+                        major.alive && !major.is_minor && !major.is_barbarian && !major.is_free_city
+                    })
+            });
+        other_holdouts.take(2).count() == 2
+            && super::religious_interception::visible_home_spreaders(g, pid, war.rival, faith)
+                .is_empty()
     }
 
     /// Whether the gene's war with `rival` has done its work: no spreader of

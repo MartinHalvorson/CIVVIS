@@ -230,7 +230,7 @@ impl AdvancedAi {
     /// trade, prospective routes or cash the army might loot. For a native
     /// route without a yield witness do not make up a number. Self-play can
     /// use its own route's modeled base yield.
-    fn declaration_capture_runway_shortfall(
+    pub(super) fn declaration_capture_runway_shortfall(
         &self,
         g: &Game,
         pid: usize,
@@ -335,6 +335,47 @@ impl AdvancedAi {
             };
         }
         CaptureVerdict::Hold(best)
+    }
+
+    /// Read the land force and the confirmed volleys on the same turn clock.
+    /// Keep the original wall tier's calibration and declaration window.
+    pub(super) fn declaration_land_and_air_take_city(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        original_walls: i32,
+        air_volleys: &[super::assault_forecast::AirVolley],
+    ) -> bool {
+        let Some(city) = g.cities.get(&cid).filter(|_| !air_volleys.is_empty()) else {
+            return false;
+        };
+        let pool: Vec<_> = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .filter(|uid| {
+                let reach = (POOL_TURNS * g.unit_max_moves(*uid).max(1.0)).ceil() as i32;
+                pool_member(g, pid, *uid) && g.wdist(g.units[uid].pos, city.pos) <= reach
+            })
+            .collect();
+        self.assault_corps_with_air(
+            g,
+            pid,
+            cid,
+            &pool,
+            raw_for(DECLARE_P, original_walls),
+            WALLED_WINDOW,
+            air_volleys,
+        )
+        .is_some_and(|corps| {
+            let chance = corps.forecast.calibrated_within(WALLED_WINDOW, original_walls);
+            think!(self.journal(), Military, Detail,
+                   "The combined forecast checks the ground finish";
+                   "{:.1}% calibrated (raw {:.1}%) within {WALLED_WINDOW} turns; {} corps, {} available",
+                   100.0 * chance, 100.0 * corps.forecast.within(WALLED_WINDOW),
+                   corps.members.len(), pool.len(); city.pos);
+            chance >= DECLARE_P
+        })
     }
 
     fn capture_reading(

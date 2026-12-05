@@ -1,5 +1,4 @@
-//! `denial-charts-the-racer`: a Culture or Domination seat charts every city
-//! of the leading Science rival, so its Spies have the Spaceport city to go to.
+//! `denial-charts-the-racer`: chart the leading Science rival for our Spies.
 //!
 //! **Why (live Deity Kristina, Online, Small Continents; the ten Science
 //! losses of 2026-11-10).** In five of ten the seat ran no Disrupt Rocketry on
@@ -29,8 +28,13 @@
 //!   a fast land unit at the fog nearest the middle of its known ground, and
 //!   the border-buy lane may pay `FIND_CAPITAL_PASSAGE_GOLD` for the passage.
 //!
-//! One hull and one land unit at most. Off, or on any other lane, nothing
-//! changes.
+//! A native Science seat uses this same chart only when a leading rival has
+//! publicly reached Rocketry, or landed a space project, and we already have
+//! a Spy to use the discovery. Stop when a usable pad is observed or the
+//! rival launches its expedition, and do not open the chart when our own
+//! space program is a stage ahead. This is a short denial window, not a new
+//! map-coverage objective for Science seats. The existing chart limits and
+//! defense priorities still apply.
 
 use super::*;
 
@@ -85,20 +89,67 @@ impl AdvancedAi {
 
     /// The racer the gene charts this turn, if it acts. See the module.
     pub(super) fn denial_racer(&self, g: &Game, pid: usize) -> Option<usize> {
-        if !self.denial_charts_the_racer
-            || !g.victory_conditions.science
-            || !matches!(
-                self.active_victory_target(g),
+        if !self.denial_charts_the_racer || !g.victory_conditions.science {
+            return None;
+        }
+        let lane = self.active_victory_target(g);
+        let native_science = lane == Some(VictoryTarget::Science)
+            && pid == crate::game::MIRRORED_SEAT
+            && !g.host_observed.is_empty();
+        if !native_science
+            && !matches!(
+                lane,
                 Some(VictoryTarget::Culture | VictoryTarget::Domination)
             )
         {
             return None;
         }
         let (racer, pressure) = self.charting_racer(g, pid)?;
-        if pressure <= 0 && g.turn < g.standard_duration(RACER_CHARTING_FROM_STANDARD) {
+        if (!native_science
+            && pressure <= 0
+            && g.turn < g.standard_duration(RACER_CHARTING_FROM_STANDARD))
+            || !Self::racer_under_seen(g, pid, racer)
+        {
             return None;
         }
-        Self::racer_under_seen(g, pid, racer).then_some(racer)
+        (!native_science || self.science_needs_to_find_the_pad(g, pid, racer)).then_some(racer)
+    }
+
+    /// No stock-model fog or inferred world knowledge on the native path.
+    /// A posted agent's own host menu can locate an actionable pad even
+    /// when our tile feed cannot.
+    fn science_needs_to_find_the_pad(&self, g: &Game, pid: usize, rival: usize) -> bool {
+        let racer = &g.players[rival];
+        let stages = Self::science_denial_stages(g, rival);
+        if (stages == 0 && !racer.techs.contains(&crate::name!("rocketry")))
+            || Self::science_denial_stages(g, pid) > stages
+            || racer.science_projects.contains("exoplanet_expedition")
+        {
+            return false;
+        }
+        let mut has_spy = false;
+        for spy in g
+            .spies
+            .values()
+            .filter(|spy| spy.owner == pid && spy.captured_by.is_none())
+        {
+            has_spy = true;
+            if spy
+                .city
+                .and_then(|city| g.cities.get(&city))
+                .is_some_and(|city| city.owner == rival)
+                && (Self::host_lists_spy_mission(g, spy.id, "disrupt_rocketry")
+                    || spy.mission.as_ref().is_some_and(|mission| {
+                        mission.kind == "disrupt_rocketry" && mission.ends > g.turn
+                    }))
+            {
+                return false;
+            }
+        }
+        has_spy
+            && !Self::science_denial_pad(g, pid, rival)
+                .and_then(|(_, pad)| g.map.get(pad))
+                .is_some_and(|tile| !tile.pillaged)
     }
 }
 

@@ -177,3 +177,105 @@ fn an_invested_siege_or_a_falling_city_keeps_the_row() {
     assert!(siege_row(&g, &mut on, target, GrandStrategy::Recovery));
     assert!(!on.recovery_holds_the_siege(&g, target));
 }
+
+#[test]
+fn a_held_muster_does_not_start_new_breach_equipment() {
+    let (mut g, target) = board();
+    let home = g.player_city_ids(0)[0];
+    let wall = g.cities.get_mut(&target).unwrap();
+    wall.buildings.push(name!("walls"));
+    wall.wall_hp = 100;
+    g.players[0].techs.insert(name!("masonry"));
+    let ram = crate::game::Item::Unit {
+        unit: name!("battering_ram"),
+    };
+    let ram_key = Game::production_block_key(&ram);
+    assert!(g.can_produce(0, home, &ram));
+    let recovery = plan(&g, target, GrandStrategy::Recovery);
+    g.replace_blocked_production([(home, ["unchanged-host-refusal".to_owned()].into())].into());
+    let previous = g.blocked_production.clone();
+    let mut on = ai(true);
+    assert!(ai(false)
+        .reserve_recovery_breach_production(&mut g, 0, &recovery)
+        .is_none());
+    let held = on.reserve_recovery_breach_production(&mut g, 0, &recovery);
+    assert!(g.blocked_production[&home].contains(&ram_key));
+    assert!(!g.can_produce(0, home, &ram));
+    assert!(g.cities[&home].queue.is_empty());
+    AdvancedAi::restore_recovery_breach_production(&mut g, held);
+    assert_eq!(g.blocked_production, previous);
+    assert!(g.can_produce(0, home, &ram));
+    g.cities.get_mut(&home).unwrap().queue.push(ram.clone());
+    let running = on.reserve_recovery_breach_production(&mut g, 0, &recovery);
+    assert!(g.can_produce(0, home, &ram));
+    assert_eq!(g.cities[&home].queue.first(), Some(&ram));
+    AdvancedAi::restore_recovery_breach_production(&mut g, running);
+    g.cities.get_mut(&home).unwrap().queue.clear();
+    on.sieges
+        .insert(target, siege_at(SiegeStage::Invest, g.turn));
+    assert!(on
+        .reserve_recovery_breach_production(&mut g, 0, &recovery)
+        .is_none());
+    assert!(g.can_produce(0, home, &ram));
+}
+
+#[test]
+fn a_paused_breach_can_fund_a_quick_native_shooter_only_in_local_danger() {
+    let (mut g, target) = board();
+    let home = g.player_city_ids(0)[0];
+    let recovery = plan(&g, target, GrandStrategy::Recovery);
+    g.game_speed = crate::setup::GameSpeed::Online;
+    let archer = Item::Unit {
+        unit: name!("archer"),
+    };
+    g.players[0].techs.insert(name!("archery"));
+    g.host_observed = Arc::new(g.map.tiles.keys().copied().collect());
+    Arc::make_mut(&mut g.host_buildable)
+        .entry(home)
+        .or_default()
+        .insert(
+            Game::production_block_key(&archer),
+            crate::game::HostMenuEntry {
+                cost: Some(25.0),
+                turns: Some(2.0),
+            },
+        );
+    let on = ai(true);
+    assert!(on
+        .claim_recovery_breach_defender(&mut g, 0, &recovery, None)
+        .is_none());
+    assert!(g.cities[&home].queue.is_empty());
+
+    g.spawn_test_unit("warrior", 1, at(6, 10));
+    Arc::make_mut(&mut g.host_buildable)
+        .get_mut(&home)
+        .unwrap()
+        .get_mut(&Game::production_block_key(&archer))
+        .unwrap()
+        .turns = Some(3.0);
+    assert!(on
+        .claim_recovery_breach_defender(&mut g, 0, &recovery, None)
+        .is_none());
+    assert!(g.cities[&home].queue.is_empty());
+
+    Arc::make_mut(&mut g.host_buildable)
+        .get_mut(&home)
+        .unwrap()
+        .get_mut(&Game::production_block_key(&archer))
+        .unwrap()
+        .turns = Some(2.0);
+    let current = Item::Building {
+        building: name!("walls"),
+    };
+    g.cities.get_mut(&home).unwrap().queue.push(current.clone());
+    assert!(on
+        .claim_recovery_breach_defender(&mut g, 0, &recovery, None)
+        .is_none());
+    assert_eq!(g.cities[&home].queue.first(), Some(&current));
+    g.cities.get_mut(&home).unwrap().queue.clear();
+    assert_eq!(
+        on.claim_recovery_breach_defender(&mut g, 0, &recovery, None),
+        Some((home, archer.clone()))
+    );
+    assert_eq!(g.cities[&home].queue.first(), Some(&archer));
+}

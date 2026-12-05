@@ -94,3 +94,66 @@ fn kept_sea_labels_follow_a_city_founded_between_two_waters() {
     );
     assert_eq!(*joined, game.build_routing_zones(SEA));
 }
+
+/// ★ A planner that forks one probe per city from the same game, spawns a
+/// unit in each and routes it (`tourism_opportunity`) drew the same region
+/// labels in every probe. Handed back to the planner, the labels the first
+/// probe drew answer in the next one without a flood and equal a fresh
+/// whole-map flood; labels drawn after a probe wrote a tile are not taken.
+#[test]
+fn a_probe_hands_its_region_labels_back_to_the_game_it_forked_from() {
+    let (planner, center) = plains_game(71_203);
+    assert!(
+        planner
+            .routing
+            .borrow()
+            .kept
+            .iter()
+            .all(|kept| kept.class != LAND),
+        "fixture: the planner has drawn no land labels"
+    );
+
+    let mut first = planner.clone();
+    first.spawn_unit("warrior", 0, center);
+    assert_eq!(
+        first.map.tiles.write_chain(),
+        planner.map.tiles.write_chain(),
+        "spawning the probe's unit writes no tile"
+    );
+    let drawn = first.routing_zones(LAND);
+    planner.adopt_routing_zones_of(&first);
+
+    let mut second = planner.clone();
+    second.spawn_unit("warrior", 0, center);
+    let answered = second.routing_zones(LAND);
+    assert!(
+        Arc::ptr_eq(&drawn, &answered),
+        "the next probe answers from the labels the first one drew"
+    );
+    assert_eq!(*answered, second.build_routing_zones(LAND));
+
+    // A probe whose grid moved drew at a chain the planner never reached.
+    let (fresh, _) = plains_game(71_203);
+    let mut moved = fresh.clone();
+    moved.map.tiles.get_mut(&center).expect("a tile").terrain = crate::name!("mountain");
+    let walled = moved.routing_zones(LAND);
+    assert_eq!(
+        walled[at(&moved, center)],
+        0,
+        "the probe's own labels see the wall"
+    );
+    fresh.adopt_routing_zones_of(&moved);
+    assert!(
+        fresh
+            .routing
+            .borrow()
+            .kept
+            .iter()
+            .all(|kept| kept.class != LAND),
+        "labels drawn on a written grid are left with it"
+    );
+    assert_eq!(
+        *fresh.clone().routing_zones(LAND),
+        fresh.build_routing_zones(LAND)
+    );
+}

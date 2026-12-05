@@ -242,6 +242,74 @@ fn a_finisher_at_its_last_turn_waits_for_the_points_that_win() {
     assert!(seat.diplo_wonder_holds(&at_head, 0, city, &plan, &statue));
 }
 
+#[test]
+fn a_threatened_finisher_cash_in_leaves_a_one_turn_defender_in_place() {
+    let (mut g, city, finisher) = finisher_board();
+    // Test what the queue writer may release after the military assessment
+    // names this city. The shared wonder fixture has three close cities, so
+    // a nearby tank column does not uniquely identify the one in danger.
+    let defender = Item::Unit {
+        unit: crate::name!("warrior"),
+    };
+    g.apply(
+        0,
+        &Action::Produce {
+            city,
+            item: defender.clone(),
+        },
+    )
+    .expect("the fixture may train its defender");
+    let cost = g.item_cost_for_city(0, city, &defender);
+    g.cities.get_mut(&city).unwrap().production = cost - 0.25;
+    assert!(!AdvancedAi::diplo_finisher_release_at_risk(
+        &g,
+        0,
+        city,
+        &finisher,
+        Some(city)
+    ));
+    assert_eq!(g.cities[&city].queue.first(), Some(&defender));
+
+    // A fresh military queue cannot complete before the banked wonder.
+    g.cities.get_mut(&city).unwrap().production = 0.0;
+    assert!(AdvancedAi::diplo_finisher_release_at_risk(
+        &g,
+        0,
+        city,
+        &finisher,
+        Some(city)
+    ));
+    assert!(!AdvancedAi::diplo_finisher_release_at_risk(
+        &g, 0, city, &finisher, None
+    ));
+}
+
+#[test]
+fn a_native_threatened_finisher_uses_the_hosts_paused_wonder_quote() {
+    let (mut g, city, finisher) = finisher_board();
+    let center = g.cities[&city].pos;
+    g.host_observed = std::sync::Arc::new([center].into_iter().collect());
+    g.cities.get_mut(&city).unwrap().production_progress.clear();
+    let menu = |turns| crate::game::HostMenuEntry {
+        cost: Some(620.0),
+        turns: Some(turns),
+    };
+    let key = Game::production_block_key(&finisher);
+    for (turns, expected) in [(0.0, false), (2.0, false), (1.0, true)] {
+        std::sync::Arc::make_mut(&mut g.host_buildable)
+            .entry(city)
+            .or_default()
+            .insert(key.clone(), menu(turns));
+        assert_eq!(
+            AdvancedAi::diplo_finisher_release_at_risk(&g, 0, city, &finisher, Some(city)),
+            expected
+        );
+    }
+    assert!(!AdvancedAi::diplo_finisher_release_at_risk(
+        &g, 0, city, &finisher, None
+    ));
+}
+
 /// A finisher many turns from done is built as before, and only a seat whose
 /// ballot races waits: a Science seat that builds the Statue without
 /// `science-seat-races-the-congress` lands it as soon as it can.

@@ -75,9 +75,12 @@ class ForeignRun(unittest.TestCase):
         import civ6_env as env
 
         self._pids, self._assets = env.game_pids, env.assets_dir
+        self._mods = env.scanned_user_mods_dir
         self._procs = gamelock._processes
         self.addCleanup(lambda: setattr(env, "game_pids", self._pids))
         self.addCleanup(lambda: setattr(env, "assets_dir", self._assets))
+        self.addCleanup(lambda: setattr(env, "scanned_user_mods_dir", self._mods))
+        env.scanned_user_mods_dir = lambda: None  # never this machine's own folder
         self.addCleanup(lambda: setattr(gamelock, "_processes", self._procs))
         self.env = env
         self.scratch = TemporaryDirectory()
@@ -164,6 +167,23 @@ class ForeignRun(unittest.TestCase):
         gamelock._processes = lambda: [(1, "/sbin/launchd")]
         self.assertIn("Hot Seat game is open", gamelock.foreign_run("civvis-t9-NEW") or "")
         self.assertIsNone(gamelock.foreign_run("hotseat-PERSON"), "allow the same Hot Seat to reattach")
+
+    def test_a_persons_game_installed_in_the_user_mods_folder_is_seen(self) -> None:
+        """On a Mac the hot seat's mod is outside the app (`install.install_dir`):
+        the installation is asked there too, or an unattended run would start
+        over a person's open game."""
+        mods = self.root / "Documents" / "Mods"
+        (mods / "CivvisControl").mkdir(parents=True)
+        (mods / "CivvisControl" / "config.json").write_text(
+            json.dumps({"RunTag": "hotseat-PERSON", "Hotseat": True}))
+        self.env.assets_dir = lambda *a, **k: self.root  # no DLC copy at all
+        self.env.scanned_user_mods_dir = lambda: mods
+        self.env.game_pids = lambda: [1234]
+        gamelock._processes = lambda: [(1, "/sbin/launchd")]
+        self.assertIn("Hot Seat game is open", gamelock.foreign_run("civvis-t9-NEW") or "")
+        self.assertIsNone(gamelock.foreign_run("hotseat-PERSON"))
+        self.env.scanned_user_mods_dir = lambda: None
+        self.assertIsNone(gamelock.foreign_run("civvis-t9-NEW"), "a host with no such folder")
 
     def test_a_closed_hotseat_with_a_stale_config_and_a_different_run_is_not_busy(self) -> None:
         self.install(self.root, "hotseat-A", Hotseat=True)
