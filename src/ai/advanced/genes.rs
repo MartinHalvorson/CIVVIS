@@ -6469,6 +6469,14 @@ pub const GENES: &[Gene] = &[
     // the deterrent. Opt-in; see `advanced/outgrown_army_holds_the_claims.rs`.
     Gene { tag: "outgrown-army-holds-the-claims", field: "outgrown_army_holds_the_claims", kind: Kind::OptIn, enable: AdvancedAi::enable_outgrown_army_holds_the_claims, disable: AdvancedAi::disable_outgrown_army_holds_the_claims },
     // ---- append: p-r ------------------------------------------------
+    // Live T11 2026-12-04/05 (84 games): 55-59% of our city-turns from t60
+    // stood Displeased or worse (-10% every yield), 68% of them exactly one
+    // Amenity short. Retainers (+1 in a garrisoned city) was slotted in 137
+    // of 637 states: the deck prices it on the board as it stands, where 17%
+    // of short cities hold a soldier, and the garrison walk waits for the
+    // card. The review also prices it on the board the walk will make. Opt-in;
+    // see `ai/retainers_prices_the_coming_garrisons.rs`.
+    Gene { tag: "retainers-prices-the-coming-garrisons", field: "retainers_prices_the_coming_garrisons", kind: Kind::OptIn, enable: AdvancedAi::enable_retainers_prices_the_coming_garrisons, disable: AdvancedAi::disable_retainers_prices_the_coming_garrisons },
     // Hotseat records 2026-11-28 (283 CIVVIS seat-games): 32 Gold purchases
     // were sent from a later frame whose board still showed the Gold from
     // before an earlier frame's purchase (19 failed `plot_not_owned`, 19 of
