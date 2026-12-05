@@ -436,6 +436,16 @@ impl BasicAi {
     /// Keeping this separate lets an opt-in research alarm price the current
     /// field army without changing production or Gold reserve decisions.
     pub(crate) fn barbarian_military_upgrade_goal(g: &Game, pid: usize) -> Option<String> {
+        Self::barbarian_military_upgrade_goal_where(g, pid, |_| true)
+    }
+
+    /// Keep the usual army and resource ranking after screening technology
+    /// arrival. A costly first choice must not hide a quicker one.
+    pub(crate) fn barbarian_military_upgrade_goal_where(
+        g: &Game,
+        pid: usize,
+        accepts: impl Fn(Name) -> bool,
+    ) -> Option<String> {
         let player = &g.players[pid];
         let mut goals: BTreeMap<Name, (f64, f64, usize)> = BTreeMap::new();
         for unit in g.units.values().filter(|unit| {
@@ -501,6 +511,7 @@ impl BasicAi {
         }
         goals
             .into_iter()
+            .filter(|(tech, _)| accepts(*tech))
             .max_by(|(left_name, left), (right_name, right)| {
                 left.0
                     .total_cmp(&right.0)
