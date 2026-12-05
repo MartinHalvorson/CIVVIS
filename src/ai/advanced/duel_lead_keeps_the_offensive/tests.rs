@@ -121,8 +121,8 @@ fn a_led_duel_is_not_offered_the_early_peace() {
     g.at_war.remove(&(0, 1));
     g.turn = 40;
     let plan = StrategicPlan {
-        strategy: GrandStrategy::Conquest,
-        target_player: Some(1),
+        strategy: GrandStrategy::Expansion,
+        target_player: None,
         target_city: None,
         threatened_city: None,
         desired_cities: 10,
@@ -135,13 +135,15 @@ fn a_led_duel_is_not_offered_the_early_peace() {
     g.turn += 1;
     g.at_war.insert((0, 1));
     let declared = g.turn;
+    ai.observe_unchosen_wars(&g, 0);
     for _ in 0..30 {
         g.turn += 1;
         ai.observe_unchosen_wars(&g, 0);
     }
-    for row in 0..2 {
-        g.spawn_test_unit("warrior", 0, at(6, 14 + row));
-    }
+    // The lead is read from the live mirror's observed power: an army on
+    // the board would make a siege feasible on paper, and the shipped gate
+    // already keeps that war.
+    std::sync::Arc::make_mut(&mut g.observed_military_power).extend([(0, 339.0), (1, 251.0)]);
     assert!(g.military_power(0) >= DUEL_LEAD_POWER_RATIO * g.military_power(1).max(1.0));
     assert_eq!(
         ai.unchosen_war_peace_since(&g, 0, 1, &plan),
@@ -155,9 +157,7 @@ fn a_led_duel_is_not_offered_the_early_peace() {
         "the led duel keeps its war"
     );
     // Behind, the shipped offer stands.
-    for row in 0..4 {
-        g.spawn_test_unit("giant_death_robot", 1, at(34, 10 + row));
-    }
+    std::sync::Arc::make_mut(&mut g.observed_military_power).insert(1, 469.0);
     assert_eq!(
         ai.unchosen_war_peace_since(&g, 0, 1, &plan),
         Some(declared),
