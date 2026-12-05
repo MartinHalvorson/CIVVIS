@@ -108,7 +108,10 @@ fn the_way_to_cartography_and_the_early_hull() {
     game.turn = game.standard_duration(CONGRESS_CHARTING_RESEARCH_FROM_STANDARD) - 1;
     assert!(on.congress_seat_charts_the_rivals_active(&game, 0));
     assert!(!on.congress_seat_charting_research_due(&game, 0));
-    assert_eq!(on.religion_seat_cartography_value(&game, 0, "shipbuilding"), 0.0);
+    assert_eq!(
+        on.religion_seat_cartography_value(&game, 0, "shipbuilding"),
+        0.0
+    );
     game.turn = game.standard_duration(CONGRESS_CHARTING_RESEARCH_FROM_STANDARD);
     assert!(on.congress_seat_charting_research_due(&game, 0));
     for tech in ["shipbuilding", "buttress", "cartography"] {
@@ -125,10 +128,16 @@ fn the_way_to_cartography_and_the_early_hull() {
     assert!(on.religion_seat_hull_before_cartography(&game, 0));
     assert!(!off.religion_seat_hull_before_cartography(&game, 0));
     game.players[0].techs.insert(Name::new("cartography"));
-    assert_eq!(on.religion_seat_cartography_value(&game, 0, "shipbuilding"), 0.0);
+    assert_eq!(
+        on.religion_seat_cartography_value(&game, 0, "shipbuilding"),
+        0.0
+    );
     // Met: the credit ends with the gap.
     game.players[0].techs.remove(&Name::new("cartography"));
     game.players[0].met.insert(1);
     game.players[1].met.insert(0);
-    assert_eq!(on.religion_seat_cartography_value(&game, 0, "shipbuilding"), 0.0);
+    assert_eq!(
+        on.religion_seat_cartography_value(&game, 0, "shipbuilding"),
+        0.0
+    );
 }
