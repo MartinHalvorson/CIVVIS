@@ -1,0 +1,28 @@
+{
+  "kind": "captured_native_action_pairs_v1",
+  "tag": "congress-seat-charts-the-rivals",
+  "scope": "Recorded proposal activation on captured live input only, not host execution or strength. 17 frames (the run's events.jsonl cut after turn N+1, replayed at turn N) of six T11 Lv 8 (Deity) games of 2026-12-05 with the Diplomatic victory on, each at a turn past turn 40 when a living major was still unmet: frames where a queue claim went ahead of the contact hull (civvis-t11-20261205T120625Z t100, t102; civvis-t11-20261205T010743Z t102, t107, t110) and frames before Cartography past turn 70 (120625Z t94, t95; civvis-t11-20261205T171031Z t95 twice, t100; civvis-t11-20261205T041353Z t95, t103, t105; civvis-t11-20261205T112745Z t90, t95; civvis-t11-20261205T174658Z t94, t100). Both arms run one frozen ci-profile civvis_orders --resumed --explain built from the branch with the run's own requested genome (summary.json forced, each as --with) and victory target; the on arm adds --with congress-seat-charts-the-rivals. Orders differ on 4 of 17 frames, all on the contact hull: in 010743Z at t107 the off arm's Harbor claim (trade-district-follows-the-campus) takes the head ahead of the Caravel and the sea-scout claim orders the Caravel back, while the on arm's Harbor claim leaves the committed Caravel alone (one produce order fewer); in 041353Z at t95, t103 and t105 the on arm lays a Galley down (Buttress known, Cartography not), the off arm does not. No frame's research changed: the research picks on these frames are rocketry-before-the-landing's or a defensive pick, which come before the Cartography credit. A one-shot replay starts from the host's queue each frame, so it shows the hull being kept or laid down, not the turn the seat meets a rival.",
+  "archive": {
+    "path": "docs/eval/2026-12-05-congress-seat-charts-the-rivals.native-queries.tar.xz",
+    "sha256": "48ecac80a535b5f400bcb3d7f6e93b36bd094abee6060c3d880e8ba537ce2201"
+  },
+  "members": [
+    "native-queries-congress-charting/0000/result.json",
+    "native-queries-congress-charting/0001/result.json",
+    "native-queries-congress-charting/0002/result.json",
+    "native-queries-congress-charting/0003/result.json",
+    "native-queries-congress-charting/0004/result.json",
+    "native-queries-congress-charting/0005/result.json",
+    "native-queries-congress-charting/0006/result.json",
+    "native-queries-congress-charting/0007/result.json",
+    "native-queries-congress-charting/0008/result.json",
+    "native-queries-congress-charting/0009/result.json",
+    "native-queries-congress-charting/0010/result.json",
+    "native-queries-congress-charting/0011/result.json",
+    "native-queries-congress-charting/0012/result.json",
+    "native-queries-congress-charting/0013/result.json",
+    "native-queries-congress-charting/0014/result.json",
+    "native-queries-congress-charting/0015/result.json",
+    "native-queries-congress-charting/0016/result.json"
+  ]
+}
