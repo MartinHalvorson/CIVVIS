@@ -54,6 +54,8 @@ mod builder_operation_refusals;
 #[path = "civvis_orders/builder_work_sites.rs"]
 mod builder_work_sites;
 
+#[path = "civvis_orders/launch_spy_rescue.rs"]
+mod launch_spy_rescue;
 #[path = "civvis_orders/locked_art.rs"]
 mod locked_art;
 #[path = "civvis_orders/spent_traders.rs"]
@@ -2166,6 +2168,15 @@ fn append_captive_ransom_order(
     orders: &mut Vec<Order>,
     favor: Option<u32>,
 ) -> Option<&'static str> {
+    append_captive_ransom_at_budget(state, orders, favor, state.gold)
+}
+
+fn append_captive_ransom_at_budget(
+    state: &civvis::mirror::StateSnapshot,
+    orders: &mut Vec<Order>,
+    favor: Option<u32>,
+    remaining_gold: i64,
+) -> Option<&'static str> {
     let held = |rival: &civvis::mirror::StateRival| rival.captives_of_ours.unwrap_or(0);
     let captor = state
         .rivals
@@ -2176,7 +2187,7 @@ fn append_captive_ransom_order(
     let Some(captor) = captor else {
         return Some("ransom_hold:no_captor");
     };
-    let ceiling = (state.gold - RANSOM_GOLD_RESERVE)
+    let ceiling = (state.gold.min(remaining_gold) - RANSOM_GOLD_RESERVE)
         .min(RANSOM_CEILING_MAX as i64)
         .max(0) as i32;
     if ceiling < RANSOM_CEILING_MIN && favor.is_none() {
@@ -5241,6 +5252,7 @@ fn decide(
         std::process::exit(2);
     }
     ai.observe_native_duel_aluminum_offer(state);
+    ai.observe_native_space_chop(&mirror_state.game, 0);
     // `unseen-capital-is-unseen`: the board's capital and founder facts are
     // the host's by now; the seat's city memory, taken earlier in the
     // rebuild, still crowns each rival's first planted city. Re-take it
@@ -6585,6 +6597,20 @@ fn decide(
     if let Some(note) = governor_exchange.prepare(state, &mut orders) {
         note_bits.push(format!("governor_exchange={note}"));
     }
+    if let Some((city, uid, operation, pos)) = ai.native_space_chop_choice(state.turn) {
+        if apply_ready_native_space_chop(
+            mirror_state,
+            state,
+            &mut orders,
+            city,
+            uid,
+            operation,
+            pos,
+        ) {
+            ai.note_native_space_chop_order(state.turn, uid);
+            note_bits.push("native_space_chop=1".to_owned());
+        }
+    }
 
     // ⭐ THE ACTUATION CONTRACT. An order that has come back Failed with the
     // same reason `ORDER_REFUSAL_STRIKES` times running is not sent again for
@@ -6790,6 +6816,19 @@ fn decide(
     }
     if prepare_favor_market(state, &mut orders) {
         note_bits.push("favor_market=1".to_string());
+    }
+    // Ask on the settled batch. Do not count the captive as defensive
+    // material, let a withdrawn sale hold it, or reopen a closed session.
+    // A Quick Deals market may send an offer to its listed alternates.
+    if !ai.captives_come_home_enabled()
+        && launch_spy_rescue::append(
+            &mirror_state.game,
+            state,
+            &mut orders,
+            planned_game.players[0].gold,
+        )
+    {
+        note_bits.push("native_empty_network_ransom=1".to_owned());
     }
     if let Some((target, needed)) = envoy_reclaim {
         let submitted = orders
@@ -7222,6 +7261,75 @@ fn move_captures(game: &civvis::game::Game, unit: u32, to: (i32, i32)) -> bool {
 }
 
 /// One CIVVIS action -> one Civilization VI order, or None with a counted reason.
+/// The ready chop replaces only its Builder's ordinary work after all routes
+/// were chosen. A new queue order, movement not yet observed, or special
+/// Builder work keeps the original batch intact.
+fn apply_ready_native_space_chop(
+    mirror: &mirror::LiveMirror,
+    state: &mirror::StateSnapshot,
+    orders: &mut Vec<Order>,
+    city: u32,
+    uid: u32,
+    operation: civvis::name::Name,
+    pos: civvis::Pos,
+) -> bool {
+    let Some(&host_city) = mirror
+        .cid_of
+        .iter()
+        .find_map(|(host, model)| (*model == city).then_some(host))
+    else {
+        return false;
+    };
+    if orders
+        .iter()
+        .any(|order| order.kind == "produce" && order.subject == Some(host_city))
+    {
+        return false;
+    }
+    let Some(mut replacement) = translate(
+        &Action::Improve {
+            unit: uid,
+            improvement: operation,
+        },
+        mirror,
+        state,
+    ) else {
+        return false;
+    };
+    let expected = civvis::hex::axial_to_offset(pos.0, pos.1);
+    let subject = replacement.subject;
+    if !state
+        .units
+        .iter()
+        .any(|unit| subject == Some(unit.id) && (unit.x, unit.y) == expected && unit.moves > 0.0)
+    {
+        return false;
+    }
+    let builder = |order: &Order| order.kind == "unit" && order.subject == subject;
+    if orders.iter().filter(|order| builder(order)).any(|order| {
+        !order
+            .verb
+            .as_deref()
+            .is_some_and(|verb| verb == "MOVE_TO" || verb.starts_with("IMPROVE:"))
+    }) {
+        return false;
+    }
+    replacement.pos = Some(expected);
+    let mut replacement = Some(replacement);
+    orders.retain_mut(|order| {
+        if !builder(order) {
+            return true;
+        }
+        if let Some(next) = replacement.take() {
+            *order = next;
+            true
+        } else {
+            false
+        }
+    });
+    replacement.is_none()
+}
+
 fn translate(
     action: &Action,
     mirror_state: &civvis::mirror::LiveMirror,
