@@ -44,6 +44,9 @@
 use super::near_rival_deterrence_holds_late::DeterrencePhase;
 use super::*;
 
+#[path = "native_duel_deterrence_first_campus.rs"]
+mod native_duel_deterrence_first_campus;
+
 /// A rival whose nearest known city stands within this many tiles of one of
 /// ours is a neighbour. None farther declared in the census.
 pub(crate) const DETERRENCE_NEAR_TILES: i32 = 10;
@@ -490,6 +493,16 @@ impl AdvancedAi {
             }
             return;
         };
+        if let Some((item, campus_turns)) =
+            self.native_deterrence_first_campus(g, pid, rival, cid, plan, &Name::new(&unit))
+        {
+            if g.apply(pid, &Action::Produce { city: cid, item }).is_ok() {
+                think!(self.journal(), Economy, Decision,
+                    "{} takes a {campus_turns:.0}-turn first Campus instead of another Archer", g.cities[&cid].name;
+                    "the native capital has an intact wall, a healthy ranged garrison and ground screen, no close enemy and a severe technology gap");
+                return;
+            }
+        }
         let displaced = g.cities[&cid].queue.first().cloned();
         // `near-rival-deterrence-opens-early`: why this gene, not the opening
         // gene alone, armed the claim. `None` with the gene off.
