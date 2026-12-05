@@ -898,6 +898,11 @@ impl AdvancedAi {
         /// keeps the near site it named while that site stays legal, instead of
         /// re-picking every turn; see `advanced/stalled_settler_lock.rs`.
         stalled_settler_keeps_its_safe_site => enable_stalled_settler_keeps_its_safe_site, disable_stalled_settler_keeps_its_safe_site;
+        /// Opt-in gene `stuck-trade-slot-reclaims-the-market`: while trade
+        /// capacity stands below one slot per three cities, a standing Hub's
+        /// Market or Harbor's Lighthouse takes its queue back after the
+        /// routine writers; see `advanced/stuck_trade_slot_reclaims_the_market.rs`.
+        stuck_trade_slot_reclaims_the_market => enable_stuck_trade_slot_reclaims_the_market, disable_stuck_trade_slot_reclaims_the_market;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `theology-fights-count-the-host-edge`; see
         /// `advanced/theology_fights.rs`.
