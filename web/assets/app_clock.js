@@ -53,10 +53,23 @@ function liveClockReading() {
 // simulation never runs — the world is a picture of the Firaxis game — so the
 // clock follows that game instead: it runs while the game plays and stops
 // while the operator's Pause holds it (`livePause.held`, the mod's own word).
+//
+// On civvis.ai a first visit's world is drawn before the engine that will
+// play it has arrived: a picture of the opening position out of the build's
+// own bank, on screen while the engine downloads (beta/shim.js, "baked").
+// Nothing is playing that world yet, so it has no live time either. The
+// clock ran from the picture, and on a slow line it had counted seconds
+// before the first turn was played (operator 2026-12-05: "clock sometimes
+// runs to 2s before the sim starts"). The page that drew the picture says
+// the engine is awaited (`CIVVIS_ENGINE_AWAITED`) and says when it has
+// answered (`civvis-engine-ready`), and the clock starts then.
+function engineAwaited() {
+  return window.CIVVIS_ENGINE_AWAITED === true;
+}
 function syncLiveClockRun() {
   const over = gameFinished(state);
   const paused = livePause.available ? livePause.held : specPaused;
-  const shouldRun = SPEC && !!state && !paused && !over;
+  const shouldRun = SPEC && !!state && !paused && !over && !engineAwaited();
   if (shouldRun && liveClock.runningSince === null) {
     liveClock.runningSince = Date.now();
   } else if (!shouldRun && liveClock.runningSince !== null) {
@@ -149,6 +162,14 @@ function paintLiveClock() {
   if (value.dataset.hundredths !== hundredths) value.dataset.hundredths = hundredths;
 }
 setInterval(paintLiveClock, 500);
+// The awaited engine has answered. A world is on screen by then or it is not:
+// one that is starts its clock here, and one still to come starts its own
+// when it is drawn (`syncLiveClock`), which is all `seed` is read for.
+window.addEventListener("civvis-engine-ready", () => {
+  if (liveClock.seed === undefined) return;
+  syncLiveClockRun();
+  paintLiveClock();
+});
 // The hundredths have no timer of their own (operator 2026-11-21: "not every
 // one will post... only when frames are already updating"). A frame the map
 // is painting anyway carries the clock's reading with it, so a busy world

@@ -29,6 +29,22 @@
   const WASM_URL = new URL("civvis.wasm", here).href;
   const WORKER_URL = new URL("worker.js", here).href;
   const BUILD_URL = new URL("build.json", here);
+  // What an engine's thread is started from. A published build carries
+  // worker.js inside this file (beta/cache_bust.py writes it over the `null`),
+  // and the thread starts from that copy, with nothing to fetch. Asked for
+  // by its address it was the last file of the page to arrive: a browser
+  // asks for a worker's script at its lowest priority, and a server that
+  // honours priorities sends it after everything else it has been asked for,
+  // the engine's megabytes included. So the thread began only once the
+  // whole engine had come down (measured on civvis.ai, 2026-12-05: asked for
+  // at 1.37 s, started at 2.22 s, 60 ms after the engine's last byte), the
+  // engine was compiled after its download instead of during it, and the
+  // page was told nothing of how the download was going until it was over.
+  // A build without the copy (the desktop channel's tests, a page served
+  // straight from the tree) starts it from the file as before.
+  const WORKER_SOURCE = null;
+  const ENGINE_SCRIPT = WORKER_SOURCE === null ? WORKER_URL
+    : URL.createObjectURL(new Blob([WORKER_SOURCE], { type: "text/javascript" }));
 
   // Everything the engine answers. A path not in here is a real file, such as
   // a strategic map sprite atlas, and goes to the network untouched.
@@ -143,7 +159,7 @@
 
   // `let`: Doctor Strange's split closed onto a world with an engine of its
   // own makes that engine the page's (`adoptHome`).
-  let worker = PANE === null ? new Worker(WORKER_URL) : null;
+  let worker = PANE === null ? new Worker(ENGINE_SCRIPT) : null;
   const pending = new Map();
   let nextId = 1;
 
@@ -479,7 +495,7 @@
   // asked after.
   async function forkOf(from) {
     const { module, memory } = await tell(from, { fork: "leave", wasmUrl: WASM_URL }, [], "/forks", true);
-    const home = new Worker(WORKER_URL);
+    const home = new Worker(ENGINE_SCRIPT);
     home.onmessage = answered;
     home.onerror = (event) => release(home, event.message || "a world's engine stopped");
     await tell(home, { fork: "adopt", module, memory }, [memory], "/forks", true);
@@ -783,7 +799,7 @@
     count = forksThatFit(bytes, count);
     while (forks.length > count) release(forks.pop(), "that fork was let go");
     while (forks.length < count) {
-      const fork = new Worker(WORKER_URL);
+      const fork = new Worker(ENGINE_SCRIPT);
       fork.onmessage = answered;
       fork.onerror = (event) => release(fork, event.message || "a fork stopped");
       forks.push(fork);
@@ -1059,6 +1075,16 @@
     return { seed: Number(seed), read, left: new Set(["state", "rules", "gene_program"]) };
   })();
   if (baked) OPENING_SEED = baked.seed;
+  // A baked world is a picture until the engine that will play it has
+  // answered, and the page's stopwatch reads how long the world on screen
+  // has been playing. It ran from the moment the picture was drawn: on a
+  // slow line it had counted seconds before a single turn was played
+  // (operator 2026-12-05: "clock sometimes runs to 2s before the sim
+  // starts"; measured that day at 3 Mbit/s, 8.0 s). So the page is told the
+  // engine is still awaited, here before any of its scripts has run, and
+  // told again when it has answered (`engineAnswered`); the stopwatch holds
+  // at zero in between (web/assets/app_clock.js, `engineAwaited`).
+  if (baked) window.CIVVIS_ENGINE_AWAITED = true;
 
   // Which baked answer a request is, the first time it is asked: the page's
   // opening read of the world (whatever its viewer id, which the answer does
@@ -1124,34 +1150,23 @@
   // The manifest belongs to the module this document loaded. Keep that first
   // reading even if a deployment replaces build.json underneath a long-lived
   // game; installedSuccessorBuild deliberately performs its own fresh reads
-  // to notice that separate event. A matching commit is mandatory so a page
-  // caught during publication never assigns the successor's size to the
-  // engine it is still running.
+  // to notice that separate event.
   //
-  // Read once, and asked for while this script is still loading. It used to
-  // be asked for by the first engine answer that wanted it, and twice over —
-  // the size and the build hour each kept a reading of their own — so the
-  // opening `/rules` and the opening `/state` each stood still for a round
-  // trip to the network while a ready engine waited: 0.2 to 0.3 s of every
-  // visit on a fast line, more on a slow one. The module is megabytes and
-  // this is a few hundred bytes, so asked for here it is in hand first.
+  // Read once, asked for while this script is still loading, and never
+  // waited for. What it adds to an answer is the build marker's words (the
+  // build's size and hour), and an answer that leaves before it has arrived
+  // goes without them: the page reads them off every state, so the marker
+  // fills in with the first frame after. It used to be waited for by every
+  // answer, the opening world among them, and it is the one file of the page
+  // a browser may never keep: on a visit with everything else in its cache
+  // the first frame stood still for a round trip to the network, 0.3 s on a
+  // line with 300 ms of latency (measured 2026-12-05) and as long as the
+  // line is slow.
+  let buildManifest = null;
   const runningBuildManifest = networkFetch(BUILD_URL, { cache: "no-store" })
     .then((response) => response.ok ? response.json() : null)
-    .catch(() => null);
-  function loadRunningBuildManifest() {
-    return runningBuildManifest;
-  }
-
-  async function attachPublishedBuildMetadata(answer) {
-    if (!answer || typeof answer !== "object" ||
-        typeof answer.server_commit !== "string") return answer;
-    const manifest = await loadRunningBuildManifest();
-    if (manifest?.commit === answer.server_commit &&
-        Number.isSafeInteger(manifest.wasm_bytes) && manifest.wasm_bytes > 0) {
-      answer.server_wasm_bytes = manifest.wasm_bytes;
-    }
-    return answer;
-  }
+    .catch(() => null)
+    .then((manifest) => (buildManifest = manifest && typeof manifest === "object" ? manifest : null));
 
   function reloadInstalledSuccessor(commit) {
     const target = new URL(window.location.href);
@@ -1474,9 +1489,7 @@
       // not held up by storage.
       answer.autosaved = turn;
     }
-    await attachPublishedBuildMetadata(answer);
-    answer = await withPublishedArtifact(answer);
-    return json(answer);
+    return json(withPublishedBuild(answer));
   }
 
   function safeParse(text) {
@@ -1492,18 +1505,21 @@
   // Publication records the page's download after `wasm-opt` and brotli have
   // finished. Rust cannot truthfully bake that size into the module itself:
   // changing the embedded number changes the file, and optimization happens
-  // afterwards.
-  // Read the adjacent manifest once and attach its exact byte count only when
-  // it names the same revision as the running module. That prevents a page
-  // caught during a deployment from showing the successor's size.
-  function loadPublishedBuild() {
-    return loadRunningBuildManifest();
-  }
-  async function withPublishedArtifact(answer) {
-    if (!answer || typeof answer !== "object") return answer;
-    const build = await loadPublishedBuild();
+  // afterwards. So the manifest beside this file says it, and what it says is
+  // attached only when it names the same revision as the running module.
+  // That prevents a page caught during a deployment from showing the
+  // successor's size or hour. An answer made before the manifest has been
+  // read is left as the engine gave it (`buildManifest`).
+  function withPublishedBuild(answer) {
+    const build = buildManifest;
+    if (!build || !answer || typeof answer !== "object") return answer;
     const runningCommit = answer.server_commit ?? answer.commit;
-    if (typeof build?.commit !== "string" || build.commit !== runningCommit) return answer;
+    if (typeof build.commit !== "string" || build.commit !== runningCommit) return answer;
+    const ofServer = Object.prototype.hasOwnProperty.call(answer, "server_commit");
+    const ofBuild = Object.prototype.hasOwnProperty.call(answer, "commit");
+    if (ofServer && Number.isSafeInteger(build.wasm_bytes) && build.wasm_bytes > 0) {
+      answer.server_wasm_bytes = build.wasm_bytes;
+    }
     // When the module was built is the manifest's to say, for the same reason
     // as its size. Published builds no longer stamp the hour into the module:
     // those few bytes gave an unchanged engine a new address on every
@@ -1511,12 +1527,10 @@
     // A module that does carry its own stamp keeps it.
     const builtAt = build.built_at;
     if (typeof builtAt === "string" && builtAt) {
-      if (Object.prototype.hasOwnProperty.call(answer, "server_commit") &&
-          (answer.server_built_at === null || answer.server_built_at === undefined)) {
+      if (ofServer && (answer.server_built_at === null || answer.server_built_at === undefined)) {
         answer.server_built_at = builtAt;
       }
-      if (Object.prototype.hasOwnProperty.call(answer, "commit") &&
-          (answer.built_at === null || answer.built_at === undefined)) {
+      if (ofBuild && (answer.built_at === null || answer.built_at === undefined)) {
         answer.built_at = builtAt;
       }
     }
@@ -1528,11 +1542,11 @@
     const bytes = counted ? download : build.wasm_bytes;
     const kind = counted ? "download" : "WASM";
     if (!Number.isSafeInteger(bytes) || bytes <= 0) return answer;
-    if (Object.prototype.hasOwnProperty.call(answer, "server_commit")) {
+    if (ofServer) {
       answer.server_artifact_bytes = bytes;
       answer.server_artifact_kind = kind;
     }
-    if (Object.prototype.hasOwnProperty.call(answer, "commit")) {
+    if (ofBuild) {
       answer.artifact_bytes = bytes;
       answer.artifact_kind = kind;
     }
@@ -1665,8 +1679,10 @@
   // has got, under the curtain while it is up and in a note over the world
   // once it has gone, from a moment after the world is handed over until
   // the engine answers. A download that broke and is being asked for again
-  // says so.
-  const ENGINE_NOTE_DELAY_MS = 1500;
+  // says so. The moment is short enough that a still world is explained
+  // before it looks stuck, and the note fades in, so an engine that arrives
+  // just as it would have appeared does not flash it.
+  const ENGINE_NOTE_DELAY_MS = 800;
   let engineLoad = null;
   let engineNote = null;
   let engineNoteTimer = null;
@@ -1713,7 +1729,10 @@
           border-radius: 999px; background: rgba(7, 17, 15, 0.88); color: #d7b66a;
           font: 13px/1.3 system-ui, sans-serif; letter-spacing: 0.02em; white-space: nowrap;
           overflow: hidden; text-overflow: ellipsis; pointer-events: none;
-        }`;
+          animation: civvis-engine-note-in 300ms ease both;
+        }
+        @keyframes civvis-engine-note-in { from { opacity: 0; } }
+        @media (prefers-reduced-motion: reduce) { #civvis-engine-note { animation: none; } }`;
       document.head.appendChild(look);
       document.body.appendChild(engineNote);
     }, ENGINE_NOTE_DELAY_MS);
@@ -1726,12 +1745,20 @@
     if (engineNote) engineNote.remove();
     engineNote = null;
   }
+  // The engine has answered: a world drawn ahead of it is being played from
+  // here, and the page's stopwatch may run (`CIVVIS_ENGINE_AWAITED`).
+  function engineAnswered() {
+    report.ready = true;
+    dropEngineNote();
+    if (window.CIVVIS_ENGINE_AWAITED !== true) return;
+    window.CIVVIS_ENGINE_AWAITED = false;
+    window.dispatchEvent(new Event("civvis-engine-ready"));
+  }
 
   ensureOpeningPreset()
     .then(() => ask("GET", "/runtime", ""))
     .then(() => {
-      report.ready = true;
-      dropEngineNote();
+      engineAnswered();
       // This build's engine is in the browser's cache from here on.
       try { localStorage.setItem(ENGINE_SEEN_KEY, WASM_URL); } catch (_) {}
       baked = null;

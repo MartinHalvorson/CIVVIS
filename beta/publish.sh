@@ -680,18 +680,30 @@ missing = sorted(wanted - have)
 if missing:
     raise SystemExit(f"the viewer asks for assets this build does not ship: {', '.join(missing)}")
 
-# Start the largest critical request while the viewer is still parsing. The
-# shim starts the worker immediately afterwards, and its `fetch()` shares this
-# CORS-enabled preload instead of racing the sprite atlases for a connection.
-# The interception still has to be installed before the page's own first script
+# Ask for the engine, the largest file of the page, while the viewer is still
+# parsing. The shim starts the worker immediately afterwards, and its
+# `fetch()` shares this CORS-enabled preload instead of asking twice. The
+# interception still has to be installed before the page's own first script
 # runs.
+#
+# At low priority: asked for first, sent after what the first frame needs. A
+# first visit draws its world from a baked opening before the engine has
+# arrived, and what that takes (the page, its scripts, the opening) is a
+# quarter of the engine's size. Until 2026-12-05 the engine was asked for at
+# high priority, the same as those, so a server that honours priorities
+# shared the line between them and the world waited for its share: on a slow
+# line that day, app.js (260 KB) arrived 6.1 s after it was asked for and the
+# opening 5.0 s, with the engine still coming down. Sent after them it
+# arrives no later, the line being the same line, and the world is on screen
+# sooner. `worker.js` asks at the same priority, since a second request for
+# the same file would raise the first.
 head = "<head>"
 if page.count(head) != 1:
     raise SystemExit("the viewer does not have exactly one <head>")
 page = page.replace(
     head,
     head + '\n<link rel="preload" href="civvis.wasm" as="fetch" '
-    'type="application/wasm" crossorigin fetchpriority="high">'
+    'type="application/wasm" crossorigin fetchpriority="low">'
     '\n<script src="shim.js"></script>',
     1,
 )

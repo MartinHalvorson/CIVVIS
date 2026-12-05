@@ -17,11 +17,17 @@ the first download of the engine in each way it was seen to break:
     limit, asked for again, and the engine answers;
   * a server error: asked for again, and the engine answers;
   * not there at all (404): not asked for again, and the request fails;
+  * all there and not an engine: not asked for again, and the request fails;
   * whole: one download, no second.
 
 A try after the first goes to the network itself (`cache: "no-store"`, sent
 as `Cache-Control: no-cache`), and the page hears how the download goes:
 bytes as they come, each try given up and why, and the end.
+
+The compiler is handed the response the network gave, with the bytes counted
+on a second reading of it: a browser keeps a module's compiled code only for
+a response of its own, and from 2026-11-27 to 2026-12-05 the counting stood
+between the two, so every visit compiled the whole engine again.
 
 Set `CIVVIS_TEST_CHROME` to run this with a particular browser binary.
 """
@@ -47,6 +53,9 @@ WORKER = (HERE / "worker.js").read_text(encoding="utf-8")
 STALL_LINE = "const STALL_MS = 15000;"
 assert STALL_LINE in WORKER, "worker.js no longer names its stall limit as this test expects"
 FAST_WORKER = WORKER.replace(STALL_LINE, "const STALL_MS = 1500;")
+# The response itself, not a `new Response` around its bytes: see above.
+assert "WebAssembly.instantiateStreaming(response, {})" in WORKER and "new Response(" not in WORKER, \
+    "worker.js must hand the compiler the network's own response, or the browser cannot keep the compiled engine"
 ENGINE = toy_engine()
 
 PAGE = """<!doctype html><meta charset="utf-8"><script>
@@ -101,6 +110,9 @@ class Breaker(http.server.BaseHTTPRequestHandler):
         if first and case == "busy":
             self.send(503, "text/plain", b"busy")
             return
+        if case == "broken":
+            self.send(200, "application/wasm", b"not an engine " * 64)
+            return
         if first and case in ("cut", "stopped"):
             self.send_response(200)
             self.send_header("Content-Type", "application/wasm")
@@ -153,14 +165,14 @@ def main() -> int:
         while not dev.evaluate("typeof window.run === 'function'"):
             assert time.time() < deadline, "the test page never loaded"
             time.sleep(0.1)
-        cases = ["whole", "cut", "stopped", "busy", "gone"]
+        cases = ["whole", "cut", "stopped", "busy", "gone", "broken"]
         for name in cases:
             dev.evaluate(f"window.run({json.dumps(name)})")
         deadline = time.time() + 40
         while time.time() < deadline:
             runs = dev.evaluate("JSON.stringify(window.runs)")
             runs = json.loads(runs)
-            if all(runs.get(name, {}).get("answer") for name in cases if name != "gone") \
+            if all(runs.get(name, {}).get("answer") for name in cases if name not in ("gone", "broken")) \
                     and time.time() > min(t["at"] for t in asked.get("gone", [{"at": time.time()}])) + 4:
                 break
             time.sleep(0.2)
@@ -201,11 +213,18 @@ def main() -> int:
         assert gone["answer"] and not gone["answer"]["ok"], report
         assert gone["answer"]["error"] == "could not load CIVVIS (404)", report
         assert gone["told"] == [{"attempt": 0, "failed": "could not load CIVVIS (404)"}], report
+
+        # All of it arrived and it is not an engine: asking again would bring
+        # the same bytes, so it is not asked for again.
+        broken = report["broken"]
+        assert broken["tries"] == 1, report
+        assert broken["answer"] and not broken["answer"]["ok"], report
+        assert "failed" in broken["told"][-1] and not any("retrying" in t for t in broken["told"]), report
         assert not dev.console, dev.console
 
         for name in cases:
             print(f"{name:<8} tries {report[name]['tries']}  answered {report[name]['answer']}")
-        print("engine download: a cut, stopped or refused download is asked for again; a missing one is not")
+        print("engine download: a cut, stopped or refused download is asked for again; a missing or broken one is not")
         return 0
     finally:
         chrome.terminate()

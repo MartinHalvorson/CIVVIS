@@ -5,6 +5,9 @@ import pathlib
 import tempfile
 import unittest
 
+import json
+import re
+
 from cache_bust import content_version, version_lane
 
 
@@ -146,6 +149,33 @@ class CacheBustTests(unittest.TestCase):
             version_lane(lane)
             page = (lane / "index.html").read_text(encoding="utf-8")
             self.assertIn("?v=", page)
+
+    def test_the_shim_carries_the_worker_it_starts(self) -> None:
+        # The real files: the shim as it ships has the slot, and what is
+        # written into it is worker.js to the byte, as a JavaScript string.
+        here = pathlib.Path(__file__).resolve().parent
+        worker = (here / "worker.js").read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as directory:
+            lane = self.make_lane(pathlib.Path(directory))
+            (lane / "shim.js").write_text((here / "shim.js").read_text(encoding="utf-8"), encoding="utf-8")
+            (lane / "worker.js").write_text(worker, encoding="utf-8")
+            version_lane(lane)
+            shim = (lane / "shim.js").read_text(encoding="utf-8")
+            carried = re.findall(r"^  const WORKER_SOURCE = (.*);$", shim, re.M)
+            self.assertEqual(len(carried), 1, "the shim has one worker source slot")
+            self.assertEqual(json.loads(carried[0]), worker)
+            # Its address stays beside it, for a page that cannot start a
+            # worker from a copy.
+            self.assertIn(f'worker.js?v={content_version(lane / "worker.js")}', shim)
+
+    def test_a_shim_without_the_slot_starts_its_worker_from_the_file(self) -> None:
+        # A lane pinned to a revision from before the shim carried its worker.
+        with tempfile.TemporaryDirectory() as directory:
+            lane = self.make_lane(pathlib.Path(directory))
+            version_lane(lane)
+            shim = (lane / "shim.js").read_text(encoding="utf-8")
+            self.assertNotIn("WORKER_SOURCE", shim)
+            self.assertIn("worker.js?v=", shim)
 
     def test_missing_referenced_asset_fails_closed(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
