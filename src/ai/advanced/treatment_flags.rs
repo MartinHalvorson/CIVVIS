@@ -388,6 +388,10 @@ impl AdvancedAi {
         /// war keeps its offensive through a threatened city while our army
         /// leads by a quarter; see `advanced/duel_lead_keeps_the_offensive.rs`.
         duel_lead_keeps_the_offensive => enable_duel_lead_keeps_the_offensive, disable_duel_lead_keeps_the_offensive;
+        /// Opt-in gene `duel-lead-hands-over-the-lane`: a two-civilization
+        /// Domination seat leaves Expansion for its lane once our army leads
+        /// by a quarter; see `advanced/duel_lead_hands_over_the_lane.rs`.
+        duel_lead_hands_over_the_lane => enable_duel_lead_hands_over_the_lane, disable_duel_lead_hands_over_the_lane;
         // ---- append: e-f --------------------------------------------
         /// Opt-in `faith-strike-wipes-the-spreaders`; see
         /// `AdvancedAi::faith_strike_wipes_the_spreaders`.
