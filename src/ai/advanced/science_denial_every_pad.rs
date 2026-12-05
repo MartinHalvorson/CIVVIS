@@ -316,7 +316,8 @@ impl AdvancedAi {
     /// the city the board files each pad under, and any other city of the
     /// same owner exactly as near the pad, since the board's nearest-city
     /// filing cannot tell those apart. An exact current quote from an idle
-    /// native Spy establishes which of those cities actually serves that pad.
+    /// native Spy establishes which of those cities actually serves that pad;
+    /// failing that, a parent named by the host's plot export takes precedence.
     pub(crate) fn every_pad_cities(
         g: &Game,
         pid: usize,
@@ -349,11 +350,23 @@ impl AdvancedAi {
                         .map(|other| g.wdist(*pad, g.cities[other].pos))
                         .min()
                         .unwrap_or(i32::MAX);
-                    cities.extend(owned.iter().copied().filter(|other| {
-                        let reach = g.wdist(*pad, g.cities[other].pos);
-                        reach == nearest && reach <= PAD_CITY_REACH
-                    }));
-                    cities.insert(*cid);
+                    if let Some(parent) = g
+                        .observed_foreign_spaceport_parents
+                        .get(pad)
+                        .copied()
+                        .filter(|parent| g.cities.get(parent).is_some_and(|c| c.owner == *rival))
+                    {
+                        // A host-named city does not need a geographic proxy.
+                        // France repeatedly treated Edirne and Istanbul as
+                        // alternate posts for one reported Istanbul Spaceport.
+                        cities.insert(parent);
+                    } else {
+                        cities.extend(owned.iter().copied().filter(|other| {
+                            let reach = g.wdist(*pad, g.cities[other].pos);
+                            reach == nearest && reach <= PAD_CITY_REACH
+                        }));
+                        cities.insert(*cid);
+                    }
                 }
             }
         }
