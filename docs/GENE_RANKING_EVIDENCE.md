@@ -192,6 +192,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `racer-friend-lapses-at-the-edge` | off (unmeasured) | Opt-in gene `racer-friend-lapses-at-the-edge`: a seat that keeps its friends lets a racing rival's friendship lapse once our army clears the lane's launcher edge against it; see `advanced/racer_friend_lapses_at_the_edge.rs`. | 1 \| 1 |
 | `rocketry-before-the-landing` | off (unmeasured) | Opt-in gene `rocketry-before-the-landing`: a trailing Science seat opens the Rocketry beeline before any rival lands, ahead of a further army tier and the bombers; see `advanced/rocketry_before_the_landing.rs`. | 1 \| 1 |
 | `scout-scout-opening` | off (unmeasured) | `scout-scout-opening`: the capital's build after its first Scout is a second Scout. | 1 \| 1 |
+| `statue-outranks-the-lost-race` | off (unmeasured) | Opt-in gene `statue-outranks-the-lost-race`: while our space race trails a rival, the Statue of Liberty goes back to the head of a city our space race had taken; see `advanced/statue_outranks_the_lost_race.rs`. | 1 \| 1 |
 | `stuck-trade-slot-reclaims-the-market` | off (unmeasured) | Opt-in gene `stuck-trade-slot-reclaims-the-market`: while trade capacity stands below one slot per three cities, a standing Hub's Market or Harbor's Lighthouse takes its queue back after the routine writers; see `advanced/stuck_trade_slot_reclaims_the_market.rs`. | 1 \| 1 |
 
 ## Removed from the code

@@ -736,6 +736,10 @@ impl AdvancedAi {
         /// `advanced/racer_friend_lapses_at_the_edge.rs`.
         racer_friend_lapses_at_the_edge => enable_racer_friend_lapses_at_the_edge, disable_racer_friend_lapses_at_the_edge;
         // ---- append: s-s --------------------------------------------
+        /// Opt-in gene `statue-outranks-the-lost-race`: while our space race
+        /// trails a rival, the Statue of Liberty goes back to the head of a city
+        /// our space race had taken; see `advanced/statue_outranks_the_lost_race.rs`.
+        statue_outranks_the_lost_race => enable_statue_outranks_the_lost_race, disable_statue_outranks_the_lost_race;
         /// Opt-in gene `siege-goes-on-the-forecast`: the siege train goes,
         /// holds and stands down on the capture forecast, and Siege rows rank
         /// by value x P / expected turns; implies the reading. See
