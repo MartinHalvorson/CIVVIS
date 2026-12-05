@@ -5748,6 +5748,11 @@ pub struct AdvancedAi {
     /// Off by default.
     attack_goes_once_a_turn: bool,
     // ---- append: c-d ------------------------------------------------
+    /// `duel-peace-takes-the-bargain-wonders`: a Domination seat in a
+    /// two-player game at peace takes the bargain wonders
+    /// `cheapest-wonder-first` opens for the other lanes. See
+    /// `advanced/duel_peace_takes_the_bargain_wonders.rs`. Off by default.
+    duel_peace_takes_the_bargain_wonders: bool,
     /// `capped-city-leans-on-production`: `civvis_orders` asks the host for a
     /// Production focus in a city at or over its Housing on spare Food, and
     /// releases it once Housing frees room. Native seat only. See
@@ -13080,6 +13085,9 @@ mod nearly_built_keeps_its_queue;
 mod science_seat_campus_before_the_settler;
 
 mod barbarian_research_prices_the_field;
+/// `duel-peace-takes-the-bargain-wonders`: a Domination seat in a duel at
+/// peace takes the bargain wonders. See the module.
+mod duel_peace_takes_the_bargain_wonders;
 /// `first-campus-before-the-settler`: see
 /// `advanced/first_campus_before_the_settler.rs`.
 mod first_campus_before_the_settler;

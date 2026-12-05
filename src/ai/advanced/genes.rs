@@ -5534,6 +5534,11 @@ pub const GENES: &[Gene] = &[
     // `src/bin/civvis_orders/attack_once_a_turn.rs`.
     Gene { tag: "attack-goes-once-a-turn", field: "attack_goes_once_a_turn", kind: Kind::OptIn, enable: AdvancedAi::enable_attack_goes_once_a_turn, disable: AdvancedAi::disable_attack_goes_once_a_turn },
     // ---- append: c-d ------------------------------------------------
+    // `duel-peace-takes-the-bargain-wonders`: a Domination seat in a
+    // two-player game at peace takes the bargain wonders (done within twelve
+    // turns in a strong city) the score race refuses it. See
+    // `advanced/duel_peace_takes_the_bargain_wonders.rs`.
+    Gene { tag: "duel-peace-takes-the-bargain-wonders", field: "duel_peace_takes_the_bargain_wonders", kind: Kind::OptIn, enable: AdvancedAi::enable_duel_peace_takes_the_bargain_wonders, disable: AdvancedAi::disable_duel_peace_takes_the_bargain_wonders },
     // `capped-city-leans-on-production`: a city at or over its Housing on
     // spare Food asks the host for a Production focus. Native seat only. See
     // `advanced/capped_city_leans_on_production.rs`.
