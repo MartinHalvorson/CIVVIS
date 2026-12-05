@@ -312,10 +312,17 @@ impl Game {
         ))
     }
 
-    fn ranged_defender_strength(&self, defender: &Unit, target: Pos, attacker_owner: usize) -> f64 {
+    fn ranged_defender_strength(
+        &self,
+        defender: &Unit,
+        target: Pos,
+        attacker_owner: usize,
+        attacker_kind: Name,
+    ) -> f64 {
         let def_base = self.unit_strength(defender, true)
             + self.visibility_combat_bonus(defender.owner, attacker_owner)
             + self.ranged_defense_bonus(defender, false)
+            + self.gaesatae_unit_bonus(defender, attacker_kind)
             + if self.rules.units[defender.kind].domain.as_deref() == Some("air") {
                 0.0
             } else {
@@ -356,7 +363,7 @@ impl Game {
         }
         Some(expected_damage(
             attack,
-            self.ranged_defender_strength(&defender, target, attacker_owner),
+            self.ranged_defender_strength(&defender, target, attacker_owner, kind),
         ))
     }
 
