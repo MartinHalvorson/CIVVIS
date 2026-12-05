@@ -731,6 +731,10 @@ impl AdvancedAi {
         /// further army tier and the bombers; see
         /// `advanced/rocketry_before_the_landing.rs`.
         rocketry_before_the_landing => enable_rocketry_before_the_landing, disable_rocketry_before_the_landing;
+        /// Opt-in gene `racer-chart-buys-the-passage`: while the racer chart
+        /// hunts an unseen Science racer, the passage gate's military hold is
+        /// waived; see `advanced/racer_chart_buys_the_passage.rs`.
+        racer_chart_buys_the_passage => enable_racer_chart_buys_the_passage, disable_racer_chart_buys_the_passage;
         /// Opt-in gene `raided-city-builds-its-walls`: an unwalled city that
         /// barbarians have struck starts its Walls; see
         /// `advanced/raided_city_builds_its_walls.rs`.
