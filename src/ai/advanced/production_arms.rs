@@ -16,6 +16,8 @@
 
 use super::*;
 
+mod reactor_fuel;
+
 /// What `production_value` has already read about the city and the item, for
 /// the arms that live in this module.
 #[derive(Clone, Copy)]
@@ -36,6 +38,100 @@ pub(super) struct ProductionFrame<'a> {
 }
 
 impl AdvancedAi {
+    /// Native Scythia vs Aztec (2026-12-03T192113Z): at t65 a fresh Theater
+    /// displaced other work in three cities, while a short first Campus still
+    /// fit. Culture victory was off. Removing `culture-defense-theater-2` was
+    /// an exact no-op over 152 archived requests. This guard is in generic
+    /// district pricing, independent of that reservation. Native three-seat
+    /// Hungary (2026-12-03T214704Z) still took Theaters in Debrecen and
+    /// Eger with a short legal Campus in each and only Buda supplying
+    /// Campus science. In duels drop only the extra balance credit. The
+    /// three-seat case defers an unstarted Theater while the equal-price
+    /// alternative is available. Existing Theater work is never refused.
+    fn native_small_pangaea_theater_yields_to_first_campus(
+        &self,
+        frame: &ProductionFrame<'_>,
+    ) -> bool {
+        let ProductionFrame {
+            g,
+            pid,
+            cid,
+            item,
+            threatened,
+            ..
+        } = *frame;
+        let victories = &g.victory_conditions;
+        if pid != crate::game::MIRRORED_SEAT
+            || g.host_observed.is_empty()
+            || g.difficulty != "deity"
+            || g.game_speed != crate::setup::GameSpeed::Online
+            || g.map_script != crate::setup::MapScript::Pangaea
+            || !victories.domination
+            || !victories.score
+            || victories.culture
+            || victories.science
+            || victories.religious
+            || victories.diplomatic
+            || !self.conquest_or_score_seat(g)
+            || threatened
+            || g.max_turns.saturating_sub(g.turn) < 32
+            || g.item_invested_production(cid, item) > 0.0
+        {
+            return false;
+        }
+        let cities = g.player_city_ids(pid);
+        let prior_campus_limit = match crate::mirror::modeled_major_player_count(g) {
+            2 => 0,
+            3 if cities.len() >= 4 => 1,
+            _ => return false,
+        };
+        let campus_commitments = cities.into_iter().filter(|&city| {
+            g.city_has_district_family(&g.cities[&city], crate::name!("campus"))
+                || g.cities[&city].queue.first().is_some_and(|item| {
+                    matches!(item, Item::District { district, .. }
+                        if g.district_family(*district) == "campus")
+                })
+        });
+        if campus_commitments.take(prior_campus_limit + 1).count() > prior_campus_limit {
+            return false;
+        }
+        let turn_limit = if prior_campus_limit == 0 { 8.0 } else { 12.0 };
+        let Some(campus) = BasicAi::first_campus_item_with_budget(g, pid, cid, turn_limit) else {
+            return false;
+        };
+        let quoted_turns = g.host_production_turns(cid, &campus);
+        if prior_campus_limit == 0 {
+            return quoted_turns
+                .is_some_and(|turns| turns.is_finite() && turns > 0.0 && turns <= turn_limit);
+        }
+        // Hungary's unplaced districts exported costs and legal plots but no
+        // ETA. Compare only prices read from that city's own menu. Use its
+        // observed Production for a bounded estimate when the ETA is absent.
+        let Some(menu) = g.host_buildable.get(&cid) else {
+            return false;
+        };
+        let price = |asked| {
+            menu.get(&Game::production_block_key(asked))
+                .and_then(|entry| entry.cost)
+                .filter(|cost| cost.is_finite() && *cost > 0.0)
+        };
+        let (Some(campus_cost), Some(theater_cost)) = (price(&campus), price(item)) else {
+            return false;
+        };
+        if campus_cost > theater_cost {
+            return false;
+        }
+        let turns = quoted_turns.or_else(|| {
+            g.observed_city_yield_adjustments
+                .contains_key(&cid)
+                .then(|| {
+                    g.item_remaining_cost_for_city(pid, cid, &campus)
+                        / g.city_yields(cid).production.max(0.5)
+                })
+        });
+        turns.is_some_and(|turns| turns.is_finite() && turns > 0.0 && turns <= turn_limit)
+    }
+
     /// The `Item::District` arm: what `district` on the plot `pos` is worth.
     pub(super) fn district_production_value(
         &self,
@@ -111,7 +207,9 @@ impl AdvancedAi {
             return -10_000.0;
         }
         if family == "spaceport" {
-            if self.space_race_excluded() {
+            if self.space_race_excluded()
+                || Self::modeled_spaceport_avoids_lowland(g, pid, cid, *pos)
+            {
                 return -10_000.0;
             }
             // `first-pad-in-the-forge`: the empire's first pad only in a
@@ -215,7 +313,17 @@ impl AdvancedAi {
             && family == "campus"
             && city.pop >= CAMPUS_EVERY_CITY_POP_FLOOR;
 
-        let balanced_core = if self.first_district_first {
+        let theater_yields = family == "theater_square"
+            && self.native_small_pangaea_theater_yields_to_first_campus(frame);
+        if theater_yields && crate::mirror::modeled_major_player_count(g) == 3 {
+            // Removing only the balance credit left both observed Hungarian
+            // choices unchanged. In this narrowly qualified direct tradeoff
+            // defer the fresh Theater, not the other civilian or army options.
+            return -10_000.0;
+        }
+        let balanced_core = if theater_yields {
+            0.0
+        } else if self.first_district_first {
             // `first-district-first`: a slope in place of the cliff.
             // Coverage measured at t150 lands exactly on the cliff —
             // Campus 0.56 of cities, Commercial Hub 0.33, Theatre 0.27
@@ -945,8 +1053,9 @@ impl AdvancedAi {
                         "convert_reactor_to_oil" => "oil",
                         _ => "uranium",
                     };
-                    if target != "uranium"
-                        && self.diplomatic_lane_refuses_fossil_power("coal_power_plant")
+                    if (target != "uranium"
+                        && self.diplomatic_lane_refuses_fossil_power("coal_power_plant"))
+                        || Self::native_reactor_switch_lacks_fuel(g, pid, city, frame.item, target)
                     {
                         -10_000.0
                     } else if !self.reactor_marginal {
@@ -1039,5 +1148,182 @@ impl AdvancedAi {
                 _ => 180.0,
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod first_campus_theater_credit_tests {
+    use super::*;
+    use crate::game::{HostMenuEntry, VictoryConditions};
+    use crate::setup::{GameSpeed, MapScript};
+    use std::sync::Arc;
+
+    fn native_campus_fixture(major_seats: usize) -> (Game, u32, u32) {
+        let mut g = Game::new_full(major_seats, 40, 24, 18_420, 250, 0, false);
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.hills = false;
+        }
+        let cid = g.found_city_for(0, (5, 5), None);
+        let other = g.found_city_for(0, (15, 8), None);
+        g.found_city_for(1, (18, 13), None);
+        if major_seats == 3 {
+            g.found_city_for(2, (26, 10), None);
+        }
+        g.players[0].civ = "Scythia".into();
+        g.players[0].techs.insert(crate::name!("writing"));
+        g.game_speed = GameSpeed::Online;
+        g.map_script = MapScript::Pangaea;
+        g.difficulty = "deity".into();
+        g.turn = 65;
+        g.victory_conditions = VictoryConditions {
+            domination: true,
+            score: true,
+            science: false,
+            culture: false,
+            diplomatic: false,
+            religious: false,
+        };
+        g.host_observed = Arc::new(g.map.tiles.keys().copied().collect());
+        g.cities.get_mut(&cid).unwrap().pop = 4;
+        g.cities.get_mut(&cid).unwrap().production = 20.0;
+        let campus = BasicAi::first_campus_item(&g, 0, cid).unwrap();
+        Arc::make_mut(&mut g.host_buildable)
+            .entry(cid)
+            .or_default()
+            .insert(
+                Game::production_block_key(&campus),
+                HostMenuEntry {
+                    cost: Some(52.0),
+                    turns: Some(5.0),
+                },
+            );
+        (g, cid, other)
+    }
+
+    fn discount(g: &Game, cid: u32, threatened: bool, item: &Item) -> bool {
+        let ai = AdvancedAi::targeting(VictoryTarget::Domination);
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Recovery,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 6,
+            assessed_turn: g.turn,
+            rush: false,
+        };
+        let counts = EmpireCounts::default();
+        ai.native_small_pangaea_theater_yields_to_first_campus(&ProductionFrame {
+            g,
+            pid: 0,
+            cid,
+            item,
+            plan: &plan,
+            counts: &counts,
+            city: &g.cities[&cid],
+            city_count: g.player_city_ids(0).len(),
+            specialization_active: false,
+            turns: 5.0,
+            remaining_turns: 185.0,
+            threatened,
+            strategic_land_force_gap: false,
+        })
+    }
+
+    fn theater() -> Item {
+        Item::District {
+            district: crate::name!("theater_square"),
+            pos: (6, 5),
+        }
+    }
+
+    #[test]
+    fn only_a_short_host_quoted_first_campus_in_a_safe_native_duel_discounts_theater() {
+        let (mut g, cid, other) = native_campus_fixture(2);
+        let item = theater();
+        assert!(discount(&g, cid, false, &item));
+        assert!(!discount(&g, cid, true, &item));
+        g.victory_conditions.culture = true;
+        assert!(!discount(&g, cid, false, &item));
+        g.victory_conditions.culture = false;
+        g.cities
+            .get_mut(&other)
+            .unwrap()
+            .districts
+            .insert(crate::name!("campus"), (16, 8));
+        assert!(!discount(&g, cid, false, &item));
+    }
+
+    #[test]
+    fn a_three_seat_empire_with_one_campus_may_begin_its_second_but_not_its_third() {
+        let (mut g, cid, other) = native_campus_fixture(3);
+        let item = theater();
+        let campus = crate::name!("campus");
+        g.cities
+            .get_mut(&other)
+            .unwrap()
+            .districts
+            .insert(campus, (16, 8));
+        assert!(
+            !discount(&g, cid, false, &item),
+            "leave the small opening unchanged"
+        );
+
+        let third = g.found_city_for(0, (8, 13), None);
+        g.found_city_for(0, (3, 19), None);
+        let menu = Arc::make_mut(&mut g.host_buildable).get_mut(&cid).unwrap();
+        menu.insert(
+            Game::production_block_key(&item),
+            HostMenuEntry {
+                cost: Some(52.0),
+                turns: None,
+            },
+        );
+        assert!(discount(&g, cid, false, &item));
+        assert!(!discount(&g, cid, true, &item));
+
+        let campus_item = BasicAi::first_campus_item(&g, 0, cid).unwrap();
+        Arc::make_mut(&mut g.host_buildable)
+            .get_mut(&cid)
+            .unwrap()
+            .get_mut(&Game::production_block_key(&campus_item))
+            .unwrap()
+            .turns = None;
+        assert!(
+            !discount(&g, cid, false, &item),
+            "do not invent a Production quote"
+        );
+        Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+            cid,
+            crate::rules::Yields {
+                production: 12.0,
+                ..Default::default()
+            },
+        );
+        assert!(
+            discount(&g, cid, false, &item),
+            "equal-price host menu and observed Production"
+        );
+        let idle_production = g.cities[&cid].production;
+        let city = g.cities.get_mut(&cid).unwrap();
+        city.queue = vec![item.clone()];
+        city.production = 2.0;
+        assert!(
+            !discount(&g, cid, false, &item),
+            "paid Theater cannot be displaced by this preference"
+        );
+        let city = g.cities.get_mut(&cid).unwrap();
+        city.queue.clear();
+        city.production = idle_production;
+
+        g.cities.get_mut(&third).unwrap().queue = vec![Item::District {
+            district: campus,
+            pos: (9, 13),
+        }];
+        assert!(
+            !discount(&g, cid, false, &item),
+            "honor the second Campus already in progress"
+        );
     }
 }

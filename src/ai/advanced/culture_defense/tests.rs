@@ -60,6 +60,31 @@ fn queued_theater(g: &Game, cid: u32) -> bool {
         if g.district_family(*district) == "theater_square")
 }
 
+#[test]
+fn a_pillaged_campus_does_not_qualify_for_the_extra_theater() {
+    let (mut g, cid, plan) = board();
+    let campus = *g.cities[&cid]
+        .districts
+        .get(crate::name!("campus"))
+        .unwrap();
+    let mut ai = AdvancedAi::new();
+    ai.base.w.city_target = 1.0;
+    ai.enable_culture_defense_theater_2();
+
+    g.map.tiles.get_mut(&campus).unwrap().pillaged = true;
+    assert!(BasicAi::culture_defense_theater_item(&g, 0, cid, 1).is_none());
+    ai.reserve_culture_defense_theater(&mut g, 0, &plan);
+    assert!(g.cities[&cid].queue.is_empty());
+
+    g.map.tiles.get_mut(&campus).unwrap().pillaged = false;
+    assert!(BasicAi::culture_defense_theater_item(&g, 0, cid, 1).is_some());
+    ai.reserve_culture_defense_theater(&mut g, 0, &plan);
+    assert!(
+        queued_theater(&g, cid),
+        "the culture defense returns after repair"
+    );
+}
+
 /// The reservation claims the idle Campus city while Culture trails, and
 /// leaves it alone while the gene is off, the empire is in economic recovery,
 /// the city has no Campus yet, or the city is due a Settler.

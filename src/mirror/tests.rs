@@ -2936,6 +2936,7 @@ fn public_empire_hud_totals_reach_every_civilization_and_refresh() {
             thermonuclear_devices: Some(2),
             unit_count: Some(11),
             military_unit_count: Some(6),
+            religious_conversion: Some([0, 4]),
         },
         rivals: vec![StateRival {
             player: 3,
@@ -2965,12 +2966,19 @@ fn public_empire_hud_totals_reach_every_civilization_and_refresh() {
                 thermonuclear_devices: Some(1),
                 unit_count: Some(23),
                 military_unit_count: Some(17),
+                religious_conversion: Some([3, 4]),
             },
             ..StateRival::default()
         }],
         ..StateSnapshot::default()
     };
     let mut mirror = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    assert_eq!(mirror.game.religious_conversion_from_host(0), Some((0, 4)));
+    assert_eq!(mirror.game.religious_conversion_from_host(1), Some((3, 4)));
+    assert_eq!(mirror.game.religious_conversion_from_host(2), None);
+    let race = mirror.game.victory_races(1, 926);
+    assert_eq!((race.converted_civs, race.religious_target), (3, 4));
+    assert_eq!(race.religious, 75.0);
     assert!(
         mirror.game.player_city_ids(1).is_empty(),
         "the aggregate must not fabricate fogged rival cities"
@@ -3039,6 +3047,7 @@ fn public_empire_hud_totals_reach_every_civilization_and_refresh() {
         serde_json::json!(7),
         "the public totals survive a saved spectator frame"
     );
+    assert_eq!(loaded.religious_conversion_from_host(1), Some((3, 4)));
     assert_eq!(
         crate::obs::observation_spectator(&loaded, 0)["players"][1]["government"],
         serde_json::json!("fascism"),
@@ -3060,6 +3069,8 @@ fn public_empire_hud_totals_reach_every_civilization_and_refresh() {
     // leave the cell empty: the board's own fogged roster is not an answer.
     state.rivals[0].public_stats.unit_count = Some(-1);
     state.rivals[0].public_stats.military_unit_count = None;
+    state.public_stats.religious_conversion = None;
+    state.rivals[0].public_stats.religious_conversion = Some([5, 4]);
     state.rivals[0].faith_per_turn = 23.0;
     state.rivals[0].techs = 54.0;
     state.rivals[0].government = Some("GOVERNMENT_DEMOCRACY".to_string());
@@ -3067,6 +3078,8 @@ fn public_empire_hud_totals_reach_every_civilization_and_refresh() {
     state.rivals[0].golden_age = Some(false);
     state.rivals[0].dark_age = Some(true);
     mirror.sync(&snapshot, &state, 0);
+    assert_eq!(mirror.game.religious_conversion_from_host(0), None);
+    assert_eq!(mirror.game.religious_conversion_from_host(1), None);
     let refreshed = crate::obs::observation_spectator(&mirror.game, 0);
     assert_eq!(refreshed["players"][0]["cities"], serde_json::json!(5));
     assert_eq!(
@@ -3132,19 +3145,24 @@ fn public_empire_hud_fields_are_recognized_on_the_live_wire() {
                 "public_stats":{"city_count":4,"population":31,"food":48.0,
                   "production":29.0,"wonder_count":2,"suzerain_count":1,
                   "nuclear_devices":3,"thermonuclear_devices":2,
-                  "unit_count":11,"military_unit_count":6},
+                  "unit_count":11,"military_unit_count":6,"religious_conversion":[0,4]},
                 "rivals":[{"player":3,"government":"GOVERNMENT_FASCISM",
                   "dark_age":false,"golden_age":false,"heroic_golden_age":true,
                   "public_stats":{"city_count":7,"population":49,
                   "food":76.0,"production":43.0,"wonder_count":5,"suzerain_count":2,
                   "nuclear_devices":4,"thermonuclear_devices":1,
-                  "unit_count":23,"military_unit_count":17}}]
+                  "unit_count":23,"military_unit_count":17,"religious_conversion":[3,4]}}]
             }"#,
     )
     .expect("the live public standings wire parses");
     assert_eq!(state.public_stats.city_count, Some(4));
     assert_eq!(state.public_stats.thermonuclear_devices, Some(2));
     assert_eq!(state.public_stats.unit_count, Some(11));
+    assert_eq!(state.public_stats.religious_conversion, Some([0, 4]));
+    assert_eq!(
+        state.rivals[0].public_stats.religious_conversion,
+        Some([3, 4])
+    );
     assert_eq!(state.rivals[0].public_stats.military_unit_count, Some(17));
     assert_eq!(state.rivals[0].public_stats.population, Some(49));
     assert_eq!(state.rivals[0].public_stats.wonder_count, Some(5));
@@ -13905,6 +13923,7 @@ fn host_state_step_list_is_the_recorded_order() {
             "religion_identity",
             "governor_state",
             "host_envoys",
+            "host_levies",
             "host_war_types",
             "rival_wars",
             "great_person_points",
@@ -13927,6 +13946,7 @@ fn host_state_step_list_is_the_recorded_order() {
             "religion_identity",
             "governor_state",
             "host_envoys",
+            "host_levies",
             "host_war_types",
             "rival_wars",
             "great_person_points",
@@ -14519,6 +14539,56 @@ fn native_open_work_slots_do_not_relocate_palace_writing() {
     assert!(live_open_great_work_slots(&rules, &state)
         .unwrap()
         .contains("any"));
+}
+
+#[test]
+fn native_sundiata_market_counts_occupied_writing_and_pillage() {
+    let rules = crate::rules::Rules::embedded();
+    let mut state = StateSnapshot {
+        seat: Seat {
+            civ: "CIVILIZATION_MALI".into(),
+            leader: "LEADER_SUNDIATA_KEITA".into(),
+            ..Default::default()
+        },
+        cities: vec![StateCity {
+            name: "Gao".into(),
+            buildings: vec!["BUILDING_MARKET".into()],
+            great_works: Some(vec![StateGreatWork {
+                kind: "GREATWORK_OVID_1".into(),
+                object: "GREATWORKOBJECT_WRITING".into(),
+                building: "BUILDING_MARKET".into(),
+                slot: 0,
+                ..Default::default()
+            }]),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let writing = BTreeSet::from(["writing".to_owned()]);
+    let slots = |state: &StateSnapshot| live_open_great_work_slots(&rules, state).unwrap();
+    assert_eq!(slots(&state), writing);
+    state.cities[0].pillaged_buildings = Some(vec!["BUILDING_MARKET".into()]);
+    assert!(slots(&state).is_empty());
+    state.cities[0].pillaged_buildings = None;
+    state.cities[0].districts.push(StateDistrict {
+        kind: "DISTRICT_SUGUBA".into(),
+        pillaged: true,
+        ..Default::default()
+    });
+    assert!(slots(&state).is_empty());
+    state.cities[0].districts.clear();
+    let works = state.cities[0].great_works.as_mut().unwrap();
+    works.push(StateGreatWork {
+        kind: "GREATWORK_OVID_2".into(),
+        slot: 1,
+        ..works[0].clone()
+    });
+    assert!(slots(&state).is_empty());
+    state.cities[0].great_works.as_mut().unwrap().pop();
+    state.seat.leader = "LEADER_MANSA_MUSA".into();
+    assert!(slots(&state).is_empty());
+    state.seat.leader.clear();
+    assert!(slots(&state).is_empty());
 }
 
 /// A live Apostle takes one promotion from a host-drawn three of nine, so the

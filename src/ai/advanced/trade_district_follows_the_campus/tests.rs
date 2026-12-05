@@ -74,6 +74,104 @@ fn trade_district_follows_the_campus_is_an_opt_in_off_in_both_controllers() {
     );
 }
 
+#[test]
+fn a_native_trade_floor_leaves_a_short_first_campus_to_an_earning_rear_city() {
+    let mut g = Game::new_full(2, 34, 20, 96_301, 250, 0, false);
+    for id in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(id);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.hills = true;
+        tile.feature = None;
+    }
+    let capital = g.found_city_for(0, (5, 5), None);
+    let rear = g.found_city_for(0, (10, 5), None);
+    g.found_city_for(0, (15, 5), None);
+    let rival = g.found_city_for(1, (25, 12), None);
+    g.spawn_test_unit("settler", 0, (5, 5));
+    for cid in g.player_city_ids(0) {
+        let city = g.cities.get_mut(&cid).unwrap();
+        city.pop = 4;
+        city.buildings.push(crate::name!("granary"));
+    }
+    g.difficulty = "deity".into();
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.map_script = crate::setup::MapScript::Pangaea;
+    g.victory_conditions = crate::game::VictoryConditions::parse("domination,score").unwrap();
+    g.host_observed = std::sync::Arc::new(g.map.tiles.keys().copied().collect());
+    g.turn = 58;
+    g.players[0].met.insert(1);
+    g.players[1].met.insert(0);
+    g.players[0].gold_per_turn = 14.0;
+    g.players[0].techs.extend([
+        crate::name!("pottery"),
+        crate::name!("writing"),
+        crate::name!("currency"),
+    ]);
+    g.routes.push(crate::game::TradeRoute {
+        origin: capital,
+        dest: rival,
+        owner: 0,
+        ends: 75,
+    });
+    std::sync::Arc::make_mut(&mut g.observed_yield_adjustments).insert(
+        1,
+        crate::rules::Yields {
+            science: 75.0,
+            ..Default::default()
+        },
+    );
+    for cid in g.player_city_ids(0) {
+        std::sync::Arc::make_mut(&mut g.host_buildable).insert(cid, Default::default());
+    }
+    let center = g.cities[&rear].pos;
+    for district in [crate::name!("commercial_hub"), crate::name!("campus")] {
+        let item = Item::District {
+            district,
+            pos: center,
+        };
+        std::sync::Arc::make_mut(&mut g.host_buildable)
+            .get_mut(&rear)
+            .unwrap()
+            .insert(
+                Game::production_block_key(&item),
+                crate::game::HostMenuEntry {
+                    cost: Some(60.0),
+                    turns: Some(7.0),
+                },
+            );
+    }
+    let mut ai = controller(VictoryTarget::Domination, false);
+    ai.enable_trade_district_before_the_library();
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Expansion,
+        assessed_turn: 58,
+        ..plan()
+    };
+    let (trade, _, eta) = ai
+        .trade_claim_item(&g, 0, rear, &plan)
+        .expect("stock trade-floor claim");
+    let campus =
+        BasicAi::first_campus_item_with_budget(&g, 0, rear, 8.0).expect("host Campus offer");
+    assert_eq!(
+        ai.native_first_campus_ahead_of_trade_floor(&g, 0, rear, &plan, &trade, eta),
+        Some((campus.clone(), 7.0))
+    );
+    let mut chosen = g.clone();
+    ai.claim_trade_district(&mut chosen, 0, &plan);
+    assert_eq!(chosen.cities[&rear].queue.first(), Some(&campus));
+
+    let mut without_route = g.clone();
+    without_route.routes.clear();
+    ai.claim_trade_district(&mut without_route, 0, &plan);
+    assert_eq!(without_route.cities[&rear].queue.first(), Some(&trade));
+    g.players[0].gold_per_turn = -1.0;
+    assert!(ai
+        .native_first_campus_ahead_of_trade_floor(&g, 0, rear, &plan, &trade, eta)
+        .is_none());
+}
+
 /// One Commercial Hub a turn goes ahead of a soldier in training at peace,
 /// the soonest done first; the claimed Hub holds, and the other cities keep
 /// their soldier until their own turn.

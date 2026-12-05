@@ -1855,6 +1855,22 @@ class ProtectedInstallTest(unittest.TestCase):
             rendered,
         )
 
+    def test_requested_majors_become_the_sizes_default_players(self) -> None:
+        """Create Game spawns the size's DefaultPlayers (MapSize_ValueChanged), so
+        three majors on a Duel map are that row's default; MaxPlayers bounds it."""
+        template = (install.MOD_SOURCE / "CivvisControlConfig.xml").read_text()
+        rendered = install._frontend_defaults_xml(
+            template, {"MaxTurns": 250, "MapSize": "MAPSIZE_DUEL", "MajorPlayers": 3})
+        self.assertIn('<MapSizes>\n\t\t<Update>\n\t\t\t<Where MapSizeType="MAPSIZE_DUEL"/>\n'
+                      '\t\t\t<Set DefaultPlayers="3"/>', rendered)
+        self.assertTrue(rendered.rstrip().endswith("</GameInfo>"))
+        plain = install._frontend_defaults_xml(template, {"MaxTurns": 250, "MapSize": "MAPSIZE_DUEL"})
+        self.assertNotIn("<MapSizes>", plain)
+        for bad in (1, 5, True, "3"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                install._frontend_defaults_xml(
+                    template, {"MaxTurns": 250, "MapSize": "MAPSIZE_DUEL", "MajorPlayers": bad})
+
     def test_frontend_defaults_leave_the_roster_unrestricted_without_a_leader(self) -> None:
         template = (install.MOD_SOURCE / "CivvisControlConfig.xml").read_text()
         rendered = install._frontend_defaults_xml(template, {"MaxTurns": 250})
@@ -1986,6 +2002,120 @@ class ProtectedInstallTest(unittest.TestCase):
             (mod_dir / "config.json").write_text(json.dumps({"RunTag": None}))
             with patch.object(install, "install_dir", return_value=mod_dir):
                 self.assertFalse(install.clear_run_tag(), "tag already clear")
+
+
+class UserModsFolderInstallTest(unittest.TestCase):
+    """A person's game installs outside the app on a Mac (measured 2026-12-04:
+    the documents directory's `Mods` folder is scanned); everything else, and
+    every host without such a folder, installs into the install's DLC tree."""
+
+    PERSON = {"RunTag": "p", "RequireHarness": True, "HarnessRun": "p", "HotseatSeats": [1]}
+    UNATTENDED = {"RunTag": "u", "Play": True}
+
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        self.user = self.root / "Documents" / "Mods" / install.MOD_NAME
+        self.dlc = self.root / "Assets" / "DLC" / install.MOD_NAME
+        (self.root / "Assets" / "DLC").mkdir(parents=True)
+        self.mods = self.root / "Documents" / "Mods"
+        self.drops = Mock()
+
+        def write(target: Path, config: dict) -> None:
+            target.mkdir(parents=True, exist_ok=True)
+            (target / "CivvisControl.modinfo").write_text("<Mod/>")
+            (target / "config.json").write_text(json.dumps(config))
+
+        for patcher in (
+                patch.object(install.env, "scanned_user_mods_dir", side_effect=lambda: self.mods),
+                patch.object(install.env, "assets_dir", return_value=self.root / "Assets"),
+                patch.object(install, "_write_mod", side_effect=write),
+                patch.object(install, "_drop_mod_index", self.drops),
+                patch.object(install, "_finder_delete",
+                             side_effect=AssertionError("nothing here needs Finder"))):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_a_persons_game_goes_in_the_user_folder_and_keeps_the_index(self) -> None:
+        self.assertEqual(install.install_dir(self.PERSON), self.user)
+        self.assertEqual(install.install(self.PERSON), self.user)
+        self.assertTrue(install.mod_present())
+        self.assertFalse(self.dlc.exists(), "nothing was written inside the app")
+        self.assertEqual(install.install_dir(), self.user, "asked with no config: where it is")
+        self.assertEqual(install.installed_config()["RunTag"], "p")
+        self.assertTrue(install.clear_run_tag())
+        self.assertIsNone(json.loads((self.user / "config.json").read_text())["RunTag"])
+        self.assertTrue(install.uninstall())
+        self.assertFalse(self.user.exists())
+        self.assertFalse(install.mod_present())
+        self.assertFalse(install.uninstall(), "nothing left to remove")
+        self.drops.assert_not_called()  # the player's own mod choices live in that index
+
+    def test_an_unattended_run_still_goes_in_the_install_and_drops_the_index(self) -> None:
+        self.assertEqual(install.install_dir(self.UNATTENDED), self.dlc)
+        self.assertEqual(install.install(self.UNATTENDED), self.dlc)
+        self.assertFalse(self.user.exists())
+        self.assertEqual(install.install_dir(), self.dlc)
+        self.assertEqual(self.drops.call_count, 1)
+        self.assertTrue(install.uninstall())
+        self.assertEqual(self.drops.call_count, 2)
+        self.assertFalse(self.dlc.exists())
+
+    def test_one_mod_id_is_never_left_in_two_scanned_folders(self) -> None:
+        install.install(self.UNATTENDED)  # an older build's install, or an unattended run's
+        self.drops.reset_mock()
+        self.assertEqual(install.install(self.PERSON), self.user)
+        self.assertFalse(self.dlc.exists(), "the install's copy was removed first")
+        self.assertEqual(self.drops.call_count, 1, "for the copy taken out of the install's tree")
+        self.drops.reset_mock()
+        self.assertEqual(install.install(self.UNATTENDED), self.dlc)
+        self.assertFalse(self.user.exists(), "and the other way round")
+        # Both present at once (a crash between the two steps): uninstall takes both.
+        (self.user).mkdir(parents=True)
+        (self.user / "CivvisControl.modinfo").write_text("<Mod/>")
+        self.assertTrue(install.uninstall())
+        self.assertFalse(self.user.exists() or self.dlc.exists())
+
+    def test_a_copy_that_cannot_be_removed_stops_the_install(self) -> None:
+        install.install(self.UNATTENDED)
+        with patch.object(install.shutil, "rmtree", side_effect=PermissionError("TCC")), \
+                patch.object(install, "_finder_delete",
+                             side_effect=PermissionError("Finder could not remove")):
+            with self.assertRaises(PermissionError):
+                install.install(self.PERSON)
+        self.assertFalse(self.user.exists(), "never two copies of one mod id")
+
+    def test_a_host_with_no_scanned_user_folder_installs_as_before(self) -> None:
+        self.mods = None  # Windows; a Mac sent back to the install by CIV6_USER_MODS=
+        self.assertIsNone(install.user_install_dir())
+        self.assertEqual(install.install(self.PERSON), self.dlc)
+        self.assertEqual(self.drops.call_count, 1)
+        self.assertTrue(install.uninstall())
+
+    def test_the_seal_asked_about_is_the_bundles_wherever_the_mod_is(self) -> None:
+        app = self.root / "Civ6.app" / "Contents" / "Assets"
+        (app / "DLC").mkdir(parents=True)
+        done = Mock(returncode=0, stderr="", stdout="")
+        with patch.object(install.env, "assets_dir", return_value=app), \
+                patch.object(install.subprocess, "run", return_value=done) as run:
+            install.install(self.PERSON)
+            self.assertEqual(install.install_dir(), self.user)
+            self.assertEqual(install.bundle_dir(), self.root / "Civ6.app")
+            self.assertEqual(install.signature_report()["state"], "valid")
+        self.assertEqual(run.call_args[0][0][-1], str(self.root / "Civ6.app"))
+
+    def test_a_scratch_target_stands_alone(self) -> None:
+        """A caller's own tree (a test, the self-check): the two real locations
+        are not looked at, so a live game's mod is never removed from under it."""
+        for place in (self.user, self.dlc):
+            place.mkdir(parents=True)
+            (place / "CivvisControl.modinfo").write_text("<Mod/>")
+        scratch = self.root / "elsewhere" / install.MOD_NAME
+        with patch.object(install, "install_dir", return_value=scratch):
+            self.assertEqual(install.install(self.PERSON), scratch)
+            self.assertTrue(install.uninstall())
+        self.assertTrue(self.user.is_dir() and self.dlc.is_dir())
 
 
 class SealAttributionTest(unittest.TestCase):
@@ -2967,3 +3097,102 @@ class TheHaltHandsBackAVanillaApp(unittest.TestCase):
                 env=env, capture_output=True, text=True, timeout=60)
             self.assertEqual(done.returncode, 0, done.stderr or done.stdout)
             self.assertTrue(halt_marker.is_file())
+
+
+class HotseatWatchInstallTest(unittest.TestCase):
+    """`tools/civ6_hotseat.py --watch`: the overlay (CivvisWatch.lua/.xml) and
+    its AddUserInterfaces action are in that game's install and in no other.
+    What the overlay does is mod/hotseat_watch_test.lua's."""
+
+    #: A person at seat 0 and CIVVIS at 1 and 2, as the launcher writes it.
+    TABLE = {"RunTag": "hotseat-w", "Play": True, "CivvisDecides": True, "Hotseat": True,
+             "HotseatSeats": [1, 2], "HotseatHumanSeats": [0], "HotseatStubSeats": [],
+             "HotseatNames": {"1": "CIVVIS jack 1", "2": "CIVVIS jack 2"}}
+    WATCH = {"HotseatWatch": True, "HotseatWatchPace": 1.5, "HotseatWatchBudget": 75.0,
+             "HotseatWatchMinPace": 0.35, "HotseatWatchRound": True}
+    FILES = ("CivvisWatch.lua", "CivvisWatch.xml")
+
+    def install(self, config: dict) -> Path:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        with patch.object(install, "check_syntax", return_value=None):
+            install._write_mod(Path(tmp.name), dict(config))
+        return Path(tmp.name)
+
+    def test_only_a_harness_run_hotseat_game_that_asked_wants_it(self) -> None:
+        watched = dict(self.TABLE, **self.WATCH)
+        self.assertTrue(install.hotseat_watch_wanted(watched))
+        for name, config in {
+            "single player": {"RunTag": "civvis-solo", "Play": True, "HotseatWatch": True},
+            "a hotseat game that did not ask": self.TABLE,
+            "a key that is not true": dict(watched, HotseatWatch="yes"),
+            "a hotseat game with no CIVVIS seat": dict(watched, HotseatSeats=[]),
+            "the person-facing install (--manual-lobby)": dict(watched, RequireHarness=True,
+                                                                HarnessRun="hotseat-w"),
+        }.items():
+            with self.subTest(name):
+                self.assertFalse(install.hotseat_watch_wanted(config))
+
+    def test_the_watch_is_in_a_watch_install_and_no_other(self) -> None:
+        import xml.etree.ElementTree as ET
+
+        watched = dict(self.TABLE, **self.WATCH)
+        for name, config in {
+            "single player": {"RunTag": "civvis-solo", "Play": True, "CivvisDecides": True},
+            "a plain hotseat game": self.TABLE,
+            "a plain hotseat game with see-through": dict(self.TABLE, HotseatCover=True,
+                                                          HotseatSeeThrough=True),
+            "a key that is not true": dict(watched, HotseatWatch="yes"),
+            "the person-facing install (--manual-lobby)": dict(watched, RequireHarness=True,
+                                                                HarnessRun="hotseat-w"),
+        }.items():
+            with self.subTest(name):
+                out = self.install(config)
+                for file in self.FILES:
+                    self.assertFalse((out / file).exists(), file)
+                modinfo = out / "CivvisControl.modinfo"
+                self.assertNotIn("CivvisWatch", modinfo.read_text())
+        out = self.install(watched)
+        tree = ET.parse(out / "CivvisControl.modinfo").getroot()
+        listed = {f.text for f in tree.find("./Files")}
+        for file in self.FILES:
+            self.assertTrue((out / file).is_file(), file)
+            self.assertIn(file, listed)
+        actions = tree.findall("./InGameActions/AddUserInterfaces[@id='CivvisWatchUI']")
+        self.assertEqual(len(actions), 1)
+        self.assertEqual(actions[0].findtext("./Properties/Context"), "InGame")
+        self.assertEqual([f.text for f in actions[0].findall("File")], ["CivvisWatch.xml"])
+        # Every file an action names is listed, or the game drops the action.
+        for action in tree.find("./InGameActions"):
+            for named in action.findall("File"):
+                self.assertIn(named.text, listed)
+        # The seat agents' own contexts are still there beside it.
+        contexts = {f.text for f in tree.findall("./InGameActions/AddUserInterfaces/File")}
+        self.assertTrue({"CivvisControlAgentSeat1.xml", "CivvisControlAgentSeat2.xml"} <= contexts)
+
+    def test_the_installed_overlay_reads_the_runs_settings(self) -> None:
+        import xml.etree.ElementTree as ET
+
+        watched = dict(self.TABLE, **self.WATCH)
+        out = self.install(watched)
+        source = (install.MOD_SOURCE / "CivvisWatch.lua").read_text()
+        script = (out / "CivvisWatch.lua").read_text()
+        # The config prelude first (its `local cfg = CivvisControlConfig` reads
+        # it), then the script as every other installed script is.
+        self.assertTrue(script.startswith(install.prelude(watched)))
+        self.assertEqual(script, install.prelude(watched) + install.installed_lua(source))
+        head = script.split("}\n", 1)[0]
+        for line in ("HotseatWatch = true,", "HotseatWatchPace = 1.5,", "Hotseat = true,",
+                     'RunTag = "hotseat-w",', f"HotseatSeats = {install.lua_value([1, 2])},"):
+            self.assertIn(line, head)
+        self.assertIn("local cfg = CivvisControlConfig or {};", source)
+        # The layout is installed as written and is well-formed.
+        xml = (out / "CivvisWatch.xml").read_text()
+        self.assertEqual(xml, (install.MOD_SOURCE / "CivvisWatch.xml").read_text())
+        root = ET.fromstring(xml)
+        self.assertEqual(root.tag, "Context")
+        # Every CIVVIS seat's agent is given the same keys (`CivvisPace`).
+        for seat in (1, 2):
+            head = (out / f"CivvisControlAgentSeat{seat}.lua").read_text().split("}\n", 1)[0]
+            self.assertIn("HotseatWatch = true,", head)
+            self.assertIn("HotseatWatchPace = 1.5,", head)

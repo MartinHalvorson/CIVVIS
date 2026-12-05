@@ -74,6 +74,209 @@ fn unit(name: &str) -> Item {
     }
 }
 
+#[test]
+fn a_newly_idle_native_frontier_leaves_the_raid_wall_ahead_of_its_granary() {
+    let mut g = Game::new_full(2, 24, 16, 96_170, 250, 0, true);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.hills = false;
+        tile.feature = None;
+    }
+    g.barb_camps.clear();
+    g.barb_camp_guards.clear();
+    g.difficulty = "deity".into();
+    g.map_script = crate::setup::MapScript::Pangaea;
+    g.victory_conditions = crate::game::VictoryConditions::parse("domination,score").unwrap();
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.turn = 81;
+    g.found_city_for(0, (4, 5), None);
+    let city = g.found_city_for(0, (9, 5), None);
+    g.found_city_for(1, (17, 7), None);
+    g.players[0].met.insert(1);
+    g.players[1].met.insert(0);
+    g.at_war.insert((0, 1));
+    g.host_observed = std::sync::Arc::new(g.wdisk((9, 5), 6).into_iter().collect());
+    std::sync::Arc::make_mut(&mut g.observed_city_max_wall_hp).insert(city, 0);
+    g.players[0].techs.insert(crate::name!("pottery"));
+    g.players[0].techs.insert(crate::name!("masonry"));
+    let housing = g.city_housing(&g.cities[&city]);
+    g.cities.get_mut(&city).unwrap().pop = housing.ceil() as i32;
+    let wall = Item::Building {
+        building: crate::name!("walls"),
+    };
+    let granary = Item::Building {
+        building: crate::name!("granary"),
+    };
+    let wall_key = Game::production_block_key(&wall);
+    std::sync::Arc::make_mut(&mut g.host_buildable).insert(
+        city,
+        [
+            (
+                wall_key.clone(),
+                crate::game::HostMenuEntry {
+                    cost: Some(40.0),
+                    turns: Some(6.0),
+                },
+            ),
+            (
+                Game::production_block_key(&granary),
+                crate::game::HostMenuEntry {
+                    cost: Some(35.0),
+                    turns: Some(5.0),
+                },
+            ),
+        ]
+        .into_iter()
+        .collect(),
+    );
+    let camp = (11, 5);
+    g.barb_camps.insert(camp, 0);
+    g.spawn_test_unit("warrior", 0, (9, 5));
+    // Leave no expansion claim on this queue. This small fixture has room
+    // to expand even though Durocortorum did not need to release a Settler.
+    g.spawn_test_unit("settler", 0, (4, 5));
+    let ai = armed();
+    let plan = ai.assess(&g, 0);
+    assert!(!ai.base.settler_due(&g, 0, city, 2, 1));
+    assert_eq!(
+        ai.base.barbarian_defense_item(&g, 0, city),
+        Some(wall.clone())
+    );
+    assert!(ai.bound_granary_item(&g, 0, city, &plan).is_some());
+    assert!(ai.bound_granary_yields_to_raid_wall(&g, 0, city));
+    let mut exposed = g.clone();
+    ai.claim_bound_granaries(&mut exposed, 0, &plan);
+    assert_eq!(head(&exposed, city), None);
+    queue(&mut exposed, city, wall.clone());
+    exposed.barb_camps.remove(&camp);
+    ai.claim_bound_granaries(&mut exposed, 0, &plan);
+    assert_eq!(head(&exposed, city), Some(wall));
+
+    for control in ["no camp", "not at war", "missing quote", "wrong profile"] {
+        let mut safe = g.clone();
+        match control {
+            "no camp" => {
+                safe.barb_camps.remove(&camp);
+            }
+            "not at war" => {
+                safe.at_war.remove(&(0, 1));
+            }
+            "missing quote" => {
+                std::sync::Arc::make_mut(&mut safe.host_buildable)
+                    .get_mut(&city)
+                    .unwrap()
+                    .remove(&wall_key);
+            }
+            "wrong profile" => safe.victory_conditions.culture = true,
+            _ => unreachable!(),
+        }
+        if control != "not at war" {
+            assert!(
+                !ai.bound_granary_yields_to_raid_wall(&safe, 0, city),
+                "{control}"
+            );
+        }
+        ai.claim_bound_granaries(&mut safe, 0, &plan);
+        assert_eq!(head(&safe, city), Some(granary.clone()), "{control}");
+    }
+}
+
+#[test]
+fn a_visible_barbarian_scout_does_not_trade_a_paid_archer_for_a_granary() {
+    let mut g = Game::new_full(1, 24, 16, 96_170, 250, 0, true);
+    let uids: Vec<_> = g.units.keys().copied().collect();
+    for uid in uids {
+        g.remove_unit(uid);
+    }
+    g.barb_camps.clear();
+    g.barb_camp_guards.clear();
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.hills = false;
+        tile.feature = None;
+    }
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.turn = 23;
+    let city = g.found_city_for(0, (5, 5), None);
+    g.players[0].techs.insert(crate::name!("pottery"));
+    g.players[0].techs.insert(crate::name!("archery"));
+    let house = g.city_housing(&g.cities[&city]).ceil() as i32;
+    g.cities.get_mut(&city).unwrap().pop = house;
+    let archer = unit("archer");
+    let granary = Item::Building {
+        building: crate::name!("granary"),
+    };
+    let host_quote = |cost, turns| crate::game::HostMenuEntry {
+        cost: Some(cost),
+        turns: Some(turns),
+    };
+    let archer_key = Game::production_block_key(&archer);
+    std::sync::Arc::make_mut(&mut g.host_buildable).insert(
+        city,
+        [
+            (archer_key.clone(), host_quote(30.0, 4.0)),
+            (Game::production_block_key(&granary), host_quote(35.0, 9.0)),
+        ]
+        .into_iter()
+        .collect(),
+    );
+    queue(&mut g, city, archer.clone());
+    let paid = Game::item_progress_key(&archer);
+    g.cities
+        .get_mut(&city)
+        .unwrap()
+        .production_progress
+        .insert(paid.clone(), 17.0);
+    let ai = armed();
+    let plan = ai.assess(&g, 0);
+    assert!(plan.threatened_city.is_none());
+    assert_eq!(g.item_cost_for_city(0, city, &archer), 30.0);
+    assert_eq!(g.item_invested_production(city, &archer), 17.0);
+    assert!(ai.bound_granary_item(&g, 0, city, &plan).is_some());
+    let mut clear = g.clone();
+    ai.claim_bound_granaries(&mut clear, 0, &plan);
+    assert_eq!(head(&clear, city), Some(granary));
+
+    let barb = g.barb_pid.unwrap();
+    let scout = g.spawn_test_unit("scout", barb, (6, 5));
+    assert!(g.player_can_see(0, (6, 5)));
+    assert!(g.wdist((5, 5), (6, 5)) <= 2);
+    ai.claim_bound_granaries(&mut g, 0, &plan);
+    assert_eq!(head(&g, city), Some(archer.clone()));
+    assert_eq!(g.item_invested_production(city, &archer), 17.0);
+
+    let mut unpaid = g.clone();
+    unpaid
+        .cities
+        .get_mut(&city)
+        .unwrap()
+        .production_progress
+        .insert(paid, 0.0);
+    assert!(AdvancedAi::bound_granary_may_defer(
+        &unpaid, 0, city, &archer, false
+    ));
+
+    let mut slow = g.clone();
+    std::sync::Arc::make_mut(&mut slow.host_buildable)
+        .get_mut(&city)
+        .unwrap()
+        .get_mut(&archer_key)
+        .unwrap()
+        .turns = Some(5.0);
+    assert!(AdvancedAi::bound_granary_may_defer(
+        &slow, 0, city, &archer, false
+    ));
+
+    g.relocate(scout, (8, 5));
+    assert!(g.wdist((5, 5), (8, 5)) > 2);
+    assert!(AdvancedAi::bound_granary_may_defer(
+        &g, 0, city, &archer, false
+    ));
+}
+
 /// The blocked case: a housing-bound capital training a routine Warrior, and
 /// an idle one with no Settler due, put the Granary first; off, nothing
 /// moves; with the Granary built, nothing moves either.

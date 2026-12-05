@@ -366,3 +366,72 @@ fn lowland_bands_flood_then_submerge_while_barriers_restore_and_protect() {
     game.apply_climate_phase(6);
     assert!(!game.map.tiles[&positions[1]].submerged);
 }
+
+#[test]
+fn submergence_drops_active_or_banked_land_district_work() {
+    for parked in [false, true] {
+        let (mut game, city) = power_game();
+        let center = game.cities[&city].pos;
+        let at = game
+            .nbrs(center)
+            .into_iter()
+            .find(|pos| game.cities[&city].owned_tiles.contains(pos))
+            .expect("the capital owns a neighboring plot");
+        let tile = game.map.tiles.get_mut(&at).unwrap();
+        tile.terrain = crate::name!("plains");
+        tile.feature = None;
+        tile.coastal_lowland = 1;
+        tile.flooded = false;
+        tile.submerged = false;
+        tile.district = None;
+        tile.district_foundation = None;
+        tile.wonder = None;
+        tile.owner_city = Some(city);
+        let campus = Item::District {
+            district: crate::name!("campus"),
+            pos: at,
+        };
+        let granary = Item::Building {
+            building: crate::name!("granary"),
+        };
+        let campus_key = Game::item_progress_key(&campus);
+        let granary_key = Game::item_progress_key(&granary);
+        game.apply(
+            0,
+            &Action::Produce {
+                city,
+                item: campus.clone(),
+            },
+        )
+        .unwrap();
+        game.cities.get_mut(&city).unwrap().production = 63.0;
+        if parked {
+            game.apply(
+                0,
+                &Action::Produce {
+                    city,
+                    item: granary.clone(),
+                },
+            )
+            .unwrap();
+            game.cities.get_mut(&city).unwrap().production = 12.0;
+            assert_eq!(game.cities[&city].production_progress[&campus_key], 63.0);
+        } else {
+            let queue = game.cities.get_mut(&city).unwrap();
+            queue.queue.push(granary.clone());
+            queue.production_progress.insert(granary_key, 12.0);
+        }
+        game.apply_climate_phase(2);
+        assert!(game.map.tiles[&at].flooded);
+        assert!(game.map.tiles[&at].district_foundation.is_some());
+        game.apply_climate_phase(4);
+        assert!(game.map.tiles[&at].submerged);
+        assert!(game.map.tiles[&at].district_foundation.is_none());
+        assert!(!game.can_produce(0, city, &campus));
+        assert_eq!(game.cities[&city].queue.as_slice(), &[granary]);
+        assert_eq!(game.cities[&city].production, 12.0);
+        assert!(!game.cities[&city]
+            .production_progress
+            .contains_key(&campus_key));
+    }
+}

@@ -885,6 +885,20 @@ impl AdvancedAi {
         desired.splice(0..0, culture_defense_cards.iter().copied());
         let unproductive_economic_cards =
             self.domination_productive_policy_fallbacks(g, pid, &mut desired);
+        let craftsmen_production = if desired.contains(&"logistics") {
+            self.domination_craftsmen_production(g, pid, &city_ids, at_major_war)
+        } else {
+            None
+        };
+        if let Some(production) = craftsmen_production {
+            desired.retain(|card| *card != "craftsmen");
+            if let Some(at) = desired.iter().position(|card| *card == "logistics") {
+                desired.insert(at, "craftsmen");
+            }
+            think!(self.journal(), Policies, Detail, "Craftsmen keeps the industrial output";
+                   "standing Industrial Zones gain {production:.1} Production per turn; \
+                    routine Logistics ranks below it while at peace");
+        }
         // `upgrade-card-for-the-backlog`: every other target's backlog takes
         // the same card through the same slot. `None` with the gene off.
         let upgrade_card = self
@@ -993,9 +1007,12 @@ impl AdvancedAi {
         }
         // `space-denial-slots-the-spy-cards`: Machiavellianism and
         // Cryptography ahead of the first ordinary Diplomatic card while a
-        // Culture or Domination seat's spies answer a space race. Empty (an
-        // exact no-op) with the gene off. See `advanced/space_denial_spy_cards.rs`.
+        // seat's spies answer a space race. A trailing native Science seat
+        // keeps its research and space-program cards ahead of this pass.
         let denial_spy_cards = self.denial_spy_cards(g, pid);
+        let denial_research = (!denial_spy_cards.is_empty()
+            && self.active_victory_target(g) == Some(VictoryTarget::Science))
+        .then(|| std::sync::Arc::clone(&g.rules));
         let spy_card_protected = |card: &str| {
             culture_defense_cards.contains(&card)
                 || nobel_peace_direct_favor_cards.contains(&card)
@@ -1004,10 +1021,19 @@ impl AdvancedAi {
                 || upgrade_card == Some(card)
                 || builder_window_card == Some(card)
                 || race_card == Some(card)
+                || denial_research
+                    .as_ref()
+                    .is_some_and(|rules| Self::denial_spy_card_spares_research(rules, card))
                 || matches!(card, "praetorium" | "limitanei")
         };
         if !denial_spy_cards.is_empty() {
-            Self::place_denial_spy_cards(g, &mut desired, &denial_spy_cards, &spy_card_protected);
+            Self::place_denial_spy_cards(
+                g,
+                &mut desired,
+                &denial_spy_cards,
+                &spy_card_protected,
+                denial_research.as_ref().map(|_| pid),
+            );
             think!(self.journal(), Policies, Detail,
                    "Spy cards for the space denial";
                    "space-denial-slots-the-spy-cards: {} ahead of the ordinary Diplomatic cards \
@@ -1147,6 +1173,12 @@ impl AdvancedAi {
                 .policies
                 .iter()
                 .filter(|current| {
+                    // A surplus slot can still hold Logistics. Otherwise it
+                    // must not take a second donor after Craftsmen kept its
+                    // seat, as on native t106 where that cost Retainers.
+                    if craftsmen_production.is_some() && card == "logistics" {
+                        return false;
+                    }
                     if protect_wartime_income.is_some() && current.as_str() == "economic_union" {
                         return false;
                     }
@@ -1240,6 +1272,19 @@ impl AdvancedAi {
                             )
                             && !culture_defense_cards.contains(&current.as_str());
                     }
+                    // Preserve a fitting wildcard donor as well as the
+                    // ordinary Diplomatic seats. The unwanted-card fallback
+                    // must still respect the Science denial protections.
+                    if denial_research.is_some() && denial_spy_cards.contains(&card) {
+                        return Self::science_denial_spy_card_may_displace(
+                            g,
+                            &desired,
+                            rank,
+                            card,
+                            current.as_str(),
+                            &spy_card_protected,
+                        );
+                    }
                     // `bankruptcy-exits-the-drain`: a drain gold card takes an
                     // ordinary desired card's slot (100910Z t196-199 held
                     // Merchant Confederation, about 45 Gold, behind conquest
@@ -1256,6 +1301,9 @@ impl AdvancedAi {
                         return true;
                     }
                     !desired_set.contains(current.as_str())
+                        || (craftsmen_production.is_some()
+                            && card == "craftsmen"
+                            && current.as_str() == "logistics")
                         || self.religion_orders_may_displace(g, pid, &desired, card, current.as_str())
                         || self.domination_multiplier_reclaims_fallback(
                             g, card, current.as_str(), &unproductive_economic_cards,

@@ -733,6 +733,21 @@ function tacticsMapsForWorldType(worldType) {
 }
 // Choose an option a select actually offers; a value it does not is left
 // alone rather than blanking the control.
+// The Map menu's options under the heading each belongs to: Original,
+// Expanded, Comp, Geometric, in the order /rules lists the groups. A type whose
+// group the build does not name is listed after them, and a build that names
+// no groups gets the plain list it always had.
+function groupedMapOptions(entries, groups) {
+  const known = Array.isArray(groups) ? groups : [];
+  const loose = entries.filter(entry => !known.some(group => group.id === entry.group));
+  return known.map(group => {
+    const inside = entries.filter(entry => entry.group === group.id).map(entry => entry.html).join("");
+    return inside
+      ? `<optgroup label="${escapeAttr(group.name)}" title="${escapeAttr(group.description)}" ` +
+        `data-group="${escapeAttr(group.id)}">${inside}</optgroup>`
+      : "";
+  }).join("") + loose.map(entry => entry.html).join("");
+}
 function setSelectValue(id, value) {
   const select = document.getElementById(id);
   if (!select) return false;
@@ -1432,9 +1447,17 @@ document.getElementById("setup-start").onclick = startNewSimulation;
 // as a person picking them would (each select's own listener re-fits what
 // follows from it, and the panel stages them), and the game is started as
 // Start new game starts it, with every other setting as it stands.
-function startPresetGame(players, map) {
+// A button that names a shape sets World shape too: a mirror world is a
+// globe, and the lobby should say so before the engine does. One that names
+// none leaves the shape alone.
+function startPresetGame(players, map, shape) {
   if (newSimulationBusy) return;
-  for (const [id, value] of [["np", String(players)], ["maptype", map]]) {
+  // A shape only a set world is built on does not outlive it. After a
+  // Tetrahedron or a Möbius Strip, a button that names no shape means a
+  // planet again, not its own map laid out on what the last game left
+  // selected.
+  if (!shape && ["tetrahedron", "mobius"].includes(document.getElementById("mapshape")?.value)) shape = "planet";
+  for (const [id, value] of [["np", String(players)], ["mapshape", shape], ["maptype", map]]) {
     const select = document.getElementById(id);
     if (!select || ![...select.options].some(option => option.value === value)) continue;
     if (select.value === value) continue;
@@ -1444,7 +1467,7 @@ function startPresetGame(players, map) {
   startNewSimulation();
 }
 for (const button of document.querySelectorAll("#preset-games [data-preset-players]"))
-  button.onclick = () => startPresetGame(Number(button.dataset.presetPlayers), button.dataset.presetMap);
+  button.onclick = () => startPresetGame(Number(button.dataset.presetPlayers), button.dataset.presetMap, button.dataset.presetShape);
 document.getElementById("mapseed-replay").onclick = replayShownWorldSeed;
 document.getElementById("newgame-options").addEventListener("change", stageSelectedSimulationSettings);
 

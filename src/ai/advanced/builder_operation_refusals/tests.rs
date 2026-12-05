@@ -62,11 +62,14 @@ fn a_refused_clearing_leaves_remote_jobs_and_other_builders_usable() {
         let original = Arc::clone(&g.blocked_improvements);
         ai.set_refused_builder_operations(BTreeMap::from([(
             builder,
-            BTreeSet::from([
-                crate::name!("chop_woods"),
-                crate::name!("chop_rainforest"),
-                crate::name!("clear_marsh"),
-            ]),
+            BTreeMap::from([(
+                None,
+                BTreeSet::from([
+                    crate::name!("chop_woods"),
+                    crate::name!("chop_rainforest"),
+                    crate::name!("clear_marsh"),
+                ]),
+            )]),
         )]));
         assert!(ai.advanced_builder_step(&mut g, 0, builder, GrandStrategy::Expansion));
         assert_eq!(
@@ -100,10 +103,31 @@ fn the_mask_restores_existing_exclusions_after_a_builders_last_charge() {
     let original = Arc::clone(&g.blocked_improvements);
     ai.set_refused_builder_operations(BTreeMap::from([(
         builder,
-        BTreeSet::from([crate::name!("chop_woods")]),
+        BTreeMap::from([(None, BTreeSet::from([crate::name!("chop_woods")]))]),
     )]));
     assert!(ai.advanced_builder_step(&mut g, 0, builder, GrandStrategy::Expansion));
     assert_eq!(g.map.tiles[&start].improvement.as_deref(), Some("mine"));
     assert!(!g.units.contains_key(&builder));
     assert_eq!(g.blocked_improvements, original);
+}
+
+#[test]
+fn a_site_denial_sends_this_builder_to_the_other_woods() {
+    let (mut g, mut ai, builder, start, wood) = fixture(VictoryTarget::Domination);
+    g.map.tiles.get_mut(&start).unwrap().feature = Some(crate::name!("forest"));
+    let mut control = g.clone();
+    assert!(ai
+        .clone()
+        .advanced_builder_step(&mut control, 0, builder, GrandStrategy::Expansion));
+    assert!(
+        control.map.tiles[&start].feature.is_none(),
+        "unblocked Builder chops here"
+    );
+    ai.set_refused_builder_operations(BTreeMap::from([(
+        builder,
+        BTreeMap::from([(Some(start), BTreeSet::from([crate::name!("chop_woods")]))]),
+    )]));
+    assert!(ai.advanced_builder_step(&mut g, 0, builder, GrandStrategy::Expansion));
+    assert_eq!(g.units[&builder].pos, wood);
+    assert!(g.map.tiles[&start].feature.is_some());
 }

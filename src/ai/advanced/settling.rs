@@ -20,6 +20,13 @@ use super::*;
 use crate::game::adjacency::PlotAdjacencies;
 use crate::shared_sort::SharedSort;
 
+#[derive(Clone, Copy)]
+enum SettlerSiteGround {
+    Any,
+    Surveyed,
+    SurveyedWithLandDeparture,
+}
+
 /// One Settler's walk flood ([`AdvancedAi::settle_sooner_walk_flood`]):
 /// movement points to every tile the walk reached, kept by tile-grid slot.
 ///
@@ -166,7 +173,7 @@ impl AdvancedAi {
         if self.defensible_sites {
             value += self.defensibility(g, pid, pos);
         }
-        value
+        value + Self::menelik_hill_site_credit(g, pid, pos)
     }
 
     pub(super) fn settle_value(&self, g: &Game, pid: usize, pos: Pos) -> f64 {
@@ -539,7 +546,11 @@ impl AdvancedAi {
                             None => self
                                 .settlement_prefilter_score_with_water_science_wonder(g, pid, pos),
                         };
-                        let score = base + self.contested_land_credit(g, pid, pos);
+                        // The cheaper shortlist must see the same native
+                        // site bonus that the full settlement score reads.
+                        let score = base
+                            + self.contested_land_credit(g, pid, pos)
+                            + Self::menelik_hill_site_credit(g, pid, pos);
                         if let Some(cache) = prefilter_cache.as_deref_mut() {
                             cache.insert(pos, score);
                         }
@@ -757,6 +768,30 @@ impl AdvancedAi {
         score_cache: &mut BTreeMap<Pos, f64>,
         walk_costs: &mut SettlerWalkCosts,
     ) -> Option<(Pos, f64)> {
+        self.rank_reachable_settle_site(
+            g,
+            pid,
+            uid,
+            radius,
+            avoid,
+            SettlerSiteGround::Any,
+            score_cache,
+            walk_costs,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn rank_reachable_settle_site(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        radius: i32,
+        avoid: Option<Pos>,
+        ground: SettlerSiteGround,
+        score_cache: &mut BTreeMap<Pos, f64>,
+        walk_costs: &mut SettlerWalkCosts,
+    ) -> Option<(Pos, f64)> {
         let from = g.units[&uid].pos;
         let mut candidates = self
             .settle_sites_with_limit_cached(
@@ -771,6 +806,8 @@ impl AdvancedAi {
             .into_iter()
             .filter(|(position, value)| {
                 Some(*position) != avoid
+                    && (matches!(ground, SettlerSiteGround::Any)
+                        || Self::settler_detour_site_is_surveyed(g, *position))
                     && self.early_settler_site_allowed(g, pid, uid, *position)
                     && !self.settler_site_is_dead(uid, *position)
                     && (!self.settler_threat_detour_on()
@@ -849,6 +886,22 @@ impl AdvancedAi {
                 !self.settler_destination_over_risk_limit(g, pid, uid, *position, &visible)
             });
         }
+        if matches!(ground, SettlerSiteGround::SurveyedWithLandDeparture) {
+            candidates.retain(|(position, _)| {
+                g.route_step(uid, *position, 0).is_some_and(|step| {
+                    Self::settler_detour_site_is_surveyed(g, step)
+                        && g.can_move(uid, step)
+                        && self.settlement_tile_risk_with_support(
+                            g,
+                            pid,
+                            Some(uid),
+                            step,
+                            &visible,
+                            false,
+                        ) <= SETTLER_STEP_RISK_LIMIT
+                })
+            });
+        }
         // The one-turn routed branch: the candidate value already carries
         // the gene's walk price, so it is not charged again here.
         //
@@ -866,20 +919,75 @@ impl AdvancedAi {
                 Some((*position, *site_value - movement_cost * 0.8 - risk))
             })
             .collect::<Vec<_>>();
-        if routed.is_empty() {
-            return BasicAi::first_reachable_settle_site(g, uid, &candidates);
-        }
         routed.sort_by_shared(|a, b| b.1.partial_cmp(&a.1).unwrap().then(a.0.cmp(&b.0)));
-        let near = routed.into_iter().next();
+        let near = routed.first().copied();
         // `settler-walks-to-the-better-site`: the one-turn pick yields to a
-        // far better ranked site beyond this turn's walk. `None` with the
-        // gene off. See `advanced/far_settle_site.rs`.
-        if let Some(far) = near
-            .and_then(|near| self.better_site_beyond_the_turn(g, uid, &candidates, &paths, near))
-        {
-            return Some(far);
+        // far better ranked site beyond this turn's walk. When no qualifying
+        // ground is in the movement flood, use the ordinary route fallback.
+        let preferred = if let Some(near) = near {
+            self.better_site_beyond_the_turn(g, uid, &candidates, &paths, near)
+                .unwrap_or(near)
+        } else {
+            BasicAi::first_reachable_settle_site(g, uid, &candidates)?
+        };
+        // The current-turn-only bonus did not change any orders in 278
+        // captured boards. Settlers just leaving a city often have no legal
+        // site in that flood at all. Consider a short verified road too, but
+        // never displace a legal founding underfoot (044706Z t70) or a stock
+        // site reachable in this very turn (022808Z t75) for the ring.
+        const MAYA_RING_WALK_STEPS: i32 = 6;
+        if let Some(capital) = Self::native_maya_capital(g, pid) {
+            if g.wdist_capped(capital, from, 7) <= 7
+                && Self::native_maya_ring_credit(g, capital, preferred.0) == 0.0
+                && !paths.contains_key(&preferred.0)
+                && !g.can_found_city(uid)
+            {
+                let timed = candidates.iter().filter_map(|&(site, value)| {
+                    let credit = Self::native_maya_ring_credit(g, capital, site);
+                    if credit == 0.0
+                        || value + credit <= preferred.1
+                        || g.wdist_capped(from, site, MAYA_RING_WALK_STEPS) > MAYA_RING_WALK_STEPS
+                        || self.settler_destination_over_risk_limit(g, pid, uid, site, &visible)
+                    {
+                        return None;
+                    }
+                    let cost = if let Some(path) = paths.get(&site) {
+                        let (movement, risk) =
+                            self.settlement_route_risk(g, pid, uid, path, &visible);
+                        movement * 0.8 + risk
+                    } else {
+                        let steps = g.route_distance(uid, site, 0)?;
+                        if steps > MAYA_RING_WALK_STEPS as usize {
+                            return None;
+                        }
+                        let first = g.route_step(uid, site, 0)?;
+                        if !g.can_move(uid, first)
+                            || !Self::settler_detour_site_is_surveyed(g, first)
+                        {
+                            return None;
+                        }
+                        let risk = self.settlement_tile_risk_with_support(
+                            g,
+                            pid,
+                            Some(uid),
+                            first,
+                            &visible,
+                            false,
+                        );
+                        if risk > SETTLER_STEP_RISK_LIMIT {
+                            return None;
+                        }
+                        steps as f64 * 0.8 + risk
+                    };
+                    let net = value + credit - cost;
+                    (net > preferred.1).then_some((site, net))
+                });
+                if let Some(inner) = timed.max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0))) {
+                    return Some(inner);
+                }
+            }
         }
-        near
+        Some(preferred)
     }
 
     /// Remember the capital that existed when a live Settler was first
@@ -1173,7 +1281,7 @@ impl AdvancedAi {
             &mut score_cache,
             walk_costs,
         );
-        match (local, global) {
+        let preferred = match (local, global) {
             (Some(local), Some(global)) if global.0 != local.0 => {
                 let from = g.units[&uid].pos;
                 let extra = (g.wdist(from, global.0) - g.wdist(from, local.0)).max(0) as f64;
@@ -1186,7 +1294,78 @@ impl AdvancedAi {
             }
             (Some(local), _) => Some(local),
             (None, global) => global,
+        };
+        preferred
+            .and_then(|(site, _)| {
+                self.surveyed_first_expansion_departure(
+                    g,
+                    pid,
+                    uid,
+                    site,
+                    local_radius,
+                    avoid,
+                    &mut score_cache,
+                    walk_costs,
+                )
+            })
+            .or(preferred)
+    }
+
+    /// Give the only city a surveyed alternative before launching its first
+    /// expansion into fog. Existing land marches and voyages are unchanged.
+    #[allow(clippy::too_many_arguments)]
+    fn surveyed_first_expansion_departure(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        site: Pos,
+        radius: i32,
+        avoid: Option<Pos>,
+        score_cache: &mut BTreeMap<Pos, f64>,
+        walk_costs: &mut SettlerWalkCosts,
+    ) -> Option<(Pos, f64)> {
+        let from = g.units[&uid].pos;
+        if !self.settler_routing_recovery_on()
+            || !g.map.get(site).is_some_and(|tile| g.rules.is_unknown(tile))
+            || !g
+                .city_at(from)
+                .is_some_and(|cid| g.cities[&cid].owner == pid)
+            || g.player_city_ids(pid).len() != 1
+            || !g
+                .route_step(uid, site, 0)
+                .and_then(|step| g.map.get(step))
+                .is_some_and(|tile| g.rules.is_water(tile))
+        {
+            return None;
         }
+        let (surveyed, score) = self.rank_reachable_settle_site(
+            g,
+            pid,
+            uid,
+            radius,
+            avoid,
+            SettlerSiteGround::SurveyedWithLandDeparture,
+            score_cache,
+            walk_costs,
+        )?;
+        // This preference must not discard a speculative voyage in favor of
+        // a confirmed plot that would immediately fail the normal forecast.
+        let loyalty = if self.base.loyalty_rate_alarm
+            || self.active_victory_target(g) == Some(VictoryTarget::Science)
+        {
+            self.settle_site_loyalty_verdict(g, pid, surveyed)
+        } else {
+            self.settle_site_frontier_loyalty_verdict(g, pid, surveyed)
+        };
+        if loyalty.is_some() {
+            return None;
+        }
+        think!(self.journal(), Expansion, Detail,
+               "Settler picks surveyed land for the second city";
+               "{site:?} would begin a crossing toward an unseen plot; {surveyed:?} has a safe first land step";
+               surveyed);
+        Some((surveyed, score))
     }
 
     fn settler_destination_over_risk_limit(
@@ -1249,6 +1428,12 @@ impl AdvancedAi {
         }
     }
 
+    fn settler_detour_site_is_surveyed(g: &Game, pos: Pos) -> bool {
+        g.map
+            .get(pos)
+            .is_some_and(|tile| !g.rules.is_unknown(tile) && !g.rules.is_water(tile))
+    }
+
     /// Defer a threatened corridor for the whole empire and keep the current
     /// Settler productive at the highest-ranked alternate it can approach
     /// safely. The target is deliberately *deferred*, not retired: a guard or
@@ -1291,15 +1476,30 @@ impl AdvancedAi {
             (g.wdist(current, target) + SETTLER_DETOUR_NEAR_SLACK)
                 .clamp(SETTLER_DETOUR_NEAR_FLOOR, SETTLER_DETOUR_NEAR_CEILING)
         });
+        // An embarked native Settler needs a surveyed destination for its
+        // safety detour. Scythia's t58 alternate was unrevealed coast; the
+        // Settler waited for a naval guard until the site was dropped as
+        // water. A guard can still lead the Settler ashore with the usual
+        // safe-step rules. Keep land detours in the ordinary ranking: a
+        // broader filter also displaced a valid t50 founding in that replay.
+        let surveyed_detour = self.settler_routing_recovery_on()
+            && g.map
+                .get(g.units[&uid].pos)
+                .is_some_and(|tile| g.rules.is_water(tile));
         let mut near_scores = BTreeMap::new();
         for _ in 0..SETTLER_THREAT_DETOUR_RETRIES {
             let ranked = match near_limit {
-                Some(limit) => self.best_reachable_settle_site_except_cached(
+                Some(limit) => self.rank_reachable_settle_site(
                     g,
                     pid,
                     uid,
                     limit,
                     avoid,
+                    if surveyed_detour {
+                        SettlerSiteGround::Surveyed
+                    } else {
+                        SettlerSiteGround::Any
+                    },
                     &mut near_scores,
                     &mut walk_costs,
                 ),
@@ -2141,6 +2341,12 @@ impl AdvancedAi {
         if self.settler_founds_for_shelter(g, pid, uid) {
             return true;
         }
+        // `person-units-threaten-civilians`: a person's soldiers at peace do
+        // not chase a Settler off ground that takes a city. `false` with the
+        // gene off and on a board with no person.
+        if self.settler_founds_past_a_person(g, pid, uid) {
+            return true;
+        }
         // ★★★★ A SETTLER ON A THREATENED TILE RETREATS BEFORE IT DOES ANYTHING
         // ELSE. Every hold in this routine — waiting out a forecast, a
         // safe-step guard that refuses every neighbour, a guard that has not
@@ -2517,6 +2723,12 @@ impl AdvancedAi {
             if self.air_resource_colony_target_refused(g, pid, uid, target) {
                 return Some("the resource colony lost its guarded supply permission");
             }
+            // `person-units-threaten-civilians` (a person's game): the lens
+            // now reads the target, or condemns a plot beside it. False
+            // with the gene off. See `lens_reads_beside_the_site.rs`.
+            if self.lens_refuses_the_march(g, pid, uid, target) {
+                return Some(super::lens_reads_beside_the_site::LENS_REFUSES_THE_MARCH);
+            }
             // `commitment_patience`: a threat is a hold, not a drop — the
             // ledger retires the site if the hold outlasts its patience.
             if self.settler_threat_detour_on()
@@ -2559,6 +2771,7 @@ impl AdvancedAi {
             .and_then(target_drop_reason);
         if let Some(site) = self.settler_targets.get(&uid).copied().filter(|_| {
             cached_drop == Some("the resource colony lost its guarded supply permission")
+                || cached_drop == Some(super::lens_reads_beside_the_site::LENS_REFUSES_THE_MARCH)
         }) {
             // The ordinary economic ranking must not immediately reuse
             // a supply target whose stronger permission just failed.
@@ -3583,4 +3796,107 @@ fn tile_bits(g: &Game, positions: impl IntoIterator<Item = Pos>) -> TileBits {
         }
     }
     bits
+}
+
+#[cfg(test)]
+mod detour_site_tests {
+    use super::*;
+
+    fn blind_water_departure() -> (Game, AdvancedAi, u32, Pos, Pos) {
+        let mut game = Game::new(2, 24, 16, 891, 250, 0);
+        std::sync::Arc::make_mut(&mut game.rules).enable_unknown_terrain();
+        for uid in game.units.keys().copied().collect::<Vec<_>>() {
+            game.remove_unit(uid);
+        }
+        for tile in game.map.tiles.values_mut() {
+            tile.terrain = crate::name!("coast");
+            tile.feature = None;
+            tile.resource = None;
+            tile.hills = false;
+            tile.owner_city = None;
+        }
+        let city = crate::hex::offset_to_axial(10, 8);
+        let inland = (city.0 - 4, city.1);
+        let unseen = (city.0 + 4, city.1);
+        for plot in game
+            .wdisk(inland, 2)
+            .into_iter()
+            .chain([(city.0 - 1, city.1), city])
+        {
+            game.map.tiles.get_mut(&plot).unwrap().terrain = crate::name!("grassland");
+        }
+        let tile = game.map.tiles.get_mut(&unseen).unwrap();
+        tile.terrain = crate::name!("unknown");
+        tile.assumed_traversable = true;
+        game.players[0].techs.insert(crate::name!("shipbuilding"));
+        game.found_city_for(0, city, None);
+        let uid = game.spawn_test_unit("settler", 0, city);
+        let mut ai = AdvancedAi::new();
+        ai.settlement_safety = true;
+        ai.enable_live_settler_capture_lessons();
+        assert!(game.rules.is_water(
+            &game.map.tiles[&game
+                .route_step(uid, unseen, 0)
+                .expect("blind crossing route")]
+        ));
+        (game, ai, uid, city, unseen)
+    }
+
+    fn surveyed_departure(g: &Game, ai: &AdvancedAi, uid: u32, unseen: Pos) -> Option<Pos> {
+        ai.surveyed_first_expansion_departure(
+            g,
+            0,
+            uid,
+            unseen,
+            8,
+            None,
+            &mut BTreeMap::new(),
+            &mut SettlerWalkCosts::new(),
+        )
+        .map(|(position, _)| position)
+    }
+
+    #[test]
+    fn first_expansion_replaces_a_blind_crossing_with_surveyed_land() {
+        let (game, ai, uid, _, unseen) = blind_water_departure();
+        let site = surveyed_departure(&game, &ai, uid, unseen).expect("known inland alternative");
+        let step = game.route_step(uid, site, 0).unwrap();
+        assert!(AdvancedAi::settler_detour_site_is_surveyed(&game, site));
+        assert!(AdvancedAi::settler_detour_site_is_surveyed(&game, step));
+        assert!(game.can_move(uid, step));
+    }
+
+    #[test]
+    fn first_expansion_keeps_surveyed_voyages_and_island_exits() {
+        let (mut game, ai, uid, _, unseen) = blind_water_departure();
+        game.map.tiles.get_mut(&unseen).unwrap().terrain = crate::name!("grassland");
+        assert_eq!(surveyed_departure(&game, &ai, uid, unseen), None);
+
+        let (mut game, ai, uid, city, unseen) = blind_water_departure();
+        for plot in game.map.tiles.keys().copied().collect::<Vec<_>>() {
+            if plot != city && plot != unseen {
+                game.map.tiles.get_mut(&plot).unwrap().terrain = crate::name!("coast");
+            }
+        }
+        assert_eq!(surveyed_departure(&game, &ai, uid, unseen), None);
+    }
+
+    #[test]
+    fn a_native_detour_treats_optimistic_fog_as_unsurveyed() {
+        let mut game = Game::new(2, 24, 16, 891, 250, 0);
+        std::sync::Arc::make_mut(&mut game.rules).enable_unknown_terrain();
+        let plot = game.units[&game.player_unit_ids(0)[0]].pos;
+        let tile = game.map.tiles.get_mut(&plot).unwrap();
+        tile.terrain = crate::name!("plains");
+        assert!(AdvancedAi::settler_detour_site_is_surveyed(&game, plot));
+
+        let tile = game.map.tiles.get_mut(&plot).unwrap();
+        tile.terrain = crate::name!("unknown");
+        tile.assumed_traversable = true;
+        assert!(game.rules.is_passable(tile));
+        assert!(!AdvancedAi::settler_detour_site_is_surveyed(&game, plot));
+
+        game.map.tiles.get_mut(&plot).unwrap().terrain = crate::name!("coast");
+        assert!(!AdvancedAi::settler_detour_site_is_surveyed(&game, plot));
+    }
 }

@@ -18,7 +18,9 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 
+mod capital_sortie;
 mod garrison_firepower;
+mod native_paid_garrison;
 
 impl AdvancedAi {
     pub(super) fn culture_preserves_resort_site(
@@ -1369,6 +1371,7 @@ impl AdvancedAi {
                     .is_none_or(|item| !Self::active_queue_answers_siege(g, item))
             {
                 self.firepower_for_garrison(g, pid, city, &defence)
+                    .or_else(|| Self::native_paid_capital_garrison(g, pid, city, &defence))
                     .unwrap_or(defence)
             } else {
                 defence
@@ -1408,8 +1411,13 @@ impl AdvancedAi {
                 .then(|| self.paused_district_finish_item(g, pid, city))
                 .flatten()
                 .map(|(item, _, _)| item);
+            let finish_sortie = total_damage == 0
+                && committed.as_ref().is_some_and(|head| {
+                    self.capital_sortie_holds_the_queue(g, pid, city, head, &defence)
+                });
             if let Some(item) = committed.as_ref().filter(|item| {
                 (Self::active_queue_answers_siege(g, item)
+                    || finish_sortie
                     || finish_campus
                     || paused_finish.as_ref() == Some(*item))
                     // The host may already have paid this defender's Iron.
@@ -1420,8 +1428,15 @@ impl AdvancedAi {
                 // A fresh defensive head can be refined, but only after all
                 // existing unsafe-queue rescues. Keep the same damage/city
                 // priority among retained defensive reservations.
-                if let Some(counter) = counter.filter(|_| Self::active_queue_answers_siege(g, item))
-                {
+                let retrofit = counter
+                    .or_else(|| {
+                        // Routine scoring can replace one defender with another
+                        // before this pass. Keep the faster native paid answer
+                        // eligible here too, after any dedicated horse counter.
+                        Self::native_paid_capital_garrison(g, pid, city, item)
+                    })
+                    .filter(|_| Self::active_queue_answers_siege(g, item));
+                if let Some(counter) = retrofit {
                     if counter_rescue
                         .as_ref()
                         .is_none_or(|(old_damage, old_city, _, _)| {
@@ -1713,6 +1728,69 @@ impl AdvancedAi {
         })
     }
 
+    /// Let a substantially faster, equally short city finish its last turn
+    /// of paid work before committing the empire's first amenity foundation.
+    /// Deity Pericles t155: Miletos took the sole reservation at 33 turns
+    /// while Pergamon had one turn on its Aqueduct and a 10-turn quote for the
+    /// same district. Deity Lady Six Sky t114 had the same split between
+    /// Coba and Palenque. The simulator and missing native menus keep the
+    /// ordinary idle-city decision.
+    fn quicker_native_entertainment_after_queue(
+        &self,
+        g: &Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        shortfalls: &[(u32, i64)],
+        selected: (u32, i64, &Item),
+    ) -> Option<(u32, f64, f64)> {
+        let (city, need, item) = selected;
+        let quoted_turns = |cid, item: &Item| {
+            g.host_production_turns(cid, item)
+                .filter(|turns| turns.is_finite() && *turns > 0.0)
+        };
+        let now = quoted_turns(city, item)?;
+        // Do not use this handoff to sideline a paid or already sited
+        // foundation. Four turns makes the comparison material even when a
+        // very productive city is on a small project.
+        if g.item_invested_production(city, item) > 0.0 || now < 6.0 {
+            return None;
+        }
+        shortfalls
+            .iter()
+            .filter_map(|&(candidate, shortfall)| {
+                let next = &g.cities[&candidate];
+                let [head] = next.queue.as_slice() else {
+                    return None;
+                };
+                if candidate == city
+                    || shortfall < need
+                    || plan.threatened_city == Some(candidate)
+                    || (next.last_attacked > 0 && g.turn.saturating_sub(next.last_attacked) <= 4)
+                    || self.campus_first_veto(g, next, "entertainment_complex")
+                    || g.item_invested_production(candidate, head) <= 0.0
+                    || quoted_turns(candidate, head)? > 1.0
+                {
+                    return None;
+                }
+                let foundation_turns = g
+                    .producible_items(pid, candidate)
+                    .iter()
+                    .filter(|item| {
+                        matches!(item, Item::District { district, .. }
+                            if g.district_family(*district) == "entertainment_complex")
+                    })
+                    .filter_map(|item| quoted_turns(candidate, item))
+                    .min_by(f64::total_cmp)?;
+                let finish = 1.0 + foundation_turns;
+                (finish <= now * 0.5 && now - finish >= 4.0).then_some((candidate, finish, now))
+            })
+            .min_by(|left, right| {
+                left.1
+                    .total_cmp(&right.1)
+                    .then_with(|| left.0.cmp(&right.0))
+            })
+    }
+
     /// Give one idle city the next Entertainment Complex stage when a
     /// host-observed deficit is widespread. The existing crisis handoff
     /// intentionally leaves Conquest and active wars alone because it would
@@ -1739,6 +1817,7 @@ impl AdvancedAi {
             return;
         }
 
+        let memo = g.query_memo();
         let city_ids = g.player_city_ids(pid);
         if !Self::widespread_amenity_crisis(g, pid) {
             return;
@@ -1786,14 +1865,23 @@ impl AdvancedAi {
         // Prefer a direct building when the district already exists. Otherwise
         // reserve precisely one legal Entertainment Complex; it is the missing
         // first stage that lets the existing Arena/Zoo path ever bind. Within a
-        // stage prefer the deepest local shortfall, then the greatest immediate
-        // amenity lift, then the fastest legal completion.
+        // stage prefer deeper local shortfalls or more newly covered cities,
+        // then the greatest amenity lift and fastest legal completion. A
+        // regional building in a content city can make a direct repair: Adana
+        // had a six-turn Zoo quote at turn 161 of the 20261203T201204Z
+        // native duel, with four short cities in range, but built a Campus.
         let mut best: Option<(u8, i64, f64, f64, u32, String, Item)> = None;
-        for (cid, shortfall) in shortfalls {
-            if shortfall == 0 || !g.cities[&cid].queue.is_empty() {
+        for &(cid, shortfall) in &shortfalls {
+            if !g.cities[&cid].queue.is_empty() {
                 continue;
             }
             let city = &g.cities[&cid];
+            if shortfall == 0
+                && g.city_district_family_position(city, crate::name!("entertainment_complex"))
+                    .is_none()
+            {
+                continue;
+            }
             let threatened = plan.threatened_city == Some(cid)
                 || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4);
             if threatened {
@@ -1804,28 +1892,44 @@ impl AdvancedAi {
             if self.campus_first_veto(g, city, "entertainment_complex") {
                 continue;
             }
-            let production = g.city_yields(cid).production.max(1.0);
+            let mut production = None;
             for item in g.producible_items(pid, cid) {
-                let (stage, amenity) = match &item {
+                let (stage, need, amenity) = match &item {
                     Item::Building { building } if is_direct_entertainment_repair(&item) => {
-                        (1, g.rules.buildings[building].amenity)
+                        let need = if shortfall > 0 {
+                            shortfall
+                        } else {
+                            let reached = g.short_cities_reached_by_regional_amenity(
+                                city,
+                                *building,
+                                &shortfalls,
+                            );
+                            if reached < 2 {
+                                continue;
+                            }
+                            reached as i64
+                        };
+                        (1, need, g.rules.buildings[building].amenity)
                     }
                     Item::District { district, pos }
-                        if !has_entertainment_complex
+                        if shortfall > 0
+                            && !has_entertainment_complex
                             && g.district_family(*district) == "entertainment_complex" =>
                     {
-                        (0, g.district_amenity(district, *pos))
+                        (0, shortfall, g.district_amenity(district, *pos))
                     }
                     _ => continue,
                 };
+                let production =
+                    *production.get_or_insert_with(|| g.city_yields(cid).production.max(1.0));
                 let turns = g.item_remaining_cost_for_city(pid, cid, &item) / production;
                 let key = format!("{item:?}");
                 let replace = best.as_ref().is_none_or(
                     |(old_stage, old_shortfall, old_amenity, old_turns, old_city, old_key, _)| {
                         stage > *old_stage
                             || (stage == *old_stage
-                                && (shortfall > *old_shortfall
-                                    || (shortfall == *old_shortfall
+                                && (need > *old_shortfall
+                                    || (need == *old_shortfall
                                         && (amenity > *old_amenity + f64::EPSILON
                                             || ((amenity - *old_amenity).abs() <= f64::EPSILON
                                                 && (turns + f64::EPSILON < *old_turns
@@ -1836,14 +1940,28 @@ impl AdvancedAi {
                     },
                 );
                 if replace {
-                    best = Some((stage, shortfall, amenity, turns, cid, key, item));
+                    best = Some((stage, need, amenity, turns, cid, key, item));
                 }
             }
         }
 
-        let Some((_, _, _, _, city, _, item)) = best else {
+        let Some((stage, need, _, _, city, _, item)) = best else {
             return;
         };
+        if stage == 0 {
+            if let Some((next, finish, now)) = self.quicker_native_entertainment_after_queue(
+                g,
+                pid,
+                plan,
+                &shortfalls,
+                (city, need, &item),
+            ) {
+                think!(self.journal(), Economy, Decision,
+                       "{} waits for {} to open the quicker Entertainment Complex", g.cities[&city].name, g.cities[&next].name;
+                       "next turn opens a paid queue; native foundation finish in {finish:.0} turns including the wait, versus {now:.0} here");
+                return;
+            }
+        }
         let recovery = if g.players[pid].gold_per_turn < -0.5
             && g.players[pid].gold < 100.0 + 25.0 * city_ids.len() as f64
         {
@@ -1855,6 +1973,7 @@ impl AdvancedAi {
         let recovering = recovery.is_some();
         let item = recovery.unwrap_or(item);
         let city_name = g.cities[&city].name.clone();
+        drop(memo);
         if g.apply(
             pid,
             &Action::Produce {
@@ -1882,3 +2001,5 @@ impl AdvancedAi {
 
 #[cfg(test)]
 mod paid_host_defender_tests;
+#[cfg(test)]
+mod regional_amenities_tests;

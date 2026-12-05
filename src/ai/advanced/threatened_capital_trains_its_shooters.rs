@@ -47,12 +47,19 @@
 //!   shooter is wanted. Switched production is banked by the game, and the
 //!   ordinary writers take the queue back once the claim lapses.
 //!
-//! It feeds `shooters-man-the-capital`, which moves the shooters we own into
-//! the capital's ring; this gene only trains them there. Off, nothing here
-//! runs and the controller is byte-identical. Grep the journal for
-//! `threatened-capital-trains-its-shooters:`.
+//! The opt-in feeds `shooters-man-the-capital`, which moves the shooters we
+//! own into the capital's ring. It only trains them there. Grep the journal
+//! for `threatened-capital-trains-its-shooters:`.
+//!
+//! Without that opt-in, the narrower native three-player opening can still
+//! put one host-quoted two-turn shooter ahead of slower routine work. It
+//! requires two visible hostile melee units already within two tiles and
+//! fewer than two healthy local shooters. It does not move units or change
+//! an existing defender, wall, or repair build.
 
 use super::*;
+
+mod native_continents;
 
 /// Tiles from the original capital within which an enemy land soldier at
 /// war with us arms the claim. The fallen capitals' first threat turn had a
@@ -246,16 +253,128 @@ impl AdvancedAi {
         }
     }
 
-    /// The claim, after every other production writer of the turn: see the
-    /// module. Returns the item put at the head. Exact no-op with the gene
-    /// off.
+    /// The three-seat native opening needs a much smaller handoff than the
+    /// opt-in's full garrison quota. Two healthy attackers can be at the
+    /// gate while a fresh Monument or a long Settler is picked. Do not
+    /// change military, wall, repair, or near-finished queues.
+    fn native_short_reserve_shooter(&self, g: &Game, pid: usize, capital: u32) -> Option<Item> {
+        let v = &g.victory_conditions;
+        if pid != crate::game::MIRRORED_SEAT
+            || g.host_observed.is_empty()
+            || g.difficulty != "deity"
+            || g.map_script != crate::setup::MapScript::Pangaea
+            || g.game_speed != crate::setup::GameSpeed::Online
+            || crate::mirror::modeled_major_player_count(g) != 3
+            || !(25..=60).contains(&g.turn)
+            || !v.domination
+            || !v.score
+            || v.science
+            || v.culture
+            || v.religious
+            || v.diplomatic
+            || !self.conquest_or_score_seat(g)
+        {
+            return None;
+        }
+        let city = g.cities.get(&capital)?;
+        let head = city.queue.first()?;
+        let routine = match head {
+            Item::Building { building } => matches!(building.as_str(), "monument" | "granary"),
+            Item::District { district, .. } => g.district_family(*district) == "government_plaza",
+            Item::Unit { unit } => unit.as_str() == "settler",
+            _ => false,
+        };
+        if !routine {
+            return None;
+        }
+        let head_turns = g.host_production_turns(capital, head)?;
+        if !head_turns.is_finite() || head_turns < 3.0 {
+            return None;
+        }
+        let mut ready_shooters = 0;
+        let mut immediate_attackers = 0;
+        for u in g.units.values() {
+            if g.wdist_capped(city.pos, u.pos, 2) > 2 || g.is_embarked(u) {
+                continue;
+            }
+            let spec = &g.rules.units[u.kind];
+            if u.owner == pid {
+                if u.hp >= 60 && u.linked_to.is_none() && Self::capital_shooter_spec(spec) {
+                    ready_shooters += 1;
+                }
+                continue;
+            }
+            let rival = &g.players[u.owner];
+            if rival.alive
+                && !rival.is_minor
+                && !rival.is_barbarian
+                && !rival.is_free_city
+                && g.is_at_war(pid, u.owner)
+                && u.hp >= 40
+                && g.host_observed.contains(&u.pos)
+                && g.unit_visible_to(u.id, pid)
+                && spec.class == "military"
+                && spec.domain.as_deref().is_none_or(|d| d == "land")
+                && spec.promotion_class != "recon"
+                && spec.is_melee_capable()
+            {
+                immediate_attackers += 1;
+            }
+        }
+        if ready_shooters >= 2 || immediate_attackers < 2 {
+            return None;
+        }
+        g.producible_items(pid, capital)
+            .into_iter()
+            .filter_map(|item| {
+                let Item::Unit { unit } = &item else {
+                    return None;
+                };
+                let spec = g.rules.units.get(unit)?;
+                if !Self::capital_shooter_spec(spec) {
+                    return None;
+                }
+                let turns = g.host_production_turns(capital, &item)?;
+                (turns.is_finite() && turns > 0.0 && turns <= 2.0 && turns + 1.0 <= head_turns)
+                    .then_some((spec.ranged_attack_strength(), turns, *unit, item))
+            })
+            .max_by(|a, b| {
+                a.0.total_cmp(&b.0)
+                    .then_with(|| b.1.total_cmp(&a.1))
+                    .then_with(|| b.2.cmp(&a.2))
+            })
+            .map(|(_, _, _, item)| item)
+    }
+
+    /// The claim, after the other production writers of the turn: see the
+    /// module. Without the opt-in, only the short native reserve can act.
     pub(super) fn claim_threatened_capital_shooters(
         &self,
         g: &mut Game,
         pid: usize,
     ) -> Option<Item> {
-        if !self.threatened_capital_trains_its_shooters || self.base.minor || self.base.barb {
+        if self.base.minor || self.base.barb {
             return None;
+        }
+        if !self.threatened_capital_trains_its_shooters {
+            if g.host_observed.is_empty() {
+                return None;
+            }
+            let capital = Self::capital_watch_city(g, pid)?;
+            let item = self.native_short_reserve_shooter(g, pid, capital)?;
+            g.apply(
+                pid,
+                &Action::Produce {
+                    city: capital,
+                    item: item.clone(),
+                },
+            )
+            .ok()?;
+            think!(self.journal(), Military, Decision,
+                   "{} trains one quick shooter during the invasion",
+                   g.cities[&capital].name;
+                   "native-short-reserve-shooter: two hostile land attackers are within two tiles, fewer than two healthy local shooters, and the host offers a defender in at most two turns");
+            return Some(item);
         }
         let capital = Self::capital_watch_city(g, pid)?;
         if !self.threatened_capital_armed(g, pid, capital) {

@@ -332,17 +332,8 @@ impl BasicAi {
         uid: u32,
         reserve: i32,
     ) -> bool {
-        g.legal_actions_within(pid, ActionFamilies::UNITS)
+        g.legal_unit_combat_actions(pid, uid)
             .into_iter()
-            .filter(|action| {
-                matches!(
-                    action,
-                    Action::Attack { unit, .. }
-                        | Action::Ranged { unit, .. }
-                        | Action::PriorityTarget { unit, .. }
-                        if *unit == uid
-                )
-            })
             .any(|action| {
                 let mut future = g.clone();
                 if future.apply(pid, &action).is_err() {
@@ -1820,6 +1811,27 @@ impl BasicAi {
         } else {
             None
         };
+        // Inside `settle-sooner`: only fog beside ground a charted walk
+        // reaches is a candidate, nearer and outward first. `None` leaves
+        // every line below as it was. See `charted_fog_goal.rs`.
+        let open = |pos: &Pos| {
+            !g.players[pid].explored.contains(pos)
+                && !dead.contains(pos)
+                && g.unit_can_traverse(uid, *pos)
+                && (!dry_only || g.map.get(*pos).is_some_and(|tile| !g.rules.is_water(tile)))
+                && !reserved
+                    .iter()
+                    .any(|held| g.wdist(*pos, *held) <= EXPLORE_COMMIT_SEPARATION)
+                && !threatened(*pos)
+        };
+        let charted = if island_home.is_none() {
+            // With every such tile retired, held by another explorer or
+            // under threat, the old candidates stand.
+            self.charted_fog_frontier(g, pid, uid)
+                .filter(|frontier| frontier.keys().any(&open))
+        } else {
+            None
+        };
         let mut candidates = Vec::new();
         let mut first_candidate_ring = None;
         let mut radius = 1;
@@ -1842,15 +1854,10 @@ impl BasicAi {
             let mut ring_candidates: Vec<Pos> = ring
                 .into_iter()
                 .filter(|pos| {
-                    !g.players[pid].explored.contains(pos)
-                        && !dead.contains(pos)
-                        && g.unit_can_traverse(uid, *pos)
-                        && (!dry_only
-                            || g.map.get(*pos).is_some_and(|tile| !g.rules.is_water(tile)))
-                        && !reserved
-                            .iter()
-                            .any(|held| g.wdist(*pos, *held) <= EXPLORE_COMMIT_SEPARATION)
-                        && !threatened(*pos)
+                    open(pos)
+                        && charted
+                            .as_ref()
+                            .is_none_or(|frontier| frontier.contains_key(pos))
                 })
                 .collect();
             if !ring_candidates.is_empty() {
@@ -1886,6 +1893,7 @@ impl BasicAi {
                     }),
                     Self::frontier_reveal_value(g, pid, uid, *target) as i32 * 4
                         + Self::rival_frontier_prior(g, pid, uid, *target, home)
+                        + Self::charted_fog_bonus(g, charted.as_ref(), home, *target)
                         - failed_bearing(*target),
                     home.map_or(0, |home| g.wdist(home, *target)),
                     std::cmp::Reverse(g.wdist(origin, *target)),
@@ -1932,6 +1940,7 @@ impl BasicAi {
                 (
                     Self::frontier_reveal_value(g, pid, uid, *target) as i32 * 4
                         + Self::rival_frontier_prior(g, pid, uid, *target, home)
+                        + Self::charted_fog_bonus(g, charted.as_ref(), home, *target)
                         - failed_bearing(*target),
                     home.map_or(0, |home| g.wdist(home, *target)),
                     std::cmp::Reverse(g.wdist(origin, *target)),
@@ -1946,6 +1955,15 @@ impl BasicAi {
         if self.explore_commit {
             if let Some(goal) = chosen {
                 self.explore_goal.borrow_mut().insert(uid, (goal, g.turn));
+                if let Some(walk) = charted.as_ref().and_then(|frontier| frontier.get(&goal)) {
+                    think!(self.journal, Military, Detail,
+                           "{} {uid} aims at the fog at {goal:?}", g.units[&uid].kind;
+                           "a charted walk of {walk} reaches it, {} from home, and it uncovers \
+                            {} tiles",
+                           home.map_or(0, |home| g.wdist(home, goal)),
+                           Self::frontier_reveal_value(g, pid, uid, goal);
+                           goal);
+                }
             }
         }
         chosen
@@ -2139,7 +2157,11 @@ impl BasicAi {
             if let Some(target) = goal {
                 let (stuck, stale) = {
                     let mut last = self.explore_last.borrow_mut();
-                    let distance = g.wdist(upos, target);
+                    // Inside `settle-sooner`, a goal a charted walk reaches is
+                    // measured along that walk. See `charted_fog_goal.rs`.
+                    let distance = self
+                        .charted_walk_measure(g, pid, uid, target)
+                        .unwrap_or_else(|| g.wdist(upos, target));
                     match last.get_mut(&uid) {
                         // The same goal on a later turn. Standing on the same
                         // tile is one more turn of proof the order went

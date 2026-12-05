@@ -31,18 +31,286 @@
 //! the walls gene's claim. It sets one queue head and nothing else: no
 //! research, no Gold, no unit moves. The claim lapses with the watch, when the
 //! Walls stand, when the garrison is full, or when our own soldiers bring the
-//! ratio under the bar. Off, it is an exact no-op.
+//! ratio under the bar. Off, that opening claim is an exact no-op.
+//!
+//! The native T9 capital watch also covers a walled capital during peace.
+//! Tomyris's Pokrovka chose an Amphitheater and Museum after Australian
+//! Diggers reached its approaches. It had a two-turn Line Infantry quote,
+//! but the nearby Musketmen and Bombards already satisfied the old body
+//! count. This leg looks at the quality of the screen and trains one
+//! affordable, host-quoted replacement in time for a renewed declaration.
+//! In Amanitore–Alexander, Meroë filled an idle queue with a Builder at t189
+//! instead of a quoted three-turn AT Crew. A Tank and Modern Armor were five
+//! and six dry tiles out, but the whole-map power ratio was only 1.7. They
+//! attacked at t193 and took the capital at t197. A confirmed armoured route
+//! can justify this same production claim without the generic 2.5x threshold.
 
 use super::*;
 use capital_walls_before_the_surprise::{
-    CAPITAL_GARRISON, CAPITAL_GARRISON_TILES, CAPITAL_WALLS_SETTLER_TURNS, CAPITAL_WATCH_TILES,
+    CAPITAL_DOOR_TILES, CAPITAL_GARRISON, CAPITAL_GARRISON_TILES, CAPITAL_WALLS_SETTLER_TURNS,
+    CAPITAL_WATCH_TILES,
 };
+use std::collections::VecDeque;
 
 /// The watched major's power over ours at which the capital trains its own
 /// defender. The live games read 2.9-7.4x before the war.
 pub(crate) const WATCHED_CAPITAL_TRAIN_RATIO: f64 = 2.5;
 
+/// A rifle-era or stronger attacker invalidates a screen of old bodies.
+const NATIVE_REARM_MIN_THREAT: f64 = 65.0;
+/// A contemporary body need not match the strongest attacker exactly.
+const NATIVE_REARM_STRENGTH_GAP: f64 = 15.0;
+const NATIVE_REARM_MAX_QUOTE: f64 = 3.0;
+// Match the native wartime armour warning's observed power floor. At peace
+// also require two fast tanks, a currently hostile relationship, and dry land.
+const NATIVE_ARMOR_REARM_RATIO: f64 = 1.4;
+const NATIVE_ARMOR_REARM_DRY_STEPS: u8 = 7;
+
 impl AdvancedAi {
+    fn watched_capital_line_strength(g: &Game, kind: Name) -> Option<f64> {
+        let spec = g.rules.units.get(kind)?;
+        (spec.class == "military"
+            && spec.is_melee_capable()
+            && !spec.siege
+            && spec.promotion_class != "recon"
+            && matches!(spec.domain.as_deref(), None | Some("land")))
+        .then_some(spec.strength)
+    }
+
+    fn watched_capital_has_hostile_truce(g: &Game, pid: usize, rival: usize) -> bool {
+        !g.same_team(pid, rival)
+            && !g.is_at_war(pid, rival)
+            && !g.are_friends(pid, rival)
+            && !g.are_allied(pid, rival)
+            && g.players[rival]
+                .observed_diplomatic_state
+                .get(&pid)
+                .is_some_and(|state| matches!(state.as_str(), "UNFRIENDLY" | "DENOUNCED"))
+    }
+
+    /// A war declaration opens the road between these two rivals, not an
+    /// unknown tile or a third major's borders. The observed positions have
+    /// to belong to separate armoured units with a short dry approach.
+    fn watched_capital_truce_armor(g: &Game, pid: usize, cid: u32) -> Option<(f64, f64)> {
+        let rival = 1;
+        if !Self::watched_capital_has_hostile_truce(g, pid, rival) {
+            return None;
+        }
+        let ours = *g.observed_military_power.get(&pid)?;
+        let theirs = *g.observed_military_power.get(&rival)?;
+        let city_strength = *g.observed_city_strength.get(&cid)?;
+        let ratio = theirs / ours;
+        if !ours.is_finite()
+            || ours <= 0.0
+            || !ratio.is_finite()
+            || ratio < NATIVE_ARMOR_REARM_RATIO
+            || !city_strength.is_finite()
+            || city_strength <= 0.0
+        {
+            return None;
+        }
+        let center = g.cities[&cid].pos;
+        let targets: BTreeMap<Pos, f64> = g
+            .units
+            .values()
+            .filter(|u| {
+                let spec = &g.rules.units[u.kind];
+                u.owner == rival
+                    && u.hp >= 70
+                    && g.host_observed.contains(&u.pos)
+                    && g.unit_visible_to(u.id, pid)
+                    && g.wdist_capped(u.pos, center, CAPITAL_DOOR_TILES) <= CAPITAL_DOOR_TILES
+                    && !g.is_embarked(u)
+                    && spec.is_melee_capable()
+                    && spec.promotion_class == "heavy_cavalry"
+                    && spec.strength >= NATIVE_REARM_MIN_THREAT
+                    && spec.moves >= 4.0
+            })
+            .filter_map(|unit| {
+                let strength = g.unit_strength(unit, false);
+                (strength > city_strength).then_some((unit.pos, strength))
+            })
+            .collect();
+        if targets.len() < 2 {
+            return None;
+        }
+        let mut road = VecDeque::from([(center, 0)]);
+        let mut visited = BTreeSet::from([center]);
+        let mut ready = 0;
+        let mut strongest = 0.0_f64;
+        let mut second_strongest = 0.0_f64;
+        while let Some((pos, steps)) = road.pop_front() {
+            if let Some(&strength) = targets.get(&pos) {
+                ready += 1;
+                if strength >= strongest {
+                    second_strongest = strongest;
+                    strongest = strength;
+                } else {
+                    second_strongest = second_strongest.max(strength);
+                }
+            }
+            if steps == NATIVE_ARMOR_REARM_DRY_STEPS {
+                continue;
+            }
+            for next in g.nbrs(pos) {
+                if !visited.insert(next)
+                    || (!g.players[pid].explored.contains(&next)
+                        && !g.host_observed.contains(&next))
+                    || g.city_at(next).is_some()
+                    || g.unseen_major_borders.contains(&next)
+                {
+                    continue;
+                }
+                if g.map.get(next).is_some_and(|tile| {
+                    !g.rules.is_water(tile)
+                        && g.rules.is_passable(tile)
+                        && tile.owner_city.is_none_or(|owner| {
+                            g.cities.get(&owner).is_some_and(|city| {
+                                city.owner == pid
+                                    || city.owner == rival
+                                    || (g.players.get(city.owner).is_some_and(|p| p.is_minor)
+                                        && g.suzerain_of(city.owner) == Some(rival))
+                            })
+                        })
+                }) {
+                    road.push_back((next, steps + 1));
+                }
+            }
+        }
+        // This queue can provide one counter, not match an entire column.
+        // In the native t189 trace a Tank army read 103 and its escort 96.
+        // Pricing the recruit against 103 discarded the legal AT Crew at 85
+        // with its matchup bonus, even though it could contest the escort.
+        // Count that same kind of ready guard so a second one isn't ordered.
+        (ready >= 2).then_some((ratio, second_strongest))
+    }
+
+    fn rearm_watched_native_capital(&self, g: &mut Game, pid: usize) -> bool {
+        if !self.capital_walls_before_the_surprise
+            || g.difficulty != "deity"
+            || g.map_script != crate::setup::MapScript::Pangaea
+            || !battle_planner::DangerField::native_duel_city_trade(g, pid)
+            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
+        {
+            return false;
+        }
+        let Some(capital) = Self::capital_watch_city(g, pid) else {
+            return false;
+        };
+        let city = &g.cities[&capital];
+        if city.wall_hp <= 0 || city.hp < 200 || g.players[pid].gold_per_turn < 0.0 {
+            return false;
+        }
+        let at = city.pos;
+        let watched = self
+            .capital_watched_major_power(g, pid)
+            .filter(|(rival, ratio)| {
+                *ratio >= WATCHED_CAPITAL_TRAIN_RATIO
+                    && Self::watched_capital_has_hostile_truce(g, pid, *rival)
+            });
+        let (rival, ratio, threat, armored) = if let Some((rival, ratio)) = watched {
+            let Some(strength) = Self::capital_watch_seen(g, pid, at, CAPITAL_DOOR_TILES)
+                .filter(|unit| unit.owner == rival && unit.hp >= 65)
+                .filter_map(|unit| Self::watched_capital_line_strength(g, unit.kind))
+                .filter(|strength| *strength >= NATIVE_REARM_MIN_THREAT)
+                .max_by(f64::total_cmp)
+            else {
+                return false;
+            };
+            (rival, ratio, strength, false)
+        } else if let Some((ratio, strength)) = Self::watched_capital_truce_armor(g, pid, capital) {
+            (1, ratio, strength, true)
+        } else {
+            return false;
+        };
+        let minimum = threat - NATIVE_REARM_STRENGTH_GAP;
+        let line_strength = |kind| {
+            Self::watched_capital_line_strength(g, kind).map(|strength| {
+                // The anti-cavalry matchup adds 10 against these mounted
+                // targets. Do not add it to the generic modern-threat case.
+                strength
+                    + if armored && g.rules.units[kind].promotion_class == "anti_cavalry" {
+                        10.0
+                    } else {
+                        0.0
+                    }
+            })
+        };
+        let ready = g
+            .wdisk(at, CAPITAL_GARRISON_TILES)
+            .into_iter()
+            .flat_map(|pos| g.unit_ids_at(pos))
+            .filter_map(|id| g.units.get(id))
+            .filter(|unit| {
+                unit.owner == pid
+                    && unit.hp >= 65
+                    && !g.is_embarked(unit)
+                    && line_strength(unit.kind).is_some_and(|defense| defense >= minimum)
+            })
+            .take(CAPITAL_GARRISON)
+            .count();
+        if ready >= if armored { 1 } else { CAPITAL_GARRISON } {
+            return false;
+        }
+        // In a truce, leave paid work, walls, Settlers and other field
+        // recruitment alone. In particular, do not treat a fresh governor
+        // bid for a museum as a commitment just because it already wrote
+        // the local queue this frame.
+        if city.queue.first().is_some_and(|head| {
+            let fresh_builder = armored && matches!(head, Item::Unit { unit } if unit == "builder");
+            g.item_invested_production(capital, head) > 0.0
+                || (!fresh_builder
+                    && !matches!(head,
+                    Item::Building { building }
+                        if g.rules.buildings.get(building)
+                            .is_some_and(|spec| spec.outer_defense == 0)))
+        }) {
+            return false;
+        }
+        let choice = g
+            .rules
+            .units
+            .keys()
+            .copied()
+            .filter_map(|unit| {
+                let strength = line_strength(unit)?;
+                if strength < minimum || g.unit_is_obsolete(pid, unit) {
+                    return None;
+                }
+                let item = Item::Unit { unit };
+                let turns = g.host_production_turns(capital, &item)?;
+                (turns.is_finite()
+                    && turns > 0.0
+                    && turns <= NATIVE_REARM_MAX_QUOTE
+                    && g.can_produce(pid, capital, &item))
+                .then_some((unit, strength, turns))
+            })
+            .min_by(|a, b| {
+                b.1.total_cmp(&a.1)
+                    .then(a.2.total_cmp(&b.2))
+                    .then(a.0.as_str().cmp(b.0.as_str()))
+            });
+        let Some((unit, _, turns)) = choice else {
+            return false;
+        };
+        if g.apply(
+            pid,
+            &Action::Produce {
+                city: capital,
+                item: Item::Unit { unit },
+            },
+        )
+        .is_err()
+        {
+            return false;
+        }
+        think!(self.journal(), Military, Decision,
+            "{} rearms during the truce", g.cities[&capital].name;
+            "{} has {ratio:.1}x our power and {}; the native queue offers {} in {turns:.1} turns and only {ready} ready defenders match the attacker", g.players[rival].civ,
+            if armored { "an armoured approach" } else { "modern troops in sight" }, crate::reasoning::plain(unit.as_str()));
+        true
+    }
+
     /// The strongest land soldier (no scout) `capital` can train, the cheaper
     /// on a tie, then by name.
     fn watched_capital_trainee(g: &Game, pid: usize, capital: u32) -> Option<Name> {
@@ -75,9 +343,14 @@ impl AdvancedAi {
 
     /// The production claim: the capital's strongest land defender while the
     /// watch reads at [`WATCHED_CAPITAL_TRAIN_RATIO`], the capital is unwalled
-    /// and its garrison is short. Exact no-op with the gene off.
+    /// and its garrison is short. The T9 modern truce case uses the
+    /// existing capital-wall watch activation instead of the opening gene.
     pub(super) fn claim_watched_capital_defender(&self, g: &mut Game, pid: usize) {
-        if !self.watched_capital_trains_its_defender || self.base.minor || self.base.barb {
+        if self.base.minor
+            || self.base.barb
+            || self.rearm_watched_native_capital(g, pid)
+            || !self.watched_capital_trains_its_defender
+        {
             return;
         }
         let Some(capital) = Self::capital_watch_city(g, pid) else {
