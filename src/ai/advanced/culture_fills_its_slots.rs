@@ -168,10 +168,17 @@ impl AdvancedAi {
         if !self.culture_fills_its_slots() {
             return;
         }
+        // `war-hold-keeps-the-front-queues`: under the war's hold, only the
+        // rear cities fill a slot. `None` with that gene off.
+        let front = self.war_hold_front_cities(g, pid, plan);
         for cid in g.player_city_ids(pid) {
             let Some((district, cost)) = self.culture_slot_item(g, pid, cid, plan) else {
                 continue;
             };
+            if front.as_ref().is_some_and(|front| front.contains(&cid)) {
+                self.journal_war_hold_front_city(g, cid, "district slot");
+                continue;
+            }
             let displaced = match g.cities[&cid].queue.first() {
                 Some(head) => {
                     if !Self::culture_slot_may_defer(g, pid, cid, head, cost) {

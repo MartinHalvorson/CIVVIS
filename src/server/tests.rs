@@ -2511,7 +2511,8 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "href=\"/battle-civvis-ai-in-civ-6\" ",
         "target=\"_top\" title=\"Play a Hot Seat game in your own copy of Civilization VI ",
         "against CIVVIS AI agents: the setup steps for Windows, Mac and Linux.\" ",
-        "aria-label=\"Battle CIVVIS AI in Civ 6\">Battle CIVVIS AI\nin ⚔️\nCiv 6</a>\n",
+        "aria-label=\"Battle CIVVIS AI in Civ 6\">Battle CIVVIS AI\n",
+        "<span class=\"sword\">⚔️</span> in Civ 6 <span class=\"sword\">⚔️</span></a>\n",
         "        <div class=\"home-folder\" id=\"gamesfolder\">\n",
         "          <a class=\"home-link\" id=\"gameslink\" href=\"edge-of-tomorrow\" target=\"_top\" ",
         "title=\"Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.\">Minigames/</a>\n",
@@ -2970,10 +2971,13 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // three lines; from 94px it takes two, and the column is 100px so a
     // slightly wider face keeps it there: 8.5px type at .02em and 7px
     // gutters. Neither width at which the lockup changes shape has moved.
+    // The type is 9.5px since 2026-12-04 (operator: "the other buttons
+    // can be slightly larger than they are now"); the one-line names
+    // still take one line, AI DEBUGGER and its bug the widest at 88px.
     // Each link is one track in the column wherever it stands two by two.
     assert!(EMBEDDED_INDEX.contains(concat!(
         "    #side .brand:has(> .head-links:not([hidden])) .home-link {\n",
-        "      grid-column: auto; padding: 1.5px 2px 2.5px; font-size: 8.5px; letter-spacing: .02em;\n",
+        "      grid-column: auto; padding: 1.5px 2px 2.5px; font-size: 9.5px; letter-spacing: .02em;\n",
         "    }\n  }\n",
     )));
     assert!(!EMBEDDED_INDEX.contains("--site-rail: 88px"));
