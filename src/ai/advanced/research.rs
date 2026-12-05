@@ -1517,6 +1517,9 @@ impl AdvancedAi {
                 // `advanced/rival_science_run_opens_the_spy_civics.rs`. No-op
                 // with the gene off.
                 _ if spy_civic_goal.is_some() => spy_civic_goal,
+                _ if let Some(civic) = self.native_heritage_civic(g, pid, plan, &available) => {
+                    Some(civic)
+                }
                 _ if self.government_ladder_goal(g, pid, objective).is_some() => {
                     self.government_ladder_goal(g, pid, objective)
                 }
