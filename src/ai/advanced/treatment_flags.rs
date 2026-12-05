@@ -375,6 +375,10 @@ impl AdvancedAi {
         /// lane follows its lane at its core of cities; see
         /// `advanced/culture_core_ends_expansion.rs`.
         culture_core_ends_expansion => enable_culture_core_ends_expansion, disable_culture_core_ends_expansion;
+        /// Opt-in gene `duel-lead-keeps-the-offensive`: a two-civilization
+        /// war keeps its offensive through a threatened city while our army
+        /// leads by a quarter; see `advanced/duel_lead_keeps_the_offensive.rs`.
+        duel_lead_keeps_the_offensive => enable_duel_lead_keeps_the_offensive, disable_duel_lead_keeps_the_offensive;
         // ---- append: e-f --------------------------------------------
         /// Opt-in `faith-strike-wipes-the-spreaders`; see
         /// `AdvancedAi::faith_strike_wipes_the_spreaders`.
