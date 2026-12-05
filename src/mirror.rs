@@ -41,6 +41,7 @@ use serde::Deserialize;
 
 mod air_fog_targets;
 mod band_closed_hosts;
+mod band_concert_history;
 mod board;
 pub(crate) use board::*;
 mod capital_identity;
@@ -433,6 +434,7 @@ pub struct Snapshot {
     /// dropped it.
     stamped: BTreeMap<(i32, i32), u32>,
     settlement_loyalty: Option<settlement_loyalty::Observation>,
+    band_concerts: Vec<band_concert_history::Played>,
 }
 
 impl Snapshot {
@@ -684,6 +686,12 @@ pub fn snapshot_from_events_at(
     }
     apply_finished_improvements(&raw, turn, state_start, &mut snapshot);
     snapshot.settlement_loyalty = settlement_loyalty::read(&raw, state_start, board);
+    // Avoid indexing concert callbacks until a board can use them.
+    if let Some(((start, end), (board_turn, _))) = selected {
+        if raw[start..end].contains("\"UNIT_ROCK_BAND\"") {
+            snapshot.band_concerts = band_concert_history::read(&raw, start, board_turn);
+        }
+    }
     Ok(snapshot)
 }
 
@@ -2330,6 +2338,7 @@ fn live_open_great_work_slots(
     state: &StateSnapshot,
 ) -> Option<BTreeSet<String>> {
     let mut open = BTreeSet::new();
+    let market_writing = crate::game::Game::native_market_writing_slots(&state.seat.leader);
     for city in &state.cities {
         let works = city.great_works.as_ref()?;
         if works.iter().any(|work| work.building.is_empty()) {
@@ -2350,6 +2359,23 @@ fn live_open_great_work_slots(
             let Some(mut slots) = slots else {
                 continue;
             };
+            if market_writing > 0 && building == "BUILDING_MARKET" {
+                // Only use the bonus where the actual Market can host a
+                // piece. Leave other buildings' existing fallback unchanged.
+                let pillaged = city
+                    .pillaged_buildings
+                    .as_ref()
+                    .is_some_and(|buildings| buildings.contains(building))
+                    || city.districts.iter().any(|district| {
+                        matches!(
+                            district.kind.as_str(),
+                            "DISTRICT_SUGUBA" | "DISTRICT_COMMERCIAL_HUB"
+                        ) && district.pillaged
+                    });
+                if !pillaged {
+                    *slots.entry("writing".to_owned()).or_default() += market_writing;
+                }
+            }
             let mut seen = BTreeSet::new();
             for work in works.iter().filter(|work| &work.building == building) {
                 if !seen.insert(work.slot) {
@@ -2901,6 +2927,7 @@ const PUBLIC_STATS_KEYS: &[&str] = &[
     "thermonuclear_devices",
     "unit_count",
     "military_unit_count",
+    "religious_conversion",
 ];
 
 /// Every key a met rival's export may carry. `state_schema_gaps` reports
@@ -7724,6 +7751,7 @@ fn step_record_host_observed(ctx: &mut HostStepCtx<'_>) {
     // After every band and its concert highlights are on the board. See
     // `band_closed_hosts`.
     band_closed_hosts::apply(ctx.game, ctx.snapshot, ctx.state);
+    band_concert_history::apply(ctx);
 }
 
 /// The derived net income, and the treasury reading the next call differences

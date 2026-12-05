@@ -12,6 +12,11 @@
 //! stand-down, had one been written, held out whichever city inherited the
 //! old number; and a fogged city's last walls and hit points answered for
 //! another city.
+//!
+//! Native Ramses's Aberdeen Spy kept its host identity while its city moved
+//! from board id 76 to 77 on the completion turn. The prepared mission read
+//! as unprepared. Chertomlyk exhibited the unit half of the problem (board id
+//! 82 to 83, city id unchanged). Carry both halves of the observation.
 
 use super::AdvancedAi;
 use crate::game::Game;
@@ -30,6 +35,26 @@ impl AdvancedAi {
         };
         self.commitments
             .remap_ids(|uid| units.get(&uid).copied(), city);
+        self.host_spy_preparations = std::mem::take(&mut self.host_spy_preparations)
+            .into_iter()
+            .filter_map(|(uid, (cid, ends))| {
+                if ends < next.turn {
+                    return None;
+                }
+                let spy_id = *units.get(&uid)?;
+                let native = previous.host_unit_facts.get(&uid)?.civ6_id?;
+                let post = city(cid)?;
+                let agent = next.spies.get(&spy_id)?;
+                // A new occupant of either transient id did not gain these
+                // sources. Require the same host agent, post and city owner.
+                (next.host_unit_facts.get(&spy_id)?.civ6_id == Some(native)
+                    && agent.owner == crate::game::MIRRORED_SEAT
+                    && agent.captured_by.is_none()
+                    && agent.city == Some(post)
+                    && previous.cities.get(&cid)?.owner == next.cities.get(&post)?.owner)
+                    .then_some((spy_id, (post, ends)))
+            })
+            .collect();
         self.capture_stood_down = std::mem::take(&mut self.capture_stood_down)
             .into_iter()
             .filter_map(|(cid, until)| city(cid).map(|cid| (cid, until)))
@@ -159,5 +184,88 @@ mod tests {
                 .all(|s| next.city_at(s.pos).is_some()),
             "no sighting keeps an id another city now holds"
         );
+    }
+
+    #[test]
+    fn native_spy_preparation_follows_the_same_agent_and_post() {
+        use crate::game::{HostUnitFacts, Spy};
+        use std::sync::Arc;
+
+        let (mut previous, mut next) = boards();
+        let old_post = previous.city_at((17, 15)).unwrap();
+        let new_post = next.city_at((17, 15)).unwrap();
+        let other_post = next.city_at((14, 12)).unwrap();
+        let (old_uid, new_uid) = (82, 83);
+        let native = 5_636_123;
+        seat_spy(&mut previous, old_uid, old_post, native);
+        seat_spy(&mut next, new_uid, new_post, native);
+        let preparing = Arc::make_mut(&mut previous.host_unit_facts)
+            .get_mut(&old_uid)
+            .unwrap();
+        preparing.spy_operation = Some("gain_sources".into());
+        preparing.spy_operation_ends = Some(next.turn);
+
+        fn seat_spy(game: &mut Game, uid: u32, cid: u32, native: i64) {
+            game.spies.insert(
+                uid,
+                Spy {
+                    id: uid,
+                    owner: crate::game::MIRRORED_SEAT,
+                    city: Some(cid),
+                    level: 0,
+                    promotions: Default::default(),
+                    ready_turn: 0,
+                    mission: None,
+                    sources_city: None,
+                    sources_until: 0,
+                    captured_by: None,
+                },
+            );
+            Arc::make_mut(&mut game.host_unit_facts).insert(
+                uid,
+                HostUnitFacts {
+                    civ6_id: Some(native),
+                    ..Default::default()
+                },
+            );
+            game.host_observed = Arc::new([game.cities[&cid].pos].into_iter().collect());
+            game.difficulty = "deity".into();
+            game.game_speed = crate::setup::GameSpeed::Online;
+            game.map_script = crate::setup::MapScript::Continents;
+            game.victory_conditions.science = true;
+        }
+
+        let run = |next: &Game, units: &BTreeMap<u32, u32>| {
+            let mut ai = AdvancedAi::new();
+            ai.enable_disrupt_waits_for_the_match_point();
+            ai.enable_disrupt_waits_for_the_sources();
+            ai.enable_seen_pad_starts_the_denial();
+            ai.remember_host_spy_preparations(&previous, 0);
+            assert_eq!(
+                ai.host_spy_preparations.get(&old_uid),
+                Some(&(old_post, 61))
+            );
+            ai.remap_city_memory(&previous, next, units);
+            ai.remember_host_spy_preparations(next, 0);
+            ai.host_spy_preparations
+        };
+        let map = BTreeMap::from([(old_uid, new_uid)]);
+        assert_eq!(
+            run(&next, &map),
+            BTreeMap::from([(new_uid, (new_post, 61))])
+        );
+        assert!(run(&next, &BTreeMap::new()).is_empty());
+
+        let mut taken = next.clone();
+        taken.cities.get_mut(&new_post).unwrap().owner = 2;
+        assert!(run(&taken, &map).is_empty());
+        let mut late = next.clone();
+        late.turn += 1;
+        assert!(run(&late, &map).is_empty());
+        let mut moved = next.clone();
+        seat_spy(&mut moved, new_uid, other_post, native);
+        assert!(run(&moved, &map).is_empty());
+        seat_spy(&mut next, new_uid, new_post, native + 1);
+        assert!(run(&next, &map).is_empty());
     }
 }
