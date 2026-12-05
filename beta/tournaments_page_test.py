@@ -342,7 +342,11 @@ class TournamentsPage(unittest.TestCase):
         # by that number, every one of the thirteen hyperparameters listed.
         self.assertEqual(defined["descriptions"]["7"], "100 Lv 8 Deity games, no Diplo allowed")
         self.assertEqual(list(defined["hyperparameters"]["7"]), list(tournaments_page.HYPERPARAMETERS))
-        self.assertNotIn("8", defined["descriptions"])
+        # Operator 2026-12-04: "Start a new indefinite tournament ... Level, Victory Type & ELO
+        # Benchmarking" (T11): an indefinite definition, not the benchmark, so it is Tournament 8.
+        self.assertEqual(defined["descriptions"]["8"],
+                         "Level, Victory Type & ELO Benchmarking (T11): Lv 6-8, four victory kinds, 2P duels")
+        self.assertNotIn("9", defined["descriptions"])
         # One game in each committed tournament's range (51 in the fourth
         # definition's, so it is Tournaments 4 and 5) and one benchmark game.
         def game(tag: str, **more) -> dict:
@@ -748,7 +752,8 @@ class TournamentsPage(unittest.TestCase):
                      r'<a class="home-link" id="watchlink" href="\./" target="_top">CIVVIS</a>\s*'
                      r'<a class="home-link" id="playlink" href="debugger" target="_top">AI Debugger</a>\s*'
                      r'<a class="home-link" id="civ6link" [^>]*>Civ 6</a>\s*'
-                     r'<a class="home-link" id="civ6betalink" [^>]*>Battle CIVVIS AI\nin ⚔️\nCiv 6</a>\s*'
+                     r'<a class="home-link" id="civ6betalink" [^>]*>Battle CIVVIS AI\n'
+                     r'<span class="sword">⚔️</span> in Civ 6 <span class="sword">⚔️</span></a>\s*'
                      r'<div class="home-folder" id="gamesfolder">\s*'
                      r'<a class="home-link" id="gameslink" href="edge-of-tomorrow" target="_top"[^>]*>Minigames/</a>\s*'
                      r'<div class="home-menu">\s*'
@@ -880,6 +885,7 @@ class TournamentsPage(unittest.TestCase):
             "5": "Repeat 50 game series but with 2/6 CIVVIS AI Agents (2nd half no Diplo allowed)",
             "6": "Benchmarking across levels: 5 games at each level (no Diplo allowed)",
             "7": "100 Lv 8 Deity games, no Diplo allowed",
+            "8": "Level, Victory Type & ELO Benchmarking (T11): Lv 6-8, four victory kinds, 2P duels",
         })
         self.assertEqual(list(defined["descriptions"]), [str(n) for n in range(1, len(defined["descriptions"]) + 1)])
         tournaments = [spec for spec in defined["tournaments"] if not spec.get("benchmark")]
@@ -943,6 +949,9 @@ class TournamentsPage(unittest.TestCase):
         self.assertEqual(trio["victories"], research_page.DUEL_VICTORIES)
         # What the ledger shows, spelled out where it differs from the rest.
         hp = {**defined["hyperparameters"], "benchmark": bench["hyperparameters"], "third": third["hyperparameters"]}
+        # T11 (Tournament 8, operator 2026-12-04) also plays 2P Pangaea Duel games.
+        self.assertEqual(hp.pop("8")["Map"],
+                         "Continents, Small, 9 city-states (6P); Pangaea, Duel, 3 city-states (2P); a new map each game")
         self.assertEqual({n: hp[n]["Map"] for n in hp}, {n: "Continents, Small, 9 city-states, a new map each game" for n in hp})
         self.assertEqual({hp[n]["Game speed"] for n in hp} | {hp[n]["Turn limit"] for n in hp}, {"Online", "250"})
         self.assertIn("all but Diplomatic", hp["5"]["Victory types"])
