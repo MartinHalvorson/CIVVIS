@@ -86,6 +86,7 @@ mod tests {
     #[test]
     fn the_order_filter_spares_quoted_short_finishes_but_not_fresh_routine_work() {
         let city: StateCity = serde_json::from_value(serde_json::json!({
+            "x": 0, "y": 0,
             "buildable": [
                 {"t":"BUILDING_AMPHITHEATER","p":2,"pr":62},
                 {"t":"BUILDING_TEMPLE","p":2,"pr":40},
