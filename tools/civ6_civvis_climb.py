@@ -3196,11 +3196,11 @@ def dv_join_cast_mode(requested: bool | None, environ=None,
     votes too (`civ6_play.py --dv-join-cast`, `CivvisWcJoinCast` with `dv`).
 
     `--dv-join-cast` / `--no-dv-join-cast`, else `CIVVIS_DV_JOIN_CAST` (see
-    `policy_switch`). Opt-in: on live Deity games of 2026-12-02..05, 11 of 49
+    `policy_switch`). Opt-in: on live Deity games of 2026-12-02..05, 12 of 49
     Diplomatic Victory votes missed the result (free B votes on a rival while
     A carried another, brace votes, lost claims of 8-12 bought votes); the arm
     moves the vote onto the result it would not change, for the point and the
-    claim's Favor back. Recorded as `wc_ballot_context.wc_cast_join` with
+    claim's Favor back (replay: matched 37 -> 41, 21 bought votes back). Recorded as `wc_ballot_context.wc_cast_join` with
     `dv`, the mode "cast_join"; `loaded.dv_join_cast`.
     """
     return policy_switch("CIVVIS_DV_JOIN_CAST", requested, environ, path)

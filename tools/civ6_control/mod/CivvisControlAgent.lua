@@ -23351,15 +23351,16 @@ end
 -- ★★★ THE DIPLOMATIC VICTORY RESOLUTION TOO (`q.dv`, its own opt-in
 -- `DvJoinCast`). Its vote scores the same +1 when it matches, on top of the
 -- +/-2 to the target, and the same join leaves that +/-2 where it would have
--- gone. Live, 2026-12-02..05, Deity: 11 of 49 Diplomatic Victory votes missed
--- a strict result (a free B vote on a rival while A carried another; "brace"
--- B votes on us while A carried a rival; claims of 8-12 bought votes on us
--- that lost, two of them to option B), none of which `CivvisDvJoinWinner`
--- (racer seats, spend prediction, brace/deny untouched) reached. The join
--- takes the point and brings the claim's Favor back: +11 points over those 13
--- games and 38 bought votes back, no result changed. A claim that would win
--- with more votes is not bought here: in none of the lost claims did the
--- claim bank afford it.
+-- gone. Live, 2026-12-02..05, Deity: 12 of 49 Diplomatic Victory votes missed
+-- the result (free B votes on a rival while A carried another; "brace" B
+-- votes on us while A carried a rival; claims of 8-12 bought votes on us that
+-- lost, two of them to option B), none of which `CivvisDvJoinWinner` (racer
+-- seats, spend prediction, brace/deny untouched) reached. Replayed with this
+-- function: matched 37 -> 41, 21 bought votes back (a lost twelve-vote claim
+-- is 264 Favor), no result changed. Seven of the other misses carried a rival
+-- we had not met, whom the ballot does not offer ("not_offered", mostly at
+-- t112), and one was a tie. A claim that would win with more votes is not
+-- bought here: none of the lost claims' banks afforded it.
 -- `q`: `rtype`, `review`, `targets`, `pid`, `option`, `selection`, `votes`,
 -- `config`, `dv` (the Diplomatic Victory resolution, armed by `DvJoinCast`)
 -- and an injectable `kindOf` (a review row's resolution type). Returns
