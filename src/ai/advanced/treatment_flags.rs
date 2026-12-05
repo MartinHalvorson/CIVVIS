@@ -921,6 +921,10 @@ impl AdvancedAi {
         /// Market or Harbor's Lighthouse takes its queue back after the
         /// routine writers; see `advanced/stuck_trade_slot_reclaims_the_market.rs`.
         stuck_trade_slot_reclaims_the_market => enable_stuck_trade_slot_reclaims_the_market, disable_stuck_trade_slot_reclaims_the_market;
+        /// Opt-in gene `saved-envoys-work-the-takeover`: a dividend save is
+        /// placed toward the city-state whose next paying step is nearest;
+        /// see `advanced/saved_envoys_work_the_takeover.rs`.
+        saved_envoys_work_the_takeover => enable_saved_envoys_work_the_takeover, disable_saved_envoys_work_the_takeover;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `war-hold-keeps-the-front-queues`: under the war's hold,
         /// the culture slot claim and the denial Spy claim take only cities
