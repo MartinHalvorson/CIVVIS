@@ -185,6 +185,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
 | `capped-city-leans-on-production` | off (unmeasured) | Opt-in gene `capped-city-leans-on-production`; see `advanced/capped_city_leans_on_production.rs`. | 1 \| 1 |
+| `congress-seat-charts-the-rivals` | off (unmeasured) | `congress-seat-charts-the-rivals`: see `advanced/congress_seat_charts_the_rivals.rs`. | 1 \| 1 |
 | `diplo-wonder-leans-on-production` | off (unmeasured) | Opt-in gene `diplo-wonder-leans-on-production`; see `advanced/diplo_wonder_leans_on_production.rs`. | 1 \| 1 |
 | `diplomatic-lead-takes-the-lane` | off (unmeasured) | Opt-in gene `diplomatic-lead-takes-the-lane`: a seat leading the Congress on Diplomatic Victory Points while its lane trails takes the Diplomatic lane; see `advanced/diplomatic_lead_takes_the_lane.rs`. | 1 \| 1 |
 | `duel-lead-hands-over-the-lane` | off (unmeasured) | Opt-in gene `duel-lead-hands-over-the-lane`: a two-civilization Domination seat leaves Expansion for its lane once our army leads by a quarter; see `advanced/duel_lead_hands_over_the_lane.rs`. | 1 \| 1 |
@@ -208,6 +209,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `space-city-leans-on-production` | off (unmeasured) | Opt-in gene `space-city-leans-on-production`: a city building a Spaceport or a launch asks the host for a Production focus; see `advanced/space_city_leans_on_production.rs`. | 1 \| 1 |
 | `stacked-great-people-step-apart` | off (unmeasured) | Opt-in gene `stacked-great-people-step-apart`; see `advanced/stacked_great_people_step_apart.rs`. | 1 \| 1 |
 | `statue-outranks-the-lost-race` | off (unmeasured) | Opt-in gene `statue-outranks-the-lost-race`: while our space race trails a rival, the Statue of Liberty goes back to the head of a city our space race had taken; see `advanced/statue_outranks_the_lost_race.rs`. | 1 \| 1 |
+| `statue-road-takes-celestial-navigation` | off (unmeasured) | `statue-road-takes-celestial-navigation`: see `advanced/statue_road_takes_celestial_navigation.rs`. | 1 \| 1 |
 | `stranded-scientist-frees-the-queue` | off (unmeasured) | Opt-in gene `stranded-scientist-frees-the-queue`: no activation path is built or resumed for Margaret Mead (foreign Campus only) or, outside the Culture lane, Mary Leakey; see `BasicAi::stranded_scientist_frees_the_queue`. | 1 \| 1 |
 | `stuck-trade-slot-reclaims-the-market` | off (unmeasured) | Opt-in gene `stuck-trade-slot-reclaims-the-market`: while trade capacity stands below one slot per three cities, a standing Hub's Market or Harbor's Lighthouse takes its queue back after the routine writers; see `advanced/stuck_trade_slot_reclaims_the_market.rs`. | 1 \| 1 |
 | `unbreachable-capital-yields-the-front` | off (unmeasured) | Opt-in gene `unbreachable-capital-yields-the-front`; see `advanced/unbreachable_capital_yields_the_front.rs`. | 1 \| 1 |
