@@ -16,6 +16,10 @@
 //! `--profile macedon-continents` selects Macedon, 6 players, 74x46
 //! Continents, 9 city-states and Deity by default. `--force-file PATH`
 //! freezes a host bundle for the focal seat; the tested gene alone is toggled.
+//! `--profile gran-colombia-duel` is Tournament 9's table: Gran Colombia and
+//! one rival on the shipped 44x26 Duel map, 3 city-states, Deity by default,
+//! with only Domination and Score switched on. `gran-colombia-duel-3` seats a
+//! second rival on the same map, as the ladder's three-major duels do.
 //! These probes use CIVVIS rivals and cannot establish native win rates.
 //! `--rival-host-tactics on` governs the rival majors' soldiers near the
 //! focal seat at the live host's fitted strike, target and hold rates
@@ -38,6 +42,16 @@ enum ProbeProfile {
     #[default]
     GranColombiaPangaea,
     MacedonContinents,
+    /// Tournament 9's table: two majors on the shipped Duel map.
+    GranColombiaDuel,
+    /// Tournament 9's three-major table on the same Duel map.
+    GranColombiaDuelThree,
+}
+
+impl ProbeProfile {
+    fn is_duel(self) -> bool {
+        matches!(self, Self::GranColombiaDuel | Self::GranColombiaDuelThree)
+    }
 }
 
 struct Config {
@@ -81,6 +95,8 @@ fn parse(args: &[String]) -> Result<Config, String> {
                 setup = match value.as_str() {
                     "gran-colombia-pangaea" => ProbeProfile::GranColombiaPangaea,
                     "macedon-continents" => ProbeProfile::MacedonContinents,
+                    "gran-colombia-duel" => ProbeProfile::GranColombiaDuel,
+                    "gran-colombia-duel-3" => ProbeProfile::GranColombiaDuelThree,
                     _ => return Err(format!("unknown Domination profile {value}")),
                 };
             }
@@ -144,7 +160,7 @@ fn parse(args: &[String]) -> Result<Config, String> {
     for tag in &forced {
         gene(tag).ok_or_else(|| format!("unregistered focal bundle policy {tag}"))?;
     }
-    if setup == ProbeProfile::MacedonContinents && difficulty.is_none() {
+    if setup != ProbeProfile::GranColombiaPangaea && difficulty.is_none() {
         difficulty = Some("deity");
     }
     Ok(Config {
@@ -169,8 +185,20 @@ fn options(
     let (map_script, civ, players, width, height, city_states) = match setup {
         ProbeProfile::GranColombiaPangaea => (MapScript::Pangaea, "Gran Colombia", 4, 60, 38, 6),
         ProbeProfile::MacedonContinents => (MapScript::Continents, "Macedon", 6, 74, 46, 9),
+        // Shipped Maps.xml: Duel 2/44x26/3.
+        ProbeProfile::GranColombiaDuel => (MapScript::Pangaea, "Gran Colombia", 2, 44, 26, 3),
+        ProbeProfile::GranColombiaDuelThree => (MapScript::Pangaea, "Gran Colombia", 3, 44, 26, 3),
     };
+    let mut victory_conditions = civvis::game::VictoryConditions::default();
+    if setup.is_duel() {
+        // Tournament 9 leaves only Domination and Score switched on.
+        victory_conditions.science = false;
+        victory_conditions.culture = false;
+        victory_conditions.religious = false;
+        victory_conditions.diplomatic = false;
+    }
     GameOptions {
+        victory_conditions,
         map_script,
         difficulty: difficulty.unwrap_or("king").to_string(),
         // Explicit native-rung probes must not inherit the engine’s default

@@ -14,6 +14,7 @@ import subprocess
 import tempfile
 import time
 import threading
+import contextlib
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -1354,6 +1355,31 @@ class Civ6PlayTest(unittest.TestCase):
         screenshot.assert_called_once()
         click.assert_called_once()
 
+    def test_a_game_that_exits_during_the_deferral_does_not_wait_for_the_deadline(self) -> None:
+        bounds = (864, 33, 864, 542)
+        clock = [100.0]
+        checked = []
+
+        def fake_sleep(seconds):
+            clock[0] += seconds
+
+        def alive():
+            checked.append(clock[0])
+            return clock[0] < 101.0
+
+        with tempfile.TemporaryDirectory() as temporary, \
+             patch.object(civ6_play, "screenshot") as screenshot, \
+             patch.object(civ6_play, "click_at") as click, \
+             patch.object(civ6_play.time, "monotonic", side_effect=lambda: clock[0]), \
+             patch.object(civ6_play.time, "sleep", side_effect=fake_sleep), patch("sys.stdout"):
+            self.assertFalse(civ6_play.advance_leader_intro(
+                bounds, "LEADER_TRAJAN", Path(temporary), 1, retries=4,
+                poll_s=1.0, board_ready=lambda: False, defer_s=45.0, alive=alive))
+        self.assertEqual(checked, [100.0, 101.0])
+        self.assertEqual(clock[0], 101.0)
+        screenshot.assert_not_called()
+        click.assert_not_called()
+
     def test_the_leader_intro_defer_arm_is_45_seconds_and_off_by_default(self) -> None:
         import tempfile as _tempfile
         with _tempfile.TemporaryDirectory() as tmp:
@@ -1762,22 +1788,82 @@ class Civ6PlayTest(unittest.TestCase):
         # the selector click the OCR-confirmed Jadwiga row.
         self.assertEqual(click.call_count, 3)
 
-    def test_leader_picker_open_requires_a_visible_roster_name(self) -> None:
-        observations = [
-            {"text": "Random Leader"},
-            {"text": "Alexander"},
-        ]
-        with patch.object(civ6_play, "_leader_ocr", return_value=observations):
-            self.assertTrue(civ6_play._leader_picker_open(
-                Path("picker.png"), (756, 33, 756, 480)
-            ))
+    def test_leader_picker_open_requires_separate_visible_roster_rows(self) -> None:
+        bounds = (0, 33, 864, 542)
+        closed = {"text": "Genghis Khan", "x": .233, "y": .1779, "width": .025, "height": .007}
+        lower = {**closed, "text": "Alexander", "y": .227}
+        cases = (([closed], False), ([{**closed, "text": "Random Leader"}], False),
+                 ([closed, {**lower, "text": "Genghis Khan"}], False),
+                 ([closed, {**lower, "y": .178}], False),
+                 ([closed, {**lower, "x": .733}], False),
+                 ([closed, lower], True), ([{**closed, "text": "Random Leader"}, lower], True))
+        for observations, accepted in cases:
+            with self.subTest(observations=observations), \
+                 patch.object(civ6_play, "desktop_size", return_value=(1728, 1117)), \
+                 patch.object(civ6_play, "_leader_ocr", return_value=observations):
+                self.assertEqual(civ6_play._leader_picker_open(Path("picker.png"), bounds), accepted)
 
-        with patch.object(
-            civ6_play, "_leader_ocr", return_value=[{"text": "Random Leader"}]
-        ):
-            self.assertFalse(civ6_play._leader_picker_open(
-                Path("picker.png"), (756, 33, 756, 480)
-            ))
+    def test_a_retried_closed_selection_is_not_scrolled_as_an_open_picker(self) -> None:
+        bounds = (0, 33, 864, 542)
+        closed = {"text": "Genghis Khan", "x": .233, "y": .1779, "width": .025, "height": .007}
+        with tempfile.TemporaryDirectory() as temporary, \
+             patch.object(civ6_play, "desktop_size", return_value=(1728, 1117)), \
+             patch.object(civ6_play, "screenshot", return_value=True), \
+             patch.object(civ6_play, "_leader_ocr", return_value=[closed]), \
+             patch.object(civ6_play, "_setup_current_leader", side_effect=[None, ("Genghis Khan", (423, 201))]), \
+             patch.object(civ6_play, "click_at") as click, \
+             patch.object(civ6_play.macos_input, "move"), \
+             patch.object(civ6_play.macos_input, "scroll") as scroll, \
+             patch.object(civ6_play.time, "sleep"):
+            self.assertTrue(civ6_play.select_requested_leader(bounds, "LEADER_GENGHIS_KHAN", Path(temporary)))
+        click.assert_not_called()
+        scroll.assert_not_called()
+
+    def test_exact_narrow_field_recovers_after_noisy_general_ocr(self) -> None:
+        bounds = (0, 33, 864, 542)
+        for expected, text in (("Genghis Khan", "Genghis Khan"), ("Simón Bolívar", "Slmon Bolivar"),
+                               ("Ambiorix", "Ambiorlx"), ("Gilgamesh", "Gllgamesh"),
+                               ("Matthias Corvinus", "Matthias Corvlnus"),
+                               ("Suleiman (Kanuni)", "Sulelman (Kanuni)"), ("Tomyris", "Tomyrls")):
+            with self.subTest(expected=expected), \
+                 patch.object(civ6_play, "desktop_size", return_value=(1728, 1117)), \
+                 patch.object(civ6_play, "recognize_once", return_value=[]), \
+                 patch.object(civ6_play, "_menu_crop_ocr", return_value=[]), \
+                 patch.object(civ6_play, "_leader_ocr") as narrow:
+                selected = {"text": text, "x": .233, "y": .1779, "width": .025, "height": .007}
+                narrow.return_value = [selected]
+                result = civ6_play._setup_current_leader(Path("picker.png"), bounds, expected)
+                self.assertIsNotNone(result)
+                self.assertEqual(result[0], expected)
+                narrow.return_value = [{**selected, "y": .31}]
+                self.assertIsNone(civ6_play._setup_current_leader(Path("picker.png"), bounds, expected))
+
+    def test_omitted_ambiorix_gets_a_distinct_selected_field_crop(self) -> None:
+        bounds = (0, 33, 864, 542)
+        shot = Path("picker.png")
+        ambiguous = {"text": "Ambiorlx", "x": .233, "y": .1779, "width": .025, "height": .007}
+        for candidate, found in ((ambiguous, True), ({**ambiguous, "y": .31}, False),
+                                 ({**ambiguous, "text": "Amanitore"}, False)):
+            with self.subTest(candidate=candidate), \
+                 patch.object(civ6_play, "desktop_size", return_value=(1728, 1117)), \
+                 patch.object(civ6_play, "recognize_once", return_value=[]), \
+                 patch.object(civ6_play, "_leader_ocr", return_value=[]), \
+                 patch.object(civ6_play, "_menu_crop_ocr", side_effect=[[], [candidate]]) as menu:
+                value = civ6_play._setup_current_leader(shot, bounds, "Ambiorix")
+                self.assertEqual(value and value[0], "Ambiorix" if found else None)
+                self.assertEqual(menu.call_count, 2)
+                self.assertEqual(menu.call_args.kwargs, {
+                    "strip": (0.40, 0.20, 0.62, 0.36), "tag": "leader-selected-field",
+                })
+
+    def test_suleiman_cpu_alias_cannot_stand_in_for_a_different_persona(self) -> None:
+        bounds = (0, 33, 864, 542)
+        selected = {"text": "Sulelman (Kanuni)", "x": .233, "y": .1779, "width": .025, "height": .007}
+        with patch.object(civ6_play, "desktop_size", return_value=(1728, 1117)):
+            self.assertIsNotNone(civ6_play._leader_observation(
+                [selected], "Suleiman (Kanuni)", bounds, selected=True))
+            for wrong in ("Suleiman", "Suleiman (Muhteşem)"):
+                self.assertIsNone(civ6_play._leader_observation([selected], wrong, bounds, selected=True))
 
     def test_setup_leader_readback_uses_the_rendered_random_leader_row(self) -> None:
         observation = {
@@ -2284,6 +2370,42 @@ class Civ6PlayTest(unittest.TestCase):
             (False, True, True))
         self.assertEqual(civ6_play.setup_drift({**event, "city_states": 12}, args()),
                          ["city_states 12 != 9"])
+
+    def test_a_closing_roman_numeral_read_with_lowercase_l_is_the_leader(self) -> None:
+        """Live 2026-12-04, the alternate CPU setup reader: "Ludwig Il",
+        "JayavarmanVll" and "RamsesII" are Ludwig II, Jayavarman VII and Ramses II;
+        names without a numeral keep their exact key, and no two shipped labels
+        fold together."""
+        key = civ6_play._leader_label_key
+        self.assertEqual(key("Ludwig Il"), key("Ludwig II"))
+        self.assertEqual(key("JayavarmanVll"), key("Jayavarman VII"))
+        self.assertEqual(key("RamsesII"), key("Ramses II"))
+        self.assertEqual(key("Basil Il"), key("Basil II"))
+        self.assertEqual(key("Ambiorix"), "ambiorix")
+        self.assertEqual(key("Simón Bolívar"), "simonbolivar")
+        self.assertNotEqual(key("Pedro Il"), key("Pedro"))
+        labels = list(civ6_play.LEADER_PICKER_LABELS.values())
+        folded = {}
+        for label in labels:
+            folded.setdefault(key(label), set()).add(label)
+        self.assertEqual({k: v for k, v in folded.items() if len(v) > 1}, {})
+
+    def test_requested_majors_replace_the_size_default(self) -> None:
+        """`--players 3` on a Duel map (operator 2026-12-03: "start playing 3 civ
+        battles on duel maps"): three majors are configured, two are drift; the
+        city-states stay the size's own."""
+        duel = {"size": "MAPSIZE_DUEL", "players": 3, "city_states": 3}
+        self.assertEqual(civ6_play.setup_drift(duel, args(map_size="MAPSIZE_DUEL", players=3)), [])
+        self.assertEqual(civ6_play.setup_drift({**duel, "players": 2}, args(map_size="MAPSIZE_DUEL", players=3)),
+                         ["players 2 != 3"])
+        self.assertEqual(civ6_play.setup_drift({**duel, "players": 2}, args(map_size="MAPSIZE_DUEL")), [])
+        self.assertEqual(civ6_play.requested_players(args(map_size="MAPSIZE_DUEL", players=3)), 3)
+        self.assertEqual(civ6_play.requested_players(args(map_size="MAPSIZE_DUEL")), 2)
+
+    def test_a_player_count_past_the_size_limit_is_refused_at_the_command_line(self) -> None:
+        with self.assertRaises(SystemExit):
+            with contextlib.redirect_stderr(io.StringIO()):
+                civ6_play.main(["--map-size", "MAPSIZE_DUEL", "--players", "5", "--status"])
 
     def test_unreported_counts_are_unverified_not_wrong(self) -> None:
         event = {"size": "MAPSIZE_TINY"}
@@ -5548,6 +5670,17 @@ class AStoppedRunStillLeavesARecord(unittest.TestCase):
                                         {"turn": 1, "score": -1})
         self.assertIs(row["partial"], True)
         self.assertEqual(row["reason"], "killed")
+
+    def test_t9_partial_keeps_the_original_native_seat_and_seeds(self):
+        tag = "civvis-t9-20261201T055459Z"
+        seat = {"kind": "seat", "ctx": "agent", "run": tag, "players": 2,
+                "map_seed": -1833055359, "game_seed": -1833055360}
+        row = civ6_play.partial_summary(tag, self._config(), {"seat": seat, "outcome": None})
+        self.assertEqual(row["seat"], seat)
+        self.assertIsNone(row["outcome"])
+        for mismatch in ({"run": "other"}, {"ctx": "setup"}):
+            row = civ6_play.partial_summary(tag, self._config(), {"seat": {**seat, **mismatch}})
+            self.assertNotIn("seat", row)
 
     def test_a_run_that_never_played_is_still_honest(self):
         """A run that never reached a turn records nothing rather than a zero:

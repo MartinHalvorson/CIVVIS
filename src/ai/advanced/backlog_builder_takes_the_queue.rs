@@ -34,7 +34,171 @@
 
 use super::*;
 
+pub(super) struct BankedFirstBacklogBuilder {
+    city: u32,
+    paid: f64,
+    free_overflow: f64,
+}
+
 impl AdvancedAi {
+    /// Resume the first Builder on the next safe, uncommitted capital turn
+    /// if it is already paid to a single turn. Native Istanbul (2026-12-03 t42)
+    /// had an 18/25 Builder after an emergency Warrior, no Builders afield,
+    /// and an empty queue. A Monument then a Granary took the opening; the
+    /// capital did not verify another Builder order until t116.
+    pub(super) fn banked_first_backlog_builder(
+        &self,
+        g: &Game,
+        pid: usize,
+        plan: &StrategicPlan,
+    ) -> Option<BankedFirstBacklogBuilder> {
+        if !self.backlog_builder_takes_the_queue
+            || !self.conquest_or_score_seat(g)
+            || plan.rush
+            || plan.strategy == GrandStrategy::Recovery
+            || g.max_turns.saturating_sub(g.turn) <= 12
+            || g.players.iter().any(|p| {
+                p.id != pid && p.alive && !p.is_minor && !p.is_barbarian && g.is_at_war(pid, p.id)
+            })
+        {
+            return None;
+        }
+        let cities = g.player_city_ids(pid);
+        if cities.len() < 2 || Self::backlog_builders_in_hand(g, pid, None) > 0 {
+            return None;
+        }
+        let city = cities
+            .iter()
+            .map(|cid| &g.cities[cid])
+            .find(|city| city.is_capital && city.original_owner == pid)?;
+        if plan.threatened_city == Some(city.id)
+            || city.hp < CITY_MAX_HP
+            || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
+            || city.queue.first().is_some_and(|item| {
+                !Self::unpaid_foundation_yields_to_builder(g, city.id, item, 0.0)
+            })
+        {
+            return None;
+        }
+        let builder = Item::Unit {
+            unit: crate::name!("builder"),
+        };
+        let native = !g.host_observed.is_empty();
+        let (paid, eta) = if native {
+            (
+                *g.host_saved_work
+                    .get(&city.id)?
+                    .get(&Game::item_progress_key(&builder))?,
+                g.host_production_turns(city.id, &builder)?,
+            )
+        } else {
+            (
+                g.item_invested_production(city.id, &builder),
+                self.production_build_turns(g, pid, city.id, &builder),
+            )
+        };
+        if !(0.0 < paid
+            && paid < g.item_cost_for_city(pid, city.id, &builder)
+            && 0.0 < eta
+            && eta <= 1.0)
+            || !g.can_produce(pid, city.id, &builder)
+            || BasicAi::unimproved_worked_tiles(g, pid) < 2
+            // A seven-tile camp alarm can hold a fresh civilian build for
+            // several turns. This build finishes in one. Keep the city's
+            // actual attack-reach alarm and planned emergency above.
+            || Self::imminent_city_attack(g, pid, city.id, &g.player_vision_frame(pid))
+        {
+            return None;
+        }
+        Some(BankedFirstBacklogBuilder {
+            city: city.id,
+            paid,
+            free_overflow: city.production,
+        })
+    }
+
+    fn unpaid_foundation_yields_to_builder(
+        g: &Game,
+        cid: u32,
+        item: &Item,
+        free_overflow: f64,
+    ) -> bool {
+        if !matches!(item, Item::Building { building } if matches!(building.as_str(), "monument" | "granary"))
+        {
+            return false;
+        }
+        if g.host_observed.is_empty() {
+            g.item_invested_production(cid, item) <= free_overflow
+        } else {
+            g.host_saved_work
+                .get(&cid)
+                .and_then(|bank| bank.get(&Game::item_progress_key(item)))
+                .is_none_or(|paid| *paid <= 0.0)
+        }
+    }
+
+    /// A new Monument or Granary may wait one turn, but paid builds,
+    /// Settlers and emergency claims still win. Retain unassigned production
+    /// and use the host's saved-work amount once.
+    pub(super) fn resume_banked_first_backlog_builder(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        candidate: Option<BankedFirstBacklogBuilder>,
+    ) {
+        let Some(BankedFirstBacklogBuilder {
+            city: cid,
+            paid,
+            free_overflow,
+        }) = candidate
+        else {
+            return;
+        };
+        let Some(city) = g.cities.get(&cid) else {
+            return;
+        };
+        let displaced = match city.queue.first() {
+            None => None,
+            Some(item)
+                if Self::unpaid_foundation_yields_to_builder(g, cid, item, free_overflow) =>
+            {
+                Some((Game::item_progress_key(item), city.production))
+            }
+            _ => return,
+        };
+        let builder = Item::Unit {
+            unit: crate::name!("builder"),
+        };
+        if city.owner != pid
+            || Self::backlog_builders_in_hand(g, pid, None) > 0
+            || !g.can_produce(pid, cid, &builder)
+        {
+            return;
+        }
+        let modeled_paid = g.item_invested_production(cid, &builder);
+        if g.apply(
+            pid,
+            &Action::Produce {
+                city: cid,
+                item: builder,
+            },
+        )
+        .is_ok()
+        {
+            let city = g
+                .cities
+                .get_mut(&cid)
+                .expect("produced in the owned capital");
+            city.production += paid - modeled_paid;
+            if let Some((key, overflow)) = displaced {
+                city.production += overflow;
+                city.production_progress.remove(&key);
+            }
+            think!(self.journal(), Economy, Decision, "{} resumes its paid first Builder", city.name;
+                "a one-turn Builder with {paid:.0} production already banked; no other Builder is available for the worked backlog");
+        }
+    }
+
     /// Builders afield plus cities with a Builder at the head of the queue,
     /// `except` excluded.
     fn backlog_builders_in_hand(g: &Game, pid: usize, except: Option<u32>) -> usize {
@@ -153,6 +317,88 @@ impl AdvancedAi {
         enough && f64::from(cover) < wanted
     }
 
+    /// Changsha had paid into its first Amphitheater on native t81 and t87.
+    /// The city had intact walls and cover, but both backlog passes can give
+    /// its queue back to a Builder. Leave the claim open in other cities.
+    /// This exception does not compete with a defender or interrupt a Builder
+    /// that the host has already started.
+    fn native_backlog_spares_first_amphitheater(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        item: &Item,
+    ) -> bool {
+        let amphitheater = crate::name!("amphitheater");
+        if !matches!(item, Item::Building { building } if g.building_is_family(*building, amphitheater))
+            || !self.culture_theater_buildings_pass_the_claims
+            || self.lane_lost
+            || self.active_victory_target(g) != Some(VictoryTarget::Culture)
+            || pid != crate::game::MIRRORED_SEAT
+            || g.host_observed.is_empty()
+            || g.is_arena()
+            || g.difficulty != "deity"
+            || g.game_speed != crate::setup::GameSpeed::Online
+            || g.map_script != crate::setup::MapScript::Continents
+            || !g.victory_conditions.culture
+            || crate::mirror::modeled_major_player_count(g) != 6
+        {
+            return false;
+        }
+        let city = &g.cities[&cid];
+        if city.hp < CITY_MAX_HP
+            || city.wall_hp < 100
+            || city.wall_hp < g.city_max_wall_hp(city)
+            || !g
+                .host_saved_work
+                .get(&cid)
+                .and_then(|paid| paid.get(&Game::item_progress_key(item)))
+                .is_some_and(|&paid| paid.is_finite() && paid > 0.0)
+            || !g
+                .host_production_turns(cid, item)
+                .is_some_and(|turns| turns > 0.0 && turns <= 6.0)
+            || BasicAi::builder_charge_cover(g, pid) < 5
+            || g.player_city_ids(pid).into_iter().any(|home| {
+                g.cities[&home]
+                    .buildings
+                    .iter()
+                    .any(|built| g.building_is_family(*built, amphitheater))
+            })
+        {
+            return false;
+        }
+        let mut screen = 0;
+        for unit in g.units.values() {
+            let distance = g.wdist_capped(unit.pos, city.pos, 4);
+            if distance > 4 || unit.hp <= 0 || g.is_embarked(unit) {
+                continue;
+            }
+            let spec = &g.rules.units[unit.kind];
+            if spec.class != "military" {
+                continue;
+            }
+            if unit.owner == pid {
+                if distance <= 2
+                    && unit.hp >= 65
+                    && spec.domain.as_deref().is_none_or(|d| d == "land")
+                    && (spec.is_melee_capable() || spec.has_ranged_attack())
+                    && !spec.siege
+                    && spec.promotion_class != "recon"
+                {
+                    screen += 1;
+                }
+            } else if g.host_observed.contains(&unit.pos)
+                && g.unit_visible_to(unit.id, pid)
+                && g.is_at_war(pid, unit.owner)
+                && (spec.siege
+                    || (distance <= 2 && (spec.is_melee_capable() || spec.has_ranged_attack())))
+            {
+                return false;
+            }
+        }
+        screen >= 2
+    }
+
     /// Select the original claim without changing queues. `exclude` supports
     /// the parallel-job forecast; `None` preserves the original ranking.
     pub(super) fn backlog_builder_claim_candidate(
@@ -213,6 +459,12 @@ impl AdvancedAi {
             // An idle city passed the gate (which already keeps a due
             // Settler's queue); a busy one yields only a deferrable head.
             if let Some(item) = g.cities[&cid].queue.first() {
+                if self.native_backlog_spares_first_amphitheater(g, pid, cid, item) {
+                    think!(self.journal(), Economy, Detail,
+                           "{} finishes its first Amphitheater", g.cities[&cid].name;
+                           "the host reports paid work and six turns or fewer behind intact walls and a local screen; the backlog may use another city's queue");
+                    continue;
+                }
                 if self.deterrence_unit_holds(g, pid, item)
                     || self.bound_granary_holds(g, pid, cid, plan, item)
                     || self.idle_route_trader_holds(g, pid, cid, plan, item)

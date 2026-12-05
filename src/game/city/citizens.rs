@@ -105,10 +105,7 @@ impl Game {
             .filter(|pos| {
                 self.map.get(*pos).is_some_and(|tile| {
                     tile.district.is_none() && (tile.improvement.is_none() || tile.pillaged)
-                }) && self
-                    .valid_improvements(pid, *pos)
-                    .iter()
-                    .any(|improvement| self.rules.improvements[improvement].builder_buildable)
+                }) && !self.valid_builder_improvements(pid, *pos).is_empty()
             })
             .count()
     }

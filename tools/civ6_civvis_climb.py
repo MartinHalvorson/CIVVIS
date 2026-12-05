@@ -1768,6 +1768,65 @@ def outcome_of(tag: str) -> dict:
     return merged
 
 
+def publish_t9_opening_for_reload(tag: str, record: dict) -> None:
+    """Keep the original native opening available after an interrupted T9 run.
+
+    A continuation's seat counts living majors, not the starting roster.
+    Interrupted openings used to stay on this host (if saved at all) while
+    the final continuation was published. Queue the opening alongside the
+    reload, without holding up the game or inventing a terminal result.
+    """
+    if not re.fullmatch(r"civvis-t9-[0-9]{8}T[0-9]{6}Z", tag):
+        return
+    seat = record.get("seat")
+    turn = record.get("last_turn")
+    if (not isinstance(seat, dict) or (seat.get("kind"), seat.get("ctx"), seat.get("run")) != ("seat", "agent", tag)
+            or any(type(seat.get(key)) is not int for key in ("players", "map_seed", "game_seed"))
+            or type(turn) is not int or turn < 1):
+        return
+    for event in (record.get("outcome"), record.get("victory")):
+        if isinstance(event, dict) and (event.get("kind") in ("victory", "gameover")
+                                        or (event.get("kind") == "defeat" and event.get("ours") is not False)):
+            return
+    run_dir = RUN_ROOT / tag
+    path = run_dir / "summary.json"
+    temporary = None
+    try:
+        try:
+            partial = json.loads(path.read_bytes())
+        except FileNotFoundError:
+            # A hard kill can bypass the player's shutdown hook. The native
+            # header and turn received by this climb are all we can attest.
+            partial = {"tag": tag, "partial": True, "reason": "interrupted before reload",
+                       "finished_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                       "difficulty": seat.get("difficulty"), "last_turn": turn,
+                       "last_score": record.get("last_score"), "outcome": None}
+        if (not isinstance(partial, dict) or partial.get("tag") != tag
+                or partial.get("partial") is not True or partial.get("outcome") is not None
+                or "diagnostic" in partial):
+            return
+        if partial.get("seat") is None:
+            partial["seat"] = seat
+            with tempfile.NamedTemporaryFile(mode="w", dir=run_dir,
+                                             prefix=".opening-summary-", delete=False) as handle:
+                temporary = Path(handle.name)
+                json.dump(partial, handle, indent=2, sort_keys=True)
+                handle.write("\n")
+            os.replace(temporary, path)
+        elif partial["seat"] != seat:
+            return
+        from civ6_play import publish_run_in_background
+        publish_run_in_background(run_dir)
+    except (OSError, ValueError) as error:
+        print(f"[resume] opening receipt for {tag} not published: {error}", flush=True)
+    finally:
+        if temporary is not None:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass  # publishing evidence must never prevent reloading
+
+
 def record_unexplained_child_exit(tag: str, watcher_reason: str | None,
                                   returncode: int | None, outcome: dict) -> dict | None:
     """Persist a child exit which bypassed ``civ6_play``'s summary writer.
@@ -2324,6 +2383,7 @@ def play_command(args, tag: str, orders_db: Path, orders_bin: Path,
          "--map-size", args.map_size,
          "--speed", args.speed,
          "--leader", resolve_live_leader(getattr(args, "leader", None))]
+        + (["--players", str(args.players)] if getattr(args, "players", None) else [])
         + (["--load-save", str(load_save)] if load_save is not None else [])
         + [
          "--max-turns", str(args.max_turns),
@@ -3240,7 +3300,8 @@ def operator_turn_cap(requested: int, path: Path | None = None,
 SEAT_KEYS = ("CIVVIS_SEAT_LEADER", "CIVVIS_SEAT_DIFFICULTY_MIX",
              "CIVVIS_SEAT_DIFFICULTY_SCHEDULE", "CIVVIS_SEAT_BLOCK_LEADERS",
              "CIVVIS_SEAT_DEITY_LEADERS",
-             "CIVVIS_SEAT_MAP", "CIVVIS_SEAT_MAP_SIZE", "CIVVIS_SEAT_VICTORY_MIX")
+             "CIVVIS_SEAT_MAP", "CIVVIS_SEAT_MAP_SIZE", "CIVVIS_SEAT_VICTORY_MIX",
+             "CIVVIS_SEAT_PLAYERS")
 MAP_SIZES = ("MAPSIZE_DUEL", "MAPSIZE_TINY", "MAPSIZE_SMALL", "MAPSIZE_STANDARD",
              "MAPSIZE_LARGE", "MAPSIZE_HUGE")
 
@@ -3342,6 +3403,17 @@ def operator_seat(args, path: Path | None = None, warn=None, rng=None) -> dict:
         else:
             warn(f"CIVVIS_SEAT_MAP_SIZE={size!r} is not one of {'|'.join(MAP_SIZES)}; "
                  f"keeping {args.map_size}")
+    # Operator 2026-12-03: "start playing 3 civ battles on duel maps".
+    # `CIVVIS_SEAT_PLAYERS`: the majors in the game, us included; absent = the
+    # map size's own count (Duel 2). civ6_play checks it against the size's
+    # MaxPlayers and the seat reads it back.
+    players = values.get("CIVVIS_SEAT_PLAYERS")
+    if players:
+        if players.isdigit() and 2 <= int(players) <= 20:
+            applied["players"] = args.players = int(players)
+        else:
+            warn(f"CIVVIS_SEAT_PLAYERS={players!r} is not a player count from 2 to 20; "
+                 "keeping the map size's own")
     if applied:
         warn(f"seat policy {path}: {applied}")
     return applied
@@ -3354,8 +3426,9 @@ def difficulty_blocks_for(args, runs: Path, prefix: str, victories_off: list[str
         return None
     seat = {"map": args.map, "size": args.map_size, "speed": args.speed,
             "max_turns": args.max_turns, "ruleset": "RULESET_EXPANSION_2"}
-    if args.map_size == "MAPSIZE_DUEL":
-        seat["players"] = 2
+    players = getattr(args, "players", None) or (2 if args.map_size == "MAPSIZE_DUEL" else None)
+    if players:
+        seat["players"] = players
     if args.leader and args.leader != RANDOM_LEADER:
         seat["leader"] = args.leader
     if victories_off:
@@ -3451,6 +3524,9 @@ def _main(resources: ExitStack) -> int:
     # Six players, because the size IS the player count — see `civ6_play.py`.
     # MAPSIZE_TINY is four, MAPSIZE_DUEL two.
     ap.add_argument("--map-size", default="MAPSIZE_SMALL")
+    ap.add_argument("--players", type=int, default=None,
+                    help="major civilizations, us included (default: the map size's own); "
+                         "the policy's CIVVIS_SEAT_PLAYERS sets it per game")
     ap.add_argument("--speed", default=game_speed.DEFAULT_SPEED)
     # Absent, the speed's own Civ VI limit (`game_turn_limit`): Online 250,
     # Quick 330, Standard 500, Epic 750, Marathon 1500. It was a fixed 250, which
@@ -4131,6 +4207,8 @@ def _main(resources: ExitStack) -> int:
                 print(f"[resume] {run_tag} {ended_how} at turn {record.get('last_turn')}; "
                       f"reloading {save.name} under {cont} (resume {len(resumes) + 1} "
                       f"of {args.max_resumes})", flush=True)
+                if not resumes and diagnostic is None:
+                    publish_t9_opening_for_reload(tag, record)
                 resumes.append({"tag": cont, "from_turn": record.get("last_turn"),
                                 "save": save.name})
                 # The rival whose turn hung is not asked again for a while;

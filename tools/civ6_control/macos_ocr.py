@@ -11,9 +11,11 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 
@@ -72,6 +74,12 @@ do {
 _NATIVE_BINARY: Path | None = None
 _PREFER_FAST_CPU = False
 _PREFER_PORTABLE: Path | None = None
+_SHARED_PORTABLE_CHECKED = False
+_PENDING_PORTABLE_WITNESS = False
+# The next game gets the working reader without reliving a known device
+# stall. Reuse does not renew the hint, so accelerated Vision gets another
+# chance on the next launch after this interval.
+_PORTABLE_HINT_SECONDS = 20 * 60
 # Healthy calls on the verification Mac normally take under two seconds.
 # Give each backend a bounded attempt so a blocked accelerator cannot consume
 # the caller's entire screen polling budget on each of two crops.
@@ -168,17 +176,72 @@ def _recognize_portable(python: Path, path: Path) -> list[dict]:
         raise OCRUnavailable(f"could not start the alternate OCR reader: {error}") from error
 
 
+def _portable_hint_path(python: Path) -> Path:
+    return python.parent.parent / ".civvis-portable-ocr-recovery-v1"
+
+
+def _portable_hint_is_recent(python: Path) -> bool:
+    try:
+        witness = _portable_hint_path(python).lstat()
+        return stat.S_ISREG(witness.st_mode) and 0 <= time.time() - witness.st_mtime < _PORTABLE_HINT_SECONDS
+    except OSError:
+        return False
+
+
+def _remember_portable_recovery(python: Path) -> None:
+    marker = _portable_hint_path(python)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=marker.parent, prefix=marker.name + "-",
+                                         delete=False) as witness:
+            temporary = Path(witness.name)
+        os.replace(temporary, marker)
+    except OSError:
+        if temporary is not None:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def _forget_portable_recovery(python: Path) -> None:
+    try:
+        _portable_hint_path(python).unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
 def recognize(path: Path) -> list[dict]:
     """Return text observations in top-left normalized image coordinates."""
     global _PREFER_FAST_CPU, _PREFER_PORTABLE
+    global _SHARED_PORTABLE_CHECKED, _PENDING_PORTABLE_WITNESS
+    reused = False
+    if not _SHARED_PORTABLE_CHECKED:
+        _SHARED_PORTABLE_CHECKED = True
+        if sys.platform == "darwin" and _PREFER_PORTABLE is None:
+            local_reader = _portable_python()
+            if local_reader is not None and _portable_hint_is_recent(local_reader):
+                _PREFER_PORTABLE = local_reader
+                reused = True
     if _PREFER_PORTABLE is not None:
         try:
-            return _recognize_portable(_PREFER_PORTABLE, path)
+            observations = _recognize_portable(_PREFER_PORTABLE, path)
         except OCRUnavailable as error:
-            print(f"[ocr] alternate CPU reader failed; trying fast Vision: {error}",
-                  file=sys.stderr, flush=True)
+            _forget_portable_recovery(_PREFER_PORTABLE)
             _PREFER_PORTABLE = None
-            _PREFER_FAST_CPU = True
+            _PENDING_PORTABLE_WITNESS = False
+            _PREFER_FAST_CPU = not reused
+            retry = "accurate" if reused else "fast"
+            print(f"[ocr] alternate CPU reader failed; trying {retry} Vision: {error}",
+                  file=sys.stderr, flush=True)
+        else:
+            if observations and _PENDING_PORTABLE_WITNESS:
+                _remember_portable_recovery(_PREFER_PORTABLE)
+                _PENDING_PORTABLE_WITNESS = False
+            if reused:
+                print("[ocr] reused the recent alternate CPU setup reader",
+                      file=sys.stderr, flush=True)
+            return observations
     binary = _native_binary()
     if _PREFER_FAST_CPU:
         return _recognize_backend(binary, path, fast_cpu=True)
@@ -196,6 +259,9 @@ def recognize(path: Path) -> list[dict]:
                 print(f"[ocr] alternate CPU reader unavailable: {error}", file=sys.stderr, flush=True)
             else:
                 _PREFER_PORTABLE = python
+                _PENDING_PORTABLE_WITNESS = not observations
+                if observations:
+                    _remember_portable_recovery(python)
                 print(f"[ocr] switched to alternate CPU OCR after accurate Vision failed: {failed}",
                       file=sys.stderr, flush=True)
                 return observations

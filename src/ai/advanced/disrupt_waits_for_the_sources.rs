@@ -44,6 +44,13 @@
 //! the existing rule, and so is every Spy once the expedition is underway
 //! (the urgent case `native_culture_spy_prepares` also keeps).
 //!
+//! Once the host shows a Mars Colony, skip this extra preparation if a
+//! runnable disruption is quoted at least a quarter. Xanadu in the Deity
+//! t8-20261127T144348Z continuation offered 25.4% at t162. The Spy gained
+//! sources and only began the disruption at t166, two turns before the
+//! expedition and too late to finish. Mars is a warning, not an exact ETA.
+//! Earlier, or with worse odds, the preparation still has its place.
+//!
 //! Off: unchanged.
 
 use super::*;
@@ -53,6 +60,10 @@ use super::*;
 /// launches) and those quoted 0.738 or more 10% (41); two odds steps from
 /// Gain Sources carry 0.496 to 0.738 and 0.625 to 0.836.
 pub(crate) const SOURCES_FIRST_BELOW: f64 = 0.7;
+
+/// Keep preparing below the first host quote tier that gives the immediate
+/// attempt at least a one-in-four chance in the last pre-expedition window.
+const LAST_WINDOW_MIN_ODDS: f64 = 0.25;
 
 /// A Gain Sources the host quotes at least this sure counts as safe.
 const SOURCES_SURE: f64 = 0.999;
@@ -91,7 +102,16 @@ impl AdvancedAi {
                 if *id == spy && mission == "gain_sources")
         })?;
         let (disrupt, sure) = Self::disrupt_and_sources_quotes(g, spy, city.id, legal)?;
-        (sure && disrupt.is_finite() && disrupt < SOURCES_FIRST_BELOW).then(|| sources.clone())
+        if !sure || !disrupt.is_finite() || disrupt >= SOURCES_FIRST_BELOW {
+            return None;
+        }
+        let last_window = disrupt >= LAST_WINDOW_MIN_ODDS
+            && g.host_unit_facts.contains_key(&spy)
+            && g.players[owner]
+                .science_projects
+                .contains("launch_mars_colony")
+            && Self::racer_spy_disrupt_runnable(g, spy, legal, threats);
+        (!last_window).then(|| sources.clone())
     }
 
     /// The Disrupt Rocketry odds of `spy` where it stands and whether its
@@ -379,6 +399,47 @@ mod tests {
         assert_eq!(
             mission(&played(on(), &g), spy).as_deref(),
             Some("disrupt_rocketry")
+        );
+    }
+
+    #[test]
+    fn a_host_quoted_disruption_after_mars_needs_no_extra_preparation() {
+        let (mut g, city, spy) = racer_with_a_pad(0);
+        g.players[1]
+            .science_projects
+            .insert("launch_moon_landing".into());
+        quote(&mut g, spy, city, 0.253906, 1.0);
+        let mut ai = on();
+        ai.victory_target = Some(VictoryTarget::Religion);
+        assert_eq!(
+            mission(&played(ai, &g), spy).as_deref(),
+            Some("gain_sources"),
+            "a pre-Mars race still leaves time to prepare",
+        );
+        g.players[1]
+            .science_projects
+            .insert("launch_mars_colony".into());
+        let religion = || {
+            let mut ai = on();
+            ai.victory_target = Some(VictoryTarget::Religion);
+            ai
+        };
+        assert_eq!(
+            mission(&played(religion(), &g), spy).as_deref(),
+            Some("disrupt_rocketry"),
+            "the Xanadu quote is enough to act while its pad can still be stopped",
+        );
+        quote(&mut g, spy, city, 0.15625, 1.0);
+        assert_eq!(
+            mission(&played(religion(), &g), spy).as_deref(),
+            Some("gain_sources"),
+            "do not use up the Spy on the weakest quote",
+        );
+        std::sync::Arc::make_mut(&mut g.host_unit_facts).remove(&spy);
+        assert_eq!(
+            mission(&played(religion(), &g), spy).as_deref(),
+            Some("gain_sources"),
+            "the shortcut does not substitute simulator odds for a native quote",
         );
     }
 

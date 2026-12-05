@@ -1,5 +1,15 @@
-//! `policy-swap-keeps-the-army-paid` (opt-in): the policy pass does not give
-//! up a card whose loss would take income to zero or below.
+//! Keep army maintenance relief when a new policy deck would empty the treasury.
+//!
+//! Domination seats use this safeguard for one previously held military
+//! upkeep card when losing it would exhaust the cash before an affordable
+//! policy review. The model can review again next turn. A confirmed native
+//! free window can close until a civic completes, so allow three turns there.
+//! Mapuche's native Monarchy confirmation on turn 95 replaced Conscription
+//! with Professional Army at 12 Gold. The host's upkeep rose from 19 to
+//! 39 in that transition and the subsequent deck omitted the discount.
+//! The army lost about 60% of its recorded strength a turn later after
+//! both policy loss and disband orders. The broad opt-in rule below still
+//! prices general policy changes even without an imminent bankruptcy.
 //!
 //! **Why (live Deity Gran Colombia Domination `civvis-20261112T075931Z`,
 //! 4-player Tiny Pangaea, Online).** Turn 192 opened a free policy window at
@@ -34,8 +44,8 @@
 //!   the projected income after it is at or below zero.
 //!
 //! Journalled as "Keeping X while income is not positive", the detail
-//! starting with the tag, for each card still held after the pass. Off,
-//! nothing is computed.
+//! starting with the tag, for each card still held after the pass. With the
+//! gene off, only a Domination seat's imminent military-upkeep loss is guarded.
 
 use super::*;
 use crate::shared_sort::SharedSort;
@@ -47,6 +57,9 @@ pub(super) struct ArmyPay {
     gold_per_turn: f64,
     /// The deck the turn began with.
     turn_start: BTreeSet<Name>,
+    /// The default emergency protects just this previously held upkeep card.
+    /// The opt-in path protects any paying card and leaves this unset.
+    emergency_upkeep: Option<Name>,
     /// Each priced card's upkeep relief and Gold, in Gold a turn.
     paid: BTreeMap<Name, (f64, f64)>,
 }
@@ -86,6 +99,12 @@ impl ArmyPay {
         current: &str,
         incoming: &str,
     ) -> Option<f64> {
+        if self
+            .emergency_upkeep
+            .is_some_and(|protected| protected.as_str() != current)
+        {
+            return None;
+        }
         let (lost, gained) = (self.income(current), self.income(incoming));
         if lost <= gained + 1e-9 {
             return None;
@@ -106,7 +125,12 @@ impl ArmyPay {
         let mut given_up: Vec<(Name, f64)> = self
             .turn_start
             .iter()
-            .filter(|card| !deck.contains(*card) && slottable(card))
+            .filter(|card| {
+                self.emergency_upkeep
+                    .is_none_or(|protected| protected == **card)
+                    && !deck.contains(*card)
+                    && slottable(card)
+            })
             .map(|card| (*card, self.income(card.as_str())))
             .filter(|(_, income)| *income > 0.0)
             .collect();
@@ -149,10 +173,94 @@ impl ArmyPay {
 }
 
 impl AdvancedAi {
+    /// The held military discount that is already funding next turn. Do not
+    /// reserve a card from a harmless deficit or a unit with no upkeep to
+    /// save. A genuinely obsolete card is never requested back.
+    fn domination_imminent_upkeep_loss(&self, g: &Game, pid: usize) -> Option<(Name, f64)> {
+        if self.active_victory_target(g) != Some(VictoryTarget::Domination) || g.is_arena() {
+            return None;
+        }
+        let player = &g.players[pid];
+        // After a native government confirmation, paying to reopen its
+        // policy screen can cost far more than the remaining treasury. Three
+        // turns covers the observed Scythia t89--92 loss of Conscription.
+        // Modeled policy choice is available again on the next turn.
+        let window = if g.host_policy_change_window(pid) == Some(true) {
+            3.0
+        } else {
+            1.0
+        };
+        let income_to_empty = player.gold_per_turn + player.gold / window;
+        if !income_to_empty.is_finite() {
+            return None;
+        }
+        let discounts: Vec<(Name, f64)> = self
+            .turn_start_policies
+            .iter()
+            .copied()
+            .filter(|card| matches!(card.as_str(), "conscription" | "levee_en_masse"))
+            .filter_map(|card| {
+                let discount = g
+                    .rules
+                    .policies
+                    .get(card)?
+                    .effects
+                    .get("unit_maintenance_discount")?;
+                (*discount > 0.0).then_some((card, *discount))
+            })
+            .collect();
+        let max_discount = discounts
+            .iter()
+            .map(|(_, discount)| *discount)
+            .fold(0.0, f64::max);
+        if max_discount == 0.0 {
+            return None;
+        }
+        let units = g.player_unit_ids(pid);
+        if income_to_empty > max_discount * units.len() as f64 {
+            return None;
+        }
+        let bills: Vec<f64> = units
+            .into_iter()
+            .filter_map(|uid| {
+                let unit = &g.units[&uid];
+                let spec = &g.rules.units[unit.kind];
+                if spec.class != "military" {
+                    return None;
+                }
+                let formation = match unit.formation {
+                    1 => 1.5,
+                    2.. => 2.0,
+                    _ => 1.0,
+                };
+                // The native quote already includes formation. Per-unit
+                // relief is capped by this gross bill in both engines.
+                let gross = g
+                    .host_unit_facts
+                    .get(&uid)
+                    .and_then(|facts| facts.maintenance)
+                    .unwrap_or(spec.maintenance * formation);
+                (gross.is_finite() && gross > 0.0).then_some(gross)
+            })
+            .collect();
+        discounts
+            .into_iter()
+            .filter_map(|(card, discount)| {
+                let savings: f64 = bills.iter().map(|gross| discount.min(*gross)).sum();
+                (savings >= 3.0
+                    && player.gold_per_turn < savings
+                    && income_to_empty <= savings
+                    && (player.policies.contains(&card)
+                        || g.available_policies(pid).contains(&card)))
+                .then_some((card, savings))
+            })
+            .max_by(|a, b| a.1.total_cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
+    }
+
     /// `policy-swap-keeps-the-army-paid`: the pass's projection, pricing the
     /// cards the turn began with, the cards held now and `wanted`.
     /// `wartime_union` is Economic Union's wartime marginal when the pass
-    /// prices it. `None` with the gene off.
+    /// prices it. With the gene off, price only an imminent Domination emergency.
     pub(super) fn army_pay(
         &self,
         g: &Game,
@@ -160,9 +268,11 @@ impl AdvancedAi {
         wanted: &[&str],
         wartime_union: Option<f64>,
     ) -> Option<ArmyPay> {
-        if !self.policy_swap_keeps_the_army_paid {
-            return None;
-        }
+        let emergency = if self.policy_swap_keeps_the_army_paid {
+            None
+        } else {
+            Some(self.domination_imminent_upkeep_loss(g, pid)?)
+        };
         let mut paid = BTreeMap::new();
         let cards = self
             .turn_start_policies
@@ -172,7 +282,12 @@ impl AdvancedAi {
             .chain(wanted.iter().map(|&card| Name::new(card)));
         for card in cards {
             paid.entry(card).or_insert_with(|| {
-                let upkeep = Self::upkeep_card_value(g, pid, card.as_str());
+                let upkeep = emergency
+                    .filter(|(protected, _)| *protected == card)
+                    .map_or_else(
+                        || Self::upkeep_card_value(g, pid, card.as_str()),
+                        |(_, savings)| savings,
+                    );
                 let gold = match wartime_union {
                     Some(marginal) if card == "economic_union" => marginal,
                     _ => Self::card_gold_estimate(g, pid, card.as_str()),
@@ -183,6 +298,7 @@ impl AdvancedAi {
         Some(ArmyPay {
             gold_per_turn: g.players[pid].gold_per_turn,
             turn_start: self.turn_start_policies.clone(),
+            emergency_upkeep: emergency.map(|(card, _)| card),
             paid,
         })
     }
