@@ -105,6 +105,17 @@
 //! to a Spy of ours is a found pad: a Spy there stays while it is pillaged,
 //! and the posts rank it with the pads we have seen. With every city of the
 //! leader searched, the Spy stays where it is until the memory lapses.
+//!
+//! Before the first project, the native co-leader policy can cover one
+//! additional rival whose observed techs put Rocketry about a posting cycle
+//! away. This is an assignment forecast, never authority to disrupt an
+//! unobserved pad or train a Spy. In Theodora 055406Z the second operative
+//! died on Foment Unrest while India was already approaching Rocketry; the
+//! survivor left Kongo when India learned it, seven turns before Kongo did.
+//! Before any confirmed racer, only open this extra post with a free junior
+//! agent while an existing foreign post is still running. A traveling agent
+//! disappears from the native export; the empty frame is not a reason to
+//! pull the incumbent out and send both to the same forecast.
 
 use super::*;
 
@@ -140,6 +151,11 @@ const RACER_SPY_SLOT_NOTE_TURNS: u32 = 10;
 /// also leaves the export for a turn or two while it keeps its slot.
 const RACER_SPY_SLOT_PERSIST_TURNS: u32 = 3;
 
+/// Twelve Online turns at full base tech costs. In 230 native six-seat Deity
+/// Science losses this screen fired for the winner a median of eight turns
+/// before its observed Rocketry. It is a lead time, not a research ETA.
+const PRE_ROCKETRY_POST_WINDOW: u32 = 18;
+
 /// `racer-spies-search-for-the-pad`: standard turns a racer's city searched
 /// without finding a pad is passed over by the search. A pad the racer
 /// builds there later is found when the memory lapses.
@@ -157,12 +173,107 @@ pub(crate) struct RacerSpySearch<'a> {
 }
 
 impl AdvancedAi {
-    /// The space racers the Spies answer. Empty with the gene off.
+    /// The space racers the Spies answer. Empty with the gene off. The native
+    /// co-leader network can add one near-Rocketry post before any rival has
+    /// completed a project. Training and war keep the confirmed racer set.
     pub(crate) fn racer_spy_racers(&self, g: &Game, pid: usize) -> BTreeSet<usize> {
         if !self.racer_keeps_the_spies {
             return BTreeSet::new();
         }
-        self.denial_spy_racers(g, pid)
+        let mut racers = self.denial_spy_racers(g, pid);
+        if self.denial_spies_cover_every_racer
+            && g.victory_conditions.science
+            && !g.host_observed.is_empty()
+            && racers
+                .iter()
+                .all(|&rival| Self::science_denial_stages(g, rival) == 0)
+            && g.spies
+                .values()
+                .any(|spy| spy.owner == pid && spy.captured_by.is_none())
+            && (!racers.is_empty() || Self::racer_spy_has_forecast_spare(g, pid))
+        {
+            let provisional = Self::racer_spy_next_rocketry(g, pid, &racers);
+            racers.extend(provisional);
+        }
+        racers
+    }
+
+    fn racer_spy_has_forecast_spare(g: &Game, pid: usize) -> bool {
+        let ours = || {
+            g.spies
+                .values()
+                .filter(|spy| spy.owner == pid && spy.captured_by.is_none())
+        };
+        let mut free = ours().filter(|spy| spy.ready_turn <= g.turn && spy.mission.is_none());
+        let Some(agent) = free.next() else {
+            return false;
+        };
+        agent.level == 0
+            && agent.promotions.is_empty()
+            && free.next().is_none()
+            && ours().any(|posted| {
+                posted
+                    .city
+                    .and_then(|city| g.cities.get(&city))
+                    .is_some_and(|city| city.owner != pid)
+                    && posted.mission.as_ref().is_some_and(|mission| {
+                        mission.ends > g.turn
+                            && RACER_SPY_SAFE_OPERATIONS.contains(&mission.kind.as_str())
+                    })
+            })
+    }
+
+    fn racer_spy_next_rocketry(g: &Game, pid: usize, confirmed: &BTreeSet<usize>) -> Option<usize> {
+        let _memo = g.query_memo();
+        let ours = Self::seat_science_per_turn(g, pid);
+        let window = f64::from(g.standard_duration(PRE_ROCKETRY_POST_WINDOW));
+        g.players
+            .iter()
+            .filter(|rival| {
+                rival.id != pid
+                    && rival.alive
+                    && !rival.is_minor
+                    && !rival.is_barbarian
+                    && !rival.is_free_city
+                    && !g.same_team(pid, rival.id)
+                    && g.has_met(pid, rival.id)
+                    && !confirmed.contains(&rival.id)
+                    && !rival.techs.contains(&crate::name!("rocketry"))
+                    && g.observed_public_empire_stats
+                        .get(&rival.id)
+                        .and_then(|s| s.techs)
+                        .is_some_and(|count| count > 0 && rival.techs.len() >= count)
+                    && !g.player_city_ids(rival.id).is_empty()
+            })
+            .filter_map(|rival| {
+                let science = Self::seat_science_per_turn(g, rival.id);
+                if !science.is_finite() || science <= 0.0 || science <= ours {
+                    return None;
+                }
+                let cost = Self::racer_spy_rocketry_cost(g, &rival.techs)?;
+                let turns = cost / science;
+                (turns <= window).then_some((turns, rival.id))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+            .map(|(_, rival)| rival)
+    }
+
+    /// The deduplicated missing base costs of the fixed Rocketry road. A
+    /// known tech proves its entire prerequisite subtree is paid. Count no
+    /// Eureka, unseen research progress, or predicted next-turn yields.
+    fn racer_spy_rocketry_cost(g: &Game, known: &BTreeSet<Name>) -> Option<f64> {
+        let mut owed = Vec::from([crate::name!("rocketry")]);
+        let mut counted = BTreeSet::new();
+        let mut cost = 0.0;
+        while let Some(tech) = owed.pop() {
+            if known.contains(&tech) || !counted.insert(tech) {
+                continue;
+            }
+            let spec = g.rules.techs.get(tech)?;
+            cost += g.game_speed.scale(spec.cost);
+            owed.extend(spec.requires.iter().copied());
+        }
+        Some(cost)
     }
 
     /// The cities of `seat` we have not seen: the host's public city count
@@ -409,12 +520,13 @@ impl AdvancedAi {
             .find(|cid| g.cities[cid].is_capital)
             .map(|cid| g.cities[&cid].pos);
         let held = |cid: u32| {
-            g.spies.values().any(|other| {
-                other.owner == pid
-                    && other.id != spy
-                    && other.captured_by.is_none()
-                    && other.city == Some(cid)
-            })
+            Self::host_spy_inbound(g, pid, cid)
+                || g.spies.values().any(|other| {
+                    other.owner == pid
+                        && other.id != spy
+                        && other.captured_by.is_none()
+                        && other.city == Some(cid)
+                })
         };
         let seen_pad = |cid: u32| {
             Self::racer_spy_seen_pad(g, pid, cid)
@@ -558,6 +670,7 @@ impl AdvancedAi {
         };
         g.player_city_ids(leader).into_iter().any(|cid| {
             cid != city
+                && !Self::host_spy_inbound(g, pid, cid)
                 && !g.spies.values().any(|other| {
                     other.owner == pid
                         && other.id != spy

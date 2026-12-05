@@ -97,26 +97,12 @@ pub(crate) fn apply_terrain(game: &mut crate::game::Game, snapshot: &Snapshot) {
         .collect();
     let width = snapshot.width.max(1);
     let height = snapshot.height.max(1);
-    // ⚠ THE REAL IMPROVEMENT SET, taken from the ruleset ONCE before the loop.
-    //
-    // This used to be a hardcoded list of sixteen names, because checking the ruleset
-    // inside the loop needs a second borrow of `game` while `game.map.tiles` is held
-    // mutably. The list then drifted: CIVVIS models **36** improvements and the list
-    // named 16, so TWENTY modelled improvements read as unimproved ground — including
-    // `barbarian_camp`, `goody_hut` and `meteor_goody`, which are precisely the three
-    // `AdvancedAi` looks for when deciding whether a move invalidates a plan
-    // (`advanced.rs`, `invalidates_followers`).
-    //
-    // Found on live run `civvis-20260801T141601Z`: the mirror check reported
-    // `IMPROVEMENT_BARBARIAN_CAMP` among "improvements CIVVIS does not model", which
-    // contradicted the ruleset. Hoisting the lookup costs one allocation per rebuild
-    // and cannot drift again.
-    let modelled_improvements: std::collections::BTreeSet<String> = game
-        .rules
-        .improvements
-        .keys()
-        .map(|name| name.as_str().to_string())
-        .collect();
+    // A developed board repeats names (163 improvements from 14 distinct
+    // host names in the Trajan t150 capture). Translate each once, including
+    // unknowns, and use the actual ruleset's interned key. Keep no answers
+    // across rebuilds so a different ruleset cannot inherit an old one.
+    let improvement_specs = &game.rules.improvements;
+    let mut improvement_names = std::collections::HashMap::<&str, Option<Name>>::new();
     let mut unknown_positions = std::collections::BTreeSet::new();
     for y in 0..height {
         for x in 0..width {
@@ -189,13 +175,13 @@ pub(crate) fn apply_terrain(game: &mut crate::game::Game, snapshot: &Snapshot) {
             // not know becomes None rather than a wrong improvement — the tile then
             // reads unimproved, which is the honest direction for a name we cannot
             // translate.
-            tile.improvement = plot.im.as_ref().and_then(|name| {
-                let short = civvis_improvement_name(name);
-                if modelled_improvements.contains(&short) {
-                    Some(Name::new(&short))
-                } else {
-                    None
-                }
+            tile.improvement = plot.im.as_deref().and_then(|native| {
+                *improvement_names.entry(native).or_insert_with(|| {
+                    let short = civvis_improvement_name(native);
+                    improvement_specs
+                        .get_key_value(short.as_str())
+                        .map(|(name, _)| *name)
+                })
             });
             // Ownership is assigned after the native-player map is known.
             // Never retain an owner from a previous improvement or export.
@@ -981,4 +967,42 @@ pub(crate) fn apply_explored(game: &mut crate::game::Game, snapshot: &Snapshot) 
         .revealed_positions()
         .map(|(x, y)| crate::hex::offset_to_axial(x, y))
         .collect();
+}
+
+#[cfg(test)]
+mod improvement_translation_tests {
+    use super::*;
+
+    #[test]
+    fn repeated_plot_names_keep_aliases_unknowns_pillage_and_current_rules() {
+        let snapshot = Snapshot::from_chunks(&[TilesChunk {
+            turn: 40,
+            width: 10,
+            height: 10,
+            chunk: 1,
+            plots: serde_json::from_value(serde_json::json!([
+                {"x": 2,"y": 2,"t": "TERRAIN_GRASS","im": "IMPROVEMENT_BEACH_RESORT"},
+                {"x": 3,"y": 2,"t": "TERRAIN_GRASS","im": "IMPROVEMENT_BEACH_RESORT","p": true},
+                {"x": 4,"y": 2,"t": "TERRAIN_GRASS","im": "IMPROVEMENT_UNMODELLED"},
+                {"x": 5,"y": 2,"t": "TERRAIN_GRASS","im": "IMPROVEMENT_UNMODELLED"}
+            ]))
+            .unwrap(),
+        }]);
+        let mut game = rebuild_game(&snapshot, 2, 7);
+        let lookup = |game: &crate::game::Game, x| {
+            let tile = &game.map.tiles[&crate::hex::offset_to_axial(x, 2)];
+            (tile.improvement, tile.pillaged)
+        };
+        let resort = Some(crate::name!("seaside_resort"));
+        assert_eq!(lookup(&game, 2), (resort, false));
+        assert_eq!(lookup(&game, 3), (resort, true));
+        assert_eq!(lookup(&game, 4).0, None);
+        assert_eq!(lookup(&game, 5).0, None);
+        std::sync::Arc::make_mut(&mut game.rules)
+            .improvements
+            .remove("seaside_resort");
+        apply_terrain(&mut game, &snapshot);
+        assert_eq!(lookup(&game, 2).0, None);
+        assert_eq!(lookup(&game, 3).0, None);
+    }
 }
