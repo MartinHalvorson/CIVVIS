@@ -1293,7 +1293,10 @@ local function survey()
 	-- is reporting nothing: "difficulty=-179952465" cannot be checked against
 	-- the difficulty that was asked for, and the whole ladder is measured in
 	-- difficulty. Resolve through GameInfo or say so.
+	local body_sha = cfg.AgentBodySha256;
+	if type(body_sha) ~= "string" or #body_sha ~= 64 or not body_sha:match("^[0-9a-f]+$") then body_sha = nil; end
 	emit("seat", {
+		agent_body_sha256 = body_sha,
 		local_player = pid,
 		is_human = player and try(function() return player:IsHuman(); end, false) or false,
 		civ = (pid ~= nil and pid >= 0) and try(function()
