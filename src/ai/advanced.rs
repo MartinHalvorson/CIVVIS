@@ -11158,6 +11158,11 @@ pub struct AdvancedAi {
     /// `advanced/saved_envoys_work_the_takeover.rs`.
     saved_envoys_work_the_takeover: bool,
     // ---- append: t-z ------------------------------------------------
+    /// `war-front-walls-climb-the-tiers`: during a war with a major fielding
+    /// at least our power, a walled city the enemy's soldier was seen near
+    /// raises its next wall tier when the host builds it within eight turns. See
+    /// `advanced/war_front_walls_climb.rs`. Off by default.
+    war_front_walls_climb_the_tiers: bool,
     /// Opt-in gene `war-hold-keeps-the-front-queues`: under
     /// `threatened-war-holds-the-claims`' hold, the culture slot claim and the
     /// denial Spy claim take only cities away from the front; see
@@ -12112,6 +12117,8 @@ mod walls_for_the_war_front;
 /// `war-defense-spends-the-runway`: see
 /// `advanced/war_defense_spends_the_runway.rs`.
 mod war_defense_spends_the_runway;
+/// `war-front-walls-climb-the-tiers`: see `advanced/war_front_walls_climb.rs`.
+mod war_front_walls_climb;
 /// `war-hold-keeps-the-front-queues`: see
 /// `advanced/war_hold_keeps_the_front_queues.rs`.
 mod war_hold_keeps_the_front_queues;
@@ -29309,6 +29316,9 @@ impl AdvancedAi {
         self.claim_frontier_walls_before_the_surprise(g, pid);
         // `walls-for-the-war-front`: see `advanced/walls_for_the_war_front.rs`.
         self.claim_walls_for_the_war_front(g, pid);
+        // `war-front-walls-climb-the-tiers`: see
+        // `advanced/war_front_walls_climb.rs`.
+        self.claim_war_front_next_wall(g, pid);
         // `raided-city-builds-its-walls`: see
         // `advanced/raided_city_builds_its_walls.rs`.
         self.claim_raided_city_walls(g, pid);
