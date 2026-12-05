@@ -77,18 +77,38 @@ impl AdvancedAi {
         overflow + wildcard <= slots.wildcard
     }
 
-    /// Whether the live bridge has a governed city whose measured Loyalty
-    /// decline is close enough to warrant the Governor-specific policy card.
-    /// Frozen controllers do not have the host rate signal and therefore keep
-    /// the recorded policy deck exactly as it was.
+    /// Whether a governed city should use the Governor-specific policy card.
+    /// The general rate alarm remains independently armable. Even off, the
+    /// host's last city may use an already free window rather than spending
+    /// it on ordinary cards while the observed revolt would end the game.
     pub(super) fn loyalty_policy_needed(&self, g: &Game, pid: usize) -> bool {
-        self.base.loyalty_rate_alarm
-            && g.player_city_ids(pid).into_iter().any(|city| {
+        if self.base.loyalty_rate_alarm {
+            return g.player_city_ids(pid).into_iter().any(|city| {
                 self.base
                     .loyalty_emergency(g, city)
                     .is_some_and(|turns| turns.is_finite() && turns <= LOYALTY_POLICY_TRIGGER_TURNS)
                     && g.governor_effect(pid, city, "loyalty") > 0.0
-            })
+            });
+        }
+        if g.host_policy_change_window(pid) != Some(true) {
+            return false;
+        }
+        let cities = g.player_city_ids(pid);
+        let [cid] = cities.as_slice() else {
+            return false;
+        };
+        let city = &g.cities[cid];
+        g.host_observed.contains(&city.pos)
+            && city.loyalty.is_finite()
+            && city.loyalty > 0.0
+            && g.observed_city_loyalty_per_turn
+                .get(cid)
+                .is_some_and(|&rate| {
+                    rate.is_finite()
+                        && rate < 0.0
+                        && city.loyalty / -rate <= LOYALTY_POLICY_TRIGGER_TURNS
+                })
+            && g.governor_effect(pid, *cid, "loyalty") > 0.0
     }
 
     /// Reassess policy cards as the civic tree advances instead of treating

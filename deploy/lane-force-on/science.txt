@@ -90,3 +90,6 @@ launch-pad-holds-its-queue  # the unfinished first Spaceport goes back to the he
 
 # The Diplomatic Victory, on the tables that leave it on: how this lane has won.
 favor-bought-before-congress  # the bridge buys a peaceful rival's Diplomatic Favor before a World Congress session while a contender stands and our bank is low
+
+# Defend the Science lane without opening wars over non-decisive conversions.
+faithless-seat-holds-its-faith-strikes  # hold speculative strikes without a founded faith, while preserving match-point interception

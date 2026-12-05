@@ -37,7 +37,7 @@
 //! a 337-Production Spy against G398's 140-407 Gold treasury over turns
 //! 170-206 never came within reach.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::{AdvancedAi, GrandStrategy};
 use crate::game::{Action, Game};
@@ -252,17 +252,83 @@ impl AdvancedAi {
             .collect()
     }
 
+    /// Exact native evidence outranks nearest-city filing. The quote names a
+    /// particular tile from the Spy's current city. A bare menu or two
+    /// contradictory quotes leave the old ambiguous candidates intact.
+    fn native_spy_quotes_by_pad(g: &Game, pid: usize) -> BTreeMap<Pos, Option<u32>> {
+        let mut by_pad = BTreeMap::new();
+        if g.host_observed.is_empty() {
+            return by_pad;
+        }
+        for agent in g.spies.values().filter(|spy| {
+            spy.owner == pid
+                && spy.captured_by.is_none()
+                && spy.ready_turn <= g.turn
+                && spy.mission.is_none()
+        }) {
+            let Some(city) = agent.city.and_then(|id| g.cities.get(&id)) else {
+                continue;
+            };
+            let Some(facts) = g.host_unit_facts.get(&agent.id) else {
+                continue;
+            };
+            if city.owner == pid
+                || facts.spy_operation.is_some()
+                || facts
+                    .spy_missions
+                    .as_ref()
+                    .is_some_and(|menu| !menu.contains("disrupt_rocketry"))
+            {
+                continue;
+            }
+            let Some(quote) = facts
+                .spy_targets
+                .as_ref()
+                .and_then(|targets| targets.get("disrupt_rocketry"))
+            else {
+                continue;
+            };
+            let pad = quote.pos;
+            if g.wdist(city.pos, pad) > PAD_CITY_REACH
+                || !g.players[pid].explored.contains(&pad)
+                || !g.map.get(pad).is_some_and(|tile| {
+                    !tile.pillaged
+                        && tile
+                            .district
+                            .is_some_and(|district| g.district_family(district) == "spaceport")
+                        && tile
+                            .owner_city
+                            .and_then(|id| g.cities.get(&id))
+                            .is_some_and(|filed| filed.owner == city.owner)
+                })
+            {
+                continue;
+            }
+            let owner = by_pad.entry(pad).or_insert(Some(city.id));
+            if *owner != Some(city.id) {
+                *owner = None;
+            }
+        }
+        by_pad
+    }
+
     /// The cities a spy can disrupt `threats`' standing, explored pads from:
     /// the city the board files each pad under, and any other city of the
     /// same owner exactly as near the pad, since the board's nearest-city
-    /// filing cannot tell those apart. A parent named by the host takes precedence.
+    /// filing cannot tell those apart. An exact current quote from an idle
+    /// native Spy establishes which of those cities actually serves that pad;
+    /// failing that, a parent named by the host's plot export takes precedence.
     pub(crate) fn every_pad_cities(
         g: &Game,
         pid: usize,
         threats: &BTreeSet<usize>,
     ) -> BTreeSet<u32> {
-        let explored = &g.players[pid].explored;
         let mut cities = BTreeSet::new();
+        if threats.is_empty() {
+            return cities;
+        }
+        let explored = &g.players[pid].explored;
+        let quoted = Self::native_spy_quotes_by_pad(g, pid);
         for rival in threats {
             let owned = g.player_city_ids(*rival);
             for cid in &owned {
@@ -272,6 +338,12 @@ impl AdvancedAi {
                         || g.map.get(*pad).is_none_or(|tile| tile.pillaged)
                     {
                         continue;
+                    }
+                    if let Some(Some(confirmed)) = quoted.get(pad) {
+                        if g.cities[confirmed].owner == *rival {
+                            cities.insert(*confirmed);
+                            continue;
+                        }
                     }
                     let nearest = owned
                         .iter()
@@ -319,6 +391,18 @@ impl AdvancedAi {
     ) {
         self.science_denial_refused_pads
             .retain(|_, turn| g.turn.saturating_sub(*turn) < EVERY_PAD_REFUSAL_MEMORY);
+        // A native quote is a new offer, even if this city had no operation
+        // before the launch district completed. France t160 got 62.5%
+        // at Istanbul, yet an older no-offer and the ambiguous map tile sent
+        // the Spy to Edirne. Clear the stale veto before choosing any pad.
+        if !self.science_denial_refused_pads.is_empty() {
+            for city in Self::native_spy_quotes_by_pad(g, pid)
+                .into_values()
+                .flatten()
+            {
+                self.science_denial_refused_pads.remove(&city);
+            }
+        }
         if pads.is_empty() {
             return;
         }
