@@ -2,28 +2,15 @@
 
 On a quest to fix Civ 6 AI.
 
+
+
 **Latest: CIVVIS has won on Deity (Lv 8) on all six victory types:** Science, Culture, Religious, Diplomatic, Domination (2P), and score (2P). [Lv 8 Wins Playlist](#deity-wins).
 
 [Playable today](#battle-civvis-ai-in-civ-6)
 
-All for fun. Everything is free, open source, and runs locally. Only ask is don't use AI against other players in multiplayer online.
-
 Design & watch Civ 6 AI simulations yourself at [civvis.ai](https://civvis.ai). Or try the [AI Debugger](https://civvis.ai/debugger) to walk forward and backwards through time to study the AI decision-making and explore alternative paths. The sim debugger is still a WIP.
 
-## Deity wins
-
-Deity is Civ 6's top level: the game's own AI gets its biggest bonuses, and CIVVIS, in a human player's seat, gets none. The first win of each victory type, all at Online speed:
-
-| Victory | Turn | Game | Video |
-|---|---:|---|---|
-| Science | 206 | Korea, 6 players, Continents | [watch](https://www.youtube.com/watch?v=Gu5cxEIGTuE) |
-| Diplomatic | 173 | Greece, 6 players, Continents | [watch](https://www.youtube.com/watch?v=CQQM2uk4AkA) |
-| Religious | 167 | Russia, 6 players, Continents | [watch](https://youtu.be/a12Fevo-0DM) |
-| Culture | 179 | Greece, 6 players, Continents | [watch](https://youtu.be/uMxb-OPSKy8) |
-| Domination | 211 | Gran Colombia, 1 v 1, Pangaea | [watch](https://youtu.be/v60gdJSQfCg) |
-| Score | 250 | Sumeria, 1 v 1, Pangaea: ahead on score at the turn limit | [watch](https://youtu.be/pnwhpIOEkrQ) |
-
-Winning once is not winning often. Against five Deity AIs CIVVIS wins about 1 game in 7 right now, a little under the 1 in 6 an even seat would get, so I wouldn't call Deity beat yet.
+All for fun. Everything is free, open source, and runs locally. Only ask is don't use AI against other players in multiplayer online.
 
 | Level | Won / played | Rate |
 |---|---:|---:|
@@ -33,7 +20,14 @@ Winning once is not winning often. Against five Deity AIs CIVVIS wins about 1 ga
 | Lv 7 Immortal | 16 / 63 | 25% |
 | Lv 8 Deity | 60 / 441 | 14% |
 
-Benchmark through 2026-12-03, every game since 11-22: 1 CIVVIS agent + 5 Firaxis AI, 6P Continents Online (`python3 tools/live_status.py --since all --tag civvis-t7- --tag civvis-t8-`). The Deity row mixes ordinary games with harder tables that switch Diplomatic victory off, or Diplomatic and Religious both. In one-on-one duels at Deity (Tournament 9) it has won 8 of 119 so far: seven by Domination and one on Score. Current numbers: `python3 tools/live_status.py` and [civvis.ai/tournaments/](https://civvis.ai/tournaments/).
+| Victory | Turn | Game | Video |
+|---|---:|---|---|
+| Science | 206 | Korea, 6 players, Continents | [watch](https://www.youtube.com/watch?v=Gu5cxEIGTuE) |
+| Diplomatic | 173 | Greece, 6 players, Continents | [watch](https://www.youtube.com/watch?v=CQQM2uk4AkA) |
+| Religious | 167 | Russia, 6 players, Continents | [watch](https://youtu.be/a12Fevo-0DM) |
+| Culture | 179 | Greece, 6 players, Continents | [watch](https://youtu.be/uMxb-OPSKy8) |
+| Domination | 211 | Gran Colombia, 1 v 1, Pangaea | [watch](https://youtu.be/v60gdJSQfCg) |
+| Score | 250 | Sumeria, 1 v 1, Pangaea: ahead on score at the turn limit | [watch](https://youtu.be/pnwhpIOEkrQ) |
 
 Progress videos go on the YouTube channel [CIVVIS](https://www.youtube.com/@civvis): the [Lv 8 wins playlist](https://www.youtube.com/playlist?list=PLWcKlP8e8iy4) and the [self-play performance demos](https://www.youtube.com/playlist?list=PLPI7k77hCAR4). Video production is all automated; I just stamp the ones that go to the channel. Most videos don't have audio and are simply screen recordings of games with Civ 6 and CIVVIS side-by-side.
 
