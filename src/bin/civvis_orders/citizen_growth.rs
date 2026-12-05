@@ -23,6 +23,10 @@ pub(super) const CAPITAL_PUMP_UNTIL: u32 = 60;
 /// `src/ai/advanced/settler_pump_leans_on_production.rs`.
 pub(super) const SETTLER_PUMP_MIN_FOOD: f64 = 4.0;
 pub(super) const SETTLER_PUMP_MAX_PRODUCTION: f64 = 5.0;
+/// `space-city-leans-on-production`: the smallest Food surplus at which a
+/// city building a Spaceport or a launch project asks for a Production
+/// focus. See `src/ai/advanced/space_city_leans_on_production.rs`.
+pub(super) const SPACE_CITY_MIN_FOOD: f64 = 2.0;
 
 pub(super) struct Choice {
     pub city: i64,
@@ -138,6 +142,18 @@ pub(super) fn choices(
     choices
 }
 
+/// `space-city-leans-on-production`: whether a host queue head is a launch
+/// site or a launch. The Spaceport district, every `PROJECT_LAUNCH_*` (the
+/// Gathering Storm Mars base and the base game's three Mars parts included)
+/// and the Gathering Storm laser stations that speed the Exoplanet Expedition.
+pub(super) fn is_space_build(producing: Option<&str>) -> bool {
+    producing.is_some_and(|item| {
+        item == "DISTRICT_SPACEPORT"
+            || item.starts_with("PROJECT_LAUNCH_")
+            || (item.starts_with("PROJECT_") && item.ends_with("_LASER_STATION"))
+    })
+}
+
 /// `settler-pump-leans-on-production`: the Production focus requests for
 /// this frame. A city whose queue head is a Settler, on a Food surplus of at
 /// least [`SETTLER_PUMP_MIN_FOOD`] and a Production of at most
@@ -147,6 +163,27 @@ pub(super) fn choices(
 /// the city does not starve, then released. Older hosts export no
 /// Production preference and receive no request for it.
 pub(super) fn settler_pump_choices(state: &mirror::StateSnapshot) -> Vec<Choice> {
+    production_focus_choices(state, true, false)
+}
+
+/// The Production focus requests for this frame, for whichever of the two
+/// genes is on.
+///
+/// - `settler_pump` (`settler-pump-leans-on-production`): see
+///   [`settler_pump_choices`].
+/// - `space_city` (`space-city-leans-on-production`): a city whose queue head
+///   is a Spaceport or a launch ([`is_space_build`]), on a Food surplus of at
+///   least [`SPACE_CITY_MIN_FOOD`], with no Food preference and no Production
+///   preference, asks for `FAVOR_PRODUCTION`, whatever its Production.
+///
+/// A Production preference the export says is ours is kept while either
+/// reason holds and the city does not starve, then released. With
+/// `space_city` off this is exactly the settler pump's rule.
+pub(super) fn production_focus_choices(
+    state: &mirror::StateSnapshot,
+    settler_pump: bool,
+    space_city: bool,
+) -> Vec<Choice> {
     let mut choices = Vec::new();
     for city in &state.cities {
         let (Some(favored), Some(disfavored), Some(managed)) = (
@@ -156,23 +193,30 @@ pub(super) fn settler_pump_choices(state: &mirror::StateSnapshot) -> Vec<Choice>
         ) else {
             continue;
         };
-        let settler = city.producing.as_deref() == Some("UNIT_SETTLER");
+        let settler = settler_pump && city.producing.as_deref() == Some("UNIT_SETTLER");
+        let space = space_city && is_space_build(city.producing.as_deref());
         let verb = if managed && favored && !disfavored {
             let starving = city.food_surplus.is_finite() && city.food_surplus < 0.0;
-            (!settler || starving).then_some("RELEASE_PRODUCTION")
+            (!(settler || space) || starving).then_some("RELEASE_PRODUCTION")
         } else {
-            (settler
+            let unset = city.food_favored == Some(false)
+                && city.food_disfavored == Some(false)
+                && !favored
+                && !disfavored
+                && !managed;
+            let pump = settler
                 && city.food_surplus.is_finite()
                 && city.food_surplus >= SETTLER_PUMP_MIN_FOOD
                 && city.production.is_finite()
                 && city.production >= 0.0
-                && city.production <= SETTLER_PUMP_MAX_PRODUCTION
-                && city.food_favored == Some(false)
-                && city.food_disfavored == Some(false)
-                && !favored
-                && !disfavored
-                && !managed)
-                .then_some("FAVOR_PRODUCTION")
+                && city.production <= SETTLER_PUMP_MAX_PRODUCTION;
+            // A launch site or a launch converts spare Food into Production:
+            // the race is decided by the build, not by the next citizen.
+            let launch = space
+                && city.food_surplus.is_finite()
+                && city.food_surplus >= SPACE_CITY_MIN_FOOD
+                && city.damage == 0.0;
+            (unset && (pump || launch)).then_some("FAVOR_PRODUCTION")
         };
         if let Some(verb) = verb {
             choices.push(Choice {

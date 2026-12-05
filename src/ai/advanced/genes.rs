@@ -7040,6 +7040,14 @@ pub const GENES: &[Gene] = &[
     // after the routine writers. Opt-in; see
     // `advanced/stuck_trade_slot_reclaims_the_market.rs`.
     Gene { tag: "stuck-trade-slot-reclaims-the-market", field: "stuck_trade_slot_reclaims_the_market", kind: Kind::OptIn, enable: AdvancedAi::enable_stuck_trade_slot_reclaims_the_market, disable: AdvancedAi::disable_stuck_trade_slot_reclaims_the_market },
+    // `space-city-leans-on-production`: T11 Lv 8 2026-12-04/05, six
+    // `spaceport-late-while-trailing-science` losses with
+    // `rocketry-before-the-landing` firing: the first Spaceport stood 10-24
+    // turns after its order, and every Spaceport or launch city ran without a
+    // Production preference on a median +3 to +20 Food. The native governor
+    // is asked to favour Production there. Opt-in, native seat only; see
+    // `advanced/space_city_leans_on_production.rs`.
+    Gene { tag: "space-city-leans-on-production", field: "space_city_leans_on_production", kind: Kind::OptIn, enable: AdvancedAi::enable_space_city_leans_on_production, disable: AdvancedAi::disable_space_city_leans_on_production },
     // ---- append: t-z ------------------------------------------------
     // `war-hold-keeps-the-front-queues`: T11 civvis-t11-20261205T013159Z
     // (Deity France, Culture) filled Paris's free slot with a Commercial Hub

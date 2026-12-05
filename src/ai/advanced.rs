@@ -11120,6 +11120,12 @@ pub struct AdvancedAi {
     /// has seen this seat hold, and the turn it first held that many.
     /// See `advanced/stalled_expansion_hands_over_the_lane.rs`.
     stalled_expansion_clock: std::cell::Cell<Option<(usize, u32)>>,
+    /// `space-city-leans-on-production`: `civvis_orders` asks the host for a
+    /// Production focus in a city building a Spaceport or a launch project on
+    /// a Food surplus of 2 or more, and releases its own focus once the launch
+    /// build is done. See `advanced/space_city_leans_on_production.rs`. Off by
+    /// default.
+    space_city_leans_on_production: bool,
     // ---- append: t-z ------------------------------------------------
     /// Opt-in gene `war-hold-keeps-the-front-queues`: under
     /// `threatened-war-holds-the-claims`' hold, the culture slot claim and the
@@ -13022,6 +13028,9 @@ mod siege_shortfall_projects;
 mod siege_tier_before_the_beeline;
 /// `siege-moves-under-the-wing`: see `advanced/siege_under_the_wing.rs`.
 mod siege_under_the_wing;
+/// `space-city-leans-on-production`: see
+/// `advanced/space_city_leans_on_production.rs`.
+mod space_city_leans_on_production;
 /// `space-denial-promotes-the-rocket-scientist`: see
 /// `advanced/space_denial_rocket_scientist.rs`.
 mod space_denial_rocket_scientist;

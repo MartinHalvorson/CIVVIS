@@ -8477,6 +8477,23 @@ CivvisProductionFocus.trainingSettler = function(city)
 		return row ~= nil and row.UnitType == "UNIT_SETTLER";
 	end, nil);
 end;
+-- `space-city-leans-on-production`: a launch site or a launch at the head of
+-- the queue (the Spaceport district, any PROJECT_LAUNCH_* project, or a
+-- Gathering Storm laser station). nil when the queue cannot be read.
+CivvisProductionFocus.spaceBuild = function(city)
+	return try(function()
+		local hash = city:GetBuildQueue():GetCurrentProductionTypeHash();
+		if hash == nil then return nil; end
+		if hash == 0 then return false; end
+		local district = GameInfo.Districts ~= nil and GameInfo.Districts[hash] or nil;
+		if district ~= nil then return district.DistrictType == "DISTRICT_SPACEPORT"; end
+		local project = GameInfo.Projects ~= nil and GameInfo.Projects[hash] or nil;
+		if project == nil or type(project.ProjectType) ~= "string" then return false; end
+		local name = project.ProjectType;
+		return name:sub(1, 15) == "PROJECT_LAUNCH_"
+			or (name:sub(1, 8) == "PROJECT_" and name:sub(-14) == "_LASER_STATION");
+	end, nil);
+end;
 CivvisProductionFocus.submit = function(city, enable)
 	return try(function()
 		local params = {
@@ -8502,10 +8519,16 @@ CivvisProductionFocus.request = function(city, enable, turn, now)
 		-- Match the snapshot's production field. The fractional city yield
 		-- can be above the cutoff even when the build queue reports 5.
 		local production = try(function() return city:GetBuildQueue():GetProductionYield(); end, nil);
-		if CivvisProductionFocus.trainingSettler(city) ~= true or food == nil
-				or food.favored or food.disfavored or type(food.surplus) ~= "number"
-				or not (food.surplus >= 4 and food.surplus < math.huge)
-				or type(production) ~= "number" or not (production >= 0 and production <= 5) then
+		local fed = food ~= nil and not food.favored and not food.disfavored
+			and type(food.surplus) == "number" and food.surplus < math.huge;
+		local pump = fed and CivvisProductionFocus.trainingSettler(city) == true
+			and food.surplus >= 4
+			and type(production) == "number" and production >= 0 and production <= 5;
+		-- `space-city-leans-on-production`: a launch site or a launch on at
+		-- least 2 spare Food, whatever its Production.
+		local launch = fed and food.surplus >= 2
+			and CivvisProductionFocus.spaceBuild(city) == true;
+		if not pump and not launch then
 			return false, "settler_pump_changed";
 		end
 	elseif not facts.managed or not facts.favored then
@@ -8529,7 +8552,10 @@ CivvisProductionFocus.settleEndTurn = function(turn, now)
 			CivvisProductionFocus.requests[key] = nil;
 		elseif facts ~= nil and facts.managed and facts.favored then
 			local surplus = try(function() return city:GetGrowth():GetFoodSurplus(); end, nil);
-			if CivvisProductionFocus.trainingSettler(city) == false
+			-- Kept while a Settler or a launch build holds the queue and the
+			-- city is fed (`space-city-leans-on-production`).
+			if (CivvisProductionFocus.trainingSettler(city) == false
+					and CivvisProductionFocus.spaceBuild(city) ~= true)
 					or (type(surplus) == "number" and surplus < 0) then
 				CivvisProductionFocus.request(city, false, turn, now);
 			end

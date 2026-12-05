@@ -105,9 +105,38 @@ local before = #requests
 owner=1; hash=0
 assert(not focus.settleEndTurn(14,17) and #requests == before and not focus.read(city,14).managed)
 
+-- `space-city-leans-on-production`: T11 civvis-t11-20261205T032806Z Lisbon
+-- built its first Spaceport t136-t152 at 47-57 Production on +14-16 Food
+-- with no Production preference. A launch site asks on 2 spare Food at any
+-- Production, keeps the preference while it builds, and releases after.
+owner=0; preference[1]=false; preference[0]=false
+env.GameInfo.Districts={[401]={DistrictType="DISTRICT_SPACEPORT"},[402]={DistrictType="DISTRICT_CAMPUS"}}
+env.GameInfo.Projects={[501]={ProjectType="PROJECT_LAUNCH_EARTH_SATELLITE"},
+    [502]={ProjectType="PROJECT_LAGRANGE_LASER_STATION"},[503]={ProjectType="PROJECT_ENHANCE_DISTRICT_CAMPUS"}}
+production=50; surplus=15
+for _, other in ipairs({402, 503}) do
+    hash=other
+    assert(not focus.request(city,true,20,20), "a Campus or a district project is no launch")
+end
+hash=401; surplus=1.5
+assert(not focus.request(city,true,20,20), "a launch site with under 2 spare Food is not asked")
+surplus=15
+before=#requests
+assert(focus.request(city,true,20,20) and requests[#requests] == 1 and #requests == before + 1,
+    "a 50-Production Spaceport city on +15 Food takes the Production focus")
+preference[1]=true; assert(focus.read(city,20).managed)
+assert(not focus.settleEndTurn(20,21), "the Spaceport keeps its preference")
+hash=501; assert(not focus.settleEndTurn(21,22), "so does the Earth Satellite after it")
+hash=502; assert(not focus.settleEndTurn(21,22.1), "and a laser station")
+hash=402; before=#requests
+assert(focus.settleEndTurn(22,23) and requests[#requests] == 0 and #requests == before + 1,
+    "an ordinary build releases the launch site's preference")
+preference[1]=false
+assert(not focus.settleEndTurn(22,23.5) and not focus.read(city,22).managed)
+
 for _, field in ipairs({"production_favored","production_disfavored","production_focus_managed"}) do
     assert(source:find(field .. " = productionFocus and productionFocus.", 1, true))
 end
 assert(source:find('CivvisProductionFocus.request(city, verb == "FAVOR_PRODUCTION", turn, CivvisClock.now())',1,true))
 assert(source:find('CivvisProductionFocus.settleEndTurn(turn, now)',1,true))
-print("native Production focus request, ownership, stale queue and bounded release checks passed")
+print("native Production focus request, ownership, stale queue, launch site and bounded release checks passed")

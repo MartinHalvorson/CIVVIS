@@ -917,6 +917,10 @@ impl AdvancedAi {
         /// Market or Harbor's Lighthouse takes its queue back after the
         /// routine writers; see `advanced/stuck_trade_slot_reclaims_the_market.rs`.
         stuck_trade_slot_reclaims_the_market => enable_stuck_trade_slot_reclaims_the_market, disable_stuck_trade_slot_reclaims_the_market;
+        /// Opt-in gene `space-city-leans-on-production`: a city building a
+        /// Spaceport or a launch asks the host for a Production focus; see
+        /// `advanced/space_city_leans_on_production.rs`.
+        space_city_leans_on_production => enable_space_city_leans_on_production, disable_space_city_leans_on_production;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `war-hold-keeps-the-front-queues`: under the war's hold,
         /// the culture slot claim and the denial Spy claim take only cities
