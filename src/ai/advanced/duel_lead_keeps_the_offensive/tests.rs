@@ -50,13 +50,23 @@ fn deficit_ai() -> AdvancedAi {
 fn a_duel_led_by_a_quarter_stays_out_of_recovery_under_the_gene() {
     let g = duel(2, 2, 3);
     let ratio = g.military_power(0) / g.military_power(1);
-    assert!((DUEL_LEAD_POWER_RATIO..RECOVERY_THREAT_POWER_RATIO).contains(&ratio), "{ratio}");
+    assert!(
+        (DUEL_LEAD_POWER_RATIO..RECOVERY_THREAT_POWER_RATIO).contains(&ratio),
+        "{ratio}"
+    );
     let mut ai = deficit_ai();
-    assert_eq!(ai.assess(&g, 0).strategy, GrandStrategy::Recovery, "off: the threatened city");
+    assert_eq!(
+        ai.assess(&g, 0).strategy,
+        GrandStrategy::Recovery,
+        "off: the threatened city"
+    );
     ai.enable_duel_lead_keeps_the_offensive();
     let plan = ai.assess(&g, 0);
     assert_ne!(plan.strategy, GrandStrategy::Recovery);
-    assert!(plan.threatened_city.is_some(), "the threat is still on the plan for the Defend rows");
+    assert!(
+        plan.threatened_city.is_some(),
+        "the threat is still on the plan for the Defend rows"
+    );
 }
 
 /// Below the ratio the shipped Recovery is untouched.
@@ -86,7 +96,11 @@ fn only_majors_count_toward_a_two_civilization_world() {
     assert!(g.players.iter().any(|p| p.is_minor || p.is_barbarian));
     assert!(two_major_world(&g, 0));
     assert!(two_major_world(&g, 1));
-    let minor = g.players.iter().position(|p| p.is_minor || p.is_barbarian).unwrap();
+    let minor = g
+        .players
+        .iter()
+        .position(|p| p.is_minor || p.is_barbarian)
+        .unwrap();
     assert!(!two_major_world(&g, minor));
 }
 
@@ -129,12 +143,24 @@ fn a_led_duel_is_not_offered_the_early_peace() {
         g.spawn_test_unit("warrior", 0, at(6, 14 + row));
     }
     assert!(g.military_power(0) >= DUEL_LEAD_POWER_RATIO * g.military_power(1).max(1.0));
-    assert_eq!(ai.unchosen_war_peace_since(&g, 0, 1, &plan), Some(declared), "off: offered");
+    assert_eq!(
+        ai.unchosen_war_peace_since(&g, 0, 1, &plan),
+        Some(declared),
+        "off: offered"
+    );
     ai.enable_duel_lead_keeps_the_offensive();
-    assert_eq!(ai.unchosen_war_peace_since(&g, 0, 1, &plan), None, "the led duel keeps its war");
+    assert_eq!(
+        ai.unchosen_war_peace_since(&g, 0, 1, &plan),
+        None,
+        "the led duel keeps its war"
+    );
     // Behind, the shipped offer stands.
     for row in 0..4 {
         g.spawn_test_unit("giant_death_robot", 1, at(34, 10 + row));
     }
-    assert_eq!(ai.unchosen_war_peace_since(&g, 0, 1, &plan), Some(declared), "behind: offered");
+    assert_eq!(
+        ai.unchosen_war_peace_since(&g, 0, 1, &plan),
+        Some(declared),
+        "behind: offered"
+    );
 }

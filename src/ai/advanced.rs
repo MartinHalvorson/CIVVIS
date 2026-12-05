@@ -12278,12 +12278,12 @@ mod diplo_allies_every_friend;
 /// `diplo-seat-claims-the-competition`: see
 /// `advanced/diplo_competition_claim.rs`.
 mod diplo_competition_claim;
+/// `diplo-seat-statue-harbor`: see `advanced/diplo_statue_harbor.rs`.
+mod diplo_statue_harbor;
 /// `duel-lead-keeps-the-offensive`: a two-civilization war keeps its
 /// offensive through a threatened city while our army leads by a quarter.
 /// One opt-in gene; see `advanced/duel_lead_keeps_the_offensive.rs`.
 mod duel_lead_keeps_the_offensive;
-/// `diplo-seat-statue-harbor`: see `advanced/diplo_statue_harbor.rs`.
-mod diplo_statue_harbor;
 
 mod culture_museum_swaps;
 /// `culture-recovery-spends-the-bank`: see `advanced/culture_recovery_bank.rs`.
