@@ -3304,6 +3304,29 @@ class BatchRefreshSecondsTests(unittest.TestCase):
             self.assertIs(climb.wc_join_plurality_mode(
                 None, {"CIVVIS_WC_JOIN_PLURALITY": "on"}, missing), True)
 
+    def test_joining_the_cast_votes_is_opt_in_and_reaches_the_play_command(self):
+        import tempfile
+        base = climb.play_command(self._play_args(), "t",
+                                  Path("orders.sqlite"), Path("civvis_orders"))
+        self.assertNotIn("--wc-join-cast", base)
+        armed = climb.play_command(self._play_args(wc_join_cast=True), "t",
+                                   Path("orders.sqlite"), Path("civvis_orders"))
+        self.assertEqual([word for word in armed if word != "--wc-join-cast"], base)
+        self.assertEqual(armed.count("--wc-join-cast"), 1)
+        with tempfile.TemporaryDirectory() as tmp:
+            policy = Path(tmp) / "policy"
+            missing = Path(tmp) / "absent"
+            self.assertIs(climb.wc_join_cast_mode(None, {}, missing), False)
+            policy.write_text("CIVVIS_WC_JOIN_PLURALITY=1\n")
+            self.assertIs(climb.wc_join_cast_mode(None, {}, policy), False)
+            policy.write_text("CIVVIS_WC_JOIN_CAST=1  # every regular resolution\n")
+            self.assertIs(climb.wc_join_cast_mode(None, {}, policy), True)
+            self.assertIs(climb.wc_join_cast_mode(False, {}, policy), False)
+            self.assertIs(climb.wc_join_cast_mode(
+                None, {"CIVVIS_WC_JOIN_CAST": "off"}, policy), False)
+            self.assertIs(climb.wc_join_cast_mode(
+                None, {"CIVVIS_WC_JOIN_CAST": "on"}, missing), True)
+
     def test_the_leader_score_line_reaches_the_play_command_only_when_set(self):
         """Legacy launchers retain their argv shape; live play ignores it and
         defaults to the full-game policy when the option is absent."""

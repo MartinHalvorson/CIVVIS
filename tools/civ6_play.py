@@ -2798,6 +2798,12 @@ def build_config(args: argparse.Namespace) -> dict:
         # the last winning yield (`CivvisWcJoinPlurality`; the reading is
         # always recorded as `wc_ballot_context.wc_prediction`). Off unless set.
         "WcJoinPlurality": bool(getattr(args, "wc_join_plurality", False)),
+        # Every regular resolution: where the review already shows the rivals'
+        # cast votes, our vote moves onto the option and target they carry with
+        # it (same outcome, fewest of our votes), for the point a matching vote
+        # earns (`CivvisWcJoinCast`; the reading is always recorded as
+        # `wc_ballot_context.wc_cast_join`). Off unless set.
+        "WcJoinCast": bool(getattr(args, "wc_join_cast", False)),
         # ⚠ The victory/defeat screen is the only one that states the OUTCOME, and
         # it had no clock of its own — so it took the general announcement one,
         # which the climb sets to 0.05s so popups never sit on the map the operator
@@ -7935,6 +7941,7 @@ def attached_summary(args: argparse.Namespace, config: dict, state: dict,
             "UnansweredProposalWithdraw": getattr(args, "unanswered_proposal_withdraw", False),
             "DvJoinWinner": getattr(args, "dv_join_winner", False),
             "WcJoinPlurality": getattr(args, "wc_join_plurality", False),
+            "WcJoinCast": getattr(args, "wc_join_cast", False),
             **{key: getattr(args, attr, None) for attr, key, _ in ORDER_QUEUE_TIMINGS},
         },
         "city_two_turn": (sorted(state.get("founds") or [])[1]
@@ -9521,6 +9528,7 @@ def _play(args: argparse.Namespace) -> int:
             "UnansweredProposalWithdraw": getattr(args, "unanswered_proposal_withdraw", False),
             "DvJoinWinner": getattr(args, "dv_join_winner", False),
             "WcJoinPlurality": getattr(args, "wc_join_plurality", False),
+            "WcJoinCast": getattr(args, "wc_join_cast", False),
             **{key: getattr(args, attr, None) for attr, key, _ in ORDER_QUEUE_TIMINGS},
         },
         # See `state["founds"]`: the opening tempo, recorded per run so the
@@ -10342,6 +10350,9 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--wc-join-plurality", dest="wc_join_plurality", action="store_true",
                     help="on the Migration Treaty, World Ideology and Mercenary Companies "
                          "resolutions, vote with the block predicted to carry them (opt-in)")
+    ap.add_argument("--wc-join-cast", dest="wc_join_cast", action="store_true",
+                    help="on every regular resolution, move our vote onto the option and "
+                         "target the rivals' cast votes already carry (opt-in)")
     # Eligible wins finish the native movie regardless of this minimum.
     ap.add_argument("--end-game-seconds", type=float, default=10.0,
                     help="minimum end-of-game presentation time; wins normally finish "
