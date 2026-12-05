@@ -117,6 +117,12 @@ settler-keeps-its-named-site
 # clear of a warning. Macedon, the owner's turn-10 save: the lens read -1 on the
 # Settler's site and -6 beside it three turns before it founded the city that stood
 # at -17 Loyalty a turn on turn 31.
+# And a raid asks a city whose Settler is due, or at the head of its queue, for two
+# local bodies, not garrison-under-fire's four (src/ai/raid_yields_to_a_due_settler.rs).
+# Macedon, the same save replayed: a barbarian camp stood five tiles from Pella from
+# turn 18 to 45, Pella and Dion started five Warriors beside a due Settler and trained
+# no Settler after turn 15. 256 engine maps under this list: the second city 0.55 turns
+# sooner and the third 0.89, for military power 9.6 lower of 145.
 settle-sooner
 # Each unimproved worked tile a Mine, Lumber Mill or Quarry fits asks a Builder charge.
 prod-tiles-call-the-builders

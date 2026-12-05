@@ -211,8 +211,13 @@ impl AdvancedAi {
         // `counterweight-flips-the-small-towns`: against the faith holding
         // our cities, the smallest town first. `None` off.
         let small_town_threat = self.small_town_threat(g, pid, &religion);
-        // See `advanced/religion_seat_counts_the_pressure.rs`. Empty off.
-        let pressure_plan = self.religion_seat_pressure_plan(g, pid, uid, &religion);
+        // A defensive spreader only sees its own cities. No foreign pressure
+        // score can reach that target list.
+        let pressure_plan = if offensive {
+            self.religion_seat_pressure_plan(g, pid, uid, &religion)
+        } else {
+            BTreeMap::new()
+        };
         let mut targets: Vec<(bool, i32, std::cmp::Reverse<u32>, Pos)> =
             g.cities
                 .values()

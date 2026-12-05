@@ -2,6 +2,7 @@ use super::super::AdvancedAi;
 use crate::ai::Ai;
 use crate::game::Game;
 use crate::reasoning::Journal;
+use crate::setup::{GameSpeed, MapScript};
 use crate::Pos;
 use std::sync::Arc;
 
@@ -73,7 +74,7 @@ fn the_ranked_tier_takes_its_seen_site_before_an_unseen_one() {
     let listed = vec![(unseen, 40.0), (seen, 30.0)];
 
     let mut ranked = listed.clone();
-    assert!(off.exhaustion_fog_set_aside(&g, &mut ranked).is_empty());
+    assert!(off.exhaustion_fog_set_aside(&g, 0, &mut ranked).is_empty());
     assert_eq!(ranked, listed, "off, the list is untouched");
     assert_eq!(
         off.exhaustion_ranked_site(&g, 0, settler, &mut ranked),
@@ -85,7 +86,7 @@ fn the_ranked_tier_takes_its_seen_site_before_an_unseen_one() {
     let journal = Journal::recording();
     on.attach_journal(journal.handle());
     let mut ranked = listed.clone();
-    let fogged = on.exhaustion_fog_set_aside(&g, &mut ranked);
+    let fogged = on.exhaustion_fog_set_aside(&g, 0, &mut ranked);
     assert_eq!(fogged, vec![(unseen, 40.0)]);
     assert_eq!(ranked, vec![(seen, 30.0)]);
     let taken = on.exhaustion_ranked_site(&g, 0, settler, &mut ranked);
@@ -99,6 +100,46 @@ fn the_ranked_tier_takes_its_seen_site_before_an_unseen_one() {
         .collect();
     assert_eq!(lines.len(), 1, "the passed-over plot is journalled once");
     assert!(lines[0].detail.contains(&format!("{unseen:?}")));
+}
+
+#[test]
+fn post_opening_native_deity_fallback_splits_fog_without_the_opt_in() {
+    let (mut g, settler) = board();
+    let ai = agent(false);
+    let from = g.units[&settler].pos;
+    let unseen = g.nbrs(from)[0];
+    fog(&mut g, unseen);
+    g.game_speed = GameSpeed::Online;
+    g.map_script = MapScript::Continents;
+    g.difficulty = "deity".into();
+    let listed = vec![(unseen, 40.0), (from, 25.0)];
+
+    g.turn = 80;
+    assert!(
+        !ai.exhaustion_prefers_seen_ground(&g, 0),
+        "simulator is unchanged"
+    );
+    Arc::make_mut(&mut g.host_observed).insert(from);
+    g.turn = 59;
+    assert!(
+        !ai.exhaustion_prefers_seen_ground(&g, 0),
+        "opening is unchanged"
+    );
+    g.turn = 60;
+    let mut ranked = listed;
+    assert_eq!(
+        ai.exhaustion_fog_set_aside(&g, 0, &mut ranked),
+        vec![(unseen, 40.0)]
+    );
+    assert_eq!(ranked, vec![(from, 25.0)]);
+
+    g.difficulty = "king".into();
+    assert!(!ai.exhaustion_prefers_seen_ground(&g, 0));
+    g.difficulty = "deity".into();
+    g.game_speed = GameSpeed::Standard;
+    assert!(!ai.exhaustion_prefers_seen_ground(&g, 0));
+    g.game_speed = GameSpeed::Online;
+    assert!(!ai.exhaustion_prefers_seen_ground(&g, 1));
 }
 
 /// A seen site that already ranked above every unseen plot passed nothing
