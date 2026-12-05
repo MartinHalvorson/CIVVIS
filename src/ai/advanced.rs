@@ -7217,6 +7217,12 @@ pub struct AdvancedAi {
     /// `diplomatic-lead-takes-the-lane`: the turn the lead and the trailing
     /// lane were first read together, cleared when either lapses.
     diplomatic_lead_since: Option<u32>,
+    /// `duel-lead-keeps-the-offensive`: in a two-civilization world a
+    /// threatened city puts a war into Recovery only while our army is short
+    /// of 1.25 times the one rival's (T11 Deity duel 230639Z read Recovery at
+    /// 1.4-2x for 100 turns and never besieged the capital). See
+    /// `advanced/duel_lead_keeps_the_offensive.rs`. Off by default.
+    duel_lead_keeps_the_offensive: bool,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
@@ -12298,6 +12304,10 @@ mod diplo_allies_every_friend;
 mod diplo_competition_claim;
 /// `diplo-seat-statue-harbor`: see `advanced/diplo_statue_harbor.rs`.
 mod diplo_statue_harbor;
+/// `duel-lead-keeps-the-offensive`: a two-civilization war keeps its
+/// offensive through a threatened city while our army leads by a quarter.
+/// One opt-in gene; see `advanced/duel_lead_keeps_the_offensive.rs`.
+mod duel_lead_keeps_the_offensive;
 
 mod culture_museum_swaps;
 /// `culture-recovery-spends-the-bank`: see `advanced/culture_recovery_bank.rs`.

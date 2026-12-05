@@ -5951,6 +5951,14 @@ pub const GENES: &[Gene] = &[
     // the lane trailing, the seat retargets to Diplomacy. Opt-in; see
     // `advanced/diplomatic_lead_takes_the_lane.rs`.
     Gene { tag: "diplomatic-lead-takes-the-lane", field: "diplomatic_lead_takes_the_lane", kind: Kind::OptIn, enable: AdvancedAi::enable_diplomatic_lead_takes_the_lane, disable: AdvancedAi::disable_diplomatic_lead_takes_the_lane },
+    // T11 Deity duel civvis-t11-20261204T230639Z read "Recovery | at war and
+    // losing ground at home" on 79 of 93 readings at 1.4-2x the one rival's
+    // power (Australia: 2 cities and 68 power at t80 against our 480), held
+    // every Siege row home and lost Rome at t222. In a two-civilization world
+    // a threatened city pulls the war into Recovery only below 1.25x, not
+    // recovery-needs-the-deficit's 2.0. Opt-in; see
+    // `advanced/duel_lead_keeps_the_offensive.rs`.
+    Gene { tag: "duel-lead-keeps-the-offensive", field: "duel_lead_keeps_the_offensive", kind: Kind::OptIn, enable: AdvancedAi::enable_duel_lead_keeps_the_offensive, disable: AdvancedAi::disable_duel_lead_keeps_the_offensive },
     // ---- append: e-f ------------------------------------------------
     // Live Deity Online Indonesia 11-05: Gitarja may buy naval units with
     // Faith and the host quotes them (Quadrireme 120 Faith from ~t56), but the
