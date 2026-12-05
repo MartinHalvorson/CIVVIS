@@ -544,15 +544,23 @@ local defeatReported = false;
 
 -- ---------------------------------------------------------------- reporting
 
-local function esc(s)
-	s = tostring(s);
-	s = s:gsub("\\", "\\\\"):gsub('"', '\\"');
-	s = s:gsub("\n", "\\n"):gsub("\r", "\\r"):gsub("\t", "\\t");
-	return s;
+-- The large board events repeat the same keys and type names on almost
+-- every row. Quote repeated strings once per event, with one escaping pass
+-- on a miss. The memo never keeps values from another observation.
+local wireQuote;
+do
+	local escapes = { ['\\'] = '\\\\', ['"'] = '\\"', ['\n'] = '\\n', ['\r'] = '\\r', ['\t'] = '\\t' };
+	wireQuote = function(s, memo)
+		local token = memo and memo[s];
+		if token ~= nil then return token; end
+		token = '"' .. s:gsub('[\\"\n\r\t]', escapes) .. '"';
+		if memo ~= nil then memo[s] = token; end
+		return token;
+	end;
 end
 
 local encode;
-encode = function(v)
+encode = function(v, memo)
 	local t = type(v);
 	if v == nil then
 		return "null";
@@ -564,25 +572,26 @@ encode = function(v)
 		end
 		return string.format("%.6g", v);
 	elseif t == "string" then
-		return '"' .. esc(v) .. '"';
+		return wireQuote(v, memo);
 	elseif t == "table" then
 		local n = 0;
 		for _ in pairs(v) do n = n + 1; end
 		local parts = {};
 		if #v == n then
-			for i = 1, #v do parts[#parts + 1] = encode(v[i]); end
+			for i = 1, #v do parts[#parts + 1] = encode(v[i], memo); end
 			return "[" .. table.concat(parts, ",") .. "]";
 		end
 		local keys = {};
 		for k in pairs(v) do keys[#keys + 1] = tostring(k); end
 		table.sort(keys);
 		for _, k in ipairs(keys) do
-			parts[#parts + 1] = '"' .. esc(k) .. '":' .. encode(v[k]);
+			parts[#parts + 1] = wireQuote(k, memo) .. ':' .. encode(v[k], memo);
 		end
 		return "{" .. table.concat(parts, ",") .. "}";
 	end
 	return '"<' .. t .. '>"';
 end
+CivvisK.wireEncode = encode;
 
 local function emit(kind, payload)
 	-- The person-facing install writes nothing without a live harness.
@@ -619,7 +628,8 @@ local function emit(kind, payload)
 	-- written is the `state` the brain must answer, so the loop deadlocked waiting
 	-- for a line that was already on disk. Terminating it here fixes every reader
 	-- rather than relying on some later event to flush the earlier one.
-	local line = CivvisK.PREFIX .. encode(payload);
+	local memo = (kind == "state" or kind == "tiles") and {} or nil;
+	local line = CivvisK.PREFIX .. encode(payload, memo);
 	pcall(function() print(line); end);
 	pcall(function() Automation.Log(line .. "\n"); end);
 	pcall(function() UI.DataError(line); end);
@@ -1857,13 +1867,58 @@ CivvisRockBandProgress = function(unit)
 	};
 end;
 
+-- Native concerts can outlive their per-unit queue entry. In the Gorgo
+-- t132/f1 capture, the board went out 126 ms before PostTourismBomb, so the
+-- next plan had no way to know the offered stage had just been used.
+CivvisConcert = { pending = {} };
+
+CivvisConcert.key = function(owner, unit, turn, x, y)
+	return tostring(owner) .. ":" .. tostring(unit) .. ":" .. tostring(turn)
+		.. ":" .. tostring(x) .. ":" .. tostring(y);
+end;
+
+CivvisConcert.request = function(owner, unit, turn, x, y, send)
+	local key = CivvisConcert.key(owner, unit, turn, x, y);
+	local new = CivvisConcert.pending[key] == nil;
+	-- Arm before invoking the native request: a callback may run within it.
+	if new then CivvisConcert.pending[key] = { turn = turn, unit = unit, checks = 0 }; end
+	local sent = send();
+	if not sent and new then CivvisConcert.pending[key] = nil; end
+	return sent, "TOURISM_BOMB";
+end;
+
+CivvisConcert.complete = function(owner, unit, turn, x, y)
+	CivvisConcert.pending[CivvisConcert.key(owner, unit, turn, x, y)] = nil;
+end;
+
+CivvisConcert.settled = function(turn)
+	local settled = true;
+	for key, ticket in pairs(CivvisConcert.pending) do
+		if ticket.turn ~= turn then
+			CivvisConcert.pending[key] = nil;
+		else
+			ticket.checks = ticket.checks + 1;
+			if ticket.checks <= 4 then
+				settled = false;
+			else
+				-- A missing callback does not block the next frame or the turn.
+				CivvisConcert.pending[key] = nil;
+				emit("concert_frame_timeout", { turn = turn, unit = ticket.unit });
+			end
+		end
+	end
+	return settled;
+end;
+
 -- RockBandMoviePopup.lua:108,238 receives these scalars even when the Band
 -- retires. Do not re-resolve a dead unit just to retain its concert result.
 CivvisOnRockBandConcert = function(owner, unit, x, y, result, tourism)
 	if owner ~= try(function() return Game.GetLocalPlayer(); end, -1) then return; end
+	local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
+	CivvisConcert.complete(owner, unit, turn, x, y);
 	local row = try(function() return GameInfo.Unit_RockbandResults_XP2[result]; end, nil);
 	emit("rock_band_concert", {
-		turn = try(function() return Game.GetCurrentGameTurn(); end, -1),
+		turn = turn,
 		owner = owner, unit = unit, x = x, y = y, result = result,
 		tourism = type(tourism) == "number" and tourism == tourism
 			and math.abs(tourism) < math.huge and tourism or nil,
@@ -12151,8 +12206,8 @@ end
 -- border, a barbarian camp, the pass through the hills — was known to the
 -- host and unknown to the brain, which kept planning on the board as it was
 -- at the last sweep. `CivvisTiles.known` remembers which plots have crossed
--- (and under which owner); `sweep` sends only what is new or changed hands
--- since, as a `tiles` chunk stamped `delta = true`, every turn and on every
+-- (including its delta signature); `sweep` sends only newly revealed or
+-- changed plots, as a `tiles` chunk stamped `delta = true`, every turn and on every
 -- mid-turn frame. The Rust side merges chunks cumulatively already; the
 -- stamp only keeps a delta from being mistaken for a fresh sweep. The full
 -- sweep keeps its cadence (resources, improvements and pillage refresh there)
@@ -12160,6 +12215,7 @@ end
 -- One bare global table (200-local ceiling).
 CivvisTiles = { known = {}, districtPillage = {}, districtHealth = {}, currentHealth = {}, districtParent = {} };
 CivvisTiles.improvementOwners = {};
+CivvisTiles.archaeologicalSites = {};
 
 -- Gathering Storm CityBannerManager.lua:2800 asks GetImprovementOwner, not
 -- GetOwner: an Airstrip can stand outside any city's territory. Refresh only
@@ -12467,6 +12523,8 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 	end
 
 	local known = CivvisTiles.known;
+	local sites = CivvisTiles.archaeologicalSites[pid] or {};
+	CivvisTiles.archaeologicalSites[pid] = sites;
 	-- One scratch record per sweep, refilled for every revealed plot.
 	-- The delta signature and its payload must use the same host reading.
 	local shared, batchScalars = {}, true;
@@ -12543,9 +12601,24 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 						.. (shared.visible and 1 or 0);
 				end
 				local key = y * width + x;
-				local changed = mark ~= nil and (full or known[key] ~= mark);
+				-- A dig consumes a resource without changing owner, terrain or
+				-- improvement. Watch only sites this seat already knows about, and
+				-- retain the last sighting until the host shows that plot empty.
+				-- France t145 and t156 kept excavating an empty plot until an
+				-- unrelated export finally showed the resource had disappeared.
+				local knownSite = sites[key];
+				local spentSite = mark ~= nil and knownSite ~= nil and shared.visible
+					and try(function() return plot:GetResourceType() == -1; end, false);
+				local changed = mark ~= nil and (full or known[key] ~= mark or spentSite);
 				if changed then
 					known[key] = mark;
+					local resource;
+					if not spentSite then resource = knownSite or visibleResourceName(player, plot); end
+					if resource == "RESOURCE_ANTIQUITY_SITE" or resource == "RESOURCE_SHIPWRECK" then
+						sites[key] = resource;
+					elseif knownSite ~= nil then
+						sites[key] = nil;
+					end
 					if not full then fresh = fresh + 1; end
 					index = index + 1;
 					local water = try(function() return plot:IsWater(); end, false);
@@ -12570,7 +12643,7 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 						t = typeName("Terrains", "TerrainType",
 						             try(function() return plot:GetTerrainType(); end, -1)),
 						f = typeName("Features", "FeatureType", shared.feature),
-						r = visibleResourceName(player, plot),
+						r = resource,
 						o = shared.owner,
 						oc = shared.city,
 						w = water,
@@ -12713,8 +12786,8 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 	return fresh;
 end
 
--- The delta alone, whatever the cadence: what this seat revealed (or saw
--- change hands) since the last board went out. Returns the plot count.
+-- The delta alone, whatever the cadence: what this seat revealed or saw
+-- change since the last board went out. Returns the plot count.
 CivvisTiles.sweep = function(player, pid, turn, frame)
 	return exportTiles(player, pid, turn, frame, true);
 end;
@@ -21296,6 +21369,11 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			end
 			return false, "cannot_" .. verb;
 		end
+		if verb == "TOURISM_BOMB" then
+			return CivvisConcert.request(pid, subject, turn, unit:GetX(), unit:GetY(), function()
+				return operate(unit, hash, {});
+			end);
+		end
 		return operate(unit, hash, {}), verb;
 	end
 
@@ -27926,6 +28004,7 @@ CivvisFrames.reset = function()
 	CivvisFrames.pendingStrikes = {};
 	CivvisFrames.strikeSequence = 0;
 	CivvisFrames.strikeWait = 0;
+	if CivvisConcert ~= nil then CivvisConcert.pending = {}; end
 end;
 
 -- Called from CivvisLedger.strike for every strike issued, opening or queued.
@@ -29576,6 +29655,13 @@ local function settleTurn(player, pid, turn, playFallback)
 		-- enabled, open the next one: the brain re-plans the same turn on the
 		-- board as it now stands. See CivvisFrames.
 		if not CivvisFrames.settled then
+			-- A just-requested concert can publish its result after the order
+			-- queue is empty. Fold the receipt before exporting the next board.
+			if CivvisConcert ~= nil and next(CivvisConcert.pending) ~= nil
+					and CivvisFrames.current < CivvisFrames.max()
+					and not CivvisConcert.settled(turn) then
+				return false;
+			end
 			-- A known strike frame already has a reason to open. Wait for its
 			-- combat before sweeping the map, not after a whole scan on every
 			-- blocked tick. The single final sweep sends the delta before the
