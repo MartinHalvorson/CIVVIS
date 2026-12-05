@@ -11006,6 +11006,11 @@ pub struct AdvancedAi {
     /// Per (city, site) repair asking runs, for
     /// `stuck-repair-yields-the-queue`.
     stuck_repairs: RefCell<BTreeMap<(u32, Pos), pillaged_repairs_first::StuckRepair>>,
+    /// `stuck-trade-slot-reclaims-the-market`: while trade capacity stands
+    /// below one slot per three cities, a standing Commercial Hub's Market or
+    /// Harbor's Lighthouse takes its queue back after the routine writers.
+    /// See `advanced/stuck_trade_slot_reclaims_the_market.rs`. Off by default.
+    stuck_trade_slot_reclaims_the_market: bool,
     /// `science-seat-campus-before-the-settler`: a Science seat's first
     /// Campus goes ahead of the early Settler floor's Settler on
     /// `first-campus-before-the-settler`'s terms. See
@@ -13217,6 +13222,9 @@ mod stalled_settler_site;
 /// `strategic-unit-closes-the-dark-age`: see
 /// `advanced/strategic_unit_closes_the_age.rs`.
 mod strategic_unit_closes_the_age;
+/// `stuck-trade-slot-reclaims-the-market`: see
+/// `advanced/stuck_trade_slot_reclaims_the_market.rs`.
+mod stuck_trade_slot_reclaims_the_market;
 /// `tagma-timing-needs-the-edge`: see
 /// `advanced/tagma_timing_needs_the_edge.rs`.
 mod tagma_timing_needs_the_edge;
@@ -29075,6 +29083,12 @@ impl AdvancedAi {
         // and defence writers below. Exact no-op while the gene is off. See
         // `advanced/culture_theater_buildings_pass_the_claims.rs`.
         self.claim_culture_theater_buildings(g, pid, &plan);
+        // `stuck-trade-slot-reclaims-the-market`: below one trade slot per
+        // three cities, a standing Hub's Market or Harbor's Lighthouse takes
+        // its queue back from the writers above, before the paused-district,
+        // near-done and defence writers below. Exact no-op while the gene is
+        // off. See `advanced/stuck_trade_slot_reclaims_the_market.rs`.
+        self.claim_stuck_trade_slot_market(g, pid, &plan);
         // `paused-district-finishes`: after every ordinary writer, before the
         // declaration response and the defence handoffs below.
         self.claim_paused_district_finishes(g, pid);
