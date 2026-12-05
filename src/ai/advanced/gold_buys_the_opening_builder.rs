@@ -151,8 +151,13 @@ impl AdvancedAi {
         if !self.opening_builder_purchase_open(g, pid, plan) {
             return false;
         }
-        let budget = g.players[pid].gold - self.purchase_upkeep_floor(g, pid, 0.0);
-        if budget <= 0.0 {
+        let above_floor = g.players[pid].gold - self.purchase_upkeep_floor(g, pid, 0.0);
+        // `opening-builder-keeps-the-defender-gold`: the watched capital's
+        // defender Gold stays in the bank. Zero while the gene is off. See
+        // `advanced/opening_builder_keeps_the_defender_gold.rs`.
+        let defender_reserve = self.opening_builder_defender_reserve(g, pid);
+        let budget = above_floor - defender_reserve;
+        if above_floor <= 0.0 {
             return false;
         }
         let builder = Item::Unit {
@@ -175,6 +180,7 @@ impl AdvancedAi {
         // (not already training one, price, city): the city training a
         // Builder first, then the cheapest, then the lowest id.
         let mut best: Option<(bool, i64, u32)> = None;
+        let mut held: Option<(f64, u32)> = None;
         for cid in g.player_city_ids(pid) {
             let city = &g.cities[&cid];
             let attacked = city.last_attacked > 0
@@ -194,6 +200,9 @@ impl AdvancedAi {
                 continue;
             };
             if price > budget + 1e-9 {
+                if price <= above_floor + 1e-9 && held.is_none_or(|(old, _)| price < old) {
+                    held = Some((price, cid));
+                }
                 continue;
             }
             let training = city
@@ -206,6 +215,14 @@ impl AdvancedAi {
             }
         }
         let Some((_, price, cid)) = best else {
+            if let Some((price, cid)) = held {
+                self.note_opening_builder_held_for_the_defender(
+                    &g.cities[&cid].name,
+                    price,
+                    above_floor,
+                    defender_reserve,
+                );
+            }
             return false;
         };
         if g.apply(

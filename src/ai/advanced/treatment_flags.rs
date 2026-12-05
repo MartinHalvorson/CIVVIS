@@ -533,6 +533,9 @@ impl AdvancedAi {
         /// `advanced/hidden_goal_opens_the_tree.rs`.
         hidden_goal_opens_the_future_tree => enable_hidden_goal_opens_the_future_tree, disable_hidden_goal_opens_the_future_tree;
         // ---- append: l-o --------------------------------------------
+        /// Opt-in gene `opening-builder-keeps-the-defender-gold`; see
+        /// `advanced/opening_builder_keeps_the_defender_gold.rs`.
+        opening_builder_keeps_the_defender_gold => enable_opening_builder_keeps_the_defender_gold, disable_opening_builder_keeps_the_defender_gold;
         /// Opt-in gene `lane-once-taken-holds`; see
         /// `advanced/lane_once_taken_holds.rs`.
         lane_once_taken_holds => enable_lane_once_taken_holds, disable_lane_once_taken_holds;

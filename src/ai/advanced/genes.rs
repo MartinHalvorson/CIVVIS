@@ -6296,6 +6296,13 @@ pub const GENES: &[Gene] = &[
     // `advanced/hidden_goal_opens_the_tree.rs`.
     Gene { tag: "hidden-goal-opens-the-future-tree", field: "hidden_goal_opens_the_future_tree", kind: Kind::OptIn, enable: AdvancedAi::enable_hidden_goal_opens_the_future_tree, disable: AdvancedAi::disable_hidden_goal_opens_the_future_tree },
     // ---- append: l-o ------------------------------------------------
+    // `opening-builder-keeps-the-defender-gold`: the opening Builder purchase
+    // ignored the watched capital's defender reserve; in the T11 Deity duel
+    // civvis-t11-20261205T110703Z it spent 100 of 111 Gold the turn the
+    // reserve kept 65 for a defender against China at 3.4x, and Niani fell at
+    // t29 with 11-35 Gold in the bank. Its budget now leaves that reserve. See
+    // `advanced/opening_builder_keeps_the_defender_gold.rs`.
+    Gene { tag: "opening-builder-keeps-the-defender-gold", field: "opening_builder_keeps_the_defender_gold", kind: Kind::OptIn, enable: AdvancedAi::enable_opening_builder_keeps_the_defender_gold, disable: AdvancedAi::disable_opening_builder_keeps_the_defender_gold },
     // Native Deity Macedon 100029Z: model-priced horse/iron barter was
     // declined at51/55 and refused as barter_short at61. Ask the host for
     // its cash price for one quoted land upgrade, keeping the upgrade bill.
