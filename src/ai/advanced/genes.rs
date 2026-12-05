@@ -6719,6 +6719,13 @@ pub const GENES: &[Gene] = &[
     // and both counters read "a declared friend" until Babylon won Science at
     // t204. See `advanced/racer_friend_lapses_at_the_edge.rs`.
     Gene { tag: "racer-friend-lapses-at-the-edge", field: "racer_friend_lapses_at_the_edge", kind: Kind::OptIn, enable: AdvancedAi::enable_racer_friend_lapses_at_the_edge, disable: AdvancedAi::disable_racer_friend_lapses_at_the_edge },
+    // `plaza-keeps-the-campus-slot`: T11 2026-12-05, 8 of 40 reviewed games
+    // (`campus-buildout-stalled-after-science-switch`): with the capital's
+    // Campus owed, `plaza-serves-the-scientist-3` put the Plaza in a 1-slot,
+    // 2-4 Production city with no Campus (Faro, Mainz, Indrapura, Argos,
+    // Knossos) and its Hall and Agency held that city 30-70 turns. See
+    // `advanced/plaza_keeps_the_campus_slot.rs`.
+    Gene { tag: "plaza-keeps-the-campus-slot", field: "plaza_keeps_the_campus_slot", kind: Kind::OptIn, enable: AdvancedAi::enable_plaza_keeps_the_campus_slot, disable: AdvancedAi::disable_plaza_keeps_the_campus_slot },
     // ---- append: s-s ------------------------------------------------
     // `statue-outranks-the-lost-race`: T11 civvis-t11-20261204T234201Z (Deity
     // Maya, Science) lost the Cree's Science win at t179 on 16 points with the

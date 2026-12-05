@@ -10059,6 +10059,11 @@ pub struct AdvancedAi {
     /// clears the lane's launcher edge against it; see
     /// `advanced/racer_friend_lapses_at_the_edge.rs`.
     racer_friend_lapses_at_the_edge: bool,
+    /// Opt-in gene `plaza-keeps-the-campus-slot`: on a Science aim the
+    /// Government Plaza never takes the slot a city's first Campus needs, and
+    /// its tier buildings wait for their city's Campus; see
+    /// `advanced/plaza_keeps_the_campus_slot.rs`.
+    plaza_keeps_the_campus_slot: bool,
     // ---- append: s-s ------------------------------------------------
     /// Opt-in gene `statue-outranks-the-lost-race`: while our space race
     /// trails a rival, the Statue of Liberty goes back to the head of a city
@@ -13175,6 +13180,9 @@ mod pillaged_repairs_first;
 /// `plant-reads-the-grid`: a fuel plant is worth every city it can fuel in
 /// reach. See `advanced/plant_reads_the_grid.rs`.
 mod plant_reads_the_grid;
+/// `plaza-keeps-the-campus-slot`: the Science Plaza leaves the first
+/// Campus its slot. See `advanced/plaza_keeps_the_campus_slot.rs`.
+mod plaza_keeps_the_campus_slot;
 /// `plaza-serves-the-scientist-2`: the Science Plaza's tier buildings claim
 /// its city's queue. See `advanced/plaza_serves_the_scientist_2.rs`.
 mod plaza_serves_the_scientist_2;
