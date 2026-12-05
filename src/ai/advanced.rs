@@ -9600,6 +9600,12 @@ pub struct AdvancedAi {
     /// when the plan fights no other. See `one_war::recovery_keeps_the_war`.
     /// Off by default.
     recovery_keeps_a_winning_war: bool,
+    /// `duel-lead-keeps-the-offensive`: in a two-civilization world a
+    /// threatened city puts a war into Recovery only while our army is short
+    /// of 1.25 times the one rival's (T11 Deity duel 230639Z read Recovery at
+    /// 1.4-2x for 100 turns and never besieged the capital). See
+    /// `advanced/duel_lead_keeps_the_offensive.rs`. Off by default.
+    duel_lead_keeps_the_offensive: bool,
     /// The policy deck keeps the maintenance relief the host held at the
     /// turn's start and the Amenity repair card while it is what keeps a city
     /// content. Opt-in gene `policy-deck-hysteresis`; see
@@ -12272,6 +12278,10 @@ mod diplo_allies_every_friend;
 /// `diplo-seat-claims-the-competition`: see
 /// `advanced/diplo_competition_claim.rs`.
 mod diplo_competition_claim;
+/// `duel-lead-keeps-the-offensive`: a two-civilization war keeps its
+/// offensive through a threatened city while our army leads by a quarter.
+/// One opt-in gene; see `advanced/duel_lead_keeps_the_offensive.rs`.
+mod duel_lead_keeps_the_offensive;
 /// `diplo-seat-statue-harbor`: see `advanced/diplo_statue_harbor.rs`.
 mod diplo_statue_harbor;
 
