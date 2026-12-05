@@ -10,7 +10,5 @@ assert(lake({IsLake=function() return true end})==true)
 assert(lake({IsLake=function() return false end})==false)
 assert(lake({})==nil, "an unavailable API must not invent a lake")
 assert(lake({IsLake=function() error("not ready") end})==nil)
-assert(source:find('lk = water and CivvisTiles.lakeState(plot) or nil',1,true), "wire native lake identity into revealed water payloads")
-local signature=assert(source:match('(mark = %(owner %* 1024.-)\n\t\t\t\tend'))
-assert(signature:find('tostring(CivvisTiles.lakeState(plot))',1,true), "lake identity must invalidate a delta")
+-- The production signature and payload are exercised in tile_export_reads_test.lua.
 print("native lake identity export checks passed")

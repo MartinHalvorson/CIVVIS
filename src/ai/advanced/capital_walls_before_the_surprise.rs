@@ -36,6 +36,8 @@
 //! The native local warning uses the existing garrison's evidence with the
 //! six-tile door radius, so construction can begin before the declaration.
 
+mod native_contact_archer;
+
 use super::*;
 
 /// A watched major's military power over ours that arms the walls.
@@ -63,6 +65,7 @@ pub(crate) const CAPITAL_GARRISON_TILES: i32 = 2;
 
 /// A denounced relationship with the only rival can precede a visible column.
 const NATIVE_DENOUNCED_RATIO: f64 = 2.5;
+const NATIVE_NEXT_WALL_MAX_TURNS: f64 = 4.0;
 
 #[derive(Clone, Copy)]
 struct CapitalWallWarning {
@@ -242,11 +245,62 @@ impl AdvancedAi {
                 || g.item_invested_production(capital, &walls) > 0.0)
     }
 
+    /// Bogotá had one wall tier and a legal four-turn Castle at t164 while
+    /// Germany's stronger column pressed home. Once the first bombing hit
+    /// the capital, the native Castle fell out of the production menu.
+    /// Use the existing home contact memory while the upgrade is still legal.
+    fn native_capital_next_wall(&self, g: &Game, pid: usize, capital: u32) -> Option<Item> {
+        let rules = &g.victory_conditions;
+        if !self.capital_walls_before_the_surprise
+            || pid != crate::game::MIRRORED_SEAT
+            || g.host_observed.is_empty()
+            || g.difficulty != "deity"
+            || g.game_speed != crate::setup::GameSpeed::Online
+            || g.map_script != crate::setup::MapScript::Pangaea
+            || !rules.domination
+            || !rules.score
+            || rules.religious
+            || rules.science
+            || rules.culture
+            || rules.diplomatic
+            || crate::mirror::modeled_major_player_count(g) != 2
+            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
+        {
+            return None;
+        }
+        let city = g.cities.get(&capital)?;
+        let max = *g.observed_city_max_wall_hp.get(&capital)?;
+        let family = match max {
+            100 => "medieval_walls",
+            200 => "renaissance_walls",
+            _ => return None,
+        };
+        if city.hp < CITY_MAX_HP || city.wall_hp < max {
+            return None;
+        }
+        let (rival, ratio) = self.capital_walls_threat(g, pid)?;
+        if !g.is_at_war(pid, rival) || ratio < CAPITAL_DOOR_RATIO {
+            return None;
+        }
+        let item = BasicAi::civ_building(g, pid, capital, family)?;
+        let turns = g.host_production_turns(capital, &item)?;
+        (turns > 0.0
+            && turns <= NATIVE_NEXT_WALL_MAX_TURNS
+            && turns <= f64::from(g.max_turns.saturating_sub(g.turn)))
+        .then_some(item)
+    }
+
     /// Whether the claim still wants `item` at the head of `cid`'s queue.
     pub(super) fn capital_walls_hold(&self, g: &Game, pid: usize, cid: u32, item: &Item) -> bool {
-        *item == Self::capital_walls_item()
+        if *item == Self::capital_walls_item() {
+            return Self::capital_watch_city(g, pid) == Some(cid)
+                && self.capital_walls_armed(g, pid, cid);
+        }
+        matches!(item, Item::Building { building }
+            if g.building_is_family(*building, crate::name!("medieval_walls"))
+                || g.building_is_family(*building, crate::name!("renaissance_walls")))
             && Self::capital_watch_city(g, pid) == Some(cid)
-            && self.capital_walls_armed(g, pid, cid)
+            && self.native_capital_next_wall(g, pid, cid).as_ref() == Some(item)
     }
 
     /// A watched major at [`CAPITAL_DOOR_RATIO`] our power with
@@ -486,7 +540,7 @@ impl AdvancedAi {
             return true;
         }
         let Some((rival, ratio, soldiers)) = self.capital_door_threat(g, pid, capital) else {
-            return false;
+            return self.native_contact_archer(g, pid, capital);
         };
         let garrison = Self::capital_garrison(g, pid, capital);
         if garrison >= CAPITAL_GARRISON {
@@ -602,6 +656,23 @@ impl AdvancedAi {
             {
                 return;
             }
+        }
+        if let Some(item) = self.native_capital_next_wall(g, pid, capital) {
+            if head.as_ref() != Some(&item)
+                && g.apply(
+                    pid,
+                    &Action::Produce {
+                        city: capital,
+                        item: item.clone(),
+                    },
+                )
+                .is_ok()
+            {
+                think!(self.journal(), Military, Decision,
+                    "{} raises {} while the walls can still be upgraded", g.cities[&capital].name, Self::plain_item(&item);
+                    "the stronger rival is at war and has been seen near the capital; native production still offers a short upgrade before damage");
+            }
+            return;
         }
         let walls = Self::capital_walls_item();
         if self.capital_walls_armed(g, pid, capital) {

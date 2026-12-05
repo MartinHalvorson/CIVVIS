@@ -69,6 +69,67 @@ fn construction_initializes_both_forts_without_changing_economic_family() {
 }
 
 #[test]
+fn urban_defenses_start_full_when_a_city_is_founded_after_steel() {
+    for (era, expected) in [(0, 0), (6, 400)] {
+        let mut g = Game::new_with(GameOptions {
+            start_era: era,
+            ..GameOptions::new(2, 24, 18, 40_026, 500, 0)
+        });
+        let pos = g.units[&g.player_unit_ids(0)[0]].pos;
+        let cid = g.found_city_for(0, pos, None);
+        g.turn = 5;
+        let city = &g.cities[&cid];
+        assert_eq!(g.city_max_wall_hp(city), expected);
+        assert_eq!(city.wall_hp, expected);
+        assert!(city
+            .buildings
+            .iter()
+            .all(|building| g.rules.buildings[building].outer_defense == 0));
+        assert!(!g.can_produce(
+            0,
+            cid,
+            &Item::Project {
+                project: crate::name!("repair_outer_defenses"),
+            },
+        ));
+    }
+}
+
+#[test]
+fn researching_steel_adds_urban_defenses_without_repairing_damage() {
+    let (mut g, city, enc, opp) = fixture();
+    let unwalled = g.found_city_for(0, crate::hex::offset_to_axial(3, 4), None);
+    let rival = g.found_city_for(1, crate::hex::offset_to_axial(20, 4), None);
+    let observed = g.found_city_for(0, crate::hex::offset_to_axial(3, 14), None);
+    std::sync::Arc::make_mut(&mut g.observed_city_max_wall_hp).insert(observed, 400);
+    g.cities.get_mut(&observed).unwrap().wall_hp = 320;
+
+    g.cities.get_mut(&city).unwrap().wall_hp = 66;
+    for (pos, hp) in [(enc, 87), (opp, 10)] {
+        let mut state = g.defending_district_state(city, pos).unwrap();
+        state.wall_hp = hp;
+        g.set_defending_district_state(city, state);
+    }
+    g.players[0].research = Some("steel".into());
+    g.players[0].research_progress = g.tech_cost("steel");
+    g.begin_turn(0);
+
+    assert!(g.players[0].techs.contains(&crate::name!("steel")));
+    assert_eq!(g.city_max_wall_hp(&g.cities[&city]), 400);
+    assert_eq!(g.cities[&city].wall_hp, 366);
+    assert_eq!(g.cities[&unwalled].wall_hp, 400);
+    assert_eq!(g.cities[&rival].wall_hp, 0);
+    assert_eq!(g.cities[&observed].wall_hp, 320);
+    assert_eq!(g.defending_district_state(city, enc).unwrap().wall_hp, 387);
+    assert_eq!(g.defending_district_state(city, opp).unwrap().wall_hp, 310);
+
+    // A repeat completion cannot act as a way to repair damage.
+    g.apply_tree_completion(0, true, "steel", false);
+    assert_eq!(g.cities[&city].wall_hp, 366);
+    assert_eq!(g.defending_district_state(city, enc).unwrap().wall_hp, 387);
+}
+
+#[test]
 fn damage_to_one_fort_preserves_the_other_fort_and_city_center() {
     let (mut g, city, enc, opp) = fixture();
     let before = g.defending_district_state(city, enc).unwrap();

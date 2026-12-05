@@ -406,6 +406,7 @@ impl AdvancedAi {
     }
 
     pub(super) fn claim_frontier_walls_before_the_surprise(&self, g: &mut Game, pid: usize) {
+        self.claim_native_second_city_open_walls(g, pid);
         self.claim_native_frontier_hub_walls(g, pid);
         self.claim_native_approach_walls(g, pid);
         if !self.frontier_walls_before_the_surprise {
@@ -470,6 +471,119 @@ impl AdvancedAi {
                 "frontier-walls-before-the-surprise: {why}; {turns:.1} turns{}",
                 head.map_or(String::new(), |item| format!(
                     "; {} keeps its progress", Self::plain_item(&item))));
+        }
+    }
+
+    /// The first frontier can need longer walls than a mature industrial
+    /// city can quote. Native Deity Chalkidiki was idle on t28 with a
+    /// nine-turn wall and three stronger Swedes inside four tiles. Its
+    /// Builder took the slot, and the only other Macedonian city fell on
+    /// t39. Keep the paid Slinger and take the next empty queue back from
+    /// the governor's uninvested Builder, after the capital has committed
+    /// to its own walls.
+    fn claim_native_second_city_open_walls(&self, g: &mut Game, pid: usize) {
+        if !self.native_frontier_wall_profile(g, pid) || g.turn > 45 {
+            return;
+        }
+        let ids = g.player_city_ids(pid);
+        let [a, b] = ids.as_slice() else {
+            return;
+        };
+        let (capital, frontier) = if g.cities[a].is_capital {
+            (*a, *b)
+        } else if g.cities[b].is_capital {
+            (*b, *a)
+        } else {
+            return;
+        };
+        let wall = Item::Building {
+            building: crate::name!("walls"),
+        };
+        // The main writer runs after the governor. It may see the Builder
+        // the governor just picked for an idle city. Protect every other
+        // head and any real or saved Builder production.
+        let queue = &g.cities[&frontier].queue;
+        let free_slot = match queue.as_slice() {
+            [] => true,
+            [head @ Item::Unit { unit }] if *unit == "builder" => {
+                g.item_invested_production(frontier, head) == 0.0
+            }
+            _ => false,
+        };
+        if !Self::frontier_watch_city(g, pid, frontier)
+            || !free_slot
+            || !(g.city_max_wall_hp(&g.cities[&capital]) > 0
+                || g.cities[&capital].queue.first() == Some(&wall))
+        {
+            return;
+        }
+        // The mature approach claim handles four or fewer turns. This is
+        // the early opening where the quote is longer but still plausible.
+        let Some(turns) = g
+            .host_production_turns(frontier, &wall)
+            .filter(|t| t.is_finite() && *t > 4.0 && *t <= 10.0)
+        else {
+            return;
+        };
+        if !g.can_produce(pid, frontier, &wall) {
+            return;
+        }
+        let Some(ours) = g
+            .observed_military_power
+            .get(&pid)
+            .copied()
+            .filter(|p| p.is_finite() && *p > 0.0)
+        else {
+            return;
+        };
+        let Some(rival) = g.players.iter().find(|p| {
+            Self::frontier_watch_suspect(g, pid, p.id)
+                && g.peace_treaty_until(pid, p.id).is_none()
+                && matches!(
+                    p.observed_diplomatic_state.get(&pid).map(String::as_str),
+                    Some("UNFRIENDLY" | "DENOUNCED")
+                )
+                && g.observed_military_power
+                    .get(&p.id)
+                    .is_some_and(|power| power.is_finite() && *power >= 2.5 * ours)
+        }) else {
+            return;
+        };
+        let at = g.cities[&frontier].pos;
+        let defense = g.city_strength(frontier);
+        let mut saw_taker = false;
+        let mut close = 0;
+        for unit in g.units.values().filter(|u| {
+            u.owner == rival.id
+                && u.hp >= 40
+                && Self::frontier_watch_soldier(g, u)
+                && !g.is_embarked(u)
+                && g.host_observed.contains(&u.pos)
+                && g.unit_visible_to(u.id, pid)
+                && g.wdist_capped(at, u.pos, 4) <= 4
+        }) {
+            let spec = &g.rules.units[unit.kind];
+            if spec.strength.max(spec.ranged_strength) >= defense + 7.0 {
+                close += 1;
+                saw_taker |= spec.is_melee_capable();
+            }
+        }
+        if close < 2 || !saw_taker {
+            return;
+        }
+        let name = rival.civ.clone();
+        if g.apply(
+            pid,
+            &Action::Produce {
+                city: frontier,
+                item: wall,
+            },
+        )
+        .is_ok()
+        {
+            think!(self.journal(), Military, Decision,
+                "{} opens its first walls before a stronger column arrives", g.cities[&frontier].name;
+                "native early frontier walls: {name} has {close} observed soldiers inside four tiles; {turns:.0} host turns, no paid queue displaced");
         }
     }
 }

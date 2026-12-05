@@ -393,7 +393,9 @@ class StageReveal(unittest.TestCase):
     def test_only_the_exhibition_holds_its_stage_back(self):
         index = (ASSETS.parent / "index.html").read_text(encoding="utf-8")
         head = index[:index.index("</script>")]
-        self.assertIn('if (!window.CIVVIS_PAGE_MODE || window.CIVVIS_PAGE_MODE === "watch")', head)
+        # CIVVIS: Three Fronts is a watched game too, and holds its stage
+        # back the same way (2026-12-02).
+        self.assertIn('if (!window.CIVVIS_PAGE_MODE || window.CIVVIS_PAGE_MODE === "watch" || window.CIVVIS_PAGE_MODE === "fronts")', head)
         self.assertIn('document.documentElement.classList.add("exhibition-boot");', head)
         # The stage, and the map area's own vignette, which moves with its insets.
         for hidden in ("#maparea > *,", "#maparea::before,", "#maparea::after { visibility: hidden; }"):

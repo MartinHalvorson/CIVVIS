@@ -58,6 +58,40 @@ fn a_band_in_reach_is_run_down() {
 }
 
 #[test]
+fn both_hunts_reserve_the_army_for_enabled_victories() {
+    for use_early_hunt in [false, true] {
+        for culture_enabled in [false, true] {
+            let (mut g, mut ai, _) = fixture();
+            g.victory_conditions = crate::game::VictoryConditions::parse(if culture_enabled {
+                "domination,culture,score"
+            } else {
+                "domination,score"
+            })
+            .unwrap();
+            if use_early_hunt {
+                ai.disable_war_kills_the_bands();
+                ai.enable_war_kills_the_bands_2();
+            }
+            let start = (13, 12);
+            let at = (14, 12);
+            let band = g.spawn_test_unit("rock_band", 1, at);
+            let hunter = g.spawn_test_unit("musketman", 0, start);
+            let moves = g.units[&hunter].moves_left;
+            let hunters = ai.plan_band_hunt(&mut g, 0, &plan_on(None), &BTreeSet::new());
+            assert_eq!(hunters.contains(&hunter), culture_enabled);
+            assert_eq!(g.units.contains_key(&band), !culture_enabled);
+            if culture_enabled {
+                assert_eq!(g.units[&hunter].pos, at);
+            } else {
+                assert_eq!(g.units[&hunter].pos, start);
+                assert_eq!(g.units[&hunter].moves_left, moves);
+                assert!(!g.players[0].counters.contains_key("band_hunt:killed"));
+            }
+        }
+    }
+}
+
+#[test]
 fn no_kill_off_the_gene_at_peace_out_of_reach_reserved_escorted_or_on_the_ring() {
     for case in ["off", "peace", "far", "reserved", "escorted", "ring"] {
         let (mut g, mut ai, rival_city) = fixture();

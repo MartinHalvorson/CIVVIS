@@ -27,6 +27,27 @@ impl Game {
     /// unknown/prior representation as the Civilization VI mirror. Last-seen
     /// cities and terrain come from the observer's memory, not today's world.
     pub fn player_decision_view(&self, pid: usize) -> Self {
+        let mut view = self.player_decision_view_inner(pid);
+        // Espionage checks the city's districts, not just its map tiles.
+        // Restore only pads already on the redacted map with a known parent
+        // city. Neither a hidden city nor a pad under unexplored fog is read.
+        for tile in view.map.tiles.values() {
+            let Some(kind) = tile
+                .district
+                .filter(|kind| *kind == crate::name!("spaceport"))
+            else {
+                continue;
+            };
+            if let Some(city) = tile.owner_city.and_then(|cid| view.cities.get_mut(&cid)) {
+                if city.owner != pid {
+                    city.districts.insert(kind, tile.pos);
+                }
+            }
+        }
+        view
+    }
+
+    fn player_decision_view_inner(&self, pid: usize) -> Self {
         // The authoritative board is only read here. Its loyalty and yield
         // readbacks below ask every owned and met city for its yields, each of
         // which values the owner's whole luxury allocation; one memo shares it.

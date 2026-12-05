@@ -631,6 +631,54 @@ def evacuation_section(
     }
 
 
+# How far an upgraded unit's successor may stand from the unit it replaced.
+# The host gives an upgraded unit a NEW id, so the old id leaves the board
+# like a death. Three live Deity duels (12-03/04, 117 UPGRADE orders): 95
+# successors on the same tile, 13 more within 4 hexes (the successor moved
+# on the same turn), 9 farther or none.
+UPGRADE_SUCCESSOR_REACH = 4
+
+
+def _confirmed_upgrades(
+    subjects: Iterable[int], now: dict[int, dict[str, Any]],
+    nxt: dict[int, dict[str, Any]],
+) -> set[int]:
+    """The ids ordered to UPGRADE this turn that left the board while a new
+    military unit of a different kind appeared within reach of them.
+
+    ⚠ An upgrade is not a loss. Civ VI replaces an upgraded unit with a new
+    one under a new id, so before this the roster called every upgrade a
+    disappearance with `no_visible_threat`. In civvis-t9-20261203T230545Z,
+    58 of the 68 unattributed removals were upgrades and the host's Hall of
+    Fame counted 16 combat losses. Each successor explains one id at most,
+    the nearest first, so a freshly trained unit can only cover one.
+    """
+    claimed: set[int] = set()
+    out: set[int] = set()
+    successors = {
+        uid: unit for uid, unit in nxt.items()
+        if uid not in now and _is_military(unit)
+        and isinstance(unit.get("x"), int) and isinstance(unit.get("y"), int)
+    }
+    for subject in sorted(subjects):
+        old = now.get(subject)
+        if (subject in nxt or not old or not _is_military(old)
+                or not isinstance(old.get("x"), int) or not isinstance(old.get("y"), int)):
+            continue
+        pos = (old["x"], old["y"])
+        best = None
+        for uid, unit in successors.items():
+            if uid in claimed or unit.get("kind") == old.get("kind"):
+                continue
+            dist = hex_distance(pos, (unit["x"], unit["y"]))
+            if dist <= UPGRADE_SUCCESSOR_REACH and (best is None or (dist, uid) < best):
+                best = (dist, uid)
+        if best is not None:
+            claimed.add(best[1])
+            out.add(subject)
+    return out
+
+
 def roster_section(
     events: list[dict[str, Any]], unit_orders: list | tuple = (),
     local_player: int | None = None,
@@ -641,10 +689,14 @@ def roster_section(
     gone_by_kind: collections.Counter = collections.Counter()
     salvageable = 0
     formed = 0
+    upgraded_total = 0
     formations: dict[int, dict[int, set[tuple[str, Any, Any]]]] = {}
+    upgrade_orders: dict[int, set[int]] = {}
     for turn, _, subject, verb, owner, partner in unit_orders:
         if verb in ("FORM_CORPS", "FORM_ARMY"):
             formations.setdefault(turn, {}).setdefault(subject, set()).add((verb, owner, partner))
+        elif verb == "UPGRADE":
+            upgrade_orders.setdefault(turn, set()).add(subject)
     for i, turn in enumerate(turns[:-1]):
         now = _own_units(states[turn])
         nxt = _own_units(states[turns[i + 1]])
@@ -669,6 +721,8 @@ def roster_section(
                         and isinstance(before_tier, int) and before_tier < tier
                         and after.get("formation") == tier):
                     combined.add(partner)
+        upgraded = (_confirmed_upgrades(upgrade_orders.get(turn, ()), now, nxt)
+                    if turns[i + 1] == turn + 1 else set())
         hostiles = _hostile_plots(states[turn])
         gold = states[turn].get("gold")
         for uid, unit in now.items():
@@ -679,6 +733,10 @@ def roster_section(
             if uid in combined:
                 formed += 1
                 gone["confirmed_formation"] += 1
+                continue
+            if uid in upgraded:
+                upgraded_total += 1
+                gone["confirmed_upgrade"] += 1
                 continue
             pos = (int(unit["x"]), int(unit["y"]))
             near = any(hex_distance(pos, plot) <= 2 for plot in hostiles)
@@ -691,10 +749,11 @@ def roster_section(
             else:
                 gone["no_visible_threat"] += 1
     total = sum(gone.values())
-    lost = total - formed
+    lost = total - formed - upgraded_total
     return {
         "military_units_gone": total,
         "confirmed_formation_removals": formed,
+        "confirmed_upgrade_removals": upgraded_total,
         "unattributed_removals": lost,
         # Unattributed removals are potential losses, not proven combat deaths.
         # Confirmed corps/army donors must not inflate the rescue opportunity.

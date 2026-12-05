@@ -7,7 +7,10 @@
 //! step), Walls, a wonder, a project, the faith defence's Holy Site, Shrine or
 //! Temple, a threatened or freshly attacked city, and anything finishing this
 //! turn keep their queue; at war with a major a military unit keeps its queue
-//! too. The displaced item keeps its progress.
+//! too. Before a barbarian raid, an unwalled city also finishes a nearby
+//! defender it has already half trained. The displaced item keeps its progress.
+//! In the native Deity duel, a newly idle secondary city at war also leaves
+//! room for the existing local raid response to start its quoted Ancient Walls.
 //!
 //! **Why (2026-10-09 eco3 census, 145 live Emperor GC runs, turns 25-90).**
 //! 21,729 city-turns were housing-bound (the host's growth multiplier below
@@ -37,6 +40,10 @@ use super::*;
 /// The longest the claimed Granary may take, in standard turns (10 live turns
 /// at the seat's speed). 83% of the census's Granaries were within 8.
 pub(crate) const BOUND_GRANARY_MAX_STANDARD: u32 = 15;
+
+/// The Noviodunum Archer had four Online turns left before the Granary
+/// interrupted it. Protect the short finish, not a new training programme.
+const RAID_DEFENDER_MAX_STANDARD: u32 = 6;
 
 impl AdvancedAi {
     /// Whether `cid` is housing-bound, unthreatened and short of a Granary it
@@ -88,7 +95,8 @@ impl AdvancedAi {
     /// Whether the queue head `item` may wait for the Granary: not a Settler,
     /// Walls, a wonder, a project or a repair, not the faith defence's Holy
     /// Site, Shrine or Temple, not finishing this turn, and not a military
-    /// unit while a major is at war with us.
+    /// unit while a major is at war with us or a paid defender close to
+    /// completion with barbarians outside an unwalled city.
     fn bound_granary_may_defer(
         g: &Game,
         pid: usize,
@@ -99,8 +107,8 @@ impl AdvancedAi {
         if Self::live_gp_cultural_building_commitment(g, pid, cid, item) {
             return false;
         }
-        let remaining =
-            g.item_cost_for_city(pid, cid, item) - g.item_invested_production(cid, item);
+        let invested = g.item_invested_production(cid, item);
+        let remaining = g.item_cost_for_city(pid, cid, item) - invested;
         if remaining <= g.city_yields(cid).production {
             return false;
         }
@@ -110,7 +118,13 @@ impl AdvancedAi {
                     return false;
                 }
                 match g.rules.units.get(unit) {
-                    Some(spec) if spec.class == "military" => !at_major_war,
+                    Some(spec) if spec.class == "military" => {
+                        !at_major_war
+                            && (matches!(spec.domain.as_deref(), Some("sea" | "air"))
+                                || !Self::bound_granary_paid_raid_defender(
+                                    g, pid, cid, item, invested, remaining,
+                                ))
+                    }
                     Some(_) => matches!(unit.as_str(), "builder" | "scout" | "trader"),
                     None => false,
                 }
@@ -128,6 +142,85 @@ impl AdvancedAi {
             }
             _ => false,
         }
+    }
+
+    /// Preserve a half-paid land defender while a visible land barbarian is
+    /// at most two tiles from its unwalled city. A scout is a warning too:
+    /// in live Deity 20261203T102614Z a scout was next to Noviodunum when
+    /// the city swapped 17/30 Archer Production for a Granary. The first
+    /// bow hit seven turns later, and the city fell before the restarted
+    /// defense could stop the raid. No threat is inferred from fog.
+    fn bound_granary_paid_raid_defender(
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        item: &Item,
+        invested: f64,
+        remaining: f64,
+    ) -> bool {
+        let city = &g.cities[&cid];
+        if !invested.is_finite()
+            || !remaining.is_finite()
+            || remaining <= 0.0
+            || invested < remaining
+            || g.city_max_wall_hp(city) > 0
+        {
+            return false;
+        }
+        let turns = g
+            .host_production_turns(cid, item)
+            .unwrap_or_else(|| remaining / g.city_yields(cid).production.max(0.5));
+        if !turns.is_finite()
+            || turns <= 0.0
+            || turns > g.standard_duration(RAID_DEFENDER_MAX_STANDARD) as f64
+        {
+            return false;
+        }
+        let visible = g.player_vision_frame(pid);
+        g.units.values().any(|u| {
+            g.players[u.owner].is_barbarian
+                && u.hp > 0
+                && !g.is_embarked(u)
+                && g.wdist_capped(city.pos, u.pos, 2) <= 2
+                && g.sees(&visible, u.pos)
+                && g.unit_visible_to(u.id, pid)
+                && g.rules.units.get(u.kind).is_some_and(|spec| {
+                    spec.strength > 0.0 && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
+                })
+        })
+    }
+
+    /// Durocortorum's Granary blocked the idle queue on turn 81. The local
+    /// raid controller already wanted Ancient Walls, but those only started
+    /// on turn 82 and were unfinished when the city fell. Use the same local
+    /// alarm and answer as production, not a second military threat model.
+    fn bound_granary_yields_to_raid_wall(&self, g: &Game, pid: usize, cid: u32) -> bool {
+        let city = &g.cities[&cid];
+        let v = &g.victory_conditions;
+        if pid != crate::game::MIRRORED_SEAT
+            || g.difficulty != "deity"
+            || g.map_script != crate::setup::MapScript::Pangaea
+            || g.game_speed != crate::setup::GameSpeed::Online
+            || !v.domination
+            || !v.score
+            || v.science
+            || v.culture
+            || v.religious
+            || v.diplomatic
+            || g.host_observed.is_empty()
+            || crate::mirror::modeled_major_player_count(g) != 2
+            || city.is_capital
+            || g.observed_city_max_wall_hp.get(&cid) != Some(&0)
+            || (self.walls_after_districts && city.districts.is_empty())
+        {
+            return false;
+        }
+        let wall = Item::Building {
+            building: crate::name!("walls"),
+        };
+        g.host_production_turns(cid, &wall)
+            .is_some_and(|t| t > 0.0 && t < f64::from(g.max_turns.saturating_sub(g.turn)))
+            && self.base.barbarian_defense_item(g, pid, cid) == Some(wall)
     }
 
     /// See the module: every housing-bound city short of a Granary it can
@@ -180,7 +273,9 @@ impl AdvancedAi {
                 // the Settler step: the Settler relieves the housing too, and
                 // the city count is what the gate reads.
                 None => {
-                    if self.base.settler_due(g, pid, cid, n_cities, settlers) {
+                    if self.base.settler_due(g, pid, cid, n_cities, settlers)
+                        || (at_major_war && self.bound_granary_yields_to_raid_wall(g, pid, cid))
+                    {
                         continue;
                     }
                 }

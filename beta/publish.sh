@@ -188,6 +188,7 @@ interpretability_page="$source_tree/beta/interpretability.html"
 insights_page="$source_tree/beta/insights.html"
 random_page="$source_tree/beta/random.html"
 chronology_page="$source_tree/beta/chronology.html"
+battle_page="$source_tree/beta/battle.html"
 pages=()
 without=()
 
@@ -244,6 +245,8 @@ insights_at="$(address "$insights_page" charts/ai-insights)"
 random_at="$(address "$random_page" charts/unreviewed-gen-ai-charts)"
 # Project Chronology likewise: written on 2026-11-28, with its address stated.
 chronology_at="$(address "$chronology_page" charts/project-chronology)"
+# Battle CIVVIS AI in Civ 6 likewise: written on 2026-12-03, with its address stated.
+battle_at="$(address "$battle_page" battle-civvis-ai-in-civ-6)"
 download_at="$(address "$download_page" download)"
 
 # A lane built from some other revision than the invoking tree's is pinned:
@@ -329,13 +332,17 @@ else
   without+=(tournaments)
 fi
 # AI Insights (what the Civ games show about AI at large, an insight at a
-# time; the first is the games against Civilization VI's own AI ending sooner
-# at each level from Lv 5 to Lv 8) is the first page under Charts/ since
+# time; the first was the games against Civilization VI's own AI ending sooner
+# at each level from Lv 5 to Lv 8) was the first page under Charts/ from
 # 2026-11-24 (operator: "the old ai interpretability should be in the process
 # of being renamed civ ai interpretability. we want a new ai insights"), and
-# so the page /charts opens: the worker opens a folder's first page in the
-# lane's list. It is filled the same way: the games against the AI from the
-# run ledger, counted by the lane's own Win Analytics script.
+# so the page /charts opened: the worker opens a folder's first page in the
+# lane's list. On 2026-12-04 its one chart moved to Unreviewed Gen AI Charts
+# without its title and notes (operator: "move ai inishgt chart into
+# unreviewed gen ai charts. scra the title and notes"), and the page left the
+# tree. A revision from before then still has it and links it, so its lane
+# carries it as it did; main's is published without it, and /charts opens
+# Civ AI Interpretability there.
 if [ -f "$insights_page" ]; then
   mkdir -p "$out/$insights_at"
   cp "$insights_page" "$out/$insights_at/index.html"
@@ -427,11 +434,13 @@ fi
 # are the same records the pages they came from are filled with, by the same
 # scripts, written into slots of the same names here: each script fills its
 # own slot and leaves a page without one as it is, so a chart reads exactly
-# what it read where it was.
+# what it read where it was. The first is AI Insights' chart, since 2026-12-04
+# (operator: "move ai inishgt chart into unreviewed gen ai charts. scra the
+# title and notes"): `insights_page.py` fills its `insights-data` slot here.
 if [ -f "$random_page" ]; then
   mkdir -p "$out/$random_at"
   cp "$random_page" "$out/$random_at/index.html"
-  for filler in civs_page.py research_page.py elo_page.py performance_page.py; do
+  for filler in insights_page.py civs_page.py research_page.py elo_page.py performance_page.py; do
     fill "$filler" "$out/$random_at/index.html"
   done
   pages+=("$random_at")
@@ -453,6 +462,20 @@ if [ -f "$chronology_page" ]; then
   pages+=("$chronology_at")
 else
   without+=(project-chronology)
+fi
+# Battle CIVVIS AI in Civ 6: how to play the CIVVIS AI agents in your own
+# copy of Civilization VI, set up step by step for Windows, Mac and Linux
+# (operator 2026-12-03: "the online page should have instruction on how to
+# help setup visually ... this will be our canonical setup instructions.
+# github readme should reference the website version for setup"). Every
+# page's site list links it. Nothing is filled in. A revision without the
+# page is published without it, and its pages link the README instead.
+if [ -f "$battle_page" ]; then
+  mkdir -p "$out/$battle_at"
+  cp "$battle_page" "$out/$battle_at/index.html"
+  pages+=("$battle_at")
+else
+  without+=(battle-civvis-ai-in-civ-6)
 fi
 # The home page carries no art of its own any more, so there is usually no
 # directory to ship; a pinned revision from when it had photographs still does.
@@ -773,7 +796,7 @@ PLAIN = re.compile(r"[A-Za-z0-9._~/?#=&%+-]+")
 # (beta/_worker.js, `SIMULATOR_PAGES`): no file stands at them, and the lane
 # has them when its viewer reads which page it is off its address.
 viewer = out / "index.html"
-SIMULATOR = ({"debugger", "doctor-strange", "edge-of-tomorrow", "moneyball"}
+SIMULATOR = ({"debugger", "doctor-strange", "doctor-strange-debugger", "edge-of-tomorrow", "moneyball", "three-fronts", "at-worlds-end"}
              if viewer.is_file() and "CIVVIS_PAGE_MODE" in viewer.read_text(encoding="utf-8") else set())
 
 
@@ -918,7 +941,7 @@ for page in ${pages[@]+"${pages[@]}"}; do pages_json="$pages_json${pages_json:+,
 # the list out, so the worker forwards the new addresses there to the old.
 simulator_json=""
 if grep -q "CIVVIS_PAGE_MODE" "$source_tree/web/index.html"; then
-  simulator_json='  "simulator_pages": ["debugger", "doctor-strange", "edge-of-tomorrow", "moneyball"],'
+  simulator_json='  "simulator_pages": ["debugger", "doctor-strange", "doctor-strange-debugger", "edge-of-tomorrow", "moneyball", "three-fronts", "at-worlds-end"],'
 fi
 cat > "$out/build.json" <<JSON
 {

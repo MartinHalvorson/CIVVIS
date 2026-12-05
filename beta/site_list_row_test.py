@@ -38,7 +38,10 @@ import unittest
 
 BETA = pathlib.Path(__file__).resolve().parent
 PUBLISH = (BETA / "publish.sh").read_text(encoding="utf-8")
-SOURCES = sorted(set(re.findall(r'_page="\$source_tree/beta/([a-z_]+\.html)"', PUBLISH)))
+# A page `publish.sh` still publishes from a pinned revision that has it,
+# which main's tree no longer does (AI Insights since 2026-12-04), is not here.
+SOURCES = sorted(source for source in set(re.findall(r'_page="\$source_tree/beta/([a-z_]+\.html)"', PUBLISH))
+                 if (BETA / source).is_file())
 
 #: Charts/'s pages, in the order its list gives them, by address (operator,
 #: 2026-11-24: "move ai interpretablity to the top of the charts/ then civ
@@ -46,9 +49,10 @@ SOURCES = sorted(set(re.findall(r'_page="\$source_tree/beta/([a-z_]+\.html)"', P
 #: that day, "we want a new ai insights", which is listed over them; and,
 #: 2026-11-26, "please add another chart to the end of charts/ called random
 #: ai charts"; and, 2026-11-28, "add a project chronology to charts/ at the
-#: end for now", the last).
+#: end for now", the last). AI Insights left the list on 2026-12-04, when its
+#: one chart moved to Unreviewed Gen AI Charts (operator: "move ai inishgt
+#: chart into unreviewed gen ai charts. scra the title and notes").
 CHARTS = [
-    ("ai-insights", "AI Insights"),
     ("civ-ai-interpretability", "Civ AI Interpretability"),
     ("civ-analytics", "Civ Analytics"),
     ("win-analytics", "Win Analytics"),
@@ -64,6 +68,8 @@ GAMES = [
     ("edge-of-tomorrow", "CIVVIS: Edge of Tomorrow"),
     ("doctor-strange", "Doctor Strange's CIVVIS"),
     ("moneyball", "CIVVIS: Moneyball (concept)"),
+    ("three-fronts", "CIVVIS: Three Fronts"),
+    ("at-worlds-end", "CIVVIS: At World's End"),
 ]
 LINK = re.compile(r'<a class="(site-link(?: sub-link)?)" href="([^"]*)"([^>]*)>([^<]+)</a>')
 
@@ -87,8 +93,8 @@ class Row(unittest.TestCase):
         # Discovered, so an empty glob fails rather than passes.
         self.assertGreaterEqual(set(headed()), {
             "landing.html", "tournaments.html", "research.html", "elo.html",
-            "civs.html", "performance.html", "interpretability.html", "insights.html",
-            "random.html", "chronology.html",
+            "civs.html", "performance.html", "interpretability.html",
+            "random.html", "chronology.html", "battle.html",
         })
 
     def test_the_list_is_first_in_the_header_over_the_title(self):
@@ -156,17 +162,23 @@ class Row(unittest.TestCase):
                 self.assertNotIn("civ6-links", page)
                 steam, beta = LINK.findall(before)[-2:]
                 self.assertEqual(steam[3], "Civ 6")
-                self.assertEqual(beta[1],
-                                 "https://github.com/MartinHalvorson/CIVVIS#play-against-civvis-in-your-own-civ-6")
-                label = 'Play CIVVIS in Civ 6 (beta)' if here == 'home/' else 'Play against CIVVIS.ai Agents in Civ 6'
-                self.assertEqual(beta[3], label)
-                self.assertRegex(before, r'>Civ 6</a>\n      <a class="site-link" href="https://github\.com/[^>]*>[^<\n]+</a>\s*$')
+                # It opens the setup page on the site, lane-relative, not the
+                # README on GitHub (operator, 2026-12-03: "the online page
+                # should have instruction on how to help setup visually ...
+                # this will be our canonical setup instructions").
+                self.assertEqual(beta[1], ("../../" if here.startswith("charts/") else "../") + "battle-civvis-ai-in-civ-6/")
+                self.assertNotIn("target=", beta[2])
+                # The same name on every page, Home's too (operator,
+                # 2026-12-03: "Change button wording to: Battle CIVVIS AI
+                # in Civ 6 (swords emoji)").
+                self.assertEqual(beta[3], 'Battle CIVVIS AI in Civ 6 ⚔️')
+                self.assertRegex(before, r'>Civ 6</a>\n      <a class="site-link" href="(\.\./)+battle-civvis-ai-in-civ-6/"[^>]*>[^<\n]+</a>\s*$')
                 # The label keeps its own case and stays on one line.
-                self.assertRegex(page, r'\.site-link\[href\$="#play-against-civvis-in-your-own-civ-6"\] \{'
+                self.assertRegex(page, r'\.site-link\[href\$="/battle-civvis-ai-in-civ-6/"\] \{'
                                        r'\s*text-transform: none; letter-spacing: normal;')
                 self.assertNotIn("white-space: pre", page[page.index(".site-link {"):page.index(".site-folder {")])
                 self.assertRegex(folder, r'^\s*<a class="site-link" [^>]*>Minigames/</a>\s*<div class="site-menu">'
-                                         r'(\s*<a class="site-link sub-link" [^>]*>[^<]+</a>){3}\s*</div>\s*</div>\s*$')
+                                         r'(\s*<a class="site-link sub-link" [^>]*>[^<]+</a>){%d}\s*</div>\s*</div>\s*$' % len(GAMES))
                 top, *listed = LINK.findall(folder)
                 self.assertEqual((top[0], top[3]), ("site-link", "Minigames/"))
                 self.assertEqual([(cls, href, name) for cls, href, _, name in listed],

@@ -208,7 +208,9 @@ impl Game {
             .pressure
             .iter()
             .filter(|(_, v)| **v > 0.0)
-            .max_by(|a, b| a.1.partial_cmp(b.1).unwrap().then(b.0.cmp(a.0)))?;
+            // The faiths' names are compared only on tied Pressure: `then`
+            // compared them for every pair.
+            .max_by(|a, b| a.1.partial_cmp(b.1).unwrap().then_with(|| b.0.cmp(a.0)))?;
         let pop = city.pop.max(0);
         if pop == 0 {
             // No Citizens to seat: keep the Pressure share reading.
@@ -294,26 +296,36 @@ impl Game {
         let Some(religion) = self.players[pid].religion.as_deref() else {
             return Yields::default();
         };
-        let following = self
+        // ★ Each city's religion and followers, read once. This asked every
+        // city's religion up to four times (following, foreign following and
+        // both district passes) and every foreign city's followers twice.
+        // The passes below walk the same cities in the same order, so every
+        // count and sum is taken over the same values as before.
+        let followed: Vec<&City> = self
             .cities
             .values()
             .filter(|city| self.city_religion(city) == Some(religion))
-            .count() as f64;
-        let foreign_following = self
+            .collect();
+        let following = followed.len() as f64;
+        let foreign_following = followed.iter().filter(|city| city.owner != pid).count() as f64;
+        let city_followers: Vec<(bool, f64)> = self
             .cities
             .values()
-            .filter(|city| city.owner != pid && self.city_religion(city) == Some(religion))
-            .count() as f64;
-        let followers = self
-            .cities
-            .values()
-            .map(|city| self.religious_followers_in_city(city, religion))
+            .map(|city| {
+                (
+                    city.owner != pid,
+                    self.religious_followers_in_city(city, religion),
+                )
+            })
+            .collect();
+        let followers = city_followers
+            .iter()
+            .map(|(_, followers)| *followers)
             .sum::<f64>();
-        let foreign_followers = self
-            .cities
-            .values()
-            .filter(|city| city.owner != pid)
-            .map(|city| self.religious_followers_in_city(city, religion))
+        let foreign_followers = city_followers
+            .iter()
+            .filter(|(foreign, _)| *foreign)
+            .map(|(_, followers)| *followers)
             .sum::<f64>();
         let effect = |name| self.religion_belief_effect(religion, name);
         // Lay Ministry and Sacred Places (`BELIEF_YIELD_PER_DISTRICT`,
@@ -324,22 +336,21 @@ impl Game {
             + effect("yield_per_wonder_city")
             > 0.0
         {
-            self.cities
-                .values()
-                .filter(|city| self.city_religion(city) == Some(religion))
+            followed
+                .iter()
                 .fold((0.0, 0.0, 0.0), |(holy, theater, wonders), city| {
-                    let districts = |family: &str| {
+                    let districts = |family: Name| {
                         city.districts
                             .iter()
                             .filter(|(district, position)| {
-                                self.district_is_family(district, Name::new(family))
+                                self.district_is_family(district, family)
                                     && self.district_is_active(city, district, **position)
                             })
                             .count() as f64
                     };
                     (
-                        holy + districts("holy_site"),
-                        theater + districts("theater_square"),
+                        holy + districts(crate::name!("holy_site")),
+                        theater + districts(crate::name!("theater_square")),
                         wonders + if city.wonders.is_empty() { 0.0 } else { 1.0 },
                     )
                 })
@@ -348,22 +359,21 @@ impl Game {
         };
         let (campuses, commercial_hubs) =
             if effect("science_per_campus") + effect("gold_per_commercial_hub") > 0.0 {
-                self.cities
-                    .values()
-                    .filter(|city| self.city_religion(city) == Some(religion))
+                followed
+                    .iter()
                     .fold((0.0, 0.0), |(campuses, commercial_hubs), city| {
-                        let districts = |family: &str| {
+                        let districts = |family: Name| {
                             city.districts
                                 .iter()
                                 .filter(|(district, position)| {
-                                    self.district_is_family(district, Name::new(family))
+                                    self.district_is_family(district, family)
                                         && self.district_is_active(city, district, **position)
                                 })
                                 .count() as f64
                         };
                         (
-                            campuses + districts("campus"),
-                            commercial_hubs + districts("commercial_hub"),
+                            campuses + districts(crate::name!("campus")),
+                            commercial_hubs + districts(crate::name!("commercial_hub")),
                         )
                     })
             } else {

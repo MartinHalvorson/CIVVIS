@@ -7,6 +7,8 @@ use crate::name::Name;
 use crate::shared_sort::SharedSort;
 use std::collections::BTreeSet;
 
+mod native_heritage;
+
 /// An explicit Culture target must keep valuing Theater Squares and their
 /// buildings while the temporary war posture is Expansion, Conquest or
 /// Recovery. Those postures are allowed to price defense and expansion first,
@@ -260,10 +262,32 @@ impl AdvancedAi {
         if threats
             .iter()
             .any(|rival| g.players[*rival].civics.contains(&crate::name!("cold_war")))
+            || Self::culture_visible_band_threat(g, pid, &threats)
         {
             cards.push("music_censorship");
         }
         cards
+    }
+
+    /// The observed simulator intentionally omits foreign civic names. A
+    /// visible band is direct evidence of the threat even on that board.
+    /// Require an advanced public race and an actual sighting before paying
+    /// the card's amenity cost; the passive tourism response is separate.
+    fn culture_visible_band_threat(g: &Game, pid: usize, threats: &BTreeSet<usize>) -> bool {
+        if !g.players[pid].civics.contains(&crate::name!("space_race")) {
+            return false;
+        }
+        let domestic = g.domestic_tourists(pid).max(1);
+        let mut visibility = None;
+        g.units.values().any(|unit| {
+            unit.kind == "rock_band"
+                && threats.contains(&unit.owner)
+                && g.foreign_tourists(unit.owner) * 100 >= domestic * 70
+                && visibility
+                    .get_or_insert_with(|| g.player_visibility(pid))
+                    .contains(&unit.pos)
+                && g.unit_visible_to(unit.id, pid)
+        })
     }
 
     /// A seat near the largest domestic total can become the defensive bar.

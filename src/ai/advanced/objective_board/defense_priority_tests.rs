@@ -496,6 +496,57 @@ mod city_under_fire_ranks_first {
     }
 
     #[test]
+    fn native_new_walls_add_endurance_without_erasing_center_damage() {
+        use std::sync::Arc;
+
+        let mut front = guayaquil();
+        let mut ai = on();
+        ai.enable_capital_defense_holds();
+        ai.enable_city_under_fire_ranks_first();
+        front.g.turn = 63;
+        front.g.cities.get_mut(&front.town).unwrap().hp = 199;
+        Arc::make_mut(&mut Arc::make_mut(&mut front.g.host).observed_city_max_wall_hp)
+            .insert(front.town, 0);
+        ai.rebuild_force_groups(&front.g, 0, &conquest(&front.g, None));
+
+        front.g.turn = 64;
+        let town = front.g.cities.get_mut(&front.town).unwrap();
+        town.hp = 132;
+        town.wall_hp = 100;
+        town.last_attacked = 64;
+        Arc::make_mut(&mut Arc::make_mut(&mut front.g.host).observed_city_max_wall_hp)
+            .insert(front.town, 100);
+        ai.rebuild_force_groups(&front.g, 0, &conquest(&front.g, None));
+        assert_eq!(ai.objective_board_state.damage_rate[&front.town], 67.0);
+        let board = ai.objective_board();
+        let town = &board.rows[defend_rank(&board.rows, front.town)];
+        assert_eq!(town.deadline, Some(4));
+    }
+
+    #[test]
+    fn ordinary_repairs_and_unobserved_tiers_keep_the_old_clock() {
+        let prior = CityHealthReading {
+            turn: 63,
+            center: 199,
+            walls: 0,
+            native_wall_capacity: Some(100),
+        };
+        let mut sample = CityHealthReading {
+            turn: 64,
+            center: 132,
+            walls: 100,
+            native_wall_capacity: Some(100),
+        };
+        assert_eq!(sample.damage_since(prior), 0.0, "repairing the same tier");
+        sample.native_wall_capacity = None;
+        assert_eq!(sample.damage_since(prior), 0.0, "no native reading");
+        sample.native_wall_capacity = Some(200);
+        assert_eq!(sample.damage_since(prior), 67.0, "new capacity");
+        sample.center = prior.center;
+        assert_eq!(sample.damage_since(prior), 0.0, "undamaged center");
+    }
+
+    #[test]
     fn on_a_damaged_town_with_no_hostile_beside_it_reads_as_off() {
         let rows = |gene: bool| {
             let mut front = guayaquil();

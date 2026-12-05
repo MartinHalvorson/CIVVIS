@@ -33,6 +33,7 @@
 //! [`EMBASSY_CAPITAL_ASK_TURNS`] turns (the bridge's own per-target retry).
 //! The plan's target goes first: an Embassy is no friendship and no promise,
 //! so it leaves the war open. The stock cadence keeps everything else.
+use super::science_threat_denial::{SCIENCE_THREAT_TECH_LEAD, SCIENCE_THREAT_TECH_LEAD_TURN};
 use super::{Action, AdvancedAi, BasicAi, Game, VictoryTarget};
 use crate::shared_sort::SharedSort;
 
@@ -42,6 +43,10 @@ pub const EMBASSY_CAPITAL_ASK_TURNS: u32 = 5;
 /// What the stock cadence holds back above the war treasury floor for an
 /// Embassy; the bridge reads the host's own cost before it asks.
 const EMBASSY_CAPITAL_GOLD: f64 = 25.0;
+/// Spend on a previously unlocated rival before it launches only when the
+/// research lead is substantial, using the same units as Science denial.
+const EARLY_SPY_EMBASSY_LEAD: usize = SCIENCE_THREAT_TECH_LEAD * 2;
+const EARLY_SPY_EMBASSY_CHASE_GAP: usize = SCIENCE_THREAT_TECH_LEAD / 2;
 
 impl AdvancedAi {
     /// Whether `rival` would hear an Embassy ask: the host's reading of its
@@ -65,6 +70,65 @@ impl AdvancedAi {
         }
     }
 
+    /// The armed racer-charting plan can get a Spy a destination before
+    /// the first launch. Egypt met the Inca on t116, when they were neutral
+    /// and 18 technologies ahead. They became unfriendly on t117 when we
+    /// first read Rocketry, before any of their cities were charted.
+    fn science_embassy_window(&self, g: &Game, pid: usize) -> Option<usize> {
+        let survey = self.denial_charts_the_racer
+            && (self.embassy_finds_the_capital || self.embassy_finds_the_capital_2)
+            && g.victory_conditions.science
+            && self.active_victory_target(g) == Some(VictoryTarget::Science)
+            && g.turn >= g.standard_duration(SCIENCE_THREAT_TECH_LEAD_TURN)
+            && g.spies
+                .values()
+                .any(|spy| spy.owner == pid && spy.captured_by.is_none())
+            && !g.players.iter().any(|rival| {
+                rival.id != pid
+                    && rival.alive
+                    && !rival.is_minor
+                    && !rival.is_barbarian
+                    && !rival.is_free_city
+                    && g.is_at_war(pid, rival.id)
+            });
+        survey.then_some(())?;
+        g.players
+            .iter()
+            .filter(|rival| {
+                rival.id != pid
+                    && rival.alive
+                    && !rival.is_minor
+                    && !rival.is_barbarian
+                    && !rival.is_free_city
+                    && !g.same_team(pid, rival.id)
+                    && g.has_met(pid, rival.id)
+            })
+            .map(|rival| Self::science_embassy_techs(g, rival.id))
+            .max()
+    }
+
+    fn science_embassy_techs(g: &Game, rival: usize) -> usize {
+        g.observed_public_empire_stats
+            .get(&rival)
+            .and_then(|stats| stats.techs)
+            .unwrap_or(g.players[rival].techs.len())
+    }
+
+    fn science_embassy_uncharted_racer(
+        g: &Game,
+        pid: usize,
+        rival: usize,
+        field_lead: usize,
+    ) -> bool {
+        if BasicAi::contact_fleet_city_known(g, pid, rival) {
+            return false;
+        }
+        let techs = Self::science_embassy_techs(g, rival);
+        Self::science_denial_stages(g, rival) > Self::science_denial_stages(g, pid)
+            || (techs >= g.players[pid].techs.len() + EARLY_SPY_EMBASSY_LEAD
+                && techs.saturating_add(EARLY_SPY_EMBASSY_CHASE_GAP) >= field_lead)
+    }
+
     /// The rivals an Embassy would reveal a needed capital for, in the order
     /// they are asked: `target` (the plan's) first, then the one asked least
     /// recently, then by seat. Empty with the gene off, off Domination, or
@@ -77,10 +141,14 @@ impl AdvancedAi {
     ) -> Vec<usize> {
         let science = self.embassy_capital_reads_the_racers(g);
         let religion = self.religion_seat_reveals_the_capitals_active(g, pid);
+        let domination = self.active_victory_target(g) == Some(VictoryTarget::Domination);
+        let early_science = self.science_embassy_window(g, pid);
+        let urgent = |rival| {
+            early_science
+                .is_some_and(|lead| Self::science_embassy_uncharted_racer(g, pid, rival, lead))
+        };
         if !(self.embassy_finds_the_capital || self.embassy_finds_the_capital_2 || religion)
-            || !(self.active_victory_target(g) == Some(VictoryTarget::Domination)
-                || science
-                || religion)
+            || !(domination || science || religion || early_science.is_some())
             || !g.players[pid]
                 .civics
                 .contains(&crate::name!("diplomatic_service"))
@@ -103,6 +171,7 @@ impl AdvancedAi {
             .map(|rival| rival.id)
             .filter(|rival| !Self::original_capital_known(g, pid, *rival))
             .filter(|rival| !religion || !BasicAi::contact_fleet_city_known(g, pid, *rival))
+            .filter(|rival| domination || science || religion || urgent(*rival))
             .filter(|rival| {
                 !g.diplomatic_mission_to(pid, *rival)
                     .is_some_and(|mission| mission.kind == "embassy")
@@ -115,10 +184,15 @@ impl AdvancedAi {
             })
             .collect();
         rivals.sort_by_key_shared(|rival| {
+            let urgent = urgent(*rival);
             (
-                // `embassy-finds-the-capital-2`: under a Science aim the rival
-                // knowing the most technologies goes first.
-                std::cmp::Reverse(if science {
+                // A first capital fix can open an uncharted launch region
+                // before the rival turns Unfriendly. Preserve the ordinary
+                // rankings when there is no such opening.
+                !urgent,
+                std::cmp::Reverse(if urgent {
+                    Self::science_embassy_techs(g, *rival)
+                } else if science {
                     g.players[*rival].techs.len()
                 } else {
                     0
@@ -182,7 +256,15 @@ impl AdvancedAi {
             .get(&pid)
             .map(|state| state.to_lowercase())
             .unwrap_or_else(|| "not hostile".to_string());
-        if self.embassy_capital_reads_the_racers(g) {
+        if self
+            .science_embassy_window(g, pid)
+            .is_some_and(|lead| Self::science_embassy_uncharted_racer(g, pid, rival, lead))
+        {
+            crate::think!(self.journal(), Diplomacy, Decision,
+                "Opening a Spy destination in {}", g.players[rival].civ;
+                "an armed Science survey has no city there; the rival has {} technologies and will hear an Embassy while {standing}",
+                Self::science_embassy_techs(g, rival));
+        } else if self.embassy_capital_reads_the_racers(g) {
             crate::think!(self.journal(), Diplomacy, Decision,
                 "Sending a Resident Embassy to {}", g.players[rival].civ;
                 "embassy-finds-the-capital-2: our Spies can reach only a city we have seen and we have never seen their capital; an Embassy reveals it; they know {} technologies and read {standing} toward us",

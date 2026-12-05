@@ -71,7 +71,8 @@ class TheOrderOfThePage(unittest.TestCase):
         sections = re.findall(r'<section [^>]*id="([a-z0-9-]+)"', record)
         self.assertEqual(sections, [
             "civ-capital-settlement", "res-side-builds",
-            "civ-filtered", "civ-city2", "civ-city3", "civ-cities50", "civ-pantheons", "civ-founders", "civ-followers",
+            "civ-filtered", "civ-city2", "civ-city3", "civ-cities50", "civ-techs", "civ-cards",
+            "civ-pantheons", "civ-founders", "civ-followers",
             "civ-invaded", "civ-science100",
             "civ-civs", "rank-civs", "rank-civs-self",
         ])
@@ -80,7 +81,7 @@ class TheOrderOfThePage(unittest.TestCase):
         self.assertIn("a capital founded on turns 1 through 5", capital)
         # The chart of the victory aimed for is on Unreviewed Gen AI Charts (operator
         # 2026-11-25: "please move all the ai generated charts that i havent
-        # approved of or we have discussed to here"); decision 7 stays, its
+        # approved of or we have discussed to here"); decision 9 stays, its
         # card a link to the chart there.
         self.assertNotIn('id="civ-victories"', PAGE)
         self.assertNotIn("Victory aimed for", PAGE)
@@ -127,9 +128,9 @@ class TheOrderOfThePage(unittest.TestCase):
         index = PAGE[PAGE.index('<nav class="civ-steps"'):PAGE.index("</nav>", PAGE.index('<nav class="civ-steps"'))]
         rows = re.findall(r'<a href="#([a-z0-9-]+)" style="--from: (\d+); --to: (\d+)"><span class="civ-step-n">(\d)</span>', index)
         self.assertEqual([row[0] for row in rows], [
-            "civ-capital-settlement", "res-side-builds", "civ-step-expand", "civ-step-faith",
-            "civ-step-invaded", "civ-step-science", "civ-step-victory"])
-        self.assertEqual([row[3] for row in rows], ["1", "2", "3", "4", "5", "6", "7"])
+            "civ-capital-settlement", "res-side-builds", "civ-step-expand", "civ-step-techs", "civ-step-cards",
+            "civ-step-faith", "civ-step-invaded", "civ-step-science", "civ-step-victory"])
+        self.assertEqual([row[3] for row in rows], ["1", "2", "3", "4", "5", "6", "7", "8", "9"])
         # The turns open, at Online speed, start in game order and lie in
         # the game's 250.
         spans = [(int(row[1]), int(row[2])) for row in rows]
@@ -153,7 +154,7 @@ class TheOrderOfThePage(unittest.TestCase):
         self.assertNotIn("What the capital builds first", PAGE)
         self.assertIn("Before turn 1 &#183; set by the game&#8217;s setup, not chosen by CIVVIS", PAGE)
         # The two charts of the marks stand in their decisions, each beside
-        # where CIVVIS stands, and decision 7 closes the filtered charts.
+        # where CIVVIS stands, and decision 9 closes the filtered charts.
         self.assertLess(body.index('id="civ-step-expand"'), body.index('id="civ-cities50"'))
         self.assertLess(body.index('id="civ-cities50"'), body.index('id="civ-step-faith"'))
         self.assertLess(body.index('id="civ-step-science"'), body.index('id="civ-science100"'))
@@ -162,6 +163,42 @@ class TheOrderOfThePage(unittest.TestCase):
             self.assertIn(f'id="civ-{chart}-stand"', body)
             self.assertIn(f'chart(document.getElementById("civ-{chart}"), c.{chart}, "{chart}");', PAGE)
         self.assertIn("A column says what went with winning, not what made the win", PAGE)
+        self.assertIn('<h2 class="res-side-title" id="civ-filtered-title">Decisions 3 to 9: win rate by what CIVVIS did</h2>', PAGE)
+
+    def test_the_techs_and_the_policy_cards_stand_under_the_filters(self):
+        # Operator 2026-12-03: "add a graph to civ analytics on policy cards
+        # (maybe bucketed to every 5-10 turns) by win rate descending. i want
+        # to see what policy cards help win rate the most"; "also, add a
+        # ranking of the techs in the tree most accelerate too. which were
+        # more consistently before the others in the tree. which were really
+        # gotten first?". Both are decisions of the timeline, in the order a
+        # game first asks them (the first research on turn 1, the first card
+        # on turn 9 in the middle game), under the one row of filters.
+        part = PAGE[PAGE.index('id="civ-filtered"'):PAGE.index('id="civ-civs"')]
+        self.assertLess(part.index('class="civ-filters"'), part.index('id="civ-techs"'))
+        self.assertLess(part.index('id="civ-cities50"'), part.index('id="civ-step-techs"'))
+        self.assertLess(part.index('id="civ-techs"'), part.index('id="civ-step-cards"'))
+        self.assertLess(part.index('id="civ-cards"'), part.index('id="civ-step-faith"'))
+        self.assertIn('<h3 class="rank-title" id="civ-cards-title">Policy cards: win rate while slotted, ten turns a column</h3>', part)
+        self.assertIn('<h3 class="rank-title" id="civ-techs-title">Techs, in the order CIVVIS really researched them</h3>', part)
+        # The techs sort by the order they were really researched, how often
+        # one came before the others, how far ahead of the tree, and the win
+        # rate when early; the cards best win rate first, by the column picked.
+        for sort in ("order", "before", "ahead", "early"):
+            self.assertIn(f'<button type="button" data-value="{sort}"', part)
+        self.assertIn('const sorts = { cards: "any", techs: "order" };', PAGE)
+        self.assertIn("rows.sort((a, b) => tier(a) - tier(b) || valueOf(b) - valueOf(a)", PAGE)
+        self.assertIn("techsChart();\n        cardsChart();", PAGE)
+        self.assertIn('let t = PT.tables[pick.games + "/" + pick.diplo + "/" + pick.days];', PAGE)
+        # The keys the page asks for are the keys the record holds.
+        self.assertEqual(set(civs_page.WINDOWS), {"7", "30", "all"})
+        for value in civs_page.WINDOWS:
+            self.assertIn(f'data-value="{value}"', part[part.index('id="civ-f-days"'):])
+        # A cell is shaded against every game still being played in its
+        # turns, and what the shading and the edge are is said.
+        self.assertIn("Every game still playing", PAGE)
+        self.assertIn("a game that ends early never reaches a late card", PAGE)
+        self.assertIn("Ahead of the tree is its place in the tree, the techs taken cheapest first, less its place in the order", PAGE)
 
     def test_the_spans_of_counts_cover_every_count_once(self):
         # The cities at turn 50 and the science at turn 100 are counts, not
@@ -409,6 +446,147 @@ class TheSnapshots(unittest.TestCase):
         self.assertEqual(sorted(row[invaded] for row in record["rows"]), [0, 33, 120])
         self.assertIsNone(civs_page.merged_invasion([None, {"turn": 151, "through": 160}]))
 
+    def test_a_card_and_a_tech_are_named_as_the_game_names_them(self):
+        self.assertEqual(civs_page.type_name("POLICY_GOD_KING"), "God King")
+        self.assertEqual(civs_page.type_name("POLICY_FIVE_YEAR_PLAN"), "Five-Year Plan")
+        self.assertEqual(civs_page.type_name("POLICY_FEED_THE_TROOPS"), "Hard Tack")
+        self.assertEqual(civs_page.type_name("POLICY_LEVEE_EN_MASSE"), "Lev\u00e9e en Masse")
+        self.assertEqual(civs_page.type_name("TECH_THE_WHEEL"), "The Wheel")
+        self.assertEqual(civs_page.type_name("TECH_ADVANCED_AI"), "Advanced AI")
+        self.assertEqual(civs_page.type_name("TECH_ANIMAL_HUSBANDRY"), "Animal Husbandry")
+
+    def test_a_games_runs_cards_and_techs_are_read_as_one_game(self):
+        first = {"first": 1, "last": 60, "techs": {"TECH_MINING": 9, "TECH_POTTERY": 20},
+                 "policies": {"POLICY_DISCIPLINE": [[9, 30]], "POLICY_GOD_KING": [[9, 58]]}}
+        # The game reloaded at turn 55: its next run plays 55 to 60 over.
+        later = {"first": 55, "last": 90, "techs": {"TECH_MINING": 55, "TECH_WRITING": 70},
+                 "policies": {"POLICY_GOD_KING": [[55, 61]], "POLICY_AGOGE": [[62, 90]]}}
+        game = civs_page.merged_policy_tech([first, None, later])
+        self.assertEqual(game, {
+            "first": 1, "last": 90,
+            "techs": {"TECH_MINING": 9, "TECH_POTTERY": 20, "TECH_WRITING": 70},
+            "policies": {"POLICY_AGOGE": [[62, 90]], "POLICY_DISCIPLINE": [[9, 30]], "POLICY_GOD_KING": [[9, 61]]},
+        })
+        self.assertIsNone(civs_page.merged_policy_tech([None]))
+        # Boards that never carried the slots read no cards, not no card.
+        self.assertIsNone(civs_page.merged_policy_tech([{"first": 1, "last": 9, "techs": {}, "policies": None}])["policies"])
+        # The snapshot holds each name once, at its place, and gives the game back.
+        snapshot = civs_page.policy_tech_snapshot({"g": game, "h": {"first": 1, "last": 9, "techs": {"TECH_MINING": 5}, "policies": None}})
+        self.assertEqual(snapshot["games"][1], ["h", 1, 9, [5], None])
+        self.assertEqual(civs_page.held_policy_tech(json.loads(civs_page.written_policy_tech(snapshot)))["g"], game)
+        # A refresh keeps every place and adds the new names after.
+        again = civs_page.policy_tech_snapshot({"i": {"first": 1, "last": 9, "techs": {"TECH_ARCHERY": 4}, "policies": {"POLICY_SURVEY": [[3, 9]]}}}, snapshot)
+        self.assertEqual(again["techs"][:len(snapshot["techs"])], snapshot["techs"])
+        self.assertEqual(again["cards"][:len(snapshot["cards"])], snapshot["cards"])
+        self.assertEqual(civs_page.held_policy_tech(again)["g"], game)
+
+    def test_a_card_counts_once_a_span_and_against_the_games_still_playing(self):
+        span = civs_page.CARD_SPAN
+        games = [
+            {"won": True, "first": 1, "last": 35, "policies": {"POLICY_GOD_KING": [[9, 12], [15, 18]], "POLICY_AGOGE": [[25, 35]]}},
+            {"won": False, "first": 1, "last": 15, "policies": {"POLICY_GOD_KING": [[9, 15]]}},
+        ] + [{"won": False, "first": 1, "last": 5, "policies": {"POLICY_GOD_KING": [[3, 4]]}}] * 3
+        with mock.patch.object(civs_page, "CARD_GAMES", 1):
+            table = civs_page.card_table(games, ["POLICY_AGOGE", "POLICY_GOD_KING"])
+        self.assertEqual((table["games"], table["wins"]), (5, 1))
+        # Every game in turns 1-10, two in 11-20, one in 21-30 and 31-40.
+        self.assertEqual(table["base"][:10], [5, 1, 2, 1, 1, 1, 1, 1, 0, 0])
+        self.assertEqual(len(table["base"]), 2 * civs_page.CARD_SPANS)
+        rows = {row[0]: row for row in table["rows"]}
+        # God King: in five games, in play in turns 1-10 in all of them and in
+        # 11-20 in two, its two runs there counting the first game once.
+        self.assertEqual(rows[1], [1, 5, 1, 0, 5, 1, 2, 1])
+        # Agoge: one game, from turns 21-30 on.
+        self.assertEqual(rows[0], [0, 1, 1, 2, 1, 1, 1, 1])
+        # Best win rate first; a card in fewer than `CARD_GAMES` games is not listed.
+        self.assertEqual([row[0] for row in table["rows"]], [0, 1])
+        self.assertEqual([row[0] for row in civs_page.card_table(games, ["POLICY_AGOGE", "POLICY_GOD_KING"])["rows"]], [1])
+        # A turn past the last span stands in it.
+        late = civs_page.card_table([{"won": True, "first": 240, "last": 260, "policies": {"POLICY_AGOGE": [[255, 260]]}}] * 5, ["POLICY_AGOGE"])
+        self.assertEqual(late["rows"], [[0, 5, 5, civs_page.CARD_SPANS - 1, 5, 5]])
+        self.assertEqual(span, 10)
+
+    def test_the_techs_are_ranked_by_the_order_they_were_really_researched(self):
+        techs = ["TECH_MINING", "TECH_POTTERY", "TECH_WRITING"]
+        games = [
+            {"won": True, "techs": {"TECH_MINING": 5, "TECH_POTTERY": 9, "TECH_WRITING": 20}},
+            {"won": False, "techs": {"TECH_POTTERY": 6, "TECH_MINING": 8}},
+            # Two techs on one turn share the middle of their places.
+            {"won": False, "techs": {"TECH_MINING": 7, "TECH_POTTERY": 7, "TECH_WRITING": 9}},
+        ]
+        table = civs_page.tech_table(games, techs)
+        self.assertEqual((table["games"], table["wins"]), (3, 1))
+        rows = {techs[row[0]]: row for row in table["rows"]}
+        # Mining: places 1, 2 and 1.5 (its quartiles to the half); before
+        # Pottery and Writing in the first game, after Pottery in the second,
+        # level with Pottery and before Writing in the third: 3.5 of 5.
+        self.assertEqual(rows["TECH_MINING"][:8], [0, 3, 1, 7, 1, 1.5, 2, 700])
+        # Won one of the two games that had it by turn 7, none of the one later.
+        self.assertEqual(rows["TECH_MINING"][8:], [2, 1, 1, 0])
+        # Writing came last in both its games, a place ahead of nothing.
+        self.assertEqual(rows["TECH_WRITING"][1:3], [2, 1])
+        self.assertEqual(rows["TECH_WRITING"][7], 0)
+        self.assertEqual([techs[row[0]] for row in table["rows"]], ["TECH_MINING", "TECH_POTTERY", "TECH_WRITING"])
+        # The tree is read cheapest first off data/techs.json.
+        places = civs_page.tree_places(ROOT)
+        self.assertEqual(places["TECH_POTTERY"], 2)
+        self.assertEqual(len(places), 77)
+        self.assertEqual(sorted(places.values())[-1], 77)
+
+    def test_the_cards_and_techs_are_read_off_the_event_logs_or_the_summaries(self):
+        first, second, third = "civvis-20261120T010000Z", "civvis-20261120T020000Z", "civvis-20261120T030000Z"
+        rows = [run(first, "win"), run(first + "-cont1", "win"), run(second, "defeat", "DIFFICULTY_EMPEROR"),
+                run(third, "rival_victory")]
+        board = lambda turn, techs, cards: {"kind": "state", "turn": turn, "techs": techs, "policies": cards}
+        marks = {"first": 1, "last": 40, "techs": {"TECH_POTTERY": 4}, "policies": {"POLICY_GOD_KING": [[9, 40]]}}
+        with tempfile.TemporaryDirectory() as scratch, contextlib.redirect_stderr(io.StringIO()):
+            repo = ledger(scratch, rows, {
+                first: ([board(1, [], []), board(9, ["TECH_MINING"], ["POLICY_DISCIPLINE"])], {"seat": {"victories": {"diplomatic": True}}}),
+                first + "-cont1": ([board(9, ["TECH_MINING"], ["POLICY_DISCIPLINE"]), board(30, ["TECH_MINING", "TECH_WRITING"], [])], {}),
+                second: ([board(1, ["TECH_POTTERY"], None)], {}),
+                # Its summary carries the reading: left to it.
+                third: ([board(1, [], [])], {"policy_tech_marks": marks}),
+            })
+            out = repo / "out" / "policy_tech.json"
+            self.assertEqual(civs_page.main(["civs_page.py", "--policy-tech", scratch, str(out)]), 0)
+            taken = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual(out.read_text(encoding="utf-8"), civs_page.written_policy_tech(taken))
+            held = civs_page.held_policy_tech(taken)
+            self.assertEqual(sorted(held), [first, second])
+            self.assertEqual(held[first], {"first": 1, "last": 30, "techs": {"TECH_MINING": 9, "TECH_WRITING": 30},
+                                           "policies": {"POLICY_DISCIPLINE": [[9, 9]]}})
+            self.assertIsNone(held[second]["policies"])
+            # On the page: the snapshot's games and the summary's, a table
+            # for each level, switch and window, a repeat naming the first.
+            # The tree and the cards' slots are the source tree's.
+            (repo / civs_page.POLICY_TECH).parent.mkdir(parents=True, exist_ok=True)
+            for data in (civs_page.TECHS_DATA, pathlib.Path("data/policies.json")):
+                (repo / data).write_text((ROOT / data).read_text(encoding="utf-8"), encoding="utf-8")
+            (repo / civs_page.POLICY_TECH).write_text(out.read_text(encoding="utf-8"), encoding="utf-8")
+            with mock.patch.object(civs_page, "CARD_GAMES", 1):
+                record = civs_page.record(repo)["policy_tech"]
+        self.assertEqual(record["finished"], {"6": 1, "8": 2})
+        self.assertEqual(sorted(record["tables"]), sorted(f"{lv}/{sw}/{d}" for lv in (6, 8) for sw in ("any", "on", "off") for d in ("7", "30", "all")))
+        deity = record["tables"]["8/any/7"]
+        self.assertEqual((deity["techs"]["games"], deity["cards"]["games"], deity["cards"]["wins"]), (2, 2, 1))
+        self.assertEqual(record["tables"]["8/any/all"], {"same": "8/any/7"})
+        self.assertEqual(record["tables"]["8/on/7"]["techs"]["games"], 1)
+        # The Emperor game's boards carried no slots: its techs count, it has no cards.
+        emperor = record["tables"]["6/any/7"]
+        self.assertEqual((emperor["techs"]["games"], emperor["cards"]["games"]), (1, 0))
+        self.assertEqual(sorted(record["cards"]), ["Discipline", "God King"])
+        self.assertEqual(record["slots"][record["cards"].index("God King")], "economic")
+        self.assertIn("Writing", record["techs"])
+        self.assertEqual(record["tree"], 77)
+        self.assertEqual(record["tree_places"][record["techs"].index("Pottery")], 2)
+        # Unreviewed Gen AI Charts is filled by this script too, and draws
+        # neither: its slot is spared the tables and its publish the reading.
+        self.assertIn(civs_page.CARDS_AND_TECHS, PAGE)
+        self.assertNotIn(civs_page.CARDS_AND_TECHS, (BETA / "random.html").read_text(encoding="utf-8"))
+        with mock.patch.object(civs_page, "policy_tech") as counted, contextlib.redirect_stderr(io.StringIO()):
+            civs_page.record(repo, cards_and_techs=False)
+        counted.assert_not_called()
+
     def test_the_self_play_seats_are_counted_batch_by_batch(self):
         header = {"kind": "header", **civs_page.research_page.SETUP}
         seat = lambda win, civ, two=None, three=None, religion=True: {
@@ -455,6 +633,17 @@ class TheSnapshots(unittest.TestCase):
         self.assertEqual((ROOT / civs_page.SELF_PLAY).read_text(encoding="utf-8"), civs_page.written_self_play(seats))
         self.assertTrue(any("city2" in b for b in seats["batches"]))
         self.assertTrue(civs_page.self_play(seats)["civs"]["rows"])
+        cards = json.loads((ROOT / civs_page.POLICY_TECH).read_text(encoding="utf-8"))
+        self.assertEqual((ROOT / civs_page.POLICY_TECH).read_text(encoding="utf-8"), civs_page.written_policy_tech(cards))
+        self.assertGreater(len(cards["games"]), 3000)
+        keys = [game[0] for game in cards["games"]]
+        self.assertEqual(keys, sorted(set(keys)))
+        self.assertTrue(all(tech.startswith("TECH_") for tech in cards["techs"]))
+        self.assertTrue(all(card.startswith("POLICY_") for card in cards["cards"]))
+        for key, first, last, turns, runs in cards["games"]:
+            self.assertTrue(type(first) is int and type(last) is int and first <= last, key)
+            self.assertTrue(len(turns) <= len(cards["techs"]) and all(type(t) is int and 0 <= t <= last for t in turns), key)
+            self.assertTrue(runs is None or all(first <= a <= b <= last and 0 <= c < len(cards["cards"]) for c, a, b in runs), key)
         invaded = json.loads((ROOT / civs_page.INVASIONS).read_text(encoding="utf-8"))
         self.assertEqual((ROOT / civs_page.INVASIONS).read_text(encoding="utf-8"), civs_page.written_marks(invaded))
         self.assertGreater(len(invaded["games"]), 3000)

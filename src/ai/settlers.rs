@@ -51,6 +51,13 @@ impl BasicAi {
         if (city.pop as f64) < HOST_SETTLER_MIN_POP {
             return false;
         }
+        // A Builder this turn finishes is not displaced, and one banked that
+        // close takes the empty queue first; the hold plays next turn. Off
+        // outside a person's game. See `opening_builder.rs`.
+        if self.builder_holds_the_queue_from_the_settler(g, pid, capital) {
+            return false;
+        }
+        let city = &g.cities[&capital];
         self.book_settler_pending = false;
         if !self.has_practical_settle_site(g, pid) {
             return false;
@@ -571,7 +578,9 @@ impl BasicAi {
             0
         };
         let parked_brake = (v1_scope || v2_scope) && parked > 0;
-        let none_in_flight = !parked_brake && settlers.saturating_sub(stranded) < pipeline;
+        let none_in_flight = !parked_brake
+            && !self.delegated_wanderer_hold
+            && settlers.saturating_sub(stranded) < pipeline;
         // ★★★★ THE HOST'S FLOOR, NOT THE GENOME'S. See `host_settler_pop`:
         // Civilization VI starts a Settler at population 2, and the live
         // genome's 2.456 held a food-poor capital at one city for forty
@@ -628,7 +637,9 @@ impl BasicAi {
             return;
         }
         let reason = if !gates.none_in_flight {
-            if gates.parked_brake {
+            if self.delegated_wanderer_hold {
+                "a long-wandering Settler holds the delegated pipeline".to_string()
+            } else if gates.parked_brake {
                 "a parked Settler holds the pipeline".to_string()
             } else {
                 format!(
