@@ -330,6 +330,33 @@ impl AdvancedAi {
             .filter(|item| g.can_produce(pid, cid, item))
     }
 
+    /// The buildings this city can start that hold a Great Work of `work`,
+    /// with how many such slots each holds, in the order
+    /// [`Game::producible_items`] lists them.
+    ///
+    /// ★ The picker used to take the city's whole production menu and keep
+    /// the slot buildings: every unit and formation, every wonder's sites,
+    /// every district's ranked sites, each decided for one city to keep a
+    /// handful of buildings. That menu was half a percent of a game, asked
+    /// for every redirectable city of a seat with a stuck person, every
+    /// turn. A building on that menu is exactly one `can_produce` allows
+    /// (`producible_items` adds no other `Item::Building`), so asking only
+    /// the slot buildings keeps the same ones in the same order.
+    fn great_work_slot_buildings(g: &Game, pid: usize, cid: u32, work: &str) -> Vec<(i32, Item)> {
+        g.rules
+            .buildings
+            .iter()
+            .filter_map(|(building, spec)| {
+                let slots = spec.great_work_slots.get(work).copied().unwrap_or(0)
+                    + spec.great_work_slots.get("any").copied().unwrap_or(0);
+                let item = Item::Building {
+                    building: *building,
+                };
+                (slots > 0 && g.can_produce(pid, cid, &item)).then_some((slots, item))
+            })
+            .collect()
+    }
+
     fn great_person_housing_item_with_square(
         &self,
         g: &Game,
@@ -343,16 +370,7 @@ impl AdvancedAi {
         }
         if let Some((work, _)) = stuck.work() {
             let mut best: Option<(i32, f64, String, Item)> = None;
-            for item in g.producible_items(pid, cid) {
-                let Item::Building { building } = &item else {
-                    continue;
-                };
-                let spec = &g.rules.buildings[building];
-                let slots = spec.great_work_slots.get(work).copied().unwrap_or(0)
-                    + spec.great_work_slots.get("any").copied().unwrap_or(0);
-                if slots <= 0 {
-                    continue;
-                }
+            for (slots, item) in Self::great_work_slot_buildings(g, pid, cid, work) {
                 let cost = g.item_cost_for_city(pid, cid, &item);
                 let key = format!("{item:?}");
                 let better = best
@@ -638,6 +656,9 @@ impl AdvancedAi {
         true
     }
 }
+
+#[cfg(test)]
+mod slot_building_tests;
 
 #[cfg(test)]
 mod watched_class_tests {

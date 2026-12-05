@@ -13,6 +13,14 @@ use super::AdvancedAi;
 use crate::game::Game;
 
 impl AdvancedAi {
+    pub(crate) fn host_spy_inbound(g: &Game, pid: usize, cid: u32) -> bool {
+        pid == crate::game::MIRRORED_SEAT && g.host_inbound_spy_posts.contains(&cid)
+    }
+
+    pub(crate) fn spy_post_is_covered(g: &Game, pid: usize, cid: u32) -> bool {
+        Self::spy_holding(g, pid, cid).is_some() || Self::host_spy_inbound(g, pid, cid)
+    }
+
     /// Whether the host lists `mission` on `spy`'s own menu. A spy the host
     /// sent no menu for is offered nothing.
     pub(crate) fn host_lists_spy_mission(g: &Game, spy: u32, mission: &str) -> bool {
@@ -28,9 +36,10 @@ impl AdvancedAi {
     /// spy pass mutates the board between spies, so a second idle spy the same
     /// turn already sees the first's order.
     pub(crate) fn other_spy_of_ours_in(g: &Game, pid: usize, spy: u32, cid: u32) -> bool {
-        g.spies
-            .values()
-            .any(|other| other.owner == pid && other.id != spy && other.city == Some(cid))
+        Self::host_spy_inbound(g, pid, cid)
+            || g.spies
+                .values()
+                .any(|other| other.owner == pid && other.id != spy && other.city == Some(cid))
     }
 
     /// The spy of ours that holds `cid`: the lowest id of the uncaptured spies
@@ -84,7 +93,7 @@ impl AdvancedAi {
         targets
             .iter()
             .copied()
-            .filter(|cid| *cid != here && Self::spy_holding(g, pid, *cid).is_none())
+            .filter(|cid| *cid != here && !Self::spy_post_is_covered(g, pid, *cid))
             .min_by_key(|cid| (g.wdist(city.pos, g.cities[cid].pos), *cid))
     }
 }
