@@ -8162,6 +8162,10 @@ pub struct AdvancedAi {
     /// `advanced/free_shot.rs`. Off by default.
     free_shot_is_taken: bool,
     // ---- append: g-k ------------------------------------------------
+    /// `idle-sea-scout-within-reach`: the idle-queue naval eye takes a city
+    /// only when it launches the sea scout within 15 turns. See
+    /// `advanced/idle_sea_scout_within_reach.rs`. Off by default.
+    idle_sea_scout_within_reach: bool,
     /// `guru-walks-to-the-wounded`: a Guru with nothing to heal this turn
     /// walks to the wounded of its faith instead of at the nearest rival. See
     /// `advanced/guru_walks_to_the_wounded.rs`. Off by default.
@@ -10063,6 +10067,11 @@ pub struct AdvancedAi {
     /// clears the lane's launcher edge against it; see
     /// `advanced/racer_friend_lapses_at_the_edge.rs`.
     racer_friend_lapses_at_the_edge: bool,
+    /// Opt-in gene `plaza-keeps-the-campus-slot`: on a Science aim the
+    /// Government Plaza never takes the slot a city's first Campus needs, and
+    /// its tier buildings wait for their city's Campus; see
+    /// `advanced/plaza_keeps_the_campus_slot.rs`.
+    plaza_keeps_the_campus_slot: bool,
     // ---- append: s-s ------------------------------------------------
     /// Opt-in gene `statue-outranks-the-lost-race`: while our space race
     /// trails a rival, the Statue of Liberty goes back to the head of a city
@@ -12391,6 +12400,8 @@ mod hidden_border_reach;
 /// `idle-envoys-pay-the-confederation`: see
 /// `advanced/idle_envoys_pay_the_confederation.rs`.
 mod idle_envoys_pay_the_confederation;
+/// `idle-sea-scout-within-reach`: see `advanced/idle_sea_scout_within_reach.rs`.
+mod idle_sea_scout_within_reach;
 /// `immortal-skips-the-prophet-race`: see `advanced/immortal_prophet_race.rs`.
 mod immortal_prophet_race;
 /// `trade-quotes-pay-the-lump`: see `advanced/trade_quotes_lump.rs`.
@@ -13190,6 +13201,9 @@ mod pillaged_repairs_first;
 /// `plant-reads-the-grid`: a fuel plant is worth every city it can fuel in
 /// reach. See `advanced/plant_reads_the_grid.rs`.
 mod plant_reads_the_grid;
+/// `plaza-keeps-the-campus-slot`: the Science Plaza leaves the first
+/// Campus its slot. See `advanced/plaza_keeps_the_campus_slot.rs`.
+mod plaza_keeps_the_campus_slot;
 /// `plaza-serves-the-scientist-2`: the Science Plaza's tier buildings claim
 /// its city's queue. See `advanced/plaza_serves_the_scientist_2.rs`.
 mod plaza_serves_the_scientist_2;
@@ -22066,6 +22080,12 @@ impl AdvancedAi {
         let item = Item::Unit {
             unit: Name::new(&unit),
         };
+        // `idle-sea-scout-within-reach`: no launch too far off to matter.
+        // Exact no-op while the gene is off. See
+        // `advanced/idle_sea_scout_within_reach.rs`.
+        if self.idle_sea_scout_out_of_reach(g, city, &item, turns) {
+            return;
+        }
         let city_name = g.cities[&city].name.clone();
         if g.apply(
             pid,

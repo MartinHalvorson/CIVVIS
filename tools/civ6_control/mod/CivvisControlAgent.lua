@@ -23409,6 +23409,26 @@ end
 -- armed or not (`wc_ballot_context.wc_cast_join`; `would` when unarmed,
 -- `dv` on the Diplomatic Victory row, `rival_uncast` the rival rows the
 -- review shows uncast). Bare global: the main chunk is at the register cap.
+-- Our combat units by promotion class, keyed like the Military Advisory
+-- ballot's targets ("LOC_PROMOTION_CLASS_MELEE_NAME"); see `WcMilitaryEdge`
+-- in `CivvisWcJoinCast`. Bare global: the main chunk is at the register cap.
+CivvisOwnUnitClasses = function(pid)
+	local counts = {};
+	local units = try(function() return Players[pid]:GetUnits(); end);
+	if units == nil then return counts; end
+	for _, unit in units:Members() do
+		local fights = (tonumber(try(function() return unit:GetCombat(); end, 0)) or 0) > 0
+			or (tonumber(try(function() return unit:GetRangedCombat(); end, 0)) or 0) > 0;
+		local row = fights and try(function() return GameInfo.Units[unit:GetType()]; end) or nil;
+		local class = row ~= nil and try(function() return row.PromotionClass; end) or nil;
+		if class ~= nil then
+			local key = "LOC_" .. tostring(class) .. "_NAME";
+			counts[key] = (counts[key] or 0) + 1;
+		end
+	end
+	return counts;
+end
+
 CivvisWcJoinCast = function(q)
 	q = type(q) == "table" and q or {};
 	local config = type(q.config) == "table" and q.config or {};
@@ -23485,6 +23505,70 @@ CivvisWcJoinCast = function(q)
 	local mine = targets[selection] ~= nil and tostring(targets[selection]) or nil;
 	local keepOption, keepTarget = outcome(option, mine, votes);
 	rec.keep_option, rec.keep_target = keepOption, keepTarget;
+	-- ★★ OPT-IN (`WcMilitaryEdge`, off unless set): MILITARY ADVISORY IN A
+	-- DUEL. Its option A gives one promotion class +5 Combat Strength, option
+	-- B takes 5, for every player's units of that class. Two-major games are
+	-- won by war (T11 duels: conquest or score, 1 of 20 Deity won, 17 lost
+	-- to conquest), and there the rival's one vote is A on its own main
+	-- class (Melee 15 of 26 sessions, then Heavy Cavalry, Anti-Cavalry,
+	-- Ranged, Siege) while the ballot's free vote went to A on Recon, the
+	-- first class listed: the host handed the tie to the rival's class about
+	-- half the time. So, with exactly two majors alive (`q.majors`) and our
+	-- own combat units by class (`q.unitClasses`, keyed like the targets):
+	-- when the rivals' A votes put one class on top and that class is not
+	-- ours to the same count, B on it (their army -5 for the session, where
+	-- it would have had +5); with no rival A vote, A on our own largest
+	-- class. The fewest votes that carry it from the cast votes (two at one
+	-- rival vote, 4 Favor), never above `WcMilitaryEdgeMaxFavor` (40) or
+	-- the bank; stands when the rival's class is also our largest. Recorded
+	-- as `edge` (`choice` armed, `edge = "would"` not) with `edge_threat`,
+	-- `edge_top`, `edge_votes`, `edge_price`.
+	if rtype == "WC_RES_MILITARY_ADVISORY" and tonumber(q.majors) == 2
+			and type(q.unitClasses) == "table" and type(q.costs) == "table" then
+		local classes, costs = q.unitClasses, q.costs;
+		local threat, threatVotes, split = nil, 0, false;
+		for key, v in pairs(byTarget[1]) do
+			if v > threatVotes then threat, threatVotes, split = key, v, false;
+			elseif v == threatVotes then split = true; end
+		end
+		if split then threat = nil; end
+		local top, topCount = nil, 0;
+		for i = 1, #targets do
+			local key = targets[i] ~= nil and tostring(targets[i]) or nil;
+			local c = key ~= nil and tonumber(classes[key]) or 0;
+			if c > topCount then top, topCount = key, c; end
+		end
+		rec.edge_threat, rec.edge_top = threat, top;
+		local wantO, wantT = nil, nil;
+		if threat ~= nil and (tonumber(classes[threat]) or 0) < topCount then
+			wantO, wantT = 2, threat;
+		elseif threat == nil and top ~= nil then
+			wantO, wantT = 1, top;
+		end
+		local at = wantT ~= nil and index(wantT) or nil;
+		local n = nil;
+		for m = 1, (at ~= nil and tonumber(costs.MaxVotes)) or 0 do
+			if tonumber(costs[m - 1]) == nil then break; end
+			local wo, wt = outcome(wantO, wantT, m);
+			if wo == wantO and wt == wantT then n = m; break; end
+		end
+		if n ~= nil and not (option == wantO and mine == wantT and votes == n) then
+			local paid = (votes > 1 and tonumber(costs[votes - 1])) or 0;
+			local price = (n > 1 and tonumber(costs[n - 1])) or 0;
+			rec.edge_votes, rec.edge_price = n, price;
+			if price - paid > (tonumber(q.favor) or 0)
+					or price > (tonumber(config.WcMilitaryEdgeMaxFavor) or 40) then
+				rec.edge_why = "edge_unaffordable";
+			elseif config.WcMilitaryEdge == true then
+				rec.choice, rec.why = "edge", nil;
+				rec.winner_option, rec.winner = wantO, wantT;
+				rec.before_option, rec.before_target, rec.before_votes = option, mine, votes;
+				return wantO, at, n, rec;
+			else
+				rec.edge = "would";
+			end
+		end
+	end
 	-- ★★★ OPT-IN (`DvClaimCast`, off unless set): THE CLAIM THE CAST VOTES
 	-- PRICE. On the Diplomatic Victory resolution the rivals' cast votes say
 	-- exactly how many of ours put option A on us at the top: the fewest
@@ -32561,7 +32645,11 @@ local function tick()
 							rtype = rtype, review = try(function() return wc:GetReview(pid); end, nil),
 							targets = targets, pid = pid, option = option, selection = selection,
 							votes = votes, config = cfg, dv = rtype == "WC_RES_DIPLOVICTORY",
-							costs = costs, favor = favor });
+							costs = costs, favor = favor,
+							majors = rtype == "WC_RES_MILITARY_ADVISORY" and try(function()
+								return #PlayerManager.GetAliveMajorIDs(); end, nil) or nil,
+							unitClasses = rtype == "WC_RES_MILITARY_ADVISORY"
+								and CivvisOwnUnitClasses(pid) or nil });
 						if castOK then
 							envoyTally.wc_cast_join = castRecord;
 							if co ~= nil then
@@ -34878,7 +34966,7 @@ function Initialize()
 		wc_join_plurality = cfg.WcJoinPlurality == true,
 		wc_join_cast = cfg.WcJoinCast == true,
 		dv_join_cast = cfg.DvJoinCast == true, wc_carry_tie = cfg.WcCarryTie == true,
-		dv_claim_cast = cfg.DvClaimCast == true });
+		dv_claim_cast = cfg.DvClaimCast == true, wc_military_edge = cfg.WcMilitaryEdge == true });
 	-- RECORD-ONLY. `deal_response` records the rival's verdict as the
 	-- engine's DealProposalAction NUMBER, and no Lua source names the values.
 	-- Over 30 live runs the asked answers split action 1 (closable when under

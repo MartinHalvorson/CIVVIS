@@ -3636,6 +3636,15 @@ class DealSessionConfigTests(unittest.TestCase):
         self.assertEqual(source.count(
             '"WcCarryTie": getattr(args, "wc_carry_tie", False),'), 2)
 
+    def test_the_military_edge_is_opt_in_and_recorded(self):
+        self.assertIs(self._config()["WcMilitaryEdge"], False)
+        self.assertIs(self._config(wc_military_edge=True)["WcMilitaryEdge"], True)
+        source = (Path(__file__).resolve().parent / "civ6_play.py").read_text()
+        self.assertIn('ap.add_argument("--wc-military-edge", dest="wc_military_edge", '
+                      'action="store_true",', source)
+        self.assertEqual(source.count(
+            '"WcMilitaryEdge": getattr(args, "wc_military_edge", False),'), 2)
+
     def test_the_cast_priced_claim_is_opt_in_and_recorded(self):
         self.assertIs(self._config()["DvClaimCast"], False)
         self.assertIs(self._config(dv_claim_cast=True)["DvClaimCast"], True)
