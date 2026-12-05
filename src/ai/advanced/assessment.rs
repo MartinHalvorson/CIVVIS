@@ -761,6 +761,14 @@ impl AdvancedAi {
                     // is the same one the elective-war branch below has always
                     // used against the weakest living rival.
                     && my_power > weakest_rival * 1.80 + 20.0)
+                // `duel-lead-hands-over-the-lane`: in a two-civilization
+                // world a quarter's lead over the one rival is the window to
+                // take its young cities; the 1.8x bar above is a six-player
+                // measurement. False with the gene off. See
+                // `advanced/duel_lead_hands_over_the_lane.rs`.
+                && !(target == VictoryTarget::Domination
+                    && cities.len() >= DOMINATION_HANDOVER_CITIES
+                    && self.duel_lead_hands_over_logged(g, pid, my_power, weakest_rival))
             {
                 (
                     GrandStrategy::Expansion,
