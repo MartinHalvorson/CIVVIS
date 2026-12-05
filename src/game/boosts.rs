@@ -151,6 +151,14 @@ impl Game {
         }
         if first {
             self.note_era_first_tree_node(pid, technology, node);
+            if let Some(&grant) = effects.get("urban_defenses").filter(|&&grant| grant > 0.0) {
+                let total = self.tree_effect(pid, "urban_defenses");
+                // The node is already recorded. Only grant the new capacity
+                // on the first transition to an active Urban Defenses effect.
+                if total > 0.0 && total <= grant {
+                    self.grant_urban_defenses(pid);
+                }
+            }
         }
         if first {
             self.players[pid].envoys_free +=
@@ -238,6 +246,13 @@ impl Game {
     pub(crate) fn boost_met(&self, pid: usize, b: &crate::rules::BoostSpec) -> bool {
         let (have, need) = self.boost_progress(pid, b);
         have >= need
+    }
+
+    /// The positive, observable gap for a boost planner. A completed trigger
+    /// is not a forecast. Neither is an empty maximum (no alliance, wonder
+    /// or qualifying tile), which `boost_progress` represents with `i64::MIN`.
+    pub(crate) fn boost_shortfall(have: i64, need: i64) -> Option<i64> {
+        need.max(1).checked_sub(have).filter(|&short| short > 0)
     }
 
     /// How far `pid` stands toward a boost trigger, as `(have, need)`: the

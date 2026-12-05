@@ -151,12 +151,7 @@ impl AdvancedAi {
             self.science_road_civic_eta(g, pid, civic)
         } else {
             let (have, need) = g.boost_progress(pid, boost);
-            let remaining = need.max(1) - have;
-            // Counted here but not credited by the host: the host reads the
-            // trigger some other way, so nothing in hand is bringing it.
-            if remaining <= 0 {
-                return None;
-            }
+            let remaining = Game::boost_shortfall(have, need)?;
             Self::science_road_count_eta(g, pid, trigger, remaining)
         }?;
         (eta <= g.standard_duration(SCIENCE_ROAD_HORIZON) as f64)

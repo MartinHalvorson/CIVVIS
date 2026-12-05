@@ -289,8 +289,11 @@ class StagingRoom:
     BOUNDS = (0, 0, 1710, 1107)
 
     def __init__(self, kinds: list[str], dropped: dict[int, int] | None = None,
-                 stuck: dict[int, int] | None = None):
+                 stuck: dict[int, int] | None = None, host_unread: bool = False):
         self.kinds = list(kinds)
+        # Fast Vision never reads the host's "Host" beside its crown
+        # (watch-person-20261203T1745Z): its type line is missing every reading.
+        self.host_unread = host_unread
         self.open_list: int | None = None
         self.dropped = dict(dropped or {})      # reading number -> seat index not read
         # seat index -> clicks on its type line that open nothing first
@@ -317,7 +320,8 @@ class StagingRoom:
                 rows.append(("Open", 508, 223 + 45 * i))
             else:
                 rows.append((f"Player {i + 1}" if kind != "computer" else "Random Leader", 508, 223 + 45 * i))
-                rows.append((kind.capitalize(), 442, 240 + 45 * i))
+                if not (kind == "host" and self.host_unread):
+                    rows.append((kind.capitalize(), 442, 240 + 45 * i))
         if self.open_list is not None:
             base = self.type_y(self.open_list)
             rows += [("Closed", 509, base + 46), ("Human", 508, base + 69)]
@@ -394,6 +398,48 @@ class SeatingTest(unittest.TestCase):
         self.assertEqual(first, (508 + 30, 223 + 45 * 6 + int(hotseat.OPEN_LIST_DROP * 1107)),
                          "the open seat's list, not its name")
         self.assertFalse([line for line in said if "did not offer" in line], said)
+
+    def test_an_unread_host_line_is_still_the_host_row(self) -> None:
+        # watch-person-20261203T1745Z: accurate Vision timed out and fast Vision
+        # never read "Host"; Host, Computer, Player, Player read as Computer,
+        # Player, Player, and setup died on StopIteration with no row to change.
+        room = StagingRoom(["host", "computer", "player", "player"], host_unread=True)
+        done, said = self.seat(room, 3)
+        self.assertTrue(done, said)
+        self.assertEqual(room.kinds, ["host", "player", "player"])
+        self.assertEqual(len([line for line in said if "host's seat line went unread" in line]), 1,
+                         "said once")
+        self.assertFalse([c for c in room.clicks if c[0] > 700], "ADD PLAYER was never pressed")
+
+    def test_an_unread_host_line_adds_no_seat_for_it(self) -> None:
+        # With the host unread, Player, Player read as two seats of three: the
+        # seat a person would see as missing is the host's, not one to add.
+        room = StagingRoom(["host", "player", "player"], host_unread=True)
+        done, said = self.seat(room, 3)
+        self.assertTrue(done, said)
+        self.assertEqual(room.kinds, ["host", "player", "player"], "three seats, never four")
+        self.assertFalse([c for c in room.clicks if c[0] > 700], "ADD PLAYER was never pressed")
+
+    def test_a_top_row_misread_with_nothing_to_change_is_read_again(self) -> None:
+        # No pitch to measure (one seat line) and that line is no host: no
+        # crash, the room is read again until the steps run out.
+        room = StagingRoom(["host", "player"])
+        real = room.read
+
+        def computer_on_top(run_dir, name, fallback=None):
+            bounds, rows = real(run_dir, name, fallback)
+            return bounds, [dict(r, text="Computer", norm="computer") if r["norm"] == "host" else r
+                            for r in rows]
+
+        room.read = computer_on_top
+        done, said = self.seat(room, 2)
+        self.assertFalse(done)
+        self.assertEqual(room.kinds, ["host", "player"], "nothing was changed")
+        self.assertIn("could not seat the players", said[-1])
+
+    def test_a_first_row_one_pitch_under_the_header_is_left_as_read(self) -> None:
+        rows = hotseat.slot_rows(STAGING, BOUNDS)
+        self.assertEqual(hotseat.with_unread_host(STAGING, rows), rows)
 
     def test_a_seated_seat_too_many_is_closed_on_its_type_line(self) -> None:
         room = StagingRoom(["host", "computer", "computer"])
@@ -1866,6 +1912,47 @@ class LockTest(unittest.TestCase):
 
 
 
+class PersonWithFiraxisSeatsTest(unittest.TestCase):
+    """Operator 2026-11-30: "me, 2 civvis strategies and 1 firaxis deity ai"."""
+
+    def test_civvis_plays_between_the_person_and_the_firaxis_seats(self) -> None:
+        args = game_args(players=4, firaxis_seats=1, agents=["siege", "siege"],
+                         difficulty="DIFFICULTY_DEITY", name="dev")
+        config = hotseat.hotseat_config(args, Path("/tmp/run"), Path("/tmp/run/o.sqlite"))
+        self.assertEqual(config["HotseatSeats"], [1, 2])
+        self.assertEqual(config["HotseatHumanSeats"], [0])
+        self.assertEqual(config["HumanPlayers"], 3)
+        self.assertEqual(config["HotseatPlayers"], 4)
+        self.assertEqual(config["HotseatSeatAgents"], {"1": "siege", "2": "siege"})
+        self.assertEqual(config["PlayerDifficulty"], "DIFFICULTY_DEITY")
+        self.assertTrue(config["HotseatCover"])
+        self.assertEqual(hotseat.human_slots(args), 3)
+        self.assertEqual(hotseat.wanted_slots(4, hotseat.human_slots(args)),
+                         ["host", "player", "player", "computer"])
+        self.assertEqual(hotseat.agent_seats(4, None, None, 1), [1, 2])
+        self.assertEqual(hotseat.human_slots(game_args()), None, "every row human by default")
+        self.assertEqual(hotseat.jack_seats(4), [1, 2, 3], "the operator's table is unchanged")
+
+    def test_an_unattended_table_ignores_it(self) -> None:
+        args = game_args(players=6, civvis_seats=2, firaxis_seats=3, leader=None)
+        self.assertEqual(hotseat.firaxis_of(args), 0)
+        self.assertEqual(hotseat.human_slots(args), 2)
+
+    def test_attach_reads_the_firaxis_seats_back(self) -> None:
+        args = game_args(players=4, firaxis_seats=1, agents=["siege", "siege"])
+        config = hotseat.hotseat_config(args, Path("/tmp/run"), Path("/tmp/run/o.sqlite"))
+        players, civvis = hotseat.attached_table(config)
+        self.assertEqual((players, civvis), (4, None))
+
+    def test_the_command_line_checks_it(self) -> None:
+        for argv in (["--players", "4", "--firaxis-seats", "3"],
+                     ["--players", "4", "--firaxis-seats", "1", "--civvis-seats", "2"]):
+            with contextlib.redirect_stderr(io.StringIO()) as err, \
+                    patch.object(hotseat, "run", side_effect=AssertionError("ran")):
+                self.assertEqual(hotseat.main(argv), 2, argv)
+            self.assertIn("--firaxis-seats", err.getvalue())
+
+
 class UnattendedTableTest(unittest.TestCase):
     """Operator 2026-11-21: "2 civvis agents and 4 deity ais", unattended."""
 
@@ -2391,17 +2478,23 @@ class CoverTest(unittest.TestCase):
         self.assertIn('HotseatCoverSound = "silent",', head)
         self.assertIn("HotseatCoverTimer = false,", head)
 
-    def test_the_see_through_wait_is_only_where_it_is_asked_for(self) -> None:
-        """`--see-through`: the cover's own key and one gameplay script, in no
-        install but that game's."""
+    def test_the_see_through_wait_is_a_persons_default_and_nowhere_else(self) -> None:
+        """The see-through wait (owner 2026-12-03: "default for playing against
+        civvis should be me being able to see my map during the opps turns"):
+        the cover's own key and one gameplay script, in every person's covered
+        game unless `--no-see-through`, and in no other install."""
         observer = "CivvisHotseatObserver.lua"
         for name, config in {
-            "a person's game": self.config(),
+            "--no-see-through": self.config(see_through=False),
             "single player": {"RunTag": "civvis-solo", "Play": True, "CivvisDecides": True},
-            # No cover to see through: no key, no script.
-            "with --no-cover": self.config(see_through=True, no_cover=True),
-            "a stub that is nobody": self.config(see_through=True, auto_human="stub"),
-            "unattended": self.config(see_through=True, players=6, civvis_seats=2, leader=None),
+            # No cover to see through: no key, no script, asked for or not.
+            "with --no-cover": self.config(no_cover=True),
+            "with --no-cover, asked for": self.config(see_through=True, no_cover=True),
+            "a stub that is nobody": self.config(auto_human="stub"),
+            "a stub, asked for": self.config(see_through=True, auto_human="stub"),
+            "unattended": self.config(players=6, civvis_seats=2, leader=None),
+            "unattended, asked for": self.config(see_through=True, players=6, civvis_seats=2,
+                                                 leader=None),
             # Only the launcher's own `true` is the key.
             "a key that is not true": dict(self.config(), HotseatSeeThrough="yes"),
         }.items():
@@ -2415,10 +2508,12 @@ class CoverTest(unittest.TestCase):
                 cover = out / "CivvisHotseatCover.lua"
                 if cover.exists():
                     self.assertNotIn("HotseatSeeThrough = true,", cover.read_text().split("}\n", 1)[0])
-        for name, overrides in {"a person's game": {}, "the gated stand-in": {"auto_human": "gated"},
+        for name, overrides in {"a person's game": {}, "asked for by name": {"see_through": True},
+                                "the gated stand-in": {"auto_human": "gated"},
+                                "with Civ VI's own AI seats": {"players": 5, "firaxis_seats": 2},
                                 "pressing their own Start Turn": {"keep_handover": True}}.items():
             with self.subTest(name):
-                config = self.config(see_through=True, **overrides)
+                config = self.config(**overrides)
                 self.assertIs(config["HotseatSeeThrough"], True)
                 out = self.install(config)
                 tree = ET.parse(out / "CivvisControl.modinfo").getroot()
@@ -2436,19 +2531,30 @@ class CoverTest(unittest.TestCase):
                     self.assertIn("HotseatSeeThrough = true,", head)
                 self.assertEqual((out / observer).read_text(),
                                  (Path(install.__file__).parent / "mod" / observer).read_text())
+        # On the command line: unset unless a flag names it, and unset is on.
         with patch.object(hotseat, "run", side_effect=lambda args: args) as ran, \
                 patch.object(hotseat, "read_current", return_value=None):
-            hotseat.main(["--see-through"])
-            self.assertTrue(ran.call_args.args[0].see_through)
+            for argv, parsed in (([], None), (["--see-through"], True), (["--no-see-through"], False)):
+                with self.subTest(argv=argv):
+                    hotseat.main(argv)
+                    self.assertIs(ran.call_args.args[0].see_through, parsed)
             hotseat.main([])
-            self.assertFalse(ran.call_args.args[0].see_through)
-        # The log says what it does, and why it is off when it cannot be on.
-        on = game_args(see_through=True)
-        self.assertIn("your own map", hotseat.see_through_note(on, self.config(see_through=True)))
+            self.assertIs(hotseat.hotseat_config(ran.call_args.args[0], Path("/tmp/r"),
+                                                 Path("/tmp/r/o.sqlite"))["HotseatSeeThrough"], True)
+        # The log says what it does, and why it is off when it was asked for by
+        # name and cannot be on; off by default or by choice, it says nothing.
+        self.assertIn("your own map", hotseat.see_through_note(game_args(), self.config()))
+        self.assertIn("your own map", hotseat.see_through_note(game_args(see_through=True),
+                                                               self.config(see_through=True)))
         off = game_args(see_through=True, no_cover=True)
         self.assertIn("needs the cover", hotseat.see_through_note(
             off, self.config(see_through=True, no_cover=True)))
-        self.assertIsNone(hotseat.see_through_note(game_args(), self.config()))
+        self.assertIsNone(hotseat.see_through_note(game_args(no_cover=True),
+                                                   self.config(no_cover=True)))
+        self.assertIsNone(hotseat.see_through_note(game_args(see_through=False),
+                                                   self.config(see_through=False)))
+        self.assertIsNone(hotseat.see_through_note(game_args(auto_human="stub"),
+                                                   self.config(auto_human="stub")))
 
     def test_the_cover_context_is_installed_for_a_persons_game(self) -> None:
         out = self.install(self.config())
@@ -2557,6 +2663,233 @@ class CoverTest(unittest.TestCase):
                 self.assertIn(want, printed.call_args.args[0])
 
 
+class WatchTest(unittest.TestCase):
+    """`--watch [SECONDS]`: every CIVVIS seat's turn played one action at a
+    time, the camera on each, every action named (CivvisWatch.lua, `CivvisPace`
+    in CivvisControlAgent.lua; their behaviour is mod/hotseat_watch_test.lua's)."""
+
+    WATCH_KEYS = ("HotseatWatch", "HotseatWatchPace", "HotseatWatchBudget", "HotseatWatchMinPace",
+                  "HotseatWatchRound")
+
+    def config(self, **overrides) -> dict:
+        return hotseat.hotseat_config(game_args(**overrides), Path("/tmp/r"), Path("/tmp/r/o.sqlite"))
+
+    def install(self, config: dict) -> Path:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        with patch.object(install, "check_syntax", return_value=None):
+            install._write_mod(Path(tmp.name), config)
+        return Path(tmp.name)
+
+    def started_with(self, *flags: str) -> argparse.Namespace:
+        with patch.object(hotseat, "run", return_value=0) as run, \
+                patch.object(hotseat, "read_current", return_value=None), \
+                patch.object(hotseat, "strongest_agent", return_value="holy"):
+            self.assertEqual(hotseat.main(list(flags)), 0)
+        return run.call_args.args[0]
+
+    @staticmethod
+    def head(path: Path) -> str:
+        return path.read_text().split("}\n", 1)[0]
+
+    def test_a_watched_table_keeps_the_display_awake_on_a_mac(self) -> None:
+        said: list[str] = []
+        with patch.object(hotseat.sys, "platform", "darwin"), \
+                patch.object(hotseat.shutil, "which", return_value="/usr/bin/caffeinate"), \
+                patch.object(hotseat.subprocess, "Popen") as popen:
+            self.assertTrue(hotseat.keep_display_awake(game_args(watch=1.5), said.append))
+            argv = popen.call_args.args[0]
+            self.assertEqual(argv[:4], ["/usr/bin/caffeinate", "-d", "-i", "-w"])
+            self.assertEqual(argv[4], str(os.getpid()))   # released when the harness exits
+            popen.reset_mock()
+            self.assertFalse(hotseat.keep_display_awake(game_args(watch=None), said.append))
+            popen.assert_not_called()
+        with patch.object(hotseat.sys, "platform", "win32"), \
+                patch.object(hotseat.subprocess, "Popen") as popen:
+            self.assertFalse(hotseat.keep_display_awake(game_args(watch=1.5), said.append))
+            popen.assert_not_called()
+        self.assertEqual(len(said), 1)
+
+    def test_the_watch_is_off_unless_asked_for(self) -> None:
+        # Not even a nil key in any game that did not ask.
+        for name, overrides in {"a person's game": {}, "the gated stand-in": {"auto_human": "gated"},
+                                "unattended": {"players": 6, "civvis_seats": 2, "leader": None},
+                                "see-through": {"see_through": True},
+                                "fast animations": {"fast_animations": 3.0}}.items():
+            with self.subTest(name):
+                config = self.config(**overrides)
+                for key in self.WATCH_KEYS + ("SeatLongTurnSeconds",):
+                    self.assertNotIn(key, config)
+                out = self.install(config)
+                self.assertEqual(list(out.glob("CivvisWatch*")), [])
+                self.assertNotIn("CivvisWatch", (out / "CivvisControl.modinfo").read_text())
+                self.assertNotIn("HotseatWatch", self.head(out / "CivvisControlAgentSeat1.lua"))
+        self.assertIsNone(self.started_with().watch)
+        self.assertFalse(self.started_with().no_watch_round)
+
+    def test_the_watch_keys_are_the_ones_the_flag_asks_for(self) -> None:
+        self.assertEqual(self.started_with("--watch").watch, hotseat.WATCH_PACE)
+        self.assertEqual(hotseat.WATCH_PACE, 1.5)
+        self.assertEqual(self.started_with("--watch", "3").watch, 3.0)
+        config = self.config(watch=self.started_with("--watch", "2.5").watch)
+        self.assertIs(config["HotseatWatch"], True)
+        self.assertEqual((config["HotseatWatchPace"], config["HotseatWatchBudget"],
+                          config["HotseatWatchMinPace"], config["HotseatWatchRound"]),
+                         (2.5, hotseat.WATCH_BUDGET, hotseat.WATCH_MIN_PACE, True))
+        self.assertEqual((hotseat.WATCH_BUDGET, hotseat.WATCH_MIN_PACE), (75.0, 0.35))
+        # A watched CIVVIS turn is long on purpose: the seat watch's 180 s
+        # (CivvisControlHeartbeat.lua `SeatLongTurnSeconds`) would end it.
+        self.assertEqual(config["SeatLongTurnSeconds"], hotseat.WATCH_LONG_TURN)
+        self.assertGreater(hotseat.WATCH_LONG_TURN, hotseat.WATCH_BUDGET + 180)
+        heartbeat = (Path(install.__file__).parent / "mod" / "CivvisControlHeartbeat.lua").read_text()
+        self.assertIn("tonumber(cfg.SeatLongTurnSeconds) or 180", heartbeat)
+
+    def test_the_watch_hides_and_hurries_nothing(self) -> None:
+        """No cover, no wait bar, no quieted sound, no see-through, no faster
+        animations: each would hide or hurry the turns the watch is for. The
+        person's own hand-over is still pressed for them."""
+        plain = self.config()
+        self.assertEqual((plain["HotseatCover"], plain["HotseatCoverTimer"], plain["HotseatCoverSound"]),
+                         (True, True, "music"), "a person's game is covered by default")
+        asked = self.config(watch=1.5, see_through=True, fast_animations=3.0, fast_animations_rollover=True)
+        self.assertEqual((asked["HotseatCover"], asked["HotseatCoverTimer"], asked["HotseatCoverSound"],
+                          asked["HotseatSeeThrough"]), (False, False, "all", False))
+        self.assertNotIn("HotseatFastAnimations", asked)
+        self.assertNotIn("HotseatFastRollover", asked)
+        self.assertIs(asked["HotseatAutoStart"], True)
+        # ...as every context reads them: the agents, the HUD, the hand-over.
+        out = self.install(asked)
+        for name in ("CivvisControlAgentSeat1.lua", "CivvisControlHeartbeat.lua", "CivvisControlAutoClose.lua"):
+            head = self.head(out / name)
+            self.assertIn("HotseatSeeThrough = false,", head, name)
+            self.assertNotIn("HotseatFastAnimations", head, name)
+        # The cover's context is installed with its switch off; the
+        # see-through's gameplay script not at all.
+        self.assertIn("HotseatCover = false,", self.head(out / "CivvisHotseatCover.lua"))
+        self.assertFalse((out / "CivvisHotseatObserver.lua").exists())
+        self.assertIn("SeatLongTurnSeconds = 600,", self.head(out / "CivvisControlHeartbeat.lua"))
+
+    def test_every_context_that_reads_the_watch_is_given_it(self) -> None:
+        config = self.config(watch=1.5)
+        out = self.install(config)
+        # Every CIVVIS seat's agent paces its turn (`CivvisPace.on`)...
+        for seat in config["HotseatSeats"]:
+            head = self.head(out / f"CivvisControlAgentSeat{seat}.lua")
+            for line in ("HotseatWatch = true,", "HotseatWatchPace = 1.5,", "HotseatWatchBudget = 75.0,",
+                         "HotseatWatchMinPace = 0.35,", "Hotseat = true,", "CivvisDecides = true,"):
+                self.assertIn(line, head, seat)
+            self.assertNotIn("RequireHarness = true", head)
+        # ...and the overlay reads the run's whole table: who sits where, by name.
+        script = (out / "CivvisWatch.lua").read_text()
+        self.assertTrue(script.startswith(install.prelude(config)))
+        head = self.head(out / "CivvisWatch.lua")
+        for line in ("HotseatWatch = true,", "HotseatWatchRound = true,",
+                     f"HotseatSeats = {install.lua_value([1, 2, 3])},",
+                     f"HotseatHumanSeats = {install.lua_value([0])},", '["1"] = "CIVVIS jack 1"'):
+            self.assertIn(line, head)
+        self.assertIn("CivvisWatch.arm();", script)
+        tree = ET.parse(out / "CivvisControl.modinfo").getroot()
+        files = {f.text for f in tree.find("./Files")}
+        self.assertTrue({"CivvisWatch.lua", "CivvisWatch.xml"} <= files)
+        contexts = [f.text for f in tree.findall("./InGameActions/AddUserInterfaces[@id='CivvisWatchUI']/File")]
+        self.assertEqual(contexts, ["CivvisWatch.xml"])
+        for action in tree.find("./InGameActions"):
+            for named in action.findall("File"):
+                self.assertIn(named.text, files)
+
+    def test_the_watch_plays_an_unattended_table_too(self) -> None:
+        args = self.started_with("--duel", "--self-play", "--watch")
+        self.assertEqual((args.civvis_seats, args.watch), (2, 1.5))
+        args = self.started_with("--players", "6", "--civvis-seats", "2", "--watch", "4")
+        self.assertEqual((args.civvis_seats, args.watch), (2, 4.0))
+        config = self.config(players=6, civvis_seats=2, leader=None, watch=4.0)
+        self.assertEqual((config["HotseatSeats"], config["HotseatHumanSeats"]), ([0, 1], []))
+        self.assertIs(config["HotseatWatch"], True)
+        self.assertTrue(install.hotseat_watch_wanted(config))
+        out = self.install(config)
+        self.assertTrue((out / "CivvisWatch.lua").is_file())
+        self.assertIn(f"HotseatHumanSeats = {install.lua_value([])},", self.head(out / "CivvisWatch.lua"))
+        for seat in (0, 1):
+            self.assertIn("HotseatWatchPace = 4.0,", self.head(out / f"CivvisControlAgentSeat{seat}.lua"))
+
+    def test_the_pace_is_one_a_person_can_follow(self) -> None:
+        for text, want in (("0.5", 0.5), ("1.5", 1.5), ("6", 6.0)):
+            self.assertEqual(hotseat.watch_pace(text), want)
+        for text in ("0.49", "6.01", "0", "-1", "nan", "inf"):
+            with self.subTest(text), self.assertRaises(argparse.ArgumentTypeError):
+                hotseat.watch_pace(text)
+        with self.assertRaises(ValueError):
+            hotseat.watch_pace("fast")
+        with patch.object(hotseat, "run") as ran, \
+                patch.object(hotseat, "read_current", return_value=None), \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            for argv in (["--watch", "0.3"], ["--watch", "10"], ["--watch", "slow"]):
+                with self.subTest(argv=argv), self.assertRaises(SystemExit):
+                    hotseat.main(argv)
+            self.assertFalse(ran.called, "refused before anything starts")
+        self.assertIn("--watch takes 0.5-6 seconds an action", err.getvalue())
+
+    def test_no_watch_round_drops_the_side_by_side_panel(self) -> None:
+        args = self.started_with("--watch", "--no-watch-round")
+        self.assertTrue(args.no_watch_round)
+        config = self.config(watch=args.watch, no_watch_round=True)
+        self.assertIs(config["HotseatWatchRound"], False)
+        self.assertIs(config["HotseatWatch"], True, "the watch itself stays")
+        self.assertIn("HotseatWatchRound = false,", self.head(self.install(config) / "CivvisWatch.lua"))
+        self.assertNotIn("side by side", hotseat.watch_note(game_args(watch=1.5, no_watch_round=True), config))
+
+    def test_the_log_says_what_the_watch_does_and_when_it_is_off(self) -> None:
+        self.assertIsNone(hotseat.watch_note(game_args(), self.config()))
+        said = hotseat.watch_note(game_args(watch=2.0), self.config(watch=2.0))
+        self.assertIn("one action at a time, about 2 s each", said)
+        self.assertIn("near 75 s", said)
+        self.assertIn("policy changes show what was swapped", said)
+        self.assertIn("each round ends with every seat's turn side by side", said)
+        self.assertNotIn("set aside", said)
+        both = game_args(watch=1.5, fast_animations=3.0, see_through=True)
+        self.assertIn("(--fast-animations, --see-through set aside: they hurry or hide those turns)",
+                      hotseat.watch_note(both, self.config(watch=1.5, fast_animations=3.0, see_through=True)))
+        lobby = hotseat.manual_lobby_config(game_args(watch=1.5), Path("/tmp/r"), Path("/tmp/r/o.sqlite"))
+        self.assertEqual(hotseat.watch_note(game_args(watch=1.5), lobby),
+                         "--watch needs a table this harness sets up (not --manual-lobby, whose "
+                         "install a person keeps): off for this game")
+
+    def test_a_manual_lobby_asked_for_the_watch_is_the_manual_lobby(self) -> None:
+        """The person-facing install never carries the watch, and the log says
+        it is off for this game: so nothing else may change either (the
+        person's cover, its sound and wait bar, the seat watch's 180 s)."""
+        paths = (Path("/tmp/r"), Path("/tmp/r/o.sqlite"))
+        lobby = hotseat.manual_lobby_config(game_args(watch=1.5), *paths)
+        self.assertFalse(install.hotseat_watch_wanted(lobby))
+        plain = hotseat.manual_lobby_config(game_args(), *paths)
+        self.assertEqual({key: (plain.get(key), lobby.get(key)) for key in set(plain) | set(lobby)
+                          if plain.get(key) != lobby.get(key)}, {})
+
+    def test_an_attach_watches_the_game_it_was_installed_for(self) -> None:
+        def attached(installed: dict) -> argparse.Namespace:
+            with tempfile.TemporaryDirectory() as tmp, \
+                    patch.object(hotseat, "RUN_ROOT", Path(tmp)), \
+                    patch.object(hotseat.modinstall, "installed_config", return_value=installed), \
+                    patch.object(hotseat.env, "game_pids", return_value=[4242]), \
+                    patch.object(hotseat.gamelock, "acquire", return_value=False), \
+                    patch.object(hotseat.gamelock, "foreign_run", return_value="another run"), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                args = game_args(attach=True, tag=None, name=None, watch=None, no_watch_round=False)
+                self.assertEqual(hotseat.run(args), 6)
+            return args
+
+        watched = attached(self.config(watch=2.5, no_watch_round=True))
+        self.assertEqual((watched.watch, watched.no_watch_round), (2.5, True))
+        self.assertEqual(hotseat.hotseat_config(watched, Path("/tmp/r"), Path("/tmp/r/o.sqlite"))["HotseatWatchPace"],
+                         2.5)
+        plain = attached(self.config())
+        self.assertEqual((plain.watch, plain.no_watch_round), (None, False))
+        # An install from before the pace was written down watches at the default.
+        old = self.config(watch=2.5)
+        del old["HotseatWatchPace"]
+        self.assertEqual(attached(old).watch, hotseat.WATCH_PACE)
+
+
 class DuelUnderYourNameTest(unittest.TestCase):
     """`--duel --name dev`: one against one with the strongest agent, the
     person's seat under their name, and the ending kept for their Elo."""
@@ -2587,6 +2920,29 @@ class DuelUnderYourNameTest(unittest.TestCase):
         # Another agent can be named, and `strongest` is a name anywhere in the list.
         self.assertEqual(self.started_with("--duel", "--agents", "tourist").agents, ["tourist"])
         self.assertEqual(self.started_with("--agents", "jack,strongest").agents, ["jack", "holy"])
+
+    def test_strongest_uses_the_rating_for_the_exact_game_settings(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            general = Path(tmp) / "strategy_elo.json"
+            profile = Path(tmp) / "strategy_elo_pangaea2_no_religion.json"
+            fit = {"protocol": 1, "setup": "pangaea2-no-religion",
+                   "map": "pangaea", "players": 2, "speed": "online", "turns": 250,
+                   "victory_conditions": ["science", "culture", "diplomatic", "domination", "score"],
+                   "ratings": {"swing": {"elo": 1400}, "holy": {"elo": 900},
+                               "civ6:prince": {"elo": 1500}, "forward": {"elo": 1450}}}
+            profile.write_text(json.dumps(fit))
+            with patch.object(hotseat, "PUBLISHED_ELO", general):
+                flags = ("--duel", "--victories-off", "VICTORY_RELIGIOUS")
+                self.assertEqual(self.started_with(*flags).agents, ["swing"])
+                self.assertEqual(self.started_with(*flags, "--agents", "holy").agents, ["holy"])
+                for other in (("--map", "Continents.lua"), ("--max-turns", "249"),
+                              ("--speed", "GAMESPEED_STANDARD"), ("--hold-start",),
+                              ("--difficulty", "DIFFICULTY_DEITY")):
+                    self.assertEqual(self.started_with(*flags, *other).agents, ["holy"], other)
+                self.assertEqual(self.started_with("--duel").agents, ["holy"])
+                profile.with_name("strategy_elo_duplicated_fit.json").write_text(json.dumps(fit))
+                self.assertEqual(self.started_with(*flags).agents, ["holy"],
+                                 "ambiguous matches cannot borrow a rating")
 
     def test_a_name_the_game_and_the_record_cannot_carry_is_refused(self) -> None:
         for bad in ("", " dev", "x" * 25, 'de"v', "dev\n", "<b>"):
@@ -2800,17 +3156,25 @@ class PersonsEndingTest(unittest.TestCase):
                    **hotseat.table_record(monitor, args, [1, 2, 3, 4, 5], dict(self.BEGAN))}
         (run_dir / "summary.json").write_text(json.dumps(summary, indent=2))
         lines: list[str] = []
+        documents: list[str] = []
 
         def run(command, **_):
             out, err = io.StringIO(), io.StringIO()
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 code = people_elo.main([*command[2:], "--dry-run"])
+            documents.append(out.getvalue())
+            # The real harness echoes stderr too (Python 3.14 can emit
+            # ResourceWarnings here). It is not part of the CLI's JSON.
+            err.write("dry-run diagnostic\n")
             return argparse.Namespace(returncode=code, stdout=out.getvalue(), stderr=err.getvalue())
 
         with patch.object(hotseat.subprocess, "run", side_effect=run):
             hotseat.record_person_game(run_dir, lines.append, resigned=resigned)
-        said = [line[len("[people] "):] for line in lines if line.startswith("[people] ")]
-        return json.loads("\n".join(said)), lines
+        self.assertEqual(len(documents), 1)
+        for line in documents[0].splitlines():
+            self.assertIn(f"[people] {line}", lines)
+        self.assertIn("[people] dry-run diagnostic", lines)
+        return json.loads(documents[0]), lines
 
     def test_a_civvis_seat_wins(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

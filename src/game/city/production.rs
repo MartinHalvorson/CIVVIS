@@ -1070,6 +1070,50 @@ impl Game {
         }
     }
 
+    /// The `Item::Repair`s of [`Game::producible_items`], in its order,
+    /// without deciding the rest of the menu.
+    ///
+    /// ★ Every production pick (`pick_item_unprotected`) opened by building
+    /// the whole menu (every unit and formation, every wonder's sites, every
+    /// district's ranked sites) only to look for a repair in it. The repairs
+    /// are the menu's one part read from the city's own districts, and this
+    /// is the very loop the menu adds them with.
+    pub fn producible_repairs(&self, pid: usize, cid: u32) -> Vec<Item> {
+        let mut repairs = Vec::new();
+        self.push_producible_repairs(pid, cid, &mut repairs);
+        repairs
+    }
+
+    fn push_producible_repairs(&self, pid: usize, cid: u32, items: &mut Vec<Item>) {
+        let city = &self.cities[&cid];
+        for (_, pos) in &city.districts {
+            let district = self.map.tiles[pos].district.unwrap_or(crate::name!(""));
+            let district_repair = Item::Repair {
+                repair: crate::name!("district"),
+                pos: *pos,
+            };
+            if self.can_produce(pid, cid, &district_repair) {
+                items.push(district_repair);
+            }
+            for building in &city.pillaged_buildings {
+                let matches_district = self.rules.buildings.get(building).is_some_and(|spec| {
+                    spec.district
+                        .as_ref()
+                        .is_some_and(|family| self.district_is_family(district, family))
+                });
+                if matches_district {
+                    let repair = Item::Repair {
+                        repair: Name::new(building),
+                        pos: *pos,
+                    };
+                    if self.can_produce(pid, cid, &repair) {
+                        items.push(repair);
+                    }
+                }
+            }
+        }
+    }
+
     pub fn producible_items(&self, pid: usize, cid: u32) -> Vec<Item> {
         if let Some(items) = self
             .query_memo
@@ -1120,32 +1164,7 @@ impl Game {
             }
         }
         let city = &self.cities[&cid];
-        for (_, pos) in &city.districts {
-            let district = self.map.tiles[pos].district.unwrap_or(crate::name!(""));
-            let district_repair = Item::Repair {
-                repair: crate::name!("district"),
-                pos: *pos,
-            };
-            if self.can_produce(pid, cid, &district_repair) {
-                items.push(district_repair);
-            }
-            for building in &city.pillaged_buildings {
-                let matches_district = self.rules.buildings.get(building).is_some_and(|spec| {
-                    spec.district
-                        .as_ref()
-                        .is_some_and(|family| self.district_is_family(district, family))
-                });
-                if matches_district {
-                    let repair = Item::Repair {
-                        repair: Name::new(building),
-                        pos: *pos,
-                    };
-                    if self.can_produce(pid, cid, &repair) {
-                        items.push(repair);
-                    }
-                }
-            }
-        }
+        self.push_producible_repairs(pid, cid, &mut items);
         for name in self.rules.projects.keys() {
             let it = Item::Project { project: *name };
             if self.can_produce(pid, cid, &it) {
@@ -1202,11 +1221,27 @@ impl Game {
                     .then_with(|| b.1.partial_cmp(&a.1).unwrap())
                     .then(a.2.cmp(&b.2))
             });
-            let sites: Vec<Pos> = ranked.into_iter().map(|(_, _, site)| site).collect();
+            // Leave the usual two fresh options in place. In the model,
+            // also expose one legal dry Spaceport option to the selectors
+            // when the city's unprotected top sites might later flood.
+            let barrier = crate::name!("flood_barrier");
+            let extra_dry_pad = if *name == crate::name!("spaceport")
+                && self.host_observed.is_empty()
+                && self.victory_conditions.science
+                && !(city.buildings.contains(&barrier)
+                    && !city.pillaged_buildings.contains(&barrier))
+            {
+                ranked.iter().find_map(|&(foundation, _, pos)| {
+                    let tile = &self.map.tiles[&pos];
+                    (!foundation && tile.coastal_lowland == 0 && !tile.flooded && !tile.submerged)
+                        .then_some(pos)
+                })
+            } else {
+                None
+            };
             let mut fresh_sites = 0usize;
-            for s in sites {
-                let foundation = self.map.tiles[&s].district_foundation.is_some();
-                if !foundation && fresh_sites >= 2 {
+            for (foundation, _, s) in ranked {
+                if !foundation && fresh_sites >= 2 && Some(s) != extra_dry_pad {
                     continue;
                 }
                 // The filters above and `district_sites` together are the
@@ -1225,3 +1260,7 @@ impl Game {
         items
     }
 }
+
+#[cfg(test)]
+#[path = "producible_repairs_tests.rs"]
+mod producible_repairs_tests;

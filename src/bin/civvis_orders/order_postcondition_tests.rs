@@ -320,6 +320,63 @@ fn a_move_superseded_by_a_later_same_turn_replan_is_not_a_host_noop() {
 }
 
 #[test]
+fn a_native_first_waypoint_refusal_does_not_name_the_unattempted_tail() {
+    // Verified Gilgamesh duel 181627Z t57. Cart 1507338 had two
+    // ordered steps, once the first one was blocked the second never ran.
+    let mut before = frame(57);
+    before.units = vec![unit(1507338, "UNIT_SUMERIAN_WAR_CART", 25, 13)];
+    let mut after = before.clone();
+    after.turn = 58;
+    let rejected = order("unit", Some(1507338), Some("MOVE_TO"), Some((25, 14)));
+    let tail = order("unit", Some(1507338), Some("MOVE_TO"), Some((24, 15)));
+    let evidence = [serde_json::json!({
+        "kind":"order_refused","turn":57,"frame":0,"unit":1507338,
+        "verb":"MOVE_TO","why":"move_no_path","x":25,"y":14,"at":[25,13]
+    })];
+    assert_eq!(
+        check(&rejected, &before, &after, &evidence),
+        failed("host_refused_no_path")
+    );
+    assert_eq!(
+        check(&tail, &before, &after, &evidence),
+        failed("did_not_move")
+    );
+    before.frame = 1;
+    assert_eq!(
+        check(&rejected, &before, &after, &evidence),
+        failed("did_not_move")
+    );
+}
+
+#[test]
+fn a_queued_capped_native_noop_retains_its_issuing_frame_and_original_target() {
+    let mut before = frame(57);
+    before.frame = 1;
+    before.units = vec![unit(7, "UNIT_SCOUT", 10, 10)];
+    let mut after = before.clone();
+    after.turn = 58;
+    let issued = order("unit", Some(7), Some("MOVE_TO"), Some((13, 10)));
+    let other = order("unit", Some(7), Some("MOVE_TO"), Some((11, 10)));
+    let evidence = [serde_json::json!({
+        "kind":"move_noop","turn":57,"frame":2,"unit":7,"why":"no_path",
+        "from":[10,10],"want":[11,10],"issued_frame":1,"issued_want":[13,10]
+    })];
+    assert_eq!(
+        check(&issued, &before, &after, &evidence),
+        failed("host_noop_capped_no_path")
+    );
+    assert_eq!(
+        check(&other, &before, &after, &evidence),
+        failed("did_not_move")
+    );
+    before.frame = 2;
+    assert_eq!(
+        check(&issued, &before, &after, &evidence),
+        failed("did_not_move")
+    );
+}
+
+#[test]
 fn a_settler_safety_rewrite_verifies_the_host_sent_leg() {
     let mut before = frame(50);
     before.units = vec![unit(7, "UNIT_SETTLER", 21, 21)];
@@ -645,6 +702,54 @@ fn a_later_same_turn_fortify_frame_proves_a_transient_fortify() {
         checks[0].verdict,
         failed("superseded_by_move"),
         "the decider walked this unit away after asking it to dig in"
+    );
+}
+
+#[test]
+fn an_exact_native_fortify_refusal_cannot_get_credit_from_the_later_board() {
+    let fortify = order("unit", Some(327_683), Some("FORTIFY"), None);
+    let mut before = frame(20);
+    before.units = vec![unit(327_683, "UNIT_WARRIOR", 37, 16)];
+    let mut after = frame(21);
+    after.units = before.units.clone();
+    let refusal = event(
+        r#"{"ctx":"agent","kind":"order_refused","verb":"FORTIFY",
+            "why":"cannot_FORTIFY","turn":20,"frame":0,"unit":327683,"moves":3,"max_moves":3}"#,
+    );
+
+    assert_eq!(
+        check(&fortify, &before, &after, std::slice::from_ref(&refusal)),
+        failed("host_refused_fortify")
+    );
+    after.units[0].fortify_turns = 2;
+    assert_eq!(
+        check(&fortify, &before, &after, std::slice::from_ref(&refusal)),
+        failed("host_refused_fortify"),
+        "a later state change does not prove that the refused request started"
+    );
+
+    for (key, wrong) in [
+        ("turn", serde_json::json!(21)),
+        ("frame", serde_json::json!(1)),
+        ("frame", serde_json::Value::Null),
+        ("unit", serde_json::json!(655_361)),
+        ("kind", serde_json::json!("order_failed")),
+        ("verb", serde_json::json!("ALERT")),
+        ("why", serde_json::json!("queue_prior_not_arrived")),
+        ("ctx", serde_json::json!("not-the-agent")),
+    ] {
+        let mut unrelated = refusal.clone();
+        unrelated[key] = wrong;
+        assert_eq!(
+            check(&fortify, &before, &after, &[unrelated]),
+            Verdict::Verified,
+            "an event with the wrong {key} must not supersede fortification evidence"
+        );
+    }
+    after.units[0].fortify_turns = 0;
+    assert_eq!(
+        check(&fortify, &before, &after, &[]),
+        failed("not_fortified")
     );
 }
 
@@ -1768,10 +1873,21 @@ fn every_issued_unit_verb_is_checked_or_declared_unverifiable() {
     let mut before = frame(1);
     before.units = vec![unit(1, "UNIT_WARRIOR", 1, 1)];
     let after = frame(2);
+    let repair_evidence = [serde_json::json!({
+        "kind": "repair_result", "unit": 1, "turn": 1, "frame": 0,
+        "submitted": false, "why": "cannot_REPAIR"
+    })];
     for verb in issued {
         let verb = verb.as_str();
         let probe = order("unit", Some(1), Some(verb), Some((9, 9)));
-        let verdict = check(&probe, &before, &after, &[]);
+        // A lost unit says nothing about a charge-free repair. Probe the
+        // explicit native refusal to exercise that verifier's branch.
+        let evidence: &[_] = if verb == "REPAIR" {
+            &repair_evidence
+        } else {
+            &[]
+        };
+        let verdict = check(&probe, &before, &after, evidence);
         assert!(
             (verdict != Verdict::Unverifiable) != unverifiable_unit_verb(verb),
             "unit verb {verb:?} is neither checked by `verify_unit_order` nor listed in \

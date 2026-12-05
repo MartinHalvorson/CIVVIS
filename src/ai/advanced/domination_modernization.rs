@@ -6,6 +6,7 @@ use crate::shared_sort::SharedSort;
 
 const DUEL_EMERGENCY_UPGRADE_CITY_DAMAGE: i32 = 60;
 const DUEL_EMERGENCY_UPGRADE_CITY_RADIUS: i32 = 2;
+const DUEL_CAPITAL_COLUMN_UPGRADE_RADIUS: i32 = 3;
 const DUEL_EMERGENCY_UPGRADE_MIN_RANGED_GAIN: f64 = 10.0;
 
 impl AdvancedAi {
@@ -332,10 +333,9 @@ impl AdvancedAi {
             })
     }
 
-    /// A home city taking damage with its walls down is what the emergency
-    /// reserve is for. Spend it once on a host-legal local shooter upgrade
-    /// while keeping the existing upkeep margin and non-negative income.
-    /// The normal campaign pass still uses its ordinary reserve.
+    /// Spend the emergency reserve on a host-legal shooter who can help a
+    /// fresh breach or a visible army closing on the original capital. The
+    /// upkeep margin and normal campaign pass stay unchanged.
     pub(super) fn fund_native_duel_emergency_ranged_upgrade(
         &mut self,
         g: &mut Game,
@@ -356,26 +356,41 @@ impl AdvancedAi {
             || v.religious
             || crate::mirror::modeled_major_player_count(g) != 2
             || self.active_victory_target(g) != Some(VictoryTarget::Domination)
-            || !plan.target_player.is_some_and(|enemy| {
-                g.players.get(enemy).is_some_and(|rival| {
-                    rival.alive && !rival.is_minor && !rival.is_barbarian && g.is_at_war(pid, enemy)
-                })
-            })
         {
+            return false;
+        }
+        let wartime_plan = plan.target_player.is_some_and(|enemy| {
+            g.players.get(enemy).is_some_and(|rival| {
+                rival.alive && !rival.is_minor && !rival.is_barbarian && g.is_at_war(pid, enemy)
+            })
+        });
+        use super::capital_crossbow_watch::CapitalCrossbowThreat;
+        let capital_column = self
+            .native_capital_crossbow_watch(g, pid)
+            .filter(|(_, threat)| match threat {
+                CapitalCrossbowThreat::Siege => g.is_at_war(pid, 1),
+                CapitalCrossbowThreat::FieldArmy => !g.is_at_war(pid, 1),
+                CapitalCrossbowThreat::HoldBill => false,
+            });
+        if !wartime_plan && capital_column.is_none() {
             return false;
         }
         let emergencies: Vec<_> = g
             .player_city_ids(pid)
             .into_iter()
-            .filter(|&cid| {
+            .filter_map(|cid| {
                 let city = &g.cities[&cid];
                 let original_capital = city.is_capital && city.original_owner == pid;
-                (original_capital || plan.threatened_city == Some(cid))
+                let breached = wartime_plan
+                    && (original_capital || plan.threatened_city == Some(cid))
                     && g.observed_city_max_wall_hp.contains_key(&cid)
                     && city.last_attacked == g.turn
                     && city.wall_hp == 0
                     && city.hp > 0
-                    && CITY_MAX_HP - city.hp >= DUEL_EMERGENCY_UPGRADE_CITY_DAMAGE
+                    && CITY_MAX_HP - city.hp >= DUEL_EMERGENCY_UPGRADE_CITY_DAMAGE;
+                let column =
+                    capital_column.and_then(|(capital, threat)| (capital == cid).then_some(threat));
+                (breached || column.is_some()).then_some((cid, breached, column))
             })
             .collect();
         if emergencies.is_empty() {
@@ -392,19 +407,28 @@ impl AdvancedAi {
                 {
                     return None;
                 }
-                let (capital, distance, cid) = emergencies
+                let (capital, distance, cid, before_breach) = emergencies
                     .iter()
-                    .filter_map(|&cid| {
+                    .filter_map(|&(cid, breached, column)| {
                         let city = &g.cities[&cid];
-                        let distance =
-                            g.wdist_capped(unit.pos, city.pos, DUEL_EMERGENCY_UPGRADE_CITY_RADIUS);
-                        (distance <= DUEL_EMERGENCY_UPGRADE_CITY_RADIUS).then_some((
+                        let radius = if column.is_some()
+                            && unit.kind == Self::native_duel_archer_kind(g, pid)
+                        {
+                            DUEL_CAPITAL_COLUMN_UPGRADE_RADIUS
+                        } else if breached {
+                            DUEL_EMERGENCY_UPGRADE_CITY_RADIUS
+                        } else {
+                            return None;
+                        };
+                        let distance = g.wdist_capped(unit.pos, city.pos, radius);
+                        (distance <= radius).then_some((
                             city.is_capital && city.original_owner == pid,
                             distance,
                             cid,
+                            if breached { None } else { column },
                         ))
                     })
-                    .min_by_key(|&(capital, distance, cid)| (!capital, distance, cid))?;
+                    .min_by_key(|&(capital, distance, cid, _)| (!capital, distance, cid))?;
                 let quoted = g.host_unit_facts.get(&uid)?.upgrade.as_ref()?;
                 let (target, gold, material) = g.unit_gold_upgrade_offer(pid, uid)?;
                 let bill = quoted.resources.as_ref()?;
@@ -425,8 +449,11 @@ impl AdvancedAi {
                 let keep = super::gold_and_cards::upgrade_floor_from(0.0, upkeep + delta);
                 (Self::emergency_duel_ground_shooter(to)
                     && gain >= DUEL_EMERGENCY_UPGRADE_MIN_RANGED_GAIN
+                    && (before_breach.is_none()
+                        || target == g.player_unit_replacement(pid, crate::name!("crossbowman")))
                     && balance >= keep
-                    && balance < WARTIME_UPGRADE_FLOOR
+                    && (before_breach == Some(CapitalCrossbowThreat::FieldArmy)
+                        || balance < WARTIME_UPGRADE_FLOOR)
                     && g.players[pid].gold_per_turn >= delta)
                     .then_some((
                         !capital,
@@ -435,6 +462,7 @@ impl AdvancedAi {
                         uid,
                         cid,
                         gold,
+                        before_breach,
                     ))
             })
             .min_by(|a, b| {
@@ -443,16 +471,23 @@ impl AdvancedAi {
                     .then_with(|| b.2.total_cmp(&a.2))
                     .then_with(|| a.3.cmp(&b.3))
             });
-        let Some((_, _, _, uid, cid, gold)) = best else {
+        let Some((_, _, _, uid, cid, gold, before_breach)) = best else {
             return false;
         };
         if g.apply(pid, &Action::UpgradeUnit { unit: uid }).is_err() {
             return false;
         }
         self.native_duel_emergency_upgrade_turn = Some(g.turn);
+        let why = match before_breach {
+            Some(CapitalCrossbowThreat::FieldArmy) => {
+                "an unfriendly field army is in range before the declaration"
+            }
+            Some(_) => "a visible siege gun and capital taker are in range",
+            None => "the host saw damage on this turn and the walls are down",
+        };
         think!(self.journal(), Military, Decision,
             "{} spends {gold:.0} Gold on a local ranged upgrade", g.cities[&cid].name;
-            "native-duel-emergency-upgrade: the host saw damage on this turn, the walls are down, and {:.0} Gold stays available for upkeep", g.players[pid].gold);
+            "native-duel-emergency-upgrade: {why}, and {:.0} Gold stays available for upkeep", g.players[pid].gold);
         true
     }
 

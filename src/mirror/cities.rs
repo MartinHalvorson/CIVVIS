@@ -12,6 +12,101 @@
 
 use super::*;
 
+/// Read the ordinary Settler balance without mixing it with the city overflow.
+pub(super) fn apply_host_settler_progress(
+    game: &mut crate::game::Game,
+    cities: &[StateCity],
+    city_ids: &BTreeMap<u32, i64>,
+) {
+    apply_unformable_unit_progress(
+        game,
+        cities,
+        city_ids,
+        crate::name!("settler"),
+        "UNIT_SETTLER",
+        false,
+    );
+}
+
+/// The Qaraqorum retry still quoted 58 paid Bomber production after the
+/// host accepted a switch to a Musketman. The next mirror dropped that
+/// balance, so an earlier decision to hold the aircraft was undone at the
+/// first retry. Unlike ground or naval armies, aircraft cannot form and
+/// their ordinary native quote names the same item as the original queue.
+pub(super) fn apply_host_capital_bomber_progress(
+    game: &mut crate::game::Game,
+    cities: &[StateCity],
+    city_ids: &BTreeMap<u32, i64>,
+) {
+    let v = &game.victory_conditions;
+    if game.game_speed != crate::setup::GameSpeed::Online
+        || !v.domination
+        || !v.score
+        || v.science
+        || v.culture
+        || v.diplomatic
+        || v.religious
+        || modeled_major_player_count(game) != 2
+    {
+        return;
+    }
+    for (unit, native) in [
+        (crate::name!("bomber"), "UNIT_BOMBER"),
+        (crate::name!("jet_bomber"), "UNIT_JET_BOMBER"),
+    ] {
+        apply_unformable_unit_progress(game, cities, city_ids, unit, native, true);
+    }
+}
+
+/// A unique positive host menu row for a unit without a formation is exact
+/// saved work, not an ETA. An active head instead takes its city queue's
+/// balance. Omitted or ambiguous quotes must never manufacture a zero.
+fn apply_unformable_unit_progress(
+    game: &mut crate::game::Game,
+    cities: &[StateCity],
+    city_ids: &BTreeMap<u32, i64>,
+    unit: crate::name::Name,
+    native: &str,
+    capital_only: bool,
+) {
+    use crate::game::{Game, Item};
+    let item = Item::Unit { unit };
+    let key = Game::item_progress_key(&item);
+    for (cid, host_id) in city_ids {
+        let Some(state) = cities.iter().find(|city| city.id == *host_id) else {
+            continue;
+        };
+        let Some(city) = game.cities.get_mut(cid) else {
+            continue;
+        };
+        if capital_only && (!city.is_capital || city.original_owner != crate::game::MIRRORED_SEAT) {
+            continue;
+        }
+        if city.queue.first() == Some(&item) {
+            // The current head already put the exact progress in `production`.
+            city.production_progress.remove(&key);
+            continue;
+        }
+        let mut rows = state
+            .buildable
+            .as_deref()
+            .unwrap_or(&[])
+            .iter()
+            .filter(|row| row.t.eq_ignore_ascii_case(native));
+        let Some(row) = rows.next() else { continue };
+        if rows.next().is_some() {
+            continue;
+        }
+        if let Some(progress) = row.pr.filter(|pr| pr.is_finite() && *pr >= 0.0) {
+            if progress == 0.0 {
+                city.production_progress.remove(&key);
+            } else {
+                city.production_progress.insert(key.clone(), progress);
+            }
+        }
+    }
+}
+
 /// Bind native district work only to the city's exact observed foundation.
 /// The ordinary menu sites are possible NEW placements, not invested plots.
 /// Unit formation balances and unfinished Wonder locations have different

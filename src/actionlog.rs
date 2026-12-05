@@ -11,11 +11,11 @@
 //! Cloning one is a reference count; appending to a clone leaves the original
 //! untouched.
 
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::game::Action;
+use crate::{game::Action, Pos};
 
 /// One applied action, and everything applied before it.
 struct Entry {
@@ -49,6 +49,10 @@ impl Drop for Entry {
 pub struct ActionLog {
     last: Option<Arc<Entry>>,
     len: usize,
+    /// Coordinates for successful in-place Builder work, keyed by the action
+    /// index. Only the disposable native plan collects them. This evidence
+    /// does not belong in the replay log or the standalone simulator.
+    builder_work_sites: Option<Arc<BTreeMap<usize, Pos>>>,
 }
 
 impl ActionLog {
@@ -70,6 +74,24 @@ impl ActionLog {
             applied: (seat, action),
         }));
         self.len += 1;
+    }
+
+    pub fn track_builder_work_sites(&mut self) {
+        self.builder_work_sites = Some(Arc::new(BTreeMap::new()));
+    }
+
+    pub(crate) fn tracks_builder_work_sites(&self) -> bool {
+        self.builder_work_sites.is_some()
+    }
+
+    pub(crate) fn record_builder_work_site(&mut self, position: Pos) {
+        if let Some(sites) = &mut self.builder_work_sites {
+            Arc::make_mut(sites).insert(self.len, position);
+        }
+    }
+
+    pub fn builder_work_site(&self, index: usize) -> Option<Pos> {
+        self.builder_work_sites.as_ref()?.get(&index).copied()
     }
 
     pub fn last(&self) -> Option<&(usize, Action)> {
@@ -197,6 +219,23 @@ impl<'de> Deserialize<'de> for ActionLog {
 mod tests {
     use super::ActionLog;
     use crate::game::Action;
+
+    #[test]
+    fn builder_work_sites_are_copied_on_write_and_not_persisted_as_actions() {
+        let mut first = ActionLog::new();
+        first.push(0, Action::EndTurn);
+        assert!(!first.tracks_builder_work_sites());
+        first.track_builder_work_sites();
+        let mut branch = first.clone();
+        branch.record_builder_work_site((4, 6));
+        branch.push(0, Action::RepairImprovement { unit: 1 });
+        assert_eq!(first.builder_work_site(1), None);
+        assert_eq!(branch.builder_work_site(1), Some((4, 6)));
+        let saved = serde_json::to_string(&branch).unwrap();
+        let restored: ActionLog = serde_json::from_str(&saved).unwrap();
+        assert_eq!(branch, restored);
+        assert!(!restored.tracks_builder_work_sites());
+    }
 
     fn end(seat: usize) -> (usize, Action) {
         (seat, Action::EndTurn)

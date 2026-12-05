@@ -30,10 +30,7 @@ impl BasicAi {
                     .map
                     .get(*pos)
                     .is_some_and(|tile| tile.pillaged && tile.improvement.is_some());
-                repairable
-                    || g.valid_improvements(pid, *pos)
-                        .iter()
-                        .any(|improvement| g.rules.improvements[improvement].builder_buildable)
+                repairable || !g.valid_builder_improvements(pid, *pos).is_empty()
             })
         })
     }
@@ -327,24 +324,12 @@ impl BasicAi {
                 return true;
             }
         }
-        let repairable = g.map.get(upos).is_some_and(|tile| {
-            tile.pillaged
-                && tile.improvement.is_some()
-                && tile
-                    .owner_city
-                    .and_then(|city| g.cities.get(&city))
-                    .is_some_and(|city| city.owner == pid)
-        });
-        if repairable {
+        if g.repairable_improvement_owner(upos) == Some(pid) {
             return g
                 .apply(pid, &Action::RepairImprovement { unit: uid })
                 .is_ok();
         }
-        let imps: Vec<Name> = g
-            .valid_improvements(pid, upos)
-            .into_iter()
-            .filter(|improvement| g.rules.improvements[improvement].builder_buildable)
-            .collect();
+        let imps: Vec<Name> = g.valid_builder_improvements(pid, upos);
         if let Some(improvement) = Self::best_improvement(g, upos, &imps) {
             return g
                 .apply(
@@ -398,11 +383,7 @@ impl BasicAi {
                                 .and_then(|city| g.cities.get(&city))
                                 .is_some_and(|city| city.owner == pid)
                     });
-                    if repairable
-                        || g.valid_improvements(pid, pos)
-                            .iter()
-                            .any(|improvement| g.rules.improvements[improvement].builder_buildable)
-                    {
+                    if repairable || !g.valid_builder_improvements(pid, pos).is_empty() {
                         let urgent = Self::unopened_strategic_source(g, pos);
                         let d = g.wdist(upos, pos);
                         let candidate = (!urgent, d, pos);

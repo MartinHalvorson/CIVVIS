@@ -338,8 +338,18 @@ fn a_unit_is_offered_only_the_orders_it_can_carry_out() {
 /// count and map as well to the claimed settings. same for civvis: edge of
 /// tomorrow"). Each sets World size and Map on Game Setup and starts the game
 /// as Start new game does.
+///
+/// The two mirror worlds lead the row now (operator 2026-12-02: "2 pangaea
+/// duel (planet). All land. interesting lanes", "a 4P equally spaced planet
+/// map. all reflective sides. everyone plays the same map"), and the 2P world
+/// is the mirrored one. A mirror world is a globe, so its button names the
+/// shape as well and `startPresetGame` sets it.
+///
+/// The Tetrahedron came with the same request, after the planets ("4p
+/// tetrahedron (this can be after planets in the ordering)"). Its world is
+/// its own solid, which its button names.
 #[test]
-fn a_played_game_offers_two_set_worlds_over_start_new_game() {
+fn a_played_game_offers_the_set_worlds_over_start_new_game() {
     let row = EMBEDDED_INDEX
         .find("<div class=\"preset-games\" id=\"preset-games\"")
         .expect("the row of set worlds");
@@ -349,20 +359,78 @@ fn a_played_game_offers_two_set_worlds_over_start_new_game() {
     assert!(row < start, "the set worlds stand over Start new game");
     let markup = &EMBEDDED_INDEX[row..start];
     let two = markup
-        .find("data-preset-players=\"2\" data-preset-map=\"pangaea\"")
-        .expect("2P Pangaea");
+        .find("data-preset-players=\"2\" data-preset-map=\"duel_pangaea\" data-preset-shape=\"planet\"")
+        .expect("2P Pangaea Duel");
+    let four = markup
+        .find("data-preset-players=\"4\" data-preset-map=\"mirror_planet\" data-preset-shape=\"planet\"")
+        .expect("4P Mirror Planet");
     let six = markup
         .find("data-preset-players=\"6\" data-preset-map=\"continents\"")
         .expect("6P Continents");
+    let solid = markup
+        .find("data-preset-players=\"4\" data-preset-map=\"tetrahedron\" data-preset-shape=\"tetrahedron\"")
+        .expect("4P Tetrahedron");
     assert!(
-        two < six,
-        "2P Pangaea on the left, 6P Continents on the right"
+        two < four && four < six,
+        "the mirror worlds first, the duel at the top; 6P Continents after them"
     );
+    assert!(six < solid, "the Tetrahedron after the planets");
     assert!(markup.contains(
-        "><span class=\"lbl\">2P Pangaea</span> <span class=\"sub\">New Game</span></button>"
+        "><span class=\"lbl\">4P Tetrahedron</span> <span class=\"sub\">New Game</span></button>"
+    ));
+    assert!(markup.contains(
+        "><span class=\"lbl\">2P Pangaea Duel</span> <span class=\"sub\">New Game</span></button>"
+    ));
+    assert!(markup.contains(
+        "><span class=\"lbl\">4P Mirror Planet</span> <span class=\"sub\">New Game</span></button>"
     ));
     assert!(markup.contains(
         "><span class=\"lbl\">6P Continents</span> <span class=\"sub\">New Game</span></button>"
+    ));
+    // Every map a button names is one the engine draws and the menu offers,
+    // and a button names the globe exactly when its world is a mirror world.
+    let mut named = 0;
+    for button in markup.split("<button ").skip(1) {
+        let Some(map) = button
+            .split("data-preset-map=\"")
+            .nth(1)
+            .and_then(|rest| rest.split('"').next())
+        else {
+            continue;
+        };
+        named += 1;
+        let script = crate::setup::MapScript::from_id(map)
+            .unwrap_or_else(|| panic!("a set world names a map the engine does not draw: {map}"));
+        assert!(
+            EMBEDDED_INDEX.contains(&format!("<option value=\"{map}\">")),
+            "a set world names a map the menu does not offer: {map}"
+        );
+        assert_eq!(
+            button.contains("data-preset-shape=\"planet\""),
+            script.is_mirror_world(),
+            "a mirror world's button names its globe, and only a mirror world's: {map}"
+        );
+        // Whatever shape a world is always built on, its button says.
+        let shape = button
+            .split("data-preset-shape=\"")
+            .nth(1)
+            .and_then(|rest| rest.split('"').next());
+        assert_eq!(
+            shape,
+            script.fixed_topology().map(|shape| shape.id()),
+            "{map}"
+        );
+        if let Some(shape) = shape {
+            assert!(
+                EMBEDDED_INDEX.contains(&format!("<option value=\"{shape}\"")),
+                "a set world names a shape the menu does not offer: {shape}"
+            );
+        }
+    }
+    assert_eq!(named, 4, "four set worlds");
+    // One to a row: half the panel cut the mirror worlds' names short.
+    assert!(EMBEDDED_INDEX.contains(
+        "body.debugger-view .preset-games, html.tomorrow .preset-games { grid-template-columns: minmax(0, 1fr); gap: 6px; }"
     ));
     // Only a played game has a Start new game to stand over.
     assert!(EMBEDDED_INDEX.contains(".preset-games { display: none; }"));
@@ -370,10 +438,12 @@ fn a_played_game_offers_two_set_worlds_over_start_new_game() {
         "body.debugger-view .preset-games, html.tomorrow .preset-games { display: grid;"
     ));
     for piece in [
-        "function startPresetGame(players, map) {",
-        "for (const [id, value] of [[\"np\", String(players)], [\"maptype\", map]]) {",
+        "function startPresetGame(players, map, shape) {",
+        "for (const [id, value] of [[\"np\", String(players)], [\"mapshape\", shape], [\"maptype\", map]]) {",
         "select.dispatchEvent(new Event(\"change\", {bubbles: true}));",
-        "button.onclick = () => startPresetGame(Number(button.dataset.presetPlayers), button.dataset.presetMap);",
+        // A shape only a set world is built on does not outlive it.
+        "if (!shape && [\"tetrahedron\", \"mobius\"].includes(document.getElementById(\"mapshape\")?.value)) shape = \"planet\";",
+        "button.onclick = () => startPresetGame(Number(button.dataset.presetPlayers), button.dataset.presetMap, button.dataset.presetShape);",
         "...document.querySelectorAll(\"#preset-games button\"),",
     ] {
         assert!(
@@ -382,10 +452,91 @@ fn a_played_game_offers_two_set_worlds_over_start_new_game() {
         );
     }
     let body = &EMBEDDED_APP_SETUP_JS[EMBEDDED_APP_SETUP_JS
-        .find("function startPresetGame(players, map) {")
+        .find("function startPresetGame(players, map, shape) {")
         .unwrap()..];
     let body = &body[..body.find("\n}\n").unwrap()];
     assert!(body.trim_end().ends_with("startNewSimulation();"));
+}
+
+/// The Map menu is read in four parts: the worlds Civilization VI ships, the
+/// ones added here, the ones every seat shares a board on, and the ones that
+/// are a shape of their own (operator, 2026-12-03: "original (ones in the
+/// original civ 6 game), expanded (stuff like tennis ball), Comp (balanced
+/// maps ...), geometric"). Every world is under exactly one heading, the
+/// page's own markup and `/rules` agree on which, and a mirror world, where
+/// "every player [is] playing the exact same map", is always under Comp.
+#[test]
+fn the_map_menu_lists_every_world_under_one_of_four_headings() {
+    use crate::setup::{MapMenuGroup, MAP_MENU_GROUPS};
+    let menu = EMBEDDED_INDEX
+        .split("<select id=\"maptype\"")
+        .nth(1)
+        .and_then(|rest| rest.split("</select>").next())
+        .expect("the lobby has a Map menu");
+    let headings: Vec<&str> = menu
+        .split("<optgroup label=\"")
+        .skip(1)
+        .filter_map(|rest| rest.split('"').next())
+        .collect();
+    assert_eq!(headings, ["Original", "Expanded", "Comp", "Geometric"]);
+    assert_eq!(
+        MAP_MENU_GROUPS.map(|group| group.name),
+        ["Original", "Expanded", "Comp", "Geometric"]
+    );
+    let mut listed = 0;
+    for group in MAP_MENU_GROUPS {
+        let part = menu
+            .split(&format!(
+                "<optgroup label=\"{}\" data-group=\"{}\">",
+                group.name, group.id
+            ))
+            .nth(1)
+            .and_then(|rest| rest.split("</optgroup>").next())
+            .unwrap_or_else(|| panic!("no {} heading", group.name));
+        assert_eq!(group.group.id(), group.id);
+        for spec in world_map_scripts() {
+            let here = part.contains(&format!("<option value=\"{}\"", spec.id));
+            assert_eq!(
+                here,
+                spec.script.menu_group() == group.group,
+                "{} under {}",
+                spec.id,
+                group.name
+            );
+            listed += usize::from(here);
+        }
+    }
+    assert_eq!(listed, world_map_scripts().len());
+    let published = serde_json::to_value(world_map_scripts()).unwrap();
+    for (spec, sent) in world_map_scripts()
+        .iter()
+        .zip(published.as_array().unwrap())
+    {
+        assert_eq!(sent["id"], spec.id);
+        assert_eq!(sent["name"], spec.name);
+        assert_eq!(sent["description"], spec.description);
+        assert_eq!(sent["group"], spec.script.menu_group().id());
+        if spec.script.is_mirror_world() {
+            assert_eq!(spec.script.menu_group(), MapMenuGroup::Comp, "{}", spec.id);
+        }
+    }
+    for (script, group) in [
+        (MapScript::Continents, MapMenuGroup::Original),
+        (MapScript::TrueStartEarth, MapMenuGroup::Original),
+        (MapScript::TeninsBall, MapMenuGroup::Expanded),
+        (MapScript::DuelPangaea, MapMenuGroup::Comp),
+        (MapScript::MirrorPlanet, MapMenuGroup::Comp),
+        (MapScript::MirrorTennisBall, MapMenuGroup::Comp),
+        (MapScript::Tetrahedron, MapMenuGroup::Geometric),
+    ] {
+        assert_eq!(script.menu_group(), group, "{script:?}");
+    }
+    // `/rules` refills the menu the same way, and the front door's copy of
+    // it keeps the headings.
+    assert!(EMBEDDED_INDEX.contains("groupedMapOptions(RULES.map_scripts.map(script =>"));
+    assert!(EMBEDDED_INDEX.contains("), RULES.map_groups);"));
+    assert!(EMBEDDED_APP_SETUP_JS.contains("function groupedMapOptions(entries, groups) {"));
+    assert!(EMBEDDED_APP_FRONTDOOR_JS.contains("select.innerHTML = fdMirrorMarkup(source);"));
 }
 
 #[test]
@@ -2222,7 +2373,7 @@ fn runtime_identity_is_a_small_successor_probe() {
 }
 
 #[test]
-fn viewer_marks_the_selected_revision_and_its_compact_ages_above_the_minimap() {
+fn viewer_marks_the_selected_revision_and_its_compact_ages_under_the_minimap() {
     assert!(EMBEDDED_INDEX.contains("id=\"buildmark\""));
     assert!(EMBEDDED_INDEX.contains("function updateBuildMarker(st = state)"));
     assert!(EMBEDDED_INDEX.contains("st?.server_commit_time"));
@@ -2244,7 +2395,7 @@ fn viewer_marks_the_selected_revision_and_its_compact_ages_above_the_minimap() {
     ));
     assert!(EMBEDDED_INDEX.contains("View commit ${shortCommit} on GitHub"));
     // The age is one unit at one decimal ("1.5h", "2.3d"), never a
-    // two-unit chain — the marker has to fit beside the minimap.
+    // two-unit chain — the marker has to stay one short line.
     assert!(EMBEDDED_INDEX.contains("if (totalMinutes < 60) return `${Math.floor(totalMinutes)}m`"));
     assert!(
         EMBEDDED_INDEX.contains("${Number.isInteger(tenths) ? tenths : tenths.toFixed(1)}${unit}")
@@ -2252,9 +2403,29 @@ fn viewer_marks_the_selected_revision_and_its_compact_ages_above_the_minimap() {
     assert!(EMBEDDED_INDEX.contains("Commit is ${formatBuildAge(commitDate)} old"));
     assert!(EMBEDDED_INDEX.contains("Build is ${formatBuildAge(buildDate)} old"));
     assert!(EMBEDDED_INDEX.contains(
-        "#buildmark {\n    /* The authored World minimap owns the lower-right corner at z-index 6."
+        "#buildmark {\n    /* The build tag holds the lower-right corner of the screen, under the\n       World minimap"
     ));
     assert!(EMBEDDED_INDEX.contains("position: fixed; z-index: 16;\n    right:"));
+    // Lower right of the screen, under the minimap (operator, 2026-12-03:
+    // "build tag stuff to lower right of screen, below minimap now"). The tag
+    // publishes its height, and the minimap's default place and the
+    // tracker's foot both stand on it. It no longer reads the minimap's
+    // frame to sit beside it.
+    let sync = EMBEDDED_INDEX
+        .split_once("function syncBuildMarkerPosition() {")
+        .expect("the build tag placement")
+        .1
+        .split_once("\nfunction ")
+        .expect("the end of the build tag placement")
+        .0;
+    assert!(sync.contains("area.style.setProperty(\"--buildmark-clearance\", clearance);"));
+    assert!(sync.contains("!document.body.classList.contains(\"civ6-frame\")"));
+    assert!(!sync.contains(".minimap-frame"));
+    assert!(EMBEDDED_INDEX
+        .contains("bottom: calc(var(--panel-edge) + var(--buildmark-clearance, 0px));"));
+    assert!(EMBEDDED_INDEX.contains(
+        "bottom: calc(var(--minimap-height) + var(--panel-gap) + var(--panel-edge) + var(--buildmark-clearance, 0px));"
+    ));
 }
 
 /// The site is five pages, Home, Charts, Tournaments, CIVVIS and AI
@@ -2330,16 +2501,18 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "<nav class=\"head-links\" id=\"headlinks\" aria-label=\"CIVVIS sites\" hidden>\n",
         "        <a class=\"home-link\" id=\"homelink\" href=\"/home\" target=\"_top\">Home</a>\n",
         "        <a class=\"home-link\" id=\"tourlink\" href=\"/tournaments\" target=\"_top\">Tournaments</a>\n",
-        "        <a class=\"home-link\" id=\"chartslink\" href=\"/charts/ai-insights\" target=\"_top\">Charts/</a>\n",
+        "        <a class=\"home-link\" id=\"chartslink\" href=\"/charts/civ-ai-interpretability\" target=\"_top\">Charts/</a>\n",
         "        <a class=\"home-link\" id=\"watchlink\" href=\"./\" target=\"_top\">CIVVIS</a>\n",
         "        <a class=\"home-link\" id=\"playlink\" href=\"debugger\" target=\"_top\">AI Debugger</a>\n",
         "        <a class=\"home-link\" id=\"civ6link\" ",
         "href=\"https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/\" ",
         "target=\"_blank\" rel=\"noopener\" title=\"Buy Civilization VI on Steam\">Civ 6</a>\n",
         "        <a class=\"home-link\" id=\"civ6betalink\" ",
-        "href=\"https://github.com/MartinHalvorson/CIVVIS#play-against-civvis-in-your-own-civ-6\" ",
-        "target=\"_blank\" rel=\"noopener\" title=\"Play a Hot Seat game in your own copy of Civilization VI ",
-        "against CIVVIS AI agents: the setup steps, on GitHub.\">Play against CIVVIS.ai\nAgents in Civ 6</a>\n",
+        "href=\"/battle-civvis-ai-in-civ-6\" ",
+        "target=\"_top\" title=\"Play a Hot Seat game in your own copy of Civilization VI ",
+        "against CIVVIS AI agents: the setup steps for Windows, Mac and Linux.\" ",
+        "aria-label=\"Battle CIVVIS AI in Civ 6\">Battle CIVVIS AI\n",
+        "<span class=\"sword\">⚔️</span> in Civ 6 <span class=\"sword\">⚔️</span></a>\n",
         "        <div class=\"home-folder\" id=\"gamesfolder\">\n",
         "          <a class=\"home-link\" id=\"gameslink\" href=\"edge-of-tomorrow\" target=\"_top\" ",
         "title=\"Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.\">Minigames/</a>\n",
@@ -2347,6 +2520,8 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "            <a class=\"home-link\" id=\"tomorrowlink\" href=\"edge-of-tomorrow\" target=\"_top\">CIVVIS: Edge of Tomorrow</a>\n",
         "            <a class=\"home-link\" id=\"strangelink\" href=\"doctor-strange\" target=\"_top\">Doctor Strange's CIVVIS</a>\n",
         "            <a class=\"home-link\" id=\"moneyballlink\" href=\"moneyball\" target=\"_top\">CIVVIS: Moneyball (concept)</a>\n",
+        "            <a class=\"home-link\" id=\"frontslink\" href=\"three-fronts\" target=\"_top\">CIVVIS: Three Fronts</a>\n",
+        "            <a class=\"home-link\" id=\"worldsendlink\" href=\"at-worlds-end\" target=\"_top\">CIVVIS: At World's End</a>\n",
         "          </div>\n",
         "        </div>\n",
         "      </nav>",
@@ -2362,7 +2537,6 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "  .side-head:has(.home-folder:hover, .home-folder:focus-within, .home-folder.is-open) { z-index: 6; }\n",
     )));
     assert!(EMBEDDED_INDEX.contains("  #side > .side-scroll { position: relative; z-index: 4; }\n"));
-    assert!(EMBEDDED_INDEX.contains("  #side > #map-utility-panel { z-index: 5; }\n"));
     assert!(EMBEDDED_INDEX.contains(concat!(
         "      <script data-home-folder>\n",
         "      // Minigames/ on a touch screen, where nothing points at it: the first\n",
@@ -2370,7 +2544,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     assert!(EMBEDDED_INDEX.contains("const folder = document.getElementById(\"gamesfolder\");"));
     // A game on screen rings its folder as well as itself.
     assert!(EMBEDDED_INDEX.contains(concat!(
-        "  html.seat-known:is(.strange, .tomorrow, .moneyball) body:not(.watching-sim) #gameslink ",
+        "  html.seat-known:is(.strange, .tomorrow, .moneyball, .worldsend) body:not(.watching-sim) #gameslink ",
         "{ border-color: #fff; box-shadow: inset 0 0 0 1px #fff; }\n",
     )));
     assert!(!EMBEDDED_INDEX.contains("CIVVIS AI Debugger"));
@@ -2409,7 +2583,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // Which page it is, the address says: the head script reads the
     // simulator's page off it, or an old link's `?mode=`, and the shim, which
     // runs before it, reads the same table.
-    let table = "const SIMULATOR_PAGES = {debugger: \"play\", \"doctor-strange\": \"strange\", \"edge-of-tomorrow\": \"tomorrow\", moneyball: \"moneyball\"};";
+    let table = "const SIMULATOR_PAGES = {debugger: \"play\", \"doctor-strange\": \"strange\", \"doctor-strange-debugger\": \"strange\", \"edge-of-tomorrow\": \"tomorrow\", moneyball: \"moneyball\", \"three-fronts\": \"fronts\", \"at-worlds-end\": \"worldsend\"};";
     assert!(EMBEDDED_INDEX.contains(table));
     assert!(include_str!("../../beta/shim.js").contains(table));
     assert!(include_str!("../../beta/_worker.js").contains(table));
@@ -2432,6 +2606,16 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // CIVVIS: Moneyball's seat is the visitor's too, played by the picks.
     assert!(include_str!("../../beta/shim.js")
         .contains("else if (mode === \"moneyball\") payload.spectate = false;"));
+    // CIVVIS: Three Fronts is watched: every civilization plays itself.
+    assert!(include_str!("../../beta/shim.js")
+        .contains("else if (mode === \"fronts\") payload.spectate = true;"));
+    // CIVVIS: At World's End is played from the first seat (operator,
+    // 2026-12-03: "add a minigame - CIVVIS: At World's End that plays a 4P
+    // game on a Mobius strip"), and marks the page the way the others do.
+    assert!(include_str!("../../beta/shim.js")
+        .contains("else if (mode === \"worldsend\") payload.spectate = false;"));
+    assert!(include_str!("../../web/assets/app_debugger.js")
+        .contains("if (WORLDSEND) document.documentElement.classList.add(\"worldsend\");"));
     // Each opens on a world of its own (operator, 2026-11-25: "lets use 4p
     // pangaea maps for doctor strange's civ 6. 2p Duel maps for edge of
     // tomorrow"), and a link's own players, map or shape still wins.
@@ -2444,6 +2628,19 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "      // world before each pick, so it has Doctor Strange's small world, four\n",
         "      // civilizations on a Pangaea, whose turns are the quickest to play.\n",
         "      moneyball: {num_players: 4, map_script: \"pangaea\", map_topology: \"flat\"},\n",
+        "      // CIVVIS: Three Fronts is four civilizations on a globe, every one in\n",
+        "      // reach of every other. Its world is for war: Domination and Score are\n",
+        "      // the only victories, and every seat is SiegeTheDay. Played on the\n",
+        "      // stock settings, test games of four went three hundred turns without\n",
+        "      // one war between the four, and SiegeTheDay with every victory open\n",
+        "      // fought none either (2026-12-02).\n",
+        "      fronts: {num_players: 4, map_script: \"pangaea\", map_topology: \"planet\", rival_strategy: \"siege\",\n",
+        "        victory_conditions: {science: false, culture: false, religious: false, diplomatic: false, domination: true, score: true}},\n",
+        "      // CIVVIS: At World's End is four civilizations on the Möbius Strip\n",
+        "      // world: islands along a sheet whose top is its bottom turned over\n",
+        "      // (operator, 2026-12-03: \"plays a 4P game on a Mobius strip. small\n",
+        "      // continents / islands type map where players sail around\").\n",
+        "      worldsend: {num_players: 4, map_script: \"mobius_strip\", map_topology: \"mobius\"},\n",
         "    };\n",
         "    for (const [setting, value] of Object.entries(MODE_WORLDS[mode] || {})) {\n",
         "      if (!(setting in payload)) payload[setting] = value;\n",
@@ -2505,11 +2702,13 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // ringed. Every top-level link is there from the start, so no rule
     // hides one any more.
     assert!(EMBEDDED_INDEX.contains(concat!(
-        "  body.watching-sim #watchlink,\n",
-        "  html.seat-known:not(.strange):not(.tomorrow):not(.moneyball) body:not(.watching-sim) #playlink,\n",
+        "  html:not(.fronts) body.watching-sim #watchlink,\n",
+        "  html.seat-known:not(.strange):not(.tomorrow):not(.moneyball):not(.worldsend) body:not(.watching-sim) #playlink,\n",
         "  html.seat-known.strange body:not(.watching-sim) #strangelink,\n",
         "  html.seat-known.tomorrow body:not(.watching-sim) #tomorrowlink,\n",
-        "  html.seat-known.moneyball body:not(.watching-sim) #moneyballlink {\n",
+        "  html.seat-known.moneyball body:not(.watching-sim) #moneyballlink,\n",
+        "  html.seat-known.worldsend body:not(.watching-sim) #worldsendlink,\n",
+        "  html.seat-known.fronts #frontslink {\n",
         "    border-color: #fff; box-shadow: inset 0 0 0 1px #fff;\n",
         "  }",
     )));
@@ -2551,16 +2750,16 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     let performance = include_str!("../../beta/performance.html");
     // Charts/'s pages in the operator's order (2026-11-24: "move ai
     // interpretablity to the top of the charts/ then civ analytics, win
-    // analytics. elo rankings.. civvis performanc", and later that day "we
-    // want a new ai insights", listed over them), and Charts/ opens the
-    // first of them.
+    // analytics. elo rankings.. civvis performanc"; AI Insights stood over
+    // them from later that day, "we want a new ai insights", until it left
+    // the list on 2026-12-04, "move ai inishgt chart into unreviewed gen ai
+    // charts. scra the title and notes"), and Charts/ opens the first of
+    // them.
     assert!(performance.contains(concat!(
         "      <div class=\"site-folder\">\n",
-        "        <a class=\"site-link\" href=\"../ai-insights/\" ",
+        "        <a class=\"site-link\" href=\"../civ-ai-interpretability/\" ",
         "title=\"What the games show: charts read off the CIVVIS AI agents&#8217; games.\">Charts/</a>\n",
         "        <div class=\"site-menu\">\n",
-        "          <a class=\"site-link sub-link\" href=\"../ai-insights/\" ",
-        "title=\"What the games show about AI at large: smarter AI picks up speed.\">AI Insights</a>\n",
         "          <a class=\"site-link sub-link\" href=\"../civ-ai-interpretability/\" ",
         "title=\"How a CIVVIS AI agent decides: one turn step by step, its plan through a game, ",
         "and what each rule is worth in wins.\">Civ AI Interpretability</a>\n",
@@ -2622,14 +2821,13 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // Interpretablity"), moved to its top on 2026-11-24 and named Civ AI
     // Interpretability later that day (operator: "please change AI
     // interpretability to "Civ AI Interpretability""), its address with
-    // it; AI Insights was put over it the same day: each page of Charts/
-    // lists them all in the list Charts/ drops down, with itself ringed,
-    // and Charts/ opens AI Insights.
+    // it; AI Insights was put over it the same day and left the list on
+    // 2026-12-04: each page of Charts/ lists them all in the list Charts/
+    // drops down, with itself ringed, and Charts/ opens Civ AI
+    // Interpretability, the first again.
     let interpretability = include_str!("../../beta/interpretability.html");
     let listed = concat!(
         "        <div class=\"site-menu\">\n",
-        "          <a class=\"site-link sub-link\" href=\"../ai-insights/\" ",
-        "title=\"What the games show about AI at large: smarter AI picks up speed.\">AI Insights</a>\n",
         "          <a class=\"site-link sub-link\" href=\"../civ-ai-interpretability/\" ",
         "title=\"How a CIVVIS AI agent decides: one turn step by step, its plan through a game, ",
         "and what each rule is worth in wins.\">Civ AI Interpretability</a>\n",
@@ -2637,29 +2835,33 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     assert!(performance.contains(listed));
     assert!(include_str!("../../beta/research.html").contains(listed));
     assert!(interpretability.contains(concat!(
-        "        <a class=\"site-link\" href=\"../ai-insights/\" ",
-        "title=\"What the games show: charts read off the CIVVIS AI agents&#8217; games.\">Charts/</a>\n",
-        "        <div class=\"site-menu\">\n",
-        "          <a class=\"site-link sub-link\" href=\"../ai-insights/\" ",
-        "title=\"What the games show about AI at large: smarter AI picks up speed.\">AI Insights</a>\n",
-        "          <a class=\"site-link sub-link\" href=\"./\" aria-current=\"page\">Civ AI Interpretability</a>\n",
-    )));
-    // AI Insights itself: the first page under Charts/, ringed in its own
-    // list, with the slot `beta/insights_page.py` fills, at the address its
-    // name makes.
-    let insights = include_str!("../../beta/insights.html");
-    assert!(insights.contains(concat!(
         "        <a class=\"site-link\" href=\"./\" ",
         "title=\"What the games show: charts read off the CIVVIS AI agents&#8217; games.\">Charts/</a>\n",
         "        <div class=\"site-menu\">\n",
-        "          <a class=\"site-link sub-link\" href=\"./\" aria-current=\"page\">AI Insights</a>\n",
-        "          <a class=\"site-link sub-link\" href=\"../civ-ai-interpretability/\" ",
+        "          <a class=\"site-link sub-link\" href=\"./\" aria-current=\"page\">Civ AI Interpretability</a>\n",
     )));
+    // AI Insights is gone from the tree since 2026-12-04, its one chart on
+    // Unreviewed Gen AI Charts without its title and notes, with the slot
+    // `beta/insights_page.py` fills. A lane pinned to a revision from
+    // before still has the page, and the publish still places it there.
     assert!(
-        insights.contains("<script type=\"application/json\" id=\"insights-data\">null</script>")
+        !std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/beta/insights.html")).exists()
     );
-    assert!(insights
-        .contains("<link rel=\"canonical\" href=\"https://civvis.ai/charts/ai-insights/\">"));
+    let unreviewed = include_str!("../../beta/random.html");
+    assert!(
+        unreviewed.contains("<script type=\"application/json\" id=\"insights-data\">null</script>")
+    );
+    assert!(
+        unreviewed.contains("<p class=\"rnd-from\" id=\"rnd-insights-from\">From AI Insights</p>")
+    );
+    // The chart came without its title and notes, which only its comments name.
+    for gone in [
+        "class=\"ins-title\"",
+        "class=\"ins-kicker\"",
+        "class=\"ins-note\"",
+    ] {
+        assert!(!unreviewed.contains(gone), "{gone}");
+    }
     assert!(publish.contains("cp \"$insights_page\" \"$out/$insights_at/index.html\""));
     assert!(interpretability
         .contains("<script type=\"application/json\" id=\"interpretability-data\">null</script>"));
@@ -2769,10 +2971,13 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // three lines; from 94px it takes two, and the column is 100px so a
     // slightly wider face keeps it there: 8.5px type at .02em and 7px
     // gutters. Neither width at which the lockup changes shape has moved.
+    // The type is 9.5px since 2026-12-04 (operator: "the other buttons
+    // can be slightly larger than they are now"); the one-line names
+    // still take one line, AI DEBUGGER and its bug the widest at 88px.
     // Each link is one track in the column wherever it stands two by two.
     assert!(EMBEDDED_INDEX.contains(concat!(
         "    #side .brand:has(> .head-links:not([hidden])) .home-link {\n",
-        "      grid-column: auto; padding: 1px 2px 2px; font-size: 8.5px; letter-spacing: .02em;\n",
+        "      grid-column: auto; padding: 1.5px 2px 2.5px; font-size: 9.5px; letter-spacing: .02em;\n",
         "    }\n  }\n",
     )));
     assert!(!EMBEDDED_INDEX.contains("--site-rail: 88px"));
@@ -2784,7 +2989,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // STRATEGY DEBUGGER at "STRATEGY DEBU" on the published page).
     assert!(EMBEDDED_INDEX.contains(concat!(
         "  .home-link {\n",
-        "    display: grid; align-content: center; min-width: 0; padding: 2px 5px 3px; overflow: hidden;\n",
+        "    display: grid; align-content: center; min-width: 0; padding: 2.7px 5px 3.7px; overflow: hidden;\n",
     )));
     let home_link = EMBEDDED_INDEX
         .split_once("  .home-link {\n")
@@ -2923,10 +3128,10 @@ fn the_home_page_lists_the_sites_with_itself_ringed() {
             "title=\"Series of verification games against Civilization VI&#8217;s own AI: ",
             "running, scheduled and finished.\">Tournaments</a>\n",
             "      <div class=\"site-folder\">\n",
-            "        <a class=\"site-link\" href=\"../charts/ai-insights/\" ",
+            "        <a class=\"site-link\" href=\"../charts/civ-ai-interpretability/\" ",
             "title=\"What the games show: charts read off the CIVVIS AI agents&#8217; games.\">Charts/</a>\n",
             "        <div class=\"site-menu\">\n",
-            "          <a class=\"site-link sub-link\" href=\"../charts/ai-insights/\" ",
+            "          <a class=\"site-link sub-link\" href=\"../charts/civ-ai-interpretability/\" ",
         ),
         concat!(
             "CIVVIS Performance</a>\n",
@@ -2947,14 +3152,17 @@ fn the_home_page_lists_the_sites_with_itself_ringed() {
             // 2026-12-01: "fix the positioning of the new 'Play against
             // CIVVIS.ai Agents in Civ 6' (and update wording)"); in a box
             // with Civ 6, on two lines under it, it lifted Civ 6 out of
-            // the row.
+            // the row. Its name is a call to battle since 2026-12-03
+            // ("Change button wording to: Battle CIVVIS AI in Civ 6
+            // (swords emoji)"), and it opens the site's own setup page the
+            // same day ("this will be our canonical setup instructions").
             "      <a class=\"site-link\" ",
             "href=\"https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/\" ",
             "target=\"_blank\" rel=\"noopener\" title=\"Buy Civilization VI on Steam\">Civ 6</a>\n",
             "      <a class=\"site-link\" ",
-            "href=\"https://github.com/MartinHalvorson/CIVVIS#play-against-civvis-in-your-own-civ-6\" ",
-            "target=\"_blank\" rel=\"noopener\" title=\"Play a Hot Seat game in your own copy of Civilization VI ",
-            "against CIVVIS AI agents: the setup steps, on GitHub.\">Play against CIVVIS.ai Agents in Civ 6</a>\n",
+            "href=\"../battle-civvis-ai-in-civ-6/\" ",
+            "title=\"Play a Hot Seat game in your own copy of Civilization VI ",
+            "against CIVVIS AI agents: the setup steps for Windows, Mac and Linux.\">Battle CIVVIS AI in Civ 6 ⚔️</a>\n",
             // The three games, in a folder that ends the row and drops them
             // down (operator, 2026-11-28: "move our minigames into a new
             // folder: minigames/ that can sit below civ 6 in the list. the
@@ -2970,6 +3178,10 @@ fn the_home_page_lists_the_sites_with_itself_ringed() {
             "title=\"One world, two timelines: the same game played two ways, side by side, on a timeline that branches.\">Doctor Strange's CIVVIS</a>\n",
             "          <a class=\"site-link sub-link\" href=\"../moneyball\" ",
             "title=\"Only the numbers: pick a player strategy by its stats, ten turns at a time, and try to play the best game.\">CIVVIS: Moneyball (concept)</a>\n",
+            "          <a class=\"site-link sub-link\" href=\"../three-fronts\" ",
+            "title=\"Watch one civilization of four, with a war correspondent on its three fronts and the wire for every other war.\">CIVVIS: Three Fronts</a>\n",
+            "          <a class=\"site-link sub-link\" href=\"../at-worlds-end\" ",
+            "title=\"Four civilizations on a Möbius strip of islands: sail off the top of the map and arrive at the bottom of its other side.\">CIVVIS: At World's End</a>\n",
             "        </div>\n",
             "      </div>\n",
             "    </nav>\n",
@@ -4710,6 +4922,76 @@ fn a_globe_draws_and_drains_everything_the_map_animates() {
     assert_eq!(EMBEDDED_APP_JS.matches("pos: nc.pos, rise: 20").count(), 1);
 }
 
+/// A mirror world is a globe whatever shape the request names. The shape a
+/// lobby is shown is the one the world is built with, and the size is the
+/// globe's own rectangle, which is what `mapgen` then builds from. The
+/// climate setting is left as it was sent: Mirror Planet scatters its
+/// climates itself, and writing that into the lobby would carry it into the
+/// next game on some other map, which nobody asked for.
+#[test]
+fn a_mirror_world_request_is_answered_with_the_globe_it_will_be() {
+    for (script, players) in [
+        ("duel_pangaea", 2),
+        ("mirror_planet", 4),
+        ("mirror_tennis_ball", 4),
+    ] {
+        let asked = new_game_params(
+            &current(),
+            &json!({"num_players": players, "map_script": script,
+                    "map_topology": "flat", "map_poles": "poles"}),
+        );
+        assert!(asked.map_script.is_mirror_world(), "{script}");
+        assert_eq!(asked.map_topology, MapTopology::Planet, "{script}");
+        assert_eq!(asked.map_poles, MapPoles::Poles, "{script}");
+        let frequency = crate::mapgen::globe_frequency(asked.width, asked.height);
+        assert_eq!(
+            (asked.width, asked.height),
+            (
+                crate::sphere::Sphere::width_for(frequency),
+                crate::sphere::Sphere::height_for(frequency)
+            ),
+            "{script}"
+        );
+    }
+}
+
+/// The Möbius Strip world is a strip whatever shape the request names, sized
+/// as one: longer than it is wide, with an odd number of rows. The shape is
+/// one any other world type can be asked for on, and a flat world asked for
+/// next is the size's own rectangle again.
+#[test]
+fn a_mobius_strip_request_is_answered_with_the_strip_it_will_be() {
+    let size = MapSize::for_players(4);
+    let strip = new_game_params(
+        &current(),
+        &json!({"num_players": 4, "map_script": "mobius_strip",
+                "map_topology": "planet", "map_poles": "poles"}),
+    );
+    assert_eq!(strip.map_script, MapScript::MobiusStrip);
+    assert_eq!(strip.map_topology, MapTopology::Mobius);
+    assert_eq!((strip.width, strip.height), size.strip_dimensions());
+    assert_eq!(strip.height % 2, 1);
+    // The climate setting is left as it was sent, as for a mirror world.
+    assert_eq!(strip.map_poles, MapPoles::Poles);
+
+    let continents = new_game_params(
+        &strip,
+        &json!({"num_players": 4, "map_script": "continents", "map_topology": "mobius"}),
+    );
+    assert_eq!(continents.map_topology, MapTopology::Mobius);
+    assert_eq!(
+        (continents.width, continents.height),
+        size.strip_dimensions()
+    );
+
+    let flat = new_game_params(
+        &strip,
+        &json!({"num_players": 4, "map_script": "continents", "map_topology": "flat"}),
+    );
+    assert_eq!(flat.map_topology, MapTopology::Flat);
+    assert_eq!((flat.width, flat.height), (size.width, size.height));
+}
+
 #[test]
 fn a_tactics_globe_request_without_dimensions_gets_the_smallest_of_its_ladder() {
     let planet = new_game_params(
@@ -5896,11 +6178,11 @@ fn rival_buildings_reach_the_search_on_its_own_request() {
 #[test]
 fn browser_search_lights_every_matching_visible_tile() {
     let sidebar = EMBEDDED_INDEX
-        .split_once("<div id=\"side\">")
-        .expect("left command deck")
+        .split_once("<div class=\"side-scroll\">")
+        .expect("command deck scroller")
         .1
-        .split_once("<div id=\"buildmark\"")
-        .expect("end of left command deck")
+        .split_once("\n  </div>\n  <button id=\"side-resize-handle\"")
+        .expect("end of command deck scroller")
         .0;
     let lenses_at = sidebar
         .find("id=\"map-lenses\"")
@@ -5909,20 +6191,21 @@ fn browser_search_lights_every_matching_visible_tile() {
         .find("id=\"map-search\"")
         .expect("map search control in the deck");
     let shortcuts_at = sidebar
-        .find("<summary>Keyboard shortcuts</summary>")
+        .find("<span>Keyboard shortcuts</span>")
         .expect("keyboard shortcuts");
     assert!(
-        lenses_at < search_at && search_at < shortcuts_at,
-        "map lenses should sit above map search, immediately before keyboard shortcuts"
+        lenses_at < shortcuts_at && shortcuts_at < search_at,
+        "map search should follow the lenses and keyboard shortcuts in the deck menu"
     );
     assert!(sidebar.contains("id=\"map-search-input\" type=\"search\""));
     assert!(sidebar.contains("id=\"map-search-civ\""));
     assert!(sidebar.contains("aria-live=\"polite\""));
-    assert!(sidebar.contains("<details id=\"maplensessec\" data-section=\"map-lenses\">"));
-    // The search is a deck panel in the fixed lower-left stack, not a
-    // pill floating over the map: exactly one #map-search rule, the
-    // deck's, and no absolutely positioned leftover from the dock era.
-    assert!(EMBEDDED_INDEX.contains("#map-search {\n    min-width: 0; padding: 6px 7px;"));
+    assert!(sidebar.contains("<details class=\"map-search-filters\">"));
+    // When the menu fits, the inline search sits against its bottom edge.
+    // It is not a pill floating over the map or a separate dock.
+    assert!(EMBEDDED_INDEX
+        .contains("#map-search {\n    position: relative; flex: 0 0 auto; margin-top: auto;"));
+    assert_eq!(EMBEDDED_INDEX.matches("id=\"map-search\"").count(), 1);
     assert!(
         !EMBEDDED_INDEX.contains("#map-search {\n    position: absolute;"),
         "the map search must not float over the map"
@@ -6593,6 +6876,19 @@ fn browser_orders_controls_interface_setup_and_logs() {
     assert!(EMBEDDED_INDEX.contains("RULES.game_speeds.map(speed =>"));
     assert!(EMBEDDED_INDEX.contains("id=\"humanplayers\""));
     assert!(EMBEDDED_INDEX.contains(">Human players<"));
+    // The Human players choice is no longer offered in the panel (operator,
+    // 2026-12-03: "Remove the human players selectoin"). The select stays,
+    // hidden, as the page's record of who plays the next game — it opens on
+    // the AI-only simulation, and the front door and civvis.ai/debugger set
+    // the Sim debugger from code — so its label is hidden twice over: by the
+    // attribute, and by a rule no later display declaration can undo.
+    assert!(EMBEDDED_INDEX.contains(
+        "<label class=\"small human-players-setting\" hidden>Human players<select id=\"humanplayers\""
+    ));
+    assert!(EMBEDDED_INDEX.contains(".human-players-setting { display: none !important; }"));
+    assert!(
+        EMBEDDED_INDEX.contains("<option value=\"ai_sim\" selected>AI-only simulation</option>")
+    );
     assert!(EMBEDDED_INDEX.contains("id=\"gamemode\""));
     assert!(EMBEDDED_INDEX.contains(">Game mode<"));
     // The Tactics game mode is offered beside Civvis, from the markup: the
@@ -6611,6 +6907,8 @@ fn browser_orders_controls_interface_setup_and_logs() {
     assert!(EMBEDDED_INDEX.contains(">Start era<"));
     assert!(EMBEDDED_INDEX.contains("RULES.start_eras.map(era =>"));
     assert!(EMBEDDED_INDEX.contains("base_ruleset: baseRuleset, start_era: startEra,"));
+    // The hidden select keeps its place at the head of the pass, so the
+    // controls the Sim debugger shows under it still read in order.
     assert!(
         EMBEDDED_INDEX.find(">Human players<") < EMBEDDED_INDEX.find(">Base game ruleset<"),
         "who plays must lead the primary setup path"
@@ -7528,21 +7826,19 @@ fn browser_orders_controls_interface_setup_and_logs() {
         .find("data-section=\"government\"")
         .expect("government section");
     let keyboard_shortcuts = EMBEDDED_INDEX
-        .find("<summary>Keyboard shortcuts</summary>")
+        .find("<span>Keyboard shortcuts</span>")
         .expect("keyboard shortcuts");
     let map_lenses = EMBEDDED_INDEX
-        .find("<details id=\"maplensessec\" data-section=\"map-lenses\">")
-        .expect("collapsible map lens section");
-    let map_utility = EMBEDDED_INDEX
-        .find("<div id=\"map-utility-panel\"")
-        .expect("map utility band");
+        .find("<details class=\"sidebar-section\" id=\"maplensessec\"")
+        .expect("map lens menu page");
     let visible_tile_search = EMBEDDED_INDEX
         .find("<div id=\"map-search\"")
         .expect("visible tile search");
-    // The controls must be ready before the settings they act on: first
-    // the buttons, then the interface controls, then the game setup.
+    // The controls come first, then the game setup. Display Settings stands
+    // just above Map lenses (operator, 2026-12-03: "move display settings
+    // down above map lenses"), the two map-facing sections together.
     assert!(title < sidebar && sidebar < simulation_controls);
-    assert!(simulation_controls < interface_settings && interface_settings < game_settings);
+    assert!(simulation_controls < game_settings);
     assert!(game_settings < strategy);
     // The column runs deepest-cause first — a civilization's active plan
     // and its decision factors, then wars, then the world's record of what
@@ -7552,12 +7848,12 @@ fn browser_orders_controls_interface_setup_and_logs() {
         strategy < war_log
             && war_log < event_log
             && event_log < government
-            && government < map_lenses
-            && map_lenses < map_utility
-            && map_lenses < visible_tile_search
-            && visible_tile_search < keyboard_shortcuts,
-        "left panel should show controls, display settings, game setup, the AI strategy dossier, \
-             world logs, government, map lenses, map search and then keyboard shortcuts"
+            && government < interface_settings
+            && interface_settings < map_lenses
+            && map_lenses < keyboard_shortcuts
+            && keyboard_shortcuts < visible_tile_search,
+        "left panel should show controls, game setup, the AI strategy dossier, world logs, \
+             government, display settings, map lenses, keyboard shortcuts and then map search"
     );
     assert!(EMBEDDED_INDEX.contains("<span>Display Settings</span>"));
     assert!(!EMBEDDED_INDEX.contains("<span>Interface Settings</span>"));
@@ -7725,12 +8021,9 @@ fn browser_orders_controls_interface_setup_and_logs() {
     );
     assert!(EMBEDDED_INDEX.contains("id=\"map-lens-exit\""));
     assert!(EMBEDDED_INDEX.contains("body.overlay-lenses-hidden #maplensessec"));
-    // Lenses are a docked panel at the deck's lower edge: collapsed by
-    // default, saved with the other disclosures, and always at the bottom
-    // of the screen in reading order — lenses, then map search,
-    // then keyboard shortcuts — so changing the map perspective never
-    // requires scrolling the command sections.
-    let lens_section = &EMBEDDED_INDEX[map_lenses..map_utility];
+    // Lenses are an ordinary deck page, closed by default. The same
+    // toolbar and its dismiss control still live inside that page.
+    let lens_section = &EMBEDDED_INDEX[map_lenses..keyboard_shortcuts];
     let lens_opening = lens_section
         .split_once('>')
         .expect("map lens section opening tag")
@@ -7748,30 +8041,15 @@ fn browser_orders_controls_interface_setup_and_logs() {
         lenses < strip && close < strip,
         "the collapsible menu header holds its dismiss control and the lens grid follows it"
     );
-    assert!(lens_section.contains("<summary>Map lenses</summary>"));
-    assert!(lens_section.contains("data-section=\"map-lenses\""));
-    // The open grid caps its own height and scrolls inside, so it shares
-    // the deck with the scroller above instead of swallowing the column.
-    assert!(EMBEDDED_INDEX.contains("#maplensessec[open] .lens-dock-body"));
+    assert!(lens_section.contains("<span>Map lenses</span>"));
+    assert!(lens_section.contains("data-section=\"map-lenses\" name=\"deck-section\""));
     assert!(
         !lens_opening.contains(" open"),
         "a fresh profile should start with the map lens section collapsed"
     );
-    let utility = &EMBEDDED_INDEX[map_utility..];
-    assert!(utility.contains("<div id=\"map-search\""));
-    assert!(
-        !utility.contains("<div id=\"map-lenses\""),
-        "the fixed utility band should not duplicate the collapsible lens section"
-    );
     assert!(EMBEDDED_INDEX.contains(
         "#map-lens-strip {\n    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));"
     ));
-    assert!(utility.contains("id=\"map-search-civ\""));
-    assert!(EMBEDDED_INDEX.contains(
-        "#side > #map-utility-panel #map-search {\n    position: relative; left: auto; right: auto; bottom: auto;"
-    ));
-    assert!(EMBEDDED_INDEX.contains("#side > .side-scroll { position: relative; z-index: 4; }"));
-    assert!(EMBEDDED_INDEX.contains("#side > #map-utility-panel { z-index: 5; }"));
     assert!(EMBEDDED_INDEX
         .contains("document.getElementById(\"map-lens-exit\").onclick = () => setMapLens(null);"));
     assert!(EMBEDDED_INDEX.contains("close.closest(\"#maplensessec\")"));
@@ -7966,8 +8244,10 @@ fn browser_orders_controls_interface_setup_and_logs() {
     }
     assert!(EMBEDDED_INDEX
         .contains("width: var(--world-minimap-width); height: var(--minimap-height);"));
-    assert!(EMBEDDED_INDEX
-        .contains("bottom: calc(var(--minimap-height) + var(--panel-gap) + var(--panel-edge));"));
+    // The tracker ends at the minimap's top, which stands on the build tag.
+    assert!(EMBEDDED_INDEX.contains(
+        "bottom: calc(var(--minimap-height) + var(--panel-gap) + var(--panel-edge) + var(--buildmark-clearance, 0px));"
+    ));
     assert!(EMBEDDED_INDEX.contains("width: var(--victory-hud-width); height: auto;"));
     assert!(EMBEDDED_INDEX.contains("const WORLD_MINIMAP_DIAGONAL_SHARE = .17;"));
     assert!(EMBEDDED_INDEX.contains("const WORLD_MINIMAP_REFERENCE = {"));
@@ -8081,9 +8361,9 @@ fn browser_orders_controls_interface_setup_and_logs() {
     assert!(
         EMBEDDED_INDEX.contains(
             ".filter(column => playerHudColumnExists(column) &&\n      \
-             !playerHudHiddenColumns.has(column.key));"
+             (PLAYER_HUD_ALWAYS_SHOWN_COLUMNS.has(column.key) || !playerHudHiddenColumns.has(column.key)));"
         ),
-        "the table shows the columns that exist and that the viewer keeps"
+        "the table shows the columns that exist and that the viewer keeps, and the war column always"
     );
     assert!(
         EMBEDDED_INDEX.contains("if (!playerHudColumnExists(column)) return \"\";"),
@@ -8606,9 +8886,8 @@ fn browser_orders_controls_interface_setup_and_logs() {
     assert!(EMBEDDED_INDEX.contains("restore it in Display Settings"));
     assert_eq!(
         EMBEDDED_INDEX.matches("class=\"sidebar-section\"").count(),
-        7,
-        "every scrolling left-panel section should be collapsible; the \
-             lens dock below them carries its own panel style"
+        9,
+        "the lenses and shortcut legend are normal left-panel pages"
     );
     assert!(EMBEDDED_INDEX.contains("function initSidebarSections()"));
     assert!(EMBEDDED_INDEX.contains("civvis-sidebar-sections-v1"));
@@ -8618,7 +8897,7 @@ fn browser_orders_controls_interface_setup_and_logs() {
     // understood and settles the layout before a scripted open scrolls.
     assert_eq!(
         EMBEDDED_INDEX.matches(" name=\"deck-section\">").count(),
-        7,
+        9,
         "every scrolling left-panel section belongs to the deck's one accordion group"
     );
     for tag in [
@@ -8629,13 +8908,11 @@ fn browser_orders_controls_interface_setup_and_logs() {
         "<details class=\"sidebar-section\" id=\"warsec\" data-section=\"war-log\" name=\"deck-section\">",
         "<details class=\"sidebar-section\" id=\"eventsec\" data-section=\"event-log\" name=\"deck-section\">",
         "<details class=\"sidebar-section\" id=\"govsec\" data-section=\"government\" style=\"display:none\" name=\"deck-section\">",
+        "<details class=\"sidebar-section\" id=\"maplensessec\" data-section=\"map-lenses\" name=\"deck-section\">",
+        "<details class=\"sidebar-section\" id=\"shortcutsec\" data-section=\"keyboard-shortcuts\" name=\"deck-section\">",
     ] {
         assert!(EMBEDDED_INDEX.contains(tag), "missing accordion section {tag}");
     }
-    assert!(
-        !EMBEDDED_INDEX.contains("<details id=\"maplensessec\" data-section=\"map-lenses\" name="),
-        "the lens dock is not a deck section and keeps its own disclosure"
-    );
     assert!(EMBEDDED_INDEX.contains("const SIDEBAR_SECTIONS = \"#side details.sidebar-section\";"));
     assert!(EMBEDDED_INDEX.contains("function closeOtherSidebarSections(section)"));
     assert!(EMBEDDED_INDEX.contains("function openSidebarSection(section)"));
@@ -8646,15 +8923,6 @@ fn browser_orders_controls_interface_setup_and_logs() {
     assert!(EMBEDDED_INDEX
         .contains("if (section.tagName === \"DETAILS\") openSidebarSection(section);"));
     assert!(!EMBEDDED_INDEX.contains("if (section.tagName === \"DETAILS\") section.open = true;"));
-    // The lens dock is a fixed panel at the deck's lower edge. It shares
-    // the saved-disclosure store with the scrolling sections and needs no
-    // scroll-into-view choreography — that machinery went with the old
-    // in-scroller placement.
-    assert!(EMBEDDED_INDEX.contains("#side details[data-section]"));
-    assert!(
-        !EMBEDDED_INDEX.contains("revealMapLensSection"),
-        "a docked lens panel has nothing to scroll into view"
-    );
     // Collapsing the command deck collapses the deck alone. Every map
     // overlay is switched from the deck's Display Settings instead, so the
     // two controls stay independent and the deck's width can be handed to
@@ -8832,8 +9100,18 @@ fn browser_orders_controls_interface_setup_and_logs() {
                     .unwrap(),
         "the wraparound choices belong to the game setup panel, not Display Settings"
     );
+    // Display Settings now stands below Game setup, so "not in Display
+    // Settings" is asked of the section itself rather than of its order.
+    let display_settings = EMBEDDED_INDEX
+        .split_once("<details class=\"sidebar-section\" data-section=\"display-settings\"")
+        .expect("the Display Settings section")
+        .1
+        .split_once("\n    </details>\n")
+        .expect("the end of the Display Settings section")
+        .0;
+    assert!(display_settings.contains("id=\"map-options-settings\""));
     assert!(
-        EMBEDDED_INDEX.find("id=\"map-options-settings\"").unwrap() < wraparound,
+        !display_settings.contains("id=\"flat-map-wrap-settings\""),
         "the wraparound choices must not be back in Display Settings"
     );
     // A viewer preference inside `#newgame-options` must not stage an
@@ -9212,6 +9490,53 @@ fn browser_orders_controls_interface_setup_and_logs() {
     assert!(!EMBEDDED_INDEX.contains("${state.turn}/${maxTurns}"));
 }
 
+/// The deck opens like a game menu (operator 2026-12-02: "transform the
+/// left panel into being more like opening a menu. all the other
+/// categories should disappear. we can have a back button to the left of
+/// the title, which brings back to the opening screen"). With every section
+/// closed the labels are the list; opening one leaves it alone in the deck,
+/// and an arrow before its title closes it again.
+#[test]
+fn an_open_deck_section_stands_alone_with_a_way_back() {
+    // The rest of the menu steps out while a section is open. AI strategy
+    // and Government are shown with an inline `display: block`, so only an
+    // `!important` rule takes them out.
+    assert!(EMBEDDED_INDEX.contains(
+        "#side:not(.deck-open-unshown) .side-scroll:has(> .sidebar-section[open]) > \
+             .sidebar-section:not([open]) { display: none !important; }"
+    ));
+    assert!(EMBEDDED_INDEX.contains(
+        "#side:not(.deck-open-unshown) .side-scroll:has(> .sidebar-section[open]) > \
+             #map-search { display: none; }"
+    ));
+    // The back arrow leads the open label and replaces its chevron. It is a
+    // button of its own, so a click on it does not reach the <summary>; it
+    // closes the section itself.
+    assert!(EMBEDDED_INDEX.contains(".section-back { display: none; }"));
+    assert!(EMBEDDED_INDEX.contains(".sidebar-section[open] > .section-label > .section-back {"));
+    assert!(EMBEDDED_INDEX
+        .contains(".sidebar-section[open] > .section-label .section-chevron { display: none; }"));
+    assert!(EMBEDDED_APP_JS.contains("function addSidebarSectionBack(section) {"));
+    assert!(EMBEDDED_APP_JS.contains("back.setAttribute(\"aria-label\", \"Back to the menu\");"));
+    assert!(EMBEDDED_APP_JS.contains(
+        "    event.preventDefault();\n    event.stopPropagation();\n    section.open = false;"
+    ));
+    assert!(EMBEDDED_APP_JS.contains("label.prepend(back);"));
+    assert!(EMBEDDED_APP_JS.contains(
+        "if (section.classList.contains(\"sidebar-section\")) addSidebarSectionBack(section);"
+    ));
+    // Going in or back out starts the deck's new page at its top.
+    assert!(EMBEDDED_APP_JS.contains(
+        "if (section.open || !document.querySelector(`${SIDEBAR_SECTIONS}[open]`)) scroller.scrollTop = 0;"
+    ));
+    // When the game stops showing the open section — Government for a
+    // full-map spectator — the menu comes back instead of an empty deck,
+    // and the reader's choice stays open for when the section returns.
+    assert!(EMBEDDED_APP_JS.contains(
+        "side.classList.toggle(\"deck-open-unshown\", !!openSection && !openSection.getClientRects().length);"
+    ));
+}
+
 /// The deck's six labels are its menu, and a menu is only a menu while it
 /// is on screen. Opening a long section — Game setup is nine hundred
 /// pixels of form — used to carry every label below it out of the deck, so
@@ -9297,9 +9622,9 @@ fn the_deck_menu_holds_its_place_while_a_section_scrolls() {
     // box, so the section scrolled through the slit that left — under the
     // card's rounded corners, and unmistakable once the labels below it
     // stopped moving. The card carries those pixels as its own margin.
-    assert!(
-        EMBEDDED_INDEX.contains("flex: 1; min-height: 0; padding: 0 11px 22px; overflow-y: auto;")
-    );
+    assert!(EMBEDDED_INDEX.contains(
+        "flex: 1; min-height: 0; padding: 0 11px max(10px, env(safe-area-inset-bottom));\n    overflow-y: auto;"
+    ));
     assert!(EMBEDDED_INDEX.contains("flex: 0 0 auto; margin: 12px 0 10px; padding: 7px;"));
 }
 
@@ -9745,6 +10070,32 @@ fn browser_player_rows_use_relationship_color_only_for_active_wars() {
     // bright red instead, whatever colours the row itself wears.
     assert!(EMBEDDED_INDEX.contains("#playerhud .diplomacy-card.at-war .watch-as-link {"));
     assert!(!EMBEDDED_INDEX.contains("#playerhud .diplomacy-card.jersey-row.at-war"));
+    // That button is the standings' only mark of a war, so its column is
+    // always on screen (operator, 2026-12-03: "we should always hvae the war
+    // col visible so we know if theres a war"): never hidden, never shed for
+    // room, and a layout saved with it hidden gets it back. Its Display
+    // Settings box stays checked and cannot be unchecked; it still reorders.
+    assert!(
+        EMBEDDED_INDEX.contains("const PLAYER_HUD_ALWAYS_SHOWN_COLUMNS = new Set([\"watch\"]);")
+    );
+    assert!(EMBEDDED_INDEX.contains(
+        "for (const key of PLAYER_HUD_ALWAYS_SHOWN_COLUMNS) playerHudHiddenColumns.delete(key);"
+    ));
+    assert!(EMBEDDED_INDEX.contains(
+        "(PLAYER_HUD_ALWAYS_SHOWN_COLUMNS.has(column.key) || !playerHudHiddenColumns.has(column.key)));"
+    ));
+    assert!(EMBEDDED_INDEX.contains("if (PLAYER_HUD_ALWAYS_SHOWN_COLUMNS.has(key)) continue;"));
+    assert!(EMBEDDED_INDEX.contains("if (!visible && PLAYER_HUD_ALWAYS_SHOWN_COLUMNS.has(key)) {"));
+    assert!(EMBEDDED_INDEX
+        .contains("${locked ? \" disabled\" : \"\"}> ${column.label}</label></div>`;"));
+    assert!(!EMBEDDED_INDEX
+        .split_once("const PLAYER_HUD_SHED_ORDER = [")
+        .expect("the shed order")
+        .1
+        .split_once("];")
+        .expect("the end of the shed order")
+        .0
+        .contains("\"watch\""));
 }
 
 /// A defeated civilization all but disappears from the masthead — its row
@@ -9911,7 +10262,7 @@ fn browser_key_bindings_match_the_requested_set() {
     }
     // The legend in the deck is the same map, one row per binding.
     let legend = EMBEDDED_INDEX
-        .split_once("<summary>Keyboard shortcuts</summary>")
+        .split_once("<span>Keyboard shortcuts</span>")
         .and_then(|(_, tail)| tail.split_once("</details>").map(|(panel, _)| panel))
         .expect("the keyboard shortcut legend");
     assert_eq!(legend.matches("<kbd>").count(), 48);
@@ -10434,6 +10785,18 @@ fn a_game_has_a_start_a_pause_and_its_payoffs() {
         camera < renderer,
         "the camera is available on the first frame"
     );
+    // A world with flat faces is drawn by the renderer asking this script.
+    assert!(super::EMBEDDED_APP_SOLID_JS.starts_with("\"use strict\";"));
+    let solid = served
+        .find(r#"<script src="/assets/app_solid.js?instance=7"></script>"#)
+        .expect("the solid script is served under the instance");
+    assert!(solid < renderer, "app_solid.js loads before app.js");
+    // And a Möbius strip by asking this one.
+    assert!(super::EMBEDDED_APP_MOBIUS_JS.starts_with("\"use strict\";"));
+    let mobius = served
+        .find(r#"<script src="/assets/app_mobius.js?instance=7"></script>"#)
+        .expect("the strip script is served under the instance");
+    assert!(mobius < renderer, "app_mobius.js loads before app.js");
     for id in [
         "moments",
         "fd-pause",
@@ -12359,8 +12722,11 @@ fn the_simulators_pages_route_to_the_embedded_page() {
     for page in [
         "/debugger",
         "/doctor-strange",
+        "/doctor-strange-debugger",
         "/edge-of-tomorrow",
         "/moneyball",
+        "/three-fronts",
+        "/at-worlds-end",
     ] {
         assert!(viewer_path(page), "{page} is not the viewer");
     }
@@ -16783,6 +17149,70 @@ fn a_watched_landing_settles_where_it_can_be_seen() {
 /// sky carries its own way about: the places the gearing already calls
 /// arrivals, the shots that hold a whole scale, and the zoom laid out end
 /// to end as a ladder — one complete route inside the map controls, up
+/// The map controls ride at the foot of the command deck while it is open
+/// (operator, 2026-12-03: "lets move the map controls inside the left
+/// panel"), and over the map's corner only while the deck is collapsed,
+/// because the button that reopens the deck is one of them. The markup
+/// keeps the dock in `#maparea`; the page moves the live nodes, and a dock
+/// in the deck holds no strip of the map's bottom edge.
+#[test]
+fn the_map_controls_ride_in_the_open_deck() {
+    let deck_foot = EMBEDDED_INDEX
+        .split_once("<button id=\"side-resize-handle\"")
+        .expect("the deck's resize handle")
+        .1
+        .split_once("<div id=\"buildmark\"")
+        .expect("the end of the deck")
+        .0;
+    assert!(deck_foot.contains("<div id=\"side-map-controls\"></div>"));
+    let place = EMBEDDED_INDEX
+        .split_once("function placeMapControlsDock() {")
+        .expect("the dock's placement")
+        .1
+        .split_once("\nfunction ")
+        .expect("the end of the dock's placement")
+        .0;
+    for piece in [
+        "const inDeck = !document.body.classList.contains(\"sidebar-hidden\");",
+        "if (inDeck) slot.appendChild(dock);",
+        "else area.insertBefore(dock, document.getElementById(\"map-area-editor\"));",
+        "new MutationObserver(() => { if (placeMapControlsDock()) resize(); })",
+    ] {
+        assert!(
+            place.contains(piece),
+            "the dock placement is missing {piece}"
+        );
+    }
+    let toggle = EMBEDDED_INDEX
+        .split_once("function togglePanel(force, persist = true) {")
+        .expect("the deck toggle")
+        .1
+        .split_once("\n}")
+        .expect("the end of the deck toggle")
+        .0;
+    let class_at = toggle
+        .find("document.body.classList.toggle(\"sidebar-hidden\", hide);")
+        .expect("the deck class");
+    let placed_at = toggle
+        .find("placeMapControlsDock();")
+        .expect("the toggle places the dock");
+    let measured_at = toggle
+        .find("syncSidebarGeometry();")
+        .expect("the deck geometry");
+    assert!(class_at < placed_at && placed_at < measured_at);
+    assert!(EMBEDDED_INDEX
+        .contains("const controlClearance = controlsOverMap ? edge + controlHeight + gap : edge + buildMarkClearance();"));
+    assert!(EMBEDDED_INDEX.contains(
+        "const clearance = overMap ? edge + height + gap : edge + buildMarkClearance();"
+    ));
+    assert!(EMBEDDED_INDEX.contains("  if (!mapControlsOverMap()) return 0;"));
+    assert!(EMBEDDED_INDEX.contains("if (!controls || !mapControlsOverMap()) return null;"));
+    assert!(
+        EMBEDDED_INDEX.contains("#side-map-controls > #map-controls-dock {\n    position: static;")
+    );
+    assert!(EMBEDDED_INDEX.contains("#side-map-controls #zoomctl-main { flex-wrap: nowrap;"));
+}
+
 /// only while there is a sky to cross.
 #[test]
 fn the_sky_carries_its_own_way_about() {
@@ -17333,13 +17763,14 @@ fn the_map_area_is_a_rectangle_the_viewer_can_set() {
     // Every place a panel or an overlay moves refits a fitted area.
     assert_eq!(
         EMBEDDED_INDEX.matches("refitMapAreaToChrome();").count(),
-        8,
+        9,
         "a fitted map area follows the standings, the overlay switches, \
-             both HUD layout paths, a HUD section fold, and — the two the \
-             Civ 6 arrangement adds — taking that arrangement up or putting \
-             it down, and opening or closing the rankings report behind it: \
-             eight call sites; a ninth means a new one belongs in this count, \
-             a seventh means one was dropped"
+             both HUD layout paths, a HUD section fold, the two the Civ 6 \
+             arrangement adds — taking that arrangement up or putting it \
+             down, and opening or closing the rankings report behind it — \
+             and the build tag lifting the minimap it stands under: nine \
+             call sites; a tenth means a new one belongs in this count, an \
+             eighth means one was dropped"
     );
 }
 
@@ -18176,6 +18607,8 @@ fn no_two_page_scripts_declare_the_same_function() {
         ("app_clock.js", super::EMBEDDED_APP_CLOCK_JS),
         ("app_standings.js", super::EMBEDDED_APP_STANDINGS_JS),
         ("app_camera.js", super::EMBEDDED_APP_CAMERA_JS),
+        ("app_solid.js", super::EMBEDDED_APP_SOLID_JS),
+        ("app_mobius.js", super::EMBEDDED_APP_MOBIUS_JS),
         ("app.js", EMBEDDED_APP_JS),
         ("app_setup.js", EMBEDDED_APP_SETUP_JS),
         ("app_moments.js", EMBEDDED_APP_MOMENTS_JS),

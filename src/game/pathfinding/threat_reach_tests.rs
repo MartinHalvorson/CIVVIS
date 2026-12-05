@@ -1,0 +1,389 @@
+//! [`KeptThreatReach`]: a threat flood kept past a unit's write must be the
+//! flood a fresh one draws, and is kept exactly while no unit it read moved.
+
+use super::*;
+
+/// An all-plains map, an interior tile of it, and a tile at least seven
+/// steps away (a warrior's flood and its two-tile margin end at four).
+fn plains_game(seed: u64) -> (Game, Pos, Pos) {
+    let mut game = Game::new_full(2, 24, 16, seed, 40, 0, false);
+    game.map.clear_rivers();
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("plains");
+        tile.feature = None;
+        tile.resource = None;
+        tile.improvement = None;
+        tile.district = None;
+        tile.wonder = None;
+        tile.hills = false;
+        tile.road = 0;
+        tile.owner_city = None;
+    }
+    let center = *game
+        .map
+        .tiles
+        .keys()
+        .find(|position| game.wdisk(**position, 4).len() == 61)
+        .expect("the map has an interior tile");
+    let far = *game
+        .map
+        .tiles
+        .keys()
+        .find(|position| {
+            game.wdist(**position, center) >= 8
+                && game
+                    .nbrs(**position)
+                    .into_iter()
+                    .any(|n| game.wdist(n, center) >= 7)
+        })
+        .expect("the map has a far tile");
+    (game, center, far)
+}
+
+fn kept_epoch(game: &Game, uid: u32) -> Option<u64> {
+    game.query_memo
+        .threat_reaches
+        .borrow()
+        .reaches
+        .get(&uid)
+        .map(|entry| entry.units_epoch)
+}
+
+#[test]
+fn a_kept_threat_reach_outlives_a_step_far_away_and_not_one_beside_it() {
+    let (mut game, center, far) = plains_game(64_810);
+    let mover = game.spawn_unit("warrior", 1, center);
+    let walker = game.spawn_unit("warrior", 0, far);
+    game.at_war.insert((0, 1));
+    // Already met, so the walker's sight sweeps write nothing but sight.
+    game.players[0].met.insert(1);
+    game.players[1].met.insert(0);
+    let first = game.threat_reach(mover);
+    assert_eq!(first, game.threat_reach_flood(mover, center));
+
+    let step = game
+        .nbrs(far)
+        .into_iter()
+        .find(|n| game.wdist(*n, center) >= 7)
+        .expect("a step that stays far");
+    game.relocate(walker, step);
+    let epoch = game.units.vision_epoch();
+    assert_eq!(game.threat_reach(mover), first);
+    assert_eq!(
+        kept_epoch(&game, mover),
+        Some(epoch),
+        "a step seven tiles off reads as no step to the flood, so it is kept"
+    );
+
+    let beside = game
+        .nbrs(center)
+        .into_iter()
+        .flat_map(|n| game.nbrs(n))
+        .find(|n| game.wdist(*n, center) == 2)
+        .expect("a tile two steps out");
+    game.relocate(walker, beside);
+    let after = game.threat_reach(mover);
+    assert_eq!(after, game.threat_reach_flood(mover, center));
+    assert_ne!(
+        after, first,
+        "an enemy two tiles off throws its zone of control across the flood"
+    );
+    let kept = game.query_memo.threat_reaches.borrow();
+    assert!(
+        kept.reaches[&mover]
+            .occupants
+            .iter()
+            .any(|unit| unit.id == walker),
+        "the flood taken again keeps the enemy it now reads"
+    );
+}
+
+#[test]
+fn a_write_to_the_mover_itself_drops_its_kept_reach() {
+    let (mut game, center, _) = plains_game(64_811);
+    let mover = game.spawn_unit("warrior", 1, center);
+    let first = game.threat_reach(mover);
+    game.units.get_mut(&mover).unwrap().zoc_stopped = true;
+    let after = game.threat_reach(mover);
+    assert!(
+        after.is_empty(),
+        "a unit stopped by a zone of control floods nowhere"
+    );
+    assert_ne!(after, first);
+    assert_eq!(after, game.threat_reach_flood(mover, center));
+}
+
+#[test]
+fn a_sight_sweep_moves_the_seat_counter_but_not_the_one_beyond_sight() {
+    let (mut game, center, _) = plains_game(64_812);
+    let mover = game.spawn_unit("warrior", 1, center);
+    let first = game.threat_reach(mover);
+    let (epoch, beyond) = (game.players.epoch(), game.players.epoch_beyond_sight());
+
+    game.players.sight_mut(0).explored.insert(center);
+    assert_ne!(
+        game.players.epoch(),
+        epoch,
+        "every seat write moves the roster counter"
+    );
+    assert_eq!(
+        game.players.epoch_beyond_sight(),
+        beyond,
+        "a write to sight memory alone leaves the narrower counter"
+    );
+    let units_epoch = game.units.vision_epoch();
+    assert_eq!(game.threat_reach(mover), first);
+    assert_eq!(kept_epoch(&game, mover), Some(units_epoch));
+
+    game.players.get_mut(0).unwrap().gold += 1.0;
+    assert_ne!(game.players.epoch_beyond_sight(), beyond);
+    assert_eq!(game.threat_reach(mover), first);
+}
+
+#[test]
+fn a_kept_reachable_answer_outlives_a_far_step_and_not_a_move_of_its_own() {
+    let (mut game, center, far) = plains_game(64_813);
+    let mover = game.spawn_unit("warrior", 1, center);
+    let walker = game.spawn_unit("warrior", 0, far);
+    game.players[0].met.insert(1);
+    game.players[1].met.insert(0);
+    game.units.get_mut(&mover).unwrap().moves_left = 2.0;
+    let first = game.reachable(mover);
+    assert!(!first.is_empty());
+
+    let step = game
+        .nbrs(far)
+        .into_iter()
+        .find(|n| game.wdist(*n, center) >= 7)
+        .expect("a step that stays far");
+    game.relocate(walker, step);
+    let epoch = game.units.vision_epoch();
+    assert_eq!(game.reachable(mover), first);
+    let kept_at = game.query_memo.threat_reaches.borrow().stops[&mover].units_epoch;
+    assert_eq!(kept_at, epoch, "a far step leaves the answer kept");
+
+    let beside = game.nbrs(center).into_iter().next().expect("a neighbour");
+    game.spawn_unit("warrior", 1, beside);
+    let after = game.reachable(mover);
+    assert!(
+        !after.contains(&beside),
+        "one of its own on the stacking layer is no place to stop"
+    );
+    assert_ne!(after, first);
+
+    game.units.get_mut(&mover).unwrap().moves_left = 0.0;
+    let spent = game.reachable(mover);
+    let best = game.flow(mover, center, 0.0);
+    let fresh = game.stops_in(mover, center, best.into_iter().map(|(pos, _)| pos));
+    assert_eq!(spent, fresh, "a unit with no moves left asks afresh");
+}
+
+/// A live deal between the two seats, offering `offer` for nothing.
+fn deal(game: &Game, id: u32, offer: DealItems) -> ActiveTradeDeal {
+    ActiveTradeDeal {
+        id,
+        from: 0,
+        to: 1,
+        offer,
+        request: DealItems::default(),
+        started: game.turn,
+        ends: game.turn + 30,
+    }
+}
+
+/// ★ The flood reads trade deals only through `has_open_borders`. A deal
+/// that grants no open borders (Gold, luxuries, Great Works) leaves every
+/// kept flood standing; one that opens borders drops them all. Either way
+/// the answer is the one a fresh flood draws.
+#[test]
+fn only_a_deal_that_opens_borders_drops_the_kept_floods() {
+    let (mut game, center, _) = plains_game(64_815);
+    let mover = game.spawn_unit("warrior", 1, center);
+    game.threat_reach(mover);
+    game.reachable(mover);
+
+    let mut luxuries = DealItems {
+        gold_per_turn: 3.0,
+        ..DealItems::default()
+    };
+    luxuries.resources.insert("silk".to_string(), 1);
+    luxuries.great_works.insert("great_work_1".to_string(), 1);
+    let trade = deal(&game, 90, luxuries);
+    game.active_trade_deals.push(trade);
+    assert_eq!(
+        game.threat_reach(mover),
+        game.threat_reach_flood(mover, center)
+    );
+    assert!(
+        game.query_memo
+            .threat_reaches
+            .borrow()
+            .stops
+            .contains_key(&mover),
+        "a deal that opens no border is no input to the flood"
+    );
+
+    let opened = deal(
+        &game,
+        91,
+        DealItems {
+            open_borders: true,
+            ..DealItems::default()
+        },
+    );
+    game.active_trade_deals.push(opened);
+    assert_eq!(
+        game.threat_reach(mover),
+        game.threat_reach_flood(mover, center)
+    );
+    assert!(
+        game.query_memo.threat_reaches.borrow().stops.is_empty(),
+        "open borders granted leave no kept answer standing"
+    );
+
+    game.reachable(mover);
+    game.active_trade_deals[1].ends += 1;
+    game.threat_reach(mover);
+    assert!(
+        game.query_memo.threat_reaches.borrow().stops.is_empty(),
+        "nor does a grant whose end moved"
+    );
+}
+
+#[test]
+fn a_host_fact_the_flood_reads_drops_every_kept_flood() {
+    let (mut game, center, _) = plains_game(64_814);
+    let mover = game.spawn_unit("warrior", 1, center);
+    game.threat_reach(mover);
+    game.reachable(mover);
+    let beside = game.nbrs(center).into_iter().next().expect("a neighbour");
+    game.closed_borders.insert(beside);
+    game.threat_reach(mover);
+    let kept = game.query_memo.threat_reaches.borrow();
+    assert!(
+        kept.stops.is_empty(),
+        "a closed border the host reports leaves no kept answer standing"
+    );
+}
+
+/// `pass_through_destination` before it shared one flood: `reachable`'s,
+/// then a second flood of its own for the walks back.
+fn pass_through_by_two_floods(game: &Game, uid: u32, target: Pos, stop_range: i32) -> Option<Pos> {
+    let cur = game.units.get(&uid)?.pos;
+    let here = game.wdist(cur, target);
+    if here <= stop_range {
+        return None;
+    }
+    if !game
+        .nbrs(cur)
+        .into_iter()
+        .any(|n| game.can_pass_neighbor(uid, cur, n) && !game.can_stop(uid, n))
+    {
+        return None;
+    }
+    let mut candidates: Vec<(i32, Pos)> = game
+        .reachable(uid)
+        .into_iter()
+        .map(|pos| (game.wdist(pos, target), pos))
+        .filter(|(distance, _)| *distance < here && *distance >= stop_range)
+        .collect();
+    candidates.sort_unstable();
+    let mut flood = None;
+    candidates
+        .into_iter()
+        .find(|(_, pos)| {
+            game.path_to_in(uid, *pos, &mut flood)
+                .is_some_and(|path| path.iter().any(|step| !game.can_stop(uid, *step)))
+        })
+        .map(|(_, pos)| pos)
+}
+
+/// A generated map with a knot of ours around a dry tile (one of the ring is
+/// a rival's, at peace), every unit's turn begun. Built the same from the
+/// same seed, so two copies answer side by side with nothing kept in either.
+fn knot_game(seed: u64) -> Option<(Game, Vec<u32>)> {
+    let mut game = Game::new_full(2, 24, 16, seed, 40, 0, false);
+    let dry = |game: &Game, pos: &Pos| {
+        game.map
+            .get(*pos)
+            .is_some_and(|tile| game.rules.is_passable(tile) && !game.rules.is_water(tile))
+    };
+    let home = *game.map.tiles.keys().find(|pos| {
+        game.wdisk(**pos, 3).len() == 37
+            && game.unit_ids_at(**pos).is_empty()
+            && game
+                .wdisk(**pos, 1)
+                .iter()
+                .all(|tile| dry(&game, tile) && game.unit_ids_at(*tile).is_empty())
+    })?;
+    let mut units = vec![game.spawn_unit("horseman", 0, home)];
+    for (index, pos) in game.nbrs(home).into_iter().enumerate() {
+        let (kind, owner) = match index {
+            0 => ("warrior", 1),
+            index if index % 2 == 0 => ("builder", 0),
+            _ => ("warrior", 0),
+        };
+        units.push(game.spawn_unit(kind, owner, pos));
+    }
+    game.begin_turn(0);
+    Some((game, units))
+}
+
+/// ★ The pass-through's walks back read the parents of the flood
+/// `reachable` ran rather than flooding again. Seeded with them,
+/// `path_to_in` finds every path it finds on a flood of its own, the stops
+/// are `reachable`'s, and the destination is the one two floods gave.
+#[test]
+fn the_reachable_flood_hands_its_parents_to_every_walk_back() {
+    let mut walks = 0;
+    let mut crossings = 0;
+    for seed in [64_901_u64, 64_902, 64_903, 64_904] {
+        let Some((seeded, units)) = knot_game(seed) else {
+            continue;
+        };
+        let (fresh, _) = knot_game(seed).expect("the same seed builds the same game");
+        let tiles: Vec<Pos> = seeded.map.tiles.keys().copied().collect();
+        for uid in units
+            .iter()
+            .copied()
+            .filter(|uid| seeded.units[uid].owner == 0)
+        {
+            let (stops, parents) = seeded.reachable_with_parents(uid);
+            let parents = parents.expect("nothing was kept for this unit: it flooded");
+            assert_eq!(
+                stops,
+                fresh.reachable(uid),
+                "seed {seed} unit {uid}: the stops"
+            );
+            for to in &tiles {
+                assert_eq!(
+                    seeded.path_to_in(uid, *to, &mut Some(parents.clone())),
+                    fresh.path_to_in(uid, *to, &mut None),
+                    "seed {seed} unit {uid}: the walk back from {to:?}"
+                );
+                walks += 1;
+            }
+            assert_eq!(
+                seeded.reachable_with_parents(uid),
+                (stops, None),
+                "a second ask is answered from what was kept and floods nothing"
+            );
+            for target in &tiles {
+                for stop_range in [0, 1] {
+                    let answer = seeded.pass_through_destination(uid, *target, stop_range);
+                    assert_eq!(
+                        answer,
+                        pass_through_by_two_floods(&fresh, uid, *target, stop_range),
+                        "seed {seed} unit {uid}: the way through toward {target:?}"
+                    );
+                    crossings += usize::from(answer.is_some());
+                }
+            }
+        }
+    }
+    assert!(walks > 0, "a map had a dry knot to stand the units on");
+    assert!(
+        crossings > 0,
+        "some target is only reached through our own units"
+    );
+}

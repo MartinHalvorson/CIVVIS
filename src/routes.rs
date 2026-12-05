@@ -74,6 +74,7 @@ pub fn rules(session: &Session, include_civ6: bool) -> Value {
         "start_eras": START_ERAS,
         "future_eras": FUTURE_ERAS,
         "map_scripts": world_map_scripts(),
+        "map_groups": crate::setup::MAP_MENU_GROUPS,
         "battlefield_scripts": battlefield_map_scripts(),
         "battlefield_sizes": battlefield_sizes(),
         "historical_scenarios": crate::historical_scenarios::all(),
@@ -192,7 +193,7 @@ fn ranking_sample() -> Value {
 /// simulator's own seats always play the plain ledger program — an armed tag
 /// reaches only the live Civilization VI seat.
 pub fn gene_program(armed: &[String]) -> Value {
-    use crate::ai::{gene_ledger, Axis, Kind, GENES};
+    use crate::ai::{gene_ledger, GENES};
     let armed: Vec<&str> = armed
         .iter()
         .map(String::as_str)
@@ -214,18 +215,11 @@ pub fn gene_program(armed: &[String]) -> Value {
                 || armed.contains(&gene.tag)
         })
         .map(|gene| {
-            let kind = match gene.kind {
-                Kind::Repair(Axis::War) => "repair-war",
-                Kind::Repair(Axis::Economy) => "repair-economy",
-                Kind::HostOnly => "host-only",
-                Kind::Production => "production",
-                Kind::OptIn => "opt-in",
-            };
             let verdict = crate::ai::ledger_verdict(gene.tag);
             let ranked = ranking_rows().get(gene.tag);
             json!({
                 "tag": gene.tag,
-                "kind": kind,
+                "kind": gene_kind(gene),
                 "description": ranked.and_then(|row| row.description.as_deref()),
                 "rank": ranked.and_then(|row| row.rank),
                 "p_helps": ranked.and_then(|row| row.p_helps),
@@ -247,6 +241,47 @@ pub fn gene_program(armed: &[String]) -> Value {
         "ranking": ranking_sample(),
         "genes": genes,
     })
+}
+
+/// What kind of gene a row is, as the pages name it.
+fn gene_kind(gene: &crate::ai::Gene) -> &'static str {
+    use crate::ai::{Axis, Kind};
+    match gene.kind {
+        Kind::Repair(Axis::War) => "repair-war",
+        Kind::Repair(Axis::Economy) => "repair-economy",
+        Kind::HostOnly => "host-only",
+        Kind::Production => "production",
+        Kind::OptIn => "opt-in",
+    }
+}
+
+/// The debugger's `genes` op: every gene in the pool and whether it is on
+/// in the Civ AI named, which is what a branch with one gene flipped is
+/// picked from (`strategies::genes_on`). Each row carries the gene's own
+/// sentence and rank from the ranking when it has them; a row with none
+/// leaves them out, so the thousand-odd rows stay small.
+pub fn gene_switches(name: &str) -> Result<Value, String> {
+    let (written, on) = crate::strategies::genes_on(name)?;
+    let genes: Vec<Value> = crate::ai::GENES
+        .iter()
+        .map(|gene| {
+            let mut row = json!({
+                "tag": gene.tag,
+                "kind": gene_kind(gene),
+                "on": on.contains(&gene.tag),
+            });
+            if let Some(ranked) = ranking_rows().get(gene.tag) {
+                if let Some(description) = &ranked.description {
+                    row["description"] = json!(description);
+                }
+                if let Some(rank) = ranked.rank {
+                    row["rank"] = json!(rank);
+                }
+            }
+            row
+        })
+        .collect();
+    Ok(json!({"strategy": written, "on": on.len(), "genes": genes}))
 }
 
 /// `GET /pedia` — generated reference material for the ruleset in play.

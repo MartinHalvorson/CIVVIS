@@ -36,12 +36,13 @@ import argparse
 import json
 import os
 import queue
+import re
 import signal
 import subprocess
 import sys
 import threading
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -74,6 +75,67 @@ LAUNCH_LATE_S = 45.0
 #: A game process this old that has not finished loading: say what macOS may be
 #: showing (`civ6_control.launcher.gatekeeper_refusal`).
 LOAD_LATE_S = 240.0
+#: The harness option that has the game open its own Hot Seat setup page and
+#: seat CIVVIS's rows (`civ6_hotseat.py --front-lobby`), and the word the game
+#: writes in its Automation.log when it does (mod/CivvisFrontLobby.lua).
+FRONT_LOBBY = "--front-lobby"
+FRONT_MARK = "CIVVIS_FRONT_LOBBY"
+#: The quick game (`civ6_hotseat.py --quick-game`): the game also confirms its
+#: own default settings and starts, so the player presses nothing in it.
+QUICK_GAME = "--quick-game"
+#: (key, what the player reads): who sets the game up.
+SETUPS = (
+    ("quick", "Quick game: it starts by itself"),
+    ("mine", "I choose the map and my leader in Civ VI"),
+)
+#: What a quick game is, said before Play: Civ VI's own Hot Seat defaults
+#: (live 2026-12-03: `test_the_quick_game_says_what_game_it_is` holds the words).
+QUICK_NOTE = ("A quick game is Civ VI's standard Hot Seat game: 6 players on a Small "
+              "Pangaea map at Online speed, with a random leader for you.")
+#: How long after the game opened its setup page a quick game may take to say
+#: what it did (it says within 13 s) before the steps are shown instead.
+QUICK_LATE_S = 40.0
+#: With that installed, how long after the game finished loading the window
+#: waits to hear the page was opened before it shows the by-hand steps.
+FRONT_LATE_S = 75.0
+#: Civilization VI's own start screen (its copyright notice, `IntroScreen.lua`)
+#: waits for the player's Continue until the running version has been accepted
+#: once: the first start ever, and the first after an update of the game. The
+#: game keeps the accepted version in `UserOptions.txt` under this name and
+#: goes on by itself when it matches. Only the player presses that button.
+#: Seen 2026-12-04 with the game started against an empty scratch home
+#: (`fresh-quick-20261204T1047Z`): five minutes on that screen while this
+#: window said "Set up your game" and listed the menu's steps.
+START_SCREEN_OPTION = "CopyrightAccept"
+#: When the version on record is merely an older one this window cannot know
+#: (the game's version string is its own), so the waiting screen adds the same
+#: advice as a hint once the page is this late. A quick game's page has opened
+#: within 30 s of loading in every game seen.
+START_SCREEN_HINT_S = 35.0
+START_SCREEN_HINT = "If Civilization VI is showing its start screen, press Continue there."
+#: Where the macOS port states the game's own version, in two halves that
+#: joined by a space are what `UI.GetAppVersion()` returns and what the game
+#: writes as `CopyrightAccept` ("1.0.12.54 (951533)" on 2026-12-04, both). With
+#: it an older version on record is known too: the first start after an update
+#: of the game. Windows has no such file; there the hint above still serves.
+GAME_VERSION_FILE = Path("Civ6.app") / "Contents" / "AspyrAssets" / "global" / "String" / "App.json"
+#: How long a start screen owed only because the record names ANOTHER version is
+#: believed without the game saying anything. The join above is read off one
+#: build; were it ever not what the game writes, this is what stops the window
+#: saying "press Continue" for ever to a game that is sitting on its main menu.
+START_SCREEN_TRUST_S = 150.0
+#: How long after the game's process appears this window keeps asking macOS to
+#: put it in front (`bring_forward`). Live 2026-12-02, twice: started by this
+#: window, Civilization VI was still behind it 30 s on, and a hidden game loads
+#: at a crawl. A started program is expected in front; after this the person
+#: has chosen another window and it is left alone.
+FORWARD_FOR_S = 45.0
+#: How long the game may be behind other windows before the window says so.
+#: Live 2026-12-03: with a browser in front at the start, macOS refused the
+#: hand-over and a whole quick game started and played where nobody saw it.
+BEHIND_AFTER_S = 6.0
+BEHIND_NOTICE = ("Civilization VI is running behind your other windows. "
+                 "Click it in the Dock.")
 
 
 # ------------------------------------------------------------------ options
@@ -83,13 +145,38 @@ LOAD_LATE_S = 240.0
 #: seats the install can play (`civ6_hotseat.MANUAL_SEATS`).
 OPPONENTS = (
     ("jack", "The all-rounder in every seat", None),
+    ("strongest", "The highest rated agent in every seat",
+     "strongest,strongest,strongest,strongest,strongest"),
     ("mix", "A mix of specialists (religion, culture, science, conquest)",
      "jack,holy,tourist,moonshot,siege"),
+    ("each", "Choose each seat", None),
 )
-#: (key, what the player reads). `map` is the harness's `--see-through`.
+#: The preset that hands the five seats to the seat picker (`Options.seats`).
+EACH = "each"
+#: A seat the player gave to Civ VI's own AI: the front lobby leaves its row
+#: the game's AI (`civ6_hotseat.py --front-seats`).
+FIRAXIS = "firaxis"
+#: What each agent plays for, as the player reads it (`civ6_hotseat.AGENT_LANES`).
+LANE_WORDS = {"civvis": "all-rounder", "religious": "religion", "culture": "culture",
+              "science": "science", "domination": "conquest", "diplomatic": "diplomacy"}
+#: Rows the picker sets: `civ6_hotseat.MANUAL_SEATS` (the test holds them together).
+SEATS = 5
+#: Every agent a seat can play: (handle, lane), as `civ6_hotseat.AGENT_HANDLES`
+#: and `AGENT_LANES` have them (the test holds them together). Spelled here so
+#: the window can start without importing the harness.
+AGENTS = {"jack": ("JackOfAllTrades", "civvis"), "holy": ("HolyRoller", "religious"),
+          "tourist": ("TouristTrap", "culture"), "moonshot": ("MoonshotMaven", "science"),
+          "siege": ("SiegeTheDay", "domination"), "swing": ("SwingVote", "diplomatic")}
+SEAT_KEYS = tuple(AGENTS)
+#: The ELO Rankings page's ratings (`civ6_hotseat.PUBLISHED_ELO`): beside a
+#: checkout's `tools/`, or under the unpacked program in the bundle.
+PUBLISHED_ELO = ((Path(getattr(sys, "_MEIPASS", HERE)) if FROZEN else HERE.parent)
+                 / "data" / "strategy_elo.json")
+#: (key, what the player reads), the default first. `map` is the harness's
+#: see-through wait, its default; `cover` asks it for `--no-see-through`.
 WAITS = (
-    ("cover", "Hide the screen"),
     ("map", "Keep my own map on screen"),
+    ("cover", "Hide the screen"),
 )
 #: (key, what the player reads): the harness's `--cover-sound` (`COVER_SOUNDS`).
 SOUNDS = (
@@ -97,6 +184,31 @@ SOUNDS = (
     ("silent", "Silence"),
     ("all", "Every sound"),
 )
+
+
+def seat_choices(lanes: dict[str, str], handles: dict[str, str],
+                 ratings: dict[str, float]) -> list[tuple[str, str]]:
+    """(key, what the player reads) for one seat of the picker, in the order a
+    click steps through them: the agents by published Elo, highest first (the
+    ELO Rankings page's), then Civ VI's own AI."""
+    order = sorted(lanes, key=lambda agent: (-ratings.get(agent, float("-inf")), agent))
+    out = []
+    for agent in order:
+        words = [handles.get(agent, agent), LANE_WORDS.get(lanes[agent], lanes[agent])]
+        if agent in ratings:
+            words.append(f"Elo {ratings[agent]:.0f}")
+        out.append((agent, " · ".join(words)))
+    return out + [(FIRAXIS, "Civ VI's own AI")]
+
+
+def published_ratings(path: Path) -> dict[str, float]:
+    """The roster's published Elo (`data/strategy_elo.json`), or none."""
+    try:
+        ratings = json.loads(path.read_text(encoding="utf-8"))["ratings"]
+        return {agent: float(row["elo"]) for agent, row in ratings.items()
+                if isinstance(row, dict) and "elo" in row}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
 
 
 @dataclass
@@ -107,15 +219,35 @@ class Options:
     wait: str = WAITS[0][0]
     sound: str = SOUNDS[0][0]
     fast: bool = True
+    #: With `opponents` EACH: each of the five seats' agent, or FIRAXIS.
+    seats: list[str] = field(default_factory=lambda: ["jack"] * SEATS)
+    #: `SETUPS`: "quick" (the game sets itself up and starts) or "mine".
+    setup: str = SETUPS[0][0]
+
+    def seat_plan(self) -> list[str]:
+        """Each of the five rows after the player's: an agent, "strongest", or
+        FIRAXIS."""
+        if self.opponents == EACH:
+            return list(self.seats)
+        named = {key: agents for key, _label, agents in OPPONENTS}.get(self.opponents)
+        return named.split(",") if named else ["jack"] * SEATS
 
     def flags(self) -> list[str]:
         """The harness options after `--manual-lobby`."""
-        flags: list[str] = []
-        agents = {key: named for key, _label, named in OPPONENTS}.get(self.opponents)
-        if agents:
-            flags += ["--agents", agents]
-        if self.wait == "map":
-            flags.append("--see-through")
+        flags: list[str] = [FRONT_LOBBY]
+        if self.setup == SETUPS[0][0]:
+            flags.append(QUICK_GAME)
+        plan = self.seat_plan()
+        # A row left to Civ VI still holds a place in `--agents`, which names
+        # the five rows in order (`manual_seat_agents`): jack, never played.
+        agents = ["jack" if seat == FIRAXIS else seat for seat in plan]
+        if any(agent != "jack" for agent in agents):
+            flags += ["--agents", ",".join(agents)]
+        civvis = [row for row, seat in enumerate(plan, start=1) if seat != FIRAXIS]
+        if len(civvis) < len(plan):
+            flags += ["--front-seats", ",".join(str(row) for row in civvis)]
+        if self.wait == "cover":
+            flags.append("--no-see-through")
         if self.sound in {key for key, _label in SOUNDS} and self.sound != SOUNDS[0][0]:
             flags += ["--cover-sound", self.sound]
         if self.fast:
@@ -134,12 +266,18 @@ class Options:
             return cls()
         options = cls()
         allowed = {"opponents": {key for key, *_ in OPPONENTS},
-                   "wait": {key for key, _ in WAITS}, "sound": {key for key, _ in SOUNDS}}
+                   "wait": {key for key, _ in WAITS}, "sound": {key for key, _ in SOUNDS},
+                   "setup": {key for key, _ in SETUPS}}
         for name, keys in allowed.items():
             if saved.get(name) in keys:
                 setattr(options, name, saved[name])
         if isinstance(saved.get("fast"), bool):
             options.fast = saved["fast"]
+        seats = saved.get("seats")
+        known = set(SEAT_KEYS) | {FIRAXIS}
+        if (isinstance(seats, list) and len(seats) == SEATS and all(s in known for s in seats)
+                and any(s != FIRAXIS for s in seats)):
+            options.seats = list(seats)
         return options
 
     def save(self, path: Path) -> None:
@@ -162,6 +300,8 @@ class Snapshot:
     #: Whether the Steam client runs (macOS; None where it is not asked).
     steam: bool | None = None
     civ_running: bool = False
+    #: The game's process, when the process table was asked (not in `selfcheck`).
+    civ_pid: int | None = None
     #: The game finished loading its content since it started (Modding.log).
     menu_ready: bool = False
     #: The control mod is in the game's folder.
@@ -188,6 +328,29 @@ class Snapshot:
     ended_reason: str | None = None
     #: No reading has been taken yet: the window has only just opened.
     unread: bool = False
+    #: The front lobby: this install carries it (the game's folder holds the
+    #: menu script), and what the game has said of it since it started
+    #: (`front_lobby`): "opened" (it is on the Hot Seat setup page), "declined"
+    #: (it left the menu alone) or None; and how many rows it seated as CIVVIS
+    #: once the settings were confirmed (None: not yet).
+    front_installed: bool = False
+    front: str | None = None
+    front_seated: int | None = None
+    #: The quick game: this install carries it (the setup page's and the
+    #: staging room's scripts too), what the game has said of it (`quick_game`):
+    #: "confirmed", "started", "confirm_yours" or "start_yours" (that press is
+    #: left to the player), None; and the seconds since the page opened.
+    quick_installed: bool = False
+    quick: str | None = None
+    front_opened_s: float | None = None
+    #: Seconds since this window first saw the game finished loading.
+    menu_ready_s: float | None = None
+    #: The game has no start screen on record as accepted (`start_screen_owed`):
+    #: it is waiting, or about to wait, for the player's Continue. And whether
+    #: that is because the game was updated since (another version on record)
+    #: rather than never started.
+    start_screen: bool = False
+    start_screen_update: bool = False
 
 
 @dataclass
@@ -200,6 +363,12 @@ class Want:
     #: When this window started the game, and how ("direct", "steam", None).
     launched_at: float | None = None
     launched_how: str | None = None
+    #: When the process of the game this Play started was first seen, and
+    #: whether it has been in front since (`Session.forward`).
+    game_seen_at: float | None = None
+    game_front: bool = False
+    #: The game is running and is not the program in front (`BEHIND_NOTICE`).
+    game_behind: bool = False
     #: Stop was pressed and the harness has not ended yet.
     stopping: bool = False
     #: A finished Play: how it ended, in the harness's words, or a failure.
@@ -225,6 +394,8 @@ class View:
     tone: str = "plain"
     #: The options are shown and can be changed.
     options: bool = False
+    #: Said above everything else on the screen, in the title's size.
+    notice: str = ""
 
 
 LOBBY_STEPS = (
@@ -234,6 +405,93 @@ LOBBY_STEPS = (
     "set it to Human (up to five). Rows left as AI are Civ VI's own AI.",
     "Press Start Game.",
 )
+
+
+#: The last step once CIVVIS's rows are seated by the game itself.
+FRONT_START = ("Press Start Game. The rows named CIVVIS are your opponents; to have "
+               "Civ VI's own AI in a row instead, switch that row to AI.")
+
+
+def lobby_steps(opened: bool, seated: int | None) -> tuple[str, ...]:
+    """What is left for the player to do in the game: `LOBBY_STEPS` less what
+    the front lobby did. `opened`: the game is on the Hot Seat setup page;
+    `seated`: how many rows it made CIVVIS's (None: the settings are not
+    confirmed yet, and with the page opened they will be)."""
+    steps = [] if opened else [LOBBY_STEPS[0]]
+    steps.append(LOBBY_STEPS[1])
+    if seated or (opened and seated is None):
+        steps.append(FRONT_START)
+    else:
+        steps += LOBBY_STEPS[2:]
+    return tuple(steps)
+
+
+def front_lobby(lines, state: tuple[str | None, int | None] = (None, None),
+                ) -> tuple[str | None, int | None]:
+    """`Snapshot.front` and `front_seated` after these lines of the game's
+    Automation.log, from what they were. The words are CivvisFrontLobby.lua's."""
+    front, seated = state
+    for line in lines:
+        at = line.find(FRONT_MARK)
+        if at < 0:
+            continue
+        said = line[at + len(FRONT_MARK):].strip()
+        if said.startswith("loaded") and " role=" in said:
+            continue  # the quick game's other two copies: `quick_game` reads them
+        if said.startswith("loaded ok=true"):
+            front, seated = None, None  # a front end that has just loaded
+        elif said.startswith(("loaded", "first show", "page ok=false")):
+            front = "declined"
+        elif said.startswith("page ok=true"):
+            front = "opened"
+        elif said.startswith("seats"):
+            count = re.match(r"seats ok=true seated=(\d+)", said)
+            seated = int(count.group(1)) if count else 0
+    return front, seated
+
+
+def quick_game(lines, state: str | None = None) -> str | None:
+    """`Snapshot.quick` after these lines of the game's Automation.log, from
+    what it was. The words are CivvisFrontLobby.lua's (`presser` and `seat`)."""
+    for line in lines:
+        at = line.find(FRONT_MARK)
+        if at < 0:
+            continue
+        said = line[at + len(FRONT_MARK):].strip()
+        if said.startswith("loaded"):
+            if " role=" not in said:
+                state = None  # a front end that has just loaded
+            elif not said.startswith("loaded ok=true"):
+                state = "confirm_yours"  # a copy that could not hook its script
+        elif said.startswith("confirm ok=true"):
+            state = "confirmed"
+        elif said.startswith("start ok=true"):
+            state = "started"
+        elif said.startswith(("confirm declined", "confirm ok=false")):
+            state = "confirm_yours"
+        elif said.startswith(("start declined", "start ok=false")):
+            state = "start_yours"
+    return state
+
+
+def own_front_lines(lines, armed: int | None, mine: bool = False) -> tuple[list[str], bool]:
+    """The front lobby's lines that THIS install wrote, and whether the last
+    "loaded" line read was its own. Automation.log is not this launch's until
+    the game writes to it again: the last session's lines, megabytes of them,
+    can still be there when the window first looks. Each "loaded" line names
+    its install (`armed=`, the install's `FrontLobbyAt`), so what follows
+    another install's is left out. `armed` None: every line counts."""
+    kept = []
+    for line in lines:
+        at = line.find(FRONT_MARK)
+        if at < 0:
+            continue
+        said = line[at + len(FRONT_MARK):].split()
+        if said[:1] == ["loaded"]:
+            mine = armed is None or f"armed={armed}" in said
+        if mine or armed is None:
+            kept.append(line)
+    return kept, mine
 
 
 def game_verdict(line: str) -> str | None:
@@ -295,6 +553,16 @@ def seat_count(snapshot: Snapshot) -> str:
 
 def derive(snapshot: Snapshot, want: Want) -> View:
     """The screen for this reading of the machine. Pure: no clock, no files."""
+    view = derive_screen(snapshot, want)
+    if (want.game_behind and want.playing and want.started and snapshot.civ_running
+            and want.failure is None and want.ended is None):
+        # Whatever the screen says, the player cannot see the game it is about.
+        return replace(view, notice=BEHIND_NOTICE)
+    return view
+
+
+def derive_screen(snapshot: Snapshot, want: Want) -> View:
+    """`derive` before what is said of where the game's window is."""
     stop = ("Stop CIVVIS", "stop")
     if snapshot.unread:
         # The first reading takes a moment (it starts a `ps` and imports the
@@ -312,8 +580,9 @@ def derive(snapshot: Snapshot, want: Want) -> View:
             return View("permission", "macOS needs your permission",
                         "CIVVIS adds its mod inside the Civilization VI app, and macOS asks "
                         "before one app changes another. Open System Settings, go to "
-                        "Privacy & Security, then App Management, switch CIVVIS on, and "
-                        "try again.", primary=("Try again", "play"),
+                        "Privacy & Security, then App Management, and switch CIVVIS on. "
+                        "macOS then offers Quit & Reopen: choose it, and press Play when "
+                        "CIVVIS comes back.", primary=("Try again", "play"),
                         secondary=("Open System Settings", "settings"), tone="warn")
         if kind == "permission":
             return View("permission", "CIVVIS could not write into the game's folder",
@@ -363,9 +632,7 @@ def derive(snapshot: Snapshot, want: Want) -> View:
                     "One moment.", busy=True)
     if not snapshot.harness_installed:
         return View("installing", "Adding CIVVIS to Civilization VI",
-                    "One moment. macOS may ask whether CIVVIS may change other apps: "
-                    "allow it." if sys.platform == "darwin" else "One moment.",
-                    secondary=stop, busy=True)
+                    "One moment.", secondary=stop, busy=True)
     if snapshot.lobby is None:
         since = None if want.launched_at is None else want.now - want.launched_at
         if not snapshot.civ_running:
@@ -395,8 +662,52 @@ def derive(snapshot: Snapshot, want: Want) -> View:
             return View("wrong_mode", "That was not a Hot Seat game",
                         "CIVVIS plays only Hot Seat games. Go back to the main menu, then:",
                         steps=LOBBY_STEPS, secondary=stop, tone="warn")
-        return View("lobby", "Set up your game", "In Civilization VI:", steps=LOBBY_STEPS,
-                    secondary=stop)
+        if snapshot.start_screen and snapshot.front is None and snapshot.front_seated is None:
+            # Nothing of CIVVIS's runs until the main menu, and the main menu
+            # comes after this screen. Said for as long as the game has it on
+            # record as not accepted, however long the player takes.
+            when = ("After an update of the game" if snapshot.start_screen_update
+                    else "The first time it runs")
+            return View("start_screen", "Press Continue in Civilization VI",
+                        f"{when}, Civilization VI stops on its own start "
+                        "screen. When you see it, press Continue there. CIVVIS carries on "
+                        "from the main menu by itself.", secondary=stop, busy=True)
+        if (snapshot.front_installed and snapshot.front is None
+                and snapshot.front_seated is None
+                and (snapshot.menu_ready_s or 0.0) < FRONT_LATE_S):
+            # The game's menu is not usable the moment its content is loaded
+            # (live trace, 2026-12-01: the steps came 40 s early). With the
+            # front lobby it says when it is: it opens the page.
+            late = (snapshot.menu_ready_s or 0.0) >= START_SCREEN_HINT_S
+            return View("opening", "Opening the Hot Seat setup page",
+                        "Civilization VI goes there by itself. One moment."
+                        + (" " + START_SCREEN_HINT if late else ""),
+                        secondary=stop, busy=True)
+        opened = snapshot.front == "opened"
+        yours = snapshot.quick in ("confirm_yours", "start_yours")
+        if (snapshot.quick_installed and opened and not yours
+                and (snapshot.front_opened_s or 0.0) < QUICK_LATE_S):
+            # The game says each press it makes, and each it leaves, within
+            # seconds; silence past `QUICK_LATE_S` and the steps are shown.
+            return View("quick", "Starting your game",
+                        "Civilization VI is setting up a Hot Seat game with its default "
+                        "settings and starting it by itself. Nothing to press.",
+                        secondary=stop, busy=True)
+        steps = lobby_steps(opened, snapshot.front_seated)
+        if snapshot.quick == "start_yours" and snapshot.front_seated:
+            steps = (FRONT_START,)  # the settings are confirmed: one press is left
+        if steps == LOBBY_STEPS:
+            # With the front lobby installed, these steps mean the game never
+            # said it reached its menu: a start screen this window could not
+            # foresee is one reason, and the first thing to look for.
+            unheard = snapshot.front_installed and snapshot.front is None
+            return View("lobby", "Set up your game",
+                        START_SCREEN_HINT + " Otherwise, in Civilization VI:" if unheard
+                        else "In Civilization VI:", steps=steps, secondary=stop)
+        return View("setup", "Set up your game",
+                    "Civilization VI is on its Hot Seat setup page:"
+                    if opened and snapshot.front_seated is None else "In Civilization VI:",
+                    steps=steps, secondary=stop)
     if not snapshot.civvis:
         return View("problem", "CIVVIS has no seat in this game",
                     " ".join(snapshot.problems) or
@@ -457,6 +768,51 @@ def new_tag() -> str:
     return "hotseat-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
 
+def game_version(install: Path) -> str | None:
+    """The running game's version as it writes it on accepting its start screen.
+
+    Read from the macOS install's own `App.json` (`GAME_VERSION_FILE`); None
+    where there is no such file (Windows) or it does not say.
+    """
+    try:
+        text = (install / GAME_VERSION_FILE).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    said = dict(re.findall(r'"App\.(WinProductVersion|WinProductVersionStr)"\s*:\s*"([^"]*)"', text))
+    number, build = said.get("WinProductVersion"), said.get("WinProductVersionStr")
+    return f"{number} {build}" if number and build else None
+
+
+#: Not read yet (None is an answer: this install does not say).
+_UNREAD = object()
+
+
+def start_screen_record(options: Path) -> str:
+    """The version whose start screen was accepted, as the game keeps it; "" for none."""
+    try:
+        text = options.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    for line in text.splitlines():
+        name, _, value = line.partition(" ")
+        if name == START_SCREEN_OPTION:
+            return value.strip()
+    return ""
+
+
+def start_screen_owed(options: Path, version: str | None = None) -> bool:
+    """Whether the game will stop on its start screen for the player's Continue.
+
+    True when `UserOptions.txt` records no accepted version: the file is not
+    there yet (the game has never run) or its `CopyrightAccept` is empty. The
+    game writes the version the moment Continue is pressed. An older version on
+    record also stops the game: known when the running game's `version` is
+    (`game_version`), and otherwise left to `START_SCREEN_HINT_S`.
+    """
+    record = start_screen_record(options)
+    return not record or (version is not None and record != version)
+
+
 def menu_ready(log: Path, markers: tuple[str, ...], since: float | None) -> bool:
     """Whether the running game finished loading: its Modding.log, written
     since `since` (when this window started the game; None: whenever), holds
@@ -487,6 +843,17 @@ class Reader:
         self._turn: dict | None = None
         self._log_at = 0
         self._verdict: str | None = None
+        self._menu_ready_at: float | None = None
+        #: The game's own version (read once), and when a start screen owed to
+        #: an update was first seen in this launch.
+        self._version: object = _UNREAD
+        self._start_screen_at: float | None = None
+        self._said = Follower()
+        self._front: tuple[str | None, int | None] = (None, None)
+        self._front_mine = False
+        self._armed: tuple[float, int | None] | None = None
+        self._quick: str | None = None
+        self._opened_at: float | None = None
 
     def read(self) -> Snapshot:
         env, hotseat, launcher, modinstall = backend()
@@ -496,18 +863,65 @@ class Reader:
         except SystemExit as missing:
             snapshot.install_error = str(missing)
             return snapshot
-        snapshot.civ_running = bool(self.game_running() if self.game_running
-                                    else env.game_pids())
+        if self.game_running:
+            snapshot.civ_running = bool(self.game_running())
+        else:
+            pids = env.game_pids()
+            snapshot.civ_running = bool(pids)
+            snapshot.civ_pid = pids[0] if pids else None
         if sys.platform == "darwin":
             snapshot.steam = launcher.steam_running()
         try:
-            snapshot.mod_installed = modinstall.mod_present()
+            from civ6_control import workshop  # noqa: PLC0415
+            # The DLC install, or a Workshop copy (subscribed or sideloaded),
+            # which the harness hands its settings to instead of installing.
+            snapshot.mod_installed = (modinstall.mod_present()
+                                      or workshop.copy_in_use() is not None)
+            snapshot.front_installed = (snapshot.mod_installed and (
+                modinstall.install_dir() / modinstall.FRONT_MENU).is_file())
+            snapshot.quick_installed = snapshot.front_installed and all(
+                (modinstall.install_dir() / name).is_file() for name in modinstall.FRONT_FILES)
         except SystemExit:
             snapshot.mod_installed = False
         if snapshot.civ_running:
             snapshot.menu_ready = menu_ready(env.logs_dir() / "Modding.log",
                                              launcher.MAIN_MENU_READY_MARKERS,
                                              self.launched_wall)
+            # Asked only while it matters: the game is up and no lobby yet.
+            if snapshot.menu_ready:
+                options = env.user_dir() / "UserOptions.txt"
+                if self._version is _UNREAD:
+                    try:
+                        self._version = game_version(env.install_dir())
+                    except SystemExit:
+                        self._version = None
+                record = start_screen_record(options)
+                now = time.monotonic()
+                if not start_screen_owed(options, self._version):
+                    self._start_screen_at = None
+                elif not record:
+                    snapshot.start_screen = True  # nothing accepted, ever
+                else:
+                    # Another version on record: believed for a while only.
+                    if self._start_screen_at is None:
+                        self._start_screen_at = now
+                    snapshot.start_screen = now - self._start_screen_at < START_SCREEN_TRUST_S
+                    snapshot.start_screen_update = snapshot.start_screen
+        if snapshot.menu_ready and not snapshot.start_screen:
+            # The wait for the page starts when the menu can be reached: once
+            # loaded, and past the start screen.
+            now = time.monotonic()
+            if self._menu_ready_at is None:
+                self._menu_ready_at = now
+            snapshot.menu_ready_s = now - self._menu_ready_at
+        elif snapshot.menu_ready:
+            self._menu_ready_at = None
+        else:
+            # A game that is closed or still loading has said nothing yet.
+            self._menu_ready_at, self._front, self._front_mine = None, (None, None), False
+            self._quick, self._opened_at = None, None
+            self._start_screen_at = None
+            self._said = Follower()
         child = self.child
         if child is not None:
             snapshot.child_exit = child.poll()
@@ -534,6 +948,22 @@ class Reader:
         snapshot.lobby, snapshot.turn = self._lobby, self._turn
         if snapshot.lobby is not None:
             snapshot.civvis, snapshot.problems = hotseat.lobby_seats(snapshot.lobby)
+        elif snapshot.menu_ready and snapshot.front_installed:
+            # Only until the game starts: in a game the log grows by megabytes.
+            lines, self._front_mine = own_front_lines(
+                self._said.new(env.logs_dir() / "Automation.log"),
+                self.front_armed(modinstall), self._front_mine)
+            self._front = front_lobby(lines, self._front)
+            self._quick = quick_game(lines, self._quick)
+        snapshot.front, snapshot.front_seated = self._front
+        snapshot.quick = self._quick
+        if snapshot.front == "opened":
+            now = time.monotonic()
+            if self._opened_at is None:
+                self._opened_at = now
+            snapshot.front_opened_s = now - self._opened_at
+        else:
+            self._opened_at = None
         snapshot.log_tail = tail(run_dir / "hotseat.log")
         for line in self.new_log_lines(run_dir / "hotseat.log"):
             self._verdict = game_verdict(line) or self._verdict
@@ -548,6 +978,18 @@ class Reader:
                 pass
         return snapshot
 
+    def front_armed(self, modinstall) -> int | None:
+        """The installed front lobby's `FrontLobbyAt`, read once per install."""
+        try:
+            path = modinstall.install_dir() / "config.json"
+            stamp = path.stat().st_mtime
+            if self._armed is None or self._armed[0] != stamp:
+                at = json.loads(path.read_text(encoding="utf-8")).get("FrontLobbyAt")
+                self._armed = (stamp, at if isinstance(at, int) else None)
+        except (OSError, ValueError, SystemExit):
+            return None
+        return self._armed[1]
+
     def new_log_lines(self, path: Path) -> list[str]:
         """The complete lines the harness's log gained since the last reading."""
         try:
@@ -560,6 +1002,29 @@ class Reader:
         if end < 0:
             return []
         self._log_at += end + 1
+        return chunk[:end].decode("utf-8", errors="replace").splitlines()
+
+
+class Follower:
+    """The complete lines a growing text file gained since the last look. A
+    file that got shorter is a new file and is read from its start."""
+
+    def __init__(self) -> None:
+        self.at = 0
+
+    def new(self, path: Path) -> list[str]:
+        try:
+            with path.open("rb") as handle:
+                if handle.seek(0, os.SEEK_END) < self.at:
+                    self.at = 0
+                handle.seek(self.at)
+                chunk = handle.read()
+        except OSError:
+            return []
+        end = chunk.rfind(b"\n")
+        if end < 0:
+            return []
+        self.at += end + 1
         return chunk[:end].decode("utf-8", errors="replace").splitlines()
 
 
@@ -633,6 +1098,72 @@ def start_game(run_dir: Path | None = None) -> str:
     return "steam"
 
 
+def cocoa():
+    """(send, look up a class, name a selector) over the Objective-C runtime,
+    with AppKit loaded: what `bring_forward` talks to macOS through. A message
+    is `send(result type, target, selector name, (type, value)...)`, typed
+    for each call (no message here is variadic)."""
+    import ctypes  # noqa: PLC0415
+
+    objc = ctypes.CDLL("/usr/lib/libobjc.A.dylib")
+    ctypes.CDLL("/System/Library/Frameworks/AppKit.framework/AppKit")
+    objc.objc_getClass.restype = ctypes.c_void_p
+    objc.objc_getClass.argtypes = [ctypes.c_char_p]
+    objc.sel_registerName.restype = ctypes.c_void_p
+    objc.sel_registerName.argtypes = [ctypes.c_char_p]
+    ident = ctypes.c_void_p
+
+    def send(result, target, name: bytes, *arguments):
+        call = ctypes.CFUNCTYPE(result, ident, ident, *[kind for kind, _ in arguments])(
+            ("objc_msgSend", objc))
+        return call(target, objc.sel_registerName(name), *[value for _, value in arguments])
+
+    return send, objc.objc_getClass, objc.sel_registerName
+
+
+def bring_forward(pid: int, ask: bool = True, runtime=None) -> str:
+    """macOS: make the program `pid` the one in front, as a program started
+    from the Dock is. "front": it already is; "asked": macOS was asked; "none":
+    it is not on the screen yet; "off": not macOS, or it could not be asked.
+    Without `ask` it only looks: "behind" where it would have asked.
+
+    The game is started as this window's own child (no launcher to click
+    through), and macOS puts a child in front of nobody. No permission is
+    involved: an application may hand its place to another (`AppKit`, through
+    the Objective-C runtime, so the frozen program needs no extra package).
+    macOS grants it to the program in front and may refuse any other (live
+    2026-12-03: refused with a browser in front). Call it on the window's own
+    thread. `runtime`: `cocoa`'s three, for tests."""
+    if sys.platform != "darwin" and runtime is None:
+        return "off"
+    try:
+        import ctypes  # noqa: PLC0415
+
+        send, lookup, selector = runtime or cocoa()
+        ident, flags, yes = ctypes.c_void_p, ctypes.c_ulong, ctypes.c_bool
+        running = lookup(b"NSRunningApplication")
+        game = send(ident, running, b"runningApplicationWithProcessIdentifier:",
+                    (ctypes.c_int, pid))
+        if not game:
+            return "none"
+        if send(yes, game, b"isActive"):
+            return "front"
+        if not ask:
+            return "behind"
+        handover = b"activateFromApplication:options:"
+        if send(yes, game, b"respondsToSelector:", (ident, selector(handover))):
+            # macOS 14 on: the program in front gives its place away.
+            shared = send(ident, lookup(b"NSApplication"), b"sharedApplication")
+            send(None, shared, b"yieldActivationToApplication:", (ident, game))
+            send(yes, game, handover,
+                 (ident, send(ident, running, b"currentApplication")), (flags, 1))
+        # All windows, over other programs (the second is ignored from macOS 14).
+        send(yes, game, b"activateWithOptions:", (flags, 3))
+        return "asked"
+    except Exception:  # noqa: BLE001 - a courtesy: never the reason a Play fails
+        return "off"
+
+
 def open_url(url: str) -> None:
     try:
         if sys.platform == "darwin":
@@ -680,10 +1211,12 @@ class Session:
     `civvis-hotseat selfcheck` drives one with no display and no game."""
 
     def __init__(self, runs: Path, options: Options | None = None, *,
-                 start_game=start_game, extra_flags: list[str] | None = None) -> None:
+                 start_game=start_game, extra_flags: list[str] | None = None,
+                 bring_forward=bring_forward) -> None:
         self.runs = runs
         self.options = options or Options()
         self.start_game = start_game
+        self.bring_forward = bring_forward
         #: Harness options beyond the player's (`--orders-bin` from a checkout).
         self.extra_flags = list(extra_flags or [])
         self.want = Want()
@@ -726,6 +1259,8 @@ class Session:
             self.installed_here = True
             if want.launched_at is None and not snapshot.civ_running:
                 self.launch()
+            elif want.launched_at is not None:
+                self.forward(snapshot)
 
     def launch(self) -> None:
         """Start Civilization VI, off the caller's thread."""
@@ -738,6 +1273,26 @@ class Session:
             want.launched_how = self.start_game(run_dir)
 
         threading.Thread(target=work, daemon=True).start()
+
+    def forward(self, snapshot: Snapshot) -> None:
+        """Put the game this Play started in front, until it has been there
+        once or `FORWARD_FOR_S` have passed since its process appeared. A game
+        the person started themselves is never touched (`launched_at`)."""
+        want = self.want
+        if snapshot.civ_pid is None:
+            want.game_behind = False
+            return
+        now = time.monotonic()
+        if want.game_seen_at is None:
+            want.game_seen_at = now
+        age = now - want.game_seen_at
+        # Asked for until it has been in front once; after that, and after
+        # `FORWARD_FOR_S`, only looked at, so the window can say where it is.
+        said = self.bring_forward(snapshot.civ_pid,
+                                  not want.game_front and age <= FORWARD_FOR_S)
+        if said == "front":
+            want.game_front = True
+        want.game_behind = said in ("asked", "behind") and age >= BEHIND_AFTER_S
 
     def finished(self, snapshot: Snapshot) -> None:
         """The harness child ended: by request, with the game, or in failure."""
@@ -854,6 +1409,8 @@ class App:
         inner = tk.Frame(card, bg=PANEL)
         inner.pack(fill="x", padx=20, pady=18)
         wrap = WIDTH - 2 * pad - 42
+        self.notice = tk.Label(inner, bg=PANEL, fg=WARN, font=self.fonts["title"],
+                               anchor="w", justify="left", wraplength=wrap)
         self.title = tk.Label(inner, bg=PANEL, fg=TEXT, font=self.fonts["title"],
                               anchor="w", justify="left", wraplength=wrap)
         self.title.pack(fill="x")
@@ -876,7 +1433,24 @@ class App:
         self.message = tk.Label(inner, bg=PANEL, fg=MUTED, font=self.fonts["small"],
                                 anchor="w", justify="left", wraplength=wrap)
 
-        self.choices = tk.Frame(root, bg=INK)
+        # The choices scroll where the screen is too short for them all (a
+        # 768-point display with the seat picker or the lesser options open):
+        # a frame inside a canvas, as wide as the canvas and as tall as it asks.
+        self.choices_box = tk.Frame(root, bg=INK)
+        self.choices_view = tk.Canvas(self.choices_box, bg=INK, highlightthickness=0, height=10)
+        # A mark at the edge, only while something is out of sight, showing
+        # how much and where: without it a cut-off last line is the only sign.
+        self.choices_mark = tk.Canvas(self.choices_box, bg=INK, highlightthickness=0, width=5)
+        self.choices_mark.pack(side="right", fill="y", padx=(6, 0))
+        self.choices_view.pack(side="left", fill="both", expand=True)
+        self.choices_view.configure(yscrollcommand=self.mark_scroll)
+        self.choices = tk.Frame(self.choices_view, bg=INK)
+        held = self.choices_view.create_window(0, 0, anchor="nw", window=self.choices)
+        self.choices.bind("<Configure>", lambda _event: self.choices_view.configure(
+            scrollregion=self.choices_view.bbox("all")))
+        self.choices_view.bind("<Configure>", lambda event: self.choices_view.itemconfigure(
+            held, width=event.width))
+        root.bind_all("<MouseWheel>", self.wheel)
         self.build_choices(self.choices)
 
         foot = tk.Frame(root, bg=INK)
@@ -896,19 +1470,20 @@ class App:
         """The choices, drawn here rather than by the system's own radio
         buttons, which are grey on grey on this background."""
         tk = self.tk
-        self.vars = {"opponents": tk.StringVar(value=self.options.opponents),
+        self.vars = {"setup": tk.StringVar(value=self.options.setup),
+                     "opponents": tk.StringVar(value=self.options.opponents),
                      "wait": tk.StringVar(value=self.options.wait),
                      "sound": tk.StringVar(value=self.options.sound),
                      "fast": tk.BooleanVar(value=self.options.fast)}
         #: (canvas, option name, key or None for the one tick box).
         self.marks: list[tuple] = []
 
-        def heading(text: str) -> None:
-            tk.Label(parent, text=text, bg=INK, fg=MUTED, font=self.fonts["small"],
+        def heading(text: str, into=None) -> None:
+            tk.Label(into or parent, text=text, bg=INK, fg=MUTED, font=self.fonts["small"],
                      anchor="w").pack(fill="x", pady=(12, 3))
 
-        def choice(name: str, key: str | None, label: str, row=None) -> None:
-            holder = tk.Frame(row or parent, bg=INK, cursor="hand2")
+        def choice(name: str, key: str | None, label: str, row=None, into=None) -> None:
+            holder = tk.Frame(row or into or parent, bg=INK, cursor="hand2")
             mark = tk.Canvas(holder, width=18, height=18, bg=INK, highlightthickness=0)
             text = tk.Label(holder, text=label, bg=INK, fg=TEXT, font=self.fonts["body"],
                             anchor="w")
@@ -928,19 +1503,158 @@ class App:
                 widget.bind("<Button-1>", pressed)
             self.marks.append((mark, name, key))
 
+        heading("THE GAME")
+        for key, label in SETUPS:
+            choice("setup", key, label)
+        tk.Label(parent, text=QUICK_NOTE, bg=INK, fg=MUTED, font=self.fonts["small"],
+                 anchor="w", justify="left", wraplength=WIDTH - 80).pack(fill="x", padx=(25, 0))
         heading("CIVVIS PLAYS AS")
         for key, label, _agents in OPPONENTS:
             choice("opponents", key, label)
+        self.build_seats(parent)
+        # What few players change, one click away: with it open the first
+        # screen did not fit a 768-point display (CI's picture, 2026-12-03).
+        self.more_open = False
+        self.more_toggle = tk.Label(parent, text="", bg=INK, fg=MUTED, cursor="hand2",
+                                    font=self.fonts["small"], anchor="w")
+        self.more_toggle.pack(fill="x", pady=(12, 0))
+        self.more_toggle.bind("<Button-1>", lambda _event: self.toggle_more())
+        self.more = tk.Frame(parent, bg=INK)
         for title, name, pairs in (("WHILE CIVVIS TAKES ITS TURNS", "wait", WAITS),
                                    ("WHAT YOU HEAR MEANWHILE", "sound", SOUNDS)):
-            heading(title)
-            row = tk.Frame(parent, bg=INK)
+            heading(title, self.more)
+            row = tk.Frame(self.more, bg=INK)
             row.pack(fill="x")
             for key, label in pairs:
                 choice(name, key, label, row)
-        heading("SPEED")
-        choice("fast", None, "Shorter waits: CIVVIS's turns run faster")
+        heading("SPEED", self.more)
+        choice("fast", None, "Shorter waits: CIVVIS's turns run faster", into=self.more)
+        self.paint_more()
         self.paint_marks()
+        self.paint_seats()
+
+    def toggle_more(self) -> None:
+        self.more_open = not self.more_open
+        self.paint_more()
+        self.fit()
+        if self.more_open:
+            # What was opened is the last thing on the screen: show it.
+            self.root.update_idletasks()
+            self.choices_view.yview_moveto(1.0)
+
+    def paint_more(self) -> None:
+        """The line that opens the lesser options says what they are set to,
+        so a choice made there is never out of sight."""
+        waits, sounds = dict(WAITS), dict(SOUNDS)
+        now = " · ".join((waits.get(self.vars["wait"].get(), ""),
+                          sounds.get(self.vars["sound"].get(), ""),
+                          "Shorter waits" if self.vars["fast"].get() else "Full-length waits"))
+        if self.more_open:
+            self.more_toggle.configure(text="▾  FEWER OPTIONS")
+            self.more.pack(fill="x", after=self.more_toggle)
+        else:
+            self.more_toggle.configure(text=f"▸  MORE OPTIONS   ({now})")
+            self.more.pack_forget()
+
+    def mark_scroll(self, first, last) -> None:
+        """Draw which part of the choices is in sight (the canvas reports it)."""
+        try:
+            first, last = float(first), float(last)
+            mark = self.choices_mark
+            mark.delete("all")
+            if (first, last) != (0.0, 1.0):
+                height = max(1, mark.winfo_height())
+                mark.create_rectangle(0, 0, 5, height, fill=LINE, outline="")
+                mark.create_rectangle(0, first * height, 5, max(last * height, first * height + 12),
+                                      fill=GOLD, outline="")
+        except Exception:  # noqa: BLE001 - a mark is never worth an error
+            pass
+
+    def wheel(self, event) -> None:
+        """The mouse wheel moves the choices when they do not all fit."""
+        try:
+            first, last = self.choices_view.yview()
+            if (first, last) != (0.0, 1.0) and self.choices_box.winfo_ismapped():
+                self.choices_view.yview_scroll(-1 if event.delta > 0 else 1, "units")
+        except Exception:  # noqa: BLE001 - a wheel is never worth an error
+            pass
+
+    def fit(self) -> None:
+        """Make the window as tall as what it shows, within the screen: the
+        seat picker and the lesser options each add rows. What still does not
+        fit scrolls (`choices_view`)."""
+        root = self.root
+        try:
+            root.update_idletasks()
+            self.choices_view.configure(height=self.choices.winfo_reqheight())
+            root.update_idletasks()
+            room = root.winfo_screenheight() - 96
+            height = max(560, min(max(HEIGHT, root.winfo_reqheight()), room))
+            if height != root.winfo_height():
+                root.geometry(f"{WIDTH}x{height}")
+        except Exception:  # noqa: BLE001 - a size is never worth a failed draw
+            pass
+
+    def build_seats(self, parent) -> None:
+        """The seat picker, under "Choose each seat": one line per row of the
+        Hot Seat table after the player's. A click steps a seat to the next
+        choice (`seat_choices`), a right click back. Shown only while that
+        preset is chosen; `pack_forget` while not, or the frame keeps its
+        height."""
+        tk = self.tk
+        ratings = published_ratings(PUBLISHED_ELO)
+        self.seat_options = seat_choices({k: lane for k, (_h, lane) in AGENTS.items()},
+                                         {k: handle for k, (handle, _l) in AGENTS.items()},
+                                         ratings)
+        self.seat_frame = tk.Frame(parent, bg=INK)
+        self.seat_labels = []
+        for row in range(SEATS):
+            line = tk.Frame(self.seat_frame, bg=INK, cursor="hand2")
+            line.pack(anchor="w", pady=1, padx=(25, 0))
+            tk.Label(line, text=f"Player {row + 2}", width=9, anchor="w", bg=INK, fg=MUTED,
+                     font=self.fonts["small"]).pack(side="left")
+            shown = tk.Label(line, text="", anchor="w", bg=INK, fg=GOLD, font=self.fonts["body"])
+            shown.pack(side="left")
+            self.seat_labels.append(shown)
+
+            for widget in (line, shown):
+                widget.bind("<Button-1>", lambda e, row=row: self.step_seat(row, 1))
+                widget.bind("<Button-2>", lambda e, row=row: self.step_seat(row, -1))
+                widget.bind("<Button-3>", lambda e, row=row: self.step_seat(row, -1))
+        tk.Label(self.seat_frame, text="Click a seat to change it. Rows past your map's player "
+                 "count are left out.", anchor="w", bg=INK, fg=MUTED,
+                 font=self.fonts["small"]).pack(anchor="w", padx=(25, 0), pady=(2, 0))
+
+    def step_seat(self, row: int, by: int) -> None:
+        keys = [key for key, _label in self.seat_options]
+        seats = list(self.options.seats)
+        at = keys.index(seats[row]) if seats[row] in keys else 0
+        seats[row] = keys[(at + by) % len(keys)]
+        if all(seat == FIRAXIS for seat in seats):
+            seats[row] = keys[(at + 2 * by) % len(keys)]  # one seat stays CIVVIS's
+        self.options.seats = seats
+        self.chose()
+
+    def paint_seats(self) -> None:
+        names = dict(self.seat_options)
+        for label, seat in zip(self.seat_labels, self.options.seats):
+            label.configure(text=names.get(seat, seat),
+                            fg=MUTED if seat == FIRAXIS else GOLD)
+        showing = self.seat_frame.winfo_ismapped()
+        if self.vars["opponents"].get() == EACH and not showing:
+            # Right under the preset that opened it.
+            self.seat_frame.pack(after=self.marks_holder(EACH), anchor="w", fill="x")
+            self.fit()
+        elif self.vars["opponents"].get() != EACH and showing:
+            self.seat_frame.pack_forget()
+            self.fit()
+
+    def marks_holder(self, key: str):
+        """The line of the opponents choice `key`."""
+        for mark, name, choice_key in self.marks:
+            if name == "opponents" and choice_key == key:
+                return mark.master
+        raise KeyError(key)
 
     def paint_marks(self) -> None:
         for mark, name, key in self.marks:
@@ -959,22 +1673,31 @@ class App:
 
     def chose(self) -> None:
         self.options = Options(self.vars["opponents"].get(), self.vars["wait"].get(),
-                               self.vars["sound"].get(), bool(self.vars["fast"].get()))
+                               self.vars["sound"].get(), bool(self.vars["fast"].get()),
+                               list(self.options.seats), setup=self.vars["setup"].get())
         self.session.options = self.options
         self.options.save(self.options_path)
         self.paint_marks()
+        self.paint_seats()
+        self.paint_more()
 
     # ---- drawing
 
     def draw(self, view: View) -> None:
         tk = self.tk
         changed = self.view is None or view != self.view
-        if self.view is None or view.phase != self.view.phase:
+        if (self.view is None or view.phase != self.view.phase
+                or view.notice != self.view.notice):
             trace(view)
         self.view = view
         if changed:
             colour = {"good": GOOD, "warn": WARN}.get(view.tone, TEXT)
             self.title.configure(text=view.title, fg=colour)
+            if view.notice:
+                self.notice.configure(text=view.notice)
+                self.notice.pack(fill="x", pady=(0, 12), before=self.title)
+            else:
+                self.notice.pack_forget()
             self.body.configure(text=view.body)
             for child in self.steps.winfo_children():
                 child.destroy()
@@ -1003,9 +1726,10 @@ class App:
             else:
                 self.bar.pack_forget()
             if view.options:
-                self.choices.pack(fill="x", padx=24, pady=(6, 0))
+                self.choices_box.pack(fill="both", expand=True, padx=(24, 13), pady=(6, 0))
             else:
-                self.choices.pack_forget()
+                self.choices_box.pack_forget()
+            self.fit()
         snapshot = self.session.snapshot
         marks = []
         if snapshot.install is not None:
@@ -1103,6 +1827,7 @@ class App:
                 self.details.pack(side="bottom", fill="x", padx=24, pady=(8, 0))
             else:
                 self.details.pack_forget()
+            self.fit()
         elif action == "stop_other":
             self.note = "Stopping it."
             threading.Thread(target=lambda: self.results.put(("note", stop_other())),
@@ -1139,6 +1864,11 @@ class App:
 
 #: One fabricated reading per screen, for `--smoke` and the tests: every phase
 #: `derive` can return, each reachable from the pair beside its name.
+#: The sample screen `--smoke` opens the seat picker on: the first screen a
+#: player meets that shows the choices.
+PICKER_SCREEN = "ready"
+
+
 def sample_screens() -> list[tuple[str, Snapshot, Want]]:
     here = "/Applications/Civ VI"
     lobby = {"hotseat": True, "players": [{"id": 0, "slot": "human"}, {"id": 1, "slot": "human"},
@@ -1163,6 +1893,13 @@ def sample_screens() -> list[tuple[str, Snapshot, Want]]:
          Want(playing=True, started=True, launched_at=0.0, now=LAUNCH_LATE_S + 1)),
         ("loading", Snapshot(**{**game, "menu_ready": False}), Want(**playing)),
         ("lobby", Snapshot(**game), Want(**playing)),
+        ("start_screen", Snapshot(**game, front_installed=True, start_screen=True),
+         Want(**playing)),
+        ("opening", Snapshot(**game, front_installed=True, menu_ready_s=5.0), Want(**playing)),
+        ("setup", Snapshot(**game, front_installed=True, front="opened", menu_ready_s=20.0),
+         Want(**playing)),
+        ("quick", Snapshot(**game, front_installed=True, quick_installed=True, front="opened",
+                           menu_ready_s=20.0, front_opened_s=2.0), Want(**playing)),
         ("problem", Snapshot(**game, lobby={"players": [{"id": 0, "slot": "human"}]},
                              problems=["Only your row is Human, so CIVVIS has no seat to play."]),
          Want(**playing)),
@@ -1187,7 +1924,8 @@ def trace(view: View, environ: dict | None = None) -> None:
     try:
         with open(target, "a", encoding="utf-8") as handle:
             handle.write(json.dumps({"utc": datetime.now(timezone.utc).strftime(
-                "%Y-%m-%dT%H:%M:%SZ"), "phase": view.phase, "title": view.title}) + "\n")
+                "%Y-%m-%dT%H:%M:%SZ"), "phase": view.phase, "title": view.title,
+                **({"notice": view.notice} if view.notice else {})}) + "\n")
     except OSError:
         pass
 
@@ -1248,6 +1986,61 @@ def smoke(report: Path | None, shots: Path | None = None) -> int:
             drawn.append(name)
             if shots:
                 pictures += shoot(root, shots / f"{len(drawn):02d}-{name}.png")
+        # The seat picker open, with a row left to Civ VI and one stepped by a click,
+        # on a screen that shows the choices (the first sample, "checking", does not).
+        name, snapshot, want = next(s for s in sample_screens() if s[0] == PICKER_SCREEN)
+        app.options.seats = ["holy", "siege", FIRAXIS, "jack", "tourist"]
+        app.vars["opponents"].set(EACH)
+        app.chose()
+        app.step_seat(4, 1)
+        app.session.snapshot = snapshot
+        app.draw(derive(snapshot, want))
+        root.update()
+        if not app.seat_frame.winfo_ismapped():
+            raise SystemExit("app smoke: the seat picker is not on screen")
+        drawn.append("seat-picker")
+        if shots:
+            pictures += shoot(root, shots / f"{len(drawn):02d}-seat-picker.png")
+        app.vars["opponents"].set(OPPONENTS[0][0])
+        app.chose()
+        root.update()
+        if app.seat_frame.winfo_ismapped():
+            raise SystemExit("app smoke: the seat picker stayed after another choice")
+        # The game behind other windows: said above a screen of a running game.
+        name, snapshot, want = next(s for s in sample_screens() if s[0] == "quick")
+        want.game_behind = True
+        app.session.snapshot = snapshot
+        view = derive(snapshot, want)
+        app.draw(view)
+        root.update()
+        if view.notice != BEHIND_NOTICE or not app.notice.winfo_ismapped():
+            raise SystemExit("app smoke: a game behind other windows is not said")
+        drawn.append("behind")
+        if shots:
+            pictures += shoot(root, shots / f"{len(drawn):02d}-behind.png")
+        name, snapshot, want = next(s for s in sample_screens() if s[0] == PICKER_SCREEN)
+        app.session.snapshot = snapshot
+        app.draw(derive(snapshot, want))
+        root.update()
+        if app.notice.winfo_ismapped():
+            raise SystemExit("app smoke: the notice stayed on a screen with no game")
+        # The lesser options, opened and shut again.
+        if app.more.winfo_ismapped():
+            raise SystemExit("app smoke: the lesser options are open before anyone opened them")
+        app.toggle_more()
+        root.update()
+        root.update()
+        top, bottom = app.choices_view.yview()
+        if not app.more.winfo_ismapped() or bottom < 0.999:
+            raise SystemExit(f"app smoke: More options opened nothing in sight "
+                             f"(mapped {app.more.winfo_ismapped()}, showing {top:.2f}-{bottom:.2f})")
+        drawn.append("more-options")
+        if shots:
+            pictures += shoot(root, shots / f"{len(drawn):02d}-more-options.png")
+        app.toggle_more()
+        root.update()
+        if app.more.winfo_ismapped():
+            raise SystemExit("app smoke: the lesser options stayed open")
         app.act("details")
         root.update()
         patch = root.tk.call("info", "patchlevel")

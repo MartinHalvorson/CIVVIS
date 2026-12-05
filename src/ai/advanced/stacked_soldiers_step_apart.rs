@@ -44,6 +44,11 @@
 //!    Settler's bound escort, a Builder's reserved guard); then a shooter;
 //!    then the strongest in melee, then the most wounded (it heals on the
 //!    tile it holds, and the healthier goes out), then the lowest id.
+//!    In the native Deity duel profile, a capital under a visible major
+//!    assault keeps a much stronger defender even when a weaker soldier
+//!    cannot leave. At Qaraqorum t149 the Warrior's Siege Tower link kept
+//!    it in place and this cleanup stepped the Pike and Shot into a tile
+//!    that the ordinary defense pass had refused for its risk.
 //! 2. **Who steps.** Every other one with movement left that is no guard and
 //!    not embarked steps once onto a tile beside it, chosen and scored as
 //!    `stacked-shooter-steps-out` chooses (no City Center, no unit of another
@@ -60,6 +65,9 @@
 use super::last_orders::OrderStep;
 use super::stacked_shooter_steps_out::STEP_OUT_THREAT_TILES;
 use super::*;
+
+const CAPITAL_STACK_STRENGTH_GAP: f64 = 20.0;
+const CAPITAL_STACK_ASSAULT_RADIUS: i32 = 2;
 
 impl AdvancedAi {
     /// The post-pass: see the module. The number of soldiers stepped off a
@@ -129,6 +137,72 @@ impl AdvancedAi {
             .expect("a layer holds two units")
     }
 
+    /// Keep a clearly better land defender at the original capital when
+    /// visible major assault units are at the gate. A linked or immobile
+    /// weaker unit is not freed by this exception; it can leave a stack.
+    fn native_capital_stack_keeper(g: &Game, pid: usize, tile: Pos, layer: &[u32]) -> Option<u32> {
+        if g.host_observed.is_empty()
+            || g.difficulty != "deity"
+            || g.map_script != crate::setup::MapScript::Pangaea
+            || !super::battle_planner::DangerField::native_duel_city_trade(g, pid)
+            || !g.is_at_war(pid, 1)
+        {
+            return None;
+        }
+        let city = &g.cities[&g.city_at(tile)?];
+        if city.owner != pid || !city.is_capital || city.original_owner != pid || city.hp <= 0 {
+            return None;
+        }
+
+        let strength = |unit: &crate::game::Unit| {
+            crate::game::effective_strength(g.unit_strength(unit, false), unit.hp)
+        };
+        let mut defenders = layer.iter().filter_map(|&uid| {
+            let unit = &g.units[&uid];
+            let spec = &g.rules.units[unit.kind];
+            (!g.is_embarked(unit) && matches!(spec.domain.as_deref(), None | Some("land")))
+                .then(|| (uid, strength(unit)))
+        });
+        let (mut best, mut best_strength) = defenders.next()?;
+        let mut backup = f64::NEG_INFINITY;
+        for (uid, power) in defenders {
+            if power > best_strength {
+                backup = best_strength;
+                best = uid;
+                best_strength = power;
+            } else {
+                backup = backup.max(power);
+            }
+        }
+        if !backup.is_finite() || best_strength - backup < CAPITAL_STACK_STRENGTH_GAP {
+            return None;
+        }
+
+        let mut adjacent = false;
+        let mut attackers = 0;
+        for pos in g.wdisk(tile, CAPITAL_STACK_ASSAULT_RADIUS) {
+            if !g.host_observed.contains(&pos) {
+                continue;
+            }
+            for &uid in g.unit_ids_at(pos) {
+                let unit = &g.units[&uid];
+                let spec = &g.rules.units[unit.kind];
+                if unit.owner == 1
+                    && spec.class == "military"
+                    && matches!(spec.domain.as_deref(), None | Some("land"))
+                    && spec.is_melee_capable()
+                    && !g.is_embarked(unit)
+                    && g.unit_visible_to(uid, pid)
+                    && strength(unit) >= best_strength
+                {
+                    attackers += 1;
+                    adjacent |= g.wdist(pos, tile) == 1;
+                }
+            }
+        }
+        (adjacent && attackers >= 2).then_some(best)
+    }
+
     /// Step every unit of `layer` but its keeper off `tile`. The number that
     /// stepped.
     fn step_one_layer_apart(
@@ -138,7 +212,9 @@ impl AdvancedAi {
         tile: Pos,
         layer: &[u32],
     ) -> usize {
-        let keeper = self.step_apart_keeper(g, layer);
+        let usual_keeper = self.step_apart_keeper(g, layer);
+        let capital_keeper = Self::native_capital_stack_keeper(g, pid, tile, layer);
+        let keeper = capital_keeper.unwrap_or(usual_keeper);
         let movers: Vec<u32> = layer
             .iter()
             .copied()
@@ -151,12 +227,20 @@ impl AdvancedAi {
         let kept = plain(g.units[&keeper].kind.as_str());
         let enemies = Self::step_out_enemies(g, pid, tile, STEP_OUT_THREAT_TILES + 2);
         let mut stepped = 0;
+        if keeper != usual_keeper {
+            think!(self.journal(), Military, Decision,
+                "The {kept} keeps the threatened capital's center";
+                "stacked-soldiers-step-apart: the stronger defender stays against a visible major assault; no formed escort is broken");
+        }
         for uid in movers {
             let kind = g.units[&uid].kind;
             let options = Self::step_out_tiles(g, pid, uid, tile, &enemies);
             let open = options.len();
             let mut moved = false;
             for (score, to, _) in options {
+                if capital_keeper.is_some() && self.base.priced_risk_refuses(g, uid, tile, to) {
+                    continue;
+                }
                 if g.apply(pid, &Action::Move { unit: uid, to }).is_err() {
                     continue;
                 }

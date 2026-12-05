@@ -14,7 +14,11 @@ use super::*;
 
 mod culture_education;
 mod domination_education;
+mod duel_ground_recovery;
+mod duel_land_tech;
+mod duel_ranged_defense;
 mod host_offer;
+mod native_three_seat_defender;
 mod walls_interrupt;
 
 /// `spies-steal-the-lead`: the civic value Diplomatic Service (Spy capacity)
@@ -287,16 +291,23 @@ impl AdvancedAi {
         // `capital-archers-before-the-surprise`: Archery interrupts the way
         // the walls' Masonry does. `None` with the gene off.
         let archers_switch = self.capital_archers_research_switch(g, pid);
+        let ranged_duel_defense = self.native_duel_ranged_defense_goal(g, pid);
+        let duel_capital_walls_goal = self.native_duel_capital_wall_research(g, pid);
         if g.players[pid].research.is_none()
             || revealed_launch_switch.is_some()
             || walls_switch.is_some()
             || archers_switch.is_some()
+            || ranged_duel_defense.is_some()
+            || duel_capital_walls_goal.is_some()
         {
             // Every candidate's value reads the empire's science rate, and a
             // comparator asks for two values per comparison: under one memo
             // each city's yields are derived once for the whole choice.
             let memo = g.query_memo();
             let mut available = BasicAi::era_window_techs(g, pid);
+            if let Some(tech) = ranged_duel_defense.filter(|tech| !available.contains(tech)) {
+                available.push(tech);
+            }
             let science_commitment = objective == GrandStrategy::Science
                 || self.diplomatic_science_backup(g, pid, plan)
                 || (self.science_drive_active() && plan.strategy != GrandStrategy::Recovery);
@@ -409,13 +420,22 @@ impl AdvancedAi {
             let defensive_walls_goal = self
                 .frontier_walls_research_goal(g, pid)
                 .or_else(|| self.defensive_walls_research_goal(g, pid, plan));
-            let duel_capital_walls_goal = self.native_duel_capital_wall_research(g, pid);
             let standing_army_fuel_goal = self.standing_army_fuel_goal(g, pid);
             // `breaker-research-first`: no non-breaker upgrade while a siege
             // is held for its wall-breaker. See `advanced/decisive_window.rs`.
             let wartime_modernization_goal = self
                 .wartime_modernization_tech(g, pid)
                 .filter(|tech| !self.modernization_yields_to_the_breaker(g, pid, *tech));
+            // `rocketry-before-the-landing`: the same Rocketry goal before any
+            // landing (a seen rival pad, an Industrial-era technology lead),
+            // with a one-step army upgrade keeping its slot. `None` with the
+            // gene off. See `advanced/rocketry_before_the_landing.rs`.
+            let rocketry_race_goal = self.rocketry_before_the_landing_goal(
+                g,
+                pid,
+                wartime_modernization_goal.as_deref(),
+            );
+            let rival_launch_goal = rival_launch_goal.or(rocketry_race_goal);
             let production_technology_goal = self.named_production_technology_goal(g, pid, plan);
             let domination_siege_goal = self.domination_siege_research_goal(g, pid, plan);
             let domination_campus_goal = self.domination_campus_unlock_goal(g, pid);
@@ -505,6 +525,13 @@ impl AdvancedAi {
             // `old-techs-before-the-beeline`: read once, only if every arm
             // above it passes. See the arm below.
             let old_techs = std::cell::OnceCell::new();
+            let air_research = std::cell::OnceCell::new();
+            let air_research_init = || {
+                let air = self.air_surge_research_goal(g, pid);
+                let ground = self.native_duel_ground_recovery_goal(g, pid, plan, air);
+                (ground, ground.map(Name::as_str).or(air))
+            };
+            let native_line_defense = self.native_three_seat_defender_goal(g, pid);
             let forced_goal = match objective {
                 // `city-state-before-the-first-capital`: Mining, then Masonry
                 // for the stepping stone's Battering Ram, ahead of every other
@@ -529,7 +556,11 @@ impl AdvancedAi {
                 _ if opening_archery_goal.is_some() => opening_archery_goal.as_deref(),
                 _ if defensive_walls_goal.is_some() => defensive_walls_goal.as_deref(),
                 _ if duel_capital_walls_goal.is_some() => duel_capital_walls_goal.as_deref(),
+                _ if ranged_duel_defense.is_some() => ranged_duel_defense.as_deref(),
                 _ if stone_research_goal.is_some() => stone_research_goal.as_deref(),
+                _ if native_line_defense.is_some() => {
+                    native_line_defense.map(|defender| defender.tech.as_str())
+                }
                 _ if first_capital_army_goal.is_some() => first_capital_army_goal.as_deref(),
                 // `edge-unit-takes-the-soft-city`: behind the walls, the
                 // opening Archery and the openings above, ahead of every lane
@@ -648,8 +679,19 @@ impl AdvancedAi {
                         .flatten()
                         .map(|pick| self.old_tech_pick(g, &pick))
                 }
-                _ if self.air_surge_research_goal(g, pid).is_some() => {
-                    self.air_surge_research_goal(g, pid)
+                // `rocketry-before-the-landing`: an open Rocketry goal takes
+                // the air surge's Advanced Flight slot (never a ground
+                // recovery hand-off). See `advanced/rocketry_before_the_landing.rs`.
+                _ if rocketry_race_goal.is_some()
+                    && Self::rocketry_outranks_the_air_goal(
+                        rocketry_race_goal,
+                        *air_research.get_or_init(air_research_init),
+                    ) =>
+                {
+                    rocketry_race_goal
+                }
+                _ if air_research.get_or_init(air_research_init).1.is_some() => {
+                    air_research.get().and_then(|decision| decision.1)
                 }
                 // An ancient rush rides. `rush_census` measures **0% of
                 // empires holding `horseback_riding` at turn 50**, so the
@@ -858,7 +900,17 @@ impl AdvancedAi {
             // Flight behind unrelated Renaissance backlog after Radio lands.
             // Only admit the exact milestone when it owns the forced goal;
             // prerequisites and higher-priority military goals keep their rules.
-            if let Some(goal) = self.air_surge_research_goal(g, pid) {
+            let air_goal = air_research.get().map_or_else(
+                || self.air_surge_research_goal(g, pid),
+                |(ground, pick)| {
+                    if ground.is_none() {
+                        *pick
+                    } else {
+                        None
+                    }
+                },
+            );
+            if let Some(goal) = air_goal {
                 if forced_goal == Some(goal) {
                     // `air-surge-2`, Domination lane: every legal step on the
                     // chain, not only the milestone. With one Medieval tech
@@ -984,7 +1036,17 @@ impl AdvancedAi {
                 .filter(|goal| forced_goal == Some(goal.as_str()))
                 .and_then(|goal| self.named_production_technology_step(g, pid, goal))
                 .filter(|tech| Self::host_offers_research(g, pid, *tech));
-            let goal_pick = science_milestone_pick.or(production_step_pick).or_else(|| {
+            // The recovery handoff has a direct, already-confirmed native
+            // offer. It does not need an era-window detour or another route.
+            let recovery_ground_pick = air_research.get().and_then(|decision| decision.0);
+            let native_line_pick =
+                native_line_defense.filter(|defender| forced_goal == Some(defender.tech.as_str()));
+            let direct_pick = native_line_pick
+                .map(|defender| defender.tech)
+                .or(recovery_ground_pick)
+                .or(science_milestone_pick)
+                .or(production_step_pick);
+            let goal_pick = direct_pick.or_else(|| {
                 forced_goal.and_then(|goal| {
                     if self.beeline_orders_by_value {
                         let steps: Vec<Name> = available
@@ -1014,15 +1076,17 @@ impl AdvancedAi {
             // game has not revealed is reached by opening the hidden tree,
             // not by the simulator's own drawn prerequisites. `None` with the
             // gene off. See `advanced/hidden_goal_opens_the_tree.rs`.
-            let hidden_goal = forced_goal.and_then(|goal| self.hidden_goal_step(g, pid, goal));
+            let hidden_goal = if recovery_ground_pick.is_none() && native_line_pick.is_none() {
+                forced_goal.and_then(|goal| self.hidden_goal_step(g, pid, goal))
+            } else {
+                None
+            };
             let goal_pick = hidden_goal.map(|opening| opening.step).or(goal_pick);
             // `science-road-earns-its-eurekas`: on a Science seat's Rocketry
             // beeline a step whose Eureka is visibly coming waits for it (never
             // over the hidden-tree opening above). See
             // `advanced/science_road_eurekas.rs`.
-            let goal_pick = if science_milestone_pick.or(production_step_pick).is_some()
-                || hidden_goal.is_some()
-            {
+            let goal_pick = if direct_pick.is_some() || hidden_goal.is_some() {
                 goal_pick
             } else {
                 // Only the lane's own road goals: a defence, war or luxury
@@ -1040,15 +1104,21 @@ impl AdvancedAi {
             ) {
                 self.explain_chemistry_before_the_rocket(goal, pick.as_str());
             }
-            let fallback_pick = available
+            // Read each candidate's geography and economy once on this board,
+            // and only when no named goal already owns the research slot.
+            let fallback_values: Vec<_> = available
                 .iter()
-                .max_by(|a, b| {
-                    self.tech_value(g, pid, a, plan.strategy)
-                        .partial_cmp(&self.tech_value(g, pid, b, plan.strategy))
-                        .unwrap()
-                        .then_with(|| b.cmp(a))
-                })
-                .cloned();
+                .filter(|_| goal_pick.is_none())
+                .map(|&tech| (tech, self.tech_value(g, pid, &tech, plan.strategy)))
+                .collect();
+            let by_value = |(a, x): &(Name, f64), (b, y): &(Name, f64)| {
+                x.partial_cmp(y).unwrap().then_with(|| b.cmp(a))
+            };
+            let fallback_pick = fallback_values
+                .iter()
+                .copied()
+                .max_by(by_value)
+                .map(|(t, _)| t);
             // V1 above can replace a forced goal merely because a side node
             // is cheap. V2 enters only here, after `goal_pick` is absent, and
             // may replace the ordinary fallback only with a one-turn boosted
@@ -1085,13 +1155,16 @@ impl AdvancedAi {
                 })
             };
             // Reconsider an in-flight path only for an observed milestone or
-            // the existing capital warning, when the priority ladder agrees.
+            // a capital warning, when the priority ladder agrees.
             let pick = pick.filter(|tech| {
                 g.players[pid].research.is_none()
                     || (revealed_launch_switch == Some(tech.as_str())
                         && forced_goal == Some(tech.as_str()))
                     || (walls_switch == Some(tech.as_str()) && forced_goal == Some(tech.as_str()))
                     || (archers_switch.as_deref() == Some(tech.as_str())
+                        && forced_goal == Some(tech.as_str()))
+                    || (ranged_duel_defense == Some(*tech) && forced_goal == Some(tech.as_str()))
+                    || (duel_capital_walls_goal == Some(*tech)
                         && forced_goal == Some(tech.as_str()))
             });
             if let Some(tech) = pick {
@@ -1107,6 +1180,12 @@ impl AdvancedAi {
                         (Some(goal), Some(_)) => {
                             if let Some(opening) = hidden_goal.as_ref() {
                                 Self::hidden_goal_reason(goal, opening)
+                            } else if ranged_duel_defense.as_deref() == Some(goal) {
+                                "native duel ranged defense: a visible gun and assault unit are near our cities, and our Archer line can reach and afford a quick upgrade".to_string()
+                            } else if recovery_ground_pick.as_deref() == Some(goal) {
+                                "native duel recovery: fund a nearby standing-army upgrade before the longer Industrialization path".to_string()
+                            } else if let Some(defender) = native_line_pick {
+                                defender.reason()
                             } else if foundation_goal == Some(goal) {
                                 format!("science-foundation-before-backlog: the {step} step toward {}, opening usable labs and the first Spaceport before advanced backlog", plain(goal))
                             } else if let Some(reason) = self
@@ -1186,7 +1265,12 @@ impl AdvancedAi {
                                     plain(goal)
                                 )
                             } else if duel_capital_walls_goal.as_deref() == Some(goal) {
-                                "native duel capital fortification: the host quotes a quick unlock and a visible gun has an escort".to_string()
+                                let warning = if g.is_at_war(pid, 1) {
+                                    "a visible gun has an escort"
+                                } else {
+                                    "a stronger hostile rival holds one of our original cities near the capital"
+                                };
+                                format!("native duel capital fortification: the host quotes a quick unlock and {warning}")
                             } else if domination_siege_goal.as_deref() == Some(goal) {
                                 format!("domination-siege-research: unlock {} to supply the missing wall-breaking capability for the campaign", plain(goal))
                             } else if standing_army_fuel_goal.as_deref() == Some(goal) {
@@ -1196,6 +1280,10 @@ impl AdvancedAi {
                                     "the {step} step toward {}, needed to unlock production on currently worked tiles",
                                     plain(goal)
                                 )
+                            } else if rival_launch_goal == Some(goal)
+                                && self.rival_launch_rocketry_goal(g, pid).is_none()
+                            {
+                                self.rocketry_before_the_landing_reason(g, pid, step)
                             } else if rival_launch_goal == Some(goal) {
                                 self.rival_launch_research_reason(g, pid, step)
                             } else if wartime_modernization_goal.as_deref() == Some(goal) {
@@ -1247,26 +1335,22 @@ impl AdvancedAi {
                             }
                         }
                         _ => {
-                            let runner_up = available
+                            let runner_up = fallback_values
                                 .iter()
-                                .filter(|other| **other != tech)
-                                .max_by(|a, b| {
-                                    self.tech_value(g, pid, a, plan.strategy)
-                                        .partial_cmp(&self.tech_value(g, pid, b, plan.strategy))
-                                        .unwrap()
-                                        .then_with(|| b.cmp(a))
-                                })
-                                .map(|other| {
-                                    format!(
-                                        "ahead of {} at {:.0}",
-                                        plain(other),
-                                        self.tech_value(g, pid, other, plan.strategy)
-                                    )
+                                .copied()
+                                .filter(|(other, _)| *other != tech)
+                                .max_by(by_value)
+                                .map(|(other, value)| {
+                                    format!("ahead of {} at {value:.0}", plain(other.as_str()))
                                 })
                                 .unwrap_or_else(|| "with nothing else on offer".to_string());
+                            let value = fallback_values
+                                .iter()
+                                .find_map(|(name, value)| (*name == tech).then_some(*value))
+                                .unwrap_or_else(|| self.tech_value(g, pid, &tech, plan.strategy));
                             format!(
                                 "worth {:.0} to the {} plan, {runner_up}",
-                                self.tech_value(g, pid, &tech, plan.strategy),
+                                value,
                                 plan.strategy.as_str()
                             )
                         }
@@ -1302,8 +1386,16 @@ impl AdvancedAi {
             // `rival-science-run-opens-the-spy-civics`: read once; see the
             // arm below. `None` with the gene off.
             let spy_civic_goal = self.rival_science_run_spy_civic_goal(g, pid, plan);
+            let religion_civic_goal = self.religion_seat_civic_goal(g, pid);
+            let basil_kit = g.byzantium_uses_basil_kit(pid);
+            // An assigned Religion seat needs Temples now, even though
+            // Theology also belongs to the Tagma's longer Divine Right road.
+            // Its other branch spent Byzantium t52-t71 on Games and
+            // Recreation and Defensive Tactics in t8-20261126T101919Z.
+            let tagma_waits_for_theology = basil_kit && religion_civic_goal == Some("theology");
             let forced_goal = match objective {
-                _ if g.has_ability(pid, "taxis")
+                _ if basil_kit
+                    && !tagma_waits_for_theology
                     && !g.players[pid]
                         .civics
                         .contains(&crate::name!("divine_right")) =>
@@ -1370,9 +1462,24 @@ impl AdvancedAi {
                 {
                     self.culture_civic_goal(g, pid)
                 }
-                _ if decisive_civic_goal.is_some() => decisive_civic_goal.map(Name::as_str),
+                _ if decisive_civic_goal.is_some() => decisive_civic_goal.map(|goal| {
+                    if tagma_waits_for_theology && goal == "divine_right" {
+                        "theology"
+                    } else {
+                        goal.as_str()
+                    }
+                }),
                 _ if self.domination_upgrade_civic_goal(g, pid).is_some() => {
                     self.domination_upgrade_civic_goal(g, pid)
+                }
+                // The first Rock Band is already funded and Cold War is
+                // available now. No reason to finish a later government
+                // before opening the tour; keep the window goals above it.
+                _ if self
+                    .funded_cold_war_goal(g, pid, plan, &available)
+                    .is_some() =>
+                {
+                    Some("cold_war")
                 }
                 // `cold-war-then-heritage`: after Cold War, Conservation and
                 // then Cultural Heritage, below the emergency and window goals
@@ -1396,9 +1503,7 @@ impl AdvancedAi {
                 // The Apostle treatment reaches Theology before a later
                 // government's prerequisites; its separate later-civic gene
                 // continues to Reformed Church. See `religion_seat_reformed_church`.
-                _ if self.religion_seat_civic_goal(g, pid).is_some() => {
-                    self.religion_seat_civic_goal(g, pid)
-                }
+                _ if religion_civic_goal.is_some() => religion_civic_goal,
                 // `diplo-seat-statue-civic-first`: Civil Engineering, the
                 // Statue of Liberty's civic, ahead of the government ladder
                 // that took it last. See `advanced/diplo_statue_harbor.rs`.
@@ -1412,6 +1517,9 @@ impl AdvancedAi {
                 // `advanced/rival_science_run_opens_the_spy_civics.rs`. No-op
                 // with the gene off.
                 _ if spy_civic_goal.is_some() => spy_civic_goal,
+                _ if let Some(civic) = self.native_heritage_civic(g, pid, plan, &available) => {
+                    Some(civic)
+                }
                 _ if self.government_ladder_goal(g, pid, objective).is_some() => {
                     self.government_ladder_goal(g, pid, objective)
                 }
@@ -2153,7 +2261,9 @@ impl AdvancedAi {
         // while off. See `advanced/early_conquest.rs`.
         value += self.conquest_research_value(g, pid, tech);
         if let Some(goal) = BasicAi::water_research_goal(g, pid) {
-            if self.tech_leads_to(g, tech, goal) {
+            if self.tech_leads_to(g, tech, goal)
+                && !self.native_duel_navigation_is_optional(g, pid, goal)
+            {
                 // Embarkation and ocean access change which parts of the map
                 // are strategically reachable, so their prerequisites must
                 // compete with ordinary yield unlocks rather than wait for a

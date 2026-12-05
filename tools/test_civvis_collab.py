@@ -875,6 +875,83 @@ class FreshnessTests(unittest.TestCase):
             self.assertFalse(collab.write_managed_service(path, content))
             self.assertEqual(path.stat().st_mtime_ns, modified)
 
+    def test_the_freshness_worker_runs_as_a_lone_copy(self):
+        # launchd runs a COPY of this file from the clone's git directory, with
+        # nothing beside it. A module-level `import commit_identity` killed
+        # every scheduled refresh on import for days (2026-11-30..12-03), and
+        # the worker could not repair itself.
+        with tempfile.TemporaryDirectory() as temporary:
+            worker = Path(temporary) / "civvis_collab.py"
+            shutil.copyfile(Path(collab.__file__), worker)
+            env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+            ran = subprocess.run((sys.executable, str(worker), "refresh", "--help"),
+                                 cwd=temporary, env=env, capture_output=True, text=True)
+            self.assertEqual(ran.returncode, 0, ran.stderr)
+
+    @staticmethod
+    def guard_text(version):
+        return f"#!/usr/bin/env python3\n# {collab.PUSH_GUARD_MARKER}\n# {version}\n"
+
+    def guarded_clone(self, base, version):
+        """A remote whose main carries guard `version`, and a clone of it."""
+        remote, seed, clone = base / "remote.git", base / "seed", base / "clone"
+        self.git(base, "init", "--bare", str(remote))
+        self.committed_repo(seed)
+        self.publish_guard(seed, version, remote=remote)
+        self.git(remote, "symbolic-ref", "HEAD", "refs/heads/main")
+        self.git(base, "clone", str(remote), str(clone))
+        self.git(clone, "config", "user.email", "freshness@example.invalid")
+        self.git(clone, "config", "user.name", "Freshness Test")
+        return seed, clone
+
+    def publish_guard(self, seed, version, remote=None):
+        Path(seed, "tools").mkdir(exist_ok=True)
+        Path(seed, "tools", "civvis_push_guard.py").write_text(
+            self.guard_text(version), encoding="utf-8")
+        self.git(seed, "add", "tools/civvis_push_guard.py")
+        self.git(seed, "commit", "-m", f"guard {version}")
+        if remote is not None:
+            self.git(seed, "remote", "add", "origin", str(remote))
+            self.git(seed, "push", "-u", "origin", "main")
+        else:
+            self.git(seed, "push", "origin", "main")
+
+    def hook(self, clone):
+        return (collab.common_git_dir(clone) / "hooks" / "pre-push").read_text(
+            encoding="utf-8")
+
+    def test_an_old_checkout_installs_mains_guard_not_its_own(self):
+        # 2026-12-03: a session starting from a checkout that predated #6259
+        # put the old guard back over the new one within minutes.
+        with tempfile.TemporaryDirectory() as temporary:
+            _, clone = self.guarded_clone(Path(temporary), "v2")
+            Path(clone, "tools", "civvis_push_guard.py").write_text(
+                self.guard_text("v1"), encoding="utf-8")
+            collab.install_push_guard(clone)
+            self.assertIn("# v2", self.hook(clone))
+            self.assertIsNone(collab.push_guard_error(clone))
+
+    def test_scheduled_refresh_installs_the_newest_guard(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            seed, clone = self.guarded_clone(Path(temporary), "v1")
+            collab.install_push_guard(clone)
+            self.publish_guard(seed, "v2")
+            report = collab.refresh_repository(clone)
+            self.assertNotIn("push_guard_error", report)
+            self.assertIn("# v2", self.hook(clone))
+
+    def test_refresh_reports_an_unmanaged_hook_and_carries_on(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            seed, clone = self.guarded_clone(Path(temporary), "v1")
+            hook = collab.common_git_dir(clone) / "hooks" / "pre-push"
+            hook.parent.mkdir(parents=True, exist_ok=True)
+            hook.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            self.publish_guard(seed, "v2")
+            report = collab.refresh_repository(clone)
+            self.assertIn("unmanaged pre-push hook", report["push_guard_error"])
+            self.assertEqual(report["origin_main"], self.git(seed, "rev-parse", "HEAD"))
+            self.assertEqual(hook.read_text(encoding="utf-8"), "#!/bin/sh\nexit 0\n")
+
 
 class FreshnessLockLivenessTests(unittest.TestCase):
     """A lock whose holder died must not outlive it by half an hour.

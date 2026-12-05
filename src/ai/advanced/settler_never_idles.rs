@@ -158,15 +158,7 @@ impl AdvancedAi {
         if let Some(why) = self.exhaustion_site_unpriceable(g, pid, site) {
             return Some(why.to_string());
         }
-        Self::settle_site_forecast_revolt(g, pid, site)
-            .filter(|(_, turns)| *turns < STRANDED_SITE_MIN_HOLD_TURNS)
-            .map(|(per_turn, turns)| {
-                format!(
-                    "the city would lose {:.1} Loyalty a turn and revolt in about {:.0} turns",
-                    -per_turn,
-                    turns.ceil()
-                )
-            })
+        self.exhaustion_site_hold_verdict(g, pid, site, true)
     }
 
     /// An explicit Science lane cannot spend a Settler on a city that is
@@ -184,6 +176,28 @@ impl AdvancedAi {
     fn exhaustion_site_revolt(&self, g: &Game, pid: usize, site: Pos) -> Option<(f64, f64)> {
         Self::settle_site_forecast_revolt(g, pid, site)
             .filter(|(_, turns)| self.science_targeted(g) || *turns < STRANDED_SITE_MIN_HOLD_TURNS)
+    }
+
+    /// The countdown case belongs to every fallback (including nearest-legal),
+    /// or a plot refused by the ordinary search can still be founded here.
+    /// Only price the reachable shortlist, never every site in the legal scan.
+    fn exhaustion_site_hold_verdict(
+        &self,
+        g: &Game,
+        pid: usize,
+        site: Pos,
+        price_present: bool,
+    ) -> Option<String> {
+        if price_present {
+            if let Some((rate, turns)) = self.exhaustion_site_revolt(g, pid, site) {
+                return Some(format!(
+                    "the city would lose {:.1} Loyalty a turn and revolt in about {:.0} turns",
+                    -rate,
+                    turns.ceil()
+                ));
+            }
+        }
+        self.native_settlement_risk_verdict(g, pid, site)
     }
 
     /// Why the exhaustion search may not take `site` under `frontier-loyalty`.
@@ -342,16 +356,15 @@ impl AdvancedAi {
             ranked.sort_by_shared(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
         }
         self.set_aside_unpriceable_sites(g, pid, &mut ranked);
-        // `settler-fallback-takes-seen-ground`: unseen plots wait until no
-        // seen site passes either tier. Off, `fog` is empty, the block below
-        // is skipped and the order is the historical one. See
+        // Unseen plots wait until no seen site passes either tier. Without
+        // the native policy or opt-in, the order is the historical one. See
         // `advanced/settler_fallback_takes_seen_ground.rs`.
-        let mut fog = self.exhaustion_fog_set_aside(g, &mut ranked);
+        let mut fog = self.exhaustion_fog_set_aside(g, pid, &mut ranked);
         if let Some((site, value)) = self.exhaustion_ranked_site(g, pid, uid, &mut ranked) {
             self.journal_fog_passed_over(g, pid, uid, site, Some(value), &fog);
             return Some(site);
         }
-        if self.settler_fallback_takes_seen_ground {
+        if self.exhaustion_prefers_seen_ground(g, pid) {
             if let Some(site) = self.exhaustion_legal_site(g, pid, uid, radius, avoided, true) {
                 self.journal_fog_passed_over(g, pid, uid, site, None, &fog);
                 return Some(site);
@@ -377,12 +390,11 @@ impl AdvancedAi {
             let Some((site, value)) = BasicAi::first_reachable_settle_site(g, uid, ranked) else {
                 break;
             };
-            match self.exhaustion_site_revolt(g, pid, site) {
-                Some((per_turn, turns)) => {
+            match self.exhaustion_site_hold_verdict(g, pid, site, true) {
+                Some(why) => {
                     think!(self.journal(), Expansion, Detail,
                            "Settler skips a doomed site at {site:?}";
-                           "stranded, it would still take a site the forecast set aside — but this \
-                            one loses {:.1} Loyalty a turn and revolts in about {turns:.0}", -per_turn;
+                           "stranded, it would still take a site the forecast set aside, but {why}";
                            site);
                     ranked.retain(|(pos, _)| *pos != site);
                 }
@@ -399,8 +411,7 @@ impl AdvancedAi {
     }
 
     /// Tier 3 of [`Self::settler_exhaustion_target`]: any legal reachable
-    /// site. `seen_only` (asked only by `settler-fallback-takes-seen-ground`)
-    /// leaves out every plot the board marks unknown.
+    /// site. `seen_only` leaves out every plot the board marks unknown.
     pub(super) fn exhaustion_legal_site(
         &self,
         g: &Game,
@@ -485,60 +496,33 @@ impl AdvancedAi {
             .collect();
         legal.sort_by_shared(|a, b| b.1.partial_cmp(&a.1).unwrap().then(a.0.cmp(&b.0)));
         self.set_aside_unpriceable_sites(g, pid, &mut legal);
-        if self.exhaustion_loyalty_guard || science_targeted {
-            // This tier ran no forecast at all: of the sixteen nearest-legal
-            // foundings in the King runs of 2026-08-27..29, six read a
-            // negative Loyalty rate at their first reading and three
-            // revolted. Under the gene it pays the same concrete-revolt check
-            // as the ranked tier, retries included; a Settler that then holds
-            // is named by `settler_stranded`.
-            for _ in 0..=STRANDED_FORECAST_RETRIES {
-                let (site, _) = BasicAi::first_reachable_settle_site(g, uid, &legal)?;
-                match self.exhaustion_site_revolt(g, pid, site) {
-                    Some((per_turn, turns)) => {
-                        think!(self.journal(), Expansion, Detail,
-                               "Settler skips a doomed nearest site at {site:?}";
-                               "no ranked site is reachable and the nearest legal one would be \
-                                taken — but this one loses {:.1} Loyalty a turn and revolts in \
-                                about {turns:.0}", -per_turn;
-                               site);
-                        legal.retain(|(pos, _)| *pos != site);
-                    }
-                    _ => {
-                        if live_fallback_safety {
-                            think!(self.journal(), Expansion, Detail,
-                                   "Settler takes the safest reachable legal site";
-                                   "no ranked site is reachable; {site:?} is {} tiles away and \
-                                    the forecast says it holds",
-                                   g.wdist(from, site); site);
-                        } else {
-                            think!(self.journal(), Expansion, Detail,
-                                   "Settler takes the nearest legal site at {site:?}";
-                                   "no ranked site is reachable; a city {} tiles away beats a \
-                                    Settler standing still, and the forecast says it holds",
-                                   g.wdist(from, site); site);
-                        }
-                        return Some(site);
-                    }
-                }
+        // The prior present-age forecast remains optional. Price the imminent
+        // age on the nearest reachable shortlist even without that option.
+        let price_present = self.exhaustion_loyalty_guard || science_targeted;
+        for _ in 0..=STRANDED_FORECAST_RETRIES {
+            let (site, _) = BasicAi::first_reachable_settle_site(g, uid, &legal)?;
+            if let Some(why) = self.exhaustion_site_hold_verdict(g, pid, site, price_present) {
+                think!(self.journal(), Expansion, Detail,
+                       "Settler skips a doomed nearest site at {site:?}";
+                       "no ranked site is reachable and the nearest legal one would be taken, but {why}";
+                       site);
+                legal.retain(|(pos, _)| *pos != site);
+                continue;
             }
-            return None;
+            if live_fallback_safety {
+                think!(self.journal(), Expansion, Detail,
+                       "Settler takes the safest reachable legal site";
+                       "no ranked site is reachable; {site:?} is {} tiles away",
+                       g.wdist(from, site); site);
+            } else {
+                think!(self.journal(), Expansion, Detail,
+                       "Settler takes the nearest legal site at {site:?}";
+                       "no ranked site is reachable; a city {} tiles away beats a \
+                        Settler standing still", g.wdist(from, site); site);
+            }
+            return Some(site);
         }
-        let site = BasicAi::first_reachable_settle_site(g, uid, &legal).map(|(pos, _)| pos)?;
-        if live_fallback_safety {
-            think!(self.journal(), Expansion, Detail,
-                   "Settler takes the safest reachable legal site";
-                   "no ranked site is reachable; {site:?} is {} tiles away and beats a Settler \
-                    standing still",
-                   g.wdist(from, site); site);
-        } else {
-            think!(self.journal(), Expansion, Detail,
-                   "Settler takes the nearest legal site at {site:?}";
-                   "no ranked site is reachable; a city {} tiles away beats a Settler standing \
-                    still",
-                   g.wdist(from, site); site);
-        }
-        Some(site)
+        None
     }
 
     /// Nothing is reachable: found here if the engine allows and the city
@@ -557,7 +541,9 @@ impl AdvancedAi {
             && self.exhaustion_site_unpriceable(g, pid, here).is_none()
             && !((self.exhaustion_loyalty_guard || science_targeted)
                 && Self::inside_rival_sphere(g, pid, here))
-            && self.exhaustion_site_revolt(g, pid, here).is_none()
+            && self
+                .exhaustion_site_hold_verdict(g, pid, here, true)
+                .is_none()
         {
             let worth = self.settle_value(g, pid, here);
             let founded = g.apply(pid, &Action::FoundCity { unit: uid }).is_ok();
@@ -783,20 +769,22 @@ impl AdvancedAi {
                     .expect("an out-of-corridor watchdog target has an early home");
                 return self.return_early_settler_home(g, pid, uid, home);
             }
-            if self.science_targeted(g) {
-                if let Some(why) = self.settle_site_loyalty_verdict(g, pid, current) {
-                    think!(self.journal(), Expansion, Detail,
-                           "Settler abandons loyalty-doomed watchdog arrival at {current:?}";
-                           "{why}, so the Science lane retires the site before founding";
-                           current);
-                    self.settler_dead_sites.entry(uid).or_default().insert(
-                        current,
-                        g.turn + g.standard_duration(SETTLER_DEAD_SITE_AVOID_TURNS),
-                    );
-                    self.settler_targets.remove(&uid);
-                    self.settler_relaxed_targets.remove(&uid);
-                    return false;
-                }
+            let refusal = if self.science_targeted(g) {
+                self.settle_site_loyalty_verdict(g, pid, current)
+            } else {
+                self.native_settlement_risk_verdict(g, pid, current)
+            };
+            if let Some(why) = refusal {
+                think!(self.journal(), Expansion, Detail,
+                       "Settler abandons loyalty-doomed watchdog arrival at {current:?}";
+                       "{why}, so it retires the site before founding"; current);
+                self.settler_dead_sites.entry(uid).or_default().insert(
+                    current,
+                    g.turn + g.standard_duration(SETTLER_DEAD_SITE_AVOID_TURNS),
+                );
+                self.settler_targets.remove(&uid);
+                self.settler_relaxed_targets.remove(&uid);
+                return false;
             }
             let worth = self.settle_value(g, pid, current);
             self.settler_targets.remove(&uid);

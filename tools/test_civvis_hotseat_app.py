@@ -349,15 +349,20 @@ class SelfcheckTest(unittest.TestCase):
             self.assertEqual(done.returncode, 0, output)
             self.assertIn("11 of 11 checks passed", output)
             self.assertIn("PASS  the window's Play: ready -> installing -> launching -> "
-                          "stopping -> stopped; the harness ran `--manual-lobby --fast-turns "
+                          "stopping -> stopped; the harness ran `--manual-lobby --front-lobby --quick-game --fast-turns "
                           "--fast-animations`, the game was asked for once", output)
             ladder = hotseat.force_tags(hotseat.LIVE_FORCE_FILE.read_text(encoding="utf-8"))
             extra = [tag for tag in hotseat.hotseat_treatments() if tag not in ladder]
             self.assertIn(f"PASS  live genome: civvis_orders takes all {len(ladder) + len(extra)} genes of "
                           f"live-force-on.txt and hotseat-force-on.txt ({len(extra)} hotseat-only;", output)
-            lane = [tag for tag in hotseat.lane_force.read("science", hotseat.LANE_FORCE_DIR)
-                    if tag not in ladder + extra]
-            self.assertIn(f"hotseat-only; {len(lane)} more from lane-force-on/ science;", output)
+            # Every shipped lane list, as the selfcheck reads them: a second lane's
+            # file (`religious.txt`) is counted and named beside `science.txt`.
+            lanes = hotseat.lane_force.lane_files(hotseat.LANE_FORCE_DIR)
+            self.assertIn("science", lanes)
+            lane = list(dict.fromkeys(tag for name, path in lanes.items()
+                                      for tag in hotseat.lane_force.read(name, path.parent)
+                                      if tag not in ladder + extra))
+            self.assertIn(f"hotseat-only; {len(lane)} more from lane-force-on/ {', '.join(lanes)};", output)
             self.assertIn(f"live genes from deploy/live-force-on.txt", output)
             self.assertIn("--status saw it running; --stop ended it", output)
             self.assertIn("RequireHarness in every prelude", output)

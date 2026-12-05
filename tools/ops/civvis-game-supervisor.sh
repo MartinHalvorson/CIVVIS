@@ -588,6 +588,12 @@ unowned_harness_pid() {
   return 1
 }
 
+# Unlike the process-name check above, this also sees an installation lock
+# owned by the Hot Seat launcher before its Civ VI process is visible.
+verification_seat_owner() {
+  python3 "$HEAD_REPO/tools/civ6_control/gamelock.py" --verification-owner 2>>"$SUP"
+}
+
 # The live display is a shared machine-level resource, so its owner must be
 # identified by the log it has open rather than by every `tools/follow.py` on
 # the machine.  This keeps one supervisor from tearing down an unrelated
@@ -678,9 +684,10 @@ wait_for_mirror_listener() {
 # exact head it just checked out (stamp revision == HEAD, bytes re-hashed),
 # copying both binaries into $REPO/target/release and stamping them there; a
 # prebuild of that head still compiling is waited on (bounded) rather than
-# raced. Anything else -- no prebuild, another revision, a stamp that does not
-# match the bytes -- falls through to the ordinary build in $REPO, exactly as
-# before. The game itself never plays a binary the stamp cannot vouch for, and
+# raced. If the wait interrupted exactly the selected prebuild, try finishing
+# in its existing Cargo cache first. A missing or different build, or a stamp
+# that cannot vouch for the bytes, falls through to the ordinary build in
+# $REPO. The game itself never plays a binary the stamp cannot vouch for, and
 # a stamp that already vouches for $REPO's binaries skips the no-op cargo run.
 #
 # The prebuild fetches with an empty refmap, so it never moves the shared
@@ -690,17 +697,21 @@ wait_for_mirror_listener() {
 # environment (`CIVVIS_COMMIT`) and every CARGO_MANIFEST_DIR read is a test.
 PREBUILD_TREE=${CIVVIS_PREBUILD_TREE:-$HOME/civvis-verification-prebuild}
 PREBUILD_POLL_S=${CIVVIS_PREBUILD_POLL_S:-20}
-# ★ A STARVED PREBUILD IS NOT WORTH WAITING OUT. At nice 10 on a host at load
-# ~90 a build can crawl: 3428a40 (a 28-line change) started 10:48:25Z on
-# 2026-11-05 and was still compiling seven minutes later, so the boundary at
-# 10:52:20 waited the whole 180 s, gave up, and then built anyway (87 s). Every
-# other in-flight wait so far ended in 4-49 s, and past ~90 s a fresh boundary
-# build at nice 0 (~85 s) is never slower, so cap the wait there.
+# A starved compiler is not worth waiting out. But at the 04:30Z T9
+# boundary (2026-12-03), the 90s cap discarded 143s of background work
+# on 085a792, then the foreground repeated that revision in 94s. Give a
+# still-working exact prebuild one short chance to hand off; a stalled
+# process or a different revision still reaches the normal fallback.
+# An explicit operator wait cap is absolute, as before.
 PREBUILD_WAIT_S=${CIVVIS_PREBUILD_WAIT_S:-90}
+PREBUILD_PROGRESS_SAMPLE_S=8
+PREBUILD_PROGRESS_GRACE_S=30
+[[ -n "${CIVVIS_PREBUILD_WAIT_S:-}" ]] && PREBUILD_PROGRESS_GRACE_S=0
 PREBUILD_NICE=${CIVVIS_PREBUILD_NICE:-10}
 PREBUILD_LOG=${CIVVIS_PREBUILD_LOG:-$LOGS/prebuild.log}
 BUILD_STAMP_NAME=.civvis-built-revision
 PREBUILD_PID=""
+PREBUILD_INTERRUPTED_REVISION=""
 
 # "<sha256 civvis_orders> <sha256 civvis>" for a release directory.
 release_digests() {
@@ -818,20 +829,42 @@ prebuild_start() {
   PREBUILD_PID=$!
 }
 
-# Put the prebuilt binaries for `$1` into `$2`, or fail without touching it.
-adopt_prebuilt() {
-  local revision=$1 dest=$2 src=$PREBUILD_TREE/target/release bin="" building=""
-  local -F deadline
-  building=$(prebuild_building || true)
-  if [[ "$building" == "$revision" ]]; then
-    say "waiting up to ${PREBUILD_WAIT_S}s for the prebuild of ${revision:0:7} already compiling"
-    zmodload zsh/datetime 2>/dev/null
-    deadline=$(( EPOCHREALTIME + PREBUILD_WAIT_S ))
-    while [[ "$(prebuild_building || true)" == "$revision" ]] && (( EPOCHREALTIME < deadline )); do
-      sleep 0.5
-    done
-  fi
-  prebuild_stop
+# CPU seconds consumed by the actual prebuild process tree, not elapsed
+# time, a live PID, or an mtime touched by a waiting Cargo process. ps prints
+# MM:SS.xx on Darwin and may include hours and days on Linux. A child that
+# exits between samples can only make this test more conservative.
+prebuild_cpu_seconds() {
+  [[ -n "$PREBUILD_PID" ]] || return 1
+  LC_ALL=C ps -axo pid=,ppid=,time= 2>/dev/null | LC_ALL=C awk -v root="$PREBUILD_PID" '
+    function seconds(clock, days, n, part, value, i) {
+      days = 0
+      if (split(clock, part, "-") == 2) {
+        days = part[1] * 86400
+        clock = part[2]
+      }
+      n = split(clock, part, ":")
+      value = 0
+      for (i = 1; i <= n; ++i) value = 60 * value + part[i]
+      return days + value
+    }
+    NF == 3 { parent[$1] = $2; used[$1] = seconds($3) }
+    END {
+      if (!(root in parent)) exit 1
+      for (pid in parent) {
+        p = pid
+        for (depth = 0; depth < 256 && p in parent; ++depth) {
+          if (p == root) { total += used[pid]; break }
+          if (parent[p] == p) break
+          p = parent[p]
+        }
+      }
+      printf "%.3f\n", total
+    }'
+}
+
+# Copy a proven pair from the prebuild worktree into the runtime worktree.
+install_prebuilt() {
+  local revision=$1 dest=$2 src=$PREBUILD_TREE/target/release bin=""
   build_stamp_matches "$src" "$revision" || return 1
   mkdir -p "$dest" || return 1
   for bin in civvis_orders civvis; do
@@ -843,7 +876,98 @@ adopt_prebuilt() {
   mv -f "$dest/$BUILD_STAMP_NAME.$$.tmp" "$dest/$BUILD_STAMP_NAME" || return 1
   build_stamp_matches "$dest" "$revision"
 }
+
+# Put the prebuilt binaries for `$1` into `$2`, or fail the checked handoff.
+adopt_prebuilt() {
+  local revision=$1 dest=$2 building="" interrupted_pid=""
+  local cpu_before="" cpu_after="" sampled=0
+  local -F deadline sampled_at elapsed
+  PREBUILD_INTERRUPTED_REVISION=""
+  building=$(prebuild_building || true)
+  if [[ "$building" == "$revision" ]]; then
+    say "waiting up to ${PREBUILD_WAIT_S}s for the prebuild of ${revision:0:7} already compiling"
+    zmodload zsh/datetime 2>/dev/null
+    deadline=$(( EPOCHREALTIME + PREBUILD_WAIT_S ))
+    while [[ "$(prebuild_building || true)" == "$revision" ]] && (( EPOCHREALTIME < deadline )); do
+      if (( PREBUILD_PROGRESS_GRACE_S > 0 && ! sampled &&
+            EPOCHREALTIME >= deadline - PREBUILD_PROGRESS_SAMPLE_S )); then
+        cpu_before=$(prebuild_cpu_seconds || true)
+        sampled_at=$EPOCHREALTIME
+        sampled=1
+      fi
+      sleep 0.5
+    done
+    if [[ "$cpu_before" == <->.<-> && "$(prebuild_building || true)" == "$revision" ]]; then
+      cpu_after=$(prebuild_cpu_seconds || true)
+      elapsed=$(( EPOCHREALTIME - sampled_at ))
+      # Require sustained work (at least half a core over the sample).
+      # Even a constantly active process gets this extension only once.
+      if [[ "$cpu_after" == <->.<-> ]] &&
+         (( elapsed >= PREBUILD_PROGRESS_SAMPLE_S / 2.0 &&
+            cpu_after - cpu_before >= elapsed / 2.0 )); then
+        deadline=$(( deadline + PREBUILD_PROGRESS_GRACE_S ))
+        say "prebuild of ${revision:0:7} is still using CPU; allowing one ${PREBUILD_PROGRESS_GRACE_S}s handoff window"
+        while [[ "$(prebuild_building || true)" == "$revision" ]] && (( EPOCHREALTIME < deadline )); do
+          sleep 0.5
+        done
+      fi
+    fi
+  fi
+  if [[ "$(prebuild_building || true)" == "$revision" ]]; then
+    interrupted_pid=$PREBUILD_PID
+  fi
+  prebuild_stop
+  if [[ -n "$interrupted_pid" ]] && ! kill -0 "$interrupted_pid" 2>/dev/null; then
+    PREBUILD_INTERRUPTED_REVISION=$revision
+  fi
+  install_prebuilt "$revision" "$dest"
+}
+
+# On timeout the same compiler may already have finished the expensive library.
+# Native T9 2026-12-03 06:30Z stopped the 1f76b22 binary compile after the
+# library was complete, then rebuilt the library in a second worktree. Run
+# the foreground Cargo in the same exact tree so its own fingerprints can
+# reuse what completed. No background wait cap is extended by this retry.
+finish_interrupted_prebuild() {
+  local revision=$1 dest=$2 dirty=""
+  [[ "$PREBUILD_INTERRUPTED_REVISION" == "$revision" && -z "$PREBUILD_PID" ]] || return 1
+  PREBUILD_INTERRUPTED_REVISION=""
+  [[ "$(git -C "$PREBUILD_TREE" rev-parse HEAD 2>/dev/null)" == "$revision" ]] || return 1
+  dirty=$(git -C "$PREBUILD_TREE" status --porcelain 2>/dev/null) || return 1
+  [[ -z "$dirty" ]] || return 1
+  say "finishing the interrupted ${revision:0:7} prebuild in its existing cache"
+  ( cd "$PREBUILD_TREE" && cargo build --release --bin civvis_orders --bin civvis ) >>"$SUP" 2>&1 || return 1
+  [[ "$(git -C "$PREBUILD_TREE" rev-parse HEAD 2>/dev/null)" == "$revision" ]] || return 1
+  dirty=$(git -C "$PREBUILD_TREE" status --porcelain 2>/dev/null) || return 1
+  [[ -z "$dirty" ]] || return 1
+  write_build_stamp "$PREBUILD_TREE/target/release" "$revision" || return 1
+  install_prebuilt "$revision" "$dest"
+}
 # <<< next-head prebuild
+
+# >>> native capture headroom
+# T9 Bolívar on 2026-12-03 missed the first 107 turns of capture with
+# 30 GB free. An idle incremental prebuild cache alone released 20 GB
+# without changing the verified binaries. Do this before opening the
+# next seat, never by lowering the recorder's threshold or deleting media.
+# If the prebuild is already empty, the installed detached runtime may still
+# have compiler intermediates. The helper checks the live volume and locks
+# both caches independently, and checks the installed keeper's own threshold
+# before reclaiming runtime or retired Cargo intermediates. Neither native
+# nor archived executables are removed.
+reserve_native_capture_headroom() {
+  local report=""
+  if (( ! CAPTURE_FREE )) && [[ "$PIN" == "head" &&
+        ! -e "${CIVVIS_CLIPS_OFF_SWITCH:-$HOME/.civvis-clips-off}" &&
+        -f "$REPO/tools/ops/civvis-prebuild-capture-headroom.py" ]]; then
+    report=$(python3 "$REPO/tools/ops/civvis-prebuild-capture-headroom.py" \
+      "$REPO" "$PREBUILD_TREE" "${CIVVIS_CLIPS_DIR:-${RUNS_DIR:h}/clips}" \
+      --runtime-keeper "$HOME/.local/share/civvis-clip-recorder/civvis_clip_keeper.py" \
+      --archive-root "${CIVVIS_CAPTURE_CARGO_ARCHIVES:-$HOME/civvis-tactics-results}" 2>&1) || true
+    [[ -z "$report" ]] || say "$report"
+  fi
+}
+# <<< native capture headroom
 
 # >>> prebuild while waiting
 # ★ THE SEAT WAS SOMEONE ELSE'S FOR A FIFTH OF THE NIGHT, AND THE LANE CAME BACK
@@ -948,7 +1072,15 @@ while true; do
       break
     fi
   done
-  rm -rf "$HOME/.civvis-civ6-game.lock"
+  # Leave the installation lock to the process that owns or acquires it. The
+  # old loop erased this lock at every boundary. On 2026-12-04 at 00:40 it
+  # started verification while a Hot Seat smoke was still setting up.
+  if VERIFICATION_OWNER=$(verification_seat_owner); then
+    say "Civ VI is already reserved ($VERIFICATION_OWNER); leaving it alone and retrying in 60s"
+    prebuild_while_waiting
+    sleep 60
+    continue
+  fi
 
   if ! pgrep -x steam_osx >/dev/null; then
     say "steam is down; starting it"
@@ -971,23 +1103,8 @@ while true; do
   fi
   # <<< host fault hold
 
-  # A wedged core is invisible until a game fails to start, so recycle the game
-  # cleanly whenever the previous attempt did not play a turn.
-  if (( consecutive_failures > 0 )); then
-    # The next climb must own its launch: an unowned game parked at the menu
-    # makes `busy()` refuse to start it. But a failed graceful quit is not
-    # authority to SIGKILL Civ VI — that can leave its saves half-written. The
-    # environment helper sends one ordinary TERM and reports failure; preserve
-    # a game that does not exit and retry the verified boundary later.
-    say "previous attempt started no game; requesting a graceful Civ 6 stop before the next owned launch"
-    if ! PYTHONPATH="$HEAD_REPO/tools${PYTHONPATH:+:$PYTHONPATH}" \
-        python3 -c 'import civ6_env, sys; sys.exit(0 if civ6_env.quit_game(timeout_s=45.0) else 1)' \
-        >>"$SUP" 2>&1; then
-      say "Civ 6 did not exit after the graceful stop; preserving it and retrying in 60s"
-      sleep 60
-      continue
-    fi
-  fi
+  # A no-turn attempt proves nothing about who owns the process now. Only
+  # play/climb can quit their failed launch, using that attempt's ownership.
 
   PIN=$(cat "$PINFILE" 2>/dev/null || print -r -- head)
   if [[ "$PIN" == "head" ]]; then
@@ -1105,6 +1222,9 @@ while true; do
     CLIMB_BUILD_ARGS=(--no-build)
   elif [[ "$PIN" == "head" ]] && adopt_prebuilt "$HEAD_REVISION" "$REPO/target/release"; then
     say "adopted the $HEAD_SHA build made while the last game played (no boundary build)"
+    CLIMB_BUILD_ARGS=(--no-build)
+  elif [[ "$PIN" == "head" ]] && finish_interrupted_prebuild "$HEAD_REVISION" "$REPO/target/release"; then
+    say "finished and adopted the $HEAD_SHA prebuild at the boundary"
     CLIMB_BUILD_ARGS=(--no-build)
   else
     prebuild_stop
@@ -1261,9 +1381,16 @@ while true; do
     say "verification intent is not running; exiting before launch ($(intent_reason))"
     exit 0
   fi
+  reserve_native_capture_headroom
   LAUNCH_UNOWNED_PID=$(unowned_harness_pid || true)
   if [[ -n "$LAUNCH_UNOWNED_PID" ]]; then
     say "an unowned Civ VI harness appeared during preflight (pid $LAUNCH_UNOWNED_PID); leaving it alone and retrying in 60s"
+    prebuild_while_waiting
+    sleep 60
+    continue
+  fi
+  if VERIFICATION_OWNER=$(verification_seat_owner); then
+    say "Civ VI was reserved during preflight ($VERIFICATION_OWNER); retrying in 60s"
     prebuild_while_waiting
     sleep 60
     continue

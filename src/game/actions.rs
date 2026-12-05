@@ -715,6 +715,20 @@ impl Game {
         if blocked_unit {
             return Err("non-combat unit cannot act after entering zone of control".into());
         }
+        // Take the position before executing: spending the last charge can
+        // remove the Builder, and the live queue may not follow the plan's walk.
+        let builder_work_site = if self.log.tracks_builder_work_sites() {
+            match action {
+                Action::Improve { unit, .. } | Action::RepairImprovement { unit } => self
+                    .units
+                    .get(unit)
+                    .filter(|unit| unit.kind == "builder")
+                    .map(|unit| unit.pos),
+                _ => None,
+            }
+        } else {
+            None
+        };
         let r = match action {
             Action::Move { unit, to } => self.do_move(pid, *unit, *to),
             Action::MoveTo { unit, to } => self.do_move_to(pid, *unit, *to),
@@ -973,6 +987,9 @@ impl Game {
             }
             if !discarded_close {
                 self.defer_or_refresh_visibility(pid, matches!(action, Action::EndTurn));
+            }
+            if let Some(position) = builder_work_site {
+                self.log.record_builder_work_site(position);
             }
             self.log.push(pid, action.clone());
         }
@@ -1463,6 +1480,8 @@ impl Game {
             reactor_age: 0,
             great_person_foreign_route_gold: 0.0,
         };
+        // A newly founded city receives any Urban Defenses already unlocked.
+        city.wall_hp = self.city_max_wall_hp(&city);
         if !is_minor
             && self.dedication_active(pid, "hic_sunt_dracones")
             && self.on_foreign_continent(pid, pos)
@@ -2334,20 +2353,6 @@ impl Game {
         if native_plots.is_some_and(|plots| !plots.contains(&position)) {
             return None;
         }
-        if let Some(unit) = band {
-            if self.players[pid]
-                .counters
-                .get(&format!(
-                    "rock_concert:{}:{},{}",
-                    unit.id, position.0, position.1
-                ))
-                .copied()
-                .unwrap_or(0)
-                > 0
-            {
-                return None;
-            }
-        }
         let tile = self.map.get(position)?;
         let city = tile
             .owner_city
@@ -2361,6 +2366,28 @@ impl Game {
             || (native_plots.is_none() && self.is_at_war(pid, city.owner))
         {
             return None;
+        }
+        // ★ A band plays a venue once. Asked after the tile tests above, not
+        // before them: every test here only reads, and each of them answers
+        // `None`, so their order cannot change the answer, while this one
+        // formats a key and searches the seat's counters by string. A venue
+        // sweep (`rock_concert_ai_value` over every explored tile, in
+        // `tourism_opportunity` and the band's own tour) paid it for every
+        // tile of the map, and nearly every tile is no foreign city's at all:
+        // 2% of a gene-screen game.
+        if let Some(unit) = band {
+            if self.players[pid]
+                .counters
+                .get(&format!(
+                    "rock_concert:{}:{},{}",
+                    unit.id, position.0, position.1
+                ))
+                .copied()
+                .unwrap_or(0)
+                > 0
+            {
+                return None;
+            }
         }
         let effect = |name| band.map_or(0.0, |unit| self.promotion_effect(unit, name));
         if tile.wonder.is_some() {
@@ -2703,14 +2730,17 @@ impl Game {
         if tourism <= 0.0 || pid == target {
             return;
         }
+        let met = self.has_met(pid, target);
         let pressure = self.tourism_pressure_against(pid, target)
             + tourism * self.international_tourism_multiplier(pid, target, false);
-        self.players[pid].tourism_lifetime += tourism;
-        *self.players[pid]
-            .targeted_tourism
-            .entry(target)
-            .or_insert(0.0) += tourism;
-        self.players[pid].tourism_pressure.insert(target, pressure);
+        let player = &mut self.players[pid];
+        player.tourism_lifetime += tourism;
+        *player.targeted_tourism.entry(target).or_insert(0.0) += tourism;
+        if met {
+            player.tourism_pressure.insert(target, pressure);
+        } else {
+            player.pre_contact_tourism_pressure.insert(target, pressure);
+        }
     }
 
     pub(super) fn do_perform_concert(&mut self, pid: usize, uid: u32) -> Result<(), String> {
@@ -3079,24 +3109,34 @@ impl Game {
         Ok(())
     }
 
+    pub(crate) fn repairable_improvement_owner(&self, position: Pos) -> Option<usize> {
+        let tile = self.map.get(position)?;
+        // Coastal inundation is separate from ordinary pillage. A Builder
+        // cannot repair the improvement while the lowland is still flooded.
+        // A later fishery on submerged coast is not itself flooded.
+        if !tile.pillaged || tile.improvement.is_none() || tile.flooded {
+            return None;
+        }
+        self.cities.get(&tile.owner_city?).map(|city| city.owner)
+    }
+
+    pub(super) fn can_repair_improvement(&self, pid: usize, uid: u32) -> bool {
+        self.units.get(&uid).is_some_and(|builder| {
+            builder.owner == pid
+                && builder.kind == "builder"
+                && builder.moves_left > 0.0
+                && self
+                    .repairable_improvement_owner(builder.pos)
+                    .is_some_and(|owner| self.builder_may_improve_territory(pid, owner))
+        })
+    }
+
     pub(super) fn do_repair_improvement(&mut self, pid: usize, uid: u32) -> Result<(), String> {
-        let builder = self.own_unit(pid, uid)?;
-        let tile = self
-            .map
-            .get(builder.pos)
-            .ok_or_else(|| "unit is off map".to_string())?;
-        if builder.kind != "builder"
-            || builder.moves_left <= 0.0
-            || !tile.pillaged
-            || tile.improvement.is_none()
-            || tile
-                .owner_city
-                .and_then(|cid| self.cities.get(&cid))
-                .is_none_or(|city| !self.builder_may_improve_territory(pid, city.owner))
-        {
+        if !self.can_repair_improvement(pid, uid) {
             return Err("builder cannot repair this improvement".into());
         }
-        self.map.tiles.get_mut(&builder.pos).unwrap().pillaged = false;
+        let position = self.units[&uid].pos;
+        self.map.tiles.get_mut(&position).unwrap().pillaged = false;
         let builder = self.units.get_mut(&uid).unwrap();
         builder.moves_left = 0.0;
         builder.acted = true;
@@ -4695,17 +4735,30 @@ impl Game {
             .ok_or_else(|| "units cannot form a Corps or Army".to_string())?;
         let ua = self.units[&a].clone();
         let ub = self.units[&b].clone();
-        // The most experienced constituent keeps the identity, level and XP;
-        // Gathering Storm unions both promotion trees and keeps the highest
-        // training-city XP modifier.
+        let native = pid == super::MIRRORED_SEAT && !self.host_observed.is_empty();
         let a_key = (ua.xp, ua.level, ua.promotions.len(), Reverse(ua.id));
         let b_key = (ub.xp, ub.level, ub.promotions.len(), Reverse(ub.id));
-        let (survivor, consumed) = if a_key >= b_key { (a, b) } else { (b, a) };
-        let destination = ub.pos;
-        let a_constituents = ua.formation as i32 + 1;
-        let b_constituents = ub.formation as i32 + 1;
-        let hp =
-            (ua.hp * a_constituents + ub.hp * b_constituents) / (a_constituents + b_constituents);
+        // On all 473 archived native Corps/Army combines with two distinct
+        // starting plots and no movement callback, Firaxis kept the command's
+        // actor on its own plot, including when the consumed partner had more
+        // XP. At Ulundi t111 the old target-plot projection invented a garrison.
+        // The standalone resolver keeps its older veteran and target plot.
+        let (survivor, consumed, destination) = if native {
+            (a, b, ua.pos)
+        } else if a_key >= b_key {
+            (a, b, ub.pos)
+        } else {
+            (b, a, ub.pos)
+        };
+        let hp = if native {
+            // All 453 same-turn native readbacks use the two current HP
+            // values, not constituent weights, and round a half upward.
+            (ua.hp + ub.hp + 1) / 2
+        } else {
+            let a_constituents = ua.formation as i32 + 1;
+            let b_constituents = ub.formation as i32 + 1;
+            (ua.hp * a_constituents + ub.hp * b_constituents) / (a_constituents + b_constituents)
+        };
         let promotions = ua.promotions.union(&ub.promotions).cloned().collect();
         let xp_bonus_pct = ua.xp_bonus_pct.max(ub.xp_bonus_pct);
         let damage_dealt = ua.damage_dealt.saturating_add(ub.damage_dealt);
@@ -4716,6 +4769,11 @@ impl Game {
         }
         let unit = self.units.get_mut(&survivor).unwrap();
         unit.formation = formation;
+        if native {
+            // Veteran experience transfers even though the actor's ID lives on.
+            unit.xp = ua.xp.max(ub.xp);
+            unit.level = ua.level.max(ub.level);
+        }
         unit.damage_dealt = damage_dealt;
         unit.production_cost = production_cost;
         unit.hp = hp;
@@ -7223,3 +7281,6 @@ mod builder_operation_refusal_tests;
 #[cfg(test)]
 #[path = "found_city_movement_tests.rs"]
 mod found_city_movement_tests;
+
+#[cfg(test)]
+mod native_formation_actor_tests;

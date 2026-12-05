@@ -108,6 +108,10 @@ GameInfo = setmetatable({}, { __index = function(_, k)
 			if name == "UNIT_CARAVEL" then
 				return { UnitType = name, Combat = 55, RangedCombat = 0, BaseMoves = 4, Domain = "DOMAIN_SEA" }
 			end
+			if name == "UNIT_QUADRIREME" then
+				return { UnitType = name, Combat = 20, RangedCombat = 25, Range = 1,
+					BaseMoves = 3, Domain = "DOMAIN_SEA", PromotionClass = "PROMOTION_CLASS_NAVAL_RANGED" }
+			end
 			if name == "UNIT_SETTLER" or name == "UNIT_BUILDER" or name == "UNIT_TRADER" then
 				return { UnitType = name, Combat = 0, RangedCombat = 0 }
 			end
@@ -1030,6 +1034,54 @@ check("native Caravel distance hold permits land Builder approach",
 check("native Caravel land clear records the observed capability decision",
 	has(lastEvent("builder_naval_land_clear"), '"hostile":8519700')
 	and has(lastEvent("builder_naval_land_clear"), '"reason":"known_no_raiding_ability"'), true)
+
+-- T9 Shaka t26: an owned, undamaged city and a reachable native Builder
+-- leg. The non-raiding Quadrireme has no positive path and cannot occupy
+-- the hostile city center. The old distance circle held that doorway.
+for _, case in ipairs({
+	{ name = "owned city under bombardment", ours = true, city = true, district = 0, send = true },
+	{ name = "city not listed as owned", city = true, district = 0 },
+	{ name = "water", ours = true, water = true, city = false, district = -1 },
+	{ name = "district transit", ours = true, city = false, district = 3 },
+	{ name = "unknown terrain", ours = true },
+	{ name = "unknown ability", ours = true, city = true, district = 0, ability_unknown = true },
+	{ name = "active raid", ours = true, city = true, district = 0, abilities = { "ABILITY_COASTAL_RAID" } },
+	{ name = "positive host path", ours = true, city = true, district = 0, path = true },
+	{ name = "another ship can take the city", ours = true, city = true, district = 0, galley = true },
+}) do
+	reset()
+	local origin, target, hostile = plotIndex(40, 15), plotIndex(40, 16), plotIndex(41, 15)
+	host.units[393220] = { id = 393220, kind = "UNIT_BUILDER", x = 40, y = 15, moves = 2 }
+	host.barbarians[1835028] = { id = 1835028, kind = "UNIT_QUADRIREME", x = 41, y = 15,
+		moves = 0, abilities = case.abilities, ability_unknown = case.ability_unknown }
+	if case.galley then
+		host.barbarians[983054] = { id = 983054, kind = "UNIT_GALLEY", x = 42, y = 16, moves = 0 }
+	end
+	if case.ours then host.cities[1] = { x = 40, y = 16 } end
+	terrainPlots[origin] = {
+		IsWater = function() return false end,
+		IsCity = function() return false end,
+		GetDistrictType = function() return -1 end,
+	}
+	if case.city ~= nil then
+		terrainPlots[target] = {
+			IsWater = function() return case.water == true end,
+			IsCity = function() return case.city end,
+			GetDistrictType = function() return case.district end,
+		}
+	end
+	host.paths["393220:" .. target] = { plots = { origin, target }, turns = { 0, 1 } }
+	if case.path then
+		host.paths["1835028:" .. target] = { plots = { hostile, target }, turns = { 0, 1 } }
+	end
+	applyOrders(player, PID, 26, { row(393220, "MOVE_TO", 40, 16) })
+	check("native Shaka Builder city: " .. case.name,
+		ops(393220) == "UNITOPERATION_MOVE_TO@40,16", case.send == true)
+	if case.send then
+		check("native Shaka city clear records the bombardment-only exclusion",
+			has(lastEvent("builder_naval_land_clear"), '"reason":"ranged_non_raider_cannot_enter_own_city"'), true)
+	end
+end
 
 -- Multiple Builder rows and the stationary pass can ask the same ship
 -- about the same plot. A replan in the same turn may nevertheless observe a

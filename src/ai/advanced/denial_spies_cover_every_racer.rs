@@ -23,7 +23,7 @@
 //!
 //! With `racer-keeps-the-spies` naming the racers:
 //!
-//! 1. the racers are ranked by space progress
+//! 1. the racers are ranked by the known expedition deadline, then space progress
 //!    ([`AdvancedAi::racer_space_progress`]): the projects landed, plus the
 //!    share of the expedition's trip covered once the Exoplanet Expedition is
 //!    under way. Science a turn only breaks a tie, then the lower seat. No
@@ -35,9 +35,9 @@
 //!    Spy standing in a co-leader's cities answers that co-leader unless it
 //!    can leave for the best-ranked co-leader no Spy of ours covers: always
 //!    when another Spy of ours shares its co-leader, and when it is alone
-//!    there only for a co-leader ahead of it in progress (Science alone never
-//!    moves it, so a tie that flips from turn to turn cannot walk it back and
-//!    forth). Either way it stays while it can run the Disrupt Rocketry
+//!    there only for an earlier measured finish, or more progress if either
+//!    clock is missing (Science alone never moves it). Either way it stays
+//!    while it can run the Disrupt Rocketry
 //!    offered where it stands. Any other Spy answers the co-leader with the
 //!    fewest Spies of ours, the best-ranked on a tie.
 //!
@@ -77,27 +77,27 @@ impl AdvancedAi {
         landed + (g.science_victory_points(rival) / needed).clamp(0.0, 1.0)
     }
 
-    /// `racers` ranked by space progress, then Science a turn, then the lower
-    /// seat.
+    /// Rank by the known flight deadline, then space progress, Science a
+    /// turn and the lower seat.
     pub(crate) fn racer_cover_ranked(g: &Game, racers: &BTreeSet<usize>) -> Vec<usize> {
-        let mut ranked: Vec<(usize, f64, f64)> = racers
+        let mut ranked: Vec<(usize, Option<f64>, f64, f64)> = racers
             .iter()
             .map(|rival| {
                 (
                     *rival,
+                    Self::science_expedition_clock(g, *rival),
                     Self::racer_space_progress(g, *rival),
                     Self::seat_science_per_turn(g, *rival),
                 )
             })
             .collect();
         ranked.sort_by_shared(|left, right| {
-            right
-                .1
-                .total_cmp(&left.1)
+            Self::compare_expedition_clocks(left.1, right.1)
                 .then_with(|| right.2.total_cmp(&left.2))
+                .then_with(|| right.3.total_cmp(&left.3))
                 .then_with(|| left.0.cmp(&right.0))
         });
-        ranked.into_iter().map(|(rival, _, _)| rival).collect()
+        ranked.into_iter().map(|(rival, ..)| rival).collect()
     }
 
     /// The co-leaders of the space race, best first: every racer within
@@ -109,8 +109,9 @@ impl AdvancedAi {
         }
         let ranked = Self::racer_cover_ranked(g, racers);
         let Some(top) = ranked
-            .first()
-            .map(|leader| Self::racer_space_progress(g, *leader))
+            .iter()
+            .map(|r| Self::racer_space_progress(g, *r))
+            .reduce(f64::max)
         else {
             return Vec::new();
         };
@@ -123,7 +124,8 @@ impl AdvancedAi {
     /// Spies of `pid` other than `spy`, not captured, standing in (or bound
     /// for) a city of `racer`.
     pub(crate) fn racer_cover_spies(g: &Game, pid: usize, spy: u32, racer: usize) -> usize {
-        g.spies
+        let posted = g
+            .spies
             .values()
             .filter(|other| {
                 other.owner == pid
@@ -134,7 +136,19 @@ impl AdvancedAi {
                         .and_then(|city| g.cities.get(&city))
                         .is_some_and(|city| city.owner == racer)
             })
-            .count()
+            .count();
+        let inbound = if pid == crate::game::MIRRORED_SEAT {
+            g.host_inbound_spy_posts
+                .iter()
+                .filter(|cid| {
+                    g.cities.get(cid).is_some_and(|city| city.owner == racer)
+                        && Self::spy_holding(g, pid, **cid).is_none_or(|holder| holder == spy)
+                })
+                .count()
+        } else {
+            0
+        };
+        posted + inbound
     }
 
     /// The racer `spy` answers: `leader` (the stock pick) with the gene off
@@ -169,15 +183,21 @@ impl AdvancedAi {
         match here {
             Some(here) => {
                 // A Spy sharing its co-leader leaves for the best-ranked
-                // uncovered one; a Spy alone there only for one ahead of it
-                // in progress (never on Science alone, so a tie that flips
-                // from turn to turn cannot walk it back and forth).
+                // uncovered one; a Spy alone there only for one with an earlier
+                // observed finish or, without both clocks, more progress.
+                // Never on Science alone, so a tie that flips from turn to
+                // turn cannot walk it back and forth.
                 let shared = covering(here) > 0;
                 let standing = Self::racer_space_progress(g, here);
+                let home_clock = Self::science_expedition_clock(g, here);
                 let uncovered = co_leaders.iter().copied().find(|racer| {
                     *racer != here
                         && covering(*racer) == 0
-                        && (shared || Self::racer_space_progress(g, *racer) > standing + 1e-9)
+                        && (shared
+                            || match (Self::science_expedition_clock(g, *racer), home_clock) {
+                                (Some(there), Some(here)) => there + 1e-9 < here,
+                                _ => Self::racer_space_progress(g, *racer) > standing + 1e-9,
+                            })
                 });
                 match uncovered {
                     Some(next) if !Self::racer_spy_disrupt_runnable(g, spy, legal, refile) => {

@@ -3,8 +3,24 @@ name: hotseat-bundle
 # The hotseat companion download (docs/CIV6_HOTSEAT_RELEASE.md): build it on
 # macOS (arm64) and Windows, unpack it outside the checkout the way a player
 # would, run what a player runs first, and keep each archive as a workflow
-# artifact. Nothing is published and nothing is signed: this repository holds no
-# Apple or Windows signing credentials.
+# artifact.
+#
+# Signing. macOS's "Apple could not verify CIVVIS is free of malware" and
+# Windows's "Windows protected your PC" are passed only by the publisher's own
+# certificate, which no build can make for itself. A release run signs with
+# what the repository's secrets hold, and is unsigned (macOS: ad hoc) while they
+# hold nothing, which is every run so far. The secrets, all optional:
+#   APPLE_DEVELOPER_ID_P12            the Developer ID Application certificate
+#                                     and its key, a .p12 file in base64
+#   APPLE_DEVELOPER_ID_P12_PASSWORD   that file's password
+#   APPLE_NOTARY_KEY_P8               an App Store Connect API key (the .p8 text)
+#   APPLE_NOTARY_KEY_ID, APPLE_NOTARY_ISSUER_ID   that key's id and issuer
+#   WINDOWS_SIGN_COMMAND              the Windows signing command, {file} where
+#                                     each program's path goes
+# With the first two the macOS application is signed with the hardened runtime;
+# with the notary key as well it is notarized and stapled, and Gatekeeper is
+# asked to judge it before the job goes on. A pull request is never signed: its
+# archive is a check, not a download (docs/CIV6_HOTSEAT_RELEASE.md, section 3).
 #
 # What a player opens is a window (tools/civvis_play_app.py): `CIVVIS.app` on
 # macOS, `CIVVIS.exe` on Windows. Two steps stand in for a person at it:
@@ -110,7 +126,63 @@ jobs:
           key: hotseat-bundle-registry-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: hotseat-bundle-registry-${{ runner.os }}-
 
+      # The publisher's certificate, for a release and only when the repository
+      # holds one: into a keychain of this job's own, and its name into the
+      # environment `tools/package_hotseat.py` reads.
+      - name: The Developer ID, when the repository has one (macOS, a release)
+        if: runner.os == 'macOS' && github.event_name == 'workflow_dispatch' && inputs.release != 'none'
+        shell: bash
+        env:
+          P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
+          P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "$P12" ]; then
+            echo "::notice title=macOS download not signed::no APPLE_DEVELOPER_ID_P12 secret, so CIVVIS.app is signed ad hoc and macOS stops a browser download the first time"
+            exit 0
+          fi
+          KEYCHAIN="$RUNNER_TEMP/civvis-signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          printf '%s' "$P12" | base64 --decode > "$RUNNER_TEMP/developer-id.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/developer-id.p12" -P "$P12_PASSWORD" -f pkcs12 \
+            -k "$KEYCHAIN" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/developer-id.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" \
+            "$KEYCHAIN" >/dev/null
+          # In front of the keychains already searched, which stay.
+          security list-keychains -d user -s "$KEYCHAIN" \
+            $(security list-keychains -d user | tr -d '"')
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" \
+            | awk -F'"' '/Developer ID Application/ {print $2; exit}')"
+          if [ -z "$IDENTITY" ]; then
+            echo "::error::the certificate in APPLE_DEVELOPER_ID_P12 is not a valid Developer ID Application identity"
+            security find-identity -p codesigning "$KEYCHAIN" || true
+            exit 1
+          fi
+          echo "signing as: $IDENTITY"
+          echo "CIVVIS_SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+          if [ -n "$NOTARY_KEY" ]; then
+            printf '%s\n' "$NOTARY_KEY" > "$RUNNER_TEMP/notary-key.p8"
+            {
+              echo "CIVVIS_NOTARY_KEY=$RUNNER_TEMP/notary-key.p8"
+              echo "CIVVIS_NOTARY_KEY_ID=$NOTARY_KEY_ID"
+              echo "CIVVIS_NOTARY_ISSUER=$NOTARY_ISSUER"
+            } >> "$GITHUB_ENV"
+          else
+            echo "::notice title=macOS download not notarized::signed, but no APPLE_NOTARY_KEY_P8 secret: Gatekeeper still stops a browser download the first time"
+          fi
+
       - name: Build civvis_orders and the bundle
+        env:
+          # The publisher's Windows signing command, for a release and only when
+          # the repository holds one ({file} is each program's path).
+          CIVVIS_SIGN_COMMAND: ${{ (runner.os == 'Windows' && github.event_name == 'workflow_dispatch' && inputs.release != 'none') && secrets.WINDOWS_SIGN_COMMAND || '' }}
         run: python tools/package_hotseat.py --build-orders --archive
 
       - name: Unpack the archive outside the checkout (macOS)
@@ -138,7 +210,16 @@ jobs:
           ls -la
           if [ -d CIVVIS.app ]; then
             ls -la CIVVIS.app/Contents CIVVIS.app/Contents/MacOS CIVVIS.app/Contents/Resources
-            codesign -v CIVVIS.app && echo "CIVVIS.app: signature valid (ad hoc)"
+            codesign -v CIVVIS.app && echo "CIVVIS.app: signature valid"
+            codesign -dv CIVVIS.app 2>&1 | grep -E '^(Authority|Signature|TeamIdentifier|CodeDirectory)' || true
+            if [ -n "${CIVVIS_SIGN_IDENTITY:-}" ]; then
+              # What a player's Mac will say of the unpacked download.
+              codesign --verify --deep --strict --verbose=2 CIVVIS.app
+              if [ -n "${CIVVIS_NOTARY_KEY:-}" ]; then
+                xcrun stapler validate CIVVIS.app
+                spctl --assess --type execute -vv CIVVIS.app
+              fi
+            fi
             plutil -p CIVVIS.app/Contents/Info.plist
             du -sh CIVVIS.app
           else
@@ -266,6 +347,10 @@ jobs:
           merge-multiple: true
       - name: Put the archives on the release
         shell: bash
+        env:
+          # Whether this run could sign, for the release's own words.
+          MAC_NOTARIZED: ${{ secrets.APPLE_DEVELOPER_ID_P12 != '' && secrets.APPLE_NOTARY_KEY_P8 != '' }}
+          WINDOWS_SIGNED: ${{ secrets.WINDOWS_SIGN_COMMAND != '' }}
         run: |
           set -euo pipefail
           ls -l archives
@@ -277,7 +362,16 @@ jobs:
             echo
             echo "Download the archive for your computer, unzip it and open CIVVIS (CIVVIS.app on macOS, CIVVIS.exe on Windows). The guide, with what is and is not verified, is docs/CIV6_HOTSEAT_RELEASE.md."
             echo
-            echo "Not signed: macOS and Windows warn on first open (the guide says what to press). Windows is untested with the game."
+            if [ "$MAC_NOTARIZED" = "true" ]; then
+              echo "macOS: signed with a Developer ID and notarized by Apple."
+            else
+              echo "macOS: not signed with a Developer ID, so a browser download is stopped on first open (the guide says what to press, and the README has a terminal line that avoids it)."
+            fi
+            if [ "$WINDOWS_SIGNED" = "true" ]; then
+              echo "Windows: signed. Untested with the game."
+            else
+              echo "Windows: not signed, so SmartScreen warns on first open. Untested with the game."
+            fi
             echo
             echo "Built from ${GITHUB_SHA} by run ${GITHUB_RUN_ID}."
           } > notes.md

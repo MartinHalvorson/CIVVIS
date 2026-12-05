@@ -87,9 +87,9 @@ body { display: flex; }
 }
 // ---- what the viewer gives the bar
 // Which of the simulator's pages this is, as the viewer's head script says
-// it: the address names it (/debugger, /doctor-strange, /edge-of-tomorrow,
-// /moneyball), or an old link's `?mode=` does, which is how this page is asked.
-window.CIVVIS_PAGE_MODE = ({debugger: "play", "doctor-strange": "strange", "edge-of-tomorrow": "tomorrow", moneyball: "moneyball"})[
+// it: the address names it (/debugger, /doctor-strange, /doctor-strange-debugger, /edge-of-tomorrow,
+// /moneyball, /three-fronts, /at-worlds-end), or an old link's `?mode=` does, which is how this page is asked.
+window.CIVVIS_PAGE_MODE = ({debugger: "play", "doctor-strange": "strange", "doctor-strange-debugger": "strange", "edge-of-tomorrow": "tomorrow", moneyball: "moneyball", "three-fronts": "fronts", "at-worlds-end": "worldsend"})[
   location.pathname.replace(/\/(?:index\.html)?$/, "").split("/").pop()] || new URLSearchParams(location.search).get("mode");
 let state = null, sel = null, selCity = null;
 let SPEC = false, autoplaying = false, turnAdvancePending = false;
@@ -176,6 +176,25 @@ function escapeAttr(text) {
   return String(text).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 }
 function titleCase(text) { return String(text).replace(/\b\w/g, c => c.toUpperCase()); }
+// ---- what CIVVIS: Three Fronts reads off the viewer: a civilization's name
+// and colours, the map's tiles by place, whether a view is being changed,
+// and the camera, which the stand-in has no use for.
+const TMAP = new Map();
+function key(p) { return p[0] + "," + p[1]; }
+function civName(id) { return (state.players.find(player => player.id === id) || {}).civ || `Player ${id}`; }
+function civPossessive(civ) { return civ.toLowerCase().endsWith("s") ? civ + "'" : civ + "'s"; }
+function pcol(id) { return ["#7b3fa0", "#2f6fd6", "#d6a12f", "#c0392b"][id % 4]; }
+function hudJerseyInk() { return "#fcfbf6"; }
+let viewChanging = false;
+function spectatePlayer() {}
+function stopCameraFollow() {}
+const centred = [];
+function centerWorld(pos) { centred.push(pos); }
+// The Möbius Strip world's own module (web/assets/app_mobius.js), as far as
+// CIVVIS: At World's End reads it: how many rows the strip has (none on any
+// other world), which map is the main one, and the swap.
+let MOBIUS_H = 0, MOBIUS_MAIN_STRIP = false;
+function mobiusSwap() { MOBIUS_MAIN_STRIP = !MOBIUS_MAIN_STRIP; return true; }
 async function send() { return state; }
 // A run waits a frame between turns, and a page nobody is looking at has none.
 window.requestAnimationFrame = drawn => setTimeout(drawn, 0);
@@ -213,6 +232,14 @@ function engineOf(frames, pane) {
 }
 // A toy engine's world: everything but the record of what its page sent and
 // how slow the test made it.
+// The toy's gene pool: tag, kind, its sentence and its rank, and the genes
+// each Civ AI has on (`genes`). A Civ AI with none listed takes no genes.
+const TOY_GENES = [
+  ["war-reinforcement", "repair-war", "Reinforcements reach the front.", 2],
+  ["founder-temple", "opt-in", "A founder builds a temple first.", 1],
+  ["no-city-limit", "opt-in", null, null],
+];
+const TOY_GENES_ON = {jack: ["war-reinforcement"], stock: []};
 function worldOf(held) {
   const {sent, wait, ...world} = JSON.parse(JSON.stringify(held));
   return world;
@@ -494,7 +521,7 @@ function engineDebug(body) {
     engine.swans = (engine.swans || []).filter(swan => swan.turn < engine.turn);
     const from = engine.worlds[behind[behind.length - 1]] || 0;
     engine.worlds = Object.fromEntries(Object.entries(engine.worlds).filter(([turn]) => +turn < engine.turn));
-    engine.worlds[engine.turn] = (from * 31 + (by === "stock" ? 2 : by ? 1 : 3)) % 2147483647;
+    engine.worlds[engine.turn] = (from * 31 + (by === "stock" ? 2 : !by ? 3 : by.includes("!") && engine.turn % 4 === 0 ? 5 : 1)) % 2147483647;
   };
   // The round comes back to the played seat, and that is the next turn.
   const opens = () => {
@@ -506,7 +533,7 @@ function engineDebug(body) {
   if (engine.current !== 0 && (body.op === "step" || body.op === "finish_round")) opens();
   const marks = engineLine(), at = marks.indexOf(engine.turn);
   const others = engine.marks[marks.length];
-  let error = null, readings = null, terms = null, alerts = null, swan = null, foresight = null;
+  let error = null, readings = null, terms = null, alerts = null, swan = null, foresight = null, genes = null;
   // One whole turn by the Civ AI seated.
   const step = () => {
     engine.turn += 1;
@@ -680,6 +707,21 @@ function engineDebug(body) {
     if (engine.acted > 0) engine.acted -= 1; else error = "nothing has been done this turn";
   } else if (body.op === "room") {
     engine.line = body.megabytes;
+  } else if (body.op === "genes") {
+    // Every gene and whether it is on in the Civ AI named, or the one seated
+    // (`routes::gene_switches`). The toy's pool is three genes: Jack has the
+    // first on and Stock none, and a name's switches are thrown after.
+    const name = body.of || engine.seat || "", at = name.search(/[+!]/);
+    const base = at < 0 ? name : name.slice(0, at);
+    if (!TOY_GENES_ON[base]) error = `${base} is scripted and takes no victory target or genes`;
+    else {
+      const on = new Set(TOY_GENES_ON[base]);
+      for (const [, sign, tag] of (at < 0 ? "" : name.slice(at)).matchAll(/([+!])([^+!]*)/g)) {
+        if (sign === "+") on.add(tag); else on.delete(tag);
+      }
+      genes = {strategy: name, on: on.size, genes: TOY_GENES.map(([tag, kind, description, rank]) =>
+        ({tag, kind, on: on.has(tag), ...(description ? {description} : {}), ...(rank ? {rank} : {})}))};
+    }
   } else if (body.op === "branch") {
     // A branch begins on the open turn: nothing kept past it is its own.
     engine.marks = engine.marks.filter(turn => turn <= engine.turn);
@@ -701,6 +743,7 @@ function engineDebug(body) {
   if (alerts !== null) answer.alerts = alerts;
   if (swan !== null) answer.black_swan = swan;
   if (foresight !== null) answer.foresight = foresight;
+  if (genes !== null) answer.genes = genes;
   if (terms !== null) { answer.terms = terms; answer.killed = null; }
   // Played once for both: the twin is made a copy of what this half holds.
   if (twin !== null) {
@@ -737,6 +780,17 @@ else {
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
+    #: Addresses that are the page itself, as the router serves the viewer at
+    #: the simulator's own addresses (`SIMULATOR_PAGES`): Doctor Strange's,
+    #: which sends it by itself, and Doctor Strange's Debugger.
+    PAGES = ("/doctor-strange", "/doctor-strange-debugger")
+
+    def do_GET(self):
+        path, mark, query = self.path.partition("?")
+        if path in self.PAGES:
+            self.path = "/index.html" + mark + query
+        return super().do_GET()
+
     def log_message(self, fmt, *args):
         pass
 
@@ -2731,7 +2785,9 @@ def check_the_box_asks(bar: Bar) -> None:
     seen = bar.ev(asked)
     assert seen["title"] == f"Branch on turn {turn}: which Civ AI plays it?", seen
     assert seen["buttons"] == [["seat", "jack", "1211 - JackOfAllTradesplays this timeline", False],
-                               ["seat", "stock", "1000 - ByTheBook", False], ["close", "", "Cancel", False]], seen
+                               ["seat", "stock", "1000 - ByTheBook", False],
+                               ["genes", "", "⇄ Jack with one gene flipped…", False],
+                               ["close", "", "Cancel", False]], seen
     assert bar.ev(f"{under}('#debugbar [data-dbg=\"split\"]')"), seen
     lit = ("(() => { const branch = document.querySelector('#debugbar [data-dbg=\"split\"]');"
            " return [branch.classList.contains('on'), branch.getAttribute('aria-expanded')]; })()")
@@ -2795,6 +2851,117 @@ def check_the_box_asks(bar: Bar) -> None:
     assert bar.ev(asked) is None and bar.ev("debugAsk") is None
     assert bar.ev("[state.turn, engine.seat]") == [turn, "jack"]
     assert not bar.dev.console, f"the page complained: {bar.dev.console}"
+
+
+def check_a_gene_flipped_branch(bar: Bar) -> None:
+    """Branch with one gene of the timeline's Civ AI flipped, and the turn head to head says it first changed a move.
+
+    Operator, 2026-12-02: "Add gene editing to the AI debugger menu from
+    point in time in a given strategy we can flip a single gene to be on or
+    off and play the strategy out see what about the game changes".
+    """
+    half = "debugSplit.panes.{}.frame.contentWindow.eval({})".format
+    ops = lambda letter: bar.ev(half(letter, json.dumps(
+        "engine.sent.filter(call => call.path === '/debug' && call.body.op !== 'status').map(call => call.body.op)")))
+    both = "debugSplit.panes.a.turn === {0} && debugSplit.panes.b.turn === {0}".format
+    deck_idle = "!!debugSplitDeck() && debugSplitDeck().idle && !debugSplit.busy"
+    said = "debugSplit.panes.a.marks && debugSplit.panes.b.marks"
+    listed = ("[...document.querySelectorAll('#dbg-ask [data-dbg-ask=\"flip\"]')]"
+              ".map(row => [row.value, row.querySelector('b').textContent, row.querySelector('i').textContent])")
+    parted = "debugSplit.host.querySelector('[data-dbg-parted]').textContent"
+
+    def find(words: str) -> None:
+        bar.ev(f"(() => {{ const find = document.querySelector('#dbg-ask [data-dbg-gene-find]'); find.value = {json.dumps(words)};"
+               " find.dispatchEvent(new Event('input', {bubbles: true})); return true; })()")
+
+    # Jack plays two turns past the last one played, and the world is
+    # walked back one: a branch made here has a turn ahead of it.
+    seat_the_timeline(bar, "jack")
+    bar.idle("engine.seat === 'jack'", "Jack holds the seat")
+    bar.type_turn(bar.ev("Math.max(state.debug.last, state.turn)"))
+    bar.idle("state.turn === Math.max(state.debug.last, state.turn)", "the world stands on the last turn played")
+    end = bar.ev("state.turn") + 2
+    bar.drag("dbg-slider", end)
+    bar.idle(f"state.turn === {end}", "two turns are played on")
+    turn = end - 1
+    bar.drag("dbg-slider", turn)
+    bar.idle(f"state.turn === {turn} && state.debug.last === {end}", "the world is walked a turn back")
+
+    # Branch asks which Civ AI plays the branch, and offers this one with a
+    # gene flipped. Nothing is asked of the engine until that is pressed.
+    bar.forget()
+    bar.click('[data-dbg="split"]')
+    bar.click('#dbg-ask [data-dbg-ask="genes"]')
+    assert bar.ev("debugAsk.kind") == "gene"
+    bar.until(f"document.querySelectorAll('#dbg-ask [data-dbg-ask=\"flip\"]').length === 3", "Jack's genes are listed")
+    assert bar.sent() == [{"op": "genes", "of": "jack", "lean": True}], bar.sent()
+    assert bar.ev("document.querySelector('#dbg-ask h4').textContent") == f"Flip a gene of Jack on turn {turn}"
+    assert f"this timeline plays turns {turn + 1} to {end} again" in bar.ev("document.querySelector('#dbg-ask p').textContent")
+    assert bar.ev("document.activeElement === document.querySelector('#dbg-ask [data-dbg-gene-find]')"), "the field to type in is ready"
+    # The ranking's best first, each with its state and what pressing it does.
+    assert bar.ev(listed) == [["founder-temple", "Off", "switch on"], ["war-reinforcement", "On", "switch off"],
+                              ["no-city-limit", "Off", "switch on"]], bar.ev(listed)
+    # Each row holds what it says, its words under its name and over the
+    # next row, also when the list is shorter than its rows and scrolls.
+    rows_hold = """(() => { const list = document.querySelector('#dbg-ask .dbg-gene-list'); list.style.maxHeight = '40px';
+      const box = el => el.getBoundingClientRect(), rows = [...list.querySelectorAll('[data-dbg-ask="flip"]')];
+      const held = rows.every((row, n) => (n === 0 || box(rows[n - 1]).bottom <= box(row).top + 0.5) && (!row.querySelector('small') ||
+        box(row.querySelector('small')).top >= box(row.querySelector('span')).bottom - 0.5 && box(row.querySelector('small')).bottom <= box(row).bottom + 0.5));
+      list.style.maxHeight = ''; return held && list.querySelectorAll('small').length === 2; })()"""
+    assert bar.ev(rows_hold), "each gene's row holds its words"
+    shows = "[...document.querySelectorAll('#dbg-ask [data-dbg-ask=\"show\"]')].map(chip => [chip.value, chip.textContent, chip.classList.contains('on')])"
+    assert bar.ev(shows) == [["all", "All 3", True], ["on", "On 1", False], ["off", "Off 2", False]], bar.ev(shows)
+    # Found by a word of the tag or of what it does, and shown on or off.
+    find("temple")
+    assert bar.ev(listed) == [["founder-temple", "Off", "switch on"]]
+    find("front")
+    assert bar.ev(listed) == [["war-reinforcement", "On", "switch off"]]
+    find("nothing like this")
+    assert bar.ev(listed) == [] and "No gene matches" in bar.ev("document.querySelector('#dbg-ask [data-dbg-genes]').textContent")
+    find("")
+    bar.click('#dbg-ask [data-dbg-ask="show"][value="off"]')
+    assert [row[0] for row in bar.ev(listed)] == ["founder-temple", "no-city-limit"]
+    assert bar.ev("document.querySelector('#dbg-ask [data-dbg-gene-find]').value") == ""
+    bar.click('#dbg-ask [data-dbg-ask="show"][value="on"]')
+    assert [row[0] for row in bar.ev(listed)] == ["war-reinforcement"]
+    # Back to the Civ AIs, and in again: the list is not asked for twice.
+    bar.click('#dbg-ask [data-dbg-ask="civ-ais"]')
+    assert bar.ev("debugAsk") == {"kind": "branch"}
+    bar.click('#dbg-ask [data-dbg-ask="genes"]')
+    bar.until(f"document.querySelectorAll('#dbg-ask [data-dbg-ask=\"flip\"]').length === 3", "Jack's genes are listed again")
+    assert len(bar.sent()) == 1, bar.sent()
+
+    # A gene picked makes the branch: Jack with that gene switched off, and
+    # both halves played on from here, so A lets go of its turn ahead too.
+    bar.click('#dbg-ask [data-dbg-ask="flip"][value="war-reinforcement"]')
+    bar.until(f"debugSplit && {both(turn)} && {said} && {deck_idle}", "the branch with a gene flipped is made")
+    assert bar.ev("[debugSplit.panes.a.strategy, debugSplit.panes.b.strategy, debugAsk]") == ["jack", "jack!war-reinforcement", None]
+    bar.until(half("b", "'debugStrategy()'") + " === 'jack!war-reinforcement' && " + half("b", "'engine.seat'") +
+              " === 'jack!war-reinforcement'", "the branch is seated with the gene flipped")
+    bar.until(f"!debugSplit.branches && !debugSplit.replays && Math.max(...debugSplit.panes.a.marks.turns) === {turn}",
+              "both halves let go of the turn ahead")
+    assert (ops("a"), ops("b")) == (["branch"], ["branch"]), (ops("a"), ops("b"))
+    assert bar.ev("['a', 'b'].map(letter => debugLanes[letter].agent.value)") == ["jack", "jack!war-reinforcement"]
+    named = "debugLanes.b.agent.selectedOptions[0].textContent"
+    assert bar.ev(named) == "Jack −war-reinforcement", bar.ev(named)
+    assert bar.ev(parted) == "B: war-reinforcement off · Play both on to see the turn the gene first changes a move.", bar.ev(parted)
+
+    # Played on, the two are one game until the gene first makes another
+    # move (the toy's gene does on every fourth turn), and head to head says
+    # on which turn. Its button puts both halves on that turn.
+    fires = next(at for at in range(turn + 1, turn + 9) if at % 4 == 0)
+    until = fires + 2
+    bar.ev(f"(() => {{ debugSplit.host.querySelector('[data-dbg-until]').value = '{until}'; debugVersusRun(); return true; }})()")
+    bar.until(f"{both(until)} && debugSplit.running === 0 && {deck_idle} && "
+              f"debugSplit.panes.a.marks.turns.includes({until}) && debugSplit.panes.b.marks.turns.includes({until})",
+              "both halves are played on")
+    assert bar.ev("debugSplitParted()") == {"same": fires - 1, "parted": fires}, bar.ev("debugSplitParted()")
+    assert bar.ev(parted) == (f"B: war-reinforcement off · One game through turn {fires - 1}: the gene first changed a move "
+                              f"on turn {fires - 1}. Turn {fires - 1}"), bar.ev(parted)
+    bar.click('[data-dbg-split="parted"]')
+    bar.until(f"{both(fires - 1)} && {deck_idle}", "both halves stand on the last turn they share")
+    bar.click('[data-dbg-close="b"]')
+    bar.until("!debugSplit", "the branch is closed")
 
 
 def check_the_game_opens_on_one_timeline(bar: Bar, address: str) -> None:
@@ -3595,9 +3762,12 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
     assert bar.ev("[debugSplit.panes.a.strategy, debugSplit.panes.b.strategy, strange.locked, debugSplit.locked, strange.follow]") == \
         ["stock", "jack", True, False, "a"]
     bar.until("debugSplit.panes.a.frame.contentWindow.eval('engine.seat') === 'stock'", "A is seated with the challenger")
-    # The two worlds are a box each under the line of the open turn, with
-    # the trunk's column between them: the line is the divide between the
-    # tree and the boxes, and each box hangs from it under its name plate.
+    # The two worlds are a box each under the line of the open turn, half
+    # the width each (operator 2026-12-03: "on bottom lets show the top 1 in
+    # the left third, the second in the middle third, and the third third
+    # split hoirzontally with 3 on top and 4 below"; two share the width):
+    # the line is the divide between the climb and the boxes, and each box
+    # hangs from it under its name plate.
     # The sky they stand on is the whole window, the bar is unseen and the
     # strip between the halves is gone. Each half knows what it is a half
     # of, which is what puts its panels away, its own bar among them, and
@@ -3605,15 +3775,15 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
     # 2026-11-26: "lets drop the minimap and controls thing from the maps
     # doctor stranges civ 6"). What
     # the page costs is in the top right corner, at the head of a column that
-    # runs down the right of the upper half: the black swan, the victory
-    # tracker of the world followed and the defeat tracker under it (operator
-    # 2026-11-26: "cpu and memory can go at the top. then: "Predicted
-    # Paths""; 2026-11-27: "lets add the victory track to the right as well",
-    # and the predicted paths went into the worlds' numbers). The worlds'
-    # numbers go across the top between the title and that column ("from
-    # the right side of the upper left box to the left side of the
-    # resources/predicted paths box"), and the tree is drawn under them
-    # ("lets truncate the timelines map below this").
+    # runs down the right of the upper half: the black swan and the Outcome
+    # Tracker under it (operator 2026-11-26: "cpu and memory can go at the
+    # top. then: "Predicted Paths""; 2026-12-03: "change defeat tracker to
+    # Outcome Tracker"). The standings and the victory tracker are not up
+    # there at all ("player hud and victory tracker should show on the top 2
+    # large screens", "and not up top at all"). The worlds' table goes across
+    # the top between the title and that column ("from the right side of the
+    # upper left box to the left side of the resources/predicted paths
+    # box"), and the climb is drawn under it.
     layout = bar.ev("""(() => {
       const box = letter => debugSplit.panes[letter].frame.getBoundingClientRect(), a = box("a"), b = box("b");
       const sky = document.getElementById("strange-sky").getBoundingClientRect(), line = strangeGeometry().cy;
@@ -3621,8 +3791,8 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
       const meter = card("strange-meter"), versus = card("strange-versus"), title = card("strange-title"), column = card("strange-right");
       const order = [...document.querySelector("#strange-hud .strange-right").children].map(held => held.className.split(" ")[0]);
       return {
-        a: [a.left === 0, Math.round(a.top) === line + 34, a.right < innerWidth / 2, Math.round(a.bottom) === innerHeight],
-        b: [Math.round(b.right) === innerWidth, Math.round(b.top) === line + 34, b.left > innerWidth / 2, Math.round(b.bottom) === innerHeight],
+        a: [a.left === 0, Math.round(a.top) === line + 34, Math.round(a.right) === Math.round(innerWidth / 2), Math.round(a.bottom) === innerHeight],
+        b: [Math.round(b.right) === innerWidth, Math.round(b.top) === line + 34, Math.round(b.left) === Math.round(innerWidth / 2), Math.round(b.bottom) === innerHeight],
         alike: Math.round(a.width) === Math.round(b.width) && Math.round(a.height) === Math.round(b.height),
         roomy: a.height > innerHeight * .3 && a.width > innerWidth * .4 && line >= strange.floor,
         sky: [sky.left, sky.top, sky.width === innerWidth, sky.height === innerHeight],
@@ -3631,7 +3801,7 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
         meter: [meter.top < 40, meter.right > innerWidth - 40],
         versus: [versus.top < 40, versus.left > title.right, versus.right < column.left, strange.treeTop >= versus.bottom],
         column: [column.top < 40, column.right > innerWidth - 40, column.bottom <= line, meter.top === column.top,
-          order.join(" ") === "strange-meter strange-swans strange-victory strange-defeat"],
+          order.join(" ") === "strange-meter strange-swans strange-outcomes-card" && !document.querySelector("#strange-hud .strange-standings, #strange-hud .strange-victory")],
         halves: ["a", "b"].map(letter => debugSplit.panes[letter].frame.contentWindow.eval(
           "[STRANGE, STRANGE_PANE, document.documentElement.classList.contains('strange-pane'), getComputedStyle(debugBar).display," +
           " ...['.minimap-frame', '#map-controls-dock'].map(s => getComputedStyle(document.querySelector(s)).display)," +
@@ -3641,16 +3811,18 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
     assert layout == {"a": [True] * 4, "b": [True] * 4, "alike": True, "roomy": True, "sky": [0, 0, True, True],
                       "bar": "hidden", "strip": "none", "meter": [True, True], "versus": [True] * 4, "column": [True] * 5,
                       "halves": [[False, True, True, "none", "none", "none", True]] * 2}, layout
-    # The highway is painted: the open turn is the line across the window,
-    # which is where the followed world's turn is put.
-    bar.until("strange.canvas.width === Math.round(innerWidth * Math.min(2, devicePixelRatio || 1)) && strange.cam === 1",
-              "the highway is painted")
-    geometry = bar.ev("(() => { const g = strangeGeometry(); return [strangeY(g, strange.cam, strange.cam) === g.cy,"
-                      " strangeY(g, 11, 1) < strangeY(g, 2, 1), strangeY(g, 2, 1) < g.cy,"
-                      " Math.round(strangeTurnAt(g, strangeY(g, 37, 12), 12)), Math.round(strangeTurnAt(g, strangeY(g, 3, 12), 12)),"
-                      " strangeSpread(g, 20) > strangeSpread(g, g.cy)]; })()")
-    # Forward in time is up, a turn is the turn its height stands for, and the tree is wider ahead.
-    assert geometry == [True, True, True, 37, 3, True], geometry
+    # The climb is painted (operator 2026-12-03: "the path movement instead
+    # of a serac in to the future can be a climb of x acis turn and y axis
+    # score (or whatever category is selected. all sort by same)"): under the
+    # table and over the line, turns along it from the first, and a press on
+    # it goes to the turn under the pointer, which off it is none.
+    bar.until("strange.canvas.width === Math.round(innerWidth * Math.min(2, devicePixelRatio || 1)) && strange.cam === 1 && strange.climb",
+              "the climb is painted")
+    geometry = bar.ev("(() => { const g = strangeGeometry(), climb = strange.climb, plot = climb.plot;"
+                      " return [plot.top >= strange.treeTop, plot.bottom < g.cy, plot.left > document.querySelector('#strange-hud .strange-title').getBoundingClientRect().right,"
+                      " climb.low, strangeClimbTurn(plot.left, plot.top + 5) === climb.low, strangeClimbTurn(plot.right, plot.top + 5) === Math.round(climb.high),"
+                      " strangeClimbTurn(plot.left, g.cy + 20), strangeClimbKey(), strange.sort]; })()")
+    assert geometry == [True, True, True, 1, True, True, None, "score", {"key": "score", "down": True}], geometry
     words = ("[...document.querySelectorAll('#strange-hud [data-strange]')].filter(held => !held.parentElement.closest('[data-strange=\"numbers\"]'))"
              ".map(held => [held.dataset.strange, held.textContent.trim(), !!held.disabled])")
     said = {name: [text, off] for name, text, off in bar.ev(words) if name != "numbers"}
@@ -3658,13 +3830,14 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
     # the fork and future to the end"): the steps come first under the title.
     # Create Branch is a picker: the open turn and each player strategy the
     # followed world does not seat. Before it, Following: every open world,
-    # by its letter and its name, and between the two Branch Next Best and
+    # by its number (operator 2026-12-03: "switch the letter numbering to
+    # numbering number (1, 2, 3, 4, etc)") and its name, and between the two Branch Next Best and
     # Branch 5 Next Best, which wait here: both of the toy's two strategies
     # have a world on turn 1 already. Each box has its exit. Under the title,
     # 2P Pangaea New Game and 6P Continents New Game.
     assert said == {"new2": ["2P Pangaea New Game", False], "new6": ["6P Continents New Game", False], "play": ["▶ Play Time", False], "first": ["Turn 1", True], "era-back": ["◀◀Era", True],
                     "back10": ["−10", True], "back1": ["−1", True], "on1": ["+1", False],
-                    "on10": ["+10", False], "era-on": ["Era▶▶", False], "base": ["A · StockB · Jack", False],
+                    "on10": ["+10", False], "era-on": ["Era▶▶", False], "base": ["1 · Stock2 · Jack", False],
                     "next1": ["Branch Next Best", True], "next5": ["Branch 5 Next Best", True],
                     "branch": ["⑂ 1-(player strategy)1-Jack", False], "search": ["Autosearch", False],
                     "swan": ["🦢 Generate Black Swan", False], "swan-kind": ["AnyPandemicInstant nuclear war", False],
@@ -3692,7 +3865,7 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
             " !!(base.compareDocumentPosition(branch) & Node.DOCUMENT_POSITION_FOLLOWING), over.bottom <= pair.top && pair.bottom <= under.top,"
             " pair.top - over.bottom < 12 && under.top - pair.bottom < 12,"
             " Math.round(over.left) >= Math.round(under.left), Math.round(over.right) === Math.round(under.right)]; })()")
-    assert bar.ev(base) == ["a", ["A · Stock", "B · Jack"], "#ff8f6b", "rgb(255, 143, 107)", True, True, True, True, True, True], bar.ev(base)
+    assert bar.ev(base) == ["a", ["1 · Stock", "2 · Jack"], "#ff8f6b", "rgb(255, 143, 107)", True, True, True, True, True, True], bar.ev(base)
     # A branch is named by who plays it, and its box is in its colour. The
     # turn is written on the line of the open turn, not at the foot of the window.
     names = "strange.order.map(letter => document.querySelector(`#strange-hud [data-strange-name=\"${letter}\"]`).textContent)"
@@ -3708,7 +3881,7 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
                  " row.getBoundingClientRect().bottom <= title.getBoundingClientRect().top, seen(row).borderBottomStyle,"
                  " [...row.children].map(held => seen(held).color),"
                  " seen(row.children[2]).backgroundImage.startsWith('linear-gradient')]; })()")
-    assert top == [[["A", "Home", "home", "_top"], ["A", "Charts/", "charts/ai-insights/", "_top"], ["A", "CIVVIS", "./", "_top"]], True, "solid",
+    assert top == [[["A", "Home", "home", "_top"], ["A", "Charts/", "charts/civ-ai-interpretability/", "_top"], ["A", "CIVVIS", "./", "_top"]], True, "solid",
                    ["rgb(168, 216, 245)", "rgb(168, 216, 245)", "rgb(23, 19, 12)"], True], top
     # The title a size up again (operator 2026-11-26: "title can be a bit
     # bigger"; 2026-11-27: "Make the title line a bit bigger. and more
@@ -3733,15 +3906,14 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
             " getComputedStyle(document.querySelector(`#strange-hud [data-strange-world=\"${letter}\"]`)).borderTopColor])")
     assert bar.ev(inks) == [["#ff8f6b", "rgb(255, 143, 107)", "rgb(255, 143, 107)"], ["#6fd3e0", "rgb(111, 211, 224)", "rgb(111, 211, 224)"]]
     # The turn is written on the line, its era first and then the turn, left
-    # of the tree, its right edge on the edge of the green path the lines run
-    # down between the two boxes, which is A's box's right edge (operator
+    # of the middle by half a lane, over A's box (operator
     # 2026-11-27: "move in a bit (if there aren't too many lines) to line up
     # with the edge of the center green path with all the historical lines";
     # 2026-11-29: "lets still have the turn count box to the left. just have
     # age, then turn count ordering").
     assert bar.ev("(() => { const chip = document.querySelector('#strange-hud .strange-turn'), turn = chip.getBoundingClientRect(), g = strangeGeometry();"
                   " const a = debugSplit.panes.a.frame.getBoundingClientRect();"
-                  " return [Math.round(turn.bottom) === g.cy, Math.round(turn.right) === Math.round(g.cx - g.lane / 2), Math.abs(turn.right - a.right) <= 1,"
+                  " return [Math.round(turn.bottom) === g.cy, Math.round(turn.right) === Math.round(g.cx - g.lane / 2), turn.right <= a.right,"
                   " chip.textContent]; })()") == \
         [True, True, True, "Ancient eraTURN1"]
     # One world so far, and one line on the tree. A turn played by two player strategies forks it there.
@@ -3749,46 +3921,67 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
     bar.click('#strange-hud [data-strange="on1"]')
     bar.until(f"{both(2)} && strangeIdle() && strangeTree().splits === 1", "the two worlds part")
     assert bar.ev("[document.querySelector('#strange-hud [data-strange=\"say\"]').textContent, strangeTree().worlds.b.parent]") == \
-        ["A and B parted on turn 1", "a"]
-    # The band sets each yield a turn over what the world has made so far
-    # (operator 2026-11-23: "lets track cumulative prod, science, culture,
-    # gold, faith next to the current turn yields"), a column a world and a
-    # row a number (2026-11-26: "swap the x and y for the top table"), the
-    # totals in whole numbers, the greater of each in gold.
+        ["1 and 2 parted on turn 1", "a"]
+    # The worlds' table (operator 2026-12-03: "swap x and y axis in doc
+    # strange number hud (below the player hud). first col is now elo. then
+    # player name then score (and sort by score descending by default)"): a
+    # head a column, sorted by Score, the most first, and a row a world in
+    # that order. Elo is the player strategy's, as the picker rates it; the
+    # player is the world's number and the strategy in its seat. A yield's
+    # cell says what it makes a turn and, beside it, what the world has made
+    # so far in whole numbers (operator 2026-11-23: "lets track cumulative
+    # prod, science, culture, gold, faith next to the current turn yields"),
+    # which its words on the pointer say too. The most of a column is gold.
     bar.until("debugSplit.panes.a.numbers.production_total !== debugSplit.panes.b.numbers.production_total",
               "the two worlds' totals part with them")
     scores = bar.ev("[debugSplit.panes.a.numbers.score, debugSplit.panes.b.numbers.score]")
-    band = bar.ev("""(() => { const card = document.querySelector('#strange-hud [data-strange="numbers"]');
-      const heads = [...card.querySelectorAll('em .strange-long')].map(held => held.textContent);
-      const letters = [...card.querySelectorAll('.strange-letter')].map(held => held.textContent);
-      const cells = [...card.children].filter(held => held.tagName === 'B').map(held => {
-        const small = held.querySelector('small');
-        return [held.firstChild ? held.firstChild.textContent : '', small ? small.textContent : null,
-          held.className, small ? small.className : null]; });
-      // A world's figures are its column: the cell under its letters in each row.
-      const rows = Object.fromEntries(letters.map((world, at) => [world, heads.map((_, row) => cells[row * letters.length + at])]));
-      return {heads, rows, shape: [...card.children].map(held => held.tagName).join(' ')}; })()""")
-    assert band["heads"] == ["Score", "Cities", "Population", "Production", "Science", "Culture", "Gold", "Faith",
-                             "Military", "End outcome"], band
-    assert list(band["rows"]) == ["A", "B"], band
-    # The letters across the top, the player strategy holding each seat under
-    # them (operator 2026-11-27: "add the names of the active strategy to the
-    # header of the paths hud"), then a row a number: its name, a cell a
-    # world. End outcome is the last row (its words are checked further on).
-    assert band["shape"] == " ".join(["I", "SPAN", "SPAN", "I", "SPAN", "SPAN"] + ["EM", "B", "B"] * (len(band["heads"]) - 1) +
-                                     ["EM", "SPAN", "SPAN"]), band
-    who = bar.ev("[...document.querySelectorAll('#strange-hud [data-strange=\"numbers\"] .strange-who')].map(held => held.textContent)")
-    assert who == [bar.ev(f"strangeHandle(debugSplit.panes.{letter}.strategy)") for letter in "ab"] and who[0] != who[1], who
-    col = band["heads"].index
-    row_a, row_b = band["rows"]["A"], band["rows"]["B"]
-    low, high = sorted(scores)
+    table = """(() => { const card = document.querySelector('#strange-hud [data-strange="numbers"]');
+      const heads = [...card.querySelectorAll('.strange-head .strange-sort')].map(held => [held.dataset.sortKey,
+        held.querySelector('.strange-long').textContent, held.classList.contains('on'), held.getAttribute('aria-sort')]);
+      const rows = [...card.querySelectorAll('.strange-world-row')].map(row => ({world: row.dataset.rowWorld, rank: row.dataset.rank, tier: row.dataset.tier,
+        player: [row.querySelector('.strange-num').textContent, row.querySelector('.strange-who').textContent],
+        cells: Object.fromEntries([...row.querySelectorAll('[data-cell]')].filter(held => held.tagName === 'B').map(held => {
+          const small = held.querySelector('small');
+          return [held.dataset.cell, [held.firstChild ? held.firstChild.textContent : '', small ? small.textContent : null,
+            held.className, small ? small.className : null, held.title]]; }))}));
+      return {heads, rows, kinds: [...card.children].map(held => held.className.split(' ')[0])}; })()"""
+    band = bar.ev(table)
+    assert band["heads"] == [["elo", "Elo", False, "none"], ["player", "Player", False, "none"], ["score", "Score", True, "descending"],
+                             ["cities", "Cities", False, "none"], ["population", "Population", False, "none"],
+                             ["production", "Production", False, "none"], ["science", "Science", False, "none"],
+                             ["culture", "Culture", False, "none"], ["gold", "Gold", False, "none"], ["faith", "Faith", False, "none"],
+                             ["military", "Military", False, "none"]], band["heads"]
+    first, second = ("a", "b") if scores[0] >= scores[1] else ("b", "a")
+    assert band["kinds"] == ["strange-head", "strange-world-row", "strange-world-row"], band["kinds"]
+    assert [[row["world"], row["rank"], row["tier"]] for row in band["rows"]] == [[first, "1", "1"], [second, "2", "1"]], band["rows"]
+    rows = {row["world"]: row for row in band["rows"]}
+    who = [bar.ev(f"strangeHandle(debugSplit.panes.{letter}.strategy)") for letter in "ab"]
+    assert [rows["a"]["player"], rows["b"]["player"]] == [["1", who[0]], ["2", who[1]]] and who[0] != who[1], band["rows"]
+    # Jack's 1211 is the most Elo, gold; Stock's 1000 is not.
+    assert [rows["a"]["cells"]["elo"][:3], rows["b"]["cells"]["elo"][:3]] == [["1000", None, ""], ["1211", None, "lead"]], band["rows"]
     lead = ["", "lead"] if scores[1] > scores[0] else ["lead", ""]
     total = lambda value: f"{round(value):,}"
-    assert row_a[col("Production")] == ["1", total(scores[0] * 1250), "", lead[0]], band
-    assert row_b[col("Production")] == ["1", total(scores[1] * 1250), "", lead[1]], band
-    assert [row_a[col("Gold")][:2], row_b[col("Gold")][:2]] == [["1", total(scores[0] * 4 - 0.4)], ["1", total(scores[1] * 4 - 0.4)]], band
-    assert [row_a[col("Faith")][:2], row_b[col("Faith")][:2]] == [["0", "0"], ["0", "0"]], band
-    assert [row_a[col("Score")][:2], row_b[col("Score")][:2]] == [[str(scores[0]), None], [str(scores[1]), None]] and low < high, band
+    row_a, row_b = rows["a"]["cells"], rows["b"]["cells"]
+    assert row_a["production"][:4] == ["1", total(scores[0] * 1250), "", lead[0]], band
+    assert row_b["production"][:4] == ["1", total(scores[1] * 1250), "", lead[1]], band
+    assert row_a["production"][4] == f"1 · Production: 1 a turn, {total(scores[0] * 1250)} made so far", row_a["production"]
+    assert [row_a["gold"][:2], row_b["gold"][:2]] == [["1", total(scores[0] * 4 - 0.4)], ["1", total(scores[1] * 4 - 0.4)]], band
+    assert [row_a["faith"][:2], row_b["faith"][:2]] == [["0", "0"], ["0", "0"]], band
+    low, high = sorted(scores)
+    assert [row_a["score"][:2], row_b["score"][:2]] == [[str(scores[0]), None], [str(scores[1]), None]] and low < high, band
+    # A head sorts the table by its column, the most first, and pressed again
+    # the other way; a name sorts from A. The climb goes by the same column
+    # ("all sort by same"), and Score again puts it back.
+    order = "[...document.querySelectorAll('#strange-hud .strange-world-row')].map(row => row.dataset.rowWorld).join('')"
+    bar.click('#strange-hud [data-strange="sort-elo"]')
+    assert bar.ev(f"[{order}, strange.sort.key, strange.sort.down, strangeClimbKey()]") == ["ba", "elo", True, "score"]
+    bar.click('#strange-hud [data-strange="sort-elo"]')
+    assert bar.ev(f"[{order}, strange.sort.down, document.querySelector('#strange-hud [data-strange=\"sort-elo\"]').getAttribute('aria-sort')]") == \
+        ["ab", False, "ascending"]
+    bar.click('#strange-hud [data-strange="sort-production"]')
+    assert bar.ev(f"[{order}, strangeClimbKey()]") == [first + second, "production"]
+    bar.click('#strange-hud [data-strange="sort-score"]')
+    assert bar.ev(f"[{order}, strange.sort.key, strange.sort.down, strangeClimbKey()]") == [first + second, "score", True, "score"]
     # The pointer over a world's box, or its name plate, picks out its line.
     over = "[strange.over, ...['a', 'b'].map(letter => debugSplit.panes[letter].frame.classList.contains('strange-over'))]"
     bar.ev("debugSplit.panes.b.frame.dispatchEvent(new MouseEvent('mouseenter')), true")
@@ -3814,26 +4007,63 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
     assert bar.ev(inks)[1] == ["#b79cff", "rgb(183, 156, 255)", "rgb(183, 156, 255)"]
     assert bar.ev("[document.querySelector('#strange-hud [data-strange=\"say\"]').textContent, debugSplit.panes.c.id.slice(2) === debugSplit.panes.a.id.slice(2),"
                   " strangeTree().worlds.c.parent, strangeTree().worlds.c.fork, strangeTree().worlds.c.parted]") == \
-        ["Branch 2-Jack is world C, from A", True, "a", 2, False]
+        ["Branch 2-Jack is world 3, from 1", True, "a", 2, False]
     assert bar.ev("debugSplit.panes.c.frame.contentWindow.eval('engine.sent.filter(call => call.path === \"/debug\")"
                   ".map(call => call.body.op)')").count("copy") == 1
-    # Three boxes share the width, under a strip left clear below the line
-    # where the worlds stand on it; the numbers have a pair of columns each.
-    boxes = ("(() => { const g = strangeGeometry(); return strange.order.map(letter => {"
+    # Three boxes take a third of the width each, in the table's order (A
+    # and C are the same world and come out even, so as their lines stand),
+    # each hanging from the line under its name plate.
+    boxes = ("(() => { const g = strangeGeometry(); return strangeRanks().map(letter => {"
              " const box = debugSplit.panes[letter].frame.getBoundingClientRect();"
              " return [Math.round(box.left), Math.round(box.width), Math.round(box.top) - g.cy, Math.round(box.bottom) === innerHeight]; }); })()")
     wide = bar.ev("innerWidth")
     three = bar.ev(boxes)
-    assert [box[2:] for box in three] == [[30 + 34, True]] * 3, three
+    assert [box[2:] for box in three] == [[34, True]] * 3, three
     assert all(abs(box[1] - wide / 3) <= 1 and abs(box[0] - at * wide / 3) <= 1 for at, box in enumerate(three)), three
-    # The band's columns stand in the order the worlds' lines do, and worlds
-    # that are the same world on the same turn share one, headed "A,C"
-    # (operator 2026-11-26: "cols should roughly align in order with the
-    # below lines. can merge equivalent states. mabye notation A,B"): C is A
-    # so far, and B is a world of its own.
-    letters = "[...document.querySelectorAll('#strange-hud [data-strange=\"numbers\"] .strange-letter')].map(cell => cell.textContent).join(' ')"
-    bar.until(f"{letters} === 'A,C B'", "C, the same world as A, shares A's column")
-    assert bar.ev("document.querySelector('#strange-hud [data-strange=\"numbers\"] .strange-letter').title") == "A and C are the same world on turn 2"
+    # Worlds that are the same world on the same turn keep a row each, and
+    # the later one says which it is the same as (operator 2026-11-26: "can
+    # merge equivalent states. mabye notation A,B"): C is A so far, and B is
+    # a world of its own.
+    same = "[...document.querySelectorAll('#strange-hud .strange-world-row')].map(row => [row.dataset.rowWorld, (row.querySelector('.strange-same') || {}).textContent || ''])"
+    bar.until(f"JSON.stringify({same}) === '[[\"a\",\"\"],[\"c\",\"= 1\"],[\"b\",\"\"]]'", "C, the same world as A, says so")
+    assert bar.ev("document.querySelector('#strange-hud [data-row-world=\"c\"] .strange-same').title") == "3 is the same world as 1 on turn 2"
+    # The order is the order the worlds stood in, each moved up past every
+    # world it is clearly ahead of: a point, or a hundredth of the other's
+    # score where that is more, so worlds neck and neck keep their places
+    # (and their boxes) from one turn to the next; a world with no score
+    # stands after the rest.
+    ranks = bar.ev("[strangeRankBy(['a', 'b', 'c'], {a: 10, b: 30, c: 20}), strangeRankBy(['a', 'b'], {a: 500, b: 504}),"
+                   " strangeRankBy(['a', 'b'], {a: 500, b: 505}), strangeRankBy(['a', 'b'], {a: 3, b: 3.5}), strangeRankBy(['a', 'b'], {a: 3, b: 4}),"
+                   " strangeRankBy(['a', 'b', 'c'], {a: -Infinity, b: 0, c: -Infinity})].map(order => order.join(''))")
+    assert ranks == ["bca", "ab", "ba", "ab", "ba", "bac"], ranks
+    # Each world's map is centred on its seat's ground and fits all of it
+    # (operator 2026-12-03: "center each screen on our territory. all our
+    # territory should fit in the map"): the camera, which is the point of
+    # the world at the middle of the map, on the middle of the tiles the seat
+    # owns, at the zoom that just fits them with a little room, never closer
+    # than the viewer comes to one empire. Before the seat owns a tile, its
+    # units. Read with the viewer's own measures stood in for here.
+    fit = bar.ev("""(() => {
+      const keep = state, measures = {S: 10, SQ3: Math.sqrt(3), COSR: 1, SINR: 0, MAPW: 200, MAPH: 150, mapProjectionY: () => 1,
+        unwrapObservedPoints: anchors => anchors.map(anchor => ({x: S * SQ3 * (anchor.pos[0] + anchor.pos[1] / 2), y: S * 1.5 * anchor.pos[1]}))};
+      Object.assign(window, measures);
+      const at = pos => ({x: S * SQ3 * (pos[0] + pos[1] / 2), y: S * 1.5 * pos[1]});
+      const seen = (goal, pos) => [MAPW / 2 + (at(pos).x - goal.x) * goal.scale, MAPH / 2 + (at(pos).y - goal.y) * goal.scale];
+      try {
+        const ground = [[2, 2], [20, 2], [6, 6]];
+        state = {view_player: 0, map: {tiles: [...ground.map(pos => ({pos, owner: 0})), {pos: [40, 8], owner: 1}, {pos: [0, 0], owner: null}]}, cities: [], units: []};
+        const wide = strangeTerritoryGoal(), shown = ground.map(pos => seen(wide, pos));
+        state = {view_player: 0, map: {tiles: [{pos: [5, 5], owner: 1}]}, cities: [], units: [{pos: [3, 4], owner: 0}, {pos: [5, 4], owner: 0}, {pos: [30, 9], owner: 1}]};
+        const first = strangeTerritoryGoal();
+        state = {view_player: 0, map: {tiles: []}, cities: [], units: []};
+        const none = strangeTerritoryGoal();
+        return {middle: [Math.round(wide.x), Math.round(wide.y)], scale: +wide.scale.toFixed(3),
+          inside: shown.every(([x, y]) => x >= 12 && x <= MAPW - 12 && y >= 12 && y <= MAPH - 12),
+          snug: Math.round(Math.min(...shown.map(([x]) => x)) - S * SQ3 / 2 * wide.scale) === 12,
+          first: [Math.round(first.x), Math.round(first.y), first.scale], none};
+      } finally { state = keep; for (const name of Object.keys(measures)) delete window[name]; }
+    })()""")
+    assert fit == {"middle": [208, 60], "scale": 0.535, "inside": True, "snug": True, "first": [104, 60, 1.12], "none": None}, fit
     # A turn back is every world, as they stood.
     bar.click('#strange-hud [data-strange="back1"]')
     bar.until(f"{turns('abc', 1)} && strangeIdle()", "the worlds go back a turn")
@@ -3843,7 +4073,7 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
     assert bar.ev("[strange.follow, document.querySelector('#strange-hud [data-strange=\"branch\"]').textContent]") == \
         ["c", "⑂ 1-(player strategy)1-Stock"]
     held = bar.ev(base)
-    assert held[0] == "c" and held[1] == [f"{letter} · {name}" for letter, name in zip("ACB", bar.ev(names))] and held[2] == "#b79cff", held
+    assert held[0] == "c" and held[1] == [f"{number} · {name}" for number, name in zip("132", bar.ev(names))] and held[2] == "#b79cff", held
     # Picking the base timeline there is the same: B is followed, and Branch
     # offers what B does not seat. C again, for what follows.
     rebase = ("(letter => { const base = document.querySelector('#strange-hud [data-strange=\"base\"]'); base.value = letter;"
@@ -3853,10 +4083,11 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
     assert bar.ev(rebase % "b") == ["b", "b", "Following", "⑂ 1-(player strategy)1-Stock"], bar.ev(rebase % "b")
     assert bar.ev("debugSplit.panes.b.strategy") == "jack"
     assert bar.ev(rebase % "c") == ["c", "c", "Following", "⑂ 1-(player strategy)1-Stock"]
-    # A press on the highway goes to the turn that height stands for: one
-    # ahead of the last played is played to.
-    bar.ev("(() => { const g = strangeGeometry(); strange.canvas.dispatchEvent(new MouseEvent('click',"
-           " {clientX: g.cx, clientY: strangeY(g, 3, strange.cam), bubbles: true})); return true; })()")
+    # A press on the climb goes to the turn under the pointer: one ahead of
+    # the last played is played to.
+    bar.ev("(() => { const climb = strange.climb, plot = climb.plot;"
+           " const x = plot.left + (3 - climb.low) / (climb.high - climb.low) * (plot.right - plot.left);"
+           " strange.canvas.dispatchEvent(new MouseEvent('click', {clientX: x, clientY: plot.top + 10, bubbles: true})); return true; })()")
     bar.until(f"{turns('abc', 3)} && strangeIdle()", "a press on the highway plays to its turn")
     # Locked, which is how the worlds begin, they go through the turns
     # together (operator 2026-11-23: "the doctor strange tool should step
@@ -3900,15 +4131,16 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
            " for (const [kind, y] of [['pointerdown', %d], ['pointermove', %d], ['pointerup', %d]])"
            " hold.dispatchEvent(new PointerEvent(kind, {clientX: 300, clientY: y, pointerId: 1, bubbles: true})); return true; })()"
            % (placed, placed + 60, placed + 60))
-    assert bar.ev("[strangeGeometry().cy, Math.round(debugSplit.panes.a.frame.getBoundingClientRect().top),"
-                  " debugSplit.host.classList.contains('strange-dragging')]") == [placed + 60, placed + 60 + 30 + 34, False]
+    dragged = bar.ev("[strangeGeometry().cy, Math.round(debugSplit.panes.a.frame.getBoundingClientRect().top),"
+                     " debugSplit.host.classList.contains('strange-dragging'), innerHeight, strange.floor]")
+    assert dragged[:3] == [placed + 60, placed + 60 + 34, False], (placed, dragged)
     bar.ev("document.querySelector('#strange-hud .strange-divide').dispatchEvent(new MouseEvent('dblclick', {bubbles: true})), true")
     assert bar.ev("strangeGeometry().cy") == placed
     # A branch is deleted by its box's exit: its line goes from the tree and
     # its box from the window (operator 2026-11-24: "we should be able delete
     # branches and that removes the line and the window"). C is a page this
-    # one made, and is let go of whole; the two that are left have the
-    # trunk's column between them again.
+    # one made, and is let go of whole; the two that are left share the
+    # width again.
     bar.click('#strange-hud [data-strange="close-c"]')
     bar.until("strange.order.join('') === 'ab' && strangeIdle()", "C is deleted")
     gone = bar.ev("[debugSplit.panes.c === undefined, document.querySelector('iframe[data-dbg-frame=\"c\"]'),"
@@ -3916,7 +4148,7 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
                   " document.querySelector('#strange-hud [data-strange=\"say\"]').textContent]")
     assert gone == [True, None, None, "a", "ab", "Jack deleted"], gone
     two = bar.ev(boxes)
-    assert two[0][0] == 0 and two[0][1] < wide / 2 and two[1][0] > wide / 2 and [box[2:] for box in two] == [[34, True]] * 2, two
+    assert two[0][0] == 0 and abs(two[0][1] - wide / 2) <= 1 and abs(two[1][0] - wide / 2) <= 1 and [box[2:] for box in two] == [[34, True]] * 2, two
     # A is one of the split's own two, so it is put out of sight and B has
     # the whole width, and more of the height: the line of the open turn
     # goes up. B is followed, the last box stays open, and time runs for B alone.
@@ -3926,12 +4158,12 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
     shut = bar.ev("""(() => {
       const box = debugSplit.panes.b.frame.getBoundingClientRect(), plate = document.querySelector('#strange-hud [data-strange-world="b"]');
       return {follow: strange.follow, wide: [Math.round(box.left), Math.round(box.width) === innerWidth, Math.round(plate.getBoundingClientRect().width) === innerWidth],
-        hangs: Math.round(box.top) === strangeGeometry().cy + 34, notch: plate.classList.contains("strange-notch"), line: strangeGeometry().cy,
+        hangs: Math.round(box.top) === strangeGeometry().cy + 34, line: strangeGeometry().cy,
         gone: [document.querySelector('#strange-hud [data-strange-world="a"]'), getComputedStyle(debugSplit.panes.a.frame).visibility],
         exit: document.querySelector('#strange-hud [data-strange="close-b"]').disabled,
         say: document.querySelector('#strange-hud [data-strange="say"]').textContent};
     })()""")
-    assert shut == {"follow": "b", "wide": [0, True, True], "hangs": True, "notch": True, "line": shut["line"],
+    assert shut == {"follow": "b", "wide": [0, True, True], "hangs": True, "line": shut["line"],
                     "gone": [None, "hidden"], "exit": True, "say": "Stock deleted"}, shut
     # One box takes the line up, as far as the cards at the top let it. In
     # this window (757 high) the floor under the title card holds two boxes'
@@ -3949,7 +4181,7 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
     bar.until(f"strange.order.join('') === 'ba' && {both(stood[1] + 1)} && strangeIdle() && debugSplit.panes.a.strategy === 'stock'",
               "a branch opens A's box again")
     opened = bar.ev("[strange.tint.a, strangeGeometry().cy, debugSplit.panes.b.frame.getBoundingClientRect().left === 0,"
-                    " debugSplit.panes.a.frame.getBoundingClientRect().left > innerWidth / 2, getComputedStyle(debugSplit.panes.a.frame).visibility]")
+                    " Math.round(debugSplit.panes.a.frame.getBoundingClientRect().left) === Math.round(innerWidth / 2), getComputedStyle(debugSplit.panes.a.frame).visibility]")
     assert opened == ["#8fe07a", paired, True, True, "visible"], opened
     bar.until(f"document.querySelector('#strange-hud [data-strange-name=\"a\"]').textContent.endsWith('-{stood[1] + 1}-Stock')",
               "the branch is named by who played it and who plays it from here")
@@ -4009,33 +4241,35 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
                   " ['a', 'b'].map(letter => [debugSplit.panes[letter].sight.from, debugSplit.panes[letter].sight.turn, debugSplit.panes[letter].sight.asked]),"
                   " ['a', 'b'].map(letter => strangeSightStale(letter))]")
     assert told == [2, 2, True, [0, 0], [[here + 12, 400, "stock"], [here + 12, 400, "jack"]], [False, False]], told
-    # What each world's future comes to is the last row of the worlds'
-    # numbers, End outcome (operator 2026-11-27: "lets merge the predicted
-    # paths into the path hud. make another row that is end outcome: and list
-    # the XXX wins, turnXXX, no wars, no nuclear wars"), where the predicted
-    # paths were listed on the right, and it is not signed over each branch.
-    # A's world has no nuclear war to the end of its game and a war in thirty
-    # turns; B's has a nuclear war five turns on and no war, so A's is the
-    # best and is lit. Each world's line says it whole, in the column under
-    # its letter.
+    # What each world's future comes to is the Outcome Tracker's Predicted
+    # column (operator 2026-11-27: "make another row that is end outcome: and
+    # list the XXX wins, turnXXX, no wars, no nuclear wars"; 2026-12-03:
+    # "change defeat tracker to Outcome Tracker (Current 2nd col, predicted
+    # 3rd col)"), in the column on the right, and it is not signed over each
+    # branch. A's world has no nuclear war to the end of its game and a war
+    # in thirty turns; B's has a nuclear war five turns on and no war, so A's
+    # is the best and is lit. Current says where each game stands now: Rome
+    # is first of the two civilizations, and at peace.
     assert bar.ev("[...document.querySelectorAll('#strange-hud .strange-fate')].every(sign => getComputedStyle(sign).display === 'none')")
     assert bar.ev("document.querySelector('#strange-hud [data-strange-paths]')") is None
-    ends = ("[...document.querySelectorAll('#strange-hud .strange-end [data-end-world]')].map(line => [line.dataset.endWorld, line.dataset.outcome,"
-            " line.textContent.replace(/^[A-Z]: /, ''), !!line.querySelector('.strange-lit')])")
-    assert bar.ev("[...document.querySelectorAll('#strange-hud [data-strange=\"numbers\"] em')].pop().querySelector('.strange-long').textContent") == "End outcome"
+    ends = ("[...document.querySelectorAll('#strange-hud [data-strange-outcomes] [data-end-world]')].map(line => [line.dataset.endWorld, line.dataset.outcome,"
+            " line.textContent, !!line.querySelector('.strange-lit')])")
+    assert bar.ev("[...document.querySelectorAll('#strange-hud [data-strange-outcomes] .strange-outcomes > em')].map(held => held.textContent)") == ["Current", "Predicted"]
+    assert bar.ev("[...document.querySelectorAll('#strange-hud [data-strange-outcomes] [data-current-world]')].map(held => [held.dataset.currentWorld, held.textContent, held.dataset.outcome])"
+                  ".sort()") == [["a", "1st of 2, at peace", "won"], ["b", "1st of 2, at peace", "won"]]
     ENDS_WANT = [
         ["a", "clear", "No winner, turn 400, 1 war, no nuclear wars", True],
         ["b", "nuclear", "No winner, turn 400, no wars, nuclear war turn %d" % (here + 5), False]]
-    # A line a world, in its column, whichever order the columns stand in.
+    # A row a world, whichever order the rows stand in.
     assert sorted(bar.ev(ends)) == ENDS_WANT, bar.ev(ends)
-    whole = bar.ev("(() => { const band = document.querySelector('#strange-hud .strange-versus'), box = band.getBoundingClientRect();"
-                   " return [band.scrollHeight <= band.clientHeight + 1, ...[...band.querySelectorAll('.strange-end [data-end-world]')].map(line => {"
-                   "  const at = line.getBoundingClientRect(); return at.height > 0 && at.top >= box.top && at.bottom <= box.bottom"
-                   "  && line.scrollWidth <= line.clientWidth + 1; })]; })()")
-    assert whole == [True, True, True], whole
+    whole = bar.ev("(() => { const card = document.querySelector('#strange-hud [data-strange-outcomes]'), box = card.getBoundingClientRect();"
+                   " return [...card.querySelectorAll('[data-end-world], [data-current-world]')].map(line => {"
+                   "  const at = line.getBoundingClientRect(); return at.height > 0 && at.top >= box.top && at.bottom <= box.bottom + 1"
+                   "  && at.right <= box.right + 1 && at.height <= 30; }); })()")
+    assert whole == [True] * 4, whole
     # The pointer says the line whole, then all that is coming on the way.
     told = bar.ev("document.querySelector('#strange-hud [data-end-world=\"b\"]').title")
-    assert told.startswith("No winner, turn 400, no wars, nuclear war turn %d\nWorld B: on current path, nuclear war in 5 turns (Atomic Era)\n" % (here + 5)), told
+    assert told.startswith("No winner, turn 400, no wars, nuclear war turn %d\nWorld 2: on current path, nuclear war in 5 turns (Atomic Era)\n" % (here + 5)), told
     assert "Turn %d: Greece detonates a nuclear device" % (here + 5) in told, told
     # The words for the other ends: a win, the seat out of the game, and a
     # future still being played, which says how far it has got.
@@ -4060,35 +4294,17 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
                   " pane.sight = kept; return heads; })()")
     assert said == ["No nuclear war in the next 46 turns", "☮ No nuclear war", "☢ Nuclear war in 83 turns (Atomic Era)",
                     "☢ Nuclear war since turn %d (Modern Era)" % (here - 3), "No nuclear war in the next 1 turn"], said
-    # The defeat tracker reads the same future (operator 2026-11-26: "add an
-    # inverse victory tracker - track progress to a nuclear war and losing.
-    # Same format as the victory track. we can call this defeat tracker.
-    # track turns away from a nuclear war"): turns away from a nuclear war and
-    # from losing the game, and a meter that fills as it nears.
-    near = bar.ev("(() => { const pane = debugSplit.panes.a, kept = pane.sight, turn = pane.turn;"
-                  " const read = sight => { pane.sight = {...kept, limit: turn + 200, ...sight}; const at = strangeDefeat('a');"
-                  "  return [at.nuclear.value, at.losing.value, Math.round(at.nuclear.fill * 100), Math.round(at.losing.fill * 100)]; };"
-                  " const out = [read({done: false, turn: turn + 46, seen: []}),"
-                  "  read({done: true, turn: turn + 90, seen: [{turn: turn + 40, kind: 'nuclear', text: 'x', era: 6},"
-                  "   {turn: turn + 90, kind: 'over', text: 'Brazil wins the game', era: 7}]}),"
-                  "  read({done: true, turn: turn + 120, seen: [{turn: turn - 3, kind: 'nuclear', text: 'x', era: 5},"
-                  "   {turn: turn + 120, kind: 'won', text: 'Rome wins the game', era: 8}]}),"
-                  "  read({done: true, turn: turn + 200, seen: [{turn: turn + 200, kind: 'over', text: 'The game ends', era: 8}]})];"
-                  " pane.sight = kept; return out; })()")
-    # 200 turns left in the game: a nuclear war 40 turns away is 80% near,
-    # a loss 90 turns away 55%.
-    assert near == [[">46t", ">46t", 0, 0], ["40t", "90t", 80, 55], ["Now", "Wins", 100, 0], ["None", "None", 0, 0]], near
-    card = bar.ev("(() => { const held = document.querySelector('#strange-hud [data-strange-defeat]'), box = held.getBoundingClientRect(),"
+    # The Outcome Tracker stands where the defeat tracker did, in the column
+    # on the right under the black swan: its heading, a row a world in the
+    # table's order with its number, and the first two bold.
+    card = bar.ev("(() => { const held = document.querySelector('#strange-hud [data-strange-outcomes]'), box = held.getBoundingClientRect(),"
                   " versus = document.querySelector('#strange-hud .strange-versus').getBoundingClientRect();"
                   " return {title: held.querySelector('.hud-section-heading').textContent,"
-                  "  paths: [...held.querySelectorAll('.victory-track')].map(path => [path.dataset.defeat, path.querySelector('.victory-heading b').textContent,"
-                  "   path.querySelector('.victory-subheading').textContent, [...path.querySelectorAll('[data-defeat-world]')].map(row => row.dataset.defeatWorld)]),"
+                  "  rows: [...held.querySelectorAll('[data-outcome-world]')].map(row => [row.dataset.outcomeWorld, row.dataset.tier, row.querySelector('b').textContent]),"
                   "  beside: held.parentElement.classList.contains('strange-right') && box.top >= document.querySelector('#strange-hud .strange-swans').getBoundingClientRect().bottom && box.left > versus.right,"
-                  "  kept: strange.cards.some(card => card.left <= box.left && card.right >= box.right && card.top <= box.top), open: strangeOpen()}; })()")
-    # A row a world, in the order the worlds stand.
-    assert card == {"title": "Defeat tracker", "paths": [["nuclear", "Nuclear war", "Turns away", card["open"]],
-                                                       ["losing", "Losing", "Turns away", card["open"]]],
-                    "beside": True, "kept": True, "open": card["open"]} and sorted(card["open"]) == ["a", "b"], card
+                  "  kept: strange.cards.some(card => card.left <= box.left && card.right >= box.right && card.top <= box.top), ranked: strangeRanks()}; })()")
+    assert card == {"title": "Outcome Tracker", "rows": [[letter, "1", {"a": "1", "b": "2"}[letter]] for letter in card["ranked"]],
+                    "beside": True, "kept": True, "ranked": card["ranked"]} and sorted(card["ranked"]) == ["a", "b"], card
     # It is the future of the line it was played from. A world given another
     # player strategy has another, which is played out in its place, and the
     # one that kept its strategy keeps what was seen.
@@ -4179,7 +4395,7 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
         ["pandemic", "Pandemic", "Every city in the world loses half its people"],
         ["nuclear_war", "Instant nuclear war", "Every civilization is at war with every other"]]
     placed = bar.ev("(() => { const box = name => document.querySelector(`#strange-hud .${name}`).getBoundingClientRect();"
-                    " const swans = box('strange-swans'), meter = box('strange-meter'), defeat = box('strange-defeat'), versus = box('strange-versus');"
+                    " const swans = box('strange-swans'), meter = box('strange-meter'), defeat = box('strange-outcomes-card'), versus = box('strange-versus');"
                     " return [swans.top >= meter.bottom, swans.bottom <= defeat.top, Math.abs(swans.right - meter.right) < 1, swans.left > versus.right,"
                     " strange.cards.some(card => card.left <= swans.left && card.right >= swans.right && card.top <= swans.top && card.bottom >= swans.bottom)]; })()")
     assert placed == [True] * 5, placed
@@ -4208,7 +4424,7 @@ def check_doctor_strange(bar: Bar, address: str) -> None:
                   " (versus => box.top > versus.bottom && box.top < versus.bottom + 20)(document.querySelector('#strange-hud .strange-versus').getBoundingClientRect()),"
                   " document.querySelector('#strange-hud [data-strange=\"say\"]').textContent]; })()")
     assert omen == [False, [f"🦢 Black swan · turn {now}", "Pandemic", f"The score is {score[lead] // 2} now",
-                            f"Worlds {lead.upper()} and {rest.upper()}, the same on each"],
+                            f"Worlds {'abcdefghijkl'.index(lead) + 1} and {'abcdefghijkl'.index(rest) + 1}, the same on each"],
                     True, True, f"🦢 Black swan on turn {now}: Pandemic"], omen
     bar.click('#strange-hud [data-strange="omen"]')
     assert bar.ev("[strange.omen, document.querySelector('#strange-hud [data-strange=\"omen\"]').hidden]") == [None, True]
@@ -4381,7 +4597,7 @@ def check_doctor_strange_autosearch(bar: Bar, address: str) -> None:
     # It searches from the timeline followed: the deck picks it, so the panel
     # has no picker of its own.
     about = bar.ev("document.getElementById('dbg-search-about').textContent")
-    assert about.startswith(f"From the timeline followed, B, on turn {start}: which player strategies should hold the seat, and when, "
+    assert about.startswith(f"From the timeline followed, 2, on turn {start}: which player strategies should hold the seat, and when, "
                             f"to meet these lists by turn {start + 30}."), about
     assert bar.ev("document.getElementById('dbg-search-half').hidden") is True
     pick = lambda field, value: bar.ev(
@@ -4426,10 +4642,10 @@ def check_doctor_strange_autosearch(bar: Bar, address: str) -> None:
     assert played[0] == ["copy", b] and ["jump", "stock"] in played and [op for op in played if op[0] == "step"] == [["step", "stock"]] * 10, played
     done = f"Played to turn {start + 10}: SCORE {base + 20}, as found"
     assert bar.ev("[debugSearch.said, document.querySelector('#strange-hud [data-strange=\"say\"]').textContent]") == \
-        [done, f"World C is the path found, Stock. {done}"]
+        [done, f"World 3 is the path found, Stock. {done}"]
     # B has moved on since: the search was of B on turn 3, so it is not branched again.
     assert bar.ev(offer) == [["branch", "⑂ Branch it", True]], bar.ev(offer)
-    assert bar.ev(note).startswith(f"B is no longer on turn {start}, where the search began"), bar.ev(note)
+    assert bar.ev(note).startswith(f"2 is no longer on turn {start}, where the search began"), bar.ev(note)
 
     # While a search runs no world's future is begun beside it: the cores
     # are the search's. The button counts the paths played.
@@ -4503,7 +4719,7 @@ def check_doctor_strange_send_it(bar: Bar, address: str) -> None:
         look = bar.ev(f"(() => {{ const held = document.querySelector('{button}'), seen = getComputedStyle(held);"
                       " return [held.textContent, held.disabled, seen.color, seen.borderTopColor, seen.backgroundImage.startsWith('linear-gradient'), held.title]; })()")
         assert look == ["Send it", False, "rgb(255, 227, 163)", "rgb(255, 154, 46)", True,
-                        "Spawn 10 branches of A and run all 12 worlds out to the end"], look
+                        "Spawn 10 branches of 1 and run all 12 worlds out to the end"], look
         assert bar.ev("strangeSendNames()") == [name for name, _ in more[:10]]
         # Pressed: a world for each, in a box of its own beside the base, best
         # first, each a copy of A on turn 1 with its own strategy in the seat;
@@ -4513,19 +4729,37 @@ def check_doctor_strange_send_it(bar: Bar, address: str) -> None:
                   seconds=60)
         assert bar.ev("[strange.order.join(''), strange.run.fast, strange.run.play]") == ["acdefghijklb", True, True]
         assert bar.ev(seats) == ["stock"] + [name for name, _ in more[:10]] + ["jack"]
-        assert bar.ev(said) == "Send it: 10 branches of A from turn 1, and time runs on for all 12 worlds, to the end.", bar.ev(said)
+        assert bar.ev(said) == "Send it: 10 branches of 1 from turn 1, and time runs on for all 12 worlds, to the end.", bar.ev(said)
         assert bar.ev("document.querySelectorAll('#debugsplit iframe:not(.strange-shut)').length") == 12
-        # Three rows of four boxes.
-        rows = bar.ev("(() => { const g = strangeGeometry(), tops = new Map(); for (const letter of strange.order) {"
-                      " const box = g.boxes[letter]; tops.set(Math.round(box.y), (tops.get(Math.round(box.y)) || 0) + 1); } return [...tops.values()]; })()")
-        assert rows == [4, 4, 4], rows
+        # Four boxes, by the table's order (operator 2026-12-03: "the top 1
+        # in the left third, the second in the middle third, and the third
+        # third split hoirzontally with 3 on top and 4 below"), and the other
+        # eight run headless: their pages are out of sight with their name
+        # plates and draw nothing while their worlds play on, and the foot of
+        # the right third says how many ("maybe at the bottom of the third col
+        # we can note how many headless games are running").
+        boxed = bar.ev("""(() => { const g = strangeGeometry(), ranked = strangeRanks(), third = innerWidth / 3;
+          const box = letter => debugSplit.panes[letter].frame.getBoundingClientRect();
+          const plate = letter => document.querySelector(`#strange-hud [data-strange-world="${letter}"]`);
+          const note = document.querySelector('#strange-hud [data-strange-headless]'), at = note.getBoundingClientRect();
+          const [one, two, three, four] = ranked.slice(0, 4).map(box);
+          return {shown: [Math.round(one.left), Math.round(two.left) === Math.round(third), Math.round(three.left) === Math.round(2 * third),
+              Math.round(four.left) === Math.round(2 * third), three.bottom <= four.top - 30, Math.round(one.bottom) === innerHeight,
+              Math.round(four.bottom) === Math.round(at.top)],
+            headless: ranked.slice(4).map(letter => [debugSplit.panes[letter].frame.classList.contains('strange-headless'),
+              getComputedStyle(debugSplit.panes[letter].frame).visibility, getComputedStyle(plate(letter)).display, debugSplit.panes[letter].headless === true,
+              g.boxes[letter] === undefined]),
+            note: [note.hidden, note.textContent.startsWith('8 more games running headless'), Math.round(at.left) === Math.round(2 * third),
+              Math.round(at.bottom) === innerHeight, g.headless]}; })()""")
+        assert boxed == {"shown": [0, True, True, True, True, True, True], "headless": [[True, "hidden", "none", True, True]] * 8,
+                         "note": [False, True, True, True, 8]}, boxed
         # With a dozen lanes, eleven of them right of A, the one followed,
         # the turn still stands left of the tree, on the edge of the green
         # path there, on the window and clear of every lane and of the
         # column on the right.
         clear = bar.ev("""(() => { const turn = document.querySelector('#strange-hud .strange-turn').getBoundingClientRect(), g = strangeGeometry();
-          const column = document.querySelector('#strange-hud .strange-right').getBoundingClientRect(), mine = strangeOpen().indexOf(strange.follow);
-          const lanes = strangeOpen().map((_, at) => g.cx + g.near * (at - mine));
+          const column = document.querySelector('#strange-hud .strange-right').getBoundingClientRect(), mine = strangeByScore().indexOf(strange.follow);
+          const lanes = strangeByScore().map((_, at) => g.cx + g.near * (at - mine));
           return [Math.round(turn.right) === Math.round(g.cx - g.lane / 2), turn.left >= 12, lanes.every(x => x + 12 <= turn.left || x - 12 >= turn.right),
             column.bottom <= g.cy - 50 || turn.right <= column.left - 9]; })()""")
         assert clear == [True, True, True, True], clear
@@ -4580,6 +4814,176 @@ def check_doctor_strange_send_it(bar: Bar, address: str) -> None:
         bar.ev("localStorage.removeItem('civvis-toy-strategies'), true")
 
 
+def check_doctor_strange_headless_skips(bar: Bar, address: str) -> None:
+    """While time runs, Doctor Strange moves each world with no box on to the turn shown from the numbers its engine read of that turn when it played it, walks it there itself every fifth turn, and walks it to where it stands when time stops.
+
+    Goal 2026-12-03: "max out doc strange throughput for this cpu". Each
+    turn shown used to walk every world to it, a request to each world's
+    engine that it answered only after the turn of its future it was
+    playing meanwhile, so the turn waited on the slowest of ten engines, and
+    the page then read in the whole world of each, though past the four boxes
+    they draw nothing.
+    """
+    more = [[f"s{rank}", 1000 - 10 * (rank - 2)] for rank in range(3, 14)]
+    ready = "typeof drawDebugBar === 'function' && typeof engineState === 'function'"
+    turns = "strange.order.map(letter => debugSplit.panes[letter].turn)"
+    together = lambda turn: f"strange.order.every(letter => debugSplit.panes[letter].turn >= {turn})"
+    win = lambda letter: f"debugSplit.panes['{letter}'].frame.contentWindow"
+    bar.ev(f"localStorage.setItem('civvis-toy-strategies', {json.dumps(json.dumps(more))}), true")
+    try:
+        bar.dev.call("Page.navigate", {"url": f"{address}?mode=strange"})
+        bar.until(f"{ready} && location.search === '?mode=strange' && state === null", "Doctor Strange's CIVVIS, with thirteen strategies")
+        bar.ev("engine.scores = {1: 0}, strange.futures = false, render(engineState()), true")
+        bar.settled()
+        bar.until("debugSplit && debugSplit.shown && debugSplit.panes.a.turn === 1 && debugSplit.panes.b.turn === 1 && strangeIdle()",
+                  "its two worlds are there")
+        bar.click('#strange-hud [data-strange="send"]')
+        bar.until("strange.order.length === 12 && strange.send === null && strange.run !== null", "twelve worlds, and time runs",
+                  seconds=60)
+        bar.until(together(bar.ev(f"Math.max(...{turns})") + 2), "time carries forward for all twelve", seconds=60)
+        bar.click('#strange-hud [data-strange="play"]')
+        bar.until("strange.run === null && strangeIdle()", "Pause stops the worlds", seconds=30)
+        stood = bar.ev(f"{turns}[0]")
+        bar.ev("strange.futures = true, strangeAheadNext(), true")
+        bar.until("Object.keys(strange.peeks).length === 0 && strangeOpen().every(letter => strangeKept(letter) - debugSplit.panes[letter].turn >= STRANGE_AHEAD)",
+                  "each world holds its future ahead", seconds=60)
+        bar.ev("strangeOpen().forEach(letter => debugSplit.panes[letter].frame.contentWindow.eval('engine.sent.length = 0')), true")
+        # What a world with no box says of a turn it was walked to comes once
+        # it was shown it, and time does not wait for that: on a busy page it
+        # can come after the page has moved the world on (the first real run
+        # of this stalled on turn 7, a world's late word of its walk to the
+        # turn before taken for where it stood). Here each world the page
+        # moves on says it late, as it would there.
+        bar.ev("""window.strangeStepReal = strangeHeadlessStep, window.strangeHeadlessStep = (letter, turn) => {
+          const pane = debugSplit.panes[letter], stood = pane.own ?? pane.turn, from = pane.frame.contentWindow;
+          strangeStepReal(letter, turn);
+          const late = data => window.dispatchEvent(new MessageEvent('message', {data, origin: location.origin, source: from}));
+          setTimeout(() => {
+            late({civvis: 'pane-turn', pane: letter, turn: stood, how: 'follow'});
+            late({civvis: 'pane-followed', pane: letter, turn: stood, wanted: stood});
+          }, 5);
+        }, true""")
+        bar.click('#strange-hud [data-strange="send"]')
+        bar.until(f"strange.run !== null && strange.run.fast && {together(stood + 16)}", "Send it runs time on", seconds=60)
+        bar.click('#strange-hud [data-strange="play"]')
+        bar.until("strange.run === null && strangeIdle()", "Pause stops the worlds", seconds=30)
+        end = bar.ev(f"{turns}[0]")
+        assert bar.ev(turns) == [end] * 12, bar.ev(turns)
+        ranked = bar.ev("strangeRanks()")
+        boxed, headless = ranked[:4], ranked[4:]
+        assert len(headless) == 8 and all(bar.ev(f"debugSplit.panes['{letter}'].headless === true") for letter in headless), ranked
+        # Each world's own page comes to the turn the worlds stopped on.
+        bar.until(f"strange.order.every(letter => debugSplit.panes[letter].frame.contentWindow.eval('state.turn') === {end})",
+                  "every world is walked to the turn time stopped on", seconds=30)
+        walks = lambda letter: bar.ev(f"{win(letter)}.eval('engine.sent.filter(call => call.path === \"/debug\" && call.body.op === \"jump\")"
+                                      f".map(call => call.body.turn)')")
+        # A boxed world is walked to every turn it is shown.
+        for letter in boxed:
+            walked = walks(letter)
+            assert walked == list(range(stood + 1, end + 1)), (letter, walked)
+        for letter in headless:
+            # One with no box only on a fifth of them, its own, and to the
+            # turn time stopped on.
+            index = "abcdefghijkl".index(letter)
+            walked = walks(letter)
+            own = [turn for turn in range(stood + 1, end + 1) if (turn + index) % 5 == 0]
+            assert walked in (own, own + [end]), (letter, walked, own)
+            # Its turn moved on with the rest all the same, with the numbers
+            # its engine read of each turn, which stand in the table, the
+            # climb and the order of the worlds; stopped, it says its own.
+            said = bar.ev(f"""(() => {{ const pane = debugSplit.panes['{letter}'], held = {win(letter)};
+              return [pane.own === {end}, pane.numbers.score === held.eval('engine.score'),
+                Array.from({{length: {end} - {stood}}}, (_, at) => {stood} + 1 + at).every(turn => debugSplit.history['{letter}'].has(turn)),
+                Array.from({{length: {end} - {stood}}}, (_, at) => {stood} + 1 + at).every(turn =>
+                  debugSplit.history['{letter}'].get(turn).score === pane.ahead.get(turn).score)]; }})()""")
+            assert said == [True] * 4, (letter, said)
+        # A world the page moved on that is given a box while time runs (the
+        # boxes go by the column the table is sorted by) is not seen on the
+        # turn its own page stood on: no world in sight is one the page has
+        # moved past its own page, and each stands on the turn shown or a
+        # turn either side of it (a world shown a turn takes it as it draws
+        # it, and is walked to the next before the turn after is shown).
+        bar.ev("""window.strangeSeen = [], window.strangeLooking = true, (function look() {
+          if (!window.strangeLooking) return;
+          const run = strange.run, shown = strangeShowing();
+          if (run && strangeBuffered(run)) for (const letter of strangeOpen()) {
+            const pane = debugSplit.panes[letter];
+            if (pane.frame.classList.contains('strange-headless')) continue;
+            const turn = pane.frame.contentWindow.eval('state.turn');
+            if (typeof pane.moved === 'number' || Math.abs(turn - shown) > 1) strangeSeen.push([letter, turn, shown, pane.moved ?? null]);
+          }
+          requestAnimationFrame(look);
+        })(), true""")
+        bar.click('#strange-hud [data-strange="send"]')
+        bar.until(f"strange.run !== null && strange.run.fast && {together(end + 8)}", "Send it runs time on again", seconds=60)
+        before = bar.ev("strangeRanks().slice(0, 4)")
+        bar.ev("strangeSortBy('player'), true")
+        bar.until(f"{together(end + 16)}", "time runs on with the worlds boxed by name", seconds=60)
+        after = bar.ev("strangeRanks().slice(0, 4)")
+        assert set(after) != set(before), (before, after)
+        bar.ev("strangeSortBy('score'), true")
+        bar.until(f"{together(end + 24)}", "time runs on with the worlds boxed by score again", seconds=60)
+        bar.click('#strange-hud [data-strange="play"]')
+        bar.until("strange.run === null && strangeIdle()", "Pause stops the worlds", seconds=30)
+        assert bar.ev("window.strangeLooking = false, strangeSeen") == [], bar.ev("strangeSeen.slice(0, 12)")
+        last = bar.ev(f"{turns}[0]")
+        assert bar.ev(turns) == [last] * 12, bar.ev(turns)
+        bar.until(f"strange.order.every(letter => debugSplit.panes[letter].frame.contentWindow.eval('state.turn') === {last})",
+                  "every world is walked to the turn time stopped on", seconds=30)
+        assert not bar.dev.console, f"the page complained: {bar.dev.console}"
+    finally:
+        bar.ev("window.strangeLooking = false, window.strangeStepReal && (window.strangeHeadlessStep = window.strangeStepReal), "
+               "localStorage.removeItem('civvis-toy-strategies'), true")
+
+
+def check_doctor_strange_sends_by_default(bar: Bar, address: str) -> None:
+    """Doctor Strange's CIVVIS at its own address sends it by itself, and where Send it stood is a link to Doctor Strange's Debugger, the two worlds played by hand.
+
+    Operator, 2026-12-03: "lest make this send it mode the default mode in
+    doc strange. lets change the send it button to the Doctor Stranger's
+    Debugger and have that link to the present default screen". The page at
+    /doctor-strange branches the best player strategies up to twelve worlds
+    and runs them all on as soon as its worlds are open, as a press of Send
+    it does; at /doctor-strange-debugger it is the page as it was, two worlds
+    and Send it, and nothing runs until asked. The roster is made thirteen
+    long, as for Send it.
+    """
+    more = [[f"s{rank}", 1000 - 10 * (rank - 2)] for rank in range(3, 14)]
+    ready = "typeof drawDebugBar === 'function' && typeof engineState === 'function'"
+    link = '#strange-hud [data-strange="debugger"]'
+    bar.ev(f"localStorage.setItem('civvis-toy-strategies', {json.dumps(json.dumps(more))}), true")
+    try:
+        bar.dev.call("Page.navigate", {"url": f"{address}doctor-strange"})
+        bar.until(f"{ready} && location.pathname === '/doctor-strange' && state === null", "Doctor Strange's own address")
+        assert bar.ev("[STRANGE, STRANGE_SENDS, window.CIVVIS_PAGE_MODE]") == [True, True, "strange"]
+        # The stand-in's engine is asked for its game here, as the site's
+        # page asks its own when it opens.
+        bar.ev("engine.scores = {1: 0}, render(engineState()), true")
+        bar.until("debugSplit && strange.order.length === 12 && strange.send === null && strange.run !== null",
+                  "it sends it by itself: twelve worlds, and time runs", seconds=90)
+        assert bar.ev("document.querySelector('#strange-hud [data-strange=\"say\"]').textContent").startswith("Send it: 10 branches of 1 from turn 1")
+        # The button is a link to the Debugger, in Send it's place and colours.
+        look = bar.ev(f"""(() => {{ const held = document.querySelector('{link}'), seen = getComputedStyle(held), box = held.getBoundingClientRect();
+          return [held.tagName, held.textContent, new URL(held.href).pathname, held.target, held.classList.contains('strange-send'),
+            seen.borderTopColor, Math.round(box.left), Math.round(box.height), !!document.querySelector('#strange-hud [data-strange="send"]')]; }})()""")
+        assert look == ["A", "Doctor Strange's Debugger", "/doctor-strange-debugger", "_top", True, "rgb(255, 154, 46)", 14, 36, False], look
+        bar.click('#strange-hud [data-strange="play"]')
+        bar.until("strange.run === null && strangeIdle()", "Pause stops the worlds", seconds=30)
+        # A reload of the address sends it once more; the Debugger does not.
+        bar.dev.call("Page.navigate", {"url": f"{address}doctor-strange-debugger"})
+        bar.until(f"{ready} && location.pathname === '/doctor-strange-debugger' && state === null", "Doctor Strange's Debugger")
+        bar.ev("engine.scores = {1: 0}, render(engineState()), true")
+        bar.until("debugSplit && debugSplit.shown && debugSplit.panes.a.turn === 1 && debugSplit.panes.b.turn === 1 && strangeIdle()",
+                  "its two worlds are there")
+        time.sleep(1.5)
+        held = bar.ev("[STRANGE, STRANGE_SENDS, strange.order.join(''), strange.run, strange.send, !!document.querySelector('" + link + "'),"
+                      " document.querySelector('#strange-hud [data-strange=\"send\"]').textContent]")
+        assert held == [True, False, "ab", None, None, False, "Send it"], held
+        assert not bar.dev.console, f"the page complained: {bar.dev.console}"
+    finally:
+        bar.ev("localStorage.removeItem('civvis-toy-strategies'), true")
+
+
 def check_doctor_strange_eras(bar: Bar, address: str) -> None:
     """Doctor Strange's CIVVIS steps read Turn 1, Era back, −10, −1, +1, +10, Era forward.
 
@@ -4609,7 +5013,7 @@ def check_doctor_strange_eras(bar: Bar, address: str) -> None:
         held.every(button => button.scrollWidth <= button.clientWidth)]; })()""")
     assert row == [["first", "era-back", "back10", "back1", "on1", "on10", "era-on"], 1, True, True, True, True], row
     assert bar.ev(f"[{off('first')}, {off('era-back')}, {off('era-on')}]") == [True, True, False]
-    assert bar.ev(title("era-on")) == "Era forward: the worlds play on, each with its own player strategy, until A comes into a new era"
+    assert bar.ev(title("era-on")) == "Era forward: the worlds play on, each with its own player strategy, until 1 comes into a new era"
     for letter in "ab":
         bar.ev(f"debugSplit.panes.{letter}.frame.contentWindow.eval('engine.eraAt = 6'), true")
     # Era forward, with no next era played yet: time runs on until A comes
@@ -4620,14 +5024,14 @@ def check_doctor_strange_eras(bar: Bar, address: str) -> None:
     bar.click('#strange-hud [data-strange="on10"]')
     stand(16, "ten turns on")
     # Era back: the first turn of this era, then the first of the era before.
-    assert bar.ev(title("era-back")).startswith("Era back: the worlds go back to turn 6, where the Classical era began for A")
+    assert bar.ev(title("era-back")).startswith("Era back: the worlds go back to turn 6, where the Classical era began for 1")
     bar.click('#strange-hud [data-strange="era-back"]')
     stand(6, "Era back goes to the start of the era")
     bar.click('#strange-hud [data-strange="era-back"]')
     stand(1, "and from there to the start of the era before")
     assert bar.ev(f"[{off('first')}, {off('era-back')}]") == [True, True]
     # Era forward to an era already played goes there, along the turns held.
-    assert bar.ev(title("era-on")) == "Era forward: the worlds go on to turn 6, where the Classical era begins for A"
+    assert bar.ev(title("era-on")) == "Era forward: the worlds go on to turn 6, where the Classical era begins for 1"
     bar.click('#strange-hud [data-strange="era-on"]')
     stand(6, "Era forward goes to an era already played")
     # Turn 1.
@@ -4696,7 +5100,7 @@ def check_doctor_strange_next_best(bar: Bar, address: str) -> None:
         assert bar.ev("strange.order.join('')") == "acb"
         assert bar.ev(seats) == ["stock", "s3", "jack"]
         assert bar.ev("strange.run") is None and bar.ev("debugSplit.running") == 0
-        assert bar.ev(said) == "Branch 1-s3 is world C, from A: the best player strategy without a world there", bar.ev(said)
+        assert bar.ev(said) == "Branch 1-s3 is world 3, from 1: the best player strategy without a world there", bar.ev(said)
         # Branch 5 Next Best: the next five down the ranking, best first, each
         # a world of its own after the base.
         assert bar.ev("strangeNextNames()") == [name for name, _ in more[1:]]
@@ -4704,7 +5108,7 @@ def check_doctor_strange_next_best(bar: Bar, address: str) -> None:
         bar.until(settled(8), "Branch 5 Next Best made five worlds", seconds=60)
         assert bar.ev("strange.order.join('')") == "adefghcb"
         assert bar.ev(seats) == ["stock", "s4", "s5", "s6", "s7", "s8", "s3", "jack"]
-        assert bar.ev(said) == "Branch 5 Next Best: D 1-s4, E 1-s5, F 1-s6, G 1-s7, H 1-s8, from A", bar.ev(said)
+        assert bar.ev(said) == "Branch 5 Next Best: 4 1-s4, 5 1-s5, 6 1-s6, 7 1-s7, 8 1-s8, from 1", bar.ev(said)
         bar.until("strange.order.slice(1, 6).every(letter => debugSplit.panes[letter].frame.contentWindow.eval('engine.seat') === debugSplit.panes[letter].strategy)",
                   "each new world is seated with its own strategy")
         # Twelve worlds is the most: with eight open, the next five make four,
@@ -4714,7 +5118,7 @@ def check_doctor_strange_next_best(bar: Bar, address: str) -> None:
         bar.until(settled(12), "Branch 5 Next Best filled the room", seconds=60)
         assert bar.ev("strange.order.join('')") == "aijkldefghcb"
         assert bar.ev(seats) == ["stock", "s9", "s10", "s11", "s12", "s4", "s5", "s6", "s7", "s8", "s3", "jack"]
-        assert bar.ev(said) == "Branch 5 Next Best: I 1-s9, J 1-s10, K 1-s11, L 1-s12, from A. 1 more did not fit: 12 worlds is the most", bar.ev(said)
+        assert bar.ev(said) == "Branch 5 Next Best: 9 1-s9, 10 1-s10, 11 1-s11, 12 1-s12, from 1. 1 more did not fit: 12 worlds is the most", bar.ev(said)
         spent = bar.ev(f"[document.querySelector('{one}').disabled, document.querySelector('{five}').disabled, document.querySelector('{five}').title]")
         assert spent == [True, True, "12 worlds are open, which is the most. Delete one to branch again"], spent
     finally:
@@ -4778,7 +5182,7 @@ def check_doctor_strange_world_ends(bar: Bar, address: str) -> None:
     bar.click('#strange-hud [data-strange="play"]')
     bar.until(f"strange.run === null && debugSplit.panes.a.turn === {end}", "time stops when the last world's game is over", seconds=30)
     assert bar.ev("debugSplit.panes.a.turn") == end
-    assert bar.ev(said) == f"A's game is over on turn {end}", bar.ev(said)
+    assert bar.ev(said) == f"1's game is over on turn {end}", bar.ev(said)
     lost = card("a")
     assert [lost["shown"], lost["kicker"], lost["title"], lost["buttons"]] == \
         [True, "Defeat", "greece won", [["View map", False], ["Close", True]]], lost
@@ -4811,7 +5215,7 @@ def check_doctor_strange_time_runs_on(bar: Bar, address: str) -> None:
     bar.click('#strange-hud [data-strange="play"]')
     bar.until("debugSplit.panes.a.turn >= 8 && strange.run !== null", "time runs on for A while B cannot play turn 4", seconds=30)
     assert bar.ev("[debugSplit.panes.b.turn, debugSplit.panes.b.stood]") == [3, 3]
-    assert bar.ev(said) == "B stopped on turn 3, short of turn 4. Time runs on for the rest", bar.ev(said)
+    assert bar.ev(said) == "2 stopped on turn 3, short of turn 4. Time runs on for the rest", bar.ev(said)
     bar.until("+document.querySelector('#strange-hud [data-strange=\"turn\"]').textContent >= 8", "the line says time's turn")
     # Paused, and pressed again once B's engine can play the turn: B is asked
     # for its turns again and comes back to the turn the others stand on.
@@ -4832,7 +5236,7 @@ def check_doctor_strange_time_runs_on(bar: Bar, address: str) -> None:
     bar.click('#strange-hud [data-strange="play"]')
     bar.until("strange.run === null", "time stops when no world can play on", seconds=30)
     assert bar.ev("[debugSplit.panes.a.turn, debugSplit.panes.b.turn]") == [turn + 2, turn + 2]
-    assert bar.ev(said) == f"A stopped on turn {turn + 2}, B stopped on turn {turn + 2}: no world could play on", bar.ev(said)
+    assert bar.ev(said) == f"1 stopped on turn {turn + 2}, 2 stopped on turn {turn + 2}: no world could play on", bar.ev(said)
     # A world that stood because its game was over, and says so only after,
     # is over: once every world is, that is what is said.
     bar.ev(f"strangeOver('a', {{turn: {turn + 2}, how: 'won'}}), strangeOver('b', {{turn: {turn + 2}, how: 'lost'}}), true")
@@ -4862,23 +5266,15 @@ def check_doctor_strange_leaders_and_closing(bar: Bar, address: str) -> None:
     bar.click('#strange-hud [data-strange="on10"]')
     bar.until("strange.run === null && strangeIdle() && debugSplit.panes.a.turn === 11 && debugSplit.panes.a.numbers.score > debugSplit.panes.b.numbers.score",
               "A leads on score", seconds=30)
-    band = bar.ev("""(() => { const card = document.querySelector('#strange-hud [data-strange="numbers"]');
-      const heads = [...card.querySelectorAll('.strange-letter')].map(held => held.textContent);
-      const rows = {}; let row = null;
-      for (const held of card.children) {
-        if (held.tagName === 'EM') { row = held.querySelector('.strange-long').textContent; rows[row] = []; continue; }
-        if (held.tagName === 'B' && row) rows[row].push([held.classList.contains('lead'),
-          getComputedStyle(held.querySelector('.strange-lit') || held).backgroundColor]);
-      }
-      return {heads, rows}; })()""")
-    # The band is a column a world: find A's and B's, then read a row a number.
-    a, b = band["heads"].index("A"), band["heads"].index("B")
-    score, cities = band["rows"]["Score"], band["rows"]["Cities"]
-    assert score[a][0] is True and score[b][0] is False, band
-    assert score[a][1] not in ("rgba(0, 0, 0, 0)", "transparent"), score[a]
-    assert cities[a][0] is False and cities[b][0] is False, band
-    # Each world in the band's heads has an ✕, and it deletes the world
-    # while time runs on for the rest.
+    band = bar.ev("""(() => Object.fromEntries([...document.querySelectorAll('#strange-hud [data-strange="numbers"] .strange-world-row')].map(row =>
+      [row.dataset.rowWorld, Object.fromEntries(['score', 'cities'].map(key => { const held = row.querySelector(`[data-cell="${key}"]`);
+        return [key, [held.classList.contains('lead'), getComputedStyle(held.querySelector('.strange-lit') || held).backgroundColor]]; }))])))()""")
+    # A row a world: A's score is lit, B's is not, and neither city count.
+    assert band["a"]["score"][0] is True and band["b"]["score"][0] is False, band
+    assert band["a"]["score"][1] not in ("rgba(0, 0, 0, 0)", "transparent"), band
+    assert band["a"]["cities"][0] is False and band["b"]["cities"][0] is False, band
+    # Each world's row has an ✕, and it deletes the world while time runs
+    # on for the rest.
     assert bar.ev(f"[{row('a')}.disabled, {row('b')}.disabled, {row('b')}.getAttribute('aria-label')]")[:2] == [False, False]
     bar.click('#strange-hud [data-strange="play"]')
     bar.until("strange.run !== null && debugSplit.panes.a.turn >= 13", "time runs", seconds=30)
@@ -5337,6 +5733,181 @@ def check_edge_of_tomorrow(bar: Bar, address: str) -> None:
     assert ground == [[0, 940, 110, 800], [0, 900, 110, 800], True], ground
 
 
+def check_three_fronts(bar: Bar, address: str) -> None:
+    """CIVVIS: Three Fronts: one civilization of four watched, a card for each
+    of its three rivals, the shape of the fighting, and the wire.
+
+    Operator, 2026-12-02: "civ mode where we watch one civ in 4p tetrahedron
+    or whatever. game commentary on the 3 separate battles, and any news
+    between the others of a battle", and "3 v 1 and 2 v 2 and 1 v 1 v 1 v 1
+    are al lvery common".
+
+    The stand-in's frames carry no wars between four, so the frames here are
+    made by hand, each one turn on from the last, and read as the page reads
+    a frame.
+    """
+    ready = "typeof drawDebugBar === 'function' && typeof engineState === 'function'"
+    bar.dev.call("Page.navigate", {"url": f"{address}?mode=fronts"})
+    bar.until(f"{ready} && location.search === '?mode=fronts' && state === null", "the page, asked for as CIVVIS: Three Fronts")
+    assert bar.ev("[FRONTS, MONEYBALL, TOMORROW, document.documentElement.classList.contains('fronts'),"
+                  " !!document.getElementById('fronts')]") == [True, False, False, True, True]
+    bar.ev("render(engineState()), true")
+    # The shape of the fighting, from who is at war with whom.
+    shape = """((pairs, allied = []) => {
+      const war = (a, b) => pairs.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
+      const ally = (a, b) => allied.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
+      const made = frontsShape([0, 1, 2, 3], war, ally);
+      return [made.label, made.idle, frontsShapeWords(made, 0)];
+    })"""
+    assert bar.ev(f"{shape}([])") == ["No wars", [0, 1, 2, 3], "Every civilization is at peace, for now."]
+    assert bar.ev(f"{shape}([[1, 0], [2, 0], [3, 0]])")[:2] == ["3 v 1", []]
+    assert bar.ev(f"{shape}([[0, 2], [0, 3], [1, 2], [1, 3]])")[:2] == ["2 v 2", []]
+    assert bar.ev(f"{shape}([[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]])")[0] == "1 v 1 v 1 v 1"
+    assert bar.ev(f"{shape}([[1, 2]])")[:2] == ["1 v 1", [0, 3]]
+    # Two at war across, each pair allied: 2 v 2 with the allies together.
+    assert bar.ev(f"{shape}([[0, 2], [1, 3]], [[0, 1], [2, 3]])")[0] == "2 v 2"
+    # A world of four played turn by turn: Rome watched, Greece declares,
+    # Egypt and China join in against Rome, Antium falls, Egypt and China
+    # fall out, and Greece makes peace.
+    frames = """(() => {
+      const players = [["Rome", 300], ["Greece", 320], ["Egypt", 280], ["China", 260]].map(([civ, military], id) =>
+        ({id, civ, alive: true, met: true, military}));
+      const row = () => ({units_lost: 0, cities_lost: 0, unit_kinds: {}, city_losses: []});
+      const front = (aggressor, defender, started, ended, lost = {}) => ({aggressor, defender, started, ended,
+        losses: [aggressor, defender].map(player => ({player, ...row(), ...(lost[player] || {})})), last_action: null, last_action_at: null});
+      const war = (conflict, front) => ({conflict, aggressor: front.aggressor, defender: front.defender, started: front.started,
+        ended: front.ended, casus_belli: conflict === 1 ? "formal_war" : null, parties: [], fronts: [front]});
+      const politics = wars => ({bonds: wars.length ? [] : [{first: 0, second: 1, kind: "friendship"}],
+        wars: wars.filter(w => w.ended === null).map(w => ({first: Math.min(w.aggressor, w.defender), second: Math.max(w.aggressor, w.defender)})),
+        attitudes: {civs: [0, 1, 2, 3], rows: ["-NNN", "N-NN", "NN-N", "NNN-"]}});
+      const frame = (turn, wars) => ({...state, seed: "fronts-test", turn, view_player: 0, players, wars, world_politics: politics(wars)});
+      const greece = front(1, 0, 11, null), lostAntium = {0: {units_lost: 2, unit_kinds: {archer: 2}, city_losses: [{name: "Antium", turn: 12, pop: 5, capital: false}]},
+        1: {units_lost: 1, unit_kinds: {warrior: 1}}};
+      return [
+        frame(10, []),
+        frame(11, [war(1, greece)]),
+        frame(12, [war(1, front(1, 0, 11, null, lostAntium)), war(2, front(2, 0, 12, null)), war(3, front(3, 0, 12, null))]),
+        frame(13, [war(1, front(1, 0, 11, null, lostAntium)), war(2, front(2, 0, 12, null)), war(3, front(3, 0, 12, null)), war(4, front(3, 2, 13, null))]),
+        frame(14, [war(1, front(1, 0, 11, 14, lostAntium)), war(2, front(2, 0, 12, null)), war(3, front(3, 0, 12, null)), war(4, front(3, 2, 13, null))]),
+      ];
+    })()"""
+    read = """(frame => { state = frame; frontsRead(); frontsDraw();
+      return {shape: fronts.shape.label, words: fronts.shape.words, lines: fronts.lines.map(line => [line.turn, line.kind, line.text]),
+        cards: [...document.querySelectorAll('#fronts .fr-card')].map(card => [card.querySelector('b').textContent,
+          card.classList.contains('is-war'), card.querySelector('.fr-state').textContent,
+          [...card.querySelectorAll('.fr-lines li')].map(li => li.children[1].textContent)]),
+        wire: [...document.querySelectorAll('#fronts .fr-wire .fr-lines li')].map(li => li.children[1].textContent)}; })"""
+    bar.ev(f"window.__frontsFrames = {frames}, true")
+    seen = [bar.ev(f"{read}(window.__frontsFrames[{at}])") for at in range(5)]
+    # The first frame is the world as found: nothing in it is news.
+    assert seen[0]["lines"] == [] and seen[0]["shape"] == "No wars", seen[0]
+    assert [card[0] for card in seen[0]["cards"]] == ["Greece", "Egypt", "China"], seen[0]["cards"]
+    # Greece declares: a 1 v 1, told on Greece's card.
+    assert seen[1]["shape"] == "1 v 1", seen[1]
+    assert seen[1]["cards"][0][:2] == ["Greece", True], seen[1]["cards"]
+    # (The stand-in's titleCase leaves an id's underscore where the viewer's
+    # makes it a space.)
+    assert any(line.startswith("War! Greece declares war on Rome (Formal") for line in seen[1]["cards"][0][3]), seen[1]["cards"]
+    # Egypt and China join in: 3 v 1, Rome alone against the three. Antium
+    # falls, and the battle is told with what each side lost.
+    assert seen[2]["shape"] == "3 v 1", seen[2]
+    assert seen[2]["words"] == "Rome stands alone against Greece, Egypt and China.", seen[2]["words"]
+    greece = seen[2]["cards"][0][3]
+    assert any("Antium" in line and "Greece" in line and "population 5" in line for line in greece), greece
+    assert any("Greece loses a Warrior" in line and "Rome loses 2 Archers" in line for line in greece), greece
+    assert all(card[1] for card in seen[2]["cards"]), seen[2]["cards"]
+    assert any(line.startswith("War! Egypt declares war on Rome") or line.startswith("Egypt declares war on Rome")
+               for line in seen[2]["cards"][1][3]), seen[2]["cards"]
+    # Egypt and China fall out: that war is the wire's, not a card's.
+    assert seen[3]["shape"] == "2 v 1 v 1", seen[3]
+    assert any("China declares war on Egypt" in line for line in seen[3]["wire"]), seen[3]["wire"]
+    assert not any("China declares war on Egypt" in line for card in seen[3]["cards"] for line in card[3]), seen[3]["cards"]
+    # Peace with Greece, with the tally.
+    assert seen[4]["cards"][0][1] is False, seen[4]["cards"]
+    assert "Peace between Greece and Rome after 3 turns. Greece lost 1 unit, Rome lost 2 units and 1 city." in seen[4]["cards"][0][3], seen[4]["cards"]
+    # Every line is told once.
+    told = [tuple(line) for line in seen[4]["lines"]]
+    assert len(told) == len(set(told)), told
+    bar.ev("delete window.__frontsFrames, true")
+
+
+def check_at_worlds_end(bar: Bar, address: str) -> None:
+    """CIVVIS: At World's End: a game of four on the Möbius Strip, with a log
+    of who has been seen going over the edge.
+
+    Operator, 2026-12-03: "add a minigame - CIVVIS: At World's End that plays
+    a 4P game on a Mobius strip. small continents / islands type map where
+    players sail around".
+
+    The stand-in has no strip, so the frames here are made by hand on a strip
+    of 77 rows, each one turn on from the last, and read as the page reads a
+    frame.
+    """
+    ready = "typeof drawDebugBar === 'function' && typeof engineState === 'function'"
+    bar.dev.call("Page.navigate", {"url": f"{address}?mode=worldsend"})
+    bar.until(f"{ready} && location.search === '?mode=worldsend' && state === null", "the page, asked for as CIVVIS: At World's End")
+    assert bar.ev("[WORLDSEND, FRONTS, MONEYBALL, TOMORROW, document.documentElement.classList.contains('worldsend'),"
+                  " !!document.getElementById('worldsend')]") == [True, False, False, False, True, True]
+    # On a world that is not a strip there is no edge to go over.
+    bar.ev("render(engineState()), true")
+    assert bar.ev("document.getElementById('worldsend').hidden") is True
+    # Which way a move went: off the top is from the first rows to the last.
+    assert bar.ev("[[[3, 1], [9, 75]], [[9, 75], [3, 1]], [[3, 1], [3, 4]], [[3, 30], [3, 50]], [[3, 0], [3, 76]],"
+                  " [[3, 7], [3, 70]], [[3, 3], [3, 73]]].map(([from, to]) => worldsendCrossing(from, to, 77))") == [1, -1, 0, 0, 1, 0, 1]
+    frames = """(() => {
+      const players = [0, 1, 2, 3].map(id => ({id, civ: ["Rome", "Greece", "Egypt", "China"][id], alive: true}));
+      const frame = (turn, units, view = 0) => ({...state, seed: "worldsend-test", turn, view_player: view, players,
+        units: units.map(([id, owner, kind, pos]) => ({id, owner, kind, pos}))});
+      return [
+        frame(20, [[1, 0, "galley", [4, 1]], [2, 1, "scout", [9, 74]], [3, 2, "caravel", [6, 40]]]),
+        // Rome's galley off the top; Greece's scout walks on, on the sheet.
+        frame(21, [[1, 0, "galley", [-33, 76]], [2, 1, "scout", [9, 75]], [3, 2, "caravel", [6, 43]]]),
+        // Greece's scout off the bottom; a unit seen for the first time at the far end has not crossed.
+        frame(22, [[1, 0, "galley", [-33, 74]], [2, 1, "scout", [20, 0]], [3, 2, "caravel", [6, 46]], [4, 3, "settler", [-30, 76]]]),
+        // Read through other eyes: nothing in it is news.
+        frame(23, [[1, 0, "galley", [5, 2]], [2, 1, "scout", [20, 1]]], 1),
+        // Rome's galley was back at the top by turn 23, which nobody saw through Rome's eyes; off the top again.
+        frame(24, [[1, 0, "galley", [5, 0]], [2, 1, "scout", [20, 2]]], 0),
+        frame(25, [[1, 0, "galley", [-33, 76]], [2, 1, "scout", [20, 3]]], 0),
+      ];
+    })()"""
+    read = """(frame => { MOBIUS_H = 77; state = frame; worldsendRead(); worldsendDraw();
+      const panel = document.getElementById('worldsend');
+      return {hidden: panel.hidden, turn: panel.querySelector('.we-turn').textContent,
+        tally: [...panel.querySelectorAll('.we-civ')].map(chip => chip.textContent),
+        lines: [...panel.querySelectorAll('.we-lines li')].map(li => [li.children[0].textContent, li.children[1].textContent, li.children[2].dataset.weAt]),
+        none: !!panel.querySelector('.we-none'), round: panel.querySelector('.we-round').hidden ? null : panel.querySelector('.we-round').textContent}; })"""
+    bar.ev(f"window.__worldsendFrames = {frames}, true")
+    seen = [bar.ev(f"{read}(window.__worldsendFrames[{at}])") for at in range(6)]
+    # The world as the page finds it is not news.
+    assert seen[0]["hidden"] is False and seen[0]["none"] is True and seen[0]["turn"] == "Turn 20", seen[0]
+    assert seen[0]["tally"] == ["Rome0", "Greece0", "Egypt0", "China0"], seen[0]
+    galley = "Rome's Galley went off the top of the map and is at the bottom, turned over."
+    scout = "Greece's Scout went off the bottom of the map and is at the top, turned over."
+    assert seen[1]["lines"] == [["T21", galley, "-33,76"]], seen[1]
+    assert seen[1]["tally"] == ["Rome1", "Greece0", "Egypt0", "China0"] and seen[1]["round"] is None, seen[1]
+    # The newest first; China's settler, first seen at the far end, is not counted.
+    assert seen[2]["lines"] == [["T22", scout, "20,0"], ["T21", galley, "-33,76"]], seen[2]
+    assert seen[2]["tally"] == ["Rome1", "Greece1", "Egypt0", "China0"], seen[2]
+    # Through other eyes, and back: neither frame tells anything.
+    assert seen[3]["lines"] == seen[2]["lines"] and seen[4]["lines"] == seen[2]["lines"], (seen[3], seen[4])
+    # Twice over the top is all the way round, and said once.
+    assert seen[5]["lines"][0] == ["T25", galley, "-33,76"] and seen[5]["tally"][0] == "Rome2", seen[5]
+    assert seen[5]["round"] == ("Turn 25: Rome's Galley was the first seen twice over the edge: "
+                                "all the way round, and home the right way up."), seen[5]
+    # A line's mark shows its place, the 3D strip button swaps the maps, and the panel folds.
+    assert bar.ev("""(() => { const panel = document.getElementById('worldsend'); centred.length = 0;
+      panel.querySelector('.we-at').click();
+      const strip = panel.querySelector('.we-strip'), before = strip.textContent; strip.click();
+      const swapped = [MOBIUS_MAIN_STRIP, strip.textContent]; strip.click();
+      panel.querySelector('.we-fold').click(); const folded = panel.classList.contains('is-folded'); panel.querySelector('.we-fold').click();
+      return [centred, before, swapped, folded, panel.classList.contains('is-folded')]; })()""") == [
+          [[-33, 76]], "3D strip", [True, "Flat map"], True, False]
+    # A new world starts the log again.
+    assert bar.ev(f"{read}({{...window.__worldsendFrames[0], seed: 'another', turn: 1}})")["none"] is True
+    bar.ev("delete window.__worldsendFrames, MOBIUS_H = 0, true")
+
+
 def check_moneyball(bar: Bar, address: str) -> None:
     """CIVVIS: Moneyball: the seat played by the strategy picked off a board
     of its futures, by their numbers alone.
@@ -5558,6 +6129,11 @@ def main() -> int:
         print("another Civ AI picked on the one timeline is asked about first, Switch seats it and Branch "
               "makes a branch for it; Branch asks which Civ AI plays the branch, under itself, before there is "
               "one, makes it when one is picked, and makes none when it is not.")
+        check_a_gene_flipped_branch(bar)
+        print("Branch offers the timeline's Civ AI with one gene flipped: its genes are listed on and off, the "
+              "ranking's best first, found by a word and shown on or off; one picked makes the branch with that "
+              "gene switched, both halves played on from the turn, and head to head says the turn it first "
+              "changed a move and puts both halves there.")
         doc = " ".join((here.parent / "docs" / "SIM_DEBUGGER.md").read_text(encoding="utf-8").split())
         check_one_screen_and_two_change_places_in_one_move(bar, doc)
         print("Branch holds the window as it stands while the halves load unseen and shows the two screens once, "
@@ -5594,8 +6170,11 @@ def main() -> int:
               "the line across the window, which is the divide between the tree and the boxes and has the turn "
               "written on it; a branch is named by the player strategies that played it, its box is in its colour, "
               "and Create Branch is a picker that makes one in a step, a third world in a third box, from the timeline Following picks over it; "
-              "Home and Charts/ in blue and CIVVIS in gold stand over the title in a strip of their own, 2P Pangaea New Game and 6P Continents New Game under it; the numbers band is a column a world in the "
-              "order of the lines under it, the same worlds one column headed A,C; the pointer over a box "
+              "Home and Charts/ in blue and CIVVIS in gold stand over the title in a strip of their own, 2P Pangaea New Game and 6P Continents New Game under it; the worlds' table is a row a world (Elo, Player, Score and the yields), "
+              "sorted by Score, the most first, a head sorting by its column, the first two bold and past the sixth faint, a world the same as one "
+              "above it saying so; the climb under it is each world's line, turn by sorted column; the boxes go by the table, 1 | 2 | 3 over 4, "
+              "the first two with their standings and victory tracker, past four headless and counted at the foot of the right third, "
+              "worlds named by number; each map is centred on its seat's ground and fits all of it; the pointer over a box "
               "picks out its line, the divide is dragged, and a box's exit deletes its branch, line and window; "
               "always locked, the worlds go through the turns together, never seen a turn apart, and Play Time and Pause "
               "Time start and stop them; what the page costs "
@@ -5619,6 +6198,13 @@ def main() -> int:
               "the base that plays it to what the search read, the other worlds locked to it play on to the same "
               "turn, and no world's future is begun while a search runs.")
         check_doctor_strange_send_it(bar, f"http://127.0.0.1:{port}/")
+        print("Doctor Strange's CIVVIS at its own address sends it by itself, up to twelve worlds run to the end, and where Send it "
+              "stood is a link to Doctor Strange's Debugger, the two worlds played by hand with Send it, as the page was.")
+        check_doctor_strange_sends_by_default(bar, f"http://127.0.0.1:{port}/")
+        check_doctor_strange_headless_skips(bar, f"http://127.0.0.1:{port}/")
+        print("Doctor Strange's CIVVIS, while time runs, moves each world with no box on to the turn shown with the "
+              "numbers its engine read of that turn as it played it, walks it there itself every fifth turn, and walks "
+              "it to the turn the worlds stand on when time stops.")
         check_doctor_strange_eras(bar, f"http://127.0.0.1:{port}/")
         check_doctor_strange_world_ends(bar, f"http://127.0.0.1:{port}/")
         check_doctor_strange_time_runs_on(bar, f"http://127.0.0.1:{port}/")
@@ -5634,8 +6220,8 @@ def main() -> int:
               "behind a chip that brings it back, Close deletes the world while time runs on for the rest, and "
               "time stops only when the last world's game is over.")
         print("Doctor Strange's CIVVIS has Send it at the foot of the tree on the left: it branches the base "
-              "timeline for the best player strategies without a world of their own there, up to twelve worlds in "
-              "three rows of four, best first, and runs time on for every world together to the end, showing "
+              "timeline for the best player strategies without a world of their own there, up to twelve worlds, "
+              "the first four in boxes by the table's order and the rest headless, best first, and runs time on for every world together to the end, showing "
               "every turn on the way, the count with it, while each world's future is played ahead; with nothing left to "
               "branch it runs the worlds on. Its steps read Turn 1, Era back, -10, -1, +1, +10, Era forward: Era "
               "back goes to the start of the followed world's era, then of the era before, and Era forward to the "
@@ -5647,6 +6233,14 @@ def main() -> int:
               "makes as many as fit in the twelve.")
         check_edge_of_tomorrow(bar, f"http://127.0.0.1:{port}/")
         check_moneyball(bar, f"http://127.0.0.1:{port}/")
+        check_three_fronts(bar, f"http://127.0.0.1:{port}/")
+        check_at_worlds_end(bar, f"http://127.0.0.1:{port}/")
+        print("CIVVIS: At World's End logs who has been seen going over the edge of a Möbius Strip world: off the top or "
+              "off the bottom, a count for each civilization, the first unit seen all the way round, each line's place "
+              "a click away, and a button that swaps the flat map for the 3D strip.")
+        print("CIVVIS: Three Fronts watches one civilization of four: a card for each of its three rivals with the war, "
+              "the losses on each side and the dispatches, the shape of the fighting (3 v 1, 2 v 2, 1 v 1 v 1 v 1) "
+              "with the turn it took it, and the wire for every war the others fight among themselves.")
         print("CIVVIS: Moneyball is a board over the map: a column for each of the top six player strategies, named by "
               "a letter in an order drawn afresh, each played ten turns on a copy of the world and on to the end of the "
               "game, a row for each stat with the best lit, a row's name sorting the columns by it, where each game ends "

@@ -244,6 +244,93 @@ every other setting as it stands. Game Setup then shows what the game was
 started with. They are off while a game is being started and in the Civilization VI
 mode, whose maps are that game's.
 
+Operator, 2026-12-02: "2 pangaea duel (planet). All land. interesting lanes.
+2 player doesnt go much into water", "also a 4P equally spaced planet map. all
+reflective sides. everyone plays the same map. see who plays it best. Fairer
+ELO".
+
+There are three buttons now, one to a row with the name and New Game on one
+line (half the panel cut the new names short): **2P Pangaea Duel New Game**,
+**4P Mirror Planet New Game** and **6P Continents New Game**. The first two start a mirror world
+(`duel_pangaea`, `mirror_planet`; `src/mapgen/mirror_world.rs`): one sector of a
+globe is rolled and reflected onto the rest, so every seat opens on the same
+ground, and the mirrors between the seats are drawn as borders of mountain or
+sea with a few passes through them. A new seed is a new board; on any one
+board the seats differ in nothing but who plays them. A mirror world is always
+a globe, so those two buttons set World shape to Planet as well
+(`data-preset-shape`), and the engine makes it one whatever shape it is asked
+with. The 2P Pangaea button this replaces started the stock Pangaea, which is
+still on the Map menu.
+
+A fourth button follows the planets: **4P Tetrahedron New Game** (operator
+2026-12-02: "4p tetrahedron (this can be after planets in the ordering)", "4P
+Triangular Pyramid map, sharp edges", "All 4 players get the same board each
+time", "Each triangle sometimes mirrors though reflective"). Its world
+(`tetrahedron`; `src/mapgen/mirror_world/faces.rs`) is a solid with four flat
+faces, one for each civilization, and every face is the same board: one is
+rolled and the solid's own symmetries carry it onto the other three. A world
+draws how alike its faces are. In half of them a face is free ground; in the
+rest each face is also its own mirror image down the middle, or the same six
+ways round. The six edges are the borders, each a ridge of mountains or a
+channel of sea with a pass at its middle and sometimes more; one world in four
+is all channels. The button sets World shape to Tetrahedron, a shape any other
+map type can be laid out on too (`src/sphere.rs` cuts the same lattice from
+either solid), and the page draws it with flat faces and sharp edges
+(`web/assets/app_solid.js`). A set world's own shape does not outlive it: after
+a Tetrahedron, 6P Continents is a planet again.
+
+The lobby's Map menu lists every world type under one of four headings
+(operator, 2026-12-03: "original (ones in the original civ 6 game), expanded
+(stuff like tennis ball), Comp (balanced maps - 2P pangaea, 4P mirror planet,
+geometric (4P Tetrahedron, Mobius strip)"): **Original**, **Expanded**,
+**Comp** and **Geometric**. Which heading a type is under is the engine's to
+say (`MapScript::menu_group`, published as each type's `group` and as
+`map_groups` in `/rules`), so a new type is listed by adding it there.
+
+Comp holds the worlds where "every player [is] playing the exact same map",
+which lets each see how the others played the same ground. Besides the two
+mirror planets it has **Mirror Tennis Ball** (`mirror_tennis_ball`;
+`src/mapgen/mirror_world/lobes.rs`; operator: "a version of tennis ball can
+appear in comp too"). A Tennis Ball's seam has half-turn symmetries, and with
+the seam laid round one of the globe's sets of half-turn axes the lattice has
+them too. One half of one lobe is rolled and the other three halves are that
+half turned: four boards, two to a lobe. The seam is the sea between the lobes,
+and each lobe is split across its waist by a ridge or a channel with a pass at
+its middle. Two civilizations open on opposite lobes. It builds the next even
+globe for its size, so the middle of each waist is a tile, where a city-state
+can stand equally near both civilizations of the lobe.
+
+Geometric also holds the **Möbius Strip** (`mobius_strip`; operator: "for
+mobius strip, we can have a flat world but going up past the 'north pole'
+introduces the character to the bottom of the opposite side of the world map").
+The world is a sheet walled east and west whose north edge is its own south
+edge turned over (`Topology::Mobius` in `src/world.rs`; `hex::mobius_canon`):
+walk off the top at the west and arrive at the bottom at the east. Adjacency,
+distance, sight and start spacing are all measured through that seam. The
+sheet has an odd number of rows, which is what makes its mirror image the same
+hex grid, and it is longer than it is wide, five rows for every two columns
+(`MapSize::strip_dimensions`), because the way it closes is the long way. The
+type's ground is Small Continents laid along the strip, with open sea on its
+two long edges, and its climates are scattered: a strip has no poles, and an
+ice cap at each end would wall off the seam the world is for sailing over.
+Möbius strip is also a World shape, so any flat world type can be asked for on
+one.
+
+On the page (`web/assets/app_mobius.js`) the flat sheet is drawn with four more
+rows past each end, which are the far end's rows as they are met across the
+seam (operator: "for say the top 4 and bottom 4 rows, these can be a copy of
+each other. so a unit can appear twice on the map. this is all the same
+unit"). A veil and a dashed line mark where the sheet ends. A unit that crosses
+walks into those rows while its other copy walks out of them at the far end,
+and a camera going to it or following it cuts to the far end and does not fly
+the length of the world. The minimap is the strip in three dimensions
+(operator: "the minimap should be the 3d visualization of the mobius strip.
+players should be able to swap to that if they want"): the band is fixed in
+the picture and the map slides round it, so the ground under the camera is at
+the front, and a click on it travels there. **Swap maps** puts the strip on the
+main map, where a sideways drag sends the map round and a vertical one tips
+the ring, and the flat sheet in the minimap.
+
 ## Two views
 
 A game under the debugger is shown one of two ways, and the bar's **Single
@@ -1012,6 +1099,42 @@ what the seat does and in what follows from it. A half that is kept (the
 other was dropped) is the game itself again, and keeps its agents from then
 on.
 
+### One gene flipped
+
+Operator, 2026-12-02: "Add gene editing to the AI debugger menu from point
+in time in a given strategy we can flip a single gene to be on or off and
+play the strategy out see what about the game changes".
+
+Under the Civ AIs, Branch's question offers **the timeline's own Civ AI with
+one gene flipped**. Pressed, the question lists every gene in the pool
+(`GENES`, over a thousand) with whether it is on or off in that Civ AI, the
+ranking's best first, sixty at a time: a field finds genes by a word of the
+tag or of the gene's own sentence, and All, On and Off narrow the list. The
+engine says which genes are on (`POST /debug {op: "genes", of: <name>}`,
+answered from `strategies::genes_on`, which reads each chassis as the
+registry and the ledger describe it, and which a test holds to the planner's
+own flags). A gene picked makes the branch at once: B is played by the same
+Civ AI with that gene switched the other way, named `jack!tag` for a gene
+switched off and `jack+tag` for one switched on (`strategies::build_named`),
+and shown as `JackOfAllTrades −tag` or `+tag`.
+
+Both halves sit fresh agents down on the turn of the split, and the engine
+is deterministic, so two halves played by one Civ AI play one game, print
+for print. With one gene flipped, whatever the two do differently, the gene
+did. For that to hold, A must start the same way: a turn A kept past the
+open one was played by agents that remembered the game, while B's have just
+sat down. So a branch with a gene flipped tells A to let go of the turns it
+held past the open turn as well (`branch`), and A plays them again; the
+question says so before anything is picked.
+
+Head to head then says which gene B has switched, and where the two games
+part: the last turn from the split on that both halves hold one world on
+(each half's `debug.worlds`), so the play of that turn is where the gene
+first changed a move. Its button puts both halves on that turn, to watch it
+played. Until then it says the two are one game so far, or asks for them to
+be played on. The numbers and the chart above it say what the gene did to
+the game after that.
+
 ### Identical halves are played once
 
 Two halves that are the same world do not both need playing. The engine
@@ -1577,11 +1700,86 @@ path). these should alert on the top section out in the distance."
 - **The worlds are boxes along the bottom of the window.** Each half puts
   its standings, tracker, seat boxes and its own panel away and is a map,
   under a name plate with its branch's name, its player strategy's picker and
-  its exit. Up to three stand in a row, then two rows, then three
-  (`strangeGeometry`). The numbers of the worlds are set side by side on a
-  card that stands on the line of the open turn at the right, in the lower
-  right of the upper half; past three worlds it has room for what each makes
-  a turn and not the totals.
+  its exit. The boxes go by the worlds' table (*The boxes by rank*, below):
+  one world has the width, two share it, three take a third each, and from
+  four the first two have the left and middle thirds and the third and
+  fourth the right third, one over the other; past four a world is headless
+  (below, *The worlds stand in the order of their scores*). The numbers of
+  the worlds are the worlds' table across the top (*The worlds' table*).
+- **The worlds stand in the order of their scores, the best on the left.**
+  Operator, 2026-12-03: "in doctor stranges civvis, we should sort cols by
+  score descending (higher left). our bottom screens should be in order
+  too. center each screen on our territory. all our territory should fit in
+  the map. we want the biggest screens for our top startegies, maybe the top
+  1 or 2 or 3. i guess not every strategy has to show. maybe in a 4 sacross
+  3 down setup, top strat in the game can be 1,2,5,6 second strat can be
+  3,4,7,8 and 9-12 can each be 3-6. others can be headless. and faster."
+  - *One order for the table, the climb and the boxes* (`strangeByScore`).
+    The worlds' table opens sorted by Score, the most first, and in that
+    order it is this one (`strangeRanks`); the boxes and which lines of the
+    climb stand out go by it too. Sorted by another column, they all go by
+    that column instead (2026-12-03: "all sort by same"). `strange.order` is
+    still the order the worlds were made in, which the tree's parentage and
+    the deck's branching read. (From 2026-12-03 until the table, this was
+    the order of the band's columns and of the tree's lanes.)
+  - *Weighed on one turn.* Worlds say their numbers one after another, and
+    a world says its turn a moment before its numbers, so a world that had
+    said the next turn's numbers stood a whole turn's gain ahead for that
+    moment. Each world is weighed on the last turn the world furthest behind
+    has numbers for (`split.history`). A world whose game is over, or that
+    stands where it could play no further, is weighed as it ended. A branch
+    on its way is weighed as the world it is a copy of stood on the turn it
+    was made, until it says numbers of its own (`numbersOld`); a half told
+    to copy another says none until the copy lands (`debugCopying`), since
+    the numbers it holds meanwhile are the world it is ceasing to be.
+  - *Neck and neck keeps its place.* A world moves up past another only
+    once it is ahead by a point, or a hundredth of the other's score where
+    that is more (`STRANGE_PASS_BY`, `strangeRankBy`). Worlds level on
+    score stay in the order they stood, at first the order they were made
+    in, so boxes do not change places every turn.
+  - *The grid*, 2026-12-03 for an evening (the best two in the big boxes of
+    a grid four across and three down, the next four a cell each in the row
+    under them), gave way the same day to the boxes by rank: operator,
+    "actually on bottom lets show the top 1 in the left third, the second in
+    the middle third, and the third third split hoirzontally with 3 on top
+    and 4 below" (*The boxes by rank*).
+  - *Headless* (`STRANGE_BOXES_MOST`, 4, `strangeHeadless`). A world past
+    the fourth has no box: its page is out of sight with its name plate,
+    where it stood, and its world plays on, is stepped with the rest and says
+    its numbers, which stay in the table, the climb and the Outcome Tracker;
+    the foot of the right third counts them. It draws nothing: its
+    page asks the host before it draws (`strangeHeadlessFor`), and while
+    time runs it does not count against the worlds drawn a frame
+    (`STRANGE_DRAWN_MOST`, `strangeDrawCost`). While time runs it is not
+    walked to each turn shown either (`strangeHeadlessHolds`,
+    `strangeHeadlessStep`): the page moves its turn on with the numbers its
+    engine read of that turn when it played it ahead (`pane.ahead`, the
+    seat's row of the standings: score, cities, population, yields, military
+    strength), as long as it holds turns past it, and keeps what only the
+    whole world says (the yields made over the game, its wars, who leads) as
+    it was last said. Every fifth turn (`STRANGE_HEADLESS_EVERY`, each world
+    on a turn of its own) it is walked there all the same, and when time
+    stops it is walked to the turn the worlds stand on; until it is there
+    the worlds are not idle (`strangeIdle`), so nothing branches from a world
+    still on its way. A word it says late of a turn the page has moved it
+    past (`strangeMovedPast`) does not take it back. Given a box again it
+    frames its ground and draws at once (`strangePaneShown`); one the page
+    had moved on stays out of sight until it has been walked to its turn
+    with the rest (`boxWanted`, `strangeMovedThere`), so no box shows a turn
+    behind the others. With ten worlds under Send it on one pinned game this
+    took the run from about 62 s to about 55 s to the end, and the first 50
+    turns from 6.7 s to 5.6 s (2026-12-03, an 18-core M5 Max shared with
+    other work). Its ✕ is in its row of the table.
+  - *Each map shows the whole of its seat's ground, in the middle*
+    (`strangeTerritoryGoal`). The camera is on the middle of the tiles the
+    seat owns, at the zoom that just fits all of them in the box with a
+    little room (24 px at most), never closer than the viewer comes to one
+    empire (`STRANGE_FIT_MOST`, 1.12). Before the seat owns a tile it is its
+    cities, then its units. It frames so when its world is new, every turn
+    and when its box changes size, until a person moves that map. The
+    viewer's own framing, which a box used before, takes in the seat's
+    armies too, at war only the front, and leaves room for panels a box does
+    not have; a round world or the Möbius strip still frames that way.
 - **A branch is named by who played it.** Operator, 2026-11-24: "branches
   should be labeled with their series of player strategies. like
   MoonshotMaven-150-JackOfAllTrades-160-MoonshotMaven would mean moonshot
@@ -1629,8 +1827,8 @@ path). these should alert on the top section out in the distance."
   board before 11-27, and went off the window with a dozen worlds; from
   11-27 to 11-29 it stood right of the tree, the turn before the era.
   Two boxes have the trunk's
-  column between them. Three or more leave a strip clear under the line
-  where the worlds stand on it, and one box's plate is cut away there.
+  column between them. The grid leaves a strip clear under the line where
+  the worlds stand on it, and one box's plate is cut away there.
 - **Each yield is a figure a turn and a total so far.** Operator, 2026-11-23:
   "lets track cumulative prod, science, culture, gold, faith next to the
   current turn yields". The card in the top right gives each world two
@@ -1814,8 +2012,8 @@ path). these should alert on the top section out in the distance."
     through, and the pointer on it lists every detonation and war ahead and
     how fast it is being played. With many worlds open the signs say less
     and stand in two rows (`strangeFates`).
-  - *End outcome* (`strangeEndOutcome`, `strangeOutcome`, `.strange-end`),
-    the last row of the worlds' numbers. Operator, 2026-11-27: "lets merge
+  - *End outcome* (`strangeEndOutcome`, `strangeOutcome`), now the Outcome
+    Tracker's Predicted column (below). Operator, 2026-11-27: "lets merge
     the predicted paths into the path hud. make another row that is end
     outcome: and list the XXX wins, turnXXX, no wars, no nuclear wars". A
     world's line is who wins and on what turn (or `No winner`, or the seat
@@ -1823,37 +2021,100 @@ path). these should alert on the top section out in the distance."
     `1 war`, `N wars`) and the nuclear war (`no nuclear wars`, `nuclear war
     turn N`, or `since turn N`): `Mali wins, turn 185, no wars, no nuclear
     wars`. A future still being played says `Not decided by turn N` and what
-    it has seen `so far`. The best is lit as the most of a row is, in the
-    order the predicted paths had (below), unless every world comes to the
-    same. The row is two lines high whatever it says (a world alone in its
-    column may take both, two worlds sharing a column have a line each led
-    by the letter, and past two the first world's line is followed by
-    `+N more`), so the band and the line under it do not move while the
-    words change or worlds part; the pointer says each line whole and all
-    that comes on the way. Under each column's letters is the player
-    strategy holding each seat there now (`.strange-who`; operator: "add the
-    names of the active strategy to the header of the paths hud").
-  - *The world followed* (`strangeStandingsMount`, `strangeStandingsDraw`,
-    `strangeWorldNow`). Operator, 2026-11-27: "in doc stranges civvis, i
-    can't actually tell what civ we are. please add the player hud in for
-    the "Following" game. we can have this player hud above the path hud
-    that has all the paths listed. lets add the victory track to the right
-    as well". The simulator's own standings (`#playerhud`) and victory
-    tracker (`#victoryhud`), which the highway covered where they stood,
-    are moved onto it: the standings across the top over the worlds'
-    numbers (which stand under them, `--strange-versus-top`), the tracker
-    in the right-hand column in the predicted paths' place. The simulator
-    draws them as it always does (`drawPlayerHud`, wrapped in this page to
-    read the followed world's state for as long as it draws, which each
-    world's page hands over), again whenever that world has another turn
-    to show or another world is followed. So the seat the worlds play is
-    the standings' gold row, only the civilizations that world has met are
-    listed, and the tracker's gold bar is that world's game. Left out here:
-    the standings' turn box (the turn is the line's), Watch as (it turns
-    the simulator's own map, which is not shown), the tracker's record of
-    games, and what moves, sizes or hides a panel. The highway's own button
-    style stops at these two (`:where(:not(...))`), so they look as they do
-    in the simulator. The worlds still draw no standings of their own.
+    it has seen `so far`. The best is lit, in the order the predicted paths
+    had (below), unless every world comes to the same; the pointer says each
+    line whole and all that comes on the way.
+  - *The Outcome Tracker* (`strangeOutcomesDraw`, `strangeCurrent`,
+    `[data-strange-outcomes]`), where the defeat tracker stood in the column
+    on the right. Operator, 2026-12-03: "change defeat tracker to Outcome
+    Tracker (Current 2nd col, predicted 3rd col)". A row a world, in the
+    table's order: its number in its colour, then **Current**, where its
+    game stands now (`2nd of 4, Greece leads, at war`: the seat's place by
+    score among the civilizations still in it, a rival whose score the seat
+    cannot see not counting against it, who leads when that is not the
+    seat, and the wars it is in now, from `debugPaneStanding` in each
+    world's numbers), then **Predicted**, its End outcome. A cell is two
+    lines at most and is said whole on the pointer. The defeat tracker's
+    turns away from a nuclear war and from losing are in Predicted's words.
+  - *The worlds' table* (`.strange-versus`, `strangeRanks`, `strangeSortBy`,
+    `strangeElo`). Operator, 2026-12-03: "swap x and y axis in doc strange
+    number hud (below the player hud). first col is now elo. then player
+    name then score (and sort by score descending by default)". A row a
+    world and a column a number: **Elo** (the player strategy that holds the
+    seat now, as the pickers rate it, from `RULES.strategies`), **Player**
+    (an ✕ that deletes the world, its number in its colour and that
+    strategy's name; a world that is still the same world as one above it,
+    by the engine's print as the tree reads it, `strangeSame`, says `= 1`),
+    then Score, Cities, Population, Production, Science, Culture, Gold,
+    Faith and Military. A yield's total made so far stands beside what it
+    makes a turn while the table is wider than 1080px, and is in each
+    cell's words on the pointer always. A head sorts the table by its column,
+    the most first (a name from A), and pressed again the other way; it
+    opens on Score, the most first. The boxes under the line, which lines
+    of the climb stand out and what the climb measures all go by the same
+    column ("all sort by same"). The most of a column is lit, gold on a chip
+    of gold, unless every row has it. The first two rows are bold, the next
+    four as they are and the rest faint (2026-12-03: "show top 2 most bold,
+    then top 3-6, then the rest maybe fainter or lighter?", `strangeTier`);
+    the Outcome Tracker's rows and the climb's lines stand out the same
+    way. Worlds keep a row each rather than sharing one, so the table stays
+    the same height while worlds part. It replaces the turned band of
+    2026-11-26 (a column a world, worlds that were one world sharing a
+    column headed `A,C`), and the pointer over a row picks out that world's
+    line and box.
+  - *Worlds by number* (`strangeName`). Operator, 2026-12-03: "switch the
+    letter numbering to numbering number (1, 2, 3, 4, etc)". Every word the
+    page says about a world names it by its number, 1 for the first world:
+    the plates, the table, the pickers, the deck's lines, the omen. Under
+    them each world is still its letter (`a` is 1), as the split and the
+    boxes' pages know it.
+  - *The standings in the two large boxes* (`strangeHudsTell`,
+    `strangePaneHuds`, `pane-huds`). Operator, 2026-11-27: "i can't actually
+    tell what civ we are. please add the player hud in"; 2026-12-03: "player
+    hud and victory tracker should show on the top 2 large screens", "and
+    not up top at all". The first two worlds in the table's order show their
+    own standings (`#playerhud`) and victory tracker (`#victoryhud`) over
+    their maps, drawn by their own pages as the simulator draws them,
+    without the turn box (the turn is the line's), the record of games, or
+    what moves, sizes or hides a panel; the other boxes show the map alone,
+    and a world's page draws no standings while its box is not one of the
+    two. A page that loads after it was told says so with its numbers
+    (`huds`) and is told again. From 2026-11-27 to 2026-12-03 the followed
+    world's two panels were moved up onto the highway instead
+    (`strangeStandingsMount`, gone).
+  - *The climb* (`strangePaint`, `strangeClimbPlot`, `strangeClimbKey`,
+    `strangeClimbTurn`), drawn over the line in place of the highway's
+    perspective of turns running up into the future. Operator, 2026-12-03:
+    "the path movement instead of a serac in to the future can be a climb of
+    x acis turn and y axis score (or whatever category is selected. all sort
+    by same)". Across, the turns from the first to the furthest any world
+    holds; up, the column the table is sorted by (Score when that is Elo or
+    Player), its name in gold in the corner. Each world's line is drawn from
+    what it has shown and what it holds ahead (`split.history`,
+    `pane.ahead`): the trunk from the first turn, a branch from the turn it
+    parts on, the turns held ahead of the open one fainter. The axes ease to
+    what is on them. On it: a gold line down the open turn, the followed
+    world's eras, the game's last turn under its flag, a gem where a city
+    was founded, the wars and nuclear detonations a world has seen at their
+    turns (a detonation named), black swans, each world's number where it
+    stands now (the followed one ringed), and each line's name, number and
+    turns held ahead at its far end. A press on it goes to the turn under
+    the pointer, played to if it is past the last played.
+  - *The boxes by rank* (`strangeGeometry`, `STRANGE_BOXES_MOST`,
+    `[data-strange-headless]`). Operator, 2026-12-03: "on bottom lets show
+    the top 1 in the left third, the second in the middle third, and the
+    third third split hoirzontally with 3 on top and 4 below", and "maybe at
+    the bottom of the third col we can note how many headless games are
+    running". One box takes the width, two share it, three take a third
+    each, and from four the first two in the table's order take the left
+    and middle thirds and the third and fourth share the right third, one
+    over the other. A world past the fourth is headless (*Headless*, above:
+    out of sight with its plate, drawing nothing, playing on), and a strip
+    at the foot of the right third says `N more games running headless` and
+    how many futures are being played out beside them. A world that rises into the
+    first four takes a box. The trunk's column between two boxes, and the
+    strip left clear under the line for worlds standing on it, are gone with
+    the highway.
   - *Predicted Paths*, 2026-11-26 to 2026-11-27, now End outcome above
     (`strangeOutcome` still ranks). Operator, 2026-11-26: "for doctor strange's
     civvis, lets list the computed outcomes on the right side of the top
@@ -1866,30 +2127,19 @@ path). these should alert on the top section out in the distance."
     branches are no longer shown; what they said was listed in a column down
     the right of the upper half (`.strange-right`): what the page costs,
     the black swan, then **Predicted Paths**, a row a world, best first,
-    then the defeat tracker (the victory tracker of the world followed has
-    that place now). A row was the world's letter and player
+    then the defeat tracker (the Outcome Tracker has that place now). A row was the world's letter and player
     strategy, what its future comes to (★ the seat wins, ✗ it loses, 🏁 the
     game ends, or how far it has been played undecided), and under it the
     sign's nuclear war and next war. Best first: the seat wins (sooner
     first); no nuclear war and nothing lost (higher score first); a nuclear
     war coming (later first); the game lost (later first); not yet seen.
-    The worlds' numbers go across the top between the title's card and the
-    column; the tree is drawn under them (`strange.treeTop`). Since
-    2026-11-26 ("swap the x and y for the top table. cols should roughly
-    align in order with the below lines. can merge equivalent states. mabye
-    notation A,B") the band is a column a world and a row a number, the
-    columns left to right in the order the worlds' lines stand under them
-    (each yield's total beside it while there are three columns or fewer).
-    Worlds that are the same world on the same turn, by the engine's print
-    for that turn as the tree reads it (`strangeSame`), share one column
-    headed `A,C`, each letter in its world's colour. The most of a row is
-    lit, gold on a chip of gold, in every column that has it unless they all
-    do ("highlight the top value in each row. so the branch with the top
-    score, most cities, etc."), and each letter in a column's head has an ✕
-    that deletes its world as the ✕ on its box does ("we should also be
-    able to exit branches. maybe from the top, have an option to close
-    branches"). Either ✕ works while time runs as well, the rest going on
-    without the world (`strangeCanClose`); the last world stays. The column scrolls when it is taller
+    The worlds' table goes across the top between the title's card and the
+    column, and the climb is drawn under it (`strange.treeTop`; the table
+    is described above). Each world's row has an ✕ that deletes it as the
+    ✕ on its box does ("we should also be able to exit branches. maybe from
+    the top, have an option to close branches"). Either ✕ works while time
+    runs as well, the rest going on without the world (`strangeCanClose`);
+    the last world stays. The column scrolls when it is taller
     than the room above the line. The line itself is dragged anywhere
     across its width (a grip in the middle shows it), and a double-click
     lets the page place it again.
@@ -1933,7 +2183,8 @@ path). these should alert on the top section out in the distance."
   shadow (`clamp(17px, 2.5vw, 25px)`), the card to 360 px (`--strange-card`,
   which the cards beside it stand clear of) so it stays one line; and New
   game became two buttons under the title. Home, Charts/ and CIVVIS are
-  relative links (`home`, `charts/ai-insights/`, `./`), so the `/test` lane
+  relative links (`home`, `charts/civ-ai-interpretability/`, `./`; Charts/
+  opened AI Insights until it left the list on 2026-12-04), so the `/test` lane
   keeps its own. 2P Pangaea New Game and 6P Continents New Game load the
   page again at its own address without `?game=` and with `players` and
   `map` set (`strangeNewGame`, `strangeNewGameAddress`), which the page
@@ -2254,6 +2505,20 @@ possible. we should be utilizing free cores to speed up other world. actually
 lets have the button spawn up to a total of 12 worlds. so we can have a nice
 grid down below."
 
+**Send it is Doctor Strange's default** (`STRANGE_SENDS`,
+`strangeSendsOnce`). Operator, 2026-12-03: "lest make this send it mode the
+default mode in doc strange. lets change the send it button to the Doctor
+Stranger's Debugger and have that link to the present default screen". At
+`/doctor-strange` the page sends it by itself, once, as soon as every world
+open stands on a turn and time is still, as a press would; a new game, which
+opens the same address again, sends it again. There the button is a link,
+in the same place and colours, to **Doctor Strange's Debugger**,
+`/doctor-strange-debugger`: the same page (`SIMULATOR_PAGES` gives both
+addresses the mode `strange`), as Doctor Strange was until then, two worlds
+played by hand a turn, an era or a branch at a time, with Send it. An old
+link's `?mode=strange` is forwarded by the site to `/doctor-strange`; where
+nothing forwards it (a desktop build, the test page) it is the Debugger.
+
 The button stands at the foot of the tree on the left, 12 px over the line of
 the open turn as the worlds' numbers stand on the right, in Doctor Strange's
 colours (his button's in the site list). Where the turn written on the line
@@ -2263,8 +2528,8 @@ and the line is kept under it (`strange.floor`).
 Pressed, the base timeline is branched on its open turn for the best player
 strategies that have no world of their own there, best first by the picker's
 rating, each a world in a box of its own beside the base (`strangeSendIt`,
-`strangeMake`), until `STRANGE_SEND_WORLDS` (12) worlds are open: three rows of
-four boxes. Fewer are made where the memory ceiling holds fewer (`What a tab
+`strangeMake`), until `STRANGE_SEND_WORLDS` (12) worlds are open: the first
+four in boxes by the table's order and the rest headless (`The boxes by rank`). Fewer are made where the memory ceiling holds fewer (`What a tab
 may hold`; the page says how many did not fit), or where every player strategy
 already has its world. A strategy that already has its world there is left
 out, by the rule Branch Next Best uses (`strangeSeated`): the one the base
@@ -2605,6 +2870,89 @@ turn and Food Surplus) and the techs, civics and tourism earned, beside what
 it carried for Autosearch. It runs where copies of the engine can be made:
 on civvis.ai, in the browser. The desktop program has none, and the board
 says so.
+
+## CIVVIS: Three Fronts
+
+Operator 2026-12-02: "civ mode where we watch one civ in 4p tetrahedron or
+whatever. game commentary on the 3 separate battles, and any news between the
+others of a battle", and "3 v 1 and 2 v 2 and 1 v 1 v 1 v 1 are al lvery
+common".
+
+`/three-fronts` (its own section of `web/assets/app_debugger.js`) is a
+watched game of four civilizations (`payload.spectate`), followed from one of
+them, the watched seat, with a war correspondent's panel beside the map.
+
+| Part | What it is |
+| --- | --- |
+| Watching | The four civilizations in their colours; a click follows another one (`spectatePlayer`, the same view the Watch page's seat picker sets). |
+| The shape | Who is fighting whom, read from the wars between the four: `3 v 1`, `2 v 2`, `2 v 1 v 1`, `1 v 1 v 1 v 1`, `1 v 1` with the two who stay out of it, or no wars. The sides are the fewest that keep every war between sides, allies kept together where that is one of the fewest; the panel says the turn it came to that shape and what it was before. |
+| A card a rival | One for each of the watched civilization's three rivals: at war and for how long, or the bond or mood between them, not met, or wiped out; what each side has lost in this war (or the last one), the two armies' strength side by side, and the last dispatches from that front. |
+| The wire | The three pairs of the others, what stands between each pair, the city-state wars still on, and the last dispatches from every war the watched civilization is not in. |
+
+A dispatch is told when the turn's state differs from the last turn's: a war
+declared or joined (drawn into an ally's war), a city taken (a capital said
+so), a battle with what each side lost and where (at the walls of a city, near
+one, in open country), a front gone quiet, peace with the tally, a war over
+because a side is no more, first contact, a bond made or run out, a mood
+turned, an army grown by half, a civilization wiped out, and the shape
+changing. A dispatch with a place has a button that centres the map on it.
+The first frame of a world is the world as found and tells nothing; a seat
+switched to tells nothing it could not see before.
+
+Losses are told front by front. A conflict (`wars[]`, `parties`) folds every
+front of a pact together, so `obs::wars_json` gives each conflict its
+`fronts`: each bilateral war under it, its own losses by side (units, unit
+kinds, cities and which), the turn of its last action, and where that was if
+the viewer has seen the tile (`src/game/district_mechanics.rs`,
+`a_conflicts_fronts_keep_each_pairs_own_losses`). An engine without `fronts`
+is read from `parties`, counting a side's losses against the other side only
+where that side is one major civilization.
+
+The world is four civilizations on a Pangaea globe, every seat played by
+Siege the Day, and only Domination and Score open (`MODE_WORLDS` in
+`beta/shim.js`): the house AIs with every victory open went 250 turns
+without a war between the four in the runs this page was made with, and
+with this world there were three wars in 270 turns, one of them a
+conquest. Tetrahedron (#6293) is the world asked for, when it is on main.
+
+`beta/debugger_test.py` (`check_three_fronts`) plays it frames made by hand
+in a browser: the shapes, a declaration, a 3 v 1 with a city taken, a war
+between two others on the wire and not on a card, and peace with its tally.
+
+## CIVVIS: At World's End
+
+Operator 2026-12-03: "add a minigame - CIVVIS: At World's End that plays a 4P
+game on a Mobius strip. small continents / islands type map where players sail
+around".
+
+`/at-worlds-end` (the last section of `web/assets/app_debugger.js`) is a game
+of four civilizations on the Möbius Strip world (`mobius_strip`, above),
+played from the first seat like any game under the debugger: Auto-play plays
+the seat for whoever would sooner watch. The world is the game. Off the top
+of the map is the bottom of its other side, so no civilization has a far end
+of the world to be safe behind, and the short way to a neighbour may be over
+the edge.
+
+The page adds one panel, in the map's top left corner under the standings:
+
+| Part | What it is |
+| --- | --- |
+| Tally | The four civilizations in their colours, each with the number of times one of its units has been seen going over the edge. |
+| All the way round | The first unit seen twice over the edge the same way, which is home again the right way up; once over is the other side of the world. |
+| Log | The last five crossings, newest first: whose unit, off the top or off the bottom, and the turn. A line's mark shows the place on the map. |
+| 3D strip | Swaps the flat sheet for the Möbius strip on the main map, and back (the minimap's own Swap maps). |
+
+It is all read off the frames the page is sent: a unit last seen in the rows
+at one end of the sheet and now in the rows at the other has crossed
+(`worldsendCrossing`; twelve rows at most between the two). Nothing is asked
+of the engine, so the log has only what the seat can see, a frame read through
+other eyes tells nothing, and a new world starts it again. On a world that is
+not a strip (a visitor may start any world from Game Setup) the panel is put
+away.
+
+On the site the page asks for its world (`MODE_WORLDS.worldsend` in
+`beta/shim.js`: four players, `mobius_strip`), and a link that names its own
+players or map still has those.
 
 ## `POST /autosearch`
 

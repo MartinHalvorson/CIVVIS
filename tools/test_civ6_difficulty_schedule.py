@@ -39,9 +39,9 @@ class DifficultyBlocksTest(unittest.TestCase):
         self.runs = Path(self.temp.name)
         self.rng = random.Random(631)
 
-    def schedule(self, prefix=PREFIX, seat=SEAT, mix=MIX, deity_leaders=()):
+    def schedule(self, prefix=PREFIX, seat=SEAT, mix=MIX, deity_leaders=(), block_leaders=()):
         return DifficultyBlocks(self.runs, prefix, block_weights(mix), seat, rng=self.rng,
-                                deity_leaders=deity_leaders)
+                                deity_leaders=deity_leaders, block_leaders=block_leaders)
 
     def summary(self, run, result):
         path = self.runs / run
@@ -79,6 +79,57 @@ class DifficultyBlocksTest(unittest.TestCase):
         self.assertEqual(leaders, list(ROTATION * 2))
         self.assertEqual(collections.Counter(levels[:8]), dict(MIX))
         self.assertEqual(collections.Counter(levels[8:]), dict(MIX))
+
+    def test_shared_roster_covers_each_difficulty_without_changing_the_mix(self):
+        roster = (*ROTATION, BASELINE, "LEADER_AMBIORIX", "LEADER_ALEXANDER", "LEADER_SULEIMAN")
+        levels = collections.defaultdict(list)
+        blocks = collections.defaultdict(list)
+        for n in range(8 * len(roster)):
+            with self.schedule(seat={**SEAT, "leader": BASELINE}, block_leaders=roster) as scheduler:
+                pick = scheduler.reserve(tag(n))
+                level, leader = pick["difficulty"], pick["leader"]
+                blocks[pick["block"]].append(level)
+                levels[level].append(leader)
+                outcome = native(tag(n), level)
+                outcome["seat"]["leader"] = leader
+                self.assertTrue(scheduler.settle(tag(n), tag(n), outcome))
+        for played in blocks.values():
+            self.assertEqual(collections.Counter(played), dict(MIX))
+        for level, played in levels.items():
+            repeats = dict(MIX)[level]
+            self.assertEqual(collections.Counter(played), {leader: repeats for leader in roster})
+            self.assertEqual(len(set(played[:len(roster)])), len(roster))
+        self.assertEqual(len({played[0] for played in levels.values()}), len(levels))
+
+    def test_an_existing_deity_roster_only_overrides_the_shared_roster_on_deity(self):
+        seat = {**SEAT, "leader": BASELINE}
+        shared = ("LEADER_AMBIORIX", "LEADER_ALEXANDER")
+        for n in range(8):
+            with self.schedule(seat=seat, deity_leaders=ROTATION, block_leaders=shared) as scheduler:
+                pick = scheduler.reserve(tag(n))
+                level, leader = pick["difficulty"], pick["leader"]
+                self.assertIn(leader, ROTATION if level == "DIFFICULTY_DEITY" else shared)
+                outcome = native(tag(n), level)
+                outcome["seat"]["leader"] = leader
+                self.assertTrue(scheduler.settle(tag(n), tag(n), outcome))
+
+    def test_non_deity_retry_keeps_leader_and_cursor_through_roster_changes(self):
+        seat = {**SEAT, "leader": BASELINE}
+        mix = [("DIFFICULTY_KING", 1)]
+        with self.schedule(seat=seat, mix=mix, block_leaders=ROTATION) as scheduled:
+            first = scheduled.reserve(tag(0))
+            path = scheduled.path
+            outcome = native(tag(0), first["difficulty"])
+            outcome["seat"]["leader"] = BASELINE
+            self.summary(tag(0), outcome)
+            self.assertFalse(scheduled.settle(tag(0), tag(0), outcome))
+        with self.schedule(seat=seat, mix=mix, block_leaders=("LEADER_ALEXANDER", "LEADER_AMBIORIX")) as scheduled:
+            self.assertEqual(path, scheduled.path)
+            self.assertEqual(first, scheduled.reserve(tag(1)))
+            outcome = native(tag(1), first["difficulty"])
+            outcome["seat"]["leader"] = first["leader"]
+            self.assertTrue(scheduled.settle(tag(1), tag(1), outcome))
+            self.assertEqual(scheduled.reserve(tag(2))["leader"], "LEADER_AMBIORIX")
 
     def test_arming_leaders_recovers_the_legacy_pending_run_and_keeps_its_block(self):
         seat = {**SEAT, "leader": BASELINE}

@@ -182,6 +182,83 @@ impl AdvancedAi {
         }
     }
 
+    /// Huilli Mapu could train a four-turn Archer while Ngulu Mapu finished
+    /// its Walls, but the opening floor ordered an eleven-turn Settler with
+    /// another already walking. Leave the second city's new queue to the
+    /// opening deterrent, after the housing and other queue claims have run.
+    fn repeat_settler_yields_to_capital_shooter(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        plan: &StrategicPlan,
+        settler_turns: f64,
+    ) -> Option<(Item, f64)> {
+        let victories = &g.victory_conditions;
+        if pid != crate::game::MIRRORED_SEAT
+            || g.host_observed.is_empty()
+            || g.difficulty != "deity"
+            || g.game_speed != crate::setup::GameSpeed::Online
+            || g.map_script != crate::setup::MapScript::Pangaea
+            || crate::mirror::modeled_major_player_count(g) != 3
+            || !victories.domination
+            || !victories.score
+            || victories.culture
+            || victories.science
+            || victories.religious
+            || victories.diplomatic
+            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
+            || !g.cities[&cid].queue.is_empty()
+            || g.item_invested_production(cid, &Self::early_settler_item()) > 0.0
+        {
+            return None;
+        }
+        let capital = Self::capital_watch_city(g, pid)?;
+        let home = &g.cities[&capital];
+        let city_dist = g.wdist(home.pos, g.cities[&cid].pos);
+        if cid == capital
+            || city_dist > 6
+            || g.city_max_wall_hp(home) > 0
+            || !matches!(home.queue.first(),
+                Some(Item::Building { building }) if *building == "walls")
+        {
+            return None;
+        }
+        let (rival, power) = self.deterrence_threat(g, pid)?;
+        if power < 2.0 * g.military_power(pid).max(1.0)
+            || g.are_friends(pid, rival)
+            || g.are_allied(pid, rival)
+            || !Self::capital_watch_seen(g, pid, home.pos, 3).any(|unit| unit.owner == rival)
+            // An idle bound city that is not otherwise due a Settler would
+            // give this slot to a Granary, not to the later deterrence claim.
+            || (self.bound_granary_item(g, pid, cid, plan).is_some()
+                && !self.base.settler_due(g, pid, cid, 2, self.counts(g, pid).settlers))
+        {
+            return None;
+        }
+        let unit = Self::garrison_shooter_for(g, pid, cid)?;
+        if g.rules.units[&unit].range < 2
+            || g.units.values().any(|guard| {
+                guard.owner == pid
+                    && g.rules.units[&guard.kind].range >= 2
+                    && Self::deterrence_land_unit(g, &guard.kind)
+                    && !g.is_embarked(guard)
+                    && g.wdist(home.pos, guard.pos) <= city_dist + 2
+            })
+        {
+            return None;
+        }
+        let item = Item::Unit { unit };
+        let turns = g.host_production_turns(cid, &item)?;
+        (turns > 0.0
+            && turns <= 5.0
+            && turns + 2.0 <= settler_turns
+            && self
+                .deterrent_income_shortfall(g, pid, cid, &item, plan)
+                .is_none())
+        .then_some((item, turns))
+    }
+
     /// See the module: queue one Settler in the unthreatened city that trains
     /// it soonest while the empire is short of the band floor. Exact no-op
     /// with the gene off.
@@ -275,6 +352,11 @@ impl AdvancedAi {
                 }
                 || self.short_seowon_holds_settler_floor(g, pid, cid)
                 || self.science_campus_holds_repeat_settler(g, pid, cid, plan)
+                || (n_cities >= 5
+                    && walkers > 0
+                    && !at_major_war
+                    && !hard
+                    && self.first_religion_temple_holds_queue(g, pid, cid, plan))
                 || city.queue.first().is_some_and(|head| {
                     self.first_capital_land_recon_holds(g, pid, cid, plan, head)
                 })
@@ -310,6 +392,28 @@ impl AdvancedAi {
         let Some((turns, cid)) = best else {
             return;
         };
+        if n_cities >= 4
+            && walkers > 0
+            && !at_major_war
+            && !hard
+            && self.claim_banked_first_amphitheater(g, pid, cid, plan, turns)
+        {
+            return;
+        }
+        // The existing expansion still goes ahead. Use only the otherwise
+        // idle second city's *repeat* Settler slot, and never switch a build
+        // in progress or change the capital's separate Walls order.
+        if n_cities == 2 && walkers == 1 && !at_major_war {
+            if let Some((shooter, quoted)) =
+                self.repeat_settler_yields_to_capital_shooter(g, pid, cid, plan, turns)
+            {
+                think!(self.journal(), Military, Detail,
+                    "{} leaves room to train a supporting {}", g.cities[&cid].name, Self::plain_item(&shooter);
+                    "the watched capital finishes its Walls; a {quoted:.1}-turn shooter goes \
+                     before a {turns:.1}-turn Settler while one already walks");
+                return;
+            }
+        }
         let displaced = g.cities[&cid].queue.first().cloned();
         if g.apply(pid, &Action::Produce { city: cid, item }).is_ok() {
             if hard {

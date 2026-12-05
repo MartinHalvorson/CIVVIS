@@ -117,8 +117,8 @@ impl AdvancedAi {
                     return None;
                 }
                 let (have, need) = g.boost_progress(pid, boost);
-                let short = need.max(1) - have;
-                (short > 0).then_some((*civic, short))
+                let short = Game::boost_shortfall(have, need)?;
+                Some((*civic, short))
             })
             .collect()
     }

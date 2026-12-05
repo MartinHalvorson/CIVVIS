@@ -853,7 +853,7 @@ fn outmatched_major_must_negotiate_peace_with_the_winning_campaign() {
 }
 
 #[test]
-fn an_explicit_science_lane_ends_a_losing_threatened_war_directly() {
+fn a_threatened_science_defender_seeks_peace_without_ending_the_attackers_war() {
     let mut game = Game::new_full(2, 24, 16, 7_923, 300, 0, false);
     for pid in 0..2 {
         let settler = game
@@ -884,7 +884,9 @@ fn an_explicit_science_lane_ends_a_losing_threatened_war_directly() {
     let threatened_city = game.player_city_ids(1).into_iter().next();
     let plan = StrategicPlan {
         strategy: GrandStrategy::Recovery,
-        target_player: None,
+        // The generic Recovery clause only offers peace on a different front.
+        // Exercise the Science threshold independently of that clause.
+        target_player: Some(0),
         target_city: None,
         threatened_city,
         desired_cities: 2,
@@ -893,15 +895,43 @@ fn an_explicit_science_lane_ends_a_losing_threatened_war_directly() {
     };
     let mut science = AdvancedAi::targeting(VictoryTarget::Science);
     science.major_war_since = Some(60);
+    let prior_peace_until = science.peace_until;
     game.current = 1;
     science.advanced_diplomacy(&mut game, 1, &plan);
 
     assert!(
-        !game.is_at_war(0, 1),
-        "a losing siege must not wait for the attacker to accept a peace offer"
+        game.is_at_war(0, 1),
+        "wanting peace does not end the invasion"
     );
-    assert_eq!(science.peace_until, game.turn + 30);
-    assert!(science.major_war_since.is_none());
+    let proposal = game
+        .pending_deals
+        .iter()
+        .find(|deal| deal.from == 1 && deal.to == 0 && deal.peace)
+        .expect("the Science seat still seeks an earlier truce")
+        .id;
+    assert_eq!(science.peace_until, prior_peace_until);
+    assert_eq!(science.major_war_since, Some(60));
+
+    let mut refused = game.clone();
+    let mut conqueror = AdvancedAi::targeting(VictoryTarget::Domination);
+    conqueror.major_war_since = Some(60);
+    refused.current = 0;
+    let campaign = StrategicPlan {
+        strategy: GrandStrategy::Conquest,
+        target_player: Some(1),
+        target_city: threatened_city,
+        threatened_city: None,
+        ..plan
+    };
+    conqueror.advanced_diplomacy(&mut refused, 0, &campaign);
+    assert!(refused.is_at_war(0, 1));
+    assert!(refused.pending_deals.iter().all(|deal| deal.id != proposal));
+    assert_eq!(conqueror.major_war_since, Some(60));
+
+    game.current = 0;
+    game.apply(0, &Action::AcceptDeal { deal: proposal })
+        .unwrap();
+    assert!(!game.is_at_war(0, 1));
 }
 
 #[test]
@@ -2463,6 +2493,128 @@ fn envoy_dividends_save_until_a_paying_package_is_affordable() {
     ai.advanced_envoys(&mut g, 0, GrandStrategy::Science, None);
     assert_eq!(g.envoys_at(0, states[0]), 3);
     assert_eq!(g.players[0].envoys_free, 0);
+}
+
+#[test]
+fn idle_envoys_pay_the_confederation_places_the_saved_envoy_when_the_card_pays() {
+    // The board `envoy_dividends_save_until_a_paying_package_is_affordable`
+    // saves on: one envoy free, Hattusa two short of its 3-tier behind a
+    // 100-envoy rival, Geneva and Zanzibar already at 6.
+    let board = || {
+        let (mut g, states) = envoy_dividend_board(10);
+        g.players[0].envoys = vec![(states[0], 1), (states[1], 6), (states[2], 6)];
+        g.players[1].envoys = vec![(states[0], 100)];
+        g.players[0].envoys_free = 1;
+        g.players[0]
+            .policies
+            .insert(Name::new("merchant_confederation"));
+        assert!(g.policy_effect(0, "gold_per_envoy") > 0.0);
+        (g, states)
+    };
+    let mut shipped = AdvancedAi::new();
+    shipped.enable_envoy_building_dividends();
+    let (mut g, _) = board();
+    shipped.advanced_envoys(&mut g, 0, GrandStrategy::Culture, None);
+    assert_eq!(
+        g.players[0].envoys_free, 1,
+        "shipped: the slotted card's Gold is not priced, so the envoy waits"
+    );
+
+    let mut ai = AdvancedAi::new();
+    ai.enable_envoy_building_dividends();
+    ai.enable_idle_envoys_pay_the_confederation();
+    let (mut g, states) = board();
+    ai.advanced_envoys(&mut g, 0, GrandStrategy::Culture, None);
+    assert_eq!(
+        g.players[0].envoys_free, 0,
+        "the envoy earns its Gold placed"
+    );
+    assert_eq!(
+        g.envoys_at(0, states[0]),
+        2,
+        "it goes toward the unsettled city-state, not a secure 6-tier one"
+    );
+
+    // Without the card the gene changes nothing: the envoy still waits.
+    let (mut g, _) = board();
+    g.players[0]
+        .policies
+        .remove(&Name::new("merchant_confederation"));
+    ai.advanced_envoys(&mut g, 0, GrandStrategy::Culture, None);
+    assert_eq!(g.players[0].envoys_free, 1);
+}
+
+#[test]
+fn idle_envoys_pay_the_confederation_spends_the_pool_above_the_bank_reserve() {
+    let board = || {
+        let (mut g, states) = envoy_dividend_board(10);
+        // Hattusa already holds its 3-tier; its 6-tier pays nothing without
+        // a Research Lab, and the 100-envoy rival is out of reach, so no
+        // package pays however large the pool.
+        g.players[0].envoys = vec![(states[0], 3), (states[1], 6), (states[2], 6)];
+        g.players[1].envoys = vec![(states[0], 100)];
+        g.players[0].envoys_free = BANKED_ENVOY_LIQUIDITY_RESERVE + 2;
+        (g, states)
+    };
+    let mut shipped = AdvancedAi::new();
+    shipped.enable_envoy_building_dividends();
+    shipped.enable_bank_envoys();
+    let (mut g, _) = board();
+    shipped.advanced_envoys(&mut g, 0, GrandStrategy::Culture, None);
+    assert_eq!(
+        g.players[0].envoys_free,
+        BANKED_ENVOY_LIQUIDITY_RESERVE + 2,
+        "shipped: the dividend save runs before the bank's reserve cap"
+    );
+
+    let mut ai = AdvancedAi::new();
+    ai.enable_envoy_building_dividends();
+    ai.enable_bank_envoys();
+    ai.enable_idle_envoys_pay_the_confederation();
+    let (mut g, _) = board();
+    ai.advanced_envoys(&mut g, 0, GrandStrategy::Culture, None);
+    assert_eq!(
+        g.players[0].envoys_free, BANKED_ENVOY_LIQUIDITY_RESERVE,
+        "the surplus is placed and the reserve is kept"
+    );
+
+    // A paying package still outranks the surplus: with a fresh city-state
+    // open, the first envoy buys its level-1 bonus.
+    let (mut g, states) = board();
+    g.players[0].envoys.retain(|(minor, _)| *minor != states[2]);
+    ai.advanced_envoys(&mut g, 0, GrandStrategy::Culture, None);
+    assert!(g.envoys_at(0, states[2]) >= 1);
+
+    // Without bank-envoys there is no reserve to honour.
+    let mut unbanked = AdvancedAi::new();
+    unbanked.enable_envoy_building_dividends();
+    unbanked.enable_idle_envoys_pay_the_confederation();
+    let (mut g, _) = board();
+    unbanked.advanced_envoys(&mut g, 0, GrandStrategy::Culture, None);
+    assert_eq!(g.players[0].envoys_free, BANKED_ENVOY_LIQUIDITY_RESERVE + 2);
+}
+
+#[test]
+fn idle_envoys_pay_the_confederation_score_is_the_dividend_with_the_gene_off() {
+    for dividend in [None, Some(0), Some(57)] {
+        for shipped in [-300, 0, 240] {
+            for settled in [false, true] {
+                assert_eq!(
+                    AdvancedAi::envoy_savings_score(dividend, shipped, settled, 0, false),
+                    dividend.unwrap_or(0)
+                );
+            }
+        }
+    }
+    // Surplus ranks the shipped score below every paying package.
+    let low = AdvancedAi::envoy_savings_score(None, -300, true, 0, true);
+    let high = AdvancedAi::envoy_savings_score(None, 240, false, 0, true);
+    assert!(low < high && high < 0);
+    assert_eq!(AdvancedAi::envoy_savings_shown_score(high, true), 240);
+    assert_eq!(
+        AdvancedAi::envoy_savings_score(Some(9), 240, false, 0, true),
+        9
+    );
 }
 
 #[test]

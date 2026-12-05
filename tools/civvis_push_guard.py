@@ -1,12 +1,22 @@
 #!/usr/bin/env python3
-"""Fail-closed pre-push policy for CIVVIS development clones."""
+"""Fail-closed pre-push policy for CIVVIS development clones.
+
+Two rules, checked on every update git is about to send:
+
+* where it may go: never ``main``, the run ledger only forward, and a branch
+  only as a fast-forward of ``agent/<machine>/<agent>/<task>-<UTC>-<nonce>``
+  (``validate_push_update``);
+* who it credits, on EVERY ref, branches, tags and the ``refs/civvis/`` rescue
+  namespace alike (``identity_errors``).
+"""
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
-from typing import Callable, Optional, Sequence
+from typing import Callable, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 
 PUSH_GUARD_MARKER = "CIVVIS managed pre-push guard v1"
@@ -77,9 +87,197 @@ def git_is_ancestor(older: str, newer: str) -> bool:
     return result.returncode == 0
 
 
+# ── who a pushed commit credits ──────────────────────────────────────────────
+#
+# GitHub credits a commit to whoever owns each address on it: the author, the
+# committer and every `Co-authored-by:` trailer. `collaboration-policy` checks
+# that on pull requests (`tools/commit_identity.py`), but a pull request is not
+# the only way onto GitHub. On 2026-11-05 a combo worktree committed as
+# `combo <x@x>`, `civvis_worktree_audit.py --rescue` pushed its HEAD to
+# `refs/civvis/wip/` as-is, and no pull request ever saw it; `x@x` belongs to
+# an unrelated GitHub account, which GitHub then showed as those commits'
+# author (found and re-credited to martbot-1 on 2026-12-03). Every route onto
+# GitHub passes through a push, so the identity check sits here, before
+# anything leaves the machine.
+#
+# This hook runs as a COPY in the clone's hooks directory and cannot import
+# `commit_identity`; `test_civvis_push_guard.py` keeps these two equal to its.
+
+#: Addresses GitHub resolves to martbot-1, MartinHalvorson or claude wherever
+#: they appear (`commit_identity.ACCOUNT_NOREPLY`).
+ACCOUNT_NOREPLY = frozenset({
+    "12651154+martinhalvorson@users.noreply.github.com",
+    "285244636+martbot-1@users.noreply.github.com",
+    "noreply@anthropic.com",
+})
+TRAILER_RE = re.compile(
+    r"^[ \t]*co-authored-by:[ \t]*(?P<name>[^<\n]*?)[ \t]*<(?P<email>[^<>\n]*)>[ \t]*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+#: GitHub's own committer for web merges and edits. Never an author.
+WEB_FLOW_EMAIL = "noreply@github.com"
+#: An address this machine vouches for beyond its own `user.email`, such as an
+#: owner's personal address on a cherry-picked commit:
+#: `git config --global --add civvis.allowedEmail ADDRESS`. Personal addresses
+#: are deliberately not written into this public file.
+ALLOWED_EMAIL_KEY = "civvis.allowedEmail"
+#: When `collaboration-policy` began refusing every identity outside the fleet
+#: (#5919, then main rewritten without `d@d`). Every commit main has gained
+#: since passed that check against GitHub's own resolution, so an address on
+#: one is a proven fleet address, each owner's personal address included. That
+#: matters in a shallow clone: git there cannot prove that an older main
+#: commit a branch carries is on GitHub, and on 2026-12-03 nine of this Air's
+#: worktrees would otherwise have been refused for martbot-1's own squash
+#: merges. Committer dates, so main's commits rebuilt by the rewrite (which
+#: kept their 11-24..26 dates) stay outside.
+POLICY_SINCE = "2026-11-27T00:15:00Z"
+#: The ref whose post-policy commits vouch for their addresses.
+MAIN_TRACKING_REF = "refs/remotes/origin/main"
+#: How `git -c key=value push` hands its overrides to this hook. They are
+#: dropped before reading the configured identity, so a placeholder address
+#: handed to the push through `git -c` cannot vouch for itself.
+COMMAND_LINE_CONFIG = ("GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT")
+COMMAND_LINE_CONFIG_PREFIXES = ("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_")
+
+IDENTITY_FIX = (
+    "GitHub credits every author, committer and Co-authored-by address to "
+    "whoever owns it, on any ref, and #5753 made a stranger a public CIVVIS "
+    "contributor that way: only martbot-1, MartinHalvorson and claude may "
+    "appear. Never commit under a made-up identity (`-c user.email=...`, "
+    "`GIT_AUTHOR_EMAIL=...`); a tool that needs a fallback uses "
+    "`commit_identity.FLEET_IDENTITY`. These commits are not on GitHub yet, so "
+    "re-author them before pushing: `git commit --amend --no-edit "
+    "--reset-author` for the last one, `git rebase -r --exec 'git commit "
+    "--amend --no-edit --reset-author' <base>` for several (<base> = the "
+    "branch's pushed tip, or origin/main for a new branch), and delete any "
+    "Co-authored-by line for someone else. If an address really is yours, "
+    "vouch for it on this machine: `git config --global --add "
+    "civvis.allowedEmail <address>`."
+)
+
+#: One pushed commit: (sha, author name, author email, committer name,
+#: committer email, message).
+Commit = Tuple[str, str, str, str, str, str]
+
+
+def config_environment(environ: Mapping[str, str]) -> dict:
+    """`environ` without the overrides a `git -c ...` push passes down."""
+    return {
+        key: value
+        for key, value in environ.items()
+        if key not in COMMAND_LINE_CONFIG
+        and not key.startswith(COMMAND_LINE_CONFIG_PREFIXES)
+    }
+
+
+def configured_addresses(environ: Optional[Mapping[str, str]] = None) -> Set[str]:
+    """This clone's own `user.email` and every `civvis.allowedEmail`."""
+    env = config_environment(os.environ if environ is None else environ)
+    found: Set[str] = set()
+    for key in ("user.email", ALLOWED_EMAIL_KEY):
+        result = subprocess.run(
+            ("git", "config", "--get-all", key),
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        found.update(
+            line.strip().lower() for line in result.stdout.splitlines() if line.strip()
+        )
+    return found
+
+
+def main_credited_addresses() -> Set[str]:
+    """Author and co-author addresses on main's commits since `POLICY_SINCE`.
+
+    Not committers: main's committer is GitHub's own, which may commit but
+    never author. Empty when this clone has no `origin/main`.
+    """
+    field, record = "\x1f", "\x1e"
+    result = subprocess.run(
+        ("git", "log", "--no-show-signature", f"--since={POLICY_SINCE}",
+         f"--format=%ae{field}%B{record}", MAIN_TRACKING_REF, "--"),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    found: Set[str] = set()
+    if result.returncode != 0:
+        return found
+    for chunk in result.stdout.split(record):
+        author, _, message = chunk.lstrip("\n").partition(field)
+        if author.strip():
+            found.add(author.strip().lower())
+        found.update(m.group("email").strip().lower() for m in TRAILER_RE.finditer(message))
+    return found
+
+
+def identity_errors(commits: Iterable[Commit], allowed: Iterable[str]) -> List[str]:
+    """Why GitHub could credit someone outside the fleet for these commits."""
+    allowed_set = {address.lower() for address in allowed}
+    errors: List[str] = []
+    for sha, author, author_email, committer, committer_email, message in commits:
+        subject = message.strip().split("\n", 1)[0][:60]
+        where = f"commit {sha[:9]} ({subject!r})"
+        if author_email.lower() not in allowed_set:
+            errors.append(f"{where} is authored by '{author} <{author_email}>'")
+        if committer_email.lower() not in allowed_set | {WEB_FLOW_EMAIL}:
+            errors.append(f"{where} is committed by '{committer} <{committer_email}>'")
+        for match in TRAILER_RE.finditer(message):
+            email = match.group("email").strip()
+            if email.lower() not in allowed_set:
+                name = match.group("name").strip()
+                errors.append(f"{where} has 'Co-authored-by: {name} <{email}>'")
+    return errors
+
+
+def commit_exists(sha: str) -> bool:
+    result = subprocess.run(
+        ("git", "cat-file", "-e", f"{sha}^{{commit}}"),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+    return result.returncode == 0
+
+
+def pushed_commits(local_sha: str, remote_sha: str) -> Optional[List[Commit]]:
+    """The commits this update would give GitHub that it may not have yet.
+
+    Everything reachable from `local_sha` except what a remote-tracking ref or
+    the ref's own current remote tip already holds: a new branch has no remote
+    tip, and its base on main is on GitHub already. Mirrors under this clone's
+    `refs/civvis/` are deliberately NOT excluded. They only record what a
+    rescue pushed, and commits a rescue pushed before this check existed are
+    exactly the ones that must not go out again. None when git cannot list
+    them; the caller refuses rather than guess.
+    """
+    field, record = "\x1f", "\x1e"
+    args = [
+        "git", "log", "--no-show-signature",
+        f"--format=%H{field}%an{field}%ae{field}%cn{field}%ce{field}%B{record}",
+        local_sha, "--not", "--remotes",
+    ]
+    if not is_zero_sha(remote_sha) and commit_exists(remote_sha):
+        args.append(remote_sha)
+    result = subprocess.run(args, capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        return None
+    commits: List[Commit] = []
+    for chunk in result.stdout.split(record):
+        parts = chunk.lstrip("\n").split(field, 5)
+        if len(parts) == 6:
+            commits.append(tuple(parts))  # type: ignore[arg-type]
+    return commits
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     del argv  # Git supplies remote name/URL as hook arguments; stdin owns updates.
     violations = []
+    identity_violations = []
+    allowed: Optional[Set[str]] = None
+    seen: Set[str] = set()
     for line_number, raw in enumerate(sys.stdin, start=1):
         fields = raw.split()
         if len(fields) != 4:
@@ -95,15 +293,32 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         )
         if violation:
             violations.append(f"{remote_ref}: {violation}")
-
-    for violation in violations:
-        print(f"CIVVIS PUSH REJECTED: {violation}", file=sys.stderr)
-    if violations:
-        print(
-            "Use tools/civvis_collab.py start for a claimed task branch. "
-            "Do not bypass this guard with --no-verify.",
-            file=sys.stderr,
+        if is_zero_sha(local_sha):
+            continue  # a deletion sends no commits
+        commits = pushed_commits(local_sha, remote_sha)
+        if commits is None:
+            identity_violations.append(
+                f"{remote_ref}: could not list the commits this push sends, so "
+                "could not check who they credit"
+            )
+            continue
+        fresh = [commit for commit in commits if commit[0] not in seen]
+        seen.update(commit[0] for commit in fresh)
+        if allowed is None:
+            allowed = (set(ACCOUNT_NOREPLY) | configured_addresses()
+                       | main_credited_addresses())
+        identity_violations.extend(
+            f"{remote_ref}: {error}" for error in identity_errors(fresh, allowed)
         )
+
+    for violation in violations + identity_violations:
+        print(f"CIVVIS PUSH REJECTED: {violation}", file=sys.stderr)
+    if identity_violations:
+        print(IDENTITY_FIX, file=sys.stderr)
+    if violations:
+        print("Use tools/civvis_collab.py start for a claimed task branch.", file=sys.stderr)
+    if violations or identity_violations:
+        print("Do not bypass this guard with --no-verify.", file=sys.stderr)
         return 1
     return 0
 

@@ -1,0 +1,408 @@
+#!/usr/bin/env python3
+"""The CIVVIS mod as a Steam Workshop item: one build for every player and game.
+
+`install.py` writes the mod into the game's own `DLC` folder for each run, with
+that run's settings at the top of every script. That needs macOS's App
+Management permission (the folder is inside the signed `Civ6.app`), breaks the
+app's seal until uninstall, and resets the player's mod groups (`Mods.sqlite`).
+A subscribed Workshop item needs none of that: Steam puts it in its own folder
+and the game loads it from there (`civ6_env.macos_workshop_dir`, measured
+2026-11-29). But an item is the same files for everybody and never changes
+under a player, so it cannot carry a run's settings.
+
+So this build carries none. Each script starts with `workshop_loader.lua`, which
+reads its settings when it loads, from a small database at a fixed path
+(`shared_db`) that the harness writes before the game starts (`publish`): one
+set of rows per seat, each exactly what `install.py` would have baked into that
+seat's script. Everything else is the person-facing install as it stands
+(`civ6_hotseat.py --manual-lobby`): an agent context for each of seats 1-5 (and
+seat 0 for check games' stand-in), the
+cover, the hand-over screen, no FrontEnd block, every script dormant outside a
+hot seat game and quiet unless its harness is live.
+
+Not in this build yet: the see-through wait (`--see-through`, a gameplay script
+of its own), the Quick Deals wrapper (it names Quick Deals as a dependency) and
+the front-lobby hook (#6226). A run that asks for those still installs to DLC.
+
+    python3 tools/civ6_control/workshop.py build OUT_DIR
+    python3 tools/civ6_control/workshop.py publish RUN_DIR/config.json
+    python3 tools/civ6_control/workshop.py vdf OUT_DIR [--item ID]   # for steamcmd
+    python3 tools/civ6_control/workshop.py sideload | unsideload     # no Workshop
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import sqlite3
+import sys
+from contextlib import closing
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import civ6_env as env  # noqa: E402
+from civ6_control import install  # noqa: E402
+
+LOADER = Path(__file__).resolve().parent / "workshop_loader.lua"
+#: Not the DLC install's id (4d2c8b16-...): both may sit on one machine, and the
+#: game would treat two folders with one id as one mod.
+MOD_ID = "97b8710f-3812-446d-b95c-c4dbb8543746"
+MOD_TITLE = "CIVVIS"
+MOD_TEASER = "Play hot seat against CIVVIS AI players."
+MOD_DESCRIPTION = (
+    "Adds CIVVIS AI players to Hot Seat games. Needs the free CIVVIS app running "
+    "beside the game (civvis.ai): without it this mod does nothing, in any game. "
+    "Single player and multiplayer games are left exactly as Civ VI ships them.")
+#: Seats with an agent context: the person-facing install's (`MANUAL_SEATS` in
+#: tools/civ6_hotseat.py; test_civ6_workshop.py holds the two together).
+SEATS = (1, 2, 3, 4, 5)
+#: Every seat with an agent context: SEATS, and the person's seat 0 for the
+#: project's check games, whose stand-in plays it (`--auto-human gated`,
+#: `HotseatStubSeats`). In a person's game no rows are written for seat 0, so
+#: that context has no run and stays quiet.
+CONTEXT_SEATS = (0,) + SEATS
+#: Where the harness leaves the settings, one path per system; the loader tries
+#: each in turn and reads the first that has rows. Forward slashes on Windows
+#: too: the mod's SQL strips backslashes (`sqlSafe`). The Windows path is
+#: UNMEASURED (no Windows machine with the game).
+SHARED_DB = {"darwin": "/Users/Shared/CIVVIS/civvis-config.sqlite",
+             "win32": "C:/Users/Public/CIVVIS/civvis-config.sqlite"}
+#: Never in this build: the agent's single-seat context. Each seat has its own.
+UNSHIPPED = ("CivvisControlAgent.xml", "CivvisControlAgent.lua")
+#: The rows for scripts that are not a seat's agent (the HUD, the closer, the cover).
+BASE_SEAT = -1
+
+SCHEMA = ("CREATE TABLE IF NOT EXISTS config (seat INTEGER NOT NULL, key TEXT NOT NULL, "
+          "ord INTEGER NOT NULL, sub TEXT NOT NULL, subkind TEXT NOT NULL, kind TEXT NOT NULL, "
+          "value TEXT NOT NULL)")
+META = "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)"
+
+
+def shared_db() -> Path:
+    return Path(SHARED_DB["win32" if env.on_windows() else "darwin"])
+
+
+# ------------------------------------------------------------------ settings
+
+
+def _scalar(value) -> tuple[str, str] | None:
+    """(kind, text) as the loader reads it back (`CivvisStatic.scalar`); None
+    for nil, which the loader cannot be told apart from a missing key anyway."""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return "b", "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return "n", repr(value)
+    if isinstance(value, str):
+        return "s", value
+    raise TypeError(f"not a scalar: {type(value).__name__}")
+
+
+def rows_for(config: dict, seat: int) -> list[tuple]:
+    """The settings as rows (seat, key, ord, sub, subkind, kind, value).
+
+    Tables one level deep, as `install.lua_value` writes them: a list is
+    numbered from 1 (`subkind` "i"), a dict keyed by its string keys ("s"). A
+    `t` row makes an empty table exist; nil values are left out, as `nil` in
+    a Lua table constructor is.
+    """
+    rows = []
+    for key in sorted(config):
+        value = config[key]
+        if isinstance(value, (list, tuple, dict)):
+            rows.append((seat, key, 0, "", "", "t", ""))
+            items = (value.items() if isinstance(value, dict)
+                     else ((i + 1, v) for i, v in enumerate(value)))
+            for ord_, (sub, item) in enumerate(items, start=1):
+                if isinstance(item, (list, tuple, dict)):
+                    raise TypeError(f"{key}: a table inside a table is not read back")
+                if isinstance(sub, bool) or not isinstance(sub, (int, str)):
+                    raise TypeError(f"{key}: key {sub!r} is not a string or list index")
+                scalar = _scalar(item)
+                if scalar is not None:
+                    subkind = "i" if isinstance(sub, int) else "s"
+                    rows.append((seat, key, ord_, str(sub), subkind) + scalar)
+        else:
+            scalar = _scalar(value)
+            if scalar is not None:
+                rows.append((seat, key, 0, "", "") + scalar)
+    return rows
+
+
+def seat_configs(config: dict) -> dict[int, dict]:
+    """Each script's settings: the base set, and each agent seat's
+    (`install.hotseat_seat_config`), as the DLC install bakes them."""
+    sets = {BASE_SEAT: dict(config)}
+    for seat in install.hotseat_agent_seats(config):
+        if seat in CONTEXT_SEATS:
+            sets[seat] = install.hotseat_seat_config(config, seat)
+    return sets
+
+
+def unsupported(config: dict) -> list[str]:
+    """What this build cannot play of `config`: such a run installs to DLC."""
+    why = []
+    if not config.get("RequireHarness"):
+        why.append("it plays only a harness's person-facing table (RequireHarness)")
+    extra = [s for s in install.hotseat_agent_seats(config) if s not in CONTEXT_SEATS]
+    if extra:
+        why.append(f"it has agent contexts for seats {list(CONTEXT_SEATS)} only, not {extra}")
+    if install.hotseat_see_through_wanted(config):
+        why.append("it has no see-through wait")
+    return why
+
+
+def publish(config: dict, path: Path | None = None) -> Path:
+    """Write `config` where the build's scripts read it, replacing any older run's.
+
+    Rewritten in place, never deleted: a game that is up may still hold the
+    file attached for a moment (each script DETACHes after reading).
+    """
+    why = unsupported(config)
+    if why:
+        raise SystemExit("the Workshop build cannot play this run: " + "; ".join(why))
+    path = shared_db() if path is None else Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        # Every account on the Mac plays from the same file.
+        os.chmod(path.parent, 0o777)
+    except OSError:
+        pass
+    rows = [row for seat, cfg in sorted(seat_configs(config).items()) for row in rows_for(cfg, seat)]
+    with closing(sqlite3.connect(str(path), timeout=5.0)) as db, db:
+        db.execute(SCHEMA)
+        db.execute(META)
+        db.execute("DELETE FROM config")
+        db.executemany("INSERT INTO config VALUES (?, ?, ?, ?, ?, ?, ?)", rows)
+        db.execute("INSERT OR REPLACE INTO meta VALUES ('run', ?)", (str(config.get("RunTag")),))
+    try:
+        os.chmod(path, 0o666)
+    except OSError:
+        pass
+    return path
+
+
+def withdraw(path: Path | None = None) -> bool:
+    """Leave the build nothing to play (a run that installs to DLC instead)."""
+    path = shared_db() if path is None else Path(path)
+    if not path.is_file():
+        return False
+    with closing(sqlite3.connect(str(path), timeout=5.0)) as db, db:
+        db.execute(SCHEMA)
+        db.execute(META)
+        db.execute("DELETE FROM config")
+        db.execute("DELETE FROM meta")
+    return True
+
+
+# ---------------------------------------------------------------------- build
+
+
+def loader(seat: int | None) -> str:
+    """The loader as it heads one script: its seat (None: not an agent) and the
+    paths it tries."""
+    paths = ", ".join(install.lua_value(p) for p in SHARED_DB.values())
+    head = (f"CivvisStatic = {{ seat = {install.lua_value(seat)}, paths = {{ {paths} }} }};\n")
+    return head + install.installed_lua(LOADER.read_text(encoding="utf-8"))
+
+
+def workshop_modinfo(text: str) -> str:
+    """The person-facing modinfo (`install.person_facing_modinfo`), seat agents
+    1-5 and the cover, under this build's own id and a player's description."""
+    text = install.hotseat_modinfo(text, list(CONTEXT_SEATS), cover=True, see_through=False)
+    text = install.person_facing_modinfo(text)
+    # The single-seat agent is listed (unreferenced) in the DLC install; here it
+    # would be a script with no seat, so it is not shipped at all.
+    for name in UNSHIPPED:
+        text, found = re.subn(rf"\t*<File>{re.escape(name)}</File>\n", "", text)
+        if found != 1:
+            raise SystemExit(f"CivvisControl.modinfo does not list {name} once")
+    text, ids = re.subn(r'<Mod id="[0-9a-fA-F-]+" version="\d+">', f'<Mod id="{MOD_ID}" version="1">',
+                        text, count=1)
+    if ids != 1:
+        raise SystemExit("CivvisControl.modinfo has no Mod id to replace")
+    for tag, value in (("Name", MOD_TITLE), ("Teaser", MOD_TEASER), ("Description", MOD_DESCRIPTION)):
+        text, found = re.subn(rf"<{tag}>.*?</{tag}>", f"<{tag}>{value}</{tag}>", text, count=1,
+                              flags=re.S)
+        if found != 1:
+            raise SystemExit(f"CivvisControl.modinfo has no <{tag}>")
+    return text
+
+
+def build(target: Path) -> Path:
+    """Write the Workshop build into `target` (emptied first)."""
+    target = Path(target)
+    if target.exists():
+        shutil.rmtree(target)
+    target.mkdir(parents=True)
+    # The watch (`--watch`) is a harness game's only, never this person-facing build's.
+    skip = {install.QUICK_DEALS_COMPAT, install.QUICK_DEALS_TERMS, install.HOTSEAT_OBSERVER,
+            install.HOTSEAT_WATCH}
+    base = loader(None)
+    for src in sorted(install.MOD_SOURCE.iterdir()):
+        if (src.name.endswith("_test.lua") or src.stem in skip or src.name in UNSHIPPED
+                or not src.is_file()):
+            continue
+        if src.name in install.SCRIPTS or src.name == f"{install.HOTSEAT_COVER}.lua":
+            install._write_script(target / src.name,
+                                  base + install.installed_lua(src.read_text(encoding="utf-8")))
+        else:
+            shutil.copy2(src, target / src.name)
+    agent = install.installed_lua((install.MOD_SOURCE / "CivvisControlAgent.lua").read_text(encoding="utf-8"))
+    context = (install.MOD_SOURCE / "CivvisControlAgent.xml").read_text(encoding="utf-8")
+    for seat in CONTEXT_SEATS:
+        name = install.HOTSEAT_AGENT.format(seat=seat)
+        install._write_script(target / f"{name}.lua", loader(seat) + agent)
+        (target / f"{name}.xml").write_text(context, encoding="utf-8")
+    modinfo = target / f"{install.MOD_NAME}.modinfo"
+    modinfo.write_text(workshop_modinfo((install.MOD_SOURCE / f"{install.MOD_NAME}.modinfo")
+                                        .read_text(encoding="utf-8")), encoding="utf-8")
+    return target
+
+
+def subscribed() -> Path | None:
+    """The folder of a subscribed copy of this build, if Steam has one here."""
+    root = env.macos_workshop_dir() if not env.on_windows() else None
+    if root is None or not root.is_dir():
+        return None
+    for modinfo in root.glob(f"*/{install.MOD_NAME}.modinfo"):
+        try:
+            if MOD_ID in modinfo.read_text(encoding="utf-8", errors="replace")[:4000]:
+                return modinfo.parent
+        except OSError:
+            continue
+    return None
+
+
+#: The build copied into the game's DLC folder (`sideload`): for a copy of the
+#: game that has no Steam Workshop (Epic), and for the project's own check
+#: games before an item exists. Its own folder, never the DLC install's.
+SIDELOAD_NAME = "CivvisWorkshop"
+
+
+def sideload_dir() -> Path:
+    return env.assets_dir() / "DLC" / SIDELOAD_NAME
+
+
+def _is_ours(folder: Path) -> bool:
+    try:
+        text = (folder / f"{install.MOD_NAME}.modinfo").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return MOD_ID in text[:4000]
+
+
+def copy_in_use() -> Path | None:
+    """The Workshop build the game will load, if it has one: subscribed, or
+    sideloaded into DLC. With one, a person-facing run publishes its settings
+    (`publish`) and installs nothing."""
+    found = subscribed()
+    if found is not None:
+        return found
+    try:
+        folder = sideload_dir()
+    except SystemExit:
+        return None
+    return folder if _is_ours(folder) else None
+
+
+def sideload() -> Path:
+    """Copy the build into the game's DLC folder (macOS's App Management, as
+    for the DLC install), and drop the modding index so the next launch sees it."""
+    import tempfile  # noqa: PLC0415
+    target = sideload_dir()
+    staging = Path(tempfile.mkdtemp(prefix="civvis-workshop-"))
+    try:
+        build(staging / SIDELOAD_NAME)
+        try:
+            if target.exists():
+                shutil.rmtree(target)
+            shutil.copytree(staging / SIDELOAD_NAME, target)
+        except PermissionError:
+            install._finder_replace(staging / SIDELOAD_NAME, target)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+    install._drop_mod_index()
+    return target
+
+
+def unsideload() -> bool:
+    target = sideload_dir()
+    if not target.is_dir():
+        return False
+    try:
+        shutil.rmtree(target)
+    except PermissionError:
+        install._finder_delete(target)
+    install._drop_mod_index()
+    return True
+
+
+# ------------------------------------------------------------------ publishing
+
+
+def vdf(content: Path, item: str = "0", preview: Path | None = None, note: str = "") -> str:
+    """A `steamcmd +workshop_build_item` description of the build at `content`.
+
+    `item` "0" makes a new Workshop item (Steam prints its id: keep it, and
+    pass it next time so the same item is updated). Hidden (visibility 2)
+    until its owner makes it public on the item's page.
+    """
+    def q(text: str) -> str:
+        return '"' + str(text).replace("\\", "\\\\").replace('"', '\\"') + '"'
+    lines = ['"workshopitem"', "{",
+             f'\t"appid"\t\t{q(env.STEAM_APP_ID)}',
+             f'\t"publishedfileid"\t{q(item)}',
+             f'\t"contentfolder"\t{q(Path(content).resolve())}',
+             f'\t"visibility"\t{q(2)}',
+             f'\t"title"\t\t{q(MOD_TITLE)}',
+             f'\t"description"\t{q(MOD_DESCRIPTION)}',
+             f'\t"changenote"\t{q(note)}']
+    if preview is not None:
+        lines.insert(4, f'\t"previewfile"\t{q(Path(preview).resolve())}')
+    return "\n".join(lines + ["}", ""])
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    b = sub.add_parser("build", help="write the Workshop build into a folder")
+    b.add_argument("out", type=Path)
+    p = sub.add_parser("publish", help="write a run's config.json where the build reads it")
+    p.add_argument("config", type=Path)
+    p.add_argument("--db", type=Path, default=None)
+    v = sub.add_parser("vdf", help="build into a folder and write the steamcmd item file beside it")
+    v.add_argument("out", type=Path)
+    v.add_argument("--item", default="0", help="the Workshop item id to update (0: a new item)")
+    v.add_argument("--preview", type=Path, default=None)
+    v.add_argument("--note", default="")
+    sub.add_parser("where", help="the settings file and any copy the game will load")
+    sub.add_parser("sideload", help="copy the build into the game's DLC folder (no Workshop)")
+    sub.add_parser("unsideload", help="remove a sideloaded copy")
+    args = ap.parse_args(argv)
+    if args.cmd == "build":
+        print(build(args.out))
+    elif args.cmd == "publish":
+        print(publish(json.loads(args.config.read_text(encoding="utf-8")), args.db))
+    elif args.cmd == "vdf":
+        content = build(args.out / "content")
+        item = args.out / "workshop_item.vdf"
+        item.write_text(vdf(content, args.item, args.preview, args.note), encoding="utf-8")
+        print(item)
+        print(f"upload: steamcmd +login <steam account> +workshop_build_item {item.resolve()} +quit")
+    elif args.cmd == "sideload":
+        print(sideload())
+    elif args.cmd == "unsideload":
+        print("removed" if unsideload() else "none was there")
+    else:
+        print(json.dumps({"settings": str(shared_db()), "subscribed": str(subscribed() or ""),
+                          "in_use": str(copy_in_use() or "")}))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -140,12 +140,7 @@ impl AdvancedAi {
             return self.culture_road_tech_eta(g, pid, tech, civic);
         }
         let (have, need) = g.boost_progress(pid, boost);
-        let remaining = need.max(1) - have;
-        // Counted here but not credited by the host: the host reads the
-        // trigger some other way, so nothing in hand is bringing it.
-        if remaining <= 0 {
-            return None;
-        }
+        let remaining = Game::boost_shortfall(have, need)?;
         match trigger {
             "corps" => (g.players[pid].civics.contains(&Name::new(CORPS_CIVIC))
                 && Self::corps_pairs(g, pid) >= remaining)

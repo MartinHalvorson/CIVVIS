@@ -30,7 +30,9 @@
 //! subtract it from their budget. It holds Gold, nothing more: no queue, no
 //! research, no unit moves, and the city-saving lanes (which read the plain
 //! upkeep floor) can spend all of it. The reserve lapses with the watch, when
-//! the Walls stand, or when the garrison is full. Off, it is zero.
+//! the Walls stand, or when the garrison is full. With the gene off, this
+//! source is zero. The independent native duel Crossbow watch may still hold
+//! one upgrade bill, and the buyers leave the larger of the two reserves.
 
 use super::*;
 
@@ -42,7 +44,8 @@ impl AdvancedAi {
     /// The Gold the peacetime buyers leave for the capital's missing
     /// defenders: the cheapest land defender's price per missing garrison
     /// soldier while the capital watch reads at an unwalled original capital.
-    /// Zero with the gene off.
+    /// The existing native duel watch may keep one close Archer upgrade bill
+    /// instead. Do not add the two alternatives as if both must be bought.
     pub(in crate::ai::advanced) fn watched_capital_defender_reserve(
         &self,
         g: &Game,
@@ -50,6 +53,7 @@ impl AdvancedAi {
     ) -> f64 {
         self.watched_capital_reserve_detail(g, pid)
             .map_or(0.0, |(_, _, _, reserve)| reserve)
+            .max(self.native_capital_crossbow_reserve(g, pid))
     }
 
     /// (rival, ratio, missing soldiers, reserve) while the reserve holds.
@@ -98,6 +102,12 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
     ) {
+        let crossbow = self.native_capital_crossbow_reserve(g, pid);
+        if crossbow > 0.0 {
+            think!(self.journal(), Economy, Detail,
+                "The treasury keeps the capital's Crossbow upgrade Gold";
+                "a stronger native duel column is visible; keep one {:.0} Gold modernization bill before discretionary investment", crossbow);
+        }
         let Some((rival, ratio, missing, reserve)) = self.watched_capital_reserve_detail(g, pid)
         else {
             return;

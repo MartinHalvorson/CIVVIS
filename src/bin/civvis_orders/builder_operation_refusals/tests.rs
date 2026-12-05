@@ -37,17 +37,39 @@ fn failures(verb: &str) -> HostOrderRefusals {
     refusals
 }
 
+fn at(turn: u32) -> StateSnapshot {
+    StateSnapshot {
+        turn,
+        ..Default::default()
+    }
+}
+
 #[test]
 fn withheld_harvest_is_keyed_to_the_builder_without_mutating_the_mirror() {
     let (observed, mapped, uid) = fixture();
-    let operations = refused_operations(&observed, &mapped, 93, &failures("HARVEST_RESOURCE"));
+    let operations = refused_operations(&observed, &mapped, &at(93), &failures("HARVEST_RESOURCE"));
     assert_eq!(operations.len(), 1);
     assert_eq!(
-        operations[&uid],
+        operations[&uid][&None],
         BTreeSet::from([Name::new("harvest_resource")])
     );
     assert!(observed.blocked_improvements.is_empty());
     assert_eq!(observed.units[&uid].charges, 3);
+}
+
+#[test]
+fn bound_harvest_cooldown_only_applies_on_its_own_plot() {
+    let (mut game, mapped, uid) = fixture();
+    let pos = game.units[&uid].pos;
+    let mut refusals = HostOrderRefusals::default();
+    for _ in 0..ORDER_REFUSAL_STRIKES {
+        let mut refused = check("HARVEST_RESOURCE", Verdict::Failed("no_improvement".into()));
+        refused.order.pos = Some(axial_to_offset(pos.0, pos.1));
+        refusals.observe(&[refused], 92);
+    }
+    assert!(refused_operations(&game, &mapped, &at(93), &refusals)[&uid].contains_key(&Some(pos)));
+    game.units.get_mut(&uid).unwrap().pos = (pos.0 + 1, pos.1);
+    assert!(refused_operations(&game, &mapped, &at(93), &refusals).is_empty());
 }
 
 #[test]
@@ -60,10 +82,10 @@ fn clearing_and_planting_use_the_exact_exported_verbs() {
         ("PLANT_FOREST", vec!["plant_woods"]),
     ] {
         let (game, mapped, uid) = fixture();
-        let operations = refused_operations(&game, &mapped, 93, &failures(verb));
+        let operations = refused_operations(&game, &mapped, &at(93), &failures(verb));
         assert_eq!(operations.len(), 1);
         assert_eq!(
-            operations[&uid],
+            operations[&uid][&None],
             expected.into_iter().map(Name::new).collect()
         );
     }
@@ -92,7 +114,7 @@ fn absent_unconfirmed_expired_or_verified_failures_leave_work_available() {
         (93, cleared),
         (93, failures("MOVE_TO")),
     ] {
-        assert!(refused_operations(&game, &mapped, turn, &refusals).is_empty());
+        assert!(refused_operations(&game, &mapped, &at(turn), &refusals).is_empty());
         assert!(game.blocked_improvements.is_empty());
     }
 }
@@ -112,7 +134,45 @@ fn unmapped_foreign_or_non_builder_units_cannot_block_the_ground() {
                 game.units.get_mut(&uid).unwrap().kind = Name::new("warrior");
             }
         }
-        assert!(refused_operations(&game, &mapped, 93, &failures("HARVEST_RESOURCE")).is_empty());
+        assert!(
+            refused_operations(&game, &mapped, &at(93), &failures("HARVEST_RESOURCE")).is_empty()
+        );
         assert!(game.blocked_improvements.is_empty());
     }
+}
+
+#[test]
+fn an_already_refused_bound_harvest_is_masked_and_not_resent() {
+    let (game, mapped, uid) = fixture();
+    let (x, y) = game.units[&uid].pos;
+    let offset = axial_to_offset(x, y);
+    let mut state = at(9);
+    state
+        .refused_builder_sites
+        .insert((100, offset, BuilderWorkVerb::HarvestResource));
+    let blocked = refused_operations(&game, &mapped, &state, &HostOrderRefusals::default());
+    assert_eq!(
+        blocked[&uid],
+        BTreeMap::from([(
+            Some((x, y)),
+            BTreeSet::from([Name::new("harvest_resource")])
+        )])
+    );
+
+    let mut order = Order {
+        kind: "unit",
+        subject: Some(100),
+        verb: Some("HARVEST_RESOURCE".into()),
+        pos: Some(offset),
+    };
+    assert!(is_current_denial(&order, &state));
+    assert!(!is_current_denial(&order, &at(10)));
+    order.pos = Some((offset.0 + 1, offset.1));
+    assert!(!is_current_denial(&order, &state));
+    order.pos = Some(offset);
+    order.subject = Some(101);
+    assert!(!is_current_denial(&order, &state));
+    order.subject = Some(100);
+    order.verb = Some("REMOVE_FEATURE".into());
+    assert!(!is_current_denial(&order, &state));
 }
