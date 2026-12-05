@@ -575,6 +575,10 @@ impl AdvancedAi {
         /// then a lone soldier holds the one city; see
         /// `advanced/opening_escort_stays_with_the_settler.rs`.
         opening_escort_stays_with_the_settler => enable_opening_escort_stays_with_the_settler, disable_opening_escort_stays_with_the_settler;
+        /// Opt-in gene `near-rival-deterrence-holds-late-2`: the late
+        /// deterrent against a near neighbour outgrowing our army only; see
+        /// `advanced/near_rival_deterrence_holds_late_2.rs`.
+        near_rival_deterrence_holds_late_2 => enable_near_rival_deterrence_holds_late_2, disable_near_rival_deterrence_holds_late_2;
         // ---- append: p-r --------------------------------------------
         /// Opt-in gene `purchases-and-founds-go-once-a-turn`: a Gold purchase
         /// waits for a board that shows the last one paid, and a FOUND_CITY
