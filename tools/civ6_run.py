@@ -9,8 +9,9 @@ optionally restarts the game so the change takes effect.
 Two things about this build shape the installer, and both were found the
 expensive way -- by a mod that loaded and did nothing:
 
-- The mod goes in the *install's* ``DLC`` tree. No user Mods directory is
-  scanned, so a mod placed in one is never discovered and nothing says why.
+- The mod goes in the *install's* ``DLC`` tree. The two user Mods directories
+  first tried are not scanned, so a mod placed in one is never discovered and
+  nothing says why (a third is: ``civ6_env.scanned_user_mods_dir``).
   The install is only added to; ``--uninstall`` fully reverts it.
 - Settings are prepended into the script rather than ``include``d, because a
   file listed under ``<Files>`` is not on the include path.
@@ -63,9 +64,10 @@ CivvisGroundingConfig = {{
 def install_dir() -> Path:
     """Where the game will actually find the mod.
 
-    The macOS build scans the install's ``DLC`` tree and the Steam Workshop
-    directory; it does not scan any user Mods directory, so installing there
-    produces a mod that is never discovered and never reports why. The DLC tree
+    The macOS build scans the install's ``DLC`` tree, the Steam Workshop
+    directory and one user Mods directory (``civ6_env.scanned_user_mods_dir``,
+    which the hot seat uses); the other two are not scanned, and installing in
+    one produces a mod that is never discovered and never reports why. The DLC tree
     is additive -- this adds a folder and touches no shipped file, and removing
     the folder fully reverts it.
     """

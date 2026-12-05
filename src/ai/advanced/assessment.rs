@@ -505,7 +505,7 @@ impl AdvancedAi {
             g.players[pid].civ.as_str(),
             "Sumeria" | "Aztec" | "Nubia" | "Scythia" | "Byzantium"
         );
-        let basil_tagma_timing = g.has_ability(pid, "taxis")
+        let basil_tagma_timing = g.byzantium_uses_basil_kit(pid)
             && (g.players[pid].religion.is_some()
                 || g.players[pid]
                     .civics
@@ -603,10 +603,27 @@ impl AdvancedAi {
         // `war-threat-holds-recovery`: a city threatened in the war's last
         // few turns counts as threatened now. `false` with the gene off. See
         // `advanced/war_threat_holds_recovery.rs`.
-        let threat_recovery = (threatened_city.is_some()
-            || (at_war && self.war_threat_holds(g, threatened_city.is_some())))
+        let threat_seen = threatened_city.is_some()
+            || (at_war && self.war_threat_holds(g, threatened_city.is_some()));
+        let threat_recovery = threat_seen
             && !(self.recovery_needs_the_deficit
                 && my_power >= RECOVERY_THREAT_POWER_RATIO * recovery_opponent_power.max(1.0));
+        // `duel-lead-keeps-the-offensive`: in a two-civilization world the
+        // one rival is the whole opposition, so a lead of a quarter keeps a
+        // threatened city with the Board's Defend rows instead of pulling the
+        // whole war home. `false` with the gene off. See
+        // `advanced/duel_lead_keeps_the_offensive.rs`.
+        let duel_lead_holds = at_war
+            && threat_recovery
+            && self.duel_lead_keeps_the_offensive_at(g, pid, my_power, recovery_opponent_power);
+        if duel_lead_holds {
+            think!(self.journal(), Strategy, Detail,
+                   "duel-lead-keeps-the-offensive: the war stays out of Recovery";
+                   "a city is threatened, but our power {my_power:.0} is at least {:.2}x the \
+                    one rival's {recovery_opponent_power:.0}; the Defend rows answer the threat",
+                   duel_lead_keeps_the_offensive::DUEL_LEAD_POWER_RATIO);
+        }
+        let threat_recovery = threat_recovery && !duel_lead_holds;
         // `score-seat-takes-what-pays`: the open city a Score seat takes
         // because it pays more points per Production than its queues, under
         // the gene's circumstances. `None` with the gene off and off the

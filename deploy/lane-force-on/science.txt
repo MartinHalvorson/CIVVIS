@@ -65,6 +65,7 @@ science-core-ends-expansion  # leave the Expansion half once the core of cities 
 science-specializes-earlier  # leave the development half at a third of the clock, not halfway
 
 # Campuses: the first Campus of each city, sooner and on better ground.
+campus-above-the-sea  # prefer a legal dry site for a new Campus, keeping placed work and lowland-only offers
 campus-adjacency-threshold-2  # settle sites credited for a Campus plot at Science adjacency 4 or more
 campus-before-the-army-2  # the delegated governor's first Campus and Library ahead of the army floor
 campus-claims-the-free-slot-2  # a city with a free district slot puts a quick Campus at the head of its queue
@@ -79,7 +80,11 @@ chemistry-before-the-rocket  # with a University and Rocketry next, Chemistry (t
 hidden-goal-opens-the-future-tree  # while Smart Materials or Offworld Mission is hidden, research opens the future tree toward it (LASERS lane, #6104)
 spies-steal-the-lead  # the seat's Spies steal Eurekas from the rivals ahead instead of idling
 
+# Reconnaissance while an uncharted rival is still receptive.
+embassy-finds-the-capital-2  # reveal an unknown rival capital before the local door closes (#4589)
+
 # Spaceport and launches.
+chop-feeds-the-space-race  # one ready Builder on an observed launch-critical queue, with no travel or new Builder
 first-pad-in-the-forge  # the first Spaceport only in a city near the best producer's Production
 launch-pad-holds-its-queue  # the unfinished first Spaceport goes back to the head of its city's queue
 

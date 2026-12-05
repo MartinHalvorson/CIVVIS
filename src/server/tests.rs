@@ -2501,7 +2501,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "<nav class=\"head-links\" id=\"headlinks\" aria-label=\"CIVVIS sites\" hidden>\n",
         "        <a class=\"home-link\" id=\"homelink\" href=\"/home\" target=\"_top\">Home</a>\n",
         "        <a class=\"home-link\" id=\"tourlink\" href=\"/tournaments\" target=\"_top\">Tournaments</a>\n",
-        "        <a class=\"home-link\" id=\"chartslink\" href=\"/charts/ai-insights\" target=\"_top\">Charts/</a>\n",
+        "        <a class=\"home-link\" id=\"chartslink\" href=\"/charts/civ-ai-interpretability\" target=\"_top\">Charts/</a>\n",
         "        <a class=\"home-link\" id=\"watchlink\" href=\"./\" target=\"_top\">CIVVIS</a>\n",
         "        <a class=\"home-link\" id=\"playlink\" href=\"debugger\" target=\"_top\">AI Debugger</a>\n",
         "        <a class=\"home-link\" id=\"civ6link\" ",
@@ -2511,7 +2511,8 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "href=\"/battle-civvis-ai-in-civ-6\" ",
         "target=\"_top\" title=\"Play a Hot Seat game in your own copy of Civilization VI ",
         "against CIVVIS AI agents: the setup steps for Windows, Mac and Linux.\" ",
-        "aria-label=\"Battle CIVVIS AI in Civ 6\">Battle CIVVIS AI\nin ⚔️\nCiv 6</a>\n",
+        "aria-label=\"Battle CIVVIS AI in Civ 6\">Battle CIVVIS AI\n",
+        "<span class=\"sword\">⚔️</span> in Civ 6 <span class=\"sword\">⚔️</span></a>\n",
         "        <div class=\"home-folder\" id=\"gamesfolder\">\n",
         "          <a class=\"home-link\" id=\"gameslink\" href=\"edge-of-tomorrow\" target=\"_top\" ",
         "title=\"Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.\">Minigames/</a>\n",
@@ -2749,16 +2750,16 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     let performance = include_str!("../../beta/performance.html");
     // Charts/'s pages in the operator's order (2026-11-24: "move ai
     // interpretablity to the top of the charts/ then civ analytics, win
-    // analytics. elo rankings.. civvis performanc", and later that day "we
-    // want a new ai insights", listed over them), and Charts/ opens the
-    // first of them.
+    // analytics. elo rankings.. civvis performanc"; AI Insights stood over
+    // them from later that day, "we want a new ai insights", until it left
+    // the list on 2026-12-04, "move ai inishgt chart into unreviewed gen ai
+    // charts. scra the title and notes"), and Charts/ opens the first of
+    // them.
     assert!(performance.contains(concat!(
         "      <div class=\"site-folder\">\n",
-        "        <a class=\"site-link\" href=\"../ai-insights/\" ",
+        "        <a class=\"site-link\" href=\"../civ-ai-interpretability/\" ",
         "title=\"What the games show: charts read off the CIVVIS AI agents&#8217; games.\">Charts/</a>\n",
         "        <div class=\"site-menu\">\n",
-        "          <a class=\"site-link sub-link\" href=\"../ai-insights/\" ",
-        "title=\"What the games show about AI at large: smarter AI picks up speed.\">AI Insights</a>\n",
         "          <a class=\"site-link sub-link\" href=\"../civ-ai-interpretability/\" ",
         "title=\"How a CIVVIS AI agent decides: one turn step by step, its plan through a game, ",
         "and what each rule is worth in wins.\">Civ AI Interpretability</a>\n",
@@ -2820,14 +2821,13 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // Interpretablity"), moved to its top on 2026-11-24 and named Civ AI
     // Interpretability later that day (operator: "please change AI
     // interpretability to "Civ AI Interpretability""), its address with
-    // it; AI Insights was put over it the same day: each page of Charts/
-    // lists them all in the list Charts/ drops down, with itself ringed,
-    // and Charts/ opens AI Insights.
+    // it; AI Insights was put over it the same day and left the list on
+    // 2026-12-04: each page of Charts/ lists them all in the list Charts/
+    // drops down, with itself ringed, and Charts/ opens Civ AI
+    // Interpretability, the first again.
     let interpretability = include_str!("../../beta/interpretability.html");
     let listed = concat!(
         "        <div class=\"site-menu\">\n",
-        "          <a class=\"site-link sub-link\" href=\"../ai-insights/\" ",
-        "title=\"What the games show about AI at large: smarter AI picks up speed.\">AI Insights</a>\n",
         "          <a class=\"site-link sub-link\" href=\"../civ-ai-interpretability/\" ",
         "title=\"How a CIVVIS AI agent decides: one turn step by step, its plan through a game, ",
         "and what each rule is worth in wins.\">Civ AI Interpretability</a>\n",
@@ -2835,29 +2835,33 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     assert!(performance.contains(listed));
     assert!(include_str!("../../beta/research.html").contains(listed));
     assert!(interpretability.contains(concat!(
-        "        <a class=\"site-link\" href=\"../ai-insights/\" ",
-        "title=\"What the games show: charts read off the CIVVIS AI agents&#8217; games.\">Charts/</a>\n",
-        "        <div class=\"site-menu\">\n",
-        "          <a class=\"site-link sub-link\" href=\"../ai-insights/\" ",
-        "title=\"What the games show about AI at large: smarter AI picks up speed.\">AI Insights</a>\n",
-        "          <a class=\"site-link sub-link\" href=\"./\" aria-current=\"page\">Civ AI Interpretability</a>\n",
-    )));
-    // AI Insights itself: the first page under Charts/, ringed in its own
-    // list, with the slot `beta/insights_page.py` fills, at the address its
-    // name makes.
-    let insights = include_str!("../../beta/insights.html");
-    assert!(insights.contains(concat!(
         "        <a class=\"site-link\" href=\"./\" ",
         "title=\"What the games show: charts read off the CIVVIS AI agents&#8217; games.\">Charts/</a>\n",
         "        <div class=\"site-menu\">\n",
-        "          <a class=\"site-link sub-link\" href=\"./\" aria-current=\"page\">AI Insights</a>\n",
-        "          <a class=\"site-link sub-link\" href=\"../civ-ai-interpretability/\" ",
+        "          <a class=\"site-link sub-link\" href=\"./\" aria-current=\"page\">Civ AI Interpretability</a>\n",
     )));
+    // AI Insights is gone from the tree since 2026-12-04, its one chart on
+    // Unreviewed Gen AI Charts without its title and notes, with the slot
+    // `beta/insights_page.py` fills. A lane pinned to a revision from
+    // before still has the page, and the publish still places it there.
     assert!(
-        insights.contains("<script type=\"application/json\" id=\"insights-data\">null</script>")
+        !std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/beta/insights.html")).exists()
     );
-    assert!(insights
-        .contains("<link rel=\"canonical\" href=\"https://civvis.ai/charts/ai-insights/\">"));
+    let unreviewed = include_str!("../../beta/random.html");
+    assert!(
+        unreviewed.contains("<script type=\"application/json\" id=\"insights-data\">null</script>")
+    );
+    assert!(
+        unreviewed.contains("<p class=\"rnd-from\" id=\"rnd-insights-from\">From AI Insights</p>")
+    );
+    // The chart came without its title and notes, which only its comments name.
+    for gone in [
+        "class=\"ins-title\"",
+        "class=\"ins-kicker\"",
+        "class=\"ins-note\"",
+    ] {
+        assert!(!unreviewed.contains(gone), "{gone}");
+    }
     assert!(publish.contains("cp \"$insights_page\" \"$out/$insights_at/index.html\""));
     assert!(interpretability
         .contains("<script type=\"application/json\" id=\"interpretability-data\">null</script>"));
@@ -2967,10 +2971,13 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     // three lines; from 94px it takes two, and the column is 100px so a
     // slightly wider face keeps it there: 8.5px type at .02em and 7px
     // gutters. Neither width at which the lockup changes shape has moved.
+    // The type is 9.5px since 2026-12-04 (operator: "the other buttons
+    // can be slightly larger than they are now"); the one-line names
+    // still take one line, AI DEBUGGER and its bug the widest at 88px.
     // Each link is one track in the column wherever it stands two by two.
     assert!(EMBEDDED_INDEX.contains(concat!(
         "    #side .brand:has(> .head-links:not([hidden])) .home-link {\n",
-        "      grid-column: auto; padding: 1.5px 2px 2.5px; font-size: 8.5px; letter-spacing: .02em;\n",
+        "      grid-column: auto; padding: 1.5px 2px 2.5px; font-size: 9.5px; letter-spacing: .02em;\n",
         "    }\n  }\n",
     )));
     assert!(!EMBEDDED_INDEX.contains("--site-rail: 88px"));
@@ -3121,10 +3128,10 @@ fn the_home_page_lists_the_sites_with_itself_ringed() {
             "title=\"Series of verification games against Civilization VI&#8217;s own AI: ",
             "running, scheduled and finished.\">Tournaments</a>\n",
             "      <div class=\"site-folder\">\n",
-            "        <a class=\"site-link\" href=\"../charts/ai-insights/\" ",
+            "        <a class=\"site-link\" href=\"../charts/civ-ai-interpretability/\" ",
             "title=\"What the games show: charts read off the CIVVIS AI agents&#8217; games.\">Charts/</a>\n",
             "        <div class=\"site-menu\">\n",
-            "          <a class=\"site-link sub-link\" href=\"../charts/ai-insights/\" ",
+            "          <a class=\"site-link sub-link\" href=\"../charts/civ-ai-interpretability/\" ",
         ),
         concat!(
             "CIVVIS Performance</a>\n",
