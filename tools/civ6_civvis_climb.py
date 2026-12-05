@@ -2421,6 +2421,7 @@ def play_command(args, tag: str, orders_db: Path, orders_bin: Path,
         + (["--dv-join-winner"] if getattr(args, "dv_join_winner", False) else [])
         + (["--wc-join-plurality"] if getattr(args, "wc_join_plurality", False) else [])
         + (["--wc-join-cast"] if getattr(args, "wc_join_cast", False) else [])
+        + (["--dv-join-cast"] if getattr(args, "dv_join_cast", False) else [])
         + [word for player, last_turn in sorted((quarantine or {}).items())
            for word in ("--deal-session-quarantine", f"{player}:{last_turn}")]
         + (["--no-counter-resolutions"] if args.no_counter_resolutions else [])
@@ -3189,6 +3190,22 @@ def wc_join_cast_mode(requested: bool | None, environ=None,
     return policy_switch("CIVVIS_WC_JOIN_CAST", requested, environ, path)
 
 
+def dv_join_cast_mode(requested: bool | None, environ=None,
+                      path: Path | None = None) -> bool:
+    """Whether the Diplomatic Victory resolution votes with the rivals' cast
+    votes too (`civ6_play.py --dv-join-cast`, `CivvisWcJoinCast` with `dv`).
+
+    `--dv-join-cast` / `--no-dv-join-cast`, else `CIVVIS_DV_JOIN_CAST` (see
+    `policy_switch`). Opt-in: on live Deity games of 2026-12-02..05, 12 of 49
+    Diplomatic Victory votes missed the result (free B votes on a rival while
+    A carried another, brace votes, lost claims of 8-12 bought votes); the arm
+    moves the vote onto the result it would not change, for the point and the
+    claim's Favor back (replay: matched 37 -> 41, 21 bought votes back). Recorded as `wc_ballot_context.wc_cast_join` with
+    `dv`, the mode "cast_join"; `loaded.dv_join_cast`.
+    """
+    return policy_switch("CIVVIS_DV_JOIN_CAST", requested, environ, path)
+
+
 def operator_victory_lane(requested: str, path: Path | None = None,
                           warn=None) -> str:
     """The lane to play: the operator's file when it names one, else `requested`."""
@@ -3825,6 +3842,14 @@ def _main(resources: ExitStack) -> int:
     ap.add_argument("--no-wc-join-cast", dest="wc_join_cast",
                     action="store_const", const=False,
                     help="cast the regular resolutions as before, whatever the policy says")
+    ap.add_argument("--dv-join-cast", dest="dv_join_cast",
+                    action="store_const", const=True, default=None,
+                    help="forwarded to civ6_play.py: the Diplomatic Victory resolution "
+                         "moves our vote onto the option and target the rivals' cast "
+                         "votes already carry (default: CIVVIS_DV_JOIN_CAST, else off)")
+    ap.add_argument("--no-dv-join-cast", dest="dv_join_cast",
+                    action="store_const", const=False,
+                    help="cast the Diplomatic Victory resolution as before, whatever the policy says")
     ap.add_argument("--tile-export-every", type=int, default=4,
                     help="turns between map exports; the operator watches this against the game")
     ap.add_argument("--combat-frames", type=int, default=0,
@@ -3876,6 +3901,7 @@ def _main(resources: ExitStack) -> int:
     args.dv_join_winner = dv_join_winner_mode(args.dv_join_winner)
     args.wc_join_plurality = wc_join_plurality_mode(args.wc_join_plurality)
     args.wc_join_cast = wc_join_cast_mode(args.wc_join_cast)
+    args.dv_join_cast = dv_join_cast_mode(args.dv_join_cast)
     # The game's score clock: the speed's own limit unless `--max-turns` names
     # one, then the operator's per-batch cap over either. See TURN_CAP_FILE.
     args.max_turns = operator_turn_cap(
