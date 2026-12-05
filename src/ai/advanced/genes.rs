@@ -7016,6 +7016,16 @@ pub const GENES: &[Gene] = &[
     // a legal tile underfoot is founded when the city outlasts the raiders.
     // Opt-in; see `advanced/stalled_settler_lock.rs`.
     Gene { tag: "stalled-settler-keeps-its-safe-site", field: "stalled_settler_keeps_its_safe_site", kind: Kind::OptIn, enable: AdvancedAi::enable_stalled_settler_keeps_its_safe_site, disable: AdvancedAi::disable_stalled_settler_keeps_its_safe_site },
+    // T7 benchmark 12-04, six of 40 reviewed games: trade capacity stood at
+    // 1 at t50, t75 and t100 with 6-10 cities. Finished Commercial Hubs and
+    // Harbors waited 20-60 turns for the 60-Production Market or Lighthouse
+    // that carries the slot: the claim named it and later writers (Theater
+    // buildings, holdable-land Settlers, Faith sources, Builders) took the
+    // head back the same turn, or a war closed the peacetime claim. Below
+    // one slot per three cities the Market or Lighthouse retakes the head
+    // after the routine writers. Opt-in; see
+    // `advanced/stuck_trade_slot_reclaims_the_market.rs`.
+    Gene { tag: "stuck-trade-slot-reclaims-the-market", field: "stuck_trade_slot_reclaims_the_market", kind: Kind::OptIn, enable: AdvancedAi::enable_stuck_trade_slot_reclaims_the_market, disable: AdvancedAi::disable_stuck_trade_slot_reclaims_the_market },
     // ---- append: t-z ------------------------------------------------
     // Host previews of our religious strikes, 11-09: rival defenders carry +4
     // for difficulty (68 of 75) and +3/+6 Intel (55 of 75), which the fight
