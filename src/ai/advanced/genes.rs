@@ -5685,11 +5685,6 @@ pub const GENES: &[Gene] = &[
     // city of the leading Science rival, so its Spies have the Spaceport city
     // to go to. Opt-in; see `advanced/denial_charts_the_racer.rs`.
     Gene { tag: "denial-charts-the-racer", field: "denial_charts_the_racer", kind: Kind::OptIn, enable: AdvancedAi::enable_denial_charts_the_racer, disable: AdvancedAi::disable_denial_charts_the_racer },
-    // `statue-road-takes-celestial-navigation`: with the Diplomatic victory
-    // on, a coastal seat that will reach for the Statue of Liberty takes
-    // Celestial Navigation (the Harbor) by turn 60 Online. Opt-in; see
-    // `advanced/statue_road_takes_celestial_navigation.rs`.
-    Gene { tag: "statue-road-takes-celestial-navigation", field: "statue_road_takes_celestial_navigation", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_road_takes_celestial_navigation, disable: AdvancedAi::disable_statue_road_takes_celestial_navigation },
     // `domination-target-gets-its-breaker`: the Domination lane owns a Ram,
     // Tower or gun matched to its target's walls before it declares, and
     // keeps one with every siege. Opt-in; see
@@ -7148,6 +7143,11 @@ pub const GENES: &[Gene] = &[
     // person and 0 of 159 times from one sharing the tile with another Great
     // Person. See `advanced/stacked_great_people_step_apart.rs`.
     Gene { tag: "stacked-great-people-step-apart", field: "stacked_great_people_step_apart", kind: Kind::OptIn, enable: AdvancedAi::enable_stacked_great_people_step_apart, disable: AdvancedAi::disable_stacked_great_people_step_apart },
+    // `statue-road-takes-celestial-navigation`: with the Diplomatic victory
+    // on, a coastal seat that will reach for the Statue of Liberty takes
+    // Celestial Navigation (the Harbor) by turn 60 Online. Opt-in; see
+    // `advanced/statue_road_takes_celestial_navigation.rs`.
+    Gene { tag: "statue-road-takes-celestial-navigation", field: "statue_road_takes_celestial_navigation", kind: Kind::OptIn, enable: AdvancedAi::enable_statue_road_takes_celestial_navigation, disable: AdvancedAi::disable_statue_road_takes_celestial_navigation },
     // ---- append: t-z ------------------------------------------------
     // `unbreachable-capital-yields-the-front`: in a duel the rival's capital
     // completes Domination from the first turn of war, so the finish front

@@ -278,9 +278,6 @@ impl AdvancedAi {
         /// `denial-charts-the-racer`: see
         /// `advanced/denial_charts_the_racer.rs`.
         denial_charts_the_racer => enable_denial_charts_the_racer, disable_denial_charts_the_racer;
-        /// `statue-road-takes-celestial-navigation`: see
-        /// `advanced/statue_road_takes_celestial_navigation.rs`.
-        statue_road_takes_celestial_navigation => enable_statue_road_takes_celestial_navigation, disable_statue_road_takes_celestial_navigation;
         /// `domination-target-gets-its-breaker`: see
         /// `advanced/domination_target_gets_its_breaker.rs`.
         domination_target_gets_its_breaker => enable_domination_target_gets_its_breaker, disable_domination_target_gets_its_breaker;
@@ -973,6 +970,9 @@ impl AdvancedAi {
         /// Opt-in gene `stacked-great-people-step-apart`; see
         /// `advanced/stacked_great_people_step_apart.rs`.
         stacked_great_people_step_apart => enable_stacked_great_people_step_apart, disable_stacked_great_people_step_apart;
+        /// `statue-road-takes-celestial-navigation`: see
+        /// `advanced/statue_road_takes_celestial_navigation.rs`.
+        statue_road_takes_celestial_navigation => enable_statue_road_takes_celestial_navigation, disable_statue_road_takes_celestial_navigation;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `unbreachable-capital-yields-the-front`; see
         /// `advanced/unbreachable_capital_yields_the_front.rs`.
