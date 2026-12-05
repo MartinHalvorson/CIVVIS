@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -566,6 +567,33 @@ class WindowsProcesses(unittest.TestCase):
         self.assertIn("ProcessId=12", ran.call_args.args[0][-1])
         with mock.patch.object(civ6_env.subprocess, "run", side_effect=OSError("none")):
             self.assertEqual(civ6_env.windows_command_lines(), [])
+
+    def test_windows_reads_a_command_line_from_the_process_itself(self):
+        if os.name != "nt":
+            self.skipTest("Windows only")
+        argv = [sys.executable, "-c", "import time; time.sleep(30)", "an arg", 'q"uote']
+        child = subprocess.Popen(argv)
+        try:
+            self.assertEqual(civ6_env.windows_command_line(child.pid),
+                             subprocess.list2cmdline(argv))
+        finally:
+            child.kill()
+            child.wait()
+        self.assertEqual(civ6_env.windows_command_line(0x7FFFFFF0), "", "no such process")
+
+    def test_windows_starts_powershell_only_for_a_process_it_cannot_open(self):
+        with mock.patch.object(civ6_env, "on_windows", return_value=True),                 mock.patch.object(civ6_env, "windows_command_line", return_value="civ6_hotseat.py"),                 mock.patch.object(civ6_env, "windows_command_lines",
+                                  side_effect=AssertionError("started PowerShell")):
+            self.assertEqual(civ6_env.process_command(77), "civ6_hotseat.py")
+        with mock.patch.object(civ6_env, "on_windows", return_value=True),                 mock.patch.object(civ6_env, "windows_command_line", return_value=""),                 mock.patch.object(civ6_env, "windows_command_lines",
+                                  side_effect=AssertionError("started PowerShell")):
+            self.assertEqual(civ6_env.process_command(77), "", "a pid that names no process")
+            self.assertEqual(civ6_env.process_command(-1), "")
+        with mock.patch.object(civ6_env, "on_windows", return_value=True),                 mock.patch.object(civ6_env, "windows_command_line", return_value=None),                 mock.patch.object(civ6_env, "windows_command_lines",
+                                  return_value=[(77, "python civ6_brain.py")]) as listed:
+            self.assertEqual(civ6_env.process_command(77), "python civ6_brain.py",
+                             "access denied: WMI is asked, as before")
+        listed.assert_called_once_with(77)
 
     def test_windows_never_hard_kills_the_game(self):
         """`os.kill(pid, SIGTERM)` there is TerminateProcess."""
