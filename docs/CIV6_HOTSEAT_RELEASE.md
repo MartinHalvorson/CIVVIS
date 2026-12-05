@@ -24,7 +24,7 @@ control mod, and the window over them (`tools/civvis_play_app.py`), frozen by
 | | macOS (Apple silicon) | Windows (x86-64) |
 |---|---|---|
 | The harness with the game | **measured** from a checkout: the project plays on it | **unmeasured**: nobody has run it with the game |
-| The download | **measured**: the release's own zip played a game on a Mac (2026-12-01, and again on 2026-12-04 with the archive that is published now), and a copy in Applications was given App Management by its owner and, started in its own name, played 8 turns (2026-12-03). The archive published now needs no such permission: started in its own name with none, it played 8 turns (2026-12-04); section 2 | built and self-checked in CI only |
+| The download | **measured**: the release's own zip played a game on a Mac (2026-12-01, and again on 2026-12-04 with the archive that is published now), and a copy in Applications was given App Management by its owner and, started in its own name, played 8 turns (2026-12-03). The archive published now needs no such permission: started in its own name with none, it played 8 turns (2026-12-04); section 2 | built and self-checked in CI, and self-checked (11 of 11) on a Windows on ARM laptop under emulation, without the game (2026-12-05); section 2 |
 | Supported | as a pre-release: it is not signed, so macOS stops a browser download the first time (section 3) | not yet: see section 2 |
 
 Steam installs only. Epic Games installs and Linux (native or Proton) are out
@@ -943,6 +943,41 @@ Storm) runs each of these and writes the result into this section and
    (the Windows stop request), then `civvis-hotseat --status`; and Ctrl-C in
    the harness window. The game must stay up, the workers must be gone, and a
    new `--manual-lobby` must start without complaining about the game lock.
+
+### Measured on a Windows on ARM laptop, before the game was installed (2026-12-05)
+
+The first Windows machine outside CI: a Snapdragon X laptop (8 cores at
+3.0 GHz, 4 GB RAM, Adreno GPU, Windows 11 Home 26200 ARM64), on battery,
+with Steam downloading Civilization VI. The published
+`civvis-hotseat-windows-x86_64.zip` (`3feb8f96...0d09f304`, matching
+`SHA256SUMS.txt`) runs there under Windows' x86-64 emulation (Prism), Python,
+decider and all.
+
+- **`doctor`** reports `Windows 11 (ARM64)`, resolves the game folder from
+  Steam's library under `Program Files (x86)` and the user folder from the
+  OneDrive-redirected `Documents` (item 1, in part: `AppOptions.txt` and
+  `Logs` were missing because the game had never been started). The first
+  run took 27.9 s, the emulator translating a freshly unpacked program and
+  Defender scanning it; later runs 2.7 to 5.2 s.
+- **`selfcheck`**: 11 of 11 pass, 158.8 s. Its decision worker answered the
+  turn-1 board in 14.0 s, and `--stop` ended the manual lobby in 31.1 s.
+- **The decider on a real late game**: the 61.6 MB journal of
+  `docs/performance/2026-10-15-native-base-world-cost.input.events.jsonl.gz`
+  (turns 1 to 200). One turn-200 decision took 20.2 s cold and 4.2 s warm
+  (3.0 s CPU), 136 MB at peak. A `--serve` decider answering turns 196 to 200
+  took 11.5 s (7.7 s CPU), about 1.2 s of CPU a frame after the first, and
+  held 125 MB. A decider holds about 50 MB plus 1.1 times its journal (72 MB
+  on the same turns with the journal cut at turn 100), so five seats at a
+  100 MB journal hold about 0.8 GB beside the game.
+- **A freshly copied decider starts slowly**: `freeze_binary` copies the
+  34 MB decider into every run directory, and a fresh copy's first decision
+  took 8.6 and 9.6 s against 1.6 s for the original (1.3 s of CPU in each:
+  the rest is outside the process). A hard link's first took 2.0 and 3.7 s.
+- **Idle workers**: five frozen workers on quiet journals at the Play
+  button's 10 ms poll spent 42% of a core with four of them alive.
+- **Steam itself**: the Steam client (x86-64, emulated) spent about two cores
+  while its window was open and 0.8 with it minimized, mid-download. On a
+  machine like this, minimize Steam before playing.
 
 ## 3. What a public release still needs
 
