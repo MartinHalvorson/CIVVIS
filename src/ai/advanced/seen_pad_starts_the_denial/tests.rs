@@ -540,6 +540,70 @@ fn visible_slower_pad_still_takes_a_spare_spy_or_one_without_a_legal_search() {
     assert_eq!(launched.spies[&agent].city, Some(slower_pad));
 }
 
+#[test]
+fn uncovered_native_mars_leader_gets_the_ready_spy_before_a_covered_moon_racer() {
+    let (mut g, moon_home, moon_pad, mars_pad) = board();
+    give_pad(&mut g, moon_pad);
+    give_pad(&mut g, mars_pad);
+    land(&mut g, 1, 2);
+    land(&mut g, 2, 3);
+    let home = g.player_city_ids(0)[0];
+    g.host_observed = Arc::new([g.cities[&home].pos].into());
+    let agent = spy(&mut g, home, true);
+    let racers = [
+        SeenPadRacer {
+            racer: 1,
+            pads: BTreeSet::from([moon_pad]),
+        },
+        SeenPadRacer {
+            racer: 2,
+            pads: BTreeSet::from([mars_pad]),
+        },
+    ];
+    let legal = [
+        Action::AssignSpy {
+            spy: agent,
+            city: moon_pad,
+        },
+        Action::AssignSpy {
+            spy: agent,
+            city: mars_pad,
+        },
+    ];
+    let pick = |g: &Game, legal: &[Action], cover: &[usize]| {
+        AdvancedAi::seen_pad_post(
+            g,
+            0,
+            agent,
+            Some(home),
+            &racers,
+            &BTreeSet::new(),
+            legal,
+            0,
+            cover,
+        )
+    };
+    let stock = Some((moon_pad, 1));
+    assert_eq!(
+        pick(&g, &legal, &[2, 1]),
+        stock,
+        "first Moon operative still matters"
+    );
+    Arc::make_mut(&mut g.host_inbound_spy_posts).insert(moon_home);
+    assert_eq!(pick(&g, &legal, &[2, 1]), Some((mars_pad, 2)));
+    assert_eq!(pick(&g, &legal, &[]), stock, "coverage off");
+    assert_eq!(pick(&g, &legal[..1], &[2, 1]), stock, "no legal Mars pad");
+    Arc::make_mut(&mut g.host_inbound_spy_posts).insert(mars_pad);
+    assert_eq!(pick(&g, &legal, &[2, 1]), stock, "leader covered");
+    Arc::make_mut(&mut g.host_inbound_spy_posts).remove(&mars_pad);
+    land(&mut g, 2, 4);
+    assert_eq!(
+        pick(&g, &legal, &[2, 1]),
+        stock,
+        "too late to stop the launch"
+    );
+}
+
 fn foundation_spy_fixture(
     parented: bool,
     sources_success: f64,
