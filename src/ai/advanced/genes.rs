@@ -5943,6 +5943,14 @@ pub const GENES: &[Gene] = &[
     // Culture lane follows its lane; settling is unchanged. Opt-in; see
     // `advanced/culture_core_ends_expansion.rs`.
     Gene { tag: "culture-core-ends-expansion", field: "culture_core_ends_expansion", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_core_ends_expansion, disable: AdvancedAi::disable_culture_core_ends_expansion },
+    // 7 of 40 reviewed tourney games (2026-12-04) led the World Congress on
+    // Diplomatic Victory Points (16 v 10, 14 v 11, 13 v 9) for 40+ turns
+    // while the grand strategy kept "following the assigned victory lane"
+    // into a Science race at a third of the leader's Science a turn, or a
+    // Religion lane holding 1 of 5 rivals. At 10+ points and the lead, with
+    // the lane trailing, the seat retargets to Diplomacy. Opt-in; see
+    // `advanced/diplomatic_lead_takes_the_lane.rs`.
+    Gene { tag: "diplomatic-lead-takes-the-lane", field: "diplomatic_lead_takes_the_lane", kind: Kind::OptIn, enable: AdvancedAi::enable_diplomatic_lead_takes_the_lane, disable: AdvancedAi::disable_diplomatic_lead_takes_the_lane },
     // T11 Deity duel civvis-t11-20261204T230639Z read "Recovery | at war and
     // losing ground at home" on 79 of 93 readings at 1.4-2x the one rival's
     // power (Australia: 2 cities and 68 power at t80 against our 480), held
