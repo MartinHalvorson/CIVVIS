@@ -228,6 +228,10 @@ fn a_damaged_city_still_under_fire_can_use_a_medium_native_reply() {
     let rate = AdvancedAi::empire_science(&g, 0);
     assert!(rate > 0.0);
     native_quote(&mut g, "machinery", 19.0 * rate, 5.0 * rate);
+    // The catapult's Trebuchet is the board's other upgrade. Unquoted, its
+    // cost is a lower bound of zero and it would step in once Machinery is
+    // priced out, so the host quotes it out of reach here.
+    native_quote(&mut g, "military_engineering", 40.0 * rate, 0.0);
     assert!(ai.barbarian_research_upgrade_goal(&g, 0).is_none());
     g.cities.get_mut(&city).unwrap().hp = 120;
     assert!(AdvancedAi::barbarian_field_attack_is_imminent(&g, 0));
