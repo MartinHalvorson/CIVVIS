@@ -70,7 +70,8 @@ pub fn dealt(seed: u64, index: usize, seats: usize) -> Vec<&'static str> {
 /// The controller a strategy is built on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Chassis {
-    /// `AdvancedAi` with the deployment genome (`enable_native_deployment`).
+    /// `AdvancedAi` with the deployment genome (`enable_native_deployment`)
+    /// and [`DEPLOYMENT_CHASSIS_GENES`] over it.
     Deployment,
     /// `AdvancedAi::new()`: the production genes alone, every opt-in off.
     Stock,
@@ -78,6 +79,53 @@ pub enum Chassis {
     Legacy,
     /// `BasicAi`, the scripted baseline.
     Basic,
+}
+
+/// The genes every [`Chassis::Deployment`] agent plays over the deployment
+/// genome, before its row's own genes.
+///
+/// **`no-city-limit`: no agent works to a fixed city count.** Operator,
+/// 2026-12-05: *"we should not force most strats to cap at 10 cities. should
+/// be much more flexible. should do whatever is optimal."* Under the shared
+/// city contract the deployment genome's plan wants between ten and fifteen
+/// cities (`SHARED_CITY_TARGET_FLOOR`, `SHARED_CITY_TARGET_CEILING`), and the
+/// era cadence does not pass ten until late in the game, so a deployment major
+/// settles to ten and stops. Six of the seven deployment agents played that way;
+/// only ForwardSettle, whose row names this gene, kept going.
+///
+/// With the gene the count is a payback test, not a number
+/// (`src/ai/advanced/no_city_limit.rs`): a Settler is trained while the city it
+/// founds is expected to add more Science and Culture before the game ends
+/// than the same Production spent on the cities already held, on a free seat
+/// the empire can hold. So the count follows the board. Land, the walk,
+/// Settler prices that climb with each city, and the turns left decide it, and
+/// an agent can stop below ten on a crowded map or pass twenty on an open one.
+/// The plan's own number is unchanged, so each lane leaves its expansion half,
+/// and a war lane goes to war, when it did before.
+///
+/// What was measured before this became the chassis: ForwardSettle (this gene
+/// over the deployment genome) rated 1148 ± 12 against JackOfAllTrades' 1153 ±
+/// 12 over about 3,500 pool tables each (`data/strategy_elo.json`), the same agent within
+/// the noise. On the site's own world (4 majors, Prince, Online, 8 paired seeds,
+/// 2026-11-11) the majors peaked at 18 cities instead of ten, with Science at
+/// turn 100 22% lower, Science at turn 150 13% higher and at turn 175 22% higher,
+/// Production at turn 150 18% higher, and wall time 1.19 times as long.
+///
+/// The live Civilization VI seat and the site's house player (`SITE_EXPERIMENT_GENES`)
+/// already carried it; the Stock, Legacy and Basic reference agents do not,
+/// because the Elo scale is pinned to the Stock agent. `!no-city-limit` on a name
+/// (`build_named`) still takes it off one agent.
+pub const DEPLOYMENT_CHASSIS_GENES: &[&str] = &["no-city-limit"];
+
+/// The deployment chassis on `ai`: the deployment genome on the authoritative
+/// board, then [`DEPLOYMENT_CHASSIS_GENES`].
+fn seat_deployment_chassis(ai: &mut AdvancedAi) {
+    ai.enable_native_deployment();
+    for tag in DEPLOYMENT_CHASSIS_GENES {
+        let gene = crate::ai::gene(tag)
+            .unwrap_or_else(|| panic!("the deployment chassis names an unknown gene `{tag}`"));
+        (gene.enable)(ai);
+    }
 }
 
 /// One frozen genome a person can pick and a rating can be attached to.
@@ -165,6 +213,9 @@ pub const ROSTER: &[PlayerStrategy] = &[
         genes: &[],
         aliases: &[],
     },
+    // Since 2026-12-05 every deployment agent carries `no-city-limit`
+    // (`DEPLOYMENT_CHASSIS_GENES`), so this row now plays as `jack` does. It is
+    // kept, frozen, so its recorded games and rating still resolve.
     PlayerStrategy {
         id: "forward",
         handle: "ForwardSettle",
@@ -220,7 +271,7 @@ impl PlayerStrategy {
                     None => AdvancedAi::new(),
                 };
                 if self.chassis == Chassis::Deployment {
-                    ai.enable_native_deployment();
+                    seat_deployment_chassis(&mut ai);
                 }
                 for tag in self.genes {
                     let gene = crate::ai::gene(tag)
@@ -346,7 +397,7 @@ impl Named {
             None => AdvancedAi::new(),
         };
         if row.chassis == Chassis::Deployment {
-            ai.enable_native_deployment();
+            seat_deployment_chassis(&mut ai);
         }
         for tag in row.genes {
             let gene = crate::ai::gene(tag).ok_or_else(|| format!("no gene tagged {tag}"))?;
@@ -385,8 +436,8 @@ impl Named {
 /// production genes (`production_and_opt_in_rows_are_real` holds the
 /// constructor to that), and the deployment genome is those and the live
 /// bundle, with the ledger's holds taken off and its opt-ins put on
-/// (`apply_gene_ledger`). Then the row's own genes and the name's switches,
-/// in order. A version of a gene that clears its siblings when it is
+/// (`apply_gene_ledger`), then [`DEPLOYMENT_CHASSIS_GENES`]. Then the row's
+/// own genes and the name's switches, in order. A version of a gene that clears its siblings when it is
 /// switched on (`gene_ledger::mutually_exclusive_family`) clears them here.
 /// The scripted chassis have no genes to switch, and are refused.
 pub fn genes_on(name: &str) -> Result<(String, Vec<&'static str>), String> {
@@ -423,6 +474,10 @@ pub fn genes_on(name: &str) -> Result<(String, Vec<&'static str>), String> {
             if ledger_default_on(gene.tag) == Some(true) {
                 switch(gene.tag, true);
             }
+        }
+        for tag in DEPLOYMENT_CHASSIS_GENES {
+            let gene = crate::ai::gene(tag).ok_or_else(|| format!("no gene tagged {tag}"))?;
+            switch(gene.tag, true);
         }
     }
     for tag in named.row.genes {
@@ -957,12 +1012,14 @@ mod tests {
             "war-reinforcement",
             "great-person-housing",
             "founder-temple",
+            "no-city-limit",
         ];
         let flags = |ai: &AdvancedAi| {
             [
                 ai.war_reinforcement,
                 ai.great_person_housing,
                 ai.founder_temple,
+                ai.plays_no_city_limit(),
             ]
         };
         for base in ["jack", "moonshot", "forward", "stock"] {
@@ -981,6 +1038,39 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// No deployment agent works to a fixed city count (operator,
+    /// 2026-12-05: "we should not force most strats to cap at 10 cities"):
+    /// each settles by the payback test, the Stock reference that pins the
+    /// scale does not, and a name can still take the test off one agent.
+    #[test]
+    fn every_deployment_agent_settles_what_pays() {
+        let deployment: Vec<&PlayerStrategy> = ROSTER
+            .iter()
+            .filter(|row| row.chassis == Chassis::Deployment)
+            .collect();
+        assert!(deployment.len() >= 6, "the deployment agents went missing");
+        for row in deployment {
+            let (ai, _) = planner_named(row.id).unwrap();
+            assert!(ai.plays_no_city_limit(), "{} works to a city count", row.id);
+            assert!(
+                genes_on(row.id).unwrap().1.contains(&"no-city-limit"),
+                "{}: the gene list must say what the agent plays",
+                row.id
+            );
+            let (off, written) = planner_named(&format!("{}!no-city-limit", row.id)).unwrap();
+            assert!(!off.plays_no_city_limit(), "{written}");
+        }
+        let (stock, _) = planner_named(CIV6_REFERENCE).unwrap();
+        assert!(
+            !stock.plays_no_city_limit(),
+            "the reference agent pins the Elo scale and must not move"
+        );
+        assert!(!genes_on(CIV6_REFERENCE)
+            .unwrap()
+            .1
+            .contains(&"no-city-limit"));
     }
 
     #[test]
