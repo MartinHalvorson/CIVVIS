@@ -5943,6 +5943,14 @@ pub const GENES: &[Gene] = &[
     // Culture lane follows its lane; settling is unchanged. Opt-in; see
     // `advanced/culture_core_ends_expansion.rs`.
     Gene { tag: "culture-core-ends-expansion", field: "culture_core_ends_expansion", kind: Kind::OptIn, enable: AdvancedAi::enable_culture_core_ends_expansion, disable: AdvancedAi::disable_culture_core_ends_expansion },
+    // T11 Deity duel civvis-t11-20261204T230639Z read "Recovery | at war and
+    // losing ground at home" on 79 of 93 readings at 1.4-2x the one rival's
+    // power (Australia: 2 cities and 68 power at t80 against our 480), held
+    // every Siege row home and lost Rome at t222. In a two-civilization world
+    // a threatened city pulls the war into Recovery only below 1.25x, not
+    // recovery-needs-the-deficit's 2.0. Opt-in; see
+    // `advanced/duel_lead_keeps_the_offensive.rs`.
+    Gene { tag: "duel-lead-keeps-the-offensive", field: "duel_lead_keeps_the_offensive", kind: Kind::OptIn, enable: AdvancedAi::enable_duel_lead_keeps_the_offensive, disable: AdvancedAi::disable_duel_lead_keeps_the_offensive },
     // ---- append: e-f ------------------------------------------------
     // Live Deity Online Indonesia 11-05: Gitarja may buy naval units with
     // Faith and the host quotes them (Quadrireme 120 Faith from ~t56), but the
@@ -6417,14 +6425,6 @@ pub const GENES: &[Gene] = &[
     // while a near neighbour at peace outgrows our army. Opt-in; see
     // `advanced/near_rival_deterrence_holds_late_2.rs`.
     Gene { tag: "near-rival-deterrence-holds-late-2", field: "near_rival_deterrence_holds_late_2", kind: Kind::OptIn, enable: AdvancedAi::enable_near_rival_deterrence_holds_late_2, disable: AdvancedAi::disable_near_rival_deterrence_holds_late_2 },
-    // T11 Deity duel civvis-t11-20261204T230639Z read "Recovery | at war and
-    // losing ground at home" on 79 of 93 readings at 1.4-2x the one rival's
-    // power (Australia: 2 cities and 68 power at t80 against our 480), held
-    // every Siege row home and lost Rome at t222. In a two-civilization world
-    // a threatened city pulls the war into Recovery only below 1.25x, not
-    // recovery-needs-the-deficit's 2.0. Opt-in; see
-    // `advanced/duel_lead_keeps_the_offensive.rs`.
-    Gene { tag: "duel-lead-keeps-the-offensive", field: "duel_lead_keeps_the_offensive", kind: Kind::OptIn, enable: AdvancedAi::enable_duel_lead_keeps_the_offensive, disable: AdvancedAi::disable_duel_lead_keeps_the_offensive },
     // ---- append: p-r ------------------------------------------------
     // Hotseat records 2026-11-28 (283 CIVVIS seat-games): 32 Gold purchases
     // were sent from a later frame whose board still showed the Gold from

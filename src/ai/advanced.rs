@@ -7206,6 +7206,12 @@ pub struct AdvancedAi {
     /// Expansion half once it holds its core of cities. See
     /// `advanced/culture_core_ends_expansion.rs`. Off by default.
     culture_core_ends_expansion: bool,
+    /// `duel-lead-keeps-the-offensive`: in a two-civilization world a
+    /// threatened city puts a war into Recovery only while our army is short
+    /// of 1.25 times the one rival's (T11 Deity duel 230639Z read Recovery at
+    /// 1.4-2x for 100 turns and never besieged the capital). See
+    /// `advanced/duel_lead_keeps_the_offensive.rs`. Off by default.
+    duel_lead_keeps_the_offensive: bool,
     // ---- append: e-f ------------------------------------------------
     /// `faith-strike-wipes-the-spreaders`: declare on a rival faith on the
     /// turn several of its spreaders can be condemned at once. See
@@ -9600,12 +9606,6 @@ pub struct AdvancedAi {
     /// when the plan fights no other. See `one_war::recovery_keeps_the_war`.
     /// Off by default.
     recovery_keeps_a_winning_war: bool,
-    /// `duel-lead-keeps-the-offensive`: in a two-civilization world a
-    /// threatened city puts a war into Recovery only while our army is short
-    /// of 1.25 times the one rival's (T11 Deity duel 230639Z read Recovery at
-    /// 1.4-2x for 100 turns and never besieged the capital). See
-    /// `advanced/duel_lead_keeps_the_offensive.rs`. Off by default.
-    duel_lead_keeps_the_offensive: bool,
     /// The policy deck keeps the maintenance relief the host held at the
     /// turn's start and the Amenity repair card while it is what keeps a city
     /// content. Opt-in gene `policy-deck-hysteresis`; see
