@@ -5748,6 +5748,11 @@ pub struct AdvancedAi {
     /// Off by default.
     attack_goes_once_a_turn: bool,
     // ---- append: c-d ------------------------------------------------
+    /// `diplo-wonder-leans-on-production`: `civvis_orders` asks the host for
+    /// a Production focus in a city building the Statue of Liberty, Mahabodhi
+    /// Temple or Potala Palace on spare Food. Native seat only. See
+    /// `advanced/diplo_wonder_leans_on_production.rs`. Off by default.
+    diplo_wonder_leans_on_production: bool,
     /// `culture-and-religion-build-the-statue`: a Culture or Religious seat
     /// claims the Statue of Liberty from turn 120 (its Harbor too) and, with
     /// `diplo-seat-statue-is-the-finisher`, holds it as the finisher, as a
@@ -12313,6 +12318,9 @@ mod culture_unique_first;
 mod diplo_match_point_research;
 /// `diplo-seat-wonder-claim`; see `advanced/diplo_wonder_claim.rs`.
 mod diplo_wonder_claim;
+/// `diplo-wonder-leans-on-production`: see
+/// `advanced/diplo_wonder_leans_on_production.rs`.
+mod diplo_wonder_leans_on_production;
 
 #[cfg(test)]
 mod artifact_activation_tests;

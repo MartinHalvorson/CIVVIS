@@ -32,6 +32,8 @@ local env = setmetatable({
     GameInfo={Units={
         [0]={UnitType="UNIT_SETTLER"},[73]={UnitType="UNIT_SETTLER"},
         [-798712536]={UnitType="UNIT_SETTLER"},
+    }, Buildings={
+        [911]={BuildingType="BUILDING_STATUE_LIBERTY"},[912]={BuildingType="BUILDING_MONUMENT"},
     }},
     try=function(fn, fallback) local ok, result=pcall(fn); if ok then return result end; return fallback end,
     CivvisK={attempt=function(fn) return (pcall(fn)) end},
@@ -105,9 +107,48 @@ local before = #requests
 owner=1; hash=0
 assert(not focus.settleEndTurn(14,17) and #requests == before and not focus.read(city,14).managed)
 
+-- `diplo-wonder-leans-on-production`. T11 civvis-t11-20261205T032806Z:
+-- Porto built the Statue of Liberty for 25 turns on +11..+15 Food with no
+-- citizen preference. The ask needs the wonder at the head and 2+ spare
+-- Food, and the preference lasts only while the wonder does.
+owner=0; preference[0]=false; preference[1]=false; disfavor[0]=false; disfavor[1]=false
+hash=911; production=12; cityProduction=nil; surplus=1
+assert(not focus.request(city,true,20,20,"wonder"), "a wonder city needs Food to spare")
+surplus=6; hash=912
+assert(not focus.request(city,true,20,20,"wonder"), "an ordinary building is no Diplomatic wonder")
+hash=911
+assert(not focus.request(city,true,20,20), "the settler pump's ask still refuses a wonder city")
+local asked = #requests
+assert(focus.request(city,true,20,20,"wonder") and #requests == asked + 1 and requests[#requests] == 1)
+preference[1]=true
+assert(focus.read(city,20).managed)
+assert(not focus.settleEndTurn(20,21), "the wonder at the head keeps its preference")
+hash=73
+assert(focus.settleEndTurn(20,22) and requests[#requests] == 0, "once the wonder leaves the head it lets go")
+preference[1]=false
+assert(not focus.settleEndTurn(20,22.5) and not focus.read(city,20).managed)
+-- A starving wonder city lets go too.
+hash=911; surplus=6
+assert(focus.request(city,true,21,30,"wonder"))
+preference[1]=true; assert(focus.read(city,21).managed)
+surplus=-1
+assert(focus.settleEndTurn(21,31) and requests[#requests] == 0, "a starving wonder city lets go")
+preference[1]=false; surplus=6
+assert(not focus.settleEndTurn(21,31.5))
+-- The settler pump's preference stays the Settler's: a wonder after it does
+-- not keep it.
+hash=73; production=5
+assert(focus.request(city,true,22,40))
+preference[1]=true; assert(focus.read(city,22).managed)
+hash=911
+assert(focus.settleEndTurn(22,41) and requests[#requests] == 0, "a Settler's preference ends with the Settler")
+preference[1]=false
+assert(not focus.settleEndTurn(22,41.5))
+
 for _, field in ipairs({"production_favored","production_disfavored","production_focus_managed"}) do
     assert(source:find(field .. " = productionFocus and productionFocus.", 1, true))
 end
 assert(source:find('CivvisProductionFocus.request(city, verb == "FAVOR_PRODUCTION", turn, CivvisClock.now())',1,true))
 assert(source:find('CivvisProductionFocus.settleEndTurn(turn, now)',1,true))
+assert(source:find('CivvisProductionFocus.request(city, true, turn, CivvisClock.now(), "wonder")',1,true))
 print("native Production focus request, ownership, stale queue and bounded release checks passed")

@@ -5534,6 +5534,12 @@ pub const GENES: &[Gene] = &[
     // `src/bin/civvis_orders/attack_once_a_turn.rs`.
     Gene { tag: "attack-goes-once-a-turn", field: "attack_goes_once_a_turn", kind: Kind::OptIn, enable: AdvancedAi::enable_attack_goes_once_a_turn, disable: AdvancedAi::disable_attack_goes_once_a_turn },
     // ---- append: c-d ------------------------------------------------
+    // `diplo-wonder-leans-on-production`: a city building the Statue of
+    // Liberty, Mahabodhi Temple or Potala Palace leans its citizens on
+    // Production (native seat only). 333 of 368 live city-turns building one
+    // (2026-12-01..05) ran +2 Food or more with no preference set; see
+    // `advanced/diplo_wonder_leans_on_production.rs`.
+    Gene { tag: "diplo-wonder-leans-on-production", field: "diplo_wonder_leans_on_production", kind: Kind::OptIn, enable: AdvancedAi::enable_diplo_wonder_leans_on_production, disable: AdvancedAi::disable_diplo_wonder_leans_on_production },
     // `culture-and-religion-build-the-statue`: a Culture or Religious seat
     // claims the Statue of Liberty (and its Harbor) from turn 120 and holds it
     // as the finisher. Live Deity 2026-11-18 under
