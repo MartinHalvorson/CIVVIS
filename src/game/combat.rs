@@ -23,7 +23,32 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 
+#[cfg(test)]
+mod gaesatae_tests;
+
 impl Game {
+    /// The Gaesatae's matchup compares the printed melee strength of the
+    /// two unit types, not the ranged stat or the current effective strength.
+    /// Live Gaul vs Maya T9 t37 and later reports +10 in the native preview.
+    pub(super) fn gaesatae_unit_bonus(&self, unit: &Unit, opponent: Name) -> f64 {
+        if unit.kind == "gaesatae"
+            && self.rules.units[opponent].strength > self.rules.units[unit.kind].strength
+        {
+            10.0
+        } else {
+            0.0
+        }
+    }
+
+    /// Before wounds or a landing penalty. City Centers and freestanding
+    /// defending districts share the opponent-is-district rule. Never also
+    /// add the stronger-unit bonus for the unit stationed inside.
+    pub(super) fn melee_strength_against_district(&self, unit: &Unit, owner: usize) -> f64 {
+        self.unit_unembarked_strength(unit)
+            + self.vs_bonus(unit.owner, owner)
+            + if unit.kind == "gaesatae" { 5.0 } else { 0.0 }
+    }
+
     /// Charge one bout of fighting. `WAR_WEARINESS_PER_COMBAT_IN_FOREIGN_LANDS`
     /// is 2 and `_IN_ALLIED_LANDS` is 1; fighting on your own soil is the
     /// cheapest case. Policy and government reductions apply here, which is

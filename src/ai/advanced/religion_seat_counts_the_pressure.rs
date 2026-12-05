@@ -42,6 +42,10 @@
 //!   civvis-20261110T075110Z: six each of Translator, Proselytizer and the
 //!   rest), so a Translator, whose charge is worth three abroad, is one unit
 //!   in seven and belongs on the entrenched cities;
+//! - a native spreader on a short route counts the turns to walk as well
+//!   as the turns it would spend spreading. A nearby city the same unit
+//!   can finish in fewer turns gets a bonus over a city that merely costs
+//!   fewer charges. The safe-move checks still decide whether it can step;
 //! - a city outside the campaign is charged [`OUTSIDE_CAMPAIGN`];
 //! - the shipped population and capital terms are taken back for both.
 //!
@@ -79,6 +83,29 @@ pub(super) const ADVANTAGE_BONUS: i32 = 25;
 
 /// Paid against a major's city outside its campaign.
 pub(super) const OUTSIDE_CAMPAIGN: i32 = 180;
+
+/// Count only quick completions, not a distant campaign whose route or
+/// pressure will have changed before the first spread.
+const QUICK_FLIP_HORIZON: i32 = 4;
+
+/// Travel and spreading use the same unit's time. Take an optimistic lower
+/// bound on walking, with enough movement left to execute the first spread.
+/// A unit cannot convert a city by itself with more charges than it holds.
+fn quick_flip_value(
+    distance: i32,
+    moves_now: f64,
+    moves_each_turn: f64,
+    charges_needed: u32,
+    charges_left: u32,
+) -> i32 {
+    if charges_needed == 0 || charges_needed > charges_left {
+        return 0;
+    }
+    let walking = f64::from((distance - 1).max(0));
+    let travel_turns =
+        ((walking + 1.0 - moves_now.max(0.0)) / moves_each_turn.max(1.0)).ceil() as i32;
+    (QUICK_FLIP_HORIZON - travel_turns.max(0) - charges_needed as i32).max(0) * CHARGE_COST
+}
 
 /// The shipped target score's weights on population and on a capital
 /// (`advanced_missionary_step`), taken back for a city the plan prices.
@@ -283,9 +310,11 @@ impl AdvancedAi {
     }
 
     /// Cash a known single-charge conversion in the last holdout before an
-    /// Apostle marches off to fight. Native Mali 20261127T183030Z t190 had
-    /// four rival majorities and walked a healthy Debater away from a cheap
-    /// Ottoman city. Keep adjacent combat first in the caller.
+    /// Apostle marches off to fight. Also spend a charge otherwise reserved
+    /// for escort when it clinches an earlier majority with all the rival's
+    /// city banners read. Native Arabia 20261204T105503Z kept the final
+    /// charge at Cahokia on turn 154 and at Chen on turn 178, each one city
+    /// short of winning that majority. Keep adjacent combat first.
     pub(super) fn religion_seat_adjacent_holdout_flip(
         &self,
         g: &Game,
@@ -342,6 +371,22 @@ impl AdvancedAi {
         {
             return None;
         }
+        // A last-charge escort may stand next to a city that settles one
+        // majority while other majors still need us. The observed rival
+        // headcount and city banners must account for that entire empire.
+        // Avoid guessing which city the untargeted host spread would select.
+        if unit.charges == 1
+            && self.keeps_its_last_charge(g, pid, uid)
+            && (unit.pos == city.pos
+                || g.nbrs(unit.pos)
+                    .into_iter()
+                    .filter_map(|pos| g.city_at(pos))
+                    .count()
+                    == 1)
+            && Self::adjacent_flip_clinches_native_majority(g, city.owner, faith)
+        {
+            return Some(cid);
+        }
         // A partial map must not certify a majority for the other majors.
         let mut converted = 0;
         for rival in g
@@ -355,6 +400,31 @@ impl AdvancedAi {
             converted += 1;
         }
         (converted > 0).then_some(cid)
+    }
+
+    fn adjacent_flip_clinches_native_majority(g: &Game, owner: usize, faith: &str) -> bool {
+        let Some(count) = g
+            .observed_public_empire_stats
+            .get(&owner)
+            .and_then(|stats| stats.city_count)
+            .filter(|count| *count > 0)
+        else {
+            return false;
+        };
+        let mut read = 0;
+        let mut held = 0;
+        for city in g.cities.values().filter(|city| city.owner == owner) {
+            if !g
+                .observed_city_faiths
+                .get(&city.id)
+                .is_some_and(|rows| !rows.is_empty())
+            {
+                return false;
+            }
+            read += 1;
+            held += usize::from(g.city_religion(city) == Some(faith));
+        }
+        read == count && held == count / 2
     }
 
     /// The adjustment to the spreader's target score for each rival major's
@@ -440,6 +510,15 @@ impl AdvancedAi {
                     if cheapest.as_ref().is_none_or(|(least, _)| needed < *least) {
                         cheapest = Some((needed, city.name.clone()));
                     }
+                    let travel = Self::religion_seat_quick_native_flip(
+                        g,
+                        pid,
+                        uid,
+                        city,
+                        religion,
+                        needed,
+                        charges_left,
+                    );
                     CAMPAIGN_BONUS - needed.min(CHARGE_CAP) as i32 * CHARGE_COST
                         + if (1..=charges_left).contains(&needed) {
                             SOLO_FLIP_BONUS
@@ -447,6 +526,7 @@ impl AdvancedAi {
                             0
                         }
                         + reference.saturating_sub(needed) as i32 * ADVANTAGE_BONUS
+                        + travel
                 } else {
                     -OUTSIDE_CAMPAIGN
                 };
@@ -460,6 +540,59 @@ impl AdvancedAi {
                 name, needed);
         }
         plan
+    }
+
+    fn religion_seat_quick_native_flip(
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        city: &crate::game::City,
+        religion: &str,
+        needed: u32,
+        charges_left: u32,
+    ) -> i32 {
+        if g.host_observed.is_empty()
+            || g.is_at_war(pid, city.owner)
+            || g.civ_follows_religion(city.owner, religion)
+        {
+            return 0;
+        }
+        let unit = &g.units[&uid];
+        let distance = g.wdist(unit.pos, city.pos);
+        let bonus = quick_flip_value(
+            distance,
+            unit.moves_left,
+            g.unit_max_moves(uid),
+            needed,
+            charges_left,
+        );
+        if bonus == 0 {
+            return 0;
+        }
+        // The first step must support this short estimate. A path that
+        // starts with a detour remains eligible at its ordinary value.
+        let direct = if distance <= 1 {
+            // A native spread does not name a city. Give no preference to
+            // an ambiguous edge next to two City Centers.
+            g.city_at(unit.pos).map_or_else(
+                || {
+                    g.nbrs(unit.pos)
+                        .into_iter()
+                        .filter_map(|pos| g.city_at(pos))
+                        .count()
+                        == 1
+                },
+                |id| id == city.id,
+            )
+        } else {
+            g.route_step(uid, city.pos, 1)
+                .is_some_and(|pos| g.can_move(uid, pos) && g.wdist(pos, city.pos) < distance)
+        };
+        if direct {
+            bonus
+        } else {
+            0
+        }
     }
 }
 

@@ -27,7 +27,8 @@ def tag(number):
 
 def native(run, difficulty):
     return {"seat": {**SEAT, "victories": dict(SEAT["victories"]), "difficulty": difficulty,
-                     "run": run, "kind": "seat", "ctx": "agent"},
+                     "run": run, "kind": "seat", "ctx": "agent", "leader": BASELINE,
+                     "map_seed": -1234, "game_seed": -1235, "modes": []},
             "outcome": {"kind": "victory", "ctx": "agent", "run": run,
                         "victory_type": "VICTORY_SCORE", "won": False, "turns_played": 250}}
 
@@ -47,6 +48,13 @@ class DifficultyBlocksTest(unittest.TestCase):
         path = self.runs / run
         path.mkdir(exist_ok=True)
         (path / "summary.json").write_text(json.dumps(result))
+
+    def continuation(self, root, segment):
+        (self.runs / segment / "recovery-chain.json").write_text(json.dumps({
+            "schema": 1, "source": "civ6_civvis_climb", "root": root, "current": segment,
+            "segments": [root, segment],
+            "reloads": [{"tag": segment, "from_turn": 100, "save": "AutoSave.Civ6Save"}],
+        }))
 
     def test_every_eight_qualified_games_have_the_exact_weighted_mix(self):
         blocks = collections.defaultdict(list)
@@ -225,14 +233,59 @@ class DifficultyBlocksTest(unittest.TestCase):
             result = native(segment, second["difficulty"])
             result["outcome"].update(kind="defeat", ours=True, turn=150)
             self.summary(segment, result)
-            (self.runs / segment / "recovery-chain.json").write_text(json.dumps({
-                "schema": 1, "source": "civ6_civvis_climb", "root": tag(2), "current": segment,
-                "segments": [tag(2), segment],
-                "reloads": [{"tag": segment, "from_turn": 100, "save": "AutoSave.Civ6Save"}],
-            }))
+            self.continuation(tag(2), segment)
+            self.summary(tag(2), {"seat": native(tag(2), second["difficulty"])["seat"], "partial": True})
         with self.schedule() as scheduler:
             self.assertEqual(scheduler.reserve(tag(3))["slot"], 2)
             self.assertEqual(scheduler.state["last_verified"], segment)
+
+    def test_t9_duel_reload_without_opening_retries_same_leader_after_restart(self):
+        root, segment = tag(1), tag(1) + "-cont1"
+        with self.schedule(block_leaders=ROTATION) as scheduler:
+            pick = scheduler.reserve(root)
+            result = native(segment, pick["difficulty"])
+            result["seat"]["leader"] = pick["leader"]
+            self.summary(segment, result)
+            self.continuation(root, segment)
+            self.assertFalse(scheduler.settle(root, segment, result))
+            self.assertIsNone(scheduler.state["last_verified"])
+        with self.schedule(block_leaders=ROTATION) as scheduler:
+            self.assertEqual(scheduler.reserve(tag(2)), pick)
+            self.assertEqual(scheduler.state["pending_leader"], pick["leader"])
+
+    def test_t9_duel_reload_requires_matching_native_board(self):
+        root, segment = tag(1), tag(1) + "-cont1"
+        with self.schedule() as scheduler:
+            pick = scheduler.reserve(root)
+            result = native(segment, pick["difficulty"])
+            opening = native(root, pick["difficulty"])["seat"]
+            self.summary(segment, result)
+            self.continuation(root, segment)
+            for wrong in ({"players": 3}, {"players": 2.0}, {"run": segment}, {"ctx": "screen"},
+                          {"map_seed": 75}, {"game_seed": None}, {"leader": ROTATION[0]},
+                          {"modes": ["GAMEMODE_HEROES"]}, {"max_turns": 500}):
+                with self.subTest(wrong=wrong):
+                    self.summary(root, {"seat": {**opening, **wrong}, "partial": True})
+                    self.assertFalse(scheduler.settle(root, segment, result))
+                    self.assertEqual(scheduler.state["cursor"], 0)
+            self.summary(root, {"seat": opening, "partial": True})
+            for wrong in ({"modes": None}, {"game_seed": -20}, {"map_seed": -1234.0}):
+                with self.subTest(wrong=wrong):
+                    bad_result = {**result, "seat": {**result["seat"], **wrong}}
+                    self.assertFalse(scheduler.settle(root, segment, bad_result))
+            self.assertTrue(scheduler.settle(root, segment, result))
+            self.assertFalse(scheduler.settle(root, segment, result))
+
+    def test_non_t9_continuation_keeps_the_existing_credit_contract(self):
+        prefix = "civvis-t10-"
+        root = tag(1).replace(PREFIX, prefix)
+        segment = root + "-cont1"
+        with self.schedule(prefix=prefix) as scheduler:
+            pick = scheduler.reserve(root)
+            result = native(segment, pick["difficulty"])
+            self.summary(segment, result)
+            self.continuation(root, segment)
+            self.assertTrue(scheduler.settle(root, segment, result))
 
     def test_profiles_are_isolated_and_a_second_climb_cannot_claim_the_same_host(self):
         with self.schedule() as owned:

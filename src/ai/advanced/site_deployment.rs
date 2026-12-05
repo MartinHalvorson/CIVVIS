@@ -10,11 +10,12 @@
 //! playing, which is what civvis.ai opens on, is dealt the top-rated Civ AI
 //! Agents instead, one to a major (`Session::deal_watched_table`,
 //! `crate::strategies::table`). Each of those plays as its roster row is
-//! written, so this list reaches the watched page only through a row that
-//! names the gene: `forward` (ForwardSettle) is the deployment genome plus
-//! `no-city-limit`, and is at the table for that reason. To put a new
-//! experiment in front of the operator on the watched page, add a roster
-//! row for it; a tag added here alone plays only against a person.
+//! written, so this list reaches the watched page only through the roster:
+//! a row that names the gene, or the deployment chassis itself
+//! (`strategies::DEPLOYMENT_CHASSIS_GENES`), which since 2026-12-05 gives
+//! every deployment agent `no-city-limit`. To put a new experiment in front
+//! of the operator on the watched page, add a roster row for it; a tag added
+//! here alone plays only against a person.
 //!
 //! ## Why the site has a list of its own
 //!

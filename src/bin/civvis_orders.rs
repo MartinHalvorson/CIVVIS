@@ -115,12 +115,16 @@ mod hotseat_deals;
 mod kristina_fills_to_theme;
 #[path = "civvis_orders/native_aluminum_barter.rs"]
 mod native_aluminum_barter;
+#[path = "civvis_orders/native_band_passage.rs"]
+mod native_band_passage;
 #[path = "civvis_orders/native_district_high_ground.rs"]
 mod native_district_high_ground;
 #[path = "civvis_orders/native_industrial_repair.rs"]
 mod native_industrial_repair;
 #[path = "civvis_orders/native_laser_power.rs"]
 mod native_laser_power;
+#[path = "civvis_orders/native_launch_peace.rs"]
+mod native_launch_peace;
 #[path = "civvis_orders/native_yongle_lijia.rs"]
 mod native_yongle_lijia;
 #[path = "civvis_orders/palace_makes_room_for_the_music.rs"]
@@ -614,16 +618,19 @@ fn append_citizen_growth_orders(
     widened: bool,
     settler_pump: bool,
     space_city: bool,
+    diplo_wonder: bool,
     orders: &mut Vec<Order>,
 ) -> usize {
     let mut choices = citizen_growth::choices(snapshot, state, widened);
-    // `settler-pump-leans-on-production` and `space-city-leans-on-production`:
-    // see `citizen_growth::production_focus_choices`. Nothing with both off.
-    if settler_pump || space_city {
+    // `settler-pump-leans-on-production`, `space-city-leans-on-production` and
+    // `diplo-wonder-leans-on-production`: see
+    // `citizen_growth::production_focus_choices`. Nothing with all three off.
+    if settler_pump || space_city || diplo_wonder {
         choices.extend(citizen_growth::production_focus_choices(
             state,
             settler_pump,
             space_city,
+            diplo_wonder,
         ));
     }
     let count = choices.len();
@@ -5486,14 +5493,16 @@ fn decide(
         note_bits.push(format!("builder_operations_held={builder_operations_held}"));
     }
     // `food-focus-grows-the-small-city`: see `citizen_growth::choices`.
-    // `settler-pump-leans-on-production` and `space-city-leans-on-production`:
-    // see `citizen_growth::production_focus_choices`.
+    // `settler-pump-leans-on-production`, `space-city-leans-on-production` and
+    // `diplo-wonder-leans-on-production`: see
+    // `citizen_growth::production_focus_choices`.
     let citizen_growth_orders = append_citizen_growth_orders(
         snapshot,
         state,
         ai.food_focus_grows_the_small_city(),
         ai.settler_pump_leans_on_production(),
         ai.space_city_leans_on_production(),
+        ai.diplo_wonder_leans_on_production(),
         &mut orders,
     );
     if citizen_growth_orders > 0 {
@@ -5838,20 +5847,48 @@ fn decide(
             )
         });
     }
-    match append_border_buy_order(
-        &mirror_state.game.sealed_border_owners,
-        &exploration_targets,
-        state,
-        &mut orders,
-        &passage_value,
-    ) {
-        None => note_bits.push("border_buy=1".to_string()),
-        Some(why) => {
-            // Only the holds that mean something is wrong on the ground: a
-            // seal standing while the treasury cannot meet the minimum ask,
-            // or while another deal holds the same rival's working deal.
-            if why == "border_buy_hold:treasury" || why == "border_buy_hold:deal_in_flight" {
-                note_bits.push(why.to_string());
+    let band_passage = if plan_facts.is_some_and(|(_, lane)| lane == Some("culture"))
+        && mirror_state.game.victory_conditions.culture
+        && !plan
+            .as_ref()
+            .and_then(|report| report.war.as_ref())
+            .is_some_and(|war| war.active)
+    {
+        native_band_passage::append_order(
+            snapshot,
+            state,
+            &mut orders,
+            mirror_state.game.passage_gold_value(0),
+            |host| {
+                mirror::host_major_seat_map(
+                    state,
+                    mirror::modeled_major_player_count(&mirror_state.game),
+                )
+                .get(&host)
+                .is_some_and(|seat| ai.passage_hold(&mirror_state.game, 0, *seat).is_none())
+            },
+        )
+    } else {
+        None
+    };
+    if let Some(host) = band_passage {
+        note_bits.push(format!("band_passage={host}"));
+    } else {
+        match append_border_buy_order(
+            &mirror_state.game.sealed_border_owners,
+            &exploration_targets,
+            state,
+            &mut orders,
+            &passage_value,
+        ) {
+            None => note_bits.push("border_buy=1".to_string()),
+            Some(why) => {
+                // Only the holds that mean something is wrong on the ground: a
+                // seal standing while the treasury cannot meet the minimum ask,
+                // or while another deal holds the same rival's working deal.
+                if why == "border_buy_hold:treasury" || why == "border_buy_hold:deal_in_flight" {
+                    note_bits.push(why.to_string());
+                }
             }
         }
     }
@@ -6653,6 +6690,17 @@ fn decide(
         let missions_held = friendship_asks_alone(&mut orders);
         if missions_held > 0 {
             note_bits.push(format!("mission_held_for_friendship={missions_held}"));
+        }
+    }
+    if mirror_state.game.victory_conditions.science {
+        host_peace_retries.observe(state);
+        if let Some((target, cap)) = native_launch_peace::price_retry(
+            &mut orders,
+            state,
+            host_peace_retries,
+            host_order_refusals,
+        ) {
+            note_bits.push(format!("launch_peace_retry={target} cap={cap}"));
         }
     }
     let (mut orders, refused_before, friendship_spared) =

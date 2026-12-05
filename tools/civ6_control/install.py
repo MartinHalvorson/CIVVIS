@@ -31,6 +31,7 @@ Where the mod goes is established by measurement, and there are two places:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import shutil
@@ -805,6 +806,12 @@ def _write_mod(target: Path, config: dict) -> None:
     """Materialize a fully configured control mod into a writable directory."""
     target.mkdir(parents=True, exist_ok=True)
     text = prelude(config)
+    # Each playable agent reports the body it was installed with. Hash the
+    # canonical rendered UTF-8 body, not the per-run or per-seat prelude.
+    # This identifies only the controller, not the other mod scripts or DLLs.
+    agent_path = MOD_SOURCE / "CivvisControlAgent.lua"
+    agent = installed_lua(agent_path.read_text(encoding="utf-8"))
+    agent_config = dict(config, AgentBodySha256=hashlib.sha256(agent.encode("utf-8")).hexdigest())
     cover = hotseat_cover_wanted(config)
     see_through = hotseat_see_through_wanted(config)
     quick_deals = bool(config.get("Hotseat") and config.get("HotseatHumanSeats")
@@ -848,6 +855,8 @@ def _write_mod(target: Path, config: dict) -> None:
                 _write_script(target / src.name, text + installed_lua(src.read_text()))
             else:
                 shutil.copy2(src, target / src.name)
+        elif src == agent_path:
+            _write_script(target / src.name, prelude(agent_config) + agent)
         elif src.name in SCRIPTS:
             _write_script(target / src.name, text + installed_lua(src.read_text()))
         elif src.name == "CivvisControlConfig.xml":
@@ -873,12 +882,11 @@ def _write_mod(target: Path, config: dict) -> None:
         # Its gate (`CivvisHarness`) is a hotseat seat's, keyed on the run.
         raise SystemExit("RequireHarness is a hotseat install: it needs HotseatSeats and HarnessRun")
     if seats:
-        agent = installed_lua((MOD_SOURCE / "CivvisControlAgent.lua").read_text())
         context = (MOD_SOURCE / "CivvisControlAgent.xml").read_text()
         for seat in seats:
             name = HOTSEAT_AGENT.format(seat=seat)
             _write_script(target / f"{name}.lua",
-                          prelude(hotseat_seat_config(config, seat)) + agent)
+                          prelude(hotseat_seat_config(agent_config, seat)) + agent)
             (target / f"{name}.xml").write_text(context)
         modinfo = target / "CivvisControl.modinfo"
         text = hotseat_modinfo((MOD_SOURCE / "CivvisControl.modinfo").read_text(), seats,

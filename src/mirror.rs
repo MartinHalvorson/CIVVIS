@@ -908,6 +908,32 @@ struct EventsRead {
     turn_hints: std::collections::HashMap<(usize, usize), Vec<(usize, usize)>>,
     /// Exact combat-kind predicate per line; follows the same retained prefix.
     combat_hints: std::collections::HashMap<(usize, usize), bool>,
+    /// The tile reader must validate the selected state even though it only
+    /// needs its frame stamp. Hand that decoded board to the state reader
+    /// only if it independently read the same bytes and asked for the same
+    /// turn. Do not retain an `Rc` of the log just to identify this prefix.
+    requested_state: Option<RequestedStateDecode>,
+}
+
+struct RequestedStateDecode {
+    raw_len: usize,
+    turn: u32,
+    range: (usize, usize),
+    state: StateSnapshot,
+}
+
+impl EventsRead {
+    fn is_current_text(&self, raw: &str) -> bool {
+        std::ptr::eq(self.text.as_ptr(), raw.as_ptr()) && self.text.len() == raw.len()
+    }
+
+    fn has_requested_state(&self, raw: &str, turn: u32) -> bool {
+        self.is_current_text(raw)
+            && self
+                .requested_state
+                .as_ref()
+                .is_some_and(|decoded| decoded.raw_len == raw.len() && decoded.turn == turn)
+    }
 }
 
 struct NeedleHits {
@@ -1014,6 +1040,7 @@ fn read_events_uncaptured(path: &std::path::Path) -> std::io::Result<std::rc::Rc
             hits: Default::default(),
             turn_hints: Default::default(),
             combat_hints: Default::default(),
+            requested_state: None,
         })
     });
     Ok(text)
@@ -1423,10 +1450,51 @@ fn latest_state_line(raw: &str, turn: Option<u32>) -> Option<usize> {
 /// The byte range of the state record [`state_from_events`] selects, and its
 /// `(turn, frame)`; found among the lines naming `"state"` only.
 fn latest_state_range(raw: &str, turn: Option<u32>) -> Option<((usize, usize), (u32, u32))> {
-    if turn.is_none() {
+    let Some(turn) = turn else {
         return latest_state_range_bounded(raw);
+    };
+    if let Some(stamp) = EVENTS_READ.with(|cell| {
+        let read = cell.borrow();
+        let read = read
+            .as_ref()
+            .filter(|read| read.has_requested_state(raw, turn))?;
+        let decoded = read.requested_state.as_ref()?;
+        Some((decoded.range, (decoded.state.turn, decoded.state.frame)))
+    }) {
+        return Some(stamp);
     }
-    latest_state_range_scan(raw, turn)
+    let (range, state) = requested_state(raw, turn)?;
+    let stamp = (state.turn, state.frame);
+    EVENTS_READ.with(|cell| {
+        if let Some(read) = cell
+            .borrow_mut()
+            .as_mut()
+            .filter(|read| read.is_current_text(raw))
+        {
+            read.requested_state = Some(RequestedStateDecode {
+                raw_len: raw.len(),
+                turn,
+                range,
+                state,
+            });
+        }
+    });
+    Some((range, stamp))
+}
+
+/// A requested turn selects its last valid full board, not the highest frame
+/// number. Walk the retained line index backwards instead of building every
+/// earlier frame that the forward reader was about to replace.
+fn requested_state(raw: &str, turn: u32) -> Option<((usize, usize), StateSnapshot)> {
+    line_ranges_containing_rc(raw, "\"state\"")
+        .iter()
+        .rev()
+        .copied()
+        .filter(|&range| state_line_can_match_turn_in_log(raw, range, Some(turn)))
+        .find_map(|(start, end)| {
+            let state = state_from_json(&raw[start..end]).ok()?;
+            (state.turn == turn).then_some(((start, end), state))
+        })
 }
 
 /// The largest integer `"turn"` member `line` spells that fits a `u32`, read
@@ -3011,6 +3079,7 @@ const RIVAL_KEYS: &[&str] = &[
     "foreign_tourists",
     "domestic_tourists",
     "culture_turns_to_victory",
+    "culture_tourists_required",
     // Both border fields: `open_borders` had crossed since the buy lane
     // shipped and filed `schema:rival.open_borders` on every live turn.
     "open_borders",
@@ -3422,90 +3491,86 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
 
 pub fn state_from_json(line: &str) -> serde_json::Result<StateSnapshot> {
     let value: serde_json::Value = serde_json::from_str(line)?;
-    let mut state: StateSnapshot = serde_json::from_value(value.clone())?;
-    state.schema_gaps = state_schema_gaps(&value);
+    let schema_gaps = state_schema_gaps(&value);
+    let mut state: StateSnapshot = serde_json::from_value(value)?;
+    state.schema_gaps = schema_gaps;
     Ok(state)
 }
 
 pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<StateSnapshot> {
     let raw = read_events(path).ok()?;
-    let mut best: Option<StateSnapshot> = None;
-    let mut best_start = 0;
+    let ((best_start, _), mut state) = if let Some(want) = turn {
+        EVENTS_READ
+            .with(|cell| {
+                let mut read = cell.borrow_mut();
+                let read = read
+                    .as_mut()
+                    .filter(|read| read.has_requested_state(&raw, want))?;
+                read.requested_state
+                    .take()
+                    .map(|decoded| (decoded.range, decoded.state))
+            })
+            .or_else(|| requested_state(&raw, want))?
+    } else {
+        // Unpinned readers still pick the latest record of the highest
+        // valid turn, including logs that go backwards after a reload.
+        line_ranges_containing_rc(&raw, "\"state\"")
+            .iter()
+            .copied()
+            .filter_map(|(start, end)| {
+                state_from_json(&raw[start..end])
+                    .ok()
+                    .map(|state| ((start, end), state))
+            })
+            .max_by_key(|(_, state)| state.turn)?
+    };
+
+    // Only combat evidence visible at the selected frame belongs to it.
+    // In the old dispatch, a line naming both strings was processed for a
+    // death before state selection, so include the selected byte itself.
     let mut deaths = host_deaths::HostDeaths::default();
+    for &range in line_ranges_containing_rc(&raw, "\"combat\"")
+        .iter()
+        .take_while(|&&(start, _)| start <= best_start)
+    {
+        if combat_line_may_match_in_log(&raw, range) {
+            deaths.observe(&raw[range.0..range.1]);
+        }
+    }
+    state.confirmed_unit_deaths = deaths.through(state.turn);
+
     // Identity rides in the `seat` event, which is emitted once at startup rather
     // than every turn, so it is collected separately and merged into whichever
     // state wins. Newest-wins here too: a run that reloads re-emits it.
-    let mut seat: Option<Seat> = None;
-    // Only a line naming `"combat"`, `"seat"` or `"state"` can do anything in
-    // this loop (each branch below starts with that test), so walk just those
-    // lines, in file order, instead of every line of a 100 MB log per frame.
-    const COMBAT: u8 = 1;
-    const SEAT: u8 = 2;
-    const STATE: u8 = 4;
-    let mut marked: std::collections::BTreeMap<(usize, usize), u8> = Default::default();
-    for (needle, flag) in [
-        ("\"combat\"", COMBAT),
-        ("\"seat\"", SEAT),
-        ("\"state\"", STATE),
-    ] {
-        for range in line_ranges_containing(&raw, needle) {
-            *marked.entry(range).or_default() |= flag;
-        }
-    }
-    for ((start, end), flags) in marked {
-        let line = &raw[start..end];
-        if flags & COMBAT != 0 && combat_line_may_match_in_log(&raw, (start, end)) {
-            deaths.observe(line);
-        }
-        if flags & SEAT != 0 {
-            if let Ok(found) = serde_json::from_str::<Seat>(line) {
-                if !found.civ.is_empty() {
-                    seat = Some(found);
-                }
-            }
-        }
-        if flags & STATE == 0 || !state_line_can_match_turn_in_log(&raw, (start, end), turn) {
-            continue;
-        }
-        let Ok(mut state) = state_from_json(line) else {
-            continue;
-        };
-        match turn {
-            Some(want) if state.turn != want => continue,
-            _ => {}
-        }
-        if best.as_ref().map(|b| state.turn >= b.turn).unwrap_or(true) {
-            state.confirmed_unit_deaths = deaths.through(state.turn);
-            best = Some(state);
-            best_start = start;
-        }
-    }
-    if let (Some(state), Some(seat)) = (best.as_mut(), seat) {
+    if let Some(seat) = line_ranges_containing_rc(&raw, "\"seat\"")
+        .iter()
+        .rev()
+        .filter_map(|&(start, end)| serde_json::from_str::<Seat>(&raw[start..end]).ok())
+        .find(|seat| !seat.civ.is_empty())
+    {
         state.seat = seat;
     }
-    if let Some(state) = best.as_mut() {
-        if state.dedication_choices.is_some_and(|choices| choices > 0) {
-            state.observed_dedication_activity = dedication_history::through(&raw, state.turn);
-        }
-        state.refused_sites = refused_sites_of_kind_through(path, "found_refused", turn);
-        (state.refused_improves, state.refused_improvement_names) =
-            refused_improvements_through(path, turn);
-        state.refused_trade_routes = refused_trade_routes_through(path, turn);
-        state.refused_policy_names = refused_policies_through(path, turn);
-        state.refused_pantheons = refused_pantheons_through(path, turn);
-        state.refused_districts = refused_districts_through(path, turn);
-        state.host_district_sites = host_district_sites_through(path, state.turn);
-        state.host_wonder_sites = host_wonder_sites_through(path, state.turn);
-        state.refused_wonders = refused_wonders_through(path, turn);
-        state.host_unavailable_wonders = host_unavailable_wonders_through(path, Some(state.turn));
-        state.refused_production = refused_production(path, state.turn);
-        state.refused_purchases = refused_purchases(path, state.turn);
-        state.refused_promotions = refused_promotions_through(path, turn);
-        state.refused_strikes = refused_strikes_on(path, state.turn);
-        state.refused_builder_sites = native_builder_denials::before(&raw, best_start, state);
-        state.host_previews = host_previews_on(path, state.turn);
+    if state.dedication_choices.is_some_and(|choices| choices > 0) {
+        state.observed_dedication_activity = dedication_history::through(&raw, state.turn);
     }
-    best
+    state.refused_sites = refused_sites_of_kind_through(path, "found_refused", turn);
+    (state.refused_improves, state.refused_improvement_names) =
+        refused_improvements_through(path, turn);
+    state.refused_trade_routes = refused_trade_routes_through(path, turn);
+    state.refused_policy_names = refused_policies_through(path, turn);
+    state.refused_pantheons = refused_pantheons_through(path, turn);
+    state.refused_districts = refused_districts_through(path, turn);
+    state.host_district_sites = host_district_sites_through(path, state.turn);
+    state.host_wonder_sites = host_wonder_sites_through(path, state.turn);
+    state.refused_wonders = refused_wonders_through(path, turn);
+    state.host_unavailable_wonders = host_unavailable_wonders_through(path, Some(state.turn));
+    state.refused_production = refused_production(path, state.turn);
+    state.refused_purchases = refused_purchases(path, state.turn);
+    state.refused_promotions = refused_promotions_through(path, turn);
+    state.refused_strikes = refused_strikes_on(path, state.turn);
+    state.refused_builder_sites = native_builder_denials::before(&raw, best_start, &state);
+    state.host_previews = host_previews_on(path, state.turn);
+    Some(state)
 }
 
 /// The host's retired cards as CIVVIS spells them, dropping any it does not model.
@@ -10403,6 +10468,9 @@ mod events_read_append_tests;
 
 #[cfg(test)]
 mod latest_state_selection_tests;
+
+#[cfg(test)]
+mod requested_state_decode_tests;
 
 #[cfg(test)]
 mod mongolia_combat_tests;

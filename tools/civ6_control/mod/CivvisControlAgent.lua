@@ -1293,7 +1293,10 @@ local function survey()
 	-- is reporting nothing: "difficulty=-179952465" cannot be checked against
 	-- the difficulty that was asked for, and the whole ladder is measured in
 	-- difficulty. Resolve through GameInfo or say so.
+	local body_sha = cfg.AgentBodySha256;
+	if type(body_sha) ~= "string" or #body_sha ~= 64 or not body_sha:match("^[0-9a-f]+$") then body_sha = nil; end
 	emit("seat", {
+		agent_body_sha256 = body_sha,
 		local_player = pid,
 		is_human = player and try(function() return player:IsHuman(); end, false) or false,
 		civ = (pid ~= nil and pid >= 0) and try(function()
@@ -5012,6 +5015,43 @@ function CivvisReligionState.victoryCounts(ids, players)
 end
 -- END religious World Rankings totals
 
+-- BEGIN public Culture victory targets
+-- WorldRankings.lua computes each displayed target using ALL living enemy
+-- majors (including unmet ones) and shows only its aggregate. Read each
+-- staycationer total once, then exclude the contender's whole team. Export
+-- no additional player identity or individual foreign count.
+CivvisCultureRanks = {};
+function CivvisCultureRanks.targets(ids, players)
+	if type(ids) ~= "table" or #ids == 0 then return nil; end
+	return try(function()
+		local teamById, domesticById, highestByTeam, targets = {}, {}, {}, {};
+		for _, id in ipairs(ids) do
+			local player = players[id];
+			local team = player:GetTeam();
+			local domestic = player:GetCulture():GetStaycationers();
+			if type(team) ~= "number" or not (team >= 0 and team % 1 == 0)
+				or type(domestic) ~= "number" or not (domestic >= 0 and domestic % 1 == 0) then
+				return nil;
+			end
+			teamById[id], domesticById[id] = team, domestic;
+			highestByTeam[team] = math.max(highestByTeam[team] or 0, domestic);
+		end
+		local firstTeam, first, second = nil, -1, 0;
+		for team, domestic in pairs(highestByTeam) do
+			if domestic > first then
+				firstTeam, first, second = team, domestic, math.max(0, first);
+			elseif domestic > second then
+				second = domestic;
+			end
+		end
+		for _, id in ipairs(ids) do
+			targets[id] = 1 + (teamById[id] == firstTeam and second or first);
+		end
+		return { required = targets, domestic = domesticById };
+	end, nil);
+end
+-- END public Culture victory targets
+
 -- BEGIN city banner faith rows
 -- The rows of a city banner's religion list: each faith's followers, its
 -- pressure per turn, and the lifetime pressure its tooltip prints.
@@ -8477,21 +8517,53 @@ CivvisProductionFocus.trainingSettler = function(city)
 		return row ~= nil and row.UnitType == "UNIT_SETTLER";
 	end, nil);
 end;
--- `space-city-leans-on-production`: a launch site or a launch at the head of
--- the queue (the Spaceport district, any PROJECT_LAUNCH_* project, or a
--- Gathering Storm laser station). nil when the queue cannot be read.
+-- `space-city-leans-on-production`: the launch site and the launches, by
+-- their shipped names: the Spaceport district, every launch project (the base
+-- game's three Mars parts and Gathering Storm's Mars base included) and the
+-- Gathering Storm laser stations that speed the Exoplanet Expedition. The
+-- Rust side holds the same list (`citizen_growth::SPACE_BUILDS`).
+CivvisProductionFocus.SPACE_BUILDS = {
+	["DISTRICT_SPACEPORT"] = true,
+	["PROJECT_LAUNCH_EARTH_SATELLITE"] = true,
+	["PROJECT_LAUNCH_MOON_LANDING"] = true,
+	["PROJECT_LAUNCH_MARS_BASE"] = true,
+	["PROJECT_LAUNCH_MARS_REACTOR"] = true,
+	["PROJECT_LAUNCH_MARS_HABITATION"] = true,
+	["PROJECT_LAUNCH_MARS_HYDROPONICS"] = true,
+	["PROJECT_LAUNCH_EXOPLANET_EXPEDITION"] = true,
+	["PROJECT_TERRESTRIAL_LASER"] = true,
+	["PROJECT_ORBITAL_LASER"] = true,
+};
+-- Whether the queue head is one of SPACE_BUILDS. nil when the queue cannot be
+-- read.
 CivvisProductionFocus.spaceBuild = function(city)
 	return try(function()
 		local hash = city:GetBuildQueue():GetCurrentProductionTypeHash();
 		if hash == nil then return nil; end
 		if hash == 0 then return false; end
 		local district = GameInfo.Districts ~= nil and GameInfo.Districts[hash] or nil;
-		if district ~= nil then return district.DistrictType == "DISTRICT_SPACEPORT"; end
+		if district ~= nil then
+			return CivvisProductionFocus.SPACE_BUILDS[district.DistrictType] == true;
+		end
 		local project = GameInfo.Projects ~= nil and GameInfo.Projects[hash] or nil;
-		if project == nil or type(project.ProjectType) ~= "string" then return false; end
-		local name = project.ProjectType;
-		return name:sub(1, 15) == "PROJECT_LAUNCH_"
-			or (name:sub(1, 8) == "PROJECT_" and name:sub(-14) == "_LASER_STATION");
+		return project ~= nil and CivvisProductionFocus.SPACE_BUILDS[project.ProjectType] == true;
+	end, nil);
+end;
+-- `diplo-wonder-leans-on-production`: the wonders that pay Diplomatic Victory
+-- points (Statue of Liberty 4, Mahabodhi Temple 2, Potala Palace 1). A city
+-- building one may lean on Production while it has Food to spare.
+CivvisProductionFocus.DIPLO_WONDERS = {
+	["BUILDING_STATUE_LIBERTY"] = true,
+	["BUILDING_MAHABODHI_TEMPLE"] = true,
+	["BUILDING_POTALA_PALACE"] = true,
+};
+CivvisProductionFocus.buildingDiploWonder = function(city)
+	return try(function()
+		local hash = city:GetBuildQueue():GetCurrentProductionTypeHash();
+		if hash == nil then return nil; end
+		if hash == 0 then return false; end
+		local row = GameInfo.Buildings[hash];
+		return row ~= nil and CivvisProductionFocus.DIPLO_WONDERS[row.BuildingType] == true;
 	end, nil);
 end;
 CivvisProductionFocus.submit = function(city, enable)
@@ -8505,7 +8577,7 @@ CivvisProductionFocus.submit = function(city, enable)
 			and CivvisK.attempt(function() CityManager.RequestCommand(city, CityCommandTypes.SET_FOCUS, params); end);
 	end, false);
 end;
-CivvisProductionFocus.request = function(city, enable, turn, now)
+CivvisProductionFocus.request = function(city, enable, turn, now, reason)
 	local facts = CivvisProductionFocus.read(city, turn);
 	if facts == nil then return false, "no_production_focus_readback"; end
 	local entry = CivvisProductionFocus.requests[facts.key];
@@ -8516,20 +8588,30 @@ CivvisProductionFocus.request = function(city, enable, turn, now)
 		-- Orders were planned on an earlier frame. Do not lean on a Settler
 		-- already replaced, or on food the city no longer makes.
 		local food = CivvisCitizenGrowth.facts(city);
-		-- Match the snapshot's production field. The fractional city yield
-		-- can be above the cutoff even when the build queue reports 5.
-		local production = try(function() return city:GetBuildQueue():GetProductionYield(); end, nil);
-		local fed = food ~= nil and not food.favored and not food.disfavored
-			and type(food.surplus) == "number" and food.surplus < math.huge;
-		local pump = fed and CivvisProductionFocus.trainingSettler(city) == true
-			and food.surplus >= 4
-			and type(production) == "number" and production >= 0 and production <= 5;
-		-- `space-city-leans-on-production`: a launch site or a launch on at
-		-- least 2 spare Food, whatever its Production.
-		local launch = fed and food.surplus >= 2
-			and CivvisProductionFocus.spaceBuild(city) == true;
-		if not pump and not launch then
-			return false, "settler_pump_changed";
+		if reason == "wonder" then
+			-- `diplo-wonder-leans-on-production`: the Diplomatic wonder
+			-- still holds the queue and the city still has Food to spare.
+			if CivvisProductionFocus.buildingDiploWonder(city) ~= true or food == nil
+					or food.favored or food.disfavored or type(food.surplus) ~= "number"
+					or not (food.surplus >= 2 and food.surplus < math.huge) then
+				return false, "diplo_wonder_changed";
+			end
+		else
+			-- Match the snapshot's production field. The fractional city yield
+			-- can be above the cutoff even when the build queue reports 5.
+			local production = try(function() return city:GetBuildQueue():GetProductionYield(); end, nil);
+			local fed = food ~= nil and not food.favored and not food.disfavored
+				and type(food.surplus) == "number" and food.surplus < math.huge;
+			local pump = fed and CivvisProductionFocus.trainingSettler(city) == true
+				and food.surplus >= 4
+				and type(production) == "number" and production >= 0 and production <= 5;
+			-- `space-city-leans-on-production`: a launch site or a launch on at
+			-- least 2 spare Food, whatever its Production.
+			local launch = fed and food.surplus >= 2
+				and CivvisProductionFocus.spaceBuild(city) == true;
+			if not pump and not launch then
+				return false, "settler_pump_changed";
+			end
 		end
 	elseif not facts.managed or not facts.favored then
 		return false, "production_focus_not_owned";
@@ -8537,8 +8619,12 @@ CivvisProductionFocus.request = function(city, enable, turn, now)
 		return false, "production_focus_pending";
 	end
 	if not CivvisProductionFocus.submit(city, enable) then return false, "cannot_set_production_focus"; end
+	-- `reason` "wonder" is `diplo-wonder-leans-on-production`'s ask; any
+	-- other preference is the settler pump's. `settleEndTurn` keeps each
+	-- only while its own build holds the queue.
 	CivvisProductionFocus.requests[facts.key] = {
 		phase = enable and "favoring" or "releasing", city = city, turn = turn, at = now,
+		reason = enable and reason or nil,
 	};
 	return true, "production_focus_requested";
 end;
@@ -8552,11 +8638,16 @@ CivvisProductionFocus.settleEndTurn = function(turn, now)
 			CivvisProductionFocus.requests[key] = nil;
 		elseif facts ~= nil and facts.managed and facts.favored then
 			local surplus = try(function() return city:GetGrowth():GetFoodSurplus(); end, nil);
-			-- Kept while a Settler or a launch build holds the queue and the
-			-- city is fed (`space-city-leans-on-production`).
-			if (CivvisProductionFocus.trainingSettler(city) == false
-					and CivvisProductionFocus.spaceBuild(city) ~= true)
-					or (type(surplus) == "number" and surplus < 0) then
+			local gone;
+			if entry.reason == "wonder" then
+				gone = CivvisProductionFocus.buildingDiploWonder(city) == false;
+			else
+				-- Kept while a Settler or a launch build holds the queue
+				-- (`space-city-leans-on-production`).
+				gone = CivvisProductionFocus.trainingSettler(city) == false
+					and CivvisProductionFocus.spaceBuild(city) ~= true;
+			end
+			if gone or (type(surplus) == "number" and surplus < 0) then
 				CivvisProductionFocus.request(city, false, turn, now);
 			end
 			local latest = CivvisProductionFocus.requests[key];
@@ -8678,6 +8769,9 @@ CivvisSpyMenu = {
 -- END CivvisSpyMenu.read
 
 local function exportState(player, pid, turn, frame, eventKind)
+	-- Victory uses a marked state export rather than a separate event type.
+	local terminalSnapshot = eventKind == "terminal_snapshot";
+	if terminalSnapshot then eventKind = nil; end
 	-- Keep export-only helpers inside this function: the main chunk is near
 	-- Lua's local-variable ceiling.
 	local function cityRangedStrength(pid, city)
@@ -9958,6 +10052,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 	local suzerainCounts = publicSuzerainCounts();
 	local aliveMajors = try(function() return PlayerManager.GetAliveMajorIDs(); end, {}) or {};
 	local religionVictory = CivvisReligionState.victoryCounts(aliveMajors, Players);
+	local cultureRanks = CivvisCultureRanks.targets(aliveMajors, Players);
 	local publicStats = publicEmpireStats(player, suzerainCounts);
 	publicStats.religious_conversion = religionVictory ~= nil and religionVictory[pid] or nil;
 	CivvisExportClock.mark("public_stats");
@@ -10516,8 +10611,10 @@ local function exportState(player, pid, turn, frame, eventKind)
 					return other:GetCulture():GetTouristsTo();
 				end, -1),
 				domestic_tourists = try(function()
-					return other:GetCulture():GetStaycationers();
+					return (cultureRanks ~= nil and cultureRanks.domestic[otherId])
+						or other:GetCulture():GetStaycationers();
 				end, -1),
+				culture_tourists_required = cultureRanks ~= nil and cultureRanks.required[otherId] or nil,
 				-- And the engine's own culture-victory clock for them, read the way
 				-- the shipped World Rankings screen does (WorldRankings.lua:1678);
 				-- -1 when it reports none. The tourists ratio above misread the
@@ -11297,6 +11394,9 @@ local function exportState(player, pid, turn, frame, eventKind)
 	end
 	emit(eventKind or "state", {
 		turn = turn,
+		-- The final scoreboard still belongs in the spectator journal, but
+		-- it is not an orders request (Score can report at the limit plus one).
+		terminal_snapshot = terminalSnapshot == true and true or nil,
 		-- 0 for the turn's opening board; N for the Nth mid-turn combat frame
 		-- (see CivvisFrames). The brain re-plans the same turn on a frame.
 		frame = frame or 0,
@@ -11465,9 +11565,10 @@ local function exportState(player, pid, turn, frame, eventKind)
 		foreign_tourists = try(function()
 			return player:GetCulture():GetTouristsTo();
 		end, -1),
-		domestic_tourists = try(function()
+		domestic_tourists = cultureRanks ~= nil and cultureRanks.domestic[pid] or try(function()
 			return player:GetCulture():GetStaycationers();
 		end, -1),
+		culture_tourists_required = cultureRanks ~= nil and cultureRanks.required[pid] or nil,
 		-- The engine's own culture-victory clock for us (WorldRankings.lua:1678),
 		-- -1 when it reports none; each rival carries the same field.
 		culture_turns_to_victory = try(function()
@@ -12373,8 +12474,9 @@ end
 
 -- CityBannerManager.lua:2635-2638 reads GetCity() and its native GetID().
 -- Foreign ground must not expose an unseen purchase city: observe only a
--- visible completed district with a revealed parent center. Fog/API failures
--- keep the last valid parent for this district identity.
+-- visible completed district with a revealed parent center. A visible Spaceport
+-- foundation can also name its currently revealed parent, without caching it.
+-- Fog/API failures keep only a completed district's last known parent.
 function CivvisTiles.parentState(plot, pid)
     return try(function()
         local x, y = plot:GetX(), plot:GetY();
@@ -12399,9 +12501,11 @@ function CivvisTiles.parentState(plot, pid)
         local complete = try(function() return district:IsComplete(); end, nil);
         if complete == false then
             CivvisTiles.districtParent[key] = nil;
-            return nil;
+            cached = nil;
+            if row.DistrictType ~= "DISTRICT_SPACEPORT" then return nil; end
+        elseif complete ~= true then
+            return cached and cached.parent or nil;
         end
-        if complete ~= true then return cached and cached.parent or nil; end
         local id = try(function() return district:GetID(); end, nil);
         if cached ~= nil and id ~= nil and cached.id ~= nil and cached.id ~= id then
             CivvisTiles.districtParent[key] = nil;
@@ -12427,7 +12531,9 @@ function CivvisTiles.parentState(plot, pid)
         if type(parent) ~= "number" or parent < 0 or parent >= math.huge or parent ~= math.floor(parent) then
             return cached and cached.parent or nil;
         end
-        CivvisTiles.districtParent[key] = { owner = owner, kind = kind, id = id, parent = parent };
+        if complete == true then
+            CivvisTiles.districtParent[key] = { owner = owner, kind = kind, id = id, parent = parent };
+        end
         return parent;
     end, nil);
 end
@@ -17600,6 +17706,10 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		if city == nil then return false, "no_city"; end
 		if verb == "FAVOR_PRODUCTION" or verb == "RELEASE_PRODUCTION" then
 			return CivvisProductionFocus.request(city, verb == "FAVOR_PRODUCTION", turn, CivvisClock.now());
+		end
+		-- `diplo-wonder-leans-on-production`: see `CivvisProductionFocus.DIPLO_WONDERS`.
+		if verb == "FAVOR_PRODUCTION_WONDER" then
+			return CivvisProductionFocus.request(city, true, turn, CivvisClock.now(), "wonder");
 		end
 		if verb ~= "FAVOR_FOOD" and verb ~= "RELEASE_FOOD" then return false, "unknown_food_focus"; end
 		return CivvisCitizenGrowth.request(city, verb == "FAVOR_FOOD");
@@ -25293,6 +25403,30 @@ CivvisQueue.settleReciprocal = function(pid, turn, grace)
 	if #q.reciprocal == 0 then q.reciprocal = nil; end
 end;
 
+-- A path can still read legal after the host has dropped a move. The
+-- native Score win's t249 Robot waited 30 ticks for such a path, but a
+-- different archived Llanero reached the old target only after a new batch.
+-- Record the earlier host evidence for the next verification runs without
+-- treating an idle activity as permission to release or cancel a move.
+CivvisQueue.observeNativeIdleWatch = function(entry, attempt, unit, subject, turn, ux, uy, moves, activity)
+	if cfg.CivvisDecides ~= true or cfg.Hotseat == true
+			or entry.native_idle_probe ~= nil
+			or attempt == nil or attempt.turn ~= turn or attempt.fallback == true
+			or attempt.fromX ~= ux or attempt.fromY ~= uy
+			or attempt.wantX ~= entry.expect.x or attempt.wantY ~= entry.expect.y
+			or moves == nil or moves <= 0 or attempt.moves ~= moves then
+		return;
+	end
+	if activity == nil or (activity ~= ActivityTypes.ACTIVITY_AWAKE
+			and activity ~= ActivityTypes.ACTIVITY_SENTRY) then return; end
+	entry.native_idle_probe = { tick = entry.wait, frame = attempt.frame, moves = moves };
+	emit("native_idle_move_probe", {
+		turn = turn, frame = attempt.frame, unit = subject, unit_kind = unitTypeName(unit),
+		tick = entry.wait, moves = moves, activity = CivvisBoard.activityName(activity),
+		from = { ux, uy }, want = { entry.expect.x, entry.expect.y }, released = false,
+	});
+end;
+
 CivvisQueue.drain = function(player, pid, turn)
 	local q = CivvisQueue;
 	if q.count + q.watching <= 0 then return 0; end
@@ -25367,6 +25501,7 @@ CivvisQueue.drain = function(player, pid, turn)
 				-- operation release lives) is never probed early.
 				local unpathed = false;
 				local probeTick = entry.wait >= (tonumber(cfg.OrderQueueNoopProbeTicks) or 8);
+				local probeCoreIdle;
 				if #entry.rows == 0 and entry.origin ~= nil and entry.expect ~= nil
 						and tostring(entry.opening_verb or "") == "MOVE_TO"
 						and not entry.path_probed and not entry.ready
@@ -25382,7 +25517,11 @@ CivvisQueue.drain = function(player, pid, turn)
 						-- there even with an empty path; do not consume the one-shot
 						-- probe or label that transient read an early no-op. Arrival
 						-- and the existing grace/turn bounds remain authoritative.
-						and try(function() return UI.IsGameCoreBusy(); end, false) ~= true then
+						and try(function()
+							local busy = UI.IsGameCoreBusy();
+							probeCoreIdle = busy == false;
+							return busy;
+						end, false) ~= true then
 					entry.idle_probed = true;
 					if probeTick then entry.path_probed = true; end
 					local spentNow = moves ~= nil and moves <= 0;
@@ -25392,10 +25531,12 @@ CivvisQueue.drain = function(player, pid, turn)
 					local path = destination ~= nil and try(function()
 						return UnitManager.GetMoveToPathEx(unit, destination);
 					end, nil) or nil;
+					local pathEnd;
 					if not spentNow and type(path) == "table" and type(path.plots) == "table" then
 						local n = 0;
 						for _ in pairs(path.plots) do n = n + 1; end
 						unpathed = n <= 1;
+						if n > 1 then pathEnd = tonumber(path.plots[n]); end
 					end
 					-- RECORD-ONLY: does a stalled operation ever step? G77
 					-- (civvis-20261004T201619Z): 22 of the 23 no-ops that held
@@ -25408,11 +25549,14 @@ CivvisQueue.drain = function(player, pid, turn)
 					-- `stall_probe_resolved` (stepped) or the grace `move_noop`
 					-- (which carries `stall_probe`) says which. No decision reads it.
 					local attempt = CivvisBoard.moveAttempts[subject];
+					local activityAtProbe;
 					if probeTick and not unpathed and not spentNow and attempt ~= nil and attempt.turn == turn
 							and attempt.moves ~= nil and moves ~= nil and moves >= attempt.moves
 							and ActivityTypes.ACTIVITY_OPERATION ~= nil
-							and try(function() return UnitManager.GetActivityType(unit); end, nil)
-								== ActivityTypes.ACTIVITY_OPERATION then
+							and try(function()
+								activityAtProbe = UnitManager.GetActivityType(unit);
+								return activityAtProbe;
+							end, nil) == ActivityTypes.ACTIVITY_OPERATION then
 						entry.stall_probe = entry.wait;
 						-- `StalledOperationRelease` answers the marked leg now,
 						-- through the same early no-op as an unpathed walk: the
@@ -25449,6 +25593,22 @@ CivvisQueue.drain = function(player, pid, turn)
 							unit_kind = unitTypeName(unit), tick = entry.wait, moves = moves,
 							from = { ux, uy }, want = { entry.expect.x, entry.expect.y },
 							released = true, awake = true });
+					end
+					if probeTick and not unpathed and probeCoreIdle and pathEnd ~= nil
+							and pathEnd == tonumber(destination) then
+						CivvisQueue.observeNativeIdleWatch(entry, attempt, unit, subject, turn, ux, uy, moves, activityAtProbe);
+					end
+				end
+				local idleProbe = entry.native_idle_probe;
+				if idleProbe ~= nil and not entry.native_idle_resolved
+						and entry.origin ~= nil then
+					local stepped = ux ~= entry.origin.x or uy ~= entry.origin.y;
+					local spent_after = moves ~= nil and moves < idleProbe.moves;
+					if stepped or spent_after then
+						entry.native_idle_resolved = true;
+						emit("native_idle_move_probe_resolved", { turn = turn, unit = subject,
+							outcome = stepped and "stepped" or "spent", frame = idleProbe.frame,
+							probe_tick = idleProbe.tick, tick = entry.wait });
 					end
 				end
 				if entry.stall_probe ~= nil and not entry.stall_resolved and entry.origin ~= nil then
@@ -26534,6 +26694,8 @@ CivvisBoard.moveNoop = function(player, pid, subject, unit, entry, turn, ux, uy,
 	CivvisBoard.stats.move_noop = CivvisBoard.stats.move_noop + 1;
 	local stalled = not entry.stall_resolved and entry.stall_probe or nil;
 	if stalled ~= nil then entry.stall_resolved = true; end
+	local idleProbe = not entry.native_idle_resolved and entry.native_idle_probe or nil;
+	if idleProbe ~= nil then entry.native_idle_resolved = true; end
 	-- A queued leg can be observed in a later frame, and its watch can be for
 	-- a capped plot. Only the matching original accepted request owns the fact.
 	local issuingFrame;
@@ -26550,6 +26712,7 @@ CivvisBoard.moveNoop = function(player, pid, subject, unit, entry, turn, ux, uy,
 		ticks = entry.wait, why = why, after_fallback = afterFallback,
 		native = native,
 		stall_probe = stalled,
+		native_idle_probe = idleProbe and idleProbe.tick or nil,
 	});
 	if afterFallback then return false; end
 	local sent = CivvisBoard.fallbackStep(player, pid, unit, subject, ux, uy, wantX, wantY, turn, why);
@@ -28298,6 +28461,19 @@ end;
 -- handing the production decision to the harness.
 CivvisFrames.repairProduction = function(player, pid, turn)
 	if not cfg.CivvisDecides or (CivvisFrames.productionRepairs or 0) >= 2 then return false; end
+	if CivvisQueue.parkingClosedTurn == turn and CivvisQueue.congressHandoffTurn ~= turn then return false; end
+	-- A forced end can already be settling when an empty queue is noticed.
+	-- Wait only while our recent submission is still reported as sent. A
+	-- refusal clears that flag, and a stuck flag must not prevent repair.
+	local submitted = CivvisQueue.endTurnSubmittedAt;
+	if CivvisQueue.endTurnSubmittedTurn == turn and type(submitted) == "number"
+			and try(function() return UI.HasSentTurnComplete(); end, false) == true then
+		local now = CivvisClock.now();
+		if type(now) == "number" and now >= submitted
+				and now - submitted < CivvisFrames.PRODUCTION_HOLD_SECONDS then
+			return false;
+		end
+	end
 	local empty = 0;
 	eachCity(player, function(city)
 		local current = try(function() return city:GetBuildQueue():GetCurrentProductionTypeHash(); end);
@@ -30244,10 +30420,34 @@ CivvisQueue.noteEndTurnRequest = function(turn, now, forced)
 	end
 end;
 
+CivvisQueue.observeCongressHandback = function(turn, player)
+	if CivvisQueue.parkingClosedTurn ~= turn or CivvisQueue.congressHandoffTurn == turn then return; end
+	-- Congress can give the local player another active segment without
+	-- incrementing the game turn. Four native T9 logs had a fresh production
+	-- frame before their stage-one popup. A lingering IsTurnActive alone
+	-- cannot reopen a just-closed turn. Require a changed native segment as
+	-- well, and reopen only production and ready peeks, not unit parking.
+	local previous = CivvisQueue.closedNativeSegment;
+	if type(previous) ~= "number" then return; end
+	local segment = try(function() return Game.GetCurrentTurnSegment(); end, nil);
+	if type(segment) ~= "number" or segment == previous then return; end
+	if try(function()
+		return (segment == DB.MakeHash("TURNSEG_WORLDCONGRESS_1")
+				or segment == DB.MakeHash("TURNSEG_WORLDCONGRESS_2"))
+			and player:IsTurnActive() == true;
+	end, false) ~= true then return; end
+	CivvisQueue.congressHandoffTurn = turn;
+	emit("congress_turn_handback", { turn = turn, previous = previous, segment = segment });
+end;
+
 CivvisQueue.onLocalTurnEnd = function()
 	local w = CivvisQueue.endTurnWait;
 	local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
 	CivvisQueue.parkingClosedTurn = turn;
+	CivvisQueue.congressHandoffTurn = nil;
+	if cfg.CivvisDecides then
+		CivvisQueue.closedNativeSegment = try(function() return Game.GetCurrentTurnSegment(); end, nil);
+	end
 	if w == nil or w.turn ~= turn or w.emitted then return; end
 	w.emitted = true;
 	local now = CivvisClock.now();
@@ -32196,6 +32396,9 @@ local function tick()
 		if not try(function() return player:IsTurnActive(); end, false) then return; end
 
 		local turn = try(function() return Game.GetCurrentGameTurn(); end, -1);
+		if cfg.CivvisDecides and CivvisQueue.parkingClosedTurn == turn then
+			CivvisQueue.observeCongressHandback(turn, player);
+		end
 		if turn ~= lastTurnSeen then
 			-- See `movementNotYetRestored`: the board waits for the engine to
 			-- hand the units their turn's movement, not the previous turn's dregs.
@@ -32955,7 +33158,8 @@ CivvisQueue.peekSeconds = function()
 end;
 CivvisQueue.ordersLanded = function()
 	if cfg.Play == false or not cfg.CivvisDecides or awaiting.done
-			or awaiting.turn == nil or awaiting.turn < 0 then
+			or awaiting.turn == nil or awaiting.turn < 0
+			or (CivvisQueue.parkingClosedTurn == awaiting.turn and CivvisQueue.congressHandoffTurn ~= awaiting.turn) then
 		return false;
 	end
 	local now = CivvisClock.now();
@@ -32997,6 +33201,7 @@ end
 local function onLocalPlayerTurnBegin()
 	-- The host can unready and hand back the same numbered turn.
 	CivvisQueue.parkingClosedTurn = nil;
+	CivvisQueue.closedNativeSegment, CivvisQueue.congressHandoffTurn = nil, nil;
 	ensureStarted();
 	pcall(CivvisQueue.startPendingTimescale);
 	pcall(CivvisQueue.timescaleBlock, try(function() return Game.GetCurrentGameTurn(); end, nil));
@@ -33229,7 +33434,7 @@ local function onTeamVictory(team, victoryType, eventID)
 	-- Capture the post-resolution counters before stopping the controller.
 	local exported, exportError = pcall(function()
 		if pid ~= nil and pid >= 0 and Players[pid] ~= nil then
-			exportState(Players[pid], pid, Game.GetCurrentGameTurn(), 0);
+			exportState(Players[pid], pid, Game.GetCurrentGameTurn(), 0, "terminal_snapshot");
 		end
 	end);
 	if not exported then emit("final_state_error", {error = tostring(exportError)}); end
