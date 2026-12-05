@@ -23447,7 +23447,45 @@ CivvisWcJoinCast = function(q)
 	if keepOption == option and keepTarget == mine then rec.why = "already"; return nil, nil, nil, rec; end
 	-- A tie (our votes included) is the host's to break, and it breaks option
 	-- ties both ways (live: 5-5 went to B, 11-11 to A): the vote stands.
-	if keepOption == nil or keepTarget == nil then rec.why = "tie"; return nil, nil, nil, rec; end
+	--
+	-- ★★ OPT-IN (`WcCarryTie`, off unless set): EXCEPT A TARGET TIE OUR OWN
+	-- VOTE IS IN. When our option carries and our target ties for the most
+	-- votes among its voters, the host picks one of the tied targets, and on
+	-- live Deity games of 2026-12-02..05 it picked ours 61 times in 123 (no
+	-- rule found: not the first voter, the lowest id, nor the most voters).
+	-- One more vote on our own target wins it outright -- the outcome our
+	-- ballot already chose, and its point. Replayed with `WcJoinCast` over the
+	-- 876 Deity regular resolutions of those 67 games: matched 740 -> 799 (112
+	-- carries, 59 of them ties the host had given away), 504 Favor in all,
+	-- nearly all second votes (117 of the 123 ties were the free vote alone;
+	-- the second costs `costs[1]`, 4 Favor at Online speed, against a median
+	-- 33 Favor left at the row). Only when that vote is in the host's
+	-- table and the bank (`q.favor`) pays it; never on the Diplomatic Victory
+	-- resolution (it comes first in the ballot, and these votes are bought
+	-- after it). Recorded as `carry` (`choice` armed, `would` not) with its
+	-- `carry_price`.
+	if keepOption == nil or keepTarget == nil then
+		rec.why = "tie";
+		local costs = type(q.costs) == "table" and q.costs or nil;
+		if not dv and keepOption ~= nil and keepOption == option and mine ~= nil and costs ~= nil then
+			local co, ct = outcome(option, mine, votes + 1);
+			local price = tonumber(costs[votes]);
+			if price ~= nil then price = price - ((votes > 1 and tonumber(costs[votes - 1])) or 0); end
+			if co == option and ct == mine then
+				rec.carry_price = price;
+				if price == nil or price < 0 or price > (tonumber(q.favor) or 0) then
+					rec.why = "tie_unaffordable";
+				elseif config.WcCarryTie == true then
+					rec.choice, rec.why = "carry", nil;
+					rec.before_option, rec.before_target, rec.before_votes = option, mine, votes;
+					return option, selection, votes + 1, rec;
+				else
+					rec.carry = "would";
+				end
+			end
+		end
+		return nil, nil, nil, rec;
+	end
 	local o, t = keepOption, keepTarget;
 	local s = index(t);
 	if s == nil then rec.why = t == nil and "no_target" or "not_offered"; return nil, nil, nil, rec; end
@@ -32387,7 +32425,8 @@ local function tick()
 						local castOK, co, cs, cn, castRecord = pcall(CivvisWcJoinCast, {
 							rtype = rtype, review = try(function() return wc:GetReview(pid); end, nil),
 							targets = targets, pid = pid, option = option, selection = selection,
-							votes = votes, config = cfg, dv = rtype == "WC_RES_DIPLOVICTORY" });
+							votes = votes, config = cfg, dv = rtype == "WC_RES_DIPLOVICTORY",
+							costs = costs, favor = favor });
 						if castOK then
 							envoyTally.wc_cast_join = castRecord;
 							if co ~= nil then
@@ -34701,7 +34740,7 @@ function Initialize()
 		dv_join_winner = cfg.DvJoinWinner == true,
 		wc_join_plurality = cfg.WcJoinPlurality == true,
 		wc_join_cast = cfg.WcJoinCast == true,
-		dv_join_cast = cfg.DvJoinCast == true });
+		dv_join_cast = cfg.DvJoinCast == true, wc_carry_tie = cfg.WcCarryTie == true });
 	-- RECORD-ONLY. `deal_response` records the rival's verdict as the
 	-- engine's DealProposalAction NUMBER, and no Lua source names the values.
 	-- Over 30 live runs the asked answers split action 1 (closable when under
