@@ -433,18 +433,38 @@
      sit below civ 6 in the list. the order in the minigames should be edge
      ..., doc...., moneyball..."). */
   .head-links > #playlink, .head-links > #civ6link, .head-links > .home-folder { grid-column: 1 / -1; }
+  /* Battle CIVVIS AI is two lines, its name over where it is fought, a
+     sword each side (operator, 2026-12-04: "fix the spacing and make this
+     2 lines please. battle civvis AI on top please. (swords) in Civ 6
+     swords on bottom please"). It was three from 2026-12-03, the swords
+     alone on a line between "in" and "Civ 6". The two lines sit closer
+     than the list's 1.56, so they read as one name. The link is a block,
+     not the list's grid, so the swords stay in their line (a grid would
+     make each of them an item of its own), and it centres the two lines
+     with align-content as the grid did. Each sword stands in a box 1em
+     wide: Apple's emoji draws them at the left of a glyph 1.27em wide, and
+     the 3px left over made the gap after the first sword twice the gap
+     before the second (7px against 4px at 11px type) and pushed the line
+     off centre. Its type is a size above the other names' (operator,
+     2026-12-04: "this text size can be slightly larger than the other
+     buttons"): 13px against their 10.5px here, 12px against 9.5px in the
+     column. */
   .head-links > #civ6betalink {
+    display: block; align-content: center;
     grid-column: 1 / -1; white-space: pre; text-transform: none; text-align: center;
-    font-size: 12px; font-weight: 750;
+    font-size: 13px; font-weight: 750; line-height: 1.3;
   }
+  #civ6betalink .sword { display: inline-block; width: 1em; }
   /* A name stands on one line wherever it fits, and every one of them
      does in the typefaces measured. In a wider one a name of two words
      takes two lines, a word to each, and the link beside it in a row is as
      tall with its name centred. A single word too wide for its box is cut
-     at the edge, as it always was. */
+     at the edge, as it always was. The names are a pixel above the
+     caption size, 10.5px (operator, 2026-12-04: "the other buttons can be
+     slightly larger than they are now"; 9.5px until then). */
   .home-link {
     display: grid; align-content: center; min-width: 0; padding: 2.7px 5px 3.7px; overflow: hidden;
-    color: var(--muted); font-size: var(--type-caption); font-weight: 650; line-height: 1.56;
+    color: var(--muted); font-size: calc(var(--type-caption) + 1px); font-weight: 650; line-height: 1.56;
     letter-spacing: .04em; text-transform: uppercase; text-decoration: none;
     border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2);
   }
@@ -663,13 +683,20 @@
        widths at which the lockup changes shape have not moved: the wordmark
        and tagline beside the column are 8px narrower and fitted to it. Each
        link is one track here, wherever it stands two by two. */
-    /* Here the taller one-line links have 6px of padding and border. */
+    /* Here the taller one-line links have 6px of padding and border. The
+       names are 9.5px in the column, a pixel up on the 8.5px they were
+       until 2026-12-04 (operator: "the other buttons can be slightly
+       larger than they are now"), and Battle CIVVIS AI's 12px, up from
+       11px, stays a size above them ("this text size can be slightly
+       larger than the other buttons"). AI DEBUGGER and its bug, the
+       widest of the one-line names, still fit the 100px column on one
+       line, and Battle CIVVIS AI keeps 6px of its 94px spare. */
     #side .brand:has(> .head-links:not([hidden])) #playlink { min-height: calc((1.56em + 6px) * 1.3); }
     #side .brand:has(> .head-links:not([hidden])) #civ6betalink {
-      font-family: Arial, sans-serif; font-size: 11px; letter-spacing: -.015em;
+      font-family: Arial, sans-serif; font-size: 12px; letter-spacing: -.015em;
     }
     #side .brand:has(> .head-links:not([hidden])) .home-link {
-      grid-column: auto; padding: 1.5px 2px 2.5px; font-size: 8.5px; letter-spacing: .02em;
+      grid-column: auto; padding: 1.5px 2px 2.5px; font-size: 9.5px; letter-spacing: .02em;
     }
   }
   /* From 246px the tagline's two lines fit beside the column too, under the
@@ -7030,13 +7057,12 @@
       <nav class="head-links" id="headlinks" aria-label="CIVVIS sites" hidden>
         <a class="home-link" id="homelink" href="/home" target="_top">Home</a>
         <a class="home-link" id="tourlink" href="/tournaments" target="_top">Tournaments</a>
-        <a class="home-link" id="chartslink" href="/charts/ai-insights" target="_top">Charts/</a>
+        <a class="home-link" id="chartslink" href="/charts/civ-ai-interpretability" target="_top">Charts/</a>
         <a class="home-link" id="watchlink" href="./" target="_top">CIVVIS</a>
         <a class="home-link" id="playlink" href="debugger" target="_top">AI Debugger</a>
         <a class="home-link" id="civ6link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
         <a class="home-link" id="civ6betalink" href="/battle-civvis-ai-in-civ-6" target="_top" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Windows, Mac and Linux." aria-label="Battle CIVVIS AI in Civ 6">Battle CIVVIS AI
-in ⚔️
-Civ 6</a>
+<span class="sword">⚔️</span> in Civ 6 <span class="sword">⚔️</span></a>
         <div class="home-folder" id="gamesfolder">
           <a class="home-link" id="gameslink" href="edge-of-tomorrow" target="_top" title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Minigames/</a>
           <div class="home-menu">

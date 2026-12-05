@@ -183,7 +183,7 @@ const TRADE_CLAIM_ATTACK_MEMORY: u32 = 4;
 
 /// Buildings the Market or Lighthouse never passes: defence, faith, housing,
 /// the Monument and the Library.
-const TRADE_CLAIM_KEPT_BUILDINGS: [&str; 9] = [
+pub(super) const TRADE_CLAIM_KEPT_BUILDINGS: [&str; 9] = [
     "walls",
     "medieval_walls",
     "renaissance_walls",
@@ -318,7 +318,7 @@ impl AdvancedAi {
     /// The Market of the Commercial Hub `cid` holds, else the Lighthouse of
     /// its Harbor, while the city holds no building that carries a trade
     /// route. A civilization's replacement where it builds one.
-    fn trade_claim_building(g: &Game, pid: usize, cid: u32) -> Option<Item> {
+    pub(super) fn trade_claim_building(g: &Game, pid: usize, cid: u32) -> Option<Item> {
         let city = g.cities.get(&cid)?;
         if city.buildings.iter().any(|built| {
             g.rules
@@ -745,6 +745,8 @@ impl AdvancedAi {
         }
     }
 }
+
+mod native_wartime_market;
 
 #[cfg(test)]
 mod tests;

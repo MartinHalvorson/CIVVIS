@@ -16,6 +16,8 @@
 
 use super::*;
 
+mod reactor_fuel;
+
 /// What `production_value` has already read about the city and the item, for
 /// the arms that live in this module.
 #[derive(Clone, Copy)]
@@ -1051,8 +1053,9 @@ impl AdvancedAi {
                         "convert_reactor_to_oil" => "oil",
                         _ => "uranium",
                     };
-                    if target != "uranium"
-                        && self.diplomatic_lane_refuses_fossil_power("coal_power_plant")
+                    if (target != "uranium"
+                        && self.diplomatic_lane_refuses_fossil_power("coal_power_plant"))
+                        || Self::native_reactor_switch_lacks_fuel(g, pid, city, frame.item, target)
                     {
                         -10_000.0
                     } else if !self.reactor_marginal {

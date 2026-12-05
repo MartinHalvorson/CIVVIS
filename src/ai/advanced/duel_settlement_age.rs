@@ -21,6 +21,10 @@ impl AdvancedAi {
     ) -> Option<String> {
         self.measured_three_player_frontier_risk(g, pid, site)
             .or_else(|| self.duel_settlement_age_verdict(g, pid, site))
+            // `person-units-threaten-civilians` (a person's game): a site the
+            // lens gives no reading, beside a plot it condemns. See
+            // `lens_reads_beside_the_site.rs`.
+            .or_else(|| self.lens_beside_the_site_verdict(g, pid, site))
     }
 
     /// The Firaxis seat saw -5 on the Caracas founding plot before settlement
