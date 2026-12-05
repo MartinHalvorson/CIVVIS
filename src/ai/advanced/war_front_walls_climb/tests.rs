@@ -2,6 +2,12 @@ use super::*;
 use crate::game::HostMenuEntry;
 use crate::Pos;
 
+// The fixtures below sit on the right side of each bar: a 12-turn quote over
+// the cap, and a 0.8x enemy between the first tier's bar and the climb's.
+const _: () = assert!(12.0 > WAR_FRONT_CLIMB_MAX_TURNS);
+const _: () = assert!(0.8 >= super::super::walls_for_the_war_front::WAR_FRONT_RATIO);
+const _: () = assert!(0.8 < WAR_FRONT_CLIMB_RATIO);
+
 /// Our capital and a walled second city, a rival city to the east, at war,
 /// one rival warrior seven tiles from the second city, and Castles known.
 /// The host quotes Medieval Walls at `wall_turns`.
@@ -194,7 +200,6 @@ fn no_wall_no_tech_a_long_build_or_no_threat_moves_nothing() {
     assert_eq!(run(game, front), Some(builder()));
     // The host builds it in twelve turns.
     let (game, front, _) = walled_front(true, (31, 10), 12.0);
-    assert!(12.0 > WAR_FRONT_CLIMB_MAX_TURNS);
     assert_eq!(run(game, front), Some(builder()));
     // At peace.
     let (game, front, _) = walled_front(false, (31, 10), 5.0);
@@ -206,8 +211,6 @@ fn no_wall_no_tech_a_long_build_or_no_threat_moves_nothing() {
     // climb.
     let (mut game, front, _) = war_front();
     Arc::make_mut(&mut game.observed_military_power).insert(1, 80.0);
-    assert!(0.8 >= super::super::walls_for_the_war_front::WAR_FRONT_RATIO);
-    assert!(0.8 < WAR_FRONT_CLIMB_RATIO);
     assert_eq!(run(game, front), Some(builder()));
 }
 
