@@ -21707,6 +21707,8 @@ CivvisCongressChoiceContext = function(rtype, row, config, candidates, request)
 		dv_prediction = prediction,
 		-- See `CivvisWcJoinPlurality`: on its three kinds, for a racer.
 		wc_prediction = type(request.wc_prediction) == "table" and object(request.wc_prediction) or nil,
+		-- See `CivvisWcJoinCast`: every regular resolution with a review to read.
+		wc_cast_join = type(request.wc_cast_join) == "table" and object(request.wc_cast_join) or nil,
 		schema = 1, turn = scalar(request.turn) and request.turn or nil, resolution = rtype,
 		native_resolution_type = scalar(row.Type) and row.Type or nil,
 		target_type = scalar(row.TargetType) and row.TargetType or nil,
@@ -23309,6 +23311,127 @@ CivvisWcJoinPlurality = function(q)
 		rec.would, rec.choice = rec.choice, nil;
 		return nil, nil, nil, rec;
 	end
+	return o, s, n, rec;
+end
+
+-- ★★★ OPT-IN (`WcJoinCast`, off unless set): A REGULAR RESOLUTION'S VOTE
+-- GOES WHERE THE RIVALS' CAST VOTES ALREADY CARRY IT.
+--
+-- A major gains a Diplomatic Victory point for each resolution whose winning
+-- option AND target match its vote (`CivvisWcJoinPlurality`). The rivals vote
+-- BEFORE our ballot, and the review (`GetReview`, "Last Results") already
+-- carries their selections with our row uncast: the Diplomatic Victory
+-- prediction read its source as "review" on 70 of 70 ballots of 2026-12-04/05,
+-- and those rival votes equalled the settled ones on 69 of 69 sessions. Our
+-- vote still scored only where it happened to agree with them. Live six-player
+-- Deity, Diplomatic victory on, 2026-12-04/05 (13 games, 2 won): Luxury
+-- matched 1 of 23 (the rivals ban, option B carried 81 of 85 six-player Luxury
+-- resolutions, and we voted A on all 81), Trade Treaty 5 of 13, Patronage 5 of
+-- 13, Migration Treaty 5 of 10, Urban Development 6 of 10: about 4 points a
+-- game, while the losses ended a median 4 points short of twenty (16-18 in
+-- six of eleven). The session's points reconcile to the matched resolutions
+-- plus the Diplomatic Victory resolution's +/-2 on 496 of 513 sessions.
+--
+-- So, from the review entry of the same kind: the rivals' option and target
+-- tallies, and the outcome with our ballot's votes added. When our vote would
+-- not match it, the vote moves to that outcome -- the option and the target
+-- that carry WITH our votes, so the resolution decides exactly as it would
+-- have (our votes on the losing side moved onto the winner cannot unseat it)
+-- -- with the fewest of our votes that still carry it, and the Favor of the
+-- rest comes back to the bank. Never buys a vote, never touches the
+-- Diplomatic Victory resolution (`CivvisDvJoinWinner`), and stands on a tie
+-- (the host breaks it), a review that carries our vote (last session's), one
+-- with no rival vote, or a winner the ballot does not offer. Replayed over
+-- the 176 recorded Deity resolutions of those games (the rivals' settled
+-- votes as the review, our recorded ballot as the vote): matched 103 -> 151,
+-- no outcome changed, 112 bought votes back; three of the eleven losses and
+-- both Immortal losses of those days reach twenty before the rival's finish. `q`: `rtype`, `review`,
+-- `targets`, `pid`, `option`, `selection`, `votes`, `config` and an
+-- injectable `kindOf` (a review row's resolution type). Returns `option,
+-- selection, votes` (nil when the ballot stands) and the record, armed or not
+-- (`wc_ballot_context.wc_cast_join`; `would` when unarmed). Bare global: the
+-- main chunk is at the register cap.
+CivvisWcJoinCast = function(q)
+	q = type(q) == "table" and q or {};
+	local config = type(q.config) == "table" and q.config or {};
+	local rtype, pid = tostring(q.rtype), tonumber(q.pid);
+	if rtype == "WC_RES_DIPLOVICTORY" or pid == nil then return nil, nil, nil, nil; end
+	local targets = type(q.targets) == "table" and q.targets or {};
+	local option, selection = tonumber(q.option) or 1, tonumber(q.selection) or 1;
+	local votes = math.max(1, tonumber(q.votes) or 1);
+	local kindOf = q.kindOf or function(r)
+		local info = r.Type ~= nil and GameInfo.Resolutions[r.Type] or nil;
+		return info ~= nil and tostring(info.ResolutionType) or nil;
+	end;
+	local entry = nil;
+	local review = q.review;
+	for i, r in pairs(type(review) == "table" and type(review.Resolutions) == "table"
+			and review.Resolutions or {}) do
+		if type(i) == "number" and type(r) == "table"
+				and try(function() return kindOf(r); end, nil) == rtype then
+			entry = r;
+		end
+	end
+	local rec = { armed = config.WcJoinCast == true, ours = votes };
+	if entry == nil then rec.why = "no_review"; return nil, nil, nil, rec; end
+	local byOption, byTarget, rivals, ours = { [1] = 0, [2] = 0 }, {}, 0, false;
+	for _, sel in pairs(type(entry.PlayerSelections) == "table" and entry.PlayerSelections or {}) do
+		if type(sel) == "table" then
+			local who, o, n, t = tonumber(sel.PlayerID), tonumber(sel.OptionChosen), tonumber(sel.Votes),
+				sel.ResolutionTarget;
+			if who == pid then
+				ours = ours or not (o == -1 and (n or 0) == 0 and (t == nil or t == ""));
+			elseif who ~= nil and (o == 1 or o == 2) and n ~= nil and n > 0 then
+				rivals = rivals + 1;
+				byOption[o] = byOption[o] + n;
+				if t ~= nil and tostring(t) ~= "" then
+					byTarget[tostring(t)] = (byTarget[tostring(t)] or 0) + n;
+				end
+			end
+		end
+	end
+	rec.rival_a, rec.rival_b, rec.rival_voters = byOption[1], byOption[2], rivals;
+	if ours then rec.why = "review_has_ours"; return nil, nil, nil, rec; end
+	if rivals == 0 then rec.why = "no_rival_votes"; return nil, nil, nil, rec; end
+	-- The option and the target with strictly the most votes once `n` of ours
+	-- sit on (o, t), nil for a tie.
+	local function outcome(o, t, n)
+		local a, b = byOption[1] + (o == 1 and n or 0), byOption[2] + (o == 2 and n or 0);
+		local tally = {};
+		for key, v in pairs(byTarget) do tally[key] = v; end
+		if t ~= nil then tally[t] = (tally[t] or 0) + n; end
+		local top, best, tied = -1, nil, false;
+		for key, v in pairs(tally) do
+			if v > top then top, best, tied = v, key, false; elseif v == top then tied = true; end
+		end
+		return (a > b and 1) or (b > a and 2) or nil, (not tied) and best or nil;
+	end
+	local function index(want)
+		for i, t in pairs(targets) do
+			if type(i) == "number" and want ~= nil and tostring(t) == want then return i; end
+		end
+		return nil;
+	end
+	local mine = targets[selection] ~= nil and tostring(targets[selection]) or nil;
+	local keepOption, keepTarget = outcome(option, mine, votes);
+	rec.keep_option, rec.keep_target = keepOption, keepTarget;
+	if keepOption == option and keepTarget == mine then rec.why = "already"; return nil, nil, nil, rec; end
+	-- A tie (our votes included) is the host's to break, and it breaks option
+	-- ties both ways (live: 5-5 went to B, 11-11 to A): the vote stands.
+	if keepOption == nil or keepTarget == nil then rec.why = "tie"; return nil, nil, nil, rec; end
+	local o, t = keepOption, keepTarget;
+	local s = index(t);
+	if s == nil then rec.why = t == nil and "no_target" or "not_offered"; return nil, nil, nil, rec; end
+	local n = nil;
+	for m = 1, votes do
+		local wo, wt = outcome(o, t, m);
+		if wo == o and wt == t then n = m; break; end
+	end
+	if n == nil then rec.why = "cannot_carry"; return nil, nil, nil, rec; end
+	rec.winner_option, rec.winner = o, t;
+	rec.before_option, rec.before_target, rec.before_votes = option, mine, votes;
+	if not rec.armed then rec.would = "join"; return nil, nil, nil, rec; end
+	rec.choice = "join";
 	return o, s, n, rec;
 end
 
@@ -32222,6 +32345,27 @@ local function tick()
 							end
 						end
 					end
+					-- See `CivvisWcJoinCast`: last of all, the vote moves onto the
+					-- option and target the rivals' cast votes already carry
+					-- (opt-in), same outcome, with the fewest of our votes; the
+					-- rest come back to the bank. Under pcall: a failure leaves
+					-- the vote above.
+					envoyTally.wc_cast_join = nil;
+					if rtype ~= "WC_RES_DIPLOVICTORY" then
+						local castOK, co, cs, cn, castRecord = pcall(CivvisWcJoinCast, {
+							rtype = rtype, review = try(function() return wc:GetReview(pid); end, nil),
+							targets = targets, pid = pid, option = option, selection = selection,
+							votes = votes, config = cfg });
+						if castOK then
+							envoyTally.wc_cast_join = castRecord;
+							if co ~= nil then
+								local back = ((votes > 1 and tonumber(costs[votes - 1])) or 0)
+									- ((cn > 1 and tonumber(costs[cn - 1])) or 0);
+								option, selection, votes = co, cs, cn;
+								favor, spent = favor + back, spent - back;
+							end
+						end
+					end
 					local params = {};
 					params[PlayerOperations.PARAM_RESOLUTION_TYPE] = info.Hash;
 					params[PlayerOperations.PARAM_WORLD_CONGRESS_VOTES] = votes;
@@ -32243,6 +32387,7 @@ local function tick()
 							dv_prediction = rtype == "WC_RES_DIPLOVICTORY"
 								and envoyTally.dv_prediction or nil,
 							wc_prediction = envoyTally.wc_prediction,
+							wc_cast_join = envoyTally.wc_cast_join,
 						}));
 					end);
 					if not contextOK then
@@ -34521,7 +34666,8 @@ function Initialize()
 		luxury_quote_proposals = cfg.LuxuryQuoteProposals == true,
 		unanswered_proposal_withdraw = cfg.UnansweredProposalWithdraw == true,
 		dv_join_winner = cfg.DvJoinWinner == true,
-		wc_join_plurality = cfg.WcJoinPlurality == true });
+		wc_join_plurality = cfg.WcJoinPlurality == true,
+		wc_join_cast = cfg.WcJoinCast == true });
 	-- RECORD-ONLY. `deal_response` records the rival's verdict as the
 	-- engine's DealProposalAction NUMBER, and no Lua source names the values.
 	-- Over 30 live runs the asked answers split action 1 (closable when under
