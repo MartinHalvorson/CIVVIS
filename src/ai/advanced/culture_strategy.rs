@@ -7,6 +7,8 @@ use crate::name::Name;
 use crate::shared_sort::SharedSort;
 use std::collections::BTreeSet;
 
+mod native_heritage;
+
 /// An explicit Culture target must keep valuing Theater Squares and their
 /// buildings while the temporary war posture is Expansion, Conquest or
 /// Recovery. Those postures are allowed to price defense and expansion first,

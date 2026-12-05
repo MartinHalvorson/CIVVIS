@@ -1,0 +1,5 @@
+# Added to the native host's resolved treatments for the assigned Culture lane.
+# Portugal t117-163 kept buying Heavy Chariots in a late Deity war. Use the
+# own-technology floor, not the Online world-era clock. Its native wartime
+# bank holds one reachable modern defender instead of a discretionary building.
+parity-upgrades-before-it-buys-3

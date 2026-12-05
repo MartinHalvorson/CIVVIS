@@ -668,6 +668,8 @@ mod city_trade_tests;
 
 #[cfg(test)]
 mod great_person_runtime_tests;
+#[cfg(test)]
+mod interned_lookup_tests;
 
 #[cfg(test)]
 mod mass_driver_tests;
@@ -6699,6 +6701,11 @@ pub struct Player {
     /// this ledger prevents directed bursts from affecting every rival.
     #[serde(default)]
     pub targeted_tourism: BTreeMap<usize, f64>,
+    /// Adjusted one-time grants before first contact, kept apart from old
+    /// saves' passive pressure on unmet seats. Moved into the regular ledger
+    /// when the source meets that target.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pre_contact_tourism_pressure: BTreeMap<usize, f64>,
     /// Lifetime Tourism pressure after per-civilization international
     /// modifiers. Entries are accumulated when Tourism is generated, so a
     /// later border, route, religion, or government change is not retroactive.
@@ -6850,6 +6857,7 @@ impl Player {
             culture_lifetime: 0.0,
             tourism_lifetime: 0.0,
             targeted_tourism: BTreeMap::new(),
+            pre_contact_tourism_pressure: BTreeMap::new(),
             tourism_pressure: BTreeMap::new(),
             religious_tourism_lifetime: 0.0,
             science_projects: BTreeSet::new(),
@@ -11958,8 +11966,10 @@ impl Game {
     fn city_has_established_governor(&self, pid: usize, cid: u32) -> bool {
         self.players[pid]
             .governor_roster
-            .keys()
-            .any(|governor| self.established_governor_city(pid, governor) == Some(cid))
+            .iter()
+            .any(|(governor, state)| {
+                self.established_roster_governor(pid, *governor, state) == Some(cid)
+            })
     }
 
     pub(crate) fn process_spies(&mut self, pid: usize) {
@@ -13809,13 +13819,33 @@ impl Game {
     /// go through that, so it runs hundreds of millions of times in a long
     /// game. Both questions — whether, and where — are answered from one
     /// lookup rather than from two of the same one.
-    fn established_governor_at(&self, pid: usize, governor: &str) -> Option<u32> {
+    fn established_governor_at(
+        &self,
+        pid: usize,
+        governor: impl crate::specmap::SpecKey,
+    ) -> Option<u32> {
         let (governor_name, state) = self
             .players
             .get(pid)?
             .governor_roster
             .get_key_value(governor)?;
-        let spec = self.rules.governors.get_interned(*governor_name)?;
+        self.established_roster_governor(pid, *governor_name, state)
+    }
+
+    /// [`Game::established_governor_at`] for a roster entry already in hand.
+    ///
+    /// ★ The roster walks (`governor_effect`, `city_has_established_governor`)
+    /// held each entry and passed its name on as text, to be hashed and
+    /// found in the same roster again; `governor_effect` is asked for every
+    /// tile a city works. A roster holds each governor once, so the entry in
+    /// hand is the one that lookup found.
+    fn established_roster_governor(
+        &self,
+        pid: usize,
+        governor: Name,
+        state: &GovernorState,
+    ) -> Option<u32> {
+        let spec = self.rules.governors.get_interned(governor)?;
         let city_id = state.city?;
         let city = self.cities.get(&city_id)?;
         // Capturing or razing a Governor's city displaces that Governor. Amani
@@ -13824,7 +13854,7 @@ impl Game {
         // assignment time so old saves with a stale city id cannot reactivate
         // an aura or panic a turn after the city is gone.
         let valid_assignment = city.owner == pid
-            || (governor == "amani"
+            || (governor == crate::name!("amani")
                 && self.players[city.owner].is_minor
                 && !self.players[city.owner].is_barbarian);
         (valid_assignment
@@ -13833,16 +13863,21 @@ impl Game {
             .then_some(city_id)
     }
 
+    #[cfg(test)]
     fn governor_established(&self, pid: usize, governor: &str) -> bool {
         self.established_governor_at(pid, governor).is_some()
     }
 
-    fn established_governor_city(&self, pid: usize, governor: &str) -> Option<u32> {
+    fn established_governor_city(
+        &self,
+        pid: usize,
+        governor: impl crate::specmap::SpecKey,
+    ) -> Option<u32> {
         self.established_governor_at(pid, governor)
     }
 
     fn amani_city_state_for_effect(&self, pid: usize, effect: &str) -> Option<(u32, usize)> {
-        let city_id = self.established_governor_city(pid, "amani")?;
+        let city_id = self.established_governor_city(pid, crate::name!("amani"))?;
         let city = self.cities.get(&city_id)?;
         (self.players[city.owner].is_minor
             && !self.players[city.owner].is_barbarian
@@ -13865,17 +13900,33 @@ impl Game {
             .governor_roster
             .iter()
             .filter(|(governor, state)| {
-                state.city == Some(cid) && self.governor_established(pid, governor)
+                state.city == Some(cid)
+                    && self
+                        .established_roster_governor(pid, **governor, state)
+                        .is_some()
             })
             .map(|(governor, state)| {
                 let spec = &self.rules.governors[governor];
-                spec.effects.get_name(effect).unwrap_or(0.0)
-                    + state
-                        .promotions
-                        .iter()
-                        .filter_map(|promotion| spec.promotions.get(promotion))
-                        .filter_map(|promotion| promotion.effects.get_name(effect))
-                        .sum::<f64>()
+                // ★ The promotions that grant this effect, among those the
+                // governor holds. Asking each held promotion's spec by its
+                // text searched a tree of strings; asking each of the
+                // governor's promotions for the effect first is an integer
+                // scan, and only one that grants it is looked for among the
+                // held. Both maps are ordered by the same text, so the
+                // values are added in the order they were.
+                // A governor holding no promotion adds an empty sum, as before.
+                let promoted = (!state.promotions.is_empty())
+                    .then_some(&spec.promotions)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|(promotion, promotion_spec)| {
+                        promotion_spec
+                            .effects
+                            .get_name(effect)
+                            .filter(|_| state.promotions.contains(promotion))
+                    })
+                    .sum::<f64>();
+                spec.effects.get_name(effect).unwrap_or(0.0) + promoted
             })
             .sum()
     }
@@ -14789,6 +14840,7 @@ impl Game {
                     && target.alive
                     && !target.is_minor
                     && !target.is_barbarian
+                    && self.has_met(pid, target.id)
             })
             .map(|target| {
                 let modern_target = self.player_era(target.id) >= 5;

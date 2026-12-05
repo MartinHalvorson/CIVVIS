@@ -123,7 +123,8 @@
     "4": "50 game series",
     "5": "Repeat 50 game series but with 2/6 CIVVIS AI Agents (2nd half no Diplo allowed)",
     "6": "Benchmarking across levels: 5 games at each level (no Diplo allowed)",
-    "7": "100 Lv 8 Deity games, no Diplo allowed"
+    "7": "100 Lv 8 Deity games, no Diplo allowed",
+    "8": "Level, Victory Type & ELO Benchmarking (T11): Lv 6-8, four victory kinds, 2P duels"
   },
   "hyperparameters": {
     "1": {
@@ -230,6 +231,21 @@
       "Played in": "Civ VI single player",
       "Game end": "Played out: a victory, our elimination or turn 250",
       "CIVVIS agent": "The newest build when each game launched; Claude Opus 5.5 reviews every game, and a mistake it finds in several games is fixed in code as a gene and armed, so the agent improves during the tournament"
+    },
+    "8": {
+      "Games": "Indefinite, from 2026-12-04; the Official Benchmark is paused while it runs",
+      "AI level": "Lv 8 Deity 8 games in 10, Lv 7 Immortal and Lv 6 Emperor 1 in 10 each, dealt in shuffled blocks for each kind",
+      "Players": "6 in 6P Continents games (1 CIVVIS agent + 5 Firaxis AI), 2 in duels (1 + 1)",
+      "Victory types": "One game in five each: every victory type; Diplomatic off; Diplomatic and Religious off. Two in five: 2P Pangaea Duel, Domination and Score only",
+      "Civ": "Random each game, every civ equally likely",
+      "Strategy": "Our best strategy for the civ drawn and the victories allowed",
+      "Map": "Continents, Small, 9 city-states (6P); Pangaea, Duel, 3 city-states (2P); a new map each game",
+      "Game speed": "Online",
+      "Turn limit": "250",
+      "Ruleset": "Gathering Storm",
+      "Played in": "Civ VI single player",
+      "Game end": "Played out: a victory, our elimination or turn 250",
+      "CIVVIS agent": "The newest build when each game launched"
     }
   },
   "videos": {
@@ -405,6 +421,171 @@
       "end": "civvis-t9-",
       "series_size": 100,
       "match": {"difficulty": "DIFFICULTY_DEITY", "players": 6, "map": "Continents.lua"}
+    },
+    {
+      "name": "Level, Victory Type & ELO Benchmarking",
+      "description": "Level, Victory Type & ELO Benchmarking (T11)",
+      "idea": "An indefinite benchmark against the Firaxis AI across levels and victory types (operator 2026-12-04: \"80% Lv 8, 10% Lv 7, 10% Lv 6 ... 1/4 all victory types, 1/4 no diplo, 1/4 no diplo or religion, and 1/2 2P Pangaea Domination duels. otherwise 6P continents games\"). The four kinds are dealt at 1:1:1:2, and each kind plays Lv 8, 7 and 6 at 8:1:1. Its games rate the Firaxis levels on the ELO Rankings, each duel as one AI against our seat.",
+      "conditions": "Lv 8 80%, Lv 7 10%, Lv 6 10%; 6P Continents (every victory, no Diplomatic, no Diplomatic or Religious) and 2P Pangaea Duel (Domination) at 1:1:1:2",
+      "start": "civvis-t11-",
+      "end": "civvis-t12-",
+      "prefix": "civvis-t11-",
+      "indefinite": true,
+      "match": {},
+      "hyperparameters": {
+        "Games": "Indefinite, from 2026-12-04; the Official Benchmark is paused while it runs",
+        "AI level": "Lv 8 Deity 8 games in 10, Lv 7 Immortal and Lv 6 Emperor 1 in 10 each, dealt in shuffled blocks for each kind",
+        "Players": "6 in 6P Continents games (1 CIVVIS agent + 5 Firaxis AI), 2 in duels (1 + 1)",
+        "Victory types": "One game in five each: every victory type; Diplomatic off; Diplomatic and Religious off. Two in five: 2P Pangaea Duel, Domination and Score only",
+        "Civ": "Random each game, every civ equally likely",
+        "Strategy": "Our best strategy for the civ drawn and the victories allowed",
+        "Map": "Continents, Small, 9 city-states (6P); Pangaea, Duel, 3 city-states (2P); a new map each game",
+        "Game speed": "Online",
+        "Turn limit": "250",
+        "Ruleset": "Gathering Storm",
+        "Played in": "Civ VI single player",
+        "Game end": "Played out: a victory, our elimination or turn 250",
+        "CIVVIS agent": "The newest build when each game launched"
+      },
+      "categories": [
+        {
+          "name": "T11: 6P Continents, every victory type",
+          "description": "T11 · 6P Continents, every victory",
+          "idea": "T11's games with every victory type allowed, one launch in five.",
+          "conditions": "Lv 6-8 6P Continents Online, 1 CIVVIS + 5 AI, every victory type",
+          "start": "civvis-t11-",
+          "end": "civvis-t12-",
+          "prefix": "civvis-t11-",
+          "indefinite": true,
+          "match": {
+            "players": 6,
+            "map": "Continents.lua"
+          },
+          "victories": {
+            "diplomatic": true,
+            "religious": true
+          },
+          "hyperparameters": {
+            "Games": "Indefinite: one T11 launch in five",
+            "AI level": "Lv 8 Deity 8 games in 10, Lv 7 Immortal and Lv 6 Emperor 1 in 10 each",
+            "Players": "6: 1 CIVVIS agent + 5 Firaxis AI",
+            "Victory types": "All: Science, Culture, Domination, Religious, Diplomatic and Score",
+            "Civ": "Random each game, every civ equally likely",
+            "Strategy": "Our best strategy for the civ drawn",
+            "Map": "Continents, Small, 9 city-states, a new map each game",
+            "Game speed": "Online",
+            "Turn limit": "250",
+            "Ruleset": "Gathering Storm",
+            "Played in": "Civ VI single player",
+            "Game end": "Played out: a victory, our elimination or turn 250",
+            "CIVVIS agent": "The newest build when each game launched"
+          }
+        },
+        {
+          "name": "T11: 6P Continents, Diplomatic victory off",
+          "description": "T11 · 6P Continents, no Diplomatic",
+          "idea": "T11's games with the Diplomatic victory off, one launch in five.",
+          "conditions": "Lv 6-8 6P Continents Online, 1 CIVVIS + 5 AI, no Diplomatic victory",
+          "start": "civvis-t11-",
+          "end": "civvis-t12-",
+          "prefix": "civvis-t11-",
+          "indefinite": true,
+          "match": {
+            "players": 6,
+            "map": "Continents.lua"
+          },
+          "victories": {
+            "diplomatic": false,
+            "religious": true
+          },
+          "hyperparameters": {
+            "Games": "Indefinite: one T11 launch in five",
+            "AI level": "Lv 8 Deity 8 games in 10, Lv 7 Immortal and Lv 6 Emperor 1 in 10 each",
+            "Players": "6: 1 CIVVIS agent + 5 Firaxis AI",
+            "Victory types": "Science, Culture, Domination, Religious and Score; Diplomatic off",
+            "Civ": "Random each game, every civ equally likely",
+            "Strategy": "Our best strategy for the civ drawn, without the Statue/Congress hedge",
+            "Map": "Continents, Small, 9 city-states, a new map each game",
+            "Game speed": "Online",
+            "Turn limit": "250",
+            "Ruleset": "Gathering Storm",
+            "Played in": "Civ VI single player",
+            "Game end": "Played out: a victory, our elimination or turn 250",
+            "CIVVIS agent": "The newest build when each game launched"
+          }
+        },
+        {
+          "name": "T11: 6P Continents, Diplomatic and Religious victories off",
+          "description": "T11 · 6P Continents, no Diplomatic or Religious",
+          "idea": "T11's games with the Diplomatic and the Religious victories off, one launch in five.",
+          "conditions": "Lv 6-8 6P Continents Online, 1 CIVVIS + 5 AI, no Diplomatic or Religious victory",
+          "start": "civvis-t11-",
+          "end": "civvis-t12-",
+          "prefix": "civvis-t11-",
+          "indefinite": true,
+          "match": {
+            "players": 6,
+            "map": "Continents.lua"
+          },
+          "victories": {
+            "diplomatic": false,
+            "religious": false
+          },
+          "hyperparameters": {
+            "Games": "Indefinite: one T11 launch in five",
+            "AI level": "Lv 8 Deity 8 games in 10, Lv 7 Immortal and Lv 6 Emperor 1 in 10 each",
+            "Players": "6: 1 CIVVIS agent + 5 Firaxis AI",
+            "Victory types": "Science, Culture, Domination and Score; Diplomatic and Religious off",
+            "Civ": "Random each game, every civ equally likely",
+            "Strategy": "Science or Culture, chosen each game by Thompson sampling on this category's results (no Religious lane is possible)",
+            "Map": "Continents, Small, 9 city-states, a new map each game",
+            "Game speed": "Online",
+            "Turn limit": "250",
+            "Ruleset": "Gathering Storm",
+            "Played in": "Civ VI single player",
+            "Game end": "Played out: a victory, our elimination or turn 250",
+            "CIVVIS agent": "The newest build when each game launched"
+          }
+        },
+        {
+          "name": "T11: 2P Pangaea Duel, Domination and Score",
+          "description": "T11 · 2P Pangaea Duel, Domination",
+          "idea": "T11's one-on-one games: one CIVVIS agent against one Firaxis AI on a Duel Pangaea, two launches in five.",
+          "conditions": "Lv 6-8 2P Pangaea Duel Online, 1 CIVVIS + 1 AI, only Domination and Score",
+          "start": "civvis-t11-",
+          "end": "civvis-t12-",
+          "prefix": "civvis-t11-",
+          "indefinite": true,
+          "match": {
+            "players": 2,
+            "map": "Pangaea.lua"
+          },
+          "strict_victories": true,
+          "victories": {
+            "conquest": true,
+            "score": true,
+            "diplomatic": false,
+            "religious": false,
+            "technology": false,
+            "culture": false
+          },
+          "hyperparameters": {
+            "Games": "Indefinite: two T11 launches in five",
+            "AI level": "Lv 8 Deity 8 games in 10, Lv 7 Immortal and Lv 6 Emperor 1 in 10 each",
+            "Players": "2: 1 CIVVIS agent + 1 Firaxis AI",
+            "Victory types": "Domination, with Score deciding at turn 250",
+            "Civ": "Random each game, every civ equally likely",
+            "Strategy": "Domination",
+            "Map": "Pangaea, Duel, 3 city-states, a new map each game",
+            "Game speed": "Online",
+            "Turn limit": "250",
+            "Ruleset": "Gathering Storm",
+            "Played in": "Civ VI single player",
+            "Game end": "Played out: a victory, our elimination or turn 250",
+            "CIVVIS agent": "The newest build when each game launched"
+          }
+        }
+      ]
     }
   ]
 }
