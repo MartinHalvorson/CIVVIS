@@ -6028,6 +6028,19 @@ impl AdvancedAi {
         self.base.disable_retainers_garrison_the_short_cities();
     }
 
+    /// Opt-in gene `retainers-prices-the-coming-garrisons`; see
+    /// `BasicAi::retainers_coming_garrison_bonus`.
+    pub fn enable_retainers_prices_the_coming_garrisons(&mut self) {
+        self.retainers_prices_the_coming_garrisons = true;
+        self.base.enable_retainers_prices_the_coming_garrisons();
+    }
+
+    /// The twin of `enable_retainers_prices_the_coming_garrisons`.
+    pub fn disable_retainers_prices_the_coming_garrisons(&mut self) {
+        self.retainers_prices_the_coming_garrisons = false;
+        self.base.disable_retainers_prices_the_coming_garrisons();
+    }
+
     /// Turn on `culture-keeps-every-border-open-2`. See
     /// [`Self::culture_keeps_every_border_open_2`].
     pub fn enable_culture_keeps_every_border_open_2(&mut self) {

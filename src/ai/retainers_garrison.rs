@@ -23,7 +23,7 @@ use crate::Pos;
 pub(crate) const RETAINERS_GARRISON_RANGE: i32 = 6;
 
 impl BasicAi {
-    fn retainers_garrison_soldier(g: &Game, unit: &Unit) -> bool {
+    pub(super) fn retainers_garrison_soldier(g: &Game, unit: &Unit) -> bool {
         let spec = &g.rules.units[unit.kind];
         spec.class == "military"
             && spec.domain.as_deref().is_none_or(|domain| domain == "land")
@@ -31,7 +31,7 @@ impl BasicAi {
             && !g.is_embarked(unit)
     }
 
-    fn city_holds_a_soldier(g: &Game, pid: usize, pos: Pos) -> bool {
+    pub(super) fn city_holds_a_soldier(g: &Game, pid: usize, pos: Pos) -> bool {
         g.unit_ids_at(pos).iter().any(|uid| {
             let unit = &g.units[uid];
             unit.owner == pid && g.rules.units[unit.kind].class == "military"
