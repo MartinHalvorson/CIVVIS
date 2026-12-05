@@ -2423,6 +2423,7 @@ def play_command(args, tag: str, orders_db: Path, orders_bin: Path,
         + (["--wc-join-cast"] if getattr(args, "wc_join_cast", False) else [])
         + (["--dv-join-cast"] if getattr(args, "dv_join_cast", False) else [])
         + (["--wc-carry-tie"] if getattr(args, "wc_carry_tie", False) else [])
+        + (["--dv-claim-cast"] if getattr(args, "dv_claim_cast", False) else [])
         + [word for player, last_turn in sorted((quarantine or {}).items())
            for word in ("--deal-session-quarantine", f"{player}:{last_turn}")]
         + (["--no-counter-resolutions"] if args.no_counter_resolutions else [])
@@ -3207,6 +3208,23 @@ def dv_join_cast_mode(requested: bool | None, environ=None,
     return policy_switch("CIVVIS_DV_JOIN_CAST", requested, environ, path)
 
 
+def dv_claim_cast_mode(requested: bool | None, environ=None,
+                       path: Path | None = None) -> bool:
+    """Whether the Diplomatic Victory resolution claims A on us when the
+    rivals' cast votes price the claim (`civ6_play.py --dv-claim-cast`,
+    `CivvisWcJoinCast` with `dv`, choice `claim`).
+
+    `--dv-claim-cast` / `--no-dv-claim-cast`, else `CIVVIS_DV_CLAIM_CAST` (see
+    `policy_switch`). Opt-in: on live Deity games of 2026-12-02..05, three of
+    24 sessions without a claim had it in the bank by the cast votes (two
+    "brace" votes, one "redirect"; +9 points), and the won claims bought 316
+    Favor more than the cast votes needed. Recorded as
+    `wc_ballot_context.wc_cast_join` (`claim`, `claim_votes`, `claim_price`),
+    the mode "cast_claim"; `loaded.dv_claim_cast`.
+    """
+    return policy_switch("CIVVIS_DV_CLAIM_CAST", requested, environ, path)
+
+
 def wc_carry_tie_mode(requested: bool | None, environ=None,
                       path: Path | None = None) -> bool:
     """Whether a regular resolution our own target ties buys the one vote that
@@ -3866,6 +3884,15 @@ def _main(resources: ExitStack) -> int:
     ap.add_argument("--no-dv-join-cast", dest="dv_join_cast",
                     action="store_const", const=False,
                     help="cast the Diplomatic Victory resolution as before, whatever the policy says")
+    ap.add_argument("--dv-claim-cast", dest="dv_claim_cast",
+                    action="store_const", const=True, default=None,
+                    help="forwarded to civ6_play.py: the Diplomatic Victory resolution "
+                         "claims A on us with the fewest votes the rivals' cast votes "
+                         "leave winning, when the bank pays it (default: "
+                         "CIVVIS_DV_CLAIM_CAST, else off)")
+    ap.add_argument("--no-dv-claim-cast", dest="dv_claim_cast",
+                    action="store_const", const=False,
+                    help="cast the Diplomatic Victory claim as before, whatever the policy says")
     ap.add_argument("--wc-carry-tie", dest="wc_carry_tie",
                     action="store_const", const=True, default=None,
                     help="forwarded to civ6_play.py: a regular resolution our own target "
@@ -3927,6 +3954,7 @@ def _main(resources: ExitStack) -> int:
     args.wc_join_cast = wc_join_cast_mode(args.wc_join_cast)
     args.dv_join_cast = dv_join_cast_mode(args.dv_join_cast)
     args.wc_carry_tie = wc_carry_tie_mode(args.wc_carry_tie)
+    args.dv_claim_cast = dv_claim_cast_mode(args.dv_claim_cast)
     # The game's score clock: the speed's own limit unless `--max-turns` names
     # one, then the operator's per-batch cap over either. See TURN_CAP_FILE.
     args.max_turns = operator_turn_cap(

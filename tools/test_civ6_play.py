@@ -3636,6 +3636,15 @@ class DealSessionConfigTests(unittest.TestCase):
         self.assertEqual(source.count(
             '"WcCarryTie": getattr(args, "wc_carry_tie", False),'), 2)
 
+    def test_the_cast_priced_claim_is_opt_in_and_recorded(self):
+        self.assertIs(self._config()["DvClaimCast"], False)
+        self.assertIs(self._config(dv_claim_cast=True)["DvClaimCast"], True)
+        source = (Path(__file__).resolve().parent / "civ6_play.py").read_text()
+        self.assertIn('ap.add_argument("--dv-claim-cast", dest="dv_claim_cast", '
+                      'action="store_true",', source)
+        self.assertEqual(source.count(
+            '"DvClaimCast": getattr(args, "dv_claim_cast", False),'), 2)
+
     def test_the_diplomatic_victory_join_is_opt_in_and_recorded(self):
         self.assertIs(self._config()["DvJoinCast"], False)
         self.assertIs(self._config(dv_join_cast=True)["DvJoinCast"], True)

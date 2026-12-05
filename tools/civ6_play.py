@@ -2810,6 +2810,10 @@ def build_config(args: argparse.Namespace) -> dict:
         # A regular resolution our own target ties for the most votes buys the
         # one vote that carries it (`CivvisWcJoinCast`, `carry`). Off unless set.
         "WcCarryTie": bool(getattr(args, "wc_carry_tie", False)),
+        # The Diplomatic Victory resolution claims A on us with the fewest
+        # votes the rivals' cast votes leave winning, when the bank pays it
+        # (`CivvisWcJoinCast`, `claim`). Off unless set.
+        "DvClaimCast": bool(getattr(args, "dv_claim_cast", False)),
         # ⚠ The victory/defeat screen is the only one that states the OUTCOME, and
         # it had no clock of its own — so it took the general announcement one,
         # which the climb sets to 0.05s so popups never sit on the map the operator
@@ -7950,6 +7954,7 @@ def attached_summary(args: argparse.Namespace, config: dict, state: dict,
             "WcJoinCast": getattr(args, "wc_join_cast", False),
             "DvJoinCast": getattr(args, "dv_join_cast", False),
             "WcCarryTie": getattr(args, "wc_carry_tie", False),
+            "DvClaimCast": getattr(args, "dv_claim_cast", False),
             **{key: getattr(args, attr, None) for attr, key, _ in ORDER_QUEUE_TIMINGS},
         },
         "city_two_turn": (sorted(state.get("founds") or [])[1]
@@ -9539,6 +9544,7 @@ def _play(args: argparse.Namespace) -> int:
             "WcJoinCast": getattr(args, "wc_join_cast", False),
             "DvJoinCast": getattr(args, "dv_join_cast", False),
             "WcCarryTie": getattr(args, "wc_carry_tie", False),
+            "DvClaimCast": getattr(args, "dv_claim_cast", False),
             **{key: getattr(args, attr, None) for attr, key, _ in ORDER_QUEUE_TIMINGS},
         },
         # See `state["founds"]`: the opening tempo, recorded per run so the
@@ -10363,6 +10369,10 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--wc-carry-tie", dest="wc_carry_tie", action="store_true",
                     help="a regular resolution our own target ties for the most votes buys "
                          "the one vote that carries it (opt-in)")
+    ap.add_argument("--dv-claim-cast", dest="dv_claim_cast", action="store_true",
+                    help="the Diplomatic Victory resolution claims option A on us with the "
+                         "fewest votes the rivals' cast votes leave winning, when the bank "
+                         "pays it (opt-in)")
     ap.add_argument("--dv-join-cast", dest="dv_join_cast", action="store_true",
                     help="the Diplomatic Victory resolution moves our vote onto the option "
                          "and target the rivals' cast votes already carry (opt-in)")
