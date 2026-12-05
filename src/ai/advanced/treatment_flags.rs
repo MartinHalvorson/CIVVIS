@@ -375,6 +375,11 @@ impl AdvancedAi {
         /// lane follows its lane at its core of cities; see
         /// `advanced/culture_core_ends_expansion.rs`.
         culture_core_ends_expansion => enable_culture_core_ends_expansion, disable_culture_core_ends_expansion;
+        /// Opt-in gene `diplomatic-lead-takes-the-lane`: a seat leading the
+        /// Congress on Diplomatic Victory Points while its lane trails takes
+        /// the Diplomatic lane; see
+        /// `advanced/diplomatic_lead_takes_the_lane.rs`.
+        diplomatic_lead_takes_the_lane => enable_diplomatic_lead_takes_the_lane, disable_diplomatic_lead_takes_the_lane;
         // ---- append: e-f --------------------------------------------
         /// Opt-in `faith-strike-wipes-the-spreaders`; see
         /// `AdvancedAi::faith_strike_wipes_the_spreaders`.

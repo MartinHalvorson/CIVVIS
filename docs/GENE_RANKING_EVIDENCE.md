@@ -184,6 +184,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
+| `diplomatic-lead-takes-the-lane` | off (unmeasured) | Opt-in gene `diplomatic-lead-takes-the-lane`: a seat leading the Congress on Diplomatic Victory Points while its lane trails takes the Diplomatic lane; see `advanced/diplomatic_lead_takes_the_lane.rs`. | 1 \| 1 |
 | `every-lane-fights-the-conversion` | off (unmeasured) | Opt-in gene `every-lane-fights-the-conversion`: the faith war, the heretic hunt and the religious interception answer on every victory lane, not the Domination lane alone; see `advanced/every_lane_fights_the_conversion.rs`. | 1 \| 1 |
 | `free-shot-is-taken` | off (unmeasured) | Opt-in gene `free-shot-is-taken`: a shooter the ladder would walk or hold past a legal shot takes it first; see `advanced/free_shot.rs`. | 1 \| 1 |
 | `idle-envoys-pay-the-confederation` | off (unmeasured) | Opt-in gene `idle-envoys-pay-the-confederation`; see `advanced/idle_envoys_pay_the_confederation.rs`. | 1 \| 1 |
